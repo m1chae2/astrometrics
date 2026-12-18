@@ -31,9 +31,6 @@ import { useMountedModes } from './common/hooks/useMountedModes';
 import { postHandoff } from './common/utils/displayHandoffStore';
 import { postNavigateTarget } from './common/utils/navigateTarget';
 import { COMMAND_CONSOLE_EVENT_KIND } from './common/utils/commandConsoleEvents';
-// Listens for "Show these frames" from the start, so the Image Viewer also
-// knows which mode to go back to (see citedFramesStore.ts).
-import './imageViewerDisplay/citedFrames/citedFramesStore';
 import './App.css';
 
 import { Skeleton } from './common/components/Skeleton';

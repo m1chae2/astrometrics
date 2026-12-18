@@ -875,6 +875,11 @@ export interface WavelengthZeroPointRecord {
   leftOutScatterAngstrom?: number | null;
   scaleSlope?: number | null;
   scaleSlopeErr?: number | null;
+  neighborStarCount?: number | null;
+  neighborModel?: string | null;
+  neighborScatterAngstrom?: number | null;
+  neighborStackErrAngstrom?: number | null;
+  zeroOrderPositionErrAngstrom?: number | null;
 }
 
 /**
@@ -4880,6 +4885,8 @@ export interface StarSpectroscopyTransfer {
   redshift?: number | null;
   redshiftErr?: number | null;
   features?: StarSpectralFeatureTransfer[];
+  /** Up to two reference spectra to draw over the spectrum: best match and catalog. */
+  referenceSpectra?: StarReferenceSpectrumTransfer[];
   /** How the p-values of the absorption tests were made. */
   pValueMethod?: string | null;
   detectionLabelLimits?: Record<string, any> | null;
@@ -6259,6 +6266,21 @@ export interface StarSpectralFeatureTransfer {
 }
 
 /**
+ * A reference spectrum to draw over the star's spectrum.
+ *
+ * It lies on the same brightness scale as ``intensities``, at the observed
+ * wavelengths the classifier compared.
+ */
+export interface StarReferenceSpectrumTransfer {
+  /** best_match (the reference the classifier picked) or catalog. */
+  role: string;
+  /** The reference's label, such as F6V. */
+  type: string;
+  wavelengthsAngstrom?: number[];
+  flux?: number[];
+}
+
+/**
  * A package placement request's starting disposition.
  */
 export enum StartTimeMode {
@@ -7017,7 +7039,6 @@ export const RPC_METHODS = [
   "plan:tick_checklist_item",
   "advisory:target_report",
   "advisory:tonight",
-  "advisory:result",
   "advisory:star_shapes",
   "advisory:depth_goal",
   "advisory:set_depth_goal",

@@ -327,7 +327,6 @@ RPC_METHODS: tuple[str, ...] = (
     # Quality advice and night history (all reads)
     "advisory:target_report",
     "advisory:tonight",
-    "advisory:result",
     "advisory:star_shapes",
     "advisory:depth_goal",
     "advisory:set_depth_goal",

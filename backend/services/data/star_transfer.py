@@ -228,6 +228,19 @@ class StarPhotometryTransfer(BaseModel):
     false_discovery_q_value: float | None = Field(default=None, alias="falseDiscoveryQValue")
 
 
+class StarReferenceSpectrumTransfer(_CamelCaseTransfer):
+    """A reference spectrum to draw over the star's spectrum.
+
+    It lies on the same brightness scale as ``intensities``, at the observed
+    wavelengths the classifier compared.
+    """
+
+    role: str = Field(description="best_match (the reference the classifier picked) or catalog.")
+    reference_type: str = Field(alias="type", description="The reference's label, such as F6V.")
+    wavelengths_angstrom: list[float] = Field(default_factory=list)
+    flux: list[float] = Field(default_factory=list)
+
+
 class StarSpectroscopyTransfer(BaseModel):
     """The star's spectrum and what it suggests, as the app reads it.
 
@@ -266,6 +279,11 @@ class StarSpectroscopyTransfer(BaseModel):
     redshift: float | None = Field(default=None, alias="redshift")
     redshift_err: float | None = Field(default=None, alias="redshiftErr")
     features: list[StarSpectralFeatureTransfer] = Field(default_factory=list, alias="features")
+    reference_spectra: list[StarReferenceSpectrumTransfer] = Field(
+        default_factory=list,
+        alias="referenceSpectra",
+        description="Up to two reference spectra to draw over the spectrum: best match and catalog.",
+    )
     p_value_method: str | None = Field(
         default=None,
         alias="pValueMethod",
@@ -891,6 +909,15 @@ def _spectrum_records(spectrum: Any) -> dict[str, Any]:
         "redshift_err": classification.redshift_err,
         "is_emission_line_source": classification.is_emission_source,
         "features": _feature_rows(spectrum.features),
+        "reference_spectra": [
+            {
+                "role": curve.role,
+                "type": curve.reference_type,
+                "wavelengths_angstrom": curve.wavelengths_angstrom,
+                "flux": curve.flux,
+            }
+            for curve in spectrum.reference_spectra
+        ],
         "p_value_method": spectrum.features.meta.get("p_value_method"),
         "detection_label_limits": spectrum.features.meta.get("detection_label_limits"),
         "star_position_px": extraction.star_position_px,

@@ -561,6 +561,7 @@ def recompute_spectrum(
         analysis.emission_lines,
         build_detection_label_limits(),
         build_spectrum_data(wavelengths, new_flux, new_errors, {}),
+        is_glowing_gas=analysis.is_emission_line_source,
     )
     return build_stellar_spectrum(
         wavelengths,

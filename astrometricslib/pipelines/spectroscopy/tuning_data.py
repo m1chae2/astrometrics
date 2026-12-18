@@ -131,7 +131,13 @@ def spectral_target_stars(
         height, width = header.get("NAXIS2"), header.get("NAXIS1")
         if not height or not width:
             continue
-        stars = list(astrometrics.stars.query(target=target))
+        stars = [
+            star
+            for star in map(
+                astrometrics.stars.get, [row.id for row in astrometrics.stars.query(target=target)]
+            )
+            if star
+        ]
         if stars:
             found.append(SpectralTargetStars(target.id, stack_path, (int(height), int(width)), stars, target))
     return found

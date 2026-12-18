@@ -19,19 +19,21 @@ The rules applied here:
   ``include_stars_without_catalog_magnitude`` is `True` and no
   ``magnitude_min`` is given. Targets are never filtered by magnitude.
 
-The library's own stars are read as indexed summary rows, never as full
-records, because loading every star in a wide region in full takes seconds on
-a large library.
+The library's own stars are read with one `stars.query` call, which gives
+indexed summary rows and never decodes a full star record; decoding every
+star in a wide region took seconds on a large library.
 """
 
 import logging
 from datetime import UTC, datetime
 from typing import Any
 
+import astropy.units as u
+from astropy.coordinates import SkyCoord
+
 from astrometricslib import FilterType, Target
 from astrometricslib.exceptions import InvalidArgumentError
 from wayfindinglib.models.planning.sky_source import SkySource
-from wayfindinglib.models.planning.star_values import star_catalog_magnitude, star_position_degrees
 
 logger = logging.getLogger(__name__)
 
@@ -196,29 +198,22 @@ def _library_star_sources(
         The stars that pass the magnitude limits. Single-frame photometry
         detections are never included.
     """
-    from wayfindinglib.tasks.planning_tasks import catalog_operations
-
     only_catalog_magnitudes = not include_stars_without_catalog_magnitude
-    stars = sky._astrometrics.stars.query(
-        ra_deg=ra_deg,
-        dec_deg=dec_deg,
-        radius_deg=radius_deg,
+    # One summary query answers the position, magnitude, class and data
+    # flags of every star in the circle; no star record is decoded.
+    summaries = sky._astrometrics.stars.query(
+        near=SkyCoord(ra=ra_deg * u.deg, dec=dec_deg * u.deg, frame="icrs"),
+        radius=radius_deg * u.deg,
         # Without uncataloged stars, the database can skip every star that
         # is too faint or has no catalog magnitude.
         magnitude_max=limiting_magnitude if only_catalog_magnitudes else None,
-        has_catalog_magnitude=True if only_catalog_magnitudes else None,
-    )
-    photometry_ids, spectra_ids = catalog_operations.library_star_data_ids(
-        sky._astrometrics, ra_deg, dec_deg, radius_deg
     )
     sources = []
-    for star in stars:
-        # A star with either coordinate exactly zero has no position saved
-        # yet, so there is nowhere to draw it.
-        position = star_position_degrees(star)
-        if position is None:
+    for star in summaries:
+        # A star with no measured position has nowhere to draw.
+        if star.ra_deg is None or star.dec_deg is None:
             continue
-        magnitude = star_catalog_magnitude(star)
+        magnitude = star.magnitude
         if not _keeps_star(
             magnitude,
             magnitude is not None,
@@ -231,16 +226,16 @@ def _library_star_sources(
         sources.append(
             SkySource(
                 id=star.id,
-                ra=position[0],
-                dec=position[1],
+                ra=star.ra_deg,
+                dec=star.dec_deg,
                 name=name,
                 common_name=name,
-                spectral_type=(star.catalog.spectral_type if star.catalog is not None else None) or "",
+                # The class letter of our own best spectrum; the summary
+                # holds no catalog type.
+                spectral_type=star.spectral_class or "",
                 magnitude=magnitude,
-                # The query filters answered these without reading each
-                # star's light curve or spectra from the library.
-                has_spectra=star.id in spectra_ids,
-                has_photometry=star.id in photometry_ids,
+                has_spectra=star.has_spectra,
+                has_photometry=star.has_photometry,
                 type="star",
             )
         )

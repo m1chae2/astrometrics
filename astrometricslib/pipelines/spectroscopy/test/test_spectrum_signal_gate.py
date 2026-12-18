@@ -353,3 +353,50 @@ def test_glowing_gas_is_not_held_to_the_usable_share_limit() -> None:
 
     assert "were usable" not in str(analysis.classification["reason"])
     assert "glowing gas" in str(analysis.classification["reason"])
+
+
+def _pure_emission_spectrum(seed: int = 5) -> np.ndarray:
+    """Build a spectrum that is only emission lines, with a median near zero.
+
+    This is what a planetary nebula gives: strong [O III] and H-alpha lines
+    and no continuum, so the signal-to-noise estimate (which takes the
+    median as the signal) falls below the cut.
+
+    Returns
+    -------
+    intensity : `numpy.ndarray`
+        Small noise around zero plus narrow humps at 4959, 5007 and 6563 A.
+    """
+    intensity = np.random.default_rng(seed).normal(0.0, 3e-5, WAVELENGTHS.size)
+    for centre, height in ((4959.0, 1.5e-3), (5007.0, 4e-3), (6563.0, 3e-3)):
+        intensity = intensity + height * np.exp(-0.5 * ((WAVELENGTHS - centre) / 20.0) ** 2)
+    return intensity
+
+
+def test_a_pure_emission_spectrum_below_the_cut_is_still_glowing_gas() -> None:
+    """The emission test runs before the cut, so a nebula is not "no spectrum".
+
+    On the copy of the real library (2026-12-17) M 27 read 0.92 and M 57 read
+    0.6, and neither was ever tested for emission lines.
+    """
+    intensity = _pure_emission_spectrum()
+    measured = estimate_spectrum_signal_to_noise(WAVELENGTHS, intensity, 45.0)
+    assert measured is not None
+    assert measured < MINIMUM_SPECTRUM_SIGNAL_TO_NOISE.default
+
+    analysis = analyze_spectrum(WAVELENGTHS, intensity, None)
+
+    assert analysis.is_emission_line_source is True
+    assert "glowing gas" in str(analysis.classification["reason"])
+    assert "no measurable spectrum" not in str(analysis.classification["reason"])
+    assert analysis.features == []
+    assert analysis.signal_to_noise == pytest.approx(measured)
+
+
+def test_a_faint_star_with_no_emission_still_has_no_measurable_spectrum() -> None:
+    """Noise below the cut with no emission source keeps the old answer."""
+    analysis = analyze_spectrum(WAVELENGTHS, _noise_only_spectrum(seed=3), None)
+
+    assert analysis.is_emission_line_source is False
+    assert analysis.emission_lines == []
+    assert "no measurable spectrum" in str(analysis.classification["reason"])

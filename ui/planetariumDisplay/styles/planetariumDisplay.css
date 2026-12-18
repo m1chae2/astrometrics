@@ -868,3 +868,11 @@
     transition: none;
   }
 }
+
+/* The chip that says the library stars could not be updated (StarSourcesStatus). */
+.planetarium-sources-status {
+  position: absolute;
+  bottom: var(--space-3, 12px);
+  left: var(--space-3, 12px);
+  z-index: 5;
+}

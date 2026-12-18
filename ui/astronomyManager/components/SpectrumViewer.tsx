@@ -1,26 +1,25 @@
+/**
+ * @fileoverview The Spectrum chart of the Astronomy Manager: the star's brightness at each wavelength, with the
+ * spectral lines the library found marked and labeled above the plot, and up to two thin dashed reference
+ * spectra (the classifier's best match and the one nearest the catalog type) drawn over it. The chart shows
+ * no hover readout.
+ */
+
 import { readThemeToken } from '../../common/utils/themeToken';
-import React, { useRef, useState, useCallback, useMemo, useEffect } from 'react';
-import {
-    PlotlyTrace,
-    findNearestIndex,
-    getSelectionTraceName,
-    computeTooltipPosition,
-    buildLayout,
-} from '../../common/utils/plotTools';
+import React, { useMemo } from 'react';
+import { PlotlyTrace, buildLayout } from '../../common/utils/plotTools';
 import { BasePlot } from '../../common/components/plotting/BasePlot';
 import '../styles/astronomyViewer.css';
 
 import { Spectrum } from '../../common/types/backendTypes';
-import { StarSpectralFeatureTransfer } from '../../common/types/backendTypes';
+import { StarReferenceSpectrumTransfer, StarSpectralFeatureTransfer } from '../../common/types/backendTypes';
 import {
     assignLabelRows,
-    formatFalseAlarmProbability,
     featureWavelength,
-    shortFeatureName,
+    plainFeatureName,
     significantFeatures,
     unmeasuredFeaturesWithPlace,
 } from '../../common/utils/starDisplayFormat';
-import { Button } from '../../common/components/Button';
 
 import { Skeleton } from '../../common/components/Skeleton';
 interface Props {
@@ -28,17 +27,6 @@ interface Props {
     loading: boolean;
     error?: string | null;
     active?: boolean;
-    showFeatures?: boolean;
-    onToggleFeatures?: () => void;
-}
-
-interface Selection {
-    id: string;
-    x: number;
-    y: number;
-    left: number;
-    top: number;
-    idx: number;
 }
 
 // Feature labels are printed horizontally above the plot, on rows that are stacked
@@ -55,59 +43,45 @@ const FEATURE_LABEL_FIRST_ROW_OFFSET = 10;
 const ASSUMED_PLOT_WIDTH = 700;
 // Space kept above the plot for things other than labels, and the plot's normal top margin.
 const PLOT_TOP_MARGIN = 20;
+// Space kept either side of the plotted data on the x-axis, as a share of its width.
+const X_AXIS_MARGIN_FRACTION = 0.02;
+
+/**
+ * The wavelengths that have a finite observed brightness. The stored grid can be wider than the
+ * measurement (its brightness is NaN, sent as null, outside it), and those samples must not set the axis.
+ *
+ * @param astronomyData - The star's data, or null/undefined while loading.
+ * @returns The finite wavelengths whose brightness is a finite number.
+ */
+function observedWavelengths(astronomyData: any): number[] {
+    const flux: unknown[] = astronomyData?.spectrumFlux ?? [];
+    return ((astronomyData?.wavelength ?? []) as unknown[]).filter(
+        (value, index): value is number =>
+            typeof value === 'number' && Number.isFinite(value) && typeof flux[index] === 'number' && Number.isFinite(flux[index])
+    );
+}
+// Legend entries sit below the plot.
+const LEGEND_BOTTOM_MARGIN = 50;
+
+/**
+ * Names a reference curve for the legend: "Best match F6V", or "Catalog F8V (F7V)" when the star's catalog
+ * type differs from the reference drawn for it.
+ * @param curve The reference spectrum.
+ * @param catalogType The star's catalog spectral type, or an empty string when it has none.
+ * @returns The legend label.
+ */
+export function referenceLegendName(curve: StarReferenceSpectrumTransfer, catalogType: string): string {
+    if (curve.role === 'best_match') return `Best match ${curve.type}`;
+    const shown = catalogType.trim();
+    return shown && shown !== curve.type ? `Catalog ${curve.type} (${shown})` : `Catalog ${curve.type}`;
+}
 
 export const SpectrumViewer: React.FC<Props> = ({
     astronomyData,
     loading,
     error,
     active = false,
-    showFeatures: controlledShowFeatures,
-    onToggleFeatures,
 }) => {
-    const containerRef = useRef<HTMLDivElement | null>(null);
-    const [selections, setSelections] = useState<Selection[]>([]);
-
-    // Clear selections when data changes significantly (signature check)
-    const generateSpectrumSignature = (sd: any | null): string => {
-        if (!sd || !Array.isArray(sd.wavelength)) return 'null';
-        const wl = sd.wavelength;
-        const first = wl.length ? wl[0] : NaN;
-        const last = wl.length ? wl[wl.length - 1] : NaN;
-        return `${wl.length}-${first.toFixed(2)}-${last.toFixed(2)}`;
-    };
-
-    const prevSigRef = useRef<string>('null');
-    useEffect(() => {
-        const sig = generateSpectrumSignature(astronomyData);
-        if (sig !== prevSigRef.current) {
-            prevSigRef.current = sig;
-            setSelections([]);
-        }
-    }, [astronomyData]);
-
-    const handleChartClick = useCallback((e: any) => {
-        if (!e || !e.points || !e.points.length) return;
-        const point = e.points[0];
-        const evt = e.event;
-        const container = containerRef.current;
-        const pos = computeTooltipPosition(container, evt?.clientX, evt?.clientY);
-
-        const wl = astronomyData?.wavelength || [];
-        const idx = findNearestIndex(wl, point.x);
-
-        const id = `${Date.now().toString(36)}-${Math.round(Math.random() * 1e9).toString(36)}`;
-
-        const newSel = { id, x: point.x, y: point.y, left: pos.left, top: pos.top, idx };
-        setSelections((s) => [...s, newSel]);
-    }, [astronomyData, selections]);
-
-    const removeSelectionMarker = (id: string) => {
-        setSelections((s) => s.filter((x) => x.id !== id));
-    };
-
-    const [internalShowFeatures, setInternalShowFeatures] = useState<boolean>(true);
-    const showFeatures = controlledShowFeatures !== undefined ? controlledShowFeatures : internalShowFeatures;
-    const handleToggleFeatures = onToggleFeatures || (() => setInternalShowFeatures((v) => !v));
 
     // Every named line (Balmer series, Ca II H&K, emission lines, etc.) the
     // backend tested for. Those it judged detected or possible are drawn in
@@ -125,10 +99,23 @@ export const SpectrumViewer: React.FC<Props> = ({
         () => unmeasuredFeaturesWithPlace(testedSpectralFeatures),
         [testedSpectralFeatures]
     );
-    // Blue and red lines share one drawing path below; they differ only in color and wording.
-    const markedSpectralFeatures = useMemo(
-        () => [...probableSpectralFeatures, ...unmeasuredSpectralFeatures],
-        [probableSpectralFeatures, unmeasuredSpectralFeatures]
+    // Blue and red lines share one drawing path below; they differ only in color and wording. A line
+    // outside the observed samples (first to last finite brightness) is left out, since it would only
+    // stretch the x-axis into empty space.
+    const markedSpectralFeatures = useMemo(() => {
+        const observed = observedWavelengths(astronomyData);
+        const first = observed.length > 0 ? Math.min(...observed) : -Infinity;
+        const last = observed.length > 0 ? Math.max(...observed) : Infinity;
+        return [...probableSpectralFeatures, ...unmeasuredSpectralFeatures].filter((feature) => {
+            if (observed.length === 0) return true;
+            const wavelength = featureWavelength(feature);
+            return wavelength >= first && wavelength <= last;
+        });
+    }, [probableSpectralFeatures, unmeasuredSpectralFeatures, astronomyData]);
+
+    const referenceSpectra = useMemo<StarReferenceSpectrumTransfer[]>(
+        () => astronomyData?.spectroscopy?.referenceSpectra ?? [],
+        [astronomyData]
     );
 
     const plotData: PlotlyTrace[] = useMemo(() => {
@@ -136,7 +123,6 @@ export const SpectrumViewer: React.FC<Props> = ({
         const traces: PlotlyTrace[] = [];
 
         const accent = readThemeToken('--plot-accent', '#2196f3');
-        const selectionColor = readThemeToken('--plot-selection', '#ff4444');
 
         // Add the main extraction's trace.
         if (Array.isArray(astronomyData.wavelength) && astronomyData.wavelength.length > 0) {
@@ -145,48 +131,71 @@ export const SpectrumViewer: React.FC<Props> = ({
                 y: astronomyData.spectrumFlux,
                 mode: 'lines',
                 line: { color: accent, width: 3 },
-                hoverinfo: 'x+y',
+                hoverinfo: 'none',
                 name: 'Main Spectrum'
             });
         }
 
-        // Add selection markers
-        selections.forEach(sel => {
+        // Thin dashed reference spectra on the same scale as the star's own, each in its own color.
+        const catalogType = String(astronomyData.spectralType ?? '');
+        for (const curve of referenceSpectra) {
             traces.push({
-                x: [sel.x],
-                y: [sel.y],
-                mode: 'markers',
-                marker: { color: selectionColor, size: 14, symbol: 'circle' },
+                x: curve.wavelengthsAngstrom ?? [],
+                y: curve.flux ?? [],
+                mode: 'lines',
+                line: {
+                    color: readThemeToken(
+                        curve.role === 'best_match' ? '--plot-reference-best-match' : '--plot-reference-catalog',
+                        curve.role === 'best_match' ? '#e95420' : '#26a269'
+                    ),
+                    width: 1,
+                    dash: 'dash',
+                },
                 hoverinfo: 'none',
-                showlegend: false,
-                name: getSelectionTraceName(sel.id)
+                showlegend: true,
+                name: referenceLegendName(curve, catalogType),
             });
-        });
+        }
 
         return traces;
-    }, [astronomyData, selections]);
+    }, [astronomyData, referenceSpectra]);
 
     const layout = useMemo(() => {
         const base = buildLayout({
             xTitle: 'Wavelength (Å)',
             yTitle: 'Intensity'
         });
+        // No hover readout anywhere on the chart.
+        base.hovermode = false;
 
-        const selectionColor = readThemeToken('--plot-selection', '#ff4444');
-        const selectionShapes = selections.map(sel => ({
-            type: 'line',
-            x0: sel.x,
-            y0: 0,
-            x1: sel.x,
-            y1: 1,
-            xref: 'x',
-            yref: 'paper',
-            line: {
-                color: selectionColor,
-                width: 1,
-                dash: 'dash'
+        // The x-axis spans the plotted data (the spectrum and the reference curves) with a small margin,
+        // not a fixed range.
+        const plottedWavelengths = [
+            ...observedWavelengths(astronomyData),
+            ...referenceSpectra.flatMap((curve) => curve.wavelengthsAngstrom ?? []),
+        ].filter((value: number) => Number.isFinite(value));
+        if (plottedWavelengths.length > 1) {
+            let lowest = Infinity;
+            let highest = -Infinity;
+            for (const value of plottedWavelengths) {
+                if (value < lowest) lowest = value;
+                if (value > highest) highest = value;
             }
-        }));
+            const margin = (highest - lowest) * X_AXIS_MARGIN_FRACTION;
+            base.xaxis = { ...base.xaxis, range: [lowest - margin, highest + margin], autorange: false };
+        }
+        if (referenceSpectra.length > 0) {
+            base.showlegend = true;
+            base.legend = {
+                orientation: 'h',
+                x: 0.5,
+                xanchor: 'center',
+                y: -0.2,
+                yanchor: 'top',
+                font: { size: FEATURE_LABEL_FONT_SIZE },
+            };
+            base.margin = { ...base.margin, b: LEGEND_BOTTOM_MARGIN + FEATURE_LABEL_ROW_HEIGHT };
+        }
 
         const detectedColor = readThemeToken('--slate-blue-light', '#4b8ec8');
         const unmeasuredColor = readThemeToken('--plot-red', '#ff5252');
@@ -198,7 +207,7 @@ export const SpectrumViewer: React.FC<Props> = ({
         // sits where the dip was actually found, which can differ a little
         // from the feature's rest wavelength.
         const featureX = featureWavelength;
-        const featureShapes = showFeatures ? markedSpectralFeatures.map((f) => ({
+        const featureShapes = markedSpectralFeatures.map((f) => ({
             type: 'line',
             x0: featureX(f),
             y0: 0,
@@ -212,14 +221,14 @@ export const SpectrumViewer: React.FC<Props> = ({
                 width: 1,
                 dash: f.verdict === 'detected' ? 'solid' : 'dot'
             }
-        })) : [];
+        }));
 
-        base.shapes = [...selectionShapes, ...featureShapes];
+        base.shapes = featureShapes;
 
         // Horizontal labels above the plot. Neighbors that would overlap go on higher rows, joined to
         // their line by a thin leader so it stays clear which line each name belongs to.
         const labelTexts = markedSpectralFeatures.map((f) => {
-            const name = shortFeatureName(String(f.name));
+            const name = plainFeatureName(String(f.name));
             return { plain: name, shown: f.verdict === 'detected' ? `<b>${name}</b>` : name };
         });
         const wavelengths = (astronomyData?.wavelength ?? []).filter((value: number) => Number.isFinite(value));
@@ -231,7 +240,7 @@ export const SpectrumViewer: React.FC<Props> = ({
             FEATURE_LABEL_CHARACTER_WIDTH,
             FEATURE_LABEL_GAP
         );
-        const rowsUsed = showFeatures && labelRows.length > 0 ? Math.max(...labelRows) + 1 : 0;
+        const rowsUsed = labelRows.length > 0 ? Math.max(...labelRows) + 1 : 0;
         if (rowsUsed > 0) {
             base.margin = {
                 ...base.margin,
@@ -239,18 +248,7 @@ export const SpectrumViewer: React.FC<Props> = ({
             };
         }
 
-        base.annotations = showFeatures ? markedSpectralFeatures.map((f, index) => {
-            const verdictText = {
-                detected: 'Detected',
-                possible: 'Possible',
-                not_measurable: 'Not measurable',
-            }[f.verdict as 'detected' | 'possible' | 'not_measurable'];
-            const details = [
-                verdictText,
-                f.depth != null && f.verdict !== 'not_measurable' ? `depth ${(f.depth * 100).toFixed(0)}%` : '',
-                f.pValue != null ? `chance of noise doing this: ${formatFalseAlarmProbability(f.pValue)}` : '',
-                f.blendedWith ? `shared dip with ${f.blendedWith}: cannot tell which line made it` : '',
-            ].filter((part) => part !== '').join(', ');
+        base.annotations = markedSpectralFeatures.map((f, index) => {
             return {
                 x: featureX(f),
                 y: 1,
@@ -266,72 +264,26 @@ export const SpectrumViewer: React.FC<Props> = ({
                 ax: 0,
                 ay: -(FEATURE_LABEL_FIRST_ROW_OFFSET + labelRows[index] * FEATURE_LABEL_ROW_HEIGHT),
                 text: labelTexts[index].shown,
-                hovertext: details,
-                captureevents: true,
                 font: { color: featureColor(f), size: FEATURE_LABEL_FONT_SIZE },
             };
-        }) : [];
+        });
 
         return base;
-    }, [selections, markedSpectralFeatures, showFeatures, astronomyData]);
+    }, [markedSpectralFeatures, astronomyData, referenceSpectra]);
 
     if (loading) return <Skeleton variant="chart" label="Loading the spectrum" />;
     if (error) return <div className="astronomy-viewer-error">{error}</div>;
 
     const hasData = astronomyData && astronomyData.wavelength?.length > 0 && astronomyData.spectrumFlux?.length > 0;
 
-    // Say so when part of the requested spectrum is not shown (the trail ran
-    // off the picture or past the camera's range, or the camera's response is
-    // not known there), so a spectrum that stops early is not mistaken for a
-    // star that goes dark. The range is taken from the points the plot draws:
-    // a wavelength whose brightness is missing is not shown.
-    const requestedRange = astronomyData?.spectroscopy?.requestedWavelengthRangeAngstrom;
-    const plottedWavelengths = (astronomyData?.wavelength ?? []).filter(
-        (value: number, index: number) =>
-            Number.isFinite(value) && Number.isFinite(astronomyData?.spectrumFlux?.[index])
-    );
-    let coverageNote = '';
-    if (requestedRange && requestedRange.length === 2 && plottedWavelengths.length > 0) {
-        const shownLow = Math.min(...plottedWavelengths);
-        const shownHigh = Math.max(...plottedWavelengths);
-        if (shownHigh < requestedRange[1] - 50 || shownLow > requestedRange[0] + 50) {
-            coverageNote =
-                `Shown ${Math.round(shownLow).toLocaleString()}-${Math.round(shownHigh).toLocaleString()} Å of the ` +
-                `${Math.round(requestedRange[0]).toLocaleString()}-${Math.round(requestedRange[1]).toLocaleString()} Å requested; ` +
-                `the rest ran off the image, past the camera's range, or where the camera's response is not known.`;
-        }
-    }
-
-    const hasFeatures = testedSpectralFeatures.length > 0;
-    const hasInternalFeaturesButton = hasFeatures && !onToggleFeatures;
-    const showToolbar = hasInternalFeaturesButton;
-
     return (
-        <div className="astronomy-viewer-root astronomy-viewer-root--full-height" ref={containerRef}>
-            {showToolbar && (
-                <div className="astronomy-viewer__toolbar">
-                    {hasInternalFeaturesButton && (
-                        <Button
-                            variant="secondary"
-                            size="small"
-                            active={!showFeatures}
-                            aria-pressed={!showFeatures}
-                            onClick={handleToggleFeatures}
-                        >
-                            Hide Feature Lines
-                        </Button>
-                    )}
-                </div>
-            )}
+        <div className="astronomy-viewer-root astronomy-viewer-root--full-height">
             <BasePlot
                 data={plotData}
                 className="astronomy-viewer__plot astronomy-plot astronomy-plot-container"
                 layout={layout}
                 config={{ responsive: true, displayModeBar: false }}
-                onClick={handleChartClick}
             />
-
-            {coverageNote && <div className="astronomy-viewer__coverage-note">{coverageNote}</div>}
 
             {!hasData && (
                 <div className="astronomy-viewer-empty-overlay">
@@ -339,31 +291,6 @@ export const SpectrumViewer: React.FC<Props> = ({
                 </div>
             )}
 
-            {/* Tooltips */}
-            {selections.map((sel) => (
-                <div
-                    key={sel.id}
-                    className="astronomy-selection-tooltip"
-                    style={{
-                        position: 'absolute',
-                        left: Math.max(4, sel.left),
-                        top: Math.max(4, sel.top),
-                    }}
-                >
-                    <Button
-                        variant="ghost"
-                        size="square"
-                        className="astronomy-tooltip-close"
-                        onClick={() => removeSelectionMarker(sel.id)}
-                        aria-label="Close"
-                    >
-                        ×
-                    </Button>
-                    <div className="astronomy-selection-line">
-                        λ: {sel.x.toFixed(0)} Å
-                    </div>
-                </div>
-            ))}
         </div>
     );
 };

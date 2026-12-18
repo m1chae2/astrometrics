@@ -6,6 +6,7 @@ uncertainty, and keeps the catalog and Gaia XP comparisons. The line table
 holds one row for each line the spectrum reaches.
 """
 
+import numpy as np
 import pytest
 
 from astrometricslib.models.quality.measurement import MeasurementStatus
@@ -19,10 +20,18 @@ from astrometricslib.pipelines.spectroscopy.post_processing.spectrum_record impo
     SpectrumRunRecord,
     build_classification,
     build_features_table,
+    build_reference_spectra,
     build_spectrum_quality,
     extra_trail_arrays,
 )
 from astrometricslib.pipelines.spectroscopy.processing.emission_redshift import EmissionRedshift
+from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import (
+    _get_blurred_templates,
+    classify_spectral_type,
+    unclassified_result,
+)
+
+_RESOLUTION_ANGSTROM = 30.0
 
 
 def _checkpoints() -> list[StageQualityCheckpoint]:
@@ -204,6 +213,50 @@ def test_the_features_table_leaves_out_a_line_the_spectrum_does_not_reach() -> N
     assert list(table["name"]) == ["H-alpha"]
 
 
+_H_ALPHA_DIP = {
+    "feature": "Hydrogen Balmer series (H-alpha)",
+    "verdict": "detected",
+    "kind": "emission",
+    "wavelength_angstrom": 6563.0,
+}
+_H_ALPHA_GROUP = {
+    "line": "H-alpha + [N II]",
+    "verdict": "detected",
+    "rest_wavelengths_angstrom": [6548.0, 6563.0, 6584.0],
+    "amplitude": 3.0,
+}
+_NEBULA_O_III = {
+    "line": "[O III] 4959+5007",
+    "verdict": "nebula_light",
+    "rest_wavelengths_angstrom": [4959.0, 5007.0],
+    "amplitude": 5.0,
+}
+
+
+def test_a_star_stores_a_line_once_and_keeps_other_emission_rows() -> None:
+    """A star drops the repeated H-alpha row and keeps nebula light."""
+    table = build_features_table([_H_ALPHA_DIP], [_H_ALPHA_GROUP, _NEBULA_O_III], None, is_glowing_gas=False)
+
+    assert list(table["name"]) == ["Hydrogen Balmer series (H-alpha)", "[O III] 4959+5007"]
+    assert list(table["_flags"]) == ["", "nebula_light"]
+
+
+def test_a_star_keeps_an_emission_row_when_the_line_has_no_row_of_its_own() -> None:
+    """With no stored H-alpha row, the detector row stays."""
+    not_covered = {**_H_ALPHA_DIP, "verdict": "not_covered"}
+
+    table = build_features_table([not_covered], [_H_ALPHA_GROUP], None, is_glowing_gas=False)
+
+    assert list(table["name"]) == ["H-alpha + [N II]"]
+
+
+def test_glowing_gas_keeps_every_emission_row() -> None:
+    """Glowing gas keeps the detector's H-alpha row next to the named line."""
+    table = build_features_table([_H_ALPHA_DIP], [_H_ALPHA_GROUP], None, is_glowing_gas=True)
+
+    assert list(table["name"]) == ["Hydrogen Balmer series (H-alpha)", "H-alpha + [N II]"]
+
+
 def test_the_run_record_computes_the_rms_gaps_from_its_candidates() -> None:
     """The gaps come from the candidates, as the star's own fields did."""
     record = SpectrumRunRecord(
@@ -282,3 +335,59 @@ def test_the_extraction_errors_are_kept_as_a_private_array() -> None:
 
     assert list(arrays) == ["RAW_FLUX", "RAW_FLUX_ERR"]
     assert arrays["RAW_FLUX_ERR"].tolist() == [0.1, 0.2, 0.3]
+
+
+def _classified_f6_spectrum() -> tuple[np.ndarray, np.ndarray, dict[str, object]]:
+    """Make an F6V-like spectrum, 5 times the reference, and classify it.
+
+    Returns
+    -------
+    wavelength, flux, classification : `tuple`
+        The observed grid, the brightness and the classifier's result.
+    """
+    wavelength, flux = _get_blurred_templates(_RESOLUTION_ANGSTROM)["F6V"]
+    usable = (wavelength >= 4200.0) & (wavelength <= 8000.0)
+    wavelength, flux = wavelength[usable], 5.0 * flux[usable]
+    classification = classify_spectral_type(
+        wavelength, flux, resolution_element_angstrom=_RESOLUTION_ANGSTROM
+    )
+    return wavelength, flux, classification
+
+
+def test_the_best_match_curve_sits_on_the_plotted_flux() -> None:
+    """The best match is stored on the observed wavelengths and flux scale."""
+    wavelength, flux, classification = _classified_f6_spectrum()
+
+    curves = build_reference_spectra(classification, wavelength, flux, _RESOLUTION_ANGSTROM, None)
+
+    assert [curve.role for curve in curves] == ["best_match"]
+    assert curves[0].reference_type == "F6V"
+    stored = np.array(curves[0].wavelengths_angstrom)
+    assert stored.min() >= 4200.0
+    assert stored.max() <= 7600.0
+    assert np.allclose(curves[0].flux, np.interp(stored, wavelength, flux), rtol=1e-2)
+
+
+def test_the_catalog_curve_is_added_only_when_the_star_has_a_catalog_type() -> None:
+    """A catalog type adds the nearest dwarf curve, even for a giant."""
+    wavelength, flux, classification = _classified_f6_spectrum()
+
+    dwarf = build_reference_spectra(classification, wavelength, flux, _RESOLUTION_ANGSTROM, "F8V")
+    giant = build_reference_spectra(classification, wavelength, flux, _RESOLUTION_ANGSTROM, "K2III")
+    junk = build_reference_spectra(classification, wavelength, flux, _RESOLUTION_ANGSTROM, "not a type")
+
+    assert [(curve.role, curve.reference_type) for curve in dwarf] == [
+        ("best_match", "F6V"),
+        ("catalog", "F8V"),
+    ]
+    assert (giant[1].role, giant[1].reference_type) == ("catalog", "K2V")
+    assert [curve.role for curve in junk] == ["best_match"]
+
+
+def test_a_spectrum_with_no_type_or_no_response_gets_no_curves() -> None:
+    """An Unknown result (unclassified or glowing gas) has no references."""
+    wavelength, flux, classification = _classified_f6_spectrum()
+    unknown = unclassified_result("glowing gas: the spectrum is made of emission lines")
+
+    assert build_reference_spectra(unknown, wavelength, flux, _RESOLUTION_ANGSTROM, "F8V") == []
+    assert build_reference_spectra(classification, wavelength, None, _RESOLUTION_ANGSTROM, "F8V") == []

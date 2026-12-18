@@ -51,7 +51,7 @@ vi.mock('../hooks/useOverlayToggles', () => ({
   useOverlayToggles: () => ({
     showStars: true, setShowStars: vi.fn(), showFOVOutline: true, setShowFOVOutline: vi.fn(),
     showEnvironment: true, setShowEnvironment: vi.fn(), showGrid: true, setShowGrid: vi.fn(),
-    showCatalog: true, setShowCatalog: vi.fn(), showConstellations: true, setShowConstellations: vi.fn(),
+    showMyStars: true, setShowMyStars: vi.fn(), showConstellations: true, setShowConstellations: vi.fn(),
     showTelescope: true, setShowTelescope: vi.fn(),
   }),
 }));
@@ -263,7 +263,7 @@ describe('star drawing rule', () => {
     const faintColored = { ra: 10, dec: 10, type: 'star', magnitude: 14, hasCatalogMagnitude: true, colorClass: 'K' };
     expect(isDisplayableStar(faintColored, false, false, 6, 90)).toBe(false);
     expect(isDisplayableStar({ ...faintColored, alwaysShow: true }, false, false, 6, 90)).toBe(true);
-    // The Deep Catalog switch does not hide a listed star that the zoom allows.
+    // The My Stars switch does not hide a listed star that the zoom allows.
     expect(isDisplayableStar({ ...faintColored, magnitude: 5 }, false, false, 6, 90)).toBe(true);
     expect(computeSourceBrightness(faintColored, 90)).toBeGreaterThanOrEqual(CLASS_STAR_MIN_BRIGHTNESS);
     expect(starMarkerRadius(faintColored)).toBeGreaterThan(STAR_MARKER_RADIUS_PX);

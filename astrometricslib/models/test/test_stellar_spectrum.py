@@ -13,6 +13,7 @@ import pytest
 from specutils import Spectrum
 
 from astrometricslib.models.stellar_spectrum import (
+    ReferenceSpectrum,
     SpectrumClassification,
     StellarSpectrum,
     _emission_row,
@@ -138,3 +139,31 @@ def test_an_emission_depth_uses_the_continuum_the_line_fit_found() -> None:
     assert row["depth"] == pytest.approx(0.5)
     assert row["depth_lower"] == pytest.approx(0.5 - 0.1 / 0.6)
     assert _emission_row({**entry, "continuum": -0.1}, spectrum)["depth"] is None  # type: ignore[index]
+
+
+def test_reference_spectra_default_to_none_and_survive_the_stored_json() -> None:
+    """The reference curves are empty by default and round-trip as stored."""
+    from astrometricslib._internal.drivers.library_tables import _spectrum_result_json
+
+    curve = ReferenceSpectrum(
+        role="best_match", reference_type="F6V", wavelengths_angstrom=[4200.0, 4600.0], flux=[1.0, 1.2]
+    )
+    plain = build_stellar_spectrum(
+        _WAVELENGTHS, _FLUX, None, target_id="t", configuration_id="c", filter="", job_id="j"
+    )
+    record = build_stellar_spectrum(
+        _WAVELENGTHS,
+        _FLUX,
+        None,
+        target_id="t",
+        configuration_id="c",
+        filter="",
+        job_id="j",
+        reference_spectra=[curve],
+    )
+
+    assert plain.reference_spectra == []
+    stored = json.loads(_spectrum_result_json(record))
+    stored.pop("data_meta")
+    restored = StellarSpectrum.model_validate({**stored, "data": record.data})
+    assert restored.reference_spectra == [curve]

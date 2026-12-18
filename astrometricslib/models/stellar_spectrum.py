@@ -174,6 +174,36 @@ class SpectrumClassification(BaseModel):
     reason: str | None = None
 
 
+class ReferenceSpectrum(BaseModel):
+    """A reference spectrum drawn on this star's spectrum, for comparison.
+
+    The reference was blurred to this spectrum's resolution and scaled to its
+    brightness the way the classifier compares them, so it lies on the same
+    scale as ``StellarSpectrum.data.flux``. It is kept only at the observed
+    wavelengths inside the range the classifier compares.
+
+    Attributes
+    ----------
+    role : `str`
+        ``"best_match"`` for the reference the classifier picked, or
+        ``"catalog"`` for the reference nearest the star's catalog type.
+    reference_type : `str`
+        The reference's label, such as ``"F6V"``.
+    wavelengths_angstrom : `list` [`float`]
+        The air wavelengths, in Angstroms.
+    flux : `list` [`float`]
+        The scaled reference brightness at each wavelength, in the same
+        units as ``StellarSpectrum.data.flux``.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    role: Literal["best_match", "catalog"]
+    reference_type: str
+    wavelengths_angstrom: list[float]
+    flux: list[float]
+
+
 class InstrumentResponseRecord(BaseModel):
     """Which instrument response was divided out of a spectrum.
 
@@ -358,6 +388,12 @@ class StellarSpectrum(AstropyRecord):
         How the light was read off the image.
     quality : `StellarSpectrumQuality`
         How far to trust the spectrum.
+    reference_spectra : `list` [`ReferenceSpectrum`]
+        Up to two reference spectra to draw over the spectrum: the one the
+        classifier picked (``role == "best_match"``) and the one nearest the
+        star's catalog type (``"catalog"``). Empty when the star was not
+        classified, and for glowing gas. Stored with the record's other
+        fields (not in the spectrum's FITS file).
     """
 
     table_columns: ClassVar[dict[str, tuple[tuple[str, str, str], ...]]] = {
@@ -392,6 +428,7 @@ class StellarSpectrum(AstropyRecord):
     calibration: SpectrumCalibration = Field(default_factory=SpectrumCalibration)
     extraction: SpectrumExtraction = Field(default_factory=SpectrumExtraction)
     quality: StellarSpectrumQuality = Field(default_factory=StellarSpectrumQuality)
+    reference_spectra: list[ReferenceSpectrum] = Field(default_factory=list)
 
 
 EXTRA_ARRAYS_KEY = "extra_arrays"
@@ -473,6 +510,7 @@ def build_stellar_spectrum(
     calibration: SpectrumCalibration | None = None,
     extraction: SpectrumExtraction | None = None,
     quality: StellarSpectrumQuality | None = None,
+    reference_spectra: list[ReferenceSpectrum] | None = None,
     is_response_corrected: bool = True,
     extra_arrays: Mapping[str, np.ndarray] | None = None,
 ) -> StellarSpectrum:
@@ -500,6 +538,8 @@ def build_stellar_spectrum(
     features : `astropy.table.QTable`, optional
         The line table (see `StellarSpectrum.table_columns`); an empty table
         when omitted.
+    reference_spectra : `list` [`ReferenceSpectrum`], optional
+        The reference curves to draw over the spectrum; none when omitted.
     is_response_corrected : `bool`, optional
         Whether the brightness was divided by the instrument response. Kept
         in ``data.meta``.
@@ -541,6 +581,7 @@ def build_stellar_spectrum(
         ("calibration", calibration),
         ("extraction", extraction),
         ("quality", quality),
+        ("reference_spectra", reference_spectra),
     ):
         if value is not None:
             fields[name] = value

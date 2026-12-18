@@ -242,7 +242,9 @@ def test_a_star_source_uses_the_planetarium_keys(tmp_path: Path, monkeypatch: py
         "dec": 36.72,
         "name": "2MASS J1",
         "commonName": "2MASS J1",
-        "spectralType": "K2",
+        # The summary holds our own measured class only, and this star has
+        # no spectrum, so the catalog's K2 is not drawn.
+        "spectralType": "",
         "objectType": None,
         "magnitude": 9.5,
         "hasSpectra": False,

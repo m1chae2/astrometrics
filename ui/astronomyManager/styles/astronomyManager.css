@@ -63,21 +63,6 @@
     overflow-y: auto;
 }
 
-/* The timeline is only a slider and a line of text, so it takes just the
-   height it needs and Stellar Analysis gets the rest. */
-.astronomy-display__right-column > .panel.astronomy-display__panel--compact {
-    flex: 0 0 auto;
-}
-
-/* Timeline Column */
-.astronomy-display__timeline {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    width: 100%;
-    font-size: var(--control-font-size);
-}
-
 /* Star Summary Card */
 .star-summary-card {
     background: var(--surface-secondary, color-mix(in srgb, var(--white) 4%, transparent));
@@ -142,12 +127,6 @@
     color: var(--text-muted, var(--cmd-fg-dimmer));
     font-style: italic;
     font-size: var(--control-font-size);
-}
-
-.stellar-analysis-details__empty-note {
-    padding: 4px 0;
-    color: var(--text-muted, var(--cmd-fg-dimmer));
-    font-style: italic;
 }
 
 .stellar-analysis-details__note {
@@ -222,94 +201,4 @@
     align-items: center;
     gap: 8px;
     padding: 2px 4px;
-}
-
-/* The tables of Measurement details: line tables, catalog comparison and variability by setup.
-   They fit the panel's width with no sideways scrolling. Cells wrap between words, so a heading
-   never splits mid-word; a line name stays on one line ("Na D" never splits). */
-.stellar-analysis-details__table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: var(--section-label-size);
-}
-
-.stellar-analysis-details__table td,
-.stellar-analysis-details__table th {
-    white-space: normal;
-    overflow-wrap: break-word;
-    vertical-align: top;
-}
-
-.stellar-analysis-details__table .feature-name-cell {
-    white-space: nowrap;
-}
-
-.stellar-analysis-details__table th {
-    text-align: left;
-    font-weight: 500;
-    color: var(--text-muted, var(--text-muted));
-    padding: 2px 3px;
-    border-bottom: 1px solid var(--border-color, color-mix(in srgb, var(--white) 10%, transparent));
-}
-
-.stellar-analysis-details__table td {
-    padding: 2px 3px;
-    color: var(--text-secondary, var(--text-dimmer));
-}
-
-.feature-row--detected td {
-    color: var(--text-primary, var(--white));
-    font-weight: 600;
-}
-
-.feature-row--possible td {
-    color: var(--text-primary, var(--white));
-}
-
-.feature-row--inconclusive td {
-    color: var(--ubuntu-orange, var(--ubuntu-orange));
-}
-
-.feature-row--not_covered td {
-    opacity: 0.5;
-}
-
-/* Measurement details: one closed section that holds every number behind the summary rows. */
-.stellar-analysis-details__measurements {
-    background: color-mix(in srgb, var(--white) 3%, transparent);
-    border: 1px solid color-mix(in srgb, var(--white) 5%, transparent);
-    border-radius: var(--radius-lg);
-    padding: 8px 12px;
-}
-
-.stellar-analysis-details__measurements summary {
-    cursor: pointer;
-    font-weight: 600;
-    color: var(--slate-blue-light);
-}
-
-.stellar-analysis-details__measurements summary:focus-visible {
-    outline: var(--focus-outline);
-    outline-offset: 2px;
-}
-
-.stellar-analysis-details__measurements-body {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    margin-top: 8px;
-}
-
-.stellar-analysis-details__group {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-}
-
-.stellar-analysis-details__subtitle {
-    font-weight: 500;
-    font-size: var(--compact-font-size);
-    color: var(--text-secondary, var(--text-dimmer));
-    border-bottom: 1px solid color-mix(in srgb, var(--white) 7%, transparent);
-    padding-bottom: 2px;
 }

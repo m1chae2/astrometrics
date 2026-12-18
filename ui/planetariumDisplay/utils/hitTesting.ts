@@ -14,6 +14,7 @@ import { shouldOccludeBelowHorizon, targetExtentDegrees } from '../layers/overla
 import { isDisplayableStar, computeLimitingMagnitude } from '../layers/StarOverlay';
 import { TARGET_MARKER_MIN_PX } from '../layers/targetMarkers';
 import { ALIGNMENT_HIT_RADIUS_PX, STAR_HIT_RADIUS_PX, TARGET_HIT_MARGIN_PX } from '../layers/constants';
+import { dropCatalogStarsOnLibraryStars } from './starDedupe';
 
 /**
  * Parameters required to perform a spatial hit-test against the visible source list.
@@ -28,7 +29,7 @@ export interface HitTestParams {
   targets: PlanetariumTarget[];
   /** Overlay visibility toggles (used to filter which sources are active). */
   showStars: boolean;
-  showCatalog: boolean;
+  showMyStars: boolean;
   /** Whether the ground/horizon overlay is showing; below-horizon sources are hidden beneath it. */
   showEnvironment: boolean;
   /** Viewport dimensions in pixels. */
@@ -66,7 +67,7 @@ export function findNearestSource(params: HitTestParams): PlanetariumSource | nu
   const {
     clickX, clickY,
     sources, targets,
-    showStars, showCatalog, showEnvironment,
+    showStars, showMyStars, showEnvironment,
     showAlignment = true, alignmentTargets = [],
     canvasWidth, canvasHeight, fov, centerAlt, centerAz, lst, observerLat,
   } = params;
@@ -111,14 +112,15 @@ export function findNearestSource(params: HitTestParams): PlanetariumSource | nu
   // Merge and filter to currently visible sources, routing by catalogSource.
   // Stars route through the shared isDisplayableStar rule (same as StarOverlay/
   // StarFieldRenderer); targets have no catalogSource routing and are gated
-  // purely by showCatalog (matches TargetOverlay).
+  // purely by showMyStars (matches TargetOverlay).
   const limitingMagnitude = computeLimitingMagnitude(fov);
   const combined = [...sources, ...(targets as unknown as PlanetariumSource[])];
-  const activeSources = combined.filter(source => {
+  // A catalog star under a drawn library star is not drawn, so it cannot be clicked either.
+  const activeSources = dropCatalogStarsOnLibraryStars(combined.filter(source => {
     if (source.ra === 0 && source.dec === 0) return false;
-    if (source.type === 'star') return isDisplayableStar(source, showStars, showCatalog, limitingMagnitude, fov);
-    return showCatalog;
-  });
+    if (source.type === 'star') return isDisplayableStar(source, showStars, showMyStars, limitingMagnitude, fov);
+    return showMyStars;
+  }));
 
   let nearestStar: PlanetariumSource | null = null;
   let minStarDist = STAR_HIT_RADIUS_PX;

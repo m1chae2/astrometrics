@@ -24,12 +24,16 @@ import {
   isDisplayableStar,
   computeLimitingMagnitude,
   computeSourceBrightness,
+  computeMagnitudeScale,
+  isMyStarRing,
+  MY_STAR_RING_WIDTH_PX,
   starMarkerRadius,
   limitStarDensity,
+  dropShadowedCatalogStars,
   type DrawableStar,
 } from '../layers/StarOverlay';
 import { projectObject, viewportDipsBelowHorizon } from '../layers/overlayShared';
-import { starColorRgb } from '../utils/starColor';
+import { myStarRgb, starColorRgb } from '../utils/starColor';
 import { compileShader, linkProgram, createBuffer, resizeCanvasToDisplaySize } from '../../common/webgl/glUtils';
 import { perfEnd, perfStart } from '../utils/perfMarks';
 
@@ -38,10 +42,12 @@ layout(location = 0) in vec2 aScreenPosition;
 layout(location = 1) in float aRadiusPx;
 layout(location = 2) in float aBrightness;
 layout(location = 3) in vec3 aColor;
+layout(location = 4) in float aRing;
 uniform vec2 uCanvasSize;
 out float vRadiusPx;
 out float vBrightness;
 out vec3 vColor;
+out float vRing;
 
 void main() {
   vec2 normalized = aScreenPosition / uCanvasSize;
@@ -52,6 +58,7 @@ void main() {
   vRadiusPx = aRadiusPx;
   vBrightness = aBrightness;
   vColor = aColor;
+  vRing = aRing;
 }
 `;
 
@@ -60,6 +67,8 @@ precision mediump float;
 in float vRadiusPx;
 in float vBrightness;
 in vec3 vColor;
+in float vRing;
+uniform float uRingWidthPx;
 out vec4 fragColor;
 
 void main() {
@@ -71,6 +80,11 @@ void main() {
   // soft edge context.arc()+fill() already produces on the 2D canvas.
   float edgeSoftness = 1.0 / max(vRadiusPx, 1.0);
   float alpha = (1.0 - smoothstep(1.0 - edgeSoftness, 1.0, distanceFromCenter)) * vBrightness;
+  if (vRing > 0.5) {
+    // A ring: remove the inside, leaving a band uRingWidthPx wide at the edge of the circle.
+    float innerEdge = 1.0 - uRingWidthPx / max(vRadiusPx, 1.0);
+    alpha *= smoothstep(innerEdge - edgeSoftness, innerEdge, distanceFromCenter);
+  }
   if (alpha <= 0.0) {
     discard;
   }
@@ -80,9 +94,10 @@ void main() {
 
 /**
  * Floats uploaded per star instance: screenX, screenY, radiusPx, brightness,
- * then red, green and blue (0 to 1). Stars without a color class are white.
+ * then red, green and blue (0 to 1), then 1 for a ring (one of the user's own
+ * library stars) or 0 for a dot. Stars without a color class are white.
  */
-const FLOATS_PER_STAR = 7;
+const FLOATS_PER_STAR = 8;
 
 /**
  * WebGL2 renderer drawing the Planetarium star field as anti-aliased point sprites.
@@ -93,6 +108,7 @@ export class StarFieldRenderer {
   private readonly instanceBuffer: WebGLBuffer;
   private readonly vertexArrayObject: WebGLVertexArrayObject;
   private readonly canvasSizeUniformLocation: WebGLUniformLocation | null;
+  private readonly ringWidthUniformLocation: WebGLUniformLocation | null;
   private starInstanceData: Float32Array = new Float32Array(0);
   private starInstanceCount = 0;
 
@@ -110,6 +126,7 @@ export class StarFieldRenderer {
     this.gl = gl;
     this.program = linkProgram(gl, VERTEX_SHADER_SOURCE, FRAGMENT_SHADER_SOURCE);
     this.canvasSizeUniformLocation = gl.getUniformLocation(this.program, 'uCanvasSize');
+    this.ringWidthUniformLocation = gl.getUniformLocation(this.program, 'uRingWidthPx');
 
     this.instanceBuffer = createBuffer(gl);
 
@@ -130,6 +147,8 @@ export class StarFieldRenderer {
     gl.vertexAttribPointer(2, 1, gl.FLOAT, false, stride, 3 * Float32Array.BYTES_PER_ELEMENT);
     gl.enableVertexAttribArray(3);
     gl.vertexAttribPointer(3, 3, gl.FLOAT, false, stride, 4 * Float32Array.BYTES_PER_ELEMENT);
+    gl.enableVertexAttribArray(4);
+    gl.vertexAttribPointer(4, 1, gl.FLOAT, false, stride, 7 * Float32Array.BYTES_PER_ELEMENT);
     gl.bindVertexArray(null);
 
     gl.enable(gl.BLEND);
@@ -152,10 +171,10 @@ export class StarFieldRenderer {
     gl.clear(gl.COLOR_BUFFER_BIT);
 
     // showStars gates only the generic Hipparcos background field; the
-    // user's own cataloged stars stay independently gated by showCatalog
+    // user's own cataloged stars stay independently gated by showMyStars
     // inside isDisplayableStar, so this early-out only fires when neither
     // could possibly show anything.
-    if (!projectionContext.showStars && !projectionContext.showCatalog) return;
+    if (!projectionContext.showStars && !projectionContext.showMyStars) return;
 
     const projectStartedAt = perfStart();
     this.rebuildStarInstanceData(projectionContext);
@@ -166,6 +185,7 @@ export class StarFieldRenderer {
 
     gl.useProgram(this.program);
     gl.uniform2f(this.canvasSizeUniformLocation, canvas.width, canvas.height);
+    gl.uniform1f(this.ringWidthUniformLocation, MY_STAR_RING_WIDTH_PX);
 
     gl.bindVertexArray(this.vertexArrayObject);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceBuffer);
@@ -209,7 +229,7 @@ export class StarFieldRenderer {
         !isDisplayableStar(
           source,
           projectionContext.showStars,
-          projectionContext.showCatalog,
+          projectionContext.showMyStars,
           limitingMagnitude,
           projectionContext.fov,
           projectionContext.selectedTargetId,
@@ -222,19 +242,24 @@ export class StarFieldRenderer {
       if (shouldDiscardBelowHorizon && point.alt < 0) continue;
       onScreen.push({ source, x: point.x, y: point.y });
     }
-    const drawn = limitStarDensity(onScreen, projectionContext.width, projectionContext.height, projectionContext.selectedTargetId);
+    const drawn = limitStarDensity(dropShadowedCatalogStars(onScreen), projectionContext.width, projectionContext.height, projectionContext.selectedTargetId);
+
+    // Brightness and size are spread over the stars in this view, brightest to limiting magnitude.
+    const scale = computeMagnitudeScale(drawn, limitingMagnitude);
 
     let writeIndex = 0;
     for (const { source, x, y } of drawn) {
+      const isRing = isMyStarRing(source);
       const offset = writeIndex * FLOATS_PER_STAR;
       this.starInstanceData[offset] = x;
       this.starInstanceData[offset + 1] = y;
-      this.starInstanceData[offset + 2] = starMarkerRadius(source);
-      this.starInstanceData[offset + 3] = computeSourceBrightness(source, projectionContext.fov);
-      const [red, green, blue] = starColorRgb(source.colorClass);
+      this.starInstanceData[offset + 2] = starMarkerRadius(source, scale);
+      this.starInstanceData[offset + 3] = computeSourceBrightness(source, projectionContext.fov, scale);
+      const [red, green, blue] = isRing ? myStarRgb() : starColorRgb(source.colorClass);
       this.starInstanceData[offset + 4] = red / 255;
       this.starInstanceData[offset + 5] = green / 255;
       this.starInstanceData[offset + 6] = blue / 255;
+      this.starInstanceData[offset + 7] = isRing ? 1 : 0;
       writeIndex += 1;
     }
 

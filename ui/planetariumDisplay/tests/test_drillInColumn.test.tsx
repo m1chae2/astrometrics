@@ -45,7 +45,7 @@ vi.mock('../hooks/useOverlayToggles', () => ({
   useOverlayToggles: () => ({
     showStars: true, setShowStars: vi.fn(), showFOVOutline: true, setShowFOVOutline: vi.fn(),
     showEnvironment: true, setShowEnvironment: vi.fn(), showGrid: true, setShowGrid: vi.fn(),
-    showCatalog: true, setShowCatalog: vi.fn(), showConstellations: true, setShowConstellations: vi.fn(),
+    showMyStars: true, setShowMyStars: vi.fn(), showConstellations: true, setShowConstellations: vi.fn(),
     showTelescope: true, setShowTelescope: vi.fn(),
   }),
 }));

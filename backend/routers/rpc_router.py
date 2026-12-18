@@ -293,7 +293,6 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     # method so each reply has one type. The history reads register no job.
     "advisory:target_report": ("advisory_service", "get_target_report"),
     "advisory:tonight": ("advisory_service", "get_tonight_ranking"),
-    "advisory:result": ("advisory_service", "get_result_statements"),
     "advisory:star_shapes": ("advisory_service", "get_star_shape_review"),
     "advisory:depth_goal": ("advisory_service", "get_depth_goal"),
     "advisory:set_depth_goal": ("advisory_service", "set_depth_goal"),

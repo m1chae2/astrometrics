@@ -491,7 +491,6 @@ export interface ActionRegistry {
     // Quality advice and night history (reads)
     "advisory:target_report": { payload: { target: string }; response: import('../types/backendTypes').TargetDatasetReport };
     "advisory:tonight": { payload: { at?: string }; response: import('../types/backendTypes').TonightRanking };
-    "advisory:result": { payload: { target: string; object_id: string }; response: import('../types/backendTypes').TargetStatement[] };
     "advisory:star_shapes": { payload: { target: string; night?: string; frame_paths?: string[] }; response: import('../types/backendTypes').StarShapeReview };
     "advisory:depth_goal": { payload: { target: string }; response: import('../types/backendTypes').DepthGoalStatus };
     "advisory:set_depth_goal": { payload: { target: string; level: 'quick_look' | 'good' | 'deep' }; response: import('../types/backendTypes').DepthGoalStatus };
@@ -666,7 +665,6 @@ const IDEMPOTENT_READ_ACTIONS: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
     'quality:resolve_rows',
     'advisory:target_report',
     'advisory:tonight',
-    'advisory:result',
     'advisory:star_shapes',
     'target:get_frame_statuses',
     'advisory:depth_goal',

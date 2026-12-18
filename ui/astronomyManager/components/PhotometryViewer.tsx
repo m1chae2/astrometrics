@@ -18,7 +18,6 @@ interface Props {
     astronomyData: Spectrum | null;
     loading: boolean;
     error?: string | null;
-    selectedTimestamps?: Set<string>;
 }
 
 /**
@@ -45,7 +44,6 @@ export const PhotometryViewer: React.FC<Props> = ({
     astronomyData,
     loading,
     error,
-    selectedTimestamps,
 }) => {
     const [isPhaseFolded, setIsPhaseFolded] = useState<boolean>(false);
 
@@ -74,7 +72,6 @@ export const PhotometryViewer: React.FC<Props> = ({
         const y: number[] = [];
 
         allX.forEach((timestamp, i) => {
-            if (selectedTimestamps && !selectedTimestamps.has(timestamp)) return;
             rawX.push(timestamp);
             y.push(allValues[i]);
         });
@@ -105,7 +102,7 @@ export const PhotometryViewer: React.FC<Props> = ({
                 name: yLabel,
             },
         ];
-    }, [astronomyData, selectedTimestamps, isPhaseFolded, bestPeriodDays, lc, lightCurveSeries]);
+    }, [astronomyData, isPhaseFolded, bestPeriodDays, lc, lightCurveSeries]);
 
     const layout = useMemo(() => {
         const hasMagnitudes = lightCurveSeries.isMagnitude;
@@ -114,6 +111,8 @@ export const PhotometryViewer: React.FC<Props> = ({
             xTitle,
             yTitle: lightCurveSeries.axisTitle,
         });
+        // No hover readout anywhere on the chart.
+        base.hovermode = false;
 
         if (base.yaxis && hasMagnitudes) {
             (base.yaxis as any).autorange = 'reversed';

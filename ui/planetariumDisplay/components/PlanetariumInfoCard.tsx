@@ -13,6 +13,7 @@ import { PlanetariumSource, ObserverLocation } from '../../common/types/planetar
 import { safeParse, formatRA, formatDec, formatNumber } from '../utils/coordinateUtils';
 import { formatCatalogMagnitude } from '../layers/StarOverlay';
 import { navigateToElement } from '../../common/utils/displayCoordinator';
+import { useDisplayEnabled } from '../../common/hooks/useDisplayEnabled';
 import { useTargetPackage } from '../hooks/useTargetPackage';
 import { Skeleton } from '../../common/components/Skeleton';
 import { calculateLST } from '../utils/siderealTime';
@@ -130,6 +131,8 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
   const azimuth = source.azimuth ?? local?.azimuth;
   const hourAngle = source.hourAngle ?? local?.hourAngle;
   const { isWorking, refusal, addToPackage, dismissRefusal } = useTargetPackage(source.name, isLibraryTarget);
+  const observationEnabled = useDisplayEnabled('Observation Manager');
+  const astronomyEnabled = useDisplayEnabled('Astronomy Manager');
   const spectralClass = (source.spectralType || 'A').charAt(0).toUpperCase();
   const starGlowColor = spectralColors[spectralClass] || '#ffffff';
 
@@ -224,14 +227,16 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
 
         {/* Every action sits in one column with one gap, all the same size. */}
         <div className="planetarium-info-card__actions" data-testid="planetarium-info-card-actions">
-          <Button
-            fullWidth
-            onClick={() => void addToPackage()}
-            disabled={isWorking}
-            aria-disabled={isWorking}
-          >
-            Add to observation package
-          </Button>
+          {observationEnabled && (
+            <Button
+              fullWidth
+              onClick={() => void addToPackage()}
+              disabled={isWorking}
+              aria-disabled={isWorking}
+            >
+              Add to observation package
+            </Button>
+          )}
           {onToggleFraming && (
             <Button
               variant="secondary"
@@ -244,7 +249,7 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
               Framing
             </Button>
           )}
-          {!isTarget && (source.hasSpectra || source.hasPhotometry) && (
+          {astronomyEnabled && !isTarget && (source.hasSpectra || source.hasPhotometry) && (
             <Button
               variant="secondary"
               fullWidth

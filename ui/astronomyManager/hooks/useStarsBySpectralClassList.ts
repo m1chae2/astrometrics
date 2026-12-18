@@ -24,7 +24,6 @@ export const useStarsBySpectralClassList = (spectralClass: string | undefined) =
 
         return matching.map((star) => {
             const fullName = star.name || star.id;
-            const tooltip = fullName === star.id ? fullName : `${fullName} (${star.id})`;
             const subtitleParts = [
                 star.spectralType,
                 formatClassProbability(star.classProbability),
@@ -35,7 +34,6 @@ export const useStarsBySpectralClassList = (spectralClass: string | undefined) =
                 value: star.id,
                 label: formatStarListLabel(fullName),
                 subtitle: subtitleParts.join(' · '),
-                tooltip,
                 hasSpectra: star.hasSpectra,
                 hasPhotometry: star.hasPhotometry,
                 ra: star.ra ?? undefined,

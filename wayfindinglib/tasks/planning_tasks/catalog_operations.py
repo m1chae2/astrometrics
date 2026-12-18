@@ -33,7 +33,6 @@ from wayfindinglib.drivers.catalog.simbad_catalog_driver import (
     resolve_simbad_radec,
 )
 from wayfindinglib.models.planning.sky_source import SkySource
-from wayfindinglib.models.planning.star_values import star_position_degrees
 
 if TYPE_CHECKING:
     from wayfindinglib.tasks.planning_tasks.sky_engine import SkyEngine
@@ -242,35 +241,6 @@ def _targets_within_radius(astrometrics: Astrometrics, center: SkyCoord, radius_
     return [target for target in matched if target is not None]
 
 
-def library_star_data_ids(
-    astrometrics: Astrometrics, ra_deg: float, dec_deg: float, radius_deg: float
-) -> tuple[set[str], set[str]]:
-    """Find which library stars in a region hold a light curve or a spectrum.
-
-    Asking each star for its light curve or spectra would read them from the
-    library one star at a time. The library's own query filters answer from
-    its index instead.
-
-    Parameters
-    ----------
-    astrometrics : `Astrometrics`
-        The science library handle.
-    ra_deg, dec_deg, radius_deg : `float`
-        The region's center and radius, in degrees.
-
-    Returns
-    -------
-    photometry_ids : `set` [`str`]
-        Ids of the stars in the region that have a light curve.
-    spectra_ids : `set` [`str`]
-        Ids of the stars in the region that have a spectrum.
-    """
-    region = {"ra_deg": ra_deg, "dec_deg": dec_deg, "radius_deg": radius_deg}
-    photometry_ids = {star.id for star in astrometrics.stars.query(has_photometry=True, **region)}
-    spectra_ids = {star.id for star in astrometrics.stars.query(has_spectra=True, **region)}
-    return photometry_ids, spectra_ids
-
-
 def astrometrics_catalog(
     sky: SkyEngine,
     ra_deg: float,
@@ -291,9 +261,9 @@ def astrometrics_catalog(
     radius_deg : float
         Search radius in degrees.
     include_stars : bool
-        If False, only targets are searched. The stars branch loads every
-        star in the library in full and takes seconds on a large one, so
-        a caller that reads the stars another way (see
+        If False, only targets are searched. The stars branch reads each
+        star inside the circle in full, which is slow for a wide circle, so
+        a caller that needs only a summary of each star (see
         `resolution_operations.get_library_star_summaries`) skips it.
 
     Returns
@@ -319,54 +289,14 @@ def astrometrics_catalog(
     if not include_stars:
         return results
 
-    # 2. Fetch and filter StellarObjects, batched the same way as
-    # Targets above.
-    # Only the stars near the search circle are read from the library, using
-    # its sky-position index, not every star it holds.
-    stars = list(sky._astrometrics.stars.query(ra_deg=ra_deg, dec_deg=dec_deg, radius_deg=radius_deg))
-    candidate_stars: list[StellarObject] = []
-    candidate_star_ra: list[Any] = []
-    candidate_star_dec: list[Any] = []
-    for star in stars:
-        # Skip stars with no position to prevent massive overhead
-        position = star_position_degrees(star)
-        if position is None:
-            continue
-        ra_degrees_value, dec_degrees_value = position
-        candidate_stars.append(star)
-        candidate_star_ra.append(ra_degrees_value)
-        candidate_star_dec.append(dec_degrees_value)
-
-    if candidate_stars:
-        try:
-            # See the numpy conversion note on the target branch above --
-            # this is the one that matters in practice, since a catalog can
-            # hold hundreds of thousands of stars where it holds a handful
-            # of targets.
-            star_coordinates = SkyCoord(
-                ra=np.asarray(candidate_star_ra, dtype=float),
-                dec=np.asarray(candidate_star_dec, dtype=float),
-                unit=(u.deg, u.deg),
-                frame="icrs",
-            )
-            results.extend(_filter_within_radius(candidate_stars, star_coordinates, center, radius_deg))
-        except DATA_ERRORS as batch_error:
-            logger.warning(
-                "Batch coordinate parsing failed for local stellar objects (%s); "
-                "falling back to per-object parsing",
-                batch_error,
-            )
-            zipped_candidates = zip(candidate_stars, candidate_star_ra, candidate_star_dec, strict=False)
-            for star, ra_degrees_value, dec_degrees_value in zipped_candidates:
-                try:
-                    star_coordinate = SkyCoord(
-                        ra_degrees_value, dec_degrees_value, unit=(u.deg, u.deg), frame="icrs"
-                    )
-                    if center.separation(star_coordinate).deg <= radius_deg:
-                        results.append(star)
-                except DATA_ERRORS as parse_error:
-                    logger.warning("Failed to parse coordinates for local star %s: %s", star.id, parse_error)
-
+    # 2. Stars. The library's index finds the stars inside the circle from
+    # their saved position, then each one is read whole.
+    astrometrics = sky._astrometrics
+    summaries = astrometrics.stars.query(near=center, radius=radius_deg * u.deg)
+    for summary in summaries:
+        star = astrometrics.stars.get(summary.id)
+        if star is not None:
+            results.append(star)
     return results
 
 

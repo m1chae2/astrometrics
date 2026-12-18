@@ -13,7 +13,8 @@ once the analysis is done, and record the answer for quality. The comparison
 only reads the analysis; it never changes a measured value.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 import numpy as np
 
@@ -21,7 +22,7 @@ from astrometricslib._internal.drivers.interfaces.reddening_driver import Redden
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.quality.spectroscopy_quality import CatalogComparison
 from astrometricslib.models.spectral_cross_checks import ReddeningRecord
-from astrometricslib.models.stellar_source import types_differ_on_ladder
+from astrometricslib.models.stellar_source import ladder_steps_between, types_differ_on_ladder
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
     EvidenceStatus,
@@ -31,6 +32,7 @@ from astrometricslib.models.tuned_parameter import (
     TunedParameter,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution import ResolutionProfile
+from astrometricslib.pipelines.spectroscopy.processing.interstellar_extinction import deredden_spectrum
 from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import (
     GIANT_REFERENCE_SPECTRAL_TYPES,
     classify_spectral_type,
@@ -319,37 +321,140 @@ def compare_analysis_to_catalog(
     )
 
 
+def classify_with_gaia_reddening_removed(
+    reddening: ReddeningEstimate | None,
+    observed_classification: Mapping[str, Any],
+    wavelength_angstrom: np.ndarray,
+    response_corrected_intensity: Sequence[float] | np.ndarray | None,
+    resolution_element_angstrom: float,
+    resolution_profile: ResolutionProfile | None = None,
+    response_corrected_intensity_errors: Sequence[float] | np.ndarray | None = None,
+) -> str:
+    """Find the best reference type after removing Gaia's dust from a spectrum.
+
+    Dust tilts a spectrum toward the red, and the classifier reads the tilt as
+    a cooler star. When Gaia gives the star's reddening E(B-V), this removes
+    that much dimming (the Cardelli, Clayton and Mathis law, R_V 3.1; see
+    `deredden_spectrum`) and classifies the spectrum again with the same
+    classifier, windows, blur and errors as the observed classification. One
+    extra classification is made per star.
+
+    The reddening is Gaia's (a catalog value), not one fitted from this
+    spectrum. The result is only recorded beside the observed type; the
+    reported type never changes.
+
+    Parameters
+    ----------
+    reddening : `ReddeningEstimate`, optional
+        The star's catalog colour excess, when Gaia has one.
+    observed_classification : `~collections.abc.Mapping`
+        The result of the classification of the observed spectrum. Its
+        ``"excluded_windows_angstrom"`` are left out again here.
+    wavelength_angstrom : `numpy.ndarray`
+        The spectrum's wavelengths, in Angstroms.
+    response_corrected_intensity : `numpy.ndarray`, optional
+        The brightness that was classified. With `None` nothing is done.
+    resolution_element_angstrom : `float`
+        How much the instrument blurred the spectrum, in Angstroms.
+    resolution_profile : `ResolutionProfile`, optional
+        The profile given to the observed classification.
+    response_corrected_intensity_errors : `Sequence` [`float`], optional
+        The errors given to the observed classification. They are scaled
+        with the brightness.
+
+    Returns
+    -------
+    dereddened_best_type : `str`
+        The best reference label of the dereddened spectrum, such as
+        ``"B0V"``. Empty when there is no positive catalog E(B-V), no
+        spectrum to correct, the observed spectrum was not classified (so
+        there is nothing to compare with), the wavelengths lie outside the
+        range of the extinction law, or the dereddened spectrum could not be
+        classified.
+    """
+    if (
+        reddening is None
+        or not np.isfinite(reddening.ebv)
+        or reddening.ebv <= 0.0
+        or response_corrected_intensity is None
+        or not observed_classification.get("ranked_types")
+        or observed_classification.get("spectral_type") == "Unknown"
+    ):
+        return ""
+    wavelengths = np.asarray(wavelength_angstrom, dtype=float)
+    intensity = np.asarray(response_corrected_intensity, dtype=float)
+    try:
+        dereddened = deredden_spectrum(wavelengths, intensity, float(reddening.ebv))
+    except ValueError:
+        return ""
+    errors = None
+    if response_corrected_intensity_errors is not None:
+        # The same factor that lifts the flux lifts its error.
+        scale = np.divide(dereddened, intensity, out=np.ones_like(intensity), where=np.abs(intensity) > 0.0)
+        errors = np.asarray(response_corrected_intensity_errors, dtype=float) * scale
+    result = classify_spectral_type(
+        wavelengths,
+        dereddened,
+        resolution_element_angstrom=resolution_element_angstrom,
+        excluded_windows_angstrom=observed_classification.get("excluded_windows_angstrom") or None,
+        resolution_profile=resolution_profile,
+        intensity_errors=errors,
+    )
+    ranked_types = result.get("ranked_types") or []
+    if result["spectral_type"] == "Unknown" or not ranked_types:
+        return ""
+    return str(ranked_types[0]["spectral_type"])
+
+
 def record_gaia_reddening(
-    reddening: ReddeningEstimate | None, classified_type: str | None
+    reddening: ReddeningEstimate | None,
+    classified_type: str | None,
+    observed_template_type: str | None = None,
+    dereddened_template_type: str | None = None,
 ) -> ReddeningRecord | None:
     """Record Gaia's reddening for a star, beside the type measured here.
 
-    The reddening is Gaia's, not this spectrum's. It is only recorded, for the
-    later check of whether a reddening fitted from the spectra agrees with it.
-    It was not removed from the spectrum: the classification used the observed
-    spectrum, so the record's dereddened type is empty and its type shift is
-    `None`.
+    The reddening is Gaia's (a catalog value), not this spectrum's. It is
+    recorded, and when the caller dereddened the spectrum with it
+    (`classify_with_gaia_reddening_removed`), the record also holds the best
+    reference type of the dereddened spectrum and how many steps along the
+    O-to-M ladder it lies from the observed best type. Dereddening never
+    changes the measured type: the classification used the observed spectrum.
 
     Parameters
     ----------
     reddening : `ReddeningEstimate`, optional
         The star's catalog colour excess, when Gaia has one.
     classified_type : `str`, optional
-        The type measured from the spectrum, or "Unknown".
+        The type measured from the spectrum, or "Unknown". Used as the
+        observed type when `observed_template_type` is not given.
+    observed_template_type : `str`, optional
+        The best reference label of the observed spectrum, such as "K0V".
+    dereddened_template_type : `str`, optional
+        The best reference label after dereddening; empty or `None` when the
+        spectrum was not dereddened.
 
     Returns
     -------
     record : `ReddeningRecord` or `None`
-        Gaia's E(B-V), its source and the type measured here, or `None` when
-        there is no catalog reddening.
+        Gaia's E(B-V), its source, the observed type and, when given, the
+        dereddened type and the shift in subtype steps (negative means
+        hotter). `None` when there is no catalog reddening.
     """
     if reddening is None:
         return None
+    observed_type = observed_template_type or classified_type
+    observed_best_type = "" if not observed_type or observed_type == "Unknown" else observed_type
+    dereddened_best_type = dereddened_template_type or ""
     return ReddeningRecord(
         ebv=reddening.ebv,
         ebv_source=reddening.source,
         gaia_source_id="" if reddening.gaia_source_id is None else str(reddening.gaia_source_id),
-        observed_best_type="" if not classified_type or classified_type == "Unknown" else classified_type,
-        dereddened_best_type="",
-        type_shift_steps=None,
+        observed_best_type=observed_best_type,
+        dereddened_best_type=dereddened_best_type,
+        type_shift_steps=(
+            ladder_steps_between(observed_best_type, dereddened_best_type)
+            if observed_best_type and dereddened_best_type
+            else None
+        ),
     )

@@ -18,7 +18,7 @@ vi.mock('../../common/services/backendApi', () => ({
 }));
 vi.mock('../../common/components/PlanningTimeIndicator', () => ({ PlanningTimeIndicator: () => null }));
 
-import { buildMesh, isTriangleOffCanvas, projectGrid, StackPictureOverlay } from '../layers/StackPictureOverlay';
+import { buildMesh, isTriangleOffCanvas, pickReducedCopy, projectGrid, StackPictureOverlay, triangleScreenScale } from '../layers/StackPictureOverlay';
 import { useStackPictures } from '../hooks/useStackPictures';
 import { PlanetariumToolbar } from '../components/PlanetariumToolbar';
 import type { StackSkyPicture } from '../../common/types/planetariumTypes';
@@ -122,6 +122,36 @@ describe('Images layer drawing', () => {
     } as unknown as ProjectionContext;
   }
 
+  /** Point-like stars alias when downsampled at shifting sub-pixel offsets, so smoothing is high quality. */
+  it('draws with high quality smoothing', () => {
+    const { context } = fakeContext();
+    const scratch = fakeContext();
+    new StackPictureOverlay(() => scratch.context).draw(context, projectionContext(true));
+    expect((scratch.context as unknown as { imageSmoothingQuality: string }).imageSmoothingQuality).toBe('high');
+  });
+
+  /** A picture drawn much smaller than its source is drawn from one cached, pre-reduced copy. */
+  it('reuses one reduced copy while the sky moves', () => {
+    const original = document.createElement('canvas');
+    original.width = 800;
+    original.height = 400;
+    const fakeCopy = { width: 0, height: 0, getContext: () => ({ drawImage: vi.fn() }) };
+    const create = vi.spyOn(document, 'createElement').mockImplementation((() => fakeCopy) as unknown as typeof document.createElement);
+    const first = pickReducedCopy(original, 0.2);
+    const second = pickReducedCopy(original, 0.21);
+    create.mockRestore();
+    // 0.2 is between 1/8 and 1/4, so it is halved twice and left at a quarter of the size.
+    expect(first.factor).toBe(0.25);
+    expect(second.drawable).toBe(first.drawable);
+    expect(pickReducedCopy(original, 0.9).drawable).toBe(original);
+  });
+
+  /** The on-screen scale comes from the triangle's corner areas. */
+  it('measures how much a triangle shrinks the picture', () => {
+    const [triangle] = buildMesh(picture, projectGrid(picture, flatProjection));
+    expect(triangleScreenScale(triangle)).toBeCloseTo(0.5, 5);
+  });
+
   /** Off: nothing is drawn. */
   it('draws nothing when the layer is off', () => {
     const { context, drawImage } = fakeContext();
@@ -164,7 +194,7 @@ describe('Images switch', () => {
     render(
       <PlanetariumToolbar
         showStars onToggleStars={noop} showFOV onToggleFOV={noop} showEnvironment onToggleEnvironment={noop}
-        showGrid onToggleGrid={noop} showCatalog onToggleCatalog={noop} showConstellations onToggleConstellations={noop}
+        showGrid onToggleGrid={noop} showMyStars onToggleMyStars={noop} showConstellations onToggleConstellations={noop}
         showTelescope onToggleTelescope={noop} currentFOV={10} onOpenTimeModal={noop}
         showImages={false} onToggleImages={onToggleImages} imagesOpacity={0.8} onImagesOpacityChange={noop}
       />,

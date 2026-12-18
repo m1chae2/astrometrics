@@ -52,7 +52,6 @@ vi.mock('../../common/hooks/useTargetListLogic', () => ({
 }));
 vi.mock('../../common/radioList/TargetListFilterPanel', () => ({ TargetListFilterPanel: () => null }));
 vi.mock('../hooks/useNeighborPrefetch', () => ({ useNeighborPrefetch: () => undefined }));
-vi.mock('../citedFrames/CitedFramesPanel', () => ({ CitedFramesPanel: () => null }));
 
 /** What the viewer was given at each draw: its picture URL, or null when it had none. */
 const drawn: Array<string | null> = [];

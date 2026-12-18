@@ -145,18 +145,6 @@ Common extension points
 - To add backend actions, add a helper in `src/services/backendApi.ts` and call
   it from the appropriate manager component.
 
-Cited frames (Evidence)
-
-`citedFrames/` holds the Evidence list that opens when a quality statement cites
-frames. `useCitedFrames.ts` reads the rows with `quality:query` (each row carries its
-unit) and their picture files with `quality:resolve_rows`, which also names the row
-ids the library no longer has. A row with a file has an Open image button. The button
-draws the frame with `images:convert_fits` (`useOpenedFrame.ts`) and the center viewer
-shows it until the user picks a target or clears the list. A row without a file shows
-the reason the library gives, as text. The list is asked for with the `showFrames`
-hand-off (see `ui/common/utils/README.md`); `citedFramesStore.ts` keeps the request for
-as long as the banner shows it.
-
 The viewer's pictures are kept in `hooks/targetImageCache.ts`, not in the display.
 The Image Viewer can be paused while it is hidden, and a pause must not free the
 picture's URL. The cache is cleared when the library changes (`targetsUpdated`).
@@ -194,8 +182,7 @@ the two have the same size (a stack's two pictures share a pixel grid). Pictures
 are kept in `targetImageCache` by file path, so a pause does not free them. The
 Astrometry labels use the chosen picture's stack, the star profile measures the
 chosen FITS file, and Send to Phone sends the JPEG beside it
-(`<stack>_preview.jpg` or `<stack>_color_preview.jpg`). A frame opened from the
-Evidence list hides the chooser. A target with no picture shows "No FITS picture
+(`<stack>_preview.jpg` or `<stack>_color_preview.jpg`). A target with no picture shows "No FITS picture
 for this target yet".
 
 `hooks/useNeighborPrefetch.ts` prepares the two targets directly above and below

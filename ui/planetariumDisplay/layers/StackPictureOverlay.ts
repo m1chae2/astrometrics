@@ -231,6 +231,81 @@ function drawTriangle(
 }
 
 /**
+ * Smaller copies of pictures, each half the size of the one before, kept per picture.
+ *
+ * Stars in a stack picture are point-like. Drawn straight from the full picture at a small
+ * size, each screen pixel takes only a few of the picture's pixels (bilinear sampling skips
+ * the rest). As the sky moves by fractions of a pixel, a star's few pixels are picked up and
+ * dropped in turn, so the star flickers: it twinkles. A copy that is already close to the
+ * on-screen size has been averaged properly, once, so every pixel counts and nothing flickers.
+ */
+const reducedCopies = new WeakMap<object, HTMLCanvasElement[]>();
+
+/**
+ * Picks the reduced copy to draw: the smallest one that is still at least as big as it is
+ * drawn on screen, so drawing it shrinks it by less than a factor of two.
+ *
+ * The copy changes only when the zoom crosses a factor of two, never from the slow motion of
+ * the sky, so the copy in use stays the same from one frame to the next.
+ *
+ * @param {PictureDrawable} drawable The loaded picture (full or smaller copy).
+ * @param {number} screenScale Screen pixels per picture pixel of the drawable.
+ * @returns {{ drawable: PictureDrawable, factor: number }} The drawable to use, and its size
+ *   divided by the original's size (1 for the original).
+ */
+export function pickReducedCopy(
+  drawable: PictureDrawable,
+  screenScale: number,
+): { drawable: PictureDrawable; factor: number } {
+  const levels = Number.isFinite(screenScale) && screenScale > 0 ? Math.floor(Math.log2(1 / screenScale)) : 0;
+  if (levels < 1) return { drawable, factor: 1 };
+  const copies = reducedCopies.get(drawable) ?? [];
+  reducedCopies.set(drawable, copies);
+  let source: PictureDrawable = drawable;
+  for (let level = 1; level <= Math.min(levels, MAX_REDUCTION_LEVELS); level += 1) {
+    if (!copies[level]) {
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(drawableWidth(drawable) / 2 ** level));
+      canvas.height = Math.max(1, Math.round(drawableHeight(drawable) / 2 ** level));
+      const copyContext = canvas.getContext('2d');
+      if (!copyContext) return { drawable: source, factor: source === drawable ? 1 : 2 ** -(level - 1) };
+      copyContext.imageSmoothingEnabled = true;
+      copyContext.imageSmoothingQuality = 'high';
+      copyContext.drawImage(source, 0, 0, canvas.width, canvas.height);
+      copies[level] = canvas;
+    }
+    source = copies[level];
+  }
+  const used = Math.min(levels, MAX_REDUCTION_LEVELS);
+  return { drawable: source, factor: 2 ** -used };
+}
+
+/** The most times a picture is halved: 2 ** 6 = 64 times smaller is far below any useful size. */
+const MAX_REDUCTION_LEVELS = 6;
+
+/**
+ * The height of a drawable in pixels.
+ *
+ * @param {PictureDrawable} drawable The picture or copy.
+ * @returns {number} Its height.
+ */
+function drawableHeight(drawable: PictureDrawable): number {
+  return 'naturalHeight' in drawable ? drawable.naturalHeight : drawable.height;
+}
+
+/**
+ * Screen pixels per picture pixel of a mesh triangle, from the areas of its two corner sets.
+ *
+ * @param {MeshTriangle} triangle The triangle.
+ * @returns {number} The linear scale, 0 when the triangle has no area.
+ */
+export function triangleScreenScale(triangle: MeshTriangle): number {
+  const area = ([[x0, y0], [x1, y1], [x2, y2]]: MeshTriangle['source']) => Math.abs((x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0));
+  const sourceArea = area(triangle.source);
+  return sourceArea > 0 ? Math.sqrt(area(triangle.target) / sourceArea) : 0;
+}
+
+/**
  * The width of a drawable in pixels.
  *
  * @param {PictureDrawable} drawable The picture or copy.
@@ -324,6 +399,10 @@ export class StackPictureOverlay implements PlanetariumOverlay {
     if (!layer) return;
     context.save();
     context.imageSmoothingEnabled = true;
+    // High quality smoothing averages the picture's pixels when it is drawn smaller; the
+    // default (low) quality just blends the nearest four and aliases point-like stars.
+    context.imageSmoothingQuality = 'high';
+    const pixelRatio = context.getTransform?.().a || 1;
     for (const picture of layer.pictures) {
       const screen = projectGrid(picture, projectionContext.projectCoords, projectionContext.width, projectionContext.height);
       if (!isGridInView(screen, projectionContext.width, projectionContext.height)) continue;
@@ -337,11 +416,17 @@ export class StackPictureOverlay implements PlanetariumOverlay {
       const wantFull = projectionContext.fov <= pictureSpanDeg * FULL_PICTURE_VIEW_RATIO;
       const drawable = layer.getDrawable(picture, wantFull);
       if (!drawable) continue;
-      const scale = drawableWidth(drawable) / picture.width;
+      const baseScale = drawableWidth(drawable) / picture.width;
       const stride = projectionContext.viewInMotion ? coarseMeshStride(picture.gridSize - 1) : 1;
-      for (const triangle of buildMesh(picture, screen, stride)) {
+      const triangles = buildMesh(picture, screen, stride);
+      // On-screen size of one drawable pixel, from the first triangle (the picture is drawn
+      // at one scale; the zoom changes it, the slow sky motion does not change the copy).
+      const onScreen = triangles.length > 0 ? (triangleScreenScale(triangles[0]) * pixelRatio) / baseScale : 0;
+      const reduced = pickReducedCopy(drawable, onScreen);
+      const scale = baseScale * reduced.factor;
+      for (const triangle of triangles) {
         if (isTriangleOffCanvas(triangle.target, projectionContext.width, projectionContext.height)) continue;
-        drawTriangle(context, drawable, scale, triangle);
+        drawTriangle(context, reduced.drawable, scale, triangle);
       }
     }
     context.restore();

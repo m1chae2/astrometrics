@@ -131,7 +131,7 @@ export class TargetOverlay implements PlanetariumOverlay {
    * @returns {void}
    */
   draw(context: CanvasRenderingContext2D, projectionContext: ProjectionContext): void {
-    if (!projectionContext.showCatalog) return;
+    if (!projectionContext.showMyStars) return;
     const targets = projectionContext.targets.filter(target => !(target.ra === 0 && target.dec === 0));
     if (targets.length === 0) return;
 

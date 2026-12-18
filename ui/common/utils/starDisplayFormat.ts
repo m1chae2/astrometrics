@@ -112,19 +112,6 @@ export function buildStarListSubtitle(summary: {
 }
 
 /**
- * Formats a coordinate in degrees with a fixed number of decimals.
- *
- * @param value The raw coordinate, a number or a numeric string.
- * @param fractionDigits Decimal places to keep. Five is about 0.04 arcseconds.
- * @returns The formatted text, or an empty string when the value is not a number.
- */
-export function formatCoordinateDegrees(value: unknown, fractionDigits: number = 5): string {
-    if (value === null || value === undefined || value === '') return '';
-    const coordinate = Number(value);
-    return Number.isFinite(coordinate) ? coordinate.toFixed(fractionDigits) : '';
-}
-
-/**
  * Formats a right ascension in decimal degrees as hours, minutes, and seconds.
  *
  * @param value The raw right ascension in degrees, a number or a numeric string.
@@ -179,21 +166,6 @@ export function formatTimeSpan(firstTimestamp: string, lastTimestamp: string): s
 }
 
 /**
- * Describes how long a set of measurements took, whatever order the timestamps are stored in.
- *
- * A stored light curve is not always in time order (for example after two runs were combined), so
- * the first and last entries are not necessarily the earliest and latest.
- *
- * @param timestamps The measurement times, in any order.
- * @returns For example "22 min", or an empty string with fewer than two valid timestamps.
- */
-export function formatTimestampsSpan(timestamps: ReadonlyArray<string>): string {
-    const times = timestamps.map((timestamp) => new Date(timestamp).getTime()).filter(Number.isFinite);
-    if (times.length < 2) return '';
-    return formatTimeSpan(new Date(Math.min(...times)).toISOString(), new Date(Math.max(...times)).toISOString());
-}
-
-/**
  * Picks which of a star's light curve series to plot.
  *
  * Prefers magnitudes, then detrended flux, then normalized flux, then raw
@@ -241,8 +213,6 @@ export interface ClassificationDescription {
     probabilityText: string | null;
     /** The 68% range of the type, for example "G to K", or null when not given. */
     rangeText: string | null;
-    /** True when the library found the measured type too far from the catalog type. */
-    differsFromCatalog: boolean;
 }
 
 /**
@@ -276,16 +246,13 @@ export function formatClassProbability(probability: number | null | undefined): 
  * Describes the type the library measured from a star's own spectrum.
  *
  * The classifier compares the spectrum's shape with reference spectra. It gives the type, the 68% range of the
- * type and how likely the class letter is to be right. The library decides whether the type is far from the
- * catalog type, through its catalog comparison. This only words those values.
+ * type and how likely the class letter is to be right. This only words those values.
  *
  * @param spectroscopy The star's spectroscopy result.
- * @param catalogSpectralType The star's catalog spectral type, if known, for the hover text.
  * @returns The description, or null when no type was determined.
  */
 export function describeClassification(
-    spectroscopy: StarSpectroscopyTransfer | null | undefined,
-    catalogSpectralType: string | null | undefined
+    spectroscopy: StarSpectroscopyTransfer | null | undefined
 ): ClassificationDescription | null {
     const measuredType = spectroscopy?.selfDeterminedSpectralType;
     if (!measuredType || measuredType === 'Unknown') return null;
@@ -293,11 +260,9 @@ export function describeClassification(
     const probability = spectroscopy?.classProbability;
     const hasProbability = typeof probability === 'number' && Number.isFinite(probability);
     const rangeText = formatSpectralTypeRange(spectroscopy?.spectralTypeRange);
-    const differsFromCatalog = !!spectroscopy?.catalogComparison?.spectralTypeNote;
     const parts = [
         "A comparison of this spectrum's shape with reference spectra, not a measurement of the star.",
         rangeText ? `The type is within ${rangeText} (68% range).` : '',
-        differsFromCatalog ? `It differs from the catalog type (${catalogSpectralType}).` : '',
     ].filter((part) => part !== '');
     return {
         badgeText: `Spectrum: ${spectralClass}${hasProbability ? ` (${Math.round(probability * 100)}% likely)` : ''}`,
@@ -305,7 +270,6 @@ export function describeClassification(
         spectralClass,
         probabilityText: hasProbability ? `${Math.round(probability * 100)}%` : null,
         rangeText,
-        differsFromCatalog,
     };
 }
 
@@ -378,7 +342,7 @@ export function describeStarTypeBadges(
 ): StarBadge[] {
     const catalogType = (catalogSpectralType ?? '').trim();
     const catalogKnown = catalogType !== '' && catalogType !== 'Unknown';
-    const classification = describeClassification(spectroscopy, catalogSpectralType);
+    const classification = describeClassification(spectroscopy);
 
     const badges: StarBadge[] = [];
     if (catalogKnown) {
@@ -386,9 +350,9 @@ export function describeStarTypeBadges(
     }
     if (classification !== null) {
         badges.push({
-            text: `${classification.badgeText}${classification.differsFromCatalog ? ' · differs from catalog' : ''}`,
+            text: classification.badgeText,
             title: classification.hoverText,
-            tone: classification.differsFromCatalog ? 'caution' : 'measured',
+            tone: 'measured',
         });
     }
     if (badges.length === 0) {
@@ -493,128 +457,6 @@ export function featureWavelength(feature: StarSpectralFeatureTransfer): number 
 }
 
 
-/** A short name for a feature's verdict, and a plain-language explanation of what it means. */
-export interface FeatureVerdictDescription {
-    /** The word shown in the table. */
-    label: string;
-    /** A sentence for a tooltip. Empty for a verdict this code does not know. */
-    explanation: string;
-}
-
-/**
- * Says in plain words what a tested line's verdict means.
- * @param verdict The line's verdict from the backend.
- * @returns The table label and a tooltip sentence.
- */
-export function describeFeatureVerdict(verdict: string | null | undefined): FeatureVerdictDescription {
-    switch (verdict) {
-        case 'detected':
-            return {
-                label: 'Detected',
-                explanation: 'Noise alone would very rarely make a feature this strong. Very likely real.',
-            };
-        case 'possible':
-            return {
-                label: 'Possible',
-                explanation: 'Noise alone could make a feature this strong now and then. Probably real, but not certain.',
-            };
-        case 'not_measurable':
-            return {
-                label: 'Not measurable',
-                explanation:
-                    'No depth can be measured here: the spectrum next to the line is too faint or noisy, the depth falls outside 0 to 100%, or the dip belongs to a molecular band.',
-            };
-        case 'nebula_light':
-            return {
-                label: 'Nebula light',
-                explanation:
-                    'The glowing gas of the sky shows this line too, so it is not counted as the star\'s own.',
-            };
-        case 'not_seen':
-            return {
-                label: 'Not seen',
-                explanation: 'Nothing worth reporting here. In a noisy spectrum that does not prove the element is absent.',
-            };
-        default:
-            return { label: verdict ?? '', explanation: '' };
-    }
-}
-
-/** What a period or dip search reports when it found nothing convincing. */
-export interface MissingPatternDescription {
-    /** A few words for the row's value, such as "None found". */
-    value: string;
-    /** The details, for a tooltip. */
-    explanation: string;
-}
-
-/**
- * Describes a period or dip search that did not find a significant pattern.
- * @param result The search result: its verdict, note, false-alarm probability and searched period range.
- * @param patternName What the search looks for, worded to follow "The strongest", such as "cycle".
- * @returns A short value for the row and the details for its tooltip.
- */
-export function describeMissingPattern(
-    result: {
-        verdict?: string;
-        note?: string;
-        falseAlarmProbability?: number;
-        searchedMinPeriodDays?: number | null;
-        searchedMaxPeriodDays?: number | null;
-    },
-    patternName: string
-): MissingPatternDescription {
-    if (result.verdict === 'insufficient_data') {
-        return { value: 'Not enough data', explanation: result.note ?? '' };
-    }
-    const sentences = [
-        `The strongest ${patternName} would appear by chance ${formatFalseAlarmProbability(result.falseAlarmProbability)} of the time.`,
-    ];
-    if (result.searchedMinPeriodDays != null && result.searchedMaxPeriodDays != null) {
-        const minimumMinutes = (Number(result.searchedMinPeriodDays) * 1440).toFixed(0);
-        const maximumMinutes = (Number(result.searchedMaxPeriodDays) * 1440).toFixed(0);
-        sentences.push(`Searched periods from ${minimumMinutes} min to ${maximumMinutes} min.`);
-    }
-    if (result.note) sentences.push(result.note);
-    return { value: 'None found', explanation: sentences.join(' ') };
-}
-
-/**
- * Whether a line's measured depth says something about the star. For a line the test found
- * nothing at, the depth is only the deepest wiggle in the search window, which is mostly noise.
- * @param verdict The line's verdict.
- * @returns True for detected and possible lines.
- */
-export function isDepthMeaningful(verdict: string | null | undefined): boolean {
-    return verdict === 'detected' || verdict === 'possible';
-}
-
-/** How the feature table divides the tested lines. */
-export interface FeatureTableSplit {
-    /** Lines worth a row of their own: detected, possible, not measurable and nebula light. */
-    shown: StarSpectralFeatureTransfer[];
-    /** Lines the test found nothing at. */
-    hidden: StarSpectralFeatureTransfer[];
-    /** A short description of `hidden`, such as "2 tested, nothing found". Empty when nothing is hidden. */
-    hiddenSummary: string;
-}
-
-/**
- * Divides the tested lines into those the table shows and those it folds away.
- * @param features Every tested line of one kind (dips or bumps).
- * @returns The lines to show, the lines to fold away, and a description of the folded ones.
- */
-export function splitFeaturesForTable(features: StarSpectralFeatureTransfer[] | null | undefined): FeatureTableSplit {
-    const all = features ?? [];
-    const shown = all.filter((feature) => feature.verdict !== 'not_seen');
-    const hidden = all.filter((feature) => feature.verdict === 'not_seen');
-    return {
-        shown,
-        hidden,
-        hiddenSummary: hidden.length > 0 ? `${hidden.length} tested, nothing found` : '',
-    };
-}
-
 /**
  * Divides the tested lines into the absorption lines and bands (dips) and the emission lines (bumps).
  * @param features Every tested line.
@@ -632,71 +474,13 @@ export function groupFeaturesByKind(features: StarSpectralFeatureTransfer[] | nu
 }
 
 /**
- * Formats a line's depth with the 68% range of the depth.
+ * Formats a line's depth (or height, for an emission line) as a percentage.
  * @param feature The tested line.
- * @returns For example "12% (8–16%)", or "12%" when there is no range, or "–" when there is no depth.
+ * @returns For example "12%", or "–" when there is no depth.
  */
 export function formatFeatureDepth(feature: StarSpectralFeatureTransfer): string {
     if (feature.depth == null || !Number.isFinite(feature.depth)) return '–';
-    const depthText = `${(feature.depth * 100).toFixed(0)}%`;
-    if (feature.depthLower == null || feature.depthUpper == null) return depthText;
-    return `${depthText} (${(feature.depthLower * 100).toFixed(0)}–${(feature.depthUpper * 100).toFixed(0)}%)`;
-}
-
-/**
- * Formats a line's equivalent width: the width of continuum that holds the same area as the line.
- * @param feature The tested line.
- * @returns For example "3.2 ± 0.5 Å", or "–" when it was not measured.
- */
-export function formatEquivalentWidth(feature: StarSpectralFeatureTransfer): string {
-    if (feature.equivalentWidth == null || !Number.isFinite(feature.equivalentWidth)) return '–';
-    const widthText = feature.equivalentWidth.toFixed(1);
-    return feature.equivalentWidthErr == null
-        ? `${widthText} Å`
-        : `${widthText} ± ${feature.equivalentWidthErr.toFixed(1)} Å`;
-}
-
-/**
- * Formats how far a line stands above its error bar.
- * @param feature The tested line.
- * @returns For example "3.4σ", or "–" when it was not measured.
- */
-export function formatFeatureSignificance(feature: StarSpectralFeatureTransfer): string {
-    if (feature.significance == null || !Number.isFinite(feature.significance)) return '–';
-    return `${feature.significance.toFixed(1)}σ`;
-}
-
-/**
- * Formats the chance that noise alone gives a line this strong.
- * @param feature The tested line.
- * @returns For example "0.5%", "< 0.1%", or "–" when the line has no p-value.
- */
-export function formatFeaturePValue(feature: StarSpectralFeatureTransfer): string {
-    if (feature.pValue == null || !Number.isFinite(feature.pValue)) return '–';
-    return formatFalseAlarmProbability(feature.pValue);
-}
-
-/**
- * Combines a line's verdict with its supporting numbers into one hover sentence.
- * @param feature The tested line.
- * @returns The verdict label for the cell and a detail sentence for its tooltip.
- */
-export function describeFeatureDetail(feature: StarSpectralFeatureTransfer): FeatureVerdictDescription {
-    const verdictDescription = describeFeatureVerdict(feature.verdict);
-    const stats = [
-        isDepthMeaningful(feature.verdict) && feature.depth != null ? `depth ${formatFeatureDepth(feature)}` : '',
-        isDepthMeaningful(feature.verdict) && feature.significance != null
-            ? formatFeatureSignificance(feature)
-            : '',
-        feature.pValue != null ? `chance of noise: ${formatFalseAlarmProbability(feature.pValue)}` : '',
-        feature.blendedWith ? `shares the dip with ${feature.blendedWith}` : '',
-    ]
-        .filter((part) => part !== '')
-        .join(', ');
-    return {
-        label: verdictDescription.label,
-        explanation: [verdictDescription.explanation, stats ? `(${stats})` : ''].filter((part) => part !== '').join(' '),
-    };
+    return `${(feature.depth * 100).toFixed(0)}%`;
 }
 
 /**
@@ -749,6 +533,8 @@ const FEATURE_SHORT_NAMES: Record<string, string> = {
     'Calcium II H & K': 'Ca H & K',
     'Magnesium b triplet': 'Mg b',
     'Sodium D doublet': 'Na D',
+    'G band (CH)': 'G band',
+    // Stored results keep the old name until spectroscopy is rerun.
     'CH and iron blend (G band)': 'G band',
     'Titanium oxide band (4955)': 'TiO 4955',
     'Titanium oxide band (5167)': 'TiO 5167',
@@ -782,7 +568,9 @@ const FEATURE_PLAIN_NAMES: Record<string, string> = {
     'Calcium II H & K': 'Calcium (H and K)',
     'Magnesium b triplet': 'Magnesium',
     'Sodium D doublet': 'Sodium',
-    'CH and iron blend (G band)': 'Carbon and iron (G band)',
+    'G band (CH)': 'G band (CH molecule)',
+    // Stored results keep the old name until spectroscopy is rerun.
+    'CH and iron blend (G band)': 'G band (CH molecule)',
     'Titanium oxide band (4955)': 'Titanium oxide (4955 Å)',
     'Titanium oxide band (5167)': 'Titanium oxide (5167 Å)',
     'Titanium oxide band (5448)': 'Titanium oxide (5448 Å)',
@@ -807,54 +595,6 @@ const FEATURE_PLAIN_NAMES: Record<string, string> = {
 export function plainFeatureName(featureName: string): string {
     return FEATURE_PLAIN_NAMES[featureName] ?? shortFeatureName(featureName);
 }
-
-/**
- * Plain words for each star class letter, from hottest (O) to coolest (M). The class letter
- * mostly tells the temperature of the star's surface, which sets its color.
- */
-const SPECTRAL_CLASS_WORDS: Record<string, string> = {
-    O: 'very hot, blue',
-    B: 'hot, blue-white',
-    A: 'hot, white',
-    F: 'yellow-white',
-    G: 'yellow, like the Sun',
-    K: 'cool, orange',
-    M: 'cool, red',
-};
-
-/**
- * Gives a measured star class with short plain words, for the Type row of the Stellar Analysis.
- * @param spectralClass The measured class, a letter with "e" when bright emission lines were found, such as "K" or "Be".
- * @returns For example "K · cool, orange" or "Be · hot, blue-white, bright lines", or the class alone when it
- *     is not one of O, B, A, F, G, K and M.
- */
-export function describeSpectralClassInWords(spectralClass: string): string {
-    const words = SPECTRAL_CLASS_WORDS[spectralClass.charAt(0)];
-    if (!words) return spectralClass;
-    const brightLines = spectralClass.endsWith('e') ? ', bright lines' : '';
-    return `${spectralClass} · ${words}${brightLines}`;
-}
-
-/** Whether a star's brightness changes, judged over its telescope setups. */
-export type BrightnessChange = 'changes' | 'steady' | 'not_judged' | 'unknown';
-
-/**
- * Says whether a star's brightness changes by more than the noise. The backend sends the library's
- * answer for each setup as `brightnessChanges`; the star counts as changing when any setup says so.
- * @param setups The star's variability result for each setup and filter.
- * @returns "changes" or "steady" when at least one setup was judged, "not_judged" when no setup
- *     was judged, and "unknown" when there are no setups.
- */
-export function describeBrightnessChange(
-    setups: ReadonlyArray<{ brightnessChanges?: boolean | null }> | null | undefined
-): BrightnessChange {
-    const all = setups ?? [];
-    if (all.length === 0) return 'unknown';
-    const judged = all.filter((setup) => setup.brightnessChanges === true || setup.brightnessChanges === false);
-    if (judged.length === 0) return 'not_judged';
-    return judged.some((setup) => setup.brightnessChanges === true) ? 'changes' : 'steady';
-}
-
 
 /**
  * Formats a period in the unit that reads best: minutes, hours or days.
@@ -883,44 +623,6 @@ function isShownNumber(value: unknown): value is number {
 }
 
 /**
- * Formats a wavelength in ångströms (1 Å is 0.1 nm).
- * @param wavelengthAngstrom The wavelength, or null when it was not measured.
- * @returns For example "6563 Å", or "–" when there is no wavelength.
- */
-export function formatWavelength(wavelengthAngstrom: number | null | undefined): string {
-    return isShownNumber(wavelengthAngstrom) ? `${wavelengthAngstrom.toFixed(0)} Å` : MISSING_VALUE_TEXT;
-}
-
-/**
- * Formats a reddening, E(B-V): how much dust between us and the star has reddened its light, in magnitudes.
- * @param reddening The reddening, or null when it was not measured.
- * @param lower The low end of its 68% range, if known.
- * @param upper The high end of its 68% range, if known.
- * @returns For example "0.12 mag (0.08–0.17)", "0.12 mag" with no range, or "–" when there is no value.
- */
-export function formatReddening(
-    reddening: number | null | undefined,
-    lower?: number | null,
-    upper?: number | null
-): string {
-    if (!isShownNumber(reddening)) return MISSING_VALUE_TEXT;
-    const valueText = `${reddening.toFixed(2)} mag`;
-    if (!isShownNumber(lower) || !isShownNumber(upper)) return valueText;
-    return `${valueText} (${lower.toFixed(2)}–${upper.toFixed(2)})`;
-}
-
-/**
- * Formats a redshift: how far the lines moved toward longer wavelengths, as a fraction of their wavelength.
- * @param redshift The redshift, or null when it was not measured.
- * @param redshiftErr Its 1-sigma error bar, if known.
- * @returns For example "0.0158 ± 0.0004", or null when there is no redshift.
- */
-export function formatRedshift(redshift: number | null | undefined, redshiftErr?: number | null): string | null {
-    if (!isShownNumber(redshift)) return null;
-    return isShownNumber(redshiftErr) ? `${redshift.toFixed(4)} ± ${redshiftErr.toFixed(4)}` : redshift.toFixed(4);
-}
-
-/**
  * Formats a catalog spectral type, such as SIMBAD's, as the catalog gives it.
  * @param spectralType The catalog type, or "Unknown" or empty when the catalog has none.
  * @returns The type, or "–" when the catalog has none.
@@ -928,53 +630,4 @@ export function formatRedshift(redshift: number | null | undefined, redshiftErr?
 export function formatCatalogSpectralType(spectralType: string | null | undefined): string {
     const trimmed = (spectralType ?? '').trim();
     return trimmed && trimmed.toLowerCase() !== 'unknown' ? trimmed : MISSING_VALUE_TEXT;
-}
-
-/**
- * Lists the notes of the library's comparison of the spectrum with the catalog: a color, type or
- * giant-star difference worth knowing. The comparison is a check and does not change the type.
- * @param catalogComparison The spectrum's catalog comparison, or null.
- * @returns The non-empty notes, in the order color, type, giant star.
- */
-export function catalogComparisonNotes(catalogComparison: Record<string, unknown> | null | undefined): string[] {
-    if (!catalogComparison) return [];
-    return ['colourNote', 'spectralTypeNote', 'luminosityClassNote']
-        .map((key) => catalogComparison[key])
-        .filter((note): note is string => typeof note === 'string' && note.trim() !== '');
-}
-
-
-/** How many other names the star card shows before the rest go behind "+N more". */
-export const SHOWN_ALIAS_COUNT = 3;
-
-/** The other names of a star, split into the few shown and the rest. */
-export interface AliasList {
-    /** The names to show, most familiar first. */
-    shown: string[];
-    /** The names behind "+N more". */
-    hidden: string[];
-}
-
-/**
- * Picks which other names of a star to show.
- *
- * The library already lists them most familiar first. This drops a name that repeats the star's own name or an
- * earlier alias (ignoring case and extra spaces), and the "NAME " prefix SIMBAD puts before a proper name.
- *
- * @param aliases The other names, from the star's record.
- * @param starName The name the card already shows.
- * @returns The first few names, and the rest.
- */
-export function describeAliases(aliases: readonly string[] | null | undefined, starName: string): AliasList {
-    const normalize = (text: string): string => text.replace(/\s+/g, ' ').trim().toLowerCase();
-    const seen = new Set<string>([normalize(formatStarDisplayName(starName))]);
-    const names: string[] = [];
-    for (const alias of aliases ?? []) {
-        const cleaned = formatStarDisplayName(alias.replace(/\s+/g, ' '));
-        const key = normalize(cleaned);
-        if (key === '' || seen.has(key)) continue;
-        seen.add(key);
-        names.push(cleaned);
-    }
-    return { shown: names.slice(0, SHOWN_ALIAS_COUNT), hidden: names.slice(SHOWN_ALIAS_COUNT) };
 }

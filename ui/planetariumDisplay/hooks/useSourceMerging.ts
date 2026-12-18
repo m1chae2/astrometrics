@@ -3,7 +3,7 @@
  * @fileoverview Queries and merges the three star/target data sources the
  * Planetarium sky map draws from -- the viewport-scoped local catalog, the
  * whole-sky bundled bright-star catalog, and the viewport-scoped deep (Gaia)
- * catalog -- into the single deduplicated `stars`/`targets` arrays CelestialSkyMap
+ * catalog -- into the single deduplicated (by id) `stars`/`targets` arrays CelestialSkyMap
  * consumes.
  *
  * Extracted from PlanetariumDisplay to keep the root component focused on
@@ -32,6 +32,8 @@ export interface SourceMergingResult {
   stars: ReturnType<typeof usePlanetariumSources>['sources'];
   /** Target objects for the current viewport, merged with the full local target library. */
   targets: PlanetariumTarget[];
+  /** Why the last request for library stars failed, or null. The last good stars stay in `stars`. */
+  starsError: string | null;
   /** Deep (Gaia) star catalog installation/build status, for the download-prompt UI. */
   deepCatalogStatus: ReturnType<typeof useDeepCatalogStatus>['status'];
   /** Local library targets (used directly by handleSelectObject's lookup priority). */
@@ -67,7 +69,7 @@ export const useSourceMerging = (
   // Rounded up to a whole magnitude so a zoom-in inside one magnitude step is answered by the
   // sources already fetched; the renderer still applies the exact limit when it draws.
   const localQueryMagnitude = Math.ceil(limitingMagnitude);
-  const { sources: localSources } = usePlanetariumSources(
+  const { sources: localSources, error: starsError } = usePlanetariumSources(
     raValue,
     decValue,
     queryRadius,
@@ -144,6 +146,8 @@ export const useSourceMerging = (
         merged.push(source);
       }
     }
+    // A library star and a catalog star on the same spot are merged at draw time, not here,
+    // because the catalog star must stay when the library star is not drawn (see dropShadowedCatalogStars).
     return merged;
   }, [localSources, brightStarSources, deepStarSources]);
 
@@ -164,5 +168,5 @@ export const useSourceMerging = (
     return merged;
   }, [sources, libraryTargets]);
 
-  return { stars, targets, deepCatalogStatus, libraryTargets };
+  return { stars, targets, deepCatalogStatus, libraryTargets, starsError };
 };

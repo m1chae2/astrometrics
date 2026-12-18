@@ -45,6 +45,7 @@ from typing import Any
 import numpy as np
 
 from astrometricslib import Astrometrics
+from astrometricslib._internal.drivers.local_catalogs.skiff_types import SkiffCatalog, get_skiff_catalog
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.stellar_source import AMBIGUOUS_RMS_GAP, ladder_position
 from astrometricslib.pipelines.spectroscopy.processing.class_gap_calibration import (
@@ -60,6 +61,7 @@ from astrometricslib.pipelines.spectroscopy.processing.class_gap_calibration imp
     class_gap_table,
     class_gap_table_path,
 )
+from astrometricslib.pipelines.spectroscopy.processing.skiff_comparison_type import skiff_type_for_star
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     estimate_spectrum_signal_to_noise,
 )
@@ -69,7 +71,9 @@ from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
 MINIMUM_NATIVE_SNR = 30.0
 
 
-def select_samples(catalog_access: Any, minimum_snr: float = MINIMUM_NATIVE_SNR) -> list[SpectrumSample]:
+def select_samples(
+    catalog_access: Any, minimum_snr: float = MINIMUM_NATIVE_SNR, skiff: SkiffCatalog | None = None
+) -> list[SpectrumSample]:
     """Pick the stored spectra to degrade.
 
     Parameters
@@ -78,6 +82,11 @@ def select_samples(catalog_access: Any, minimum_snr: float = MINIMUM_NATIVE_SNR)
         Lists and loads the library's stars.
     minimum_snr : `float`, optional
         The least signal-to-noise (by the spectrum's own scatter) to use.
+    skiff : `SkiffCatalog`, optional
+        When given, a star with no catalog type takes the type the offline
+        Skiff catalog lists for the star at its position (see
+        `skiff_type_for_star`). Use it
+        on a library whose stars were matched without SIMBAD.
 
     Returns
     -------
@@ -96,6 +105,8 @@ def select_samples(catalog_access: Any, minimum_snr: float = MINIMUM_NATIVE_SNR)
         chunk = wanted[start : start + 200]
         for star in catalog_access.get_by_ids("stellar_catalog", [summary.id for summary in chunk]):
             catalog_type = (star.catalog.spectral_type if star.catalog is not None else None) or ""
+            if not catalog_type and skiff is not None:
+                catalog_type = skiff_type_for_star(star, skiff)
             if ladder_position(catalog_type) is None:
                 continue
             for spectrum in star.spectra:
@@ -158,6 +169,9 @@ def table_record(
         "ambiguous_rms_gap": resolve(AMBIGUOUS_RMS_GAP).value,
         "reached_share": resolve(REACHED_SHARE).value,
         "minimum_native_snr": MINIMUM_NATIVE_SNR,
+        "catalog_type_source": (
+            "library catalog, else Skiff at the star's position" if arguments.skiff else "library catalog"
+        ),
         "snr_estimator": CLASS_GAP_SNR_ESTIMATOR,
         "interval_percentiles": [16, 84],
         "draws_per_spectrum": arguments.draws,
@@ -268,6 +282,11 @@ def _build_argument_parser() -> argparse.ArgumentParser:
         "--apply", action="store_true", help="Write the table. Without this it is only printed."
     )
     parser.add_argument(
+        "--skiff",
+        action="store_true",
+        help="Give a star with no catalog type the type the offline Skiff catalog lists for it.",
+    )
+    parser.add_argument(
         "--draws",
         type=int,
         default=resolve(DRAWS_PER_SPECTRUM).value,
@@ -311,7 +330,11 @@ def main(argv: list[str] | None = None) -> int:
     """
     arguments = _build_argument_parser().parse_args(argv)
     astrometrics = Astrometrics()
-    samples = select_samples(astrometrics._catalog_access)
+    skiff = get_skiff_catalog() if arguments.skiff else None
+    if arguments.skiff and skiff is None:
+        print("The Skiff catalog is not on the disk.")
+        return 1
+    samples = select_samples(astrometrics._catalog_access, skiff=skiff)
     if not samples:
         print("No stored spectrum has a catalog type and a signal-to-noise of 30 or more.")
         return 1

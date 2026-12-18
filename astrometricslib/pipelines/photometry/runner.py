@@ -50,6 +50,10 @@ from astrometricslib.pipelines.photometry.post_processing.known_variability_labe
     label_known_variability,
     split_scores_by_catalog_status,
 )
+from astrometricslib.pipelines.photometry.post_processing.missing_star_reasons import (
+    collect_missing_star_reasons,
+    count_by_code,
+)
 from astrometricslib.pipelines.photometry.post_processing.record_noise_budget import (
     aperture_diameter_mm,
     noise_budget_inputs,
@@ -884,6 +888,25 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
             except (AstrometricsError, sqlite3.Error, *DATA_ERRORS) as search_error:
                 logger.warning("[%s] Period search step failed: %s", target.id, search_error)
 
+        # Why each star of the target in the stack's field has no light curve.
+        # A report only: it changes no measurement, and one line per cause
+        # goes to the job log.
+        missing_star_reasons = collect_missing_star_reasons(
+            target_id=target.id,
+            catalog_access=catalog_access,
+            stack_path=stack_path,
+            stack_shape=stack_shape,
+            detections=detections,
+            star_list=star_list,
+            analyzers=[analyzer for analyzer, _ in per_session_results],
+            all_states=all_states,
+            stored_ids={star.id for star in stored_objects},
+            signal_to_noise_floor=floor,
+            every_solution_wrong=every_solution_wrong,
+        )
+        for code, count in count_by_code(missing_star_reasons).items():
+            logger.info("[%s] %s star(s) of the field have no light curve: %s.", target.id, count, code)
+
         frames_processed = (
             sum(len(session.frame_paths) for session in photometry_sessions)
             - len(all_rejected_files)
@@ -896,6 +919,7 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
             candidates=all_candidates,
             payload={
                 "states": all_states,
+                "missing_star_reasons": missing_star_reasons,
                 "frames": run_frames,
                 "star_id_breakdown": star_id_breakdown,
                 "stored_star_count": len(stored_objects),
@@ -1114,6 +1138,7 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                     session_scintillation=payload.get("all_session_scintillation", []),
                     logged_warnings=input_and_run_warnings,
                     dropped_logged_warning_count=payload.get("dropped_logged_warning_count", 0),
+                    missing_star_reasons=payload.get("missing_star_reasons", []),
                 ),
                 measurement_context,
             )

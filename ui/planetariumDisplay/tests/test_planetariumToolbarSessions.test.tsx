@@ -30,7 +30,7 @@ function renderToolbar(selectedSessionId: string | null, onSelectSession = vi.fn
     return render(
         <PlanetariumToolbar
             showStars onToggleStars={noop} showFOV onToggleFOV={noop} showEnvironment onToggleEnvironment={noop}
-            showGrid onToggleGrid={noop} showCatalog onToggleCatalog={noop} showConstellations onToggleConstellations={noop}
+            showGrid onToggleGrid={noop} showMyStars onToggleMyStars={noop} showConstellations onToggleConstellations={noop}
             showTelescope onToggleTelescope={noop} availableSessions={sessions}
             selectedSessionId={selectedSessionId} onSelectSession={onSelectSession}
             currentFOV={10} onOpenTimeModal={noop}
@@ -65,5 +65,16 @@ describe('PlanetariumToolbar session picker', () => {
         await user.click(screen.getByRole('button', { name: /^Session:/ }));
         await user.click(screen.getByRole('button', { name: 'No Session Selected' }));
         expect(onSelectSession).toHaveBeenLastCalledWith(null);
+    });
+});
+
+describe('PlanetariumToolbar My Stars layer', () => {
+    /** The Layers menu offers "My Stars" and no longer "Deep Catalog". */
+    it('labels the library star switch My Stars', async () => {
+        const user = userEvent.setup();
+        renderToolbar(null);
+        await user.click(screen.getByRole('button', { name: /Layers/ }));
+        expect(screen.getByRole('checkbox', { name: 'My Stars' })).toBeTruthy();
+        expect(screen.queryByRole('checkbox', { name: 'Deep Catalog' })).toBeNull();
     });
 });

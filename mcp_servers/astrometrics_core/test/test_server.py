@@ -238,3 +238,52 @@ def test_star_query_lists_a_page_of_stars_for_an_ai_client(registry: ToolRegistr
     assert "uses 50 when it is left out" in schema["properties"]["limit"]["description"]
     content = asyncio.run(registry.execute("star_query", {"limit": 201}))
     assert "invalid_argument" in content[0].text
+
+
+def test_star_query_takes_a_sky_circle_as_plain_numbers(registry: ToolRegistry) -> None:
+    """`star_query` offers a circle in plain numbers, not near or radius."""
+    properties = registry.tools["star_query"]["tool_def"].input_schema["properties"]
+    assert {"ra_deg", "dec_deg", "radius_deg"} <= set(properties)
+    assert "near" not in properties
+    assert "radius" not in properties
+
+
+def test_the_circle_numbers_become_a_position_and_an_angle() -> None:
+    """The tool builds the library's `near` and `radius` from degrees."""
+    from mcp_servers.common.reflection import circle_arguments
+
+    arguments = circle_arguments(
+        "star_query", {"ra_deg": 299.9, "dec_deg": 22.72, "radius_deg": 2.1, "limit": 5}
+    )
+    assert arguments["limit"] == 5
+    assert "ra_deg" not in arguments
+    assert arguments["near"].ra.deg == pytest.approx(299.9)
+    assert arguments["near"].dec.deg == pytest.approx(22.72)
+    assert arguments["radius"].to_value("deg") == pytest.approx(2.1)
+    assert circle_arguments("star_query", {"limit": 5}) == {"limit": 5}
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"ra_deg": 10.0},
+        {"ra_deg": 10.0, "dec_deg": 5.0},
+        {"ra_deg": 360.0, "dec_deg": 5.0, "radius_deg": 1.0},
+        {"ra_deg": -1.0, "dec_deg": 5.0, "radius_deg": 1.0},
+        {"ra_deg": 10.0, "dec_deg": 91.0, "radius_deg": 1.0},
+        {"ra_deg": 10.0, "dec_deg": -90.5, "radius_deg": 1.0},
+        {"ra_deg": 10.0, "dec_deg": 5.0, "radius_deg": 0.0},
+        {"ra_deg": 10.0, "dec_deg": 5.0, "radius_deg": -2.0},
+        {"ra_deg": "ten", "dec_deg": 5.0, "radius_deg": 1.0},
+    ],
+)
+def test_a_bad_sky_circle_is_refused(registry: ToolRegistry, arguments: dict) -> None:
+    """A partial circle, or a number out of range, is an invalid argument."""
+    content = asyncio.run(registry.execute("star_query", arguments))
+    assert "invalid_argument" in content[0].text
+
+
+def test_star_query_still_refuses_near_and_radius(registry: ToolRegistry) -> None:
+    """The library's own circle arguments cannot be sent by a client."""
+    content = asyncio.run(registry.execute("star_query", {"radius": 1.0}))
+    assert "invalid_argument" in content[0].text

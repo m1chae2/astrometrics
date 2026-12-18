@@ -75,9 +75,9 @@ describe('StarSummaryCard Target Navigation', () => {
     const ngcButton = screen.getByRole('button', { name: 'NGC 6205' });
 
     expect(m13Button).toBeInTheDocument();
-    expect(m13Button).toHaveAttribute('title', 'Open M 13 in Image Processing Display with Astrometry enabled');
+    expect(m13Button).not.toHaveAttribute('title');
     expect(ngcButton).toBeInTheDocument();
-    expect(ngcButton).toHaveAttribute('title', 'Open NGC 6205 in Image Processing Display with Astrometry enabled');
+    expect(ngcButton).not.toHaveAttribute('title');
   });
 
   /**

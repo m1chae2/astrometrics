@@ -50,7 +50,12 @@ from astrometricslib.jobs import DbLogHandler, SkipJobStoredRecords, close_inter
 from backend import startup
 from backend.container import container
 from backend.routers import figures, rpc_router, startup_routes, static_files, websockets
-from backend.services.infrastructure.heavy_lane import note_lane_ready, run_heavy, wait_for_quiet_heavy_lane
+from backend.services.infrastructure.heavy_lane import (
+    note_lane_ready,
+    run_background,
+    run_heavy,
+    wait_for_quiet_heavy_lane,
+)
 from backend.services.infrastructure.host_check import HostCheckMiddleware
 from backend.services.infrastructure.rpc_timing import VERBOSE, VERBOSE_LEVEL_NAME
 from backend.services.infrastructure.session_auth import ALLOWED_ORIGINS, LAN_ORIGIN_REGEX
@@ -186,8 +191,10 @@ async def _warm_up_in_order() -> None:
     being ready. The depth goals (one target at a time, about 2 s) come next.
     Then the Image Processing reviews of the same targets, one target per
     step, newest first. The slower night reviews (about 6.6 s) come last.
-    Each step runs in the heavy lane, the same limited set of places the
-    heavy RPC calls use. Before each step after the first, the warm-up
+    The first step runs in the heavy lane, because the splash waits for it.
+    The later steps run in the background lane (`run_background`), apart
+    from the heavy RPC calls' places, so they never make a request wait for
+    a place. Before each step after the first, the warm-up
     waits for a quiet lane (`wait_for_quiet_heavy_lane`): the app loads its
     first screens just after the splash, and a warm-up step holding a place
     then made those requests queue. The quiet period counts from the moment
@@ -199,12 +206,12 @@ async def _warm_up_in_order() -> None:
     # The quiet period counts from the moment the app is ready.
     note_lane_ready()
     await wait_for_quiet_heavy_lane()
-    targets = await run_heavy(startup.warm_depth_goals)
+    targets = await run_background(startup.warm_depth_goals)
     for target_id in targets or []:
         await wait_for_quiet_heavy_lane()
-        await run_heavy(startup.warm_target_reviews, target_id)
+        await run_background(startup.warm_target_reviews, target_id)
     await wait_for_quiet_heavy_lane()
-    await run_heavy(startup.warm_night_reviews)
+    await run_background(startup.warm_night_reviews)
 
 
 # The app serves only the routes in `backend.public_interface`, so FastAPI's

@@ -4,7 +4,7 @@
  * spectral class, and see each star's spectrum, light curve and analysis.
  */
 
-import React, { useState, useCallback, useMemo, useEffect } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import { RadioListManager } from '../common/radioList/RadioListManager';
 import { useSpectrumList } from './hooks/useSpectrumList';
 import { useTargetBrowserItems } from './hooks/useTargetBrowserItems';
@@ -17,7 +17,6 @@ import { StarSummaryCard } from './components/StarSummaryCard';
 import { StellarAnalysisDetails } from './components/StellarAnalysisDetails';
 import { SectionPanel } from '../common/components/SectionPanel';
 import { GenericDisplayLayout } from '../common/components/GenericDisplayLayout';
-import { TimelineRangeSelector } from './components/TimelineRangeSelector';
 import { analyzeStarPeriodicity } from '../common/services/astronomyService';
 import { selectLightCurveSeries } from '../common/utils/starDisplayFormat';
 import { useReportModeReady } from '../common/utils/appBootReadiness';
@@ -43,7 +42,6 @@ export const AstronomyManager: React.FC = () => {
   const [pendingId, setPendingId] = useState<string>('');
   // The star another screen asked for, until its record has loaded and its target has been chosen.
   const handedOffStarRef = React.useRef<{ starId: string; targetId?: string } | null>(null);
-  const [selectedTimestamps, setSelectedTimestamps] = useState<Set<string>>(new Set());
 
   // Two ways to browse the catalog: drill into a target's own stars, or
   // browse by catalog spectral classification with stars ranked by how
@@ -182,51 +180,6 @@ export const AstronomyManager: React.FC = () => {
     (astronomyData?.wavelength?.length ?? 0) > 0;
   const hasPhotometry = selectLightCurveSeries(astronomyData?.photometry).values.length > 0;
 
-  // Extract all available timestamps from both photometry and spectroscopy
-  const availableTimestamps = useMemo(() => {
-    const times = new Set<string>();
-    if (astronomyData?.photometry?.timestamps) {
-      astronomyData.photometry.timestamps.forEach(t => times.add(t));
-    }
-    const sorted = Array.from(times).sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
-
-    return sorted;
-  }, [astronomyData]);
-
-  const [startIdx, setStartIdx] = useState<number>(0);
-  const [endIdx, setEndIdx] = useState<number>(0);
-  const [showFeatures, setShowFeatures] = useState<boolean>(true);
-
-  const hasFeatures = (astronomyData?.spectroscopy?.features?.length ?? 0) > 0;
-
-  // Reset the selected timestamp range whenever the underlying data
-  // changes (e.g. a different star is picked). Gating this on "only if
-  // nothing is selected yet" left a previously selected star's
-  // timestamps in place after switching to a star with entirely
-  // different ones, so every point got filtered out of both plots even
-  // though the new star had real data.
-  // Reset the time range when the star's timestamps change. It does not reset when
-  // a paused (hidden) display starts again with the same timestamps, so the range
-  // the user chose stays.
-  const rangeResetForTimestampsRef = React.useRef<typeof availableTimestamps | null>(null);
-  useEffect(() => {
-    if (rangeResetForTimestampsRef.current === availableTimestamps) return;
-    rangeResetForTimestampsRef.current = availableTimestamps;
-    setStartIdx(0);
-    setEndIdx(Math.max(0, availableTimestamps.length - 1));
-    setSelectedTimestamps(new Set(availableTimestamps));
-  }, [availableTimestamps]);
-
-  const handleRangeChange = (start: number, end: number) => {
-    setStartIdx(start);
-    setEndIdx(end);
-    const next = new Set<string>();
-    for(let i=start; i<=end; i++) {
-        if (availableTimestamps[i]) next.add(availableTimestamps[i]);
-    }
-    setSelectedTimestamps(next);
-  };
-
   // The whole left column folds to a thin strip, like Image Processing's; the choice is remembered for this viewer.
   const [browserCollapsed, setBrowserCollapsed] = usePersistentFlag('astrometrics:astronomyManager:targetListCollapsed', false);
   const browserStripTitle = navigationMode === 'target' ? 'Targets' : 'Spectral classes';
@@ -336,16 +289,6 @@ export const AstronomyManager: React.FC = () => {
 
   const rightPanel = (
     <div className="astronomy-display__right-column">
-      <SectionPanel title="Timeline" className="astronomy-display__panel--compact">
-        <div className="astronomy-display__timeline">
-          <TimelineRangeSelector
-            timestamps={availableTimestamps}
-            startIdx={startIdx}
-            endIdx={endIdx}
-            onChange={handleRangeChange}
-          />
-        </div>
-      </SectionPanel>
       <SectionPanel title="Stellar Analysis">
         <StellarAnalysisDetails
           astronomyData={astronomyData}
@@ -365,29 +308,12 @@ export const AstronomyManager: React.FC = () => {
           <div className="astronomy-display__collapsed-note">No spectrum has been recorded for this star.</div>
         </SectionPanel>
       ) : (
-        <SectionPanel
-          title="Spectrum"
-          headerContent={
-            hasFeatures ? (
-              <Button
-                variant="secondary"
-                size="small"
-                active={!showFeatures}
-                aria-pressed={!showFeatures}
-                onClick={() => setShowFeatures((v) => !v)}
-              >
-                Hide Feature Lines
-              </Button>
-            ) : null
-          }
-        >
+        <SectionPanel title="Spectrum">
           <SpectrumViewer
             astronomyData={astronomyData}
             loading={loading}
             error={error}
             active={!!selectedSpectrum}
-            showFeatures={showFeatures}
-            onToggleFeatures={() => setShowFeatures((v) => !v)}
           />
         </SectionPanel>
       )}
@@ -402,7 +328,6 @@ export const AstronomyManager: React.FC = () => {
             astronomyData={astronomyData}
             loading={loading}
             error={error}
-            selectedTimestamps={selectedTimestamps}
           />
         </SectionPanel>
       )}

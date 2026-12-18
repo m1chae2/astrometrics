@@ -214,7 +214,10 @@ def compare_target(
     line_spread = load_line_spread_profile(camera_name)
     target = astrometrics.targets.get(target_id, required=True)
     results = []
-    for star in astrometrics.stars.query(target=target, has_spectra=True):
+    for row in astrometrics.stars.query(target=target, has_spectra=True):
+        star = astrometrics.stars.get(row.id)
+        if star is None:
+            continue
         for spectrum in star.spectra:
             label = star.id if len(star.spectra) == 1 else f"{star.id} ({spectrum.configuration_id})"
             results.append((label, compare_spectrum(star, spectrum, driver, line_spread)))

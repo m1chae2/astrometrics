@@ -10,7 +10,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import astropy.units as u
 import pytest
+from astropy.coordinates import SkyCoord
 from pytest_mock import MockerFixture
 
 from astrometricslib.api.stars import StellarCatalog
@@ -120,8 +122,8 @@ class TestGet:
         assert found.id == "* alf Lyr"
         assert three_star_catalog.get("no such star") is None
 
-    def test_get_fills_every_part_and_query_loads_them_late(self, three_star_catalog: StellarCatalog) -> None:
-        """`get` holds every part; `query` loads the heavy parts on use."""
+    def test_get_fills_every_part_and_query_gives_a_summary(self, three_star_catalog: StellarCatalog) -> None:
+        """`get` holds every part; `query` gives a short summary."""
         star = three_star_catalog.get("* alf Lyr")
         listed = three_star_catalog.query(text="vega")[0]
 
@@ -129,10 +131,12 @@ class TestGet:
         assert star.spectrum.classification.spectral_type == "B9"
         assert star.catalog.mag == pytest.approx(0.03)
         assert star.sky.ra.deg == pytest.approx(279.2347)
-        assert "light_curve" not in listed.__dict__
-        assert listed._holds_part("light_curve")
-        assert listed._holds_part("spectra")
-        assert len(listed.light_curve) == 12
+        assert listed.id == star.id
+        assert listed.magnitude == pytest.approx(0.03)
+        assert listed.spectral_class == "B"
+        assert listed.has_photometry
+        assert listed.has_spectra
+        assert not hasattr(listed, "light_curve")
 
     def test_required_raises_and_bad_arguments_are_refused(self, three_star_catalog: StellarCatalog) -> None:
         """required=True raises; an unknown part or empty id is refused."""
@@ -150,7 +154,7 @@ class TestGet:
 
 
 class TestQuery:
-    """`query` returns a page of star records for any mix of filters."""
+    """`query` returns a page of star summaries for any mix of filters."""
 
     def test_every_star_by_default_in_id_order(self, three_star_catalog: StellarCatalog) -> None:
         """With no filter and no limit, every star comes back."""
@@ -159,7 +163,7 @@ class TestQuery:
         assert [star.id for star in page] == ["* alf Lyr", "Far Away", "HD 172167"]
         assert page.total == 3
         assert page.next_offset is None
-        assert "light_curve" not in page[0].__dict__
+        assert page[0].has_photometry
 
     def test_limit_and_offset_page_the_matches(self, three_star_catalog: StellarCatalog) -> None:
         """A limit cuts the page and says where the next one starts."""
@@ -170,7 +174,8 @@ class TestQuery:
         assert first.next_offset == 2
         assert [star.id for star in rest] == ["HD 172167"]
         with pytest.raises(InvalidArgumentError):
-            three_star_catalog.query(limit=0)
+            three_star_catalog.query(limit=-1)
+        assert three_star_catalog.query(limit=0).total == 3
 
     def test_target_filter_uses_exact_membership(self, three_star_catalog: StellarCatalog) -> None:
         """The target "M 1" does not pick up a star only in "M 13"."""
@@ -185,7 +190,8 @@ class TestQuery:
         """A circle, a text, a class and the variable flag narrow the list."""
         catalog = three_star_catalog
 
-        in_region = catalog.query(ra_deg=279.2347, dec_deg=38.7837, radius_deg=0.05)
+        center = SkyCoord(279.2347 * u.deg, 38.7837 * u.deg)
+        in_region = catalog.query(near=center, radius=0.05 * u.deg)
         assert [star.id for star in in_region] == ["* alf Lyr", "HD 172167"]
         assert [star.id for star in catalog.query(text="vega")] == ["* alf Lyr"]
         # The class is the letter of our own spectrum's type (B9), not the
@@ -193,15 +199,15 @@ class TestQuery:
         assert [star.id for star in catalog.query(spectral_class="B")] == ["* alf Lyr"]
         assert catalog.query(spectral_class="A").total == 0
         assert catalog.query(spectral_class="G").total == 0
-        # The variable flag is the catalogs' answer.
-        assert [star.id for star in catalog.query(variable=True)] == ["* alf Lyr"]
-        assert [star.id for star in catalog.query(variable=False)] == ["Far Away", "HD 172167"]
+        # The variable flag is our own period or dip finding, not the
+        # catalogs' answer (the catalog lists Vega as variable).
+        assert catalog.query(variable=True).total == 0
+        assert catalog.query(variable=False).total == 3
         # The magnitude bound is the catalog's magnitude.
         assert [star.id for star in catalog.query(magnitude_max=5.0)] == ["* alf Lyr"]
-        assert [star.id for star in catalog.query(has_catalog_magnitude=True)] == ["* alf Lyr", "Far Away"]
         assert [star.id for star in catalog.query(has_spectra=True)] == ["* alf Lyr"]
         with pytest.raises(InvalidArgumentError):
-            catalog.query(ra_deg=279.2, dec_deg=38.7)
+            catalog.query(near=center)
         with pytest.raises(InvalidArgumentError):
             catalog.query(spectral_class="X")
 

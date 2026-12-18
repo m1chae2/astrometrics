@@ -44,26 +44,40 @@ FRAMES = ["/f/1.fits", "/f/2.fits", "/f/3.fits"]
 
 @pytest.fixture(autouse=True)
 def stars_from_the_stand_in_storage(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Answer the star query owner from the stand-in storage's ``query``.
+    """Answer the star query owners from the stand-in storage's ``query``.
 
     Parameters
     ----------
     monkeypatch : `pytest.MonkeyPatch`
-        Replaces the owner for the test.
+        Replaces the owners for the test.
     """
+    from types import SimpleNamespace
+
     from astrometricslib.pipelines.shared import star_catalog_queries
 
-    def query(storage: Any, filters: Any, **_: Any) -> list:
-        """Give the stars the stand-in storage holds.
+    def summaries(storage: Any, **_: Any) -> Any:
+        """Give the stars the stand-in storage holds, as a page.
+
+        Returns
+        -------
+        page : `types.SimpleNamespace`
+            Its ``items`` are the stand-in's ``query`` return value.
+        """
+        return SimpleNamespace(items=list(storage.query()))
+
+    def read(storage: Any, star_ids: list[str]) -> list:
+        """Give the stand-in's stars that have the ids.
 
         Returns
         -------
         stars : `list`
-            The stand-in's ``query`` return value.
+            The stars found.
         """
-        return list(storage.query())
+        wanted = set(star_ids)
+        return [star for star in storage.query() if star.id in wanted]
 
-    monkeypatch.setattr(star_catalog_queries, "query_stars", query)
+    monkeypatch.setattr(star_catalog_queries, "query_star_summaries", summaries)
+    monkeypatch.setattr(star_catalog_queries, "read_stars", read)
 
 
 def _spectrum(

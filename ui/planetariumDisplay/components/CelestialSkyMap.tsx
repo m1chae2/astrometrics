@@ -67,7 +67,7 @@ interface Props {
   /** Show RA/Dec coordinate grid overlay. */
   showGrid: boolean;
   /** Show library (cataloged) objects. */
-  showCatalog: boolean;
+  showMyStars: boolean;
   /** Show bundled constellation stick-figure lines. */
   showConstellations: boolean;
   /** Full bundled set of constellation stick-figure line segments, pre-resolved to RA/Dec. */
@@ -182,7 +182,7 @@ export const CelestialSkyMap: React.FC<Props> = ({
   showFOV,
   showEnvironment,
   showGrid,
-  showCatalog,
+  showMyStars,
   showConstellations,
   constellationLines,
   showTelescope,
@@ -773,7 +773,7 @@ export const CelestialSkyMap: React.FC<Props> = ({
         showFOV,
         showEnvironment,
         showGrid,
-        showCatalog,
+        showMyStars,
         showConstellations,
         constellationLines,
         trackingMode,
@@ -855,7 +855,7 @@ export const CelestialSkyMap: React.FC<Props> = ({
     };
   }, [
     sources, targets, showStars, showFOV,
-    showEnvironment, showGrid, showCatalog, showTelescope, selectedTargetId,
+    showEnvironment, showGrid, showMyStars, showTelescope, selectedTargetId,
     showConstellations, constellationLines,
     showAlignment, showTrackingRisk, alignmentTargets, trackingRisk, polarAlignment, selectedSessionId,
     framingPanels,
@@ -872,7 +872,7 @@ export const CelestialSkyMap: React.FC<Props> = ({
     const nearest = findNearestSource({
       clickX: e.clientX - rect.left,
       clickY: e.clientY - rect.top,
-      sources, targets, showStars, showCatalog, showEnvironment,
+      sources, targets, showStars, showMyStars, showEnvironment,
       showAlignment, alignmentTargets,
       canvasWidth: rect.width, canvasHeight: rect.height,
       fov: localFOVRef.current,
@@ -896,7 +896,7 @@ export const CelestialSkyMap: React.FC<Props> = ({
     const nearest = findNearestSource({
       clickX: e.clientX - rect.left,
       clickY: e.clientY - rect.top,
-      sources, targets, showStars, showCatalog, showEnvironment,
+      sources, targets, showStars, showMyStars, showEnvironment,
       showAlignment, alignmentTargets,
       canvasWidth: rect.width, canvasHeight: rect.height,
       fov: localFOVRef.current,

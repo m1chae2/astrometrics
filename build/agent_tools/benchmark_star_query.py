@@ -1,9 +1,10 @@
 """Time how long the star list takes on a large made-up star library.
 
 Builds a new library in a temporary folder, fills it with stars that each
-have a light curve, and times `Astrometrics.stars.query` with and without
-the light-curve points. Nothing outside the temporary folder is read or
-written. Run it from the checkout to be measured:
+have a light curve, and times `Astrometrics.stars.query` (summaries from
+indexed columns), a count with ``limit=0``, a sky circle, and `stars.get` of
+one whole star. Nothing outside the temporary folder is read or written.
+Run it from the checkout to be measured:
 
     .venv/bin/python build/agent_tools/benchmark_star_query.py --stars 10000
 
@@ -149,11 +150,17 @@ def main() -> None:
         listed = len(astrometrics.stars.query().items)
         if listed != args.stars:
             raise SystemExit(f"expected {args.stars} stars, the query listed {listed}")
+        first_id = astrometrics.stars.query(limit=1).items[0].id
+        center = SkyCoord(10.0 * u.deg, 10.0 * u.deg)
         runs: dict[str, Callable[[], object]] = {
             "stars.query()": astrometrics.stars.query,
-            'stars.query(include=["light_curves"])': lambda: astrometrics.stars.query(
-                include=["light_curves"]
+            "stars.query(variable=True, limit=0).total": lambda: (
+                astrometrics.stars.query(variable=True, limit=0).total
             ),
+            "stars.query(near=..., radius=1 deg)": lambda: astrometrics.stars.query(
+                near=center, radius=1.0 * u.deg
+            ),
+            "stars.get(one star)": lambda: astrometrics.stars.get(first_id),
         }
         for label, call in runs.items():
             fastest, middle = time_call(call, args.repeats)

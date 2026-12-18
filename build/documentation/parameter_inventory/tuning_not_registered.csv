@@ -3,3 +3,9 @@ astrometricslib/pipelines/spectroscopy/pre_processing/extended_trail.py,_STEP_AL
 astrometricslib/pipelines/spectroscopy/pre_processing/extended_trail.py,_PROFILE_HALF_WIDTH_RADII,,,,,Tuning value (how far each profile reaches to each side of the trail); to become a TunedParameter once measured
 astrometricslib/pipelines/spectroscopy/pre_processing/extended_trail.py,_MINIMUM_PROFILES,,,,,Tuning value (fewest profiles for a trail width); to become a TunedParameter once measured
 astrometricslib/pipelines/spectroscopy/pre_processing/extended_trail.py,_BACKGROUND_FRACTION,,,,,Tuning value (outer fraction of a profile that gives the background); to become a TunedParameter once measured
+astrometricslib/pipelines/spectroscopy/post_processing/spectrum_record.py,_SAME_LINE_TOLERANCE_ANGSTROM,,,,,Tuning value (wavelength distance within which two lines count as the same); to become a TunedParameter once measured
+astrometricslib/pipelines/spectroscopy/pre_processing/extended_trail.py,_CLIP_SIGMA,,,,,Tuning value (sigma clip for the trail profile); to become a TunedParameter once measured
+astrometricslib/pipelines/spectroscopy/pre_processing/extended_trail.py,_SMOOTHING_PX,,,,,Tuning value (smoothing width along the trail); to become a TunedParameter once measured
+astrometricslib/pipelines/spectroscopy/pre_processing/extended_trail.py,_WIDE_BACKGROUND_FRACTION,,,,,Tuning value (outer fraction of a wide profile that gives the background); to become a TunedParameter once measured
+astrometricslib/pipelines/spectroscopy/processing/skiff_comparison_type.py,SKIFF_MATCH_RADIUS_ARCSEC,,,,,Tuning value (match radius to the Skiff catalog); to become a TunedParameter once measured
+astrometricslib/pipelines/spectroscopy/processing/skiff_comparison_type.py,SKIFF_MAXIMUM_MAGNITUDE_DIFFERENCE,,,,,Tuning value (largest magnitude difference accepted for a Skiff match); to become a TunedParameter once measured

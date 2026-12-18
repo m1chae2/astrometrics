@@ -19,7 +19,7 @@ export const DEFAULT_OVERLAY_TOGGLES = {
   showFOVOutline: false,
   showEnvironment: true,
   showGrid: true,
-  showCatalog: true,
+  showMyStars: true,
   showConstellations: true,
   showTelescope: true,
 } as const;
@@ -40,9 +40,9 @@ export interface OverlayToggles {
   /** Show RA/Dec coordinate grid overlay. */
   showGrid: boolean;
   setShowGrid: (value: boolean) => void;
-  /** Show library (cataloged) objects. */
-  showCatalog: boolean;
-  setShowCatalog: (value: boolean) => void;
+  /** Show the user's library stars ("My Stars" in the Layers menu) and target markers. */
+  showMyStars: boolean;
+  setShowMyStars: (value: boolean) => void;
   /** Show bundled constellation stick-figure lines. */
   showConstellations: boolean;
   setShowConstellations: (value: boolean) => void;
@@ -63,7 +63,7 @@ export const useOverlayToggles = (): OverlayToggles => {
   const [showFOVOutline, setShowFOVOutline] = useState<boolean>(DEFAULT_OVERLAY_TOGGLES.showFOVOutline);
   const [showEnvironment, setShowEnvironment] = useState<boolean>(DEFAULT_OVERLAY_TOGGLES.showEnvironment);
   const [showGrid, setShowGrid] = useState<boolean>(DEFAULT_OVERLAY_TOGGLES.showGrid);
-  const [showCatalog, setShowCatalog] = useState<boolean>(DEFAULT_OVERLAY_TOGGLES.showCatalog);
+  const [showMyStars, setShowMyStars] = useState<boolean>(DEFAULT_OVERLAY_TOGGLES.showMyStars);
   const [showConstellations, setShowConstellations] = useState<boolean>(DEFAULT_OVERLAY_TOGGLES.showConstellations);
   const [showTelescope, setShowTelescope] = useState<boolean>(DEFAULT_OVERLAY_TOGGLES.showTelescope);
 
@@ -72,7 +72,7 @@ export const useOverlayToggles = (): OverlayToggles => {
     showFOVOutline, setShowFOVOutline,
     showEnvironment, setShowEnvironment,
     showGrid, setShowGrid,
-    showCatalog, setShowCatalog,
+    showMyStars, setShowMyStars,
     showConstellations, setShowConstellations,
     showTelescope, setShowTelescope,
   };

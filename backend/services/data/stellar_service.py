@@ -17,7 +17,6 @@ import os
 import threading
 import time
 from collections.abc import Callable
-from collections.abc import Set as AbstractSet
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -141,50 +140,56 @@ def _rounded(value: Any, digits: int) -> Any:
     return value
 
 
-def _data_ids(astrometrics: Astrometrics, **scope: Any) -> tuple[frozenset[str], frozenset[str]]:
-    """Find which stars of a scope hold a spectrum or a light curve.
-
-    Two filtered queries answer for every star at once, so no star's light
-    curve or spectra are read one at a time.
+def _summary_row(summary: Any) -> dict[str, Any]:
+    """Describe one star summary as the summary row the app's lists read.
 
     Parameters
     ----------
-    astrometrics : `Astrometrics`
-        The science library handle.
-    **scope
-        The query filters that bound the stars asked about, such as
-        ``target`` or ``text``.
-
-    Returns
-    -------
-    ids : `tuple` [`frozenset`, `frozenset`]
-        The ids of the stars in the scope that hold a spectrum, and those
-        that hold a light curve.
-    """
-    spectra_ids = frozenset(star.id for star in astrometrics.stars.query(has_spectra=True, **scope))
-    photometry_ids = frozenset(star.id for star in astrometrics.stars.query(has_photometry=True, **scope))
-    return spectra_ids, photometry_ids
-
-
-def _summary_row(
-    star: StellarObject, spectra_ids: AbstractSet[str], photometry_ids: AbstractSet[str]
-) -> dict[str, Any]:
-    """Describe one star as the summary row the app's lists read.
-
-    Parameters
-    ----------
-    star : `StellarObject`
-        The star, with or without its light curve.
-    spectra_ids, photometry_ids : `collections.abc.Set` [`str`]
-        The ids of the stars that hold a spectrum and those that hold a
-        light curve (see `_data_ids`).
+    summary : `StarSummary`
+        The star's summary, read from the library's indexed columns.
 
     Returns
     -------
     row : `dict` [`str`, `Any`]
         ``id``, ``name``, ``ra``, ``dec``, ``targetIds``, ``hasSpectra``,
         ``hasPhotometry``, ``magnitude``, ``hasCatalogMagnitude`` and
-        ``spectralType``.
+        ``spectralType`` (the class letter our own best spectrum gave; empty
+        when the star has no typed spectrum).
+    """
+    return {
+        "id": summary.id,
+        "name": summary.name,
+        "ra": summary.ra_deg,
+        "dec": summary.dec_deg,
+        "targetIds": summary.target_ids,
+        "hasSpectra": summary.has_spectra,
+        "hasPhotometry": summary.has_photometry,
+        "magnitude": summary.magnitude,
+        "hasCatalogMagnitude": summary.magnitude is not None,
+        "spectralType": summary.spectral_class or "",
+    }
+
+
+def _full_star_row(star: StellarObject, summary: Any) -> dict[str, Any]:
+    """Describe one whole star as a summary row, with its catalog type.
+
+    The class lists need the star's own record anyway, so the row reads the
+    catalog's type and magnitude from the star.
+
+    Parameters
+    ----------
+    star : `StellarObject`
+        The whole star (see `StellarCatalog.get`).
+    summary : `StarSummary`
+        The star's summary, which says whether it holds a spectrum or a
+        light curve.
+
+    Returns
+    -------
+    row : `dict` [`str`, `Any`]
+        ``id``, ``name``, ``ra``, ``dec``, ``targetIds``, ``hasSpectra``,
+        ``hasPhotometry``, ``magnitude``, ``hasCatalogMagnitude`` and
+        ``spectralType`` (the catalog's type).
     """
     right_ascension, declination = star_position_degrees(star)
     return {
@@ -193,10 +198,8 @@ def _summary_row(
         "ra": right_ascension,
         "dec": declination,
         "targetIds": star.target_ids,
-        # The id sets answer without reading the star's light curve and
-        # spectra from the library, one star at a time.
-        "hasSpectra": star.id in spectra_ids,
-        "hasPhotometry": star.id in photometry_ids,
+        "hasSpectra": summary.has_spectra,
+        "hasPhotometry": summary.has_photometry,
         "magnitude": None if star.catalog is None else star.catalog.mag,
         "hasCatalogMagnitude": star_has_catalog_magnitude(star),
         "spectralType": star_spectral_type_text(star),
@@ -563,7 +566,7 @@ class StellarService:
 
         Returns
         -------
-        page : `Page` [`StellarObject`]
+        page : `Page` [`StarSummary`]
             The library's answer, or an empty page when ``target_id`` names
             no target. A scoped, searched or filtered listing is sorted most
             useful first; a plain browse is in id order.
@@ -587,7 +590,7 @@ class StellarService:
 
         Returns
         -------
-        page : `Page` [`StellarObject`]
+        page : `Page` [`StarSummary`]
             The library's answer.
         """
         needle = search.strip() if search and search.strip() else None
@@ -596,7 +599,7 @@ class StellarService:
         if target_id:
             target = self.astrometrics.targets.get(target_id)
             if target is None:
-                return Page[StellarObject](items=(), total=0)
+                return Page[Any](items=(), total=0)
         return self.astrometrics.stars.query(
             target=target,
             text=needle,
@@ -633,7 +636,7 @@ class StellarService:
             Number of stars matching `target_id`, `search`, and
             `filter_type`.
         """
-        return self._query_listing(target_id, search, filter_type, 1, 0).total
+        return self._query_listing(target_id, search, filter_type, 0, 0).total
 
     def get_displayable_stellar_object_summaries(
         self,
@@ -696,19 +699,11 @@ class StellarService:
         Returns
         -------
         rows : `list` [`dict`]
-            One summary row per listed star. The two filtered queries of
-            `_data_ids` tell which of them hold a spectrum or a light curve.
+            One summary row per listed star, from the library's indexed
+            columns alone.
         """
         page = self._run_listing_query(target_id, search, filter_type, limit, offset)
-        if not page.items:
-            return []
-        # The same scope as the listing, so only that scope's stars are
-        # looked up for the two flags.
-        target = self.astrometrics.targets.get(target_id) if target_id else None
-        spectra_ids, photometry_ids = _data_ids(
-            self.astrometrics, target=target, text=search.strip() if search and search.strip() else None
-        )
-        return [_summary_row(star, spectra_ids, photometry_ids) for star in page]
+        return [_summary_row(summary) for summary in page]
 
     def warm_catalog_summary_cache(self) -> None:
         """Compute the slow whole-catalog answers now, so they are cached.
@@ -800,16 +795,19 @@ class StellarService:
             stars : `list` [`dict`]
                 One summary row per star.
             """
-            spectra_ids, photometry_ids = _data_ids(self.astrometrics, spectral_class=spectral_class)
-            return [
-                {
-                    **_summary_row(star, spectra_ids, photometry_ids),
-                    "classProbability": _class_probability(star),
-                }
-                for star in self.astrometrics.stars.query(
-                    spectral_class=spectral_class, order_by="class_probability"
-                )
-            ]
+            summaries = self.astrometrics.stars.query(spectral_class=spectral_class)
+            ranked = []
+            for summary in summaries:
+                star = self.astrometrics.stars.get(summary.id)
+                if star is not None:
+                    ranked.append({
+                        **_full_star_row(star, summary),
+                        "classProbability": _class_probability(star),
+                    })
+            # The most probable class first; stars with no probability keep
+            # their id order after the rest (the sort is stable).
+            ranked.sort(key=lambda row: (row["classProbability"] is None, -(row["classProbability"] or 0.0)))
+            return ranked
 
         return self._cached_catalog_answer(f"class:{spectral_class.strip().upper()[:1]}", compute)
 
@@ -842,23 +840,18 @@ class StellarService:
             stars : `list` [`dict`]
                 One row per star, as described above.
             """
-            stars = self.astrometrics.stars
-            stars_by_id: dict[str, StellarObject] = {}
-            for spectral_class in self.get_spectral_class_summary():
-                for star in stars.query(spectral_class=spectral_class["spectralClass"]):
-                    stars_by_id.setdefault(star.id, star)
-            spectra_ids = set()
-            for star in stars.query(has_spectra=True):
-                spectra_ids.add(star.id)
-                stars_by_id.setdefault(star.id, star)
-            photometry_ids = {star.id for star in stars.query(has_photometry=True)}
             answer = []
-            for star in stars_by_id.values():
+            # Every star that has a class has a spectrum, so the stars with a
+            # spectrum are the stars of the class lists.
+            for summary in self.astrometrics.stars.query(has_spectra=True):
+                star = self.astrometrics.stars.get(summary.id)
+                if star is None:
+                    continue
                 # Our own spectral type and the B-V color are given only for
                 # the stars with a spectrum.
                 spectrum = star.spectrum
                 answer.append({
-                    **_summary_row(star, spectra_ids, photometry_ids),
+                    **_full_star_row(star, summary),
                     "ownSpectralType": (spectrum.classification.spectral_type or "") if spectrum else "",
                     "bMinusV": (
                         _rounded(None if star.catalog is None else star.catalog.b_minus_v, 2)
@@ -1066,7 +1059,7 @@ class StellarService:
         result : `list` of `str`
             IDs of objects with processed spectrum data.
         """
-        return [star.id for star in self.astrometrics.stars.query(has_spectra=True)]
+        return [summary.id for summary in self.astrometrics.stars.query(has_spectra=True)]
 
     def get_audit(self) -> dict:
         """Return a statistical summary of the stellar library.

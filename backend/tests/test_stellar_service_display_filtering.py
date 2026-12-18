@@ -12,6 +12,7 @@ limited to two at a time.
 
 import threading
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock
 
 import astropy.units as u
@@ -107,15 +108,38 @@ def _catalog(**fields: object) -> CatalogValues:
     )
 
 
-def _page(*stars: StellarObject, total: int | None = None) -> Page[StellarObject]:
-    """Wrap stars in a page as `StellarCatalog.query` returns them.
+def _listed(star_id: str, **fields: object) -> SimpleNamespace:
+    """Build a star summary as `StellarCatalog.query` returns it.
 
     Returns
     -------
-    page : `Page` [`StellarObject`]
-        The stars, with ``total`` matches in all (their count by default).
+    summary : `types.SimpleNamespace`
+        The summary fields, with the values given and plain defaults.
     """
-    return Page[StellarObject](items=stars, total=len(stars) if total is None else total)
+    values: dict[str, object] = {
+        "id": star_id,
+        "name": "",
+        "ra_deg": None,
+        "dec_deg": None,
+        "target_ids": [],
+        "has_spectra": False,
+        "has_photometry": False,
+        "magnitude": None,
+        "spectral_class": None,
+    }
+    values.update(fields)
+    return SimpleNamespace(**values)
+
+
+def _page(*summaries: SimpleNamespace, total: int | None = None) -> Page[Any]:
+    """Wrap star summaries in a page as `StellarCatalog.query` returns them.
+
+    Returns
+    -------
+    page : `Page`
+        The summaries, with ``total`` matches in all (their count by default).
+    """
+    return Page[Any](items=summaries, total=len(summaries) if total is None else total)
 
 
 def _summary(star_id: str, **fields: object) -> dict[str, object]:
@@ -124,9 +148,9 @@ def _summary(star_id: str, **fields: object) -> dict[str, object]:
     Returns
     -------
     row : `dict`
-        The row `StellarService` builds for a star that holds no data.
+        The row `StellarService` builds for a listed star.
     """
-    return stellar_service_module._summary_row(StellarObject(id=star_id, **fields), frozenset(), frozenset())
+    return stellar_service_module._summary_row(_listed(star_id, **fields))
 
 
 @pytest.mark.parametrize(
@@ -142,16 +166,13 @@ def _summary(star_id: str, **fields: object) -> dict[str, object]:
 def test_the_star_list_maps_the_app_arguments_to_the_library(arguments: dict, expected: dict) -> None:
     """Search and filter become library filters; rows keep the app keys."""
     service = _service()
-    service.astrometrics.stars.query.side_effect = [
-        _page(StellarObject(id="HD 1", name="One")),
-        _page(StellarObject(id="HD 1")),
-        _page(),
-    ]
+    service.astrometrics.stars.query.return_value = _page(_listed("HD 1", name="One", has_spectra=True))
 
     listed = service.get_displayable_stellar_object_summaries(**arguments)
 
-    # The two follow-up queries tell which listed stars hold data: here a
-    # spectrum for HD 1 and no light curve.
+    # One query gives the stars and whether each holds a spectrum or a
+    # light curve: here a spectrum for HD 1 and no light curve.
+    service.astrometrics.stars.query.assert_called_once()
     assert listed == [{**_summary("HD 1", name="One"), "hasSpectra": True}]
     assert set(listed[0]) == {
         "id", "name", "ra", "dec", "targetIds", "hasSpectra", "hasPhotometry", "magnitude",
@@ -193,14 +214,14 @@ def test_the_star_list_pages_and_caps_a_limit_of_zero() -> None:
 
 
 def test_the_count_is_the_library_total() -> None:
-    """The count reads the total of a one-star page, not every row."""
+    """The count reads the total of a page with no stars, not every row."""
     service = _service()
-    service.astrometrics.stars.query.return_value = _page(StellarObject(id="HD 1"), total=42)
+    service.astrometrics.stars.query.return_value = _page(total=42)
     service.astrometrics.targets.get.return_value = MagicMock()
 
     assert service.count_displayable_stellar_objects(target_id="M 13", filter_type="spectra") == 42
     call = service.astrometrics.stars.query.call_args.kwargs
-    assert (call["limit"], call["has_spectra"]) == (1, True)
+    assert (call["limit"], call["has_spectra"]) == (0, True)
 
 
 def test_target_availability_uses_the_app_keys() -> None:
@@ -216,56 +237,28 @@ def test_target_availability_uses_the_app_keys() -> None:
     service.astrometrics.stars.count_by_target.assert_called_once_with()
 
 
-def test_the_class_star_colors_list_every_classed_star_and_our_own_type() -> None:
-    """Every star in a class list or with a spectrum gets its facts."""
+def test_the_class_star_colors_list_every_star_with_a_spectrum_and_our_own_type() -> None:
+    """Every star with a spectrum gets its facts, read from the whole star."""
     service = _service()
-    service.astrometrics.stars.count_by_class.return_value = Page[SpectralClassCount].of([
-        SpectralClassCount(spectral_class="A", label="White", count=1),
-        SpectralClassCount(spectral_class="C", label="Carbon", count=1),
-    ])
     vega = StellarObject(
         id="Vega",
         sky=SkyCoord(279.0 * u.deg, 38.0 * u.deg),
         catalog=_catalog(spectral_type="A0V", b_minus_v=0.004),
         spectra=[_spectrum("A1V")],
     )
-    carbon = StellarObject(
-        id="Case 36",
-        sky=SkyCoord(10.0 * u.deg, 20.0 * u.deg),
-        catalog=_catalog(spectral_type="C5:,4", b_minus_v=2.0),
+    service.astrometrics.stars.query.return_value = _page(
+        _listed("Vega", has_spectra=True, spectral_class="A")
     )
-
-    def answer(**filters: object) -> Page[StellarObject]:
-        """Answer a query the way the library does, by its filters.
-
-        Returns
-        -------
-        page : `Page` [`StellarObject`]
-            The stars that match the filters.
-        """
-        if filters.get("spectral_class") == "A":
-            return _page(vega)
-        if filters.get("spectral_class") == "C":
-            return _page(carbon)
-        return _page(vega) if filters.get("has_spectra") else _page()
-
-    service.astrometrics.stars.query.side_effect = answer
+    service.astrometrics.stars.get.return_value = vega
 
     colors = service.get_class_star_colors()
 
-    assert [(row["id"], row["ownSpectralType"], row["bMinusV"]) for row in colors] == [
-        ("Vega", "A1V", 0.0),
-        ("Case 36", "", None),
-    ]
+    assert [(row["id"], row["ownSpectralType"], row["bMinusV"]) for row in colors] == [("Vega", "A1V", 0.0)]
     assert colors[0]["spectralType"] == "A0V"
     calls = [call.kwargs for call in service.astrometrics.stars.query.call_args_list]
-    assert calls == [
-        {"spectral_class": "A"},
-        {"spectral_class": "C"},
-        {"has_spectra": True},
-        {"has_photometry": True},
-    ]
-    assert [(row["hasSpectra"], row["hasPhotometry"]) for row in colors] == [(True, False), (False, False)]
+    assert calls == [{"has_spectra": True}]
+    service.astrometrics.stars.get.assert_called_once_with("Vega")
+    assert [(row["hasSpectra"], row["hasPhotometry"]) for row in colors] == [(True, False)]
 
 
 def test_the_class_summary_and_a_class_listing_come_from_the_library() -> None:
@@ -275,7 +268,11 @@ def test_the_class_summary_and_a_class_listing_come_from_the_library() -> None:
         SpectralClassCount(spectral_class="G", label="Yellow dwarfs", count=2)
     ])
     matched = StellarObject(id="HD 1", sky=SkyCoord(1.0 * u.deg, 2.0 * u.deg), spectra=[_spectrum("G", 0.88)])
-    service.astrometrics.stars.query.return_value = _page(matched, StellarObject(id="HD 2"))
+    unmatched = StellarObject(id="HD 2")
+    service.astrometrics.stars.query.return_value = _page(
+        _listed("HD 2", spectral_class="G"), _listed("HD 1", spectral_class="G")
+    )
+    service.astrometrics.stars.get.side_effect = {"HD 1": matched, "HD 2": unmatched}.get
 
     assert service.get_spectral_class_summary() == [
         {"spectralClass": "G", "label": "Yellow dwarfs", "count": 2}
@@ -285,10 +282,7 @@ def test_the_class_summary_and_a_class_listing_come_from_the_library() -> None:
         ("HD 1", 0.88),
         ("HD 2", None),
     ]
-    assert service.astrometrics.stars.query.call_args.kwargs == {
-        "spectral_class": "G2V",
-        "order_by": "class_probability",
-    }
+    assert service.astrometrics.stars.query.call_args.kwargs == {"spectral_class": "G2V"}
 
 
 def test_whole_catalog_answers_are_cached_until_the_version_changes(catalog_version: list[int]) -> None:

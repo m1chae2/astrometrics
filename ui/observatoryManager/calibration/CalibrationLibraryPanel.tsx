@@ -13,15 +13,12 @@
  * dark and bias frames by itself after an ingest or a sync, and sends the
  * `calibration:measured` event when it is done; this panel then reads the
  * health again. Choosing a row shows the plain reason behind its
- * health. A quality statement can ask this panel to show a row ("Show in
- * calibration library"); the panel asks the library which rows match
- * (`detail: "match"`), switches to that camera and that kind's tab, scrolls to
- * and highlights those rows, or says "No calibration row matches".
+ * health.
  * While the view shows a past night, "Ingest frames" is greyed with the
  * reason, because it changes the live library. Reading and refreshing still work.
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
 import { SectionPanel } from '../../common/components/SectionPanel';
@@ -33,10 +30,8 @@ import { useIngestionManager } from '../../common/hooks/useIngestionManager';
 import { CALIBRATION_INGESTION_CHANNEL } from '../../common/context/IngestionJobsContext';
 import { callBackend } from '../../common/services/backendApi';
 import { socketClient } from '../../common/utils/socketClient';
-import type { CaptureSetting } from '../../common/types/backendTypes';
 import { useObservatoryNight } from '../ObservatoryNightContext';
 import { HealthChip, HealthDetail, healthByRowKey } from './calibrationHealth';
-import { consumeHandoff, usePendingHandoff } from '../../common/utils/displayHandoffStore';
 import '../../common/components/quality/quality.css';
 import '../observatoryManager.css';
 import { Button } from '../../common/components/Button';
@@ -82,18 +77,8 @@ export function formatExposure(seconds: number | null | undefined): string {
     return `${Number((seconds * 1000).toPrecision(3))} ms`;
 }
 
-/** What the `showCalibrationRow` hand-off carries (see `useStatementActions`). */
-interface ShowCalibrationRowPayload {
-    /** The frame type the statement's proposed action names, or null. */
-    calibrationKey: string | null;
-    /** The capture setting the statement is about, or null. */
-    captureSetting: CaptureSetting | null;
-    /** The rule that produced the statement. */
-    rule: string;
-}
-
 /**
- * Shows the calibration library as one table and answers "Show in calibration library".
+ * Shows the calibration library as one table.
  * @return The panel.
  */
 export const CalibrationLibraryPanel: React.FC = () => {
@@ -101,11 +86,8 @@ export const CalibrationLibraryPanel: React.FC = () => {
     const { isLive, liveOnlyReason } = useObservatoryNight();
     const [isIngestModalOpen, setIsIngestModalOpen] = useState(false);
     const [chosenCamera, setChosenCamera] = useState<string | null>(null);
-    const [highlightedKeys, setHighlightedKeys] = useState<string[]>([]);
-    const [noMatchMessage, setNoMatchMessage] = useState<string | null>(null);
     const [activeKind, setActiveKind] = useState<CalibrationKind>('dark');
     const [expandedKey, setExpandedKey] = useState<string | null>(null);
-    const rowElements = useRef<Map<string, HTMLTableRowElement>>(new Map());
     const ingestionState = useIngestionManager('Calibration', CALIBRATION_INGESTION_CHANNEL);
     const queryClient = useQueryClient();
     // True while a read that the user (or an event such as a finished download) asked for runs.
@@ -166,64 +148,6 @@ export const CalibrationLibraryPanel: React.FC = () => {
             socketClient.off('action', onAction);
         };
     }, [queryClient]);
-
-    /** Asks the library which rows a request matches, then shows them. */
-    const showRequest = useCallback(
-        async (request: ShowCalibrationRowPayload) => {
-            const setting = request.captureSetting;
-            if (!setting) {
-                setHighlightedKeys([]);
-                setNoMatchMessage('No calibration row matches');
-                return;
-            }
-            try {
-                const answer = await callBackend('calibration:query', {
-                    detail: 'match',
-                    camera_id: setting.camera,
-                    ...(request.calibrationKey ? { kind: request.calibrationKey as CalibrationKind } : {}),
-                    ...(setting.gain != null ? { gain: setting.gain } : {}),
-                    ...(setting.offset != null ? { offset: setting.offset } : {}),
-                    ...(setting.binning != null ? { binning: setting.binning } : {}),
-                });
-                const matchedKeys = answer?.matched_row_keys ?? [];
-                if (matchedKeys.length === 0) {
-                    setHighlightedKeys([]);
-                    setNoMatchMessage('No calibration row matches');
-                    return;
-                }
-                const everyRow = [...(query.data?.darks ?? []), ...(query.data?.biases ?? []), ...(query.data?.flats ?? [])];
-                const firstRow = everyRow.find((row) => row.row_key === matchedKeys[0]);
-                setNoMatchMessage(null);
-                setChosenCamera(firstRow ? String(firstRow.camera) : setting.camera);
-                const matchedKind = (['dark', 'bias', 'flat'] as CalibrationKind[]).find((kind) =>
-                    (kind === 'dark' ? query.data?.darks : kind === 'bias' ? query.data?.biases : query.data?.flats)?.some(
-                        (row) => row.row_key === matchedKeys[0],
-                    ),
-                );
-                if (matchedKind) setActiveKind(matchedKind);
-                setHighlightedKeys(matchedKeys);
-            } catch {
-                setHighlightedKeys([]);
-                setNoMatchMessage('Could not ask the library which row matches');
-            }
-        },
-        [query.data],
-    );
-
-    // Scroll to the first highlighted dark row once it is on screen (opening the table draws the rows).
-    useEffect(() => {
-        const first = highlightedKeys.map((key) => rowElements.current.get(key)).find((element) => element);
-        if (first && typeof first.scrollIntoView === 'function') first.scrollIntoView({ block: 'center' });
-    }, [highlightedKeys, selectedCamera]);
-
-    // Handle a request that arrived while this panel was hidden, paused or not
-    // yet mounted, or before the rows loaded. The hand-off store keeps it.
-    const waitingRow = usePendingHandoff<ShowCalibrationRowPayload>('Observatory Manager', 'showCalibrationRow');
-    useEffect(() => {
-        if (!query.isSuccess || !waitingRow) return;
-        consumeHandoff(waitingRow);
-        if (waitingRow.payload) void showRequest(waitingRow.payload);
-    }, [query.isSuccess, waitingRow, showRequest]);
 
     /** Reads the counts and the health again. */
     const refreshAll = () => {
@@ -303,19 +227,11 @@ export const CalibrationLibraryPanel: React.FC = () => {
                             <tbody>
                                 {activeRows.map((row) => {
                                     const rowKey = String(row.row_key);
-                                    const highlighted = highlightedKeys.includes(rowKey);
                                     const health = healthByKey.get(rowKey);
                                     const expanded = expandedKey === rowKey && health !== undefined;
                                     return (
                                         <React.Fragment key={rowKey}>
-                                            <tr
-                                                ref={(element) => {
-                                                    if (element) rowElements.current.set(rowKey, element);
-                                                    else rowElements.current.delete(rowKey);
-                                                }}
-                                                className={highlighted ? 'calibration-row--highlight' : undefined}
-                                                data-highlighted={highlighted ? 'true' : undefined}
-                                            >
+                                            <tr>
                                                 {leadingCells(row)}
                                                 <td className="data-table-cell-right">{row.count ?? 0}</td>
                                                 <td>
@@ -421,14 +337,6 @@ export const CalibrationLibraryPanel: React.FC = () => {
                     </div>
                 )}
             </div>
-            {noMatchMessage && (
-                <div className="calibration-no-match" role="alert">
-                    <span>{noMatchMessage}</span>
-                    <Button size="small" fit onClick={() => setNoMatchMessage(null)}>
-                        Dismiss
-                    </Button>
-                </div>
-            )}
             {body}
             <IngestFramesModal
                 isOpen={isIngestModalOpen}

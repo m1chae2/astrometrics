@@ -37,9 +37,9 @@ interface Props {
   /** Show RA/Dec coordinate grid. */
   showGrid: boolean;
   onToggleGrid: (value: boolean) => void;
-  /** Show cataloged (library) objects. */
-  showCatalog: boolean;
-  onToggleCatalog: (value: boolean) => void;
+  /** Show the user's library stars (and target markers). */
+  showMyStars: boolean;
+  onToggleMyStars: (value: boolean) => void;
   /** Show bundled constellation stick-figure lines. */
   showConstellations: boolean;
   onToggleConstellations: (value: boolean) => void;
@@ -87,8 +87,8 @@ export const PlanetariumToolbar: React.FC<Props> = ({
   onToggleEnvironment,
   showGrid,
   onToggleGrid,
-  showCatalog,
-  onToggleCatalog,
+  showMyStars,
+  onToggleMyStars,
   showConstellations,
   onToggleConstellations,
   showTelescope,
@@ -132,7 +132,7 @@ export const PlanetariumToolbar: React.FC<Props> = ({
     { label: 'Stars', checked: showStars, onChange: onToggleStars },
     { label: 'Constellations', checked: showConstellations, onChange: onToggleConstellations },
     { label: 'Coordinate Grid', checked: showGrid, onChange: onToggleGrid },
-    { label: 'Deep Catalog', checked: showCatalog, onChange: onToggleCatalog },
+    { label: 'My Stars', checked: showMyStars, onChange: onToggleMyStars },
     { label: 'Ground Horizon', checked: showEnvironment, onChange: onToggleEnvironment },
     ...(onToggleTrackingRisk ? [{ label: 'Tracking Risk Heatmap', checked: showTrackingRisk, onChange: onToggleTrackingRisk }] : []),
   ];

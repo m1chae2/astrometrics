@@ -43,14 +43,6 @@ Default star
 - A target with no stars selects nothing, so the list shows its "No stars found" message.
 - The Planetarium's "Stars in <target>" list uses the same hook, so it gets the same default.
 
-Quality chip
-
-- `StarSummaryCard` shows a `QualityChip` (from `ui/common/components/quality/`) under the
-  star's details. It asks the library (`advisory:result`) for the statements about this star's
-  result. The star's id is the object id. The target is the selected target when the star belongs
-  to it, otherwise the first target in the star's record. With no target, no chip shows.
-- The card only draws what the library returns, in the order returned.
-
 Caching and cancellation
 
 - This module uses a local cache and an `AbortController` signal to cancel

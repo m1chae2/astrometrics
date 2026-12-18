@@ -424,7 +424,7 @@ def local_stars_in_circle(
     return answers
 
 
-def _join_sources(existing: str, added: tuple[str, ...]) -> str:
+def join_sources(existing: str, added: tuple[str, ...]) -> str:
     """Add catalog names to a catalog value's source text, each once.
 
     Parameters
@@ -497,7 +497,7 @@ def apply_local_answer(stellar_object: Any, answer: LocalStarAnswer) -> None:
             quality=CatalogMatch(separation=Angle(answer.separation_arcsec, u.arcsec), matched_via="local"),
         )
     update: dict[str, Any] = {
-        "source": _join_sources(catalog.source, answer.sources),
+        "source": join_sources(catalog.source, answer.sources),
         "aliases": aliases,
     }
     if answer.spectral_type:

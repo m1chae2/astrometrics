@@ -39,7 +39,7 @@ export class StarSelectionOverlay implements PlanetariumOverlay {
         isDisplayableStar(
           source,
           projectionContext.showStars,
-          projectionContext.showCatalog,
+          projectionContext.showMyStars,
           limitingMagnitude,
           projectionContext.fov,
           projectionContext.selectedTargetId,

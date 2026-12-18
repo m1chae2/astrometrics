@@ -234,7 +234,7 @@ describe('marker colors', () => {
       stroke: vi.fn(function (this: { strokeStyle: string }) { strokes.push(this.strokeStyle); }),
     };
     const projectionContext = {
-      width: 400, height: 300, fov: 4, showCatalog: true, selectedTargetId: 'M 81',
+      width: 400, height: 300, fov: 4, showMyStars: true, selectedTargetId: 'M 81',
       projectCoords: flatProjection(),
       targets: [{ id: 'M 81', ra: 10, dec: 20 }, { id: 'M 82', ra: 10.2, dec: 20.1 }],
     } as unknown as ProjectionContext;
@@ -251,7 +251,7 @@ describe('target click test', () => {
   it('picks a target anywhere inside its catalog size', () => {
     const target = { id: 'M 31', ra: 10.68, dec: 41.27, majorAxisArcmin: 180, type: 'target' } as unknown as PlanetariumTarget;
     const base = {
-      sources: [], targets: [target], showStars: true, showCatalog: true, showEnvironment: false,
+      sources: [], targets: [target], showStars: true, showMyStars: true, showEnvironment: false,
       canvasWidth: 800, canvasHeight: 600, fov: 10, lst: 10.68, observerLat: 41.27, centerAlt: 90, centerAz: 0,
     };
     expect(findNearestSource({ ...base, clickX: 400, clickY: 300 })?.id).toBe('M 31');

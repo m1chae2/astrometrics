@@ -41,6 +41,7 @@ import { useRemoteStatusContext } from '../common/context/RemoteStatusContext';
 import { useTelescopeStatus } from '../common/hooks/useTelescopeStatus';
 import { safeParse } from './utils/coordinateUtils';
 import { DeepCatalogPrompt } from './components/DeepCatalogPrompt';
+import { StarSourcesStatus } from './components/StarSourcesStatus';
 import { StarColorLegend } from './components/StarColorLegend';
 import { useSideStackTop } from './hooks/useSideStackTop';
 import { useStackPictures } from './hooks/useStackPictures';
@@ -90,7 +91,7 @@ export const PlanetariumDisplay: React.FC = () => {
     showFOVOutline, setShowFOVOutline,
     showEnvironment, setShowEnvironment,
     showGrid, setShowGrid,
-    showCatalog, setShowCatalog,
+    showMyStars, setShowMyStars,
     showConstellations, setShowConstellations,
     showTelescope, setShowTelescope,
   } = useOverlayToggles();
@@ -175,7 +176,7 @@ export const PlanetariumDisplay: React.FC = () => {
   // the whole dataset is static and small) rather than re-queried on pan/zoom.
   const { lines: constellationLines } = useConstellationLines(showConstellations);
 
-  const { stars, targets, deepCatalogStatus, libraryTargets } = useSourceMerging(
+  const { stars, targets, deepCatalogStatus, libraryTargets, starsError } = useSourceMerging(
     raValue, decValue, currentFOV, showStars,
   );
 
@@ -314,11 +315,14 @@ export const PlanetariumDisplay: React.FC = () => {
     // Next, try targets from targetList.targets
     const listMatchedTarget = targetList.targets.find(target => target.id === id);
     if (listMatchedTarget) {
-      setViewerCenter({ ra: listMatchedTarget.ra as number, dec: listMatchedTarget.dec as number });
+      // The target list gives sexagesimal text ("19 59 36.4" hours, "+22 43 16" degrees).
+      const listRa = safeParse(listMatchedTarget.ra, true);
+      const listDec = safeParse(listMatchedTarget.dec, false);
+      setViewerCenter({ ra: listRa, dec: listDec });
       setSelectedSource({
         id: listMatchedTarget.id || 'unknown',
-        ra: listMatchedTarget.ra as number,
-        dec: listMatchedTarget.dec as number,
+        ra: listRa,
+        dec: listDec,
         name: listMatchedTarget.name || listMatchedTarget.id || 'unknown',
         hasSpectra: false,
         hasPhotometry: false,
@@ -330,8 +334,8 @@ export const PlanetariumDisplay: React.FC = () => {
     // Finally, try stars from targetList.stars
     const matchedStar = targetList.stars.find(star => star.id === id || star.name === id);
     if (matchedStar) {
-      const raNum = typeof matchedStar.ra === 'number' ? matchedStar.ra : parseFloat(matchedStar.ra || '0');
-      const decNum = typeof matchedStar.dec === 'number' ? matchedStar.dec : parseFloat(matchedStar.dec || '0');
+      const raNum = safeParse(matchedStar.ra);
+      const decNum = safeParse(matchedStar.dec, false);
       const starId = matchedStar.name || matchedStar.id || id;
       setViewerCenter({ ra: raNum, dec: decNum });
       setSelectedSource({
@@ -349,8 +353,8 @@ export const PlanetariumDisplay: React.FC = () => {
     // already declares it.
   }, [libraryTargets, targetList.targets, targetList.stars, setSelectedTargetId, setPendingTarget]);
 
-  // Consumes a "Show on sky" request (from a quality statement in another
-  // display). The hand-off store keeps a request that arrived while this display
+  // Consumes a "Show on sky" request (from another display or an agent
+  // "navigate" request). The hand-off store keeps a request that arrived while this display
   // was hidden, paused or not yet mounted. The request waits until the target
   // lists have loaded, then centers and selects the target like a pick from the
   // list. The sky already follows the shared planning time, so the target is
@@ -596,8 +600,8 @@ export const PlanetariumDisplay: React.FC = () => {
         onToggleEnvironment={setShowEnvironment}
         showGrid={showGrid}
         onToggleGrid={setShowGrid}
-        showCatalog={showCatalog}
-        onToggleCatalog={setShowCatalog}
+        showMyStars={showMyStars}
+        onToggleMyStars={setShowMyStars}
         showConstellations={showConstellations}
         onToggleConstellations={setShowConstellations}
         showTelescope={showTelescope}
@@ -624,7 +628,7 @@ export const PlanetariumDisplay: React.FC = () => {
         showFOV={showFOVOutline}
         showEnvironment={showEnvironment}
         showGrid={showGrid}
-        showCatalog={showCatalog}
+        showMyStars={showMyStars}
         showConstellations={showConstellations}
         constellationLines={constellationLines}
         showTelescope={showTelescope}
@@ -653,6 +657,7 @@ export const PlanetariumDisplay: React.FC = () => {
       />
 
       <DeepCatalogPrompt status={deepCatalogStatus} />
+      <StarSourcesStatus error={starsError} />
 
       {isSpectralClassMode && (
         <StarColorLegend

@@ -290,6 +290,36 @@ CLASSIFICATION_WAVELENGTH_RANGE_ANGSTROM = TunedParameter(
     minimum_sample=10,
 )
 
+# The comparison stops at this wavelength even where the range above, the
+# instrument response and the spectrum all reach further. Above about 7600 A
+# second-order light (blue light that shows up at twice its wavelength, see
+# `emission_line_detector.MAXIMUM_FITTED_WAVELENGTH_ANGSTROM`) starts to add
+# to the spectrum, and the signal there is weak. Measured on 2026-12-17 on
+# the stack of HD 5851 (Navi, catalog type F7V): the signal-to-noise per
+# resolution element is about 6 above 7600 A, and the stored flux errors are
+# 1.5 to 1.9 times too small against the real scatter, so noise spikes in
+# 7500-8000 A count too heavily in the match score. Leaving that band out
+# lowered the best relative RMS from 0.099 to 0.071, narrowed the type range
+# from F0-G0 to F2-F8 and raised the class probability from 0.674 to 0.761;
+# the class letter did not change. One star only, so partly measured. The
+# range above and the instrument response are not changed: only this
+# comparison stops at 7600 A.
+MAXIMUM_CLASSIFICATION_WAVELENGTH_ANGSTROM = TunedParameter(
+    name="spectroscopy.maximum_classification_wavelength_angstrom",
+    default=7600.0,
+    unit="Å",
+    description="The classification comparison uses no light above this wavelength.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.TUNED_PARAMETER,
+    equipment=frozenset({EquipmentKind.CAMERA, EquipmentKind.FILTER_OR_GRATING}),
+    register_entry="SPE-D47",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Navi",),
+    allowed_range=(6000.0, 10000.0),
+    # A sample is a classified spectrum. This value was checked on one star.
+    minimum_sample=1,
+)
+
 # The observed spectrum must cover at least this much (in Angstroms) to be
 # classified at all. Telling hot stars from cool ones depends on the slope
 # across the spectrum, so a short piece (for example the trail of a star
@@ -345,8 +375,8 @@ _SPECTRAL_LETTER_ORDER = "OBAFGKM"
 #
 # Shared with `post_processing.compare_to_catalog` (imported from here), which
 # uses it to write the luminosity-class note; kept here because
-# `nearest_reference_type` (below) also needs it to pick the giant reference
-# ladder, a classification concern, not a catalog-comparison one.
+# `is_catalog_giant` (below) is a classification concern, not a
+# catalog-comparison one.
 _LUMINOSITY_CLASS = re.compile(r"[OBAFGKM]\d+(?:\.\d)?(?:-\d)?\s*(Ia\+?|Iab|Ib|III|II|IV|V|I)(?![IVab])")
 
 
@@ -411,15 +441,16 @@ def _template_position(reference_type: str) -> float:
 
 
 def nearest_reference_type(spectral_type_text: str | None) -> str | None:
-    """Find the bundled reference type closest to a catalog spectral type.
+    """Find the main-sequence reference closest to a catalog spectral type.
 
     Catalog types come in many forms ("A0Va", "K0", "B7III",
     "A5V+M3-4V"). The letter and first number are read from the start
     (so for a double star the first, brighter component is used), and the
-    closest bundled reference on the O to M ladder is returned. When the
-    catalog names a giant or supergiant class (I, II, III) the closest
-    reference of that class is used; anything else uses the main-sequence
-    ladder.
+    closest bundled reference on the O to M main-sequence ladder
+    (`REFERENCE_SPECTRAL_TYPES`) is returned. The luminosity class is not
+    used: a catalog giant (G8III) maps to the dwarf of the same temperature
+    (G8V), never to a giant reference. The curve drawn from it is a
+    temperature guide, and the label keeps the catalog's own type.
 
     Parameters
     ----------
@@ -429,9 +460,8 @@ def nearest_reference_type(spectral_type_text: str | None) -> str | None:
     Returns
     -------
     reference_type : `str` or `None`
-        A label from `REFERENCE_SPECTRAL_TYPES` (or, for a giant class,
-        `GIANT_REFERENCE_SPECTRAL_TYPES`), or `None` when the text has no
-        recognizable letter and number.
+        A label from `REFERENCE_SPECTRAL_TYPES`, or `None` when the text has
+        no recognizable letter and number.
     """
     if not spectral_type_text:
         return None
@@ -439,17 +469,7 @@ def nearest_reference_type(spectral_type_text: str | None) -> str | None:
     if match is None:
         return None
     position = _SPECTRAL_LETTER_ORDER.index(match.group(1)) * 10 + float(match.group(2))
-
-    catalog_class = luminosity_class(spectral_type_text.strip())
-    candidates = REFERENCE_SPECTRAL_TYPES
-    if catalog_class in ("I", "II", "III"):
-        same_class = [
-            reference
-            for reference in GIANT_REFERENCE_SPECTRAL_TYPES
-            if luminosity_class(reference) == catalog_class
-        ]
-        candidates = tuple(same_class) or REFERENCE_SPECTRAL_TYPES
-    return min(candidates, key=lambda reference: abs(_template_position(reference) - position))
+    return min(REFERENCE_SPECTRAL_TYPES, key=lambda reference: abs(_template_position(reference) - position))
 
 
 def _load_reference_template(spectral_type: str) -> tuple[np.ndarray, np.ndarray]:
@@ -752,9 +772,27 @@ TYPE_RANGE_PROBABILITY = TunedParameter(
 # for a constant rate. The types read about 2 to 3 subtypes late on average;
 # that offset is not corrected here. Not checked on data it was not tuned on
 # beyond the target hold-out.
+#
+# The values above were fitted with the comparison range 4200-8000 A. On
+# 2026-12-17 the comparison was cut at 7600 A
+# (`MAXIMUM_CLASSIFICATION_WAVELENGTH_ANGSTROM`), which narrows the scores'
+# spread, and T was fitted again with
+# `scripts/calibrate_type_probability_temperature.py` on the stored spectra of
+# the 14 Star Analyzer targets: 180 typed spectra with a well-graded catalog
+# type (81 from SIMBAD, 99 from the offline Skiff catalog, because the library
+# copy's stars of 11 targets were matched through Gaia only). T = 0.54 now gave
+# a 68% range that held the nearest reference to the catalog type in only 59%
+# (52-66%) of the spectra. The fit gave T = 0.73 (0.67 to 0.77 with each target
+# held out). At T = 0.73 the ranges held it in 68% (61-74%); with each target
+# held out, in 67% (60-74%). The class probability is calibrated: predicted
+# 0.30, 0.47, 0.61 and 0.79 in four bins against 0.38, 0.51, 0.60 and 0.78
+# observed, with a Brier score of 0.222 against 0.246 for a constant rate.
+# The same script on the old range, with the same 14 targets, gave T = 0.56,
+# 68% (61-74%) at T = 0.54 and 67% (60-74%) held out, matching the
+# 2026-12-16 result (172 spectra on 10 targets: 70% at T = 0.54, 67% held out).
 TYPE_PROBABILITY_TEMPERATURE = TunedParameter(
     name="spectroscopy.type_probability_temperature",
-    default=0.54,
+    default=0.73,
     unit="fraction of the best RMS",
     description="How fast a reference's probability falls as its RMS rises above the best reference's.",
     role=ParameterRole.MEASUREMENT,
@@ -763,10 +801,15 @@ TYPE_PROBABILITY_TEMPERATURE = TunedParameter(
     register_entry="SPE-44",
     status=EvidenceStatus.MEASURED,
     measured_on=(
-        "172 typed spectra with a well-graded SIMBAD type, step 8 of #239, measured 2026-12-16: "
-        "held-out T 0.453-0.539, held-out range coverage 67% (60-74), class probability calibrated "
-        "(0.35/0.51/0.67/0.81 predicted, 0.40/0.45/0.67/0.81 observed, Brier 0.217 against 0.243)",
+        "180 typed spectra with a well-graded catalog type (comparison range 4200-7600 A), "
+        "calibrate_type_probability_temperature.py, measured 2026-12-17: held-out T 0.67-0.77, "
+        "range coverage 68% (61-74), held out 67% (60-74), class probability calibrated "
+        "(0.30/0.47/0.61/0.79 predicted, 0.38/0.51/0.60/0.78 observed, Brier 0.222 against 0.246)",
         "Albireo",
+        "Alcor",
+        "Aldebaran",
+        "Alhena",
+        "Alnath",
         "Deneb",
         "M 13",
         "M 27",
@@ -1023,6 +1066,74 @@ def _reduced_chi_square(
     return float(np.sum(residual**2)) / float(keep.sum() - 1)
 
 
+def _comparison_grid(
+    observed_wavelength: np.ndarray,
+    template_wavelength: np.ndarray,
+    low: float,
+    high: float,
+    exclude_atmospheric_bands: bool,
+    excluded_windows: Sequence[tuple[float, float]],
+) -> np.ndarray | None:
+    """Pick the wavelengths where one reference is compared.
+
+    Parameters
+    ----------
+    observed_wavelength : `np.ndarray`
+        The observed wavelengths, in Angstroms.
+    template_wavelength : `np.ndarray`
+        The reference's wavelengths, in Angstroms.
+    low, high : `float`
+        The comparison range, in Angstroms.
+    exclude_atmospheric_bands : `bool`
+        Leave out the wavelengths where Earth's air absorbs light.
+    excluded_windows : `Sequence`
+        Further (low, high) windows to leave out, in Angstroms.
+
+    Returns
+    -------
+    common_grid : `np.ndarray` or `None`
+        The reference's own wavelengths inside the shared range, with the
+        left-out wavelengths removed. `None` when the shared range is
+        narrower than `MINIMUM_CLASSIFICATION_COVERAGE_ANGSTROM` or holds
+        too few samples to compare.
+    """
+    overlap_min = max(observed_wavelength.min(), template_wavelength.min(), low)
+    overlap_max = min(observed_wavelength.max(), template_wavelength.max(), high)
+    if overlap_max - overlap_min < resolve(MINIMUM_CLASSIFICATION_COVERAGE_ANGSTROM).value:
+        return None
+    common_grid = template_wavelength[
+        (template_wavelength >= overlap_min) & (template_wavelength <= overlap_max)
+    ]
+    if exclude_atmospheric_bands:
+        common_grid = common_grid[~atmospheric_band_mask(common_grid)]
+    for window_low, window_high in excluded_windows:
+        common_grid = common_grid[(common_grid < window_low) | (common_grid > window_high)]
+    if len(common_grid) < resolve(_MINIMUM_OVERLAP_POINTS).value:
+        return None
+    return common_grid
+
+
+def _best_fit_scale(observed_on_grid: np.ndarray, template_on_grid: np.ndarray) -> float:
+    """Find the scale that brings a reference closest to the observation.
+
+    This is the least-squares scale. Unlike dividing each spectrum by its
+    median, it does not depend on any one wavelength.
+
+    Parameters
+    ----------
+    observed_on_grid, template_on_grid : `np.ndarray`
+        The observation and the reference, sampled at the same wavelengths.
+
+    Returns
+    -------
+    scale : `float`
+        The number to multiply the reference by.
+    """
+    return float(np.dot(observed_on_grid, template_on_grid)) / float(
+        np.dot(template_on_grid, template_on_grid)
+    )
+
+
 def classify_spectral_type(
     wavelength_angstrom: np.ndarray,
     intensity: np.ndarray,
@@ -1041,7 +1152,8 @@ def classify_spectral_type(
     meaningless answer.
 
     Each reference, blurred to the instrument's resolution, is compared
-    with the observation over `CLASSIFICATION_WAVELENGTH_RANGE_ANGSTROM`.
+    with the observation over `CLASSIFICATION_WAVELENGTH_RANGE_ANGSTROM`, but
+    never above `MAXIMUM_CLASSIFICATION_WAVELENGTH_ANGSTROM` (7600 A).
     The reference is first scaled to the observation's overall brightness
     with the best-fit (least-squares) scale, so only shape matters. The
     score is the root-mean-square difference between the observation and
@@ -1133,6 +1245,7 @@ def classify_spectral_type(
     sample_errors = sample_errors[valid]
 
     low, high = resolve(CLASSIFICATION_WAVELENGTH_RANGE_ANGSTROM).value
+    high = min(high, resolve(MAXIMUM_CLASSIFICATION_WAVELENGTH_ANGSTROM).value)
     in_range = (wavelength_angstrom >= low) & (wavelength_angstrom <= high)
     if in_range.sum() < minimum_overlap_points:
         return unclassified_result("too few samples inside the comparison range")
@@ -1160,18 +1273,15 @@ def classify_spectral_type(
     ).items():
         if spectral_type not in allowed_types:
             continue
-        overlap_min = max(wavelength_angstrom.min(), template_wavelength.min(), low)
-        overlap_max = min(wavelength_angstrom.max(), template_wavelength.max(), high)
-        if overlap_max - overlap_min < minimum_classification_coverage_angstrom:
-            continue
-        common_grid = template_wavelength[
-            (template_wavelength >= overlap_min) & (template_wavelength <= overlap_max)
-        ]
-        if exclude_atmospheric_bands:
-            common_grid = common_grid[~atmospheric_band_mask(common_grid)]
-        for window_low, window_high in excluded_windows:
-            common_grid = common_grid[(common_grid < window_low) | (common_grid > window_high)]
-        if len(common_grid) < minimum_overlap_points:
+        common_grid = _comparison_grid(
+            wavelength_angstrom,
+            template_wavelength,
+            low,
+            high,
+            exclude_atmospheric_bands,
+            excluded_windows,
+        )
+        if common_grid is None:
             continue
 
         observed_on_grid = np.interp(common_grid, wavelength_angstrom, intensity)
@@ -1179,14 +1289,10 @@ def classify_spectral_type(
         if np.std(observed_on_grid) == 0 or np.std(template_on_grid) == 0:
             continue
         observed_average = float(np.mean(observed_on_grid))
-        template_power = float(np.dot(template_on_grid, template_on_grid))
-        if observed_average <= 0 or template_power <= 0:
+        if observed_average <= 0 or np.dot(template_on_grid, template_on_grid) <= 0:
             continue
 
-        # The scale that brings the reference as close as possible to the
-        # observation (least squares). Unlike dividing each spectrum by its
-        # median, it does not depend on any one wavelength.
-        best_fit_scale = float(np.dot(observed_on_grid, template_on_grid)) / template_power
+        best_fit_scale = _best_fit_scale(observed_on_grid, template_on_grid)
         difference = observed_on_grid - best_fit_scale * template_on_grid
         rms_by_type[spectral_type] = float(np.sqrt(np.mean(difference**2))) / observed_average
         correlation_by_type[spectral_type] = float(np.corrcoef(observed_on_grid, template_on_grid)[0, 1])
@@ -1234,3 +1340,86 @@ def classify_spectral_type(
         if len(ranked_types) > 1
         else None,
     }
+
+
+def reference_curve(
+    reference_type: str,
+    wavelength_angstrom: np.ndarray,
+    intensity: np.ndarray,
+    resolution_element_angstrom: float,
+    excluded_windows_angstrom: Sequence[tuple[float, float]] | None = None,
+    resolution_profile: ResolutionProfile | None = None,
+    exclude_atmospheric_bands: bool = True,
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """Draw one reference spectrum the way the classifier compared it.
+
+    The reference is blurred to the spectrum's resolution and scaled with the
+    same best-fit scale `classify_spectral_type` uses (fitted only where the
+    classifier compares: inside its range, without the air's absorption bands
+    and the excluded windows). It is then read out at the observed
+    wavelengths, so it lies on the observed brightness scale.
+
+    Parameters
+    ----------
+    reference_type : `str`
+        A bundled reference label, such as "F6V" or "K3III".
+    wavelength_angstrom, intensity : `np.ndarray`
+        The observed spectrum, as given to `classify_spectral_type`.
+    resolution_element_angstrom : `float`
+        The blur of the observed spectrum, in Angstroms.
+    excluded_windows_angstrom : `Sequence`, optional
+        The windows `classify_spectral_type` left out of the comparison
+        (``"excluded_windows_angstrom"`` of its result).
+    resolution_profile : `ResolutionProfile`, optional
+        The profile given to `classify_spectral_type`.
+    exclude_atmospheric_bands : `bool`, optional
+        As in `classify_spectral_type`.
+
+    Returns
+    -------
+    curve : `tuple` [`np.ndarray`, `np.ndarray`] or `None`
+        The observed wavelengths inside the compared range, and the scaled
+        reference at them. `None` when the reference is unknown or does not
+        overlap the spectrum enough to be compared.
+    """
+    wavelength_angstrom = np.asarray(wavelength_angstrom, dtype=float)
+    intensity = np.asarray(intensity, dtype=float)
+    valid = np.isfinite(wavelength_angstrom) & np.isfinite(intensity) & (intensity > 0)
+    wavelength_angstrom = wavelength_angstrom[valid]
+    intensity = intensity[valid]
+    if wavelength_angstrom.size == 0:
+        return None
+    order = np.argsort(wavelength_angstrom)
+    wavelength_angstrom = wavelength_angstrom[order]
+    intensity = intensity[order]
+
+    low, high = resolve(CLASSIFICATION_WAVELENGTH_RANGE_ANGSTROM).value
+    high = min(high, resolve(MAXIMUM_CLASSIFICATION_WAVELENGTH_ANGSTROM).value)
+    blurred = _get_blurred_templates(resolution_element_angstrom, resolution_profile)
+    if reference_type not in blurred:
+        return None
+    template_wavelength, template_flux = blurred[reference_type]
+    common_grid = _comparison_grid(
+        wavelength_angstrom,
+        template_wavelength,
+        low,
+        high,
+        exclude_atmospheric_bands,
+        [
+            (float(window_low), float(window_high))
+            for window_low, window_high in excluded_windows_angstrom or []
+        ],
+    )
+    if common_grid is None:
+        return None
+    observed_on_grid = np.interp(common_grid, wavelength_angstrom, intensity)
+    template_on_grid = np.interp(common_grid, template_wavelength, template_flux)
+    if np.std(template_on_grid) == 0 or np.dot(template_on_grid, template_on_grid) <= 0:
+        return None
+    scale = _best_fit_scale(observed_on_grid, template_on_grid)
+    overlap_min = max(wavelength_angstrom.min(), template_wavelength.min(), low)
+    overlap_max = min(wavelength_angstrom.max(), template_wavelength.max(), high)
+    shown = (wavelength_angstrom >= overlap_min) & (wavelength_angstrom <= overlap_max)
+    return wavelength_angstrom[shown], scale * np.interp(
+        wavelength_angstrom[shown], template_wavelength, template_flux
+    )

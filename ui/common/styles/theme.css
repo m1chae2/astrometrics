@@ -135,6 +135,8 @@
   --plot-zeroline: var(--grey-lightest);
   --plot-accent: var(--accent-blue);
   --plot-selection: var(--accent-red);
+  --plot-reference-best-match: var(--plot-orange);  /* dashed reference spectrum the classifier picked */
+  --plot-reference-catalog: var(--plot-green);      /* dashed reference spectrum nearest the catalog type */
   --plot-reference-line: #aaa;                    /* dashed reference line with no color of its own */
   /* Framing panels drawn on the Planetarium sky map (read by the canvas code). */
   --framing-outline: rgba(79, 193, 255, 0.95);
@@ -184,6 +186,10 @@
   --star-color-c: #e8392f;       /* C: carbon stars, deep red */
   --star-color-w: #b07cff;       /* W: Wolf-Rayet stars, violet */
   --star-color-none: #9a9a9a;    /* no type known: neutral gray */
+
+  /* Ring around one of the user's own library stars in the Planetarium, so it
+     stands apart from the white catalog dots. A teal no star class uses. */
+  --planetarium-my-star: #3fe0c5;
 
   /* A child section joined under a floating card, one step lighter than the card
      (the Planetarium's framing section under the selected object's card). */

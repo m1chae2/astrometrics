@@ -81,6 +81,10 @@ class ClientLimits:
         ``list_offset`` (see `mcp_servers.common.field_selection`): the
         client picks the dotted paths each returned record holds. The
         library method never sees these three arguments.
+    degree_circle : `bool`
+        When set, the tool takes ``ra_deg``, ``dec_deg`` and ``radius_deg``
+        (plain numbers, in degrees) and builds the method's ``near`` (a
+        `SkyCoord`) and ``radius`` (an angle) from them. All three or none.
     """
 
     hidden_parameters: tuple[str, ...] = ()
@@ -88,6 +92,7 @@ class ClientLimits:
     maximums: Mapping[str, int] = field(default_factory=dict)
     defaults: Mapping[str, Any] = field(default_factory=dict)
     field_selection: FieldSelection | None = None
+    degree_circle: bool = False
 
 
 @dataclass(frozen=True)
@@ -428,6 +433,83 @@ def _apply_client_limits(schema: dict[str, Any], method: Callable[..., Any], lim
         schema["properties"][name]["description"] += f" This tool uses {default!r} when it is left out."
     if limits.field_selection is not None:
         schema["properties"].update(selection_schema_properties(limits.field_selection))
+    if limits.degree_circle:
+        schema["properties"].update(DEGREE_CIRCLE_PROPERTIES)
+
+
+DEGREE_CIRCLE_PROPERTIES: dict[str, dict[str, Any]] = {
+    "ra_deg": {
+        "type": "number",
+        "minimum": 0,
+        "exclusiveMaximum": 360,
+        "description": "Right ascension of the circle's center, in degrees (0 up to, not including, 360). "
+        "Give ra_deg, dec_deg and radius_deg together.",
+    },
+    "dec_deg": {
+        "type": "number",
+        "minimum": -90,
+        "maximum": 90,
+        "description": "Declination of the circle's center, in degrees (-90 to 90).",
+    },
+    "radius_deg": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "description": "Radius of the circle, in degrees (above 0).",
+    },
+}
+"""The schema of the three plain-number arguments of a sky circle."""
+
+
+def circle_arguments(tool_name: str, kwargs: dict[str, Any]) -> dict[str, Any]:
+    """Turn the three circle numbers into ``near`` and ``radius``.
+
+    Parameters
+    ----------
+    tool_name : `str`
+        The tool, for the message.
+    kwargs : `dict` [`str`, `Any`]
+        The client's arguments. The three numbers are taken out of it.
+
+    Returns
+    -------
+    arguments : `dict` [`str`, `Any`]
+        The arguments without the three numbers, plus ``near`` and
+        ``radius`` when they were given.
+
+    Raises
+    ------
+    InvalidArgumentError
+        If only some of the three are given, or one is not a finite number
+        in range: right ascension 0 up to 360, declination -90 to 90,
+        radius above 0.
+    """
+    import math
+
+    import astropy.units as u
+    from astropy.coordinates import SkyCoord
+
+    rest = {key: value for key, value in kwargs.items() if key not in DEGREE_CIRCLE_PROPERTIES}
+    given = {name: kwargs[name] for name in DEGREE_CIRCLE_PROPERTIES if kwargs.get(name) is not None}
+    if not given:
+        return rest
+    if len(given) != len(DEGREE_CIRCLE_PROPERTIES):
+        raise InvalidArgumentError(
+            f"{tool_name} needs ra_deg, dec_deg and radius_deg together, or none of them.",
+            details={"tool": tool_name, "given": sorted(given)},
+        )
+    for name, value in given.items():
+        if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+            raise InvalidArgumentError(f"{name} must be a number.", details={"tool": tool_name, name: value})
+    ra, dec, radius = given["ra_deg"], given["dec_deg"], given["radius_deg"]
+    if not 0 <= ra < 360:
+        raise InvalidArgumentError("ra_deg must be at least 0 and below 360.", details={"ra_deg": ra})
+    if not -90 <= dec <= 90:
+        raise InvalidArgumentError("dec_deg must be from -90 to 90.", details={"dec_deg": dec})
+    if not radius > 0:
+        raise InvalidArgumentError("radius_deg must be above 0.", details={"radius_deg": radius})
+    rest["near"] = SkyCoord(ra=ra * u.deg, dec=dec * u.deg, frame="icrs")
+    rest["radius"] = radius * u.deg
+    return rest
 
 
 def _check_client_limits(tool_name: str, arguments: Mapping[str, Any], limits: ClientLimits) -> None:
@@ -620,6 +702,8 @@ def _make_executor(
         """
         if limits is not None:
             _check_client_limits(tool_name, kwargs, limits)
+            if limits.degree_circle:
+                kwargs = circle_arguments(tool_name, kwargs)
             left_out = {name: value for name, value in limits.defaults.items() if kwargs.get(name) is None}
             kwargs = {**kwargs, **left_out}
         if plan is not None and (plan.subjects or plan.models or plan.frame_choices):

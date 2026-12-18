@@ -101,6 +101,7 @@ _SIGNED_OFFSET_METRIC = "wavelength_zero_point_signed_offset_angstrom"
 _UNCERTAINTY_METRIC = "wavelength_zero_point_uncertainty_angstrom"
 _APPLIED_METRIC = "wavelength_zero_point_applied"
 _SATURATION_METRIC = "zero_order_saturated_fraction"
+_FROM_NEIGHBORS_METRIC = "wavelength_zero_point_from_neighbors"
 
 
 def _pre_processing_values(
@@ -200,8 +201,10 @@ def summarize_wavelength_scale(
     median absolute deviation as the spread). For each one the "before" value
     is the size of its offset, and the "after" value is its offset's
     uncertainty: a correction cannot be more exact than the measurement behind
-    it. A spectrum whose offset was measured but not applied is not reliable
-    enough to count; it is named in `unapplied_names`.
+    it. A spectrum whose offset was borrowed from its neighbors is left out
+    (it is not its own measurement). A spectrum whose offset was measured but
+    not applied is not reliable enough to count; it is named in
+    `unapplied_names`.
 
     The consistency p-value tests the kept offsets against their errors: the
     weighted chi-square of the offsets about their weighted mean, with one
@@ -231,6 +234,9 @@ def summarize_wavelength_scale(
         values = _pre_processing_values(row)
         offset_value = None if values is None else values.get(_OFFSET_METRIC)
         if values is None or offset_value is None:
+            continue
+        if values.get(_FROM_NEIGHBORS_METRIC):
+            # Borrowed from the other stars: not this star's own measurement.
             continue
         signed = values.get(_SIGNED_OFFSET_METRIC)
         label = labels[index] if labels is not None and index < len(labels) else f"spectrum {index + 1}"

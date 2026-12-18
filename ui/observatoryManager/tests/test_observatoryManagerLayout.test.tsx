@@ -2,11 +2,9 @@
  * @fileoverview Tests of the Observatory Manager layout: the Focuser and
  * Filter Wheel panels are gone, the Calibration Library and Camera Profiles
  * panels are shown, command controls are greyed out with a hover reason that
- * screen readers also get, and a "Show in calibration library" request
- * highlights its row whether it arrives before or after the display opens.
+ * screen readers also get.
  */
 
-import { postHandoff } from '../../common/utils/displayHandoffStore';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -61,7 +59,6 @@ const libraryReply = {
     flats: [],
     camera_totals: [{ camera: 'ZWO ASI533MM Pro', dark_count: 20, bias_count: 0, flat_count: 0 }],
 };
-const matchReply = { detail: 'match', matched_row_keys: ['dark-a'], camera_totals: [] };
 
 /**
  * Renders the Observatory Manager inside a fresh query client.
@@ -74,8 +71,8 @@ function renderDisplay() {
 
 beforeEach(() => {
     callBackendMock.mockReset();
-    callBackendMock.mockImplementation(async (method: string, params?: { detail?: string }) => {
-        if (method === 'calibration:query') return params?.detail === 'match' ? matchReply : libraryReply;
+    callBackendMock.mockImplementation(async (method: string) => {
+        if (method === 'calibration:query') return libraryReply;
         if (method === 'observatory:get_active_telescope') return { id: 't1', name: 'Scope', focal_length_mm: 500 };
         if (method === 'observatory:safety_status') return { delegation_policy: { id: 'p', capability_delegations: [] } };
         throw new Error(`unexpected ${method}`);
@@ -240,22 +237,5 @@ describe('ObservatoryManager layout', () => {
     it('leaves Add Target enabled', () => {
         renderDisplay();
         expect((screen.getByRole('button', { name: 'Add Target' }) as HTMLButtonElement).disabled).toBe(false);
-    });
-
-    /** A request that arrives while the display is open highlights its row. */
-    it('highlights the requested calibration row', async () => {
-        renderDisplay();
-        await screen.findByRole('tab', { name: /^Darks/ });
-        act(() => {
-            postHandoff('Observatory Manager', 'showCalibrationRow', { calibrationKey: 'dark', captureSetting: { camera: 'ZWO ASI533MM Pro', gain: 100, offset: 10, binning: 1 }, rule: 'r' });
-        });
-        await waitFor(() => expect(document.querySelectorAll('[data-highlighted="true"]').length).toBe(1));
-    });
-
-    /** A request sent before the display opened is kept and shown once it opens. */
-    it('shows a request that arrived before the display opened', async () => {
-        postHandoff('Observatory Manager', 'showCalibrationRow', { calibrationKey: 'dark', captureSetting: { camera: 'ZWO ASI533MM Pro', gain: 100, offset: 10, binning: 1 }, rule: 'r' });
-        renderDisplay();
-        await waitFor(() => expect(document.querySelectorAll('[data-highlighted="true"]').length).toBe(1));
     });
 });

@@ -40,7 +40,6 @@ from astrometricslib.parameters import (
 )
 from wayfindinglib.analytics.tuning_support import percentile
 from wayfindinglib.drivers.catalog.deep_star_catalog_builder import DEFAULT_MAGNITUDE_LIMIT
-from wayfindinglib.models.planning.star_values import star_catalog_magnitude
 
 __all__ = [
     "MAGNITUDE_LIMIT_PERCENTILE",
@@ -92,7 +91,7 @@ def gaia_magnitudes_of(rows: Iterable[Mapping[str, Any]]) -> list[float]:
     ----------
     rows : `~collections.abc.Iterable` [`~collections.abc.Mapping`]
         Star summary rows with ``id``, ``magnitude`` and
-        ``hasCatalogMagnitude``, built from the stars of
+        ``hasCatalogMagnitude``, built from the summaries of
         `Astrometrics.stars.query`.
 
     Returns
@@ -156,14 +155,14 @@ def tune_magnitude_limit(inputs: TuningInputs) -> TuningResult:
     """
     wayfinder = inputs.service("wayfinder")
     try:
-        stars = wayfinder.astrometrics.stars.query(has_photometry=True, has_catalog_magnitude=True)
+        stars = wayfinder.astrometrics.stars.query(has_photometry=True)
     except (AttributeError, OSError, ValueError) as error:
         raise TuningSkippedError(f"the library's stars cannot be read: {error}") from error
     magnitudes = gaia_magnitudes_of(
         {
             "id": star.id,
-            "magnitude": star_catalog_magnitude(star),
-            "hasCatalogMagnitude": star_catalog_magnitude(star) is not None,
+            "magnitude": star.magnitude,
+            "hasCatalogMagnitude": star.magnitude is not None,
         }
         for star in stars
     )

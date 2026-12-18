@@ -110,6 +110,9 @@ export const usePlanetariumSources = (
         const wasCancelled = error instanceof Error && error.name === 'AbortError';
         if (active && !wasCancelled) {
           const message = error instanceof Error ? error.message : 'Failed to fetch planetarium sources';
+          // The request is silent, so nothing else reports it. The last good stars stay on screen
+          // and the next view change asks again (fetchedQueryRef is only set after a success).
+          console.warn(`[Planetarium] planetarium:get_sources failed: ${message}`);
           setError(message);
         }
       } finally {

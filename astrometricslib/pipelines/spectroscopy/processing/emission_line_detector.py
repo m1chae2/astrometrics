@@ -744,7 +744,7 @@ def line_half_width_angstrom(wavelength_angstrom: np.ndarray, extraction_box_wid
     return 0.5 * float(extraction_box_width_px) * abs(angstrom_per_pixel)
 
 
-def is_emission_line_source(lines: list[dict[str, object]]) -> bool:
+def is_emission_line_source(lines: list[dict[str, object]], has_wide_trail: bool = False) -> bool:
     """Say whether a spectrum looks like glowing gas rather than a star.
 
     A line of the night sky's own glow (see `AIRGLOW_LINE_GROUPS`) does not
@@ -752,22 +752,48 @@ def is_emission_line_source(lines: list[dict[str, object]]) -> bool:
     it after the sky is taken off sits on top of a star's light as easily as
     on a nebula's. A blend that also holds another line counts.
 
+    A point source needs `MINIMUM_DETECTED_FOR_EMISSION_SOURCE` detected
+    lines. A target the pipeline measured as extended (its trail is much
+    wider than the other stars', see `pre_processing.extended_trail`) is
+    glowing gas when ONE detected line or blend holds a line that is neither
+    hydrogen (`HYDROGEN_LINE_GROUPS`) nor airglow, such as [O III], [S II],
+    He II or [Ar III]. This was the user's decision on issue #266. On the copy
+    of the library (2026-12-17) M 57's H-beta + [O III] blend is 15.8 error
+    bars above zero when read through its measured extent, strong, while its
+    H-alpha + [N II] is only 3.6, so the two-line rule left a planetary nebula
+    classed as a star. Hydrogen alone does not count even for an extended
+    target, because a Be star such as gamma Cas shows hydrogen emission and
+    must stay a star; a point source keeps the two-line rule for the same
+    reason.
+
     Parameters
     ----------
     lines : `list` [`dict`]
         The entries from `detect_emission_lines`.
+    has_wide_trail : `bool`, optional
+        `True` when the pipeline measured the target as extended.
 
     Returns
     -------
     is_emission_source : `bool`
         `True` when at least `MINIMUM_DETECTED_FOR_EMISSION_SOURCE` lines or
-        blends that are not airglow alone were detected.
+        blends that are not airglow alone were detected, or, for a target
+        measured as extended, when one detected line or blend has a member
+        that is not hydrogen and not airglow.
     """
+    detected = [entry for entry in lines if entry["verdict"] == VERDICT_DETECTED]
+    if has_wide_trail and any(
+        any(
+            str(member) not in HYDROGEN_LINE_GROUPS and str(member) not in AIRGLOW_LINE_GROUPS
+            for member in entry["members"]  # type: ignore[attr-defined]
+        )
+        for entry in detected
+    ):
+        return True
     detected_count = sum(
         1
-        for entry in lines
-        if entry["verdict"] == VERDICT_DETECTED
-        and any(str(member) not in AIRGLOW_LINE_GROUPS for member in entry["members"])  # type: ignore[attr-defined]
+        for entry in detected
+        if any(str(member) not in AIRGLOW_LINE_GROUPS for member in entry["members"])  # type: ignore[attr-defined]
     )
     return detected_count >= resolve(MINIMUM_DETECTED_FOR_EMISSION_SOURCE).value
 

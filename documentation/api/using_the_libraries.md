@@ -74,7 +74,8 @@ astrometrics.processing.astrometry.run(target, stack)
 astrometrics.processing.photometry.run(target, stack)
 astrometrics.targets.update(target)
 
-star = astrometrics.stars.query(target=target).items[0]
+summary = astrometrics.stars.query(target=target).items[0]
+star = astrometrics.stars.get(summary.id)
 figure = astrometrics.visualization.plot_photometry(target, star=star)
 ```
 
@@ -89,7 +90,23 @@ for result in star.variability:
     print(result.configuration_id, result.p_value, result.q_value, result.brightness_changes)
 ```
 
-The light curve is an Astropy `TimeSeries`, a table with one row for each frame. A column such as `flux` carries its unit, and `flux_err` is its 1σ error bar. The magnitude column `mag` is instrumental, not a catalog magnitude. A part with nothing stored is `None`, or an empty list for `spectra` and `variability`. A variability result's `brightness_changes` is `True` when the brightness changes by more than the noise, `False` when it stays steady and `None` when it was not judged. The light curve and spectra of a star from `stars.query` load the first time they are read, and `stars.get` reads every part at once. The call `astrometrics.stars.measure_periodicity(star)` searches the light curve for a repeating period.
+The light curve is an Astropy `TimeSeries`, a table with one row for each frame. A column such as `flux` carries its unit, and `flux_err` is its 1σ error bar. The magnitude column `mag` is instrumental, not a catalog magnitude. A part with nothing stored is `None`, or an empty list for `spectra` and `variability`. A variability result's `brightness_changes` is `True` when the brightness changes by more than the noise, `False` when it stays steady and `None` when it was not judged. `stars.get` reads every part of a star at once. The call `astrometrics.stars.measure_periodicity(star)` searches the light curve for a repeating period.
+
+## Find stars
+
+`astrometrics.stars.query` lists short summaries of the stars that match some filters. A summary holds the id, name, position, catalog magnitude, spectral class, whether the star is variable or an emission-line star, and what data it has. It reads the library's index and not the star records, so a list of thousands of stars comes back at once. `astrometrics.stars.get` reads the whole star.
+
+```python
+in_target = astrometrics.stars.query(target=target)
+class_g = astrometrics.stars.query(spectral_class="G")
+variable = astrometrics.stars.query(variable=True)
+emission = astrometrics.stars.query(emission=True)
+h_alpha = astrometrics.stars.query(feature="H-alpha")
+nearby = astrometrics.stars.query(near=target_position, radius=2 * u.deg, magnitude_max=12)
+count = astrometrics.stars.query(variable=True, limit=0).total
+```
+
+The spectral class is the letter our own best spectrum gave, and the catalog's type is not used. A star is variable when our photometry found a period or a dip in its light, detected or possible. A star is an emission-line star when its own spectrum shows emission lines, as a Be star does; glowing gas such as a nebula does not count. The `feature` filter keeps the stars whose best spectrum shows a spectral line. The line is detected or possible, not just tested. Use `"H-alpha"`, `"H-beta"`, `"H-gamma"`, `"H-delta"`, `"Ca H&K"`, `"Mg b"`, `"Na D"` or `"G band (CH)"`. Any other name raises an error that lists these. A star in two targets is found from both. A limit of 0 returns no summaries and still gives the total, so it counts.
 
 ## Spectra
 

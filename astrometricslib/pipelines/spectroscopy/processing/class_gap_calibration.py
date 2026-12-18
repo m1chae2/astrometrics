@@ -137,7 +137,11 @@ DEFAULT_SNR_GRID: TunedParameter = TunedParameter(
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="SPE-30",
     status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("83 stored spectra", "53 spectra of 15 fields"),
+    measured_on=(
+        "83 stored spectra",
+        "53 spectra of 15 fields",
+        "89 spectra of 14 fields, rebuilt 2026-12-17",
+    ),
 )
 
 # A level (class or subtype) counts as reached at a signal-to-noise when at

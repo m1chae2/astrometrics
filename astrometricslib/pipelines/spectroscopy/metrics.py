@@ -555,9 +555,9 @@ _STAGE_ROWS: tuple[_StageRow, ...] = (
         "dereddening_type_shift_steps",
         "",
         Direction.NONE,
-        "How much dereddening moved the best spectral type, in subtype steps; always empty now.",
-        "Nothing is dereddened any more, so this has no value; it would give the steps between the best "
-        "type before and after dereddening, ten steps to a letter class.",
+        "How far the best type moves when Gaia's E(B-V) is removed, in subtype steps; catalog-based.",
+        "The steps between the best type before and after removing Gaia's E(B-V) (a catalog value, not a "
+        "fit) from a copy of the spectrum, ten steps to a letter class; empty when Gaia gives none.",
         "SPE-21",
     ),
     (

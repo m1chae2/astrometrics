@@ -2,7 +2,7 @@
  * @module skyTargetFilter
  * @fileoverview Decides which library targets the sky map draws, so the target
  * circles and the Images layer follow the target list's filters ("Show" and
- * "Above horizon only"). The search text and the sort order do not change the sky.
+ * "Above horizon only"). The search text does not change the sky.
  */
 
 import type { StackSkyPicture } from '../../common/types/planetariumTypes';

@@ -21,6 +21,12 @@ export interface BadgeProps extends Omit<React.HTMLAttributes<HTMLSpanElement>, 
     edge?: 'solid' | 'dashed' | 'dotted';
     /** Draws the tint over a solid dark base, so what is behind the badge (such as stars) does not show through. */
     opaque?: boolean;
+    /** `plain` draws no box: no fill and no edge, only the icon and the text (for a quiet key or count row). */
+    appearance?: 'tinted' | 'plain';
+    /** With `appearance="plain"`, a number or word shown after the text, bright and bold like a Status Header reading. */
+    value?: React.ReactNode;
+    /** With `onClick`, makes the badge a toggle: `true` draws it pressed (on) and the button says so to screen readers. */
+    pressed?: boolean;
     /** The text of the badge. */
     children?: React.ReactNode;
 }
@@ -31,21 +37,34 @@ export interface BadgeProps extends Omit<React.HTMLAttributes<HTMLSpanElement>, 
  * @return The badge element.
  */
 export const Badge: React.FC<BadgeProps> = ({
-    tone = 'neutral', icon, onClick, edge = 'solid', opaque = false, className = '', children, ...elementProps
+    tone = 'neutral', icon, onClick, edge = 'solid', opaque = false, appearance = 'tinted', value, pressed, className = '', children, ...elementProps
 }) => {
     const classes = [
         'badge', `badge--${tone}`,
         edge !== 'solid' ? `badge--${edge}` : '',
         opaque ? 'badge--opaque' : '',
+        appearance === 'plain' ? 'badge--plain' : '',
         onClick ? 'badge--clickable' : '',
+        onClick && pressed ? 'badge--pressed' : '',
         className,
     ].filter(Boolean).join(' ');
-    const content = (<>{icon}{children}</>);
+    const content = (
+        <>
+            {icon}
+            {value === undefined ? children : (
+                <>
+                    <span className="badge__label">{children}</span>
+                    <span className="badge__value">{value}</span>
+                </>
+            )}
+        </>
+    );
     if (onClick) {
         return (
             <Button
                 {...(elementProps as React.ButtonHTMLAttributes<HTMLButtonElement>)}
                 variant="ghost"
+                aria-pressed={pressed}
                 className={classes}
                 onClick={onClick}
             >

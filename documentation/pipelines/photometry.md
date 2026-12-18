@@ -73,13 +73,13 @@ A light curve is saved only for a star with a high enough signal-to-noise ratio,
 
 ## In the desktop app
 
-Open the Image Processing view and click Analyze Target. The arrow menu of Analyze Target runs Photometry alone on the final stack. Then open the Astronomy Manager, select a star with a P badge, and read the Photometry panel. In the Brightness section of the Stellar Analysis panel, the Change row says whether the star changes by more than the noise. For a star with no period search, click Run period analysis in that section. The Period row then gives the period of any regular pattern found. Measurement details lists, for each setup, the number of points, the chance of noise and the corrected value, and for each search, the period and the chance that noise alone produced it.
+Open the Image Processing view and click Analyze Target. The arrow menu of Analyze Target runs Photometry alone on the final stack. Then open the Astronomy Manager, select a star with a P badge, and read the Photometry panel. For a star with no period search, click Run period analysis in the Brightness section of the Stellar Analysis panel. The Period row then gives the period of any regular pattern found. The Dips row gives how often the star dims. When a period is found, Cycles observed says how many cycles the light curve covers, and when a dip is found, Dip depth, Dip length and Dips seen describe it.
 
 Learn more about error bars and the chance of noise, which is a p-value: [*Introductory Statistics 2e*, 9.1 Null and Alternative Hypotheses](https://openstax.org/books/introductory-statistics-2e/pages/9-1-null-and-alternative-hypotheses). Learn more about a time-ordered series of measurements: [*Principles of Data Science*, 5.1 Introduction to Time Series Analysis](https://openstax.org/books/principles-data-science/pages/5-1-introduction-to-time-series-analysis).
 
 ## Quality checks
 
-The pipeline checks that the comparison stars scatter as little as predicted, that enough of them were found, that every frame has a usable time and position, and that the run can detect variables of useful size. A failed check appears as a warning in the run summary. If a list of known variable stars cannot be reached, the run carries on without it, and the job notes which catalog was missing.
+The pipeline checks that the comparison stars scatter as little as predicted, that enough of them were found, that every frame has a usable time and position, and that the run can detect variables of useful size. A failed check appears as a warning in the run summary. If a list of known variable stars cannot be reached, the run carries on without it, and the job notes which catalog was missing. A star of the target that lies in the field but gets no light curve is listed in the job's warnings with the reason (for example, too bright and saturated, too faint, or never found in the stack).
 
 ## Summary
 

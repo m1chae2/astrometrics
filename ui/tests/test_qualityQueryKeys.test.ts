@@ -56,8 +56,6 @@ describe('advisory, history and plan key builders', () => {
     it('refreshes target keys only for the measured target', () => {
         expect(isAffectedByMeasurement(qualityQueryKeys.targetReport('M 13'), payload)).toBe(true);
         expect(isAffectedByMeasurement(qualityQueryKeys.targetReport('M 57'), payload)).toBe(false);
-        expect(isAffectedByMeasurement(qualityQueryKeys.resultStatements('M 13', 'star-1'), payload)).toBe(true);
-        expect(isAffectedByMeasurement(qualityQueryKeys.resultStatements('M 57', 'star-1'), payload)).toBe(false);
     });
 
     it('refreshes night keys only for the measured nights', () => {

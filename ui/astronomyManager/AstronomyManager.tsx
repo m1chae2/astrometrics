@@ -1,15 +1,14 @@
 /**
  * @file AstronomyManager.tsx
- * @description The Astronomy Manager display: browse stars by target or by
- * spectral class, and see each star's spectrum, light curve and analysis.
+ * @description The Astronomy Manager display: browse stars by target, by spectral class or by
+ * feature (the tabs above the list), and see each star's spectrum, light curve and analysis.
  */
 
-import React, { useState, useCallback, useMemo, useEffect } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import { RadioListManager } from '../common/radioList/RadioListManager';
 import { useSpectrumList } from './hooks/useSpectrumList';
 import { useTargetBrowserItems } from './hooks/useTargetBrowserItems';
-import { useSpectralClassBrowserItems, ALL_SPECTRAL_CLASSES_VALUE } from './hooks/useSpectralClassBrowserItems';
-import { useStarsBySpectralClassList } from './hooks/useStarsBySpectralClassList';
+import { useFilteredStarList } from './hooks/useFilteredStarList';
 import { useSpectrumData } from './hooks/useSpectrumData';
 import { SpectrumViewer } from './components/SpectrumViewer';
 import { PhotometryViewer } from './components/PhotometryViewer';
@@ -17,7 +16,6 @@ import { StarSummaryCard } from './components/StarSummaryCard';
 import { StellarAnalysisDetails } from './components/StellarAnalysisDetails';
 import { SectionPanel } from '../common/components/SectionPanel';
 import { GenericDisplayLayout } from '../common/components/GenericDisplayLayout';
-import { TimelineRangeSelector } from './components/TimelineRangeSelector';
 import { analyzeStarPeriodicity } from '../common/services/astronomyService';
 import { selectLightCurveSeries } from '../common/utils/starDisplayFormat';
 import { useReportModeReady } from '../common/utils/appBootReadiness';
@@ -25,10 +23,36 @@ import { chooseTargetForStar, readHandedOffStar as readHandoffPayload, HandedOff
 import './styles/astronomyManager.css';
 import { Tabs } from '../common/components/Tabs';
 import { Button } from '../common/components/Button';
+import { usePlanetariumCountsQuery } from '../common/queries/usePlanetariumCountsQuery';
+import { SPECTRAL_LINE_NAMES } from '../common/types/planetariumTypes';
+import { NO_STAR_FILTERS, type StarFilters } from '../common/types/starFilterTypes';
+import type { SelectableItem } from '../common/components/SelectableList';
 import { CollapsibleColumn } from '../common/components/CollapsibleColumn';
 import { usePersistentFlag } from '../common/hooks/usePersistentFlag';
 import { useHandoffConsumer } from '../common/utils/displayHandoffStore';
 import { ASTRONOMY_SELECT_TARGET_KIND, AstronomySelectTargetPayload } from '../common/utils/navigateTarget';
+
+/** The three ways to browse: by target, by spectral class or by what the spectra show. */
+type BrowseTab = 'targets' | 'classification' | 'features';
+
+/** The tabs above the browse list. */
+const BROWSE_TABS = [
+  { id: 'targets', label: 'Targets' },
+  { id: 'classification', label: 'Classification' },
+  { id: 'features', label: 'Features' },
+];
+
+/** The spectral classes of the Classification tab, hottest first; `letter` is the class letter the library uses. */
+const CLASS_ROWS = [
+  { letter: 'O', label: 'O — Blue supergiants' }, { letter: 'B', label: 'B — Blue giants' },
+  { letter: 'A', label: 'A — White stars' }, { letter: 'F', label: 'F — Yellow-white stars' },
+  { letter: 'G', label: 'G — Yellow dwarfs' }, { letter: 'K', label: 'K — Orange dwarfs' },
+  { letter: 'M', label: 'M — Red dwarfs' }, { letter: 'C', label: 'C — Carbon stars' },
+  { letter: 'W', label: 'WR — Wolf–Rayet stars' },
+];
+
+/** Names a count such as "1 star" or "12 stars". */
+const starCountText = (count: number): string => `${count.toLocaleString('en-US')} ${count === 1 ? 'star' : 'stars'}`;
 
 /**
  * AstronomyManager Component
@@ -43,54 +67,92 @@ export const AstronomyManager: React.FC = () => {
   const [pendingId, setPendingId] = useState<string>('');
   // The star another screen asked for, until its record has loaded and its target has been chosen.
   const handedOffStarRef = React.useRef<{ starId: string; targetId?: string } | null>(null);
-  const [selectedTimestamps, setSelectedTimestamps] = useState<Set<string>>(new Set());
 
-  // Two ways to browse the catalog: drill into a target's own stars, or
-  // browse by catalog spectral classification with stars ranked by how
-  // well their own extracted spectrum matched. There is no unscoped "All
-  // targets" -- target mode always drills into one target; "All" in
-  // spectral-class mode is the equivalent whole-catalog browse.
-  const [navigationMode, setNavigationMode] = useState<'target' | 'spectralClass'>('target');
+  // The tab picks how the stars are browsed. Each tab keeps its own pick, so switching tabs keeps
+  // the star list of the tab that is shown.
+  const [browseTab, setBrowseTab] = useState<BrowseTab>('targets');
   const [selectedTarget, setSelectedTarget] = useState<string>('');
-  const [selectedSpectralClass, setSelectedSpectralClass] = useState<string>(ALL_SPECTRAL_CLASSES_VALUE);
+  const [selectedClass, setSelectedClass] = useState<string>('');
+  const [selectedFeature, setSelectedFeature] = useState<string>('');
+  // The search text of the Classification and Features lists (the Targets list keeps its own).
+  const [classSearch, setClassSearch] = useState<string>('');
+  const [featureSearch, setFeatureSearch] = useState<string>('');
 
   const targetBrowser = useTargetBrowserItems();
-  const spectralClassBrowser = useSpectralClassBrowserItems();
   useReportModeReady('Astronomy Manager', !targetBrowser.isLoading);
 
   // Auto-select the first target once the list loads, unless one is
   // already chosen (including via the ?target= hand-off below).
   useEffect(() => {
-    if (!selectedTarget && targetBrowser.items.length > 0) {
-      setSelectedTarget(targetBrowser.items[0].id);
-    }
+    const firstTarget = targetBrowser.items[0]?.id;
+    if (firstTarget && !selectedTarget) setSelectedTarget(firstTarget);
   }, [selectedTarget, targetBrowser.items]);
 
-  const activeTargetId = navigationMode === 'target' ? selectedTarget || undefined : undefined;
-  const activeSpectralClass =
-    navigationMode === 'spectralClass' && selectedSpectralClass !== ALL_SPECTRAL_CLASSES_VALUE
-      ? selectedSpectralClass
-      : undefined;
-  const isSpectralClassScoped = !!activeSpectralClass;
+  const activeTargetId = selectedTarget || undefined;
+  // The Classification and Features lists count the whole library.
+  const countsQuery = usePlanetariumCountsQuery(undefined);
 
-  const starsByTarget = useSpectrumList(activeTargetId, undefined, pendingId, selectedSpectrum, setPendingId);
-  const starsBySpectralClass = useStarsBySpectralClassList(activeSpectralClass);
-  const starList = isSpectralClassScoped ? starsBySpectralClass : starsByTarget;
+  const classItems: SelectableItem[] = React.useMemo(() => CLASS_ROWS
+    .map(({ letter, label }) => ({ letter, label, count: countsQuery.data?.classes?.[letter] ?? 0 }))
+    .filter(({ count }) => count > 0)
+    .map(({ letter, label, count }) => ({
+      id: letter, value: letter, label, subtitle: starCountText(count), tooltip: `Stars measured as class ${label}`,
+    })), [countsQuery.data]);
 
-  const starListTitle = isSpectralClassScoped
-    ? `Class ${activeSpectralClass} stars`
-    : navigationMode === 'spectralClass'
-    ? 'All stars'
-    : activeTargetId
-    ? `Stars in ${activeTargetId}`
-    : 'Select a target';
+  const featureItems: SelectableItem[] = React.useMemo(() => {
+    const counts = countsQuery.data;
+    const lineRows = SPECTRAL_LINE_NAMES
+      .map((line) => ({ line, count: counts?.lines?.[line] ?? 0 }))
+      .sort((first, second) => second.count - first.count);
+    const rows = [
+      { id: 'emission', label: 'Emission-line stars', count: counts?.emission ?? 0, tooltip: 'Stars whose spectrum shows their own emission lines' },
+      { id: 'variable', label: 'Variable stars', count: counts?.variable ?? 0, tooltip: 'Stars whose period or dip search found something' },
+      ...lineRows.map(({ line, count }) => ({ id: `line:${line}`, label: line, count, tooltip: `Stars whose spectrum shows the ${line} line` })),
+    ];
+    return rows.filter((row) => row.count > 0)
+      .map((row) => ({ id: row.id, value: row.id, label: row.label, subtitle: starCountText(row.count), tooltip: row.tooltip }));
+  }, [countsQuery.data]);
+
+  // The filters of the star list on the Classification and Features tabs, sent as `stars:query_filtered`.
+  const tabFilters: StarFilters = React.useMemo(() => {
+    if (browseTab === 'classification' && selectedClass) return { ...NO_STAR_FILTERS, spectralClass: selectedClass };
+    if (browseTab === 'features' && selectedFeature) {
+      return {
+        ...NO_STAR_FILTERS,
+        emission: selectedFeature === 'emission',
+        variable: selectedFeature === 'variable',
+        line: selectedFeature.startsWith('line:') ? selectedFeature.slice('line:'.length) : null,
+      };
+    }
+    return NO_STAR_FILTERS;
+  }, [browseTab, selectedClass, selectedFeature]);
+
+  const starsByTarget = useSpectrumList(browseTab === 'targets' ? activeTargetId : undefined, undefined, pendingId, selectedSpectrum, setPendingId);
+  const filteredStars = useFilteredStarList(tabFilters, undefined);
+  const matchesSearch = (search: string) => (item: SelectableItem) => item.label.toLowerCase().includes(search.trim().toLowerCase());
+  const shownClassItems = classItems.filter(matchesSearch(classSearch));
+  const shownFeatureItems = featureItems.filter(matchesSearch(featureSearch));
+  const starList = browseTab === 'targets' ? starsByTarget : filteredStars;
+
+  let starListTitle = 'Select a target';
+  let starListEmptyMessage = 'No stars found for this selection.';
+  if (browseTab === 'targets') {
+    if (activeTargetId) starListTitle = `Stars in ${activeTargetId}`;
+  } else if (browseTab === 'classification') {
+    starListTitle = selectedClass ? `Stars of class ${CLASS_ROWS.find((row) => row.letter === selectedClass)?.label ?? selectedClass}` : 'Stars';
+    if (!selectedClass) starListEmptyMessage = 'Pick a class above.';
+  } else {
+    const feature = featureItems.find((item) => item.id === selectedFeature);
+    starListTitle = feature ? `Stars: ${feature.label}` : 'Stars';
+    if (!selectedFeature) starListEmptyMessage = 'Pick a feature above.';
+  }
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const targetParam = params.get('target');
     if (targetParam) {
-      setNavigationMode('target');
       setSelectedTarget(targetParam);
+      setBrowseTab('targets');
     }
   }, []);
 
@@ -105,8 +167,8 @@ export const AstronomyManager: React.FC = () => {
     (payload) => {
       const targetId = typeof payload === 'string' ? payload : payload?.targetId;
       if (!targetId) return;
-      setNavigationMode('target');
       setSelectedTarget(targetId);
+      setBrowseTab('targets');
     }
   );
 
@@ -119,6 +181,7 @@ export const AstronomyManager: React.FC = () => {
     if (!starId) return;
     // The Targets list follows the star once its record has loaded (see below).
     handedOffStarRef.current = { starId, targetId };
+    setBrowseTab('targets');
     setPendingId(starId);
   });
 
@@ -144,7 +207,6 @@ export const AstronomyManager: React.FC = () => {
     // The new target would otherwise pick its own default star over the one that was asked for.
     if (chosen) starsByTarget.rememberPickedStar(chosen, handedOff.starId);
     if (chosen && chosen !== selectedTarget) {
-      setNavigationMode('target');
       setSelectedTarget(chosen);
     }
   }, [astronomyData, selectedTarget, starsByTarget]);
@@ -182,126 +244,62 @@ export const AstronomyManager: React.FC = () => {
     (astronomyData?.wavelength?.length ?? 0) > 0;
   const hasPhotometry = selectLightCurveSeries(astronomyData?.photometry).values.length > 0;
 
-  // Extract all available timestamps from both photometry and spectroscopy
-  const availableTimestamps = useMemo(() => {
-    const times = new Set<string>();
-    if (astronomyData?.photometry?.timestamps) {
-      astronomyData.photometry.timestamps.forEach(t => times.add(t));
-    }
-    const sorted = Array.from(times).sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
-
-    return sorted;
-  }, [astronomyData]);
-
-  const [startIdx, setStartIdx] = useState<number>(0);
-  const [endIdx, setEndIdx] = useState<number>(0);
-  const [showFeatures, setShowFeatures] = useState<boolean>(true);
-
-  const hasFeatures = (astronomyData?.spectroscopy?.features?.length ?? 0) > 0;
-
-  // Reset the selected timestamp range whenever the underlying data
-  // changes (e.g. a different star is picked). Gating this on "only if
-  // nothing is selected yet" left a previously selected star's
-  // timestamps in place after switching to a star with entirely
-  // different ones, so every point got filtered out of both plots even
-  // though the new star had real data.
-  // Reset the time range when the star's timestamps change. It does not reset when
-  // a paused (hidden) display starts again with the same timestamps, so the range
-  // the user chose stays.
-  const rangeResetForTimestampsRef = React.useRef<typeof availableTimestamps | null>(null);
-  useEffect(() => {
-    if (rangeResetForTimestampsRef.current === availableTimestamps) return;
-    rangeResetForTimestampsRef.current = availableTimestamps;
-    setStartIdx(0);
-    setEndIdx(Math.max(0, availableTimestamps.length - 1));
-    setSelectedTimestamps(new Set(availableTimestamps));
-  }, [availableTimestamps]);
-
-  const handleRangeChange = (start: number, end: number) => {
-    setStartIdx(start);
-    setEndIdx(end);
-    const next = new Set<string>();
-    for(let i=start; i<=end; i++) {
-        if (availableTimestamps[i]) next.add(availableTimestamps[i]);
-    }
-    setSelectedTimestamps(next);
-  };
-
   // The whole left column folds to a thin strip, like Image Processing's; the choice is remembered for this viewer.
   const [browserCollapsed, setBrowserCollapsed] = usePersistentFlag('astrometrics:astronomyManager:targetListCollapsed', false);
-  const browserStripTitle = navigationMode === 'target' ? 'Targets' : 'Spectral classes';
-  const browserSelectedLabel = navigationMode === 'target'
-    ? targetBrowser.items.find((item) => item.id === selectedTarget)?.label
-    : spectralClassBrowser.items.find((item) => item.id === selectedSpectralClass)?.id;
-  // The star picked in the star list, shown on the strip after the target or class.
+  const browserSelectedLabel = targetBrowser.items.find((item) => item.id === selectedTarget)?.label;
+  // The star picked in the star list, shown on the strip after the target.
   const browserSelectedStar = starList.items.find((item) => item.value === selectedSpectrum)?.label;
 
   const leftPanel = (
     <CollapsibleColumn
       collapsed={browserCollapsed}
       onCollapsedChange={setBrowserCollapsed}
-      stripTitle={browserStripTitle}
+      stripTitle="Targets"
       selectedLabel={browserSelectedLabel}
       selectedDetail={browserSelectedStar}
-      showLabel={navigationMode === 'target' ? 'Show target list' : 'Show class list'}
+      showLabel="Show target list"
     >
       <div className="astronomy-display__browser">
-        <div className="astronomy-display__mode-toggle">
-          <Tabs
-            idPrefix="navigation-mode"
-            ariaLabel="Browse by"
-            selectedId={navigationMode}
-            onChange={(modeId) => setNavigationMode(modeId as typeof navigationMode)}
-            tabs={[
-              { id: 'target', label: 'By target' },
-              { id: 'spectralClass', label: 'By spectral class' },
-            ]}
-          />
-        </div>
-
-        {navigationMode === 'target' ? (
-          <RadioListManager
-            title="Targets"
-            className="astronomy-display__primary-list"
-            onCollapsedChange={setBrowserCollapsed}
-            hideLabel="Hide target list"
-            items={targetBrowser.items}
-            selectedId={selectedTarget}
-            pendingId={selectedTarget}
-            onSelect={setSelectedTarget}
-            filterText={targetBrowser.filterText}
-            onFilterOptionChange={() => {}}
-            onFilterTextChange={targetBrowser.setFilterText}
-            filterPlaceholder="Search targets..."
-            isLoading={targetBrowser.isLoading}
-            loadingMessage="Loading targets"
-            emptyMessage="No targets found."
-            isError={targetBrowser.isError}
-            errorMessage="Could not load the targets."
-            onRetry={targetBrowser.retry}
-          />
-        ) : (
-          <RadioListManager
-            title="Spectral classes"
-            className="astronomy-display__primary-list"
-            onCollapsedChange={setBrowserCollapsed}
-            hideLabel="Hide class list"
-            items={spectralClassBrowser.items}
-            selectedId={selectedSpectralClass}
-            pendingId={selectedSpectralClass}
-            onSelect={setSelectedSpectralClass}
-            filterText={spectralClassBrowser.filterText}
-            onFilterOptionChange={() => {}}
-            onFilterTextChange={spectralClassBrowser.setFilterText}
-            filterPlaceholder="Search classes..."
-            isLoading={spectralClassBrowser.isLoading}
-            loadingMessage="Scanning the catalog for spectral classes…"
-            emptyMessage="No spectral classes found."
-            isError={spectralClassBrowser.isError}
-            errorMessage="Could not load the spectral classes."
-            onRetry={spectralClassBrowser.retry}
-          />
-        )}
+        <RadioListManager
+          title="Targets"
+          hideHeading
+          className="astronomy-display__primary-list"
+          onCollapsedChange={setBrowserCollapsed}
+          hideLabel="Hide target list"
+          listHeader={
+            <div className="astronomy-display__browse-tabs">
+              <Tabs
+                tabs={BROWSE_TABS}
+                selectedId={browseTab}
+                onChange={(tabId) => setBrowseTab(tabId as BrowseTab)}
+                ariaLabel="Browse stars by"
+                idPrefix="astronomy-browse"
+                size="compact"
+              />
+              <Button variant="ghost" size="small" title="Hide target list" aria-label="Hide target list" aria-expanded={true} onClick={() => setBrowserCollapsed(true)}>
+                &laquo;
+              </Button>
+            </div>
+          }
+          items={browseTab === 'targets' ? targetBrowser.items : browseTab === 'classification' ? shownClassItems : shownFeatureItems}
+          selectedId={browseTab === 'targets' ? selectedTarget : browseTab === 'classification' ? selectedClass : selectedFeature}
+          pendingId={browseTab === 'targets' ? selectedTarget : undefined}
+          onSelect={(id) => {
+            if (browseTab === 'targets') setSelectedTarget(id);
+            else if (browseTab === 'classification') setSelectedClass((current) => (current === id ? '' : id));
+            else setSelectedFeature((current) => (current === id ? '' : id));
+          }}
+          onFilterOptionChange={() => {}}
+          filterText={browseTab === 'targets' ? targetBrowser.filterText : browseTab === 'classification' ? classSearch : featureSearch}
+          onFilterTextChange={browseTab === 'targets' ? targetBrowser.setFilterText : browseTab === 'classification' ? setClassSearch : setFeatureSearch}
+          filterPlaceholder={browseTab === 'targets' ? 'Search targets...' : browseTab === 'classification' ? 'Search classes...' : 'Search features...'}
+          isLoading={browseTab === 'targets' ? targetBrowser.isLoading : countsQuery.isLoading}
+          loadingMessage={browseTab === 'targets' ? 'Loading targets' : 'Loading counts'}
+          emptyMessage={browseTab === 'targets' ? 'No targets found.' : browseTab === 'classification' ? 'No classes found.' : 'No features found.'}
+          isError={browseTab === 'targets' ? targetBrowser.isError : false}
+          errorMessage="Could not load the targets."
+          onRetry={targetBrowser.retry}
+        />
 
         <RadioListManager
           title={starListTitle}
@@ -309,7 +307,7 @@ export const AstronomyManager: React.FC = () => {
           items={starList.items}
           selectedId={selectedSpectrum}
           pendingId={pendingId}
-          onSelect={isSpectralClassScoped ? setPendingId : starsByTarget.selectStar}
+          onSelect={browseTab === 'targets' ? starsByTarget.selectStar : setPendingId}
           onFilterOptionChange={() => {}}
           filterText={starList.filterText}
           onFilterTextChange={starList.setFilterText}
@@ -321,14 +319,14 @@ export const AstronomyManager: React.FC = () => {
           }
           isLoading={starList.isLoading}
           loadingMessage="Loading stars"
-          emptyMessage="No stars found for this selection."
+          emptyMessage={starListEmptyMessage}
           isError={starList.isError}
           errorMessage="Could not load the stars."
           onRetry={starList.retry}
-          page={isSpectralClassScoped ? undefined : starsByTarget.page}
-          onPageChange={isSpectralClassScoped ? undefined : starsByTarget.setPage}
-          hasMore={isSpectralClassScoped ? false : starsByTarget.hasMore}
-          totalPages={isSpectralClassScoped ? undefined : starsByTarget.totalPages}
+          page={starList.page}
+          onPageChange={starList.setPage}
+          hasMore={starList.hasMore}
+          totalPages={starList.totalPages}
         />
       </div>
     </CollapsibleColumn>
@@ -336,16 +334,6 @@ export const AstronomyManager: React.FC = () => {
 
   const rightPanel = (
     <div className="astronomy-display__right-column">
-      <SectionPanel title="Timeline" className="astronomy-display__panel--compact">
-        <div className="astronomy-display__timeline">
-          <TimelineRangeSelector
-            timestamps={availableTimestamps}
-            startIdx={startIdx}
-            endIdx={endIdx}
-            onChange={handleRangeChange}
-          />
-        </div>
-      </SectionPanel>
       <SectionPanel title="Stellar Analysis">
         <StellarAnalysisDetails
           astronomyData={astronomyData}
@@ -359,35 +347,18 @@ export const AstronomyManager: React.FC = () => {
 
   const centerPanel = (
     <div className="astronomy-display__plots">
-      <StarSummaryCard astronomyData={astronomyData} starId={selectedSpectrum || pendingId} selectedTargetId={navigationMode === 'target' ? selectedTarget : ''} />
+      <StarSummaryCard astronomyData={astronomyData} starId={selectedSpectrum || pendingId} selectedTargetId={activeTargetId ?? ''} />
       {isStarLoaded && !hasSpectrum ? (
         <SectionPanel title="Spectrum" className="astronomy-display__panel--collapsed">
           <div className="astronomy-display__collapsed-note">No spectrum has been recorded for this star.</div>
         </SectionPanel>
       ) : (
-        <SectionPanel
-          title="Spectrum"
-          headerContent={
-            hasFeatures ? (
-              <Button
-                variant="secondary"
-                size="small"
-                active={!showFeatures}
-                aria-pressed={!showFeatures}
-                onClick={() => setShowFeatures((v) => !v)}
-              >
-                Hide Feature Lines
-              </Button>
-            ) : null
-          }
-        >
+        <SectionPanel title="Spectrum">
           <SpectrumViewer
             astronomyData={astronomyData}
             loading={loading}
             error={error}
             active={!!selectedSpectrum}
-            showFeatures={showFeatures}
-            onToggleFeatures={() => setShowFeatures((v) => !v)}
           />
         </SectionPanel>
       )}
@@ -402,19 +373,21 @@ export const AstronomyManager: React.FC = () => {
             astronomyData={astronomyData}
             loading={loading}
             error={error}
-            selectedTimestamps={selectedTimestamps}
           />
         </SectionPanel>
       )}
     </div>
   );
 
+  // The shell holds the three columns.
   return (
-    <GenericDisplayLayout
-      className="astronomy-display"
-      leftPanel={leftPanel}
-      centerPanel={centerPanel}
-      rightPanel={rightPanel}
-    />
+    <div className="astronomy-shell">
+      <GenericDisplayLayout
+        className="astronomy-display"
+        leftPanel={leftPanel}
+        centerPanel={centerPanel}
+        rightPanel={rightPanel}
+      />
+    </div>
   );
 };

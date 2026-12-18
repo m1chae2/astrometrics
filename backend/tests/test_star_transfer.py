@@ -19,6 +19,7 @@ from astrometricslib import StellarObject
 from astrometricslib.models.catalog_values import CatalogValues
 from astrometricslib.models.light_curve import Periodogram, Variability, build_light_curve
 from astrometricslib.models.stellar_spectrum import (
+    ReferenceSpectrum,
     SpectrumClassification,
     build_stellar_spectrum,
 )
@@ -169,6 +170,14 @@ def _star(
                     spectral_type="A1", spectral_type_range=("B9", "A3"), class_probability=0.93
                 ),
                 features=_features(),
+                reference_spectra=[
+                    ReferenceSpectrum(
+                        role="best_match",
+                        reference_type="A1V",
+                        wavelengths_angstrom=[4000.0, 4500.0],
+                        flux=[1.1, 1.9],
+                    )
+                ],
             )
         ]
     return StellarObject(**fields)
@@ -324,6 +333,21 @@ def test_the_spectrum_fills_the_spectroscopy_arrays_and_the_plot() -> None:
     assert spectroscopy["generatedByJobId"] == "job-spectrum"
     assert sent["hasSpectra"] is True
     assert sent["plotData"] == {"wavelengths": [4000.0, 4500.0, 5000.0], "intensities": [1.0, 2.0, 3.0]}
+
+
+def test_the_reference_spectra_reach_the_app_with_their_role_and_type() -> None:
+    """Each reference curve is sent as role, type, wavelengths and flux."""
+    spectroscopy = star_to_transfer(_star()).serialize()["spectroscopy"]
+
+    assert spectroscopy["referenceSpectra"] == [
+        {
+            "role": "best_match",
+            "type": "A1V",
+            "wavelengthsAngstrom": [4000.0, 4500.0],
+            "flux": [1.1, 1.9],
+        }
+    ]
+    assert star_to_transfer(_star(with_spectrum=False)).serialize()["spectroscopy"]["referenceSpectra"] == []
 
 
 def test_the_classification_gives_the_range_and_class_probability() -> None:

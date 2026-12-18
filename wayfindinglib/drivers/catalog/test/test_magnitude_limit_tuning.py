@@ -53,22 +53,16 @@ def _inputs(rows: list[dict] | Exception) -> TuningInputs:
     """
 
     def query(**_kwargs: object) -> list[SimpleNamespace]:
-        """Answer like `StellarCatalog.query`, one star record per row.
+        """Answer like `StellarCatalog.query`, one star summary per row.
 
         Returns
         -------
         stars : `list` [`types.SimpleNamespace`]
-            Stand-ins with ``id`` and ``catalog`` (which holds ``mag``).
+            Stand-ins with ``id`` and ``magnitude``.
         """
         if isinstance(rows, Exception):
             raise rows
-        return [
-            SimpleNamespace(
-                id=row["id"],
-                catalog=None if row.get("magnitude") is None else SimpleNamespace(mag=row["magnitude"]),
-            )
-            for row in rows
-        ]
+        return [SimpleNamespace(id=row["id"], magnitude=row.get("magnitude")) for row in rows]
 
     wayfinder = SimpleNamespace(astrometrics=SimpleNamespace(stars=SimpleNamespace(query=query)))
     return TuningInputs(SimpleNamespace(camera_name="cam"), None, None, {"wayfinder": wayfinder})  # type: ignore[arg-type]

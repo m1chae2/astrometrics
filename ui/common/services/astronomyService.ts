@@ -103,58 +103,6 @@ export async function fetchTargetDataAvailability(): Promise<Record<string, Targ
     }
 }
 
-/** A catalog spectral class present in the library, with how many stars have it. */
-export interface SpectralClassSummary {
-    spectralClass: string;
-    label: string;
-    count: number;
-}
-
-/**
- * Fetches the catalog spectral classes present in the library, with counts.
- * @return The spectral classes, sorted alphabetically. Throws on failure.
- */
-export async function fetchSpectralClassSummary(): Promise<SpectralClassSummary[]> {
-    try {
-        const data = await callBackend('astronomy:spectral_class_summary', {});
-        return Array.isArray(data) ? (data as SpectralClassSummary[]) : [];
-    } catch (err: unknown) {
-        reportError(err instanceof Error ? err : new Error(String(err)), 'backend');
-        throw err;
-    }
-}
-
-/** One star in a catalog spectral class listing, ranked by self-determined match quality. */
-export interface SpectralClassStar {
-    id: string;
-    name: string;
-    ra: number | null;
-    dec: number | null;
-    magnitude: number | null;
-    /** The library's verdict that `magnitude` is a real catalog magnitude. */
-    hasCatalogMagnitude?: boolean;
-    spectralType: string;
-    hasSpectra: boolean;
-    hasPhotometry: boolean;
-    /** How likely it is, from 0 to 1, that the star's measured spectral class is right; null when not classified. */
-    classProbability: number | null;
-}
-
-/**
- * Fetches the stars in one catalog spectral class, most probable measured class first.
- * @param spectralClass The spectral class letter (or a full catalog string such as "G2V").
- * @return The matching stars, most probable class first. Throws on failure.
- */
-export async function fetchStarsBySpectralClass(spectralClass: string): Promise<SpectralClassStar[]> {
-    try {
-        const data = await callBackend('astronomy:stars_by_spectral_class', { spectral_class: spectralClass });
-        return Array.isArray(data) ? (data as SpectralClassStar[]) : [];
-    } catch (err: unknown) {
-        reportError(err instanceof Error ? err : new Error(String(err)), 'backend');
-        throw err;
-    }
-}
-
 /**
  * Fetches detailed astronomy data for a named object (with fuzzy matching).
  * @param name The name or ID of the object.

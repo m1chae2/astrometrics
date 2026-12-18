@@ -571,7 +571,7 @@ def test_features_of_opposite_kinds_are_not_blended_into_one_dip() -> None:
             "blended_with": None,
         },
         {
-            "feature": "CH and iron blend (G band)",
+            "feature": "G band (CH)",
             "wavelength_angstrom": 4300.0,
             "verdict": VERDICT_DETECTED,
             "kind": "absorption",

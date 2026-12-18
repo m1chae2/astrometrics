@@ -116,7 +116,7 @@ describe('PopoverSelect compact menu', () => {
         );
         await user.click(screen.getByRole('button', { name: 'Session: No Session Selected' }));
         const menu = screen.getByRole('group', { name: 'Session' });
-        expect(menu.className).toContain('popover-select__menu--compact');
+        expect(menu.className).not.toContain('popover__menu--roomy');
         expect(Array.from(menu.children).map((child) => child.textContent)).toEqual([
             'Selection', 'No Session Selected', 'All Sessions', 'Nights', '2026-11-04', '2026-11-03',
         ]);
@@ -128,7 +128,7 @@ describe('PopoverSelect compact menu', () => {
         render(<PopoverSelect label="Camera" options={[{ id: 'a', label: 'A' }]} selectedId="a" onSelect={() => undefined} />);
         await user.click(screen.getByRole('button', { name: 'Camera: A' }));
         const menu = screen.getByRole('group', { name: 'Camera' });
-        expect(menu.className).not.toContain('popover-select__menu--compact');
-        expect(menu.querySelector('.popover-select__group')).toBeNull();
+        expect(menu.className).toContain('popover__menu--roomy');
+        expect(menu.querySelector('.popover__heading')).toBeNull();
     });
 });

@@ -1,9 +1,10 @@
 """Time how long the star list takes on a large made-up star library.
 
 Builds a new library in a temporary folder, fills it with stars that each
-have a light curve, and times `Astrometrics.stars.query` with and without
-the light-curve points. Nothing outside the temporary folder is read or
-written. Run it from the checkout to be measured:
+have a light curve, and times `Astrometrics.stars.query` (summaries from
+indexed columns), a count with ``limit=0``, a sky circle, and `stars.get` of
+one whole star. Nothing outside the temporary folder is read or written.
+Run it from the checkout to be measured:
 
     .venv/bin/python build/agent_tools/benchmark_star_query.py --stars 10000
 
@@ -13,6 +14,7 @@ times and the fastest and the middle times are printed.
 """
 
 import argparse
+import os
 import statistics
 import tempfile
 import time
@@ -67,6 +69,30 @@ def _light_curve(points: int) -> TimeSeries:
     )
 
 
+def make_configuration(folder: Path) -> AppConfiguration:
+    """Make a settings object whose settings file lies inside the folder.
+
+    The settings file must be the folder's own before the settings object
+    exists. Otherwise the object reads the user's real settings file, and the
+    update saves this temporary folder's path into it.
+
+    Parameters
+    ----------
+    folder : `Path`
+        The library folder.
+
+    Returns
+    -------
+    config : `AppConfiguration`
+        Settings that name the folder as the image library.
+    """
+    os.environ["ASTROMETRICS_CONFIG_PATH"] = str(folder / "astrometrics.config.toml")
+    os.environ.pop("ASTROMETRICS_CONFIG", None)
+    config = AppConfiguration()
+    config.update_config({"Image Library": {"path": str(folder)}})
+    return config
+
+
 def build_library(folder: Path, stars: int, points: int) -> Astrometrics:
     """Make a new library in a folder and fill it with stars.
 
@@ -86,8 +112,7 @@ def build_library(folder: Path, stars: int, points: int) -> Astrometrics:
     """
     (folder / "targets").mkdir()
     (folder / "frames").mkdir()
-    config = AppConfiguration()
-    config.update_config({"Image Library": {"path": str(folder)}})
+    config = make_configuration(folder)
     astrometrics = Astrometrics(config)
     # Star records come only from detections, so the benchmark saves them
     # through the library's private catalog access.
@@ -149,11 +174,17 @@ def main() -> None:
         listed = len(astrometrics.stars.query().items)
         if listed != args.stars:
             raise SystemExit(f"expected {args.stars} stars, the query listed {listed}")
+        first_id = astrometrics.stars.query(limit=1).items[0].id
+        center = SkyCoord(10.0 * u.deg, 10.0 * u.deg)
         runs: dict[str, Callable[[], object]] = {
             "stars.query()": astrometrics.stars.query,
-            'stars.query(include=["light_curves"])': lambda: astrometrics.stars.query(
-                include=["light_curves"]
+            "stars.query(variable=True, limit=0).total": lambda: (
+                astrometrics.stars.query(variable=True, limit=0).total
             ),
+            "stars.query(near=..., radius=1 deg)": lambda: astrometrics.stars.query(
+                near=center, radius=1.0 * u.deg
+            ),
+            "stars.get(one star)": lambda: astrometrics.stars.get(first_id),
         }
         for label, call in runs.items():
             fastest, middle = time_call(call, args.repeats)

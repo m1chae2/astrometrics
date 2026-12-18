@@ -7,46 +7,9 @@
  * same implementation.
  */
 
-/**
- * Parses a coordinate value that may be a plain number, decimal string, or
- * sexagesimal string (H M S or D M S formats) into decimal degrees.
- *
- * @param {number | string | null | undefined} value - Raw input value from the backend or user input.
- * @param {boolean} assumeRA - When true, forces RA treatment (converts parsed hours to degrees).
- * @returns {number} Parsed decimal degree value, or 0 on failure.
- */
-export const safeParse = (value: any, assumeRA: boolean = false): number => {
-  if (value === null || value === undefined) return 0;
-  if (typeof value === 'number') return assumeRA ? value * 15.0 : value;
-  const str = String(value).trim();
-  if (!str) return 0;
+import { safeParse } from '../../common/utils/coordinateParsing';
 
-  // Plain decimal representation
-  if (/^-?\d+(\.\d+)?$/.test(str)) {
-    const num = parseFloat(str);
-    return assumeRA ? num * 15.0 : num;
-  }
-
-  // Sexagesimal: extract numeric components
-  const parts = str.match(/-?\d+(\.\d+)?/g);
-  if (!parts || parts.length === 0) return 0;
-
-  const first = parseFloat(parts[0]);
-  const min = parts.length > 1 ? parseFloat(parts[1]) : 0;
-  const sec = parts.length > 2 ? parseFloat(parts[2]) : 0;
-
-  const sign = first < 0 || Object.is(first, -0) ? -1 : 1;
-  const absFirst = Math.abs(first);
-
-  const decimalValue = absFirst + min / 60.0 + sec / 3600.0;
-  const finalValue = decimalValue * sign;
-
-  const isRA = assumeRA || /h/i.test(str) || (!/°|d/i.test(str) && str.includes(' '));
-  if (isRA) {
-    return finalValue * 15.0;
-  }
-  return finalValue;
-};
+export { safeParse };
 
 /**
  * Formats a Right Ascension value in decimal degrees as a sexagesimal string (H M S).

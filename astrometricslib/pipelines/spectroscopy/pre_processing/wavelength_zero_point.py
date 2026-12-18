@@ -1508,6 +1508,10 @@ def zero_point_metrics(record: WavelengthZeroPointRecord) -> tuple[list[StageQua
           the offset (the whole hydrogen fit counts as one).
         * ``wavelength_zero_point_applied``: 1 when the offset was removed
           from the wavelengths, 0 when it was only measured.
+
+        A sixth, ``wavelength_zero_point_from_neighbors`` (1), is added when
+        the offset was borrowed from the stack's other stars
+        (`pre_processing.neighbor_zero_point`).
     flags : `list` [`str`]
         ``wavelength_zero_point_unconstrained`` when no offset was measured,
         or only one independent line gave it;
@@ -1557,6 +1561,18 @@ def zero_point_metrics(record: WavelengthZeroPointRecord) -> tuple[list[StageQua
             note="1 when the offset was removed from the wavelengths, 0 when it was only measured",
         ),
     ]
+    if record.method == "neighbors":
+        # Borrowed from the other stars of the stack, so the run-level scatter
+        # check (`summarize_wavelength_scale`) must not count it as a
+        # measurement of this star.
+        metrics.append(
+            metric(
+                "wavelength_zero_point_from_neighbors",
+                1.0,
+                "flag",
+                note="1 when the offset is the shift of the stack's other stars, not this star's own",
+            )
+        )
     flags = []
     if record.offset_angstrom is None or (
         record.method == "lines" and record.independent_line_count < resolve(MINIMUM_LINES_TO_APPLY).value

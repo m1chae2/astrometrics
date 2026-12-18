@@ -494,9 +494,10 @@ def _load_target_stars(
     target_id = getattr(target, "id", "")
     # Only this target's stars are read from the database, not the whole
     # catalog of every target ever imaged.
-    from astrometricslib.pipelines.shared.star_catalog_queries import StarFilters, query_stars
+    from astrometricslib.pipelines.shared.star_catalog_queries import query_star_summaries, read_stars
 
-    all_objects = list(query_stars(storage, StarFilters(target_id=target_id), include=["light_curves"]))
+    summaries = query_star_summaries(storage, target_id=target_id).items
+    all_objects = read_stars(storage, [summary.id for summary in summaries])
 
     # A star is drawn where the newest imaging stack detected it, so a star
     # the stack has no detection of is left out.

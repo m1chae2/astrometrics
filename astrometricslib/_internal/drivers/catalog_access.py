@@ -11,13 +11,14 @@ import math
 import os
 import re
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import numpy as np
 from pydantic import BaseModel, Field
 
 from astrometricslib._internal.drivers.library_tables import (
+    BEST_CLASS_PROBABILITY_QUERY,
     STAR_RECORD_COLUMNS,
     StackReference,
     StarStore,
@@ -265,26 +266,69 @@ def _angular_separation_degrees(
     return np.degrees(2.0 * np.arcsin(np.sqrt(np.clip(haversine, 0.0, 1.0))))
 
 
-#: SQL condition for "this star belongs to the target". The stored
-#: ``target_id`` is one id, or several ids joined by commas. The first branch
-#: is a plain equality that the ``idx_stellar_objects_target_id`` index
-#: serves. The second branch keeps the older whole-id-between-commas test
-#: (spaces around a comma removed first, as `_split_target_ids` trims each
-#: piece) but looks only at rows that hold a comma, which the same index
-#: lists without reading the table. A value with no comma can match only by
-#: equality, so the result is the same as the older single test. The inner
-#: ``ORDER BY ... LIMIT -1`` makes the planner read the index in order
-#: instead of the table, without naming the index (a name would fail on a
-#: database that lacks it). Takes the target id twice.
-_TARGET_MEMBERSHIP_CONDITION = (
-    "rowid IN ("
-    "SELECT rowid FROM stellar_objects WHERE target_id = ? "
-    "UNION "
-    "SELECT rowid FROM (SELECT rowid, target_id FROM stellar_objects ORDER BY target_id LIMIT -1) "
-    "WHERE target_id LIKE '%,%' AND "
-    "instr(',' || replace(replace(replace(replace(COALESCE(target_id, ''), "
-    "', ', ','), ' ,', ','), ', ', ','), ' ,', ',') || ',', ',' || ? || ',') > 0)"
+_KNOWN_MAGNITUDE_SQL = (
+    "(typeof(magnitude) IN ('real', 'integer') AND magnitude >= ? AND magnitude != 0 AND magnitude < 1e308)"
 )
+"""SQL for "the magnitude is a real catalog magnitude" (finite, at least the
+brightest catalog magnitude, not zero). Takes the brightest magnitude once."""
+
+_UNRESOLVED_DETECTION_SQL = (
+    "NOT (length(rtrim(id, '0123456789')) < length(id) AND substr(rtrim(id, '0123456789'), -6) = ':Star_')"
+)
+"""SQL for "the id is not a single-frame photometry detection"."""
+
+_STAR_ROW_COLUMNS = [
+    "id",
+    "name",
+    "ra",
+    "dec",
+    "target_id",
+    "has_spectra",
+    "has_photometry",
+    "magnitude",
+    "spectral_type",
+    "variable",
+    "emission",
+]
+"""The indexed columns `CatalogAccess.query_star_rows` reads. ``data_json`` is
+never among them."""
+
+
+def _useful_order_sql(target_id: str | None) -> tuple[str, list[Any]]:
+    """Build the SQL ``ORDER BY`` text of the "useful" star order.
+
+    Parameters
+    ----------
+    target_id : `str` or `None`
+        The target the listing is scoped to; `None` when it has none, so no
+        star counts as the target's own star.
+
+    Returns
+    -------
+    order_sql : `str`
+        The text: the target's own star first (its name or id equals the
+        target id, ignoring case), then stars with a spectrum, then real
+        catalog names, then the brightest catalog magnitude, then id.
+    values : `list`
+        The values for the ``?`` marks of the text, in order.
+    """
+    from astrometricslib.models.stellar_source import BRIGHTEST_CATALOG_MAGNITUDE
+
+    # The prefix and the magnitude limit are fixed constants of this
+    # library, so they are written into the text.
+    known_in_order = _KNOWN_MAGNITUDE_SQL.replace("?", repr(float(BRIGHTEST_CATALOG_MAGNITUDE)))
+    own_star_sql = ""
+    values: list[Any] = []
+    if target_id:
+        own_star_sql = "(NOT (lower(COALESCE(name, '')) = lower(?) OR lower(id) = lower(?))), "
+        values = [target_id, target_id]
+    order_sql = (
+        own_star_sql + "(COALESCE(has_spectra, 0) = 0), "
+        f"(substr(id, 1, {len(POSITION_ONLY_STAR_ID_PREFIX)}) = '{POSITION_ONLY_STAR_ID_PREFIX}'), "
+        f"(NOT {known_in_order}), "
+        f"CASE WHEN {known_in_order} THEN magnitude ELSE 0.0 END, id"
+    )
+    return order_sql, values
 
 
 def _summary_from_row(row: dict[str, Any]) -> StarSummary:
@@ -426,55 +470,59 @@ class AbstractCatalogAccess(ABC):
             for (target_ids, spectral_type, has_spectra, has_photometry), count in grouped.items()
         ]
 
-    def query_star_summary_page(
+    def query_star_rows(
         self,
         *,
         target_id: str | None = None,
-        magnitude_range: tuple[float, float] | None = None,
-        has_spectra: bool | None = None,
+        text: str | None = None,
+        class_letters: Sequence[str] | None = None,
+        variable: bool | None = None,
+        emission: bool | None = None,
+        feature: str | None = None,
         has_photometry: bool | None = None,
-        has_catalog_magnitude: bool | None = None,
-        search: str | None = None,
-        include_unresolved: bool = False,
+        has_spectra: bool | None = None,
+        magnitude_max: float | None = None,
+        circle: tuple[float, float, float] | None = None,
         order: str = "id",
         limit: int | None = None,
         offset: int = 0,
-    ) -> tuple[int, list[StarSummary]] | None:
-        """Filter, order and page the star listing inside the storage.
+    ) -> tuple[int, list[dict[str, Any]]] | None:
+        """Answer the public star query from the indexed columns alone.
 
-        A storage that can do this without loading every star returns the
-        number of stars that match and one page of them. The default cannot,
-        and returns `None` so the caller filters the whole listing itself.
+        The default cannot, and returns `None`.
 
         Parameters
         ----------
         target_id : `str`, optional
-            Only stars belonging to this target.
-        magnitude_range : `tuple` [`float`, `float`], optional
-            Lowest and highest magnitude to keep. A star with no magnitude
-            is dropped when a range is given.
-        has_spectra, has_photometry : `bool`, optional
-            Keep only stars with (or without) that data.
-        has_catalog_magnitude : `bool`, optional
-            Keep only stars whose magnitude is (or is not) a real catalog
-            magnitude.
-        search : `str`, optional
-            Keep only stars whose id or name contains this text, ignoring
-            case.
-        include_unresolved : `bool`, optional
-            Keep the single-frame photometry detections. Hidden by default.
+            Only stars of this target.
+        text : `str`, optional
+            Only stars whose id or name contains this text, ignoring case.
+        class_letters : `~collections.abc.Sequence` [`str`], optional
+            Only stars whose measured type starts with one of these letters.
+        variable, emission : `bool`, optional
+            Only stars that are (or are not) variable or emission-line stars.
+        feature : `str`, optional
+            Only stars whose best spectrum shows this line as detected or
+            possible: a short name from ``STAR_FEATURE_NAMES`` in
+            ``library_tables`` (the ``star_features`` table).
+        has_photometry, has_spectra : `bool`, optional
+            Only stars with (or without) that data.
+        magnitude_max : `float`, optional
+            Only stars with a real catalog magnitude at or below this.
+        circle : `tuple` [`float`, `float`, `float`], optional
+            Right ascension, declination and radius, in degrees.
         order : `str`, optional
             ``"id"`` or ``"useful"``.
         limit : `int`, optional
-            Most stars in the page. Every match when `None`.
+            Most rows in the page; 0 returns none, only the count.
         offset : `int`, optional
-            Stars to skip before the page.
+            Rows to skip before the page.
 
         Returns
         -------
-        answer : `tuple` [`int`, `list` [`StarSummary`]] or `None`
-            The number of matching stars and the page, or `None` when this
-            storage cannot answer in place.
+        answer : `tuple` [`int`, `list` [`dict`]] or `None`
+            How many stars match and the page's rows, or `None` when this
+            storage cannot answer.
         """
         return None
 
@@ -639,6 +687,38 @@ class AbstractCatalogAccess(ABC):
             so it holds no radius.
         """
         return {record.id: None for record in self.get_by_ids("stellar_catalog", ids)}
+
+    def best_class_probabilities(self, ids: list[str]) -> dict[str, float | None]:
+        """Give the probability of each star's measured spectral class.
+
+        The value is read from the star's best spectrum, the same one that
+        gives the star's ``spectral_type`` column, so the two always agree.
+        The database looks the stars up by their keys, so a page of stars
+        costs a few milliseconds.
+
+        Parameters
+        ----------
+        ids : `list` [`str`]
+            The star ids to look up.
+
+        Returns
+        -------
+        probabilities : `dict` [`str`, `float` or `None`]
+            The probability (0 to 1) of each star found; `None` when the star
+            has no spectrum or its best spectrum has no probability.
+        """
+        probabilities: dict[str, float | None] = {}
+        if not ids or not os.path.exists(self._database_path()):
+            return probabilities
+        self._stars().ensure_ready()
+        connection = open_library_database(self._database_path(), read_only=True)
+        try:
+            rows = connection.execute(BEST_CLASS_PROBABILITY_QUERY, (json.dumps(list(ids)),))
+            for row_id, probability in rows:
+                probabilities[row_id] = None if probability is None else float(probability)
+        finally:
+            connection.close()
+        return probabilities
 
     def existing_star_ids(self, ids: list[str]) -> set[str]:
         """Say which of the given star ids are in the catalog.
@@ -834,6 +914,8 @@ class CatalogAccess(AbstractCatalogAccess):
                         "has_spectra": "INTEGER",
                         "has_photometry": "INTEGER",
                         "spectral_type": "TEXT",
+                        "variable": "INTEGER",
+                        "emission": "INTEGER",
                     },
                 ),
             },
@@ -1171,42 +1253,6 @@ class CatalogAccess(AbstractCatalogAccess):
             connection.close()
         return radii
 
-    def read_star_known_variability(self, ids: list[str]) -> dict[str, Any]:
-        """Say what the catalogs record about some stars being variable.
-
-        Only the catalogs' verdict is read out of each stored record, so no
-        record is parsed into a model.
-
-        Parameters
-        ----------
-        ids : `list` [`str`]
-            The star ids to look for.
-
-        Returns
-        -------
-        answers : `dict` [`str`, `KnownVariability`]
-            The verdict of each star found: the star's
-            ``catalog.variability.verdict``, or ``UNKNOWN`` when the star has
-            no catalog values or no catalog was asked.
-        """
-        from astrometricslib.models.known_variability import KnownVariability
-
-        answers: dict[str, Any] = {}
-        if not ids or not os.path.exists(self._database_path()):
-            return answers
-        self._stars().ensure_ready()
-        connection = open_library_database(self._database_path(), read_only=True)
-        try:
-            for row in connection.execute(
-                "SELECT id, json_extract(data_json, '$.catalog.variability.verdict') FROM stellar_objects "
-                "WHERE id IN (SELECT value FROM json_each(?))",
-                (json.dumps(list(ids)),),
-            ):
-                answers[row[0]] = KnownVariability(row[1]) if row[1] else KnownVariability.UNKNOWN
-        finally:
-            connection.close()
-        return answers
-
     def existing_star_ids(self, ids: list[str]) -> set[str]:
         """Say which of the given star ids are in the catalog.
 
@@ -1372,145 +1418,171 @@ class CatalogAccess(AbstractCatalogAccess):
             summaries.append(_summary_from_row(row))
         return summaries
 
-    def query_star_summary_page(
+    def query_star_rows(
         self,
         *,
         target_id: str | None = None,
-        magnitude_range: tuple[float, float] | None = None,
-        has_spectra: bool | None = None,
+        text: str | None = None,
+        class_letters: Sequence[str] | None = None,
+        variable: bool | None = None,
+        emission: bool | None = None,
+        feature: str | None = None,
         has_photometry: bool | None = None,
-        has_catalog_magnitude: bool | None = None,
-        search: str | None = None,
-        include_unresolved: bool = False,
+        has_spectra: bool | None = None,
+        magnitude_max: float | None = None,
+        circle: tuple[float, float, float] | None = None,
         order: str = "id",
         limit: int | None = None,
         offset: int = 0,
-    ) -> tuple[int, list[StarSummary]] | None:
-        """Filter, order and page the star listing inside the database.
+    ) -> tuple[int, list[dict[str, Any]]]:
+        """Answer the public star query inside the database.
 
-        The database applies every filter, counts the matches with
-        ``COUNT(*)`` and returns only the requested page, so a page or a
-        count never loads the whole catalog. The answer is the same as
-        filtering and sorting the full `list_star_summaries` result in
-        Python, except for text that is not plain ASCII: SQLite changes the
-        case of ASCII letters only, so a search with other characters
-        returns `None` and the caller filters in Python.
+        Every filter is a condition on an indexed column (the star's targets
+        come from the ``star_targets`` table), so no star's stored record is
+        read. Single-frame photometry detections are never listed. A circle
+        is cut out with the declination and right-ascension index first and
+        then checked exactly, so a query with a circle reads the rows of the
+        box around it and no others. The count of a query without a circle
+        is made by the database; the page is not read when ``limit`` is 0.
+        A circle, or search text with letters that are not ASCII (SQLite
+        changes the case of ASCII letters only), is checked in Python on the
+        rows the other filters keep.
 
         Parameters
         ----------
         target_id : `str`, optional
-            Only stars belonging to this target. The stored ids are joined
-            by commas; the condition matches one whole id between commas.
-        magnitude_range : `tuple` [`float`, `float`], optional
-            Lowest and highest magnitude to keep.
-        has_spectra, has_photometry : `bool`, optional
-            Keep only stars with (or without) that data.
-        has_catalog_magnitude : `bool`, optional
-            Keep only stars whose magnitude is (or is not) a real catalog
-            magnitude (finite, at least -2, not zero).
-        search : `str`, optional
-            Keep only stars whose id or name contains this text, ignoring
-            case.
-        include_unresolved : `bool`, optional
-            Keep the single-frame photometry detections. Hidden by default.
+            Only stars of this target.
+        text : `str`, optional
+            Only stars whose id or name contains this text, ignoring case.
+        class_letters : `~collections.abc.Sequence` [`str`], optional
+            Only stars whose measured spectral type starts with one of these
+            capital letters.
+        variable, emission : `bool`, optional
+            Only stars that are (or are not) variable or emission-line stars.
+        feature : `str`, optional
+            Only stars whose best spectrum shows this line as detected or
+            possible: a short name from ``STAR_FEATURE_NAMES`` in
+            ``library_tables`` (the ``star_features`` table).
+        has_photometry, has_spectra : `bool`, optional
+            Only stars with (or without) that data.
+        magnitude_max : `float`, optional
+            Only stars with a real catalog magnitude at or below this.
+        circle : `tuple` [`float`, `float`, `float`], optional
+            Right ascension, declination and radius, in degrees. Stars with
+            no position are left out, and so is a star exactly at 0, 0
+            (the "no position" placeholder).
         order : `str`, optional
-            ``"id"`` for id order, or ``"useful"``: the target's own star
-            first (its name or id equals ``target_id``, ignoring case), then
-            stars with a spectrum, then real catalog names, then the
-            brightest catalog magnitude, then id.
+            ``"id"`` or ``"useful"`` (see `_useful_order_sql`).
         limit : `int`, optional
-            Most stars in the page. Every match when `None`.
+            Most rows in the page, or `None` for every match. 0 returns no
+            rows.
         offset : `int`, optional
-            Stars to skip before the page.
+            Rows to skip before the page.
 
         Returns
         -------
-        answer : `tuple` [`int`, `list` [`StarSummary`]] or `None`
-            The number of matching stars and the page, or `None` when the
-            search text needs Python's case rules.
+        answer : `tuple` [`int`, `list` [`dict`]]
+            How many stars match and the page's rows (the indexed columns,
+            and ``class_probability`` of the star's best spectrum).
         """
         from astrometricslib.models.stellar_source import BRIGHTEST_CATALOG_MAGNITUDE
 
-        conditions: list[str] = []
+        conditions = [_UNRESOLVED_DETECTION_SQL]
         values: list[Any] = []
-        known_magnitude = (
-            "(typeof(magnitude) IN ('real', 'integer') AND magnitude >= ? "
-            "AND magnitude != 0 AND magnitude < 1e308)"
-        )
         if target_id:
-            conditions.append(_TARGET_MEMBERSHIP_CONDITION)
-            values.extend([target_id, target_id])
-        if not include_unresolved:
-            conditions.append(
-                "NOT (length(rtrim(id, '0123456789')) < length(id) "
-                "AND substr(rtrim(id, '0123456789'), -6) = ':Star_')"
-            )
-        if magnitude_range is not None:
-            conditions.append("(typeof(magnitude) IN ('real', 'integer') AND magnitude BETWEEN ? AND ?)")
-            values.extend([magnitude_range[0], magnitude_range[1]])
+            conditions.append("star_key IN (SELECT star_key FROM star_targets WHERE target_id = ?)")
+            values.append(target_id)
+        needle = (text or "").strip().lower()
+        # SQLite changes the case of ASCII letters only, so text with other
+        # letters is matched in Python on the rows the other filters keep.
+        python_needle = needle if needle and not needle.isascii() else ""
+        if needle and not python_needle:
+            escaped = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            conditions.append("(id LIKE ? ESCAPE '\\' OR COALESCE(name, '') LIKE ? ESCAPE '\\')")
+            values.extend([f"%{escaped}%", f"%{escaped}%"])
+        if class_letters is not None:
+            marks = ",".join("?" * len(class_letters))
+            conditions.append(f"spectral_type != '' AND upper(substr(spectral_type, 1, 1)) IN ({marks})")
+            values.extend(class_letters)
+        for column, wanted in (("variable", variable), ("emission", emission)):
+            if wanted is not None:
+                conditions.append(f"{column} = ?")
+                values.append(int(wanted))
+        if feature is not None:
+            conditions.append("star_key IN (SELECT star_key FROM star_features WHERE feature = ?)")
+            values.append(feature)
         for column, wanted in (("has_spectra", has_spectra), ("has_photometry", has_photometry)):
             if wanted is not None:
                 conditions.append(f"(COALESCE({column}, 0) != 0) = ?")
                 values.append(int(wanted))
-        if has_catalog_magnitude is not None:
-            conditions.append(f"{known_magnitude} = ?")
-            values.extend([BRIGHTEST_CATALOG_MAGNITUDE, int(has_catalog_magnitude)])
-        needle = (search or "").strip().lower()
-        if needle:
-            if not needle.isascii():
-                return None
-            escaped = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            conditions.append("(id LIKE ? ESCAPE '\\' OR COALESCE(name, '') LIKE ? ESCAPE '\\')")
-            values.extend([f"%{escaped}%", f"%{escaped}%"])
+        if magnitude_max is not None:
+            conditions.append(f"{_KNOWN_MAGNITUDE_SQL} AND magnitude <= ?")
+            values.extend([BRIGHTEST_CATALOG_MAGNITUDE, magnitude_max])
+        if circle is not None:
+            ra_degrees, dec_degrees, radius_degrees = circle
+            dec_range, ra_ranges = _region_search_box(ra_degrees, dec_degrees, radius_degrees)
+            conditions.append("dec BETWEEN ? AND ?")
+            values.extend(dec_range)
+            if ra_ranges is not None:
+                conditions.append("(" + " OR ".join("ra BETWEEN ? AND ?" for _ in ra_ranges) + ")")
+                for ra_range in ra_ranges:
+                    values.extend(ra_range)
         where_sql = " AND ".join(conditions)
+        order_sql, order_values = _useful_order_sql(target_id) if order == "useful" else ("id", [])
 
-        order_values: list[Any] = []
-        if order == "useful":
-            # The prefix and the magnitude limit are fixed constants of this
-            # library, so they are written into the text.
-            known_in_order = known_magnitude.replace("?", repr(float(BRIGHTEST_CATALOG_MAGNITUDE)))
-            # The target's own star (its name or id is the target id) leads.
-            # Without a target there is no own star.
-            own_star_sql = ""
-            if target_id:
-                own_star_sql = "(NOT (lower(COALESCE(name, '')) = lower(?) OR lower(id) = lower(?))), "
-                order_values = [target_id, target_id]
-            order_by_sql = (
-                own_star_sql + "(COALESCE(has_spectra, 0) = 0), "
-                f"(substr(id, 1, {len(POSITION_ONLY_STAR_ID_PREFIX)}) = '{POSITION_ONLY_STAR_ID_PREFIX}'), "
-                f"(NOT {known_in_order}), "
-                f"CASE WHEN {known_in_order} THEN magnitude ELSE 0.0 END, id"
+        rows_access = self._star_rows()
+        if circle is None and not python_needle:
+            if limit == 0:
+                return rows_access.count_where("stellar_catalog", where_sql, values), []
+            rows = rows_access.select_where(
+                "stellar_catalog",
+                _STAR_ROW_COLUMNS,
+                where_sql,
+                values + order_values,
+                order_sql,
+                limit,
+                offset,
             )
-        else:
-            order_by_sql = "id"
+            self._add_class_probabilities(rows)
+            if offset == 0 and (limit is None or len(rows) < limit):
+                # The page already holds every match, so a second pass over
+                # the table only to count them would repeat the same work.
+                return len(rows), rows
+            return rows_access.count_where("stellar_catalog", where_sql, values), rows
 
-        rows = self._star_rows().select_where(
-            "stellar_catalog",
-            [
-                "id",
-                "name",
-                "ra",
-                "dec",
-                "target_id",
-                "has_spectra",
-                "has_photometry",
-                "magnitude",
-                "spectral_type",
-            ],
-            where_sql,
-            # The order's placeholders come after the WHERE ones in the text.
-            values + order_values,
-            order_by_sql,
-            limit,
-            offset,
+        rows = rows_access.select_where(
+            "stellar_catalog", _STAR_ROW_COLUMNS, where_sql, values + order_values, order_sql
         )
-        if offset == 0 and (limit is None or len(rows) < limit):
-            # The page already holds every match, so a second pass over the
-            # table only to count them would repeat the same work.
-            total = len(rows)
-        else:
-            total = self._star_rows().count_where("stellar_catalog", where_sql, values)
-        return total, [_summary_from_row(row) for row in rows]
+        if python_needle:
+            rows = [
+                row
+                for row in rows
+                if python_needle in row["id"].lower() or python_needle in (row["name"] or "").lower()
+            ]
+        if circle is not None and rows:
+            star_ras = np.array([row["ra"] for row in rows], dtype=float)
+            star_decs = np.array([row["dec"] for row in rows], dtype=float)
+            separations = _angular_separation_degrees(ra_degrees, dec_degrees, star_ras, star_decs)
+            # Both coordinates being zero means "no position saved yet".
+            inside = (separations <= radius_degrees) & (np.abs(star_ras) + np.abs(star_decs) > 0.0)
+            rows = [row for row, is_inside in zip(rows, inside, strict=True) if is_inside]
+        end = len(rows) if limit is None else offset + limit
+        page = rows[offset:end]
+        self._add_class_probabilities(page)
+        return len(rows), page
+
+    def _add_class_probabilities(self, rows: list[dict[str, Any]]) -> None:
+        """Add ``class_probability`` to each row of a page of star rows.
+
+        Parameters
+        ----------
+        rows : `list` [`dict`]
+            The page's rows. Each gets the key, `None` when the star has no
+            probability.
+        """
+        probabilities = self.best_class_probabilities([row["id"] for row in rows])
+        for row in rows:
+            row["class_probability"] = probabilities.get(row["id"])
 
     def list_stars_in_region(
         self,

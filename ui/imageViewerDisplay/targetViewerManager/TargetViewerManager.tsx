@@ -57,8 +57,6 @@ interface Props {
    * grid. Leave it out, or pass null, for a target with no stack: the switch is then disabled.
    */
   stackPath?: string | null;
-  /** True while one opened frame is shown in place of the stack's picture; the labels are hidden then. */
-  singleFrameShown?: boolean;
 }
 
 /**
@@ -80,7 +78,6 @@ export const TargetViewerManager: React.FC<Props> = ({
   picturePath = null,
   onPicturePathChange,
   stackPath = null,
-  singleFrameShown = false,
 }) => {
   const rendererRef = useRef<FitsRendererHandle | null>(null);
   // True while the picture is labeled with the named stars of the target's stack.
@@ -93,8 +90,7 @@ export const TargetViewerManager: React.FC<Props> = ({
     setSelectedStarId(null);
   }, [selectedTarget]);
   const astrometry = useStackAstrometryOverlay(selectedTarget ?? null, stackPath, astrometryEnabled);
-  // A single opened frame is not on the stack's pixel grid, so no labels are drawn on it.
-  const labelsShown = astrometryEnabled && !singleFrameShown && stackPath !== null;
+  const labelsShown = astrometryEnabled && stackPath !== null;
 
   /** Turns the labels on or off; the first time on for a stack with no names starts naming them. */
   const { requestNames } = astrometry;

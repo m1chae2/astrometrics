@@ -6,11 +6,11 @@ against the catalog storage (`AbstractCatalogAccess`):
 
 * `get_star` finds one star by id, allowing small spelling differences. The
   star carries its own spectra (`StellarObject.spectra`).
-* `query_stars` lists the stars that match some filters (a target, a patch
-  of sky, a magnitude range, the data they hold, a spectral class, whether
-  the catalogs list them as variable, a search text) as a `Page` of star
-  records. `star_summary_rows` gives the same matches as short rows, for
-  library code that must stay cheap on a large catalog (the image overlay).
+* `query_star_summaries` is the public `StellarCatalog.query`: it lists the
+  stars that match some filters (a target, a patch of sky, a search text,
+  a measured class, our variable and emission findings, the data they hold,
+  a magnitude limit) as a `Page` of `StarSummary` rows, read from indexed
+  columns without decoding any star record.
 * `count_stars_by_class`, `count_stars_by_target` and
   `get_star_catalog_statistics` count stars without reading their records.
 * `update_star` and `delete_star` change the catalog, and
@@ -19,38 +19,39 @@ against the catalog storage (`AbstractCatalogAccess`):
 
 A star's light curve is the bulk of its record, so it is read only when the
 caller asks for it (``include=["light_curves"]``). The filters run on the
-indexed summary columns, and only the stars of the page asked for are read
-in full.
+indexed summary columns, and no star record is read for a listing. Library
+code that needs whole stars lists their ids with `query_star_summaries` and
+reads them with `read_stars`.
 """
 
 import threading
 import weakref
 from collections.abc import Collection, Iterable
-from dataclasses import dataclass
 from typing import Any
 
 import astropy.units as u
 from astropy.coordinates import SkyCoord
 
 from astrometricslib._internal.drivers.catalog_access import UNRESOLVED_DETECTION_ID
+from astrometricslib._internal.drivers.library_tables import STAR_FEATURE_FILTER_NAMES, split_target_ids
 from astrometricslib.foundation.arguments import check_choice, check_include, check_limit
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
 from astrometricslib.models.catalog_queries import TargetStarCount
-from astrometricslib.models.known_variability import KnownVariability
 from astrometricslib.models.page import Page
-from astrometricslib.models.star_catalog import SpectralClassCount, StarCatalogStatistics
+from astrometricslib.models.star_catalog import SpectralClassCount, StarCatalogStatistics, StarSummary
 from astrometricslib.models.stellar_source import (
-    BRIGHTEST_CATALOG_MAGNITUDE,
     StellarObject,
     has_catalog_magnitude,
 )
 from astrometricslib.models.target import Target
-from astrometricslib.pipelines.shared.star_analysis import SPECTRAL_CLASS_LABELS, spectral_class_letter
+from astrometricslib.pipelines.shared.star_analysis import (
+    SPECTRAL_CLASS_ALIASES,
+    SPECTRAL_CLASS_LABELS,
+    spectral_class_letter,
+)
 
 __all__ = [
     "STAR_INCLUDE_PARTS",
-    "STAR_ORDERS",
-    "StarFilters",
     "count_stars_by_class",
     "count_stars_by_target",
     "delete_star",
@@ -59,27 +60,14 @@ __all__ = [
     "get_star",
     "get_star_catalog_statistics",
     "is_unresolved_detection",
-    "query_stars",
+    "query_star_summaries",
     "read_stars",
-    "star_summary_rows",
-    "summary_row",
     "target_filter_id",
     "update_star",
 ]
 
 STAR_INCLUDE_PARTS = ("light_curves",)
 """The heavy parts a star read can add with ``include=``."""
-
-STAR_ORDERS = ("id", "useful", "match", "class_probability")
-"""The orders `query_stars` can sort stars in."""
-
-POSITION_ONLY_STAR_ID_PREFIX = "FIELD_J"
-"""Start of the id given to a star found in an image but never matched to a
-catalog. Must match `POSITION_ONLY_STAR_ID_PREFIX` in
-`astrometricslib/_internal/drivers/catalog_access.py`."""
-
-_VARIABLE_ANSWERS = frozenset({KnownVariability.KNOWN_VARIABLE, KnownVariability.SUSPECTED_VARIABLE})
-"""What the catalogs must say about a star for ``variable=True`` to keep it."""
 
 
 def is_unresolved_detection(star_id: str) -> bool:
@@ -98,116 +86,6 @@ def is_unresolved_detection(star_id: str) -> bool:
         such as ``"HD 1234"`` or ``"Star_12"`` gives `False`.
     """
     return bool(UNRESOLVED_DETECTION_ID.search(star_id))
-
-
-@dataclass(frozen=True)
-class StarFilters:
-    """The filters of one star query.
-
-    Attributes
-    ----------
-    target_id : `str` or `None`
-        Stars that belong to this target.
-    ra_deg, dec_deg, radius_deg : `float` or `None`
-        A circle on the sky (ICRS), in degrees. All three or none.
-    magnitude_range : `tuple` [`float`, `float`] or `None`
-        Lowest and highest magnitude to keep.
-    has_spectra, has_photometry : `bool` or `None`
-        Keep only stars with (or without) a spectrum or a light curve.
-    has_catalog_magnitude : `bool` or `None`
-        Keep only stars whose magnitude is (or is not) a real catalog
-        magnitude (see `has_catalog_magnitude`).
-    spectral_class : `str` or `None`
-        Keep only stars whose own spectrum gives this spectral class (the
-        letter of `StellarObject.spectrum`'s classified type).
-    variable : `bool` or `None`
-        Keep only stars the catalogs list (or do not list) as variable.
-    text : `str` or `None`
-        Keep only stars whose id or name contains this text, ignoring case.
-    include_unresolved : `bool`
-        Keep the single-frame photometry detections (see
-        `is_unresolved_detection`). They are hidden by default.
-    """
-
-    target_id: str | None = None
-    ra_deg: float | None = None
-    dec_deg: float | None = None
-    radius_deg: float | None = None
-    magnitude_range: tuple[float, float] | None = None
-    has_spectra: bool | None = None
-    has_photometry: bool | None = None
-    has_catalog_magnitude: bool | None = None
-    spectral_class: str | None = None
-    variable: bool | None = None
-    text: str | None = None
-    include_unresolved: bool = False
-
-    def check(self) -> None:
-        """Refuse filters that do not make sense together.
-
-        Raises
-        ------
-        InvalidArgumentError
-            If a circle is given only in part, its radius is not above 0,
-            or the spectral class is not one the catalog groups by.
-        """
-        circle = (self.ra_deg, self.dec_deg, self.radius_deg)
-        if any(value is not None for value in circle) and any(value is None for value in circle):
-            raise InvalidArgumentError("A sky circle needs ra_deg, dec_deg and radius_deg together.")
-        if self.radius_deg is not None and self.radius_deg <= 0:
-            raise InvalidArgumentError("radius_deg must be above 0.", details={"radius_deg": self.radius_deg})
-        if self.spectral_class is not None and not spectral_class_letter(self.spectral_class):
-            raise InvalidArgumentError(
-                f"spectral_class must start with one of: {', '.join(SPECTRAL_CLASS_LABELS)}.",
-                details={"spectral_class": self.spectral_class},
-            )
-
-    @property
-    def in_region(self) -> bool:
-        """Whether the filters name a circle on the sky.
-
-        Returns
-        -------
-        in_region : `bool`
-            `True` when ``radius_deg`` is given.
-        """
-        return self.radius_deg is not None
-
-
-def summary_row(star: Any) -> dict[str, Any]:
-    """Describe one star as a summary row.
-
-    The keys are camelCase because the app's screens read the rows as they
-    are.
-
-    Parameters
-    ----------
-    star : `StarSummary`
-        The star's indexed summary (its position is the one we measured, its
-        magnitude and spectral type the library's index of the catalog and
-        spectrum values).
-
-    Returns
-    -------
-    row : `dict` [`str`, `Any`]
-        ``id``, ``name``, ``ra``, ``dec``, ``targetIds``, ``hasSpectra``,
-        ``hasPhotometry``, ``magnitude`` (`None` when unknown),
-        ``hasCatalogMagnitude`` (whether ``magnitude`` is a real catalog
-        magnitude, see `has_catalog_magnitude`) and ``spectralType`` (empty
-        when unknown).
-    """
-    return {
-        "id": star.id,
-        "name": star.name,
-        "ra": star.right_ascension,
-        "dec": star.declination,
-        "targetIds": star.target_ids,
-        "hasSpectra": star.has_spectra,
-        "hasPhotometry": star.has_photometry,
-        "magnitude": star.magnitude,
-        "hasCatalogMagnitude": has_catalog_magnitude(star.magnitude),
-        "spectralType": star.spectral_type,
-    }
 
 
 _STAR_ID_INDEX_LOCK = threading.Lock()
@@ -390,391 +268,239 @@ def get_star(
     return star
 
 
-def _within_magnitudes(
-    rows: list[dict[str, Any]], magnitude_range: tuple[float, float] | None
-) -> list[dict[str, Any]]:
-    """Keep the rows inside a magnitude range.
-
-    Returns
-    -------
-    rows : `list` [`dict`]
-        The rows in range. A row with no magnitude is dropped when a range is
-        given.
-    """
-    if magnitude_range is None:
-        return rows
-    low, high = magnitude_range
-    return [row for row in rows if row["magnitude"] is not None and low <= row["magnitude"] <= high]
+SUMMARY_ORDERS = ("id", "useful")
+"""The orders `query_star_summaries` can sort stars in."""
 
 
-def _selected_rows(storage: Any, filters: StarFilters) -> list[dict[str, Any]]:
-    """Find the stars of a target or a sky circle, as summary rows.
-
-    Returns
-    -------
-    rows : `list` [`dict`]
-        One row per star, inside the magnitude range.
-    """
-    if filters.in_region:
-        magnitude_range = filters.magnitude_range
-        if filters.has_catalog_magnitude:
-            # Only catalog magnitudes are wanted, so the database can skip
-            # every star whose magnitude is missing or instrumental.
-            low, high = magnitude_range or (BRIGHTEST_CATALOG_MAGNITUDE, 60.0)
-            magnitude_range = (max(low, BRIGHTEST_CATALOG_MAGNITUDE), high)
-        rows = [
-            summary_row(star)
-            for star in storage.list_stars_in_region(
-                filters.ra_deg, filters.dec_deg, filters.radius_deg, magnitude_range
-            )
-        ]
-        if filters.target_id is not None:
-            rows = [row for row in rows if filters.target_id in (row["targetIds"] or [])]
-        return rows
-    summaries = storage.list_star_summaries(target_id=filters.target_id)
-    return _within_magnitudes([summary_row(star) for star in summaries], filters.magnitude_range)
-
-
-def _known_variability_of(storage: Any, star_ids: list[str]) -> dict[str, KnownVariability]:
-    """Say what the catalogs record about each star being variable.
-
-    Only the catalogs' verdict is read where the storage can read single
-    fields; other storages read the stars without their light curves and
-    take the verdict of each star's ``catalog.variability``.
-
-    Returns
-    -------
-    answers : `dict` [`str`, `KnownVariability`]
-        One answer per star found.
-    """
-    reader = getattr(storage, "read_star_known_variability", None)
-    if callable(reader):
-        return reader(star_ids)
-    return {
-        star.id: (
-            star.catalog.variability.verdict
-            if star.catalog is not None and star.catalog.variability is not None
-            else KnownVariability.UNKNOWN
-        )
-        for star in read_stars(storage, star_ids)
-    }
-
-
-def _with_measured_spectral_class(
-    storage: Any, rows: list[dict[str, Any]], wanted_letter: str
-) -> list[dict[str, Any]]:
-    """Keep the stars whose own spectrum gives a spectral class.
-
-    The class is the letter of ``star.spectrum.classification.spectral_type``.
-    `StellarObject.spectrum` is the star's spectrum with the highest
-    signal-to-noise ratio, so a star with several spectra is judged on its
-    best one. Only stars that have a spectrum can match, so only those are
-    read (without their light curves); the catalog's type is not used.
+def _near_position(near: Any) -> tuple[float, float]:
+    """Read the center of a sky circle from a position or an object with one.
 
     Parameters
     ----------
-    storage : `AbstractCatalogAccess`
-        The catalog storage.
-    rows : `list` [`dict`]
-        Summary rows.
-    wanted_letter : `str`
-        The class letter to keep, such as ``"G"``.
+    near : `~astropy.coordinates.SkyCoord` or `object`
+        A position, or something that has one: a `Target` (``ra_deg`` and
+        ``dec_deg``), or a star or star summary (``sky``).
 
     Returns
     -------
-    rows : `list` [`dict`]
-        The rows whose star has a classified spectrum of that class.
+    ra_deg, dec_deg : `float`
+        The center in ICRS degrees.
+
+    Raises
+    ------
+    InvalidArgumentError
+        If ``near`` is not a single position.
     """
-    candidates = [row for row in rows if row["hasSpectra"]]
-    stars = {star.id: star for star in read_stars(storage, [row["id"] for row in candidates])}
-    kept = []
-    for row in candidates:
-        star = stars.get(row["id"])
-        best = star.spectrum if star is not None else None
-        measured_type = best.classification.spectral_type if best is not None else None
-        if measured_type and spectral_class_letter(measured_type) == wanted_letter:
-            kept.append(row)
-    return kept
-
-
-def _filtered_rows(storage: Any, filters: StarFilters) -> list[dict[str, Any]]:
-    """Find the stars the filters select, as summary rows, not yet sorted.
-
-    Returns
-    -------
-    rows : `list` [`dict`]
-        Summary rows.
-    """
-    rows = _selected_rows(storage, filters)
-    if not filters.include_unresolved:
-        rows = [row for row in rows if not is_unresolved_detection(str(row["id"]))]
-    if filters.has_spectra is not None:
-        rows = [row for row in rows if bool(row["hasSpectra"]) is filters.has_spectra]
-    if filters.has_photometry is not None:
-        rows = [row for row in rows if bool(row["hasPhotometry"]) is filters.has_photometry]
-    if filters.has_catalog_magnitude is not None:
-        rows = [row for row in rows if row["hasCatalogMagnitude"] is filters.has_catalog_magnitude]
-    if filters.spectral_class is not None:
-        rows = _with_measured_spectral_class(storage, rows, spectral_class_letter(filters.spectral_class))
-    needle = (filters.text or "").strip().lower()
-    if needle:
-        rows = [
-            row
-            for row in rows
-            if needle in str(row["id"]).lower() or needle in str(row["name"] or "").lower()
-        ]
-    if filters.variable is not None:
-        answers = _known_variability_of(storage, [row["id"] for row in rows])
-        rows = [row for row in rows if (answers.get(row["id"]) in _VARIABLE_ANSWERS) is filters.variable]
-    return rows
-
-
-def _best_matched_first(storage: Any, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Put stars whose own spectrum matched best first.
-
-    Only stars that have a spectrum are read, without their light curves;
-    the rest keep their order at the end.
-
-    Parameters
-    ----------
-    storage : `AbstractCatalogAccess`
-        The catalog storage.
-    rows : `list` [`dict`]
-        Summary rows, already in id order.
-
-    Returns
-    -------
-    rows : `list` [`dict`]
-        The same rows, matched stars first, lowest difference first.
-    """
-    with_spectra = [row["id"] for row in rows if row["hasSpectra"]]
-    scored: dict[str, float] = {}
-    for star in read_stars(storage, with_spectra):
-        best = star.spectrum
-        entry = None if best is None else best.quality.classification_rms
-        rms = None if entry is None else entry.value
-        if rms is not None:
-            scored[star.id] = rms
-    return sorted(rows, key=lambda row: (row["id"] not in scored, scored.get(row["id"], 0.0)))
-
-
-def _most_probable_class_first(storage: Any, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Put stars whose spectral class is most probable first.
-
-    Only stars that have a spectrum are read, without their light curves.
-    The probability is the one of the star's best spectrum
-    (`StellarObject.spectrum`). No classifier writes it yet, so until one
-    does every star is without one and the order is the id order.
-
-    Parameters
-    ----------
-    storage : `AbstractCatalogAccess`
-        The catalog storage.
-    rows : `list` [`dict`]
-        Summary rows, already in id order.
-
-    Returns
-    -------
-    rows : `list` [`dict`]
-        The same rows, highest probability first. A star with no probability
-        keeps its place, in id order, after those that have one.
-    """
-    with_spectra = [row["id"] for row in rows if row["hasSpectra"]]
-    scored: dict[str, float] = {}
-    for star in read_stars(storage, with_spectra):
-        best = star.spectrum
-        probability = None if best is None else best.classification.class_probability
-        if probability is not None:
-            scored[star.id] = probability
-    return sorted(rows, key=lambda row: (row["id"] not in scored, -scored.get(row["id"], 0.0)))
-
-
-def _useful_order_key(row: dict[str, Any], target_id: str | None = None) -> tuple:
-    """Sort key that puts the most useful stars first.
-
-    Parameters
-    ----------
-    row : `dict`
-        One summary row.
-    target_id : `str` or `None`, optional
-        The target the listing is scoped to. `None` when it has no target,
-        so no star counts as the target's own star.
-
-    Returns
-    -------
-    key : `tuple`
-        The target's own star comes first: the star whose name or id equals
-        ``target_id``, ignoring case (for a star target such as Albireo the
-        star's name is the target name). Then stars with a spectrum, then
-        stars with a real catalog name (not a ``FIELD_J`` position-only id),
-        then by catalog magnitude with the brightest first. A star with no
-        catalog magnitude sorts after every star that has one. The id comes
-        last, so the order is the same on every request and page boundaries
-        never repeat or skip a star.
-    """
-    known_magnitude = row["hasCatalogMagnitude"]
-    wanted = (target_id or "").lower()
-    own_star = bool(wanted) and wanted in (str(row["name"] or "").lower(), str(row["id"]).lower())
-    return (
-        not own_star,
-        not row["hasSpectra"],
-        str(row["id"]).startswith(POSITION_ONLY_STAR_ID_PREFIX),
-        not known_magnitude,
-        row["magnitude"] if known_magnitude else 0.0,
-        str(row["id"]),
+    sky = near if isinstance(near, SkyCoord) else getattr(near, "sky", None)
+    if isinstance(sky, SkyCoord):
+        if not sky.isscalar:
+            raise InvalidArgumentError("near must be one position, not an array of positions.")
+        icrs = sky.icrs
+        return float(icrs.ra.deg), float(icrs.dec.deg)
+    if hasattr(near, "ra_deg") and hasattr(near, "dec_deg"):
+        return float(near.ra_deg), float(near.dec_deg)
+    raise InvalidArgumentError(
+        "near must be a SkyCoord, or a target or star that has a position.", details={"near": repr(near)[:80]}
     )
 
 
-def _page_in_storage(
-    storage: Any, filters: StarFilters, order_by: str, limit: int | None, offset: int
-) -> tuple[int, list[dict[str, Any]]] | None:
-    """Let the storage filter, order, count and page the listing.
+def _class_letters(spectral_class: str) -> list[str]:
+    """List the first letters of the types that belong to a class.
 
-    Only the plain listing qualifies: no sky circle, spectral class or
-    variability filter, and the id or useful order. The database then counts
-    the matches and reads one page, instead of this module loading every
-    star and filtering it in Python.
+    Parameters
+    ----------
+    spectral_class : `str`
+        A class letter, or a full type such as ``"G2V"``.
 
     Returns
     -------
-    answer : `tuple` [`int`, `list` [`dict`]] or `None`
-        The total number of matches and the page as summary rows, or
-        `None` when the query needs the full listing.
+    letters : `list` [`str`]
+        The class letter and the older letters that stand for it (R and N
+        for carbon stars).
+
+    Raises
+    ------
+    InvalidArgumentError
+        If the text names no class the catalog groups by.
     """
-    if filters.in_region or filters.spectral_class is not None or filters.variable is not None:
-        return None
-    if order_by not in ("id", "useful"):
-        return None
-    method = getattr(storage, "query_star_summary_page", None)
-    if method is None:
-        return None
-    answer = method(
-        target_id=filters.target_id,
-        magnitude_range=filters.magnitude_range,
-        has_spectra=filters.has_spectra,
-        has_photometry=filters.has_photometry,
-        has_catalog_magnitude=filters.has_catalog_magnitude,
-        search=filters.text,
-        include_unresolved=filters.include_unresolved,
-        order=order_by,
+    letter = spectral_class_letter(spectral_class)
+    if not letter:
+        raise InvalidArgumentError(
+            f"spectral_class must start with one of: {', '.join(SPECTRAL_CLASS_LABELS)}.",
+            details={"spectral_class": spectral_class},
+        )
+    return [letter, *(old for old, new in SPECTRAL_CLASS_ALIASES.items() if new == letter)]
+
+
+def _feature_name(feature: str) -> str:
+    """Check a spectral line name and give it in its short form.
+
+    Parameters
+    ----------
+    feature : `str`
+        A line name from `STAR_FEATURE_FILTER_NAMES`; case is ignored.
+
+    Returns
+    -------
+    name : `str`
+        The short name as stored.
+
+    Raises
+    ------
+    InvalidArgumentError
+        If the name is not one of the known lines. The message lists them.
+    """
+    wanted = str(feature).strip().casefold()
+    for name in STAR_FEATURE_FILTER_NAMES:
+        if name.casefold() == wanted:
+            return name
+    raise InvalidArgumentError(
+        f"feature must be one of {', '.join(repr(name) for name in STAR_FEATURE_FILTER_NAMES)}.",
+        details={"feature": repr(feature)[:80]},
+    )
+
+
+def _star_summary(row: dict[str, Any]) -> StarSummary:
+    """Build a star summary from one row of the indexed columns.
+
+    Parameters
+    ----------
+    row : `dict` [`str`, `Any`]
+        The row `query_star_rows` gives.
+
+    Returns
+    -------
+    summary : `StarSummary`
+        The summary. A magnitude that is not a real catalog magnitude is
+        `None`.
+    """
+    magnitude = row["magnitude"]
+    return StarSummary.model_construct(
+        id=row["id"],
+        name=row["name"] or "",
+        ra_deg=row["ra"],
+        dec_deg=row["dec"],
+        magnitude=magnitude if has_catalog_magnitude(magnitude) else None,
+        spectral_class=spectral_class_letter(row["spectral_type"] or "") or None,
+        class_probability=row.get("class_probability"),
+        variable=bool(row["variable"]),
+        emission=bool(row["emission"]),
+        has_photometry=bool(row["has_photometry"]),
+        has_spectra=bool(row["has_spectra"]),
+        target_ids=split_target_ids(row["target_id"]),
+    )
+
+
+def query_star_summaries(
+    storage: Any,
+    *,
+    target_id: str | None = None,
+    near: Any = None,
+    radius: Any = None,
+    text: str | None = None,
+    spectral_class: str | None = None,
+    variable: bool | None = None,
+    emission: bool | None = None,
+    feature: str | None = None,
+    has_photometry: bool | None = None,
+    has_spectra: bool | None = None,
+    magnitude_max: float | None = None,
+    order_by: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> Page[StarSummary]:
+    """List the stars that match some filters, as summaries.
+
+    The database applies every filter, counts the matches and cuts the page,
+    from indexed columns only, so no star record is decoded. Single-frame
+    photometry detections are never listed.
+
+    Parameters
+    ----------
+    storage : `AbstractCatalogAccess`
+        The catalog storage.
+    target_id : `str`, optional
+        Only the stars of this target.
+    near : `~astropy.coordinates.SkyCoord` or `object`, optional
+        The center of a circle on the sky (see `_near_position`).
+    radius : `~astropy.units.Quantity`, optional
+        The circle's radius, an angle. Given with ``near``.
+    text : `str`, optional
+        Only stars whose id or name contains this text, ignoring case.
+    spectral_class : `str`, optional
+        Only stars whose best spectrum gave this class letter.
+    variable, emission : `bool`, optional
+        Only stars our photometry found variable, or whose best spectrum
+        shows the star's own emission (`False` keeps the rest).
+    feature : `str`, optional
+        Only stars whose best spectrum (the highest signal-to-noise ratio)
+        shows this spectral line as detected or possible. One of
+        `STAR_FEATURE_FILTER_NAMES`, such as ``"H-alpha"``; case is ignored.
+    has_photometry, has_spectra : `bool`, optional
+        Only stars with (or without) a light curve, or a spectrum.
+    magnitude_max : `float`, optional
+        Only stars with a real catalog magnitude at or below this.
+    order_by : `str`, optional
+        ``"id"`` (the default) or ``"useful"``.
+    limit : `int` or `None`, optional
+        Most summaries to return; 0 returns none but still counts. `None`
+        returns every match.
+    offset : `int`, optional
+        How many matches to skip.
+
+    Returns
+    -------
+    page : `Page` [`StarSummary`]
+        The summaries of the page, with ``total`` and ``next_offset``.
+
+    Raises
+    ------
+    InvalidArgumentError
+        If only one of ``near`` and ``radius`` is given, the radius is not
+        an angle above 0, the class, line or order is unknown, or ``limit``
+        or ``offset`` is out of range.
+    """
+    if (near is None) != (radius is None):
+        raise InvalidArgumentError("A sky circle needs near and radius together.")
+    circle = None
+    if near is not None:
+        try:
+            radius_deg = float(u.Quantity(radius).to_value(u.deg))
+        except (TypeError, ValueError, u.UnitConversionError) as error:
+            raise InvalidArgumentError(
+                "radius must be an angle such as 2 * u.deg.", details={"radius": repr(radius)[:80]}
+            ) from error
+        if not radius_deg > 0:
+            raise InvalidArgumentError("radius must be above 0.", details={"radius": repr(radius)[:80]})
+        circle = (*_near_position(near), radius_deg)
+    order = order_by or "id"
+    check_choice("order_by", order, SUMMARY_ORDERS)
+    check_limit(limit, 0, None)
+    check_limit(offset, 0, None, name="offset", allow_none=False)
+    letters = None if spectral_class is None else _class_letters(spectral_class)
+    line = None if feature is None else _feature_name(feature)
+    answer = storage.query_star_rows(
+        target_id=target_id,
+        text=text,
+        class_letters=letters,
+        variable=variable,
+        emission=emission,
+        feature=line,
+        has_photometry=has_photometry,
+        has_spectra=has_spectra,
+        magnitude_max=magnitude_max,
+        circle=circle,
+        order=order,
         limit=limit,
         offset=offset,
     )
     if answer is None:
-        return None
-    total, summaries = answer
-    return total, [summary_row(star) for star in summaries]
-
-
-def _matching_page(
-    storage: Any, filters: StarFilters, order_by: str | None, limit: int | None, offset: int
-) -> tuple[int, list[dict[str, Any]]]:
-    """Find, sort and page the stars the filters select, as summary rows.
-
-    Returns
-    -------
-    answer : `tuple` [`int`, `list` [`dict`]]
-        How many stars match in all, and the rows of the page.
-
-    Notes
-    -----
-    Raises `InvalidArgumentError` if the filters do not make sense, the
-    order is unknown, or ``limit`` or ``offset`` is out of range.
-    """
-    filters.check()
-    order = order_by or "id"
-    check_choice("order_by", order, STAR_ORDERS)
-    check_limit(limit, 1, None)
-    check_limit(offset, 0, None, name="offset", allow_none=False)
-    paged = _page_in_storage(storage, filters, order, limit, offset)
-    if paged is not None:
-        return paged
-    rows = _filtered_rows(storage, filters)
-    if order == "useful":
-        rows.sort(key=lambda row: _useful_order_key(row, filters.target_id))
-    else:
-        rows.sort(key=lambda row: row["id"])
-    if order == "match":
-        rows = _best_matched_first(storage, rows)
-    elif order == "class_probability":
-        rows = _most_probable_class_first(storage, rows)
-    page = rows[offset:] if limit is None else rows[offset : offset + limit]
-    return len(rows), page
-
-
-def star_summary_rows(
-    storage: Any, filters: StarFilters, *, order_by: str | None = None, limit: int | None = None
-) -> list[dict[str, Any]]:
-    """List the stars the filters select as short summary rows.
-
-    For library code that needs only the indexed facts of many stars (the
-    image overlay, the catalog checks): no star record is read.
-
-    Parameters
-    ----------
-    storage : `AbstractCatalogAccess`
-        The catalog storage.
-    filters : `StarFilters`
-        The filters.
-    order_by : `str`, optional
-        One of `STAR_ORDERS`. By default, id order.
-    limit : `int` or `None`, optional
-        Most rows to return. `None` returns every match.
-
-    Returns
-    -------
-    rows : `list` [`dict`]
-        One `summary_row` per star.
-    """
-    return _matching_page(storage, filters, order_by, limit, 0)[1]
-
-
-def query_stars(
-    storage: Any,
-    filters: StarFilters,
-    *,
-    order_by: str | None = None,
-    include: Iterable[str] | None = None,
-    limit: int | None = None,
-    offset: int = 0,
-) -> Page[StellarObject]:
-    """List the stars that match some filters.
-
-    Parameters
-    ----------
-    storage : `AbstractCatalogAccess`
-        The catalog storage.
-    filters : `StarFilters`
-        The filters.
-    order_by : `str`, optional
-        ``"id"`` (the default), ``"useful"`` (stars with spectra first, then
-        named stars, then stars with photometry, then brightest first) or
-        ``"match"`` (stars whose own spectrum best matches a reference
-        spectrum first) or ``"class_probability"`` (stars whose spectral class
-        is most probable first).
-    include : `Iterable` [`str`] or `None`, optional
-        Heavy parts to read too: ``"light_curves"``.
-    limit : `int` or `None`, optional
-        Most stars to return, at least 1. `None` returns every match.
-    offset : `int`, optional
-        How many matches to skip, at least 0.
-
-    Returns
-    -------
-    page : `Page` [`StellarObject`]
-        The stars of the page, in order, with ``total`` and
-        ``next_offset``.
-
-    Notes
-    -----
-    Raises `InvalidArgumentError` if the filters do not make sense, an
-    argument is out of range, or an include part is unknown.
-    """
-    check_include(include, STAR_INCLUDE_PARTS)
-    total, rows = _matching_page(storage, filters, order_by, limit, offset)
-    stars = read_stars(storage, [row["id"] for row in rows])
+        raise InvalidArgumentError("This catalog storage cannot answer a star query.")
+    total, rows = answer
     end = offset + len(rows)
-    return Page[StellarObject](items=tuple(stars), total=total, next_offset=end if end < total else None)
+    return Page[StarSummary](
+        items=tuple(_star_summary(row) for row in rows), total=total, next_offset=end if end < total else None
+    )
 
 
 def count_stars_by_class(
@@ -912,7 +638,7 @@ def update_star(storage: Any, star: StellarObject, **changes: Any) -> StellarObj
     storage : `AbstractCatalogAccess`
         The catalog storage.
     star : `StellarObject`
-        The star, as `get_star` or `query_stars` gave it.
+        The star, as `get_star` or `read_stars` gave it.
     **changes
         New values, by `StellarObject` field name (``target_ids``, not
         ``targetIds``). The id cannot change.

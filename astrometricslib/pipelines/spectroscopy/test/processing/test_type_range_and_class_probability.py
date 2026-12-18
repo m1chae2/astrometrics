@@ -43,9 +43,9 @@ def test_the_probabilities_follow_the_documented_rule() -> None:
     """Verify a three-reference case worked out by hand.
 
     Scores 0.05, 0.06 and 0.10 give costs 0, 0.2 and 1.0 (each RMS over the
-    best, minus 1). With T = 0.54 the weights are 1, exp(-0.2 / 0.54) and
-    exp(-1 / 0.54), so the best holds about 54%, too little alone; the best
-    two hold about 92%, so the range is G0 to G2. All three are G stars, so
+    best, minus 1). With T = 0.73 the weights are 1, exp(-0.2 / 0.73) and
+    exp(-1 / 0.73), so the best holds about 50%, too little alone; the best
+    two hold about 87%, so the range is G0 to G2. All three are G stars, so
     the class probability is 1.
     """
     type_range, class_probability = type_range_and_class_probability(
@@ -110,8 +110,8 @@ def test_no_scores_give_no_range_and_no_probability() -> None:
 
 def test_the_temperature_records_its_measurement() -> None:
     """Verify the fitted temperature is a measured value with its sample."""
-    assert TYPE_PROBABILITY_TEMPERATURE.default == pytest.approx(0.54)
+    assert TYPE_PROBABILITY_TEMPERATURE.default == pytest.approx(0.73)
     assert TYPE_PROBABILITY_TEMPERATURE.source is ParameterSource.TUNED_PARAMETER
     assert TYPE_PROBABILITY_TEMPERATURE.status is EvidenceStatus.MEASURED
-    assert any("2026-12-16" in entry for entry in TYPE_PROBABILITY_TEMPERATURE.measured_on)
+    assert any("2026-12-17" in entry for entry in TYPE_PROBABILITY_TEMPERATURE.measured_on)
     assert TYPE_RANGE_PROBABILITY.default == pytest.approx(0.68)

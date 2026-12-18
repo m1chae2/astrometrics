@@ -90,7 +90,6 @@ def _resolve(name: str) -> SimpleNamespace | None:
 NEW_READS = {
     "advisory:target_report": "get_target_report",
     "advisory:tonight": "get_tonight_ranking",
-    "advisory:result": "get_result_statements",
     "advisory:star_shapes": "get_star_shape_review",
     "advisory:depth_goal": "get_depth_goal",
     "advisory:set_depth_goal": "set_depth_goal",
@@ -133,13 +132,6 @@ def test_tonight_ranking_passes_the_planning_time() -> None:
     wayfinder = _wayfinder()
     AdvisoryService(wayfinder).get_tonight_ranking("2026-10-24T22:00:00-06:00")
     wayfinder.planning.sky.get_tonight_advice.assert_called_once_with(time="2026-10-24T22:00:00-06:00")
-
-
-def test_result_statements_pass_target_and_object() -> None:
-    """The result read passes the target and the star."""
-    wayfinder = _wayfinder()
-    AdvisoryService(wayfinder).get_result_statements("M 81", "star-1")
-    wayfinder.review.targets.get_result.assert_called_once_with(STAR, target=TARGET)
 
 
 def test_depth_goal_methods_pass_the_target_and_the_level() -> None:

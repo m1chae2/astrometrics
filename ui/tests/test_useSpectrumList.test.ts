@@ -333,3 +333,31 @@ describe('useSpectrumList default star', () => {
         expect(setPendingId).not.toHaveBeenCalled();
     });
 });
+
+describe('useSpectrumList coordinates', () => {
+    /** Text coordinates (RA in hours, Dec in degrees) become degrees; numbers stay as they are. */
+    it('converts text coordinates to degrees and keeps numeric ones', () => {
+        vi.mocked(useAstronomyListQuery).mockReturnValue({
+            data: [
+                { id: 'M 27', label: 'M 27', ra: '19 59 36.36', dec: '22 43 16.31' },
+                { id: 'num', label: 'num', ra: 299.9, dec: -12.5 },
+                { id: 'none', label: 'none' },
+                { id: 'south', label: 'south', ra: '05 00 00', dec: '-05 30 00' },
+            ] as Spectrum[],
+            isLoading: false,
+            error: null,
+            refetch: vi.fn(),
+        } as any);
+
+        const { result } = renderHook(() => useSpectrumList());
+        const byId = Object.fromEntries(result.current.items.map((i) => [i.id, i]));
+
+        expect(byId['M 27'].ra).toBeCloseTo(299.9015, 3);
+        expect(byId['M 27'].dec).toBeCloseTo(22.7212, 3);
+        expect(byId['num']).toMatchObject({ ra: 299.9, dec: -12.5 });
+        expect(byId['none'].ra).toBeUndefined();
+        expect(byId['none'].dec).toBeUndefined();
+        expect(byId['south'].ra).toBeCloseTo(75, 5);
+        expect(byId['south'].dec).toBeCloseTo(-5.5, 5);
+    });
+});

@@ -1,17 +1,15 @@
 /**
  * @module PlanetariumToolbar
- * @fileoverview Floating overlay-toggle toolbar for the Planetarium viewport.
+ * @fileoverview Sky controls of the Planetarium, shown at the right end of the star filter bar above the sky.
  *
- * Renders a row of labelled checkboxes for toggling sky map overlays, a Date and
- * Time button to open the simulation time modal, and a live FOV readout.
+ * Renders a row of labelled checkboxes for toggling sky map overlays, and a live FOV readout.
  * The session picker is the shared SessionPicker. The row is the shared compact
  * Toolbar, so it has the same text size, gaps and dividers as the other
  * displays' toolbars (such as the FITS Viewer bar).
  */
 
 import React from 'react';
-import { Popover } from '../../common/components/Popover';
-import { PlanningTimeIndicator } from '../../common/components/PlanningTimeIndicator';
+import { Popover, PopoverMenu, PopoverHeading, PopoverRow, PopoverRowValue } from '../../common/components/Popover';
 import { SessionPicker, type SessionPickerOption } from '../../common/components/SessionPicker';
 import { Button } from '../../common/components/Button';
 import { Checkbox } from '../../common/components/Checkbox';
@@ -37,9 +35,9 @@ interface Props {
   /** Show RA/Dec coordinate grid. */
   showGrid: boolean;
   onToggleGrid: (value: boolean) => void;
-  /** Show cataloged (library) objects. */
-  showCatalog: boolean;
-  onToggleCatalog: (value: boolean) => void;
+  /** Show the user's library stars (and target markers). */
+  showMyStars: boolean;
+  onToggleMyStars: (value: boolean) => void;
   /** Show bundled constellation stick-figure lines. */
   showConstellations: boolean;
   onToggleConstellations: (value: boolean) => void;
@@ -63,15 +61,12 @@ interface Props {
   onImagesOpacityChange?: (value: number) => void;
   /** Current field of view in degrees, displayed as a readout. */
   currentFOV: number;
-  /** Opens the date/time simulation modal. */
-  onOpenTimeModal: () => void;
 }
 
 /**
- * Glassmorphic floating toolbar for toggling Planetarium overlay layers.
+ * Toolbar for toggling Planetarium overlay layers and setting the sky's time.
  *
- * Positioned absolutely at the top-right of the viewport container.
- * Groups passive celestial layers into a dropdown popover while keeping active
+ * It has no box of its own: the star filter bar above the sky holds it, right-aligned. Groups passive celestial layers into a dropdown popover while keeping active
  * rig overlays and diagnostics immediately accessible.
  *
  * @func PlanetariumToolbar
@@ -87,8 +82,8 @@ export const PlanetariumToolbar: React.FC<Props> = ({
   onToggleEnvironment,
   showGrid,
   onToggleGrid,
-  showCatalog,
-  onToggleCatalog,
+  showMyStars,
+  onToggleMyStars,
   showConstellations,
   onToggleConstellations,
   showTelescope,
@@ -99,7 +94,6 @@ export const PlanetariumToolbar: React.FC<Props> = ({
   selectedSessionId = null,
   onSelectSession,
   currentFOV,
-  onOpenTimeModal,
   showImages = false,
   onToggleImages,
   imagesOpacity = 0.8,
@@ -129,14 +123,15 @@ export const PlanetariumToolbar: React.FC<Props> = ({
   ];
 
   const passiveLayers = [
-    { label: 'Stars', checked: showStars, onChange: onToggleStars },
+    { label: 'Catalog Stars', checked: showStars, onChange: onToggleStars },
     { label: 'Constellations', checked: showConstellations, onChange: onToggleConstellations },
     { label: 'Coordinate Grid', checked: showGrid, onChange: onToggleGrid },
-    { label: 'Deep Catalog', checked: showCatalog, onChange: onToggleCatalog },
+    { label: 'Measured Stars', checked: showMyStars, onChange: onToggleMyStars },
     { label: 'Ground Horizon', checked: showEnvironment, onChange: onToggleEnvironment },
     ...(onToggleTrackingRisk ? [{ label: 'Tracking Risk Heatmap', checked: showTrackingRisk, onChange: onToggleTrackingRisk }] : []),
   ];
 
+  // The rig overlays: where the telescope points, the camera's field of view and the stack pictures.
   const rigOverlays = [
     { label: 'Telescope', checked: showTelescope, onChange: onToggleTelescope },
     { label: 'FOV Outline', checked: showFOV, onChange: onToggleFOV },
@@ -147,8 +142,7 @@ export const PlanetariumToolbar: React.FC<Props> = ({
     <Toolbar className="planetarium-toolbar" ariaLabel="Sky map">
       {/* Group 1: Passive Sky Layers Popover */}
       <Popover
-        className="planetarium-toolbar__popover-container"
-        trigger={({ isOpen, toggle }) => (
+                trigger={({ isOpen, toggle }) => (
           <Button
             variant="secondary"
             size="small"
@@ -163,14 +157,26 @@ export const PlanetariumToolbar: React.FC<Props> = ({
         )}
       >
         {() => (
-          <div className="planetarium-toolbar__popover-menu">
-            <div className="planetarium-toolbar__popover-header">
+          <PopoverMenu tall>
+            <PopoverHeading>
               Sky Background
-            </div>
+            </PopoverHeading>
             {passiveLayers.map(({ label, checked, onChange }) => (
               <Checkbox
                 key={label}
-                size="compact"
+                size="menu"
+                label={label}
+                checked={checked}
+                onChange={(e) => onChange(e.target.checked)}
+              />
+            ))}
+            <PopoverHeading>
+              Observatory
+            </PopoverHeading>
+            {rigOverlays.map(({ label, checked, onChange }) => (
+              <Checkbox
+                key={label}
+                size="menu"
                 label={label}
                 checked={checked}
                 onChange={(e) => onChange(e.target.checked)}
@@ -178,10 +184,10 @@ export const PlanetariumToolbar: React.FC<Props> = ({
             ))}
             {onImagesOpacityChange && (
               <>
-                <div className="planetarium-toolbar__popover-header">
+                <PopoverHeading>
                   Stack Images
-                </div>
-                <label className="planetarium-toolbar__slider-row">
+                </PopoverHeading>
+                <PopoverRow>
                   <span>Opacity</span>
                   <Slider
                     min="5"
@@ -192,30 +198,15 @@ export const PlanetariumToolbar: React.FC<Props> = ({
                     aria-label="Image opacity"
                     onChange={(event) => onImagesOpacityChange(Number(event.target.value) / 100)}
                   />
-                  <span className="planetarium-toolbar__slider-value">{Math.round(imagesOpacity * 100)}%</span>
-                </label>
+                  <PopoverRowValue>{Math.round(imagesOpacity * 100)}%</PopoverRowValue>
+                </PopoverRow>
               </>
             )}
-          </div>
+          </PopoverMenu>
         )}
       </Popover>
 
-      <ToolbarDivider />
-
-      {/* Group 2: Observation & Hardware Overlays */}
-      <ToolbarGroup>
-        {rigOverlays.map(({ label, checked, onChange }) => (
-          <Checkbox
-            key={label}
-            size="compact"
-            label={label}
-            checked={checked}
-            onChange={(e) => onChange(e.target.checked)}
-          />
-        ))}
-      </ToolbarGroup>
-
-      {/* Group 3: Session Selector — alignment is always active, so this is always shown. */}
+      {/* Session Selector — alignment is always active, so this is always shown. */}
       <ToolbarDivider />
       <ToolbarGroup>
         <ToolbarLabel>Session</ToolbarLabel>
@@ -232,21 +223,7 @@ export const PlanetariumToolbar: React.FC<Props> = ({
 
       <ToolbarDivider />
 
-      {/* Group 4: Time & Readouts */}
-      <ToolbarGroup>
-        <PlanningTimeIndicator size="compact" />
-        <Button
-          variant="secondary"
-          size="small"
-          onClick={onOpenTimeModal}
-          title="Configure simulation date and time"
-        >
-          Date &amp; Time
-        </Button>
-      </ToolbarGroup>
-
-      <ToolbarDivider />
-
+      {/* The planning time readout and the Date & Time button are left out for now: the planning workflow is not defined yet. */}
       <ToolbarGroup>
         <ToolbarLabel>FOV</ToolbarLabel>
         <ToolbarValue ariaLabel={`Field of view ${currentFOV.toFixed(1)} degrees`} title="Field of view">

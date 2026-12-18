@@ -126,20 +126,19 @@ def test_astrometrics_catalog_skips_unparseable_target_without_dropping_others()
     assert results[0].id == "GOOD"
 
 
-def test_astrometrics_catalog_filters_stellar_objects_by_radius() -> None:
-    """Verifies the stellar-object branch returns only in-radius stars.
+def test_astrometrics_catalog_reads_the_stars_the_library_finds_in_the_circle() -> None:
+    """Verifies the stellar-object branch reads the stars the query lists.
 
-    Also covers the local-only (`include_catalog=False`) path of
-    `SkyEngine.get_sources`, which used to return every stellar object
-    regardless of the requested region.
+    The library's circle query decides which stars are inside, so each
+    listed star is read whole. This also covers the local-only
+    (`include_catalog=False`) path of `SkyEngine.get_sources`.
     """
     near_star = StellarObject(id="NEAR", sky=sky_from_degrees(250.17, 36.46))
-    far_star = StellarObject(id="FAR", sky=sky_from_degrees(10.0, -60.0))
-    no_coordinates_star = StellarObject(id="BLANK")
 
     fake_astrometrics = MagicMock()
     fake_astrometrics.targets.query.return_value.items = []
-    fake_astrometrics.stars.query.return_value = [near_star, far_star, no_coordinates_star]
+    fake_astrometrics.stars.query.return_value = [SimpleNamespace(id="NEAR"), SimpleNamespace(id="GONE")]
+    fake_astrometrics.stars.get.side_effect = lambda star_id: near_star if star_id == "NEAR" else None
 
     fake_sky = MagicMock()
     fake_sky._astrometrics = fake_astrometrics
@@ -174,29 +173,46 @@ def test_astrometrics_catalog_leaves_the_stars_alone_when_asked_not_to_load_them
 
 
 def test_get_library_star_summaries_reads_the_region_summaries_from_astrometrics() -> None:
-    """Verifies the summaries come from the library's fast region read."""
+    """Verifies the summaries come from one summary query of the library."""
     fake_sky = MagicMock()
     fake_sky._astrometrics.stars.query.return_value = [
-        StellarObject(id="S1", sky=sky_from_degrees(250.2, 36.5))
+        SimpleNamespace(
+            id="S1",
+            name="Star one",
+            ra_deg=250.2,
+            dec_deg=36.5,
+            target_ids=["M 13"],
+            has_spectra=True,
+            has_photometry=False,
+            magnitude=9.5,
+            spectral_class="K",
+        )
     ]
 
-    summaries = get_library_star_summaries(fake_sky, 250.17, 36.46, 2.0)
+    summaries = get_library_star_summaries(fake_sky, 250.17, 36.46, 2.0, (8.0, 10.0))
 
-    assert [(row["id"], row["ra"], row["dec"]) for row in summaries] == [("S1", 250.2, 36.5)]
-    assert set(summaries[0]) == {
-        "id", "name", "ra", "dec", "targetIds", "hasSpectra", "hasPhotometry", "magnitude",
-        "hasCatalogMagnitude", "spectralType",
-    }  # fmt: skip
-    # One read for the stars, and one each for which hold photometry or
-    # spectra, so no star's light curve or spectra are loaded one by one.
-    assert fake_sky._astrometrics.stars.query.call_args_list[0].kwargs == {
-        "ra_deg": 250.17,
-        "dec_deg": 36.46,
-        "radius_deg": 2.0,
-        "magnitude_min": None,
-        "magnitude_max": None,
-    }
-    assert fake_sky._astrometrics.stars.query.call_count == 3
+    assert summaries == [
+        {
+            "id": "S1",
+            "name": "Star one",
+            "ra": 250.2,
+            "dec": 36.5,
+            "targetIds": ["M 13"],
+            "hasSpectra": True,
+            "hasPhotometry": False,
+            "magnitude": 9.5,
+            "hasCatalogMagnitude": True,
+            "spectralType": "K",
+        }
+    ]
+    # One read gives the stars and their data flags, so no star's light
+    # curve or spectra are loaded and no second query is made.
+    fake_sky._astrometrics.stars.query.assert_called_once()
+    kwargs = fake_sky._astrometrics.stars.query.call_args.kwargs
+    assert kwargs["near"].ra.deg == pytest.approx(250.17)
+    assert kwargs["near"].dec.deg == pytest.approx(36.46)
+    assert kwargs["radius"].to_value(u.deg) == pytest.approx(2.0)
+    assert kwargs["magnitude_max"] == pytest.approx(10.0)
 
 
 def test_meridian_status_and_flips() -> None:
@@ -338,7 +354,11 @@ def test_astrometrics_catalog_reads_only_the_stars_near_the_search_circle() -> N
 
     astrometrics_catalog(fake_sky, ra_deg=250.17, dec_deg=36.46, radius_deg=1.0)
 
-    fake_astrometrics.stars.query.assert_called_once_with(ra_deg=250.17, dec_deg=36.46, radius_deg=1.0)
+    fake_astrometrics.stars.query.assert_called_once()
+    kwargs = fake_astrometrics.stars.query.call_args.kwargs
+    assert kwargs["near"].ra.deg == pytest.approx(250.17)
+    assert kwargs["near"].dec.deg == pytest.approx(36.46)
+    assert kwargs["radius"].to_value(u.deg) == pytest.approx(1.0)
 
 
 def test_resolve_target_coordinates_asks_the_library_for_the_named_star_only() -> None:
@@ -353,12 +373,21 @@ def test_resolve_target_coordinates_asks_the_library_for_the_named_star_only() -
     placed = StellarObject(id="* alf Lyr", name="Vega", sky=sky_from_degrees(279.23, 38.78))
     fake_sky = MagicMock()
     fake_sky._astrometrics.targets.query.return_value.items = []
-    fake_sky._astrometrics.stars.query.return_value = [unset, placed]
+    fake_sky._astrometrics.stars.query.return_value = [
+        SimpleNamespace(id="Vega", name="Vega"),
+        SimpleNamespace(id="* alf Lyr", name="Vega"),
+        SimpleNamespace(id="Vega B", name="Vega B"),
+    ]
+    fake_sky._astrometrics.stars.get.side_effect = lambda star_id: {"Vega": unset, "* alf Lyr": placed}[
+        star_id
+    ]
 
     resolved = resolve_target_coordinates(fake_sky, "Vega")
 
     assert resolved is placed
     fake_sky._astrometrics.stars.query.assert_called_once_with(text="Vega")
+    # Only the stars whose id or name equals the name are read whole.
+    assert [call.args[0] for call in fake_sky._astrometrics.stars.get.call_args_list] == ["Vega", "* alf Lyr"]
 
 
 def _location_config(**location: str) -> SimpleNamespace:

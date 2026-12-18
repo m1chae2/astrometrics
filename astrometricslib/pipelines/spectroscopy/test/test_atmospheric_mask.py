@@ -22,14 +22,14 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier impor
     classify_spectral_type,
 )
 
-OXYGEN_A_BAND_CENTER_ANGSTROM = 7600.0
-OXYGEN_A_BAND_DIP_SIGMA_ANGSTROM = 25.0
+OXYGEN_B_BAND_CENTER_ANGSTROM = 6900.0
+OXYGEN_B_BAND_DIP_SIGMA_ANGSTROM = 25.0
 
 
 def _observed_a0v_spectrum(dip_center_angstrom: float | None) -> tuple[np.ndarray, np.ndarray]:
     """Build a spectrum of an A0V star, optionally with one dark dip.
 
-    The dip is 15% deep. It stands for either the air's oxygen A band (when
+    The dip is 15% deep. It stands for either the air's oxygen B band (when
     centered on it) or a real feature of the star (elsewhere).
 
     Returns
@@ -44,7 +44,7 @@ def _observed_a0v_spectrum(dip_center_angstrom: float | None) -> tuple[np.ndarra
     wavelength, blurred = wavelength[keep], blurred[keep]
     if dip_center_angstrom is not None:
         dip = 0.15 * np.exp(
-            -0.5 * ((wavelength - dip_center_angstrom) / OXYGEN_A_BAND_DIP_SIGMA_ANGSTROM) ** 2
+            -0.5 * ((wavelength - dip_center_angstrom) / OXYGEN_B_BAND_DIP_SIGMA_ANGSTROM) ** 2
         )
         blurred = blurred * (1.0 - dip)
     return wavelength, blurred
@@ -90,8 +90,8 @@ def test_masking_blanks_the_bands_and_leaves_the_input_alone() -> None:
 
 
 def test_a_dip_from_the_air_no_longer_counts_against_the_star() -> None:
-    """A 15% dip on the oxygen A band is ignored when bands are excluded."""
-    wavelength, observed = _observed_a0v_spectrum(OXYGEN_A_BAND_CENTER_ANGSTROM)
+    """A 15% dip on the oxygen B band is ignored when bands are excluded."""
+    wavelength, observed = _observed_a0v_spectrum(OXYGEN_B_BAND_CENTER_ANGSTROM)
 
     counted = classify_spectral_type(wavelength, observed, exclude_atmospheric_bands=False)
     ignored = classify_spectral_type(wavelength, observed, exclude_atmospheric_bands=True)
@@ -138,7 +138,7 @@ def test_leaving_bands_out_does_not_move_the_score_of_a_dip_mid_spectrum() -> No
 
 def test_excluding_is_the_default() -> None:
     """The classifier leaves the atmospheric bands out unless told not to."""
-    wavelength, observed = _observed_a0v_spectrum(OXYGEN_A_BAND_CENTER_ANGSTROM)
+    wavelength, observed = _observed_a0v_spectrum(OXYGEN_B_BAND_CENTER_ANGSTROM)
 
     default = classify_spectral_type(wavelength, observed)
     explicit = classify_spectral_type(wavelength, observed, exclude_atmospheric_bands=True)

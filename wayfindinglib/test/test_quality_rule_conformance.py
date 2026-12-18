@@ -159,6 +159,7 @@ UNUSED_DECISION_METRICS = {
     "photometry.notice_needs_astrometry": _NOTICE_ROW_REASON,
     "photometry.notice_session_without_comparison_stars": _NOTICE_ROW_REASON,
     "photometry.notice_logged_warnings": _NOTICE_ROW_REASON,
+    "photometry.notice_stars_without_light_curve": _NOTICE_ROW_REASON,
     "spectroscopy.notice_camera_without_profile": _NOTICE_ROW_REASON,
     "spectroscopy.notice_needs_astrometry": _NOTICE_ROW_REASON,
     "spectroscopy.notice_stars_below_feature_limit": (

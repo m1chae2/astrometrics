@@ -35,7 +35,6 @@ vi.mock('../hooks/useTargetImage', () => ({
 }));
 vi.mock('../hooks/useNeighborPrefetch', () => ({ useNeighborPrefetch: () => undefined }));
 vi.mock('../targetViewerManager/TargetViewerManager', () => ({ TargetViewerManager: () => <div /> }));
-vi.mock('../citedFrames/CitedFramesPanel', () => ({ CitedFramesPanel: () => null }));
 vi.mock('../targetDetailsManager/targetDetails/TargetDetails', () => ({ TargetDetails: () => <div>details body</div> }));
 
 import { ImageViewerDisplay } from '../ImageViewerDisplay';

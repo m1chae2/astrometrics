@@ -135,6 +135,8 @@
   --plot-zeroline: var(--grey-lightest);
   --plot-accent: var(--accent-blue);
   --plot-selection: var(--accent-red);
+  --plot-reference-best-match: var(--plot-orange);  /* dashed reference spectrum the classifier picked */
+  --plot-reference-catalog: var(--plot-green);      /* dashed reference spectrum nearest the catalog type */
   --plot-reference-line: #aaa;                    /* dashed reference line with no color of its own */
   /* Framing panels drawn on the Planetarium sky map (read by the canvas code). */
   --framing-outline: rgba(79, 193, 255, 0.95);
@@ -158,7 +160,7 @@
   --warning-amber: #f6d32d;
   --warning-orange: #ff9800;      /* caution, one step worse than amber */
   --accent-sky: #4fc1ff;          /* light blue for sky-map overlays, links and selections */
-  --sky-target-marker: rgba(79, 193, 255, 0.45);  /* Planetarium library target, faint (--accent-sky at part opacity) */
+  --sky-target-marker: var(--field-object-marker);  /* Planetarium library target, the same light green as the Astrometry overlay's deep-sky markers */
   --sky-target-marker-selected: #8fd8ff;          /* Planetarium selected target, bright (a lighter --accent-sky) */
   --star-marker-photometry-color: #ffd54a;   /* circle and badge edge of a named star that has photometry (a light curve) */
   --star-marker-spectroscopy-color: #c6a7ff; /* circle and badge edge of a named star that has a spectrum (a light lavender; wins over photometry) */
@@ -189,6 +191,7 @@
      (the Planetarium's framing section under the selected object's card). */
   --surface-subcard: color-mix(in srgb, var(--term-bg-light) 92%, transparent);
   --framing-table-max-height: 168px;   /* the framing panel's panel list; a bigger grid scrolls inside it */
+  --popover-menu-viewport-margin: 140px; /* space kept above and below a tall popover menu (toolbar, button, window edge) */
   --compact-menu-max-height: 280px;    /* a compact picker's menu (toolbars); a longer list scrolls */
 
   /* Motion: a section that extends down from a card, and folds back up. */

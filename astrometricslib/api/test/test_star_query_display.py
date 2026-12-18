@@ -1,11 +1,11 @@
 """Tests for the display features of the star catalog and the star overlay.
 
 These cover what the app's star browser, class browser and image overlay
-need from the library: single-frame detections hidden by default, the search
-and photometry filters, the "most useful first" and "best spectrum match
-first" orders, the per-target counts (`StellarCatalog.query` and its
-counts), and stars placed in pixels on a target's image
-(`place_target_stars`, the owner of `Visualization.get_star_overlay`).
+need from the library: single-frame detections never listed, the search
+and photometry filters, the "most useful first" order, the per-target counts
+(`StellarCatalog.query` and its counts), and stars placed in pixels on a
+target's image (`place_target_stars`, the owner of
+`Visualization.get_star_overlay`).
 Each test runs against a real `CatalogAccess` over an empty temporary
 library.
 """
@@ -14,8 +14,10 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import astropy.units as u
 import numpy as np
 import pytest
+from astropy.coordinates import SkyCoord
 from astropy.io import fits
 
 from astrometricslib.api.stars import StellarCatalog
@@ -176,13 +178,11 @@ def test_single_frame_detections_are_recognized_by_id() -> None:
     assert not is_unresolved_detection("HD 1234")
 
 
-def test_single_frame_detections_are_hidden_unless_asked_for(catalog: StellarCatalog) -> None:
-    """The default hides detections; include_unresolved brings them back."""
-    hidden = _ids(catalog.query(target=M13))
-    shown = _ids(catalog.query(target=M13, include_unresolved=True))
-
-    assert DETECTION_ID not in hidden
-    assert DETECTION_ID in shown
+def test_single_frame_detections_are_never_listed(catalog: StellarCatalog) -> None:
+    """A query lists no single-frame detection, with or without a target."""
+    assert DETECTION_ID not in _ids(catalog.query(target=M13))
+    assert DETECTION_ID not in _ids(catalog.query())
+    assert catalog.query(limit=0).total == 5
 
 
 def test_class_counts_skip_single_frame_detections(catalog: StellarCatalog) -> None:
@@ -216,12 +216,12 @@ def test_search_and_photometry_filters(catalog: StellarCatalog) -> None:
 
 
 def test_stars_say_whether_the_catalog_gave_a_magnitude(catalog: StellarCatalog) -> None:
-    """A star the catalog gave no magnitude is not a catalog-magnitude star."""
+    """A star the catalog gave no magnitude has a magnitude of `None`."""
     stars = {star.id: star for star in catalog.query(target=M13)}
 
-    assert stars["HD 2"].catalog.mag == pytest.approx(6.0)
-    assert stars["HD 3"].catalog is None
-    assert stars["FIELD_J1"].catalog is None
+    assert stars["HD 2"].magnitude == pytest.approx(6.0)
+    assert stars["HD 3"].magnitude is None
+    assert stars["FIELD_J1"].magnitude is None
 
 
 def test_catalog_magnitude_rule() -> None:
@@ -239,18 +239,12 @@ def test_useful_order_puts_spectra_names_photometry_then_brightness_first(catalo
     assert ids == ["HD 1", "HD 3", "HD 2", "FIELD_J1"]
 
 
-def test_match_order_ranks_by_spectrum_match(catalog: StellarCatalog) -> None:
-    """The best-matched star comes first; each star carries its difference."""
-    stars = list(catalog.query(spectral_class="G", order_by="match"))
-
-    assert [star.id for star in stars] == ["HD 3", "HD 1"]
-    assert [star.spectrum.quality.classification_rms.value for star in stars] == [0.02, 0.04]
-
-
 def test_bad_orders_and_overlay_arguments_are_refused(catalog: StellarCatalog) -> None:
     """An unknown order, a missing target or a bad overlay limit raises."""
     with pytest.raises(InvalidArgumentError, match="order"):
         catalog.query(order_by="brightest")
+    with pytest.raises(InvalidArgumentError, match="order"):
+        catalog.query(order_by="match")
     with pytest.raises(InvalidArgumentError, match="Target"):
         place_target_stars(catalog._catalog_access, "M 13")
     with pytest.raises(InvalidArgumentError, match="limit"):
@@ -449,13 +443,14 @@ def test_overlay_reads_fit_and_fts_files_in_any_case(
         assert [star.id for star in overlay] == ["HD 3"], name
 
 
-def test_catalog_magnitude_filter_in_a_region(catalog: StellarCatalog) -> None:
-    """A region search can keep only stars the catalog gave a magnitude."""
-    ids = _ids(catalog.query(ra_deg=250.42, dec_deg=36.45, radius_deg=0.5, has_catalog_magnitude=True))
-    others = _ids(catalog.query(ra_deg=250.42, dec_deg=36.45, radius_deg=0.5, has_catalog_magnitude=False))
+def test_magnitude_filter_in_a_region(catalog: StellarCatalog) -> None:
+    """A circle with a magnitude limit drops stars with no magnitude."""
+    center = SkyCoord(250.42 * u.deg, 36.45 * u.deg)
+    near = catalog.query(near=center, radius=0.5 * u.deg)
+    bright = catalog.query(near=center, radius=0.5 * u.deg, magnitude_max=10.0)
 
-    assert ids == ["HD 1", "HD 2"]
-    assert others == ["FIELD_J1", "HD 3"]
+    assert _ids(near) == ["FIELD_J1", "HD 1", "HD 2", "HD 3"]
+    assert _ids(bright) == ["HD 1", "HD 2"]
 
 
 def test_overlay_never_labels_clusters_or_field_detections(

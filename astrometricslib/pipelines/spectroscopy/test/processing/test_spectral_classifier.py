@@ -32,12 +32,14 @@ from astrometricslib.models.stellar_source import AMBIGUOUS_RMS_GAP, NO_GOOD_MAT
 from astrometricslib.pipelines.spectroscopy.processing import spectral_classifier
 from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import (
     GIANT_REFERENCE_SPECTRAL_TYPES,
+    MAXIMUM_CLASSIFICATION_WAVELENGTH_ANGSTROM,
     REFERENCE_SPECTRAL_TYPES,
     _get_blurred_templates,
     _get_reference_templates,
     _rank_by_rms,
     classify_spectral_type,
     nearest_reference_type,
+    reference_curve,
 )
 
 # The resolution used to build synthetic observations from the references, in
@@ -182,9 +184,10 @@ def test_a_spectrum_covering_too_little_of_the_range_is_not_classified() -> None
 def test_a_spectrum_unlike_every_reference_is_flagged_as_a_poor_match() -> None:
     """Verify an odd tilt gets a poor-match flag."""
     wavelength, flux = _get_reference_templates()["G0V"]
-    # A bump no star has, strong enough to be a poor match (0.176 here) but
-    # not so strong that no reference matches at all (see the next test).
-    tilted = flux * np.exp(-(((wavelength - 6000.0) / 900.0) ** 2) * 0.05)
+    # A bump no star has, strong enough to be a poor match (about 0.2 here)
+    # but not so strong that no reference matches at all (see the next test).
+    # The comparison stops at 7600 A, so the bump is deeper than it once was.
+    tilted = flux * np.exp(-(((wavelength - 6000.0) / 900.0) ** 2) * 0.2)
 
     result = classify_spectral_type(wavelength, tilted)
 
@@ -223,7 +226,6 @@ def test_nearest_reference_type_reads_catalog_spectral_types() -> None:
     assert nearest_reference_type("K0") == "K0V"
     assert nearest_reference_type("A5V+M3-4V") == "A5V"
     assert nearest_reference_type("B7") == "B8V"
-    assert nearest_reference_type("K2III") == "K2III"
     assert nearest_reference_type("Unknown") is None
     assert nearest_reference_type("") is None
     assert nearest_reference_type(None) is None
@@ -308,17 +310,18 @@ def test_giant_references_are_only_used_when_asked_for() -> None:
 @pytest.mark.parametrize(
     ("catalog_type", "expected"),
     [
-        ("K3II", "K34II"),
-        ("K2III", "K2III"),
-        ("B9III", "B9III"),
-        ("G5Ib", "G5I"),
+        ("K3II", "K3V"),
+        ("K2III", "K2V"),
+        ("G8III", "G8V"),
+        ("B9III", "B9V"),
+        ("G5Ib", "G5V"),
         ("K3V", "K3V"),
         ("A0V", "A0V"),
         ("K3", "K3V"),
     ],
 )
-def test_nearest_reference_uses_the_catalogs_luminosity_class(catalog_type: str, expected: str) -> None:
-    """A catalog giant uses giant references, a dwarf uses dwarfs."""
+def test_nearest_reference_is_always_on_the_main_sequence_ladder(catalog_type: str, expected: str) -> None:
+    """A catalog giant or supergiant maps to the dwarf of its temperature."""
     assert nearest_reference_type(catalog_type) == expected
 
 
@@ -395,7 +398,7 @@ def test_a_cross_class_pair_has_a_gap_below_the_limit_at_both_levels() -> None:
 def test_a_hot_versus_cool_pair_has_a_large_gap() -> None:
     """Verify an O5V spectrum compared with O5V and M2V is clearly O5V.
 
-    The RMS gap is about 1.0, fifty times `AMBIGUOUS_RMS_GAP`.
+    The RMS gap is about 0.97, more than forty times `AMBIGUOUS_RMS_GAP`.
     """
     wavelength, intensity = _observation_from_blurred_templates("O5V")
 
@@ -407,8 +410,8 @@ def test_a_hot_versus_cool_pair_has_a_large_gap() -> None:
     )
 
     assert result["spectral_type"] == "O5V"
-    assert result["rms_gap_to_second_best"] > 50 * AMBIGUOUS_RMS_GAP.default
-    assert result["rms_gap_to_next_class"] > 50 * AMBIGUOUS_RMS_GAP.default
+    assert result["rms_gap_to_second_best"] > 40 * AMBIGUOUS_RMS_GAP.default
+    assert result["rms_gap_to_next_class"] > 40 * AMBIGUOUS_RMS_GAP.default
 
 
 def test_a_single_reference_gives_no_gap() -> None:
@@ -422,3 +425,55 @@ def test_a_single_reference_gives_no_gap() -> None:
     assert result["spectral_type"] == "G2V"
     assert result["rms_gap_to_second_best"] is None
     assert result["rms_gap_to_next_class"] is None
+
+
+def test_light_above_the_maximum_wavelength_does_not_change_the_match() -> None:
+    """Verify samples above 7600 A are left out of the comparison."""
+    wavelength, intensity = _observation_from_blurred_templates("F5V")
+    reference = classify_spectral_type(
+        wavelength, intensity, resolution_element_angstrom=_TEST_RESOLUTION_ANGSTROM
+    )
+    ruined = intensity.copy()
+    above = wavelength > MAXIMUM_CLASSIFICATION_WAVELENGTH_ANGSTROM.default
+    assert above.any()
+    ruined[above] *= np.where(np.arange(above.sum()) % 2 == 0, 3.0, 0.2)
+
+    result = classify_spectral_type(wavelength, ruined, resolution_element_angstrom=_TEST_RESOLUTION_ANGSTROM)
+
+    assert MAXIMUM_CLASSIFICATION_WAVELENGTH_ANGSTROM.default == pytest.approx(7600.0)
+    assert result["spectral_type"] == reference["spectral_type"] == "F5V"
+    assert result["classification_rms"] == pytest.approx(reference["classification_rms"])
+    assert result["ranked_types"][1]["rms"] == pytest.approx(reference["ranked_types"][1]["rms"])
+
+
+def test_the_reference_curve_lies_on_the_observed_brightness_scale() -> None:
+    """Verify the drawn reference lies on the observed brightness scale."""
+    wavelength, intensity = _observation_from_blurred_templates("F6V")
+    observed = 7.5 * intensity
+
+    result = classify_spectral_type(
+        wavelength, observed, resolution_element_angstrom=_TEST_RESOLUTION_ANGSTROM
+    )
+    curve = reference_curve(
+        result["ranked_types"][0]["spectral_type"],
+        wavelength,
+        observed,
+        _TEST_RESOLUTION_ANGSTROM,
+        excluded_windows_angstrom=result["excluded_windows_angstrom"],
+    )
+
+    assert result["ranked_types"][0]["spectral_type"] == "F6V"
+    assert curve is not None
+    curve_wavelength, curve_flux = curve
+    assert curve_wavelength.min() >= 4200.0
+    assert curve_wavelength.max() <= MAXIMUM_CLASSIFICATION_WAVELENGTH_ANGSTROM.default
+    expected = np.interp(curve_wavelength, wavelength, observed)
+    assert np.allclose(curve_flux, expected, rtol=1e-3)
+
+
+def test_the_reference_curve_is_none_for_a_missing_reference_or_too_little_overlap() -> None:
+    """Verify an unknown label or too little overlap gives no curve."""
+    wavelength, intensity = _observation_from_blurred_templates("G0V")
+
+    assert reference_curve("Z9V", wavelength, intensity, _TEST_RESOLUTION_ANGSTROM) is None
+    assert reference_curve("G0V", wavelength[:5], intensity[:5], _TEST_RESOLUTION_ANGSTROM) is None

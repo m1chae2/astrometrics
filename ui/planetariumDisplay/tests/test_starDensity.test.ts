@@ -50,7 +50,8 @@ describe('star density rule', () => {
 
   /**
    * A catalog-layer star with no magnitude ranks at the same default magnitude the drawing rule
-   * gives it, so it is kept ahead of fainter stars; one of the user's own stars with none ranks last.
+   * gives it, so it is kept ahead of fainter stars. One of the user's own stars is kept before any catalog star, so a dense
+   * catalog cannot push it off the sky.
    */
   it('ranks a catalog star with no magnitude at the default magnitude', () => {
     // Magnitudes 1 to 1 + count/100: the cap falls well past the default magnitude.
@@ -64,9 +65,10 @@ describe('star density rule', () => {
       source: { id: 'own', ra: 1, dec: 1, name: '', type: 'star', hasSpectra: false, hasPhotometry: false },
       x: 10, y: 10,
     };
-    const drawn = limitStarDensity([...stars(count), catalogStar, ownStar], 1000, 1000);
+    const catalogStars = stars(count).map((star) => ({ ...star, source: { ...star.source, catalogSource: 'hipparcos' as const } }));
+    const drawn = limitStarDensity([...catalogStars, catalogStar, ownStar], 1000, 1000);
     expect(drawn.some((star) => star.source.id === 'hip')).toBe(true);
-    expect(drawn.some((star) => star.source.id === 'own')).toBe(false);
+    expect(drawn.some((star) => star.source.id === 'own')).toBe(true);
   });
 
   /** Under the cap, nothing is dropped. */

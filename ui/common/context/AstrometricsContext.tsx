@@ -238,3 +238,9 @@ export const useAstrometrics = (): AstrometricsContextValue => {
     }
     return context;
 };
+
+/**
+ * Like `useAstrometrics`, but returns `undefined` outside an AstrometricsProvider
+ * instead of throwing, for small components that only read a setting.
+ */
+export const useOptionalAstrometrics = (): AstrometricsContextValue | undefined => useContext(AstrometricsContext);

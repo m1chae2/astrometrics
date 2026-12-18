@@ -28,7 +28,7 @@ export interface ProjectionContext {
   showFOV: boolean;
   showEnvironment: boolean;
   showGrid: boolean;
-  showCatalog: boolean;
+  showMyStars: boolean;
   /** Show bundled constellation stick-figure lines. */
   showConstellations: boolean;
   /** Full bundled set of constellation stick-figure line segments, pre-resolved to RA/Dec. */

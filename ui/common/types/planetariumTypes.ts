@@ -16,6 +16,8 @@ export interface PlanetariumSource {
   dec: number;
   name: string;
   spectralType?: string;
+  /** The full type our own spectrum gave (such as "Be"), read for the info card; `spectralType` keeps the class letter. */
+  measuredSpectralType?: string;
   magnitude?: number;
   /** The library's verdict that `magnitude` is a real catalog magnitude (not missing, 0 or instrumental). */
   hasCatalogMagnitude?: boolean;
@@ -49,30 +51,29 @@ export interface PlanetariumSource {
 }
 
 /**
- * One library star of the spectral class lists (or with a spectrum), as
- * `planetarium:get_class_stars` sends it.
+ * What `planetarium:get_counts` sends: the numbers on the Planetarium's count chips.
  *
- * Carries what decides the star's drawn color: our own spectrum's type, the
- * catalog type and the catalog B-V color.
+ * Counts cover one target's stars when the request names a target, else the whole library.
  */
-export interface ClassStarColorRow {
-  id: string;
-  name: string;
-  ra: number | null;
-  dec: number | null;
-  magnitude: number | null;
-  /** The library's verdict that `magnitude` is a real catalog magnitude. */
-  hasCatalogMagnitude?: boolean;
-  /** The catalog spectral type, empty when unknown. */
-  spectralType: string;
-  /** The spectral type our own spectrum matched, empty when none. */
-  ownSpectralType: string;
-  /** The catalog B-V color, null when unknown. */
-  bMinusV: number | null;
-  hasSpectra: boolean;
-  hasPhotometry: boolean;
-  targetIds?: string[];
+export interface PlanetariumCounts {
+  /** Stars with photometry or a spectrum. */
+  measured: number;
+  /** Stars whose period or dip search found something. */
+  variable: number;
+  /** Emission-line stars. */
+  emission: number;
+  /** Library targets that are galaxies (1 or 0 inside one target). */
+  galaxies: number;
+  /** Stars of each measured class, keyed by the letters O, B, A, F, G, K, M, C and W. */
+  classes: Record<string, number>;
+  /** Stars that show each spectral line, keyed by the line name such as "H-alpha". */
+  lines: Record<string, number>;
 }
+
+/** The spectral lines of the Lines filter, in the order shown (the names the library accepts). */
+export const SPECTRAL_LINE_NAMES: readonly string[] = [
+  'H-alpha', 'H-beta', 'H-gamma', 'H-delta', 'Ca H&K', 'Mg b', 'Na D', 'G band (CH)',
+];
 
 /**
  * What `planetarium:get_catalog_sources` replies with.

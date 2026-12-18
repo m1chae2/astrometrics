@@ -14,28 +14,6 @@ import { readThemeToken } from '../../common/utils/themeToken';
 /** The color class for a star with no known type: drawn neutral gray. */
 export const NO_COLOR_CLASS = 'none';
 
-/** One entry of the color legend, hottest first. */
-export interface StarColorLegendEntry {
-  /** The color class ('O' to 'M', 'C', 'W' or 'none'). */
-  colorClass: string;
-  /** Short label shown in the legend. */
-  label: string;
-}
-
-/** The color legend: the main classes hottest first, then the rarer ones, then "no type". */
-export const STAR_COLOR_LEGEND: readonly StarColorLegendEntry[] = [
-  { colorClass: 'O', label: 'O' },
-  { colorClass: 'B', label: 'B' },
-  { colorClass: 'A', label: 'A' },
-  { colorClass: 'F', label: 'F' },
-  { colorClass: 'G', label: 'G' },
-  { colorClass: 'K', label: 'K' },
-  { colorClass: 'M', label: 'M' },
-  { colorClass: 'C', label: 'C' },
-  { colorClass: 'W', label: 'W' },
-  { colorClass: NO_COLOR_CLASS, label: 'No type' },
-];
-
 /**
  * B-V color where each main class starts, for a main-sequence star: a star
  * redder (higher) than a class's start and bluer than the next one's is in

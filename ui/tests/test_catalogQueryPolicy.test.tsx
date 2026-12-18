@@ -14,16 +14,12 @@ import { DisplayActiveContext } from '../common/context/DisplayActiveContext';
 import { CATALOG_STALE_TIME_MS, catalogRetryDelay } from '../common/queries/catalogQueryPolicy';
 import { useAstronomyListQuery } from '../common/queries/useAstronomyListQuery';
 import { useAstronomyCountQuery } from '../common/queries/useAstronomyCountQuery';
-import { useSpectralClassSummaryQuery } from '../common/queries/useSpectralClassSummaryQuery';
 import { useTargetDataAvailabilityQuery } from '../common/queries/useTargetDataAvailabilityQuery';
-import { useStarsBySpectralClassQuery } from '../common/queries/useStarsBySpectralClassQuery';
 
 const service = vi.hoisted(() => ({
     fetchAstronomyList: vi.fn(async () => []),
     fetchAstronomyCount: vi.fn(async () => 5),
-    fetchSpectralClassSummary: vi.fn(async () => []),
     fetchTargetDataAvailability: vi.fn(async () => ({})),
-    fetchStarsBySpectralClass: vi.fn(async () => []),
 }));
 vi.mock('../common/services/astronomyService', () => service);
 
@@ -46,9 +42,7 @@ describe('catalog query policy', () => {
         const hooks: Array<() => unknown> = [
             () => useAstronomyListQuery(),
             () => useAstronomyCountQuery(undefined, ''),
-            () => useSpectralClassSummaryQuery(),
             () => useTargetDataAvailabilityQuery(),
-            () => useStarsBySpectralClassQuery('G'),
         ];
         for (const hook of hooks) {
             const client = newClient();
@@ -72,9 +66,7 @@ describe('catalog query policy', () => {
         renderHook(() => {
             useAstronomyListQuery();
             useAstronomyCountQuery(undefined, '');
-            useSpectralClassSummaryQuery();
             useTargetDataAvailabilityQuery();
-            useStarsBySpectralClassQuery('G');
         }, { wrapper: makeWrapper(client, false) });
         await new Promise((r) => setTimeout(r, 20));
         for (const fn of Object.values(service)) expect(fn).not.toHaveBeenCalled();
@@ -96,20 +88,18 @@ describe('catalog query policy', () => {
 
     it('App.tsx invalidates every catalog query key on catalog:changed', () => {
         const source = readFileSync(resolve(__dirname, '../App.tsx'), 'utf8');
-        for (const key of ['astronomyList', 'astronomyCount', 'targetDataAvailability', 'spectralClassSummary', 'starsBySpectralClass', 'classStarColors']) {
+        for (const key of ['astronomyList', 'astronomyCount', 'targetDataAvailability', 'planetariumCounts', 'filteredStars', 'galaxyTargets']) {
             expect(source).toContain(`invalidateQueries({ queryKey: ['${key}'] })`);
         }
         const client = newClient();
         renderHook(() => {
             useAstronomyListQuery();
             useAstronomyCountQuery(undefined, '');
-            useSpectralClassSummaryQuery();
             useTargetDataAvailabilityQuery();
-            useStarsBySpectralClassQuery('G');
         }, { wrapper: makeWrapper(client) });
         const keys = client.getQueryCache().getAll().map((q) => q.queryKey[0]);
         expect(keys.sort()).toEqual(
-            ['astronomyCount', 'astronomyList', 'spectralClassSummary', 'starsBySpectralClass', 'targetDataAvailability'],
+            ['astronomyCount', 'astronomyList', 'targetDataAvailability'],
         );
     });
 

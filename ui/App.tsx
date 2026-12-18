@@ -31,9 +31,6 @@ import { useMountedModes } from './common/hooks/useMountedModes';
 import { postHandoff } from './common/utils/displayHandoffStore';
 import { postNavigateTarget } from './common/utils/navigateTarget';
 import { COMMAND_CONSOLE_EVENT_KIND } from './common/utils/commandConsoleEvents';
-// Listens for "Show these frames" from the start, so the Image Viewer also
-// knows which mode to go back to (see citedFramesStore.ts).
-import './imageViewerDisplay/citedFrames/citedFramesStore';
 import './App.css';
 
 import { Skeleton } from './common/components/Skeleton';
@@ -380,9 +377,9 @@ const AppContent: React.FC = () => {
           queryClient.invalidateQueries({ queryKey: ['astronomyList'] });
           queryClient.invalidateQueries({ queryKey: ['astronomyCount'] });
           queryClient.invalidateQueries({ queryKey: ['targetDataAvailability'] });
-          queryClient.invalidateQueries({ queryKey: ['spectralClassSummary'] });
-          queryClient.invalidateQueries({ queryKey: ['starsBySpectralClass'] });
-          queryClient.invalidateQueries({ queryKey: ['classStarColors'] });
+          queryClient.invalidateQueries({ queryKey: ['planetariumCounts'] });
+          queryClient.invalidateQueries({ queryKey: ['filteredStars'] });
+          queryClient.invalidateQueries({ queryKey: ['galaxyTargets'] });
           // The Planetarium's sky sources are kept outside the query cache; this makes it read them again.
           bumpCatalogVersion();
         } else if (action === UI_EVENTS['plan:changed']) {

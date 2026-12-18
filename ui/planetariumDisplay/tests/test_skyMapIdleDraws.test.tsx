@@ -55,7 +55,7 @@ function renderMap(simulationDate?: Date) {
   const view = render(
     <CelestialSkyMap
       center={null} sources={[]} targets={[]} location={{ latitude: 40.0, longitude: -105.0 } as any}
-      showStars showFOV showEnvironment showGrid showCatalog showConstellations constellationLines={[]}
+      showStars showFOV showEnvironment showGrid showMyStars showConstellations constellationLines={[]}
       showTelescope simulationDate={simulationDate} fov={60} onFOVChange={vi.fn()} onSelectSource={vi.fn()}
       onRightClickSource={vi.fn()} selectedTargetId="" slewRequestId={0} onCenterChange={vi.fn()}
     />,
@@ -136,7 +136,7 @@ describe('sky map draws', () => {
       view.rerender(
         <CelestialSkyMap
           center={null} sources={[]} targets={[]} location={{ latitude: 40.0, longitude: -105.0 } as any}
-          showStars showFOV showEnvironment showGrid showCatalog showConstellations constellationLines={[]}
+          showStars showFOV showEnvironment showGrid showMyStars showConstellations constellationLines={[]}
           showTelescope simulationDate={new Date(Date.UTC(2026, 10, 6, 6, 10 * (frame + 1)))} fov={60}
           onFOVChange={vi.fn()} onSelectSource={vi.fn()} onRightClickSource={vi.fn()} selectedTargetId=""
           slewRequestId={0} onCenterChange={vi.fn()}

@@ -17,8 +17,6 @@ import { useTargetPictures } from './hooks/useTargetPictures';
 import { chooseDefaultPicture } from '../common/utils/pictureChoice';
 import { GenericDisplayLayout } from '../common/components/GenericDisplayLayout';
 import { useReportModeReady } from '../common/utils/appBootReadiness';
-import { CitedFramesPanel } from './citedFrames/CitedFramesPanel';
-import { useOpenedFrame } from './citedFrames/useOpenedFrame';
 import './imageViewerDisplay.css';
 
 /**
@@ -76,8 +74,6 @@ export const ImageViewerDisplay: React.FC = () => {
   useReportModeReady('Image Viewer', !loading);
   // Warm the pictures of the targets just above and below the selected one in the list.
   useNeighborPrefetch(items.map((item) => ({ id: item.id, hasImage: Boolean(item.isProcessed) })), activeTarget, !loading && !error);
-  // A frame opened from the Evidence list is shown in place of the target's image.
-  const { openedFrame, openFrame, closeFrame } = useOpenedFrame();
   // The stack behind the picture: the Astrometry switch labels its named stars. A stack's black and
   // white and color pictures are drawn on the same pixel grid, so the labels fit both.
   const stackPath = activeTarget === selectedTarget ? picture?.stackPath ?? null : null;
@@ -93,10 +89,9 @@ export const ImageViewerDisplay: React.FC = () => {
 
   /** Handles immediate target selection from the list. */
   const handleTargetSelect = useCallback((id: string) => {
-    closeFrame();
     setSelectedTarget(id);
     setPendingTarget(id);
-  }, [setSelectedTarget, setPendingTarget, closeFrame]);
+  }, [setSelectedTarget, setPendingTarget]);
 
   // The whole left column folds to a thin strip; the choice is remembered for this viewer.
   const [targetListCollapsed, setTargetListCollapsed] = usePersistentFlag('astrometrics:imageViewer:targetListCollapsed', false);
@@ -129,15 +124,14 @@ export const ImageViewerDisplay: React.FC = () => {
 
   const centerPanel = (
     <TargetViewerManager
-      imageUrl={openedFrame ? openedFrame.imageUrl : imageUrl}
-      imageBlob={openedFrame ? openedFrame.imageBlob : imageBlob}
-      previewBlob={openedFrame ? null : previewBlob}
-      loading={openedFrame ? openedFrame.loading : loading}
-      error={openedFrame ? openedFrame.error : error}
+      imageUrl={imageUrl}
+      imageBlob={imageBlob}
+      previewBlob={previewBlob}
+      loading={loading}
+      error={error}
       selectedTarget={selectedTarget}
       stackPath={stackPath}
-      singleFrameShown={Boolean(openedFrame)}
-      pictures={openedFrame ? undefined : pictures}
+      pictures={pictures}
       picturePath={picture?.path ?? null}
       onPicturePathChange={(picturePath) => setChoice({ targetId: activeTarget, picturePath })}
     />
@@ -160,7 +154,6 @@ export const ImageViewerDisplay: React.FC = () => {
 
   return (
     <>
-      <CitedFramesPanel onOpenFrame={openFrame} onClosed={closeFrame} />
       <GenericDisplayLayout
         className="target-display-container"
         leftPanel={leftPanel}

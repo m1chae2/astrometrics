@@ -529,5 +529,3 @@ def test_the_catalog_reads_radius_alias_and_known_variability(
     assert catalog_access.read_star_radii(["W", "X", "missing"]) == {"W": 4.5, "X": None}
     assert catalog_access.find_star_ids_by_name("hd 183912") == ["W"]
     assert catalog_access.find_star_ids_by_name("Albireo") == ["W"]
-    answers = catalog_access.read_star_known_variability(["W", "X"])
-    assert answers == {"W": KnownVariability.KNOWN_VARIABLE, "X": KnownVariability.UNKNOWN}

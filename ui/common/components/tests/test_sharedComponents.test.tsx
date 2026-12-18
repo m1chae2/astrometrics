@@ -12,8 +12,6 @@ import { Card } from '../Card';
 import { Tabs, TabPanel } from '../Tabs';
 import { InfoButton } from '../InfoButton';
 import { StatusChip, StatusChipStatus } from '../StatusChip';
-import { ConfidenceChip } from '../quality/ConfidenceChip';
-import { Confidence } from '../../types/backendTypes';
 import { TabView } from '../TabView';
 import { ProgressBar } from '../ProgressBar';
 import { FormRow, formRowErrorId } from '../FormRow';
@@ -194,14 +192,6 @@ describe('StatusChip tint classes', () => {
         expect(chip).toHaveClass(`status-chip--${status}`);
         expect(chip).toHaveAttribute('data-status', status);
         expect(screen.getByText(`State ${status}`)).toBeInTheDocument();
-    });
-});
-
-describe('ConfidenceChip', () => {
-    it.each([Confidence.MEASURED, Confidence.PARTLY_MEASURED, Confidence.DESIGN_ESTIMATE])('renders the %s chip with its word', (confidence) => {
-        const { container } = render(<ConfidenceChip confidence={confidence} />);
-        expect(container.querySelector('.confidence-chip')).toHaveClass(`confidence-chip--${confidence}`);
-        expect(container.textContent?.length).toBeGreaterThan(0);
     });
 });
 

@@ -5,8 +5,7 @@ wayfinding library, and this service gives each read its own method so each
 RPC reply has one fixed type.
 
 * Review advice, from `Wayfinder.review.targets` (`get_report`, the target
-  dataset report; `get_result`, the statements about one star's result;
-  `get_star_shapes`, how round a target's stars are) and
+  dataset report; `get_star_shapes`, how round a target's stars are) and
   ``Wayfinder.planning.sky.get_tonight_advice`` (the ranking of targets for
   tonight). The app sends ids, which `SubjectResolver` turns into the
   library's objects.
@@ -128,26 +127,6 @@ class AdvisoryService:
             The targets ranked for each use.
         """
         return self.wayfinder.planning.sky.get_tonight_advice(time=at)
-
-    def get_result_statements(self, target: str, object_id: str) -> Any:
-        """Read the statements about one star's science result.
-
-        Parameters
-        ----------
-        target : `str`
-            The target's id or name.
-        object_id : `str`
-            The id of the star whose result is judged.
-
-        Returns
-        -------
-        statements : `list` [`TargetStatement`]
-            The statements, in the order the library gives them.
-        """
-        resolver = self._resolver
-        return self.wayfinder.review.targets.get_result(
-            resolver.star(object_id), target=resolver.target(target)
-        )
 
     def get_depth_goal(self, target: str) -> Any:
         """Read the depth goal status of one target.

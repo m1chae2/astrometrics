@@ -9,7 +9,10 @@ Layout (``library_schema`` version 4):
   column; the asteroid-detection result is a small JSON text. A library
   made before the preview's protected-object choice was removed has a
   ``preview_bright_object_json`` column too; opening it drops that column
-  (`_drop_removed_columns`), so the layout stays version 4.
+  (`_drop_removed_columns`), so the layout stays version 4. A library made
+  before the star query columns gets ``variable``, ``emission`` and the
+  ``star_targets`` rows when it is opened (`_add_star_query_columns`); that
+  also keeps layout version 4.
 - ``frames``: one row per frame record of a target, keyed by
   ``(target_key, path)``, with a ``position`` that keeps the target's order.
 - ``stacks``: one row per stack of a target, keyed by
@@ -17,10 +20,21 @@ Layout (``library_schema`` version 4):
 - ``stellar_objects``: one row per star we detected. The query columns are
   the targets, the name, our measured position (``ra`` and ``dec`` from the
   star's ``sky``), the catalog magnitude, the data flags and the spectral
-  type of the star's best spectrum. ``data_json`` holds the name, the target
+  type of the star's best spectrum, whether our photometry found a period or
+  a dip (``variable``) and whether the star's best spectrum shows the star's
+  own emission lines (``emission``). ``data_json`` holds the name, the target
   ids, ``sky``, ``sky_err`` and ``sky_job_id``, the catalog values, the
   photometry summary, the variability list and the light curve's table
   metadata.
+- ``star_targets``: one row per star and target it belongs to, so a star in
+  two targets is found from both. ``stellar_objects.target_id`` keeps the
+  same ids joined by commas.
+- ``star_features``: one row per star and spectral line that the star's best
+  spectrum shows as detected or possible (``feature`` is a short name from
+  `STAR_FEATURE_NAMES`, ``verdict`` the stored verdict). An index on
+  ``(feature, star_key)`` answers the star query's ``feature`` filter. A
+  library made before it gets the table and its rows when it is opened
+  (`_add_star_query_columns`), which also keeps layout version 4.
 - ``photometry_measurements``: one row per star and frame
   (``UNIQUE(star_key, frame_key)``), one for each row of the star's light
   curve. A rerun replaces only the rows of the frames it measured.
@@ -169,8 +183,22 @@ _SCHEMA_STATEMENTS = (
   target_id TEXT, name TEXT, ra REAL, dec REAL, magnitude REAL,
   has_spectra INTEGER NOT NULL, has_photometry INTEGER NOT NULL, spectral_type TEXT NOT NULL DEFAULT '',
   light_curve_points INTEGER NOT NULL DEFAULT 0,
+  variable INTEGER NOT NULL DEFAULT 0, emission INTEGER NOT NULL DEFAULT 0,
   data_json TEXT NOT NULL
 )""",
+    """CREATE TABLE IF NOT EXISTS star_targets (
+  star_key INTEGER NOT NULL REFERENCES stellar_objects(star_key) ON DELETE CASCADE,
+  target_id TEXT NOT NULL,
+  PRIMARY KEY (star_key, target_id)
+) WITHOUT ROWID""",
+    "CREATE INDEX IF NOT EXISTS star_targets_by_target ON star_targets(target_id, star_key)",
+    """CREATE TABLE IF NOT EXISTS star_features (
+  star_key INTEGER NOT NULL REFERENCES stellar_objects(star_key) ON DELETE CASCADE,
+  feature TEXT NOT NULL,
+  verdict TEXT NOT NULL,
+  PRIMARY KEY (star_key, feature)
+) WITHOUT ROWID""",
+    "CREATE INDEX IF NOT EXISTS star_features_by_feature ON star_features(feature, star_key)",
     "CREATE INDEX IF NOT EXISTS idx_stellar_objects_target_id ON stellar_objects(target_id)",
     "CREATE INDEX IF NOT EXISTS "
     "idx_stellar_objects_dec_ra_magnitude_has_spectra_has_photometry_spectral_type_name_target_id_id "
@@ -356,17 +384,188 @@ def ensure_library_schema(connection: sqlite3.Connection, database_path: str) ->
 def create_library_tables(connection: sqlite3.Connection) -> None:
     """Create the version 4 tables and record the version, then commit.
 
+    A library made before the star query columns also gets them here (see
+    `_add_star_query_columns`).
+
     Parameters
     ----------
     connection : `sqlite3.Connection`
         An open connection with no transaction of its own in progress.
     """
+    had_star_targets = bool(_table_columns(connection, "star_targets"))
+    had_star_features = bool(_table_columns(connection, "star_features"))
     for statement in _SCHEMA_STATEMENTS:
         connection.execute(statement)
     _drop_removed_columns(connection)
+    _add_star_query_columns(connection, had_star_targets, had_star_features)
     if connection.execute("SELECT COUNT(*) FROM library_schema").fetchone()[0] == 0:
         connection.execute("INSERT INTO library_schema (version) VALUES (?)", (LIBRARY_SCHEMA_VERSION,))
     connection.commit()
+
+
+_PERIOD_OR_DIP_FOUND = ("detected", "possible")
+"""The verdicts of a period search or a dip search that make a star variable.
+
+They are the values of `VERDICT_DETECTED` and `VERDICT_POSSIBLE` in
+`astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector`.
+The drivers do not import the pipelines, so the words are repeated here."""
+
+_BEST_SPECTRUM_ORDER = "ORDER BY signal_to_noise IS NULL, signal_to_noise DESC, spectrum_key LIMIT 1"
+"""Puts a star's best spectrum first: the highest signal-to-noise ratio; a
+spectrum with no ratio ranks last, and the oldest of equals wins (the one
+`StellarObject.spectrum` gives)."""
+
+
+def best_spectrum_value_sql(star_key_sql: str, expression: str) -> str:
+    """Build the SQL that reads one fact of a star's best spectrum.
+
+    Parameters
+    ----------
+    star_key_sql : `str`
+        The SQL that gives the star's key (a ``?`` or a column).
+    expression : `str`
+        The SQL expression of one ``spectra`` row to read.
+
+    Returns
+    -------
+    sql : `str`
+        A scalar sub-select, `NULL` when the star has no spectrum.
+    """
+    return f"(SELECT {expression} FROM spectra WHERE star_key = {star_key_sql} {_BEST_SPECTRUM_ORDER})"
+
+
+BEST_CLASS_PROBABILITY_QUERY = (
+    "SELECT s.id, " + best_spectrum_value_sql("s.star_key", "class_probability") + " "
+    "FROM stellar_objects s WHERE s.id IN (SELECT value FROM json_each(?))"
+)
+"""Reads the probability of each listed star's class (the ids go in as one JSON
+list), from the same best spectrum that gives the star's ``spectral_type``."""
+
+
+STAR_FEATURE_NAMES: dict[str, str] = {
+    "Hydrogen Balmer series (H-alpha)": "H-alpha",
+    "Hydrogen Balmer series (H-beta)": "H-beta",
+    "Hydrogen Balmer series (H-gamma)": "H-gamma",
+    "Hydrogen Balmer series (H-delta)": "H-delta",
+    "Calcium II H & K": "Ca H&K",
+    "Magnesium b triplet": "Mg b",
+    "Sodium D doublet": "Na D",
+    "G band (CH)": "G band (CH)",
+    "CH and iron blend (G band)": "G band (CH)",
+    "H-alpha": "H-alpha",
+    "H-beta": "H-beta",
+}
+"""The line names the star query's ``feature`` filter knows, by stored name.
+
+A spectrum's features table stores the long names of
+`NAMED_FEATURES` (``Hydrogen Balmer series (H-alpha)``); older spectra use
+``CH and iron blend (G band)``, and a spectrum of glowing gas names a plain
+``H-alpha`` or ``H-beta``. Each maps to one short name. A blend of several
+lines (``H-alpha + [N II]``), the titanium oxide bands and the nebular lines
+are not listed, so they are never matched. The drivers do not import the
+pipelines, so the names are repeated here."""
+
+STAR_FEATURE_FILTER_NAMES: tuple[str, ...] = tuple(dict.fromkeys(STAR_FEATURE_NAMES.values()))
+"""The short line names a star query can ask for, in a fixed order."""
+
+_FEATURE_FOUND_VERDICTS = ("detected", "possible")
+"""The verdicts that count as the line being in the spectrum."""
+
+_EMISSION_EXPRESSION = "(self_determined_spectral_type GLOB '*e' AND is_emission_line_source = 0)"
+"""True for the spectrum of an emission-line star.
+
+The classifier ends the type of a star that shows its own emission with "e"
+(``Be``, see `reported_spectral_type`). A spectrum of glowing gas has no
+type and ``is_emission_line_source`` set, so it never counts."""
+
+_VARIABLE_FROM_JSON_SQL = (
+    "CASE WHEN json_valid(data_json) THEN EXISTS ("
+    "SELECT 1 FROM json_each(stellar_objects.data_json, '$.variability') AS found "
+    "WHERE json_extract(found.value, '$.periodogram.verdict') IN ('detected', 'possible') "
+    "OR json_extract(found.value, '$.transit_candidate.verdict') IN ('detected', 'possible')) "
+    "ELSE 0 END"
+)
+"""SQL that reads ``variable`` out of a stored record (the one-time fill)."""
+
+
+def _add_star_query_columns(
+    connection: sqlite3.Connection, had_star_targets: bool, had_star_features: bool = True
+) -> None:
+    """Give an older library the star query columns and fill them once.
+
+    A library made before this change lacks ``stellar_objects.variable`` and
+    ``emission`` and has an empty ``star_targets`` table, and one made
+    before the spectral-line filter has an empty ``star_features`` table.
+    This adds the columns and fills all four from what is stored (the
+    variability list of ``data_json``, the spectra rows and the
+    ``target_id`` column). Nothing
+    is dropped or rewritten, so it is safe to run again: the work happens in
+    one transaction, only when a column or the link table is missing, and
+    the link rows are inserted with ``OR IGNORE``. The indexes are made
+    whenever the columns exist.
+
+    Parameters
+    ----------
+    connection : `sqlite3.Connection`
+        An open connection with no transaction of its own in progress.
+    had_star_targets : `bool`
+        Whether the ``star_targets`` table existed before this open. A table
+        that was just made is empty and is filled from ``target_id``.
+    had_star_features : `bool`, optional
+        Whether the ``star_features`` table existed before this open. A table
+        that was just made is filled from each star's best spectrum.
+    """
+    columns = _table_columns(connection, "stellar_objects")
+    if not {"variable", "emission"} <= columns or not had_star_targets or not had_star_features:
+        if connection.in_transaction:
+            connection.commit()
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            # Another program may have made the change while this one waited
+            # for the lock, so look again.
+            columns = _table_columns(connection, "stellar_objects")
+            if "variable" not in columns:
+                connection.execute(
+                    "ALTER TABLE stellar_objects ADD COLUMN variable INTEGER NOT NULL DEFAULT 0"
+                )
+                connection.execute(f"UPDATE stellar_objects SET variable = {_VARIABLE_FROM_JSON_SQL}")
+            if "emission" not in columns:
+                connection.execute(
+                    "ALTER TABLE stellar_objects ADD COLUMN emission INTEGER NOT NULL DEFAULT 0"
+                )
+                connection.execute(
+                    "UPDATE stellar_objects SET emission = COALESCE("
+                    f"{best_spectrum_value_sql('stellar_objects.star_key', _EMISSION_EXPRESSION)}, 0)"
+                )
+            if not had_star_targets:
+                links = [
+                    (int(row[0]), target_id)
+                    for row in connection.execute(
+                        "SELECT star_key, target_id FROM stellar_objects "
+                        "WHERE target_id IS NOT NULL AND target_id != ''"
+                    )
+                    for target_id in split_target_ids(row[1])
+                ]
+                connection.executemany(
+                    "INSERT OR IGNORE INTO star_targets (star_key, target_id) VALUES (?, ?)", links
+                )
+            if not had_star_features:
+                for (star_key,) in connection.execute("SELECT DISTINCT star_key FROM spectra").fetchall():
+                    _refresh_star_features(connection, int(star_key))
+            connection.commit()
+        except BaseException:
+            connection.rollback()
+            raise
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS stellar_objects_variable ON stellar_objects(star_key) WHERE variable = 1"
+    )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS stellar_objects_emission ON stellar_objects(star_key) WHERE emission = 1"
+    )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS stellar_objects_spectral_type ON stellar_objects(spectral_type) "
+        "WHERE spectral_type != ''"
+    )
 
 
 _REMOVED_TARGET_COLUMNS = ("preview_bright_object_json",)
@@ -1733,6 +1932,28 @@ def _star_data_json(star: Any) -> str:
     return safe_json_dumps(record.model_dump(mode="json"))
 
 
+def _is_variable(star: Any) -> bool:
+    """Tell whether our photometry found the star's brightness changing.
+
+    Parameters
+    ----------
+    star : `StellarObject`
+        The star.
+
+    Returns
+    -------
+    variable : `bool`
+        `True` when the period search or the dip search of any of the star's
+        light curves gave the verdict "detected" or "possible". The
+        catalogs' own word about the star is not used.
+    """
+    for found in star.variability:
+        for search in (found.periodogram, found.transit_candidate):
+            if search is not None and search.verdict in _PERIOD_OR_DIP_FOUND:
+                return True
+    return False
+
+
 def _star_columns(star: Any) -> dict[str, Any]:
     """Give the query columns that a star's own record fills.
 
@@ -1749,8 +1970,8 @@ def _star_columns(star: Any) -> dict[str, Any]:
     -------
     columns : `dict` [`str`, `Any`]
         ``id``, ``target_id`` (joined), ``name``, ``ra`` and ``dec`` (our
-        measured position, ICRS degrees), ``magnitude`` (the catalog's) and
-        ``data_json``.
+        measured position, ICRS degrees), ``magnitude`` (the catalog's),
+        ``variable`` and ``data_json``.
     """
     sky = star.sky
     icrs = None if sky is None else sky.icrs
@@ -1762,11 +1983,58 @@ def _star_columns(star: Any) -> dict[str, Any]:
         "ra": None if icrs is None else float(icrs.ra.deg),
         "dec": None if icrs is None else float(icrs.dec.deg),
         "magnitude": coerce_float(magnitude),
+        "variable": int(_is_variable(star)),
         "data_json": _star_data_json(star),
     }
 
 
-def _refresh_star_columns(connection: sqlite3.Connection, star_key: int) -> None:
+def _refresh_star_features(connection: sqlite3.Connection, star_key: int) -> None:
+    """Make a star's ``star_features`` rows the lines its best spectrum shows.
+
+    The rows are the lines of the star's best spectrum (the highest
+    signal-to-noise ratio; see `_BEST_SPECTRUM_ORDER`) whose verdict is
+    ``detected`` or ``possible`` and whose stored name is in
+    `STAR_FEATURE_NAMES`. A star with no spectrum has none.
+
+    Parameters
+    ----------
+    connection : `sqlite3.Connection`
+        The connection whose transaction holds the write.
+    star_key : `int`
+        The star's row key.
+    """
+    best = connection.execute(
+        f"SELECT result_json FROM spectra WHERE star_key = ? {_BEST_SPECTRUM_ORDER}", (star_key,)
+    ).fetchone()
+    found: dict[str, str] = {}
+    if best is not None:
+        try:
+            columns = json.loads(best[0])["features"]["columns"]
+            names, verdicts = columns["name"], columns["verdict"]
+        except ValueError, KeyError, TypeError:
+            names, verdicts = [], []
+        for name, verdict in zip(names, verdicts, strict=False):
+            short = STAR_FEATURE_NAMES.get(name)
+            if short is not None and verdict in _FEATURE_FOUND_VERDICTS and found.get(short) != "detected":
+                found[short] = verdict
+    stored = {
+        row[0]: row[1]
+        for row in connection.execute(
+            "SELECT feature, verdict FROM star_features WHERE star_key = ?", (star_key,)
+        )
+    }
+    if stored == found:
+        return
+    connection.execute("DELETE FROM star_features WHERE star_key = ?", (star_key,))
+    connection.executemany(
+        "INSERT INTO star_features (star_key, feature, verdict) VALUES (?, ?, ?)",
+        [(star_key, feature, verdict) for feature, verdict in found.items()],
+    )
+
+
+def _refresh_star_columns(
+    connection: sqlite3.Connection, star_key: int, refresh_features: bool = True
+) -> None:
     """Set the columns of a star that its stored rows decide.
 
     Parameters
@@ -1775,25 +2043,32 @@ def _refresh_star_columns(connection: sqlite3.Connection, star_key: int) -> None
         The connection whose transaction holds the write.
     star_key : `int`
         The star's row key.
+    refresh_features : `bool`, optional
+        Whether to rebuild the star's ``star_features`` rows too. A write
+        that changes no spectrum passes `False`.
 
     Notes
     -----
     ``has_photometry`` and ``light_curve_points`` come from the star's
     measurement rows, ``has_spectra`` from its spectrum rows, and
-    ``spectral_type`` from the spectrum with the highest signal-to-noise
-    ratio (the one `StellarObject.spectrum` gives); a spectrum with no ratio
-    ranks last, and the oldest of equals wins.
+    ``spectral_type`` and ``emission`` from the spectrum with the highest
+    signal-to-noise ratio (the one `StellarObject.spectrum` gives); a
+    spectrum with no ratio ranks last, and the oldest of equals wins. The
+    star's ``star_features`` rows are the lines that spectrum shows
+    (`_refresh_star_features`).
     """
     connection.execute(
         "UPDATE stellar_objects SET "
         "light_curve_points = (SELECT COUNT(*) FROM photometry_measurements WHERE star_key = ?), "
         "has_photometry = EXISTS (SELECT 1 FROM photometry_measurements WHERE star_key = ?), "
         "has_spectra = EXISTS (SELECT 1 FROM spectra WHERE star_key = ?), "
-        "spectral_type = COALESCE((SELECT self_determined_spectral_type FROM spectra WHERE star_key = ? "
-        "ORDER BY signal_to_noise IS NULL, signal_to_noise DESC, spectrum_key LIMIT 1), '') "
+        f"spectral_type = COALESCE({best_spectrum_value_sql('?', 'self_determined_spectral_type')}, ''), "
+        f"emission = COALESCE({best_spectrum_value_sql('?', _EMISSION_EXPRESSION)}, 0) "
         "WHERE star_key = ?",
-        (star_key, star_key, star_key, star_key, star_key),
+        (star_key,) * 6,
     )
+    if refresh_features:
+        _refresh_star_features(connection, star_key)
 
 
 # ---------------------------------------------------------------------------
@@ -3003,6 +3278,8 @@ class StarStore:
                 )
                 connection.execute(f"DELETE FROM spectra WHERE star_key IN ({key_marks})", keys)
                 connection.execute(f"DELETE FROM stack_detections WHERE star_key IN ({key_marks})", keys)
+                connection.execute(f"DELETE FROM star_targets WHERE star_key IN ({key_marks})", keys)
+                connection.execute(f"DELETE FROM star_features WHERE star_key IN ({key_marks})", keys)
                 connection.execute(f"DELETE FROM stellar_objects WHERE star_key IN ({key_marks})", keys)
             bump_data_version(connection, STARS_KIND)
             connection.commit()
@@ -3069,10 +3346,43 @@ class StarStore:
                 [values[name] for name in names],
             ).fetchone()[0]
         )
+        self._write_star_targets(connection, star_key, star.target_ids)
         self._write_light_curve(connection, star, star_key)
         self._write_spectra(connection, star, star_key, written_files, replaced_files)
         _refresh_star_columns(connection, star_key)
         return star_key
+
+    @staticmethod
+    def _write_star_targets(connection: sqlite3.Connection, star_key: int, target_ids: Iterable[str]) -> None:
+        """Make a star's ``star_targets`` rows the targets it now names.
+
+        Only the rows that differ are written, so a star saved again with the
+        same targets changes nothing.
+
+        Parameters
+        ----------
+        connection : `sqlite3.Connection`
+            The connection whose transaction holds the write.
+        star_key : `int`
+            The star's row key.
+        target_ids : `Iterable` [`str`]
+            The ids of the targets the star belongs to.
+        """
+        wanted = {target_id for target_id in target_ids if target_id}
+        stored = {
+            row[0]
+            for row in connection.execute(
+                "SELECT target_id FROM star_targets WHERE star_key = ?", (star_key,)
+            )
+        }
+        for target_id in stored - wanted:
+            connection.execute(
+                "DELETE FROM star_targets WHERE star_key = ? AND target_id = ?", (star_key, target_id)
+            )
+        connection.executemany(
+            "INSERT INTO star_targets (star_key, target_id) VALUES (?, ?)",
+            [(star_key, target_id) for target_id in sorted(wanted - stored)],
+        )
 
     def write_light_curve_rows(
         self, star_id: str, columns: Any, *, light_curve_meta: dict[str, Any] | None = None
@@ -3142,7 +3452,7 @@ class StarStore:
                     "UPDATE stellar_objects SET data_json = ? WHERE star_key = ?",
                     (safe_json_dumps(record), star_key),
                 )
-            _refresh_star_columns(connection, star_key)
+            _refresh_star_columns(connection, star_key, refresh_features=False)
             count = int(
                 connection.execute(
                     "SELECT light_curve_points FROM stellar_objects WHERE star_key = ?", (star_key,)

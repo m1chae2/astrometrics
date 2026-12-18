@@ -40,9 +40,10 @@ import {
     PlanetariumTarget,
     ObserverLocation,
     ConstellationLineSegment,
-    ClassStarColorRow,
+    PlanetariumCounts,
     StackSkyPicture
 } from '../types/planetariumTypes';
+import type { FilteredStarsAnswer } from '../types/starFilterTypes';
 
 
 
@@ -221,7 +222,6 @@ export interface ActionRegistry {
     "astronomy:get_overlay_stars": { payload: { target_id: string; limit?: number; image_path?: string }; response: { stars: any[]; reason: string | null } };
     "astronomy:target_data_availability": { payload: Record<string, never>; response: Record<string, { hasSpectra: boolean; hasPhotometry: boolean; starCount: number }> };
     "astronomy:spectral_class_summary": { payload: Record<string, never>; response: { spectralClass: string; label: string; count: number }[] };
-    "astronomy:stars_by_spectral_class": { payload: { spectral_class: string }; response: { id: string; name: string; ra: number | null; dec: number | null; magnitude: number | null; spectralType: string; hasSpectra: boolean; hasPhotometry: boolean; classProbability: number | null }[] };
     "planetarium:get_sources": { payload: { ra: number; dec: number; radius: number; limiting_magnitude?: number; include_stars_without_catalog_magnitude?: boolean }; response: PlanetariumSource[] };
     "planetarium:get_targets": { payload: Record<string, never>; response: PlanetariumTarget[] };
     "planetarium:get_visibility": { payload: { objects: Array<{ id: string; type?: string; ra?: number; dec?: number }>; time?: string; end?: string; include?: string[] }; response: ObjectVisibility[] };
@@ -230,7 +230,9 @@ export interface ActionRegistry {
     "planetarium:get_deep_catalog_status": { payload: Record<string, never>; response: DeepCatalogStatus };
     "planetarium:list_catalog_drivers": { payload: Record<string, never>; response: Array<{ driver_name: string; display_name: string; maximum_query_radius_deg: number }> };
     "planetarium:get_constellation_lines": { payload: Record<string, never>; response: ConstellationLineSegment[] };
-    "planetarium:get_class_stars": { payload: Record<string, never>; response: ClassStarColorRow[] };
+    "planetarium:get_counts": { payload: { target?: string }; response: PlanetariumCounts };
+    "planetarium:get_galaxy_targets": { payload: Record<string, never>; response: string[] };
+    "stars:query_filtered": { payload: { target?: string; spectral_class?: string; variable?: boolean; emission?: boolean; measured?: boolean; feature?: string; text?: string; limit?: number; offset?: number }; response: FilteredStarsAnswer };
     "planetarium:get_stack_pictures": { payload: Record<string, never>; response: StackSkyPicture[] };
 
     // Equipment Configuration
@@ -491,7 +493,6 @@ export interface ActionRegistry {
     // Quality advice and night history (reads)
     "advisory:target_report": { payload: { target: string }; response: import('../types/backendTypes').TargetDatasetReport };
     "advisory:tonight": { payload: { at?: string }; response: import('../types/backendTypes').TonightRanking };
-    "advisory:result": { payload: { target: string; object_id: string }; response: import('../types/backendTypes').TargetStatement[] };
     "advisory:star_shapes": { payload: { target: string; night?: string; frame_paths?: string[] }; response: import('../types/backendTypes').StarShapeReview };
     "advisory:depth_goal": { payload: { target: string }; response: import('../types/backendTypes').DepthGoalStatus };
     "advisory:set_depth_goal": { payload: { target: string; level: 'quick_look' | 'good' | 'deep' }; response: import('../types/backendTypes').DepthGoalStatus };
@@ -649,7 +650,6 @@ const HEAVY_ACTIONS: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
     'astronomy:visible',
     'astronomy:target_data_availability',
     'astronomy:spectral_class_summary',
-    'astronomy:stars_by_spectral_class',
     'images:last',
     'telescope:slew_target',
 ]);
@@ -666,7 +666,6 @@ const IDEMPOTENT_READ_ACTIONS: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
     'quality:resolve_rows',
     'advisory:target_report',
     'advisory:tonight',
-    'advisory:result',
     'advisory:star_shapes',
     'target:get_frame_statuses',
     'advisory:depth_goal',
@@ -684,7 +683,6 @@ const IDEMPOTENT_READ_ACTIONS: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
     'telescope:get_performance_envelope',
     'planetarium:get_constellation_lines',
     'planetarium:get_sources',
-    'planetarium:get_class_stars',
     'planetarium:get_stack_pictures',
     'planetarium:get_deep_catalog_status',
     'target:list',
@@ -700,7 +698,9 @@ const IDEMPOTENT_READ_ACTIONS: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
     'astronomy:visible',
     'astronomy:target_data_availability',
     'astronomy:spectral_class_summary',
-    'astronomy:stars_by_spectral_class',
+    'planetarium:get_counts',
+    'planetarium:get_galaxy_targets',
+    'stars:query_filtered',
     'observatory:get_equipment_configuration',
     'observatory:get_active_telescope',
     'observatory:list_cameras',

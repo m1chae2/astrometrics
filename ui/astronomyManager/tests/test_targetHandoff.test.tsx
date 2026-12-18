@@ -12,6 +12,12 @@ import { act, render, waitFor } from '@testing-library/react';
 import { postHandoff, resetHandoffsForTests } from '../../common/utils/displayHandoffStore';
 import { ASTRONOMY_SELECT_TARGET_KIND } from '../../common/utils/navigateTarget';
 
+vi.mock('../../common/queries/usePlanetariumCountsQuery', () => ({
+  usePlanetariumCountsQuery: () => ({ data: undefined, isLoading: false }),
+}));
+vi.mock('../../common/queries/useFilteredStarsQuery', () => ({
+  useFilteredStarsQuery: () => ({ data: undefined, isLoading: false, isError: false, refetch: vi.fn() }),
+}));
 vi.mock('../hooks/useTargetBrowserItems', () => ({
     useTargetBrowserItems: () => ({
         items: [
@@ -23,20 +29,7 @@ vi.mock('../hooks/useTargetBrowserItems', () => ({
     }),
 }));
 
-vi.mock('../hooks/useSpectralClassBrowserItems', () => ({
-    ALL_SPECTRAL_CLASSES_VALUE: '__all__',
-    useSpectralClassBrowserItems: () => ({
-        items: [], filterText: '', setFilterText: () => undefined, isLoading: false, isError: false, retry: () => undefined,
-    }),
-}));
 
-vi.mock('../hooks/useStarsBySpectralClassList', () => ({
-    useStarsBySpectralClassList: () => ({
-        items: [], filterText: '', setFilterText: () => undefined, page: 1, setPage: () => undefined,
-        selectStar: () => undefined, rememberPickedStar: () => undefined, hasMore: false, totalPages: 1,
-        isLoading: false, isError: false, retry: () => undefined,
-    }),
-}));
 
 /** Every target whose star list the display asked for, in order. */
 const requestedTargets: (string | undefined)[] = [];

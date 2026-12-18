@@ -49,6 +49,9 @@ export type PlotlyLayout = {
     zerolinecolor?: string;
     tickfont?: { size?: number };
     automargin?: boolean;
+    /** A fixed range, `[low, high]`; set `autorange: false` with it. */
+    range?: [number, number];
+    autorange?: boolean;
   };
   yaxis?: {
     title?: { text: string; font?: { size?: number } };
@@ -61,7 +64,15 @@ export type PlotlyLayout = {
   };
   margin?: { l?: number; r?: number; t?: number; b?: number };
   showlegend?: boolean;
-  hovermode?: string;
+  legend?: {
+    orientation?: 'h' | 'v';
+    x?: number;
+    xanchor?: 'left' | 'center' | 'right';
+    y?: number;
+    yanchor?: 'top' | 'middle' | 'bottom';
+    font?: { size?: number; color?: string };
+  };
+  hovermode?: string | false;
   hoverlabel?: { bgcolor?: string; bordercolor?: string; font?: { color?: string; family?: string; size?: number } };
   shapes?: any[];
   annotations?: any[];
@@ -250,13 +261,3 @@ export const findNearestIndex = (arr: number[], v: number) => {
 export const getSelectionTraceName = (id: string) => `__selection__:${id}`;
 
 export const isSelectionTraceName = (name?: string) => typeof name === 'string' && name.startsWith('__selection__:');
-
-export const computeTooltipPosition = (container: HTMLElement | null, clientX?: number, clientY?: number) => {
-  let left = 8; let top = 8;
-  if (container && clientX && clientY) {
-    const rect = container.getBoundingClientRect();
-    left = clientX - rect.left + 8;
-    top = clientY - rect.top - 28;
-  }
-  return { left: Math.max(4, left), top: Math.max(4, top) };
-};

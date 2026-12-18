@@ -1,15 +1,17 @@
 """Main interface for the stars the pipelines find in the images.
 
 `StellarCatalog` is `Astrometrics.stars`, the one door to the library's star
-catalog. `get` reads one star and `query` lists the stars that match some
-filters; `count_by_class`, `count_by_target` and `get_statistics` count
-them. `update` and `delete` change the catalog, and
-`measure_periodicity` and `record_periodicity` search a light curve for a
-period. A star's light curve comes only with ``include=["light_curves"]``.
-`get` fills every part of the star's record (``sky``, ``catalog``,
-``light_curve``, ``spectra`` and the rest); `query` loads ``light_curve`` and
-``spectra`` the first time they are read, and `None` or an empty list means
-nothing is stored. A star's best spectrum is ``star.spectrum``.
+catalog. `get` reads one whole star, decoded once, and `query` lists short
+`StarSummary` rows of the stars that match some filters: a target, a patch of
+sky, a measured class, our variable and emission findings, a spectral line.
+`query` reads only indexed columns, and ``query(..., limit=0).total`` counts
+the matches.
+`count_by_class`, `count_by_target` and `get_statistics` count the catalog.
+`update` and `delete` change it, and `measure_periodicity` and
+`record_periodicity` search a light curve for a period. `get` fills every part
+of the star's record (``sky``, ``catalog``, ``light_curve``, ``spectra`` and
+the rest); `None` or an empty list means nothing is stored. A star's best
+spectrum is ``star.spectrum``.
 
 Each method is a thin wrapper of one function in
 `astrometricslib.pipelines.shared.star_catalog_queries` or
@@ -17,13 +19,21 @@ Each method is a thin wrapper of one function in
 """
 
 from collections.abc import Iterable
-from typing import Any
+from typing import Any, Literal
+
+import astropy.units as u
+from astropy.coordinates import SkyCoord
 
 from astrometricslib._internal.drivers.catalog_access import AbstractCatalogAccess
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.catalog_queries import TargetStarCount
 from astrometricslib.models.page import Page
-from astrometricslib.models.star_catalog import PeriodicitySearch, SpectralClassCount, StarCatalogStatistics
+from astrometricslib.models.star_catalog import (
+    PeriodicitySearch,
+    SpectralClassCount,
+    StarCatalogStatistics,
+    StarSummary,
+)
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.target import Target
 
@@ -93,128 +103,134 @@ class StellarCatalog:
         self,
         *,
         target: Target | None = None,
+        near: SkyCoord | Target | StellarObject | StarSummary | None = None,
+        radius: u.Quantity | None = None,
+        text: str | None = None,
         spectral_class: str | None = None,
         variable: bool | None = None,
-        text: str | None = None,
-        ra_deg: float | None = None,
-        dec_deg: float | None = None,
-        radius_deg: float | None = None,
-        magnitude_min: float | None = None,
-        magnitude_max: float | None = None,
+        emission: bool | None = None,
+        feature: str | None = None,
         has_photometry: bool | None = None,
         has_spectra: bool | None = None,
-        has_catalog_magnitude: bool | None = None,
-        include_unresolved: bool = False,
-        order_by: str | None = None,
-        include: Iterable[str] | None = None,
+        magnitude_max: float | None = None,
+        order_by: Literal["id", "useful"] | None = None,
         limit: int | None = None,
         offset: int = 0,
-    ) -> Page[StellarObject]:
-        """List the stars that match some filters.
+    ) -> Page[StarSummary]:
+        """List the stars that match every filter given, as short summaries.
 
-        Every filter is optional; with none, every star is listed. It reads
-        only; nothing is changed.
+        It reads only the catalog's indexed columns, so a page of thousands
+        of stars takes a fraction of a second; no star record is decoded.
+        Read the whole star with `get`. Single-frame detections, the point
+        sources that photometry finds in one frame, are never listed. With
+        no filter, every star is listed. It reads only; nothing is changed.
 
         Owner:
 
-            astrometricslib.pipelines.shared.star_catalog_queries.query_stars
+            astrometricslib.pipelines.shared.star_catalog_queries.query_star_summaries
 
         Parameters
         ----------
         target : `Target`, optional
-            Only the stars that belong to this target.
-        spectral_class : `str`, optional
-            Only stars whose class is this letter (O, B, A, F, G, K, M, C
-            or W; a full type such as ``"G2V"`` uses its first letter).
-            It uses our measurement: the class is the letter of the type
-            that our own highest signal-to-noise spectrum gives
-            (`star.spectrum.classification.spectral_type`). The catalog's
-            type is not used.
-        variable : `bool`, optional
-            It uses catalog values. `True` keeps the stars that SIMBAD, Gaia
-            DR3 or VSX list as variable or suspected variable
-            (`star.catalog.variability.verdict`); `False` keeps the rest.
+            Only the stars that belong to this target. A star in two targets
+            is found from both.
+        near : `SkyCoord`, `Target` or star, optional
+            The center of a circle on the sky: a position, or a target or
+            star that has one. It uses our measurement: the circle is
+            compared with the position we measured. Give ``radius`` too.
+        radius : `~astropy.units.Quantity`, optional
+            The circle's radius, an angle such as ``2 * u.deg``. Give
+            ``near`` too.
         text : `str`, optional
             Only stars whose id or name contains this text, ignoring case.
             The name is the one the catalog or the user gave.
-        ra_deg, dec_deg, radius_deg : `float`, optional
-            Only stars inside this circle on the sky (ICRS), in degrees.
-            Give all three. It uses our measurement: the circle is
-            compared with the position we measured (`star.sky`).
-        magnitude_min, magnitude_max : `float`, optional
-            Only stars with a magnitude in this range. It uses catalog
-            values: the bound applies to the catalog's magnitude
-            (`star.catalog.mag`, a SIMBAD V or a Gaia G). Stars the catalog
-            gave no magnitude are dropped when a bound is given.
-        has_photometry, has_spectra : `bool`, optional
-            Only stars that do (or do not) have a light curve, or a
-            spectrum. These use our measurements.
-        has_catalog_magnitude : `bool`, optional
-            Only stars whose catalog gave (or did not give) a magnitude
-            (SIMBAD V or Gaia G). It uses catalog values, like
-            ``magnitude_min``, ``magnitude_max`` and ``variable``.
-        include_unresolved : `bool`, optional
-            Also list single-frame detections: the point sources that
-            photometry finds in one frame and saves with ids ending in
-            ``":Star_<n>"``. They are hidden by default.
+        spectral_class : `str`, optional
+            Only stars whose class is this letter (O, B, A, F, G, K, M, C
+            or W; a full type such as ``"G2V"`` uses its first letter). It
+            uses our measurement: the letter of the type that our own
+            highest signal-to-noise spectrum gives. The catalog's type is
+            not used.
+        variable : `bool`, optional
+            It uses our measurement. `True` keeps the stars whose period
+            search or dip search found something (a "detected" or "possible"
+            verdict); `False` keeps the rest. What the catalogs say about
+            variability stays on the full star (`StellarObject.catalog`).
+        emission : `bool`, optional
+            It uses our measurement. `True` keeps the emission-line stars:
+            stars whose best spectrum shows the star's own emission lines,
+            such as a Be star (its type ends in "e"). Glowing gas, such as
+            a nebula, does not count. `False` keeps the rest.
+        feature : `str`, optional
+            It uses our measurement. Keeps the stars whose best spectrum (the
+            one with the highest signal-to-noise ratio) shows this spectral
+            line as "detected" or "possible", not "not_seen". The names are
+            ``"H-alpha"``, ``"H-beta"``, ``"H-gamma"``, ``"H-delta"``,
+            ``"Ca H&K"``, ``"Mg b"``, ``"Na D"`` and ``"G band (CH)"``;
+            case is ignored.
+        has_photometry : `bool`, optional
+            Only stars that do (or do not) have a light curve. It uses our
+            measurements.
+        has_spectra : `bool`, optional
+            Only stars that do (or do not) have a spectrum. It uses our
+            measurements.
+        magnitude_max : `float`, optional
+            Only stars with a real catalog magnitude at or below this (the
+            SIMBAD V or Gaia G). Stars the catalog gave no magnitude are
+            dropped.
         order_by : `str`, optional
-            ``"id"`` (the default), ``"useful"`` (the target's own star
+            ``"id"`` (the default) or ``"useful"`` (the target's own star
             first, the one named like the target; then stars with spectra,
-            then named stars, then brightest first), ``"match"`` (stars
-            whose own spectrum best matches a reference spectrum first) or
-            ``"class_probability"`` (stars whose spectral class is most
-            probable first).
-        include : `Iterable` [`str`] or `None`, optional
-            Heavy parts to read too: ``"light_curves"`` (see `get`).
+            then named stars, then brightest first).
         limit : `int` or `None`, optional
-            Most stars to return, at least 1. `None` (the default) returns
-            every match.
+            Most summaries to return. `None` (the default) returns every
+            match. ``limit=0`` returns none but still counts, so
+            ``query(..., limit=0).total`` is the number of matches.
         offset : `int`, optional
             How many matches to skip, for paging. Defaults to 0.
 
         Returns
         -------
-        page : `Page` [`StellarObject`]
-            The matching stars (``items``, ``total``, ``next_offset``).
+        page : `Page` [`StarSummary`]
+            The matching stars (``items``, ``total``, ``next_offset``). A
+            summary has ``id``, ``name``, ``sky``, ``magnitude``,
+            ``spectral_class``, ``variable``, ``emission``,
+            ``has_photometry``, ``has_spectra`` and ``target_ids``.
 
         Notes
         -----
-        Raises `InvalidArgumentError` if a circle is given in part, the
-        spectral class or order is unknown, or ``limit`` or ``offset`` is
-        out of range.
+        Raises `InvalidArgumentError` if only one of ``near`` and ``radius``
+        is given, the radius is not an angle above 0, the spectral class or
+        order is unknown, ``feature`` is not one of the names above (the
+        message lists them), or ``limit`` or ``offset`` is out of range.
 
         Examples
         --------
-        >>> page = astrometrics.stars.query(text="Cyg")  # doctest: +SKIP
+        >>> page = astrometrics.stars.query(emission=True)  # doctest: +SKIP
+        >>> page = astrometrics.stars.query(variable=True)  # doctest: +SKIP
+        >>> page = astrometrics.stars.query(feature="Mg b")  # doctest: +SKIP
+        >>> page.total  # doctest: +SKIP
         """
         from astrometricslib.pipelines.shared.star_catalog_queries import (
-            StarFilters,
-            query_stars,
+            query_star_summaries,
             target_filter_id,
         )
 
-        magnitude_range = None
-        if magnitude_min is not None or magnitude_max is not None:
-            magnitude_range = (
-                magnitude_min if magnitude_min is not None else -30.0,
-                magnitude_max if magnitude_max is not None else 60.0,
-            )
-        filters = StarFilters(
+        return query_star_summaries(
+            self._catalog_access,
             target_id=target_filter_id(target),
-            ra_deg=ra_deg,
-            dec_deg=dec_deg,
-            radius_deg=radius_deg,
-            magnitude_range=magnitude_range,
-            has_spectra=has_spectra,
-            has_photometry=has_photometry,
-            has_catalog_magnitude=has_catalog_magnitude,
+            near=near,
+            radius=radius,
+            text=text,
             spectral_class=spectral_class,
             variable=variable,
-            text=text,
-            include_unresolved=include_unresolved,
-        )
-        return query_stars(
-            self._catalog_access, filters, order_by=order_by, include=include, limit=limit, offset=offset
+            emission=emission,
+            feature=feature,
+            has_photometry=has_photometry,
+            has_spectra=has_spectra,
+            magnitude_max=magnitude_max,
+            order_by=order_by,
+            limit=limit,
+            offset=offset,
         )
 
     def get_data_version(self) -> str:

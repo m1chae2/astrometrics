@@ -31,7 +31,7 @@ import time
 from collections.abc import Callable, Generator, Iterable
 from contextlib import contextmanager
 
-from backend.services.infrastructure.heavy_lane import heavy_lane_has_room, run_heavy
+from backend.services.infrastructure.heavy_lane import heavy_lane_has_room, run_background
 
 logger = logging.getLogger(__name__)
 
@@ -218,7 +218,7 @@ class TargetReviewRewarmer:
                 continue
             with self._lock:
                 self._waiting.pop(target_id, None)
-            await run_heavy(self._warm_quietly, warm_target, target_id)
+            await run_background(self._warm_quietly, warm_target, target_id)
 
     def _next_due(self, now: float) -> tuple[str | None, float | None]:
         """Find the waiting target that is due first.

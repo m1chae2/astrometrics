@@ -254,7 +254,6 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
               ref={framingButtonRef}
               aria-expanded={isFramingOpen}
               onClick={onToggleFraming}
-              title="Plan a grid of panels around this object"
             >
               Framing
             </Button>

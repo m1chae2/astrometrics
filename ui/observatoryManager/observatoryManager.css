@@ -96,7 +96,7 @@
 .equipment-block__actions button:focus-visible, .equipment-block__form button:focus-visible, .equipment-block__confirm button:focus-visible, .equipment-block input:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
 .control-mode-banner { font-size: var(--compact-font-size); padding: 6px 8px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); margin-bottom: 6px; }
 
-/* Command gate: hover reason for controls the app may not command. */
+/* Command gate: reason for controls the app may not command. */
 .command-gate { position: relative; display: block; width: 100%; }
 .command-gate--inline { display: inline-block; width: auto; }
 /* Let hover reach the wrapper, because disabled controls swallow mouse events. */

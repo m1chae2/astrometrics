@@ -31,7 +31,7 @@ const pair: BlinkPair = {
 };
 
 const setAside: FrameStatusInfo = {
-    kind: 'set-aside', label: 'Set aside: trailed', tone: 'neutral', tooltip: '', filterText: '', restorable: true, restoreNote: '',
+    kind: 'set-aside', label: 'Set aside: trailed', tone: 'neutral', filterText: '', restorable: true, restoreNote: '',
 };
 const included: FrameStatusInfo = { ...setAside, kind: 'included', label: 'Included' };
 

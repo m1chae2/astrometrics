@@ -948,8 +948,8 @@ export const CelestialSkyMap: React.FC<Props> = ({
           size="small"
           active={isTimePlaying}
           aria-pressed={isTimePlaying}
+          aria-label="Play or pause sky rotation"
           onClick={() => setIsTimePlaying(!isTimePlaying)}
-          title="Play/Pause Sky Sidereal Rotation"
         >
           {isTimePlaying ? '⏸' : '▶'}
         </Button>
@@ -971,7 +971,7 @@ export const CelestialSkyMap: React.FC<Props> = ({
           max="720"
           value={timeOffsetMinutes}
           onChange={(e) => setTimeOffsetMinutes(Number(e.target.value))}
-          title="Drag to Adjust Time Offset (Hours)"
+          aria-label="Time offset in hours"
         />
         <span className="celestial-time-label">
           {timeOffsetMinutes === 0 ? 'Live Time' : `${(timeOffsetMinutes / 60).toFixed(1)}h Offset`}
@@ -981,7 +981,6 @@ export const CelestialSkyMap: React.FC<Props> = ({
           <StatusChip
             status="info"
             label="Tracking equatorial"
-            title="The view follows the sky as it turns. Drag the sky or press T to stop."
           />
         )}
       </div>

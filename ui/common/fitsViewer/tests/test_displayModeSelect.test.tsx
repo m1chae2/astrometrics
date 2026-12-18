@@ -1,6 +1,6 @@
 /**
  * @file test_displayModeSelect.test.tsx
- * @description Tests the Display control: its two choices, their tooltips, and switching between them.
+ * @description Tests the Display control: its two choices, and switching between them.
  */
 import React, { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
@@ -21,13 +21,13 @@ describe('DisplayModeSelect', () => {
     expect(screen.getByRole('button', { name: 'Display: Auto Stretch' })).toBeTruthy();
   });
 
-  it('offers Linear and Auto Stretch with their tooltips, and no minimum-to-maximum view', () => {
+  it('offers Linear and Auto Stretch, and no minimum-to-maximum view', () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: 'Display: Auto Stretch' }));
     const linear = screen.getByRole('button', { name: 'Linear' });
     const autoStretch = screen.getAllByRole('button', { name: 'Auto Stretch' })[0];
-    expect(linear.getAttribute('title')).toBe('Brightness shown in proportion, with the range set from the sky noise, so equal noise looks equally grainy on any image. Use this to judge star sizes, halos and pairs.');
-    expect(autoStretch.getAttribute('title')).toBe('Brightens faint detail. Star sizes and halos look larger than they are.');
+    expect(linear.getAttribute('title')).toBeNull();
+    expect(autoStretch.getAttribute('title')).toBeNull();
     expect(screen.queryByText(/min|max/i)).toBeNull();
   });
 

@@ -28,7 +28,7 @@ export const IndiTextProperty: React.FC<IndiTextPropertyProps> = ({
     perm,
     onApply,
 }) => {
-    const { isLive, liveOnlyReason } = useObservatoryNight();
+    const { isLive } = useObservatoryNight();
     // Local state for input
     const [inputs, setInputs] = useState<Record<string, string>>({});
 
@@ -57,7 +57,6 @@ export const IndiTextProperty: React.FC<IndiTextPropertyProps> = ({
                                     value={inputVal}
                                     placeholder="New Value"
                                     disabled={!isLive}
-                                    title={isLive ? undefined : liveOnlyReason}
                                     onChange={(e) => setInputs(prev => ({ ...prev, [el]: e.target.value }))}
                                 />
                                 <Button
@@ -65,7 +64,6 @@ export const IndiTextProperty: React.FC<IndiTextPropertyProps> = ({
                                     id={`btn-apply-indi-${safeName}-${safeEl}`}
                                     onClick={() => isLive && onApply(el === 'value' ? name : el, inputVal)}
                                     disabled={!isLive}
-                                    title={isLive ? undefined : liveOnlyReason}
                                 >
                                     Apply
                                 </Button>

@@ -31,14 +31,13 @@ const joinNames = (names: string[]): string =>
 /** Draws one cell of the all-groups table: a chip for the status and the count. */
 const PartCell: React.FC<{ part: CalibrationPart }> = ({ part }) => {
     if (part.status === 'missing') {
-        return <StatusChip status="error" label="None" title={part.reason} />;
+        return <StatusChip status="error" label="None" />;
     }
     return (
         <span className="calibration-report__cell">
             <StatusChip
                 status={part.status === 'near' ? 'warning' : 'ok'}
                 label={String(part.count)}
-                title={part.reason || `${part.count} ${part.noun} found`}
             />
         </span>
     );
@@ -47,7 +46,7 @@ const PartCell: React.FC<{ part: CalibrationPart }> = ({ part }) => {
 /** Draws one row of the table with every group. */
 const GroupRow: React.FC<{ group: CalibrationGroupReport }> = ({ group }) => (
     <tr>
-        <th scope="row" title={group.settings}>{group.label}</th>
+        <th scope="row">{group.label}</th>
         {group.parts.map((part) => (
             <td key={part.noun}><PartCell part={part} /></td>
         ))}

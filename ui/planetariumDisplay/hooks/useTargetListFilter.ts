@@ -30,8 +30,6 @@ export interface TargetListFilterInput {
   browserItems: SelectableItem[];
   /** Which targets are under the horizon, or null until the site is known. */
   horizonCheck: HorizonCheck | null;
-  /** True when the planning time is Now. */
-  isLiveTime: boolean;
 }
 
 /** What `useTargetListFilter` gives back. */
@@ -57,7 +55,7 @@ export interface TargetListFilter {
  * @returns The rows to show, the pickers' state and the horizon box (see `TargetListFilter`).
  */
 export const useTargetListFilter = ({
-  filterPanel, filteredEntries, browserItems, horizonCheck, isLiveTime,
+  filterPanel, filteredEntries, browserItems, horizonCheck,
 }: TargetListFilterInput): TargetListFilter => {
   const [isAboveHorizonOnly, setIsAboveHorizonOnly] = usePersistentFlag(ABOVE_HORIZON_ONLY_STORAGE_KEY, false);
 
@@ -99,11 +97,10 @@ export const useTargetListFilter = ({
   // cannot be checked, so it gets no badge and the filter hides it.
   const targetListItems = useMemo(() => {
     if (!horizonCheck) return filteredTargetItems;
-    const belowHorizonTooltip = isLiveTime ? 'Below the horizon now' : 'Below the horizon at the planning time';
     const markedItems = filteredTargetItems.map((item) => {
       const key = normalizeTargetName(item.id);
       return horizonCheck.belowHorizon.has(key)
-        ? { ...item, isBelowHorizon: true, belowHorizonTooltip }
+        ? { ...item, isBelowHorizon: true }
         : item;
     });
     if (!isAboveHorizonOnly) return markedItems;
@@ -111,7 +108,7 @@ export const useTargetListFilter = ({
       const key = normalizeTargetName(item.id);
       return horizonCheck.checked.has(key) && !horizonCheck.belowHorizon.has(key);
     });
-  }, [filteredTargetItems, horizonCheck, isAboveHorizonOnly, isLiveTime]);
+  }, [filteredTargetItems, horizonCheck, isAboveHorizonOnly]);
 
   const isShowFilterOn = !!filterPanel
     && (filterPanel.selectedCatalog !== CATALOG_ALL || filterPanel.selectedCamera !== CAMERA_ALL);

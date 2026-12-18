@@ -65,7 +65,7 @@ describe('PackageEditor', () => {
 
     it('removes a row', async () => {
         const props = renderEditor(samplePackage);
-        await userEvent.click(screen.getByTitle('Remove row'));
+        await userEvent.click(screen.getByRole('button', { name: 'Remove row 1' }));
         expect(props.onRemoveExposure).toHaveBeenCalledWith(0);
     });
 

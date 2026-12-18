@@ -25,7 +25,7 @@ export const IndiSwitchProperty: React.FC<IndiSwitchPropertyProps> = ({
     perm,
     onApply,
 }) => {
-    const { isLive, liveOnlyReason } = useObservatoryNight();
+    const { isLive } = useObservatoryNight();
     const canEdit = perm !== 'ro';
     const safeName = name.replace(/\s+/g, '-');
     const elKeys = elements ? Object.keys(elements) : [];
@@ -45,7 +45,6 @@ export const IndiSwitchProperty: React.FC<IndiSwitchPropertyProps> = ({
                             size="small"
                             onClick={() => canEdit && isLive && onApply(el, 'On')}
                             disabled={!isLive}
-                            title={isLive ? undefined : liveOnlyReason}
                         >
                             {el}
                         </Button>

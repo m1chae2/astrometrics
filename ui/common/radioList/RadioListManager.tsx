@@ -77,10 +77,6 @@ export interface RadioListManagerProps {
     collapsed?: boolean;
     /** Called with the new folded state when the user clicks the first panel's title or the strip. */
     onCollapsedChange?: (collapsed: boolean) => void;
-    /** Hover text of the first panel's title button, which folds the column. */
-    hideLabel?: string;
-    /** Hover text of the strip that shows the column again. */
-    showLabel?: string;
     /**
      * Leaves out the list panel's title row, so the first control (such as a tab bar in `listHeader`)
      * is the top of the panel. The panel is then named by `title` for screen readers, and the screen
@@ -132,8 +128,6 @@ export const RadioListManager: React.FC<RadioListManagerProps> = ({
     onRetry,
     collapsed = false,
     onCollapsedChange,
-    hideLabel = 'Hide list',
-    showLabel = 'Show list',
     listHeader,
     hideHeading = false,
 }) => {
@@ -222,7 +216,6 @@ export const RadioListManager: React.FC<RadioListManagerProps> = ({
             onCollapsedChange={onCollapsedChange ?? noopCollapsedChange}
             stripTitle={stripTitle}
             selectedLabel={selectedLabel}
-            showLabel={showLabel}
             className={className}
         >
             <div className={`manager panel-group ${className}`}>
@@ -231,7 +224,6 @@ export const RadioListManager: React.FC<RadioListManagerProps> = ({
                         title={topPanelTitle}
                         className="flex-auto manager__top-panel"
                         onTitleClick={onCollapsedChange ? () => onCollapsedChange(true) : undefined}
-                        titleButtonLabel={hideLabel}
                         headerContent={topPanelHeaderContent}
                     >
                         {topPanel}
@@ -243,7 +235,6 @@ export const RadioListManager: React.FC<RadioListManagerProps> = ({
                     ariaLabel={hideHeading ? title : undefined}
                     className="flex-fill flex-col manager__list-panel"
                     onTitleClick={onCollapsedChange && !topPanel && !hideHeading ? () => onCollapsedChange(true) : undefined}
-                    titleButtonLabel={hideLabel}
                     headerContent={headerContent}
                     headerStart={headerStart}
                 >

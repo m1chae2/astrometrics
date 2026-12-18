@@ -167,7 +167,6 @@ describe('Safety limits form', () => {
         const apply = (await screen.findAllByRole('button', { name: 'Apply safety limits' }))[0] as HTMLButtonElement;
         expect(apply.disabled).toBe(true);
         expect(apply.getAttribute('aria-disabled')).toBe('true');
-        expect(apply.getAttribute('title')).toBe('Ekos controls.');
         expect((screen.getByLabelText('Minimum altitude') as HTMLInputElement).value).toBe('25');
     });
 });

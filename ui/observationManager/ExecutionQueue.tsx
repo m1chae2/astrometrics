@@ -203,14 +203,12 @@ export const ExecutionQueue: React.FC<Props> = ({
                         onClick={handleStartSession}
                         disabled={!canStart}
                         aria-disabled={!canStart}
-                        title={availability.canCommand ? undefined : availability.reason}
                     >
                         {isStarting ? 'Starting...' : 'Start Imaging Session'}
                     </Button>
                     <Button
                         size="small"
                         onClick={handlePauseSession}
-                        title="Stop after the package now being imaged. The queue is kept; Start Imaging Session continues it."
                     >
                         Pause Session
                     </Button>

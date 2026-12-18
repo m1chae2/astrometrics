@@ -12,7 +12,7 @@ export type ButtonVariant = 'default' | 'primary' | 'secondary' | 'danger' | 'gh
 /** The size of a button. `regular` is 36px tall, `small` is 24px tall, `square` is a 36px icon button. */
 export type ButtonSize = 'regular' | 'small' | 'square';
 
-export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+export interface ButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'title'> {
     /** The fill. Leave it out for the plain blue button. */
     variant?: ButtonVariant;
     /** The size. Leave it out for the regular size. */

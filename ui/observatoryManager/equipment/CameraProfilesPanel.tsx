@@ -102,7 +102,7 @@ function settingText(setting: CameraNoiseSetting): string {
  * @return The panel.
  */
 export const CameraProfilesPanel: React.FC<CameraProfilesPanelProps> = ({ cameras, loading, error, onRetry }) => {
-    const { isLive, liveOnlyReason } = useObservatoryNight();
+    const { isLive } = useObservatoryNight();
     const [cameraId, setCameraId] = useState('');
     const [gain, setGain] = useState('');
     const [offset, setOffset] = useState('');
@@ -212,7 +212,6 @@ export const CameraProfilesPanel: React.FC<CameraProfilesPanelProps> = ({ camera
             aria-expanded={isFormOpen && isLive}
             aria-controls="camera-measure-form"
             disabled={!isLive}
-            title={isLive ? undefined : liveOnlyReason}
             onClick={() => (isFormOpen ? closeForm() : openForm())}
         >
             Measure noise

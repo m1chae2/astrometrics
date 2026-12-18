@@ -58,6 +58,25 @@ function commonFolderImportRules() {
   return blocks
 }
 
+/**
+ * The two selectors that ban tooltips. The app shows no hover text unless the
+ * user asks for a specific one. A `title` attribute on a plain HTML or SVG
+ * element and any `tooltip` prop are errors. A `title` on a component such as
+ * SectionPanel is a visible heading, so it is not matched. The SVG `<title>`
+ * element is a tag, not an attribute, so it is not matched either.
+ */
+const TOOLTIP_SELECTORS = [
+  {
+    selector: "JSXOpeningElement[name.type='JSXIdentifier'][name.name=/^[a-z]/] > JSXAttribute[name.name='title']",
+    message:
+      'Tooltips are not used in this app (hover text from a title attribute). Use aria-label for an accessible name, or ask the user first if a specific tooltip is wanted.',
+  },
+  {
+    selector: "JSXAttribute[name.name='tooltip']",
+    message: 'Tooltips are not used in this app (a tooltip prop). Ask the user first if a specific tooltip is wanted.',
+  },
+]
+
 export default [
   {
     // Build output, vendored third-party bundles, generated artifacts, and
@@ -209,6 +228,7 @@ export default [
     rules: {
       'no-restricted-syntax': [
         'error',
+        ...TOOLTIP_SELECTORS,
         {
           selector: "JSXOpeningElement[name.name=/^(button|input|select|textarea)$/]",
           message:
@@ -249,6 +269,13 @@ export default [
         },
       ],
     },
+  },
+  {
+    // The shared components are where raw controls are allowed, but they may
+    // not show tooltips either.
+    files: ['ui/common/components/**/*.tsx'],
+    ignores: ['ui/**/*.test.tsx', 'ui/**/tests/**'],
+    rules: { 'no-restricted-syntax': ['error', ...TOOLTIP_SELECTORS] },
   },
   {
     // The Electron shell runs in Node.js. Its files are ES modules (package.json

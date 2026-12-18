@@ -27,7 +27,7 @@ export interface MeasurableRow {
   label: string;
   /** The value, for example "3.1 px, typical 3.0 px". */
   value: string;
-  /** A sentence that says why, for the tooltip. */
+  /** A sentence that says why. */
   detail: string;
 }
 

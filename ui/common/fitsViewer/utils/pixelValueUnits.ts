@@ -22,22 +22,7 @@ export interface PixelValueText {
   text: string;
   /** What kind of value it is. */
   kind: PixelValueKind;
-  /** The tooltip of the badge. */
-  tooltip: string;
 }
-
-/** The tooltip of a plain value, whose unit is not known. */
-export const PLAIN_VALUE_TOOLTIP =
-  'Value of this pixel in the original data, before any brightness scaling. A color image shows its red, green and blue values.';
-
-/** The tooltip of a value in camera counts. */
-export const RAW_VALUE_TOOLTIP = 'Counts recorded by the camera.';
-
-/** The tooltip of a float stack's value converted to counts. */
-export const STACK_VALUE_TOOLTIP = 'Value × 65,535: counts in one frame (the stack is an average of its frames).';
-
-/** The tooltip of a stretched picture's value. */
-export const STRETCHED_VALUE_TOOLTIP = 'This picture is stretched for display, so its values are not camera counts.';
 
 /**
  * Writes a number with up to six significant digits, so a count of 1234 stays whole and a small
@@ -79,7 +64,7 @@ function joinChannels(texts: readonly string[]): string {
  *
  * @param values One value per channel.
  * @param header The header cards of the image (BITPIX and the History text are read); may be missing.
- * @returns The text, its kind and its tooltip.
+ * @returns The text and its kind.
  */
 export function describePixelValues(
   values: readonly number[],
@@ -87,17 +72,16 @@ export function describePixelValues(
 ): PixelValueText {
   const bitpix = Number(header?.BITPIX);
   if (header === undefined || !Number.isFinite(bitpix) || bitpix === 0) {
-    return { text: joinChannels(values.map(formatPlainValue)), kind: 'plain', tooltip: PLAIN_VALUE_TOOLTIP };
+    return { text: joinChannels(values.map(formatPlainValue)), kind: 'plain' };
   }
   if (bitpix > 0) {
-    return { text: `${joinChannels(values.map(formatAdu))} ADU`, kind: 'raw', tooltip: RAW_VALUE_TOOLTIP };
+    return { text: `${joinChannels(values.map(formatAdu))} ADU`, kind: 'raw' };
   }
   if (String(header.HISTORY ?? '').includes(STRETCHED_PICTURE_NOTE)) {
-    return { text: `${joinChannels(values.map(formatPlainValue))} stretched`, kind: 'stretched', tooltip: STRETCHED_VALUE_TOOLTIP };
+    return { text: `${joinChannels(values.map(formatPlainValue))} stretched`, kind: 'stretched' };
   }
   return {
     text: `${joinChannels(values.map((value) => formatAdu(value * FULL_SCALE_COUNTS)))} ADU`,
     kind: 'stack',
-    tooltip: STACK_VALUE_TOOLTIP,
   };
 }

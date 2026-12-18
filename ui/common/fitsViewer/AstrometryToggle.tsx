@@ -10,12 +10,7 @@ import React from 'react';
 import { Button } from '../components/Button';
 import { StatusChip } from '../components/StatusChip';
 
-/** The tooltip of the switch while it is off. */
-export const ASTROMETRY_TOGGLE_TOOLTIP =
-  'Show star and galaxy names. The key beside the title says what each color means: '
-  + 'identified stars, stars with photometry or a spectrum, and galaxies and nebulae.';
-
-/** The tooltip of the switch while it is disabled for a target with no imaging stack. */
+/** The reason shown for a target with no imaging stack (kept for callers; the switch shows no tooltip). */
 export const NO_STACK_TOOLTIP = 'No imaging stack yet.';
 
 /** Props for {@link AstrometryToggle}. */
@@ -26,12 +21,8 @@ export interface AstrometryToggleProps {
   onChange: (enabled: boolean) => void;
   /** True to turn the control off, for example when the target has no imaging stack. */
   disabled?: boolean;
-  /** Why the control is off. It is the tooltip while `disabled` is true. */
-  disabledReason?: string;
   /** True while the names are being read or made. */
   loading?: boolean;
-  /** The count line or the progress, added to the tooltip while the switch is on. */
-  detail?: string | null;
   /** True when the stack has no plate solution: a status chip is shown beside the switch. */
   noPlateSolution?: boolean;
 }
@@ -43,11 +34,9 @@ export interface AstrometryToggleProps {
  * @returns The button, and a status chip when the stack has no plate solution.
  */
 export const AstrometryToggle: React.FC<AstrometryToggleProps> = ({
-  enabled, onChange, disabled = false, disabledReason = NO_STACK_TOOLTIP, loading = false, detail = null,
+  enabled, onChange, disabled = false, loading = false,
   noPlateSolution = false,
 }) => {
-  const base = loading ? 'Naming stars' : enabled ? 'Hide star and galaxy names' : ASTROMETRY_TOGGLE_TOOLTIP;
-  const tooltip = disabled ? disabledReason : enabled && detail && !loading ? `${base}. ${detail}` : base;
   return (
     <>
       <Button
@@ -56,7 +45,6 @@ export const AstrometryToggle: React.FC<AstrometryToggleProps> = ({
         variant={enabled ? 'default' : 'secondary'}
         pressed={enabled}
         disabled={disabled}
-        title={tooltip}
         onClick={() => onChange(!enabled)}
       >
         {loading ? 'Getting stars' : 'Astrometry'}
@@ -65,7 +53,6 @@ export const AstrometryToggle: React.FC<AstrometryToggleProps> = ({
         <StatusChip
           status="warning"
           label="No plate solution"
-          title="No plate solution. Run astrometry on the stack."
         />
       )}
     </>

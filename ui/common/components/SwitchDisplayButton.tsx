@@ -50,11 +50,6 @@ export const SwitchDisplayButton: React.FC<SwitchDisplayButtonProps> = ({ target
       size="small"
       onClick={handleClick}
       disabled={!selectedTarget}
-      title={
-        selectedTarget
-          ? `Open ${selectedTarget.replace(/_/g, ' ')} in ${targetDisplay}`
-          : `Select a target to open it in ${targetDisplay}`
-      }
     >
       {targetDisplay}
     </Button>

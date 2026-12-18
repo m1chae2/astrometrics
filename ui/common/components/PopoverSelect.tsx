@@ -20,8 +20,6 @@ export interface PopoverSelectOption {
     label: string;
     /** Smaller text after the label. Optional. */
     detail?: string;
-    /** A tooltip that explains the choice. Optional. It also becomes the button's tooltip while the choice is picked. */
-    title?: string;
     /**
      * A small heading the entry is listed under, such as "Nights". Entries in a row with the same
      * group share one heading. Optional; with no groups the menu has no headings.
@@ -30,7 +28,7 @@ export interface PopoverSelectOption {
 }
 
 export interface PopoverSelectProps {
-    /** The name of the picker for screen readers and the tooltip, such as "Night" or "Camera". */
+    /** The name of the picker for screen readers, such as "Night" or "Camera". */
     label: string;
     /** The choices to offer, in the order to show them. */
     options: PopoverSelectOption[];
@@ -140,11 +138,10 @@ export const PopoverSelect: React.FC<PopoverSelectProps> = ({
                             roomy={roomy}
                             selected={selectedId === option.id}
                             aria-pressed={selectedId === option.id}
-                            title={option.title}
-                            onClick={() => { onSelect(option.id); close(); }}
+                                            onClick={() => { onSelect(option.id); close(); }}
                         >
                             <span>{option.label}</span>
-                            {option.detail && <PopoverOptionDetail title={option.detail}>{option.detail}</PopoverOptionDetail>}
+                            {option.detail && <PopoverOptionDetail>{option.detail}</PopoverOptionDetail>}
                         </PopoverOption>
                     </React.Fragment>
                 );
@@ -164,7 +161,6 @@ export const PopoverSelect: React.FC<PopoverSelectProps> = ({
                     aria-expanded={isOpen}
                     disabled={disabled}
                     aria-label={`${label}: ${selectedText}`}
-                    title={selectedOption?.title ?? label}
                 >
                     <span>{selectedText}</span>
                     <span className="popover-select__chevron" aria-hidden="true">{isOpen ? '▲' : '▼'}</span>

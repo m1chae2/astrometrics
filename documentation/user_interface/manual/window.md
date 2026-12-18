@@ -36,7 +36,7 @@ The status header is visible in every view. It switches views and shows the moun
 | Status dot and status text | The dot, at the left end of the right half, shows the mount connection. Green means connected and red means not connected. The text reads, for example, Tracking, Not Tracking or Parked |
 | TARGET | Name of the target the mount points at, when the mount reports one. In the Observatory Manager, a click opens the target in Image Processing |
 | CAM | Camera state, such as Idle or an exposure countdown, and the camera temperature |
-| GUIDE | The guiding error, as the root mean square (typical size) in arcseconds. Hovering shows the RA and Dec parts. It reads — when the mount is not guiding |
+| GUIDE | The guiding error, as the root mean square (typical size) in arcseconds. It reads — when the mount is not guiding |
 | RA and DEC | Right ascension and declination, the sky's longitude and latitude: where the mount points on the sky |
 | ALT and AZ | Altitude and azimuth: the same point as height above the horizon and compass direction |
 | Thermometer and drop readouts | Outside temperature and relative humidity |

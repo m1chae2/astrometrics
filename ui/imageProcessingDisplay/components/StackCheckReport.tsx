@@ -53,10 +53,9 @@ const CalibrationCell: React.FC<{ part: PredictedCalibration }> = ({ part }) => 
             <StatusChip
                 status={fit}
                 label={part.frame_count === 0 ? 'None' : String(part.frame_count)}
-                title={flags.join(' ') || undefined}
             />
             {(part.folders ?? []).map((folder) => (
-                <div key={folder} className="stack-summary--muted stack-check__folder" title={folder}>
+                <div key={folder} className="stack-summary--muted stack-check__folder">
                     {shortCalibrationFolder(folder)}
                 </div>
             ))}
@@ -78,7 +77,7 @@ const GroupTable: React.FC<{ groups: PredictedGroup[] }> = ({ groups }) => (
         <tbody>
             {groups.map((group) => (
                 <tr key={`${group.exposure_s}-${group.night ?? ''}`}>
-                    <th scope="row" title={`gain ${group.gain}, offset ${group.offset}, binning ${group.binning}`}>
+                    <th scope="row">
                         {groupLabel(group)}
                     </th>
                     <CalibrationCell part={group.dark} />

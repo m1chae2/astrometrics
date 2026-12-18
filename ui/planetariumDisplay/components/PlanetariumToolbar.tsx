@@ -149,7 +149,6 @@ export const PlanetariumToolbar: React.FC<Props> = ({
             active={isOpen}
             onClick={toggle}
             aria-expanded={isOpen}
-            title="Toggle passive sky background and catalog layers"
           >
             <span>Layers</span>
             <span className="planetarium-toolbar__chevron">{isOpen ? '▲' : '▼'}</span>
@@ -226,7 +225,7 @@ export const PlanetariumToolbar: React.FC<Props> = ({
       {/* The planning time readout and the Date & Time button are left out for now: the planning workflow is not defined yet. */}
       <ToolbarGroup>
         <ToolbarLabel>FOV</ToolbarLabel>
-        <ToolbarValue ariaLabel={`Field of view ${currentFOV.toFixed(1)} degrees`} title="Field of view">
+        <ToolbarValue ariaLabel={`Field of view ${currentFOV.toFixed(1)} degrees`}>
           {currentFOV.toFixed(1)}&deg;
         </ToolbarValue>
       </ToolbarGroup>

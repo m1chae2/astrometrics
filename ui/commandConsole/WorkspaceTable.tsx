@@ -3,7 +3,7 @@
  * @description The Command Console's Workspace table. It lists the names the console has ready
  * at the start (such as `astrometrics`, `selection` and `show`) at the top, then the variables
  * your code made. The columns keep fixed shares of the width, so a long value never squeezes the
- * Name and Type columns; a cut-off cell shows its full text on hover.
+ * Name and Type columns.
  */
 import React from 'react';
 import type { ActionRegistry } from '../common/services/backendApi';
@@ -67,20 +67,19 @@ export const WorkspaceTable: React.FC<WorkspaceTableProps> = ({ variables, prelo
         <tr
           key={preloaded.name}
           className={`workspace-table__row--preloaded${preloaded.available ? '' : ' workspace-table__row--unavailable'}`}
-          title={preloaded.available ? 'Ready when the console starts' : 'Not available in this install'}
         >
-          <td className="workspace-table__name" title={preloaded.name}>{preloaded.name}</td>
-          <td title={preloaded.type}>{preloaded.type}</td>
+          <td className="workspace-table__name">{preloaded.name}</td>
+          <td>{preloaded.type}</td>
           <td className="workspace-table__muted">{preloaded.available ? 'Built-in' : 'Not available'}</td>
-          <td className="workspace-table__muted" title={preloaded.description}>{preloaded.description}</td>
+          <td className="workspace-table__muted">{preloaded.description}</td>
         </tr>
       ))}
       {variables.map((variable) => (
         <tr key={variable.name}>
-          <td className="workspace-table__name" title={variable.name}>{variable.name}</td>
-          <td className="workspace-table__type" title={variable.type}>{variable.type}</td>
-          <td title={shapeOrSize(variable)}>{shapeOrSize(variable)}</td>
-          <td title={variable.summary}>{variable.summary}</td>
+          <td className="workspace-table__name">{variable.name}</td>
+          <td className="workspace-table__type">{variable.type}</td>
+          <td>{shapeOrSize(variable)}</td>
+          <td>{variable.summary}</td>
         </tr>
       ))}
     </tbody>

@@ -71,12 +71,11 @@ describe('Observatory source', () => {
     vi.mocked(waitForBackendRestart).mockResolvedValue(false);
   });
 
-  /** A simulator chip is never hidden: it carries a short word for narrow windows and the full text for hover and screen readers. */
+  /** A simulator chip is never hidden: it carries a short word for narrow windows and the full text for screen readers. */
   it('gives the simulator chip a short label and the full text as its name', async () => {
     vi.mocked(getObservatorySource).mockResolvedValue(report('simulated') as never);
     const { container } = render(<ObservatorySourceChip />);
     const chip = await screen.findByRole('img', { name: 'SIMULATOR' });
-    expect(chip.getAttribute('title')).toContain('not using your telescope');
     expect(container.querySelector('.status-chip__word--short')?.textContent).toBe('SIM');
   });
 
@@ -104,7 +103,6 @@ describe('Observatory source', () => {
         if (expected.includes('FAILED')) expect(container.querySelector('[data-status="error"]')).not.toBeNull();
         else {
           expect(container.querySelector('[data-status="warning"]')).not.toBeNull();
-          expect(container.querySelector('.header__source-chip')?.getAttribute('title')).toContain('Nothing leaves this computer');
         }
       } else {
         expect(container.textContent).toBe('');
@@ -125,8 +123,8 @@ describe('Observatory source', () => {
     expect(screen.queryByText(/REPLAY/)).toBeNull();
   });
 
-  /** When the backend says the simulator cannot run (INDI is not installed), the button is off and its tooltip says why. */
-  it('turns SIMULATED off with the reason as its tooltip when the backend cannot simulate', async () => {
+  /** When the backend says the simulator cannot run (INDI is not installed), the button is off. */
+  it('turns SIMULATED off when the backend cannot simulate', async () => {
     const reason = 'The simulator needs INDI, which is not on this computer (INDI has no Windows version).';
     vi.mocked(getObservatorySource).mockResolvedValue(
       report('real', { available: false, unavailable_reason: reason }) as never,
@@ -134,7 +132,6 @@ describe('Observatory source', () => {
     render(<ObservatorySourceControl />);
     const simulated = await screen.findByRole('button', { name: 'SIMULATED' });
     await waitFor(() => expect(simulated).toBeDisabled());
-    expect(simulated.getAttribute('title')).toBe(reason);
     fireEvent.click(simulated);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(setObservatorySource).not.toHaveBeenCalled();
@@ -204,7 +201,6 @@ describe('Observatory source', () => {
     const simulated = await screen.findByRole('button', { name: 'SIMULATED' });
     await waitFor(() => expect(getObservatorySource).toHaveBeenCalled());
     expect((simulated as HTMLButtonElement).disabled).toBe(true);
-    expect(simulated.getAttribute('title')).toBe('Save or revert your changes first');
     expect(screen.queryByText('Save or revert your changes first.')).toBeNull();
   });
 
@@ -218,16 +214,12 @@ describe('Observatory source', () => {
     expect(screen.queryAllByRole('radio')).toHaveLength(0);
   });
 
-  /** A failed simulator shows as a red chip with the reason on hover, and in the dialog, but no extra line in Settings. */
+  /** A failed simulator shows as a red chip and in the dialog, but no extra line in Settings. */
   it('shows the failure only in the chip and the dialog', async () => {
     const failed = report('real', { failed: true, label: 'SIMULATOR FAILED', reason: 'indiserver is not installed', error: 'raw backend text' });
     vi.mocked(getObservatorySource).mockResolvedValue(failed as never);
     const { container, unmount } = render(<ObservatorySourceChip />);
     expect(await screen.findByText('SIMULATOR FAILED')).toBeTruthy();
-    // The tooltip gives the reason and says how to switch back.
-    const title = container.querySelector('.header__source-chip')?.getAttribute('title') ?? '';
-    expect(title).toContain('indiserver is not installed');
-    expect(title).toContain('Open Settings, Observatory source');
     expect(container.querySelector('[data-status="error"]')).not.toBeNull();
     unmount();
     render(<ObservatorySourceControl />);
@@ -236,13 +228,12 @@ describe('Observatory source', () => {
     expect(screen.queryByText(/raw backend text/)).toBeNull();
   });
 
-  /** A missing simulator program disables SIMULATED with the reason as its tooltip. */
-  it('explains missing simulator programs in the tooltip', async () => {
+  /** A missing simulator program disables SIMULATED disabled. */
+  it('disables SIMULATED when simulator programs are missing', async () => {
     vi.mocked(getObservatorySource).mockResolvedValue(report('real', { missing_programs: ['indiserver'] }) as never);
     render(<ObservatorySourceControl />);
     const simulated = await screen.findByRole('button', { name: 'SIMULATED' });
     await waitFor(() => expect((simulated as HTMLButtonElement).disabled).toBe(true));
-    expect(simulated.getAttribute('title')).toContain('indiserver');
   });
 
   /** A launcher note, such as a missing star catalog, shows as a status line while the simulator runs. */
@@ -286,7 +277,6 @@ describe('Observatory source', () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(10); });
       expect(screen.getByText('SIMULATOR STARTING')).toBeTruthy();
       expect(container.querySelector('[data-status="error"]')).toBeNull();
-      expect(container.querySelector('.header__source-chip')?.getAttribute('title')).toContain('Seeding targets');
       await act(async () => { await vi.advanceTimersByTimeAsync(OBSERVATORY_SOURCE_RETRY_MS + 10); });
       expect(screen.getByText('SIMULATOR')).toBeTruthy();
       expect(screen.queryByText('SIMULATOR STARTING')).toBeNull();

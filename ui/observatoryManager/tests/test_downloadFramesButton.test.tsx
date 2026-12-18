@@ -80,7 +80,6 @@ describe('Observatory Manager Download Frames button', () => {
         renderDisplay();
         const button = screen.getByRole('button', { name: 'Download Frames' });
         expect(button).toBeDisabled();
-        expect(button).toHaveAttribute('title', 'Pick a target in the list first.');
     });
 
     it('shows Downloading and is off while a download runs', () => {

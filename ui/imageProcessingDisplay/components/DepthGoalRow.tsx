@@ -84,7 +84,7 @@ export const DepthGoalRow: React.FC<DepthGoalRowProps> = ({ targetId, refreshKey
     const shown: DepthGoalStatus = status;
     if (shown.state === DepthGoalState.NO_DEPTH_GOAL) {
         return (
-            <div className="depth-goal-row depth-goal-row--muted" title={shown.reason || undefined}>
+            <div className="depth-goal-row depth-goal-row--muted">
                 No depth goal for this kind of object.
             </div>
         );
@@ -107,7 +107,7 @@ export const DepthGoalRow: React.FC<DepthGoalRowProps> = ({ targetId, refreshKey
                     size="compact"
                 />
             </div>
-            <div className="depth-goal-row__message" title={shown.reason || undefined}>{shown.message}</div>
+            <div className="depth-goal-row__message">{shown.message}</div>
             {setLevel.isError && (
                 <div className="depth-goal-row--error" role="alert">Could not save the depth goal.</div>
             )}

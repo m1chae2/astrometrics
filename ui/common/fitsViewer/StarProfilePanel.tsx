@@ -35,9 +35,6 @@ export const PLOT_CAPTION = 'Along the dashed line';
 /** The note shown when some direction bins hold few pixels. */
 export const FEW_PIXELS_NOTE = 'Few pixels per direction this close in';
 
-/** The tooltip of the ring summary: how the percentages are made. */
-export const RING_SUMMARY_TOOLTIP = 'Size of each pattern as a percent of the ring\'s mean brightness, with the bias that noise adds removed, and its 1 sigma uncertainty. Only patterns above the significance threshold are listed.';
-
 /**
  * Says how many neighbor stars were left out of the ring.
  *
@@ -63,9 +60,6 @@ export interface StarProfileView {
   /** Outer radius of the ring, in pixels. */
   ringOuterPx: number;
 }
-
-/** The tooltip of the log scale toggle. */
-export const LOG_SCALE_TOOLTIP = 'Shows the faint wings; a one-sided flare shows as one tail higher than the other';
 
 /**
  * Writes a number with a fixed count of decimals, or a dash when there is none.
@@ -207,7 +201,6 @@ function ProfilePlot({ measurement, logScale, angleDeg, halfLengthPx }: { measur
       type: 'scatter',
       mode: 'markers',
       marker: { color: readThemeToken('--text-dim', '#aaaaaa'), size: 5 },
-      hovertemplate: 'x %{x:.2f} px, %{y:.3g}<extra></extra>',
       name: 'pixels along the cut',
     }];
     let reach = Math.max(1, halfLengthPx);
@@ -222,7 +215,6 @@ function ProfilePlot({ measurement, logScale, angleDeg, halfLengthPx }: { measur
       list.push({
         x: mirroredX, y: mirroredY, type: 'scatter', mode: 'lines',
         line: { color: readThemeToken('--plot-accent', '#3584e4'), width: 2 }, name: 'fitted shape',
-        hovertemplate: 'fitted shape: %{y:.3g} at %{x:.2f} px<extra></extra>',
       });
       reach = Math.max(reach, ...radii);
       const peak = Math.max(...values);
@@ -286,8 +278,7 @@ function RingPlot({ measurement, logScale, angleDeg, firstRowAtTop, turn }: {
     const values = lift(measurement.ring_bin_values);
     const list: PlotlyTrace[] = [{
       x: measurement.ring_bin_angle_deg, y: values, type: 'scatter', mode: 'lines+markers',
-      line: { color: readThemeToken('--plot-accent', '#3584e4'), width: 1.5 }, marker: { color: readThemeToken('--text-dim', '#aaaaaa'), size: 4 },
-      hovertemplate: '%{x:.0f}°: %{y:.3g}<extra></extra>', name: 'around the star',
+      line: { color: readThemeToken('--plot-accent', '#3584e4'), width: 1.5 }, marker: { color: readThemeToken('--text-dim', '#aaaaaa'), size: 4 }, name: 'around the star',
     }];
     const curve = harmonicCurve(measurement);
     const curveValues = curve ? lift(curve.values) : [];
@@ -295,7 +286,6 @@ function RingPlot({ measurement, logScale, angleDeg, firstRowAtTop, turn }: {
       list.push({
         x: curve.angles, y: curveValues, type: 'scatter', mode: 'lines',
         line: { color: readThemeToken('--plot-orange', '#e5a50a'), width: 2 }, name: 'significant terms',
-        hovertemplate: 'fitted: %{y:.3g} at %{x:.0f}°<extra></extra>',
       });
     }
     const fewPixels = hasFewPixels(measurement.ring_bin_counts, measurement.ring_bin_angle_deg);
@@ -357,7 +347,6 @@ function HarmonicBars({ harmonics }: { harmonics: RingHarmonic[] }): React.React
         type: 'data', array: harmonics.map((term) => term.amplitude_error * 100), visible: true,
         color: readThemeToken('--plot-reference-line', '#aaaaaa'), thickness: 1.5, width: 3,
       },
-      hovertemplate: 'order %{x}: %{y:.1f}%<extra></extra>',
       name: 'size of each term',
     };
     return [trace];
@@ -442,7 +431,7 @@ export const StarProfilePanel: React.FC<StarProfilePanelProps> = ({
           <CloseStarButton onClose={onClose} />
         </div>
       )}
-      {followNote && <p className="star-profile__note" title={followNote.note} data-testid="star-profile-follow">{describeFollow(followNote.method)}</p>}
+      {followNote && <p className="star-profile__note" data-testid="star-profile-follow">{describeFollow(followNote.method)}</p>}
       {message}
       {measurement && (
         <div className={`star-profile__body${state.status === 'measuring' ? ' star-profile__body--updating' : ''}`}>
@@ -454,14 +443,13 @@ export const StarProfilePanel: React.FC<StarProfilePanelProps> = ({
             <div className="star-profile__plot-heading">
               <span className="star-profile__caption">{tabId === 'line' ? PLOT_CAPTION : 'Light around the star by direction'}</span>
               <span className="star-profile__plot-tools">
-                <Button size="small" pressed={logScale} variant={logScale ? 'default' : 'secondary'} title={LOG_SCALE_TOOLTIP} onClick={() => setLogScale(!logScale)}>
+                <Button size="small" pressed={logScale} variant={logScale ? 'default' : 'secondary'} onClick={() => setLogScale(!logScale)}>
                   Log scale
                 </Button>
                 <Button
                   size="small"
                   variant="secondary"
                   aria-expanded={opticsOpen}
-                  title="The light around the star by direction, for spikes, close pairs and halos. Roundness is in the list above."
                   onClick={() => setOpticsOpen(!opticsOpen)}
                   data-testid="star-profile-optics-toggle"
                 >
@@ -483,7 +471,7 @@ export const StarProfilePanel: React.FC<StarProfilePanelProps> = ({
             {tabId === 'ring' && (
               <>
                 <HarmonicBars harmonics={measurement.ring_harmonics} />
-                <p className="star-profile__note star-profile__summary" data-testid="star-profile-ring-summary" title={RING_SUMMARY_TOOLTIP}>
+                <p className="star-profile__note star-profile__summary" data-testid="star-profile-ring-summary">
                   {measurement.ring_harmonics.length > 0
                     ? describeRing(measurement.ring_harmonics, anchor?.firstRowAtTop ?? false, anchor?.turn ?? 0)
                     : (measurement.ring_note ?? '')}

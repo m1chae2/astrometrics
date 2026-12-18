@@ -10,7 +10,7 @@ import type { FrameCopyPulse } from '../../common/types/backendTypes';
 export interface FrameCopyDisplay {
   /** Short text such as "Analyzing 24/40" (or "Copying frames" while the files copy). */
   text: string;
-  /** Sentence for the tooltip and for screen readers. */
+  /** Sentence for screen readers. */
   description: string;
 }
 

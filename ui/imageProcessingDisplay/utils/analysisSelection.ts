@@ -65,7 +65,7 @@ export type AnalysisFrameKind = 'imaging' | 'spectral';
 export interface StageAvailability {
     /** True when the stage can be started. */
     enabled: boolean;
-    /** The reason the stage is off, for a tooltip. Empty when the stage is on. */
+    /** The reason the stage is off, as text. Empty when the stage is on. */
     reason: string;
 }
 
@@ -210,10 +210,6 @@ export function chooseStageSelection(input: AnalysisSelectionInput, stage: Analy
     const filterType = isSpectralFilter(input.filterType) ? undefined : input.filterType || undefined;
     return source ? { paths: [source.path], stackPath: source.stackPath, filterType } : null;
 }
-
-/** The tooltip of the main Analyze Target button when it has something to analyze. */
-export const ANALYZE_TARGET_TOOLTIP =
-    'Analyze Target: measures the stars of the chosen image stack, or the spectra of the chosen spectrum stack';
 
 /**
  * Chooses the files for the main "Analyze Target" click. It names no stages: the backend chooses them

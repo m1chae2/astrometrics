@@ -56,7 +56,6 @@ export const TitleBar: React.FC = () => {
                     variant="ghost"
                     className="title-bar__button"
                     aria-label="Minimize window"
-                    title="Minimize window"
                     onClick={() => windowApi.minimize()}
                 >
                     <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false">
@@ -68,7 +67,6 @@ export const TitleBar: React.FC = () => {
                     variant="ghost"
                     className="title-bar__button"
                     aria-label={isMaximized ? 'Restore window' : 'Maximize window'}
-                    title={isMaximized ? 'Restore window' : 'Maximize window'}
                     onClick={() => windowApi.toggleMaximize()}
                 >
                     {isMaximized ? (
@@ -87,7 +85,6 @@ export const TitleBar: React.FC = () => {
                     variant="ghost"
                     className="title-bar__button title-bar__button--close"
                     aria-label="Close window"
-                    title="Close window"
                     onClick={() => windowApi.close()}
                 >
                     <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false">

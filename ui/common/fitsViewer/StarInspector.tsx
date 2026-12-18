@@ -27,7 +27,7 @@ export interface CloseStarButtonProps {
  * @returns The button.
  */
 export const CloseStarButton: React.FC<CloseStarButtonProps> = ({ onClose }) => (
-  <Button variant="ghost" size="square" className="star-profile__close" onClick={onClose} aria-label="Close star profile" title="Close star profile">
+  <Button variant="ghost" size="square" className="star-profile__close" onClick={onClose} aria-label="Close star profile">
     <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
       <path fill="currentColor" d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" />
     </svg>
@@ -93,8 +93,8 @@ export const StarInspector: React.FC<StarInspectorProps> = ({
         </div>
         {hasMeta && (
           <div className="star-profile__meta">
-            {position && <span className="star-profile__position" title="Sky position of the star">{position}</span>}
-            {magnitude !== null && <span className="star-profile__magnitude" title="Brightness in magnitudes. A smaller number is brighter.">{`mag ${magnitude}`}</span>}
+            {position && <span className="star-profile__position">{position}</span>}
+            {magnitude !== null && <span className="star-profile__magnitude">{`mag ${magnitude}`}</span>}
             <StarBadges star={identity} />
             {onOpenInManager && (
               <Button size="small" variant="secondary" className="star-profile__open" onClick={onOpenInManager} data-testid="star-profile-open-manager">
@@ -110,15 +110,15 @@ export const StarInspector: React.FC<StarInspectorProps> = ({
           data-testid="star-profile-width"
         >{widthText}</span>
         {measurement.star_found && peakOverSkyNoise !== undefined && peakOverSkyNoise !== null && (
-          <span className="star-profile__stat" title="Peak brightness divided by the sky noise">{`peak/noise ${peakOverSkyNoise.toFixed(0)}`}</span>
+          <span className="star-profile__stat">{`peak/noise ${peakOverSkyNoise.toFixed(0)}`}</span>
         )}
-        {roundness && <span className="star-profile__stat" title="Elongation of the star core: its long width divided by its short width, 1 for a circle">{roundness}</span>}
+        {roundness && <span className="star-profile__stat">{roundness}</span>}
       </div>
       <div className="star-profile__measurable" data-testid="star-profile-measurable">
         <span className="star-profile__caption">Measurable here?</span>
         <ul className="star-profile__rows">
           {rows.map((row) => (
-            <li key={row.id} className="star-profile__row" title={row.detail} data-testid={`star-profile-row-${row.id}`}>
+            <li key={row.id} className="star-profile__row" data-testid={`star-profile-row-${row.id}`}>
               <StatusChip compact status={row.unknown ? 'neutral' : row.ok ? 'ok' : 'warning'} label={row.unknown ? 'Not known' : row.ok ? 'Yes' : 'No'} />
               <span className="star-profile__row-label">{row.label}</span>
               <span className="star-profile__row-value">{row.value}</span>

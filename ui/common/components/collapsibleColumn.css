@@ -12,7 +12,7 @@
 }
 
 /* A long note ("Albireo · HD 338506") is cut with an ellipsis at the bottom of the strip
-   instead of running past it; the strip's hover text holds the whole note. */
+   instead of running past it; the strip's accessible name holds the whole note. */
 .collapsible-column--collapsed .panel__header {
   min-height: 0;
   max-height: 100%;

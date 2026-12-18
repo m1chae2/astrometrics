@@ -326,41 +326,6 @@ export function computeBadgePlacement(screenX: number, badgeWidth: number, conta
 }
 
 /**
- * Places a hover tooltip beside the pointer and keeps it inside the viewer.
- *
- * The tooltip sits below and to the right of the pointer. Near the right edge it flips to the left
- * of the pointer, and near the bottom edge it flips above it. If it still does not fit, it is
- * pulled back inside the viewer.
- *
- * @param point The pointer, in viewer pixels.
- * @param width The tooltip's width in screen pixels.
- * @param height The tooltip's height in screen pixels.
- * @param containerW The viewer's width.
- * @param containerH The viewer's height.
- * @returns The tooltip's left and top, in viewer pixels.
- */
-export function computeTooltipPlacement(
-  point: { x: number; y: number }, width: number, height: number, containerW: number, containerH: number
-): { left: number; top: number } {
-  const gap = 12;
-  let left = point.x + gap + width <= containerW ? point.x + gap : point.x - gap - width;
-  let top = point.y + gap + height <= containerH ? point.y + gap : point.y - gap - height;
-  left = Math.max(0, Math.min(left, containerW - width));
-  top = Math.max(0, Math.min(top, containerH - height));
-  return { left, top };
-}
-
-/**
- * Estimates the width of a hover tooltip from its text.
- *
- * @param text The tooltip text.
- * @returns The width in screen pixels, with the padding and border.
- */
-export function estimateTooltipWidth(text: string): number {
-  return Math.ceil(text.length * 7 + 18);
-}
-
-/**
  * Estimates the width of a star's label badge.
  *
  * @param star Astrometry overlay star item.

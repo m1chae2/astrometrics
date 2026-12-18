@@ -63,13 +63,13 @@ export interface ScriptListGroup {
 }
 
 /** The badge on a notebook row: the file's real extension. */
-const NOTEBOOK_BADGE: SelectableItemBadge = { label: '.ipynb', tone: 'info', title: 'Jupyter notebook' };
+const NOTEBOOK_BADGE: SelectableItemBadge = { label: '.ipynb', tone: 'info' };
 
 /** The badge on an example script row: the file's real extension. */
-const PYTHON_SCRIPT_BADGE: SelectableItemBadge = { label: '.py', title: 'Python script' };
+const PYTHON_SCRIPT_BADGE: SelectableItemBadge = { label: '.py' };
 
 /** The badge on a row whose script has unsaved changes. */
-const MODIFIED_BADGE: SelectableItemBadge = { label: 'Modified', tone: 'warning', title: 'Unsaved changes' };
+const MODIFIED_BADGE: SelectableItemBadge = { label: 'Modified', tone: 'warning' };
 
 /** The default for a list with no unsaved changes. */
 const NO_MODIFIED_ITEMS: ReadonlySet<string> = new Set();
@@ -81,7 +81,7 @@ const RECIPE_LIBRARY_HEADINGS: Array<[string, string]> = [
 ];
 
 /**
- * Tells whether a row's name, second line or badge meaning (such as "Jupyter notebook") holds the search
+ * Tells whether a row's name, second line or badge holds the search
  * text (case does not matter).
  *
  * @param row The row.
@@ -92,7 +92,7 @@ function rowMatches(row: SelectableItem, needle: string): boolean {
   if (!needle) return true;
   return row.label.toLowerCase().includes(needle)
     || (row.subtitle ?? '').toLowerCase().includes(needle)
-    || (row.badges ?? []).some((badge) => (badge.title ?? badge.label).toLowerCase().includes(needle));
+    || (row.badges ?? []).some((badge) => badge.label.toLowerCase().includes(needle));
 }
 
 /**
@@ -116,7 +116,6 @@ export function buildUserScriptRows(
       value: userScriptListId(script.filename),
       label: script.name,
       subtitle: script.filename,
-      tooltip: `${script.name} (${script.filename})`,
       badges: modifiedItemIds.has(userScriptListId(script.filename)) ? [MODIFIED_BADGE] : undefined,
     }))
     .filter((row) => rowMatches(row, needle));
@@ -164,7 +163,6 @@ export function buildRecipeGroups(
             recipe.kind === 'notebook' ? NOTEBOOK_BADGE : PYTHON_SCRIPT_BADGE,
             ...(modifiedItemIds.has(recipeListId(recipe.id)) ? [MODIFIED_BADGE] : []),
           ],
-          tooltip: recipe.description ? `${recipe.name}: ${recipe.description}` : recipe.name,
         }))
         .filter((row) => rowMatches(row, needle)),
     }))
@@ -255,14 +253,12 @@ export const ScriptList: React.FC<ScriptListProps> = ({
       onCollapsedChange={setCollapsed}
       stripTitle="Scripts"
       selectedLabel={openScriptName || 'New script'}
-      showLabel="Show script list"
     >
       <div className="manager panel-group command-console__script-column">
         <SectionPanel
           title="Scripts"
           className="flex-fill flex-col manager__list-panel"
           onTitleClick={() => setCollapsed(true)}
-          titleButtonLabel="Hide script list"
         >
           <div className="command-console__panel-tabs">
           <Tabs

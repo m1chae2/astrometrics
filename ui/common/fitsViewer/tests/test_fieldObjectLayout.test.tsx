@@ -17,7 +17,7 @@ import {
 import { chooseLabeledStarIds, estimateBadgeWidth, labelBudgetForView } from '../utils/starOverlayLayout';
 import type { StarScreenTransform } from '../utils/starOverlayLayout';
 import { FieldObjectLabels } from '../FieldObjectLabels';
-import { ASTROMETRY_TOGGLE_TOOLTIP, AstrometryToggle } from '../AstrometryToggle';
+import { AstrometryToggle } from '../AstrometryToggle';
 import { describeStarCounts } from '../hooks/useStackIdentification';
 
 /** Builds an object with 100 by 40 pixels at pixel (201, 101) of a 400 by 300 picture. */
@@ -198,7 +198,7 @@ describe('object label element', () => {
     expect(label.getAttribute('aria-label')).toBe(
       "Stephan's Quintet, Galaxy group, 10.5′ × 4.2′, members: NGC 7317, NGC 7318A"
     );
-    expect(label.querySelector('title')?.textContent).toBe(label.getAttribute('aria-label'));
+    expect(label.querySelector('title')).toBeNull();
     expect(label.querySelector('.fits-renderer__badge-bg--object')).not.toBeNull();
   });
 
@@ -216,15 +216,9 @@ describe('object label element', () => {
 });
 
 describe('Astrometry toggle and count line', () => {
-  it('says star and galaxy names', () => {
-    expect(ASTROMETRY_TOGGLE_TOOLTIP).toBe(
-      'Show star and galaxy names. The key beside the title says what each color means: '
-      + 'identified stars, stars with photometry or a spectrum, and galaxies and nebulae.'
-    );
-    const { getByRole, rerender } = render(<AstrometryToggle enabled={false} onChange={() => undefined} />);
-    expect(getByRole('button').getAttribute('title')).toBe(ASTROMETRY_TOGGLE_TOOLTIP);
-    rerender(<AstrometryToggle enabled onChange={() => undefined} />);
-    expect(getByRole('button').getAttribute('title')).toBe('Hide star and galaxy names');
+  it('is a plain button named Astrometry, with no tooltip', () => {
+    const { getByRole } = render(<AstrometryToggle enabled={false} onChange={() => undefined} />);
+    expect(getByRole('button', { name: 'Astrometry' }).getAttribute('title')).toBeNull();
   });
 
   it('adds the galaxies and nebulae to the count line only when there are some', () => {

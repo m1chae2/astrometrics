@@ -23,8 +23,6 @@ export interface FrameStatusInfo {
     /** The chip's word, for example "Set aside: cloud". */
     label: string;
     tone: StatusChipStatus;
-    /** The reason shown on hover. */
-    tooltip: string;
     /** The text the `status:` search filter looks in, for example "set-aside cloud". */
     filterText: string;
     /** Only for a set-aside frame: whether the app can put it back. */
@@ -34,7 +32,6 @@ export interface FrameStatusInfo {
 }
 
 /** Said when nothing on record explains why a frame was set aside. */
-export const NO_REASON_ON_RECORD = 'No record of why this frame was set aside.';
 
 /**
  * Names the kind of a set-aside frame in the words the Status column uses.
@@ -79,7 +76,6 @@ export function describeFrameStatus(frame: FrameStatus, stackedAt: number | null
             kind: 'set-aside',
             label: `Set aside: ${category}`,
             tone: 'neutral',
-            tooltip: frame.reason ? frame.reason : NO_REASON_ON_RECORD,
             filterText: `set-aside ${category.replace(/ /g, '-')}`,
             restorable,
             restoreNote,
@@ -90,7 +86,6 @@ export function describeFrameStatus(frame: FrameStatus, stackedAt: number | null
             kind: 'not-stacked',
             label: 'Not stacked yet',
             tone: 'info',
-            tooltip: stackedAt === null ? 'This target has no stack yet.' : 'This frame was taken after the last stack was made.',
             filterText: 'not-stacked',
             restorable: false,
             restoreNote: '',
@@ -101,7 +96,6 @@ export function describeFrameStatus(frame: FrameStatus, stackedAt: number | null
             kind: 'flagged',
             label: 'Flagged',
             tone: 'warning',
-            tooltip: frame.reason ? frame.reason : 'Stacked, but its stars are stretched.',
             filterText: 'flagged',
             restorable: false,
             restoreNote: '',
@@ -111,7 +105,6 @@ export function describeFrameStatus(frame: FrameStatus, stackedAt: number | null
         kind: 'included',
         label: 'Included',
         tone: 'ok',
-        tooltip: 'This frame is in the last stack.',
         filterText: 'included',
         restorable: false,
         restoreNote: '',

@@ -11,17 +11,15 @@
  */
 export type DisplayMode = 'linear' | 'auto-stretch';
 
-/** What each display mode is called and what it is good for. The tooltips are shown beside the Display control. */
-export const DISPLAY_MODE_OPTIONS: ReadonlyArray<{ id: DisplayMode; label: string; title: string }> = [
+/** What each display mode is called and what it is good for. The descriptions are for the Display control. */
+export const DISPLAY_MODE_OPTIONS: ReadonlyArray<{ id: DisplayMode; label: string }> = [
   {
     id: 'linear',
     label: 'Linear',
-    title: 'Brightness shown in proportion, with the range set from the sky noise, so equal noise looks equally grainy on any image. Use this to judge star sizes, halos and pairs.',
   },
   {
     id: 'auto-stretch',
     label: 'Auto Stretch',
-    title: 'Brightens faint detail. Star sizes and halos look larger than they are.',
   },
 ];
 

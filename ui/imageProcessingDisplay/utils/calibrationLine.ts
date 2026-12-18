@@ -6,7 +6,7 @@
  * Nothing is matched again in the UI. The report lists the groups that miss a calibration frame
  * type, and the groups that only have a near match (frames at another setting), so the panel can
  * answer one question first: am I missing calibration frames? The full library sentence of each near
- * match stays in the `reason` of its part, shown as the tooltip of its cell in the all-groups table.
+ * match stays in the `reason` of its part, kept for the all-groups table.
  */
 import type { CalibrationGroupMatch, GroupedFrameStat, StackConfigurationRef } from '../../common/types/backendTypes';
 import { formatExposureSeconds } from './stackFormatting';

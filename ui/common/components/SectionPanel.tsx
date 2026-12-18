@@ -23,8 +23,6 @@ export interface SectionPanelProps {
     skeleton?: SkeletonProps;
     /** When set, the title becomes a button that calls this to fold the panel away. */
     onTitleClick?: () => void;
-    /** Hover text for the title button. */
-    titleButtonLabel?: string;
     /**
      * Folds the panel away. `down` leaves only the title row; `right` leaves a thin rail with the
      * title running down it. Clicking the title (`onTitleClick`) opens the panel again.
@@ -58,7 +56,6 @@ export const SectionPanel: React.FC<SectionPanelProps> = ({
     refreshing = false,
     skeleton,
     onTitleClick,
-    titleButtonLabel,
     collapsed,
     collapsedNote,
     collapsedAriaLabel,
@@ -69,7 +66,7 @@ export const SectionPanel: React.FC<SectionPanelProps> = ({
         return (
             <div id={id} className={`panel panel--collapsed panel--collapsed-${collapsed} ${className}`} style={style}>
                 <div className="panel__header">
-                    <Button variant="ghost" size="small" onClick={onTitleClick} title={titleButtonLabel} aria-label={collapsedAriaLabel} aria-expanded={false}>
+                    <Button variant="ghost" size="small" onClick={onTitleClick} aria-label={collapsedAriaLabel} aria-expanded={false}>
                         {title}
                     </Button>
                     {collapsedNote && <span className="panel__collapsed-note">{collapsedNote}</span>}
@@ -78,7 +75,7 @@ export const SectionPanel: React.FC<SectionPanelProps> = ({
         );
     }
     const titleNode = onTitleClick ? (
-        <Button variant="ghost" size="small" onClick={onTitleClick} title={titleButtonLabel} aria-expanded={true}>
+        <Button variant="ghost" size="small" onClick={onTitleClick} aria-expanded={true}>
             {title}
         </Button>
     ) : (

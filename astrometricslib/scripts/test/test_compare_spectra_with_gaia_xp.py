@@ -84,7 +84,9 @@ class FakeCatalog:
         self.stars = {star.id: star for star in stars}
 
     def query(self, **_arguments: object) -> Page[StellarObject]:
-        """Give every star, like `StellarCatalog.query`.
+        """Give a row for every star, like `StellarCatalog.query`.
+
+        The rows are whole stars here; the script reads only their ids.
 
         Returns
         -------
@@ -92,6 +94,21 @@ class FakeCatalog:
             Every star it holds.
         """
         return Page[StellarObject].of(list(self.stars.values()))
+
+    def get(self, star_id: str) -> StellarObject:
+        """Give one whole star, like `StellarCatalog.get`.
+
+        Parameters
+        ----------
+        star_id : `str`
+            The star's id.
+
+        Returns
+        -------
+        star : `StellarObject`
+            The star with that id.
+        """
+        return self.stars[star_id]
 
 
 def make_astrometrics(stars: list[StellarObject]) -> SimpleNamespace:

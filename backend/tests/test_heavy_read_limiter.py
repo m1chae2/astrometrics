@@ -13,7 +13,6 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from astrometricslib import StellarObject
 from astrometricslib.arguments import Page
 from astrometricslib.exceptions import ConflictError
 from backend.services.data.stellar_service import StellarService
@@ -147,22 +146,48 @@ def test_other_calls_are_not_blocked_while_slots_are_full() -> None:
     assert time.monotonic() - started < 1
 
 
+def _summary(star_id: str) -> SimpleNamespace:
+    """Build a stand-in for the library's star summary.
+
+    Parameters
+    ----------
+    star_id : `str`
+        The star's id.
+
+    Returns
+    -------
+    summary : `SimpleNamespace`
+        An object with the fields the service reads from a star summary.
+    """
+    return SimpleNamespace(
+        id=star_id,
+        name="",
+        ra_deg=1.0,
+        dec_deg=2.0,
+        target_ids=[],
+        has_spectra=False,
+        has_photometry=False,
+        magnitude=None,
+        spectral_class=None,
+    )
+
+
 def test_stellar_service_listing_and_count_use_the_limiter() -> None:
     """Identical concurrent listing requests reach the library only once."""
     release = threading.Event()
     calls = []
 
-    def query(**kwargs: object) -> Page[StellarObject]:
+    def query(**kwargs: object) -> Page[SimpleNamespace]:
         """Record the call and wait, standing in for a slow scan.
 
         Returns
         -------
-        page : `Page` [`StellarObject`]
-            One star and a total of one.
+        page : `Page` [`SimpleNamespace`]
+            One stand-in star summary and a total of one.
         """
         calls.append(kwargs)
         release.wait(5)
-        return Page[StellarObject].of([StellarObject(id="A")])
+        return Page[SimpleNamespace].of([_summary("A")])
 
     astrometrics = SimpleNamespace(stars=SimpleNamespace(query=query))
     service = StellarService(config=MagicMock(), astrometrics=astrometrics, wayfinder=MagicMock())
@@ -183,8 +208,8 @@ def test_stellar_service_listing_and_count_use_the_limiter() -> None:
     for thread in threads:
         thread.join(timeout=10)
 
-    # One listing: the page and the two data-flag queries; one count.
-    assert len(calls) == 4
+    # One listing is one library query, and one count is one more.
+    assert len(calls) == 2
     listings = [result for result in results if isinstance(result, list)]
     assert [[row["id"] for row in listing] for listing in listings] == [["A"]] * 5
     assert [result for result in results if not isinstance(result, list)] == [1] * 5

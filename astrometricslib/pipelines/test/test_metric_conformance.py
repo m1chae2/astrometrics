@@ -235,6 +235,9 @@ def _with_notice_rows(pipeline: str, rows: list[QualityMeasurement]) -> list[Qua
                     framesStacked=1,
                     darkApplied=True,
                     gainNotJudgedReason="the bright end was saturated",
+                    # A kept group whose stack drifted from its frames' flux:
+                    # raises the "flux drift" notice.
+                    stackFluxWarning="was kept, but its stacked image is 1.7 times dimmer than its frames",
                 ),
             ],
             framesAccepted=1,

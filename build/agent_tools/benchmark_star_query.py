@@ -14,6 +14,7 @@ times and the fastest and the middle times are printed.
 """
 
 import argparse
+import os
 import statistics
 import tempfile
 import time
@@ -68,6 +69,30 @@ def _light_curve(points: int) -> TimeSeries:
     )
 
 
+def make_configuration(folder: Path) -> AppConfiguration:
+    """Make a settings object whose settings file lies inside the folder.
+
+    The settings file must be the folder's own before the settings object
+    exists. Otherwise the object reads the user's real settings file, and the
+    update saves this temporary folder's path into it.
+
+    Parameters
+    ----------
+    folder : `Path`
+        The library folder.
+
+    Returns
+    -------
+    config : `AppConfiguration`
+        Settings that name the folder as the image library.
+    """
+    os.environ["ASTROMETRICS_CONFIG_PATH"] = str(folder / "astrometrics.config.toml")
+    os.environ.pop("ASTROMETRICS_CONFIG", None)
+    config = AppConfiguration()
+    config.update_config({"Image Library": {"path": str(folder)}})
+    return config
+
+
 def build_library(folder: Path, stars: int, points: int) -> Astrometrics:
     """Make a new library in a folder and fill it with stars.
 
@@ -87,8 +112,7 @@ def build_library(folder: Path, stars: int, points: int) -> Astrometrics:
     """
     (folder / "targets").mkdir()
     (folder / "frames").mkdir()
-    config = AppConfiguration()
-    config.update_config({"Image Library": {"path": str(folder)}})
+    config = make_configuration(folder)
     astrometrics = Astrometrics(config)
     # Star records come only from detections, so the benchmark saves them
     # through the library's private catalog access.

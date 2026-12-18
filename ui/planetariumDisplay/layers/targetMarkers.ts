@@ -3,16 +3,21 @@
  * @fileoverview Decides which marker the Planetarium draws for a library target, and where.
  *
  * The rules:
- * - A target whose stack picture is drawn (the Images layer) gets no marker: the picture
- *   shows where it is. When it is the selected target, a thin outline of the picture's
- *   edge marks it. The outline is the picture's sky grid edge sent through the map's own
- *   projection, so it bends and turns with the picture.
- * - A target with a catalog shape (major axis, minor axis and position angle) gets an
- *   ellipse of that shape, turned to the right direction on the sky. A faint one when it is
- *   not selected, a bright, thicker one when it is. An ellipse too small to see at this zoom
- *   falls back to the small ring (not selected) or is grown to the smallest selected size.
- * - Any other target gets a small, faint ring of fixed screen size when it is not selected,
- *   and four corner brackets around the object's size (see `targetExtentDegrees`) when it is.
+ * - A target whose stack picture is drawn (the Images layer) gets the same marker, and so the
+ *   same name label, as one without a picture. The layer draws above the picture, as the Image
+ *   Processing Astrometry overlay draws its labels over its image. When it is the selected
+ *   target, a thin outline of the picture's edge is drawn as well (`chooseFootprintOutline`).
+ *   The marker shows the object and the outline shows the extent of the picture, so each says
+ *   something the other does not. The outline is the picture's sky grid edge sent through the
+ *   map's own projection, so it bends and turns with the picture.
+ * - A target with a catalog size gets an ellipse of that size (major axis, minor axis and
+ *   position angle; a circle of the major axis when the library has no minor axis or angle),
+ *   turned to the right direction on the sky and scaled like the stars, so it grows as the
+ *   user zooms in. A faint one when it is not selected, a bright, thicker one when it is.
+ *   An ellipse too small to see at this zoom is grown, keeping its shape, to the smallest
+ *   size that shows (the small ring's size, or the larger selected size).
+ * - A target with no catalog size gets a small, faint ring of fixed screen size when it is not
+ *   selected, and four corner brackets around the object's size (see `targetExtentDegrees`) when it is.
  *
  * These functions only work out the shapes; `TargetOverlay` draws them.
  */
@@ -46,7 +51,6 @@ export type ScreenPoint = { x: number; y: number } | null;
 /** The marker to draw for one target. */
 export type TargetMarker =
   | { kind: 'none' }
-  | { kind: 'footprint'; outline: ScreenPoint[] }
   | { kind: 'ring'; x: number; y: number; radiusPx: number }
   | { kind: 'brackets'; x: number; y: number; halfSizePx: number; armPx: number }
   | {
@@ -130,7 +134,7 @@ export function offsetOnSky(
 }
 
 /**
- * Reads a target's catalog shape, when it has all three parts.
+ * Reads a target's catalog shape: the major axis, and the minor axis and position angle when known.
  *
  * @param {PlanetariumTarget} target The target.
  * @returns {{ majorDeg: number; minorDeg: number; positionAngleDeg: number } | null} The axes
@@ -142,9 +146,12 @@ export function catalogShape(
   const { majorAxisArcmin: major, minorAxisArcmin: minor, positionAngleDeg: angle } = target;
   const isPositive = (value: number | null | undefined): value is number =>
     typeof value === 'number' && Number.isFinite(value) && value > 0;
-  if (!isPositive(major) || !isPositive(minor)) return null;
-  if (typeof angle !== 'number' || !Number.isFinite(angle)) return null;
-  return { majorDeg: major / 60, minorDeg: Math.min(minor, major) / 60, positionAngleDeg: angle };
+  if (!isPositive(major)) return null;
+  // The library keeps only the major axis for most targets. Like the Image Processing overlay,
+  // draw a circle of that size when the minor axis or the angle is missing.
+  const minorArcmin = isPositive(minor) ? Math.min(minor, major) : major;
+  const angleDeg = typeof angle === 'number' && Number.isFinite(angle) ? angle : 0;
+  return { majorDeg: major / 60, minorDeg: minorArcmin / 60, positionAngleDeg: angleDeg };
 }
 
 /**
@@ -180,36 +187,41 @@ function shapeEllipse(
 }
 
 /**
- * Chooses the marker for one target (see the module notes for the rules).
+ * Chooses the picture-edge outline for a selected target whose picture is drawn.
  *
  * @param {TargetMarkerInput} input The target, whether it is selected, its drawn picture and the view.
+ * @returns {ScreenPoint[] | null} The outline points, or null when the target is not selected,
+ *   has no drawn picture, or no point of the outline is on the front of the sky.
+ */
+export function chooseFootprintOutline(input: TargetMarkerInput): ScreenPoint[] | null {
+  if (!input.isSelected || !input.shownPicture) return null;
+  const outline = footprintOutline(input.shownPicture, input.projectCoords, input.width, input.height);
+  return outline.some(Boolean) ? outline : null;
+}
+
+/**
+ * Chooses the marker for one target (see the module notes for the rules).
+ *
+ * @param {TargetMarkerInput} input The target, whether it is selected and the view; a drawn picture does not change the marker.
  * @returns {TargetMarker} What to draw.
  */
 export function chooseTargetMarker(input: TargetMarkerInput): TargetMarker {
-  if (input.shownPicture) {
-    if (!input.isSelected) return { kind: 'none' };
-    const outline = footprintOutline(input.shownPicture, input.projectCoords, input.width, input.height);
-    return outline.some(Boolean) ? { kind: 'footprint', outline } : { kind: 'none' };
-  }
-
   const point = input.projectCoords(input.target.ra, input.target.dec);
   if (!point.visible) return { kind: 'none' };
   const center = { x: point.x, y: point.y };
 
   const ellipse = shapeEllipse(input, center);
   if (ellipse) {
-    if (input.isSelected) {
-      const grow = Math.max(1, TARGET_MARKER_MIN_PX / (2 * ellipse.semiMajorPx));
-      return {
-        kind: 'ellipse',
-        ...center,
-        semiMajorPx: ellipse.semiMajorPx * grow,
-        semiMinorPx: ellipse.semiMinorPx * grow,
-        rotationRad: ellipse.rotationRad,
-      };
-    }
-    if (ellipse.semiMajorPx > SMALL_MARKER_RADIUS_PX) return { kind: 'ellipse', ...center, ...ellipse };
-    return { kind: 'ring', ...center, radiusPx: SMALL_MARKER_RADIUS_PX };
+    // Keep the catalog shape at any zoom, grown (shape kept) to the smallest size that shows.
+    const smallest = input.isSelected ? TARGET_MARKER_MIN_PX / 2 : SMALL_MARKER_RADIUS_PX;
+    const grow = Math.max(1, smallest / ellipse.semiMajorPx);
+    return {
+      kind: 'ellipse',
+      ...center,
+      semiMajorPx: ellipse.semiMajorPx * grow,
+      semiMinorPx: ellipse.semiMinorPx * grow,
+      rotationRad: ellipse.rotationRad,
+    };
   }
 
   if (!input.isSelected) return { kind: 'ring', ...center, radiusPx: SMALL_MARKER_RADIUS_PX };

@@ -160,7 +160,7 @@
   --warning-amber: #f6d32d;
   --warning-orange: #ff9800;      /* caution, one step worse than amber */
   --accent-sky: #4fc1ff;          /* light blue for sky-map overlays, links and selections */
-  --sky-target-marker: rgba(79, 193, 255, 0.45);  /* Planetarium library target, faint (--accent-sky at part opacity) */
+  --sky-target-marker: var(--field-object-marker);  /* Planetarium library target, the same light green as the Astrometry overlay's deep-sky markers */
   --sky-target-marker-selected: #8fd8ff;          /* Planetarium selected target, bright (a lighter --accent-sky) */
   --star-marker-photometry-color: #ffd54a;   /* circle and badge edge of a named star that has photometry (a light curve) */
   --star-marker-spectroscopy-color: #c6a7ff; /* circle and badge edge of a named star that has a spectrum (a light lavender; wins over photometry) */
@@ -186,10 +186,6 @@
   --star-color-c: #e8392f;       /* C: carbon stars, deep red */
   --star-color-w: #b07cff;       /* W: Wolf-Rayet stars, violet */
   --star-color-none: #9a9a9a;    /* no type known: neutral gray */
-
-  /* Ring around one of the user's own library stars in the Planetarium, so it
-     stands apart from the white catalog dots. A teal no star class uses. */
-  --planetarium-my-star: #3fe0c5;
 
   /* A child section joined under a floating card, one step lighter than the card
      (the Planetarium's framing section under the selected object's card). */

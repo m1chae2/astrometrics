@@ -1,12 +1,12 @@
 /**
  * @fileoverview Tests of how Planetarium stars look: brightness and size spread over the
- * stars in the view, rings for the user's own library stars (2D fallback), and each star drawn once.
+ * stars in the view, the user's own library stars drawn as filled dots like catalog stars (2D fallback), and each star drawn once.
  */
 
 import { describe, expect, it, vi } from 'vitest';
 import {
-  computeLimitingMagnitude, computeMagnitudeScale, dropShadowedCatalogStars, computeSourceBrightness, isMyStarRing,
-  MIN_MAGNITUDE_SPREAD, MY_STAR_RING_MIN_RADIUS_PX, StarOverlay, STAR_BRIGHTEST_MARKER_RADIUS_PX,
+  computeLimitingMagnitude, computeMagnitudeScale, dropShadowedCatalogStars, computeSourceBrightness,
+  MIN_MAGNITUDE_SPREAD, StarOverlay, STAR_BRIGHTEST_MARKER_RADIUS_PX,
   STAR_MARKER_RADIUS_PX, STAR_MAX_BRIGHTNESS, STAR_MIN_BRIGHTNESS, starMarkerRadius,
 } from '../layers/StarOverlay';
 import type { DrawableStar } from '../layers/StarOverlay';
@@ -70,22 +70,19 @@ describe('brightness and size over the view', () => {
   });
 });
 
-describe('rings for the user\'s own library stars', () => {
-  /** A library star (no catalog driver) is a ring; catalog stars and class-colored stars are dots. */
-  it('flags only library stars without a class color', () => {
-    expect(isMyStarRing(star('mine'))).toBe(true);
-    expect(isMyStarRing(star('hip', { catalogSource: 'hipparcos' }))).toBe(false);
-    expect(isMyStarRing(star('gaia', { catalogSource: 'deep_stars' }))).toBe(false);
-    expect(isMyStarRing(star('class', { colorClass: 'G' }))).toBe(false);
+describe('the user\'s own library stars look like catalog stars', () => {
+  /** A library star is sized from the view's magnitude scale exactly like a catalog star of the same magnitude. */
+  it('gives a library star the same size and brightness as a catalog star', () => {
+    const limit = computeLimitingMagnitude(10);
+    const scale = computeMagnitudeScale([drawable(1), drawable(5)], limit);
+    const mine = star('mine', { magnitude: 3, hasCatalogMagnitude: true });
+    const hip = star('hip', { magnitude: 3, hasCatalogMagnitude: true, catalogSource: 'hipparcos' });
+    expect(starMarkerRadius(mine, scale)).toBe(starMarkerRadius(hip, scale));
+    expect(computeSourceBrightness(mine, 10, scale)).toBe(computeSourceBrightness(hip, 10, scale));
   });
 
-  /** A ring is never smaller than the radius at which its hole shows. */
-  it('keeps a ring open', () => {
-    expect(starMarkerRadius(star('mine'))).toBeGreaterThanOrEqual(MY_STAR_RING_MIN_RADIUS_PX);
-  });
-
-  /** The 2D fallback strokes a library star and fills a catalog star. */
-  it('draws a library star as a stroked ring and a catalog star as a filled dot', () => {
+  /** The 2D fallback fills a library star and a catalog star as dots; nothing is stroked. */
+  it('draws a library star as a filled dot, never a stroked ring', () => {
     const context = { beginPath: vi.fn(), arc: vi.fn(), fill: vi.fn(), stroke: vi.fn(), fillStyle: '', strokeStyle: '', lineWidth: 0 };
     const sources = [
       star('mine', { ra: 100, dec: 0, magnitude: 5, hasCatalogMagnitude: true }),
@@ -98,8 +95,8 @@ describe('rings for the user\'s own library stars', () => {
       getRaDec: () => ({ ra: 0, dec: 0 }),
     } as any;
     new StarOverlay().draw(context as unknown as CanvasRenderingContext2D, projectionContext);
-    expect(context.stroke).toHaveBeenCalledTimes(1);
-    expect(context.fill).toHaveBeenCalledTimes(1);
+    expect(context.fill).toHaveBeenCalledTimes(2);
+    expect(context.stroke).not.toHaveBeenCalled();
   });
 });
 
@@ -144,7 +141,7 @@ describe('a catalog star is dropped only when its library twin is drawn', () => 
   /**
    * Draws one library star on top of one Hipparcos star and returns the fill and stroke counts.
    * @param showMyStars The My Stars switch.
-   * @returns How many dots were filled and rings stroked.
+   * @returns How many dots were filled and how many shapes were stroked.
    */
   function drawTwins(showMyStars: boolean) {
     const context = { beginPath: vi.fn(), arc: vi.fn(), fill: vi.fn(), stroke: vi.fn(), fillStyle: '', strokeStyle: '', lineWidth: 0 };
@@ -159,17 +156,17 @@ describe('a catalog star is dropped only when its library twin is drawn', () => 
       getRaDec: () => ({ ra: 0, dec: 0 }),
     } as any;
     new StarOverlay().draw(context as unknown as CanvasRenderingContext2D, projectionContext);
-    return { dots: context.fill.mock.calls.length, rings: context.stroke.mock.calls.length };
+    return { dots: context.fill.mock.calls.length, strokes: context.stroke.mock.calls.length };
   }
 
-  /** With My Stars on, only the ring is drawn. */
-  it('draws only the ring when My Stars is on', () => {
-    expect(drawTwins(true)).toEqual({ dots: 0, rings: 1 });
+  /** With My Stars on, the pair is drawn once, as one dot. */
+  it('draws one dot when My Stars is on', () => {
+    expect(drawTwins(true)).toEqual({ dots: 1, strokes: 0 });
   });
 
-  /** With My Stars off, the catalog twin is still drawn. */
+  /** With My Stars off, the catalog twin is still drawn, also as one dot. */
   it('draws the catalog star when My Stars is off', () => {
-    expect(drawTwins(false)).toEqual({ dots: 1, rings: 0 });
+    expect(drawTwins(false)).toEqual({ dots: 1, strokes: 0 });
   });
 
   /** A library star that is not in the list leaves the catalog star alone. */

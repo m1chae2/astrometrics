@@ -159,7 +159,18 @@ export function objectBoxInView(box: ScreenBox, transform: StarScreenTransform):
  * @returns Badge width in screen pixels.
  */
 export function estimateObjectBadgeWidth(object: AstrometryOverlayObject): number {
-  return Math.max(56, object.name.length * 7.6 + 18);
+  return estimateObjectBadgeWidthForName(object.name);
+}
+
+/**
+ * Estimates the width of an object label badge from the name alone, for callers (the Planetarium)
+ * that have no overlay object.
+ *
+ * @param name The object's name.
+ * @returns Badge width in screen pixels.
+ */
+export function estimateObjectBadgeWidthForName(name: string): number {
+  return Math.max(56, name.length * 7.6 + 18);
 }
 
 /**

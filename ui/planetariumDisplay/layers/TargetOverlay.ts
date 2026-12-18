@@ -2,17 +2,25 @@
  * @module TargetOverlay
  * @fileoverview Draws the library target markers on the Planetarium sky.
  *
- * Which marker each target gets (none, a picture outline, a small ring, corner brackets or
- * an ellipse) is decided in `targetMarkers.ts`. The colors are the `--sky-target-marker`
- * (faint) and `--sky-target-marker-selected` (bright) theme tokens. No name label is drawn
- * for the selected target, because its panel is open beside the map.
+ * Which marker each target gets (none, a small ring, corner brackets or an ellipse) is decided
+ * in `targetMarkers.ts`. A target whose stack picture is drawn gets the same marker and label,
+ * drawn above the picture (this layer is after the Images layer in the map's draw order), and
+ * the selected one also gets a thin outline of the picture's edge. The colors are the `--sky-target-marker`
+ * (faint) and `--sky-target-marker-selected` (bright) theme tokens. A target that is not
+ * selected and is drawn as a ring or an ellipse (with or without a picture) also gets a name label that looks like the
+ * FITS viewer's Astrometry label for a galaxy or nebula (see `targetLabels.ts`). No label is
+ * drawn for the selected target, because its panel is open beside the map.
  */
 
 import type { PlanetariumTarget, StackSkyPicture } from '../../common/types/planetariumTypes';
 import { PlanetariumOverlay, ProjectionContext } from './overlayTypes';
 import { pixelsPerDegree } from '../utils/projectionMath';
-import { readThemeToken } from '../../common/utils/themeToken';
-import { chooseTargetMarker, TargetMarker } from './targetMarkers';
+import { readThemeToken, readThemeTokenNumber } from '../../common/utils/themeToken';
+import { chooseFootprintOutline, chooseTargetMarker } from './targetMarkers';
+import type { ScreenPoint, TargetMarker, TargetMarkerInput } from './targetMarkers';
+import { chooseTargetLabels } from './targetLabels';
+import type { LabelCandidate, PlacedTargetLabel } from './targetLabels';
+import type { ObjectLabelSide } from '../../common/fitsViewer/utils/fieldObjectLayout';
 import { isGridInView, projectGrid } from './StackPictureOverlay';
 
 /** Line width of a marker on a target that is not selected, in pixels. */
@@ -71,6 +79,29 @@ export function shownPictureFor(
 }
 
 /**
+ * Strokes the edge outline of a selected target's picture, lifting the pen where a point is
+ * toward the back of the sky.
+ *
+ * @param {CanvasRenderingContext2D} context The canvas.
+ * @param {ScreenPoint[]} outline The outline points.
+ * @returns {void}
+ */
+function strokeOutline(context: CanvasRenderingContext2D, outline: ScreenPoint[]): void {
+  context.beginPath();
+  let drawing = false;
+  for (const point of outline) {
+    if (!point) {
+      drawing = false;
+      continue;
+    }
+    if (drawing) context.lineTo(point.x, point.y);
+    else context.moveTo(point.x, point.y);
+    drawing = true;
+  }
+  context.stroke();
+}
+
+/**
  * Strokes one marker.
  *
  * @param {CanvasRenderingContext2D} context The canvas.
@@ -82,19 +113,6 @@ function strokeMarker(context: CanvasRenderingContext2D, marker: TargetMarker): 
   switch (marker.kind) {
     case 'none':
       return;
-    case 'footprint': {
-      let drawing = false;
-      for (const point of marker.outline) {
-        if (!point) {
-          drawing = false;
-          continue;
-        }
-        if (drawing) context.lineTo(point.x, point.y);
-        else context.moveTo(point.x, point.y);
-        drawing = true;
-      }
-      break;
-    }
     case 'ring':
       context.arc(marker.x, marker.y, marker.radiusPx, 0, 2 * Math.PI);
       break;
@@ -116,12 +134,77 @@ function strokeMarker(context: CanvasRenderingContext2D, marker: TargetMarker): 
   context.stroke();
 }
 
+/** Corner radius of a label badge, in pixels (the viewer's badge uses 5). */
+const LABEL_RADIUS_PX = 5;
+
+/** Space between a badge's left edge and its name, in pixels (the viewer's badge uses 8). */
+const LABEL_TEXT_INSET_PX = 8;
+
+/** Share of the badge fill that shows through, as in the viewer's badge (`--term-bg-dark` at 88 percent). */
+const LABEL_FILL_OPACITY = 0.88;
+
+/** The colors and font the labels take from the theme, read once per draw. */
+interface LabelStyle {
+  fill: string;
+  edge: string;
+  text: string;
+  font: string;
+}
+
+/**
+ * Draws the name labels: a dark rounded badge with a green edge and a short green line to the
+ * marker, as the FITS viewer draws a galaxy or nebula label.
+ *
+ * @param {CanvasRenderingContext2D} context The canvas.
+ * @param {PlacedTargetLabel[]} labels The labels to draw.
+ * @param {LabelStyle} style The colors and font.
+ * @returns {void}
+ */
+function drawTargetLabels(context: CanvasRenderingContext2D, labels: PlacedTargetLabel[], style: LabelStyle): void {
+  context.lineWidth = 1;
+  context.font = style.font;
+  context.textBaseline = 'middle';
+  for (const { badge, leader, name } of labels) {
+    if (leader) {
+      context.strokeStyle = style.edge;
+      context.beginPath();
+      context.moveTo(leader.x1, leader.y1);
+      context.lineTo(leader.x2, leader.y2);
+      context.stroke();
+    }
+    context.save();
+    context.shadowColor = 'rgba(0, 0, 0, 0.5)';
+    context.shadowBlur = 5;
+    context.shadowOffsetY = 2;
+    context.globalAlpha = LABEL_FILL_OPACITY;
+    context.fillStyle = style.fill;
+    context.beginPath();
+    if (typeof context.roundRect === 'function') {
+      context.roundRect(badge.left, badge.top, badge.width, badge.height, LABEL_RADIUS_PX);
+    } else {
+      context.rect(badge.left, badge.top, badge.width, badge.height);
+    }
+    context.fill();
+    context.restore();
+    context.strokeStyle = style.edge;
+    context.stroke();
+    context.fillStyle = style.text;
+    context.fillText(name, badge.left + LABEL_TEXT_INSET_PX, badge.top + badge.height / 2);
+  }
+}
+
 /**
  * The library targets layer.
  */
 export class TargetOverlay implements PlanetariumOverlay {
   id = 'targets';
   name = 'Library Targets';
+
+  /** The side of each label drawn last frame, by target id, so labels stay put while the map pans. */
+  private previousSides = new Map<string, ObjectLabelSide>();
+
+  /** The zoom and map size the remembered sides were chosen at; a change starts the choice over. */
+  private previousViewKey = '';
 
   /**
    * Draws a marker for every library target in view, if the catalog layer is on.
@@ -131,7 +214,10 @@ export class TargetOverlay implements PlanetariumOverlay {
    * @returns {void}
    */
   draw(context: CanvasRenderingContext2D, projectionContext: ProjectionContext): void {
-    if (!projectionContext.showMyStars) return;
+    if (!projectionContext.showMyStars) {
+      this.previousSides.clear();
+      return;
+    }
     const targets = projectionContext.targets.filter(target => !(target.ra === 0 && target.dec === 0));
     if (targets.length === 0) return;
 
@@ -140,11 +226,12 @@ export class TargetOverlay implements PlanetariumOverlay {
     const faintColor = readThemeToken('--sky-target-marker', MISSING_MARKER_COLOR);
     const selectedColor = readThemeToken('--sky-target-marker-selected', MISSING_MARKER_COLOR);
 
+    const candidates: LabelCandidate[] = [];
     context.save();
     context.setLineDash([]);
     for (const target of targets) {
       const isSelected = !!projectionContext.selectedTargetId && target.id === projectionContext.selectedTargetId;
-      const marker = chooseTargetMarker({
+      const markerInput: TargetMarkerInput = {
         target,
         isSelected,
         shownPicture: shownPictureFor(target, isSelected, projectionContext, pictures),
@@ -152,13 +239,34 @@ export class TargetOverlay implements PlanetariumOverlay {
         pixelsPerDeg: scale,
         width: projectionContext.width,
         height: projectionContext.height,
-      });
+      };
+      const marker = chooseTargetMarker(markerInput);
+      const outline = chooseFootprintOutline(markerInput);
+      if (outline) {
+        context.strokeStyle = selectedColor;
+        context.lineWidth = FOOTPRINT_LINE_PX;
+        strokeOutline(context, outline);
+      }
       if (marker.kind === 'none') continue;
       context.strokeStyle = isSelected ? selectedColor : faintColor;
-      context.lineWidth = marker.kind === 'footprint'
-        ? FOOTPRINT_LINE_PX
-        : isSelected ? SELECTED_MARKER_LINE_PX : MARKER_LINE_PX;
+      context.lineWidth = isSelected ? SELECTED_MARKER_LINE_PX : MARKER_LINE_PX;
       strokeMarker(context, marker);
+      if (!isSelected) candidates.push({ id: target.id, name: target.commonName || target.id, marker });
+    }
+    const viewKey = `${scale}|${projectionContext.width}|${projectionContext.height}`;
+    if (viewKey !== this.previousViewKey) this.previousSides.clear();
+    this.previousViewKey = viewKey;
+    const labels = chooseTargetLabels(candidates, projectionContext.width, projectionContext.height, this.previousSides);
+    this.previousSides = new Map(labels.map((label) => [label.id, label.side]));
+    if (labels.length > 0) {
+      const family = readThemeToken('--font-family-base', 'sans-serif');
+      const size = readThemeTokenNumber('--small-font-size', 11);
+      drawTargetLabels(context, labels, {
+        fill: readThemeToken('--term-bg-dark', '#181818'),
+        edge: readThemeToken('--field-object-marker', '#8ae234'),
+        text: readThemeToken('--text-primary', MISSING_MARKER_COLOR),
+        font: `600 ${size}px ${family}`,
+      });
     }
     context.restore();
   }

@@ -170,16 +170,3 @@ export function starColorRgb(colorClass: string | undefined): RgbColor {
   resolvedColors.set(colorClass, color);
   return color;
 }
-
-/** Teal used when the theme token is missing (as in tests, which load no stylesheet). */
-const MY_STAR_FALLBACK_RGB: RgbColor = [63, 224, 197];
-
-/**
- * The color of the ring drawn around one of the user's own library stars, from the
- * `--planetarium-my-star` theme token.
- *
- * @returns {RgbColor} The ring color.
- */
-export function myStarRgb(): RgbColor {
-  return parseHexColor(readThemeToken('--planetarium-my-star', '')) ?? MY_STAR_FALLBACK_RGB;
-}

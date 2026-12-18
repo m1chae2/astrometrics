@@ -5,7 +5,7 @@
 
 import { PlanetariumOverlay, ProjectionContext } from './overlayTypes';
 import { projectObject } from './overlayShared';
-import { myStarRgb, starColorRgb } from '../utils/starColor';
+import { starColorRgb } from '../utils/starColor';
 import { dropCatalogStarsOnLibraryStars } from '../utils/starDedupe';
 
 /**
@@ -44,15 +44,6 @@ export const STAR_BRIGHTEST_MARKER_RADIUS_PX = 4.0;
  * range. One magnitude is a 2.5 times difference in light, the smallest step worth showing.
  */
 export const MIN_MAGNITUDE_SPREAD = 1.0;
-
-/**
- * Smallest radius, in pixels, of a ring marking one of the user's own library stars. Below
- * this the hole in the ring closes up and it looks like a dot.
- */
-export const MY_STAR_RING_MIN_RADIUS_PX = 3.0;
-
-/** Thickness, in pixels, of the ring around one of the user's own library stars. */
-export const MY_STAR_RING_WIDTH_PX = 1.25;
 
 /**
  * Radius, in pixels, of a star drawn in its class color in the "By spectral class" mode.
@@ -208,7 +199,8 @@ export function dropShadowedCatalogStars(stars: DrawableStar[]): DrawableStar[] 
  *
  * One rule for every star layer (the bright and deep catalogs and the user's own stars),
  * applied after the magnitude limit, so the number of dots grows with zoom but never crowds
- * the view. The selected star and stars marked `alwaysShow` are always kept.
+ * the view. The user's own stars are kept before catalog stars, so a dense deep catalog never
+ * pushes them off the sky. The selected star and stars marked `alwaysShow` are always kept.
  *
  * @param {DrawableStar[]} stars The stars that passed the drawing rule and are on screen.
  * @param {number} width The canvas width in pixels.
@@ -221,15 +213,22 @@ export function limitStarDensity(stars: DrawableStar[], width: number, height: n
   if (stars.length <= cap) return stars;
   const isKept = (star: DrawableStar) => !!star.source.alwaysShow || (!!selectedId && star.source.id === selectedId);
   const kept = stars.filter(isKept);
-  const ranked = stars.filter((star) => !isKept(star));
+  const rest = stars.filter((star) => !isKept(star));
   // Brightest first. A catalog-layer star with no magnitude ranks as CATALOG_STAR_DEFAULT_MAGNITUDE,
   // the same value the drawing rule uses; one of the user's own stars with none counts as faint.
   const rankOf = (star: DrawableStar) => catalogMagnitudeOf(star.source)
     ?? (star.source.catalogSource
       ? (typeof star.source.magnitude === 'number' ? star.source.magnitude : CATALOG_STAR_DEFAULT_MAGNITUDE)
       : UNCATALOGED_STAR_RANK);
-  ranked.sort((first, second) => rankOf(first) - rankOf(second));
-  return [...ranked.slice(0, Math.max(0, cap - kept.length)), ...kept];
+  const byBrightness = (first: DrawableStar, second: DrawableStar) => rankOf(first) - rankOf(second);
+  // The user's own stars take their places first. At a narrow view a deep catalog fills the cap
+  // with thousands of stars, and the user's own stars (many with no catalog magnitude, so ranked
+  // faintest) would be the first to go. The catalog stars fill what is left.
+  const own = rest.filter((star) => !star.source.catalogSource).sort(byBrightness);
+  const catalog = rest.filter((star) => !!star.source.catalogSource).sort(byBrightness);
+  const room = Math.max(0, cap - kept.length);
+  const ownKept = own.slice(0, room);
+  return [...ownKept, ...catalog.slice(0, room - ownKept.length), ...kept];
 }
 
 /**
@@ -429,22 +428,10 @@ export function computeSourceBrightness(
 }
 
 /**
- * Whether a star is one of the user's own library stars, drawn as a ring. A star from the
- * bundled or downloaded catalogs has a `catalogSource`; a library star has none. A star in its
- * class color (the spectral class mode) keeps its colored dot: the color is what that mode shows.
- *
- * @param {{ type?: string, catalogSource?: string, colorClass?: string }} source - The star.
- * @returns {boolean} True when the star is drawn as a ring.
- */
-export function isMyStarRing(source: { type?: string; catalogSource?: string; colorClass?: string }): boolean {
-  return source.type === 'star' && !source.catalogSource && !source.colorClass;
-}
-
-/**
  * The radius a star's marker is drawn at. A star with a catalog magnitude grows from
  * STAR_MARKER_RADIUS_PX to STAR_BRIGHTEST_MARKER_RADIUS_PX with its place on the view's scale;
  * a star in its class color is never smaller than CLASS_STAR_MARKER_RADIUS_PX so its color
- * reads; a ring is never smaller than MY_STAR_RING_MIN_RADIUS_PX so its hole shows.
+ * reads.
  *
  * @param {SourceMagnitude & { colorClass?: string, type?: string, catalogSource?: string }} source - The star.
  * @param {MagnitudeScale} [scale] - The view's magnitude scale; without it the faintest radius is used.
@@ -460,7 +447,6 @@ export function starMarkerRadius(
     radius += magnitudeFraction(magnitude, scale) * (STAR_BRIGHTEST_MARKER_RADIUS_PX - STAR_MARKER_RADIUS_PX);
   }
   if (source.colorClass) radius = Math.max(radius, CLASS_STAR_MARKER_RADIUS_PX);
-  if (isMyStarRing(source)) radius = Math.max(radius, MY_STAR_RING_MIN_RADIUS_PX);
   return radius;
 }
 
@@ -523,7 +509,7 @@ export class StarOverlay implements PlanetariumOverlay {
   name = 'Stellar Objects';
 
   /**
-   * Draws visible stars as points shaded and sized by their magnitude across the view, and the user's own library stars as rings, and outlines the active selection.
+   * Draws visible stars as points shaded and sized by their magnitude across the view, including the user's own library stars, and outlines the active selection.
    * A star with a color class (the spectral class mode) is drawn in its class color; others are white.
    *
    * @param {CanvasRenderingContext2D} context - The 2D rendering context.
@@ -567,22 +553,11 @@ export class StarOverlay implements PlanetariumOverlay {
       const brightness = computeSourceBrightness(source, projectionContext.fov, scale);
       const radius = starMarkerRadius(source, scale);
 
-      if (isMyStarRing(source)) {
-        // The user's own library stars are rings in the accent color; catalog stars stay dots.
-        const [red, green, blue] = myStarRgb();
-        context.strokeStyle = `rgba(${red}, ${green}, ${blue}, ${brightness})`;
-        context.lineWidth = MY_STAR_RING_WIDTH_PX;
-        context.beginPath();
-        // Centered in the stroke, so the outer edge matches the dot's radius.
-        context.arc(point.x, point.y, radius - MY_STAR_RING_WIDTH_PX / 2, 0, 2 * Math.PI);
-        context.stroke();
-      } else {
-        const [red, green, blue] = starColorRgb(source.colorClass);
-        context.fillStyle = `rgba(${red}, ${green}, ${blue}, ${brightness})`;
-        context.beginPath();
-        context.arc(point.x, point.y, radius, 0, 2 * Math.PI);
-        context.fill();
-      }
+      const [red, green, blue] = starColorRgb(source.colorClass);
+      context.fillStyle = `rgba(${red}, ${green}, ${blue}, ${brightness})`;
+      context.beginPath();
+      context.arc(point.x, point.y, radius, 0, 2 * Math.PI);
+      context.fill();
 
       // Selection crosshair
       if (projectionContext.selectedTargetId && source.id === projectionContext.selectedTargetId) {

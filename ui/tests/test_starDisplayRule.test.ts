@@ -72,7 +72,7 @@ describe('isDisplayableStar for the user\'s own stars', () => {
     expect(isShownLocally(catalog(14.0), NARROW_FOV_DEG)).toBe(false);
   });
 
-  it('respects the showCatalog toggle', () => {
+  it('respects the showMyStars toggle', () => {
     const limit = computeLimitingMagnitude(NARROW_FOV_DEG);
     expect(isDisplayableStar(localStar(catalog(3.0)), true, false, limit, NARROW_FOV_DEG)).toBe(false);
   });
@@ -88,7 +88,7 @@ describe('isDisplayableStar for the online background sky', () => {
     );
   });
 
-  it('follows showStars, not showCatalog', () => {
+  it('follows showStars, not showMyStars', () => {
     const deepStar = { ra: 10, dec: 10, type: 'star', catalogSource: 'deep_stars', ...catalog(5) } as Parameters<
       typeof isDisplayableStar
     >[0];

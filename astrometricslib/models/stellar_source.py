@@ -461,10 +461,9 @@ class StellarObject(BaseModel):
     measured (where the star is, its light curve, its variability, its
     spectra) and, apart from that, what a catalog says about the star
     (`catalog`). The parts are stored by the library (`StarStore`) in their
-    own tables. A star read with `StellarCatalog.get` fills every part; a star
-    from `StellarCatalog.query` loads `light_curve` and `spectra` the first
-    time one is read. A part that is `None` (or an empty list) has nothing
-    stored.
+    own tables. A star read with `StellarCatalog.get` fills every part;
+    `StellarCatalog.query` gives short `StarSummary` rows instead. A part that
+    is `None` (or an empty list) has nothing stored.
     """
 
     model_config = ConfigDict(populate_by_name=True, validate_assignment=True, extra="forbid")

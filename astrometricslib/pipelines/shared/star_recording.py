@@ -35,6 +35,8 @@ from typing import Any, NamedTuple
 from astrometricslib._internal.drivers.catalog_access import POSITION_ONLY_STAR_ID_PREFIX, holds_measurements
 from astrometricslib.foundation.errors import AstrometricsError
 from astrometricslib.foundation.parameters import resolve
+from astrometricslib.models.known_variability import KnownVariability
+from astrometricslib.models.stellar_source import has_catalog_magnitude
 from astrometricslib.pipelines.shared.catalog_star_identity import (
     CATALOG_MATCH_RADIUS_ARCSEC,
     POSITION_ONLY_SAME_STAR_RADIUS_ARCSEC,
@@ -55,6 +57,7 @@ from astrometricslib.pipelines.shared.local_star_names import (
     IAU_SOURCE_NAME,
     SKIFF_SOURCE_NAME,
     apply_local_answer,
+    join_sources,
     look_up_local_star,
 )
 
@@ -235,7 +238,9 @@ def _local_answer_near(stellar_object: Any, folder: str | None) -> tuple[Any, fl
     return None if answer is None else (answer, answer.separation_arcsec)
 
 
-def name_position_only_stars_locally(stellar_objects: list, *, folder: str | None = None) -> int:
+def name_position_only_stars_locally(
+    stellar_objects: list, *, folder: str | None = None, keep_ids: bool = False
+) -> int:
     """Name this run's position-only stars from the local catalogs.
 
     A star a pipeline could not name (Gaia does not list a bright star, and
@@ -271,7 +276,10 @@ def name_position_only_stars_locally(stellar_objects: list, *, folder: str | Non
         if key not in best or separation < best[key][0]:
             best[key] = (separation, stellar_object, answer)
     for _, stellar_object, answer in best.values():
+        position_id = stellar_object.id
         apply_local_answer(stellar_object, answer)
+        if keep_ids:
+            stellar_object.id = position_id
     if best:
         logger.info("Named %s position-only star(s) from the local catalogs.", len(best))
     return len(best)
@@ -1401,7 +1409,8 @@ def merge_astrometry_stellar_object(existing_stellar_object: Any | None, updated
     Takes what astrometry measured: the star's position (``sky``,
     ``sky_err`` and ``sky_job_id``), its catalog values when this run matched
     the star to a catalog (an update with none leaves the saved ones; a
-    saved Gaia reddening is kept when the new values have none), its target
+    saved value is kept for each value the new catalog values lack; see
+    `_merge_catalog_values`), its target
     ids and its name. A new name that is more familiar replaces the
     saved one, and the other names become aliases of the catalog values.
     A detected star is a star record, so a star with no saved record is
@@ -1426,18 +1435,42 @@ def merge_astrometry_stellar_object(existing_stellar_object: Any | None, updated
     _combine_names(existing_stellar_object, updated_stellar_object)
     _take_sky(existing_stellar_object, updated_stellar_object)
     if updated_stellar_object.catalog is not None:
-        existing_stellar_object.catalog = _keep_saved_reddening(
+        existing_stellar_object.catalog = _merge_catalog_values(
             existing_stellar_object.catalog, updated_stellar_object.catalog
         )
     return existing_stellar_object
 
 
-def _keep_saved_reddening(saved_catalog: Any | None, new_catalog: Any) -> Any:
-    """Carry a saved Gaia reddening onto new catalog values that lack one.
+def _merge_catalog_values(saved_catalog: Any | None, new_catalog: Any) -> Any:
+    """Combine saved and new catalog values, value by value.
 
-    Astrometry's catalog match does not ask Gaia for the reddening (the
-    spectroscopy run does), so new catalog values from astrometry would
-    otherwise drop the value a spectroscopy run saved.
+    The rule: a saved value is never replaced when there is nothing to
+    replace it with. A new value wins only when it is present (not `None`,
+    not empty). Otherwise the saved value stays.
+
+    Why: on 2026-12-17 SIMBAD (an online catalog) could not be reached
+    during an astrometry run. Its 60-second time budget ran out and its
+    servers were paused. Each star then got catalog values from Gaia alone,
+    with no spectral type and no object types, and those values replaced the
+    saved SIMBAD ones. About 30 targets lost data. Now a run that cannot
+    reach a catalog only adds what it did find.
+
+    How each value is merged:
+
+    - ``source``: the saved and new catalog names, joined with `` + ``,
+      each once.
+    - ``job_id``, ``spectral_type``, ``b_minus_v``, ``gaia_source_id``,
+      ``reddening_ebv``, ``quality``: the new value when present, else the
+      saved one. (Astrometry does not ask Gaia for the reddening, so this
+      also keeps the value a spectroscopy run saved.)
+    - ``mag`` and ``band``: taken together, from the new values when the new
+      magnitude is a real catalog magnitude, else both from the saved ones.
+    - ``object_types``: the new list when it is not empty, else the saved one.
+    - ``variability``: the new answer unless it is missing or says
+      "unknown" while a saved answer exists.
+    - ``aliases``: the saved ones, which `_combine_names` has already
+      merged with the new names, plus any new alias not in them.
+    - ``sky``: always the new catalog position (every catalog value has one).
 
     Parameters
     ----------
@@ -1449,12 +1482,48 @@ def _keep_saved_reddening(saved_catalog: Any | None, new_catalog: Any) -> Any:
     Returns
     -------
     catalog : `CatalogValues`
-        `new_catalog`, with the saved ``reddening_ebv`` when it has none.
+        The combined catalog values. `new_catalog` itself when nothing is
+        saved.
     """
-    saved_reddening = getattr(saved_catalog, "reddening_ebv", None)
-    if new_catalog.reddening_ebv is not None or saved_reddening is None:
+    if saved_catalog is None:
         return new_catalog
-    return new_catalog.model_copy(update={"reddening_ebv": saved_reddening})
+    updates: dict[str, Any] = {
+        "source": join_sources(saved_catalog.source, tuple(_source_parts(new_catalog.source)))
+    }
+    for field in ("job_id", "spectral_type", "b_minus_v", "gaia_source_id", "reddening_ebv", "quality"):
+        if getattr(new_catalog, field) in (None, ""):
+            updates[field] = getattr(saved_catalog, field)
+    if not has_catalog_magnitude(new_catalog.mag):
+        updates["mag"] = saved_catalog.mag
+        updates["band"] = saved_catalog.band
+    if not new_catalog.object_types:
+        updates["object_types"] = list(saved_catalog.object_types)
+    new_variability = new_catalog.variability
+    if saved_catalog.variability is not None and (
+        new_variability is None or new_variability.verdict == KnownVariability.UNKNOWN
+    ):
+        updates["variability"] = saved_catalog.variability
+    updates["aliases"] = [
+        *saved_catalog.aliases,
+        *(alias for alias in new_catalog.aliases if alias not in saved_catalog.aliases),
+    ]
+    return new_catalog.model_copy(update=updates)
+
+
+def _source_parts(source: str) -> list[str]:
+    """Split a catalog value's source text into its catalog names.
+
+    Parameters
+    ----------
+    source : `str`
+        The source text, such as ``"Gaia DR3 + Skiff B/mk"`` (or empty).
+
+    Returns
+    -------
+    parts : `list` [`str`]
+        The names, in order, without empty ones.
+    """
+    return [part for part in source.split(" + ") if part]
 
 
 def _take_new_reddening(saved_catalog: Any, new_catalog: Any | None) -> Any:

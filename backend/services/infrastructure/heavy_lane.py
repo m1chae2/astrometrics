@@ -4,10 +4,15 @@ Description: Some work spends seconds of pure Python on a large library:
 the heavy RPC methods and the start-up warm-ups. Python lets one thread run
 Python code at a time (the global interpreter lock), so every extra busy
 thread slows the event loop and the light calls. All heavy work therefore
-shares `HEAVY_LANE_SLOTS` places. The RPC router and the start-up warm-ups
-both use `run_heavy`, so a warm-up that is still running cannot add to the
-user's first heavy calls. Background work that can wait asks
-`heavy_lane_has_room` first, so it never queues in front of a user's call.
+shares `HEAVY_LANE_SLOTS` places. The RPC router uses `run_heavy`. The
+background warm-ups (after the first one) and the review re-reads use
+`run_background` instead: a separate lane of `BACKGROUND_LANE_SLOTS` place.
+Before this, a warm-up step of 12 to 18 s held one of the two heavy places,
+and after the quiet-wait limit it started even while the app was loading, so
+the Planetarium, Target and Astronomy Manager requests queued behind it past
+the UI's 30 s limit (backend log 2026-12-17). Now a warm-up never holds a
+place an interactive request needs. Background work that can wait also asks
+`heavy_lane_has_room` first, so it does not start while a user call waits.
 
 The start-up warm-ups that follow the first one also wait for a quiet lane
 (`wait_for_quiet_heavy_lane`): the app asks for its first screens in bursts,
@@ -34,6 +39,11 @@ import anyio
 #: leaving the lock mostly free for light calls.
 HEAVY_LANE_SLOTS = 2
 
+#: How many background steps (warm-ups, review re-reads) may run at once.
+#: One: they only prepare caches, so they may take their time, and a single
+#: thread adds the least delay to the user's calls (global interpreter lock).
+BACKGROUND_LANE_SLOTS = 1
+
 #: Seconds the lane must be free of user calls (light or heavy) before a
 #: later warm-up step starts. The app's first screens send their requests in
 #: bursts with gaps of about 0.3 to 2 s (measured 2026-12-11: about 6.4 s of
@@ -57,6 +67,9 @@ _last_user_call_time = float("-inf")
 
 _heavy_lane_limiters: dict[Any, anyio.CapacityLimiter] = {}
 """One limiter per running event loop, made on first use."""
+
+_background_lane_limiters: dict[Any, anyio.CapacityLimiter] = {}
+"""One background-lane limiter per running event loop, made on first use."""
 
 
 def heavy_lane_limiter() -> anyio.CapacityLimiter:
@@ -92,6 +105,44 @@ async def run_heavy(function: Callable[..., Any], *args: Any, **kwargs: Any) -> 
     """
     return await anyio.to_thread.run_sync(
         functools.partial(function, *args, **kwargs), limiter=heavy_lane_limiter()
+    )
+
+
+def background_lane_limiter() -> anyio.CapacityLimiter:
+    """Give the limiter that holds the background lane's places for this loop.
+
+    Returns
+    -------
+    limiter : `anyio.CapacityLimiter`
+        Holds `BACKGROUND_LANE_SLOTS` places, apart from the heavy lane's.
+    """
+    loop = asyncio.get_running_loop()
+    if loop not in _background_lane_limiters:
+        _background_lane_limiters.clear()
+        _background_lane_limiters[loop] = anyio.CapacityLimiter(BACKGROUND_LANE_SLOTS)
+    return _background_lane_limiters[loop]
+
+
+async def run_background(function: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """Run blocking background work in a worker thread, in the background lane.
+
+    The work never holds a place of the heavy lane, so a user's heavy
+    request never waits behind it for a place.
+
+    Parameters
+    ----------
+    function : callable
+        The blocking function.
+    *args, **kwargs
+        Passed to `function`.
+
+    Returns
+    -------
+    result : `~typing.Any`
+        What `function` returns.
+    """
+    return await anyio.to_thread.run_sync(
+        functools.partial(function, *args, **kwargs), limiter=background_lane_limiter()
     )
 
 

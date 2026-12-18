@@ -293,6 +293,80 @@ def _is_found_by_feature_test(feature: dict[str, object]) -> bool:
     )
 
 
+# Classes (the letter of the reported type) hot enough that the G band cannot
+# be there.
+CLASSES_WITHOUT_G_BAND = ("O", "B", "A")
+
+# The name of the G band in `NAMED_FEATURES`.
+_G_BAND_NAME = "G band (CH)"
+
+
+def withhold_g_band_from_hot_stars(
+    features: list[dict[str, object]], spectral_type: str
+) -> list[dict[str, object]]:
+    """Leave the G band out of the features of an O, B or A star.
+
+    Why the G band is not reported for hot stars
+    --------------------------------------------
+    The G band is an absorption band of the CH molecule (carbon bonded to
+    hydrogen) near 4300 Angstroms. A molecule is held together by a bond, and
+    CH's bond holds only about 3.5 eV of energy. In a hot atmosphere, fast
+    collisions and strong starlight break molecules apart, so CH survives only
+    in cooler stars. The band is strong in G and K stars (which is where its
+    name comes from) and starts to show in the cooler F stars. Above about
+    7,500 K (types O, B and A) there is no CH to absorb, and hydrogen lines
+    dominate the spectrum (they are strongest in A stars).
+
+    A dip near 4300 Angstroms in such a star is therefore not the G band. It
+    is the wing of H-gamma (4340 Angstroms, only 40 Angstroms away, closer than
+    this instrument can separate) or a dip left by the continuum fit. So the
+    row is left out, as a row for a line the spectrum never reaches is: a
+    feature that was not tested for this star has no verdict. It is not
+    `not_detected`, which would claim the band was looked for and found
+    absent. H-gamma keeps its own row and its own verdict. If H-gamma had
+    named the G band as sharing its dip, that label is cleared, because the
+    G band row no longer exists.
+
+    Source: OpenStax, Astronomy 2e, section 17.3 "The Spectra of Stars (and
+    Brown Dwarfs)": molecules appear only in the spectra of the cooler
+    classes, and the hydrogen lines peak in A stars. The book does not name
+    the G band itself; the CH origin and the dissociation limit come from
+    stellar-atmosphere physics.
+
+    Evidence that prompted the rule (survey of 773 stored spectra on the
+    copy, 2026-12-17): detected or possible G band rows appeared in B and A
+    stars, among them HD 5797 (B8V), HD 5777 (A5III), HD 5513 (B9V), BD+60 114
+    and gam Cas (HD 5394, B0.5IVe, with a 2% dip that is an artifact).
+
+    The type used is the star's own, from the shape of its spectrum. The
+    classifier compares the shape against reference stars and reads no lines,
+    so using the type to judge a line does not feed back into the type. A
+    spectrum with no type ("Unknown") keeps its G band row, and so do F, G, K
+    and M stars.
+
+    Parameters
+    ----------
+    features : `list` [`dict`]
+        The results of `detect_named_features`.
+    spectral_type : `str`
+        The reported type of the star, such as ``"A0"``, ``"Be"`` or
+        ``"Unknown"``.
+
+    Returns
+    -------
+    features : `list` [`dict`]
+        `features` unchanged for a star that is not O, B or A; otherwise a
+        copy without the G band row.
+    """
+    if spectral_type[:1] not in CLASSES_WITHOUT_G_BAND:
+        return features
+    kept = [dict(entry) for entry in features if entry.get("feature") != _G_BAND_NAME]
+    for entry in kept:
+        if entry.get("blended_with") == _G_BAND_NAME:
+            entry["blended_with"] = None
+    return kept
+
+
 def _balmer_emission_found_by_feature_test(features: list[dict[str, object]]) -> set[str]:
     """List the Balmer lines whose emission bump the feature test found.
 
@@ -443,6 +517,7 @@ def analyze_spectrum(
     lower_band_level: np.ndarray | None = None,
     upper_band_level: np.ndarray | None = None,
     applied_zero_point_offset_angstrom: float | None = None,
+    has_wide_trail: bool = False,
 ) -> SpectrumAnalysis:
     """Classify a spectrum and test it for the named absorption features.
 
@@ -536,6 +611,12 @@ def analyze_spectrum(
         position alone, so the offset is added back for that step only: the
         zero-point fit slides the lines to rest, which would erase the
         redshift. `None` (the default) means no offset was removed.
+    has_wide_trail : `bool`, optional
+        `True` when the pipeline measured the target as extended (a wide
+        trail, see `pre_processing.extended_trail`). One strongly detected
+        line that is not hydrogen and not airglow then makes it glowing gas
+        (see `is_emission_line_source`). A point source keeps the two-line
+        rule.
 
     Returns
     -------
@@ -543,7 +624,10 @@ def analyze_spectrum(
         The classification, the feature results and the emission lines.
         A star whose signal-to-noise is below
         `MINIMUM_SPECTRUM_SIGNAL_TO_NOISE` gets an "Unknown" classification
-        that says so, and no features or emission lines. A star between that
+        that says so, and no features or emission lines, unless its emission
+        lines make it an emission-line source (see below): the emission test
+        runs before this cut, because a spectrum of only emission lines has a
+        median near zero and always reads below it. A star between that
         and `MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE` gets an "Unknown"
         classification and no absorption features or response-corrected
         spectrum, but its emission lines are still tested and reported. The
@@ -577,24 +661,42 @@ def analyze_spectrum(
     signal_to_noise = estimate_spectrum_signal_to_noise(
         wavelength_angstrom, intensity, resolution_element_angstrom
     )
-    if signal_to_noise is not None and signal_to_noise < resolve(MINIMUM_SPECTRUM_SIGNAL_TO_NOISE).value:
-        return SpectrumAnalysis(
-            unclassified_result(
-                "no measurable spectrum: the star is too faint here, its signal-to-noise is "
-                f"{signal_to_noise:.1f} per resolution element and at least "
-                f"{resolve(MINIMUM_SPECTRUM_SIGNAL_TO_NOISE).value:g} is needed"
-            ),
-            [],
-            False,
-            resolution_element_angstrom,
-            is_resolution_measured,
-            signal_to_noise,
-        )
+    # The estimate takes the spectrum's median as the signal, and that is
+    # about zero for a spectrum that is only emission lines, so glowing gas
+    # always fails this cut. The cut is therefore applied after the emission
+    # test below, which can still rescue the spectrum (2026-12-17, copy of the
+    # real library: M 27 had S/N 0.92 and M 57 0.6, so neither was ever
+    # tested for emission lines).
+    fails_signal_to_noise_cut = (
+        signal_to_noise is not None and signal_to_noise < resolve(MINIMUM_SPECTRUM_SIGNAL_TO_NOISE).value
+    )
 
-    # Emission lines are tested for every spectrum that passed the cut above,
-    # including a faint one. The emission-line detector was measured on its
-    # own, and it keeps working below the
-    # absorption-feature limit, so it gets a lower floor than the feature test.
+    # The line tests must read the same samples the plot shows. The stored
+    # (plotted) spectrum is the response-corrected one, and it is NaN outside
+    # the range where the instrument response is valid (about 4200-8000 A).
+    # The brightness passed in here is only corrected for the sensor's
+    # quantum efficiency, and it is finite from 3800 A. Its rising blue edge
+    # looked like a deep dip, so Ca H&K and H-delta were "detected" below
+    # 4207 A where nothing is plotted (2026-12-17, real library: 43 spectra,
+    # Ca H&K 13 detected and 13 possible, H-delta 8 and 11; HD 5747 showed
+    # Ca H&K at 3902.6 A with depth 0.478). So wherever the corrected
+    # spectrum is NaN, the brightness and its errors become NaN too. Both
+    # detectors already drop non-finite samples, so a window that loses too
+    # many falls to "not covered". With no corrected spectrum nothing changes.
+    if response_corrected_intensity is not None:
+        outside_response_range = ~np.isfinite(np.asarray(response_corrected_intensity, dtype=float))
+        if outside_response_range.shape == intensity.shape and outside_response_range.any():
+            intensity = np.where(outside_response_range, np.nan, intensity)
+            if intensity_errors is not None:
+                intensity_errors = np.where(
+                    outside_response_range, np.nan, np.asarray(intensity_errors, dtype=float)
+                )
+
+    # Emission lines are tested for every spectrum, including a faint one and
+    # one below the signal-to-noise cut (see `fails_signal_to_noise_cut`). The
+    # emission-line detector was measured on its own, and it keeps working
+    # below the absorption-feature limit, so it gets a lower floor than the
+    # feature test.
     half_width_angstrom = (
         line_half_width_angstrom(wavelength_angstrom, extraction_box_width_px)
         if extraction_box_width_px is not None
@@ -619,7 +721,7 @@ def analyze_spectrum(
             resolution_element_angstrom=resolution_element_angstrom,
             star_intensity=intensity,
         )
-    is_emission_source = is_emission_line_source(emission_lines)
+    is_emission_source = is_emission_line_source(emission_lines, has_wide_trail)
     # A star bright enough to classify whose detected lines are all hydrogen
     # is a star with its own hydrogen emission, such as a Be star (gamma Cas
     # shows H-alpha and H-beta), not glowing gas: a nebula also shines in
@@ -634,6 +736,21 @@ def analyze_spectrum(
         )
     ):
         is_emission_source = False
+
+    # Not glowing gas and below the cut: there is no measurable spectrum.
+    if fails_signal_to_noise_cut and not is_emission_source:
+        return SpectrumAnalysis(
+            unclassified_result(
+                "no measurable spectrum: the star is too faint here, its signal-to-noise is "
+                f"{signal_to_noise:.1f} per resolution element and at least "
+                f"{resolve(MINIMUM_SPECTRUM_SIGNAL_TO_NOISE).value:g} is needed"
+            ),
+            [],
+            False,
+            resolution_element_angstrom,
+            is_resolution_measured,
+            signal_to_noise,
+        )
 
     # On a spectrum that is not glowing gas, only hydrogen emission that the
     # feature test also finds can be the star's own (see
@@ -794,6 +911,9 @@ def analyze_spectrum(
         has_emission_feature and classification["spectral_type"] != "Unknown"
     )
     classification["spectral_type"] = reported_spectral_type(classification, has_emission_feature)
+    # The type is known only now, so the G band rule runs after it (see
+    # `withhold_g_band_from_hot_stars`).
+    features = withhold_g_band_from_hot_stars(features, str(classification["spectral_type"]))
     return SpectrumAnalysis(
         classification,
         features,

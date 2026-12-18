@@ -120,7 +120,7 @@ describe('deep-zoom draw', () => {
     render(
       React.createElement(CelestialSkyMap as any, {
         center, sources: randomStars(3000), targets: [], location: { latitude: 45, longitude: -110 },
-        showStars: true, showFOV: false, showEnvironment: false, showGrid: false, showCatalog: true,
+        showStars: true, showFOV: false, showEnvironment: false, showGrid: false, showMyStars: true,
         showConstellations: false, constellationLines: [], showTelescope: false, fov: 0.2,
         onFOVChange: vi.fn(), onSelectSource: vi.fn(), onRightClickSource: vi.fn(), selectedTargetId: 'x',
         slewRequestId: 0, onCenterChange: vi.fn(),

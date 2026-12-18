@@ -6,6 +6,8 @@
  * rise/set times, and meridian flip status for selected stars and targets.
  * Also renders a button that hands a star off to the Astronomy Manager for
  * its spectroscopy/photometry plots, rather than rendering them inline here.
+ * When the object is also the chosen session's alignment target, the alignment content
+ * shows below the rows as a "Session alignment" section of the same card.
  */
 
 import React from 'react';
@@ -13,11 +15,14 @@ import { PlanetariumSource, ObserverLocation } from '../../common/types/planetar
 import { safeParse, formatRA, formatDec, formatNumber } from '../utils/coordinateUtils';
 import { formatCatalogMagnitude } from '../layers/StarOverlay';
 import { navigateToElement } from '../../common/utils/displayCoordinator';
+import { useDisplayEnabled } from '../../common/hooks/useDisplayEnabled';
 import { useTargetPackage } from '../hooks/useTargetPackage';
 import { Skeleton } from '../../common/components/Skeleton';
 import { calculateLST } from '../utils/siderealTime';
 import { getAltAz } from '../utils/projectionMath';
 import { Button } from '../../common/components/Button';
+import { AlignmentAttempt, AlignmentTargetSession } from '../../common/types/backendTypes';
+import { AlignmentSection } from './AlignmentPointCard';
 
 /**
  * Props for PlanetariumInfoCard.
@@ -44,6 +49,11 @@ interface Props {
   atTime?: Date;
   /** True while the backend's visibility answer (rise and set times) is still on its way. */
   visibilityPending?: boolean;
+  /**
+   * The chosen session's alignment point for this same target. When given, its content shows
+   * as a "Session alignment" section below the object's rows, in this one card.
+   */
+  alignment?: { session: AlignmentTargetSession; attempt?: AlignmentAttempt } | null;
 }
 
 /**
@@ -123,6 +133,7 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
   framingButtonRef,
   atTime,
   visibilityPending = false,
+  alignment = null,
 }) => {
   // The backend's answer when it has come; until then, the position worked out here.
   const local = observerLocation ? localSkyPosition(source, observerLocation, atTime ?? new Date()) : null;
@@ -130,6 +141,8 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
   const azimuth = source.azimuth ?? local?.azimuth;
   const hourAngle = source.hourAngle ?? local?.hourAngle;
   const { isWorking, refusal, addToPackage, dismissRefusal } = useTargetPackage(source.name, isLibraryTarget);
+  const observationEnabled = useDisplayEnabled('Observation Manager');
+  const astronomyEnabled = useDisplayEnabled('Astronomy Manager');
   const spectralClass = (source.spectralType || 'A').charAt(0).toUpperCase();
   const starGlowColor = spectralColors[spectralClass] || '#ffffff';
 
@@ -191,7 +204,7 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
                 </tr>
                 <tr>
                   <td>Spectral Type</td>
-                  <td>{source.spectralType || 'N/A'}</td>
+                  <td>{source.measuredSpectralType || source.spectralType || 'N/A'}</td>
                 </tr>
               </>
             )}
@@ -224,15 +237,17 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
 
         {/* Every action sits in one column with one gap, all the same size. */}
         <div className="planetarium-info-card__actions" data-testid="planetarium-info-card-actions">
-          <Button
-            fullWidth
-            onClick={() => void addToPackage()}
-            disabled={isWorking}
-            aria-disabled={isWorking}
-          >
-            Add to observation package
-          </Button>
-          {onToggleFraming && (
+          {observationEnabled && (
+            <Button
+              fullWidth
+              onClick={() => void addToPackage()}
+              disabled={isWorking}
+              aria-disabled={isWorking}
+            >
+              Add to observation package
+            </Button>
+          )}
+          {observationEnabled && onToggleFraming && (
             <Button
               variant="secondary"
               fullWidth
@@ -244,7 +259,7 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
               Framing
             </Button>
           )}
-          {!isTarget && (source.hasSpectra || source.hasPhotometry) && (
+          {astronomyEnabled && !isTarget && (source.hasSpectra || source.hasPhotometry) && (
             <Button
               variant="secondary"
               fullWidth
@@ -261,6 +276,19 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
           </div>
         )}
       </div>
+
+      {alignment && (
+        <AlignmentSection
+          session={alignment.session}
+          attempt={alignment.attempt}
+          ra={source.ra}
+          dec={source.dec}
+          altitude={altitude}
+          azimuth={azimuth}
+          showPosition={false}
+          heading
+        />
+      )}
     </div>
   );
 };

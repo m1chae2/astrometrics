@@ -95,26 +95,6 @@ describe('Image Viewer Astrometry switch', () => {
     }));
   });
 
-  it('hides the labels while a single opened frame is shown, and brings them back', async () => {
-    const view = renderManager();
-    fireEvent.click(screen.getByRole('button', { name: 'Astrometry' }));
-    await waitFor(() => expect(viewerProps.showOverlay).toBe(true));
-    const client = new QueryClient();
-    view.rerender(
-      <QueryClientProvider client={client}>
-        <TargetViewerManager selectedTarget="M 81" stackPath="/stack/M81.fits" singleFrameShown />
-      </QueryClientProvider>
-    );
-    expect(viewerProps.showOverlay).toBe(false);
-    expect(viewerProps.overlayStars).toBeUndefined();
-    view.rerender(
-      <QueryClientProvider client={client}>
-        <TargetViewerManager selectedTarget="M 81" stackPath="/stack/M81.fits" />
-      </QueryClientProvider>
-    );
-    await waitFor(() => expect(viewerProps.showOverlay).toBe(true));
-  });
-
   it('shows a stack with no plate solution as a status chip and draws nothing', async () => {
     callBackendMock.mockResolvedValue({
       ...NAMED,

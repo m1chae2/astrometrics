@@ -9,8 +9,6 @@ astrometricslib/_internal/drivers/astroquery_gaia_reddening_driver.py,GAIA_BATCH
 astrometricslib/_internal/drivers/astroquery_gaia_reddening_driver.py,GAIA_QUERY_TIMEOUT_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
 astrometricslib/_internal/drivers/calibration_library.py,_DARK_TEMPERATURE_CACHE_SIZE,"Memory cap of the dark-temperature cache; speed only, the temperature read is the same"
 astrometricslib/_internal/drivers/camera_profile_store.py,MAXIMUM_CONFIG_BACKUPS,"Plumbing: backups, geometry margin, progress, timeouts"
-astrometricslib/_internal/drivers/catalog_access.py,AbstractCatalogAccess.query_star_summary_page.offset,Pagination start; 0 means from the first row
-astrometricslib/_internal/drivers/catalog_access.py,CatalogAccess.query_star_summary_page.offset,Pagination start; 0 means from the first row
 astrometricslib/_internal/drivers/catalog_access.py,_BOX_MARGIN_DEGREES,"Plumbing: backups, geometry margin, progress, timeouts"
 astrometricslib/_internal/drivers/catalog_access.py,_FULL_CIRCLE_DEGREES,"Plumbing: backups, geometry margin, progress, timeouts"
 astrometricslib/_internal/drivers/catalog_answer_store.py,_SCHEMA_VERSION,Version number of the cache file layout; plumbing
@@ -355,7 +353,6 @@ astrometricslib/pipelines/shared/star_analysis.py,MAXIMUM_ROWS_PER_LIST,List len
 astrometricslib/pipelines/shared/star_finding.py,_PEAK_SEARCH_HALF_BOX_PX,"Search box for the finder's own peak pixel around a centroid; structure of the method (2 px finds every peak, checked on M 27 2026-12-16)"
 astrometricslib/pipelines/shared/star_analysis.py,TOP_CANDIDATES,List length for display
 astrometricslib/pipelines/shared/star_analysis.py,_round.digits,Rounding digits for display
-astrometricslib/pipelines/shared/star_catalog_queries.py,query_stars.offset,Pagination start; 0 means from the first row
 astrometricslib/pipelines/shared/target_overview.py,query_targets.offset,Pagination start; 0 means from the first row
 astrometricslib/pipelines/shared/target_records.py,_MOST_DOCUMENTS_CHANGED_FRACTION,"Share of changed targets above which the list is read in full; speed only, the result is identical"
 astrometricslib/pipelines/shared/target_sessions.py,SESSION_NIGHT_BOUNDARY_HOUR,Noon night boundary convention; duplicates item 193
@@ -895,3 +892,8 @@ astrometricslib/_internal/drivers/local_catalogs/sky_index.py,ARCSECONDS_PER_DEG
 astrometricslib/_internal/drivers/local_catalogs/vsx_variables.py,_CHUNK_ROWS,Rows read per step while building the cache; plumbing
 astrometricslib/_internal/drivers/local_catalogs/vsx_variables.py,VsxCatalog._star.number.digits,Decimal places kept when reading a stored 32-bit magnitude; display rounding
 astrometricslib/_internal/drivers/local_catalogs/vsx_variables.py,_KEPT_FLAGS,VSX variability flags the catalog defines as variable or suspected; catalog meaning not tuning
+astrometricslib/_internal/drivers/catalog_access.py,CatalogAccess.query_star_rows.offset,Paging start of a query; zero means the first row; not tuning
+astrometricslib/_internal/drivers/catalog_access.py,AbstractCatalogAccess.query_star_rows.offset,Paging start of a query; zero means the first row; not tuning
+astrometricslib/pipelines/shared/star_catalog_queries.py,query_star_summaries.offset,Paging start of a query; zero means the first row; not tuning
+astrometricslib/pipelines/photometry/post_processing/missing_star_reasons.py,SATURATION_NOTE_MINIMUM_PIXELS,Smallest count of saturated pixels worth mentioning in a note; wording only
+astrometricslib/pipelines/photometry/post_processing/record_quality.py,_MAXIMUM_NAMED_MISSING_STARS,Number of missing stars listed by name in a report; display limit

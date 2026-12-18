@@ -69,6 +69,7 @@ from astrometricslib.pipelines.shared.stack_entries import (
     newest_stack_path,
     stack_entry_for_path,
 )
+from astrometricslib.pipelines.shared.star_recording import name_position_only_stars_locally
 from astrometricslib.pipelines.shared.target_center_hint import (
     SpectralStackSolution,
     resolve_solved_stack_center_hint,
@@ -483,7 +484,11 @@ def _add_target_placement(
 
 
 def _star_records_of(
-    placements: list[SpectralPlacement], target: Target, catalog_access: Any, job_id: str
+    placements: list[SpectralPlacement],
+    target: Target,
+    catalog_access: Any,
+    job_id: str,
+    local_catalog_folder: str | None = None,
 ) -> dict[str, StellarObject]:
     """Read the library's records of the named dots.
 
@@ -491,7 +496,9 @@ def _star_records_of(
     flux), which the neighbor check prefers to the zero-order flux. The
     target's dot, when no library star stands for it, gets a new record named
     by the target; its catalog values carry the target's SIMBAD object types
-    (a label only: nothing in the analysis reads it).
+    (a label only: nothing in the analysis reads it). A record that has only
+    a position id gets its name, catalog type and magnitude from the local
+    catalogs first (no network call), keeping its id.
 
     Parameters
     ----------
@@ -504,6 +511,9 @@ def _star_records_of(
         Provides `get_by_ids`.
     job_id : `str`
         The job, named on a new record's catalog values.
+    local_catalog_folder : `str`, optional
+        The folder of the local catalogs (tests); the app's folder when
+        omitted.
 
     Returns
     -------
@@ -517,6 +527,12 @@ def _star_records_of(
             catalog_access.get_by_ids("stellar_catalog", [p.star_id for p in named]) if named else []
         )
     }
+    # A star the library knows only by position (``FIELD_J...``) is named
+    # from the local catalogs now, with no network call, so its catalog type
+    # and colour are known before the analysis reads them. The id is kept: the
+    # dot, the stored detections and the saved row still use it, and the save
+    # step names the star afterward.
+    name_position_only_stars_locally(list(records.values()), folder=local_catalog_folder, keep_ids=True)
     for placement in named:
         record = records.get(placement.star_id)
         if record is None and placement.position_source == TARGET_SOURCE:

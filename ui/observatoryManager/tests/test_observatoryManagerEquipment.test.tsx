@@ -1,10 +1,8 @@
 /**
  * @fileoverview Tests of the camera profile and calibration library panels:
- * the noise measurement asks before saving, and the "Show in calibration
- * library" listener.
+ * the noise measurement asks before saving.
  */
 
-import { postHandoff } from '../../common/utils/displayHandoffStore';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -40,12 +38,6 @@ const libraryReply = {
     flats: [],
     camera_totals: [{ camera: 'ZWO ASI533MM Pro', dark_count: 25, bias_count: 30, flat_count: 0 }],
 };
-
-/** Answers `calibration:query`: the counts reply, or the matched keys when asked to match. */
-function answerCalibration(matchedRowKeys: string[], counts: Record<string, unknown> = libraryReply) {
-    return async (_method: string, params: { detail?: string }) =>
-        params?.detail === 'match' ? { detail: 'match', matched_row_keys: matchedRowKeys, camera_totals: [] } : counts;
-}
 
 /**
  * Renders a component inside a fresh query client.
@@ -283,20 +275,6 @@ describe('CalibrationLibraryPanel', () => {
         expect(keyWarnings).toHaveLength(0);
     });
 
-    /** A bias request opens the Biases table and highlights the matching row. */
-    it('shows the Biases table and highlights its row for a bias request', async () => {
-        callBackendMock.mockImplementation(answerCalibration(['bias-a']));
-        renderWithQuery(<CalibrationLibraryPanel />);
-        await screen.findByRole('tab', { name: /^Darks/ });
-        act(() => {
-            postHandoff('Observatory Manager', 'showCalibrationRow', { calibrationKey: 'bias', captureSetting: { camera: 'ZWO ASI533MM Pro' }, rule: 'r' });
-        });
-        await waitFor(() => expect(document.querySelectorAll('[data-highlighted="true"]').length).toBe(1));
-        expect(screen.getByRole('tab', { name: /^Biases/ }).getAttribute('aria-selected')).toBe('true');
-        expect(within(screen.getByRole('table', { name: 'Biases' })).getByText('30')).toBeTruthy();
-        expect(document.querySelector('[data-highlighted="true"]')?.textContent).toContain('30');
-    });
-
     /** The 10 second background read does not sweep the updating bar across the panel. */
     it('shows no updating bar during the quiet background poll', async () => {
         vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -340,31 +318,5 @@ describe('CalibrationLibraryPanel', () => {
         callBackendMock.mockRejectedValue(new Error('down'));
         renderWithQuery(<CalibrationLibraryPanel />);
         expect(await screen.findByText('Could not load the calibration library')).toBeTruthy();
-    });
-
-    /** A matching request highlights exactly the matching rows. */
-    it('highlights the rows a request matches', async () => {
-        callBackendMock.mockImplementation(answerCalibration(['dark-a']));
-        renderWithQuery(<CalibrationLibraryPanel />);
-        await screen.findByRole('tab', { name: /^Darks/ });
-        act(() => {
-            postHandoff('Observatory Manager', 'showCalibrationRow', { calibrationKey: 'dark', captureSetting: { camera: 'ZWO ASI533MM Pro', gain: 100, offset: 10, binning: 1 }, rule: 'r' });
-        });
-        await waitFor(() => expect(document.querySelectorAll('[data-highlighted="true"]').length).toBe(1));
-        expect(document.querySelector('[data-highlighted="true"]')?.textContent).toContain('20');
-        expect(callBackendMock).toHaveBeenCalledWith('calibration:query', {
-            detail: 'match', camera_id: 'ZWO ASI533MM Pro', kind: 'dark', gain: 100, offset: 10, binning: 1,
-        });
-    });
-
-    /** A request nothing matches says so. */
-    it('says "No calibration row matches" when nothing matches', async () => {
-        callBackendMock.mockImplementation(answerCalibration([]));
-        renderWithQuery(<CalibrationLibraryPanel />);
-        await screen.findByRole('tab', { name: /^Darks/ });
-        act(() => {
-            postHandoff('Observatory Manager', 'showCalibrationRow', { calibrationKey: 'flat', captureSetting: { camera: 'ZWO ASI533MM Pro', gain: 100 }, rule: 'r' });
-        });
-        expect(await screen.findByText('No calibration row matches')).toBeTruthy();
     });
 });

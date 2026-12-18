@@ -12,13 +12,15 @@ import pytest
 
 from astrometricslib.pipelines.spectroscopy.pre_processing.extended_trail import (
     EXTENDED_APERTURE_SIGMAS,
+    EXTENDED_EDGE_MARGIN,
     find_extended_placements,
     measure_trail_width_px,
+    measure_wide_trail_width_px,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_placement import SpectralPlacement
 from astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement import DispersionGeometry
 
-SHAPE = (600, 900)
+SHAPE = (900, 900)
 
 
 def _geometry() -> DispersionGeometry:
@@ -41,13 +43,14 @@ def _geometry() -> DispersionGeometry:
     )
 
 
-def _plane(trails: list[tuple[float, float, float]]) -> np.ndarray:
+def _plane(trails: list[tuple[float, ...]]) -> np.ndarray:
     """Draw horizontal Gaussian trails on a quiet background.
 
     Parameters
     ----------
     trails : `list` [`tuple`]
-        ``(x of the zero order, y of the trail, sigma in pixels)`` of each.
+        ``(x of the zero order, y of the trail, sigma in pixels)`` of each,
+        with the peak height (default 50) as an optional fourth value.
 
     Returns
     -------
@@ -56,8 +59,8 @@ def _plane(trails: list[tuple[float, float, float]]) -> np.ndarray:
     """
     rows = np.arange(SHAPE[0])[:, None]
     plane = np.full(SHAPE, 100.0) + np.random.default_rng(1).normal(0.0, 0.5, SHAPE)
-    for x_zero, y_trail, sigma in trails:
-        profile = 50.0 * np.exp(-0.5 * ((rows - y_trail) / sigma) ** 2)
+    for x_zero, y_trail, sigma, *height in trails:
+        profile = (height[0] if height else 50.0) * np.exp(-0.5 * ((rows - y_trail) / sigma) ** 2)
         plane[:, int(x_zero) + 40 : int(x_zero) + 340] += profile
     return plane
 
@@ -79,14 +82,14 @@ def test_a_trail_with_most_of_its_length_off_the_image_has_no_width() -> None:
 
 
 def test_only_the_much_wider_trail_is_marked_extended() -> None:
-    """The wide trail gets a box of `EXTENDED_APERTURE_SIGMAS` widths."""
+    """A wide trail that is not the target gets a box of 3 trail widths."""
     stars = [(60.0, 80.0 + 90.0 * index, 2.5) for index in range(5)]
     plane = _plane([*stars, (60.0, 560.0, 9.0)])
     placements = [
         SpectralPlacement(star_id=f"S{index}", x=x, y=y, position_source="placed")
         for index, (x, y, _) in enumerate(stars)
     ]
-    placements.append(SpectralPlacement(star_id="Nebula", x=60.0, y=560.0, position_source="target"))
+    placements.append(SpectralPlacement(star_id="Nebula", x=60.0, y=560.0, position_source="placed"))
 
     radii = find_extended_placements(plane, placements, _geometry())
 
@@ -103,3 +106,113 @@ def test_nothing_is_marked_without_enough_other_trails_to_know_the_blur() -> Non
     ]
 
     assert find_extended_placements(plane, placements, _geometry()) == {}
+
+
+def _star_placements(stars: list[tuple[float, float, float]]) -> list[SpectralPlacement]:
+    """Make the dots of the narrow trails.
+
+    Parameters
+    ----------
+    stars : `list` [`tuple`]
+        ``(x, y, sigma)`` of each narrow trail.
+
+    Returns
+    -------
+    placements : `list` [`SpectralPlacement`]
+        One dot per star, named ``S0``, ``S1``, and so on.
+    """
+    return [
+        SpectralPlacement(star_id=f"S{index}", x=x, y=y, position_source="placed")
+        for index, (x, y, _) in enumerate(stars)
+    ]
+
+
+STARS = [(60.0, 150.0 + 110.0 * index, 2.5) for index in range(5)]
+
+
+def test_a_wide_nebula_beside_a_bright_neighbor_trail_is_found_and_boxed() -> None:
+    """A wide nebula beside a bright trail is extended.
+
+    The nebula is 25 px in sigma and a bright trail lies 60 px beside it. The
+    narrow window never reaches the nebula's edge. The wide window does,
+    and the bright neighbor does not make the width larger.
+    """
+    plane = _plane([*STARS, (60.0, 740.0, 25.0, 8.0), (60.0, 680.0, 2.5, 400.0)])
+    placements = [
+        *_star_placements(STARS),
+        SpectralPlacement(star_id="Neighbor", x=60.0, y=680.0, position_source="placed"),
+        SpectralPlacement(star_id="Nebula", x=60.0, y=740.0, position_source="target"),
+    ]
+
+    wide = measure_wide_trail_width_px(plane, (60.0, 740.0), _geometry())
+    radii = find_extended_placements(plane, placements, _geometry(), {"Nebula"})
+
+    assert wide is not None
+    assert wide[0] == pytest.approx(25.0, rel=0.15)
+    assert set(radii) == {"Nebula"}
+    assert radii["Nebula"] == pytest.approx(EXTENDED_EDGE_MARGIN.default * 0.5 * 2.3548 * 25.0, rel=0.15)
+
+
+def test_a_small_nebula_is_found() -> None:
+    """A nebula 8 px in sigma (about 40 px across) is extended, with a box."""
+    plane = _plane([*STARS, (60.0, 720.0, 8.0, 12.0)])
+    placements = [
+        *_star_placements(STARS),
+        SpectralPlacement(star_id="Nebula", x=60.0, y=720.0, position_source="target"),
+    ]
+
+    radii = find_extended_placements(plane, placements, _geometry(), {"Nebula"})
+
+    assert set(radii) == {"Nebula"}
+    assert radii["Nebula"] == pytest.approx(EXTENDED_EDGE_MARGIN.default * 0.5 * 2.3548 * 8.0, rel=0.2)
+
+
+def test_a_flat_topped_nebula_is_found() -> None:
+    """A faint nebula, flat across 80 px, is measured near 80 px wide."""
+    plane = _plane(STARS)
+    plane[700:780, 100:400] += 5.0
+    wide = measure_wide_trail_width_px(plane, (60.0, 740.0), _geometry())
+
+    assert wide is not None
+    assert wide[0] * 2.3548 == pytest.approx(80.0, rel=0.2)
+
+
+def test_stars_with_a_bright_pair_are_not_marked_extended() -> None:
+    """Five stars and a bright pair, with no nebula, give no extended dot."""
+    plane = _plane([*STARS, (60.0, 640.0, 2.5, 400.0), (60.0, 700.0, 2.5, 400.0)])
+    placements = [
+        *_star_placements(STARS),
+        SpectralPlacement(star_id="Pair1", x=60.0, y=640.0, position_source="placed"),
+        SpectralPlacement(star_id="Pair2", x=60.0, y=700.0, position_source="placed"),
+    ]
+
+    assert find_extended_placements(plane, placements, _geometry()) == {}
+
+
+def test_a_nebula_with_a_central_star_is_read_by_its_wide_trail() -> None:
+    """A nebula with a star at its middle is extended, as the target.
+
+    The star-sized window sees only the central star's narrow trail, so the
+    width must come from the wide window. A dot that is not the target and
+    has the same profile is left as a star would be, and a dot placed at the
+    target's catalog position counts as the target.
+    """
+    plane = _plane([*STARS, (60.0, 740.0, 25.0, 8.0), (60.0, 740.0, 2.5, 20.0)])
+    placements = [
+        *_star_placements(STARS),
+        SpectralPlacement(star_id="Nebula", x=60.0, y=740.0, position_source="placed"),
+    ]
+
+    assert measure_trail_width_px(plane, (60.0, 740.0), _geometry()) == pytest.approx(2.5, rel=0.2)
+    assert set(find_extended_placements(plane, placements, _geometry(), {"Nebula"})) == {"Nebula"}
+    assert find_extended_placements(plane, placements, _geometry()) == {}
+    placements[-1].position_source = "target"
+    assert set(find_extended_placements(plane, placements, _geometry())) == {"Nebula"}
+
+
+def test_a_target_star_is_not_marked_extended() -> None:
+    """The target dot of a field of stars keeps a star's box."""
+    plane = _plane(STARS)
+    placements = _star_placements(STARS)
+
+    assert find_extended_placements(plane, placements, _geometry(), {"S2"}) == {}

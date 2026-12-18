@@ -146,3 +146,46 @@
     color: var(--text-primary);
     font-size: var(--section-label-size);
 }
+
+/* A plain badge has no box: only its icon and text show, like a Status Header reading. Its label is
+   muted and its value bright and bold. */
+.badge--plain {
+    padding: 0;
+    border-color: transparent;
+    background: none;
+    color: color-mix(in srgb, var(--white) 45%, transparent);
+    font-size: var(--section-label-size);
+    font-weight: 600;
+    line-height: 1;
+}
+
+.badge--plain .badge__value {
+    color: var(--white);
+    font-variant-numeric: tabular-nums;
+}
+
+/* A toggle badge that is on (`pressed`): the tint stays at the hover strength, so the state shows without the pointer. */
+.badge--pressed {
+    background: color-mix(in srgb, var(--badge-color) 45%, transparent);
+    border-color: color-mix(in srgb, var(--badge-color) 85%, var(--white));
+    color: var(--white);
+}
+
+/* A plain toggle badge gets a small hit area, a faint fill on hover and a sky-blue tint while pressed. */
+.badge--plain.badge--clickable {
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-md);
+}
+
+.badge--plain.badge--clickable:hover,
+.badge--plain.badge--clickable:focus-visible {
+    background: color-mix(in srgb, var(--white) 10%, transparent);
+    border-color: transparent;
+    color: var(--white);
+}
+
+.badge--plain.badge--pressed {
+    background: color-mix(in srgb, var(--accent-sky) 22%, transparent);
+    border-color: color-mix(in srgb, var(--accent-sky) 70%, transparent);
+    color: var(--white);
+}

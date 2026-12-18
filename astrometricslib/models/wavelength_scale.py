@@ -197,6 +197,21 @@ class WavelengthZeroPointRecord(BaseModel):
     scale_slope: float | None = Field(default=None, alias="scaleSlope")
     # Its error.
     scale_slope_err: float | None = Field(default=None, alias="scaleSlopeErr")
+    # The next five fields are filled only when `method` is "neighbors": the
+    # spectrum's own offset was refused, so the offset of the other stars in
+    # the same stack was used (`pre_processing.neighbor_zero_point`).
+    # How many other stars of the stack gave the offset.
+    neighbor_star_count: int | None = Field(default=None, alias="neighborStarCount")
+    # How the neighbors' offsets were combined: "median" or "linear in y".
+    neighbor_model: str | None = Field(default=None, alias="neighborModel")
+    # The scatter of the neighbors' offsets about that value, in Angstroms.
+    neighbor_scatter_angstrom: float | None = Field(default=None, alias="neighborScatterAngstrom")
+    # The error of the stack-wide value at this star, in Angstroms (the
+    # scatter turned into an error of the median or the fitted line).
+    neighbor_stack_err_angstrom: float | None = Field(default=None, alias="neighborStackErrAngstrom")
+    # This star's own zero-order position error, in Angstroms. It is added in
+    # quadrature to the stack-wide error to give `uncertainty_angstrom`.
+    zero_order_position_err_angstrom: float | None = Field(default=None, alias="zeroOrderPositionErrAngstrom")
 
 
 class WavelengthScaleSummary(BaseModel):

@@ -6,6 +6,7 @@
 import { PlanetariumOverlay, ProjectionContext } from './overlayTypes';
 import { projectObject } from './overlayShared';
 import { starColorRgb } from '../utils/starColor';
+import { dropCatalogStarsOnLibraryStars } from '../utils/starDedupe';
 
 /**
  * Radius of the selection reticle circle drawn around a selected star, in pixels.
@@ -15,13 +16,10 @@ import { starColorRgb } from '../utils/starColor';
 export const STAR_RETICLE_RADIUS_PX = 10;
 
 /**
- * Rendered radius, in pixels, of every visible star marker. Deliberately a
- * single fixed size, not derived from magnitude or zoom: a real star has no
- * meaningful angular size, so there is no motivating case for a marker to
- * render larger than any other. Magnitude instead controls whether a star
- * is drawn at all -- see computeLimitingMagnitude -- which is the
- * telescope-vs-naked-eye distinction this whole feature is modeling:
- * brighter stars aren't bigger, they're just visible sooner as you zoom in.
+ * Rendered radius, in pixels, of the faintest star marker in the view (see
+ * computeMagnitudeScale). Brighter stars are drawn bigger, up to
+ * STAR_BRIGHTEST_MARKER_RADIUS_PX, so the size shows how bright a star is
+ * compared with the others on screen.
  *
  * Floored at 2.0 (gl_PointSize 4px in StarFieldRenderer's shader, the
  * primary rendering path): confirmed visually that a smaller point sprite
@@ -32,6 +30,20 @@ export const STAR_RETICLE_RADIUS_PX = 10;
  * context.arc() antialiasing, which doesn't have this failure mode.
  */
 export const STAR_MARKER_RADIUS_PX = 2.0;
+
+/**
+ * Radius, in pixels, of the brightest star in the view. Twice the faintest radius is easy to
+ * tell apart on screen without a bright star hiding its neighbors. Chosen by eye, not measured.
+ */
+export const STAR_BRIGHTEST_MARKER_RADIUS_PX = 4.0;
+
+/**
+ * Smallest magnitude range, between the brightest star in the view and the view's limiting
+ * magnitude, that the brightness and size are spread over. A narrow view of only faint stars
+ * has a range of nearly zero, and dividing by it would turn a tiny difference into the full
+ * range. One magnitude is a 2.5 times difference in light, the smallest step worth showing.
+ */
+export const MIN_MAGNITUDE_SPREAD = 1.0;
 
 /**
  * Radius, in pixels, of a star drawn in its class color in the "By spectral class" mode.
@@ -63,10 +75,9 @@ export const STAR_MAX_BRIGHTNESS = 1.0;
 export const STAR_BRIGHTNESS_DECAY_PER_MAG = 0.15;
 
 /**
- * Computes a star's rendered opacity from its magnitude alone, using the
- * same curve StarOverlay and StarFieldRenderer both need to agree on.
- * Brightness (not size, see STAR_MARKER_RADIUS_PX above) is how relative
- * magnitude is shown among the stars currently visible.
+ * Computes a star's rendered opacity from its magnitude alone, on a fixed
+ * curve. Only used when no view scale is known; with one, brightness is
+ * spread over the stars in view instead (see magnitudeFraction).
  *
  * @param {number} magnitude - The star's apparent magnitude.
  * @returns {number} Opacity in [STAR_MIN_BRIGHTNESS, STAR_MAX_BRIGHTNESS].
@@ -76,6 +87,51 @@ export function computeStarBrightness(magnitude: number): number {
     STAR_MIN_BRIGHTNESS,
     Math.min(STAR_MAX_BRIGHTNESS, STAR_MAX_BRIGHTNESS * Math.pow(10, -STAR_BRIGHTNESS_DECAY_PER_MAG * magnitude)),
   );
+}
+
+/**
+ * The magnitudes the brightness and size of the stars in one view are spread over: a star at
+ * `brightest` is drawn at full strength, a star at `faintest` at the floor.
+ */
+export interface MagnitudeScale {
+  /** Magnitude of the brightest star in view. */
+  brightest: number;
+  /** Magnitude of the faintest star that can show at this view (its limiting magnitude). */
+  faintest: number;
+}
+
+/**
+ * Builds the magnitude scale of one view from the stars about to be drawn.
+ *
+ * The brightest end is the brightest star with a real catalog magnitude among them, the faint
+ * end is the view's limiting magnitude, and the two are at least MIN_MAGNITUDE_SPREAD apart.
+ * The same stars and limit feed the WebGL renderer and the 2D fallback, so both draw alike.
+ *
+ * @param {DrawableStar[]} stars - The stars that will be drawn.
+ * @param {number} limitingMagnitude - The view's limiting magnitude (see computeLimitingMagnitude).
+ * @returns {MagnitudeScale} The scale to pass to computeSourceBrightness and starMarkerRadius.
+ */
+export function computeMagnitudeScale(stars: DrawableStar[], limitingMagnitude: number): MagnitudeScale {
+  let brightest = limitingMagnitude;
+  for (const { source } of stars) {
+    const magnitude = catalogMagnitudeOf(source);
+    if (magnitude !== null && magnitude < brightest) brightest = magnitude;
+  }
+  return { brightest: Math.min(brightest, limitingMagnitude - MIN_MAGNITUDE_SPREAD), faintest: limitingMagnitude };
+}
+
+/**
+ * Where a magnitude falls on a view's scale: 1 for the brightest star in view, 0 for the
+ * limiting magnitude. Linear in magnitude, so the step between two stars looks the same
+ * wherever they are on the scale.
+ *
+ * @param {number} magnitude - The star's magnitude.
+ * @param {MagnitudeScale} scale - The view's scale.
+ * @returns {number} A number in [0, 1].
+ */
+export function magnitudeFraction(magnitude: number, scale: MagnitudeScale): number {
+  const fraction = (scale.faintest - magnitude) / (scale.faintest - scale.brightest);
+  return Math.max(0, Math.min(1, fraction));
 }
 
 /**
@@ -123,11 +179,28 @@ export interface DrawableStar {
 }
 
 /**
+ * Draws each star once: drops a catalog star that lies on a library star which is itself in
+ * the list. Run on the stars that passed the drawing rule, so a catalog star stays when its
+ * library twin is hidden (Measured Stars off, too faint, or off screen).
+ *
+ * @param {DrawableStar[]} stars The stars that passed the drawing rule and are on screen.
+ * @returns {DrawableStar[]} The stars without the shadowed catalog stars.
+ */
+export function dropShadowedCatalogStars(stars: DrawableStar[]): DrawableStar[] {
+  const sources = stars.map((star) => star.source);
+  const kept = dropCatalogStarsOnLibraryStars(sources);
+  if (kept === sources) return stars;
+  const keptSet = new Set(kept);
+  return stars.filter((star) => keptSet.has(star.source));
+}
+
+/**
  * Keeps at most MAX_STARS_PER_MEGAPIXEL stars per million screen pixels, brightest first.
  *
  * One rule for every star layer (the bright and deep catalogs and the user's own stars),
  * applied after the magnitude limit, so the number of dots grows with zoom but never crowds
- * the view. The selected star and stars marked `alwaysShow` are always kept.
+ * the view. The user's own stars are kept before catalog stars, so a dense deep catalog never
+ * pushes them off the sky. The selected star and stars marked `alwaysShow` are always kept.
  *
  * @param {DrawableStar[]} stars The stars that passed the drawing rule and are on screen.
  * @param {number} width The canvas width in pixels.
@@ -140,15 +213,22 @@ export function limitStarDensity(stars: DrawableStar[], width: number, height: n
   if (stars.length <= cap) return stars;
   const isKept = (star: DrawableStar) => !!star.source.alwaysShow || (!!selectedId && star.source.id === selectedId);
   const kept = stars.filter(isKept);
-  const ranked = stars.filter((star) => !isKept(star));
+  const rest = stars.filter((star) => !isKept(star));
   // Brightest first. A catalog-layer star with no magnitude ranks as CATALOG_STAR_DEFAULT_MAGNITUDE,
   // the same value the drawing rule uses; one of the user's own stars with none counts as faint.
   const rankOf = (star: DrawableStar) => catalogMagnitudeOf(star.source)
     ?? (star.source.catalogSource
       ? (typeof star.source.magnitude === 'number' ? star.source.magnitude : CATALOG_STAR_DEFAULT_MAGNITUDE)
       : UNCATALOGED_STAR_RANK);
-  ranked.sort((first, second) => rankOf(first) - rankOf(second));
-  return [...ranked.slice(0, Math.max(0, cap - kept.length)), ...kept];
+  const byBrightness = (first: DrawableStar, second: DrawableStar) => rankOf(first) - rankOf(second);
+  // The user's own stars take their places first. At a narrow view a deep catalog fills the cap
+  // with thousands of stars, and the user's own stars (many with no catalog magnitude, so ranked
+  // faintest) would be the first to go. The catalog stars fill what is left.
+  const own = rest.filter((star) => !star.source.catalogSource).sort(byBrightness);
+  const catalog = rest.filter((star) => !!star.source.catalogSource).sort(byBrightness);
+  const room = Math.max(0, cap - kept.length);
+  const ownKept = own.slice(0, room);
+  return [...ownKept, ...catalog.slice(0, room - ownKept.length), ...kept];
 }
 
 /**
@@ -257,7 +337,7 @@ export function formatCatalogMagnitude(source: SourceMagnitude, decimals: number
  * to agree on: Hipparcos and GAIA stars (the generic background sky, at
  * naked-eye and deep-zoom depth respectively) both show, subject to the
  * limiting-magnitude cutoff, when showStars is on; anything else (the user's
- * own cataloged stellar objects) routes through the showCatalog toggle
+ * own cataloged stellar objects) routes through the showMyStars toggle
  * independently of showStars -- unchecking the generic background field
  * should not also hide the user's own tracked catalog.
  *
@@ -267,7 +347,7 @@ export function formatCatalogMagnitude(source: SourceMagnitude, decimals: number
  *
  * @param {ProjectionContext['sources'][number]} source - The candidate source.
  * @param {boolean} showStars - Whether the generic Hipparcos background star field should display.
- * @param {boolean} showCatalog - Whether the user's own cataloged (non-Hipparcos) sources should display.
+ * @param {boolean} showMyStars - Whether the user's own cataloged (non-Hipparcos) sources should display.
  * @param {number} limitingMagnitude - Faintest magnitude to display at the current FOV (see computeLimitingMagnitude).
  * @param {number} fovDegrees - Current viewport field of view, in degrees.
  * @param {string} [selectedId] - The selected object's id; that star always shows.
@@ -276,7 +356,7 @@ export function formatCatalogMagnitude(source: SourceMagnitude, decimals: number
 export function isDisplayableStar(
   source: { id?: string; ra: number; dec: number; type?: string; catalogSource?: string; colorClass?: string; alwaysShow?: boolean } & SourceMagnitude,
   showStars: boolean,
-  showCatalog: boolean,
+  showMyStars: boolean,
   limitingMagnitude: number,
   fovDegrees: number,
   selectedId?: string,
@@ -302,9 +382,9 @@ export function isDisplayableStar(
   } else if (fovDegrees > UNCATALOGED_STAR_MAX_FOV_DEG) {
     return false;
   }
-  // A star in its class color is one the spectral class list shows, so the Deep Catalog
+  // A star in its class color is one the spectral class list shows, so the Measured Stars
   // switch does not hide it.
-  return source.colorClass ? true : showCatalog;
+  return source.colorClass ? true : showMyStars;
 }
 
 
@@ -321,15 +401,25 @@ export function isDisplayableStar(
  *
  * @param {SourceMagnitude} source - The source's magnitude and the library's verdict on it.
  * @param {number} fovDegrees - Current viewport field of view, in degrees.
+ * @param {MagnitudeScale} [scale] - The view's magnitude scale. With it, a star's strength runs
+ *   from STAR_MAX_BRIGHTNESS (brightest in view) to STAR_MIN_BRIGHTNESS (limiting magnitude);
+ *   without it the fixed curve of computeStarBrightness is used.
  * @returns {number} Opacity in [0, STAR_MAX_BRIGHTNESS].
  */
-export function computeSourceBrightness(source: SourceMagnitude & { colorClass?: string }, fovDegrees: number): number {
-  if (source.colorClass) {
-    const shade = catalogMagnitudeOf(source);
-    return Math.max(CLASS_STAR_MIN_BRIGHTNESS, shade === null ? 0 : computeStarBrightness(shade));
-  }
+export function computeSourceBrightness(
+  source: SourceMagnitude & { colorClass?: string },
+  fovDegrees: number,
+  scale?: MagnitudeScale,
+): number {
   const magnitude = catalogMagnitudeOf(source);
-  if (magnitude !== null) return computeStarBrightness(magnitude);
+  const shadeOf = (value: number) =>
+    scale
+      ? STAR_MIN_BRIGHTNESS + magnitudeFraction(value, scale) * (STAR_MAX_BRIGHTNESS - STAR_MIN_BRIGHTNESS)
+      : computeStarBrightness(value);
+  if (source.colorClass) {
+    return Math.max(CLASS_STAR_MIN_BRIGHTNESS, magnitude === null ? 0 : shadeOf(magnitude));
+  }
+  if (magnitude !== null) return shadeOf(magnitude);
 
   const fadeProgress =
     (UNCATALOGED_STAR_MAX_FOV_DEG - fovDegrees) /
@@ -338,13 +428,26 @@ export function computeSourceBrightness(source: SourceMagnitude & { colorClass?:
 }
 
 /**
- * The radius a star's dot is drawn at: bigger for a star in its class color, so the color reads.
+ * The radius a star's marker is drawn at. A star with a catalog magnitude grows from
+ * STAR_MARKER_RADIUS_PX to STAR_BRIGHTEST_MARKER_RADIUS_PX with its place on the view's scale;
+ * a star in its class color is never smaller than CLASS_STAR_MARKER_RADIUS_PX so its color
+ * reads.
  *
- * @param {{ colorClass?: string }} source - The star.
+ * @param {SourceMagnitude & { colorClass?: string, type?: string, catalogSource?: string }} source - The star.
+ * @param {MagnitudeScale} [scale] - The view's magnitude scale; without it the faintest radius is used.
  * @returns {number} The radius in pixels.
  */
-export function starMarkerRadius(source: { colorClass?: string }): number {
-  return source.colorClass ? CLASS_STAR_MARKER_RADIUS_PX : STAR_MARKER_RADIUS_PX;
+export function starMarkerRadius(
+  source: SourceMagnitude & { colorClass?: string; type?: string; catalogSource?: string },
+  scale?: MagnitudeScale,
+): number {
+  const magnitude = catalogMagnitudeOf(source);
+  let radius = STAR_MARKER_RADIUS_PX;
+  if (scale && magnitude !== null) {
+    radius += magnitudeFraction(magnitude, scale) * (STAR_BRIGHTEST_MARKER_RADIUS_PX - STAR_MARKER_RADIUS_PX);
+  }
+  if (source.colorClass) radius = Math.max(radius, CLASS_STAR_MARKER_RADIUS_PX);
+  return radius;
 }
 
 /**
@@ -406,7 +509,7 @@ export class StarOverlay implements PlanetariumOverlay {
   name = 'Stellar Objects';
 
   /**
-   * Draws visible stars as small fixed-size points shaded by brightness, and outlines the active selection.
+   * Draws visible stars as points shaded and sized by their magnitude across the view, including the user's own library stars, and outlines the active selection.
    * A star with a color class (the spectral class mode) is drawn in its class color; others are white.
    *
    * @param {CanvasRenderingContext2D} context - The 2D rendering context.
@@ -415,10 +518,10 @@ export class StarOverlay implements PlanetariumOverlay {
    */
   draw(context: CanvasRenderingContext2D, projectionContext: ProjectionContext): void {
     // showStars gates only the generic Hipparcos background field; the
-    // user's own cataloged stars stay independently gated by showCatalog
+    // user's own cataloged stars stay independently gated by showMyStars
     // inside isDisplayableStar, so this early-out only fires when neither
     // could possibly show anything.
-    if (!projectionContext.showStars && !projectionContext.showCatalog) return;
+    if (!projectionContext.showStars && !projectionContext.showMyStars) return;
 
     // Filter sources to displayable stars, routing by catalogSource for online drivers
     // and hiding stars fainter than the current FOV's limiting magnitude
@@ -427,7 +530,7 @@ export class StarOverlay implements PlanetariumOverlay {
       isDisplayableStar(
         source,
         projectionContext.showStars,
-        projectionContext.showCatalog,
+        projectionContext.showMyStars,
         limitingMagnitude,
         projectionContext.fov,
         projectionContext.selectedTargetId,
@@ -439,17 +542,21 @@ export class StarOverlay implements PlanetariumOverlay {
       const point = projectObject(projectionContext, source);
       if (point.visible) onScreen.push({ source, x: point.x, y: point.y });
     }
-    const drawn = limitStarDensity(onScreen, projectionContext.width, projectionContext.height, projectionContext.selectedTargetId);
+    const drawn = limitStarDensity(dropShadowedCatalogStars(onScreen), projectionContext.width, projectionContext.height, projectionContext.selectedTargetId);
+
+    // Brightness and size are spread over the stars in this view, brightest to limiting magnitude.
+    const scale = computeMagnitudeScale(drawn, limitingMagnitude);
 
     drawn.forEach(({ source, x, y }) => {
       const point = { x, y };
 
-      const brightness = computeSourceBrightness(source, projectionContext.fov);
+      const brightness = computeSourceBrightness(source, projectionContext.fov, scale);
+      const radius = starMarkerRadius(source, scale);
 
       const [red, green, blue] = starColorRgb(source.colorClass);
       context.fillStyle = `rgba(${red}, ${green}, ${blue}, ${brightness})`;
       context.beginPath();
-      context.arc(point.x, point.y, starMarkerRadius(source), 0, 2 * Math.PI);
+      context.arc(point.x, point.y, radius, 0, 2 * Math.PI);
       context.fill();
 
       // Selection crosshair

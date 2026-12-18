@@ -214,6 +214,7 @@ PHOTOMETRY_GATE_FLUX_UNCERTAINTY = "photometry.gate_flux_uncertainty"
 PHOTOMETRY_GATE_TARGET_CROWDING = "photometry.gate_target_crowding"
 PHOTOMETRY_NOTICE_SESSION_WITHOUT_COMPARISON_STARS = "photometry.notice_session_without_comparison_stars"
 PHOTOMETRY_NOTICE_LOGGED_WARNINGS = "photometry.notice_logged_warnings"
+PHOTOMETRY_NOTICE_STARS_WITHOUT_LIGHT_CURVE = "photometry.notice_stars_without_light_curve"
 
 _RUN_ONLY = (SubjectLevel.RUN,)
 _NO_UNCERTAINTY = "No uncertainty is reported. The value is an exact count."
@@ -1309,6 +1310,22 @@ PHOTOMETRY_METRICS: tuple[MetricSpec, ...] = (
         (
             "A warning that is only in the log is easy to miss, so the job lists it with the run's "
             "failed checks."
+        ),
+    ),
+    notice_spec(
+        PHOTOMETRY_NOTICE_STARS_WITHOUT_LIGHT_CURVE,
+        Checkpoint.PHOTOMETRY,
+        SubjectLevel.RUN,
+        "count",
+        "Whether stars of the target, inside the stack's field, got no light curve.",
+        "The number of the target's stars inside the stack's field that have no saved light curve. The "
+        "reason gives the count for each cause (not in the stack's detections, merged into a brighter "
+        "neighbor, no signal on the reference frame, saturated in every frame, below the signal-to-noise "
+        "floor and so on), then lists the brightest stars with a plain sentence each.",
+        "pipelines.photometry.post_processing.record_quality.stars_without_light_curve_notice_measurement",
+        (
+            "A bright star with no light curve looks like a gap in the survey. The reason says whether the "
+            "star was never seen, was too faint, or was too bright, so no cause is lost silently."
         ),
     ),
 )

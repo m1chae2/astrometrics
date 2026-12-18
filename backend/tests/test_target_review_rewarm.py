@@ -129,9 +129,9 @@ def test_a_target_that_keeps_changing_is_read_after_the_longest_wait() -> None:
 
 
 def test_re_reads_go_through_the_heavy_lane_one_target_per_step(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every re-read is its own `run_heavy` step."""
+    """Every re-read is its own `run_background` step."""
     lane_steps: list[tuple[str, ...]] = []
-    real_run_heavy = heavy_lane.run_heavy
+    real_run_heavy = heavy_lane.run_background
 
     async def recording_run_heavy(function: Callable[..., Any], *args: Any) -> Any:
         """Note the step and run it in the real lane.
@@ -144,7 +144,7 @@ def test_re_reads_go_through_the_heavy_lane_one_target_per_step(monkeypatch: pyt
         lane_steps.append(tuple(str(argument) for argument in args[1:]))
         return await real_run_heavy(function, *args)
 
-    monkeypatch.setattr(target_review_rewarm, "run_heavy", recording_run_heavy)
+    monkeypatch.setattr(target_review_rewarm, "run_background", recording_run_heavy)
     rewarmer = TargetReviewRewarmer(quiet_seconds=QUIET)
     warm = _Recorder()
 

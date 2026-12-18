@@ -24,8 +24,10 @@ import {
   isDisplayableStar,
   computeLimitingMagnitude,
   computeSourceBrightness,
+  computeMagnitudeScale,
   starMarkerRadius,
   limitStarDensity,
+  dropShadowedCatalogStars,
   type DrawableStar,
 } from '../layers/StarOverlay';
 import { projectObject, viewportDipsBelowHorizon } from '../layers/overlayShared';
@@ -152,10 +154,10 @@ export class StarFieldRenderer {
     gl.clear(gl.COLOR_BUFFER_BIT);
 
     // showStars gates only the generic Hipparcos background field; the
-    // user's own cataloged stars stay independently gated by showCatalog
+    // user's own cataloged stars stay independently gated by showMyStars
     // inside isDisplayableStar, so this early-out only fires when neither
     // could possibly show anything.
-    if (!projectionContext.showStars && !projectionContext.showCatalog) return;
+    if (!projectionContext.showStars && !projectionContext.showMyStars) return;
 
     const projectStartedAt = perfStart();
     this.rebuildStarInstanceData(projectionContext);
@@ -209,7 +211,7 @@ export class StarFieldRenderer {
         !isDisplayableStar(
           source,
           projectionContext.showStars,
-          projectionContext.showCatalog,
+          projectionContext.showMyStars,
           limitingMagnitude,
           projectionContext.fov,
           projectionContext.selectedTargetId,
@@ -222,15 +224,18 @@ export class StarFieldRenderer {
       if (shouldDiscardBelowHorizon && point.alt < 0) continue;
       onScreen.push({ source, x: point.x, y: point.y });
     }
-    const drawn = limitStarDensity(onScreen, projectionContext.width, projectionContext.height, projectionContext.selectedTargetId);
+    const drawn = limitStarDensity(dropShadowedCatalogStars(onScreen), projectionContext.width, projectionContext.height, projectionContext.selectedTargetId);
+
+    // Brightness and size are spread over the stars in this view, brightest to limiting magnitude.
+    const scale = computeMagnitudeScale(drawn, limitingMagnitude);
 
     let writeIndex = 0;
     for (const { source, x, y } of drawn) {
       const offset = writeIndex * FLOATS_PER_STAR;
       this.starInstanceData[offset] = x;
       this.starInstanceData[offset + 1] = y;
-      this.starInstanceData[offset + 2] = starMarkerRadius(source);
-      this.starInstanceData[offset + 3] = computeSourceBrightness(source, projectionContext.fov);
+      this.starInstanceData[offset + 2] = starMarkerRadius(source, scale);
+      this.starInstanceData[offset + 3] = computeSourceBrightness(source, projectionContext.fov, scale);
       const [red, green, blue] = starColorRgb(source.colorClass);
       this.starInstanceData[offset + 4] = red / 255;
       this.starInstanceData[offset + 5] = green / 255;

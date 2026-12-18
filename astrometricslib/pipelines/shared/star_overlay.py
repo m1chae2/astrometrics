@@ -50,16 +50,12 @@ from astrometricslib._internal.drivers.fits_access import (
 )
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.models.catalog_queries import OverlayStar
-from astrometricslib.models.star_catalog import StarOverlay
+from astrometricslib.models.star_catalog import StarOverlay, StarSummary
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.target import Target
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
 from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path
-from astrometricslib.pipelines.shared.star_catalog_queries import (
-    StarFilters,
-    read_stars,
-    star_summary_rows,
-)
+from astrometricslib.pipelines.shared.star_catalog_queries import query_star_summaries, read_stars
 from astrometricslib.utilities.exceptions import DATA_ERRORS
 
 logger = logging.getLogger(__name__)
@@ -281,7 +277,7 @@ def _detection_centers(target: Any, image_path: str | None) -> dict[str, tuple[f
 
 def _place_batch(
     storage: Any,
-    batch: list[dict[str, Any]],
+    batch: list[StarSummary],
     centers: dict[str, tuple[float, float]],
     wcs: Any,
     width: int | None,
@@ -293,8 +289,8 @@ def _place_batch(
     ----------
     storage : `AbstractCatalogAccess`
         The catalog storage.
-    batch : `list` [`dict`]
-        Star summary rows.
+    batch : `list` [`StarSummary`]
+        Star summaries.
     centers : `dict`
         Detection centers by star id (see `_detection_centers`).
     wcs : `astropy.wcs.WCS` or `None`
@@ -309,28 +305,30 @@ def _place_batch(
     """
     pixels: dict[str, tuple[float, float]] = {}
     for row in batch:
-        star_id = str(row["id"] or "")
-        if not _is_labelable(star_id, str(row["name"] or "")):
+        star_id = str(row.id or "")
+        if not _is_labelable(star_id, str(row.name or "")):
             continue
-        pixel = centers.get(star_id) or _project(wcs, row["ra"], row["dec"])
+        pixel = centers.get(star_id) or _project(wcs, row.ra_deg, row.dec_deg)
         if pixel is not None and _inside(pixel, width, height):
             pixels[star_id] = pixel
     records = {star.id: star for star in read_stars(storage, list(pixels))}
     placed: list[OverlayStar] = []
     for row in batch:
-        star_id = str(row["id"] or "")
+        star_id = str(row.id or "")
         pixel = pixels.get(star_id)
         star = records.get(star_id)
         if pixel is None or star is None or is_cluster_label(star):
             continue
+        best_spectrum = star.spectrum
+        measured_type = best_spectrum.classification.spectral_type if best_spectrum is not None else None
         placed.append(
             OverlayStar(
                 id=star_id,
-                name=str(row["name"] or star_id),
+                name=str(row.name or star_id),
                 x=round(pixel[0] + 1.0, 1),
                 y=round(pixel[1] + 1.0, 1),
                 # Our own type, from the star's best spectrum.
-                spectral_type=str(row["spectralType"] or ""),
+                spectral_type=str(measured_type or ""),
                 is_catalog_identified=star.catalog is not None,
                 reference_width=width,
                 reference_height=height,
@@ -378,7 +376,7 @@ def build_overlay(
     centers = _detection_centers(target, chosen_path)
 
     for spelling in spellings:
-        rows = star_summary_rows(storage, StarFilters(target_id=spelling), order_by="useful")
+        rows = list(query_star_summaries(storage, target_id=spelling, order_by="useful").items)
         if not rows:
             continue
         placed: list[OverlayStar] = []

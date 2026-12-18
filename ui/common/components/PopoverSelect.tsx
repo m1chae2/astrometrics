@@ -9,6 +9,7 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAnchoredMenu } from './useAnchoredMenu';
+import { PopoverHeading, PopoverMenu, PopoverOption, PopoverOptionDetail } from './Popover';
 import './popoverSelect.css';
 
 /** One choice the picker can offer. */
@@ -93,10 +94,13 @@ export const PopoverSelect: React.FC<PopoverSelectProps> = ({
 
     const position = useAnchoredMenu(isOpen, triggerRef, menuRef, placement, close);
 
+    const roomy = size !== 'compact';
     const menu = isOpen && (
-        <div
+        <PopoverMenu
             ref={menuRef}
-            className={`popover-select__menu${fill ? ' popover-select__menu--fill' : ''}${size === 'compact' ? ' popover-select__menu--compact' : ''}`}
+            floating
+            roomy={roomy}
+            fill={fill}
             role="group"
             aria-label={label}
             style={{
@@ -112,18 +116,16 @@ export const PopoverSelect: React.FC<PopoverSelectProps> = ({
                 }
             }}
         >
-            {emptyLabel !== undefined && emptyGroup && (
-                <div className="popover-select__group" aria-hidden="true">{emptyGroup}</div>
-            )}
+            {emptyLabel !== undefined && emptyGroup && <PopoverHeading roomy={roomy}>{emptyGroup}</PopoverHeading>}
             {emptyLabel !== undefined && (
-                <button
-                    type="button"
-                    className={`popover-select__option${selectedId === null ? ' popover-select__option--selected' : ''}`}
+                <PopoverOption
+                    roomy={roomy}
+                    selected={selectedId === null}
                     aria-pressed={selectedId === null}
                     onClick={() => { onSelect(null); close(); }}
                 >
                     {emptyLabel}
-                </button>
+                </PopoverOption>
             )}
             {options.map((option, index) => {
                 // A heading goes before the first entry of each group.
@@ -132,24 +134,22 @@ export const PopoverSelect: React.FC<PopoverSelectProps> = ({
                     : options[index - 1].group;
                 const heading = option.group && option.group !== previousGroup ? option.group : null;
                 return (
-                <React.Fragment key={option.id}>
-                {heading && <div className="popover-select__group" aria-hidden="true">{heading}</div>}
-                <button
-                    type="button"
-                    className={`popover-select__option${selectedId === option.id ? ' popover-select__option--selected' : ''}`}
-                    aria-pressed={selectedId === option.id}
-                    title={option.title}
-                    onClick={() => { onSelect(option.id); close(); }}
-                >
-                    <span>{option.label}</span>
-                    {option.detail && (
-                        <span className="popover-select__detail" title={option.detail}>{option.detail}</span>
-                    )}
-                </button>
-                </React.Fragment>
+                    <React.Fragment key={option.id}>
+                        {heading && <PopoverHeading roomy={roomy}>{heading}</PopoverHeading>}
+                        <PopoverOption
+                            roomy={roomy}
+                            selected={selectedId === option.id}
+                            aria-pressed={selectedId === option.id}
+                            title={option.title}
+                            onClick={() => { onSelect(option.id); close(); }}
+                        >
+                            <span>{option.label}</span>
+                            {option.detail && <PopoverOptionDetail title={option.detail}>{option.detail}</PopoverOptionDetail>}
+                        </PopoverOption>
+                    </React.Fragment>
                 );
             })}
-        </div>
+        </PopoverMenu>
     );
 
     return (

@@ -15,9 +15,11 @@ second-order risk, emission lines) are reported for measurement only,
 because no validated limit exists for them yet.
 
 The reddening record sits beside the classification. The classifier works on
-the observed spectrum; nothing is dereddened. `ebv_used` records Gaia's E(B-V)
-beside the measured type, for comparison only, and
-`dereddening_type_shift_steps` is kept but always empty. Neither has a limit.
+the observed spectrum for the reported type. `ebv_used` records Gaia's E(B-V)
+beside it, and `dereddening_type_shift_steps` is how far the best reference
+moves when that E(B-V) is removed from a copy of the spectrum. Both are
+catalog-based (Gaia's value, not a fit) and are for comparison only. Neither
+has a limit.
 The spectrum's own E(B-V) is not reported: fitting it with the type failed
 the check across all stars on 2026-12-16.
 
@@ -199,10 +201,10 @@ def _reddening_metrics(reddening: ReddeningRecord | None) -> list[StageQualityMe
             None if reddening is None else reddening.ebv,
             "magnitude",
             note=(
-                "report-only; recorded for comparison, not removed from the spectrum; "
+                "report-only; catalog-based (Gaia's value); the reported type reads the observed spectrum; "
                 f"source: {reddening.ebv_source}; {_OWN_REDDENING_NOTE}"
                 if reddening is not None
-                else "report-only; no catalog E(B-V) was available; the observed spectrum was classified; "
+                else "report-only; no catalog E(B-V) was available, so no dereddened type was found; "
                 + _OWN_REDDENING_NOTE
             ),
         ),
@@ -211,8 +213,9 @@ def _reddening_metrics(reddening: ReddeningRecord | None) -> list[StageQualityMe
             shift,
             "subtype steps",
             note=(
-                "report-only; nothing is dereddened, so this has no value; it would give the steps "
-                "between the best type before and after dereddening, ten steps to a letter class"
+                "report-only; catalog-based: the steps between the best reference type before and after "
+                "removing Gaia's E(B-V) from a copy of the spectrum, ten steps to a letter class; "
+                "empty when Gaia gave no E(B-V) or either spectrum could not be classified"
             ),
         ),
     ]

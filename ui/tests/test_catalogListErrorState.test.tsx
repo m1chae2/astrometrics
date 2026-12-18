@@ -8,10 +8,11 @@ import { render, screen, fireEvent, renderHook, waitFor } from '@testing-library
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, it, expect, vi } from 'vitest';
 import { RadioListManager } from '../common/radioList/RadioListManager';
-import { useStarsBySpectralClassList } from '../astronomyManager/hooks/useStarsBySpectralClassList';
+import { useFilteredStarList } from '../astronomyManager/hooks/useFilteredStarList';
+import { NO_STAR_FILTERS } from '../common/types/starFilterTypes';
 
-const service = vi.hoisted(() => ({ fetchStarsBySpectralClass: vi.fn() }));
-vi.mock('../common/services/astronomyService', () => service);
+const service = vi.hoisted(() => ({ callBackend: vi.fn() }));
+vi.mock('../common/services/backendApi', () => service);
 
 vi.mock('../common/queries/catalogQueryPolicy', () => ({
     catalogQueryPolicy: (enabled: boolean) => ({ enabled, retry: false, staleTime: 0 }),
@@ -36,17 +37,17 @@ describe('list error state', () => {
     });
 
     it('hook reports isError after the final retry and retry refetches', async () => {
-        service.fetchStarsBySpectralClass.mockRejectedValue(new Error('busy'));
+        service.callBackend.mockRejectedValue(new Error('busy'));
         const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
         const wrapper = ({ children }: { children: React.ReactNode }) => (
             <QueryClientProvider client={client}>{children}</QueryClientProvider>
         );
-        const { result } = renderHook(() => useStarsBySpectralClassList('G'), { wrapper });
+        const { result } = renderHook(() => useFilteredStarList({ ...NO_STAR_FILTERS, spectralClass: 'G' }, undefined), { wrapper });
         await waitFor(() => expect(result.current.isError).toBe(true), { timeout: 3000 });
         expect(result.current.items).toEqual([]);
-        service.fetchStarsBySpectralClass.mockResolvedValue([]);
-        const callsBefore = service.fetchStarsBySpectralClass.mock.calls.length;
+        service.callBackend.mockResolvedValue({ stars: [], total: 0 });
+        const callsBefore = service.callBackend.mock.calls.length;
         result.current.retry();
-        await waitFor(() => expect(service.fetchStarsBySpectralClass.mock.calls.length).toBe(callsBefore + 1));
+        await waitFor(() => expect(service.callBackend.mock.calls.length).toBe(callsBefore + 1));
     });
 });

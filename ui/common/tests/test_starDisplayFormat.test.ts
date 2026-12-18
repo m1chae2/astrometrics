@@ -5,26 +5,19 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-    describeBrightnessChange,
-    describeSpectralClassInWords,
     plainFeatureName,
     buildStarListSubtitle,
     formatCatalogMagnitude,
-    formatCoordinateDegrees,
     formatDeclinationSexagesimal,
     formatRightAscensionSexagesimal,
-    formatClassProbability,
+    formatClassSubtitle,
     formatStarListLabel,
     formatStarDisplayName,
     formatTimeSpan,
     selectLightCurveSeries,
     spectralClassLetter,
     measuredSpectralClass,
-    catalogComparisonNotes,
     formatCatalogSpectralType,
-    formatReddening,
-    formatRedshift,
-    formatWavelength,
 } from '../utils/starDisplayFormat';
 
 describe('formatStarListLabel', () => {
@@ -80,18 +73,6 @@ describe('buildStarListSubtitle', () => {
     });
 });
 
-describe('formatCoordinateDegrees', () => {
-    it('rounds to five decimals by default', () => {
-        expect(formatCoordinateDegrees(249.83482477201062)).toBe('249.83482');
-        expect(formatCoordinateDegrees('35.53198327407618')).toBe('35.53198');
-    });
-
-    it('returns an empty string for a value that is not a number', () => {
-        expect(formatCoordinateDegrees(undefined)).toBe('');
-        expect(formatCoordinateDegrees('abc')).toBe('');
-    });
-});
-
 describe('formatRightAscensionSexagesimal', () => {
     it('converts decimal degrees to hours, minutes, and seconds', () => {
         expect(formatRightAscensionSexagesimal(14.18034)).toBe("0h 56' 43.3''");
@@ -115,14 +96,22 @@ describe('formatDeclinationSexagesimal', () => {
     });
 });
 
-describe('formatClassProbability', () => {
-    it('formats a probability as a percent', () => {
-        expect(formatClassProbability(0.924)).toBe('92% likely');
+describe('formatClassSubtitle', () => {
+    it('gives the class and the percent when there is a probability', () => {
+        expect(formatClassSubtitle('B', 0.924, false)).toBe('B · 92% likely');
     });
 
-    it('says not yet classified when there is no probability', () => {
-        expect(formatClassProbability(null)).toBe('not yet classified');
-        expect(formatClassProbability(undefined)).toBe('not yet classified');
+    it('says emission-line star when the class has no probability by design', () => {
+        expect(formatClassSubtitle('B', null, true)).toBe('B · emission-line star');
+    });
+
+    it('gives just the class when there is no probability and no emission', () => {
+        expect(formatClassSubtitle('K', undefined, false)).toBe('K');
+    });
+
+    it('says not yet classified when there is no class', () => {
+        expect(formatClassSubtitle('', null, false)).toBe('not yet classified');
+        expect(formatClassSubtitle(undefined, 0.9, true)).toBe('not yet classified');
     });
 });
 
@@ -212,19 +201,15 @@ function line(fields: Record<string, unknown>) {
 describe('spectral type and verdict helpers', () => {
     it('describes the measured type with its 68% range and class probability', async () => {
         const { describeClassification } = await import('../utils/starDisplayFormat');
-        const description = describeClassification(
-            {
-                selfDeterminedSpectralType: 'A5',
-                spectralTypeRange: ['A2', 'F0'],
-                classProbability: 0.93,
-            } as never,
-            'A2'
-        );
+        const description = describeClassification({
+            selfDeterminedSpectralType: 'A5',
+            spectralTypeRange: ['A2', 'F0'],
+            classProbability: 0.93,
+        } as never);
         expect(description?.badgeText).toBe('Spectrum: A (93% likely)');
         expect(description?.spectralClass).toBe('A');
         expect(description?.rangeText).toBe('A to F');
         expect(description?.probabilityText).toBe('93%');
-        expect(description?.differsFromCatalog).toBe(false);
         expect(description?.hoverText).toContain('68% range');
     });
 
@@ -233,30 +218,27 @@ describe('spectral type and verdict helpers', () => {
         expect(formatSpectralTypeRange(['K1', 'K5'])).toBe('K');
         expect(formatSpectralTypeRange(null)).toBeNull();
         expect(formatSpectralTypeRange(['K1'])).toBeNull();
-        const description = describeClassification({ selfDeterminedSpectralType: 'K2' } as never, 'K2');
+        const description = describeClassification({ selfDeterminedSpectralType: 'K2' } as never);
         expect(description?.badgeText).toBe('Spectrum: K');
         expect(description?.rangeText).toBeNull();
         expect(description?.probabilityText).toBeNull();
     });
 
-    it('says the type differs from the catalog when the library comparison names a reason', async () => {
+    it('words the type the same whether or not the library found it far from the catalog type', async () => {
         const { describeClassification } = await import('../utils/starDisplayFormat');
-        const description = describeClassification(
-            {
-                selfDeterminedSpectralType: 'G0',
-                catalogComparison: { spectralTypeNote: 'Five subtypes from the catalog type.' },
-            } as never,
-            'A2'
-        );
-        expect(description?.differsFromCatalog).toBe(true);
-        expect(description?.hoverText).toContain('It differs from the catalog type (A2).');
+        const description = describeClassification({
+            selfDeterminedSpectralType: 'G0',
+            catalogComparison: { spectralTypeNote: 'Five subtypes from the catalog type.' },
+        } as never);
+        expect(description?.badgeText).toBe('Spectrum: G');
+        expect(description?.hoverText).not.toContain('catalog');
     });
 
     it('describes nothing when no type was determined', async () => {
         const { describeClassification } = await import('../utils/starDisplayFormat');
-        expect(describeClassification({ selfDeterminedSpectralType: 'Unknown' } as never, 'A2')).toBeNull();
-        expect(describeClassification({ selfDeterminedSpectralType: '' } as never, 'A2')).toBeNull();
-        expect(describeClassification(null, 'A2')).toBeNull();
+        expect(describeClassification({ selfDeterminedSpectralType: 'Unknown' } as never)).toBeNull();
+        expect(describeClassification({ selfDeterminedSpectralType: '' } as never)).toBeNull();
+        expect(describeClassification(null)).toBeNull();
     });
 
     it('treats only detected and possible verdicts as significant', async () => {
@@ -293,61 +275,6 @@ describe('spectral type and verdict helpers', () => {
         expect(featureWavelength(line({ restWavelength: 6563 }))).toBe(6563);
     });
 
-    it('measures a span from the earliest and latest times, not the first and last entries', async () => {
-        const { formatTimestampsSpan } = await import('../utils/starDisplayFormat');
-        const inOrder = ['2026-05-24T05:50:00Z', '2026-05-24T06:00:00Z', '2026-05-24T06:12:00Z'];
-        expect(formatTimestampsSpan(inOrder)).toBe('22 min');
-        // A stored light curve can be out of order: here the last entry is earlier than the first.
-        const outOfOrder = ['2026-05-24T06:12:00Z', '2026-05-24T05:50:00Z', '2026-05-24T06:10:00Z'];
-        expect(formatTimestampsSpan(outOfOrder)).toBe('22 min');
-        expect(formatTimestampsSpan(['2026-05-24T06:12:00Z'])).toBe('');
-        expect(formatTimestampsSpan([])).toBe('');
-        expect(formatTimestampsSpan(['not a date', '2026-05-24T06:12:00Z'])).toBe('');
-        expect(formatTimestampsSpan(['2026-05-24T00:00:00Z', '2026-05-27T12:00:00Z'])).toBe('3.5 d');
-    });
-
-    it('describes each feature verdict in plain words', async () => {
-        const { describeFeatureVerdict } = await import('../utils/starDisplayFormat');
-        const verdicts = ['detected', 'possible', 'not_seen', 'not_measurable', 'nebula_light'];
-        const labels = verdicts.map((verdict) => describeFeatureVerdict(verdict).label);
-        expect(labels).toEqual(['Detected', 'Possible', 'Not seen', 'Not measurable', 'Nebula light']);
-        expect(new Set(labels).size).toBe(verdicts.length);
-        for (const verdict of verdicts) {
-            expect(describeFeatureVerdict(verdict).explanation.length).toBeGreaterThan(20);
-        }
-        expect(describeFeatureVerdict('surprise')).toEqual({ label: 'surprise', explanation: '' });
-        expect(describeFeatureVerdict(null)).toEqual({ label: '', explanation: '' });
-    });
-
-    it('describes a search that found no pattern, with the details for a tooltip', async () => {
-        const { describeMissingPattern } = await import('../utils/starDisplayFormat');
-        const found = describeMissingPattern(
-            {
-                verdict: 'not_detected',
-                falseAlarmProbability: 0.056,
-                searchedMinPeriodDays: 0.002,
-                searchedMaxPeriodDays: 0.4,
-            },
-            'peak'
-        );
-        expect(found.value).toBe('None found');
-        expect(found.explanation).toBe(
-            'The strongest peak would appear by chance 5.6% of the time. Searched periods from 3 min to 576 min.'
-        );
-
-        const tooLittle = describeMissingPattern({ verdict: 'insufficient_data', note: 'Only 3 measurements.' }, 'peak');
-        expect(tooLittle).toEqual({ value: 'Not enough data', explanation: 'Only 3 measurements.' });
-        expect(describeMissingPattern({ verdict: 'insufficient_data' }, 'peak').explanation).toBe('');
-
-        const withNote = describeMissingPattern(
-            { verdict: 'not_detected', falseAlarmProbability: 0.5, note: 'Only one dip was seen.' },
-            'repeating dip'
-        );
-        expect(withNote.explanation).toBe(
-            'The strongest repeating dip would appear by chance 50% of the time. Only one dip was seen.'
-        );
-    });
-
     it('shows one chip when no type is known, and two only when each says something', async () => {
         const { describeStarTypeBadges } = await import('../utils/starDisplayFormat');
         const spectrum = { selfDeterminedSpectralType: 'B1', classProbability: 0.87 } as never;
@@ -371,13 +298,10 @@ describe('spectral type and verdict helpers', () => {
         // Only the catalog has a type and there is no spectrum: one chip.
         expect(describeStarTypeBadges('K2', null).map((badge) => badge.text)).toEqual(['Catalog: K2']);
 
-        // Both name a type, and the library says they disagree: the measured one is a caution.
+        // Both name a type, and the library says they disagree: the chip is worded the same way.
         const disagreeing = describeStarTypeBadges('K2', disagreeingSpectrum);
-        expect(disagreeing.map((badge) => badge.text)).toEqual([
-            'Catalog: K2',
-            'Spectrum: B (87% likely) · differs from catalog',
-        ]);
-        expect(disagreeing[1].tone).toBe('caution');
+        expect(disagreeing.map((badge) => badge.text)).toEqual(['Catalog: K2', 'Spectrum: B (87% likely)']);
+        expect(disagreeing[1].tone).toBe('measured');
 
         // Both agree.
         const agreeing = describeStarTypeBadges('B2', spectrum);
@@ -406,56 +330,16 @@ describe('spectral type and verdict helpers', () => {
         expect(badges[0].title).toContain('1.9%');
     });
 
-    it('words a detected line with its depth range, significance and p-value', async () => {
-        const {
-            describeFeatureDetail,
-            formatEquivalentWidth,
-            formatFeatureDepth,
-            formatFeaturePValue,
-            formatFeatureSignificance,
-        } = await import('../utils/starDisplayFormat');
-        const detected = line({
-            name: 'H-beta',
-            verdict: 'detected',
-            depth: 0.2,
-            depthLower: 0.15,
-            depthUpper: 0.26,
-            equivalentWidth: 3.24,
-            equivalentWidthErr: 0.51,
-            significance: 4.26,
-            pValue: 0.001,
-        });
-        expect(formatFeatureDepth(detected)).toBe('20% (15–26%)');
-        expect(formatEquivalentWidth(detected)).toBe('3.2 ± 0.5 Å');
-        expect(formatFeatureSignificance(detected)).toBe('4.3σ');
-        expect(formatFeaturePValue(detected)).toBe('0.1%');
-        const detail = describeFeatureDetail(detected);
-        expect(detail.label).toBe('Detected');
-        expect(detail.explanation).toContain('depth 20% (15–26%)');
-        expect(detail.explanation).toContain('4.3σ');
-        expect(detail.explanation).not.toContain('expected');
-    });
-
-    it('shows a dash for a value the library did not measure', async () => {
-        const { formatEquivalentWidth, formatFeatureDepth, formatFeaturePValue, formatFeatureSignificance } = await import(
-            '../utils/starDisplayFormat'
-        );
-        const unmeasured = line({ verdict: 'not_measurable' });
-        expect(formatFeatureDepth(unmeasured)).toBe('–');
-        expect(formatEquivalentWidth(unmeasured)).toBe('–');
-        expect(formatFeatureSignificance(unmeasured)).toBe('–');
-        expect(formatFeaturePValue(unmeasured)).toBe('–');
+    it('words a line depth as a percentage, and shows a dash when it was not measured', async () => {
+        const { formatFeatureDepth } = await import('../utils/starDisplayFormat');
+        const detected = line({ name: 'H-beta', verdict: 'detected', depth: 0.2, depthLower: 0.15, depthUpper: 0.26 });
+        expect(formatFeatureDepth(detected)).toBe('20%');
+        expect(formatFeatureDepth(line({ verdict: 'not_measurable' }))).toBe('–');
         expect(formatFeatureDepth(line({ depth: 0.1 }))).toBe('10%');
     });
 
-    it('folds away lines with nothing found, and keeps nebula light and not-measurable lines', async () => {
-        const { isDepthMeaningful, splitFeaturesForTable, groupFeaturesByKind } = await import('../utils/starDisplayFormat');
-        expect(isDepthMeaningful('detected')).toBe(true);
-        expect(isDepthMeaningful('possible')).toBe(true);
-        expect(isDepthMeaningful('not_measurable')).toBe(false);
-        expect(isDepthMeaningful('nebula_light')).toBe(false);
-        expect(isDepthMeaningful('not_seen')).toBe(false);
-        expect(isDepthMeaningful(undefined)).toBe(false);
+    it('groups lines by kind', async () => {
+        const { groupFeaturesByKind } = await import('../utils/starDisplayFormat');
 
         const features = [
             line({ name: 'H-beta', verdict: 'detected' }),
@@ -464,13 +348,6 @@ describe('spectral type and verdict helpers', () => {
             line({ name: 'H-alpha', verdict: 'not_seen' }),
             line({ name: 'G band', verdict: 'not_seen' }),
         ];
-        const split = splitFeaturesForTable(features);
-        expect(split.shown.map((feature) => feature.name)).toEqual(['H-beta', 'H-gamma', 'OIII']);
-        expect(split.hidden.map((feature) => feature.name)).toEqual(['H-alpha', 'G band']);
-        expect(split.hiddenSummary).toBe('2 tested, nothing found');
-        expect(splitFeaturesForTable(null)).toEqual({ shown: [], hidden: [], hiddenSummary: '' });
-        expect(splitFeaturesForTable(features.slice(0, 3)).hiddenSummary).toBe('');
-
         const groups = groupFeaturesByKind(features);
         expect(groups.absorption.map((feature) => feature.name)).toEqual(['H-beta', 'H-gamma', 'H-alpha', 'G band']);
         expect(groups.emission.map((feature) => feature.name)).toEqual(['OIII']);
@@ -516,14 +393,6 @@ describe('spectral type and verdict helpers', () => {
         // With no known axis span every label is treated as overlapping, so they are all stacked.
         expect(assignLabelRows(labels, 0, 700, 7, 6)).toEqual([1, 0]);
     });
-
-    it('formats a false-alarm probability', async () => {
-        const { formatFalseAlarmProbability } = await import('../utils/starDisplayFormat');
-        expect(formatFalseAlarmProbability(0.0005)).toBe('< 0.1%');
-        expect(formatFalseAlarmProbability(0.036)).toBe('3.6%');
-        expect(formatFalseAlarmProbability(0.47)).toBe('47%');
-        expect(formatFalseAlarmProbability(undefined)).toBe('n/a');
-    });
 });
 
 
@@ -531,6 +400,7 @@ describe('shortFeatureName', () => {
     it('shortens every feature the backend tests', async () => {
         const { shortFeatureName } = await import('../utils/starDisplayFormat');
         expect(shortFeatureName('Hydrogen Balmer series (H-alpha)')).toBe('H-alpha');
+        expect(shortFeatureName('G band (CH)')).toBe('G band');
         expect(shortFeatureName('CH and iron blend (G band)')).toBe('G band');
         expect(shortFeatureName('Calcium II H & K')).toBe('Ca H & K');
         expect(shortFeatureName('Magnesium b triplet')).toBe('Mg b');
@@ -577,40 +447,11 @@ describe('measuredSpectralClass', () => {
 
 /** The spectrum values not yet measured read as a dash (or are left out), never as "NaN". */
 describe('spectrum value formatting', () => {
-    /** A wavelength is whole ångströms, or a dash. */
-    it('formats a wavelength', () => {
-        expect(formatWavelength(6562.8)).toBe('6563 Å');
-        expect(formatWavelength(null)).toBe('–');
-        expect(formatWavelength(Number.NaN)).toBe('–');
-    });
-
-    /** A reddening gives its 68% range only when both ends are known. */
-    it('formats a reddening with and without its range', () => {
-        expect(formatReddening(0.123, 0.08, 0.17)).toBe('0.12 mag (0.08–0.17)');
-        expect(formatReddening(0.123, null, 0.17)).toBe('0.12 mag');
-        expect(formatReddening(undefined)).toBe('–');
-    });
-
-    /** A redshift is null when not measured, so the screen can leave its row out. */
-    it('formats a redshift', () => {
-        expect(formatRedshift(0.15834, 0.0012)).toBe('0.1583 ± 0.0012');
-        expect(formatRedshift(0.15834)).toBe('0.1583');
-        expect(formatRedshift(null, 0.001)).toBeNull();
-    });
-
     /** A catalog type of "Unknown" or empty reads as a dash. */
     it('formats a catalog spectral type', () => {
         expect(formatCatalogSpectralType('A0V')).toBe('A0V');
         expect(formatCatalogSpectralType('Unknown')).toBe('–');
         expect(formatCatalogSpectralType('')).toBe('–');
-    });
-
-    /** Only the comparison notes with text are listed, color first. */
-    it('lists the catalog comparison notes', () => {
-        expect(
-            catalogComparisonNotes({ colourNote: 'Redder than the catalog.', spectralTypeNote: '', luminosityClassNote: 'A giant.' })
-        ).toEqual(['Redder than the catalog.', 'A giant.']);
-        expect(catalogComparisonNotes(null)).toEqual([]);
     });
 });
 
@@ -634,14 +475,6 @@ describe('formatStarDisplayName', () => {
 });
 
 describe('plain wording for the Stellar Analysis rows', () => {
-    /** Each class letter gets short plain words, and an emission-line class adds bright lines. */
-    it('describes class letters in words', () => {
-        expect(describeSpectralClassInWords('G')).toBe('G · yellow, like the Sun');
-        expect(describeSpectralClassInWords('M')).toBe('M · cool, red');
-        expect(describeSpectralClassInWords('Be')).toBe('Be · hot, blue-white, bright lines');
-        expect(describeSpectralClassInWords('C')).toBe('C');
-    });
-
     /** Known lines get plain names; an unknown line falls back to its short name. */
     it('gives lines plain names', () => {
         expect(plainFeatureName('Sodium D doublet')).toBe('Sodium');
@@ -649,12 +482,11 @@ describe('plain wording for the Stellar Analysis rows', () => {
         expect(plainFeatureName('Unknown line (X 1234)')).toBe('X 1234');
     });
 
-    /** The brightness change is read from the library's answer for each setup. */
-    it('reads a brightness change from the setups', () => {
-        expect(describeBrightnessChange([])).toBe('unknown');
-        expect(describeBrightnessChange([{ brightnessChanges: null }])).toBe('not_judged');
-        expect(describeBrightnessChange([{}])).toBe('not_judged');
-        expect(describeBrightnessChange([{ brightnessChanges: false }, { brightnessChanges: true }])).toBe('changes');
-        expect(describeBrightnessChange([{ brightnessChanges: false }, { brightnessChanges: null }])).toBe('steady');
+    it('formats a false-alarm probability', async () => {
+        const { formatFalseAlarmProbability } = await import('../utils/starDisplayFormat');
+        expect(formatFalseAlarmProbability(0.0005)).toBe('< 0.1%');
+        expect(formatFalseAlarmProbability(0.036)).toBe('3.6%');
+        expect(formatFalseAlarmProbability(0.47)).toBe('47%');
+        expect(formatFalseAlarmProbability(undefined)).toBe('n/a');
     });
 });

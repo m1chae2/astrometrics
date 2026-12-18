@@ -321,12 +321,13 @@ def test_the_pipeline_counts_stars_whose_reddening_lookup_failed() -> None:
 # --------------------------------------------- the pipeline-built result
 
 
-def test_the_pipeline_records_gaias_reddening_beside_the_observed_type_and_removes_nothing() -> None:
+def test_the_pipeline_records_gaias_reddening_and_a_dereddened_best_type() -> None:
     """Verify a reddened G0V with a Gaia id is typed as observed.
 
-    Gaia's E(B-V) is recorded for the later comparison only: the type is the
-    observed one (the reddening makes it read cooler than G0), the record has
-    no dereddened type and the checkpoint shows no type shift.
+    The reported type is the observed one (the reddening makes it read cooler
+    than G0). Gaia's E(B-V) is removed from a copy, which is classified again:
+    the record holds that best type (G0V) and the shift from the observed best
+    type, and the checkpoint shows the shift.
     """
     driver = FakeReddening(EBV)
     pipeline = build_pipeline(driver)
@@ -341,9 +342,11 @@ def test_the_pipeline_records_gaias_reddening_beside_the_observed_type_and_remov
     assert result.reddening.ebv == pytest.approx(EBV)
     assert result.reddening.ebv_source == "fake catalog"
     assert result.reddening.gaia_source_id == str(GAIA_ID)
-    assert result.reddening.dereddened_best_type == ""
-    assert result.reddening.observed_best_type == result.self_determined_spectral_type
-    assert result.reddening.type_shift_steps is None
+    observed_best = result.self_determined_spectral_type_candidates[0]["spectral_type"]
+    assert result.reddening.observed_best_type == observed_best
+    assert result.reddening.dereddened_best_type == "G0V"
+    assert result.reddening.type_shift_steps is not None
+    assert result.reddening.type_shift_steps < 0.0  # hotter than the observed best type
     assert "dereddened" not in result.self_determined_spectral_type_note
 
     checkpoint = processing_checkpoint_of(result)
@@ -352,7 +355,9 @@ def test_the_pipeline_records_gaias_reddening_beside_the_observed_type_and_remov
     assert metrics["ebv_used"].unit == "magnitude"
     assert "fake catalog" in metrics["ebv_used"].note
     assert metrics["ebv_used"].limit is None
-    assert metrics["dereddening_type_shift_steps"].value is None
+    assert metrics["dereddening_type_shift_steps"].value == pytest.approx(
+        abs(result.reddening.type_shift_steps)
+    )
     assert metrics["dereddening_type_shift_steps"].limit is None
     assert "own E(B-V) is not reported" in metrics["ebv_used"].note
 

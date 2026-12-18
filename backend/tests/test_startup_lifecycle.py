@@ -359,6 +359,7 @@ def test_the_lifespan_cancels_the_warm_up_task_and_runs_it_in_the_heavy_lane(
         return True
 
     monkeypatch.setattr(main_backend, "run_heavy", fake_run_heavy)
+    monkeypatch.setattr(main_backend, "run_background", fake_run_heavy)
     monkeypatch.setattr(main_backend, "wait_for_quiet_heavy_lane", no_wait)
     fake_container = MagicMock()
 
@@ -501,6 +502,7 @@ def test_each_warm_up_step_after_the_first_waits_for_a_quiet_lane(
         return True
 
     monkeypatch.setattr(main_backend, "run_heavy", fake_run_heavy)
+    monkeypatch.setattr(main_backend, "run_background", fake_run_heavy)
     monkeypatch.setattr(main_backend, "wait_for_quiet_heavy_lane", fake_wait)
     monkeypatch.setattr(main_backend, "note_lane_ready", lambda: events.append("ready"))
 

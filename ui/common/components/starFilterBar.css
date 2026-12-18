@@ -1,0 +1,74 @@
+/* The star filter bar: the chips on the left and the screen's own controls on the right. The chips
+   are shared Badges; only the bar, its dots and its trailing area are styled here. The dots use the
+   FITS Viewer key's marker colors and the star color tokens of theme.css. */
+
+.star-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+  padding: var(--space-1) var(--space-3);
+  background: var(--grey-darkest);
+  min-height: 32px;
+}
+
+.star-filter-bar__chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+
+/* The screen's controls sit at the right end; on a narrow bar they wrap to a second line. */
+.star-filter-bar__trailing {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  min-width: 0;
+}
+
+.star-filter-bar__dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 2px solid var(--accent-sky);
+}
+
+.star-filter-bar__dot--measured { border-color: var(--star-marker-spectroscopy-color); }
+.star-filter-bar__dot--variable { border-color: var(--accent-sky); }
+.star-filter-bar__dot--emission { border-color: var(--warning-orange); }
+.star-filter-bar__dot--galaxies { border-color: var(--field-object-marker); }
+
+.star-filter-bar__dot--class-o { border-color: var(--star-color-o); background: var(--star-color-o); }
+.star-filter-bar__dot--class-b { border-color: var(--star-color-b); background: var(--star-color-b); }
+.star-filter-bar__dot--class-a { border-color: var(--star-color-a); background: var(--star-color-a); }
+.star-filter-bar__dot--class-f { border-color: var(--star-color-f); background: var(--star-color-f); }
+.star-filter-bar__dot--class-g { border-color: var(--star-color-g); background: var(--star-color-g); }
+.star-filter-bar__dot--class-k { border-color: var(--star-color-k); background: var(--star-color-k); }
+.star-filter-bar__dot--class-m { border-color: var(--star-color-m); background: var(--star-color-m); }
+.star-filter-bar__dot--class-c { border-color: var(--star-color-c); background: var(--star-color-c); }
+.star-filter-bar__dot--class-w { border-color: var(--star-color-w); background: var(--star-color-w); }
+
+/* One line: the chips take what the right-hand controls leave and scroll sideways when they do not fit. */
+.star-filter-bar--single-row {
+  flex-wrap: nowrap;
+  gap: var(--space-2);
+}
+
+.star-filter-bar--single-row .star-filter-bar__chips {
+  flex: 1 1 0;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.star-filter-bar--single-row .star-filter-bar__chips > * {
+  flex-shrink: 0;
+}
+
+.star-filter-bar--single-row .star-filter-bar__trailing {
+  flex-shrink: 0;
+}

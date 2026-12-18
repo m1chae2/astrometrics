@@ -45,17 +45,17 @@ def _make_isolated_config(tmp_path: Path) -> AppConfiguration:
     return config
 
 
-def _rows(catalog: Any, target_id: str | None = None) -> list[dict[str, Any]]:
-    """List a catalog's stars as summary rows through the owner.
+def _rows(catalog: Any, target_id: str | None = None) -> list[Any]:
+    """List a catalog's stars as summaries through the owner.
 
     Returns
     -------
-    rows : `list` [`dict`]
-        One summary row per star, in id order.
+    rows : `list` [`StarSummary`]
+        One summary per star, in id order.
     """
-    from astrometricslib.pipelines.shared.star_catalog_queries import StarFilters, star_summary_rows
+    from astrometricslib.pipelines.shared.star_catalog_queries import query_star_summaries
 
-    return star_summary_rows(catalog._catalog_access, StarFilters(target_id=target_id))
+    return list(query_star_summaries(catalog._catalog_access, target_id=target_id).items)
 
 
 def test_star_summaries_reports_the_expected_fields(
@@ -63,7 +63,7 @@ def test_star_summaries_reports_the_expected_fields(
 ) -> None:
     """Verify summaries carry id/name/targetIds/hasSpectra/hasPhotometry.
 
-    Exercises `star_summary_rows` (the short rows behind
+    Exercises `query_star_summaries` (the summaries behind
     `StellarCatalog.query`) end-to-end through a
     real CatalogAccess -- has_spectra/has_photometry are real columns
     populated by the library when a star's rows are written, not derived
@@ -92,22 +92,22 @@ def test_star_summaries_reports_the_expected_fields(
     empty_star = StellarObject(id="EmptyStar", name="EmptyStar", target_ids=[])
     put_stars(catalog._catalog_access, [vega, betelgeuse, empty_star])
 
-    summaries = {s["id"]: s for s in _rows(catalog)}
+    summaries = {s.id: s for s in _rows(catalog)}
 
-    assert summaries["Vega"]["hasSpectra"] is True
-    assert summaries["Vega"]["hasPhotometry"] is False
-    assert summaries["Vega"]["targetIds"] == ["Lyra Field"]
+    assert summaries["Vega"].has_spectra is True
+    assert summaries["Vega"].has_photometry is False
+    assert summaries["Vega"].target_ids == ["Lyra Field"]
     # Consumers like the Planetarium's object picker resolve a selected
     # star's sky position from this same summary list -- omitting these
     # meant every star selected through it recentered on RA=0, Dec=0.
-    assert summaries["Vega"]["ra"] == pytest.approx(279.2347)
-    assert summaries["Vega"]["dec"] == pytest.approx(38.7837)
+    assert summaries["Vega"].ra_deg == pytest.approx(279.2347)
+    assert summaries["Vega"].dec_deg == pytest.approx(38.7837)
 
-    assert summaries["Betelgeuse"]["hasSpectra"] is False
-    assert summaries["Betelgeuse"]["hasPhotometry"] is True
+    assert summaries["Betelgeuse"].has_spectra is False
+    assert summaries["Betelgeuse"].has_photometry is True
 
-    assert summaries["EmptyStar"]["hasSpectra"] is False
-    assert summaries["EmptyStar"]["hasPhotometry"] is False
+    assert summaries["EmptyStar"].has_spectra is False
+    assert summaries["EmptyStar"].has_photometry is False
 
 
 def test_star_summaries_filters_by_target_id(tmp_path: Path) -> None:
@@ -125,7 +125,7 @@ def test_star_summaries_filters_by_target_id(tmp_path: Path) -> None:
 
     summaries = _rows(catalog, target_id="M 13")
 
-    assert [s["id"] for s in summaries] == ["InField"]
+    assert [s.id for s in summaries] == ["InField"]
 
 
 def test_star_summaries_target_id_substring_collision_is_still_exact(tmp_path: Path) -> None:
@@ -152,7 +152,7 @@ def test_star_summaries_target_id_substring_collision_is_still_exact(tmp_path: P
 
     summaries = _rows(catalog, target_id="M 1")
 
-    assert {s["id"] for s in summaries} == {"InM1", "InBoth"}
+    assert {s.id for s in summaries} == {"InM1", "InBoth"}
 
 
 def test_a_query_without_a_limit_returns_every_star_and_a_limit_pages(tmp_path: Path) -> None:
@@ -230,11 +230,14 @@ def test_star_summaries_flags_agree_with_the_stored_parts(
 
     (summary,) = _rows(catalog)
 
-    assert summary["hasSpectra"] is True
-    assert summary["hasPhotometry"] is True
+    assert summary.has_spectra is True
+    assert summary.has_photometry is True
     (stored,) = catalog.query(text="Vega").items
-    assert stored._holds_part("spectra") == summary["hasSpectra"]
-    assert stored._holds_part("light_curve") == summary["hasPhotometry"]
+    assert stored.has_spectra == summary.has_spectra
+    assert stored.has_photometry == summary.has_photometry
+    whole = catalog.get("Vega")
+    assert whole._holds_part("spectra") == summary.has_spectra
+    assert whole._holds_part("light_curve") == summary.has_photometry
 
 
 def _star_with_rows(star_id: str, count: int) -> Any:
@@ -299,22 +302,25 @@ def test_a_star_read_loads_its_light_curve_only_when_used(tmp_path: Path) -> Non
     assert len(storage.get_by_ids("stellar_catalog", ["Vega"])[0].light_curve) == 6
 
 
-def test_query_lists_real_star_records_with_lazy_parts(tmp_path: Path) -> None:
-    """`StellarCatalog.query` gives stars whose heavy parts load on use."""
+def test_query_lists_star_summaries_and_get_reads_the_whole_star(tmp_path: Path) -> None:
+    """`StellarCatalog.query` gives summaries; `get` gives the whole star."""
     from astrometricslib._internal.drivers.catalog_access import CatalogAccess
     from astrometricslib.api.stars import StellarCatalog
-    from astrometricslib.models.stellar_source import StellarObject
 
     config = _make_isolated_config(tmp_path)
     catalog = StellarCatalog(config, CatalogAccess(config))
     saved = _star_with_rows("Vega", 3)
     put_stars(catalog._catalog_access, [saved])
 
-    (light,) = catalog.query().items
+    (listed,) = catalog.query().items
 
-    assert isinstance(light, StellarObject)
-    assert light._holds_part("light_curve")
-    assert light.sky == saved.sky
+    assert listed.id == "Vega"
+    assert listed.has_photometry
+    assert listed.sky.ra.deg == pytest.approx(saved.sky.ra.deg)
+    assert listed.sky.dec.deg == pytest.approx(saved.sky.dec.deg)
+    star = catalog.get("Vega")
+    assert star._holds_part("light_curve")
+    assert star.sky == saved.sky
     # The frame's exposure, filter and setup fill what the table left empty.
-    assert len(light.light_curve) == 3
-    assert light.light_curve["exposure"][0].value == pytest.approx(60.0)
+    assert len(star.light_curve) == 3
+    assert star.light_curve["exposure"][0].value == pytest.approx(60.0)

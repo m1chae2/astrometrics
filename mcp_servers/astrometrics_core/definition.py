@@ -92,7 +92,10 @@ CLIENT_LIMITS = {
     "visualization_render": ClientLimits(defaults={"max_dimensions": RENDER_DEFAULT_SIDE}),
     "observatory_configuration_query": ClientLimits(hidden_parameters=("camera", "telescope")),
     "star_query": ClientLimits(
-        maximums={"limit": STAR_QUERY_MAXIMUM_STARS}, defaults={"limit": STAR_QUERY_DEFAULT_STARS}
+        hidden_parameters=("near", "radius"),
+        degree_circle=True,
+        maximums={"limit": STAR_QUERY_MAXIMUM_STARS},
+        defaults={"limit": STAR_QUERY_DEFAULT_STARS},
     ),
     "jobs_query": ClientLimits(
         hidden_parameters=("include",),
@@ -104,7 +107,10 @@ CLIENT_LIMITS = {
 """What an AI client may not send to a tool. A picture from
 `visualization_render` is 1200 pixels on its longest side unless the client
 asks; an image is sent as a path (an array of pixels cannot travel in JSON).
-`star_query` lists 50 stars unless asked for more, and at most 200.
+`star_query` lists 50 stars unless asked for more, and at most 200; its
+sky circle is sent as plain numbers (``ra_deg``, ``dec_deg`` and
+``radius_deg``, in degrees, all three or none), from which the tool builds
+the library's ``near`` and ``radius``.
 `jobs_query` lists 20 jobs unless asked, at most 50, without their stored
 numbers (`jobs_get` reads one job whole); `jobs_get_log` returns at most 200
 lines. A camera or telescope is an object that a client cannot send as JSON

@@ -58,3 +58,21 @@ export async function completeStarFromLibrary(source: PlanetariumSource, signal?
     return source;
   }
 }
+
+/**
+ * Reads the full spectral type our own spectrum gave a star (such as "Be"), for the info card. The lists
+ * keep only the class letter.
+ *
+ * @param {string} starId The star's id.
+ * @param {AbortSignal} [signal] Cancels the lookup.
+ * @returns {Promise<string | undefined>} The type, or undefined when the star has none or the lookup fails.
+ */
+export async function readMeasuredSpectralType(starId: string, signal?: AbortSignal): Promise<string | undefined> {
+  try {
+    const star = await callBackend('astronomy:get', { star_id: starId }, { signal, silent: true });
+    const measured = star?.spectroscopy?.selfDeterminedSpectralType;
+    return measured && measured !== 'Unknown' ? measured : undefined;
+  } catch {
+    return undefined;
+  }
+}

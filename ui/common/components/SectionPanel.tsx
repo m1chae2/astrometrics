@@ -34,6 +34,8 @@ export interface SectionPanelProps {
     collapsedNote?: string;
     /** Accessible name of the title button while the panel is folded, when it should say more than the shown title. */
     collapsedAriaLabel?: string;
+    /** Accessible name of the panel, for a panel shown without a title. */
+    ariaLabel?: string;
 }
 
 /**
@@ -59,7 +61,8 @@ export const SectionPanel: React.FC<SectionPanelProps> = ({
     titleButtonLabel,
     collapsed,
     collapsedNote,
-    collapsedAriaLabel
+    collapsedAriaLabel,
+    ariaLabel
 }) => {
     const fullHeightClass = fullHeight ? 'panel--full-height' : '';
     if (collapsed) {
@@ -82,7 +85,7 @@ export const SectionPanel: React.FC<SectionPanelProps> = ({
         <span className="panel__title-text">{title}</span>
     );
     return (
-        <div id={id} className={`panel ${fullHeightClass} ${className}`} style={style}>
+        <div id={id} className={`panel ${fullHeightClass} ${className}`} style={style} role={ariaLabel ? 'region' : undefined} aria-label={ariaLabel}>
             {(title || headerContent) && (
                 <div className="panel__header">
                     {headerStart || titleEnd ? (

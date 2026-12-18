@@ -1,6 +1,6 @@
 /**
  * @module AlignmentPointCard
- * @fileoverview Floating details card for a selected alignment plate-solve point or clustered session.
+ * @fileoverview Alignment content for a session point: a section for the object card, or a card of its own.
  *
  * Displays:
  * 1. Session summary (total frames, total duration, initial slew error, RMS jitter)
@@ -15,6 +15,26 @@ import { safeParse, formatRA, formatDec } from '../utils/coordinateUtils';
 import { formatDuration } from '../utils/durationFormat';
 import { computeChartMaxBound, computeRingStep } from '../utils/chartScale';
 import { Button } from '../../common/components/Button';
+import { AlignmentAttempt, AlignmentTargetSession } from '../../common/types/backendTypes';
+
+interface SectionProps {
+  /** The session's alignment point. */
+  session: AlignmentTargetSession;
+  /** The first solve of the session, for the single-frame rows and the timestamp. */
+  attempt?: AlignmentAttempt;
+  /** Right ascension of the point in degrees. */
+  ra: number | string;
+  /** Declination of the point in degrees. */
+  dec: number | string;
+  /** Altitude in degrees. */
+  altitude?: number;
+  /** Azimuth in degrees; decides the meridian side. */
+  azimuth?: number;
+  /** Show the coordinate and altitude rows. Off when the object's own rows above already show them. */
+  showPosition: boolean;
+  /** Show the "Session alignment" heading with its badge (used when the section sits below the object info). */
+  heading: boolean;
+}
 
 interface Props {
   /** The selected alignment source object. */
@@ -33,16 +53,25 @@ function errorClassFor(totalError: number): string {
 }
 
 /**
- * AlignmentPointCard Component
+ * The alignment content of a session point: dispersion target, drift chart and rows.
+ *
+ * Shown on its own in AlignmentPointCard, or below the object's info in PlanetariumInfoCard
+ * when the picked object is the session's target.
+ *
+ * @param {SectionProps} props Component props.
+ * @returns {React.ReactElement} The section.
  */
-export const AlignmentPointCard: React.FC<Props> = ({
-  source,
-  onClose,
+export const AlignmentSection: React.FC<SectionProps> = ({
+  session,
+  attempt,
+  ra,
+  dec,
+  altitude,
+  azimuth,
+  showPosition,
+  heading,
 }) => {
-  const session = source.alignmentSession;
-  const attempt = source.alignmentAttempt;
-
-  const isMultiFrame = session != null && session.frameCount > 1;
+  const isMultiFrame = session.frameCount > 1;
 
   const dRa = attempt?.deltaRaArcsec ?? 0;
   const dDec = attempt?.deltaDecArcsec ?? 0;
@@ -50,10 +79,10 @@ export const AlignmentPointCard: React.FC<Props> = ({
     ? session.rmsTotalArcsec
     : (attempt?.pointingErrorArcsec ?? Math.hypot(dRa, dDec));
 
-  const raNum = safeParse(source.ra);
-  const decNum = safeParse(source.dec);
-  const altNum = source.altitude ?? 0;
-  const azNum = source.azimuth ?? 0;
+  const raNum = safeParse(ra);
+  const decNum = safeParse(dec);
+  const altNum = altitude ?? 0;
+  const azNum = azimuth ?? 0;
 
   // Meridian orientation: Azimuth > 180° is West of Meridian; <= 180° is East
   const isWest = azNum > 180.0 && azNum < 360.0;
@@ -65,13 +94,11 @@ export const AlignmentPointCard: React.FC<Props> = ({
       ? 'planetarium-info-card__badge planetarium-info-card__badge--yellow'
       : 'planetarium-info-card__badge planetarium-info-card__badge--green';
 
-  const titleText = source.name.replace(/^Sync:\s*/, '');
-
   // --- 2D Polar Bulls-Eye Computations ---
   // Dynamically auto-scale to actual jitter amplitude (e.g. 0.06" or 1.5")
   const polarData = useMemo(() => {
-    const pts = session?.timeSeries ?? [];
-    if (!session || pts.length === 0) return null;
+    const pts = session.timeSeries ?? [];
+    if (pts.length === 0) return null;
 
     // For multi-frame tracking sessions, calculate the mean pointing offset
     // so we can display residual tracking jitter/dispersion around (0, 0)
@@ -127,8 +154,8 @@ export const AlignmentPointCard: React.FC<Props> = ({
 
   // --- Time-Series Tracking Chart Computations ---
   const timeData = useMemo(() => {
-    const pts = session?.timeSeries ?? [];
-    if (!session || pts.length < 2) return null;
+    const pts = session.timeSeries ?? [];
+    if (pts.length < 2) return null;
 
     const width = 280;
     const height = 90;
@@ -174,37 +201,13 @@ export const AlignmentPointCard: React.FC<Props> = ({
   }, [session]);
 
   return (
-    <div
-      className="planetarium-info-card planetarium-info-card--top-right planetarium-info-card--alignment"
-      role="dialog"
-      aria-label={`Alignment sync info for ${titleText}`}
-    >
-      {/* Header */}
-      <div className="planetarium-info-card__header">
-        <div className="planetarium-info-card__avatar-container">
-          <div className="planetarium-info-card__avatar planetarium-info-card__avatar--alignment">
-            <div className="planetarium-info-card__star-dot planetarium-info-card__star-dot--alignment" />
-          </div>
-          <div className="planetarium-info-card__title-group">
-            <h3 className="planetarium-info-card__title planetarium-info-card__title--compact">{titleText}</h3>
-            <div className="planetarium-info-card__subtitle">
-              <span>{isMultiFrame ? `${session?.frameCount} Frames Session` : 'Plate Solve Sync'}</span>
-              <span className="planetarium-info-card__divider">&bull;</span>
-              <span className={statusBadge}>{totalError <= 30 ? 'ALIGNED' : 'TRACKING'}</span>
-            </div>
-          </div>
+    <>
+      {heading && (
+        <div className="planetarium-info-card__section-heading">
+          <span>Session alignment</span>
+          <span className={statusBadge}>{totalError <= 30 ? 'ALIGNED' : 'TRACKING'}</span>
         </div>
-        <Button
-          variant="ghost"
-          size="square"
-          className="planetarium-info-card__close"
-          onClick={onClose}
-          aria-label="Close panel"
-          title="Close panel"
-        >
-          &times;
-        </Button>
-      </div>
+      )}
 
       {/* 2D Polar Target Graphics */}
       {polarData && isMultiFrame && (
@@ -347,14 +350,18 @@ export const AlignmentPointCard: React.FC<Props> = ({
                 </tr>
               </>
             )}
-            <tr>
-              <td>Target Coordinates</td>
-              <td>{formatRA(raNum)} / {formatDec(decNum)}</td>
-            </tr>
-            <tr>
-              <td>Altitude / Azimuth</td>
-              <td>{altNum.toFixed(1)}&deg; / {azNum.toFixed(1)}&deg;</td>
-            </tr>
+            {showPosition && (
+              <>
+                <tr>
+                  <td>Target Coordinates</td>
+                  <td>{formatRA(raNum)} / {formatDec(decNum)}</td>
+                </tr>
+                <tr>
+                  <td>Altitude / Azimuth</td>
+                  <td>{altNum.toFixed(1)}&deg; / {azNum.toFixed(1)}&deg;</td>
+                </tr>
+              </>
+            )}
             <tr>
               <td>Meridian Side</td>
               <td>
@@ -374,6 +381,75 @@ export const AlignmentPointCard: React.FC<Props> = ({
           </tbody>
         </table>
       </div>
+    </>
+  );
+};
+
+/**
+ * Floating card for a session alignment point with no matching picked object.
+ *
+ * It sits in the same column as the object card (`.planetarium-side-stack`), not on its own.
+ *
+ * @param {Props} props Component props.
+ * @returns {React.ReactElement | null} The card, or null when the point has no session.
+ */
+export const AlignmentPointCard: React.FC<Props> = ({ source, onClose }) => {
+  const session = source.alignmentSession;
+  if (!session) return null;
+  const attempt = source.alignmentAttempt;
+  const isMultiFrame = session.frameCount > 1;
+  const totalError = isMultiFrame
+    ? session.rmsTotalArcsec
+    : (attempt?.pointingErrorArcsec ?? Math.hypot(attempt?.deltaRaArcsec ?? 0, attempt?.deltaDecArcsec ?? 0));
+  const statusBadge =
+    totalError > 120.0
+      ? 'planetarium-info-card__badge planetarium-info-card__badge--red'
+      : totalError > 30.0
+      ? 'planetarium-info-card__badge planetarium-info-card__badge--yellow'
+      : 'planetarium-info-card__badge planetarium-info-card__badge--green';
+  const titleText = source.name.replace(/^Sync:\s*/, '');
+
+  return (
+    <div
+      className="planetarium-info-card planetarium-info-card--alignment"
+      role="dialog"
+      aria-label={`Alignment sync info for ${titleText}`}
+    >
+      <div className="planetarium-info-card__header">
+        <div className="planetarium-info-card__avatar-container">
+          <div className="planetarium-info-card__avatar planetarium-info-card__avatar--alignment">
+            <div className="planetarium-info-card__star-dot planetarium-info-card__star-dot--alignment" />
+          </div>
+          <div className="planetarium-info-card__title-group">
+            <h3 className="planetarium-info-card__title planetarium-info-card__title--compact">{titleText}</h3>
+            <div className="planetarium-info-card__subtitle">
+              <span>{isMultiFrame ? `${session.frameCount} Frames Session` : 'Plate Solve Sync'}</span>
+              <span className="planetarium-info-card__divider">&bull;</span>
+              <span className={statusBadge}>{totalError <= 30 ? 'ALIGNED' : 'TRACKING'}</span>
+            </div>
+          </div>
+        </div>
+        <Button
+          variant="ghost"
+          size="square"
+          className="planetarium-info-card__close"
+          onClick={onClose}
+          aria-label="Close panel"
+          title="Close panel"
+        >
+          &times;
+        </Button>
+      </div>
+      <AlignmentSection
+        session={session}
+        attempt={attempt}
+        ra={source.ra}
+        dec={source.dec}
+        altitude={source.altitude}
+        azimuth={source.azimuth}
+        showPosition
+        heading={false}
+      />
     </div>
   );
 };

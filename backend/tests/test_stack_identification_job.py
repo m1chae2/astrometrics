@@ -165,9 +165,10 @@ def _orchestrator(
     target : `Target`, optional
         The target the target service gives.
     records : `Iterable`, optional
-        The stars with photometry ``stars.query`` gives.
+        The stars with photometry ``stars.query`` lists (``stars.get`` gives
+        each whole).
     spectra_records : `Iterable`, optional
-        The stars with a spectrum ``stars.query`` gives when asked with
+        The stars with a spectrum ``stars.query`` lists when asked with
         ``has_spectra``.
 
     Returns
@@ -201,10 +202,12 @@ def _orchestrator(
         targets=SimpleNamespace(frames=SimpleNamespace(get_header=get_header)),
         stars=SimpleNamespace(
             query=MagicMock(
-                side_effect=lambda **asked: SimpleNamespace(
-                    items=list(spectra_records if asked.get("has_spectra") else records)
-                )
+                side_effect=lambda **asked: [
+                    SimpleNamespace(id=record.id)
+                    for record in (spectra_records if asked.get("has_spectra") else records)
+                ]
             ),
+            get=MagicMock(side_effect={record.id: record for record in (*records, *spectra_records)}.get),
             get_data_version=MagicMock(return_value="v1"),
         ),
     )

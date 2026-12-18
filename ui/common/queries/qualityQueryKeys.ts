@@ -105,15 +105,6 @@ export const qualityQueryKeys = {
         [...TONIGHT_RANKING_QUERY_KEY_PREFIX, { at: planningTime }] as const,
 
     /**
-     * The key of an `advisory:result` call.
-     * @param targetId The target the result belongs to.
-     * @param objectId The star or object the result is about.
-     * @return The key, with `target_id`.
-     */
-    resultStatements: (targetId: string, objectId: string) =>
-        [...QUALITY_QUERY_KEY_PREFIX, 'advisory-result', { target_id: targetId, object_id: objectId }] as const,
-
-    /**
      * The key of a `history:nights` call.
      * @param limit The most nights to list, or nothing for the default.
      * @return The key. It names no night, so every measurement refreshes it.

@@ -29,6 +29,8 @@ export interface RadioListManagerProps {
     /** Optional panel shown above the list, such as the target list's catalog/camera filters. */
     topPanel?: React.ReactNode;
     topPanelTitle?: string;
+    /** Optional small control at the right end of the top panel's title row, such as a filter checkbox. */
+    topPanelHeaderContent?: React.ReactNode;
 
     // Customization
     className?: string;
@@ -65,6 +67,9 @@ export interface RadioListManagerProps {
     /** Called by the "Try again" button. */
     onRetry?: () => void;
 
+    /** Optional controls at the top of the list panel, above the search box, such as a tab strip. */
+    listHeader?: React.ReactNode;
+
     /**
      * Whether the whole column is folded to a thin strip at the left edge. Folding is offered only
      * when `onCollapsedChange` is also given.
@@ -76,6 +81,12 @@ export interface RadioListManagerProps {
     hideLabel?: string;
     /** Hover text of the strip that shows the column again. */
     showLabel?: string;
+    /**
+     * Leaves out the list panel's title row, so the first control (such as a tab bar in `listHeader`)
+     * is the top of the panel. The panel is then named by `title` for screen readers, and the screen
+     * supplies its own fold button; `title` still names the strip when folded.
+     */
+    hideHeading?: boolean;
 }
 
 const noopOptionChange = (): void => {};
@@ -100,6 +111,7 @@ export const RadioListManager: React.FC<RadioListManagerProps> = ({
     actions,
     topPanel,
     topPanelTitle = 'Filter',
+    topPanelHeaderContent,
     className = '',
     page = 1,
     onPageChange,
@@ -122,9 +134,13 @@ export const RadioListManager: React.FC<RadioListManagerProps> = ({
     onCollapsedChange,
     hideLabel = 'Hide list',
     showLabel = 'Show list',
+    listHeader,
+    hideHeading = false,
 }) => {
     const content = (
         <>
+            {listHeader}
+
             {/* Filtering Section - Only render if handlers are provided */}
             {onFilterTextChange && (
                 <RadioListFiltering
@@ -216,15 +232,17 @@ export const RadioListManager: React.FC<RadioListManagerProps> = ({
                         className="flex-auto manager__top-panel"
                         onTitleClick={onCollapsedChange ? () => onCollapsedChange(true) : undefined}
                         titleButtonLabel={hideLabel}
+                        headerContent={topPanelHeaderContent}
                     >
                         {topPanel}
                     </SectionPanel>
                 )}
 
                 <SectionPanel
-                    title={title}
+                    title={hideHeading ? undefined : title}
+                    ariaLabel={hideHeading ? title : undefined}
                     className="flex-fill flex-col manager__list-panel"
-                    onTitleClick={onCollapsedChange && !topPanel ? () => onCollapsedChange(true) : undefined}
+                    onTitleClick={onCollapsedChange && !topPanel && !hideHeading ? () => onCollapsedChange(true) : undefined}
                     titleButtonLabel={hideLabel}
                     headerContent={headerContent}
                     headerStart={headerStart}

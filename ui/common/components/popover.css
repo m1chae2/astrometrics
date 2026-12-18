@@ -1,0 +1,138 @@
+/*
+ * Styles of Popover's menu parts (PopoverMenu, PopoverHeading, PopoverOption, PopoverRow). One
+ * stylesheet gives the Layers menu and every PopoverSelect menu their panel, rows, highlight and
+ * small uppercase headings with a divider. The default is the compact look (13px rows); the
+ * "roomy" variant is the larger menu of a regular-size PopoverSelect (14px rows).
+ */
+
+.popover {
+  position: relative;
+}
+
+.popover__menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  min-width: 0;
+  max-height: var(--compact-menu-max-height);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: var(--surface-menu);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card-lifted);
+  z-index: var(--z-popover);
+}
+
+/* floating: drawn in a portal on document.body; PopoverSelect sets top, left and width from its button. */
+.popover__menu--floating {
+  position: fixed;
+}
+
+.popover__menu--roomy {
+  min-width: 240px;
+  max-height: 320px;
+  padding: 8px 10px;
+  gap: 8px;
+  border-radius: var(--radius-lg);
+}
+
+/* tall: as high as the window allows below the button; it scrolls only in a very short window. */
+.popover__menu--tall {
+  max-height: calc(100vh - var(--popover-menu-viewport-margin));
+}
+
+.popover__menu--fill {
+  min-width: 0;
+}
+
+.popover__heading {
+  padding: var(--space-1) var(--space-2) 2px;
+  color: var(--text-dim);
+  font-size: var(--small-font-size);
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.popover__heading--roomy {
+  font-size: var(--tiny-font-size);
+}
+
+.popover__heading:not(:first-child) {
+  margin-top: var(--space-1);
+  border-top: 1px solid var(--border-control);
+  padding-top: var(--space-2);
+}
+
+/* A row that holds a control other than a checkbox (such as a slider): the same text and padding as a list row. */
+.popover__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  color: var(--text-primary);
+  font-size: var(--compact-font-size);
+  line-height: 1.3;
+}
+
+.popover__row-value {
+  min-width: 3ch;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A choice in a PopoverSelect menu: a button row with the same text and padding as the other rows. */
+.popover__option {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  color: var(--text-primary);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font-size: var(--compact-font-size);
+  font-family: var(--font-family-base);
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.popover__option--roomy {
+  padding: 6px 8px;
+  font-size: var(--control-font-size);
+  line-height: normal;
+}
+
+.popover__option:hover {
+  background: var(--surface-highlight);
+}
+
+.popover__option:focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: -2px;
+}
+
+.popover__option--selected {
+  background: color-mix(in srgb, var(--accent-blue) 20%, transparent);
+  color: var(--white);
+}
+
+.popover__option-detail {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
+  font-size: var(--small-font-size);
+}
+
+.popover__option--roomy .popover__option-detail {
+  font-size: var(--section-label-size);
+}

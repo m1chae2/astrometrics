@@ -90,8 +90,10 @@ NAMED_FEATURES: tuple[dict[str, object], ...] = (
     {"name": "Calcium II H & K", "wavelength_angstrom": 3950.0, "window_angstrom": 35.0},
     {"name": "Magnesium b triplet", "wavelength_angstrom": 5175.0, "window_angstrom": 20.0},
     {"name": "Sodium D doublet", "wavelength_angstrom": 5893.0, "window_angstrom": 20.0},
-    # The G band is the CH molecular band (near 4300 A) with iron lines.
-    {"name": "CH and iron blend (G band)", "wavelength_angstrom": 4300.0, "window_angstrom": 20.0},
+    # The G band is the CH molecular band (near 4300 A) with iron lines. It is
+    # not reported for O, B and A stars: see `withhold_g_band_from_hot_stars`
+    # in `spectrum_analysis.py`.
+    {"name": "G band (CH)", "wavelength_angstrom": 4300.0, "window_angstrom": 20.0},
     # Titanium oxide (TiO) molecular bands of cool stars (K and M types). Each
     # is a band head, a sharp edge with the absorption extending redward, so it
     # has no single center: the head wavelength names it and the dip search

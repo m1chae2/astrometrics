@@ -79,7 +79,6 @@ own test below, because the queue needs a stored session first."""
 
 READ_ONLY_METHODS = frozenset({
     "advisory:depth_goal",
-    "advisory:result",
     "advisory:star_shapes",
     "advisory:target_report",
     "advisory:tonight",
@@ -92,7 +91,6 @@ READ_ONLY_METHODS = frozenset({
     "astronomy:get_status",
     "astronomy:list",
     "astronomy:spectral_class_summary",
-    "astronomy:stars_by_spectral_class",
     "astronomy:target_data_availability",
     "astronomy:visible",
     "calibration:assess",
@@ -140,7 +138,9 @@ READ_ONLY_METHODS = frozenset({
     "planetarium:get_deep_catalog_status",
     "planetarium:get_observer_location",
     "planetarium:get_sources",
-    "planetarium:get_class_stars",
+    "planetarium:get_counts",
+    "planetarium:get_galaxy_targets",
+    "stars:query_filtered",
     "planetarium:get_stack_pictures",
     "planetarium:get_targets",
     "planetarium:get_visibility",

@@ -38,6 +38,7 @@ from astrometricslib.models.spectral_cross_checks import ReddeningRecord
 from astrometricslib.models.stellar_source import rms_gap_to_next_class, rms_gap_to_second_best
 from astrometricslib.models.stellar_spectrum import (
     _P_VALUE_METHOD,
+    ReferenceSpectrum,
     SpectrumClassification,
     StellarSpectrumQuality,
     _absorption_row,
@@ -51,6 +52,8 @@ from astrometricslib.pipelines.spectroscopy.processing.emission_redshift import 
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import (
     emission_line_star_type_range,
+    nearest_reference_type,
+    reference_curve,
     type_range_and_class_probability,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
@@ -61,6 +64,7 @@ __all__ = [
     "SpectrumRunRecord",
     "build_classification",
     "build_features_table",
+    "build_reference_spectra",
     "build_spectrum_quality",
     "extra_trail_arrays",
 ]
@@ -287,13 +291,135 @@ def build_classification(
     )
 
 
+def build_reference_spectra(
+    classification: Mapping[str, Any],
+    wavelength_angstrom: np.ndarray,
+    response_corrected_intensity: np.ndarray | Sequence[float] | None,
+    resolution_element_angstrom: float,
+    catalog_spectral_type: str | None,
+    resolution_profile: Any = None,
+) -> list[ReferenceSpectrum]:
+    """Draw the reference spectra that sit on a star's spectrum.
+
+    Two curves at most, both made by `reference_curve` the way the classifier
+    compared them: the best match (the reference the classifier picked) and,
+    when the catalog gives a type, the reference nearest it (see
+    `nearest_reference_type`; it can be the same reference). The
+    catalog type only picks the curve; nothing measured depends on it. A
+    spectrum with no type (not classified, or glowing gas) gets none.
+
+    Wavelengths are kept to 0.01 Angstrom and the brightness to five
+    significant digits, so the stored record stays small.
+
+    Parameters
+    ----------
+    classification : `~collections.abc.Mapping`
+        The result of `classify_spectral_type` (``"ranked_types"`` names the
+        best match, ``"excluded_windows_angstrom"`` what it left out).
+    wavelength_angstrom : `numpy.ndarray`
+        The spectrum's wavelengths, in Angstroms.
+    response_corrected_intensity : `numpy.ndarray` or `None`
+        The brightness the classifier compared, which is the stored one. With
+        `None` there are no curves.
+    resolution_element_angstrom : `float`
+        How much the instrument blurred this spectrum, in Angstroms.
+    catalog_spectral_type : `str`, optional
+        The star's catalog spectral type, when known.
+    resolution_profile : `ResolutionProfile`, optional
+        The profile given to the classifier.
+
+    Returns
+    -------
+    reference_spectra : `list` [`ReferenceSpectrum`]
+        The best match first, then the catalog reference. Empty when there
+        is nothing to draw.
+    """
+    ranked_types = classification.get("ranked_types") or []
+    if (
+        response_corrected_intensity is None
+        or not ranked_types
+        or classification.get("spectral_type") == "Unknown"
+    ):
+        return []
+    best_type = str(ranked_types[0]["spectral_type"])
+    wanted = [("best_match", best_type)]
+    catalog_type = nearest_reference_type(catalog_spectral_type)
+    if catalog_type is not None:
+        wanted.append(("catalog", catalog_type))
+    reference_spectra = []
+    for role, reference_type in wanted:
+        curve = reference_curve(
+            reference_type,
+            np.asarray(wavelength_angstrom, dtype=float),
+            np.asarray(response_corrected_intensity, dtype=float),
+            resolution_element_angstrom,
+            excluded_windows_angstrom=classification.get("excluded_windows_angstrom") or [],
+            resolution_profile=resolution_profile,
+        )
+        if curve is None:
+            continue
+        wavelengths, flux = curve
+        reference_spectra.append(
+            ReferenceSpectrum(
+                role=role,  # type: ignore[arg-type]
+                reference_type=reference_type,
+                wavelengths_angstrom=[round(float(value), 2) for value in wavelengths],
+                flux=[float(f"{value:.5g}") for value in flux],
+            )
+        )
+    return reference_spectra
+
+
+# An emission row repeats a stored line when the line's rest wavelength is
+# within this many Angstroms of the emission row's own. The Balmer lines of
+# both tests share their rest wavelengths to within 1 A, and the next
+# nearest pair of different lines is hundreds of Angstroms apart.
+_SAME_LINE_TOLERANCE_ANGSTROM = 5.0
+
+
+def _repeats_a_stored_line(emission_row: dict[str, Any] | None, stored_rows: list[dict[str, Any]]) -> bool:
+    """Say whether an emission row repeats a line that already has a row.
+
+    Parameters
+    ----------
+    emission_row : `dict`
+        A row made by the emission-line test.
+    stored_rows : `list` [`dict`]
+        The absorption-test rows already kept.
+
+    Returns
+    -------
+    repeats : `bool`
+        `True` when a stored row has the same rest wavelength. Nebula light
+        rows never count as repeats: they carry a warning of their own.
+    """
+    if emission_row is None or "nebula_light" in (emission_row.get("flags") or []):
+        return False
+    wavelength = emission_row.get("rest_wavelength")
+    if wavelength is None:
+        return False
+    return any(
+        row.get("rest_wavelength") is not None
+        and abs(row["rest_wavelength"] - wavelength) <= _SAME_LINE_TOLERANCE_ANGSTROM
+        for row in stored_rows
+    )
+
+
 def build_features_table(
     features: Iterable[dict[str, Any]],
     emission_lines: Iterable[dict[str, Any]],
     limits: DetectionLabelLimits | None,
     spectrum: Any | None = None,
+    is_glowing_gas: bool = True,
 ) -> QTable:
     """Write the two line tests' results as the features table.
+
+    The emission-line test runs on every spectrum, but a star's table keeps
+    each line once. When the spectrum is not glowing gas, an emission row
+    that repeats a line the absorption test already has a row for (for
+    example "H-alpha + [N II]" next to "H-alpha") is left out. Emission rows
+    for lines with no row of their own, including nebula light, stay. Glowing
+    gas keeps every emission row.
 
     Parameters
     ----------
@@ -306,6 +432,10 @@ def build_features_table(
     spectrum : `specutils.Spectrum`, optional
         The spectrum, for the continuum level that turns an emission line's
         height into a fraction of the continuum (``depth``).
+    is_glowing_gas : `bool`, optional
+        Whether the spectrum is glowing gas
+        (`SpectrumAnalysis.is_emission_line_source`). `True` keeps every
+        emission row.
 
     Returns
     -------
@@ -313,9 +443,12 @@ def build_features_table(
         The absorption and band rows, then the emission rows. A line the
         spectrum does not reach has no row.
     """
-    rows = [_absorption_row(entry) for entry in features]
-    rows += [_emission_row(entry, spectrum) for entry in emission_lines]
-    table = _features_table([row for row in rows if row is not None], p_value_method=_P_VALUE_METHOD)
+    rows = [row for row in (_absorption_row(entry) for entry in features) if row is not None]
+    emission_rows = [_emission_row(entry, spectrum) for entry in emission_lines]
+    if not is_glowing_gas:
+        emission_rows = [row for row in emission_rows if row is None or not _repeats_a_stored_line(row, rows)]
+    rows += [row for row in emission_rows if row is not None]
+    table = _features_table(rows, p_value_method=_P_VALUE_METHOD)
     if limits is not None:
         table.meta["detection_label_limits"] = limits.model_dump(mode="json", by_alias=True)
     return table

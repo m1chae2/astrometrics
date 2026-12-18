@@ -258,6 +258,7 @@ def test_a_neighbor_only_star_is_read_but_not_corrected_or_returned(monkeypatch:
     monkeypatch.setattr(SpectroscopyPipeline, "_process_single_star", fake_single_star)
     monkeypatch.setattr(SpectroscopyPipeline, "_subtract_neighbor_wings", fake_wings)
     monkeypatch.setattr(SpectroscopyPipeline, "_build_spectrum_record", fake_apply)
+    monkeypatch.setattr(SpectroscopyPipeline, "_correct_wavelengths_and_efficiency", lambda *_arguments: None)
     monkeypatch.setattr(SpectroscopyPipeline, "_is_below_feature_limit", lambda *_arguments: False)
     neighbor = _star("Star_1", 105, 100)
     analyzed = _star("GAIA_A", 100, 100)
@@ -326,6 +327,9 @@ def _run_with_neighbor(
 
     monkeypatch.setattr(SpectroscopyPipeline, "_process_single_star", fake_single_star)
     monkeypatch.setattr(SpectroscopyPipeline, "_build_spectrum_record", fake_apply)
+    # The wavelength correction reads a full extraction result (intensities,
+    # angle, trail widths); these tests are about selection and order.
+    monkeypatch.setattr(SpectroscopyPipeline, "_correct_wavelengths_and_efficiency", lambda *_arguments: None)
     monkeypatch.setattr(SpectroscopyPipeline, "_is_below_feature_limit", lambda *_arguments: False)
     analyzed = _star("GAIA_A", 100, 100)
     results = pipeline.process_image(

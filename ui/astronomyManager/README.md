@@ -2,10 +2,15 @@
 
 This folder implements the "astronomy Manager" UI. Responsibilities:
 
-- Left column: the "By target / By spectral class" tabs, the Targets (or Spectral classes)
-  list and the star list. Clicking the Targets title folds the whole column to a thin strip
-  that shows "Targets" and the selected target, the same `CollapsibleColumn` that Image
-  Processing uses. Clicking the strip opens it again. The choice is remembered under
+- Left column: the browse panel and the star list. The panel's `Tabs` are Targets, Classification and Features. Targets is
+  the target list with a search box, and the star list under it shows the target's stars. Classification lists the classes
+  O to M, C and WR with their library-wide star counts, and Features lists emission-line stars, variable stars and each
+  spectral line with its count (`planetarium:get_counts` without a target). The class and feature lists are compact label
+  and value rows (`SelectableList` `compact`), hide rows with no stars, and take one pick at a time; the same row again
+  clears it. A pick lists the matching stars library-wide (`hooks/useFilteredStarList.ts`, `stars:query_filtered`) with
+  each star's class probability. Each tab keeps its own pick. There is no filter chip row on this screen. Clicking the
+  panel title folds the whole column to a thin strip that shows "Targets" and the selected target, the same
+  `CollapsibleColumn` that Image Processing uses. Clicking the strip opens it again. The choice is remembered under
   `astrometrics:astronomyManager:targetListCollapsed`.
 - "Back to image" (on the star card, after the person opened a star from the Image
   Processing picture): the same star under the same target puts the saved Image Processing
@@ -42,14 +47,6 @@ Default star
   the first target in the star's record. The Image Viewer sends the target it was showing.
 - A target with no stars selects nothing, so the list shows its "No stars found" message.
 - The Planetarium's "Stars in <target>" list uses the same hook, so it gets the same default.
-
-Quality chip
-
-- `StarSummaryCard` shows a `QualityChip` (from `ui/common/components/quality/`) under the
-  star's details. It asks the library (`advisory:result`) for the statements about this star's
-  result. The star's id is the object id. The target is the selected target when the star belongs
-  to it, otherwise the first target in the star's record. With no target, no chip shows.
-- The card only draws what the library returns, in the order returned.
 
 Caching and cancellation
 

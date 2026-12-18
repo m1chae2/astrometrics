@@ -6,19 +6,17 @@
  */
 
 import { useMemo } from 'react';
-import { useClassStarSources, type ClassStarSourcesResult } from './useClassStarSources';
 import { normalizeTargetName, type HorizonCheck } from './useTargetsBelowHorizon';
 import type { StackPictureLayer } from './useStackPictures';
 import type { SourceMergingResult } from './useSourceMerging';
 import { buildSkyVisibleTargetKeys, filterSkyPictures, isSkyTargetShown } from '../utils/skyTargetFilter';
 import type { SelectableItem } from '../../common/components/SelectableList';
+import type { PlanetariumSource } from '../../common/types/planetariumTypes';
 
 /** What `useSkyVisibleObjects` needs from the display. */
 export interface SkyVisibleObjectsInput {
-  /** True in the By spectral class browse mode. */
-  isSpectralClassMode: boolean;
-  /** The picked spectral class, or undefined for all classes. */
-  activeSpectralClass: string | undefined;
+  /** The stars that match the filter chips (each in its class color), or null when no star chip is on. */
+  filteredStarSources: PlanetariumSource[] | null;
   /** The catalog stars in view (`useSourceMerging`). */
   stars: SourceMergingResult['stars'];
   /** The target markers in view (`useSourceMerging`). */
@@ -41,8 +39,6 @@ export interface SkyVisibleObjectsInput {
 
 /** What `useSkyVisibleObjects` gives back. */
 export interface SkyVisibleObjects {
-  /** The spectral class view's stars, with their loading state. */
-  classStars: ClassStarSourcesResult;
   /** The stars the map draws. */
   visibleStars: SourceMergingResult['stars'];
   /** The target markers the map draws. */
@@ -59,13 +55,12 @@ export interface SkyVisibleObjects {
 /**
  * Picks the stars, target markers and stack pictures the sky map draws.
  *
- * In the spectral class mode the map shows only the stars of the left list: every classed star
- * with "All", or the chosen class's stars, each in its class color. The background catalogs,
- * other library stars and the target markers are hidden; constellation lines, the grid, the
- * horizon and the telescope and field-of-view outlines stay. By target shows everything.
+ * While a star chip is on, the map shows only the filtered stars, each in its class color. The
+ * background catalogs, other library stars and the target markers are hidden; constellation lines,
+ * the grid, the horizon and the telescope and field-of-view outlines stay. With no star chip on, the map shows everything.
  *
  * The sky follows the target list's filters: the "Show" pick and "Above horizon only". The
- * search text and the sort order do not change the sky, so typing never makes it flicker. One set
+ * search text does not change the sky, so typing never makes it flicker. One set
  * of visible targets serves both the target circles and the Images layer. The selected target
  * stays drawn.
  *
@@ -73,11 +68,11 @@ export interface SkyVisibleObjects {
  * @returns The objects to draw (see `SkyVisibleObjects`).
  */
 export const useSkyVisibleObjects = ({
-  isSpectralClassMode, activeSpectralClass, stars, targets, libraryTargets, isShowFilterOn,
+  filteredStarSources, stars, targets, libraryTargets, isShowFilterOn,
   filteredEntries, isAboveHorizonOnly, horizonCheck, alwaysShownTargetIds, stackPictureLayer,
 }: SkyVisibleObjectsInput): SkyVisibleObjects => {
-  const classStars = useClassStarSources(isSpectralClassMode, activeSpectralClass);
-  const visibleStars = isSpectralClassMode ? classStars.sources : stars;
+  const isFilteredStarMode = filteredStarSources !== null;
+  const visibleStars = isFilteredStarMode ? filteredStarSources : stars;
   const isHorizonFilterOn = isAboveHorizonOnly && horizonCheck !== null;
   const libraryTargetKeys = useMemo(
     () => new Set(libraryTargets.map((target) => normalizeTargetName(target.id))),
@@ -90,10 +85,10 @@ export const useSkyVisibleObjects = ({
   ), [libraryTargets, isShowFilterOn, filteredEntries, isHorizonFilterOn, horizonCheck]);
 
   const visibleTargets = useMemo(() => {
-    if (isSpectralClassMode) return [];
+    if (isFilteredStarMode) return [];
     if (skyVisibleTargetKeys === null) return targets;
     return targets.filter((target) => isSkyTargetShown(target.id, skyVisibleTargetKeys, libraryTargetKeys, alwaysShownTargetIds));
-  }, [isSpectralClassMode, targets, skyVisibleTargetKeys, libraryTargetKeys, alwaysShownTargetIds]);
+  }, [isFilteredStarMode, targets, skyVisibleTargetKeys, libraryTargetKeys, alwaysShownTargetIds]);
 
   // The Images layer draws only the pictures of the targets the sky shows; a
   // hidden target's picture is never loaded, because pictures load when drawn.
@@ -108,5 +103,5 @@ export const useSkyVisibleObjects = ({
     getDrawable: stackPictureLayer.getDrawable,
   }), [stackPictureLayer.showImages, stackPictureLayer.opacity, visibleStackPictures, stackPictureLayer.getDrawable]);
 
-  return { classStars, visibleStars, visibleTargets, stackPictures };
+  return { visibleStars, visibleTargets, stackPictures };
 };

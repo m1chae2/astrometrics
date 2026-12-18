@@ -180,6 +180,26 @@ describe('chart settings are all known to Plotly', () => {
     expect(problemsWith(plot)).toEqual([]);
   });
 
+  /** A spectrum with dashed reference curves, a legend and a fixed x-axis range. */
+  it('SpectrumViewer with reference spectra', async () => {
+    const astronomyData = {
+      wavelength: [4200, 5000, 6000, 7600],
+      spectrumFlux: [1, 0.8, 0.9, 1.1],
+      spectralType: 'F7V',
+      spectroscopy: {
+        features: [],
+        referenceSpectra: [
+          { role: 'best_match', type: 'F6V', wavelengthsAngstrom: [4300, 7000], flux: [1, 1] },
+          { role: 'catalog', type: 'F8V', wavelengthsAngstrom: [4300, 7000], flux: [0.9, 1] },
+        ],
+      },
+    } as any;
+    render(<SpectrumViewer astronomyData={astronomyData} loading={false} />);
+    const plot = await lastPlot();
+    expect(plot.data.length).toBe(3);
+    expect(problemsWith(plot)).toEqual([]);
+  });
+
   /** A magnitude light curve, which turns the y axis upside down. */
   it('PhotometryViewer with magnitudes', async () => {
     const astronomyData = {

@@ -409,6 +409,34 @@ def test_airglow_alone_does_not_make_glowing_gas() -> None:
     ])
 
 
+def test_an_extended_target_with_one_strong_oxygen_line_is_glowing_gas() -> None:
+    """One detected [O III] line or blend is enough on a wide trail."""
+    oiii = [_entry(["[O III] 4959+5007"], VERDICT_DETECTED)]
+    blend = [_entry(["H-beta", "[O III] 4959+5007"], VERDICT_DETECTED)]
+    assert is_emission_line_source(oiii, has_wide_trail=True)
+    assert is_emission_line_source(blend, has_wide_trail=True)
+
+
+def test_a_point_source_with_one_strong_oxygen_line_is_not_glowing_gas() -> None:
+    """The two-line rule still holds for a point source."""
+    assert not is_emission_line_source([_entry(["[O III] 4959+5007"], VERDICT_DETECTED)])
+    assert not is_emission_line_source(
+        [_entry(["[O III] 4959+5007"], VERDICT_DETECTED)], has_wide_trail=False
+    )
+
+
+def test_an_extended_target_with_only_hydrogen_or_airglow_is_not_glowing_gas() -> None:
+    """Hydrogen and [O I] 6300 do not meet the one-line rule."""
+    assert not is_emission_line_source([_entry(["H-alpha + [N II]"], VERDICT_DETECTED)], True)
+    assert not is_emission_line_source([_entry(["H-beta"], VERDICT_DETECTED)], True)
+    assert not is_emission_line_source([_entry(["[O I] 6300"], VERDICT_DETECTED)], True)
+
+
+def test_an_extended_target_needs_the_oxygen_line_to_be_detected() -> None:
+    """An unclear [O III] line does not count, even on an extended target."""
+    assert not is_emission_line_source([_entry(["[O III] 4959+5007"], VERDICT_UNCLEAR)], True)
+
+
 def test_a_star_keeps_only_hydrogen_the_feature_test_also_found() -> None:
     """Non-hydrogen lines and unconfirmed hydrogen are set aside on a star."""
     lines = [

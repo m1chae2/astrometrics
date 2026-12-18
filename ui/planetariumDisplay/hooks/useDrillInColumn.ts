@@ -1,16 +1,16 @@
 /**
  * @file useDrillInColumn.ts
- * @description The two levels of the Planetarium's left column. Level 1 is the target (or
- * spectral class) list; level 2 is the star list of the picked entry. This hook keeps which
- * level each browse mode shows, slides between them, moves the keyboard focus so it never stays
+ * @description The two levels of the Planetarium's left column. Level 1 is the target list (or
+ * the filtered star list when a star filter is on); level 2 is the star list of the picked target. This
+ * hook keeps which level the column shows, slides between them, moves the keyboard focus so it never stays
  * on a list that has slid away, and handles the keys (arrow keys, Enter, Escape).
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { prefersReducedMotion } from '../../common/utils/reducedMotion';
 
-/** The two ways to browse the left column. */
-export type BrowseMode = 'target' | 'spectralClass';
+/** The ways to browse the left column. There is one: by target (the star filters change what the lists hold). */
+export type BrowseMode = 'target';
 
 // Longest wait, in milliseconds, for the column's slide to end before the
 // work held back for it runs anyway (the slide itself takes 240 ms).
@@ -52,7 +52,6 @@ export const useDrillInColumn = (navigationMode: BrowseMode): DrillInColumn => {
   // Each browse mode remembers its own level.
   const [drilledInModes, setDrilledInModes] = useState<Record<BrowseMode, boolean>>({
     target: false,
-    spectralClass: false,
   });
   const isDrilledIn = drilledInModes[navigationMode];
   const levelOnePaneRef = useRef<HTMLDivElement>(null);

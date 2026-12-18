@@ -76,6 +76,7 @@ from astrometricslib.pipelines.photometry.metrics import (
     PHOTOMETRY_NOISE_MODEL_STAR_COUNT,
     PHOTOMETRY_NOTICE_LOGGED_WARNINGS,
     PHOTOMETRY_NOTICE_SESSION_WITHOUT_COMPARISON_STARS,
+    PHOTOMETRY_NOTICE_STARS_WITHOUT_LIGHT_CURVE,
     PHOTOMETRY_POSITION_ONLY_STAR_COUNT,
     PHOTOMETRY_SATURATED_POINTS_REMOVED_COUNT,
     PHOTOMETRY_SCINTILLATION_COEFFICIENT,
@@ -91,6 +92,10 @@ from astrometricslib.pipelines.photometry.metrics import (
     PHOTOMETRY_STARS_WITH_SCATTER,
     PHOTOMETRY_UNRESOLVED_STAR_COUNT,
     PHOTOMETRY_VARIABLE_CANDIDATE_COUNT,
+)
+from astrometricslib.pipelines.photometry.post_processing.missing_star_reasons import (
+    MissingStarReason,
+    count_by_code,
 )
 from astrometricslib.pipelines.photometry.post_processing.record_zero_point import zero_point_measurements
 from astrometricslib.pipelines.photometry.post_processing.variability_skill import (
@@ -1056,6 +1061,9 @@ class PhotometryRunInputs:
         The other warnings the run logged, grouped.
     dropped_logged_warning_count : `int`
         Warnings logged after the collector was full, counted only.
+    missing_star_reasons : `Sequence` [`MissingStarReason`]
+        Why each star of the target inside the stack's field has no light
+        curve. Empty when every such star has one.
     """
 
     comparison_sets: Sequence[ComparisonSetResult] = field(default_factory=tuple)
@@ -1073,6 +1081,7 @@ class PhotometryRunInputs:
     session_scintillation: Sequence[SessionScintillationRecord] = field(default_factory=tuple)
     logged_warnings: Sequence[LoggedWarning] = field(default_factory=tuple)
     dropped_logged_warning_count: int = 0
+    missing_star_reasons: Sequence[MissingStarReason] = field(default_factory=tuple)
 
 
 # The metric that stands for each gate, and how its limit was obtained. Each
@@ -1415,6 +1424,10 @@ def photometry_run_measurements(
                 inputs.logged_warnings, context, inputs.dropped_logged_warning_count
             )
         )
+    if inputs.missing_star_reasons:
+        measurements.append(
+            stars_without_light_curve_notice_measurement(inputs.missing_star_reasons, context)
+        )
     return measurements
 
 
@@ -1464,6 +1477,49 @@ def session_without_comparison_stars_notice_measurement(
         f"{len(sessions)} session(s) had no usable comparison stars, so their light curves are raw flux: "
         f"{reason}",
         action_taken=action,
+    )
+
+
+# The most stars named in the "stars without a light curve" reason, brightest
+# first; the counts per cause always cover every star.
+_MAXIMUM_NAMED_MISSING_STARS = 40
+
+
+def stars_without_light_curve_notice_measurement(
+    reasons: Sequence[MissingStarReason], context: PipelineRunContext
+) -> QualityMeasurement:
+    """Build the row that says why some stars have no light curve.
+
+    Parameters
+    ----------
+    reasons : `Sequence` [`MissingStarReason`]
+        One reason per lost star, brightest first. Not empty.
+    context : `PipelineRunContext`
+        The run's shared facts.
+
+    Returns
+    -------
+    measurement : `QualityMeasurement`
+        A failed notice whose value is the number of stars. The reason gives
+        the count of each code, then names the brightest stars with their
+        code and sentence.
+    """
+    counts = ", ".join(f"{code} {count}" for code, count in count_by_code(reasons).items())
+    named = [
+        f"{reason.name} [{reason.code}]: {reason.text}" for reason in reasons[:_MAXIMUM_NAMED_MISSING_STARS]
+    ]
+    reason_text = (
+        f"{len(reasons)} star(s) of the target in the stack's field have no light curve ({counts}). "
+    )
+    reason_text += "; ".join(named)
+    if len(reasons) > len(named):
+        reason_text += f"; and {len(reasons) - len(named)} fainter star(s) not listed"
+    return notice_measurement(
+        _SPEC_BY_NAME[PHOTOMETRY_NOTICE_STARS_WITHOUT_LIGHT_CURVE],
+        float(len(reasons)),
+        context,
+        context.run_subject(),
+        reason_text,
     )
 
 

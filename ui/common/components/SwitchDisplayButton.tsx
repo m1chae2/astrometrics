@@ -8,6 +8,7 @@
 
 import React from 'react';
 import { navigateToElement } from '../utils/displayCoordinator';
+import { useDisplayEnabled } from '../hooks/useDisplayEnabled';
 import { Button } from './Button';
 
 /** Props for the SwitchDisplayButton component. */
@@ -26,6 +27,7 @@ interface SwitchDisplayButtonProps {
  * @return A small header button.
  */
 export const SwitchDisplayButton: React.FC<SwitchDisplayButtonProps> = ({ targetDisplay, selectedTarget }) => {
+  const enabled = useDisplayEnabled(targetDisplay);
   const handleClick = (): void => {
     if (!selectedTarget) return;
     try {
@@ -40,6 +42,8 @@ export const SwitchDisplayButton: React.FC<SwitchDisplayButtonProps> = ({ target
       payload: { targetId: selectedTarget },
     });
   };
+
+  if (!enabled) return null;
 
   return (
     <Button

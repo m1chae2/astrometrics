@@ -92,8 +92,6 @@ describe('displayHandoffStore', () => {
     ['Image Processing', 'targetSelected', { targetId: 'M 13', starId: 's', enableAstrometry: true }],
     ['Planetarium', 'locateStar', { id: 'Vega' }],
     ['Planetarium', 'showOnSky', { targetId: 'M 81' }],
-    ['Observatory Manager', 'showCalibrationRow', { calibrationKey: 'dark', captureSetting: null, rule: 'r' }],
-    ['Image Viewer', 'showFrames', { rowIds: [1], targetId: 'M 81', statementText: 't' }],
   ])('delivers a %s %s request posted while the display is paused', (display, kind, payload) => {
     const spy = vi.fn();
     const { rerender } = render(

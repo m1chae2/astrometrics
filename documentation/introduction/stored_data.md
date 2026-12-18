@@ -35,13 +35,13 @@ The library data layout has a version, and the library refuses a database with a
 
 ## Link between targets and stars
 
-Each star lists the targets whose fields contain it, and the stars of a target are found through these lists. A star seen in the fields of two targets is stored once and lists both targets.
+Each star lists the targets whose fields contain it, and the library keeps one stored link for each star and target, so the stars of a target are found without reading any star record. A star seen in the fields of two targets is stored once and lists both targets.
 
 :::{admonition} In Python
 :class: python-call
 
 - `star.target_ids` lists the targets of a star.
-- {py:meth}`astrometrics.stars.query(target=target) <astrometricslib.StellarCatalog.query>` lists the stars of a target.
+- {py:meth}`astrometrics.stars.query(target=target) <astrometricslib.StellarCatalog.query>` lists the stars of a target, from the stored links, so a star in two targets is found from both.
 :::
 
 In the desktop app, the star summary card in the Astronomy Manager shows the targets of the selected star.

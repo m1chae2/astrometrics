@@ -118,7 +118,7 @@
     "equivalent_width_error_angstrom": 15.90088980641811
    },
    {
-    "feature": "CH and iron blend (G band)",
+    "feature": "G band (CH)",
     "wavelength_angstrom": 4300.0,
     "verdict": "not_detected",
     "kind": "absorption",
@@ -268,7 +268,7 @@
     "equivalent_width_error_angstrom": 1.4168036931835042
    },
    {
-    "feature": "CH and iron blend (G band)",
+    "feature": "G band (CH)",
     "wavelength_angstrom": 4300.0,
     "verdict": "not_detected",
     "kind": "absorption",

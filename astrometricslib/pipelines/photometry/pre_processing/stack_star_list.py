@@ -206,6 +206,12 @@ class RunStarList:
     outside_gaia_rows : `dict` [`str`, `Any`]
         The Gaia row of each outside star, by id. The catalog values of an
         outside star that is saved are built from it.
+    without_position_ids : `list` [`str`]
+        The ids of the stack's named detections that the library does not
+        hold, or holds without a sky position. They are left out of the list.
+    merged_into : `dict` [`str`, `str`]
+        For each star `merge_blended_stars` removed, the id of the brighter
+        star that absorbed it.
     """
 
     library_ids: list[str] = field(default_factory=list)
@@ -229,6 +235,8 @@ class RunStarList:
     listed_variable: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=bool))
     catalog: list[Any] = field(default_factory=list)
     outside_gaia_rows: dict[str, Any] = field(default_factory=dict)
+    without_position_ids: list[str] = field(default_factory=list)
+    merged_into: dict[str, str] = field(default_factory=dict)
 
     def __len__(self) -> int:
         """Count the stars.
@@ -300,6 +308,7 @@ def read_run_star_list(detections: Any, catalog_access: Any, chunk_size: int = 2
             if record.sky is not None:
                 stored[record.id] = record
     stars = [stored[identifier] for identifier in identifiers if identifier in stored]
+    without_position_ids = [identifier for identifier in identifiers if identifier not in stored]
     count = len(stars)
     catalogs = [star.catalog for star in stars]
     g_mag = np.array(
@@ -351,6 +360,7 @@ def read_run_star_list(detections: Any, catalog_access: Any, chunk_size: int = 2
         ambiguous=ambiguous,
         listed_variable=listed_variable,
         catalog=ordered_catalogs,
+        without_position_ids=without_position_ids,
     )
 
 
@@ -496,6 +506,7 @@ def merge_blended_stars(star_list: RunStarList, stack_path: str) -> int:
             continue
         keep[fainter] = False
         star_list.blended[brighter] = True
+        star_list.merged_into[star_list.library_ids[fainter]] = star_list.library_ids[brighter]
     removed = int((~keep).sum())
     if removed:
         _keep_only(star_list, keep)

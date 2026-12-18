@@ -6,18 +6,22 @@ wider, and its light must be read with a wider box. The catalog's object type
 does not decide this: the trail we measure does.
 
 `measure_trail_width_px` measures how wide one dot's trail is, before any
-spectrum is read. `find_extended_placements` compares each dot's width with the
-widths of the other dots of the same image (the blur of the stars) and
-returns the dots whose trail is much wider, with the radius a reading box
-needs for each.
+spectrum is read. It looks only a few star widths to each side, which is right
+for a star but never reaches the edge of a nebula tens of pixels across.
+`measure_wide_trail_width_px` looks much farther out, and keeps the light of
+neighbor trails and field stars from fooling it. `find_extended_placements`
+compares each dot's width with the widths of the other dots of the same image
+(the blur of the stars) and returns the dots whose trail is much wider, with
+the radius a reading box needs for each.
 """
 
 import logging
 import math
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 import numpy as np
-from scipy.ndimage import map_coordinates
+from astropy.stats import sigma_clip
+from scipy.ndimage import map_coordinates, median_filter
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
@@ -27,17 +31,24 @@ from astrometricslib.models.tuned_parameter import (
     ParameterSource,
     TunedParameter,
 )
-from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_placement import SpectralPlacement
+from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_placement import (
+    TARGET_SOURCE,
+    SpectralPlacement,
+)
 from astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement import DispersionGeometry
 
 logger = logging.getLogger(__name__)
 
 __all__ = [
     "EXTENDED_APERTURE_SIGMAS",
+    "EXTENDED_EDGE_MARGIN",
     "EXTENDED_MINIMUM_REFERENCE_STARS",
+    "EXTENDED_SEARCH_HALF_WIDTH_PX",
     "EXTENDED_TRAIL_WIDTH_RATIO",
+    "EXTENDED_WIDE_MINIMUM_SIGNIFICANCE",
     "find_extended_placements",
     "measure_trail_width_px",
+    "measure_wide_trail_width_px",
 ]
 
 # How much wider than the other stars' blur a trail must be to mark an
@@ -94,6 +105,77 @@ EXTENDED_APERTURE_SIGMAS = TunedParameter(
     minimum_sample=5,  # a sample is a spectral stack with a nebula or cluster target
 )
 
+# How far past the half-maximum edge of an extended object, found by the wide
+# measurement, the reading box reaches, as a multiple of the object's
+# half-maximum half-width. The emission-line test models every line as a box
+# as wide as the reading box, so the box should match the object's image and
+# not take in its faint wings, but its edge is not sharp: on the M 27 spectral
+# stack the excess over the sky falls to half its peak at 44 px from the trail
+# and to a fifth of it at 60 px (1.4 times as far). Swept on the copy
+# library on 2026-12-17 (the strength of the strongest emission blend, in
+# times its noise, for margins 1.1, 1.3 and 1.5): M 57 (box 29, 33 and 39 px)
+# 9.9, 15.8 and 9.7; M 27 (box 97, 113 and 131 px) 2.0, 0.6 and 2.5, which is
+# noise at every margin. 1.3 is the best for M 57, the one nebula the line
+# test was set on.
+# PROVISIONAL: chosen from this 3-point sweep on M 57 alone, to be revisited
+# when more nebulae are read.
+EXTENDED_EDGE_MARGIN = TunedParameter(
+    name="spectroscopy.extended_edge_margin",
+    default=1.3,
+    unit="× half-maximum half-width",
+    description="How far past the half-maximum edge of a wide extended object its reading box reaches.",
+    role=ParameterRole.MEASUREMENT,
+    source=ParameterSource.TUNED_PARAMETER,
+    equipment=frozenset({EquipmentKind.TELESCOPE, EquipmentKind.CAMERA, EquipmentKind.FILTER_OR_GRATING}),
+    register_entry="SPE-D62",
+    status=EvidenceStatus.PARTLY_MEASURED,  # provisional: a 3-point sweep, set on M 57 alone
+    measured_on=("M 57", "M 27"),
+    allowed_range=(1.0, 2.5),
+    minimum_sample=5,  # a sample is a spectral stack with a nebula or cluster target
+)
+
+# How far to each side of a trail's line the wide measurement looks for the
+# edge of an extended object. It must be more than half the object's width,
+# and wider than the field it can reach without taking in other trails, which
+# it then handles by the mirror rule in `measure_wide_trail_width_px`.
+# Measured on the M 27 spectral stack (ZWO ASI 533MM Pro, 405 mm): the nebula
+# is 100 px across (half-maximum width 105 px), so its edge lies near 55 px,
+# and 120 px leaves 65 px of plain sky to read the background from. A nebula
+# wider than this window is not measured and is read as a star would be.
+EXTENDED_SEARCH_HALF_WIDTH_PX = TunedParameter(
+    name="spectroscopy.extended_search_half_width_px",
+    default=120,
+    unit="px",
+    description="How far to each side of a trail the search for an extended object's edge reaches.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.TUNED_PARAMETER,
+    equipment=frozenset({EquipmentKind.TELESCOPE, EquipmentKind.CAMERA, EquipmentKind.FILTER_OR_GRATING}),
+    register_entry="SPE-D62",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 27",),
+    allowed_range=(40, 300),
+    minimum_sample=5,  # a sample is a spectral stack with a nebula or cluster target
+)
+
+# How many times its noise the wide profile's excess over the background must
+# be before a wide trail counts. The nebula's light is only 2-4% of the sky
+# on M 27 (0.0010-0.0014 against 0.0323 in stack units) and the profile noise
+# beside it is 0.0001-0.0002, so a clear nebula stands 6 to 10 times above
+# the noise. Five keeps out a chance bump of the sky.
+EXTENDED_WIDE_MINIMUM_SIGNIFICANCE = TunedParameter(
+    name="spectroscopy.extended_wide_minimum_significance",
+    default=5.0,
+    unit="× noise",
+    description="How far above its noise the wide trail profile must stand to mark an extended object.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.TUNED_PARAMETER,
+    equipment=frozenset({EquipmentKind.TELESCOPE, EquipmentKind.CAMERA, EquipmentKind.FILTER_OR_GRATING}),
+    register_entry="SPE-D62",
+    status=EvidenceStatus.DESIGN_ESTIMATE,
+    allowed_range=(3.0, 10.0),
+    minimum_sample=5,  # a sample is a spectral stack with a nebula or cluster target
+)
+
 # The spacing, in pixels, of the profiles taken along the trail. The trail is
 # hundreds of pixels long and its width changes slowly, so one profile every
 # 5 pixels holds the width and keeps the cost small.
@@ -109,6 +191,29 @@ _MINIMUM_PROFILES = 5
 
 # The outer fraction of the profile, on each side, that gives the background.
 _BACKGROUND_FRACTION = 0.15
+
+# Sigma clipping of the profiles at one offset across the trail: a value more
+# than this many standard deviations from the middle is a neighbor trail or a
+# field star crossing that part of the trail, and is left out. 3 keeps 99.7%
+# of plain noise.
+_CLIP_SIGMA = 3.0
+
+# The wide profile is median filtered over this many pixels before its edge is
+# found. A median ignores anything narrower than half the window, so the
+# nebula's own central star (a trail about 6 px wide at half maximum) does
+# not set the peak the half-maximum edge is measured against, and
+# single-pixel noise does not move the crossing. A nebula wide enough to
+# be told from a star (more than `EXTENDED_TRAIL_WIDTH_RATIO` star blurs,
+# about 13 px at half maximum) is not much changed by it.
+_SMOOTHING_PX = 15
+
+# The noise of a median of n independent Gaussian values is this many times
+# larger than the noise of their mean, sqrt(pi / 2).
+_MEDIAN_NOISE_FACTOR = math.sqrt(math.pi / 2.0)
+
+# The outer part of the wide profile, as a fraction of its half width, that
+# gives the background and the noise.
+_WIDE_BACKGROUND_FRACTION = 0.25
 
 # One Gaussian standard deviation per full width at half maximum.
 _FWHM_PER_SIGMA = 2.0 * math.sqrt(2.0 * math.log(2.0))
@@ -203,8 +308,95 @@ def measure_trail_width_px(
     return float((upper_edge - lower_edge) / _FWHM_PER_SIGMA)
 
 
+def measure_wide_trail_width_px(
+    plane: np.ndarray, position: tuple[float, float], geometry: DispersionGeometry
+) -> tuple[float, float] | None:
+    """Measure the width of a wide trail, such as a nebula's.
+
+    This reads the trail's profile out to `EXTENDED_SEARCH_HALF_WIDTH_PX` on
+    each side, where `measure_trail_width_px` stops a few star widths out.
+    Other stars' trails and zero orders cross that wide strip, so three
+    things keep them out:
+
+    1. At each distance from the trail's line, the profiles taken along the
+       trail are sigma clipped (`astropy.stats.sigma_clip`) before their
+       mean is taken, so a trail or star that crosses only part of the
+       length does not count.
+    2. The object is centered on the trail's line and so is the same on both
+       sides, while another star's light only adds. At each distance the
+       lower of the two sides is kept, so a bright neighbor on one side
+       cannot make the object look wider.
+    3. The background and noise come from the outer part of that profile.
+
+    The width is the full width at half maximum of what is left, as a
+    Gaussian standard deviation, like `measure_trail_width_px`.
+
+    Parameters
+    ----------
+    plane : `numpy.ndarray`
+        The 2-D spectral image.
+    position : `tuple` [`float`, `float`]
+        The dot's zero order, ``(x, y)``.
+    geometry : `DispersionGeometry`
+        The streak direction, start and length.
+
+    Returns
+    -------
+    result : `tuple` [`float`, `float`] or `None`
+        The trail's width as a standard deviation in pixels and how many
+        times its noise the profile stands above the background. `None` when
+        too little of the trail lies on the image, no clear peak stands out,
+        or the profile never falls to half its peak inside the search.
+    """
+    vector = np.asarray(geometry.dispersion_vector, dtype=float)
+    across = np.array([-vector[1], vector[0]], dtype=float)
+    half_width = int(resolve(EXTENDED_SEARCH_HALF_WIDTH_PX).value)
+    offsets = np.arange(-half_width, half_width + 1, dtype=float)
+    height, width = plane.shape
+    start = np.array([
+        position[0] + geometry.dispersion_offset_px[0] + geometry.zero_order_offset_px * vector[0],
+        position[1] + geometry.dispersion_offset_px[1] + geometry.zero_order_offset_px * vector[1],
+    ])
+    profiles = []
+    for step in range(0, int(geometry.expected_length_px), _STEP_ALONG_TRAIL_PX):
+        center = start + step * vector
+        xs = center[0] + offsets * across[0]
+        ys = center[1] + offsets * across[1]
+        if xs.min() < 0 or ys.min() < 0 or xs.max() > width - 1 or ys.max() > height - 1:
+            continue
+        profiles.append(map_coordinates(plane, [ys, xs], order=1))
+    if len(profiles) < _MINIMUM_PROFILES:
+        return None
+    clipped = sigma_clip(np.asarray(profiles), sigma=_CLIP_SIGMA, maxiters=3, axis=0)
+    mean_profile = np.ma.mean(clipped, axis=0).filled(np.nan)
+    if not np.isfinite(mean_profile).all():
+        return None
+    # The two sides, from the line outward; the lower one at each distance.
+    lower_side = np.minimum(mean_profile[half_width:], mean_profile[half_width::-1])
+    smooth = median_filter(lower_side, size=_SMOOTHING_PX, mode="mirror")
+    outer = slice(int((1.0 - _WIDE_BACKGROUND_FRACTION) * half_width), None)
+    background = float(np.median(smooth[outer]))
+    net = smooth - background
+    # The noise is the scatter of the unfiltered profile in the outer part,
+    # reduced by the median over independent pixels.
+    noise = _MEDIAN_NOISE_FACTOR * float(np.std(lower_side[outer])) / math.sqrt(_SMOOTHING_PX)
+    peak_index = int(np.argmax(net))
+    if noise <= 0 or net[peak_index] <= 0:
+        return None
+    significance = float(net[peak_index] / noise)
+    if significance < float(resolve(EXTENDED_WIDE_MINIMUM_SIGNIFICANCE).value):
+        return None
+    edge = _half_maximum_edge(net, peak_index, 1)
+    if edge is None:
+        return None
+    return float(2.0 * edge / _FWHM_PER_SIGMA), significance
+
+
 def find_extended_placements(
-    plane: np.ndarray, placements: Sequence[SpectralPlacement], geometry: DispersionGeometry
+    plane: np.ndarray,
+    placements: Sequence[SpectralPlacement],
+    geometry: DispersionGeometry,
+    target_star_ids: Collection[str] = (),
 ) -> dict[str, int]:
     """Find the dots whose trail is much wider than the other stars' trails.
 
@@ -214,6 +406,14 @@ def find_extended_placements(
     width is more than `EXTENDED_TRAIL_WIDTH_RATIO` times that blur, and the
     blur is known from at least `EXTENDED_MINIMUM_REFERENCE_STARS` others.
 
+    The star-sized window of `measure_trail_width_px` cannot see the edge of
+    a nebula tens of pixels across, and the nebula's own central star, or a
+    neighbor's trail, can give it a star-like width. So the stack's target
+    (and only the target: a nebula or cluster is what a spectral stack is
+    pointed at) is also read by `measure_wide_trail_width_px`, whose width
+    then decides. On a field of stars, the wide window of a faint star picks
+    up the wings of neighbors, so it is not used on them.
+
     Parameters
     ----------
     plane : `numpy.ndarray`
@@ -222,13 +422,18 @@ def find_extended_placements(
         The run's dots.
     geometry : `DispersionGeometry`
         The streak direction, start and length.
+    target_star_ids : `~collections.abc.Collection` [`str`], optional
+        The ids of the stack's target dots, which get the wide measurement
+        (a dot placed at the target's catalog position does too).
 
     Returns
     -------
     radii : `dict` [`str`, `int`]
         The reading-box radius, in pixels, of each extended dot by star id:
-        `EXTENDED_APERTURE_SIGMAS` times its trail width, and at least the
-        configured radius. Empty when no dot is extended.
+        `EXTENDED_APERTURE_SIGMAS` times its trail width (for the target, read
+        by the wide window: `EXTENDED_EDGE_MARGIN` times its half-maximum
+        half-width), and at least the configured radius. Empty when no dot is
+        extended.
     """
     widths = {
         placement.star_id: width
@@ -238,14 +443,25 @@ def find_extended_placements(
     ratio = float(resolve(EXTENDED_TRAIL_WIDTH_RATIO).value)
     minimum_references = int(resolve(EXTENDED_MINIMUM_REFERENCE_STARS).value)
     sigmas = float(resolve(EXTENDED_APERTURE_SIGMAS).value)
+    edge_margin = float(resolve(EXTENDED_EDGE_MARGIN).value)
     radii: dict[str, int] = {}
-    for star_id, width in widths.items():
+    for placement in placements:
+        star_id = placement.star_id
         others = [other for other_id, other in widths.items() if other_id != star_id]
         if len(others) < minimum_references:
             continue
         blur = float(np.median(others))
-        if blur > 0 and width > ratio * blur:
-            radii[star_id] = max(math.ceil(sigmas * width), math.ceil(geometry.extraction_radius))
+        if blur <= 0:
+            continue
+        width = widths.get(star_id)
+        box_radius = math.ceil(sigmas * width) if width is not None else 0
+        if star_id in target_star_ids or placement.position_source == TARGET_SOURCE:
+            wide = measure_wide_trail_width_px(plane, placement.position, geometry)
+            if wide is not None:
+                width = wide[0]
+                box_radius = math.ceil(edge_margin * 0.5 * _FWHM_PER_SIGMA * width)
+        if width is not None and width > ratio * blur:
+            radii[star_id] = max(box_radius, math.ceil(geometry.extraction_radius))
             logger.info(
                 "%s is an extended object: its trail is %.1f px wide against a star blur of %.1f px.",
                 star_id,

@@ -1489,6 +1489,9 @@ class VariabilityAnalyzer:
         # `finish_measurement`; the run saves the stars that reach
         # `MINIMUM_LIGHT_CURVE_SIGNAL_TO_NOISE`.
         self.light_curve_signal_to_noise: dict[str, float] = {}
+        # The seed stars with no net flux on the reference frame, by id, with
+        # that flux in ADU per second. They are not tracked (no light curve).
+        self.no_signal_on_reference: dict[str, float] = {}
         # The number of frames in this session, set at the top of
         # `process()`. `input_quality.coverage_fraction`'s denominator.
         self.total_frames = 0
@@ -1887,6 +1890,10 @@ class VariabilityAnalyzer:
                 )
             minimum_signal_to_noise = float(resolve(MINIMUM_SIGNAL_TO_NOISE_TO_REFINE_CENTROID).value)
             kept = np.flatnonzero(has_signal)
+            for lost in np.flatnonzero(~has_signal).tolist():
+                self.no_signal_on_reference[seed_stars.ids[int(original_indices[lost])]] = float(
+                    np.nan_to_num(first.flux_per_s[lost])
+                )
             if len(sky_ra) - kept.size:
                 logger.info(
                     "  %s of %s seed stars had no detectable signal above background on the "

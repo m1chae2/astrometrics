@@ -78,7 +78,7 @@ function zenithTarget() {
 function renderMap(overrides: Record<string, unknown> = {}) {
   const props = {
     center: highTarget(), sources: [], targets: [], location: { latitude: LATITUDE, longitude: LONGITUDE } as any,
-    showStars: true, showFOV: true, showEnvironment: true, showGrid: true, showCatalog: true,
+    showStars: true, showFOV: true, showEnvironment: true, showGrid: true, showMyStars: true,
     showConstellations: true, constellationLines: [], showTelescope: true, fov: 0.1,
     onFOVChange: vi.fn(), onSelectSource: vi.fn(), onRightClickSource: vi.fn(), selectedTargetId: 'target',
     slewRequestId: 0, onCenterChange: vi.fn(), ...overrides,

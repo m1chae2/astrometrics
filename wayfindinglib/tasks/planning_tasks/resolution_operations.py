@@ -6,6 +6,9 @@ SIMBAD, and retrieves objects within a sky region for `SkyEngine`.
 
 from typing import TYPE_CHECKING, Any
 
+import astropy.units as u
+from astropy.coordinates import SkyCoord
+
 from astrometricslib import StellarObject, Target
 from astrometricslib.drivers import get_simbad_driver, require_online
 from astrometricslib.exceptions import ExternalServiceError, NotFoundError, OfflineModeError, ProcessingError
@@ -16,7 +19,7 @@ from wayfindinglib.drivers.catalog.simbad_catalog_driver import (
     resolve_simbad_radec,
 )
 from wayfindinglib.models.planning.sky_source import SkySource
-from wayfindinglib.models.planning.star_values import star_catalog_magnitude, star_position_degrees
+from wayfindinglib.models.planning.star_values import star_position_degrees
 
 if TYPE_CHECKING:
     from wayfindinglib.tasks.planning_tasks.sky_engine import SkyEngine
@@ -60,18 +63,19 @@ def resolve_target_coordinates(sky: SkyEngine, target_name: str) -> Target | Ste
                 return target
 
     # 2. Search local stellar objects
-    # Only the stars that match the name are read from the library, not
-    # every star in it.
+    # Only the summaries of the stars that match the name are read; the one
+    # that is returned is then read in full.
     # A star whose id or name equals the name, ignoring case; exact id first.
     name_matches = [
-        star
-        for star in sky._astrometrics.stars.query(text=target_name)
-        if target_name.lower() in (star.id.lower(), (star.name or "").lower())
+        summary
+        for summary in sky._astrometrics.stars.query(text=target_name)
+        if target_name.lower() in (summary.id.lower(), (summary.name or "").lower())
     ]
-    name_matches.sort(key=lambda star: star.id != target_name)
-    for star in name_matches:
+    name_matches.sort(key=lambda summary: summary.id != target_name)
+    for summary in name_matches:
+        star = sky._astrometrics.stars.get(summary.id)
         # Only return if coordinates are initialized (nonzero)
-        if star_position_degrees(star) is not None:
+        if star is not None and star_position_degrees(star) is not None:
             return star
 
     # 3. Fallback to SIMBAD query by name
@@ -197,9 +201,9 @@ def get_library_star_summaries(
 ) -> list[dict[str, Any]]:
     """Retrieve quick summaries of the user's own stars in a sky region.
 
-    `get_sources` loads every library star in full and checks each one, so
-    it takes seconds on a large library. This reads only the saved columns
-    of the stars near the region, which takes milliseconds.
+    `get_sources` reads each library star in full, so it takes seconds on a
+    large library. This makes one summary query (`stars.query`), which reads
+    only the saved columns of the stars in the region.
 
     Parameters
     ----------
@@ -220,36 +224,30 @@ def get_library_star_summaries(
     List[Dict[str, Any]]
         One dict per star inside the region, with keys ``id``, ``name``,
         ``ra``, ``dec``, ``targetIds``, ``hasSpectra``, ``hasPhotometry``,
-        ``magnitude`` and ``spectralType``.
+        ``magnitude`` and ``spectralType`` (the class letter of the star's
+        own best spectrum, empty when it has none).
     """
     magnitude_min, magnitude_max = magnitude_range if magnitude_range is not None else (None, None)
-    stars = sky._astrometrics.stars.query(
-        ra_deg=ra_deg,
-        dec_deg=dec_deg,
-        radius_deg=radius_deg,
-        magnitude_min=magnitude_min,
+    summaries = sky._astrometrics.stars.query(
+        near=SkyCoord(ra=ra_deg * u.deg, dec=dec_deg * u.deg, frame="icrs"),
+        radius=radius_deg * u.deg,
         magnitude_max=magnitude_max,
-    )
-    from wayfindinglib.tasks.planning_tasks import catalog_operations
-
-    photometry_ids, spectra_ids = catalog_operations.library_star_data_ids(
-        sky._astrometrics, ra_deg, dec_deg, radius_deg
     )
     return [
         {
             "id": star.id,
             "name": star.name,
-            "ra": position[0] if position else None,
-            "dec": position[1] if position else None,
+            "ra": star.ra_deg,
+            "dec": star.dec_deg,
             "targetIds": star.target_ids,
-            "hasSpectra": star.id in spectra_ids,
-            "hasPhotometry": star.id in photometry_ids,
-            "magnitude": star_catalog_magnitude(star),
-            "hasCatalogMagnitude": star_catalog_magnitude(star) is not None,
-            "spectralType": (star.catalog.spectral_type if star.catalog is not None else None) or "",
+            "hasSpectra": star.has_spectra,
+            "hasPhotometry": star.has_photometry,
+            "magnitude": star.magnitude,
+            "hasCatalogMagnitude": star.magnitude is not None,
+            "spectralType": star.spectral_class or "",
         }
-        for star in stars
-        for position in [star_position_degrees(star)]
+        for star in summaries
+        if magnitude_min is None or (star.magnitude is not None and star.magnitude >= magnitude_min)
     ]
 
 

@@ -1057,9 +1057,14 @@ class AnalysisOrchestrator(BaseBackgroundService):
             return kept[1]
         try:
             if spectra:
-                records = self.astrometrics.stars.query(target=target, has_spectra=True).items
+                summaries = self.astrometrics.stars.query(target=target, has_spectra=True)
             else:
-                records = self.astrometrics.stars.query(target=target, has_photometry=True).items
+                summaries = self.astrometrics.stars.query(target=target, has_photometry=True)
+            # The labels match on a star's aliases and Gaia number, which the
+            # summary does not hold, so each listed star is read whole.
+            records = [
+                star for star in map(self.astrometrics.stars.get, [row.id for row in summaries]) if star
+            ]
         except AstrometricsError:
             logger.warning("[%s] Could not read the stars with %s.", target_id, kind, exc_info=True)
             return kept[1] if kept is not None else _PhotometryIndex({})

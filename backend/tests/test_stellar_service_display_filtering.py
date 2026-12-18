@@ -12,6 +12,7 @@ limited to two at a time.
 
 import threading
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock
 
 import astropy.units as u
@@ -24,6 +25,7 @@ from pytest_mock import MockerFixture
 from astrometricslib import StellarObject
 from astrometricslib._internal.catalog import SpectralClassCount, TargetStarCount
 from astrometricslib.arguments import Page
+from astrometricslib.exceptions import InvalidArgumentError
 from astrometricslib.models.catalog_values import CatalogValues
 from astrometricslib.models.stellar_spectrum import SpectrumClassification, build_stellar_spectrum
 from backend.services.data import stellar_service as stellar_service_module
@@ -107,15 +109,39 @@ def _catalog(**fields: object) -> CatalogValues:
     )
 
 
-def _page(*stars: StellarObject, total: int | None = None) -> Page[StellarObject]:
-    """Wrap stars in a page as `StellarCatalog.query` returns them.
+def _listed(star_id: str, **fields: object) -> SimpleNamespace:
+    """Build a star summary as `StellarCatalog.query` returns it.
 
     Returns
     -------
-    page : `Page` [`StellarObject`]
-        The stars, with ``total`` matches in all (their count by default).
+    summary : `types.SimpleNamespace`
+        The summary fields, with the values given and plain defaults.
     """
-    return Page[StellarObject](items=stars, total=len(stars) if total is None else total)
+    values: dict[str, object] = {
+        "id": star_id,
+        "name": "",
+        "ra_deg": None,
+        "dec_deg": None,
+        "target_ids": [],
+        "has_spectra": False,
+        "has_photometry": False,
+        "magnitude": None,
+        "spectral_class": None,
+        "class_probability": None,
+    }
+    values.update(fields)
+    return SimpleNamespace(**values)
+
+
+def _page(*summaries: SimpleNamespace, total: int | None = None) -> Page[Any]:
+    """Wrap star summaries in a page as `StellarCatalog.query` returns them.
+
+    Returns
+    -------
+    page : `Page`
+        The summaries, with ``total`` matches in all (their count by default).
+    """
+    return Page[Any](items=summaries, total=len(summaries) if total is None else total)
 
 
 def _summary(star_id: str, **fields: object) -> dict[str, object]:
@@ -124,9 +150,9 @@ def _summary(star_id: str, **fields: object) -> dict[str, object]:
     Returns
     -------
     row : `dict`
-        The row `StellarService` builds for a star that holds no data.
+        The row `StellarService` builds for a listed star.
     """
-    return stellar_service_module._summary_row(StellarObject(id=star_id, **fields), frozenset(), frozenset())
+    return stellar_service_module._summary_row(_listed(star_id, **fields))
 
 
 @pytest.mark.parametrize(
@@ -142,16 +168,13 @@ def _summary(star_id: str, **fields: object) -> dict[str, object]:
 def test_the_star_list_maps_the_app_arguments_to_the_library(arguments: dict, expected: dict) -> None:
     """Search and filter become library filters; rows keep the app keys."""
     service = _service()
-    service.astrometrics.stars.query.side_effect = [
-        _page(StellarObject(id="HD 1", name="One")),
-        _page(StellarObject(id="HD 1")),
-        _page(),
-    ]
+    service.astrometrics.stars.query.return_value = _page(_listed("HD 1", name="One", has_spectra=True))
 
     listed = service.get_displayable_stellar_object_summaries(**arguments)
 
-    # The two follow-up queries tell which listed stars hold data: here a
-    # spectrum for HD 1 and no light curve.
+    # One query gives the stars and whether each holds a spectrum or a
+    # light curve: here a spectrum for HD 1 and no light curve.
+    service.astrometrics.stars.query.assert_called_once()
     assert listed == [{**_summary("HD 1", name="One"), "hasSpectra": True}]
     assert set(listed[0]) == {
         "id", "name", "ra", "dec", "targetIds", "hasSpectra", "hasPhotometry", "magnitude",
@@ -193,14 +216,14 @@ def test_the_star_list_pages_and_caps_a_limit_of_zero() -> None:
 
 
 def test_the_count_is_the_library_total() -> None:
-    """The count reads the total of a one-star page, not every row."""
+    """The count reads the total of a page with no stars, not every row."""
     service = _service()
-    service.astrometrics.stars.query.return_value = _page(StellarObject(id="HD 1"), total=42)
+    service.astrometrics.stars.query.return_value = _page(total=42)
     service.astrometrics.targets.get.return_value = MagicMock()
 
     assert service.count_displayable_stellar_objects(target_id="M 13", filter_type="spectra") == 42
     call = service.astrometrics.stars.query.call_args.kwargs
-    assert (call["limit"], call["has_spectra"]) == (1, True)
+    assert (call["limit"], call["has_spectra"]) == (0, True)
 
 
 def test_target_availability_uses_the_app_keys() -> None:
@@ -216,79 +239,243 @@ def test_target_availability_uses_the_app_keys() -> None:
     service.astrometrics.stars.count_by_target.assert_called_once_with()
 
 
-def test_the_class_star_colors_list_every_classed_star_and_our_own_type() -> None:
-    """Every star in a class list or with a spectrum gets its facts."""
-    service = _service()
-    service.astrometrics.stars.count_by_class.return_value = Page[SpectralClassCount].of([
-        SpectralClassCount(spectral_class="A", label="White", count=1),
-        SpectralClassCount(spectral_class="C", label="Carbon", count=1),
-    ])
-    vega = StellarObject(
-        id="Vega",
-        sky=SkyCoord(279.0 * u.deg, 38.0 * u.deg),
-        catalog=_catalog(spectral_type="A0V", b_minus_v=0.004),
-        spectra=[_spectrum("A1V")],
-    )
-    carbon = StellarObject(
-        id="Case 36",
-        sky=SkyCoord(10.0 * u.deg, 20.0 * u.deg),
-        catalog=_catalog(spectral_type="C5:,4", b_minus_v=2.0),
-    )
-
-    def answer(**filters: object) -> Page[StellarObject]:
-        """Answer a query the way the library does, by its filters.
-
-        Returns
-        -------
-        page : `Page` [`StellarObject`]
-            The stars that match the filters.
-        """
-        if filters.get("spectral_class") == "A":
-            return _page(vega)
-        if filters.get("spectral_class") == "C":
-            return _page(carbon)
-        return _page(vega) if filters.get("has_spectra") else _page()
-
-    service.astrometrics.stars.query.side_effect = answer
-
-    colors = service.get_class_star_colors()
-
-    assert [(row["id"], row["ownSpectralType"], row["bMinusV"]) for row in colors] == [
-        ("Vega", "A1V", 0.0),
-        ("Case 36", "", None),
-    ]
-    assert colors[0]["spectralType"] == "A0V"
-    calls = [call.kwargs for call in service.astrometrics.stars.query.call_args_list]
-    assert calls == [
-        {"spectral_class": "A"},
-        {"spectral_class": "C"},
-        {"has_spectra": True},
-        {"has_photometry": True},
-    ]
-    assert [(row["hasSpectra"], row["hasPhotometry"]) for row in colors] == [(True, False), (False, False)]
-
-
-def test_the_class_summary_and_a_class_listing_come_from_the_library() -> None:
-    """Class counts and one class's stars come from the library."""
+def test_the_class_summary_comes_from_the_library() -> None:
+    """Class counts come from the library."""
     service = _service()
     service.astrometrics.stars.count_by_class.return_value = Page[SpectralClassCount].of([
         SpectralClassCount(spectral_class="G", label="Yellow dwarfs", count=2)
     ])
-    matched = StellarObject(id="HD 1", sky=SkyCoord(1.0 * u.deg, 2.0 * u.deg), spectra=[_spectrum("G", 0.88)])
-    service.astrometrics.stars.query.return_value = _page(matched, StellarObject(id="HD 2"))
 
     assert service.get_spectral_class_summary() == [
         {"spectralClass": "G", "label": "Yellow dwarfs", "count": 2}
     ]
-    rows = service.get_stars_by_spectral_class("G2V")
-    assert [(row["id"], row["classProbability"]) for row in rows] == [
-        ("HD 1", 0.88),
-        ("HD 2", None),
+
+
+def _counting_service(totals: dict[tuple[str, ...], int], galaxy_ids: tuple[str, ...] = ()) -> StellarService:
+    """Build a service whose star queries answer counts from a table.
+
+    Parameters
+    ----------
+    totals : `dict`
+        The count for a query, keyed by its sorted filter names with values,
+        for example ``("has_spectra=True",)``. A missing key counts 0.
+    galaxy_ids : `tuple` [`str`]
+        The ids of library targets that are galaxies.
+
+    Returns
+    -------
+    service : `StellarService`
+        A service over mock libraries.
+    """
+    service = _service()
+
+    def query(**filters: Any) -> Page[Any]:
+        """Answer a count query from the table.
+
+        Returns
+        -------
+        page : `Page`
+            An empty page whose total is the table's count.
+        """
+        assert filters.pop("limit") == 0
+        filters.pop("target", None)
+        key = tuple(sorted(f"{name}={value}" for name, value in filters.items()))
+        return Page[Any](items=[], total=totals.get(key, 0))
+
+    service.astrometrics.stars.query.side_effect = query
+    service.astrometrics.targets.query.return_value = [
+        SimpleNamespace(id=name, object_category="galaxy" if name in galaxy_ids else "star")
+        for name in ("M 31", "M 13", "M 81")
     ]
-    assert service.astrometrics.stars.query.call_args.kwargs == {
-        "spectral_class": "G2V",
-        "order_by": "class_probability",
-    }
+    service.astrometrics.targets.get.side_effect = lambda name: SimpleNamespace(
+        id=name, object_category="galaxy" if name in galaxy_ids else "cluster"
+    )
+    return service
+
+
+_COUNTS = {
+    ("has_spectra=True",): 7,
+    ("has_photometry=True", "has_spectra=False"): 5,
+    ("variable=True",): 3,
+    ("emission=True",): 2,
+    ("spectral_class=G",): 4,
+    ("spectral_class=K",): 1,
+}
+
+
+def test_the_planetarium_counts_cover_the_whole_library_with_one_query_per_count(
+    mocker: MockerFixture,
+) -> None:
+    """Measured is spectra plus photometry only; galaxies are targets."""
+    mocker.patch.object(stellar_service_module, "library_version", return_value=("t", "q", "s"))
+    service = _counting_service(_COUNTS, galaxy_ids=("M 31", "M 81"))
+
+    counts = service.get_planetarium_counts()
+
+    assert counts["measured"] == 12
+    assert (counts["variable"], counts["emission"], counts["galaxies"]) == (3, 2, 2)
+    assert counts["classes"] == {"O": 0, "B": 0, "A": 0, "F": 0, "G": 4, "K": 1, "M": 0, "C": 0, "W": 0}
+    assert all(call.kwargs.get("limit") == 0 for call in service.astrometrics.stars.query.call_args_list)
+    assert all("target" not in call.kwargs for call in service.astrometrics.stars.query.call_args_list)
+
+
+def test_the_planetarium_counts_inside_a_target_use_that_targets_stars(mocker: MockerFixture) -> None:
+    """A target scope reaches every query; only a galaxy counts as one."""
+    mocker.patch.object(stellar_service_module, "library_version", return_value=("t", "q", "s"))
+    service = _counting_service(_COUNTS, galaxy_ids=("M 31",))
+
+    inside_cluster = service.get_planetarium_counts("M 13")
+    inside_galaxy = service.get_planetarium_counts("M 31")
+
+    assert inside_cluster["galaxies"] == 0
+    assert inside_galaxy["galaxies"] == 1
+    scoped = [call.kwargs["target"].id for call in service.astrometrics.stars.query.call_args_list]
+    assert set(scoped) == {"M 13", "M 31"}
+    service.astrometrics.targets.query.assert_not_called()
+
+
+def test_the_planetarium_counts_are_kept_until_the_library_changes(mocker: MockerFixture) -> None:
+    """A repeat is served from memory; a new library version counts again."""
+    version = mocker.patch.object(stellar_service_module, "library_version", return_value=("t", "q", "s1"))
+    service = _counting_service(_COUNTS)
+
+    service.get_planetarium_counts()
+    first_calls = service.astrometrics.stars.query.call_count
+    service.get_planetarium_counts()
+    assert service.astrometrics.stars.query.call_count == first_calls
+
+    version.return_value = ("t", "q", "s2")
+    service.get_planetarium_counts()
+    assert service.astrometrics.stars.query.call_count == 2 * first_calls
+
+
+def test_the_planetarium_counts_include_each_spectral_line(mocker: MockerFixture) -> None:
+    """Every line name is counted with the library's feature filter."""
+    mocker.patch.object(stellar_service_module, "library_version", return_value=("t", "q", "s"))
+    service = _counting_service({**_COUNTS, ("feature=H-alpha",): 6, ("feature=Na D",): 2})
+
+    counts = service.get_planetarium_counts()
+
+    assert list(counts["lines"]) == list(stellar_service_module.SPECTRAL_LINE_NAMES)
+    assert (counts["lines"]["H-alpha"], counts["lines"]["Na D"], counts["lines"]["Mg b"]) == (6, 2, 0)
+
+
+def test_the_galaxy_targets_are_the_library_targets_in_the_galaxy_category() -> None:
+    """The Galaxies chip lists the targets whose object category is galaxy."""
+    service = _counting_service({}, galaxy_ids=("M 31", "M 81"))
+
+    assert service.get_galaxy_targets() == ["M 31", "M 81"]
+
+
+def _filtering_service(by_filter: dict[tuple[str, ...], list[Any]]) -> StellarService:
+    """Build a service whose star queries answer pages from a table.
+
+    Parameters
+    ----------
+    by_filter : `dict`
+        The summaries of a query, keyed by its sorted filter names with
+        values (not paging, order or target), as in ``("has_spectra=True",)``.
+        The query is cut by its ``offset`` and ``limit`` like the library's.
+
+    Returns
+    -------
+    service : `StellarService`
+        A service over mock libraries.
+    """
+    service = _service()
+
+    def query(**filters: Any) -> Page[Any]:
+        """Answer a query from the table, paged like the library.
+
+        Returns
+        -------
+        page : `Page`
+            The page.
+        """
+        offset = filters.pop("offset", 0)
+        limit = filters.pop("limit", None)
+        filters.pop("order_by", None)
+        filters.pop("target", None)
+        key = tuple(sorted(f"{name}={value}" for name, value in filters.items() if value is not None))
+        return Page[Any].of(by_filter.get(key, []), offset=offset, limit=limit)
+
+    service.astrometrics.stars.query.side_effect = query
+    service.astrometrics.targets.get.side_effect = lambda name: (
+        None if name == "Nowhere" else SimpleNamespace(id=name)
+    )
+    return service
+
+
+def test_a_filtered_listing_combines_every_filter_and_adds_the_class_probability() -> None:
+    """Variable and emission together reach the library as one query."""
+    service = _filtering_service({
+        ("emission=True", "variable=True"): [_listed("Gamma Cas", has_spectra=True, class_probability=0.7)],
+    })
+
+    answer = service.query_filtered_stars(variable=True, emission=True)
+
+    assert answer["total"] == 1
+    assert [(row["id"], row["classProbability"]) for row in answer["stars"]] == [("Gamma Cas", 0.7)]
+    service.astrometrics.stars.get.assert_not_called()
+
+
+def test_a_chosen_class_ranks_by_probability_and_pages_the_ranking() -> None:
+    """Most probable first, none last; the page is cut after ranking."""
+    service = _filtering_service({
+        ("spectral_class=G",): [
+            _listed("HD 1", spectral_class="G"),
+            _listed("HD 2", spectral_class="G", class_probability=0.4),
+            _listed("HD 3", spectral_class="G", class_probability=0.88),
+        ],
+    })
+
+    everything = service.query_filtered_stars(spectral_class="G")
+    second_page = service.query_filtered_stars(spectral_class="G", limit=2, offset=2)
+
+    assert [row["id"] for row in everything["stars"]] == ["HD 3", "HD 2", "HD 1"]
+    assert [row["id"] for row in second_page["stars"]] == ["HD 1"]
+    assert second_page["total"] == 3
+
+
+def test_a_measured_listing_lists_spectra_first_then_photometry_only_across_pages() -> None:
+    """Measured is two queries; paging runs across the two lists in order."""
+    service = _filtering_service({
+        ("has_spectra=True",): [_listed("S1", has_spectra=True), _listed("S2", has_spectra=True)],
+        ("has_photometry=True", "has_spectra=False"): [
+            _listed("P1", has_photometry=True),
+            _listed("P2", has_photometry=True),
+        ],
+    })
+
+    first = service.query_filtered_stars(measured=True, limit=3, offset=0)
+    second = service.query_filtered_stars(measured=True, limit=3, offset=3)
+    everything = service.query_filtered_stars(measured=True)
+
+    assert [row["id"] for row in first["stars"]] == ["S1", "S2", "P1"]
+    assert [row["id"] for row in second["stars"]] == ["P2"]
+    assert [row["id"] for row in everything["stars"]] == ["S1", "S2", "P1", "P2"]
+    assert (first["total"], second["total"], everything["total"]) == (4, 4, 4)
+
+
+def test_a_listing_inside_a_target_or_with_a_name_search_passes_them_on() -> None:
+    """The target and text reach the library; an unknown target is empty."""
+    service = _filtering_service({("text=gam",): [_listed("Gamma Cas")]})
+
+    inside = service.query_filtered_stars(target="M 27", text=" gam ")
+
+    assert [row["id"] for row in inside["stars"]] == ["Gamma Cas"]
+    assert service.astrometrics.stars.query.call_args.kwargs["target"].id == "M 27"
+    assert service.query_filtered_stars(target="Nowhere") == {"stars": [], "total": 0}
+
+
+def test_a_filtered_listing_refuses_an_unknown_feature_or_class() -> None:
+    """A wrong line name or class letter raises an argument error."""
+    service = _filtering_service({})
+
+    with pytest.raises(InvalidArgumentError):
+        service.query_filtered_stars(feature="flaring")
+    with pytest.raises(InvalidArgumentError):
+        service.query_filtered_stars(spectral_class="Z")
 
 
 def test_whole_catalog_answers_are_cached_until_the_version_changes(catalog_version: list[int]) -> None:

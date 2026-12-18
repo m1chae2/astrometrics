@@ -14,6 +14,7 @@
 import React, { useEffect, useId, useMemo, useState, useRef } from 'react';
 import type { FramingPanelCorners } from '../layers/FramingOverlay';
 import { useMosaicPreview } from '../hooks/useMosaicPreview';
+import { useDisplayEnabled } from '../../common/hooks/useDisplayEnabled';
 import { useTargetPackage } from '../hooks/useTargetPackage';
 import { Button } from '../../common/components/Button';
 import { NumberInput } from '../../common/components/NumberInput';
@@ -139,6 +140,7 @@ export const FramingPanel: React.FC<FramingPanelProps> = ({ targetName, center, 
   const [rotationDeg, setRotationDeg] = useState(0);
 
   const preview = useMosaicPreview(center, { rows, cols, overlap }, rotationDeg, isOpen);
+  const observationEnabled = useDisplayEnabled('Observation Manager');
   const { isWorking, refusal, sendFramingToPackage, dismissRefusal } = useTargetPackage(targetName, true);
 
   const panels = useMemo(() => preview.data ?? [], [preview.data]);
@@ -275,7 +277,8 @@ export const FramingPanel: React.FC<FramingPanelProps> = ({ targetName, center, 
       )}
 
       <div className="framing-panel__send">
-        <Button
+        {observationEnabled && (
+          <Button
           variant="secondary"
           size="small"
           onClick={handleSend}
@@ -285,7 +288,8 @@ export const FramingPanel: React.FC<FramingPanelProps> = ({ targetName, center, 
         >
           Send framing to package
         </Button>
-        {sendBlockedReason !== null && <p id={reasonId} className="framing-panel__reason">{sendBlockedReason}</p>}
+        )}
+        {observationEnabled && sendBlockedReason !== null && <p id={reasonId} className="framing-panel__reason">{sendBlockedReason}</p>}
         {isWorking && <p aria-busy="true">Sending…</p>}
         {refusal !== null && (
           <div role="alert" id={refusalId} className="framing-panel__rejection">

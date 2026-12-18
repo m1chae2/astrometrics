@@ -4,6 +4,7 @@ import { useAstronomyCountQuery } from '../../common/queries/useAstronomyCountQu
 import { reportError } from '../../common/utils/reportError';
 import { SelectableItem } from '../../common/components/SelectableList';
 import { Spectrum } from '../../common/types/backendTypes';
+import { safeParse } from '../../common/utils/coordinateParsing';
 import { buildStarListSubtitle, formatStarListLabel } from '../../common/utils/starDisplayFormat';
 
 const STARS_PER_PAGE = 100;
@@ -158,11 +159,11 @@ export const useSpectrumList = (
             const hasSpectra = checkHasSpectra(s);
             const hasPhotometry = checkHasPhotometry(s);
 
-            // The list column is narrow, so the label is shortened to keep the
-            // part that tells stars apart; the full name and id are the hover text.
-            const tooltip = fullName === value ? fullName : `${fullName} (${value})`;
-            const ra = typeof s === 'string' ? undefined : Number(s.ra);
-            const dec = typeof s === 'string' ? undefined : Number(s.dec);
+            // The list column is narrow, so the label is shortened to keep the part that tells stars apart.
+            // Targets store coordinates as text (RA in hours, Dec in degrees); numbers are degrees.
+            const hasCoordinates = typeof s !== 'string' && s.ra != null && s.ra !== '' && s.dec != null && s.dec !== '';
+            const ra = hasCoordinates ? safeParse(s.ra) : undefined;
+            const dec = hasCoordinates ? safeParse(s.dec, false) : undefined;
             const magnitude = typeof s === 'string' ? undefined : Number(s.magnitude);
             const spectralType = typeof s === 'string' || typeof s.spectralType !== 'string' ? '' : s.spectralType.trim();
 
@@ -171,7 +172,6 @@ export const useSpectrumList = (
                 value: value,
                 label: formatStarListLabel(fullName),
                 subtitle: typeof s === 'string' ? '' : buildStarListSubtitle(s),
-                tooltip,
                 hasSpectra,
                 hasPhotometry,
                 ra: Number.isFinite(ra) ? ra : undefined,

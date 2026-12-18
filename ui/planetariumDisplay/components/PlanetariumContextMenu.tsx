@@ -14,6 +14,7 @@ import { slewTelescope } from '../../common/services/telescope/motionService';
 import { navigateToElement } from '../../common/utils/displayCoordinator';
 import { InfoButton } from '../../common/components/InfoButton';
 import { useCommandAvailability } from '../../common/hooks/useCommandAvailability';
+import { useDisplayEnabled } from '../../common/hooks/useDisplayEnabled';
 import { Button } from '../../common/components/Button';
 
 /**
@@ -104,7 +105,8 @@ export const PlanetariumContextMenu: React.FC<Props> = ({ source, x, y, telescop
     onClose();
   };
 
-  const hasAnyData = source.hasSpectra || source.hasPhotometry;
+  const astronomyEnabled = useDisplayEnabled('Astronomy Manager');
+  const hasAnyData = astronomyEnabled && (source.hasSpectra || source.hasPhotometry);
 
   return (
     <div

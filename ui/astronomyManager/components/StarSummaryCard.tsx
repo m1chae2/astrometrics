@@ -4,9 +4,9 @@
  */
 
 import React from 'react';
+import { safeParse } from '../../common/utils/coordinateParsing';
 import '../styles/astronomyManager.css';
 import {
-    describeAliases,
     formatCatalogMagnitude,
     formatDeclinationSexagesimal,
     formatStarDisplayName,
@@ -18,6 +18,7 @@ import { navigateToElement } from '../../common/utils/displayCoordinator';
 import { Button } from '../../common/components/Button';
 import { Badge } from '../../common/components/Badge';
 import { StarBadges } from '../../common/components/StarBadges';
+import { useDisplayEnabled } from '../../common/hooks/useDisplayEnabled';
 import { useArrivedFromImage } from '../../common/hooks/useArrivedFromImage';
 import { loadImageView, RETURN_TO_IMAGE_ACTION } from '../../common/utils/imageViewStore';
 import { planBackToImage } from '../utils/backToImage';
@@ -126,6 +127,8 @@ export const StarSummaryCard: React.FC<StarSummaryCardProps> = ({
     const targetContext = useOptionalTargetContext();
     // Set when the person came here by clicking a star in the Image Processing picture.
     const arrivedFromImage = useArrivedFromImage();
+    const planetariumEnabled = useDisplayEnabled('Planetarium');
+    const imageProcessingEnabled = useDisplayEnabled('Image Processing');
 
     if (!starId && !astronomyData) {
         return null;
@@ -136,21 +139,19 @@ export const StarSummaryCard: React.FC<StarSummaryCardProps> = ({
     const ra = astronomyData?.ra ?? astronomyData?.right_ascension;
     const dec = astronomyData?.dec ?? astronomyData?.declination;
     const formattedCoords = formatCoordinates(ra, dec);
-    const raNum = typeof ra === 'number' ? ra : parseFloat(ra);
-    const decNum = typeof dec === 'number' ? dec : parseFloat(dec);
+    const raNum = ra == null || ra === '' ? NaN : safeParse(ra);
+    const decNum = dec == null || dec === '' ? NaN : safeParse(dec, false);
     const canLocate = Number.isFinite(raNum) && Number.isFinite(decNum);
     const catalogMagnitudeText = formatCatalogMagnitude(astronomyData ?? {});
-    const aliasList = describeAliases(astronomyData?.aliases, String(name));
     const targetIds: string[] = Array.isArray(astronomyData?.targetIds) ? astronomyData.targetIds : [];
 
     return (
         <div className="star-summary-card">
             <div className="star-summary-card__header">
-                {arrivedFromImage !== null && (
+                {arrivedFromImage !== null && imageProcessingEnabled && (
                     <Button
                         variant="secondary"
                         size="small"
-                        title="Show this star in its target's Image Processing picture"
                         onClick={() => {
                             const plan = planBackToImage(
                                 loadImageView(),
@@ -171,7 +172,7 @@ export const StarSummaryCard: React.FC<StarSummaryCardProps> = ({
                 )}
                 <span className="star-summary-card__title">{formatStarDisplayName(String(name))}</span>
                 <StarBadges star={astronomyData ? { ...astronomyData, spectralType } : null} />
-                {canLocate && (
+                {canLocate && planetariumEnabled && (
                     <Button
                         variant="secondary"
                         size="small"
@@ -198,26 +199,13 @@ export const StarSummaryCard: React.FC<StarSummaryCardProps> = ({
 
             <div className="star-summary-card__details">
                 {formattedCoords && (
-                    <span className="star-summary-card__item" title="Right ascension and declination, in degrees.">
+                    <span className="star-summary-card__item">
                         <span className="item-label">RA / Dec:</span> {formattedCoords}
                     </span>
                 )}
                 {catalogMagnitudeText !== null && (
-                    <span className="star-summary-card__item" title="Brightness in magnitudes. A smaller number is brighter.">
+                    <span className="star-summary-card__item">
                         <span className="item-label">Mag:</span> {catalogMagnitudeText}
-                    </span>
-                )}
-                {aliasList.shown.length > 0 && (
-                    <span className="star-summary-card__item" data-testid="star-aliases">
-                        <span className="item-label">Also known as:</span> {aliasList.shown.join(', ')}
-                        {aliasList.hidden.length > 0 && (
-                            <>
-                                {', '}
-                                <span title={aliasList.hidden.join(', ')} data-testid="star-aliases-more">
-                                    +{aliasList.hidden.length} more
-                                </span>
-                            </>
-                        )}
                     </span>
                 )}
                 {targetIds.length > 0 && (
@@ -228,7 +216,6 @@ export const StarSummaryCard: React.FC<StarSummaryCardProps> = ({
                                 key={t}
                                 tone="purple"
                                 className="target-tag-badge"
-                                title={`Open ${t} in Image Processing Display with Astrometry enabled`}
                                 onClick={() => navigateToTarget(
                                     t,
                                     targetContext?.setSelectedTarget,

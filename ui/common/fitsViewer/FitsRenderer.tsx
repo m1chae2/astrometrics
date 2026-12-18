@@ -30,7 +30,7 @@ import { canOpenInAstronomyManager } from './utils/starNames';
 import { AstrometryOverlayObject, AstrometryOverlayStar } from '../services/astronomyService';
 import { Skeleton, UpdatingBar } from '../components/Skeleton';
 import { StretchParameters } from '../types/backendTypes';
-import { computeTooltipPlacement, estimateTooltipWidth, findStarNearPointer } from './utils/starOverlayLayout';
+import { findStarNearPointer } from './utils/starOverlayLayout';
 
 /** Most the pointer may move, in screen pixels, between press and release for the gesture to count as a click and not a pan. */
 export const STAR_CLICK_MOVE_THRESHOLD_PX = 4;
@@ -328,16 +328,6 @@ const FitsRendererInternal = forwardRef<FitsRendererHandle, FitsRendererProps>((
           </svg>
         )}
         {profileMarker && <ProfileMarkerLayer marker={profileMarker} />}
-        {hoveredStar && hoverPoint && !labeledIds.has(hoveredStar.id) && (() => {
-          // Only an unmatched or missed mark is hovered without a label, and it opens nothing: its name only.
-          const text = hoveredStar.name;
-          const place = computeTooltipPlacement(hoverPoint, estimateTooltipWidth(text), 24, containerW, containerH);
-          return (
-            <div className="fits-renderer__star-tooltip" role="tooltip" style={{ left: place.left, top: place.top }}>
-              {text}
-            </div>
-          );
-        })()}
       </div>
 
       {detectionsNote && (
@@ -345,7 +335,6 @@ const FitsRendererInternal = forwardRef<FitsRendererHandle, FitsRendererProps>((
           className={`fits-renderer__detections-note${detections.status === 'error' ? ' fits-renderer__detections-note--error' : ''}`}
           role="status"
           data-testid="detections-note"
-          title="Circles or small dots are single stars; diamonds or larger dots are stars reported twice and merged."
         >
           {detectionsNote}
           {detections.status === 'ready' && detections.measurement.stars.filter((star) => star.merged).length > 0 && ` (${detections.measurement.stars.filter((star) => star.merged).length} merged, shown as ${detectionPaths?.mode === 'dots' ? 'larger dots' : 'diamonds'})`}
@@ -368,7 +357,6 @@ const FitsRendererInternal = forwardRef<FitsRendererHandle, FitsRendererProps>((
           <Badge
             opaque
             tone="info"
-            title="This frame is stored the other way round from the stack, so the viewer draws it turned to match. The file is not changed, and pixel positions are the file's own."
           >
             {describeTurn(turn)}
           </Badge>

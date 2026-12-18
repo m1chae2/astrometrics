@@ -5,7 +5,7 @@
 
 import React from 'react';
 
-export type SliderProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type'>;
+export type SliderProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type' | 'title'>;
 
 /**
  * A range slider. Give it an `aria-label` or a label element, a `min`, a `max` and a `step`.

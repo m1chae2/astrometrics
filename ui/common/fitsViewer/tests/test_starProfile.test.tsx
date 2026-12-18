@@ -118,8 +118,8 @@ vi.mock('../../services/backendApi', () => ({
 
 import { FitsRenderer } from '../FitsRenderer';
 import type { FitsRendererHandle } from '../FitsRenderer';
-import { CUT_LENGTH_RANGE, StarProfilePanel, describeFollow, CUT_ANGLE_EXPLANATION, LOG_SCALE_TOOLTIP, PLOT_CAPTION, SET_DISPLAY_TO_LINEAR_MESSAGE } from '../StarProfilePanel';
-import { DetectionsToggle, DETECTIONS_TOGGLE_TOOLTIP } from '../DetectionsToggle';
+import { CUT_LENGTH_RANGE, StarProfilePanel, describeFollow, CUT_ANGLE_EXPLANATION, PLOT_CAPTION, SET_DISPLAY_TO_LINEAR_MESSAGE } from '../StarProfilePanel';
+import { DetectionsToggle } from '../DetectionsToggle';
 
 /**
  * Builds a cutout whose value at image pixel (x, y) is 10 x + y, so a bilinear read is exact anywhere.
@@ -294,7 +294,7 @@ describe('star profile', () => {
     act(() => {
       element.dispatchEvent(new MouseEvent('pointermove', { clientX: 50, clientY: 40, bubbles: true }));
     });
-    const positionBadge = screen.getByTestId('pixel-readout').querySelector('[title*="starts at 1"]');
+    const positionBadge = screen.getByTestId('pixel-readout').querySelector('.badge');
     const [, readoutX, readoutY] = /x (\d+)\s+y (\d+)/.exec(positionBadge?.textContent ?? '') ?? [];
     expect(readoutX).toBeDefined();
     click(element, 50, 40);
@@ -308,7 +308,7 @@ describe('star profile', () => {
     expect(screen.getByTestId('star-profile-marker')).toBeTruthy();
   });
 
-  it('draws a ring one FWHM across, in the same scale as the cut line, with a tooltip', async () => {
+  it('draws a ring one FWHM across, in the same scale as the cut line', async () => {
     const element = renderViewer();
     click(element, 50, 40);
     await screen.findByTestId('star-profile-width');
@@ -319,7 +319,7 @@ describe('star profile', () => {
     const screenPixelsPerFilePixel = Math.abs(Number(cut.getAttribute('y2')) - Number(cut.getAttribute('y1'))) / 20;
     expect(screenPixelsPerFilePixel).toBeGreaterThan(0);
     expect(Number(ring.getAttribute('r')) * 2).toBeCloseTo(3.2 * screenPixelsPerFilePixel, 5);
-    expect(ring.querySelector('title')?.textContent).toBe('Circle one FWHM across');
+    expect(ring.querySelector('title')).toBeNull();
   });
 
   it('keeps the true size of a tiny ring and thickens its line', async () => {
@@ -1009,23 +1009,13 @@ describe('StarProfilePanel', () => {
     expect(lastAnnotationFont).toEqual({ size: 11, color: 'rgb(200, 200, 100)' });
   });
 
-  it('writes rounded values with units in the hover labels and drops the trace-name box', () => {
-    render(
-      <StarProfilePanel state={{ status: 'ready', anchor, measurement: makeMeasurement() }} cutAngleDeg={0} onCutAngleChange={noop} onClose={noop} />
-    );
-    const [points, curve, fwhmLine] = plotData['star-profile-plot'];
-    expect(points.hovertemplate).toBe('x %{x:.2f} px, %{y:.3g}<extra></extra>');
-    expect(curve.hovertemplate).toBe('fitted shape: %{y:.3g} at %{x:.2f} px<extra></extra>');
-    expect(fwhmLine.hoverinfo).toBe('skip');
-  });
-
   it('closes from an icon button named by its aria-label', () => {
     const onClose = vi.fn();
     render(
       <StarProfilePanel state={{ status: 'ready', anchor, measurement: makeMeasurement() }} cutAngleDeg={0} onCutAngleChange={noop} onClose={onClose} />
     );
     const close = screen.getByRole('button', { name: 'Close star profile' });
-    expect(close.getAttribute('title')).toBe('Close star profile');
+    expect(close.getAttribute('title')).toBeNull();
     expect(close.textContent).toBe('');
     fireEvent.click(close);
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -1053,7 +1043,7 @@ describe('StarProfilePanel', () => {
     expect(screen.getByTestId('star-profile-plot-yaxis-type').textContent).toBe('linear');
     expect(plotData['star-profile-plot'][0].y).toEqual([-20, 0, 900]);
     const toggle = screen.getByRole('button', { name: 'Log scale' });
-    expect(toggle.getAttribute('title')).toBe(LOG_SCALE_TOOLTIP);
+    expect(toggle.getAttribute('title')).toBeNull();
     fireEvent.click(toggle);
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByTestId('star-profile-plot-yaxis-type').textContent).toBe('log');
@@ -1071,12 +1061,12 @@ describe('StarProfilePanel', () => {
     expect(Number(screen.getByTestId('star-profile-plot-annotation-y').textContent)).toBeCloseTo(Math.log10(445), 6);
   });
 
-  it('gives the clipped reason as the saturation row tooltip, and the notes as one line', () => {
+  it('writes the notes as one line', () => {
     const measurement = makeMeasurement({ clipped: true, clipped_reason: 'Three pixels share the peak value.', color_note: 'Color image: channels averaged.' });
     render(
       <StarProfilePanel state={{ status: 'ready', anchor, measurement }} cutAngleDeg={0} onCutAngleChange={noop} onClose={noop} pictureNote="Already stretched." />
     );
-    expect(screen.getByTestId('star-profile-row-saturation').getAttribute('title')).toBe('Three pixels share the peak value.');
+    expect(screen.getByTestId('star-profile-row-saturation').getAttribute('title')).toBeNull();
     expect(screen.getByTestId('star-profile-note').textContent).toBe('Color image: channels averaged. Already stretched.');
   });
 
@@ -1197,12 +1187,12 @@ describe('the star inspector card', () => {
 });
 
 describe('Detections toggle', () => {
-  it('is a pressed button with the tooltip and reports the new setting', () => {
+  it('is a pressed button and reports the new setting', () => {
     const onChange = vi.fn();
     render(<DetectionsToggle enabled={false} onChange={onChange} />);
     const button = screen.getByRole('button', { name: 'Detections' });
     expect(button.getAttribute('aria-pressed')).toBe('false');
-    expect(button.getAttribute('title')).toBe(DETECTIONS_TOGGLE_TOOLTIP);
+    expect(button.getAttribute('title')).toBeNull();
     fireEvent.click(button);
     expect(onChange).toHaveBeenCalledWith(true);
   });

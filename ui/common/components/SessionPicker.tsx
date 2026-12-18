@@ -12,7 +12,7 @@ import { PopoverSelect, PopoverSelectOption } from './PopoverSelect';
 export type SessionPickerOption = PopoverSelectOption;
 
 export interface SessionPickerProps {
-    /** The name of the picker for screen readers and the tooltip, such as "Night". */
+    /** The name of the picker for screen readers, such as "Night". */
     label: string;
     /** The past sessions to offer, in the order to show them. */
     options: SessionPickerOption[];

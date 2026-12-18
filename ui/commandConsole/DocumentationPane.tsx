@@ -81,7 +81,7 @@ export function buildTopicOptions(topics: DocTopicItem[]): PopoverSelectOption[]
     .sort((first, second) => rank(first.group) - rank(second.group)
       || first.group.localeCompare(second.group)
       || first.index - second.index)
-    .map(({ topic, group }) => ({ id: topic.id, label: topic.title, title: topic.path, group }));
+    .map(({ topic, group }) => ({ id: topic.id, label: topic.title, group }));
 }
 
 /**
@@ -340,7 +340,6 @@ export const DocumentationPane: React.FC<DocumentationPaneProps> = ({
       value: match.id,
       label: match.title,
       subtitle: match.snippet ? `…${match.snippet}…` : match.path,
-      tooltip: match.path,
     })),
     [searchMatches],
   );
@@ -374,7 +373,6 @@ export const DocumentationPane: React.FC<DocumentationPaneProps> = ({
             size="small"
             aria-label="Search all documentation topics"
             placeholder="Search all topics..."
-            title="Looks through every topic and lists the ones that match"
             value={searchText}
             onChange={(event) => setSearchText(event.target.value)}
           />
@@ -382,7 +380,6 @@ export const DocumentationPane: React.FC<DocumentationPaneProps> = ({
             variant="ghost"
             size="small"
             onClick={openFind}
-            title="Find in this topic (Ctrl+F)"
             aria-label="Find in this topic"
           >
             Find
@@ -403,13 +400,13 @@ export const DocumentationPane: React.FC<DocumentationPaneProps> = ({
             onKeyDown={onFindKeyDown}
           />
           <span className="documentation-pane__find-count" aria-live="polite">{findCountLabel}</span>
-          <Button variant="ghost" size="small" onClick={() => stepFind(-1)} disabled={findRanges.length === 0} title="Previous match (Shift+Enter)">
+          <Button variant="ghost" size="small" onClick={() => stepFind(-1)} disabled={findRanges.length === 0}>
             Previous
           </Button>
-          <Button variant="ghost" size="small" onClick={() => stepFind(1)} disabled={findRanges.length === 0} title="Next match (Enter)">
+          <Button variant="ghost" size="small" onClick={() => stepFind(1)} disabled={findRanges.length === 0}>
             Next
           </Button>
-          <Button variant="ghost" size="small" onClick={closeFind} title="Close (Escape)">
+          <Button variant="ghost" size="small" onClick={closeFind}>
             Close
           </Button>
         </div>

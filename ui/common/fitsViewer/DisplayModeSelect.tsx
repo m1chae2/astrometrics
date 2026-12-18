@@ -30,7 +30,7 @@ export const DisplayModeSelect: React.FC<DisplayModeSelectProps> = ({ mode, onCh
     <PopoverSelect
       label="Display"
       size="compact"
-      options={DISPLAY_MODE_OPTIONS.map((option) => ({ id: option.id, label: option.label, title: option.title }))}
+      options={DISPLAY_MODE_OPTIONS.map((option) => ({ id: option.id, label: option.label }))}
       selectedId={mode}
       disabled={disabled}
       onSelect={(id) => {

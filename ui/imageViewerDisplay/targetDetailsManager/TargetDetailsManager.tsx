@@ -239,7 +239,6 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
         side="right"
         onCollapsedChange={onCollapsedChange}
         stripTitle="Information"
-        showLabel="Expand Information"
       >
         {null}
       </CollapsibleColumn>
@@ -252,7 +251,6 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
         title="Information"
         className="flex-fill target-details-manager__panel"
         onTitleClick={onCollapsedChange ? () => onCollapsedChange(true) : undefined}
-        titleButtonLabel="Collapse Information"
       >
         <TargetDetails
           catalogId={catalogId}

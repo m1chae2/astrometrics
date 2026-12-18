@@ -517,7 +517,6 @@ export const CommandConsole: React.FC = () => {
           size="small"
           onClick={handleRunScript}
           disabled={running !== null || !editorCode.trim()}
-          title={running ? 'Code is running; Ctrl+C in the terminal stops it' : 'Run the whole script (Ctrl+Enter)'}
         >
           Run
         </Button>
@@ -525,11 +524,10 @@ export const CommandConsole: React.FC = () => {
           size="small"
           onClick={handleSave}
           disabled={!openFilename}
-          title={isRecipeOpen ? 'Save this example as your own script' : 'Save the script under this name'}
         >
           {isRecipeOpen ? 'Save as My Script' : 'Save'}
         </Button>
-        <Button size="small" onClick={handleNewScript} title="Start a new, empty script">
+        <Button size="small" onClick={handleNewScript}>
           New
         </Button>
       </ToolbarGroup>
@@ -544,7 +542,7 @@ export const CommandConsole: React.FC = () => {
         <>
           {isModified && (
             <span className="command-console__modified">
-              <Badge tone="warning" title="Unsaved changes" aria-label="Unsaved changes">Modified</Badge>
+              <Badge tone="warning" aria-label="Unsaved changes">Modified</Badge>
             </span>
           )}
           {scriptToolbar}
@@ -565,7 +563,6 @@ export const CommandConsole: React.FC = () => {
             collapsed="down"
             collapsedNote={`${workspaceVariables.length} variables`}
             onTitleClick={() => setWorkspaceCollapsed(false)}
-            titleButtonLabel="Show the Workspace"
           >
             {null}
           </SectionPanel>
@@ -581,7 +578,6 @@ export const CommandConsole: React.FC = () => {
               title="Workspace"
               className="command-console__panel panel--no-padding"
               onTitleClick={() => setWorkspaceCollapsed(true)}
-              titleButtonLabel="Hide the Workspace"
             >
               <WorkspaceTable variables={workspaceVariables} preloadedObjects={preloadedObjects} />
             </SectionPanel>
@@ -597,7 +593,6 @@ export const CommandConsole: React.FC = () => {
       title="Console"
       className="command-console__panel"
       onTitleClick={() => setConsoleCollapsed(true)}
-      titleButtonLabel="Hide the Console"
     >
       <div className="command-console__panel-tabs">
         <Tabs
@@ -647,7 +642,6 @@ export const CommandConsole: React.FC = () => {
             onCollapsedChange={setConsoleCollapsed}
             stripTitle="Console"
             selectedLabel={consoleTabLabel}
-            showLabel="Show the Console"
           >
             {null}
           </CollapsibleColumn>

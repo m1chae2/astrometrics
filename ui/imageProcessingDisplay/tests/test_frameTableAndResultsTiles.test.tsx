@@ -82,8 +82,7 @@ describe('FileBrowser', () => {
                 selectedCamera="All"
             />
         );
-        const status = screen.getByText('Unusual brightness').closest('[title]');
-        expect(status?.getAttribute('title')).toMatch(/still in the stack/);
+        expect(screen.getByText('Unusual brightness')).toBeTruthy();
         expect(screen.queryByText('Rejected')).toBeNull();
     });
 });

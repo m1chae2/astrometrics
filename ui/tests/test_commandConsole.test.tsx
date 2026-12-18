@@ -131,7 +131,7 @@ describe('CommandConsole Component', () => {
     expect(await screen.findByText('Extract Light Curve')).toBeInTheDocument();
     expect(screen.getByText('Astrometrics')).toBeInTheDocument();
     // A notebook row shows its file extension as a badge in place of a second line.
-    expect(screen.getByTitle('Jupyter notebook')).toHaveTextContent('.ipynb');
+    expect(screen.getByText('.ipynb')).toBeInTheDocument();
 
     // The terminal starts with one short line about its commands.
     expect(screen.getByText(/type help for the preloaded names/)).toBeInTheDocument();
@@ -350,7 +350,7 @@ describe('CommandConsole Component', () => {
     fireEvent.click(await screen.findByText('Fresh'));
     await waitFor(() => expect(screen.getByLabelText('Script name')).toHaveValue('fresh_script.py'));
 
-    fireEvent.click(screen.getByTitle('Hide script list'));
+    fireEvent.click(screen.getByRole('button', { name: 'Scripts' }));
     const strip = await screen.findByRole('button', { name: 'Scripts, fresh_script.py' });
     expect(screen.queryByText('Fresh')).not.toBeInTheDocument();
 
@@ -405,10 +405,10 @@ describe('CommandConsole Component', () => {
   it('folds the Workspace to its title bar', async () => {
     vi.spyOn(backendApi, 'callBackend').mockResolvedValue([] as never);
     render(<CommandConsole />);
-    const hide = await screen.findByTitle('Hide the Workspace');
+    const hide = await screen.findByRole('button', { name: 'Workspace' });
     expect(hide).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(hide);
-    const show = await screen.findByTitle('Show the Workspace');
+    const show = await screen.findByRole('button', { name: 'Workspace' });
     expect(show).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('columnheader', { name: 'Name' })).not.toBeInTheDocument();
     fireEvent.click(show);
@@ -422,7 +422,7 @@ describe('CommandConsole Component', () => {
   it('folds the Console panel to a right-edge strip', async () => {
     vi.spyOn(backendApi, 'callBackend').mockResolvedValue([] as never);
     render(<CommandConsole />);
-    const hide = await screen.findByTitle('Hide the Console');
+    const hide = await screen.findByRole('button', { name: 'Console' });
     expect(hide).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(hide);
     const strip = await screen.findByRole('button', { name: 'Console, Terminal' });

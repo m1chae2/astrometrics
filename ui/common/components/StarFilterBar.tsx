@@ -17,17 +17,17 @@ import './starFilterBar.css';
 
 /** The spectral class chips, hottest first, then carbon stars and Wolf-Rayet stars. `letter` is the class letter the library uses. */
 export const STAR_FILTER_CLASSES = [
-  { letter: 'O', label: 'O', title: 'O' }, { letter: 'B', label: 'B', title: 'B' }, { letter: 'A', label: 'A', title: 'A' },
-  { letter: 'F', label: 'F', title: 'F' }, { letter: 'G', label: 'G', title: 'G' }, { letter: 'K', label: 'K', title: 'K' },
-  { letter: 'M', label: 'M', title: 'M' }, { letter: 'C', label: 'C', title: 'C (carbon)' },
-  { letter: 'W', label: 'WR', title: 'W (Wolf-Rayet)' },
+  { letter: 'O', label: 'O' }, { letter: 'B', label: 'B' }, { letter: 'A', label: 'A' },
+  { letter: 'F', label: 'F' }, { letter: 'G', label: 'G' }, { letter: 'K', label: 'K' },
+  { letter: 'M', label: 'M' }, { letter: 'C', label: 'C' },
+  { letter: 'W', label: 'WR' },
 ] as const;
 
-/** The toggle chips before Galaxies: what each filters and its tooltip. */
+/** The toggle chips before Galaxies: what each filters  */
 const TOGGLE_CHIPS = [
-  { key: 'measured', label: 'Stars', title: 'Stars with photometry or a spectrum' },
-  { key: 'variable', label: 'Variable', title: 'Stars whose period or dip search found something' },
-  { key: 'emission', label: 'Emission', title: 'Stars whose spectrum shows their own emission lines' },
+  { key: 'measured', label: 'Stars' },
+  { key: 'variable', label: 'Variable' },
+  { key: 'emission', label: 'Emission' },
 ] as const;
 
 /** Props for StarFilterBar. */
@@ -79,7 +79,6 @@ export const StarFilterBar: React.FC<StarFilterBarProps> = ({ filters, onChange,
           <Badge
             key={chip.key}
             appearance="plain"
-            title={chip.title}
             data-chip={chip.key}
             pressed={filters[chip.key]}
             onClick={() => onChange({ ...filters, [chip.key]: !filters[chip.key] })}
@@ -91,7 +90,6 @@ export const StarFilterBar: React.FC<StarFilterBarProps> = ({ filters, onChange,
         ))}
         <Badge
           appearance="plain"
-          title="Show only the galaxy targets in the target list"
           data-chip="galaxies"
           pressed={filters.galaxies}
           onClick={() => onChange({ ...filters, galaxies: !filters.galaxies })}
@@ -101,11 +99,10 @@ export const StarFilterBar: React.FC<StarFilterBarProps> = ({ filters, onChange,
           Galaxies
         </Badge>
         <ToolbarDivider />
-        {STAR_FILTER_CLASSES.map(({ letter, label, title }) => (
+        {STAR_FILTER_CLASSES.map(({ letter, label }) => (
           <Badge
             key={letter}
             appearance="plain"
-            title={`Stars measured as class ${title}`}
             data-chip={`class-${letter}`}
             pressed={filters.spectralClass === letter}
             onClick={() => onChange({ ...filters, spectralClass: filters.spectralClass === letter ? null : letter })}

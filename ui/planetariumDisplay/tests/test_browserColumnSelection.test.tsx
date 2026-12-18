@@ -34,7 +34,6 @@ describe('PlanetariumBrowserColumn selection', () => {
         targetEmptyMessage=""
         filterPanel={undefined}
         canFilterByHorizon={false}
-        isLiveTime
         highlightedIds={undefined}
         scopedTarget="Mirach"
         onSelectTarget={noop}

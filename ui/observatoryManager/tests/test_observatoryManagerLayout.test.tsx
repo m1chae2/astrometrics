@@ -171,22 +171,20 @@ describe('ObservatoryManager layout', () => {
         expect(screen.queryByRole('button', { name: 'PARK' })).toBeNull();
     });
 
-    /** Command controls are disabled; hover reason and aria-describedby carry the reason. */
-    it('greys out command controls and gives the reason on hover and to screen readers', async () => {
+    /** Command controls are disabled; aria-describedby carries the reason. */
+    it('greys out command controls and gives the reason to screen readers', async () => {
         renderDisplay();
         await screen.findByRole('tab', { name: /^Darks/ });
         const gates = screen.getAllByTestId('command-gate');
         // Telescope Control buttons (Mount tab), Slew to Target.
         expect(gates).toHaveLength(2);
         gates.forEach((gate) => {
-            expect(gate.getAttribute('title')).toBeTruthy();
             const describedBy = gate.getAttribute('aria-describedby') as string;
-            expect(document.getElementById(describedBy)?.textContent).toBe(gate.getAttribute('title'));
+            expect(document.getElementById(describedBy)?.textContent).toBeTruthy();
         });
 
         const parkButton = screen.getByRole('button', { name: 'PARK' }) as HTMLButtonElement;
         expect(parkButton.disabled).toBe(true);
-        expect(parkButton.closest('[data-testid="command-gate"]')?.getAttribute('title')).toBeTruthy();
         await userEvent.click(within(screen.getByRole('tablist', { name: 'Telescope control groups' })).getByRole('tab', { name: 'Manual' }));
         expect((screen.getByRole('button', { name: 'STOP' }) as HTMLButtonElement).disabled).toBe(true);
         // The Telescope and Focuser sections each have their own gate, plus Slew to Target.

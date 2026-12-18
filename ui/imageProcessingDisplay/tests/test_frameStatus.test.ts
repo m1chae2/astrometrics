@@ -9,7 +9,6 @@ import {
     describeFrameStatus,
     normalizeStatusFilter,
     setAsideCategory,
-    NO_REASON_ON_RECORD,
 } from '../utils/frameStatus';
 import { matchesQuery } from '../../common/utils/searchLogic';
 import type { FileItem, FrameStatusReport } from '../../common/types/backendTypes';
@@ -41,14 +40,12 @@ describe('describeFrameStatus', () => {
             10,
         );
         expect(info.label).toBe('Set aside: cloud');
-        expect(info.tooltip).toBe('203 stars against a typical 3348');
         expect(info.filterText).toBe('set-aside cloud');
         expect(info.restorable).toBe(true);
     });
 
     it('says when no reason is on record', () => {
         const info = describeFrameStatus({ path: '/e/a.fits', name: 'a.fits', state: 'set_aside' }, 10);
-        expect(info.tooltip).toBe(NO_REASON_ON_RECORD);
         expect(info.label).toBe('Set aside: other');
     });
 
@@ -57,20 +54,16 @@ describe('describeFrameStatus', () => {
         const info = describeFrameStatus({ path: '/a.fits', name: 'a.fits', state: 'flagged', elongation: 1.25, reason }, 10);
         expect(info.label).toBe('Flagged');
         expect(info.tone).toBe('warning');
-        expect(info.tooltip).toBe(reason);
     });
 
     it('gives a flagged frame with no reason a plain sentence', () => {
         const info = describeFrameStatus({ path: '/a.fits', name: 'a.fits', state: 'flagged', elongation: 1.25 }, 10);
-        expect(info.tooltip).toBe('Stacked, but its stars are stretched.');
     });
 
     it('says not stacked yet, with the reason', () => {
         const withStack = describeFrameStatus({ path: '/a.fits', name: 'a.fits', state: 'not_stacked' }, 10);
         expect(withStack.label).toBe('Not stacked yet');
-        expect(withStack.tooltip).toMatch(/after the last stack/);
         const noStack = describeFrameStatus({ path: '/a.fits', name: 'a.fits', state: 'not_stacked' }, null);
-        expect(noStack.tooltip).toMatch(/no stack yet/);
     });
 });
 
@@ -87,7 +80,6 @@ describe('buildFrameStatusLookup', () => {
         const lookup = buildFrameStatusLookup(report);
         expect(lookup.get('/a.fits')?.kind).toBe('included');
         expect(lookup.get('/b.fits')?.kind).toBe('flagged');
-        expect(lookup.get('/b.fits')?.tooltip).toBe('Stacked, but its stars are stretched: elongation 1.25, warning level 1.20, set-aside threshold 1.32.');
         expect(lookup.get('/c.fits')?.kind).toBe('not-stacked');
     });
 

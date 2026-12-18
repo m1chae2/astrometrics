@@ -34,7 +34,7 @@ interface ImagePlannerProps {
     // Controlled props
     values?: ImageConfig;
     onChange?: (values: ImageConfig) => void;
-    /** Why Test image is unavailable (shown as the button's hover text; the panel header explains it), or null when it may run. Omit for always available. */
+    /** Why Test image is unavailable (the panel header explains it), or null when it may run. Omit for always available. */
     testImageUnavailableReason?: string | null;
     /**
      * The observatory's filters as the library names them (`system:filters`), such as "Luminance" or
@@ -228,7 +228,6 @@ export const ImagePlanner: React.FC<ImagePlannerProps> = ({
                     onClick={handleTest}
                     disabled={!!testImageUnavailableReason}
                     aria-disabled={!!testImageUnavailableReason}
-                    title={testImageUnavailableReason ?? undefined}
                 >
                     Test Image
                 </Button>

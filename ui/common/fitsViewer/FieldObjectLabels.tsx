@@ -3,7 +3,7 @@
  * @description The name labels of the galaxies, nebulae and galaxy groups on the FITS viewer's overlay. A
  * label is a badge beside the object's outline (`chooseLabeledObjects` picks the side), kept inside the
  * viewer, with a short line to the outline when it does not touch it. It is not a button: it has no
- * reticle, no arrow and no click action, and its tooltip and accessible name give the object's name, kind
+ * reticle, no arrow and no click action, and its accessible name gives the object's name, kind
  * and size. The outline itself is drawn on the marker canvas by `useStarOverlay`.
  */
 import React from 'react';
@@ -39,7 +39,6 @@ export const FieldObjectLabels: React.FC<Props> = ({ objects, labels }) => (
             data-object-key={fieldObjectKey(object)}
             aria-label={description}
           >
-            <title>{description}</title>
             {leader && (
               <line
                 x1={leader.x1}

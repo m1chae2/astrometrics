@@ -19,7 +19,7 @@ export type TextInputSize = 'small';
  */
 export type TextInputAppearance = 'boxed' | 'inline';
 
-export interface TextInputProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type' | 'size'> {
+export interface TextInputProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type' | 'size' | 'title'> {
     /** The kind of field. Defaults to plain text. Use NumberInput for numbers. */
     type?: 'text' | 'password' | 'search' | 'number';
     /** The width of the field. Leave it out for 100% of the container. */

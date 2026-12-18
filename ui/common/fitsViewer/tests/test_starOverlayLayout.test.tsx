@@ -8,7 +8,7 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { render, fireEvent, createEvent } from '@testing-library/react';
-import { computeBadgePlacement, computeTooltipPlacement, labelBudgetForView, StarScreenTransform, chooseLabeledStarIds, findStarNearPointer, estimateBadgeWidth, overlayPicturePoint, starScreenPosition } from '../utils/starOverlayLayout';
+import { computeBadgePlacement, labelBudgetForView, StarScreenTransform, chooseLabeledStarIds, findStarNearPointer, estimateBadgeWidth, overlayPicturePoint, starScreenPosition } from '../utils/starOverlayLayout';
 
 // A fixed decoded picture, so the renderer treats the full image as ready.
 const FAKE_BITMAP = { width: 800, height: 1000 } as unknown as ImageBitmap;
@@ -52,18 +52,6 @@ function makeGridStars() {
     }
   }
   return stars;
-}
-
-/**
- * Builds the same grid with star S49_39, at the bottom right away from the labels, as an unmatched detection
- * (a small mark that opens nothing), so hovering it shows a tooltip.
- *
- * @returns The stars.
- */
-function makeGridStarsWithMark() {
-  return makeGridStars().map((star) => (
-    star.id === 'S49_39' ? { ...star, matchKind: 'unmatched' as const, libraryId: null } : star
-  ));
 }
 
 const fitTransform: StarScreenTransform = {
@@ -197,28 +185,6 @@ describe('FitsRenderer star overlay', () => {
   });
 
   /**
-   * A named star with no label does not answer the pointer: no tooltip, so it never looks selectable.
-   */
-  it('shows no tooltip for a named star that has no label', async () => {
-    const { container } = await renderOverlay(makeGridStars(), () => {});
-    const viewer = container.querySelector('.fits-renderer__canvas-container') as HTMLElement;
-    // Star S49_39 sits at the bottom right of the fitted image (zoom 0.95, pan 20 and 25), away from the labels.
-    fireEvent.pointerMove(viewer, { clientX: 770.5, clientY: 965.5 });
-    expect(container.querySelector('.fits-renderer__star-tooltip')).toBeNull();
-  });
-
-  /**
-   * Hovering an unmatched mark shows its name only: it opens nothing.
-   */
-  it('names a hovered unmatched mark without an open hint', async () => {
-    const { container } = await renderOverlay(makeGridStarsWithMark(), () => {});
-    const viewer = container.querySelector('.fits-renderer__canvas-container') as HTMLElement;
-    expect(container.querySelector('.fits-renderer__star-tooltip')).toBeNull();
-    fireEvent.pointerMove(viewer, { clientX: 770.5, clientY: 965.5 });
-    expect(container.querySelector('.fits-renderer__star-tooltip')?.textContent).toBe('Star 49-39');
-  });
-
-  /**
    * A stack's detections with no catalog star and its missed catalog stars get markers but no labels.
    */
   it('labels only the stars with a catalog name', async () => {
@@ -322,65 +288,11 @@ describe('FitsRenderer star overlay', () => {
     fireEvent.pointerUp(viewer, { clientX: 771, clientY: 966 });
     expect(onStarClick).not.toHaveBeenCalled();
     const badge = container.querySelector('.fits-renderer__star-group') as HTMLElement;
-    expect(badge.querySelector('title')?.textContent).toBe(badge.querySelector('title')?.textContent?.replace(/^Open | in the Astronomy Manager$/g, ''));
+    expect(badge.getAttribute('aria-label')).toBe('Gaia DR3 123456');
     fireEvent.keyDown(badge, { key: 'Enter' });
     expect(onStarClick).not.toHaveBeenCalled();
   });
 
-  /**
-   * The tooltip goes when the pointer leaves the viewer.
-   */
-  it('hides the hover tooltip when the pointer leaves', async () => {
-    const { container } = await renderOverlay(makeGridStarsWithMark(), () => {});
-    const viewer = container.querySelector('.fits-renderer__canvas-container') as HTMLElement;
-    fireEvent.pointerMove(viewer, { clientX: 770.5, clientY: 965.5 });
-    expect(container.querySelector('.fits-renderer__star-tooltip')).not.toBeNull();
-    fireEvent.pointerMove(viewer, { clientX: 400.5, clientY: 440.5 });
-    expect(container.querySelector('.fits-renderer__star-tooltip')).toBeNull();
-    fireEvent.pointerMove(viewer, { clientX: 770.5, clientY: 965.5 });
-    fireEvent.pointerLeave(viewer);
-    expect(container.querySelector('.fits-renderer__star-tooltip')).toBeNull();
-  });
-
-  /**
-   * Turning the overlay off, or moving the stars out from under a still pointer, ends the hover.
-   */
-  it('hides the tooltip when the overlay turns off or the star moves away from the pointer', async () => {
-    const { FitsRenderer } = await import('../FitsRenderer');
-    const stars = makeGridStarsWithMark();
-    const { container, rerender } = await renderOverlay(stars, () => {});
-    const viewer = container.querySelector('.fits-renderer__canvas-container') as HTMLElement;
-    const props = {
-      imageUrl: 'fake.fits', imageBlob: null, frameInfo: null, loading: false, error: null,
-      selectedTarget: 'M 31', autoPanTrigger: 0, onStarClick: () => {},
-    };
-    fireEvent.pointerMove(viewer, { clientX: 770.5, clientY: 965.5 });
-    expect(container.querySelector('.fits-renderer__star-tooltip')).not.toBeNull();
-    // The same stars, shifted far from the pointer: no pointer move has happened.
-    const shifted = stars.map((star) => ({ ...star, x: star.x - 300 }));
-    rerender(<FitsRenderer {...props} overlayStars={shifted} showOverlay />);
-    expect(container.querySelector('.fits-renderer__star-tooltip')).toBeNull();
-    // Back in place, the pointer is not over the star any more either: the hover was forgotten.
-    rerender(<FitsRenderer {...props} overlayStars={stars} showOverlay />);
-    expect(container.querySelector('.fits-renderer__star-tooltip')).toBeNull();
-    fireEvent.pointerMove(viewer, { clientX: 770.5, clientY: 965.5 });
-    expect(container.querySelector('.fits-renderer__star-tooltip')).not.toBeNull();
-    rerender(<FitsRenderer {...props} overlayStars={stars} showOverlay={false} />);
-    expect(container.querySelector('.fits-renderer__star-tooltip')).toBeNull();
-  });
-
-  /**
-   * A tooltip near the right edge flips to the left of the pointer and stays inside the viewer.
-   */
-  it('keeps the tooltip inside the viewer near the right edge', async () => {
-    const { container } = await renderOverlay(makeGridStarsWithMark(), () => {});
-    const viewer = container.querySelector('.fits-renderer__canvas-container') as HTMLElement;
-    fireEvent.pointerMove(viewer, { clientX: 770.5, clientY: 965.5 });
-    const tooltip = container.querySelector('.fits-renderer__star-tooltip') as HTMLElement;
-    const left = parseFloat(tooltip.style.left);
-    expect(left).toBeLessThan(770);
-    expect(left + (tooltip.textContent ?? '').length * 7).toBeLessThanOrEqual(800);
-  });
 });
 
 describe('overlay edge placement', () => {
@@ -392,17 +304,6 @@ describe('overlay edge placement', () => {
     const far = { ...stars[0], id: 'FAR', name: 'Far star', x: 90000, y: 90000 };
     const ids = chooseLabeledStarIds([...stars, far], fitTransform, estimateBadgeWidth, undefined, (star) => star.id === 'FAR');
     expect(ids.has('FAR')).toBe(false);
-  });
-
-  /**
-   * A tooltip flips left and up near the right and bottom edges.
-   */
-  it('flips a tooltip at the edges and keeps it inside', () => {
-    expect(computeTooltipPlacement({ x: 100, y: 100 }, 200, 24, 800, 600)).toEqual({ left: 112, top: 112 });
-    const flipped = computeTooltipPlacement({ x: 780, y: 590 }, 200, 24, 800, 600);
-    expect(flipped).toEqual({ left: 568, top: 554 });
-    const cramped = computeTooltipPlacement({ x: 100, y: 100 }, 900, 24, 800, 600);
-    expect(cramped.left).toBe(0);
   });
 
   /**

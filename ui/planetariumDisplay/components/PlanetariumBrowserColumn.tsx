@@ -57,8 +57,6 @@ interface Props {
   filterPanel: TargetListFilterPanelProps | undefined;
   /** True once the site is known, so the horizon box can be used. */
   canFilterByHorizon: boolean;
-  /** True when the planning time is Now. */
-  isLiveTime: boolean;
   /** Target ids to highlight (targets the observatory computer has frames for). */
   highlightedIds: Set<string> | undefined;
   /** The target picked on level 1. */
@@ -92,7 +90,7 @@ export const PlanetariumBrowserColumn: React.FC<Props> = ({
     handleBackToLevelOne, handleLevelOneKeyDown, handleLevelTwoKeyDown,
   },
   targetBrowser, targetFilter, targetItems, targetEmptyMessage, filterPanel,
-  canFilterByHorizon, isLiveTime, highlightedIds, scopedTarget, onSelectTarget,
+  canFilterByHorizon, highlightedIds, scopedTarget, onSelectTarget,
   isStarFilterActive, filteredStarList, starList, starListPaging, selectedId, onSelectStar,
 }) => {
   // The whole left column folds to a thin strip, like the Astronomy Manager's; the choice is remembered for this viewer.
@@ -131,9 +129,6 @@ export const PlanetariumBrowserColumn: React.FC<Props> = ({
         checked={targetFilter.isAboveHorizonOnly}
         onChange={targetFilter.handleAboveHorizonOnlyChange}
         disabled={!canFilterByHorizon}
-        title={isLiveTime
-          ? 'Show only the targets that are above the horizon now'
-          : 'Show only the targets that are above the horizon at the planning time'}
       />
     </span>
   );
@@ -161,7 +156,6 @@ export const PlanetariumBrowserColumn: React.FC<Props> = ({
       title={title}
       className="planetarium-display__level-list"
       onCollapsedChange={setBrowserCollapsed}
-      hideLabel="Hide star list"
       headerStart={headerStart}
       items={list.items}
       selectedId={selectedId}
@@ -196,7 +190,6 @@ export const PlanetariumBrowserColumn: React.FC<Props> = ({
       title="Targets"
       className="planetarium-display__level-list"
       onCollapsedChange={setBrowserCollapsed}
-      hideLabel="Hide target list"
       items={targetItems}
       selectedId={scopedTarget}
       pendingId={scopedTarget}
@@ -226,7 +219,6 @@ export const PlanetariumBrowserColumn: React.FC<Props> = ({
       variant="ghost"
       size="small"
       onClick={handleBackToLevelOne}
-      title={`Back to the ${backLabel.toLowerCase()} (Escape)`}
       aria-label={`Back to ${backLabel}`}
     >
       {isStarFilterActive ? '‹' : `‹ ${backLabel}`}
@@ -241,7 +233,6 @@ export const PlanetariumBrowserColumn: React.FC<Props> = ({
       stripTitle={browserStripTitle}
       selectedLabel={browserSelectedLabel}
       selectedDetail={browserSelectedStar}
-      showLabel="Show target list"
     >
       <div className="astronomy-display__browser">
         {/* The two levels are stacked in one clipped box; showing level 2

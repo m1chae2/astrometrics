@@ -145,13 +145,12 @@ export const TargetViewerManager: React.FC<Props> = ({
               onChange={handleAstrometryChange}
               disabled={stackPath === null}
               loading={labelsShown && astrometry.isLoading}
-              detail={astrometry.reason}
               noPlateSolution={labelsShown && astrometry.noPlateSolution}
             />
-            <Button size="small" onClick={() => rendererRef.current?.zoomIn()} title="Zoom In">+</Button>
-            <Button size="small" disabled={viewAtMinimumZoom} onClick={() => rendererRef.current?.zoomOut()} title="Zoom Out">-</Button>
-            <Button size="small" onClick={() => rendererRef.current?.zoomToFit()} title="Zoom to Fit">Fit</Button>
-            <Button size="small" onClick={() => rendererRef.current?.zoomToScale(1.0)} title="Actual Size">1:1</Button>
+            <Button size="small" onClick={() => rendererRef.current?.zoomIn()}>+</Button>
+            <Button size="small" aria-label="Zoom out" disabled={viewAtMinimumZoom} onClick={() => rendererRef.current?.zoomOut()}>-</Button>
+            <Button size="small" onClick={() => rendererRef.current?.zoomToFit()}>Fit</Button>
+            <Button size="small" aria-label="Actual size" onClick={() => rendererRef.current?.zoomToScale(1.0)}>1:1</Button>
             <SwitchDisplayButton targetDisplay="Image Processing" selectedTarget={selectedTarget} />
           </div>
         }

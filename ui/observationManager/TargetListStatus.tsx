@@ -3,7 +3,7 @@
  * @description Displays currently visible targets with altitude and azimuth tracking.
  * Integrates with useTargetVisibility hook for real-time backend data. Altitude and azimuth line
  * up on the right; "Until (UTC)" is the library's UTC setting time, shown to the minute, or
- * its word ("Circumpolar"). A long name is cut short, with the full name as a tooltip.
+ * its word ("Circumpolar"). A long name is cut short.
  */
 import React from 'react';
 import '../common/styles/tables.css';
@@ -51,7 +51,7 @@ export const TargetListStatus: React.FC<TargetListStatusProps> = ({ onNewPackage
                             <th>Target</th>
                             <th className="image-list__number">Alt</th>
                             <th className="image-list__number">Az</th>
-                            <th className="visible-targets__until" title="Visible until this time of day, in UTC">Until (UTC)</th>
+                            <th className="visible-targets__until">Until (UTC)</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -60,7 +60,6 @@ export const TargetListStatus: React.FC<TargetListStatusProps> = ({ onNewPackage
                                 key={idx}
                                 className={onNewPackage ? 'visible-targets__row' : undefined}
                                 tabIndex={onNewPackage ? 0 : undefined}
-                                title={onNewPackage ? 'Start a new package for this target' : undefined}
                                 onClick={onNewPackage ? () => onNewPackage(target.id) : undefined}
                                 onKeyDown={onNewPackage ? (event) => {
                                     if (event.key === 'Enter' || event.key === ' ') {
@@ -69,7 +68,7 @@ export const TargetListStatus: React.FC<TargetListStatusProps> = ({ onNewPackage
                                     }
                                 } : undefined}
                             >
-                                <td className="visible-targets__name" title={target.id}>{target.id}</td>
+                                <td className="visible-targets__name">{target.id}</td>
                                 <td className="image-list__number">{`${target.altitude_deg.toFixed(1)}°`}</td>
                                 <td className="image-list__number">{`${target.azimuth_deg.toFixed(1)}°`}</td>
                                 <td className="visible-targets__until">{formatSetTime(target.set_utc)}</td>

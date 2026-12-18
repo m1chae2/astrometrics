@@ -233,7 +233,6 @@ export const PlanetariumDisplay: React.FC = () => {
     filteredEntries: targetList.items,
     browserItems: targetBrowser.items,
     horizonCheck,
-    isLiveTime,
   });
   const { targetListItems } = targetFilter;
 
@@ -617,7 +616,6 @@ export const PlanetariumDisplay: React.FC = () => {
       targetEmptyMessage={targetEmptyMessage}
       filterPanel={targetList.filterPanel}
       canFilterByHorizon={!!horizonCheck}
-      isLiveTime={isLiveTime}
       highlightedIds={targetList.highlightedIds}
       scopedTarget={scopedTarget}
       onSelectTarget={handleSelectScopedTarget}

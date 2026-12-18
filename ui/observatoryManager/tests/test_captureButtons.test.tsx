@@ -70,7 +70,6 @@ describe('Start Capture and Stop Capture buttons', () => {
     renderControl({ startCaptureBlockedReason: 'The telescope is not pointing at a target.' });
     const start = screen.getByRole('button', { name: 'Start Capture' });
     expect(start).toBeDisabled();
-    expect(start).toHaveAttribute('title', 'The telescope is not pointing at a target.');
   });
 
   it('greys both buttons when the app may not command the camera', () => {

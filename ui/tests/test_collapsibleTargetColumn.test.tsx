@@ -28,8 +28,6 @@ function Harness({ persist, selectedId, items }: { persist: boolean; selectedId?
             actions={<div>buttons</div>}
             collapsed={persist ? saved : local}
             onCollapsedChange={persist ? setSaved : setLocal}
-            hideLabel="Hide target list"
-            showLabel="Show target list"
         />
     );
 }
@@ -38,12 +36,12 @@ describe('collapsible target column', () => {
     it('folds to a strip and opens again, with aria-expanded', async () => {
         localStorage.clear();
         render(<Harness persist={false} />);
-        const hide = screen.getByTitle('Hide target list');
+        const hide = screen.getByRole('button', { name: 'Filter Targets' });
         expect(hide.textContent).toBe('Filter Targets');
         expect(hide.getAttribute('aria-expanded')).toBe('true');
         await userEvent.click(hide);
         expect(screen.queryByText('Target Controls')).toBeNull();
-        const show = screen.getByTitle('Show target list');
+        const show = screen.getByRole('button', { name: 'Filter Targets' });
         expect(show.getAttribute('aria-expanded')).toBe('false');
         await userEvent.click(show);
         expect(screen.getByText('Target Controls')).toBeTruthy();
@@ -52,10 +50,10 @@ describe('collapsible target column', () => {
     it('can be used from the keyboard', async () => {
         localStorage.clear();
         render(<Harness persist={false} />);
-        screen.getByTitle('Hide target list').focus();
+        screen.getByRole('button', { name: 'Filter Targets' }).focus();
         await userEvent.keyboard('{Enter}');
         expect(document.querySelector('.collapsible-column--collapsed')).not.toBeNull();
-        screen.getByTitle('Show target list').focus();
+        screen.getByRole('button', { name: 'Filter Targets' }).focus();
         await userEvent.keyboard('{Enter}');
         expect(document.querySelector('.collapsible-column--collapsed')).toBeNull();
     });
@@ -63,10 +61,10 @@ describe('collapsible target column', () => {
     it('remembers the folded state', async () => {
         localStorage.clear();
         const first = render(<Harness persist />);
-        await userEvent.click(screen.getByTitle('Hide target list'));
+        await userEvent.click(screen.getByRole('button', { name: 'Filter Targets' }));
         first.unmount();
         render(<Harness persist />);
-        expect(screen.getByTitle('Show target list')).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Filter Targets' })).toBeTruthy();
     });
 
     it('sizes Target Controls to its content and gives the list the leftover height', () => {
@@ -81,7 +79,7 @@ describe('collapsible target column', () => {
 
     it('names the selected target on the folded strip', async () => {
         render(<Harness persist={false} selectedId="M 81" />);
-        await userEvent.click(screen.getByTitle('Hide target list'));
+        await userEvent.click(screen.getByRole('button', { name: 'Filter Targets' }));
         const strip = screen.getByRole('button', { name: 'Filter Targets, M 81' });
         expect(strip.textContent).toBe('Filter Targets');
         expect(screen.getByText('M 81').className).toContain('panel__collapsed-note');
@@ -89,15 +87,15 @@ describe('collapsible target column', () => {
 
     it('keeps the plain title when no target is selected', async () => {
         render(<Harness persist={false} />);
-        await userEvent.click(screen.getByTitle('Hide target list'));
-        expect(screen.getByTitle('Show target list').textContent).toBe('Filter Targets');
+        await userEvent.click(screen.getByRole('button', { name: 'Filter Targets' }));
+        expect(screen.getByRole('button', { name: 'Filter Targets' }).textContent).toBe('Filter Targets');
     });
 
-    it('shows a long target name in full, with the tooltip and accessible name', async () => {
+    it('shows a long target name in full, with the accessible name', async () => {
         const longName = 'M 52 - Bubble Nebula';
         render(<Harness persist={false} selectedId="x" items={[{ id: 'x', value: 'x', label: longName }]} />);
-        await userEvent.click(screen.getByTitle('Hide target list'));
-        const strip = screen.getByTitle(`Filter Targets, ${longName}`);
+        await userEvent.click(screen.getByRole('button', { name: 'Filter Targets' }));
+        const strip = screen.getByRole('button', { name: `Filter Targets, ${longName}` });
         expect(screen.getByText(longName).className).toContain('panel__collapsed-note');
         expect(strip.getAttribute('aria-label')).toBe(`Filter Targets, ${longName}`);
     });

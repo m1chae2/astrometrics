@@ -42,13 +42,13 @@ function mockHeader(cameraStatus: string, frameCopy?: Record<string, unknown>): 
 }
 
 describe('StatusHeader frame copy text', () => {
-  /** Analyzing counts are shown after the camera state, with a tooltip. */
+  /** Analyzing counts are shown after the camera state, with the full sentence for screen readers. */
   it('shows the measured count next to the camera state', () => {
     mockHeader('Idle', { active: true, targetId: 'M 31', measured: 24, total: 40 });
     render(<StatusHeader />);
     const suffix = screen.getByTestId('frame-copy');
     expect(suffix.textContent).toContain('· Analyzing 24/40');
-    expect(suffix.getAttribute('title')).toBe('Measuring the new M 31 frames: 24 of 40 done');
+    expect(suffix.textContent).toContain('Measuring the new M 31 frames: 24 of 40 done');
     expect(screen.getByText('Idle')).toBeTruthy();
   });
 
@@ -59,7 +59,7 @@ describe('StatusHeader frame copy text', () => {
     const suffix = screen.getByTestId('frame-copy');
     expect(suffix.textContent).toContain('· Copying frames');
     expect(suffix.textContent).not.toMatch(/\d\/\d/);
-    expect(suffix.getAttribute('title')).toBe('Copying new M 31 frames to this computer');
+    expect(suffix.textContent).toContain('Copying new M 31 frames to this computer');
   });
 
   /** Measuring has started but has not posted a count yet. */
@@ -69,7 +69,7 @@ describe('StatusHeader frame copy text', () => {
     const suffix = screen.getByTestId('frame-copy');
     expect(suffix.textContent).toContain('· Analyzing');
     expect(suffix.textContent).not.toMatch(/\d\/\d/);
-    expect(suffix.getAttribute('title')).toBe('Measuring the new M 31 frames');
+    expect(suffix.textContent).toContain('Measuring the new M 31 frames');
   });
 
   /** A single frame still shows its count. */
@@ -78,7 +78,7 @@ describe('StatusHeader frame copy text', () => {
     render(<StatusHeader />);
     const suffix = screen.getByTestId('frame-copy');
     expect(suffix.textContent).toContain('· Analyzing 0/1');
-    expect(suffix.getAttribute('title')).toBe('Measuring the new M 31 frames: 0 of 1 done');
+    expect(suffix.textContent).toContain('Measuring the new M 31 frames: 0 of 1 done');
   });
 
   /** The countdown stays while frames copy. */

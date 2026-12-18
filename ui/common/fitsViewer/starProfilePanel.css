@@ -223,7 +223,7 @@
   fill: none;
   stroke: var(--accent-sky);
   stroke-width: 1.5;
-  /* Only the stroke takes the pointer, so the tooltip shows and clicks still reach the viewer. */
+  /* Only the stroke takes the pointer, so clicks still reach the viewer. */
   pointer-events: stroke;
 }
 

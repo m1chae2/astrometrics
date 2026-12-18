@@ -25,7 +25,6 @@ function renderStrip(selectedLabel?: string, selectedDetail?: string, onCollapse
             stripTitle="Targets"
             selectedLabel={selectedLabel}
             selectedDetail={selectedDetail}
-            showLabel="Show target list"
         >
             <div>open column</div>
         </CollapsibleColumn>,
@@ -33,11 +32,10 @@ function renderStrip(selectedLabel?: string, selectedDetail?: string, onCollapse
 }
 
 describe('CollapsibleColumn strip', () => {
-    /** With nothing selected the strip names only its title and says how to open it. */
+    /** With nothing selected the strip names only its title. */
     it('shows the title alone', () => {
         renderStrip();
         const strip = screen.getByRole('button', { name: 'Targets' });
-        expect(strip.getAttribute('title')).toBe('Show target list');
         expect(document.querySelector('.panel__collapsed-note')).toBeNull();
     });
 
@@ -48,12 +46,11 @@ describe('CollapsibleColumn strip', () => {
         expect(document.querySelector('.panel__collapsed-note')?.textContent).toBe('Albireo');
     });
 
-    /** A second detail (the picked star) follows the item, and the hover text holds it all. */
+    /** A second detail (the picked star) follows the item, and the accessible name holds it all. */
     it('shows the selected star after the target, and opens on click', async () => {
         const onCollapsedChange = vi.fn();
         renderStrip('Albireo', 'HD 338506', onCollapsedChange);
         const strip = screen.getByRole('button', { name: 'Targets, Albireo, HD 338506' });
-        expect(strip.getAttribute('title')).toBe('Targets, Albireo, HD 338506');
         expect(document.querySelector('.panel__collapsed-note')?.textContent).toBe('Albireo · HD 338506');
         await userEvent.click(strip);
         expect(onCollapsedChange).toHaveBeenCalledWith(false);
@@ -62,7 +59,7 @@ describe('CollapsibleColumn strip', () => {
     /** Open, it shows the column itself. */
     it('shows the column when open', () => {
         render(
-            <CollapsibleColumn collapsed={false} onCollapsedChange={vi.fn()} stripTitle="Targets" showLabel="Show">
+            <CollapsibleColumn collapsed={false} onCollapsedChange={vi.fn()} stripTitle="Targets">
                 <div>open column</div>
             </CollapsibleColumn>,
         );
@@ -82,7 +79,6 @@ describe('CollapsibleColumn strip', () => {
                 onCollapsedChange={onCollapsedChange}
                 stripTitle="Console"
                 selectedLabel="Terminal"
-                showLabel="Show the Console"
             >
                 <div>open column</div>
             </CollapsibleColumn>,
@@ -103,7 +99,6 @@ describe('CollapsibleColumn strip', () => {
                 onCollapsedChange={onCollapsedChange}
                 stripTitle="File Browser"
                 selectedLabel="12 frames"
-                showLabel="Expand the File Browser"
             >
                 <div>open column</div>
             </CollapsibleColumn>,

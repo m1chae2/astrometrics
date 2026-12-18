@@ -10,8 +10,6 @@ export interface SelectableItemBadge {
     label: string;
     /** The badge color. Leave it out for neutral grey. */
     tone?: BadgeTone;
-    /** Hover text that says what the badge means, such as "Jupyter notebook". */
-    title?: string;
 }
 
 export interface SelectableItem {
@@ -23,8 +21,6 @@ export interface SelectableItem {
     isProcessed?: boolean;
     /** Optional second line of smaller text under the label, such as a magnitude. */
     subtitle?: string;
-    /** Optional hover text, such as the full name when the label is shortened. */
-    tooltip?: string;
     /** Optional sky coordinates, in degrees, for a caller that needs to center a map on this item directly. */
     ra?: number;
     dec?: number;
@@ -36,8 +32,6 @@ export interface SelectableItem {
     spectralType?: string;
     /** True when the target is under the horizon. The row then shows a small muted "Below" badge. */
     isBelowHorizon?: boolean;
-    /** Hover text for the "Below" badge, such as "Below the horizon now". */
-    belowHorizonTooltip?: string;
     /** Optional badges drawn after the name, for lists that need their own markers. */
     badges?: SelectableItemBadge[];
 }
@@ -205,7 +199,6 @@ export const SelectableList: React.FC<SelectableListProps> = ({
                             htmlFor={radioId}
                             className={`selectable-list__item${rowHeightClass}${wrapLabels ? ' selectable-list__item--wrap' : ''}${isSelected ? ' selectable-list__item--selected' : ''}${isHighlighted ? ' selectable-list__item--highlighted' : ''}`}
                             style={{ position: 'absolute', top: idx * rowHeightPx, left: 0, right: 0 }}
-                            title={item.tooltip}
                         >
                             <span className="radio">
                                 <input
@@ -239,38 +232,32 @@ export const SelectableList: React.FC<SelectableListProps> = ({
                                     <Badge
                                         key={badge.label}
                                         tone={badge.tone}
-                                        title={badge.title}
                                         className="selectable-list__row-badge"
                                     >
                                         {badge.label}
                                     </Badge>
                                 ))}
                                 {item.hasSpectra && (
-                                    <span className="selectable-list__badge selectable-list__badge--spectra" title="Has Spectrum Data">S</span>
+                                    <span className="selectable-list__badge selectable-list__badge--spectra" role="img" aria-label="Has spectrum data">S</span>
                                 )}
                                 {item.hasPhotometry && (
-                                    <span className="selectable-list__badge selectable-list__badge--photometry" title="Has Photometry Data">P</span>
+                                    <span className="selectable-list__badge selectable-list__badge--photometry" role="img" aria-label="Has photometry data">P</span>
                                 )}
                                 {item.isBelowHorizon && (
-                                    <span
-                                        className="selectable-list__badge selectable-list__badge--below-horizon"
-                                        title={item.belowHorizonTooltip ?? 'Below the horizon'}
-                                    >
+                                    <span className="selectable-list__badge selectable-list__badge--below-horizon">
                                         Below
                                     </span>
                                 )}
                                 {item.isProcessed === false && (
-                                    <span
-                                        className="selectable-list__no-processed-badge"
-                                        title="No processed image available for this target"
-                                    >
+                                    <span className="selectable-list__no-processed-badge">
                                         no image
                                     </span>
                                 )}
                                 {isHighlighted && (
                                     <span
                                         className="selectable-list__availability-dot"
-                                        title="Available on Telescope"
+                                        role="img"
+                                        aria-label="Available on telescope"
                                     />
                                 )}
                             </span>

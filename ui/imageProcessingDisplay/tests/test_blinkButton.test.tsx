@@ -88,11 +88,10 @@ describe('the Blink button', () => {
         expect(screen.getByTestId('blink-note').textContent).toBe('Typical: frame 079');
     });
 
-    it('is off, with the reason as its hint, when no pair was found', () => {
+    it('is off when no pair was found', () => {
         renderPanel({ ...baseBlink, ready: false, note: '', unavailableReason: 'No other frame of this session is in the stack.' });
         const button = screen.getByRole('button', { name: 'Blink' }) as HTMLButtonElement;
         expect(button.disabled).toBe(true);
-        expect(button.title).toContain('No other frame');
     });
 
     it('hands the star to the viewer and keeps the Blink frames decoded ahead of time', () => {

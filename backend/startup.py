@@ -87,11 +87,37 @@ def check_library_claim(on_claimed: Callable[[], None] | None = None) -> None:
         return
     if claim.read_only and claim.try_claim():
         logger.info("The library is free; the backend now holds it and can write.")
-        container.job_repository.read_only = False
+        _become_library_writer(on_claimed)
+    container.astrometrics_service.update_library_status(claim.status())
+
+
+def _become_library_writer(on_claimed: Callable[[], None] | None) -> None:
+    """Finish the backend's change from reading to writing, in place.
+
+    The services are not rebuilt, because that would drop the app's
+    connections. Taking the claim (`LibraryClaim.try_claim`) already opened
+    the job store for writing, which created its tables. What is left is the
+    flag of the job store this backend's services share, the start-up work
+    that writes (`on_claimed`) and the news for the app. The library's own
+    stores (targets, stars, control records, provenance) open for writing the
+    first time they write, so they need nothing here. A failure in
+    `on_claimed` is logged and does not stop the news: the claim is taken
+    and is not tried again, so the chip must go.
+
+    Parameters
+    ----------
+    on_claimed : callable or `None`
+        The start-up work that writes the library.
+    """
+    container.job_repository.read_only = False
+    try:
         if on_claimed is not None:
             on_claimed()
+    except Exception:
+        logger.exception("The start-up work that writes the library failed after the claim was taken")
+    finally:
+        container.astrometrics_service.update_library_status(container.library_claim.status())
         container.astrometrics_service.broadcast_library_changed("jobs", "library:claimed")
-    container.astrometrics_service.update_library_status(claim.status())
 
 
 def publish_running_jobs() -> None:

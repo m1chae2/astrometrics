@@ -162,9 +162,10 @@ def build_registry() -> ToolRegistry:
     # The job tools call `execute_rpc` from this module, so they are loaded
     # here, once this module is complete.
     from mcp_servers.backend.app_jobs import JOB_TOOL_SPECS
+    from mcp_servers.backend.live_status import LIVE_TOOL_SPECS
 
     registry = ToolRegistry(remediation=suggest_remediation)
-    for name, description, input_schema, func in [*TOOL_SPECS, *JOB_TOOL_SPECS]:
+    for name, description, input_schema, func in [*TOOL_SPECS, *JOB_TOOL_SPECS, *LIVE_TOOL_SPECS]:
         registry.register(name, description, input_schema)(func)
     return registry
 

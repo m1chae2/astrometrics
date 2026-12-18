@@ -90,7 +90,8 @@ from pydantic import Field
 
 from astrometricslib.foundation.errors import InvalidArgumentError, StorageError
 from astrometricslib.foundation.storage.data_versions import STARS_KIND, TARGETS_KIND, bump_data_version
-from astrometricslib.foundation.storage.local_database import connect_db, safe_json_dumps
+from astrometricslib.foundation.storage.local_database import connect_db, connect_db_for_read, safe_json_dumps
+from astrometricslib.foundation.storage.process_locks import library_holder
 from astrometricslib.models.astropy_fields import AngleField, AstropyRecord, SkyCoordField
 from astrometricslib.models.catalog_values import CatalogValues
 from astrometricslib.models.light_curve import PhotometrySummary, Variability
@@ -591,7 +592,9 @@ def _drop_removed_columns(connection: sqlite3.Connection) -> None:
             connection.execute(f"ALTER TABLE targets DROP COLUMN {column}")
 
 
-def open_library_database(database_path: str, *, read_only: bool = False) -> sqlite3.Connection:
+def open_library_database(
+    database_path: str, *, read_only: bool = False, for_read: bool = False
+) -> sqlite3.Connection:
     """Open the library database, checked to be in the version 4 layout.
 
     Parameters
@@ -600,6 +603,12 @@ def open_library_database(database_path: str, *, read_only: bool = False) -> sql
         The database file.
     read_only : `bool`, optional
         Open the file read-only. The layout must then already be version 4.
+    for_read : `bool`, optional
+        The caller only reads. A database already in the version 4 layout
+        opens without taking the library claim (read-only while another
+        process holds it). A new or old database must be created or
+        migrated, which is a write: that takes the claim, or, when another
+        process holds it, raises `LibrarySchemaError`.
 
     Returns
     -------
@@ -609,8 +618,25 @@ def open_library_database(database_path: str, *, read_only: bool = False) -> sql
     Raises
     ------
     LibrarySchemaError
-        If the database holds another layout.
+        If the database holds another layout, or (with `for_read`) has to be
+        created or migrated while another process holds the library claim.
     """
+    if for_read and not read_only:
+        connection = connect_db_for_read(database_path)
+        if library_schema_version(connection) == LIBRARY_SCHEMA_VERSION:
+            connection.execute("PRAGMA foreign_keys=ON")
+            return connection
+        version = library_schema_version(connection)
+        connection.close()
+        holder = library_holder()
+        if holder is not None:
+            raise LibrarySchemaError(
+                f"The library database {database_path} is not in storage layout version "
+                f"{LIBRARY_SCHEMA_VERSION}, and another program (process {holder['process_id']}) "
+                "holds the library, so it cannot be created or migrated now. Close that program "
+                "and try again.",
+                details={"database": database_path, "version": version},
+            )
     if read_only:
         from urllib.parse import quote
 
@@ -1252,6 +1278,17 @@ class TargetStore:
         """
         return open_library_database(self.database_path)
 
+    def _connect_for_read(self) -> sqlite3.Connection:
+        """Open the database to read it, taking no library claim.
+
+        Returns
+        -------
+        connection : `sqlite3.Connection`
+            A new connection (read-only while another program holds
+            the library).
+        """
+        return open_library_database(self.database_path, for_read=True)
+
     def load(self, ids: Sequence[str] | None = None) -> list[Any]:
         """Read targets, each with its frames, stacks and baseline.
 
@@ -1267,7 +1304,7 @@ class TargetStore:
         """
         if not os.path.exists(self.database_path):
             return []
-        connection = self._connect()
+        connection = self._connect_for_read()
         try:
             return self.load_with(connection, ids)
         finally:
@@ -1355,7 +1392,7 @@ class TargetStore:
         """
         if not os.path.exists(self.database_path):
             return {}
-        connection = self._connect()
+        connection = self._connect_for_read()
         try:
             rows = connection.execute("SELECT id, revision FROM targets ORDER BY target_key").fetchall()
         finally:
@@ -2969,12 +3006,26 @@ class StarStore:
         """
         return open_library_database(self.database_path)
 
-    def ensure_ready(self) -> None:
-        """Check the database layout (creating a new library's tables).
+    def _connect_for_read(self) -> sqlite3.Connection:
+        """Open the database to read it, taking no library claim.
 
-        A database in another layout raises `LibrarySchemaError`.
+        Returns
+        -------
+        connection : `sqlite3.Connection`
+            A new connection (read-only while another program holds
+            the library).
         """
-        self._connect().close()
+        return open_library_database(self.database_path, for_read=True)
+
+    def ensure_ready(self) -> None:
+        """Check the database layout, before a read.
+
+        A library already in the current layout is left alone and takes no
+        claim. A new one gets its tables, or an old one is migrated, only when
+        no other program holds the library. A database in another layout
+        that cannot be changed raises `LibrarySchemaError`.
+        """
+        self._connect_for_read().close()
 
     # -- reading -----------------------------------------------------------
 
@@ -2995,7 +3046,7 @@ class StarStore:
         """
         if not ids or not os.path.exists(self.database_path):
             return []
-        connection = self._connect()
+        connection = self._connect_for_read()
         try:
             return self.read_with(connection, list(dict.fromkeys(ids)))
         finally:
@@ -3011,7 +3062,7 @@ class StarStore:
         """
         if not os.path.exists(self.database_path):
             return []
-        connection = self._connect()
+        connection = self._connect_for_read()
         try:
             ids = [row[0] for row in connection.execute("SELECT id FROM stellar_objects ORDER BY star_key")]
             return self.read_with(connection, ids)

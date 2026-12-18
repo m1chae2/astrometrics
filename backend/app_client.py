@@ -15,6 +15,11 @@ keeps it, and asks again if the backend answers 401 (it started again and
 chose a new token). A script therefore needs no setup. The module uses
 only the Python standard library, so importing it starts none of the app.
 
+The backend is the only writer of the library and the only owner of the
+hardware. A script therefore makes its writes and its telescope commands
+through ``app.astrometrics`` and ``app.wayfinder``, which use the libraries'
+own names and run each call in the backend (see `backend.library_proxy`).
+
 Usage::
 
     from backend.app_client import AstrometricsApp
@@ -22,13 +27,17 @@ Usage::
     app = AstrometricsApp()
     if app.is_ready():
         targets = app.call("target:list")
+        status = app.wayfinder.control.mount.get_status()
 """
 
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 from typing import Any
+
+from backend.library_proxy import LibraryProxy
 
 __all__ = [
     "AppRpcError",
@@ -41,6 +50,9 @@ DEFAULT_HOST = "127.0.0.1"
 
 DEFAULT_PORT = 5000
 """The backend's usual port."""
+
+FINISHED_JOB_STATUSES = ("completed", "failed", "cancelled")
+"""The job statuses that mean the job has ended."""
 
 DEFAULT_TIMEOUT_SECONDS = 60.0
 """How long `AstrometricsApp.call` waits for a reply unless told otherwise."""
@@ -131,6 +143,131 @@ class AstrometricsApp:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self._session_token = session_token
+        self._proxies: dict[str, LibraryProxy] = {}
+
+    @property
+    def astrometrics(self) -> LibraryProxy:
+        """The backend's `Astrometrics`, for the calls that write the library.
+
+        It has the library's own sub-API and method names, for example
+        ``app.astrometrics.processing.stacking.run(target)``; each call runs
+        in the backend. Read the library directly with a local
+        `Astrometrics()`; use this for changes. Results are plain data, and
+        a pipeline call answers with its job (see `backend.library_proxy`).
+
+        Returns
+        -------
+        proxy : `LibraryProxy`
+            The stand-in for the library's object.
+        """
+        return self._get_proxy("astrometrics")
+
+    @property
+    def wayfinder(self) -> LibraryProxy:
+        """The backend's `Wayfinder`, for the live telescope and its records.
+
+        It has the library's own names, for example
+        ``app.wayfinder.control.mount.get_status()``. The calls run in the
+        backend's own instance, so the sequencer, the safety checks and the
+        screens see them.
+
+        Returns
+        -------
+        proxy : `LibraryProxy`
+            The stand-in for the library's object.
+        """
+        return self._get_proxy("wayfinder")
+
+    def _get_proxy(self, library: str) -> LibraryProxy:
+        """Give the proxy for one library, making it the first time.
+
+        Parameters
+        ----------
+        library : `str`
+            ``"astrometrics"`` or ``"wayfinder"``.
+
+        Returns
+        -------
+        proxy : `LibraryProxy`
+            The same object every time.
+        """
+        if library not in self._proxies:
+            self._proxies[library] = LibraryProxy(self.call_library, library)
+        return self._proxies[library]
+
+    def call_library(
+        self, library: str, path: str, args: list | None = None, kwargs: dict | None = None
+    ) -> Any:
+        """Run one public library method in the backend.
+
+        This is what ``app.astrometrics`` and ``app.wayfinder`` call. Use
+        those; call this to name a path in a string.
+
+        Parameters
+        ----------
+        library : `str`
+            ``"astrometrics"`` or ``"wayfinder"``.
+        path : `str`
+            The dotted path of the method, such as ``"targets.get"``.
+        args : `list`, optional
+            The positional arguments, as JSON values.
+        kwargs : `dict`, optional
+            The keyword arguments, as JSON values.
+
+        Returns
+        -------
+        result : `object`
+            The method's result as plain data. A call that runs as a
+            background job answers ``{"status", "jobId", "result"}``.
+
+        Notes
+        -----
+        Raises the same errors as `call`. The backend refuses a path that is
+        not a public library call with an `AppRpcError`.
+        """
+        return self.call(
+            "library:call",
+            {"library": library, "path": path, "args": args or [], "kwargs": kwargs or {}},
+        )
+
+    def wait_for_job(
+        self, job_id: str, poll_seconds: float = 2.0, timeout_seconds: float | None = None
+    ) -> Any:
+        """Wait until a job the backend runs has ended.
+
+        Parameters
+        ----------
+        job_id : `str`
+            The job's id, from a call that answered ``"status": "running"``.
+        poll_seconds : `float`, optional
+            Seconds between checks. Default is 2.
+        timeout_seconds : `float`, optional
+            Give up after this many seconds. If `None` (default), wait for
+            the end.
+
+        Returns
+        -------
+        job : `object`
+            The job's record (``jobs:query``), with its final ``status``.
+
+        Raises
+        ------
+        TimeoutError
+            If the job is still running when `timeout_seconds` pass.
+
+        Notes
+        -----
+        Raises the same errors as `call`. Read the finished job's log and
+        result with a local ``Astrometrics().jobs``.
+        """
+        started = time.monotonic()
+        while True:
+            job = self.call("jobs:query", {"job_id": job_id})["job"]
+            if job["status"] in FINISHED_JOB_STATUSES:
+                return job
+            if timeout_seconds is not None and time.monotonic() - started >= timeout_seconds:
+                raise TimeoutError(f"Job {job_id} is still {job['status']} after {timeout_seconds} s.")
+            time.sleep(poll_seconds)
 
     def _get_session_token(self, refresh: bool = False) -> str:
         """Give the backend's session token, asking the backend if needed.

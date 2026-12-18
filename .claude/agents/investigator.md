@@ -62,8 +62,6 @@ tools:
   - mcp__astrometricslib-core__visualization_render
   - mcp__astrometricslib-core__visualization_render_newest
   - mcp__wayfindinglib-core__observatory_equipment_get_active
-  - mcp__wayfindinglib-core__observatory_equipment_get_status
-  - mcp__wayfindinglib-core__observatory_guiding_get_status
   - mcp__wayfindinglib-core__observatory_guiding_query_guider_calibrations
   - mcp__wayfindinglib-core__observatory_imaging_check_capture
   - mcp__wayfindinglib-core__observatory_imaging_query_focus_models
@@ -96,7 +94,6 @@ tools:
   - mcp__wayfindinglib-core__review_nights_get
   - mcp__wayfindinglib-core__review_nights_get_capture
   - mcp__wayfindinglib-core__review_nights_get_ekos_session
-  - mcp__wayfindinglib-core__review_nights_get_live_status
   - mcp__wayfindinglib-core__review_nights_get_recurring_issues
   - mcp__wayfindinglib-core__review_nights_get_sky_coverage
   - mcp__wayfindinglib-core__review_nights_get_target_changes
@@ -112,6 +109,8 @@ tools:
   - mcp__astrometrics-backend__app_controls
   - mcp__astrometrics-backend__app_status
   - mcp__astrometrics-backend__docs_get
+  - mcp__astrometrics-backend__observatory_equipment_get_status
+  - mcp__astrometrics-backend__observatory_guiding_get_status
   - mcp__astrometrics-backend__observatory_remote_sync_frames
   - mcp__astrometrics-backend__observatory_remote_sync_logs
   - mcp__astrometrics-backend__processing_astrometry_run
@@ -120,6 +119,7 @@ tools:
   - mcp__astrometrics-backend__processing_photometry_run
   - mcp__astrometrics-backend__processing_spectroscopy_run
   - mcp__astrometrics-backend__processing_stacking_run
+  - mcp__astrometrics-backend__review_nights_get_live_status
   - mcp__astrometrics-backend__terminal_add_script
   - mcp__astrometrics-gaps__list_capability_gaps
   - mcp__astrometrics-gaps__report_capability_gap

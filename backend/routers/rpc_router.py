@@ -55,6 +55,11 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "system:pulse": ("system_status_service", "get_pulse"),
     "system:notifications": ("notification_service", "get_notifications"),
     "system:save": ("target_service", "save_targets"),
+    # A script's call of a public library method, run on the backend's own
+    # `Astrometrics` or `Wayfinder` (the one writer and hardware owner).
+    # Reached through `app.astrometrics` and `app.wayfinder` of the app
+    # client. The AI's profile withholds it.
+    "library:call": ("library_call_service", "call"),
     # Documentation topics, read by the AI's `docs_get` tool
     "docs:list_topics": ("documentation_service", "list_doc_topics"),
     "docs:search_topics": ("documentation_service", "search_doc_topics"),

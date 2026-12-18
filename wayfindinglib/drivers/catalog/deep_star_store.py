@@ -280,6 +280,25 @@ def get_deep_catalog_path(config: Any) -> Path:
     return config.get_library_path() / "catalogs" / _DEEP_CATALOG_FILENAME
 
 
+def _open_for_reading(cache_db_path: Path) -> sqlite3.Connection:
+    """Open the catalog database to read it, taking no claim.
+
+    Reading must never claim the library, and must work while another program
+    holds it, so the file opens read-only.
+
+    Parameters
+    ----------
+    cache_db_path : `pathlib.Path`
+        The catalog database file, which exists.
+
+    Returns
+    -------
+    connection : `sqlite3.Connection`
+        A read-only connection.
+    """
+    return sqlite3.connect(f"{cache_db_path.resolve().as_uri()}?mode=ro", uri=True, timeout=30.0)
+
+
 def _ensure_schema(connection: sqlite3.Connection) -> None:
     """Create the catalog's tables if they don't already exist.
 
@@ -376,10 +395,13 @@ def get_downloaded_pixels(config: Any) -> set[int]:
     cache_db_path = get_deep_catalog_path(config)
     if not cache_db_path.exists():
         return set()
-    connection = connect_db(str(cache_db_path))
+    connection = _open_for_reading(cache_db_path)
     try:
-        _ensure_schema(connection)
         return {row[0] for row in connection.execute("SELECT pixel FROM downloaded_pixels")}
+    except sqlite3.OperationalError as catalog_error:
+        # No tables yet (never started): nothing is downloaded.
+        logger.debug("Could not read the downloaded chunks: %s", catalog_error)
+        return set()
     finally:
         connection.close()
 
@@ -518,9 +540,8 @@ def find_deep_stars(
     cache_db_path = get_deep_catalog_path(config)
     if not cache_db_path.exists():
         return None
-    connection = connect_db(str(cache_db_path))
+    connection = _open_for_reading(cache_db_path)
     try:
-        _ensure_schema(connection)
         limit_milli = math.floor(magnitude_limit * _MILLIMAGNITUDES_PER_MAGNITUDE + 1e-6)
         bright_limit_milli = round(BRIGHT_TIER_MAX_MAGNITUDE * _MILLIMAGNITUDES_PER_MAGNITUDE)
 
@@ -542,6 +563,10 @@ def find_deep_stars(
                 ).fetchall()
                 if rows:
                     found.append(np.array(rows, dtype=np.int64))
+    except sqlite3.OperationalError as catalog_error:
+        # No tables yet (never started): it holds no stars.
+        logger.debug("Could not read the deep-star catalog: %s", catalog_error)
+        return None
     finally:
         connection.close()
 

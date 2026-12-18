@@ -438,6 +438,9 @@ export interface ActionRegistry {
     "sequencer:abort": { payload: Record<string, never>; response: void };
     "sequencer:modify": { payload: { sequence_id: string; sequence: SequenceItem }; response: boolean };
 
+    // A script's call of a public library method, run in the backend (the app's window never sends it).
+    "library:call": { payload: { library: 'astrometrics' | 'wayfinder'; path: string; args?: unknown[]; kwargs?: Record<string, unknown> }; response: unknown };
+
     // Documentation
     "docs:list_topics": { payload: Record<string, never>; response: Array<{ id: string; title: string; path: string; category: string }> };
     "docs:search_topics": { payload: { query: string }; response: Array<{ id: string; title: string; path: string; category: string; snippet?: string }> };

@@ -4,7 +4,14 @@ Astrometrics offers two Python libraries. The library `astrometricslib` works wi
 
 ## Running the code
 
-Scripts are written in VS Code and run in a Python session that uses the project's environment. The code creates the two objects `astrometrics` and `wayfinder`, as shown below. The [Installation](../Installation.md) section explains the environment.
+Scripts are written in VS Code and run in a Python session that uses the project's environment. The [Installation](../Installation.md) section explains the environment.
+
+- Keep a script in the `scripts/` folder, which is your own and is not part of the repository. VS Code checks the types there, so a misspelled call is marked as you type.
+- Type `astroscript` in a new file to insert a starter script. It holds the imports and the two objects `astrometrics` and `wayfinder`.
+- Start a cell with `# %%`. VS Code shows a Run Cell button above it and runs the cell in the Interactive Window, where output and plots appear beside the code. A notebook works the same way.
+- To follow a call into the library, run the debug setup named Debug current script. The debugger steps into the library code.
+
+`Astrometrics()` prints its progress on its own, so a long call shows what it is doing. Reading and computing work whether or not the desktop app is open. Changing the library or the telescope is different: see [Working with the running app](#working-with-the-running-app).
 
 ## Targets
 
@@ -25,7 +32,7 @@ A query returns a page with the fields `items` and `total`. A page holds at most
 
 ## Images
 
-Frames are the files of a target. Add new files to the library, then list them.
+Frames are the files of a target. Add new files to the library, then list them. Adding files changes the library, so it needs the app closed (see [Working with the running app](#working-with-the-running-app)).
 
 ```python
 astrometrics.targets.frames.add(target, ["/path/to/M_13_Light_001.fits"])
@@ -41,7 +48,7 @@ figure = astrometrics.visualization.plot_image(frames.items[0].path)
 
 ## Stacking
 
-Stacking combines many frames into one image with less noise. The Stack Frames button in the app makes the same two calls.
+Stacking combines many frames into one image with less noise. The Stack Frames button in the app makes the same two calls. With the app open, use `app.astrometrics` for these calls (see [Working with the running app](#working-with-the-running-app)).
 
 ```python
 result = astrometrics.processing.stacking.run(target)
@@ -172,6 +179,34 @@ except NotFoundError:
 ```
 
 Learn more: [*Introduction to Python Programming*, 14.4 Handling exceptions](https://openstax.org/books/introduction-python-programming/pages/14-4-handling-exceptions).
+
+## Working with the running app
+
+While the desktop app is open, it is the only program that changes the library or controls the telescope. A script can still read and compute. The class `AstrometricsApp` connects a script to the open app.
+
+```python
+from backend.public_interface import AstrometricsApp
+
+app = AstrometricsApp()
+if app.is_ready():
+    selection = app.get_selection()
+    print(selection["view"], selection["target"], selection["star"])
+    app.show("Planetarium", target="M 13")
+```
+
+`get_selection` gives a dictionary with the open view, the selected target and the selected star. `show` opens a view, and `save_screenshot` and `get_displays` read what the app shows.
+
+The objects `app.astrometrics` and `app.wayfinder` have the same parts and call names as `Astrometrics` and `Wayfinder`, but each call runs inside the app. Use them for changes and telescope control. They return plain dictionaries and lists, not result objects. A long call returns a dictionary with `status`, `jobId` and `result`, and `app.wait_for_job` waits for the job to end.
+
+```python
+target = app.astrometrics.targets.get("M 13")
+reply = app.astrometrics.processing.stacking.run(target["id"])
+if reply["status"] == "running":
+    app.wait_for_job(reply["jobId"])
+status = app.wayfinder.control.mount.get_status()
+```
+
+A target or star is passed to these calls by its id. A script that changes the library or connects to the telescope on its own, while the app is open, raises `LibraryInUseError`. Its message names the program that holds the library. There are two ways forward: make the same call through `app.astrometrics` or `app.wayfinder`, or close the app and run the script again. With the app closed, the examples on this page that change the library or control the telescope run as written.
 
 ## Reference
 

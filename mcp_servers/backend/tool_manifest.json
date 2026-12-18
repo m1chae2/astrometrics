@@ -37,6 +37,34 @@
       "interim_block": "",
       "note": ""
     },
+    "observatory_equipment_get_status": {
+      "tool_class": "observe",
+      "category": "observatory-status",
+      "disposition": "keep",
+      "interim_block": "",
+      "note": ""
+    },
+    "observatory_guiding_get_status": {
+      "tool_class": "observe",
+      "category": "observatory-status",
+      "disposition": "keep",
+      "interim_block": "",
+      "note": ""
+    },
+    "observatory_imaging_get_status": {
+      "tool_class": "observe",
+      "category": "observatory-status",
+      "disposition": "keep",
+      "interim_block": "Returns empty filter and focuser sections without hardware access.",
+      "note": ""
+    },
+    "observatory_mount_get_status": {
+      "tool_class": "observe",
+      "category": "observatory-status",
+      "disposition": "keep",
+      "interim_block": "Connects every INDI device that is off; app_status reports the mount.",
+      "note": ""
+    },
     "observatory_remote_sync_frames": {
       "tool_class": "ingest",
       "category": "observatory-sync",
@@ -49,6 +77,13 @@
       "category": "observatory-sync",
       "disposition": "keep",
       "interim_block": "",
+      "note": ""
+    },
+    "observatory_safety_get_status": {
+      "tool_class": "observe",
+      "category": "observatory-status",
+      "disposition": "keep",
+      "interim_block": "Connects every INDI device that is off and cannot read the enclosure.",
       "note": ""
     },
     "processing_astrometry_run": {
@@ -89,6 +124,13 @@
     "processing_stacking_run": {
       "tool_class": "process",
       "category": "image-processing",
+      "disposition": "keep",
+      "interim_block": "",
+      "note": ""
+    },
+    "review_nights_get_live_status": {
+      "tool_class": "ingest",
+      "category": "observatory-status",
       "disposition": "keep",
       "interim_block": "",
       "note": ""

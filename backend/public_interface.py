@@ -116,6 +116,11 @@ RPC_METHODS: tuple[str, ...] = (
     "system:pulse",
     "system:notifications",
     "system:save",
+    # A script's call of a public library method, run on the backend's own
+    # `Astrometrics` or `Wayfinder` (`library`, a dotted `path`, `args` and
+    # `kwargs`); the app client offers it as `app.astrometrics` and
+    # `app.wayfinder`
+    "library:call",
     # Documentation topics
     "docs:list_topics",
     "docs:search_topics",

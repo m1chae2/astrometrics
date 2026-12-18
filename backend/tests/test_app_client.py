@@ -219,3 +219,115 @@ def test_a_stale_given_token_is_replaced_after_a_401(app: AstrometricsApp) -> No
     _FakeBackend.credential = "other"
     _FakeBackend.token_requests = 0
     assert given.call("a:b") == {"x": 1}
+
+
+def test_a_library_call_sends_the_library_path_and_arguments(app: AstrometricsApp) -> None:
+    """A proxy call posts ``library:call`` with the path and JSON arguments."""
+    assert app.astrometrics.targets.get("M 13", required=True) == {"x": 1}
+    sent = _FakeBackend.received[0]
+    assert sent["method"] == "library:call"
+    assert sent["params"] == {
+        "library": "astrometrics",
+        "path": "targets.get",
+        "args": ["M 13"],
+        "kwargs": {"required": True},
+    }
+
+
+def test_the_wayfinder_proxy_names_its_library(app: AstrometricsApp) -> None:
+    """``app.wayfinder`` calls go to the Wayfinder; each proxy is made once."""
+    app.wayfinder.control.mount.get_status()
+    params = _FakeBackend.received[0]["params"]
+    assert (params["library"], params["path"], params["args"], params["kwargs"]) == (
+        "wayfinder",
+        "control.mount.get_status",
+        [],
+        {},
+    )
+    assert app.wayfinder is app.wayfinder
+    assert app.wayfinder is not app.astrometrics
+
+
+def test_models_arrays_paths_and_dates_cross_as_json(app: AstrometricsApp) -> None:
+    """A library model, a NumPy array, a path and a date become plain JSON."""
+    import datetime
+    from pathlib import Path
+
+    import numpy as np
+
+    from astrometricslib import Target
+
+    app.astrometrics.tools.use(
+        Target(id="M 13", name="M 13"), np.array([1.5, 2.5]), Path("/a/b.fits"), datetime.date(2026, 12, 18)
+    )
+    args = _FakeBackend.received[0]["params"]["args"]
+    assert args[0]["id"] == "M 13"
+    assert args[1:] == [[1.5, 2.5], "/a/b.fits", "2026-12-18"]
+
+
+def test_an_argument_that_cannot_be_sent_is_refused_before_any_request(app: AstrometricsApp) -> None:
+    """A callable has no JSON form: `TypeError`, and nothing is sent."""
+    with pytest.raises(TypeError, match="cannot be sent"):
+        app.astrometrics.tools.use(lambda: None)
+    assert _FakeBackend.received == []
+
+
+def test_a_private_step_is_not_a_proxy_path(app: AstrometricsApp) -> None:
+    """A name that starts with an underscore is an `AttributeError`."""
+    with pytest.raises(AttributeError):
+        app.astrometrics._catalog_access  # ruff: ignore[useless-expression]
+    with pytest.raises(TypeError, match="not callable"):
+        app.astrometrics()
+    assert _FakeBackend.received == []
+
+
+def test_the_backend_refusing_a_path_reaches_the_script_as_an_error(app: AstrometricsApp) -> None:
+    """The backend's refusal comes back as `AppRpcError`."""
+    _FakeBackend.reply = json.dumps({"error": {"code": -1, "message": "not public"}}).encode()
+    with pytest.raises(AppRpcError, match="library:call failed"):
+        app.astrometrics.targets.delete("x")
+
+
+def test_the_proxy_shows_the_real_library_names_and_help(app: AstrometricsApp) -> None:
+    """``dir``, help and signature come from the real library."""
+    import inspect
+
+    names = dir(app.astrometrics)
+    assert {"targets", "processing", "jobs"} <= set(names)
+    assert not any(name.startswith("_") for name in names)
+    assert "get_status" in dir(app.wayfinder.control.mount)
+    assert "close" not in dir(app.wayfinder.control)
+    assert app.astrometrics.targets.get.__doc__ == inspect.getdoc(app.astrometrics.targets.get)
+    assert "stand-in" not in (app.astrometrics.targets.get.__doc__ or "")
+    assert list(inspect.signature(app.astrometrics.targets.get).parameters) == ["target_id", "required"]
+    assert "Stack" in inspect.getdoc(app.astrometrics.processing.stacking.run)
+    assert dir(app.astrometrics.targets.get) == []
+    assert _FakeBackend.received == []
+
+
+def test_wait_for_job_polls_until_the_job_ends(app: AstrometricsApp, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The wait reads ``jobs:query`` until the status is final."""
+    answers = iter(["running", "running", "completed"])
+
+    def fake_call(method: str, params: dict | None = None, timeout: float | None = None) -> dict:
+        """Answer each poll with the next status.
+
+        Returns
+        -------
+        reply : `dict`
+            A ``jobs:query`` answer.
+        """
+        assert (method, params) == ("jobs:query", {"job_id": "job-1"})
+        return {"job": {"id": "job-1", "status": next(answers)}}
+
+    monkeypatch.setattr(app, "call", fake_call)
+    assert app.wait_for_job("job-1", poll_seconds=0.0)["status"] == "completed"
+
+
+def test_wait_for_job_gives_up_after_its_timeout(
+    app: AstrometricsApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A job that keeps running past the timeout raises `TimeoutError`."""
+    monkeypatch.setattr(app, "call", lambda *args, **kwargs: {"job": {"status": "running"}})
+    with pytest.raises(TimeoutError, match="still running"):
+        app.wait_for_job("job-1", poll_seconds=0.01, timeout_seconds=0.03)

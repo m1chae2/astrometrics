@@ -6860,6 +6860,7 @@ export const RPC_METHODS = [
   "system:pulse",
   "system:notifications",
   "system:save",
+  "library:call",
   "docs:list_topics",
   "docs:search_topics",
   "docs:get_topic",

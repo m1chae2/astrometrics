@@ -55,6 +55,7 @@ class Container:
         self.quality_measurement_service = None
         self.stack_review_service = None
         self.job_history_service = None
+        self.library_call_service = None
         self.socket_manager = None
         self.telescope_service = None
         self.auto_download_service = None
@@ -346,6 +347,13 @@ class Container:
         from backend.services.processing.job_history_service import JobHistoryService
 
         self.job_history_service = JobHistoryService(self.astrometrics)
+        from backend.services.infrastructure.library_call_service import LibraryCallService
+
+        self.library_call_service = LibraryCallService(
+            self.astrometrics,
+            self.wayfinder,
+            announce=self.astrometrics_service.broadcast_library_changed,
+        )
         self.quality_measurement_service = QualityMeasurementService(
             astrometrics=self.astrometrics,
             socket_manager=self.socket_manager,

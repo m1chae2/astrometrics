@@ -46,7 +46,7 @@ The MCP servers live in `mcp_servers/` (the UI server in `ui/mcp/`). Claude Code
 ### Server Hierarchy
 1. **`astrometricslib-core`**: Pure domain library functions (catalog targets, FITS image processing, stacking, astrometry/plate-solving, photometry, spectroscopy, and star catalogs).
 2. **`wayfindinglib-core`**: Observatory control, telescope status, tracking, slewing, focusing, guiding, and observation planning.
-3. **`astrometrics-backend`**: Live backend status (`app_status`), view switching (`app_controls`), and documentation (`docs_get`), writing a new script into the repository's `scripts/` folder for the user to open in VS Code, review and run (`terminal_add_script`). `backend_call_rpc` is withheld (class `unrestricted`, not offered).
+3. **`astrometrics-backend`**: Live backend status (`app_status`), view switching (`app_controls`), and documentation (`docs_get`), the tools that start a job in the app (stacking, the analysis pipelines, picture remake, cancel, and the frame and log syncs from the telescope computer), the live device status reads (`observatory_*_get_status` and `review_nights_get_live_status`, run in the backend because only it owns the hardware), writing a new script into the repository's `scripts/` folder for the user to open in VS Code, review and run (`terminal_add_script`). `backend_call_rpc` is withheld (class `unrestricted`, not offered).
 4. **`astrometrics-ui`**: Frontend TypeScript diagnostics, Vitest runners, build checks, and accessibility audits.
 5. **`astrometrics-gaps`**: Where an agent reports what its tools cannot do.
 

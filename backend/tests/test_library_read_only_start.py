@@ -22,10 +22,11 @@ from backend.services.infrastructure.library_claim import LibraryClaim
 
 HOLDER_PROGRAM = textwrap.dedent(
     """
+    import os
     import sys
     from astrometricslib.jobs import JobStore
     JobStore(sys.argv[1])
-    print("claimed", flush=True)
+    print("claimed", os.getpid(), flush=True)
     sys.stdin.read()
     """
 )
@@ -36,6 +37,11 @@ def other_program_holding_the_library(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[subprocess.Popen]:
     """Start a child process that claims the library in a fresh lock folder.
+
+    On Windows a virtual environment's python.exe is a launcher that runs the
+    real interpreter as its child, so `Popen.pid` is not the id of the process
+    that holds the claim. The child prints its own id, kept on the returned
+    object as ``holder_process_id``.
 
     Yields
     ------
@@ -50,7 +56,9 @@ def other_program_holding_the_library(
         text=True,
     )
     assert holder.stdout is not None
-    assert holder.stdout.readline().strip() == "claimed"
+    word, process_id = holder.stdout.readline().split()
+    assert word == "claimed"
+    holder.holder_process_id = int(process_id)  # type: ignore[attr-defined]
     try:
         yield holder
     finally:
@@ -67,11 +75,11 @@ def test_the_claim_names_the_holder_and_is_taken_once_it_exits(
     assert claim.try_claim() is False
     assert claim.read_only
     assert claim.holder is not None
-    assert claim.holder.process_id == other_program_holding_the_library.pid
-    assert claim.status()["holderProcessId"] == other_program_holding_the_library.pid
+    assert claim.holder.process_id == other_program_holding_the_library.holder_process_id
+    assert claim.status()["holderProcessId"] == other_program_holding_the_library.holder_process_id
     refusal = claim.refusal()
     assert isinstance(refusal, LibraryInUseError)
-    assert str(other_program_holding_the_library.pid) in str(refusal)
+    assert str(other_program_holding_the_library.holder_process_id) in str(refusal)
 
     other_program_holding_the_library.kill()
     other_program_holding_the_library.wait()
@@ -92,7 +100,9 @@ def test_the_container_builds_read_only_while_another_program_holds_the_library(
         container.init_resources()
         assert container.initialized
         assert container.library_claim.read_only
-        assert container.library_claim.holder.process_id == other_program_holding_the_library.pid
+        assert (
+            container.library_claim.holder.process_id == other_program_holding_the_library.holder_process_id
+        )
     finally:
         container.shutdown_resources()
 

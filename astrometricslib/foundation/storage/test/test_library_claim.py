@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from astrometricslib.exceptions import LibraryInUseError
-from astrometricslib.foundation.config import get_configuration
+from astrometricslib.foundation.config import AppConfiguration, get_configuration
 from astrometricslib.foundation.jobs.runner import registered_job
 from astrometricslib.foundation.jobs.store import JobStore
 from astrometricslib.foundation.paths import scratch_directory
@@ -173,3 +173,141 @@ def test_child_of_the_holder_may_write() -> None:
         [sys.executable, "-c", program], capture_output=True, text=True, env=os.environ.copy(), check=False
     )
     assert "child ok" in result.stdout, result.stderr
+
+
+WRITER_PROGRAM = (
+    "from astrometricslib import Astrometrics, get_configuration\n"
+    "from astrometricslib.jobs import JobStore\n"
+    "astrometrics = Astrometrics(get_configuration())\n"
+    "astrometrics.targets.create('Vega')\n"
+    "astrometrics.targets.create('Deneb')\n"
+    "JobStore(get_configuration().get_logs_db_path())\n"
+)
+"""Makes a library with data in it, then exits and so gives the claim back."""
+
+READER_PROGRAM = (
+    "import os\n"
+    "import sys\n"
+    "from astrometricslib import Astrometrics, get_configuration\n"
+    "from astrometricslib.exceptions import LibraryInUseError\n"
+    "from astrometricslib.foundation.storage import process_locks\n"
+    "from wayfindinglib import Wayfinder\n"
+    "configuration = get_configuration()\n"
+    "astrometrics = Astrometrics(configuration)\n"
+    "found = len(astrometrics.targets.query(include_empty=True).items)\n"
+    "astrometrics.stars.query()\n"
+    "astrometrics.jobs.query()\n"
+    "astrometrics.calibration.query()\n"
+    "wayfinder = Wayfinder(configuration, astrometrics=astrometrics, simulated=True)\n"
+    "wayfinder.planning.sessions.query()\n"
+    "wayfinder.planning.packages.query()\n"
+    "wayfinder.planning.catalogs.query()\n"
+    "wayfinder.review.nights.query()\n"
+    "wayfinder.review.alignment.query()\n"
+    "print('read', found, len(process_locks._library_claims), flush=True)\n"
+    "sys.stdin.readline()\n"
+    "if len(sys.argv) > 1:\n"
+    "    try:\n"
+    "        astrometrics.targets.create('Altair')\n"
+    "    except LibraryInUseError:\n"
+    "        print('refused', flush=True)\n"
+    "    else:\n"
+    "        print('written', flush=True)\n"
+)
+"""Reads the library as a script does, and says how many claims it took."""
+
+
+def _child_environment(config_in_tmp_path: AppConfiguration, tmp_path: Path) -> dict[str, str]:
+    """Give a child process this test's settings file and cache folder.
+
+    Returns
+    -------
+    environment : `dict` [`str`, `str`]
+        The test's environment plus the path of its own settings file.
+    """
+    environment = os.environ.copy()
+    environment["ASTROMETRICS_CONFIG_PATH"] = str(tmp_path / "astrometrics.config.toml")
+    return environment
+
+
+def _run_reader(environment: dict[str, str], *arguments: str) -> tuple[list[str], str]:
+    """Run a fresh process that reads, then ends.
+
+    Parameters
+    ----------
+    environment : `dict` [`str`, `str`]
+        The child's environment.
+    *arguments : `str`
+        Extra command-line words for the reader program.
+
+    Returns
+    -------
+    words : `list` [`str`]
+        The words of the line the reader printed after its reads.
+    after : `str`
+        What the reader printed once it tried a write, or an empty string.
+    """
+    reader = subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true]
+        [sys.executable, "-c", READER_PROGRAM, *arguments],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=environment,
+    )
+    assert reader.stdout is not None
+    assert reader.stdin is not None
+    line = reader.stdout.readline()
+    if not line:
+        pytest.fail(f"The reading process failed: {reader.communicate(timeout=60)[1][-1500:]}")
+    reader.stdin.write("\n")
+    reader.stdin.flush()
+    output, errors = reader.communicate(timeout=60)
+    assert reader.returncode == 0, errors[-1500:]
+    return line.split(), output.strip()
+
+
+def _make_library_with_data(environment: dict[str, str]) -> None:
+    """Make targets and a job database in a short-lived process.
+
+    Parameters
+    ----------
+    environment : `dict` [`str`, `str`]
+        The child's environment.
+    """
+    result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+        [sys.executable, "-c", WRITER_PROGRAM], capture_output=True, text=True, env=environment, check=False
+    )
+    assert result.returncode == 0, result.stderr[-1500:]
+
+
+def test_a_fresh_process_reads_without_taking_the_claim(
+    config_in_tmp_path: AppConfiguration, tmp_path: Path
+) -> None:
+    """Building the library objects and reading take no claim."""
+    environment = _child_environment(config_in_tmp_path, tmp_path)
+    _make_library_with_data(environment)
+    assert library_holder() is None
+
+    words, _ = _run_reader(environment)
+
+    assert words == ["read", "2", "0"]
+    assert library_holder() is None
+
+
+def test_a_fresh_process_reads_while_another_process_holds_the_claim(
+    config_in_tmp_path: AppConfiguration, tmp_path: Path
+) -> None:
+    """Reads work and a write is refused while another program holds it."""
+    environment = _child_environment(config_in_tmp_path, tmp_path)
+    _make_library_with_data(environment)
+    running = Holder()
+    try:
+        words, after = _run_reader(environment, "write")
+        assert words == ["read", "2", "0"]
+        assert after == "refused"
+        found = library_holder()
+        assert found is not None
+        assert found["process_id"] == running.process_id
+    finally:
+        running.stop()

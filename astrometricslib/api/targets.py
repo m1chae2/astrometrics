@@ -9,7 +9,7 @@ one owner function in `astrometricslib.pipelines.shared`, which it names.
 """
 
 import logging
-from typing import Any, Literal
+from typing import Any, Literal, overload
 
 from astrometricslib._internal.drivers.catalog_access import AbstractCatalogAccess
 from astrometricslib._internal.drivers.driver_set import Drivers
@@ -88,6 +88,12 @@ class TargetCatalog:
         """A target's frame records (`TargetFrames`)."""
 
     # -- Create, read, change, delete ---------------------------------------
+
+    @overload
+    def get(self, target_id: str, required: Literal[True]) -> Target: ...
+
+    @overload
+    def get(self, target_id: str, required: bool = False) -> Target | None: ...
 
     def get(self, target_id: str, required: bool = False) -> Target | None:
         """Find one target by its id, allowing small differences in spelling.

@@ -13,6 +13,7 @@ never creates or changes a table.
 """
 
 from collections.abc import Iterable
+from typing import Literal, overload
 
 from astrometricslib._internal.drivers.catalog_access import AbstractCatalogAccess
 from astrometricslib.foundation.config import AppConfiguration
@@ -43,6 +44,12 @@ class Jobs:
     def __init__(self, config: AppConfiguration, storage: AbstractCatalogAccess) -> None:
         self._config = config
         self._storage = storage
+
+    @overload
+    def get(self, job_id: str, *, required: Literal[True]) -> JobSummary: ...
+
+    @overload
+    def get(self, job_id: str, *, required: bool = False) -> JobSummary | None: ...
 
     def get(self, job_id: str, *, required: bool = False) -> JobSummary | None:
         """Read one job, with its stored input and output numbers.

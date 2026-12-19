@@ -23,7 +23,7 @@ function, which its docstring names.
 """
 
 from collections.abc import Callable, Collection, Sequence
-from typing import Any
+from typing import Any, Literal, overload
 
 from astrometricslib._internal.drivers.catalog_access import AbstractCatalogAccess
 from astrometricslib._internal.drivers.driver_set import Drivers
@@ -150,6 +150,12 @@ class QualityMeasurements:
             limit=limit,
             offset=offset,
         )
+
+    @overload
+    def get(self, row_id: int, *, required: Literal[True]) -> QualityMeasurement: ...
+
+    @overload
+    def get(self, row_id: int, *, required: bool = False) -> QualityMeasurement | None: ...
 
     def get(self, row_id: int, *, required: bool = False) -> QualityMeasurement | None:
         """Read one stored measurement by its row id.

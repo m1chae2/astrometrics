@@ -60,7 +60,10 @@ from astrometricslib.models.tuned_parameter import (
     RunBasis,
     TunedParameter,
 )
-from astrometricslib.pipelines.spectroscopy.pipeline import _is_inside_dispersion_trail
+from astrometricslib.pipelines.spectroscopy.pipeline import (
+    _capped_extraction_radius_px,
+    _is_inside_dispersion_trail,
+)
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_placement import (
     CENTRAL_SOURCE,
     PLACED_SOURCE,
@@ -85,7 +88,6 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_extractor im
     CENTROID_WINDOW_HALF_WIDTH_PX,
     SpectrumExtractor,
     _clipped_band_statistics,
-    _sky_from_band_statistics,
     box_pixel_weights,
     sky_bands,
 )
@@ -527,7 +529,7 @@ def find_zero_order_seeds_in_plane(
     ]
     # A bright streak has many bright points along it. They are not stars,
     # and they would add false votes to the offset search.
-    return _drop_seeds_on_streaks(seeds, geometry)
+    return _drop_seeds_on_streaks(seeds, geometry, drop_on_mirror=False)
 
 
 def solution_rotated_onto_spectral_image(
@@ -725,11 +727,14 @@ def place_zero_orders(
         stars = _add_central_target(plane, stars, geometry, minimum_separation)
     stars = _keep_stars_with_a_usable_trail(plane, stars, geometry, target_star_ids)
     stars.sort(key=lambda star: star.flux or 0.0, reverse=True)
-    return _drop_seeds_on_streaks(stars, geometry)
+    return _drop_seeds_on_streaks(stars, geometry, drop_on_mirror=True)
 
 
 def estimate_trail_signal_to_noise(
-    plane: np.ndarray, position: tuple[float, float], geometry: DispersionGeometry
+    plane: np.ndarray,
+    position: tuple[float, float],
+    geometry: DispersionGeometry,
+    neighbor_positions: Collection[tuple[float, float]] = (),
 ) -> float | None:
     """Estimate how strong a star's spectrum will be, without extracting it.
 
@@ -738,14 +743,22 @@ def estimate_trail_signal_to_noise(
     (`SpectroscopyPipeline._extract_via_dispersion_line`), with the same box
     width. Each box is read with the extractor's box and sky-strip code: the
     light is the box total (`box_pixel_weights`) minus the sky level of the
-    two bands beside it (`measure_sky`), and the noise is the scatter of
-    the cleaner of the two bands (as `measure_sky` does, so a neighbor's
-    trail in one band does not raise it) times the root of the box's squared
-    weights. The scatter comes from the image itself, so the estimate does
-    not depend on the camera noise model. The estimate is the sum of the
-    boxes' light over the square root of the sum of their noise squared. It
-    is the signal-to-noise ratio of the whole trail, not of one resolution
-    element, so it is a screen, not the final number.
+    two bands beside it, and the noise is the scatter of the cleaner of the
+    two bands (as `measure_sky` does, so a neighbor's trail in one band does
+    not raise it) times the root of the box's squared weights. The sky level
+    is the lower of the two band medians, not `measure_sky`'s level. When a
+    bright neighbor's trail falls in one band, its scatter raises the
+    reference noise of `measure_sky`, the contamination test misses, and the
+    sky comes out as the mean of both bands. That mean is too high, and a
+    real star (Albireo B) read a negative estimate and was dropped. The
+    minimum of two medians is slightly low-biased on clean sky, so the screen
+    is a bit more permissive, and the signal-to-noise cut after extraction
+    catches the weak stars it lets through. The scatter comes from the image
+    itself, so the estimate does not depend on the camera noise model. The
+    estimate is the sum of the boxes' light over the square root of the sum
+    of their noise squared. It is the signal-to-noise ratio of the whole
+    trail, not of one resolution element, so it is a screen, not the final
+    number.
 
     Parameters
     ----------
@@ -755,6 +768,12 @@ def estimate_trail_signal_to_noise(
         The zero order, ``(x, y)``.
     geometry : `DispersionGeometry`
         The streak direction, start and length.
+    neighbor_positions : `collections.abc.Collection`, optional
+        Each a `tuple` of ``(x, y)``.
+        The zero orders of the other stars. A close neighbor shrinks the
+        reading box exactly as full extraction does
+        (`_capped_extraction_radius_px`), so a bright neighbor's trail does
+        not fall into this star's sky bands.
 
     Returns
     -------
@@ -767,7 +786,13 @@ def estimate_trail_signal_to_noise(
     start_x = position[0] + geometry.dispersion_offset_px[0] + geometry.zero_order_offset_px * vector[0]
     start_y = position[1] + geometry.dispersion_offset_px[1] + geometry.zero_order_offset_px * vector[1]
     is_horizontal = abs(vector[0]) > abs(vector[1])
-    radius = round(geometry.extraction_radius)
+    radius = _capped_extraction_radius_px(
+        position,
+        list(neighbor_positions),
+        vector,
+        geometry.expected_length_px,
+        round(geometry.extraction_radius),
+    )
     total_light = 0.0
     total_variance = 0.0
     box_count = 0
@@ -783,9 +808,9 @@ def estimate_trail_signal_to_noise(
         bands = [statistics for statistics in (lower_statistics, upper_statistics) if statistics is not None]
         if box_indices.size == 0 or not bands:
             continue
-        # The sky level is `measure_sky`'s, made from the band statistics
-        # already in hand so the bands are cleaned once.
-        sky_level = _sky_from_band_statistics(lower_statistics, upper_statistics).level_per_pixel
+        # The sky level is the lower of the two band medians (see the
+        # docstring), taken from the band statistics already in hand.
+        sky_level = float(min(band[0] for band in bands))
         pixel_noise = float(min(band[1] for band in bands))
         total_light += float(np.sum(box_weights * line[box_indices])) - sky_level * float(np.sum(box_weights))
         total_variance += pixel_noise**2 * float(np.sum(box_weights**2))
@@ -827,10 +852,18 @@ def _keep_stars_with_a_usable_trail(
         star.
     """
     limit = float(resolve(PLACEMENT_MINIMUM_TRAIL_SIGNAL_TO_NOISE).value)
+    positions = [_pixel_position(star) for star in stars]
     kept: list[SpectralPlacement] = []
-    for star in stars:
-        position = _pixel_position(star)
-        estimate = None if position is None else estimate_trail_signal_to_noise(plane, position, geometry)
+    for index, star in enumerate(stars):
+        position = positions[index]
+        neighbors = [
+            (float(other[0]), float(other[1]))
+            for other_index, other in enumerate(positions)
+            if other_index != index and other is not None
+        ]
+        estimate = (
+            None if position is None else estimate_trail_signal_to_noise(plane, position, geometry, neighbors)
+        )
         if estimate is not None:
             star.trail_signal_to_noise = estimate
         if (
@@ -895,7 +928,7 @@ def _add_central_target(
 
 
 def _drop_seeds_on_streaks(
-    stars: list[SpectralPlacement], geometry: DispersionGeometry
+    stars: list[SpectralPlacement], geometry: DispersionGeometry, *, drop_on_mirror: bool = True
 ) -> list[SpectralPlacement]:
     """Drop unnamed seeds that sit on a brighter star's streak.
 
@@ -905,26 +938,40 @@ def _drop_seeds_on_streaks(
     name. A named star (placed or matched) is kept, since a real companion
     can sit on a streak.
 
+    A bright star also has a weak negative first order on the other side of
+    its zero order, a mirror image of the streak (3 to 5% of the positive
+    order, measured on Mizar, Vega, Alhena, Deneb and gamma Cas). A noise
+    blob on it would be kept as a star, so an unnamed seed there is dropped
+    too. The mirror streak starts and ends as far from the zero order as the
+    positive one, on the other side. The mirror test runs only after the
+    seeds are matched to the catalog (`place_zero_orders`): before that a real
+    catalog star on a mirror would still look unnamed and be dropped.
+
     Parameters
     ----------
     stars : `list` [`SpectralPlacement`]
         The dots, brightest first.
     geometry : `DispersionGeometry`
         The streak's direction, start and length.
+    drop_on_mirror : `bool`, optional
+        Also drop unnamed seeds on the mirror streak. Leave it `False` while
+        the seeds are not yet matched to the catalog.
 
     Returns
     -------
     kept : `list` [`SpectralPlacement`]
-        `stars` without the unnamed seeds on a streak.
+        `stars` without the unnamed seeds on a streak or on its mirror.
     """
     kept: list[SpectralPlacement] = []
     dropped_positions: list[tuple[float, float]] = []
+    dropped_on_negative_order = 0
     for star in stars:
         position = _pixel_position(star)
-        if (
-            position is not None
-            and is_unnamed_placement(star)
-            and any(
+        if position is not None and is_unnamed_placement(star):
+            owner_positions = [
+                owner_position for owner in kept if (owner_position := _pixel_position(owner)) is not None
+            ]
+            is_on_streak = any(
                 _is_inside_dispersion_trail(
                     position,
                     owner_position,
@@ -933,18 +980,35 @@ def _drop_seeds_on_streaks(
                     geometry.expected_length_px,
                     geometry.extraction_radius,
                 )
-                for owner in kept
-                if (owner_position := _pixel_position(owner)) is not None
+                for owner_position in owner_positions
             )
-        ):
-            dropped_positions.append(position)
-            continue
+            is_on_negative_order = (
+                drop_on_mirror
+                and not is_on_streak
+                and any(
+                    _is_inside_dispersion_trail(
+                        position,
+                        owner_position,
+                        -geometry.dispersion_vector,
+                        geometry.zero_order_offset_px,
+                        geometry.expected_length_px,
+                        geometry.extraction_radius,
+                    )
+                    for owner_position in owner_positions
+                )
+            )
+            if is_on_streak or is_on_negative_order:
+                dropped_positions.append(position)
+                dropped_on_negative_order += int(is_on_negative_order)
+                continue
         kept.append(star)
     # One line for all of them: a crowded field drops dozens of dots.
     if dropped_positions:
         logger.info(
-            "Dropped %d unnamed dot(s) on a brighter star's streak, at: %s.",
+            "Dropped %d unnamed dot(s) on a brighter star's streak (%d of them on its negative first "
+            "order), at: %s.",
             len(dropped_positions),
+            dropped_on_negative_order,
             ", ".join(f"({x:.1f}, {y:.1f})" for x, y in dropped_positions),
         )
     return kept

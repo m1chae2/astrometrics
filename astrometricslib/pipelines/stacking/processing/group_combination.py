@@ -605,7 +605,7 @@ def combine_exposure_group_images(
     )
 
 
-def _frame_path(frame: Any) -> str:
+def frame_path(frame: Any) -> str:
     """Read a frame's file path.
 
     Returns
@@ -677,7 +677,7 @@ def measure_group_frames(groups: list[ExposureGroup]) -> tuple[list[float], list
     clipped_frame_zero_fraction = resolve(CLIPPED_FRAME_ZERO_FRACTION).value
     measured = []
     for group in groups:
-        paths = [_frame_path(frame) for frame in group.frames]
+        paths = [frame_path(frame) for frame in group.frames]
         step = max(1, len(paths) // frames_sampled_per_group)
         samples = [measure_frame_noise(path) for path in paths[::step][:frames_sampled_per_group]]
         measured.append((

@@ -18,6 +18,7 @@ They were written during issue #94. The full test suites are left to continuous 
 | `check.sh <checkout> docs` | The documentation tests, then `build/documentation/lint_docs.sh` |
 | `check.sh <checkout> golden` | The M 13 golden suite |
 | `realrun.sh <checkout> <script.py> [args]` | Runs a real-data script against the copy config only |
+| `set_aside_off.awk` | Used by `realrun.sh`: forces the stacking set-aside step off in the config a real-data run reads |
 | `repoint_copy_paths.py <copy_config>` | Rewrites stored real paths inside a copy database so they point into the copy |
 | `dbq.sh "<select ...>"` | Read-only SQL on the copy database |
 | `validate_plate_solution_check.py` | Runs the plate-solution check on real frames with shifted solutions (run a copy of it through `realrun.sh`) |
@@ -47,6 +48,10 @@ prints a line and starts as soon as a slot frees.
 `realrun.sh` refuses to run when the copy config's library or stacks folder points anywhere else,
 so a mistaken config cannot write to the real library. Light frames may still be read from their
 real location; scripts must not write there.
+
+### The set-aside step is always off
+
+A copy library still lists the real frame files, and the stacking set-aside step moves cloudy or trailed frames into an `_excluded` folder beside them, which would move real frames. So `realrun.sh` never lets a script read the copy config itself. It writes `<copy config>.realrun.toml` next to it, using `set_aside_off.awk`, with `set_aside_bad_frames_enabled = "false"` in `[Processing.Siril]` whatever the copy config says, and sets `ASTROMETRICS_CONFIG_PATH` to that file. It refuses to run if the key is not off in it. Do not point a script at the copy config directly. The test is in `backend/tests/test_copy_path_guard.py`.
 
 ### Runs that use Siril
 

@@ -13,9 +13,7 @@ import glob
 import logging
 import os
 import queue
-import re
 import shutil
-import sqlite3
 import subprocess
 import threading
 import time
@@ -24,6 +22,11 @@ from typing import Any
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS, update_first_header
 from astrometricslib._internal.drivers.interfaces.stacking_driver import PipelineSteps
 from astrometricslib._internal.drivers.siril.core.lock import siril_process_lock
+from astrometricslib._internal.drivers.siril.core.progress import (
+    SirilProgressReporter,
+    active_progress_reporter,
+    observe_siril_line,
+)
 from astrometricslib._internal.drivers.siril.core.session import SirilStatusQueue
 from astrometricslib._internal.drivers.siril.stacking.run_models import (
     RejectionChoice,
@@ -88,6 +91,11 @@ class SirilImagingStacker(SirilSpectralStacker):
             and the slot given back first.
         """
         run = self._begin_run(request)
+        reporter = SirilProgressReporter(
+            run_name=request.id, attempt=request.spectral_star_detection if request.is_spectral else None
+        )
+        # Entered here so the threads started below inherit the reporter.
+        run.run_log.enter_context(active_progress_reporter(reporter))
         try:
             staged = self._stage_inputs(run)
             launch = self._launch_siril(run, staged)
@@ -412,7 +420,7 @@ class SirilImagingStacker(SirilSpectralStacker):
         # this run's log file.
         log_reader_thread = threading.Thread(
             target=contextvars.copy_context().run,
-            args=(self._read_siril_stdout, process, siril_debug_log, run.request.job_id, run.job_logger),
+            args=(self._read_siril_stdout, process, siril_debug_log, run.job_logger),
             daemon=True,
         )
         log_reader_thread.start()
@@ -422,10 +430,9 @@ class SirilImagingStacker(SirilSpectralStacker):
         self,
         process: subprocess.Popen,
         siril_debug_log: str,
-        job_id: str | None,
         job_logger: logging.Logger,
     ) -> None:
-        """Copy Siril's output to the debug log and report its progress.
+        """Copy Siril's output to the debug log and feed the progress reporter.
 
         Parameters
         ----------
@@ -433,12 +440,9 @@ class SirilImagingStacker(SirilSpectralStacker):
             The Siril process, started with its output piped.
         siril_debug_log : `str`
             The file the output is copied to.
-        job_id : `str` or `None`
-            The job to report progress to, if any.
         job_logger : `logging.Logger`
             Logger for a failure of this reader.
         """
-        progress_regex = re.compile(r"progress:.*?([0-9.]+)\s*%")
         try:
             with open(siril_debug_log, "w") as debug_out:
                 for line in iter(process.stdout.readline, b""):
@@ -446,17 +450,9 @@ class SirilImagingStacker(SirilSpectralStacker):
                     debug_out.write(decoded_line)
                     debug_out.flush()
 
-                    # Parse and update progress
-                    match = progress_regex.search(decoded_line)
-                    if match and self.job_repository is not None and job_id:
-                        try:
-                            val = float(match.group(1))
-                            job = self.job_repository.get_job(job_id)
-                            if job:
-                                job.progress_current = int(val)
-                                self.job_repository.upsert_job(job)
-                        except (ValueError, sqlite3.Error) as exc:
-                            logger.debug("Failed to parse/record Siril progress line: %s", exc)
+                    # The reporter shows the step and percent on the job's
+                    # status line, at most once a second.
+                    observe_siril_line(decoded_line)
         except OSError:
             if job_logger:
                 job_logger.exception("Error in Siril stdout reader thread")
@@ -582,6 +578,7 @@ class SirilImagingStacker(SirilSpectralStacker):
                 stack_weight=run.stack_weight,
                 generate_rejmap=run.generate_rejmap,
                 reference_frame_path=request.reference_frame_path,
+                normalization=request.normalization,
                 light_paths=self.last_run_diagnostics.get("symlinked_light_paths", []),
             ),
         )

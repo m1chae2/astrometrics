@@ -49,6 +49,7 @@ from astrometricslib.pipelines.spectroscopy.processing.emission_redshift import 
     EmissionRedshift,
     measure_emission_redshift,
 )
+from astrometricslib.pipelines.spectroscopy.processing.ripple_significance import DetectionLimits
 from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import (
     classify_spectral_type,
     reported_spectral_type,
@@ -65,7 +66,7 @@ from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE,
     MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION,
     MINIMUM_SPECTRUM_SIGNAL_TO_NOISE,
-    estimate_spectrum_signal_to_noise,
+    estimate_usable_range_signal_to_noise,
 )
 from astrometricslib.pipelines.spectroscopy.processing.synthetic_colour import synthetic_b_minus_v
 
@@ -91,7 +92,7 @@ class SpectrumAnalysis:
         width, `False` when the fixed fallback was used.
     signal_to_noise : `float` or `None`
         How strongly the spectrum stands out from its own scatter (see
-        `estimate_spectrum_signal_to_noise`), `None` when it could not be
+        `estimate_usable_range_signal_to_noise`), `None` when it could not be
         judged.
     response_corrected_intensity : `list` [`float`] or `None`
         The spectrum with the instrument's own tilt removed (see
@@ -518,6 +519,7 @@ def analyze_spectrum(
     upper_band_level: np.ndarray | None = None,
     applied_zero_point_offset_angstrom: float | None = None,
     has_wide_trail: bool = False,
+    detection_limits: DetectionLimits | None = None,
 ) -> SpectrumAnalysis:
     """Classify a spectrum and test it for the named absorption features.
 
@@ -617,6 +619,9 @@ def analyze_spectrum(
         line that is not hydrogen and not airglow then makes it glowing gas
         (see `is_emission_line_source`). A point source keeps the two-line
         rule.
+    detection_limits : `DetectionLimits`, optional
+        The setup's measured "detected" and "possible" significances for the
+        absorption-line test. `None` keeps the fixed defaults.
 
     Returns
     -------
@@ -658,7 +663,7 @@ def analyze_spectrum(
     # Before anything is compared with anything: is there a spectrum at all?
     # A star too faint for the frames leaves only sky noise, and the
     # classifier and the feature detector would still give it an answer.
-    signal_to_noise = estimate_spectrum_signal_to_noise(
+    signal_to_noise = estimate_usable_range_signal_to_noise(
         wavelength_angstrom, intensity, resolution_element_angstrom
     )
     # The estimate takes the spectrum's median as the signal, and that is
@@ -860,6 +865,7 @@ def analyze_spectrum(
         resolution_profile=resolution_profile,
         errors=intensity_errors,
         zero_point_uncertainty_angstrom=zero_point_uncertainty_angstrom,
+        detection_limits=detection_limits,
     )
     emission_lines = refuse_lines_a_star_cannot_show(
         detected_emission_lines, _balmer_emission_found_by_feature_test(features)

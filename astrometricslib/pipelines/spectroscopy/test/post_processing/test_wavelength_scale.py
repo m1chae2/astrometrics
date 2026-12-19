@@ -407,6 +407,8 @@ def test_the_real_validate_output_records_the_summary_and_the_gate() -> None:
         last_run_below_feature_limit_count=0,
         last_run_gaia_xp_download_failed_count=0,
         last_run_reddening_lookup_failed_count=0,
+        last_run_a_star_drift_reason=None,
+        last_run_equipment_rejection_reasons=[],
         config=SimpleNamespace(camera=SimpleNamespace(name="ZWO ASI 533MM Pro")),
     )
     result = Result(

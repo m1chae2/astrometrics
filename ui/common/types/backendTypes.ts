@@ -1889,6 +1889,8 @@ export interface ExposureGroupSummary {
   gainNonlinear?: boolean;
   gainNotJudgedReason?: string | null;
   leftOutReason?: string | null;
+  stackFluxRatio?: number | null;
+  stackFluxWarning?: string | null;
   alignmentZeroOrderReason?: string | null;
   brightestStarPeakFraction?: number | null;
   brightestStarPeakAboveSkyAdu?: number | null;
@@ -2189,6 +2191,8 @@ export interface SpectroscopyPipelineQualityMetrics {
   belowFeatureLimitStarCount?: number;
   gaiaXpDownloadFailedStarCount?: number;
   reddeningLookupFailedStarCount?: number;
+  equipmentAStarDriftReason?: string | null;
+  equipmentRejectionReasons?: string[];
   stageQualitySummary?: StageQualityRollup[] | null;
   gaiaXpSummary?: GaiaXpRunSummary | null;
   wavelengthScaleSummary?: WavelengthScaleSummary | null;

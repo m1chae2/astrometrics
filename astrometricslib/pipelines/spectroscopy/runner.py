@@ -29,6 +29,7 @@ spectrum out of each one, records the result as a
 
 import logging
 import math
+import sqlite3
 import statistics
 from typing import Any
 
@@ -36,7 +37,7 @@ import numpy as np
 from astropy import units as u
 from astropy.coordinates import SkyCoord
 
-from astrometricslib.foundation.errors import ProcessingError
+from astrometricslib.foundation.errors import ProcessingError, StorageError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.catalog_values import CatalogValues
@@ -93,6 +94,17 @@ from astrometricslib.pipelines.spectroscopy.post_processing.record_quality impor
 )
 from astrometricslib.pipelines.spectroscopy.post_processing.wavelength_scale import (
     summarize_wavelength_scale,
+)
+from astrometricslib.pipelines.spectroscopy.pre_processing.equipment_correction import (
+    EquipmentSetup,
+    a_star_drift_with_reason,
+)
+from astrometricslib.pipelines.spectroscopy.pre_processing.equipment_correction_store import (
+    store_for_catalog_access,
+)
+from astrometricslib.pipelines.spectroscopy.pre_processing.equipment_rebuild import (
+    prepare_equipment_response,
+    setup_key_for,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_placement import (
     TARGET_SOURCE,
@@ -574,6 +586,121 @@ def _target_record(placement: SpectralPlacement, target: Target, job_id: str) ->
     return star
 
 
+# What a library read or write of the equipment correction may raise. It never
+# stops a spectroscopy run: the stored response stays in use and it goes on.
+_EQUIPMENT_ERRORS = (OSError, sqlite3.Error, StorageError, ProcessingError, ValueError, KeyError, TypeError)
+
+
+def _equipment_setup(spectroscopy: Any, target: Any, path: str | None) -> EquipmentSetup | None:
+    """Name the equipment of the run: its camera, grating and focal length.
+
+    The grating and the focal length are the ones the stack records (its
+    filter and its focal length), so a spectrum is judged with the equipment
+    that made it.
+
+    Parameters
+    ----------
+    spectroscopy : `SpectroscopyPipeline`
+        The run's pipeline.
+    target : `Target`
+        The target.
+    path : `str` or `None`
+        The stack the run reads.
+
+    Returns
+    -------
+    setup : `EquipmentSetup` or `None`
+        The setup, or `None` when the pipeline has no camera.
+    """
+    camera = getattr(spectroscopy.config, "camera", None)
+    if camera is None:
+        return None
+    stack = stack_entry_for_path(target, path)
+    return EquipmentSetup(
+        camera_name=camera.name,
+        grating="" if stack is None else str(stack.filter or ""),
+        focal_length_mm=None if stack is None else stack.focal_length_mm,
+    )
+
+
+def _choose_equipment_response(spectroscopy: Any, catalog_access: Any, setup: EquipmentSetup | None) -> None:
+    """Pick the instrument response of the run, rebuilding the shape when due.
+
+    The fixed equipment shape of the setup is read from the library, and
+    built again first when the setup has none, has changed or has about 20%
+    more typed spectra (see `pre_processing.equipment_rebuild`). The setup's
+    detection limits are measured again on the same triggers. The choice
+    replaces the pipeline's response and detection limits. A failure leaves
+    the stored JSON response and the standard limits in use.
+
+    Parameters
+    ----------
+    spectroscopy : `SpectroscopyPipeline`
+        The run's pipeline, before any star is read.
+    catalog_access : `Any`
+        The library access of the run.
+    setup : `EquipmentSetup` or `None`
+        The run's camera, grating and focal length, or `None` for none.
+    """
+    if setup is None:
+        return
+    try:
+        choice = prepare_equipment_response(
+            store_for_catalog_access(catalog_access),
+            setup,
+            spectroscopy.instrument_response,
+            spectroscopy.line_spread_profile,
+        )
+    except _EQUIPMENT_ERRORS:
+        logger.warning(
+            "The equipment correction could not be chosen; the stored response is used.", exc_info=True
+        )
+        return
+    spectroscopy.instrument_response = choice.response
+    spectroscopy.detection_limits = choice.detection_limits
+    spectroscopy.last_run_equipment_rejection_reasons.extend(choice.rejections)
+    for level, text in choice.notices:
+        getattr(logger, level)(text)
+        spectroscopy.last_run_notices.append((level, text))
+    if choice.response is not None:
+        logger.info(
+            "Instrument response: %s.",
+            "stored JSON response"
+            if choice.response.version is None
+            else f"library version {choice.response.version}",
+        )
+
+
+def _store_a_star_checks(spectroscopy: Any, catalog_access: Any, setup: EquipmentSetup | None) -> None:
+    """Store the run's A-star checks and say when recent ones drift together.
+
+    Parameters
+    ----------
+    spectroscopy : `SpectroscopyPipeline`
+        The finished run's pipeline.
+    catalog_access : `Any`
+        The library access of the run.
+    setup : `EquipmentSetup` or `None`
+        The run's camera, grating and focal length, or `None` for none.
+    """
+    checks = getattr(spectroscopy, "last_run_a_star_checks", None)
+    store = store_for_catalog_access(catalog_access)
+    if not checks or store is None or setup is None:
+        return
+    setup_key = setup_key_for(setup)
+    try:
+        store.record_a_star_checks(setup_key, checks)
+        drift = a_star_drift_with_reason(store.recent_a_star_checks(setup_key, 64))
+    except _EQUIPMENT_ERRORS:
+        logger.warning("The A-star checks could not be stored.", exc_info=True)
+        return
+    if drift is not None:
+        text = f"Equipment correction may have drifted: {drift[0]}."
+        logger.warning(text)
+        spectroscopy.last_run_notices.append(("warning", text))
+        spectroscopy.last_run_a_star_drift_reason = drift[1]
+
+
 class SpectroscopyPipelineAdapter(AnalysisPipeline):
     """Adapts `SpectroscopyPipeline` to the shared `AnalysisPipeline`."""
 
@@ -691,6 +818,10 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
         # path that is no stack of the target.
         job_id = str(request.options.get("job_id") or "")
         spectroscopy.spectrum_source = spectrum_source_for_path(target, request.path, job_id)
+        # The fixed equipment shape is chosen (and rebuilt when due) before any
+        # star is read; the worker pool below then carries it to the workers.
+        equipment_setup = _equipment_setup(spectroscopy, target, request.path)
+        _choose_equipment_response(spectroscopy, catalog_access, equipment_setup)
         # The worker processes that read and analyze the stars start now, so
         # they are ready when the placement below (single-process work)
         # ends; they are stopped when the stars are done.
@@ -818,6 +949,7 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
             )
         finally:
             spectroscopy.close_worker_pool()
+        _store_a_star_checks(spectroscopy, catalog_access, equipment_setup)
         stellar_objects, star_id_breakdown, flagged_spectral_classifications = (
             record_and_flag_spectroscopy_stars(
                 extracted_stars,
@@ -905,6 +1037,8 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
                 below_feature_limit_star_count=spectroscopy.last_run_below_feature_limit_count,
                 gaia_xp_download_failed_star_count=spectroscopy.last_run_gaia_xp_download_failed_count,
                 reddening_lookup_failed_star_count=spectroscopy.last_run_reddening_lookup_failed_count,
+                equipment_a_star_drift_reason=spectroscopy.last_run_a_star_drift_reason,
+                equipment_rejection_reasons=list(spectroscopy.last_run_equipment_rejection_reasons),
                 poor_match_classification_count=poor_match_count,
                 ambiguous_classification_count=ambiguous_count,
                 stage_quality_summary=summarize_stage_quality(quality_rows) or None,

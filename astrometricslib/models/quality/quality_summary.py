@@ -92,6 +92,14 @@ class ExposureGroupSummary(BaseModel):
     gain_not_judged_reason: str | None = Field(default=None, alias="gainNotJudgedReason")
     # Why the group is not in the combined image, or `None` if it is.
     left_out_reason: str | None = Field(default=None, alias="leftOutReason")
+    # The group stack's bright-pixel flux over the flux of its own frames
+    # (`pipelines/stacking/processing/group_flux_check.py`). A stack averages
+    # its frames, so it reads near 1; below 0.5 or above 2 the group is left
+    # out. No unit. `None` when it was not measured.
+    stack_flux_ratio: float | None = Field(default=None, alias="stackFluxRatio")
+    # Set when a kept group's `stack_flux_ratio` is outside 0.75 to 1.5: the
+    # sentence that says so. `None` otherwise.
+    stack_flux_warning: str | None = Field(default=None, alias="stackFluxWarning")
     # Set when Siril could not line the group up and its zero-order star was
     # used instead (a spectral group with too few stars to solve): Siril's own
     # reason. `None` when Siril lined the group up, or the group was not
@@ -721,6 +729,16 @@ class SpectroscopyPipelineQualityMetrics(StarIdentificationMetrics):
     # classified as observed. The single-image run counts them; a summary
     # saved before this was recorded reads 0.
     reddening_lookup_failed_star_count: int = Field(default=0, alias="reddeningLookupFailedStarCount")
+    # Why the equipment correction may be out of date: several recent A-type
+    # stars of the setup lean the same way after the correction. A plain
+    # sentence; `None` when they do not. A summary saved before this was
+    # recorded reads `None`.
+    equipment_a_star_drift_reason: str | None = Field(default=None, alias="equipmentAStarDriftReason")
+    # One plain sentence for each new equipment correction or set of detection
+    # limits that the run built and refused, leaving the earlier one in use.
+    # Empty when none was refused, and for a summary saved before this was
+    # recorded.
+    equipment_rejection_reasons: list[str] = Field(default_factory=list, alias="equipmentRejectionReasons")
     # How each quality checkpoint went across the run's spectra, in stage
     # order: for each of the four stages, how many spectra were checked, how
     # many had a failed metric, and the median of each numeric metric (see

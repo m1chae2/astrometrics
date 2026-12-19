@@ -33,6 +33,7 @@ from dataclasses import dataclass
 
 from astrometricslib.foundation.jobs.runner import JobHandle, get_current_job
 from astrometricslib.foundation.run_abandonment import raise_if_abandoned
+from astrometricslib.foundation.work_progress import install_work_sink
 
 logger = logging.getLogger(__name__)
 
@@ -234,6 +235,29 @@ class StageTracker:
         """Report that every stage is done (progress 100)."""
         self._report(100, "Stack finished")
 
+    def report_detail(self, fraction: float | None, detail: str) -> None:
+        """Show what slow work inside the current stage is doing.
+
+        Keeps the stage's own "Stage N of M" prefix, so the job card still
+        says which stage runs, and moves the progress only forward.
+
+        Parameters
+        ----------
+        fraction : `float` or `None`
+            How far through the current window of the stage, 0 to 1, or
+            `None` to leave the progress where it is.
+        detail : `str`
+            What the work is doing, such as ``Stacking exposure group 3 of 9:
+            registering · 45%``.
+        """
+        if self.current_index < 0:
+            return
+        message = f"Stage {self.current_index + 1} of {len(self.stages)}: {detail}"
+        if fraction is None:
+            self._report(self._percent_before(self.current_index), message)
+        else:
+            self.report_within_stage(fraction, message)
+
     def report_within_stage(self, fraction: float, message: str) -> None:
         """Move the progress inside the current stage.
 
@@ -273,7 +297,10 @@ def track_stages(
     tracker = StageTracker(job if job is not None else get_current_job(), clock)
     token = _active_tracker.set(tracker)
     try:
-        yield tracker
+        # Slow work in a driver (Siril) reports what it is doing through
+        # this sink, so the job's status line keeps moving.
+        with install_work_sink(tracker.report_detail):
+            yield tracker
     finally:
         _active_tracker.reset(token)
 

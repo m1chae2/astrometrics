@@ -6,6 +6,7 @@ are the one place that writes them.
 """
 
 __all__ = [
+    "exposure_group_flux_warning_reason",
     "exposure_group_left_out_reason",
     "exposure_group_not_judged_reason",
     "exposure_group_zero_order_reason",
@@ -82,6 +83,25 @@ def exposure_group_zero_order_reason(exposure_s: float, siril_reason: str) -> st
         f"the {exposure_s:g} s exposure group was lined up by its zero-order star, "
         f"not by Siril: {siril_reason}"
     )
+
+
+def exposure_group_flux_warning_reason(exposure_s: float, flux_warning: str) -> str:
+    """Write the sentence for a kept group whose stack drifted in flux.
+
+    Parameters
+    ----------
+    exposure_s : `float`
+        The exposure length of the group.
+    flux_warning : `str`
+        The sentence the flux check wrote, which continues "the N s exposure
+        group ...".
+
+    Returns
+    -------
+    reason : `str`
+        The sentence.
+    """
+    return f"the {exposure_s:g} s exposure group {flux_warning}"
 
 
 def exposure_group_not_judged_reason(exposure_s: float, not_judged_reason: str) -> str:

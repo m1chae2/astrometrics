@@ -31,16 +31,29 @@ from astrometricslib._internal.drivers.siril.stacking import (
 
 
 def _fake_align_frames(paths: list[str], directory: str) -> tuple[list[str], dict[str, int]]:
-    """Stand in for the pipeline's alignment step: one frame aligns.
+    """Stand in for the pipeline's alignment step: two frames align.
+
+    Returns
+    -------
+    aligned_paths : `list` [`str`]
+        Two made-up aligned frames.
+    counts : `dict` [`str`, `int`]
+        Two frames registered, none failed.
+    """
+    return ["b.fits", "c.fits"], {"registered": 2, "failed": 0}
+
+
+def _fake_align_only_the_reference(paths: list[str], directory: str) -> tuple[list[str], dict[str, int]]:
+    """Stand in for an alignment step that aligns only the reference frame.
 
     Returns
     -------
     aligned_paths : `list` [`str`]
         One made-up aligned frame.
     counts : `dict` [`str`, `int`]
-        One frame registered, none failed.
+        One frame registered, three failed.
     """
-    return ["b.fits"], {"registered": 1, "failed": 0}
+    return ["b.fits"], {"registered": 1, "failed": 3}
 
 
 @pytest.fixture
@@ -97,7 +110,10 @@ def captured_calibration_script(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(imaging_stacker, "siril_process_lock", lambda **kwargs: _NullContext())
 
     def run_process_target(
-        through_stacking: bool = False, with_alignment_step: bool = True
+        through_stacking: bool = False,
+        with_alignment_step: bool = True,
+        align_frames: Callable[..., Any] = _fake_align_frames,
+        driver_sink: list | None = None,
     ) -> list[str] | list[list[str]]:
         mock_config = MagicMock()
         mock_config.get_siril_executable.return_value = "siril"
@@ -128,9 +144,13 @@ def captured_calibration_script(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
                 image_files=[{"path": "a.fits", "camera": "Cam"}],
                 is_spectral=True,
                 spectral_star_detection="phase_correlation",
-                steps=PipelineSteps(align_frames=_fake_align_frames if with_alignment_step else None),
+                steps=PipelineSteps(align_frames=align_frames if with_alignment_step else None),
             )
         )
+        if driver_sink is not None:
+            driver_sink.append(driver)
+            assert result is None
+            return sent_scripts
         if not with_alignment_step:
             assert result is None
             return sent_scripts
@@ -234,3 +254,15 @@ def test_find_calibrated_frame_paths_matches_sirils_pp_prefix_naming(tmp_path: P
         "pp_light_source_00001.fits",
         "pp_light_source_00002.fits",
     ]
+
+
+def test_one_aligned_frame_is_refused_with_the_real_reason(captured_calibration_script: Any) -> None:
+    """One aligned frame means no stack command and a clear reason."""
+    drivers: list = []
+    scripts = captured_calibration_script(
+        through_stacking=True, align_frames=_fake_align_only_the_reference, driver_sink=drivers
+    )
+    assert len(scripts) == 1, "no second Siril run, so no convert or stack command"
+    assert drivers[0].last_run_diagnostics["stack_failure_reason"] == (
+        "only 1 of 1 frames aligned; nothing to stack"
+    )

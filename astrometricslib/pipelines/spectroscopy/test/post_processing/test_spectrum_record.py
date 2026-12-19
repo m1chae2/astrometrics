@@ -190,6 +190,130 @@ def test_a_typed_spectrum_gets_its_type_range_and_class_probability_and_no_redde
     assert record.reddening_ebv_upper is None
 
 
+_TYPED_G_STAR = {
+    "spectral_type": "G",
+    "ranked_types": [
+        {"spectral_type": "G0V", "rms": 0.05},
+        {"spectral_type": "G2V", "rms": 0.06},
+        {"spectral_type": "G5V", "rms": 0.10},
+    ],
+}
+
+
+def test_a_neighbor_dominated_spectrum_stores_no_type_and_says_why() -> None:
+    """A neighbor share of half or more removes the type."""
+    record = build_classification(_TYPED_G_STAR, is_emission_source=False, neighbor_share=0.5)
+
+    assert record.spectral_type is None
+    assert record.spectral_type_range is None
+    assert record.class_probability is None
+    assert record.reason is not None
+    assert "neighbor-dominated" in record.reason
+
+
+def test_a_small_neighbor_share_keeps_the_type() -> None:
+    """A share below one half does not remove the type."""
+    record = build_classification(_TYPED_G_STAR, is_emission_source=False, neighbor_share=0.49)
+
+    assert record.spectral_type == "G"
+
+
+def test_a_blend_stores_no_type_and_says_why() -> None:
+    """Another zero order within 3 px (plain distance) removes the type."""
+    record = build_classification(
+        _TYPED_G_STAR, is_emission_source=False, nearest_zero_order_separation_px=2.9
+    )
+
+    assert record.spectral_type is None
+    assert record.reason is not None
+    assert "blend" in record.reason
+
+
+def test_a_neighbor_exactly_3_px_away_or_none_keeps_the_type() -> None:
+    """A separation of 3 px or more, or no neighbor, keeps the type."""
+    at_limit = build_classification(
+        _TYPED_G_STAR, is_emission_source=False, nearest_zero_order_separation_px=3.0
+    )
+    alone = build_classification(
+        _TYPED_G_STAR, is_emission_source=False, nearest_zero_order_separation_px=None
+    )
+
+    assert at_limit.spectral_type == "G"
+    assert alone.spectral_type == "G"
+
+
+def _ladder_candidates(types: list[str], rms_values: list[float]) -> list[dict[str, object]]:
+    """Build ranked candidates.
+
+    Returns
+    -------
+    candidates : `list` [`dict`]
+        One entry per label, in the order given.
+    """
+    return [{"spectral_type": label, "rms": rms} for label, rms in zip(types, rms_values, strict=True)]
+
+
+def test_a_wide_range_with_a_failed_class_gap_stores_no_type_and_says_why() -> None:
+    """A wide range with a failed class gap gives no type."""
+    classification = {
+        "spectral_type": "O",
+        "rms_gap_to_next_class": 0.005,
+        "ranked_types": _ladder_candidates(
+            ["O5V", "B0V", "B1V", "B3V", "B8V", "A0V"], [0.100, 0.101, 0.102, 0.103, 0.104, 0.105]
+        ),
+    }
+
+    record = build_classification(classification, is_emission_source=False)
+
+    assert record.spectral_type is None
+    assert record.spectral_type_range is None
+    assert record.class_probability is None
+    assert record.reason is not None and record.reason.startswith("no type: the 68% range runs from O5")
+
+
+def test_a_wide_failed_gap_range_with_the_best_match_inside_keeps_its_type() -> None:
+    """A best match in the middle of a wide range keeps its type."""
+    classification = {
+        "spectral_type": "A",
+        "rms_gap_to_next_class": 0.005,
+        "ranked_types": _ladder_candidates(
+            ["B9V", "B8V", "A0V", "B3V", "A2V", "A3V"], [0.100, 0.101, 0.102, 0.103, 0.104, 0.105]
+        ),
+    }
+
+    record = build_classification(classification, is_emission_source=False)
+
+    assert record.spectral_type == "A"
+    assert record.spectral_type_range is not None
+
+
+def test_a_narrow_range_with_a_failed_class_gap_keeps_its_type() -> None:
+    """A narrow range keeps its type even when the class gap fails."""
+    classification = {
+        "spectral_type": "G",
+        "rms_gap_to_next_class": 0.005,
+        "ranked_types": _ladder_candidates(["G0V", "G2V", "G5V"], [0.05, 0.06, 0.10]),
+    }
+
+    record = build_classification(classification, is_emission_source=False)
+
+    assert record.spectral_type == "G"
+    assert record.spectral_type_range == ("G0", "G2")
+
+
+def test_a_wide_range_with_a_clear_class_gap_keeps_its_type() -> None:
+    """A wide range alone does not drop the type."""
+    classification = {
+        "spectral_type": "O",
+        "rms_gap_to_next_class": 0.2,
+        "ranked_types": _ladder_candidates(
+            ["O5V", "B0V", "B1V", "B3V", "B8V", "A0V"], [0.100, 0.101, 0.102, 0.103, 0.104, 0.105]
+        ),
+    }
+
+    assert build_classification(classification, is_emission_source=False).spectral_type == "O"
+
+
 def test_an_untyped_spectrum_has_no_type_range_or_class_probability() -> None:
     """An ``Unknown`` result gives neither value, even with candidates."""
     record = build_classification(
@@ -391,3 +515,13 @@ def test_a_spectrum_with_no_type_or_no_response_gets_no_curves() -> None:
 
     assert build_reference_spectra(unknown, wavelength, flux, _RESOLUTION_ANGSTROM, "F8V") == []
     assert build_reference_spectra(classification, wavelength, None, _RESOLUTION_ANGSTROM, "F8V") == []
+
+
+def test_the_nearest_zero_order_separation_skips_the_star_itself() -> None:
+    """The distance is the straight line to the nearest other placed star."""
+    from astrometricslib.pipelines.spectroscopy.pipeline import nearest_zero_order_separation_px
+
+    placed = [(1, (0.0, 0.0)), (2, (3.0, 4.0)), (3, (100.0, 0.0))]
+
+    assert nearest_zero_order_separation_px((0.0, 0.0), 1, placed) == pytest.approx(5.0)
+    assert nearest_zero_order_separation_px((0.0, 0.0), 1, placed[:1]) is None

@@ -72,17 +72,17 @@ class _NullContext:
         return False
 
 
-def _align_one_frame(paths: list[str], directory: str) -> tuple[list[str], dict[str, int]]:
-    """Stand in for the pipeline's alignment step: one frame aligns.
+def _align_two_frames(paths: list[str], directory: str) -> tuple[list[str], dict[str, int]]:
+    """Stand in for the pipeline's alignment step: two frames align.
 
     Returns
     -------
     aligned_paths : `list` [`str`]
-        One made-up aligned frame.
+        Two made-up aligned frames.
     counts : `dict` [`str`, `int`]
         One frame registered, none failed.
     """
-    return ["b.fits"], {"registered": 1, "failed": 0}
+    return ["b.fits", "c.fits"], {"registered": 1, "failed": 0}
 
 
 # Each case: counts of staged files (biases, darks, flats, lights), sensor
@@ -318,7 +318,7 @@ def _run_case(name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dic
         output_file="golden_stack.fits",
         steps=PipelineSteps(
             assess_flats=lambda paths, camera: None,
-            align_frames=_align_one_frame if case.get("phase_correlation") else None,
+            align_frames=_align_two_frames if case.get("phase_correlation") else None,
         ),
         **case["options"],
     )

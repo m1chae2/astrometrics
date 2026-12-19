@@ -88,6 +88,10 @@ fi
 BACKEND_MODULE="simulator.launch"
 # The launcher marker records that the pid file holds a launcher, not a bare backend.
 LAUNCHER_MARKER="$PID_DIR/backend.launcher"
+# Present while `stop` is shutting a backend down. A launch that starts during
+# that window would otherwise see the old process still alive, decide the
+# backend is already running, and start nothing (run_astrometrics.sh waits on it).
+STOPPING_MARKER="$PID_DIR/backend.stopping"
 # Half-second polls to wait for a stop and for the first answer (so 120 polls = 60 s). The
 # launcher builds a world before the backend starts and removes it after, so it needs more
 # time than the backend alone.
@@ -271,6 +275,8 @@ backend_port_owner_pids() {
 }
 
 stop_backend() {
+  touch "$STOPPING_MARKER"
+  trap 'rm -f "$STOPPING_MARKER"' EXIT
   if [ -f "$PID_FILE" ]; then
     pid=$(cat "$PID_FILE")
     if kill -0 "$pid" >/dev/null 2>&1; then
@@ -311,6 +317,7 @@ stop_backend() {
   if command -v fuser >/dev/null 2>&1; then
     fuser -k "${ASTROMETRICS_PORT:-5000}"/tcp 2>/dev/null || true
   fi
+  rm -f "$STOPPING_MARKER"
   echo "Stopped."
 
   # With the backend stopped the databases are quiet, so this is a good time

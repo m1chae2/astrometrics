@@ -10,7 +10,10 @@ allowed, a wayfinding database is scanned, and repointing fixes the copy.
 
 import importlib.util
 import json
+import shutil
 import sqlite3
+import subprocess  # ruff: ignore[suspicious-subprocess-import]
+import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -24,6 +27,7 @@ spec = importlib.util.spec_from_file_location("copy_path_guard", SCRIPT_PATH)
 guard = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(guard)
 
+AWK = shutil.which("awk") or "awk"
 REAL_STACKS = "/real/stacks"
 REAL_FRAMES = "/real/frames"
 
@@ -183,3 +187,26 @@ def test_quoted_section_name_is_read(tmp_path: Path) -> None:
     config.write_text(f'["Wayfinding Library"]\npath = "{tmp_path / "wayfinding"}"\n')
     value = guard.read_config_value_in_section(config, "Wayfinding Library", "path")
     assert value == str(tmp_path / "wayfinding")
+
+
+@pytest.mark.parametrize(
+    "config_text",
+    [
+        '["Processing.Siril"]\nset_aside_bad_frames_enabled = "true"\nx = "1"\n["Other"]\ny = "2"\n',
+        '["Processing.Siril"]\nx = "1"\n["Other"]\ny = "2"\n',
+        '["Other"]\ny = "2"\n["Processing.Siril"]\nx = "1"\n',
+        '["Other"]\ny = "2"\n',
+    ],
+)
+def test_set_aside_off_filter_forces_the_key_off(tmp_path: Path, config_text: str) -> None:
+    """Check the ``realrun.sh`` filter turns set-aside off in any config."""
+    source = tmp_path / "copy.toml"
+    source.write_text(config_text)
+    awk_path = SCRIPT_PATH.parent / "set_aside_off.awk"
+    result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] (fixed arguments)
+        [AWK, "-f", str(awk_path), str(source)], capture_output=True, text=True, check=True
+    )
+    parsed = tomllib.loads(result.stdout)
+    assert parsed["Processing.Siril"]["set_aside_bad_frames_enabled"] == "false"
+    assert "x" in parsed["Processing.Siril"] or "x" not in config_text
+    assert parsed.get("Other", {}).get("y", "2") == "2"

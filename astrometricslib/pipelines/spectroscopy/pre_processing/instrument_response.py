@@ -198,6 +198,15 @@ class InstrumentResponse:
         includes the air's dimming at this airmass, so a target observed
         at another airmass needs the correction in `atmospheric_extinction`.
         `None` when the file that stored the response does not record it.
+    version : `int` or `None`
+        The library version of a response built from many typed stars
+        (`equipment_correction`), or `None` for the stored JSON response.
+    log_table_wavelength_angstrom : `tuple` [`float`, ...] or `None`
+        For a library version: the wavelengths of its table, in Angstroms.
+        The table, not the polynomial, then gives the response.
+    log_table_values : `tuple` [`float`, ...] or `None`
+        For a library version: the natural log of the response at each of
+        those wavelengths.
     """
 
     camera_name: str
@@ -207,6 +216,9 @@ class InstrumentResponse:
     reference_type: str
     source: str
     reference_airmass: float | None = None
+    version: int | None = None
+    log_table_wavelength_angstrom: tuple[float, ...] | None = None
+    log_table_values: tuple[float, ...] | None = None
 
     def value_at(self, wavelength_angstrom: np.ndarray) -> np.ndarray:
         """Give the response at some wavelengths.
@@ -226,6 +238,8 @@ class InstrumentResponse:
         clipped = np.clip(
             wavelength_angstrom, self.minimum_wavelength_angstrom, self.maximum_wavelength_angstrom
         )
+        if self.log_table_values is not None and self.log_table_wavelength_angstrom is not None:
+            return np.exp(np.interp(clipped, self.log_table_wavelength_angstrom, self.log_table_values))
         scaled = (clipped - _WAVELENGTH_CENTER_ANGSTROM) / _WAVELENGTH_SCALE_ANGSTROM
         return np.exp(np.polyval(self.coefficients, scaled))
 
@@ -285,6 +299,51 @@ def load_instrument_response(camera_name: str) -> InstrumentResponse | None:
         if normalize_camera_name(stored["camera_name"]) == wanted:
             return read_instrument_response_file(path)
     return None
+
+
+def response_from_library_shape(
+    camera_name: str,
+    wavelength_angstrom: np.ndarray,
+    log_shape: np.ndarray,
+    version: int,
+    star_count: int,
+    reference_airmass: float,
+) -> InstrumentResponse:
+    """Make a response from a shape the library built from many typed stars.
+
+    Parameters
+    ----------
+    camera_name : `str`
+        The camera the shape is for.
+    wavelength_angstrom : `numpy.ndarray`
+        The grid of the shape, in Angstroms.
+    log_shape : `numpy.ndarray`
+        The natural log of the shape on that grid.
+    version : `int`
+        The library version.
+    star_count : `int`
+        How many stars built it.
+    reference_airmass : `float`
+        The airmass the shape is stated at.
+
+    Returns
+    -------
+    response : `InstrumentResponse`
+        A response valid over the grid, which `apply_instrument_response`
+        and the error propagation use as they use the JSON response.
+    """
+    return InstrumentResponse(
+        camera_name=camera_name,
+        coefficients=(),
+        minimum_wavelength_angstrom=float(wavelength_angstrom[0]),
+        maximum_wavelength_angstrom=float(wavelength_angstrom[-1]),
+        reference_type="typed catalog stars",
+        source=f"median of {star_count} typed stars, library version {version}",
+        reference_airmass=reference_airmass,
+        version=version,
+        log_table_wavelength_angstrom=tuple(float(value) for value in wavelength_angstrom),
+        log_table_values=tuple(float(value) for value in log_shape),
+    )
 
 
 def apply_instrument_response(

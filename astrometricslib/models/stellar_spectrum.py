@@ -331,11 +331,13 @@ class SpectrumExtraction(BaseModel):
         Samples marked as not to be used (``MASK`` is 1 and the brightness is
         NaN) because the data there is bad, one entry for each reason, with
         ``"reason"`` and ``"sample_count"``. ``"another_star_dot"`` also has
-        ``"dot_radius_px"`` and ``"dots"`` (the position of each dot and how
-        many samples it touched); ``"neighbor_contamination_window"`` has
-        ``"windows_angstrom"``. `None` when no sample was marked. In those
-        samples every brightness and error column of the spectrum's file is
-        blank (NaN).
+        ``"dot_radius_px"`` (how far the largest dot reaches, measured on the
+        image) and ``"dots"`` (the position and reach of each dot and how
+        many samples it touched); ``"error_jump"`` (error bar far above its
+        neighbors') has ``"error_jump_factor"`` and ``"wavelengths_angstrom"``;
+        ``"neighbor_contamination_window"`` has ``"windows_angstrom"``. `None`
+        when no sample was marked. In those samples every brightness and error
+        column of the spectrum's file is blank (NaN).
     """
 
     model_config = ConfigDict(frozen=True)

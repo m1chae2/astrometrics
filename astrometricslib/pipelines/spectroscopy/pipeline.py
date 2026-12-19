@@ -117,6 +117,11 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.equipment_correction 
     measure_tilt_and_ripple,
     plan_stack_corrections,
 )
+from astrometricslib.pipelines.spectroscopy.pre_processing.error_jump_samples import (
+    ERROR_JUMP_FACTOR,
+    find_error_jumps,
+    window_length_samples,
+)
 from astrometricslib.pipelines.spectroscopy.pre_processing.held_parameter_values import hold_parameter_values
 from astrometricslib.pipelines.spectroscopy.pre_processing.instrument_response import (
     apply_instrument_response,
@@ -2977,6 +2982,9 @@ class SpectroscopyPipeline:
         # A sample under another star's dot is left out of every later step.
         # This comes after the wing step, which reads the readings as they are.
         self._mask_samples_under_other_dots(extracted, placed_positions, dispersion_vector, image.data)
+        # A sample whose error bar leaps over its neighbors' is spoiled in a
+        # way the dot check did not see (the sky strip held something else).
+        self._mask_error_jumps(extracted)
 
         # A spectrum below the feature-analysis limit is dropped here, after
         # the neighbor-wing step (which needs every trace) and before the
@@ -3671,7 +3679,7 @@ class SpectroscopyPipeline:
                 if identity not in dot_fluxes:
                     dot_fluxes[identity] = zero_order_flux(image_data, position_y, position_x)
                 others.append((position_x, position_y, dot_fluxes[identity]))
-            found = find_samples_under_other_dots(trace, vector, others, share_limit)
+            found = find_samples_under_other_dots(trace, vector, others, share_limit, image_data)
             if found.dots_below_limit:
                 result.setdefault("masked_samples", []).append({
                     "reason": "another_star_dot_below_limit",
@@ -3682,19 +3690,70 @@ class SpectroscopyPipeline:
                 })
             if not found.is_bad.any():
                 continue
-            intensities = np.asarray(result["intensities"], dtype=float)
-            result["intensities"] = np.where(found.is_bad, np.nan, intensities).tolist()
-            errors = result.get("intensity_errors")
-            if errors is not None and len(errors) == found.is_bad.size:
-                result["intensity_errors"] = np.where(
-                    found.is_bad, np.nan, np.asarray(errors, dtype=float)
-                ).tolist()
+            SpectroscopyPipeline._blank_samples(result, found.is_bad)
             result.setdefault("masked_samples", []).append({
                 "reason": "another_star_dot",
                 "sample_count": int(found.is_bad.sum()),
                 "share_limit": found.share_limit,
                 "dot_radius_px": found.dot_radius_px,
                 "dots": found.dots,
+            })
+
+    @staticmethod
+    def _blank_samples(result: dict[str, Any], is_bad: np.ndarray) -> None:
+        """Make the flagged samples of one result not-a-number.
+
+        Parameters
+        ----------
+        result : `dict`
+            One star's extraction result. Its ``"intensities"`` and
+            ``"intensity_errors"`` become NaN at the flagged samples.
+        is_bad : `numpy.ndarray`
+            Boolean, one value for each sample.
+        """
+        intensities = np.asarray(result["intensities"], dtype=float)
+        result["intensities"] = np.where(is_bad, np.nan, intensities).tolist()
+        errors = result.get("intensity_errors")
+        if errors is not None and len(errors) == is_bad.size:
+            result["intensity_errors"] = np.where(is_bad, np.nan, np.asarray(errors, dtype=float)).tolist()
+
+    @staticmethod
+    def _mask_error_jumps(extracted: list[tuple[Any, bool, dict[str, Any]]]) -> None:
+        """Make the samples whose error bar leaps over their neighbors' blank.
+
+        A sample whose error is more than `ERROR_JUMP_FACTOR` times the
+        median error of the samples around it (see
+        `pre_processing.error_jump_samples`) becomes NaN in ``"intensities"``
+        and ``"intensity_errors"``, like a sample under another star's dot, so
+        every later step skips it. The result's ``"masked_samples"`` gets an
+        ``"error_jump"`` entry with the count and the wavelengths. A star with
+        no jump is not changed.
+
+        Parameters
+        ----------
+        extracted : `list` [`tuple`]
+            Each read star, whether it is a placement, and its result.
+        """
+        for _star, _is_stellar_obj, result in extracted:
+            errors = result.get("intensity_errors")
+            wavelengths = np.asarray(result.get("wavelengths") or [], dtype=float) * 10.0
+            if errors is None or wavelengths.size < 2 or len(errors) != wavelengths.size:
+                continue
+            resolution_element, _ = resolve_resolution_element_angstrom(
+                wavelengths, result.get("trail_width_px")
+            )
+            window = window_length_samples(float(np.median(np.abs(np.diff(wavelengths)))), resolution_element)
+            is_jump = find_error_jumps(
+                np.asarray(result["intensities"], dtype=float), np.asarray(errors, dtype=float), window
+            )
+            if not is_jump.any():
+                continue
+            SpectroscopyPipeline._blank_samples(result, is_jump)
+            result.setdefault("masked_samples", []).append({
+                "reason": "error_jump",
+                "sample_count": int(is_jump.sum()),
+                "error_jump_factor": float(resolve(ERROR_JUMP_FACTOR).value),
+                "wavelengths_angstrom": [float(value) for value in wavelengths[is_jump]],
             })
 
     def _gaia_xp_comparison(

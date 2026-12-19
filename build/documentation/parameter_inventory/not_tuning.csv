@@ -914,3 +914,5 @@ astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_M
 astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_METRIC_HIGH_ANGSTROM,Range the A-star check measures over; 200 A short of the response's red end
 astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_METRIC_LOW_ANGSTROM,Range the A-star check measures over; the response range
 astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_BOOTSTRAP_SEED,Fixed seed of the resampling so a verdict is repeatable; plumbing not tuning
+astrometricslib/pipelines/spectroscopy/pre_processing/error_jump_samples.py,_MINIMUM_WINDOW_SAMPLES,Method choice: fewest samples that give a steady median of the neighbors' errors
+astrometricslib/pipelines/spectroscopy/pre_processing/other_dot_samples.py,_PROFILE_STRIP_HALF_WIDTH_PX,Method choice: pixels each side of the line through the dot that its profile is averaged over

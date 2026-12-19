@@ -35,8 +35,10 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.equipment_correction 
     ShapeFit,
     StackSpectrum,
     TypedSpectrum,
+    _agreeing,
     _grid,
     _reference_on,
+    _tilt_decision,
     _weighted_band_profile,
     a_star_drift,
     a_star_drift_with_reason,
@@ -368,6 +370,92 @@ def test_three_typed_stars_leave_each_with_two_others_and_no_tilt() -> None:
     stars = _stack(("A0V", "A2V", "F5V"), lambda w: _tilt(w, 0.1))
     corrections, _ = plan_stack_corrections(stars, None)
     assert corrections == {}
+
+
+def _stack_with_tilts(tilts: tuple[float, ...]) -> list[StackSpectrum]:
+    """Make a stack of typed stars, each with its own tilt per 1000 A.
+
+    Returns
+    -------
+    stars : `list` [`StackSpectrum`]
+        One star for each tilt, of types A0V, A2V, A5V and so on.
+    """
+    types = ("A0V", "A2V", "A5V", "F0V", "F5V", "G2V")
+    stars = []
+    for index, tilt in enumerate(tilts):
+        star = _stack((types[index],), lambda w, tilt=tilt: _tilt(w, tilt))[0]
+        stars.append(StackSpectrum(**{**star.__dict__, "index": index, "name": f"Star {index}"}))
+    return stars
+
+
+def _rows_with_tilts(tilts: tuple[float, ...]) -> np.ndarray:
+    """Give the calibrators' log ratios for stars of the given tilts.
+
+    Returns
+    -------
+    rows : `numpy.ndarray`
+        One row per tilt: a line through zero at 6000 A, on the grid.
+    """
+    grid = _grid()
+    return np.array([_tilt(grid, tilt) for tilt in tilts])
+
+
+def test_the_tilt_screen_rejects_one_wild_star_among_three() -> None:
+    """With three calibrators the star far from the other two is left out."""
+    masked = np.zeros(_grid().size, dtype=bool)
+    keep = _agreeing(_rows_with_tilts((-0.015, 0.032, 1.151)), masked, 3)
+    assert keep.tolist() == [True, True, False]
+
+
+def test_the_tilt_screen_keeps_three_agreeing_stars() -> None:
+    """Three calibrators with ordinary scatter all stay."""
+    masked = np.zeros(_grid().size, dtype=bool)
+    keep = _agreeing(_rows_with_tilts((0.08, 0.10, 0.13)), masked, 3)
+    assert keep.tolist() == [True, True, True]
+
+
+def test_a_tilt_within_its_noise_is_not_applied_and_says_why() -> None:
+    """Calibrators that scatter around zero give no tilt."""
+    masked = np.zeros(_grid().size, dtype=bool)
+    curve, keep, reason = _tilt_decision(_rows_with_tilts((-0.04, 0.03, 0.05)), masked, 3)
+    assert curve is None
+    assert keep.all()
+    assert reason is not None
+    assert "within its noise allowance" in reason
+
+
+def test_a_clearly_nonzero_tilt_is_applied() -> None:
+    """Calibrators that agree on a tilt well above their scatter give it."""
+    masked = np.zeros(_grid().size, dtype=bool)
+    curve, _keep, reason = _tilt_decision(_rows_with_tilts((0.11, 0.12, 0.13)), masked, 3)
+    assert reason is None
+    assert curve is not None
+    assert curve[-1] > curve[0]
+
+
+def test_fewer_than_three_agreeing_calibrators_give_no_tilt() -> None:
+    """With two stars left after the screen no tilt is applied."""
+    masked = np.zeros(_grid().size, dtype=bool)
+    curve, keep, reason = _tilt_decision(_rows_with_tilts((0.1, 0.11, 1.5)), masked, 3)
+    assert curve is None
+    assert keep.tolist() == [True, True, False]
+    assert reason == "2 calibrator(s) agree, 3 needed"
+
+
+def test_a_stack_names_the_wild_calibrator_and_applies_the_tilt_of_the_rest() -> None:
+    """The plan leaves a disagreeing star out, says so, and tilts the rest."""
+    stars = _stack_with_tilts((0.10, 0.12, 0.14, 0.11, 1.2))
+    corrections, notes = plan_stack_corrections(stars, None)
+    assert any("Star 4" in note and "disagree" in note for note in notes)
+    assert corrections[0].is_tilt_applied
+
+
+def test_a_stack_with_a_tilt_inside_its_noise_records_no_tilt() -> None:
+    """The per-star flag is false and the log says the tilt is within noise."""
+    stars = _stack_with_tilts((-0.02, 0.03, 0.0, -0.03, 0.02))
+    corrections, notes = plan_stack_corrections(stars, None)
+    assert not any(correction.is_tilt_applied for correction in corrections.values())
+    assert any("stack tilt not applied" in note for note in notes)
 
 
 def test_untyped_stars_get_the_stacks_tilt() -> None:

@@ -588,6 +588,11 @@ SKY_CLIP_MAX_PASSES = TunedParameter(
 # contaminated (a neighbour's trail or glow in it) and uses only the
 # lower-valued band. A false alarm costs little: the answer then falls back
 # to that band alone, which reads about half a band-median noise low.
+# Measured 2026-12-19 on 370 clean rows of the Alcor spectral stack (the star's
+# own trail, before the dot): with the camera-noise floor (see
+# `_sky_from_band_statistics`) the difference of the two band medians in noise
+# units had a standard deviation of 1.19 and 1.4 percent of rows passed 3;
+# with the pooled floor of 0.75 it had 1.76 and 8.4 percent. One field.
 SKY_CONTAMINATION_SIGMA = TunedParameter(
     name="spectroscopy.sky_contamination_sigma",
     default=3.0,
@@ -599,11 +604,15 @@ SKY_CONTAMINATION_SIGMA = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-03",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Alcor",),
 )
 
 # The noise used to judge whether the two band medians differ is the lower
-# of the two bands' pixel scatter, but never below this fraction of the
-# scatter of both bands pooled. With only 10 pixels per band, the lower of
+# of the two bands' pixel scatter, but never below the camera model's noise at
+# the sky level (`PixelNoiseModel`). Only when there is no camera model, the
+# floor is this fraction of the scatter of both bands pooled. With only 10
+# pixels per band, the lower of
 # two scatter estimates is often well below the true scatter, and with the
 # lower one alone about 11 percent of steps on plain sky noise were flagged
 # as contaminated; with this floor about 4 percent are, while a band half
@@ -1195,11 +1204,21 @@ def _sky_from_band_statistics(
     lower_median, lower_noise, lower_count = lower
     upper_median, upper_noise, upper_count = upper
     # The lower of two noisy scatter estimates reads low on average, which
-    # would flag clean sky as contaminated. Pooling both bands reads high when
-    # one band holds a neighbour. So the reference noise is the lower band
-    # scatter, but not below `SKY_POOLED_NOISE_FLOOR` of the pooled scatter.
-    pooled_noise = math.sqrt(0.5 * (lower_noise**2 + upper_noise**2))
-    reference_noise = max(min(lower_noise, upper_noise), held_value(SKY_POOLED_NOISE_FLOOR) * pooled_noise)
+    # would flag clean sky as contaminated, so it needs a floor. Pooling both
+    # bands for the floor reads high when one band holds a neighbour: a
+    # bright dot in one band raised its scatter about 15 times and hid the
+    # contamination (the Alcor field, 2026-12-19). So when the camera noise is
+    # known, the floor is what the camera model predicts for the sky level
+    # (photon and read noise, `PixelNoiseModel`), which no neighbour can
+    # raise. Without a model, the floor is `SKY_POOLED_NOISE_FLOOR` of the
+    # pooled scatter.
+    if noise_model is not None:
+        sky_level = max(min(lower_median, upper_median), 0.0)
+        noise_floor = math.sqrt(noise_model.poisson_coefficient * sky_level + noise_model.read_variance)
+    else:
+        pooled_noise = math.sqrt(0.5 * (lower_noise**2 + upper_noise**2))
+        noise_floor = held_value(SKY_POOLED_NOISE_FLOOR) * pooled_noise
+    reference_noise = max(min(lower_noise, upper_noise), noise_floor)
     difference_noise = (
         MEDIAN_STANDARD_ERROR_FACTOR * reference_noise * math.sqrt(1.0 / lower_count + 1.0 / upper_count)
     )

@@ -280,7 +280,9 @@ A_STAR_RECENT_COUNT = TunedParameter(
 # by much more than the stars' usual spread is not trusted: a wrong catalog
 # match, a blend or a crowded cluster field (Mirfak's field holds a cluster
 # member with a tilt ten times the rest). The screen drops it before any
-# median, from five stars up; with fewer, the spread is not known.
+# median, from five stars up when the shape is built; with fewer, the spread
+# is not known. A stack's tilt is screened from three calibrators up, because
+# the median of three is already robust to one wild star.
 OUTLIER_SIGMA = TunedParameter(
     name="spectroscopy.equipment_outlier_sigma",
     default=3.0,
@@ -292,6 +294,23 @@ OUTLIER_SIGMA = TunedParameter(
     register_entry="SPE-D55",
     status=EvidenceStatus.PARTLY_MEASURED,
     measured_on=("Mirfak stack", "2026-12-18"),
+)
+# A stack's tilt is the median line slope of its calibrators. It is applied
+# only when it stands clear of the spread of those slopes: the standard error
+# of the median is estimated from the agreeing calibrators, and a tilt within
+# this many standard errors of zero is left alone, since correcting by noise
+# adds noise. Two is the usual rough 95% limit, the same choice as
+# `REBUILD_NOISE_ALLOWANCE_FACTOR`; it was chosen by judgment, not tuned.
+STACK_TILT_NOISE_FACTOR = TunedParameter(
+    name="spectroscopy.equipment_stack_tilt_noise_factor",
+    default=2.0,
+    unit="standard errors",
+    description="How many standard errors from zero a stack's tilt must be before it is applied.",
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.STATISTICS,
+    register_entry="SPE-D55",
+    status=EvidenceStatus.DESIGN_ESTIMATE,
 )
 MINIMUM_STARS_FOR_SCREEN = TunedParameter(
     name="spectroscopy.equipment_minimum_stars_for_screen",
@@ -963,13 +982,13 @@ def _log_ratio_on_grid(
     return ratio - _nanmedian(ratio)
 
 
-def _agreeing(rows: np.ndarray, masked: np.ndarray) -> np.ndarray:
+def _agreeing(rows: np.ndarray, masked: np.ndarray, minimum_rows: int | None = None) -> np.ndarray:
     """Pick the rows whose shape agrees with the others'.
 
     Each row's mismatch is the RMS of its difference from the median row over
     the points outside `masked`. A row whose mismatch is above the median
     mismatch by more than `OUTLIER_SIGMA` robust sigmas is left out. Fewer
-    than `_MINIMUM_STARS_FOR_SCREEN` rows are all kept.
+    than `minimum_rows` rows are all kept.
 
     Parameters
     ----------
@@ -977,6 +996,8 @@ def _agreeing(rows: np.ndarray, masked: np.ndarray) -> np.ndarray:
         One log ratio per row, on the grid.
     masked : `numpy.ndarray`
         Grid points the comparison skips.
+    minimum_rows : `int`, optional
+        The fewest rows to screen. Defaults to `MINIMUM_STARS_FOR_SCREEN`.
 
     Returns
     -------
@@ -984,7 +1005,7 @@ def _agreeing(rows: np.ndarray, masked: np.ndarray) -> np.ndarray:
         `True` for each row to keep.
     """
     keep = np.ones(len(rows), dtype=bool)
-    if len(rows) < int(resolve(MINIMUM_STARS_FOR_SCREEN).value):
+    if len(rows) < (int(resolve(MINIMUM_STARS_FOR_SCREEN).value) if minimum_rows is None else minimum_rows):
         return keep
     median = _nanmedian(rows, axis=0)
     points = np.isfinite(median) & ~masked
@@ -1438,6 +1459,57 @@ def _spectrum_ratio(star: StackSpectrum, profile: ResolutionProfile | None) -> n
     )
 
 
+def _tilt_decision(
+    rows: np.ndarray, masked: np.ndarray, minimum: int
+) -> tuple[np.ndarray | None, np.ndarray, str | None]:
+    """Decide whether a set of calibrators gives a tilt worth applying.
+
+    The calibrators are screened against each other only (`_agreeing`, from
+    `minimum` rows). The tilt is the median of their line slopes. Its noise is
+    the standard error of that median, taken from the spread of the agreeing
+    slopes. The tilt is applied only when it is more than
+    `STACK_TILT_NOISE_FACTOR` standard errors from zero.
+
+    Parameters
+    ----------
+    rows : `numpy.ndarray`
+        The calibrators' log ratios, one row each, on the grid.
+    masked : `numpy.ndarray`
+        Grid points left out of the fits.
+    minimum : `int`
+        The fewest calibrators that must agree.
+
+    Returns
+    -------
+    curve, keep, reason : `tuple`
+        The tilt line (`None` when it is not applied), `True` for each row
+        that agrees, and a plain sentence saying why no tilt is applied
+        (`None` when it is).
+    """
+    keep = _agreeing(rows, masked, minimum)
+    agreeing = rows[keep]
+    if len(agreeing) < minimum:
+        return None, keep, f"{len(agreeing)} calibrator(s) agree, {minimum} needed"
+    grid = _grid()
+    slopes = []
+    for row in agreeing:
+        points = np.isfinite(row) & ~masked
+        slopes.append(np.polynomial.polynomial.polyfit((grid[points] - 6000.0) / 1000.0, row[points], 1)[1])
+    tilt = float(np.median(slopes))
+    # The standard error of a median is about 1.25 times that of the mean.
+    allowance = (
+        float(resolve(STACK_TILT_NOISE_FACTOR).value) * 1.2533 * np.std(slopes, ddof=1) / np.sqrt(len(slopes))
+    )
+    if abs(tilt) <= allowance:
+        return (
+            None,
+            keep,
+            f"tilt {100 * tilt:+.1f}% per 1000 Angstroms is within its noise "
+            f"allowance {100 * allowance:.1f}%",
+        )
+    return _tilt_curve(agreeing, masked), keep, None
+
+
 def _tilt_curve(others: np.ndarray, masked: np.ndarray) -> np.ndarray:
     """Fit a straight line to the median of other stars' log ratios.
 
@@ -1689,8 +1761,9 @@ def plan_stack_corrections(
 
     Each star's correction uses only the other stars, so a star never
     calibrates its own spectrum. A star whose others number fewer than
-    `MINIMUM_STACK_STARS` typed stars gets no tilt, and fewer than that many
-    other A and B stars quiet enough at the oxygen A band
+    `MINIMUM_STACK_STARS` typed stars gets no tilt, nor does one whose
+    agreeing calibrators give a tilt within its noise (`_tilt_decision`).
+    Fewer than that many other A and B stars quiet enough at the oxygen A band
     (`MAXIMUM_BAND_NOISE`) gets no air-band correction.
 
     Parameters
@@ -1727,6 +1800,7 @@ def plan_stack_corrections(
         if row is not None:
             letter = (_parse_type(star.catalog_type) or ("", ""))[0]
             calibrators.append((star.index, row, letter in "OBA"))
+    stars_by_index = {star.index: star for star in stars}
     notes: list[str] = []
     typed_total = len(calibrators)
     hot_total = sum(
@@ -1736,6 +1810,19 @@ def plan_stack_corrections(
     )
     if typed_total < minimum:
         notes.append(f"stack tilt skipped: {typed_total} typed star(s), {minimum} needed")
+    else:
+        _, everyone, reason = _tilt_decision(np.array([row for _, row, _ in calibrators]), masked, minimum)
+        left_out = [
+            stars_by_index[index].name or str(index)
+            for (index, _, _), kept in zip(calibrators, everyone, strict=True)
+            if not kept
+        ]
+        if left_out:
+            notes.append(
+                f"stack tilt: calibrator(s) {', '.join(left_out)} disagree with the rest and were left out"
+            )
+        if reason is not None:
+            notes.append(f"stack tilt not applied: {reason}")
     if hot_total < minimum:
         notes.append(
             f"stack air-band correction skipped: {hot_total} A or B star(s) quiet enough at the A band, "
@@ -1744,13 +1831,14 @@ def plan_stack_corrections(
     corrections: dict[int, StackCorrection] = {}
     for star in stars:
         others = [item for item in calibrators if item[0] != star.index]
-        if others:
-            keep = _agreeing(np.array([row for _, row, _ in others]), masked)
-            others = [item for item, kept in zip(others, keep, strict=True) if kept]
         divisor = np.zeros(grid.size)
-        has_tilt = len(others) >= minimum
-        if has_tilt:
-            divisor += _tilt_curve(np.array([row for _, row, _ in others]), masked)
+        has_tilt = False
+        if others:
+            tilt, keep, _reason = _tilt_decision(np.array([row for _, row, _ in others]), masked, minimum)
+            others = [item for item, kept in zip(others, keep, strict=True) if kept]
+            if tilt is not None:
+                divisor += tilt
+                has_tilt = True
         hot_others = [
             index
             for index, _, hot in others

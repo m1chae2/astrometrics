@@ -22,6 +22,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.neighbor_wing_correct
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.other_dot_samples import (
     find_samples_under_other_dots,
+    measure_dot_profile,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import (
     NEIGHBOR_CONTAMINATION_MINIMUM_FLUX_RATIO,
@@ -278,3 +279,107 @@ def test_the_dot_finder_uses_the_trace_geometry() -> None:
     assert not found.is_bad[0]
     assert found.dots[0]["sample_count"] == found.is_bad.sum()
     assert found.dots[0]["largest_share"] >= found.share_limit
+
+
+# ------------------------------------------------ the dot's measured size
+
+
+def _noisy_frame_with_dots(dots: list[tuple[float, float, float]], sigma: float = 1.2) -> np.ndarray:
+    """Make a noisy frame with Gaussian dots.
+
+    Parameters
+    ----------
+    dots : `list` [`tuple`]
+        The ``(x, y, peak)`` of each dot, above a sky of 100 counts.
+    sigma : `float`
+        The width of each dot, in pixels.
+
+    Returns
+    -------
+    image : `numpy.ndarray`
+        The frame, with noise of 5 counts per pixel.
+    """
+    rng = np.random.default_rng(5)
+    image = 100.0 + rng.normal(0.0, 5.0, (200, 200))
+    rows, columns = np.indices(image.shape)
+    for x, y, peak in dots:
+        image += peak * np.exp(-0.5 * ((columns - x) ** 2 + (rows - y) ** 2) / sigma**2)
+    return image
+
+
+def test_a_brighter_dot_is_measured_wider_than_a_fainter_one() -> None:
+    """A dot is measured out to 3 noise units, so its size follows its peak."""
+    image = _noisy_frame_with_dots([(50.0, 100.0, 1.0e5), (150.0, 100.0, 1.0e3)])
+    bright = measure_dot_profile(image, 50.0, 100.0, (1.0, 0.0))
+    faint = measure_dot_profile(image, 150.0, 100.0, (1.0, 0.0))
+
+    assert bright.is_measured and faint.is_measured
+    # A Gaussian of width 1.2 falls to 15 counts (3 noise units) at
+    # 1.2 * sqrt(2 * ln(peak / 15)) pixels.
+    for profile, peak in ((bright, 1.0e5), (faint, 1.0e3)):
+        expected = 1.2 * np.sqrt(2.0 * np.log(peak / 15.0))
+        assert profile.along_range[1] == pytest.approx(expected, abs=1.0)
+        assert profile.across_range[1] == pytest.approx(expected, abs=1.0)
+    assert bright.along_range[1] > faint.along_range[1] + 1.0
+    assert bright.box_share < 1.0
+
+
+def test_the_profile_reads_along_the_trail_direction() -> None:
+    """A dot stretched along y is longer along a vertical trail."""
+    rng = np.random.default_rng(6)
+    image = 100.0 + rng.normal(0.0, 5.0, (200, 200))
+    rows, columns = np.indices(image.shape)
+    image += 1.0e4 * np.exp(-0.5 * ((columns - 100.0) / 1.2) ** 2 - 0.5 * ((rows - 100.0) / 4.0) ** 2)
+    profile = measure_dot_profile(image, 100.0, 100.0, (0.0, 1.0))
+
+    assert profile.along_range[1] > 2.0 * profile.across_range[1]
+
+
+def test_a_bright_dot_blanks_samples_that_a_small_square_would_miss() -> None:
+    """The wings of a bright dot reach a strip the old square missed."""
+    # The sample is at (100, 100) with a 2-pixel box half-width, so the sky
+    # strips cover 8.5 to 18.5 pixels across. A dot 22.5 pixels across has a
+    # square (3.5 each side) that stops at 19, short of the strip, but its
+    # wings (about 5 pixels at this brightness) reach into it.
+    image = _noisy_frame_with_dots([(100.0, 122.5, 1.0e5)])
+    trace = StarTrace(
+        x_px=np.array([100.0]),
+        y_px=np.array([100.0]),
+        distance_px=np.array([0.0]),
+        box_flux=np.array([1.0]),
+        box_half_width_px=np.array([2.0]),
+        zero_order_x_px=100.0,
+        zero_order_y_px=100.0,
+    )
+    dot = [(100.0, 122.5, 9.0e5)]
+    square = find_samples_under_other_dots(trace, (1.0, 0.0), dot, 0.05)
+    measured = find_samples_under_other_dots(trace, (1.0, 0.0), dot, 0.05, image)
+
+    assert not square.is_bad.any()
+    assert square.share[0] == pytest.approx(0.0)
+    assert measured.is_bad[0]
+    assert measured.dot_radius_px > 3.5
+
+
+def test_a_dot_with_no_image_noise_falls_back_to_the_square() -> None:
+    """With no image noise no edge is measured, so the old square is used."""
+    rows, columns = np.indices((200, 200))
+    # Whole counts: almost every pixel is exactly zero, so the noise is zero.
+    image = np.round(1.0e5 * np.exp(-0.5 * ((columns - 100.0) ** 2 + (rows - 100.0) ** 2) / 1.2**2))
+    profile = measure_dot_profile(image, 100.0, 100.0, (1.0, 0.0))
+
+    assert not profile.is_measured
+    assert profile.along_range == (-3.5, 3.5)
+
+
+def test_the_stored_spectrum_notes_each_dots_size() -> None:
+    """The masked-sample record carries the measured reach of the dot."""
+    row, column, _ = _trace_row_and_reach()
+    result, _, _, _ = _mask_with_dot((column, row))
+    dot = result["masked_samples"][0]["dots"][0]
+
+    assert dot["along_extent_px"] > 0.0
+    assert dot["across_extent_px"] > 0.0
+    assert result["masked_samples"][0]["dot_radius_px"] >= max(
+        dot["along_extent_px"], dot["across_extent_px"]
+    )

@@ -23,6 +23,7 @@ Nothing here is public: the equipment correction is an internal detail of
 spectroscopy and has no public name.
 """
 
+import logging
 import re
 import warnings
 from collections.abc import Sequence
@@ -31,6 +32,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.polynomial import legendre
 from scipy.ndimage import gaussian_filter1d
+from scipy.stats import bootstrap
 
 from astrometricslib.foundation.camera_names import normalize_camera_name
 from astrometricslib.foundation.parameters import resolve
@@ -57,6 +59,8 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier impor
     blurred_reference_spectrum,
     nearest_reference_type,
 )
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "NO_GRATING",
@@ -169,9 +173,13 @@ MINIMUM_SHAPE_STARS = TunedParameter(
     register_entry="SPE-D55",
 )
 
-# Several recent A stars drift the same way beyond these limits before the
-# job adds a notice. The tilt limit equals the acceptance limit of the
-# correction (0.03 per 1000 A); the ripple limit is above the 2-5% measured.
+# A drift notice needs enough recent A stars that the median tilt is not set
+# by one or two of them, and an interval around that median that stays on one
+# side of zero. The tilt limit equals the acceptance limit of the correction
+# (0.03 per 1000 A); the ripple limit is above the 2-5% measured. A first
+# study of the 8 checks in the library (2026-12-18) gave a false notice from
+# three stars: Vega (a name the check must skip), a star with no known
+# reddening and one blend (+0.47). The checks that stay valid lean both ways.
 A_STAR_DRIFT_TILT_LIMIT = TunedParameter(
     name="spectroscopy.equipment_a_star_drift_tilt_limit",
     default=0.03,
@@ -192,12 +200,30 @@ A_STAR_DRIFT_RIPPLE_LIMIT = TunedParameter(
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-D55",
 )
+# Five is the fewest stars whose median needs three to agree: with four, a
+# two-and-two split can move the median either way. With fewer than five the
+# bootstrap interval of the median cannot be trusted either. Chosen from the
+# eight real checks (2026-12-18), not tuned on them.
 A_STAR_DRIFT_MINIMUM_STARS = TunedParameter(
     name="spectroscopy.equipment_a_star_drift_minimum_stars",
-    default=3,
+    default=5,
     unit="count",
-    description="The fewest recent A stars that must drift the same way for a notice.",
+    description="The fewest recent A stars that qualify as checks before a drift notice is possible.",
     role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.STATISTICS,
+    register_entry="SPE-D55",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("8 stored A-star checks", "2026-12-18"),
+)
+# The usual 95% two-sided interval; the notice needs the whole interval of the
+# median tilt on one side of zero.
+A_STAR_DRIFT_CONFIDENCE = TunedParameter(
+    name="spectroscopy.equipment_a_star_drift_confidence",
+    default=0.95,
+    unit="fraction",
+    description="The confidence of the interval of the median tilt that must exclude zero.",
+    role=ParameterRole.JUDGMENT,
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-D55",
@@ -301,10 +327,15 @@ _TELLURIC_BANDS: tuple[tuple[str, float, float, tuple[float, float], tuple[float
 _MAXIMUM_GAP_ANGSTROM = 25.0
 
 _ROTATIONAL_OR_PECULIAR = re.compile(r"[epm]|Sh|Si|Sr|Cr|Eu|Hg")
-_LUMINOSITY_CLASS = re.compile(r"^[\s\-/:]*(Ia\+|Iab|Ia|Ib|III|II|IV|V|I)")
-_TYPE_START = re.compile(r"^([OBAFGK])(\d)")
-_A_CHECK_START = re.compile(r"^A([0-3])")
-_EXCLUDED_NAMES = frozenset({"vega"})
+# A subtype may be a decimal ("A1.5IV", "B8.5Ib-II"); the luminosity class
+# follows it. An alternative type after a slash ("A8/F0III") is read too, so
+# its own class is not lost.
+_LUMINOSITY_CLASS = re.compile(r"^[\s\-/:]*(?:[OBAFGK]\d+(?:\.\d+)?)?[\s\-/:]*(Ia\+|Iab|Ia|Ib|III|II|IV|V|I)")
+_TYPE_START = re.compile(r"^([OBAFGK])(\d+(?:\.\d+)?)")
+_ALTERNATIVE_LETTER = re.compile(r"^[\s\-/:]*([OBAFGK])\d")
+_A_CHECK_START = re.compile(r"^A([0-3])(?!\d)")
+_EXCLUDED_NAMES = frozenset({"vega", "hd 172167"})
+_TYPE_ORDER = "OBAFGK"
 
 
 NO_GRATING = "no grating"
@@ -705,18 +736,32 @@ def is_calibration_star(
     if signal_to_noise is None or signal_to_noise < resolve(MINIMUM_CALIBRATION_SIGNAL_TO_NOISE).value:
         return False
     letter, rest = parts
-    if letter == "K":
+    alternative = _ALTERNATIVE_LETTER.match(rest)
+    # A type written as two ("A8/F0III") is as cool as its cooler half.
+    letters = letter if alternative is None else max(letter, alternative.group(1), key=_TYPE_ORDER.index)
+    if letters == "K":
         return False
     luminosity, suffix = _luminosity_class(rest)
     if luminosity in {"I", "Ia", "Iab", "Ib", "Ia+", "II"}:
         return False
-    if luminosity == "III" and letter in "FGK":
+    if luminosity == "III" and letters in "FGK":
         return False
     return _ROTATIONAL_OR_PECULIAR.search(suffix) is None
 
 
-def is_a_star_check_star(catalog_type: str | None, signal_to_noise: float | None, is_emission: bool) -> bool:
+def is_a_star_check_star(
+    catalog_type: str | None,
+    signal_to_noise: float | None,
+    is_emission: bool,
+    name: str = "",
+    reddening_ebv: float | None = None,
+) -> bool:
     """Say whether a star is an A0 to A3 dwarf or subgiant, well observed.
+
+    The check compares the star with an unreddened reference that is then
+    reddened by the star's catalog E(B-V), so a star with no known E(B-V) is
+    left out: dust alone tilts a spectrum by about 0.06 per 1000 Angstroms
+    for E(B-V) = 0.1. A star on the name exclusion list (Vega) is left out.
 
     Parameters
     ----------
@@ -726,14 +771,21 @@ def is_a_star_check_star(catalog_type: str | None, signal_to_noise: float | None
         The signal-to-noise per resolution element.
     is_emission : `bool`
         Whether the spectrum shows emission lines.
+    name : `str`, optional
+        The star's name.
+    reddening_ebv : `float` or `None`, optional
+        The catalog E(B-V). `None` means it is not known.
 
     Returns
     -------
     qualifies : `bool`
         `True` for a dwarf or subgiant (class V or IV written in the type) of
-        type A0 to A3 that passes `is_calibration_star`.
+        type A0 to A3 that passes `is_calibration_star` and has a known
+        E(B-V).
     """
-    if not is_calibration_star(catalog_type, signal_to_noise, is_emission):
+    if reddening_ebv is None or not np.isfinite(reddening_ebv):
+        return False
+    if not is_calibration_star(catalog_type, signal_to_noise, is_emission, name):
         return False
     if _A_CHECK_START.match((catalog_type or "").strip()) is None:
         return False
@@ -1433,6 +1485,35 @@ def plan_stack_corrections(
     return corrections, notes
 
 
+def _median_interval(values: np.ndarray, confidence: float) -> tuple[float, float]:
+    """Give a bootstrap interval of the median of some values.
+
+    Parameters
+    ----------
+    values : `numpy.ndarray`
+        The values.
+    confidence : `float`
+        The confidence level, between 0 and 1.
+
+    Returns
+    -------
+    interval : `tuple` [`float`, `float`]
+        The low and high end of the percentile interval. The random draw is
+        fixed, so the same values always give the same interval.
+    """
+    if np.isclose(np.ptp(values), 0.0):
+        return float(values[0]), float(values[0])
+    result = bootstrap(
+        (values,),
+        np.median,
+        confidence_level=confidence,
+        method="percentile",
+        n_resamples=2000,
+        random_state=np.random.default_rng(0),
+    )
+    return float(result.confidence_interval.low), float(result.confidence_interval.high)
+
+
 def a_star_drift_with_reason(
     checks: Sequence[tuple[float, float]], recent_count: int | None = None
 ) -> tuple[str, str] | None:
@@ -1441,36 +1522,42 @@ def a_star_drift_with_reason(
     Parameters
     ----------
     checks : `Sequence` [`tuple` [`float`, `float`]]
-        The setup's A-star checks, newest first: each one's residual tilt per
-        1000 Angstroms and ripple.
+        The setup's A-star checks that pass `is_a_star_check_star`, newest
+        first: each one's residual tilt per 1000 Angstroms and ripple.
     recent_count : `int`, optional
         How many of the newest to read. Defaults to `A_STAR_RECENT_COUNT`.
 
     Returns
     -------
     drift : `tuple` [`str`, `str`] or `None`
-        `None` when nothing drifts. Otherwise a log line with the numbers and
-        a plain sentence for the person (the notice of the run). It drifts
-        when at least `A_STAR_DRIFT_MINIMUM_STARS` of the recent stars have a
-        tilt beyond the limit in the same direction (and the recent median is
-        beyond it too), or at least that many have a ripple above its limit.
-        One odd star never gives a result.
+        `None` when nothing drifts, and always when fewer than
+        `A_STAR_DRIFT_MINIMUM_STARS` checks are recent (logged at info).
+        Otherwise a log line with the numbers and a plain sentence for the
+        person (the notice of the run). It drifts when the median tilt of the
+        recent stars is beyond the limit and its bootstrap interval
+        (`A_STAR_DRIFT_CONFIDENCE`) is wholly on that side of zero, or when
+        the median ripple is above its limit. One odd star never gives a
+        result.
     """
     count = int(resolve(A_STAR_RECENT_COUNT).value) if recent_count is None else recent_count
     recent = list(checks)[:count]
     minimum = int(resolve(A_STAR_DRIFT_MINIMUM_STARS).value)
     if len(recent) < minimum:
+        logger.info("A-star drift check skipped: %d usable check(s), %d needed.", len(recent), minimum)
         return None
     tilts = np.array([tilt for tilt, _ in recent])
     ripples = np.array([ripple for _, ripple in recent])
     tilt_limit = float(resolve(A_STAR_DRIFT_TILT_LIMIT).value)
     ripple_limit = float(resolve(A_STAR_DRIFT_RIPPLE_LIMIT).value)
+    median_tilt = float(np.median(tilts))
+    low, high = _median_interval(tilts, float(resolve(A_STAR_DRIFT_CONFIDENCE).value))
     for sign, word in ((1.0, "red"), (-1.0, "blue")):
-        beyond = int(np.sum(sign * tilts > tilt_limit))
-        if beyond >= minimum and sign * float(np.median(tilts)) > tilt_limit:
+        interval_edge = low if sign > 0 else -high
+        if sign * median_tilt > tilt_limit and interval_edge > 0.0:
+            beyond = int(np.sum(sign * tilts > tilt_limit))
             return (
                 f"{beyond} of the last {len(recent)} A stars lean {word}: median tilt "
-                f"{np.median(tilts):+.3f} per 1000 A (limit {tilt_limit:.3f})",
+                f"{median_tilt:+.3f} per 1000 A (limit {tilt_limit:.3f}, interval {low:+.3f} to {high:+.3f})",
                 f"Several A-type stars now look tilted toward the {word} end of the spectrum, all the same "
                 "way, compared with the stored equipment correction, so the correction may be out of date.",
             )

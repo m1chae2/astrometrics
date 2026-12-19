@@ -38,6 +38,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.equipment_correction 
     EquipmentSetup,
     ShapeFit,
     TypedSpectrum,
+    is_a_star_check_star,
     is_calibration_star,
 )
 
@@ -360,14 +361,20 @@ class EquipmentCorrectionStore:
             connection.close()
 
     def recent_a_star_checks(self, setup_key: str, count: int) -> list[tuple[float, float]]:
-        """Give a setup's newest A-star checks.
+        """Give a setup's newest A-star checks that still qualify.
+
+        A stored check counts only when its star's library record passes
+        `is_a_star_check_star` today: a known E(B-V), a catalog type of an A0
+        to A3 dwarf or subgiant, and a name that is not on the exclusion list
+        (Vega). Rows stored under looser rules, and rows whose star is no
+        longer in the library, are skipped, not deleted.
 
         Parameters
         ----------
         setup_key : `str`
             The setup.
         count : `int`
-            How many to read.
+            How many qualifying checks to read.
 
         Returns
         -------
@@ -378,13 +385,27 @@ class EquipmentCorrectionStore:
         connection = self._connect()
         try:
             rows = connection.execute(
-                "SELECT tilt_per_1000_angstrom, ripple FROM equipment_a_star_checks WHERE setup_key = ? "
-                "ORDER BY recorded_at DESC, check_key DESC LIMIT ?",
-                (setup_key, count),
+                "SELECT c.tilt_per_1000_angstrom, c.ripple, c.signal_to_noise, s.name, s.data_json "
+                "FROM equipment_a_star_checks c JOIN stellar_objects s ON s.id = c.star_id "
+                "WHERE c.setup_key = ? ORDER BY c.recorded_at DESC, c.check_key DESC",
+                (setup_key,),
             ).fetchall()
         finally:
             connection.close()
-        return [(float(row[0]), float(row[1])) for row in rows]
+        checks: list[tuple[float, float]] = []
+        for row in rows:
+            catalog = json.loads(row["data_json"]).get("catalog") or {}
+            if is_a_star_check_star(
+                catalog.get("spectral_type"),
+                float(row["signal_to_noise"]),
+                False,
+                row["name"] or "",
+                catalog.get("reddening_ebv"),
+            ):
+                checks.append((float(row["tilt_per_1000_angstrom"]), float(row["ripple"])))
+                if len(checks) == count:
+                    break
+        return checks
 
     def save_detection_limits(self, setup_key: str, status: str, limits: dict[str, Any]) -> int:
         """Store one measurement of a setup's detection limits.

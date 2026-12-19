@@ -11,6 +11,9 @@ up, a rejected version never current). The spectra are the bundled
 reference spectra times a known response, so the right answer is known.
 """
 
+import json
+import logging
+import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -23,6 +26,7 @@ from astrometricslib._internal.drivers.library_tables import (
     open_library_database,
 )
 from astrometricslib.models.stellar_spectrum import InstrumentResponseRecord
+from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline
 from astrometricslib.pipelines.spectroscopy.pre_processing import equipment_rebuild
 from astrometricslib.pipelines.spectroscopy.pre_processing.equipment_correction import (
     NO_GRATING,
@@ -172,6 +176,13 @@ def _stack(
         ("M3", 100.0, False, False),
         ("A", 100.0, False, False),
         (None, 100.0, False, False),
+        ("A1.5IV", 100.0, False, True),
+        ("B8.5Ib-II", 100.0, False, False),
+        ("A0Va", 100.0, False, True),
+        ("A0V(kn)", 100.0, False, True),
+        ("B3:V", 100.0, False, True),
+        ("A8/F0III", 100.0, False, False),
+        ("G7III + A2m", 100.0, False, False),
     ],
 )
 def test_calibration_star_rules(
@@ -192,16 +203,47 @@ def test_vega_never_calibrates() -> None:
         ("A0V", True),
         ("A3IV", True),
         ("A1Va", True),
+        ("A1.5IV", True),
+        ("A0V(kn)", True),
         ("A4V", False),
         ("A0III", False),
         ("A2", False),
         ("F0V", False),
+        ("B8.5Ib-II", False),
+        ("B3:V", False),
+        ("A8/F0III", False),
+        ("G7III + A2m", False),
     ],
 )
 def test_a_star_check_rules(catalog_type: str, expected: bool) -> None:
     """Only A0 to A3 dwarfs and subgiants with a good spectrum are checked."""
-    assert is_a_star_check_star(catalog_type, 100.0, False) is expected
-    assert not is_a_star_check_star(catalog_type, 20.0, False)
+    assert is_a_star_check_star(catalog_type, 100.0, False, "HD 1", 0.05) is expected
+    assert not is_a_star_check_star(catalog_type, 20.0, False, "HD 1", 0.05)
+
+
+def test_vega_is_never_a_check_star() -> None:
+    """A name on the exclusion list is never a check star."""
+    assert not is_a_star_check_star("A0Va", 3000.0, False, "Vega", 0.0)
+    assert not is_a_star_check_star("A0Va", 3000.0, False, "HD 172167", 0.0)
+
+
+def test_a_star_with_unknown_reddening_is_not_a_check_star() -> None:
+    """With no catalog E(B-V), dust would read as tilt, so skip."""
+    assert not is_a_star_check_star("A0V", 100.0, False, "HD 1", None)
+    assert not is_a_star_check_star("A0V", 100.0, False, "HD 1", float("nan"))
+    assert is_a_star_check_star("A0V", 100.0, False, "HD 1", 0.0)
+
+
+def test_the_check_reference_is_reddened_by_the_catalog_value() -> None:
+    """A known E(B-V) reddens the reference the star is compared to."""
+    wavelength = _WAVELENGTH
+    reddened = _reference_on(wavelength, "A0V", 0.1, None)
+    tilt, _ = measure_tilt_and_ripple(wavelength, reddened, "A0V", 0.1, None) or (None, None)
+    assert tilt is not None
+    assert abs(tilt) < 0.005
+    bare, _ = measure_tilt_and_ripple(wavelength, reddened, "A0V", None, None) or (None, None)
+    assert bare is not None
+    assert bare > 0.04
 
 
 def test_shape_recovers_a_known_response() -> None:
@@ -400,10 +442,42 @@ def test_one_odd_a_star_gives_no_drift_notice() -> None:
 
 
 def test_several_a_stars_leaning_the_same_way_give_a_notice() -> None:
-    """Three recent A stars tilted the same way give a notice."""
-    notice = a_star_drift([(0.06, 0.02), (0.05, 0.02), (0.07, 0.02), (0.0, 0.02), (0.01, 0.02)])
+    """Six A stars leaning the same way, interval above zero, give a notice."""
+    notice = a_star_drift([
+        (0.06, 0.02),
+        (0.05, 0.02),
+        (0.07, 0.02),
+        (0.08, 0.02),
+        (0.05, 0.02),
+        (0.04, 0.02),
+    ])
     assert notice is not None
     assert "red" in notice
+
+
+def test_stars_leaning_blue_give_a_blue_notice() -> None:
+    """The same rule works for a tilt toward the blue."""
+    notice = a_star_drift([(-0.06, 0.02), (-0.05, 0.02), (-0.07, 0.02), (-0.08, 0.02), (-0.05, 0.02)])
+    assert notice is not None
+    assert "blue" in notice
+
+
+def test_a_median_beyond_the_limit_whose_interval_reaches_zero_gives_no_notice() -> None:
+    """A median over the limit with an interval reaching zero is no drift."""
+    assert a_star_drift([(0.06, 0.02), (0.05, 0.02), (0.07, 0.02), (-0.2, 0.02), (-0.15, 0.02)]) is None
+
+
+def test_fewer_than_the_minimum_stars_give_no_notice(caplog: pytest.LogCaptureFixture) -> None:
+    """Four stars leaning red are too few; the check logs it at info."""
+    with caplog.at_level(logging.INFO):
+        assert a_star_drift([(0.08, 0.02), (0.07, 0.02), (0.09, 0.02), (0.1, 0.02)]) is None
+    assert "skipped" in caplog.text
+
+
+def test_the_eight_stored_checks_of_the_real_library_give_no_notice() -> None:
+    """The eight stored tilts never raise the notice."""
+    tilts = [-0.086, 0.108, 0.011, 0.472, 0.140, -0.091, -0.031, 0.183]
+    assert a_star_drift([(tilt, 0.03) for tilt in tilts]) is None
 
 
 def test_a_stars_leaning_opposite_ways_give_no_notice() -> None:
@@ -413,7 +487,10 @@ def test_a_stars_leaning_opposite_ways_give_no_notice() -> None:
 
 def test_a_high_ripple_in_most_recent_a_stars_gives_a_notice() -> None:
     """Most recent A stars with a ripple over the limit raise a notice."""
-    assert a_star_drift([(0.0, 0.09), (0.0, 0.08), (0.0, 0.1), (0.0, 0.02)]) is not None
+    assert (
+        a_star_drift([(0.0, 0.09), (0.0, 0.08), (0.0, 0.1), (0.0, 0.09), (0.0, 0.08), (0.0, 0.02)])
+        is not None
+    )
 
 
 def test_a_response_built_from_the_library_table_is_applied_like_the_json_one() -> None:
@@ -524,10 +601,24 @@ def test_versions_count_up_and_a_rejected_one_is_never_current(store: EquipmentC
     assert (attempt.version, attempt.status, attempt.typed_spectrum_count) == (2, REJECTED, 80)
 
 
+def _add_star(store: EquipmentCorrectionStore, star_key: int, star_id: str, name: str, catalog: dict) -> None:
+    """Put a star's library record into the store's database."""
+    connection = sqlite3.connect(store.database_path)
+    connection.execute(
+        "INSERT INTO stellar_objects (star_key, id, name, has_spectra, has_photometry, data_json) "
+        "VALUES (?, ?, ?, 1, 0, ?)",
+        (star_key, star_id, name, json.dumps({"catalog": catalog})),
+    )
+    connection.commit()
+    connection.close()
+
+
 def test_a_star_checks_keep_one_row_for_a_star_and_stack_and_read_newest_first(
     store: EquipmentCorrectionStore,
 ) -> None:
     """A second check of the same star and stack replaces the first."""
+    _add_star(store, 1, "a", "HD 1", {"spectral_type": "A0V", "reddening_ebv": 0.1})
+    _add_star(store, 2, "b", "HD 2", {"spectral_type": "A1V", "reddening_ebv": 0.0})
     first = {
         "star_id": "a",
         "stack_id": "t/c/f",
@@ -542,6 +633,22 @@ def test_a_star_checks_keep_one_row_for_a_star_and_stack_and_read_newest_first(
     checks = store.recent_a_star_checks("cam", 10)
     assert len(checks) == 2
     assert (0.05, 0.02) in checks
+
+
+def test_stored_checks_that_no_longer_qualify_are_not_read(store: EquipmentCorrectionStore) -> None:
+    """Vega, no E(B-V) and a missing star never feed the decision."""
+    _add_star(store, 1, "ok", "HD 1", {"spectral_type": "A0V", "reddening_ebv": 0.1})
+    _add_star(store, 2, "vega", "Vega", {"spectral_type": "A0Va", "reddening_ebv": 0.0})
+    _add_star(store, 3, "dusty", "HD 3", {"spectral_type": "A0V", "reddening_ebv": None})
+    base = {
+        "stack_id": "t/c/f",
+        "response_version": 1,
+        "signal_to_noise": 100.0,
+        "tilt_per_1000_angstrom": 0.2,
+        "ripple": 0.02,
+    }
+    store.record_a_star_checks("cam", [{**base, "star_id": name} for name in ("ok", "vega", "dusty", "gone")])
+    assert store.recent_a_star_checks("cam", 10) == [(0.2, 0.02)]
 
 
 class _FakeStore:
@@ -957,13 +1064,58 @@ def test_new_limits_far_from_the_defaults_are_refused_and_the_earlier_ones_stay(
 
 def test_the_drift_notice_has_a_plain_sentence_for_the_run() -> None:
     """The drift result carries the log line and a plain sentence."""
-    drift = a_star_drift_with_reason([(0.06, 0.02), (0.05, 0.02), (0.07, 0.02), (0.0, 0.02), (0.01, 0.02)])
+    drift = a_star_drift_with_reason([(0.06, 0.02), (0.05, 0.02), (0.07, 0.02), (0.08, 0.02), (0.05, 0.02)])
     assert drift is not None
     log_line, plain = drift
     assert "lean red" in log_line
     assert plain.startswith("Several A-type stars now look tilted")
     assert "may be out of date" in plain
-    ripple = a_star_drift_with_reason([(0.0, 0.09), (0.0, 0.08), (0.0, 0.1), (0.0, 0.02)])
+    ripple = a_star_drift_with_reason([(0.0, 0.09), (0.0, 0.08), (0.0, 0.1), (0.0, 0.09), (0.0, 0.08)])
     assert ripple is not None
     assert "ripple" in ripple[1]
     assert a_star_drift_with_reason([(0.4, 0.02), (0.0, 0.02), (0.01, 0.02)]) is None
+
+
+def _record_check(**overrides: Any) -> list[dict[str, Any]]:
+    """Run the pipeline's A-star check on a reddened A0 spectrum.
+
+    Parameters
+    ----------
+    **overrides : `Any`
+        Arguments that replace the defaults of `_record_a_star_check`.
+
+    Returns
+    -------
+    checks : `list` [`dict`]
+        What the pipeline recorded.
+    """
+    pipeline = object.__new__(SpectroscopyPipeline)
+    pipeline.last_run_a_star_checks = []
+    pipeline.line_spread_profile = None
+    pipeline.spectrum_source = None
+    pipeline.instrument_response = None
+    flux = _reference_on(_WAVELENGTH, "A0V", 0.1, None)
+    arguments: dict[str, Any] = {
+        "star_id": "s",
+        "catalog_spectral_type": "A0V",
+        "signal_to_noise": 100.0,
+        "wavelengths_angstrom": _WAVELENGTH,
+        "flux": flux,
+        "is_emission_source": False,
+        "reddening_ebv": 0.1,
+    }
+    arguments.update(overrides)
+    pipeline._record_a_star_check(**arguments)
+    return pipeline.last_run_a_star_checks
+
+
+def test_the_pipeline_records_a_good_a_star_check() -> None:
+    """A well measured A0 dwarf with a known E(B-V) is recorded."""
+    assert len(_record_check()) == 1
+
+
+def test_the_pipeline_skips_vega_a_saturated_zero_order_and_unknown_reddening() -> None:
+    """Vega, a saturated zero order and no E(B-V) each leave no check."""
+    assert _record_check(star_name="Vega") == []
+    assert _record_check(is_zero_order_saturated=True) == []
+    assert _record_check(reddening_ebv=None) == []

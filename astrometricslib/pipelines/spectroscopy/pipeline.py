@@ -3531,6 +3531,8 @@ class SpectroscopyPipeline:
             flux if is_response_corrected else None,
             analysis.is_emission_line_source,
             None if reddening is None else float(reddening.ebv),
+            star_name=star.name or "",
+            is_zero_order_saturated="zero_order_saturated" in stage_quality[0].flags,
         )
         stack_correction = result.pop(_STACK_CORRECTION_KEY, None)
         quality = build_spectrum_quality(
@@ -4098,11 +4100,16 @@ class SpectroscopyPipeline:
         flux: np.ndarray | None,
         is_emission_source: bool,
         reddening_ebv: float | None,
+        star_name: str = "",
+        is_zero_order_saturated: bool = False,
     ) -> None:
         """Measure how well the corrected spectrum of a catalog A star fits.
 
-        Every A0 to A3 dwarf or subgiant with a good spectrum is checked
-        against its blurred reference after all corrections. The residual
+        Every A0 to A3 dwarf or subgiant with a good spectrum and a known
+        reddening is checked against its blurred reference after all
+        corrections. A star on the name exclusion list (Vega) and a star whose
+        zero-order image is saturated (the raw-frame quality flag) are left
+        out. The residual
         tilt and ripple go to `last_run_a_star_checks`; the runner stores them
         and looks for a drift (`equipment_correction.a_star_drift`).
 
@@ -4122,9 +4129,18 @@ class SpectroscopyPipeline:
             Whether the spectrum shows the star's own emission lines.
         reddening_ebv : `float` or `None`
             Gaia's E(B-V) for the star, when known.
+        star_name : `str`, optional
+            The star's name.
+        is_zero_order_saturated : `bool`, optional
+            Whether the raw-frame checkpoint flagged the zero order as
+            saturated.
         """
-        if flux is None or not is_a_star_check_star(
-            catalog_spectral_type, signal_to_noise, is_emission_source
+        if (
+            flux is None
+            or is_zero_order_saturated
+            or not is_a_star_check_star(
+                catalog_spectral_type, signal_to_noise, is_emission_source, star_name, reddening_ebv
+            )
         ):
             return
         scores = measure_tilt_and_ripple(

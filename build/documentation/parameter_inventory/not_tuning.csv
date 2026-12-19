@@ -416,7 +416,7 @@ astrometricslib/pipelines/spectroscopy/pre_processing/spectrum_extractor.py,Spec
 astrometricslib/pipelines/spectroscopy/pre_processing/wavelength_zero_point.py,SEARCH_STEP_ANGSTROM,Numerical search grid step
 astrometricslib/pipelines/spectroscopy/pre_processing/zero_order_placement.py,_MINIMUM_RING_PIXELS,Plumbing guard: the fewest sky pixels needed to read a median and a scatter
 astrometricslib/pipelines/spectroscopy/pre_processing/zero_order_placement.py,_TRAIL_ESTIMATE_MINIMUM_BOXES,Plumbing guard: the fewest reading boxes on the image for the trail estimate to count
-astrometricslib/pipelines/spectroscopy/pre_processing/zero_order_placement.py,_TRAIL_ESTIMATE_STEP_PX,"Sampling density of the screening estimate; the extraction limit is set for this step, so it is not a separate setting"
+astrometricslib/pipelines/spectroscopy/pre_processing/zero_order_placement.py,TRAIL_ESTIMATE_STEP_PX,"Sampling density of the screening estimate; the extraction limit is set for this step, so it is not a separate setting"
 astrometricslib/pipelines/spectroscopy/processing/class_gap_calibration.py,CLASS_GAP_DEFINITION_VERSION,software plumbing
 astrometricslib/pipelines/spectroscopy/processing/class_gap_calibration.py,_MAXIMUM_BISECTION_STEPS,Bisection step cap
 astrometricslib/pipelines/spectroscopy/processing/class_gap_calibration.py,class_gap_table.seed,Random seed; reproducibility only

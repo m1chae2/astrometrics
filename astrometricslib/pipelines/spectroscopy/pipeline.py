@@ -30,6 +30,7 @@ from astrometricslib.foundation.observatory_site import ObservatorySite
 from astrometricslib.foundation.parameter_context import (
     current_equipment_key,
     current_parameter_context,
+    forget_bases,
     worker_item_parameter_context,
 )
 from astrometricslib.foundation.parameters import resolve
@@ -88,7 +89,7 @@ from astrometricslib.pipelines.spectroscopy.post_processing.spectrum_record impo
     build_spectrum_quality,
     extra_trail_arrays,
 )
-from astrometricslib.pipelines.spectroscopy.pre_processing import neighbor_wing_correction
+from astrometricslib.pipelines.spectroscopy.pre_processing import neighbor_wing_correction, sky_neighbor_mask
 from astrometricslib.pipelines.spectroscopy.pre_processing.assess_input_quality import (
     assess_input_quality,
     input_quality_checkpoint,
@@ -154,6 +155,10 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.quantum_efficiency_co
     apply_quantum_efficiency_correction,
     curve_from_profile_record,
 )
+from astrometricslib.pipelines.spectroscopy.pre_processing.sky_neighbor_mask import (
+    NeighborTrails,
+    build_neighbor_trails,
+)
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_placement import (
     CENTRAL_SOURCE,
     TARGET_SOURCE,
@@ -161,6 +166,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_placement im
     is_unnamed_placement,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution import (
+    FWHM_PER_SIGMA,
     load_line_spread_profile,
     record_measured_spectral_bases,
     resolve_resolution_element_angstrom,
@@ -1404,6 +1410,13 @@ def _image_airmass(
 
 # The files of a pooled extraction run, in its scratch folder (see
 # `SpectroscopyPipeline._extract_stars`).
+# The bases `record_measured_spectral_bases` records from a call's spectra.
+_SPECTRAL_RUN_BASES = (
+    RunBasis.TRAIL_WIDTH_PX,
+    RunBasis.DISPERSION_ANGSTROM_PER_PX,
+    RunBasis.SPECTRAL_RESOLUTION_ANGSTROM,
+)
+
 _EXTRACTION_IMAGE_FILE = "image.npy"
 _EXTRACTION_INPUTS_FILE = "inputs.pkl"
 # The inputs file of a pooled analysis (see
@@ -1479,6 +1492,8 @@ class _StarExtractionRun:
         The bases the run had measured when the stars were handed out.
     jobs : `list` [`_StarExtractionJob`]
         The stars, in the order of the run.
+    sky_mask : `NeighborTrails` or `None`
+        The bright neighbors kept out of every star's sky bands.
     """
 
     config: SpectroscopyConfig
@@ -1487,6 +1502,7 @@ class _StarExtractionRun:
     saturation_ceiling: float | None
     run_bases: dict[RunBasis, float]
     jobs: list[_StarExtractionJob]
+    sky_mask: NeighborTrails | None = None
 
 
 # What a worker process keeps between stars: the pipeline it built, the
@@ -1566,6 +1582,7 @@ def _read_star_in_worker(item_id: str, run_directory: str) -> dict[str, Any]:
                     auto_detect_angle=False,
                     extraction_radius=job.extraction_radius,
                     reject_narrow_contaminants=job.reject_narrow_contaminants,
+                    sky_mask=run_inputs.sky_mask,
                 )
         except ProcessingError as error:
             return {
@@ -1986,9 +2003,6 @@ class SpectroscopyPipeline:
         # measured as much wider than the other stars' (an extended object),
         # by star id. See `pre_processing.extended_trail`.
         self._extended_radii: dict[str, int] = {}
-        # Every placed star of the latest run, as its identity and zero-order
-        # position, for the blend check.
-        self._placed_star_positions: list[tuple[int, tuple[float, float]]] = []
         # What the run-level checks read about each finished spectrum of the
         # latest run (see `SpectrumRunRecord`).
         self.last_run_records: list[SpectrumRunRecord] = []
@@ -2246,7 +2260,7 @@ class SpectroscopyPipeline:
             self.config.extraction_radius,
         )
 
-        self._placed_star_positions = [
+        placed_star_positions = [
             (id(star), (float(position[0]), float(position[1])))
             for star in candidate_stars
             if (position := _star_pixel_position(star)[1])[0] is not None and position[1] is not None
@@ -2274,6 +2288,13 @@ class SpectroscopyPipeline:
             target_stars=selection.stars,
             auto_detect_angle=auto_detect_angle,
             neighbor_only_stars=selection.neighbor_only_stars,
+            placed_star_positions=placed_star_positions,
+            placed_star_trail_signal_to_noise={
+                id(star): float(star.trail_signal_to_noise)
+                for star in candidate_stars
+                if getattr(star, "trail_signal_to_noise", None) is not None
+            },
+            trail_width_px=self._typical_trail_width_px(image, candidate_stars),
         )
         self.last_run_skipped_unidentified_count -= self.last_run_stored_unidentified_count
         self.last_run_zero_order_saturation_fractions = [
@@ -2352,6 +2373,44 @@ class SpectroscopyPipeline:
             return {}
         geometry = DispersionGeometry.from_configuration(self.config)
         return find_extended_placements(_clean_plane(image), measurable, geometry, self.target_star_ids)
+
+    def _typical_trail_width_px(
+        self, image: AstrometricsImage, placements: Sequence[SpectralPlacement]
+    ) -> float | None:
+        """Measure the typical trail width (FWHM) of the dots before reading.
+
+        The neighbor mask is sized from it (see `sky_neighbor_mask`), and the
+        run's own trail width is known only after the spectra are read.
+
+        Parameters
+        ----------
+        image : `AstrometricsImage`
+            The spectral picture.
+        placements : `~collections.abc.Sequence` [`SpectralPlacement`]
+            The run's dots.
+
+        Returns
+        -------
+        width_px : `float` or `None`
+            The median trail width as a FWHM in pixels, or `None` when no dot
+            could be measured.
+        """
+        # Imported here: both modules import this one.
+        from astrometricslib.pipelines.spectroscopy.pre_processing.extended_trail import (
+            median_trail_width_px,
+        )
+        from astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement import (
+            DispersionGeometry,
+            _clean_plane,
+        )
+
+        measurable = [placement for placement in placements if isinstance(placement, SpectralPlacement)]
+        if not measurable:
+            return None
+        sigma_px = median_trail_width_px(
+            _clean_plane(image), measurable, DispersionGeometry.from_configuration(self.config)
+        )
+        return None if sigma_px is None else sigma_px * FWHM_PER_SIGMA
 
     def _record_for(self, placement: SpectralPlacement) -> StellarObject:
         """Give the star record a dot's result is saved on.
@@ -2503,6 +2562,9 @@ class SpectroscopyPipeline:
         limit: int | None = None,
         auto_detect_angle: bool = True,
         neighbor_only_stars: list[Any] | None = None,
+        placed_star_positions: list[tuple[int, tuple[float, float]]] | None = None,
+        placed_star_trail_signal_to_noise: dict[int, float] | None = None,
+        trail_width_px: float | None = None,
     ) -> list[dict[str, Any]]:
         """Process stars in an image at a lower level than `process`.
 
@@ -2523,6 +2585,20 @@ class SpectroscopyPipeline:
             Members of `target_stars` that are read only so their light can be
             taken out of the other stars' spectra. They are left out of the
             results.
+        placed_star_positions : `list` [`tuple`], optional
+            Every placed star of the run as its identity (`id`) and zero-order
+            position, for the blend check. `process` passes all the run's
+            dots, also those that get no spectrum. Left out, the stars of this
+            call are used. Nothing is kept on the pipeline between calls.
+        placed_star_trail_signal_to_noise : `dict` [`int`, `float`], optional
+            The trail signal-to-noise ratio of each placed star by its `id`
+            (as in `placed_star_positions`). The bright ones are kept out of
+            the sky bands of the other stars (see `sky_neighbor_mask`). Left
+            out, the ratio each star of this call carries is used.
+        trail_width_px : `float`, optional
+            The typical trail width (FWHM) measured on the placed stars, in
+            pixels, which sizes the strips kept out of the sky bands. Left
+            out, the run's trail width (or the setup's) is used.
 
         Returns
         -------
@@ -2540,7 +2616,14 @@ class SpectroscopyPipeline:
             auto_detect_angle = False
 
         return self._process_target_stars(
-            image, target_stars, limit, auto_detect_angle, neighbor_only_stars or []
+            image,
+            target_stars,
+            limit,
+            auto_detect_angle,
+            neighbor_only_stars or [],
+            placed_star_positions,
+            placed_star_trail_signal_to_noise,
+            trail_width_px,
         )
 
     def resolve_global_dispersion_angle(self, image: AstrometricsImage, target_stars: list[Any]) -> None:
@@ -2671,6 +2754,9 @@ class SpectroscopyPipeline:
         limit: int | None,
         auto_detect_angle: bool,
         neighbor_only_stars: list[Any] | None = None,
+        placed_star_positions: list[tuple[int, tuple[float, float]]] | None = None,
+        placed_star_trail_signal_to_noise: dict[int, float] | None = None,
+        trail_width_px: float | None = None,
     ) -> list[dict[str, Any]]:
         """Run single-star extraction over a batch of target stars.
 
@@ -2688,6 +2774,12 @@ class SpectroscopyPipeline:
             Stars in the batch that are read only as neighbors: they take part
             in the extraction radius, contamination and wing steps of the
             other stars, but are not corrected, applied or returned.
+        placed_star_positions : `list` [`tuple`], optional
+            Every placed star of the run (see `process_image`).
+        placed_star_trail_signal_to_noise : `dict` [`int`, `float`], optional
+            Their trail signal-to-noise ratios (see `process_image`).
+        trail_width_px : `float`, optional
+            The typical trail width (see `process_image`).
 
         Returns
         -------
@@ -2695,10 +2787,24 @@ class SpectroscopyPipeline:
             One result dict per successfully processed star, each also
             carrying its original `star_source` object.
         """
+        # A direct call starts with no records of an earlier one.
+        self.last_run_records = []
+        # The run's typical trail width, dispersion and resolution are
+        # measured from this call's own spectra. A value an earlier call in
+        # the same run context recorded must not size this call's reading
+        # boxes and sky bands, so each call starts from the setup's values.
+        forget_bases(_SPECTRAL_RUN_BASES)
         star_count = len(target_stars) if limit is None else len(target_stars[:limit])
         with self._worker_pool_for_stars(star_count, auto_detect_angle):
             return self._read_and_analyze_target_stars(
-                image, target_stars, limit, auto_detect_angle, neighbor_only_stars
+                image,
+                target_stars,
+                limit,
+                auto_detect_angle,
+                neighbor_only_stars,
+                placed_star_positions,
+                placed_star_trail_signal_to_noise,
+                trail_width_px,
             )
 
     def _read_and_analyze_target_stars(
@@ -2708,6 +2814,9 @@ class SpectroscopyPipeline:
         limit: int | None,
         auto_detect_angle: bool,
         neighbor_only_stars: list[Any] | None,
+        placed_star_positions: list[tuple[int, tuple[float, float]]] | None = None,
+        placed_star_trail_signal_to_noise: dict[int, float] | None = None,
+        trail_width_px: float | None = None,
     ) -> list[dict[str, Any]]:
         """Read, correct and analyze the stars (see `_process_target_stars`).
 
@@ -2723,6 +2832,12 @@ class SpectroscopyPipeline:
             Whether to find the camera tilt for each star.
         neighbor_only_stars : `list`, optional
             Stars read only as neighbors.
+        placed_star_positions : `list` [`tuple`], optional
+            Every placed star of the run (see `process_image`).
+        placed_star_trail_signal_to_noise : `dict` [`int`, `float`], optional
+            Their trail signal-to-noise ratios (see `process_image`).
+        trail_width_px : `float`, optional
+            The typical trail width (see `process_image`).
 
         Returns
         -------
@@ -2739,12 +2854,23 @@ class SpectroscopyPipeline:
         batch_positions = [_star_pixel_position(star)[1] for star in batch]
         # Every placed star counts for the blend check, also one that gets no
         # spectrum; a direct call without a run falls back to the batch.
-        placed_positions = self._placed_star_positions or [
+        placed_positions = placed_star_positions or [
             (id(star), (float(position[0]), float(position[1])))
             for star, position in zip(batch, batch_positions, strict=True)
             if position[0] is not None and position[1] is not None
         ]
         dispersion_vector = self.instrument.get_dispersion_vector()
+        sky_mask = self._neighbor_sky_mask(
+            placed_positions,
+            placed_star_trail_signal_to_noise
+            if placed_star_trail_signal_to_noise is not None
+            else {
+                id(star): float(star.trail_signal_to_noise)
+                for star in batch
+                if getattr(star, "trail_signal_to_noise", None) is not None
+            },
+            trail_width_px,
+        )
         jobs: list[_StarExtractionJob] = []
         for star_index, star in enumerate(batch):
             is_stellar_obj, pos = _star_pixel_position(star)
@@ -2782,7 +2908,9 @@ class SpectroscopyPipeline:
         # Each star is read on its own, so the readings may be made by a pool
         # of worker processes. Either way they come back in the order of
         # `batch`, and the steps that need every trace run after this loop.
-        readings = self._extract_stars(image, jobs, auto_detect_angle)
+        readings = self._extract_stars(image, jobs, auto_detect_angle, sky_mask)
+        if sky_mask is not None:
+            self._log_sky_mask_summary(readings)
         for star_index, (star, reading) in enumerate(zip(batch, readings, strict=True)):
             is_stellar_obj, pos = _star_pixel_position(star)
             extraction_radius = jobs[star_index].extraction_radius
@@ -2946,11 +3074,84 @@ class SpectroscopyPipeline:
         )
         return results
 
+    def _neighbor_sky_mask(
+        self,
+        placed_positions: list[tuple[int, tuple[float, float]]],
+        trail_signal_to_noise: dict[int, float],
+        trail_width_px: float | None = None,
+    ) -> NeighborTrails | None:
+        """Choose the bright neighbors to keep out of every star's sky bands.
+
+        Parameters
+        ----------
+        placed_positions : `list` [`tuple`]
+            Every placed star as its `id` and zero-order position.
+        trail_signal_to_noise : `dict` [`int`, `float`]
+            The trail signal-to-noise ratio of the placed stars that have one,
+            by `id`.
+        trail_width_px : `float`, optional
+            The typical trail width (FWHM), in pixels. Left out, the run's (or
+            the setup's) trail width is used.
+
+        Returns
+        -------
+        sky_mask : `NeighborTrails` or `None`
+            The neighbors bright enough to leave out of the sky bands (see
+            `sky_neighbor_mask`), or `None` when there is none or the mask is
+            switched off (`NEIGHBOR_SKY_MASK_IS_ON`), in which case nothing is
+            built. A star's own
+            trail is left in when it is read (the mask skips a trail inside
+            the reading box), so one mask serves every star of the run.
+        """
+        if not sky_neighbor_mask.NEIGHBOR_SKY_MASK_IS_ON:
+            return None
+        # Imported here: that module imports this one.
+        from astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement import (
+            TRAIL_ESTIMATE_STEP_PX,
+        )
+
+        return build_neighbor_trails(
+            ((position, trail_signal_to_noise.get(identity)) for identity, position in placed_positions),
+            tuple(float(value) for value in self.instrument.get_dispersion_vector()),
+            self.instrument.zero_order_offset_px,
+            self.instrument.expected_length_px,
+            (float(self.config.dispersion_offset_x), float(self.config.dispersion_offset_y)),
+            float(self.config.extraction_radius),
+            math.ceil(int(self.instrument.expected_length_px) / TRAIL_ESTIMATE_STEP_PX),
+            trail_width_px,
+        )
+
+    @staticmethod
+    def _log_sky_mask_summary(readings: list[dict[str, Any] | str]) -> None:
+        """Write one line to the log saying what the neighbor sky mask did.
+
+        Parameters
+        ----------
+        readings : `list` [`dict` or `str`]
+            The readings of the run's stars (`_extract_stars`).
+        """
+        totals: dict[str, int] = {}
+        for reading in readings:
+            if isinstance(reading, str):
+                continue
+            for name, count in reading.get("sky_mask_counts", {}).items():
+                totals[name] = totals.get(name, 0) + int(count)
+        logger.info(
+            "Neighbor sky mask: %d sky reads had pixels left out, %d sky bands were not used, "
+            "%d reads fell back to the unmasked sky (%d of %d band pixels left out).",
+            totals.get("masked_reads", 0),
+            totals.get("dropped_band_reads", 0),
+            totals.get("fallback_reads", 0),
+            totals.get("masked_pixels", 0),
+            totals.get("band_pixels", 0),
+        )
+
     def _extract_stars(
         self,
         image: AstrometricsImage,
         jobs: list[_StarExtractionJob],
         auto_detect_angle: bool,
+        sky_mask: NeighborTrails | None = None,
     ) -> list[dict[str, Any] | str]:
         """Read the spectrum of every star, in this process or in a pool.
 
@@ -2972,6 +3173,10 @@ class SpectroscopyPipeline:
             Where each star is, with its own aperture.
         auto_detect_angle : `bool`
             Whether to measure the camera tilt for each star.
+        sky_mask : `NeighborTrails`, optional
+            The bright neighbors kept out of the sky bands, or `None` for
+            none. A worker gets the same mask, so a pooled run and a run in
+            this process read the same pixels.
 
         Returns
         -------
@@ -3000,6 +3205,7 @@ class SpectroscopyPipeline:
                                 auto_detect_angle=auto_detect_angle,
                                 extraction_radius=job.extraction_radius,
                                 reject_narrow_contaminants=job.reject_narrow_contaminants,
+                                sky_mask=sky_mask,
                             )
                         )
                 except ProcessingError as error:
@@ -3015,6 +3221,7 @@ class SpectroscopyPipeline:
             saturation_ceiling=saturation_ceiling,
             run_bases=dict(parameter_context.bases) if parameter_context is not None else {},
             jobs=jobs,
+            sky_mask=sky_mask,
         )
         with tempfile.TemporaryDirectory(prefix="spectroscopy_stars_") as run_directory:
             # The image and the run's inputs are written once; each worker
@@ -4532,6 +4739,7 @@ class SpectroscopyPipeline:
         auto_detect_angle: bool = True,
         extraction_radius: int | None = None,
         reject_narrow_contaminants: bool | None = None,
+        sky_mask: NeighborTrails | None = None,
     ) -> dict[str, Any]:
         """Process just one star.
 
@@ -4553,6 +4761,9 @@ class SpectroscopyPipeline:
             star, when given. An extended target's much wider box is more
             likely to catch a genuine narrow contaminant worth rejecting
             than an ordinary point source's is.
+        sky_mask : `NeighborTrails`, optional
+            The bright neighbors whose light is left out of the sky bands
+            (see `sky_neighbor_mask`). `None` (the default) leaves nothing out.
 
         Returns
         -------
@@ -4592,6 +4803,23 @@ class SpectroscopyPipeline:
         # extractor object may be shared, so the model is set on every star.
         noise_model = self._noise_model_for(image)
         extractor.noise_model = noise_model
+        extractor.neighbor_trails = sky_mask
+        extractor.neighbor_own_candidates = (
+            None
+            if sky_mask is None
+            else sky_mask.own_candidates(
+                self.config.dispersion_orientation == "horizontal",
+                (
+                    float(pos[0]) + float(self.config.dispersion_offset_x),
+                    float(pos[1]) + float(self.config.dispersion_offset_y),
+                ),
+                # Wide on purpose: only the neighbors that can lie in the box
+                # are checked at every read, so a few extra cost little. It is
+                # the box, the most a traced center strays from the straight
+                # line, and the shift.
+                radius + 12.0,
+            )
+        )
 
         # 1. Auto-detect angle if requested
         detected_angle = self.config.dispersion_angle_degrees
@@ -4689,6 +4917,8 @@ class SpectroscopyPipeline:
             # the reading box. Taken now because the extractor resets it at
             # the start of its next extraction.
             "extraction_diagnostics": extractor.last_diagnostics.as_dict(),
+            # Kept out of the stored record; the run logs the total.
+            "sky_mask_counts": dict(extractor.last_diagnostics.sky_mask_counts),
             # Both extraction paths record this, so the calibration tuner can
             # place each sample on the physical model after leading samples
             # were dropped.

@@ -164,7 +164,7 @@ PLACEMENT_MINIMUM_TRAIL_SIGNAL_TO_NOISE = TunedParameter(
 # total light, so it reads one box in this many. 8 px is a few pixels more
 # than a star's width (2.33 px on the reference setup), so the boxes are
 # almost independent.
-_TRAIL_ESTIMATE_STEP_PX = 8
+TRAIL_ESTIMATE_STEP_PX = 8
 
 # The fewest reading boxes on the image for the estimate to count.
 _TRAIL_ESTIMATE_MINIMUM_BOXES = 3
@@ -739,7 +739,7 @@ def estimate_trail_signal_to_noise(
     """Estimate how strong a star's spectrum will be, without extracting it.
 
     Reading boxes are placed along the expected first-order trail, one every
-    `_TRAIL_ESTIMATE_STEP_PX` pixels, where the full extraction reads
+    `TRAIL_ESTIMATE_STEP_PX` pixels, where the full extraction reads
     (`SpectroscopyPipeline._extract_via_dispersion_line`), with the same box
     width. Each box is read with the extractor's box and sky-strip code: the
     light is the box total (`box_pixel_weights`) minus the sky level of the
@@ -796,7 +796,7 @@ def estimate_trail_signal_to_noise(
     total_light = 0.0
     total_variance = 0.0
     box_count = 0
-    for step in range(0, int(geometry.expected_length_px), _TRAIL_ESTIMATE_STEP_PX):
+    for step in range(0, int(geometry.expected_length_px), TRAIL_ESTIMATE_STEP_PX):
         x, y = int(start_x + step * vector[0]), int(start_y + step * vector[1])
         if not (0 <= x < width and 0 <= y < height):
             continue

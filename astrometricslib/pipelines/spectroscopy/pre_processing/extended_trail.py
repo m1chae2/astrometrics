@@ -468,6 +468,34 @@ def measure_wide_trail_width_px(
     return float(2.0 * edge / _FWHM_PER_SIGMA), significance
 
 
+def median_trail_width_px(
+    plane: np.ndarray, placements: Sequence[SpectralPlacement], geometry: DispersionGeometry
+) -> float | None:
+    """Give the typical trail width of the dots, before any spectrum is read.
+
+    Parameters
+    ----------
+    plane : `numpy.ndarray`
+        The 2-D spectral image.
+    placements : `~collections.abc.Sequence` [`SpectralPlacement`]
+        The run's dots.
+    geometry : `DispersionGeometry`
+        The streak direction, start and length.
+
+    Returns
+    -------
+    sigma_px : `float` or `None`
+        The median of the dots' trail widths (`measure_trail_width_px`), as a
+        standard deviation in pixels, or `None` when none could be measured.
+    """
+    widths = [
+        width
+        for placement in placements
+        if (width := measure_trail_width_px(plane, placement.position, geometry)) is not None
+    ]
+    return float(np.median(widths)) if widths else None
+
+
 def find_extended_placements(
     plane: np.ndarray,
     placements: Sequence[SpectralPlacement],

@@ -2,11 +2,11 @@
 
 CORS does not protect WebSocket endpoints -- browsers do not apply the
 same-origin policy to the WebSocket handshake, and no preflight is sent.
-A `CORSMiddleware` allowlist therefore leaves `/ws/terminal` (which
-executes arbitrary Python) and `/ws/events` (which streams observatory
-telemetry) reachable from any page the user happens to visit while the
-backend is running. This module supplies the two checks the handshake
-needs instead: an explicit `Origin` allowlist and a shared session token.
+A `CORSMiddleware` allowlist therefore leaves `/ws/events` (which streams
+observatory telemetry) and `/ws/rpc` (which runs backend methods) reachable
+from any page the user happens to visit while the backend is running. This
+module supplies the two checks the handshake needs instead: an explicit
+`Origin` allowlist and a shared session token.
 
 The token is the load-bearing half. A hostile page cannot read it,
 because the only ways to obtain it are a CORS-protected HTTP request

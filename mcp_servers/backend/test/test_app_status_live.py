@@ -211,15 +211,10 @@ def test_app_controls_capture_sends_the_chosen_folder(monkeypatch: pytest.Monkey
 
 
 def test_app_controls_offers_every_display_of_the_app() -> None:
-    """app_controls can switch to exactly the displays in ui/App.tsx."""
-    import re
-    from pathlib import Path
+    """app_controls can switch to exactly the displays the backend declares."""
+    from backend.public_interface import DISPLAYS
 
-    app_source = (Path(__file__).resolve().parents[3] / "ui" / "App.tsx").read_text(encoding="utf-8")
-    panels = app_source[app_source.index("const MODE_PANELS") :]
-    panels = panels[: panels.index("];")]
-    displays = re.findall(r"mode: '([^']+)'", panels)
-    assert displays == list(definition.APP_VIEWS)
+    assert list(DISPLAYS) == list(definition.APP_VIEWS)
 
 
 def test_missing_catalogs_are_a_status_with_a_hint(fake_backend: list) -> None:

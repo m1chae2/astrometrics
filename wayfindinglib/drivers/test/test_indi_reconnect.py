@@ -12,6 +12,7 @@ import threading
 
 import pytest
 
+from astrometricslib.exceptions import LibraryInUseError
 from wayfindinglib.drivers.indi.connection_manager import ConnectionManager
 from wayfindinglib.drivers.indi_interface import IndiInterface
 from wayfindinglib.drivers.indi_worker import RebuildingSession
@@ -22,6 +23,7 @@ class _FakeNetworkInterface(IndiInterface):
 
     def __init__(self, device_names: list[str], server_up: bool = True) -> None:
         """Set only the fields the reconnect code reads."""
+        self.config = None
         self.status = {}
         self.deviceMap = {}
         self.supports_rebuild = False
@@ -273,3 +275,32 @@ def test_failed_swap_does_not_hide_the_calls_result(caplog: pytest.LogCaptureFix
     with caplog.at_level(logging.ERROR):
         assert session.isServerConnected() is False
     assert any("Replacing the stale INDI client failed" in r.getMessage() for r in caplog.records)
+
+
+def test_library_held_elsewhere_is_logged_once_at_info(caplog: pytest.LogCaptureFixture) -> None:
+    """A refused swap logs one INFO line per holder: no traceback, no ERROR."""
+    session = RebuildingSession(lambda: _client(["Mount"]))
+    holder = ["script A (process 11)"]
+
+    def refused_swap() -> None:
+        """Fail as `hold_hardware` does while another program holds it.
+
+        Raises
+        ------
+        LibraryInUseError
+            Always, naming the current holder.
+        """
+        raise LibraryInUseError(f"The library is held by {holder[0]}")
+
+    session._replace_client_if_stale = refused_swap  # type: ignore[method-assign]
+    with caplog.at_level(logging.INFO):
+        for _ in range(3):
+            assert session.isServerConnected() is False
+        holder[0] = "script B (process 22)"
+        assert session.isServerConnected() is False
+    records = [r for r in caplog.records if "INDI hardware not connected" in r.getMessage()]
+    assert [r.levelno for r in records] == [logging.INFO, logging.INFO]
+    assert "script A" in records[0].getMessage()
+    assert "script B" in records[1].getMessage()
+    assert all(r.exc_info is None for r in caplog.records)
+    assert not any(r.levelno >= logging.ERROR for r in caplog.records)

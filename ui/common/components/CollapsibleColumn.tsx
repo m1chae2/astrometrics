@@ -3,7 +3,7 @@
  * @description A display's left column that folds to a thin strip and opens again. Image
  * Processing, the Image Viewer and the Astronomy Manager all use it, so the fold looks and works
  * the same on every screen. With `side="right"` it is a column on the right edge instead, such
- * as the Command Console's Console panel or Image Processing's Frame Analysis, and folds to a
+ * as Image Processing's Frame Analysis, and folds to a
  * strip on that edge. With `side="bottom"` it is a block under the viewer, such as Image
  * Processing's File Browser, and folds to a bar across the bottom. Screens remember the fold
  * with `usePersistentFlag`.

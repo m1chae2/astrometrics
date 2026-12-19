@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
+import { DISPLAYS } from '../types/backendTypes';
 
 /**
  * @fileoverview Tracks each top-level mode's "initial data loaded" signal so
@@ -11,21 +12,7 @@ import { useEffect, useSyncExternalStore } from 'react';
  * the browser is next idle; see ui/common/hooks/useMountedModes.ts).
  */
 
-/**
- * Every mode App.tsx's MODE_PANELS mounts in the main window at boot.
- * Keep this in sync with MODE_PANELS in ui/App.tsx.
- */
-const APP_MODE_NAMES = [
-    'Image Viewer',
-    'Astronomy Manager',
-    'Planetarium',
-    'Image Processing',
-    'Observatory Manager',
-    'Observation Manager',
-    'Command Console',
-] as const;
-
-const pendingModes = new Set<string>(APP_MODE_NAMES);
+const pendingModes = new Set<string>(DISPLAYS);
 let reported = false;
 /** Functions to call when a mode becomes ready, so `useIsModeReady` can update. */
 const readyListeners = new Set<() => void>();

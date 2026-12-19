@@ -2,8 +2,8 @@
 
 The threat these cover: CORS does not apply to WebSocket handshakes, so
 before the origin/token gate existed, any page the user visited while
-the backend was running could open `/ws/terminal` and execute arbitrary
-Python through the scripting console.
+the backend was running could open a WebSocket and read telemetry or run
+backend methods.
 """
 
 import pytest
@@ -76,7 +76,7 @@ def test_token_is_generated_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("endpoint", ["/ws/terminal", "/ws/events", "/ws/rpc"])
+@pytest.mark.parametrize("endpoint", ["/ws/events", "/ws/rpc"])
 def test_handshake_from_hostile_origin_is_closed(client: TestClient, endpoint: str) -> None:
     """The original vulnerability: a foreign page must not connect.
 
@@ -90,7 +90,7 @@ def test_handshake_from_hostile_origin_is_closed(client: TestClient, endpoint: s
             connection.receive_text()
 
 
-@pytest.mark.parametrize("endpoint", ["/ws/terminal", "/ws/events", "/ws/rpc"])
+@pytest.mark.parametrize("endpoint", ["/ws/events", "/ws/rpc"])
 def test_handshake_without_token_is_closed(client: TestClient, endpoint: str) -> None:
     """An allowed origin still needs the session token."""
     with pytest.raises(WebSocketDisconnect):
@@ -99,15 +99,6 @@ def test_handshake_without_token_is_closed(client: TestClient, endpoint: str) ->
             headers={"origin": "http://localhost:5173"},
         ) as connection:
             connection.receive_text()
-
-
-def test_terminal_handshake_with_origin_and_token_succeeds(client: TestClient) -> None:
-    """A legitimate UI client must still be able to connect."""
-    with client.websocket_connect(
-        f"/ws/terminal?token={session_auth.SESSION_TOKEN}",
-        headers={"origin": "http://localhost:5173"},
-    ) as connection:
-        assert "Connected to Astrometrics Terminal" in connection.receive_text()
 
 
 def test_session_token_endpoint_serves_the_token(client: TestClient) -> None:
@@ -132,56 +123,4 @@ def test_pairing_info_endpoint_returns_metadata(client: TestClient) -> None:
     assert data["session_token"] == session_auth.SESSION_TOKEN
     assert "rpc" in data["endpoints"]
     assert "ws_events" in data["endpoints"]
-    assert "ws_terminal" in data["endpoints"]
-
-
-def test_figure_page_and_websocket(client: TestClient) -> None:
-    """Verify figure HTML page serves WebAgg markup and handles WS auth.
-
-    Ensures the /figure/{id} HTML route renders with Matplotlib scripts,
-    the backend origin is permitted, and unauthorized WebSockets without
-    a session token are rejected while authorized connections succeed.
-    """
-    # HTML endpoint should serve 200 with mpl scripts
-    response = client.get("/figure/1")
-    assert response.status_code == 200
-    assert "mpl.figure" in response.text
-    assert "/figure/mpl.js" in response.text
-    assert '<base href="/"' in response.text
-
-    # Figure JS bundle endpoint should return WebAgg code with toolbar items
-    js_resp = client.get("/figure/mpl.js")
-    assert js_resp.status_code == 200
-    assert "toolbar_items" in js_resp.text
-    assert "zoom_to_rect" in js_resp.text
-
-    # Toolbar icon images should be reachable both at root and figure prefix
-    img_resp = client.get("/_images/zoom_to_rect.png")
-    assert img_resp.status_code == 200
-    fig_img_resp = client.get("/figure/_images/zoom_to_rect.png")
-    assert fig_img_resp.status_code == 200
-
-    # Figure download endpoint should 404 when figure does not exist
-    download_resp = client.get("/figure/999/download.png")
-    assert download_resp.status_code == 404
-
-    # Origin http://127.0.0.1:5000 and http://localhost:5000 must be allowed
-    assert "http://127.0.0.1:5000" in session_auth.ALLOWED_ORIGINS
-    assert "http://localhost:5000" in session_auth.ALLOWED_ORIGINS
-    assert session_auth.is_origin_allowed("http://127.0.0.1:5000", session_auth.ALLOWED_ORIGINS)
-
-    # Unauthorized WS without token should be disconnected
-    with pytest.raises(WebSocketDisconnect):
-        with client.websocket_connect(
-            "/ws/figure/1",
-            headers={"origin": "http://127.0.0.1:5000"},
-        ) as connection:
-            connection.receive_text()
-
-    # Unauthorized WS with disallowed origin should be disconnected
-    with pytest.raises(WebSocketDisconnect):
-        with client.websocket_connect(
-            f"/ws/figure/1?token={session_auth.SESSION_TOKEN}",
-            headers={"origin": "https://evil.example.com"},
-        ) as connection:
-            connection.receive_text()
+    assert "ws_terminal" not in data["endpoints"]

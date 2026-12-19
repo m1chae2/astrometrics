@@ -46,6 +46,7 @@ from astrometricslib.foundation.logging import (
     log_context,
 )
 from astrometricslib.foundation.parameter_context import collect_default_notices
+from astrometricslib.foundation.storage.process_locks import claim_library
 
 logger = logging.getLogger(__name__)
 
@@ -685,6 +686,10 @@ def registered_job(
     can finish cleanly but still produce no image) should call
     `handle.mark(...)` itself; that choice is respected.
 
+    A job claims the library first. If another process holds the claim, this
+    raises `LibraryInUseError` before anything is written and the work does
+    not run.
+
     Every pipeline run records a job this way, whoever starts it. Work that
     runs inside a job that is already current (one recorded here, or a row
     the caller made and entered with `running_as_job`) is part of that job:
@@ -709,6 +714,7 @@ def registered_job(
     ------
     handle : `JobHandle`
         Used to log messages and report progress.
+
     """
     running_job = _current_job.get()
     if running_job is not None and running_job.job_id is not None:
@@ -726,6 +732,10 @@ def registered_job(
             if completed_message:
                 running_job.info(completed_message)
         return
+
+    # A job writes the library (its row, its log), so it needs the claim before
+    # it touches anything. A refused job writes no file and does no work.
+    claim_library()
 
     handle = JobHandle()
 

@@ -384,30 +384,104 @@ def test_capture_window_docs_folder_is_the_guides_assets() -> None:
     assert folder.is_dir()
 
 
-def test_navigate_sends_the_target_and_field_of_view() -> None:
-    """`navigate` sends the target and the optional zoom to the windows."""
+def test_capture_window_scratch_folder_follows_the_real_cache_variable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Scratch follows the real cache home when one is named."""
+    from astrometricslib.drivers import scratch_directory
+    from backend.public_interface import REAL_CACHE_HOME_VARIABLE
+    from backend.services.infrastructure.handoff_service import _capture_folder
+
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "world_cache"))
+    monkeypatch.setenv(REAL_CACHE_HOME_VARIABLE, str(tmp_path / "real_cache"))
+    assert _capture_folder("scratch") == tmp_path / "real_cache" / "astrometrics"
+    assert (tmp_path / "real_cache" / "astrometrics").is_dir()
+
+    monkeypatch.delenv(REAL_CACHE_HOME_VARIABLE)
+    assert _capture_folder("scratch") == Path(scratch_directory())
+
+
+def test_show_sends_the_target_star_and_field_of_view() -> None:
+    """`show` sends the target, star and optional zoom to the windows."""
     mock_socket_mgr = MagicMock()
     service = HandoffService(socket_manager=mock_socket_mgr)
 
-    service.navigate("Planetarium", target="M 13", fov_deg=15)
-    service.navigate("Image Viewer")
+    service.show("Planetarium", target="M 13", fov_deg=15)
+    service.show("Image Viewer")
+    service.show("Image Processing", target="M 13", star="star-7")
 
-    assert mock_socket_mgr.broadcast_ui_event_sync.call_args_list[0].args == (
+    calls = mock_socket_mgr.broadcast_ui_event_sync.call_args_list
+    assert calls[0].args == ("navigate-mode", {"mode": "Planetarium", "target": "M 13", "fov_deg": 15.0})
+    assert calls[1].args == ("navigate-mode", {"mode": "Image Viewer", "target": None})
+    assert calls[2].args == (
         "navigate-mode",
-        {"mode": "Planetarium", "target": "M 13", "fov_deg": 15.0},
+        {"mode": "Image Processing", "target": "M 13", "star": "star-7"},
     )
-    assert mock_socket_mgr.broadcast_ui_event_sync.call_args_list[1].args == (
-        "navigate-mode",
-        {"mode": "Image Viewer", "target": None},
-    )
+
+
+def test_show_refuses_an_unknown_view() -> None:
+    """A view the app does not have is refused; nothing is sent."""
+    mock_socket_mgr = MagicMock()
+    service = HandoffService(socket_manager=mock_socket_mgr)
+
+    with pytest.raises(InvalidArgumentError, match="view must be one of"):
+        service.show("Nowhere")
+    mock_socket_mgr.broadcast_ui_event_sync.assert_not_called()
 
 
 @pytest.mark.parametrize("fov_deg", [0, -5, 181, True, "15"])
-def test_navigate_refuses_a_bad_field_of_view(fov_deg: Any) -> None:
+def test_show_refuses_a_bad_field_of_view(fov_deg: Any) -> None:
     """A zoom outside (0, 180] or not a number is refused; nothing is sent."""
     mock_socket_mgr = MagicMock()
     service = HandoffService(socket_manager=mock_socket_mgr)
 
     with pytest.raises(InvalidArgumentError):
-        service.navigate("Planetarium", target="M 13", fov_deg=fov_deg)
+        service.show("Planetarium", target="M 13", fov_deg=fov_deg)
     mock_socket_mgr.broadcast_ui_event_sync.assert_not_called()
+
+
+def test_save_screenshot_copies_the_picture_to_the_path(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`save_screenshot` takes the picture in scratch, then copies it."""
+    service = HandoffService(socket_manager=MagicMock())
+    scratch_picture = tmp_path / "scratch.png"
+    scratch_picture.write_bytes(b"png")
+    asked: list[tuple[str, str]] = []
+
+    def fake_capture(name: str, folder: str = "docs") -> dict[str, Any]:
+        """Pretend the app saved the picture.
+
+        Parameters
+        ----------
+        name : `str`
+            The picture name asked for.
+        folder : `str`, optional
+            The folder asked for.
+
+        Returns
+        -------
+        result : `dict`
+            The saved path and size.
+        """
+        asked.append((name, folder))
+        return {"path": str(scratch_picture), "width": 3, "height": 4}
+
+    monkeypatch.setattr(service, "capture_window", fake_capture)
+
+    kept = service.save_screenshot(str(tmp_path / "out" / "kept.png"))
+    assert kept["path"] == str(tmp_path / "out" / "kept.png")
+    assert (tmp_path / "out" / "kept.png").read_bytes() == b"png"
+    assert asked[0][1] == "scratch"
+    assert service.save_screenshot()["path"] == str(scratch_picture)
+    with pytest.raises(InvalidArgumentError, match=r"\.png"):
+        service.save_screenshot(str(tmp_path / "x.txt"))
+
+
+def test_get_displays_gives_the_declared_names_in_order() -> None:
+    """`get_displays` returns the names the backend declares."""
+    from backend.public_interface import DISPLAYS
+
+    service = HandoffService(socket_manager=MagicMock())
+    assert service.get_displays() == list(DISPLAYS)
+    assert "Image Processing" in service.get_displays()

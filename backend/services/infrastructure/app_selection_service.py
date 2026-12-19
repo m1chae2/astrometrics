@@ -1,15 +1,13 @@
-"""Keep what is picked in Image Processing, for the Command Console.
+"""Keep what is picked in Image Processing, for scripts and the AI.
 
 Image Processing sends its selection here (``ui:set_selection``) each time
-the target, the shown file or the selected star changes. The Command
-Console's ``selection`` object reads the latest one when a script asks for
-it, so a console in another window sees the same pick. Nothing is saved to
-disk: the selection starts empty each time the backend starts.
+the target, the shown file or the selected star changes. A script reads the
+latest one with ``AstrometricsApp.get_selection`` (``ui:get_selection``).
+Nothing is saved to disk: the selection starts empty each time the backend
+starts.
 
 The selection is kept as the app sends it: a target name and a star
-position on the picture shown. The console's ``selection`` object
-(`console_helpers.ConsoleSelection`) turns it into library terms: a
-`Target`, and a position in the file shown.
+position on the picture shown.
 """
 
 import threading
@@ -50,8 +48,7 @@ class SelectedStar:
     -----
     Only a star picked with the Astrometry overlay is sent, not the Star
     Profile pin. On a stack, the shown picture is the stack's processed
-    copy, which may be a crop of the stack; `console_helpers.console_star`
-    moves the position into the stack file for the console.
+    copy, which may be a crop of the stack.
     """
 
     id: str | None = None
@@ -128,8 +125,16 @@ def _number_or_none(value: Any) -> float | None:
 class AppSelectionService:
     """Hold the latest selection that Image Processing sent."""
 
-    def __init__(self) -> None:
-        """Start with nothing selected."""
+    def __init__(self, handoff_service: Any = None) -> None:
+        """Start with nothing selected.
+
+        Parameters
+        ----------
+        handoff_service : `HandoffService`, optional
+            The service that holds the active view and the selected target,
+            which `get_app_selection` reads. Without it, those are `None`.
+        """
+        self._handoff_service = handoff_service
         self._lock = threading.Lock()
         self._selection = AppSelection()
 
@@ -224,4 +229,32 @@ class AppSelectionService:
                 "y": star.y,
             },
             "set_at": selection.set_at.isoformat() if selection.set_at else None,
+        }
+
+    def get_app_selection(self) -> dict[str, Any]:
+        """Return what the user has selected in the app (``ui:get_selection``).
+
+        The active view and the selected target come from the workspace
+        state that every window shares (the hand-off state). The star comes
+        from the latest pick that Image Processing sent.
+
+        Returns
+        -------
+        selection : `dict`
+            ``view`` (the active screen, or `None`), ``target`` (``id`` and
+            ``name``, or `None` when no target is selected) and ``star``
+            (``id``, ``name``, ``library_id``, ``ra`` and ``dec``, or `None`
+            when no star is selected).
+        """
+        state = self._handoff_service.get_state() if self._handoff_service is not None else {}
+        target_id = _text_or_none(state.get("selected_target"))
+        picked = self.get_selection()
+        star = picked["star"]
+        return {
+            "view": _text_or_none(state.get("active_mode")),
+            # The app names a target by the same text it uses as its id.
+            "target": None if target_id is None else {"id": target_id, "name": target_id},
+            "star": None
+            if star is None
+            else {key: star[key] for key in ("id", "name", "library_id", "ra", "dec")},
         }

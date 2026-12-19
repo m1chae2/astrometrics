@@ -19,7 +19,7 @@ def test_backend_manifest_covers_every_registered_tool() -> None:
 
 
 def test_profile_gets_only_the_reviewed_backend_tools() -> None:
-    """The code runner and the generic RPC call are withheld."""
+    """The generic RPC call is withheld."""
     registry = build_registry()
     registry.apply_profile(MANIFEST_PATH)
     served = set(registry.tools)
@@ -28,8 +28,11 @@ def test_profile_gets_only_the_reviewed_backend_tools() -> None:
         "app_controls",
         "docs_get",
         "terminal_add_script",
-        "terminal_get_recent_runs",
+        "observatory_equipment_get_status",
+        "observatory_guiding_get_status",
+        "review_nights_get_live_status",
         *APP_JOB_TOOLS,
     }
-    assert "electron_run_python" in registry.withheld
+    # The interim blocks of the status reads still hold.
+    assert {"observatory_mount_get_status", "observatory_safety_get_status"} <= set(registry.withheld)
     assert "backend_call_rpc" in registry.withheld

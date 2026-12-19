@@ -34,7 +34,7 @@ Paths are relative to the repository root. The documentation site has seven grou
 
 - [Installation](documentation/Installation.md): setting up the app and its environment.
 - [First session](documentation/Getting_Started.md): a first session with the app.
-- [Window and views](documentation/user_interface/manual/window.md): the views, the status header and the shared controls. One page per view follows in documentation/user_interface/manual/: image_viewer.md, image_processing.md, command_console.md, astronomy_manager.md, planetarium.md, observatory_manager.md, observation_manager.md and settings.md.
+- [Window and views](documentation/user_interface/manual/window.md): the views, the status header and the shared controls. One page per view follows in documentation/user_interface/manual/: image_viewer.md, image_processing.md, astronomy_manager.md, planetarium.md, observatory_manager.md, observation_manager.md and settings.md.
 - [Third-party notices](THIRD_PARTY_NOTICES.md): the license of each program, library, data set and online service that the setup installs or the app uses.
 
 ## Tutorials

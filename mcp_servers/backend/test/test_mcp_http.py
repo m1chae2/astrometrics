@@ -1,20 +1,13 @@
-"""Unit tests for the MCP HTTP helpers.
+"""Unit tests for the MCP HTTP helper.
 
-A refused method or an unreachable backend raises an error category
-instead of returning an error dictionary.
+An unreachable backend raises an error category instead of returning an
+error dictionary.
 """
 
 import pytest
 
-from astrometricslib.exceptions import ExternalServiceError, PermissionDeniedError
+from astrometricslib.exceptions import ExternalServiceError
 from mcp_servers.backend import mcp_http
-
-
-@pytest.mark.anyio
-async def test_a_destructive_http_method_is_refused() -> None:
-    """DELETE is not an allowed method, so the request is refused."""
-    with pytest.raises(PermissionDeniedError, match="DELETE"):
-        await mcp_http.request_backend("DELETE", "/api/targets")
 
 
 @pytest.mark.anyio

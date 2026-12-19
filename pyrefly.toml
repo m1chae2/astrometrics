@@ -36,9 +36,9 @@ search-path = [
 # so it only runs on commit 62906cee (see its README) and is not type-checked
 # against the current tree.
 #
-# scripts/ holds the user's Command Console scripts. They use names the console
-# preloads (astrometrics, wayfinder, plt, selection, show), so they are not
-# checked as project code.
+# scripts/ holds the user's own scripts, written in VS Code. They are not
+# checked as project code, so a personal script never blocks a commit; the
+# editor checks them with scripts/pyrefly.toml instead.
 project-excludes = [
     "**/build/documentation/**",
     "documentation/conf.py",

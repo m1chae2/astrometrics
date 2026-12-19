@@ -23,13 +23,14 @@ interface Window {
       onPresenceChange?: (callback: (state: 'present' | 'away') => void) => () => void;
       updateTrayStatus: (status: { mountStatus?: string; activeTarget?: string; activeMode?: string }) => void;
       setPowerSaveBlocker: (enable: boolean) => void;
-      onNavigateMode: (callback: (mode: string) => void) => () => void;
+      onNavigateMode: (callback: (mode: string | { mode: string; target?: string }) => void) => () => void;
       onSystemThemeChanged: (callback: (isDark: boolean) => void) => () => void;
       onNotificationAction: (callback: (data: { index: number }) => void) => () => void;
       setProgress: (progress: number, mode: 'normal' | 'error' | 'none' | 'indeterminate' | 'paused') => void;
       onOpenFile: (callback: (path: string) => void) => () => void;
       reportAppFullyLoaded?: () => void;
       captureWindow?: (filePath: string) => Promise<string | null>;
+      isLastFocusedWindow?: () => Promise<boolean>;
       openDisplayWindow?: (options?: string | { mode?: string; displayIndex?: number }) => Promise<{ windowId: number } | null>;
       reportWindowMode?: (mode: string) => void;
       routeDisplayAction?: (intent: any) => Promise<{ handledRemotely: boolean; targetWindowId?: number }>;
@@ -54,15 +55,6 @@ interface Window {
     dialog: {
       openFile: (options?: any) => Promise<string[] | null>;
       saveFile?: (options?: any) => Promise<string | null>;
-      openFigureWindow?: (target: string | { plotPath?: string; interactiveUrl?: string; width?: number; height?: number }) => Promise<{ windowId: number } | null>;
-    };
-    terminal?: {
-      executeScript: (code: string, options?: any) => Promise<any>;
-      getWorkspace: () => Promise<any[]>;
-      getCompletions: (text: string) => Promise<string[]>;
-      onOutput: (callback: (chunk: { stdout?: string; stderr?: string }) => void) => () => void;
-      onFigure: (callback: (plotPath: string) => void) => () => void;
-      onWorkspaceUpdated: (callback: (workspace: any[]) => void) => () => void;
     };
   };
 }

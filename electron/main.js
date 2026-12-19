@@ -2,6 +2,7 @@
  * @fileoverview Electron main process for the Astrometrics application.
  * Orchestrates application lifecycle, window management, and backend services.
  */
+import { createLastFocusedWindowTracker } from './last_focused_window.js';
 import { app, ipcMain, protocol, BrowserWindow, Notification, Tray, Menu, nativeImage, session, nativeTheme, screen, dialog, powerMonitor, shell } from 'electron';
 import path from 'path';
 import fs from 'fs';
@@ -15,18 +16,15 @@ import { registerIpcHandlers } from './ipc_handlers.js';
 import { BackendManager } from './backend_manager.js';
 import { createTrayMenu } from './tray_menu.js';
 import { getPlatform } from './platforms/index.js';
-import { PythonTerminalManager } from './python_terminal_manager.js';
 import { loadWindowState, trackWindowState } from './window_state.js';
 import { backendBaseUrl, backendPort } from './backend_client.js';
-import { figureWindowContentSize, resolveFigureTarget } from './figure_target.js';
-import { createFigureWindowRegistry } from './figure_windows.js';
 import { startPerfMetrics } from './perf_metrics.js';
 import { checkGpuAtStartup } from './gpu_startup_check.js';
 import { APP_SCHEME_PRIVILEGES, chooseUiSource, createAppProtocolHandler } from './app_protocol.js';
+import { parseProtocolUrl } from './protocol_url.js';
 import { harnessWebPreferences, harnessWindowOptions, showMainWindow } from './harness_mode.js';
 
 const platform = getPlatform();
-const pythonTerminalManager = new PythonTerminalManager({ platform });
 
 // Early platform command-line arguments (e.g. Wayland window decorations)
 platform.initCommandLine(app);
@@ -90,10 +88,7 @@ function extractUrlArg(args) {
 }
 
 /**
- * Parses an astrometrics:// protocol URL and dispatches the action to the frontend.
- * Examples:
- *   astrometrics://mode/Planetarium
- *   astrometrics://target/M31?mode=Planetarium
+ * Opens what an astrometrics:// link asks for (see `parseProtocolUrl`) in the window.
  *
  * @param {string} rawUrl
  * @param {Electron.BrowserWindow} win
@@ -101,27 +96,8 @@ function extractUrlArg(args) {
 function handleProtocolUrl(rawUrl, win) {
   if (!rawUrl || !win || win.isDestroyed() || !win.webContents) return;
   try {
-    const parsed = new URL(rawUrl);
-    // Path routing: astrometrics://mode/<modeName> or astrometrics://target/<targetName>
-    const host = parsed.hostname || parsed.host;
-    const pathname = parsed.pathname.replace(/^\/+/, '');
-    const searchParams = parsed.searchParams;
-
-    if (host === 'mode' || pathname.startsWith('mode/')) {
-      const mode = host === 'mode' ? decodeURIComponent(pathname) : decodeURIComponent(pathname.replace(/^mode\//, ''));
-      if (mode) {
-        win.webContents.send('navigate-mode', mode);
-      }
-    } else if (host === 'target' || pathname.startsWith('target/')) {
-      const targetName = host === 'target' ? decodeURIComponent(pathname) : decodeURIComponent(pathname.replace(/^target\//, ''));
-      const mode = searchParams.get('mode');
-      if (mode) {
-        win.webContents.send('navigate-mode', mode);
-      }
-      if (targetName) {
-        win.webContents.send('remote-action', { action: 'targetSelected', payload: targetName });
-      }
-    }
+    const payload = parseProtocolUrl(rawUrl);
+    if (payload) win.webContents.send('navigate-mode', payload);
   } catch (err) {
     log.warn('Failed to parse protocol URL:', rawUrl, err);
   }
@@ -142,29 +118,37 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', (_event, commandLine) => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.show();
-      mainWindow.focus();
+    // The request goes to the window the user used last, not to every window.
+    const targetWindow = lastFocusedWindow.current();
+    if (targetWindow) {
+      if (targetWindow.isMinimized()) targetWindow.restore();
+      targetWindow.show();
+      targetWindow.focus();
 
       const urlArg = extractUrlArg(commandLine);
       if (urlArg) {
-        handleProtocolUrl(urlArg, mainWindow);
+        handleProtocolUrl(urlArg, targetWindow);
       }
 
       const filePath = extractFilePath(commandLine);
-      if (filePath && mainWindow.webContents) {
-        mainWindow.webContents.send('open-file', filePath);
+      if (filePath && targetWindow.webContents) {
+        targetWindow.webContents.send('open-file', filePath);
         app.addRecentDocument(filePath);
       }
 
       const modeArg = extractModeArg(commandLine);
-      if (modeArg && mainWindow.webContents) {
-        mainWindow.webContents.send('navigate-mode', modeArg);
+      if (modeArg && targetWindow.webContents) {
+        targetWindow.webContents.send('navigate-mode', modeArg);
       }
     }
   });
 }
+
+// Focus moving to a program outside the app fires no event here, so the
+// remembered window stays. The splash window is not remembered.
+app.on('browser-window-focus', (_event, win) => {
+  if (win === mainWindow || [...auxiliaryWindows.values()].includes(win)) lastFocusedWindow.remember(win);
+});
 
 // OS Deep Linking listener (macOS and Linux portal/desktop events)
 app.on('open-url', (event, url) => {
@@ -192,6 +176,8 @@ platform.configureLogging(app, log);
 
 // Define global references
 let mainWindow = null;
+/** Remembers the app window focused last; requests from outside go to it. */
+const lastFocusedWindow = createLastFocusedWindowTracker(() => mainWindow);
 let secondaryWindow = null;
 const auxiliaryWindows = new Map();
 const windowModes = new Map();
@@ -472,11 +458,10 @@ async function createMainWindow() {
       closeSecondaryWindow,
       setWindowMode,
       windowModes,
-      createFigureWindow,
       onAppFullyLoaded: dismissSplashAndShowMainWindow,
+      isLastFocusedWindow: (webContents) => lastFocusedWindow.isCurrent(webContents),
     },
-    platform,
-    pythonTerminalManager
+    platform
   );
 
   mainWindow.on('closed', () => {
@@ -580,144 +565,6 @@ function createDisplayWindow(options = {}) {
   });
 
   return win;
-}
-
-/** One open window per figure, so a figure shown again reuses its window. */
-const figureWindows = createFigureWindowRegistry();
-
-/**
- * Opens a pop-up figure window for a Matplotlib plot, or brings forward the
- * window that already shows it (it is reloaded to show the latest drawing).
- * Supports both interactive WebAgg URLs and fallback static PNG images.
- *
- * Only the backend's own `/figure/<number>` page, or a PNG file in the
- * backend's scratch folder, may open (see `figure_target.js`). Anything else
- * is logged and refused, and no window opens.
- *
- * @param {string|{plotPath?: string, interactiveUrl?: string}} target
- *   Filesystem path, interactive URL, or descriptor object.
- * @returns {BrowserWindow|null} The window that shows the figure, or null when the target was refused.
- */
-function createFigureWindow(target) {
-  const { interactiveUrl, plotPath, figureSize, rejected } = resolveFigureTarget(target);
-  for (const reason of rejected) {
-    log.warn(reason);
-  }
-  if (!interactiveUrl && !plotPath) {
-    return null;
-  }
-
-  const figureKey = interactiveUrl || plotPath;
-  return figureWindows.openOrReuse(
-    figureKey,
-    () => buildFigureWindow(interactiveUrl, plotPath, figureSize),
-    (win) => {
-      if (interactiveUrl) {
-        win.loadURL(interactiveUrl);
-      } else {
-        win.loadURL(figureImagePageUrl(plotPath));
-      }
-    }
-  );
-}
-
-/**
- * Makes the window for one figure and loads the figure into it.
- *
- * @param {string|null} interactiveUrl The figure's interactive page, if any.
- * @param {string|null} plotPath The figure's PNG file, used without a page.
- * @param {{width: number, height: number}|null} figureSize The figure's size
- *   in pixels, used to fit the window to the interactive page.
- * @returns {BrowserWindow} The new window.
- */
-function buildFigureWindow(interactiveUrl, plotPath, figureSize) {
-  // Fit the window to the interactive page, which draws the figure at its
-  // own size. The PNG page shrinks its picture to fit, so it keeps the usual
-  // size. The work area comes from the screen the app window is on.
-  const parentWindow = BrowserWindow.getFocusedWindow() || mainWindow;
-  const display = parentWindow && !parentWindow.isDestroyed()
-    ? screen.getDisplayMatching(parentWindow.getBounds())
-    : screen.getPrimaryDisplay();
-  const contentSize = figureWindowContentSize(interactiveUrl ? figureSize : null, display.workAreaSize);
-
-  const figureWin = new BrowserWindow({
-    width: contentSize.width,
-    height: contentSize.height,
-    useContentSize: true,
-    title: 'Astrometrics Figure',
-    backgroundColor: '#0a0d14',
-    icon: getAppPath('assets', 'orbit.png'),
-    webPreferences: {
-      nodeIntegration: false,
-      contextIsolation: true,
-    },
-  });
-
-  figureWin.setMenuBarVisibility(false);
-
-  if (interactiveUrl) {
-    figureWin.loadURL(interactiveUrl);
-  } else {
-    figureWin.loadURL(figureImagePageUrl(plotPath));
-  }
-
-  const windowId = `figure-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  auxiliaryWindows.set(windowId, figureWin);
-
-  figureWin.on('closed', () => {
-    auxiliaryWindows.delete(windowId);
-  });
-
-  return figureWin;
-}
-
-/**
- * Builds the page that shows a figure's PNG picture.
- *
- * @param {string} plotPath The PNG file to show.
- * @returns {string} A `data:` address of the page.
- */
-function figureImagePageUrl(plotPath) {
-    let imageSrc = '';
-    try {
-      const imgBuffer = fs.readFileSync(plotPath);
-      imageSrc = `data:image/png;base64,${imgBuffer.toString('base64')}`;
-    } catch (err) {
-      log.error(`Failed to read figure image at ${plotPath}:`, err);
-    }
-
-    const htmlContent = `
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <title>Astrometrics Figure</title>
-          <style>
-            body {
-              margin: 0;
-              padding: 16px;
-              background-color: #0a0d14;
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              height: calc(100vh - 32px);
-              overflow: auto;
-              box-sizing: border-box;
-            }
-            img {
-              max-width: 100%;
-              max-height: 100%;
-              object-fit: contain;
-              box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6);
-              border-radius: 4px;
-            }
-          </style>
-        </head>
-        <body>
-          ${imageSrc ? `<img src="${imageSrc}" alt="Figure" />` : '<div style="color: #e95420; font-family: monospace;">Figure image not found</div>'}
-        </body>
-      </html>
-    `;
-    return `data:text/html;charset=utf-8,${encodeURIComponent(htmlContent)}`;
 }
 
 /**
@@ -893,25 +740,21 @@ app.on('ready', () => {
     powerMonitor.on('on-battery', () => {
       log.info('System switched to battery power: auto-pausing heavy background compute pipelines.');
       platform.pauseBackgroundPipelines();
-      pythonTerminalManager.pause();
     });
 
     powerMonitor.on('on-ac', () => {
       log.info('System connected to AC power: auto-resuming background compute pipelines.');
       platform.resumeBackgroundPipelines();
-      pythonTerminalManager.resume();
     });
 
     powerMonitor.on('lock-screen', () => {
       log.info('Screen locked: auto-pausing heavy background compute pipelines.');
       platform.pauseBackgroundPipelines();
-      pythonTerminalManager.pause();
     });
 
     powerMonitor.on('unlock-screen', () => {
       log.info('Screen unlocked: auto-resuming background compute pipelines.');
       platform.resumeBackgroundPipelines();
-      pythonTerminalManager.resume();
     });
   } catch (err) {
     log.debug('Power monitor initialization skipped:', err);
@@ -946,13 +789,11 @@ app.on('ready', () => {
 });
 
 app.on('window-all-closed', () => {
-  pythonTerminalManager.stopAll();
   backendManager.stop();
   if (platform.shouldQuitOnWindowAllClosed()) app.quit();
 });
 
 app.on('before-quit', () => {
-  pythonTerminalManager.stopAll();
   if (trayMenu) {
     trayMenu.stop();
     trayMenu = null;

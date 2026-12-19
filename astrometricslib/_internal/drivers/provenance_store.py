@@ -24,6 +24,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from astrometricslib.foundation.storage.process_locks import claim_library, library_holder
 from astrometricslib.models.provenance import (
     Activity,
     ActivityDescription,
@@ -443,7 +444,7 @@ class ProvenanceStore:
         if not read_only:
             self._init_db()
 
-    def _connect(self, timeout: float = 30.0) -> sqlite3.Connection:
+    def _connect(self, timeout: float = 30.0, for_write: bool = True) -> sqlite3.Connection:
         """Open a connection to astrometrics_log.db with WAL mode.
 
         Mirrors `JobStore._connect`: WAL lets readers and
@@ -451,19 +452,32 @@ class ProvenanceStore:
         concurrent writer retry briefly instead of immediately raising
         "database is locked".
 
+        Parameters
+        ----------
+        timeout : `float`, optional
+            Connection timeout in seconds.
+        for_write : `bool`, optional
+            `True` (the default) when the caller will change the database.
+            That claims the library, and raises `LibraryInUseError` if
+            another process holds it. A caller that only reads passes
+            `False`: it takes no claim, and the database opens read-only
+            while another process holds the claim.
+
         Returns
         -------
         connection : `sqlite3.Connection`
             Open connection with WAL mode, normal synchronous mode, a
             30-second busy timeout, and row access by column name.
         """
-        if self.read_only:
+        if self.read_only or (not for_write and library_holder() is not None):
             conn = sqlite3.connect(
                 f"{Path(self.db_path).resolve().as_uri()}?mode=ro", uri=True, timeout=timeout
             )
             conn.row_factory = sqlite3.Row
             conn.execute("PRAGMA busy_timeout=30000;")
             return conn
+        if for_write:
+            claim_library()
         conn = sqlite3.connect(self.db_path, timeout=timeout)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA journal_mode=WAL;")
@@ -555,7 +569,7 @@ class ProvenanceStore:
             activity has none recorded (including a legacy activity
             recorded before this store existed).
         """
-        conn = self._connect()
+        conn = self._connect(for_write=False)
         try:
             row = conn.execute(
                 """
@@ -643,7 +657,7 @@ class ProvenanceStore:
         activity : `Activity` or `None`
             The matching run, or `None` if it isn't recorded.
         """
-        conn = self._connect()
+        conn = self._connect(for_write=False)
         try:
             row = conn.execute("SELECT * FROM prov_activity WHERE id = ?", (activity_id,)).fetchone()
             if row is None:
@@ -696,7 +710,7 @@ class ProvenanceStore:
             The target's recorded runs, most recent first. Empty if
             none are recorded or the query fails.
         """
-        conn = self._connect()
+        conn = self._connect(for_write=False)
         try:
             rows = conn.execute(
                 "SELECT id FROM prov_activity WHERE target_id = ? ORDER BY start_time DESC, id DESC",
@@ -724,7 +738,7 @@ class ProvenanceStore:
             Ids of the entities this activity produced. Empty if none
             are recorded or the query fails.
         """
-        conn = self._connect()
+        conn = self._connect(for_write=False)
         try:
             rows = conn.execute(
                 "SELECT entity_id FROM prov_was_generated_by WHERE activity_id = ?", (activity_id,)
@@ -801,7 +815,7 @@ class ProvenanceStore:
             when its kind calls for it), or `None` if it isn't
             recorded.
         """
-        conn = self._connect()
+        conn = self._connect(for_write=False)
         try:
             row = conn.execute("SELECT * FROM prov_entity WHERE id = ?", (entity_id,)).fetchone()
             if row is None:

@@ -81,7 +81,7 @@ describe('ModePanel pausing', () => {
     const { reportModeReady } = await import('../common/utils/appBootReadiness');
     for (const mode of [
       'Image Viewer', 'Astronomy Manager', 'Planetarium', 'Image Processing',
-      'Observatory Manager', 'Observation Manager', 'Command Console',
+      'Observatory Manager', 'Observation Manager',
     ]) {
       reportModeReady(mode);
     }
@@ -93,7 +93,7 @@ describe('ModePanel pausing', () => {
   it('lists the pausable displays', async () => {
     const { PAUSABLE_MODES } = await import('../App');
     expect([...PAUSABLE_MODES].sort()).toEqual([
-      'Astronomy Manager', 'Command Console', 'Image Processing', 'Image Viewer',
+      'Astronomy Manager', 'Image Processing', 'Image Viewer',
       'Observation Manager', 'Observatory Manager', 'Planetarium',
     ]);
   });

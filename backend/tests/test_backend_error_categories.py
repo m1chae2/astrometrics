@@ -16,7 +16,7 @@ from astrometricslib.exceptions import ConfigurationError, ConflictError, Invali
 from backend.routers import rpc_router
 from backend.services.data.stellar_service import StellarService
 from backend.services.data.target_service import TargetService
-from backend.services.infrastructure.scripting_service import ScriptingService
+from backend.services.infrastructure.documentation_service import DocumentationService
 from backend.services.processing.job_service import JobService
 
 
@@ -48,11 +48,9 @@ def test_a_registration_for_a_missing_service_is_a_configuration_error(
         asyncio.run(rpc_router.rpc_registry.execute("test:gone", {}))
 
 
-def test_an_unknown_recipe_and_doc_topic_are_not_found() -> None:
-    """A recipe or documentation topic that does not exist is NotFoundError."""
-    service = ScriptingService()
-    with pytest.raises(NotFoundError, match="Recipe"):
-        service.get_recipe("no-such-recipe")
+def test_an_unknown_doc_topic_is_not_found() -> None:
+    """A documentation topic that does not exist is NotFoundError."""
+    service = DocumentationService()
     with pytest.raises(NotFoundError, match="Documentation topic"):
         service.get_doc_topic("no_such_topic_anywhere.md")
 

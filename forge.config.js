@@ -141,7 +141,7 @@ export default {
           homepage: 'https://github.com/m1chae2/astrometrics',
           icon: path.join(__dirname, 'assets', 'orbit.png'),
           categories: ['Science', 'Astronomy'],
-          mimeType: ['image/fits', 'application/fits', 'application/x-fits'],
+          mimeType: ['image/fits', 'application/fits', 'application/x-fits', 'x-scheme-handler/astrometrics'],
           genericName: 'Astronomy Application',
           description: 'A clean modern looking visualization app for astrophotography images and spectroscopy',
           productName: 'Astrometrics',

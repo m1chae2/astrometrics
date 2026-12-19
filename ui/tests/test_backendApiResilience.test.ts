@@ -40,8 +40,9 @@ describe('backendApi resilience and deduplication', () => {
    */
   it('coalesces concurrent in-flight requests for identical idempotent reads', async () => {
     let fetchCalls = 0;
-    global.fetch = vi.fn().mockImplementation(async () => {
-      fetchCalls++;
+    global.fetch = vi.fn().mockImplementation(async (url: string) => {
+      // The session-token lookup is not an RPC call.
+      if (!String(url).endsWith('/api/session-token')) fetchCalls++;
       // Simulate network latency
       await new Promise((resolve) => setTimeout(resolve, 50));
       return {
@@ -67,6 +68,35 @@ describe('backendApi resilience and deduplication', () => {
 
     // Despite 3 callers, fetch should only be invoked once
     expect(fetchCalls).toBe(1);
+  });
+
+  /** The HTTP route carries the session token, and asks for a new one after a 401. */
+  it('sends the session token with the call and asks again after a 401', async () => {
+    const { resetSessionToken } = await import('../common/services/backendApi');
+    resetSessionToken();
+    let token = 'first';
+    const seen: Array<string | undefined> = [];
+    global.fetch = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith('/api/session-token')) {
+        return { ok: true, json: async () => ({ token }) } as Response;
+      }
+      seen.push((init?.headers as Record<string, string>)?.Authorization);
+      if (seen.length === 2) {
+        // The backend started again with a new token.
+        token = 'second';
+        return { ok: false, status: 401, json: async () => ({}) } as Response;
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ jsonrpc: '2.0', id: '1', result: { status: 'success', data: 1 } }),
+      } as Response;
+    });
+
+    await callBackend('telescope:park', {} as never);
+    await callBackend('telescope:park', {} as never);
+
+    expect(seen).toEqual(['Bearer first', 'Bearer first', 'Bearer second']);
   });
 
   /**

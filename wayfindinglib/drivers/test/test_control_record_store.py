@@ -452,6 +452,7 @@ def test_repeated_attempts_are_reported_and_removed_only_on_request(tmp_path: Pa
     import sqlite3
 
     store = ControlRecordStore(db_path=str(tmp_path / "repeats.db"))
+    store.open_for_writing()
     # Rows as an older version wrote them: no frame name, no repeat check.
     connection = sqlite3.connect(store.db_path)
     rows = [
@@ -532,6 +533,7 @@ def test_recorded_session_nights_is_empty_before_any_session_is_stored(store: Co
 
 def test_recorded_session_nights_reads_only_the_session_ids(store: ControlRecordStore) -> None:
     """The nights come from the session ids in the stored JSON."""
+    store.open_for_writing()
     connection = sqlite3.connect(store.db_path)
     connection.execute("CREATE TABLE ekos_session_contexts (id TEXT PRIMARY KEY, data_json TEXT)")
     connection.execute("CREATE TABLE guiding_runs (id TEXT PRIMARY KEY, data_json TEXT)")

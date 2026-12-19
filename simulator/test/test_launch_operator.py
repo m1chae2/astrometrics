@@ -15,8 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from simulator.connection_guard import parse_ss_connections
-from simulator.launch import OPERATOR_EVIDENCE_NOTE, run_operator_step
-from simulator.rpc_client import backend_is_ready, call_rpc
+from simulator.launch import OPERATOR_EVIDENCE_NOTE, backend_is_ready, call_backend, run_operator_step
 from simulator.source_choice import (
     REAL,
     SIMULATED,
@@ -147,7 +146,12 @@ class _Handler(BaseHTTPRequestHandler):
     ready = True
 
     def do_GET(self) -> None:
-        """Answer ``/api/ready`` with 200 or 503."""
+        """Answer the token route, and the ready route with 200 or 503."""
+        if self.path == "/api/session-token":
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"token": "t"}')
+            return
         self.send_response(200 if self.ready else 503)
         self.end_headers()
 
@@ -178,7 +182,7 @@ def test_the_rpc_client_posts_json_rpc_and_unwraps_the_reply() -> None:
     thread.start()
     try:
         port = server.server_address[1]
-        assert call_rpc(port, "observatory:enter_controller_mode", {"shadow_first": True}) == {
+        assert call_backend(port, "observatory:enter_controller_mode", {"shadow_first": True}) == {
             "echo": "observatory:enter_controller_mode"
         }
         assert _Handler.received[0]["params"] == {"shadow_first": True}
@@ -253,9 +257,11 @@ def test_rpc_calls_ignore_the_proxy_variables(monkeypatch: pytest.MonkeyPatch) -
         """Answer the ready check and one RPC call."""
 
         def do_GET(self) -> None:
-            """Answer 200."""
+            """Answer 200, with a token for the token route."""
             self.send_response(200)
             self.end_headers()
+            if self.path == "/api/session-token":
+                self.wfile.write(b'{"token": "t"}')
 
         def do_POST(self) -> None:
             """Answer with a wrapped result."""
@@ -273,7 +279,7 @@ def test_rpc_calls_ignore_the_proxy_variables(monkeypatch: pytest.MonkeyPatch) -
     try:
         port = server.server_address[1]
         assert backend_is_ready(port, timeout=5.0) is True
-        assert call_rpc(port, "x:y", {}, timeout=5.0) == 7
+        assert call_backend(port, "x:y", {}, timeout=5.0) == 7
     finally:
         server.shutdown()
         server.server_close()

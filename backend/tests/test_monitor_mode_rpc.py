@@ -61,6 +61,8 @@ SERVICE_COMMANDS: dict[str, dict[str, Any]] = {
     "guiding:stop": {},
     "imaging:stop_capture": {},
     "telescope:alignment_stop": {},
+    # A script's call through `app.wayfinder` reaches the same library command.
+    "library:call": {"library": "wayfinder", "path": "control.mount.park"},
 }
 """RPC methods whose service calls a library command and reports a refusal
 as an error reply. Values are sample parameters."""
@@ -156,7 +158,6 @@ READ_ONLY_METHODS = frozenset({
     "system:get_config",
     "system:catalog_status",
     "system:health",
-    "system:introspection",
     "system:notifications",
     "system:pulse",
     "system:static_mounts",
@@ -177,15 +178,8 @@ READ_ONLY_METHODS = frozenset({
     "telescope:is_syncing",
     "telescope:list_alignment_sessions",
     "telescope:status",
-    "terminal:completions",
-    "terminal:get_preloaded_objects",
-    "terminal:get_recipe",
-    "terminal:get_recent_runs",
-    "terminal:get_workspace",
-    "terminal:list_recipes",
-    "terminal:list_scripts",
-    "terminal:read_script",
-    "ui:editor_get",
+    "ui:get_displays",
+    "ui:get_selection",
 })
 """RPC methods that only read or compute. They change nothing and command
 no device."""
@@ -254,23 +248,16 @@ LOCAL_WRITE_METHODS = frozenset({
     "target:update",
     "telescope:sync",
     "telescope:sync_logs",
-    "terminal:execute",
-    "terminal:reset_workspace",
-    "terminal:save_script",
-    # Interrupts the console's own running code; sends nothing to a device.
-    "terminal:stop",
     # Writes a picture of the app's own window to a file.
     "ui:capture_window",
-    "ui:editor_set",
-    "ui:inspect_variable",
-    "ui:navigate",
+    "ui:show",
+    # Writes a picture of the app's own window to a file.
+    "ui:save_screenshot",
     # Stores Image Processing's current selection in the backend's memory.
     "ui:set_selection",
 })
 """RPC methods that change the app's own data, files, settings or screens,
-or copy files from the telescope computer. None sends a command to a device.
-``terminal:execute`` runs a user script, and a script reaches hardware only
-through the library calls that the monitor-mode guard already refuses."""
+or copy files from the telescope computer. None sends a command to a device."""
 
 
 @pytest.fixture

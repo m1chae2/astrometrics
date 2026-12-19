@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from backend import main_backend
 from backend.services.infrastructure.host_check import is_host_allowed
+from backend.services.infrastructure.session_auth import SESSION_TOKEN
 
 
 @pytest.fixture
@@ -21,7 +22,7 @@ def client() -> TestClient:
     client : `~fastapi.testclient.TestClient`
         A client for the backend app.
     """
-    return TestClient(main_backend.app)
+    return TestClient(main_backend.app, headers={"Authorization": f"Bearer {SESSION_TOKEN}"})
 
 
 def test_a_foreign_host_is_refused(client: TestClient) -> None:

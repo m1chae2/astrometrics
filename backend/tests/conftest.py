@@ -72,8 +72,9 @@ def client() -> TestClient:
         A `TestClient` wrapping the high-level interface FastAPI `app`.
     """
     from backend.main_backend import app
+    from backend.services.infrastructure.session_auth import SESSION_TOKEN
 
-    return TestClient(app)
+    return TestClient(app, headers={"Authorization": f"Bearer {SESSION_TOKEN}"})
 
 
 @pytest.fixture

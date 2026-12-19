@@ -36,9 +36,9 @@ describe('displayHandoffStore', () => {
   /** A queued kind keeps every request in order, up to its limit. */
   it('keeps a queued kind in order and drops the oldest past the limit', () => {
     for (let index = 1; index <= 5; index += 1) {
-      postHandoff('Command Console', 'uiEvent', index, { queue: true, queueLimit: 3 });
+      postHandoff('Observation Manager', 'uiEvent', index, { queue: true, queueLimit: 3 });
     }
-    expect(peekHandoffs('Command Console', 'uiEvent').map((item) => item.payload)).toEqual([3, 4, 5]);
+    expect(peekHandoffs('Observation Manager', 'uiEvent').map((item) => item.payload)).toEqual([3, 4, 5]);
   });
 
   /** Requests for different displays or kinds do not mix. */
@@ -118,17 +118,17 @@ describe('displayHandoffStore', () => {
     const spy = vi.fn();
     const { rerender } = render(
       <Activity mode="hidden">
-        <Probe display="Command Console" kind="uiEvent" spy={spy} />
+        <Probe display="Observation Manager" kind="uiEvent" spy={spy} />
       </Activity>
     );
     act(() => {
-      postHandoff('Command Console', 'uiEvent', 'first', { queue: true });
-      postHandoff('Command Console', 'uiEvent', 'second', { queue: true });
-      postHandoff('Command Console', 'uiEvent', 'third', { queue: true });
+      postHandoff('Observation Manager', 'uiEvent', 'first', { queue: true });
+      postHandoff('Observation Manager', 'uiEvent', 'second', { queue: true });
+      postHandoff('Observation Manager', 'uiEvent', 'third', { queue: true });
     });
     rerender(
       <Activity mode="visible">
-        <Probe display="Command Console" kind="uiEvent" spy={spy} />
+        <Probe display="Observation Manager" kind="uiEvent" spy={spy} />
       </Activity>
     );
     expect(spy.mock.calls.map((call) => call[0])).toEqual(['first', 'second', 'third']);

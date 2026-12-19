@@ -2,8 +2,8 @@
 
 This module provides dynamic generation of structured Markdown documentation
 from live Python docstrings, method signatures, and class hierarchies in
-astrometricslib and wayfindinglib. It enables in-console reading of the
-complete Python API reference without requiring external builds.
+astrometricslib and wayfindinglib. It lets the AI read the complete Python
+API reference without requiring external builds.
 """
 
 from __future__ import annotations
@@ -84,30 +84,6 @@ def _class_hints(cls: type) -> dict[str, Any]:
 #: A dotted name, such as ``astrometricslib.models.target.Target``. The last
 #: part is kept: ``Target``.
 _DOTTED_NAME = re.compile(r"\b(?:[A-Za-z_][A-Za-z0-9_]*\.)+([A-Za-z_][A-Za-z0-9_]*)")
-
-#: The anchor at the end of a reference line, such as
-#: ``{#api-TargetFrames-get_rotation}``. The Documentation tab turns it
-#: into the ``id`` of the heading or list item and does not show it.
-_ENTRY_ANCHOR = re.compile(r"\s\{#(api-[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)?)\}\s*$")
-
-#: The generated topics that hold the classes and methods of the libraries,
-#: with the library each one documents.
-API_REFERENCE_TOPICS = {"api/astrometricslib": "astrometricslib", "api/wayfindinglib": "wayfindinglib"}
-
-#: The objects the Command Console preloads, with the class each one is.
-CONSOLE_OBJECTS = {
-    "astrometrics": ("astrometricslib", "Astrometrics"),
-    "wayfinder": ("wayfindinglib", "Wayfinder"),
-}
-
-#: How many close names `find_doc_entries` offers when nothing matches.
-DOC_SUGGESTION_COUNT = 5
-
-#: How close a name must be, from 0 to 1, to be offered as a suggestion.
-DOC_SUGGESTION_CUTOFF = 0.6
-
-#: Cached result of `api_doc_entries`.
-_ENTRIES_CACHE: list[dict[str, str]] = []
 
 
 def short_type_names(text: str) -> str:
@@ -208,251 +184,6 @@ def format_signature(function: Any, hide_private_return: bool = False) -> str:
     )
 
 
-def entry_anchor(owner: str, name: str = "") -> str:
-    """Make the anchor of one reference entry.
-
-    Parameters
-    ----------
-    owner : `str`
-        The class name, such as ``TargetCatalog``, or for a module-level
-        name the last part of its module, such as ``exceptions``.
-    name : `str`, optional
-        The method or function name. Leave it out for a class heading.
-
-    Returns
-    -------
-    anchor : `str`
-        Such as ``api-TargetFrames-get_rotation``, or ``api-Target``.
-    """
-    return f"api-{owner}-{name}" if name else f"api-{owner}"
-
-
-def _anchor_mark(anchor: str) -> str:
-    """Write the anchor mark that ends a reference line.
-
-    Parameters
-    ----------
-    anchor : `str`
-        The anchor, from `entry_anchor`.
-
-    Returns
-    -------
-    mark : `str`
-        Such as `` {#api-TargetFrames-get_rotation}``.
-    """
-    return f" {{#{anchor}}}"
-
-
-def _qualified_name_of_anchor(anchor: str, library: str) -> str:
-    """Turn an anchor back into the name it documents.
-
-    Parameters
-    ----------
-    anchor : `str`
-        Such as ``api-TargetFrames-get_rotation`` or
-        ``api-exceptions-NotFoundError``.
-    library : `str`
-        The library the topic documents.
-
-    Returns
-    -------
-    name : `str`
-        Such as ``TargetFrames.get_rotation`` or
-        ``astrometricslib.exceptions.NotFoundError``.
-    """
-    owner, _, name = anchor.removeprefix("api-").partition("-")
-    modules = {module.rsplit(".", 1)[-1]: module for module in PUBLIC_LIBRARY_MODULES[library]}
-    owner = modules.get(owner, owner)
-    return f"{owner}.{name}" if name else owner
-
-
-def api_doc_entries() -> list[dict[str, str]]:
-    """List every class, method and function the API reference documents.
-
-    Returns
-    -------
-    entries : `list` of `dict`
-        ``topic_id`` (the reference topic), ``anchor_id`` (such as
-        ``api-TargetFrames-get_rotation``) and ``qualified_name`` (such as
-        ``TargetFrames.get_rotation``), in page order.
-    """
-    if _ENTRIES_CACHE:
-        return list(_ENTRIES_CACHE)
-    entries: list[dict[str, str]] = []
-    for topic_id, library in API_REFERENCE_TOPICS.items():
-        topic = get_api_topic_content(topic_id)
-        if topic is None:
-            continue
-        for line in topic["content"].splitlines():
-            match = _ENTRY_ANCHOR.search(line)
-            if match:
-                anchor = match.group(1)
-                entries.append({
-                    "topic_id": topic_id,
-                    "anchor_id": anchor,
-                    "qualified_name": _qualified_name_of_anchor(anchor, library),
-                })
-    _ENTRIES_CACHE.extend(entries)
-    return entries
-
-
-def _console_path_class_name(path: list[str]) -> str | None:
-    """Follow a console path to the class name of the object it reaches.
-
-    Parameters
-    ----------
-    path : `list` of `str`
-        The parts before the last one, such as ``["astrometrics", "targets"]``.
-
-    Returns
-    -------
-    class_name : `str` or `None`
-        Such as ``"TargetCatalog"``, or `None` when the path does not start
-        at a preloaded object or a part cannot be followed.
-    """
-    if not path or path[0] not in CONSOLE_OBJECTS:
-        return None
-    library, class_name = CONSOLE_OBJECTS[path[0]]
-    cls = _public_attribute(library, class_name)
-    for part in path[1:]:
-        if not isinstance(cls, type):
-            return None
-        cls = _class_hints(cls).get(part) or _assigned_attribute_class(cls, part)
-    return cls.__name__ if isinstance(cls, type) else None
-
-
-def _assigned_attribute_class(cls: type, attribute: str) -> type | None:
-    """Find the class of an attribute a class sets up in its constructor.
-
-    The library facades set their parts in code (``self.targets =
-    TargetCatalog(...)``) rather than declaring them, so the constructor's
-    source is read.
-
-    Parameters
-    ----------
-    cls : `type`
-        The class, such as ``Astrometrics``.
-    attribute : `str`
-        The attribute, such as ``targets``.
-
-    Returns
-    -------
-    attribute_class : `type` or `None`
-        The public class the attribute is made from, or `None`.
-    """
-    pattern = re.compile(rf"self\.{re.escape(attribute)}\s*=\s*(?:[\w.]+\s+or\s+)?([A-Z]\w*)\(")
-    for method_name in ("__init__", "_build"):
-        method = getattr(cls, method_name, None)
-        try:
-            source = inspect.getsource(method) if method is not None else ""
-        except OSError, TypeError:
-            continue
-        match = pattern.search(source)
-        if match:
-            for library in PUBLIC_LIBRARY_MODULES:
-                found = _public_attribute(library, match.group(1))
-                if isinstance(found, type):
-                    return found
-    return None
-
-
-def _as_result(entry: dict[str, str], suggestion: bool) -> dict[str, Any]:
-    """Copy an entry for `find_doc_entries`, marked as a match or a suggestion.
-
-    Parameters
-    ----------
-    entry : `dict`
-        One entry from `api_doc_entries`.
-    suggestion : `bool`
-        `True` when the entry is only a close name.
-
-    Returns
-    -------
-    result : `dict`
-        ``topic_id``, ``anchor_id``, ``qualified_name`` and ``suggestion``.
-    """
-    return {**entry, "suggestion": suggestion}
-
-
-def find_doc_entries(name: str) -> list[dict]:
-    """Find the API reference entries that document a name.
-
-    The name may be bare (``get_rotation``, which can fit several
-    classes), an owner and a name (``TargetFrames.get_rotation``), or a
-    path through the console's preloaded objects
-    (``astrometrics.targets.frames.delete``). Exact matches come first. When
-    nothing matches, close names are returned instead, each marked as a
-    suggestion.
-
-    Parameters
-    ----------
-    name : `str`
-        The name to look up.
-
-    Returns
-    -------
-    entries : `list` of `dict`
-        ``topic_id``, ``anchor_id``, ``qualified_name`` and ``suggestion``
-        (`False` for a match, `True` for a close name). Empty when nothing
-        is close.
-    """
-    import difflib
-
-    query = name.strip().removesuffix("()")
-    if not query:
-        return []
-    entries = api_doc_entries()
-    candidates = [query]
-    parts = query.split(".")
-    if parts[0] in CONSOLE_OBJECTS:
-        # A console path: the method of the object the path reaches
-        # (``astrometrics.targets.frames.delete``), or the object itself
-        # (``wayfinder.control.mount``).
-        candidates = []
-        owner = _console_path_class_name(parts[:-1]) if len(parts) > 1 else None
-        if owner:
-            candidates.append(f"{owner}.{parts[-1]}")
-        whole = _console_path_class_name(parts)
-        if whole:
-            candidates.append(whole)
-        candidates.append(query)
-
-    def fits(qualified_name: str, text: str) -> bool:
-        """Say whether a qualified name is the text or ends with it.
-
-        Returns
-        -------
-        fits : `bool`
-            `True` for ``TargetCatalog.get`` and the text ``get``.
-        """
-        return qualified_name == text or qualified_name.endswith(f".{text}")
-
-    for candidate in candidates:
-        for compare in (str, str.lower):
-            wanted = compare(candidate)
-            matches = [entry for entry in entries if fits(compare(entry["qualified_name"]), wanted)]
-            if matches:
-                return [_as_result(entry, suggestion=False) for entry in matches]
-    query = candidates[0]
-
-    by_name = {entry["qualified_name"]: entry for entry in entries}
-    close = difflib.get_close_matches(
-        query, list(by_name), n=DOC_SUGGESTION_COUNT, cutoff=DOC_SUGGESTION_CUTOFF
-    )
-    if not close:
-        last_parts: dict[str, list[str]] = {}
-        for qualified_name in by_name:
-            last_parts.setdefault(qualified_name.rsplit(".", 1)[-1], []).append(qualified_name)
-        close_last = difflib.get_close_matches(
-            query.rsplit(".", 1)[-1], list(last_parts), n=DOC_SUGGESTION_COUNT, cutoff=DOC_SUGGESTION_CUTOFF
-        )
-        close = [qualified_name for last in close_last for qualified_name in last_parts[last]]
-    return [
-        _as_result(by_name[qualified_name], suggestion=True)
-        for qualified_name in close[:DOC_SUGGESTION_COUNT]
-    ]
-
-
 def format_docstring(doc: str | None) -> str:
     r"""Format a Python docstring into structured Markdown.
 
@@ -481,7 +212,6 @@ def format_method_markdown(
     method_name: str,
     method: Any,
     class_name: str = "",
-    anchor_owner: str = "",
 ) -> str:
     """Format a callable method or function into a Markdown block.
 
@@ -493,29 +223,22 @@ def format_method_markdown(
         The callable method object to inspect.
     class_name : `str`, optional
         Parent class name for prefixing.
-    anchor_owner : `str`, optional
-        The owner part of the entry's anchor for a module-level function,
-        such as ``astrometricslib``. Leave it out to use ``class_name``.
 
     Returns
     -------
     markdown : `str`
         Markdown block with signature, docstring, parameters, and return.
-        The heading ends with the entry's anchor mark.
     """
     sig = format_signature(method)
 
     doc = format_docstring(inspect.getdoc(method))
     qual_name = f"{class_name}.{method_name}" if class_name else method_name
-    anchor = entry_anchor(anchor_owner or class_name or method_name, method_name)
-
-    return f"#### `{qual_name}{sig}`{_anchor_mark(anchor)}\n\n{doc}\n"
+    return f"#### `{qual_name}{sig}`\n\n{doc}\n"
 
 
 def format_class_markdown(
     cls: type,
     display_title: str | None = None,
-    console_alias: str | None = None,
 ) -> str:
     """Format a Python class and its public callable methods into Markdown.
 
@@ -525,8 +248,6 @@ def format_class_markdown(
         The class to inspect.
     display_title : `str`, optional
         Custom title for the class block.
-    console_alias : `str`, optional
-        Interactive console alias (e.g. 'targets', 'stars', 'telescope').
 
     Returns
     -------
@@ -537,9 +258,7 @@ def format_class_markdown(
     title = display_title or class_name
     doc = format_docstring(inspect.getdoc(cls))
 
-    lines = [f"### `{title}`{_anchor_mark(entry_anchor(class_name))}\n"]
-    if console_alias:
-        lines.append(f"> **Console Alias:** Available globally as `{console_alias}` in the console.\n")
+    lines = [f"### `{title}`\n"]
 
     lines.append(f"{doc}\n")
 
@@ -590,7 +309,6 @@ def format_public_module_markdown(module_name: str) -> str:
     first_paragraph = (inspect.getdoc(module) or "").split("\n\n")[0].replace("\n", " ")
     first_paragraph = first_paragraph.removeprefix("Purpose: ")
     lines = [f"### `{module_name}`\n", f"{first_paragraph}\n"]
-    owner = module_name.rsplit(".", 1)[-1]
     for name in sorted(getattr(module, "__all__", ())):
         value = getattr(module, name, None)
         if value is None:
@@ -602,7 +320,7 @@ def format_public_module_markdown(module_name: str) -> str:
             # A private class in the return type is not public: show the
             # parameters only, so no private path is printed.
             signature = format_signature(value, hide_private_return=True)
-        lines.append(f"- **`{name}{signature}`**: {summary}{_anchor_mark(entry_anchor(owner, name))}")
+        lines.append(f"- **`{name}{signature}`**: {summary}")
     lines.append("")
     return "\n".join(lines)
 
@@ -638,7 +356,7 @@ def generate_api_index() -> str:
         "",
         "Astrometrics provides two high-performance Python libraries for scientific image processing, "
         "observatory automation, and astronomical data analysis. Both libraries are accessible directly "
-        "within the **Command Console** and can also be imported into custom external Python scripts.",
+        "from Python scripts and notebooks.",
         "",
         "---",
         "",
@@ -659,27 +377,20 @@ def generate_api_index() -> str:
         "",
         "---",
         "",
-        "## Interactive Console Scope",
+        "## Using the Libraries in a Script",
         "",
         (
-            "When running scripts or commands in the Astrometrics Command Console, the following "
-            "instances and utilities are **preloaded and immediately available** in your namespace:"
+            "Scripts are written in VS Code, against the libraries directly. Make the two library objects "
+            "yourself, the way a notebook does:"
         ),
         "",
-        "| Variable | Type / Module | Description |",
-        "| :--- | :--- | :--- |",
-        "| `astrometrics` | `Astrometrics` | The image library: targets, stars, processing, quality, "
-        "visualization and jobs. |",
-        "| `wayfinder` | `Wayfinder` | The observatory library: control, planning, execution and review. |",
-        "| `np` | `numpy` | NumPy arrays and math. |",
-        "| `plt` | `matplotlib.pyplot` | Matplotlib (figures open in their own windows). |",
-        "| `fits` | `astropy.io.fits` | Reading FITS files. |",
+        "```python",
+        "from astrometricslib import Astrometrics",
+        "from wayfindinglib import Wayfinder",
         "",
-        (
-            "These are the objects a script or notebook makes itself (`Astrometrics()` and `Wayfinder()`), "
-            "so a script written in the console also runs in a notebook. The app's own services are not "
-            "in the console. `help(obj)` prints an object's description and public methods."
-        ),
+        "astrometrics = Astrometrics()",
+        "wayfinder = Wayfinder()",
+        "```",
         "",
         "---",
         "",
@@ -765,7 +476,6 @@ def generate_astrometricslib_docs() -> str:
         format_class_markdown(
             astrometricslib.Astrometrics,
             display_title="Astrometrics",
-            console_alias="astrometrics",
         )
     )
     sections.append("\n---\n")
@@ -778,7 +488,6 @@ def generate_astrometricslib_docs() -> str:
             format_class_markdown(
                 target_catalog_cls,
                 display_title="TargetCatalog",
-                console_alias="targets",
             )
         )
         sections.append("\n---\n")
@@ -791,7 +500,6 @@ def generate_astrometricslib_docs() -> str:
             format_class_markdown(
                 target_frames_cls,
                 display_title="TargetFrames",
-                console_alias="targets.frames",
             )
         )
         sections.append("\n---\n")
@@ -804,7 +512,6 @@ def generate_astrometricslib_docs() -> str:
             format_class_markdown(
                 stellar_catalog_cls,
                 display_title="StellarCatalog",
-                console_alias="stars",
             )
         )
         sections.append("\n---\n")
@@ -817,7 +524,6 @@ def generate_astrometricslib_docs() -> str:
             format_class_markdown(
                 proc_cls,
                 display_title="ProcessingPipelines",
-                console_alias="astrometrics.processing",
             )
         )
         sections.append("\n---\n")
@@ -830,7 +536,6 @@ def generate_astrometricslib_docs() -> str:
             format_class_markdown(
                 vis_cls,
                 display_title="Visualization",
-                console_alias="astrometrics.visualization",
             )
         )
         sections.append("\n---\n")
@@ -861,13 +566,12 @@ def generate_astrometricslib_docs() -> str:
         # class's annotations so no private module is imported here.
         import typing
 
-        for child_name, child_cls in typing.get_type_hints(qual_cls).items():
+        for child_cls in typing.get_type_hints(qual_cls).values():
             sections.append(f'<a id="class-{child_cls.__name__.lower()}"></a>')
             sections.append(
                 format_class_markdown(
                     child_cls,
                     display_title=child_cls.__name__,
-                    console_alias=f"astrometrics.quality.{child_name}",
                 )
             )
             sections.append("\n---\n")
@@ -882,7 +586,7 @@ def generate_astrometricslib_docs() -> str:
     for u_name in utility_names:
         func = _public_attribute("astrometricslib", u_name)
         if func and callable(func):
-            sections.append(format_method_markdown(u_name, func, anchor_owner="astrometricslib"))
+            sections.append(format_method_markdown(u_name, func))
             sections.append("\n---\n")
 
     # 8. Core Data Models
@@ -902,7 +606,7 @@ def generate_astrometricslib_docs() -> str:
         m_cls = _public_attribute("astrometricslib", m_name)
         if m_cls and isinstance(m_cls, type):
             doc = format_docstring(inspect.getdoc(m_cls))
-            sections.append(f"### `{m_name}`{_anchor_mark(entry_anchor(m_name))}\n\n{doc}\n")
+            sections.append(f"### `{m_name}`\n\n{doc}\n")
 
     # 9. Public modules
     sections.append('<a id="public-modules"></a>')
@@ -959,7 +663,6 @@ def generate_wayfindinglib_docs() -> str:
         format_class_markdown(
             wayfindinglib.Wayfinder,
             display_title="Wayfinder",
-            console_alias="wayfinder",
         )
     )
     sections.append("\n---\n")
@@ -972,7 +675,6 @@ def generate_wayfindinglib_docs() -> str:
             format_class_markdown(
                 control_cls,
                 display_title="ObservatoryControl",
-                console_alias="telescope (or wayfinder.control)",
             )
         )
         sections.append("\n---\n")
@@ -983,7 +685,6 @@ def generate_wayfindinglib_docs() -> str:
                 format_class_markdown(
                     child_class,
                     display_title=f"control.{child_name}",
-                    console_alias=f"telescope.{child_name}",
                 )
             )
             sections.append("\n---\n")
@@ -996,7 +697,6 @@ def generate_wayfindinglib_docs() -> str:
             format_class_markdown(
                 plan_cls,
                 display_title="ObservationPlanning",
-                console_alias="planner (or wayfinder.planning)",
             )
         )
         sections.append("\n---\n")
@@ -1007,7 +707,6 @@ def generate_wayfindinglib_docs() -> str:
                 format_class_markdown(
                     child_class,
                     display_title=f"planning.{child_name}",
-                    console_alias=f"planner.{child_name}",
                 )
             )
             sections.append("\n---\n")
@@ -1020,7 +719,6 @@ def generate_wayfindinglib_docs() -> str:
             format_class_markdown(
                 exec_cls,
                 display_title="ObservationExecution",
-                console_alias="executor (or wayfinder.execution)",
             )
         )
         sections.append("\n---\n")
@@ -1033,7 +731,6 @@ def generate_wayfindinglib_docs() -> str:
             format_class_markdown(
                 review_cls,
                 display_title="ObservationReview",
-                console_alias="wayfinder.review",
             )
         )
         sections.append("\n---\n")
@@ -1044,7 +741,6 @@ def generate_wayfindinglib_docs() -> str:
                 format_class_markdown(
                     child_class,
                     display_title=f"review.{child_name}",
-                    console_alias=f"wayfinder.review.{child_name}",
                 )
             )
             sections.append("\n---\n")
@@ -1090,9 +786,7 @@ def generate_entity_doc(entity_name: str) -> str:
         doc = format_class_markdown(obj, display_title=clean_name)
         return f"# {clean_name}\n\n{doc}"
     elif callable(obj):
-        doc = format_method_markdown(
-            short_name, obj, anchor_owner=getattr(obj, "__module__", "").rsplit(".", 1)[-1]
-        )
+        doc = format_method_markdown(short_name, obj)
         return f"# {clean_name}\n\n{doc}"
     else:
         return f"# {clean_name}\n\n```python\n{obj!r}\n```\n"

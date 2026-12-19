@@ -31,15 +31,17 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
 import sqlite3
 import threading
 from collections.abc import Iterable
 from datetime import datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from astrometricslib.arguments import observing_night_id
 from astrometricslib.drivers import bump_data_version, connect_db, read_data_versions
-from astrometricslib.exceptions import InvalidArgumentError, StorageError
+from astrometricslib.exceptions import InvalidArgumentError, LibraryInUseError, StorageError
 from astrometricslib.parameters import (
     EquipmentKind,
     ParameterRole,
@@ -210,19 +212,25 @@ class ControlRecordStore:
 
     def __init__(self, db_path: str) -> None:
         self.db_path = db_path
-        with _SETUP_LOCK:
-            self._create_tables()
+        self._tables_ready = False
+        """Whether this store has set up the tables of the file (a write)."""
 
-    def _create_tables(self) -> None:
-        """Create the missing tables, indexes and columns.
+    def _create_tables(self, connection: sqlite3.Connection) -> None:
+        """Create the missing tables, indexes and columns, then commit.
+
+        Setting up the tables is a write, so it runs only on a connection that
+        holds the library claim, the first time this store writes.
+
+        Parameters
+        ----------
+        connection : `sqlite3.Connection`
+            A write connection (from `connect_db`).
 
         Raises
         ------
         StorageError
-            Raised if the database cannot be opened or set up.
+            Raised if the database cannot be set up.
         """
-        db_path = self.db_path
-        connection = self._connect()
         try:
             for statement in _SCHEMA:
                 connection.execute(statement)
@@ -235,9 +243,26 @@ class ControlRecordStore:
             )
             connection.commit()
         except sqlite3.Error as schema_error:
-            raise StorageError(f"Could not set up the control records in {db_path}.") from schema_error
-        finally:
-            connection.close()
+            raise StorageError(f"Could not set up the control records in {self.db_path}.") from schema_error
+
+    def _has_old_columns(self, connection: sqlite3.Connection) -> bool:
+        """Say whether a control record table lacks a column added later.
+
+        Parameters
+        ----------
+        connection : `sqlite3.Connection`
+            Any open connection to the file.
+
+        Returns
+        -------
+        old : `bool`
+            `True` when a table exists without a column of `_ADDED_COLUMNS`.
+        """
+        for table, column, _sql_type in _ADDED_COLUMNS:
+            present = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
+            if present and column not in present:
+                return True
+        return False
 
     @classmethod
     def for_configuration(cls, app_config: AppConfiguration) -> ControlRecordStore:
@@ -261,8 +286,16 @@ class ControlRecordStore:
 
         return DiskButler(app_config=app_config).control_records
 
-    def _connect(self) -> sqlite3.Connection:
-        """Open a connection with write-ahead logging and named-column rows.
+    def _connect(self, for_write: bool = True) -> sqlite3.Connection:
+        """Open a connection with named-column rows.
+
+        Parameters
+        ----------
+        for_write : `bool`, optional
+            `True` (the default) when the caller will change the database.
+            The connection then has write-ahead logging, and the library is
+            claimed first. A caller that only reads passes `False`: it takes
+            no claim and opens the file read-only.
 
         Returns
         -------
@@ -272,12 +305,85 @@ class ControlRecordStore:
         Raises
         ------
         StorageError
-            Raised if the database file cannot be opened.
+            Raised if the database file cannot be opened. A write while
+            another process holds the library raises `LibraryInUseError`.
         """
         try:
-            return connect_db(self.db_path)
+            if for_write:
+                connection = connect_db(self.db_path)
+                if not self._tables_ready:
+                    try:
+                        with _SETUP_LOCK:
+                            self._create_tables(connection)
+                            self._tables_ready = True
+                    except BaseException:
+                        connection.close()
+                        raise
+                return connection
+            return self._connect_for_read()
         except (sqlite3.Error, OSError) as open_error:
             raise StorageError(f"Could not open the control records in {self.db_path}.") from open_error
+
+    def _connect_for_read(self) -> sqlite3.Connection:
+        """Open a read-only connection, taking no claim.
+
+        A file that does not exist yet gives an empty in-memory database. A
+        control record table the file lacks is made as an empty temporary
+        table of this connection, so a read finds no records and the file is
+        not touched. A file whose table lacks a column added later is brought
+        up to date when no other process holds the library (a migration,
+        which is a write); otherwise it is read as it is.
+
+        Returns
+        -------
+        connection : `sqlite3.Connection`
+            The connection, with named-column rows.
+        """
+        if not Path(self.db_path).exists():
+            connection = sqlite3.connect(":memory:")
+        else:
+            connection = self._open_read_only_file()
+            if self._has_old_columns(connection):
+                connection.close()
+                try:
+                    self._connect().close()
+                except LibraryInUseError:
+                    logger.info("The control records are not up to date: another process holds the library.")
+                connection = self._open_read_only_file()
+        connection.row_factory = sqlite3.Row
+        present = {
+            row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        }
+        for statement in _SCHEMA:
+            made = re.match(r"\s*CREATE TABLE IF NOT EXISTS (\w+)", statement)
+            if made and made.group(1) not in present:
+                connection.execute(statement.replace("CREATE TABLE", "CREATE TEMP TABLE", 1))
+        return connection
+
+    def _open_read_only_file(self) -> sqlite3.Connection:
+        """Open the database file read-only.
+
+        Returns
+        -------
+        connection : `sqlite3.Connection`
+            The connection, which cannot change the file.
+        """
+        connection = sqlite3.connect(
+            f"{Path(self.db_path).resolve().as_uri()}?mode=ro", uri=True, timeout=30.0
+        )
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA busy_timeout=60000;")
+        return connection
+
+    def open_for_writing(self) -> None:
+        """Open the database for writing, which claims the library.
+
+        Every hardware session records what the devices did, so connecting
+        hardware calls this first. If another process holds the library, the
+        `LibraryInUseError` passes to the caller, before any device is
+        touched.
+        """
+        self._connect().close()
 
     # -- Alignment attempts ------------------------------------------------
 
@@ -887,7 +993,7 @@ class ControlRecordStore:
         """
         connection = None
         try:
-            connection = self._connect()
+            connection = self._connect(for_write=False)
             result = []
             for statement in (
                 "SELECT json_extract(data_json, '$.sessionId') FROM ekos_session_contexts",
@@ -919,7 +1025,7 @@ class ControlRecordStore:
         """
         connection = None
         try:
-            connection = self._connect()
+            connection = self._connect(for_write=False)
             return int(connection.execute("SELECT COUNT(*) FROM guiding_samples").fetchone()[0])
         except sqlite3.Error, StorageError:
             logger.exception("Could not count the guiding samples.")
@@ -945,7 +1051,7 @@ class ControlRecordStore:
         """
         connection = None
         try:
-            connection = self._connect()
+            connection = self._connect(for_write=False)
             return int(connection.execute("SELECT COALESCE(MAX(id), 0) FROM guiding_samples").fetchone()[0])
         except sqlite3.Error, StorageError:
             logger.exception("Could not read the newest guiding sample.")
@@ -975,7 +1081,7 @@ class ControlRecordStore:
         """
         connection = None
         try:
-            connection = self._connect()
+            connection = self._connect(for_write=False)
             rows = connection.execute(_SAMPLE_NIGHTS_AFTER_SQL, (int(row_id),)).fetchall()
             return frozenset(str(name) for row in rows for name in row if name is not None)
         except sqlite3.Error, StorageError:
@@ -1000,7 +1106,7 @@ class ControlRecordStore:
         """
         connection = None
         try:
-            connection = self._connect()
+            connection = self._connect(for_write=False)
             return [dict(row) for row in connection.execute(query, parameters).fetchall()]
         except sqlite3.Error, StorageError:
             logger.exception("Could not read the control records.")

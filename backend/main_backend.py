@@ -49,7 +49,7 @@ from astrometricslib.exceptions import AstrometricsError, ErrorInfo, StorageNotM
 from astrometricslib.jobs import DbLogHandler, SkipJobStoredRecords, close_interrupted_jobs, new_request_id
 from backend import startup
 from backend.container import container
-from backend.routers import figures, rpc_router, startup_routes, static_files, websockets
+from backend.routers import rpc_router, startup_routes, static_files, websockets
 from backend.services.infrastructure.heavy_lane import (
     note_lane_ready,
     run_background,
@@ -82,21 +82,32 @@ _log_handlers: dict[str, Any] = {}
 
 
 def attach_log_handlers() -> None:
-    """Send log records to the app and to the log database.
+    """Send log records to the app.
 
-    Needs the container's socket manager and job repository, so it runs
-    after `container.init_resources()`.
-
-    The database handler opens its own SQLite connection and commits each
-    record. That is too slow to run on the thread that logged: one request
-    that logs thousands of warnings would block for tens of seconds. So the
-    records go through a queue, and a background thread writes them.
+    Needs the container's socket manager, so it runs after
+    `container.init_resources()`. The log database handler is separate
+    (`attach_database_log_handler`), because only the program that holds the
+    library claim may write to the database.
     """
     socket_handler = SocketLoggingHandler(container.socket_manager)
     # Only INFO and above go to the app, so it is not flooded.
     socket_handler.setLevel(logging.INFO)
     socket_handler.setFormatter(logging.Formatter("%(message)s"))
+    logging.getLogger().addHandler(socket_handler)
+    _log_handlers["socket_handler"] = socket_handler
 
+
+def attach_database_log_handler() -> None:
+    """Store log records in the log database.
+
+    The database handler opens its own SQLite connection and commits each
+    record. That is too slow to run on the thread that logged: one request
+    that logs thousands of warnings would block for tens of seconds. So the
+    records go through a queue, and a background thread writes them. It runs
+    once the backend holds the library claim, at start-up or later.
+    """
+    if "db_log_listener" in _log_handlers:
+        return
     db_log_handler = DbLogHandler(container.job_repository)
     db_log_handler.setLevel(logging.INFO)
     db_log_queue: queue.Queue = queue.Queue()
@@ -108,15 +119,22 @@ def attach_log_handlers() -> None:
     db_log_queue_handler.addFilter(SkipJobStoredRecords())
     db_log_listener = QueueListener(db_log_queue, db_log_handler)
 
-    root_logger = logging.getLogger()
-    root_logger.addHandler(socket_handler)
-    root_logger.addHandler(db_log_queue_handler)
+    logging.getLogger().addHandler(db_log_queue_handler)
     db_log_listener.start()
-    _log_handlers.update(
-        socket_handler=socket_handler,
-        db_log_queue_handler=db_log_queue_handler,
-        db_log_listener=db_log_listener,
-    )
+    _log_handlers.update(db_log_queue_handler=db_log_queue_handler, db_log_listener=db_log_listener)
+
+
+def start_as_library_writer() -> None:
+    """Do the start-up work that writes the library.
+
+    Runs at start-up when the backend holds the library claim, and later,
+    once, if the backend started read-only and took the claim after the other
+    program exited: it stores the log records and closes the jobs an earlier
+    run left open, putting back any stack it left parked in a staging folder.
+    Another program's running jobs are left as they are.
+    """
+    attach_database_log_handler()
+    close_interrupted_jobs(app_configuration)
 
 
 def detach_log_handlers() -> None:
@@ -153,18 +171,21 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """
     container.init_resources()
     attach_log_handlers()
-    # Close the jobs an earlier run left open and put back any stack it left
-    # parked in a staging folder. Another program's running jobs are left as
-    # they are.
     app_configuration.watch_for_changes()
-    close_interrupted_jobs(app_configuration)
+    if container.library_claim.is_writer:
+        start_as_library_writer()
+    # Otherwise another program holds the library: the backend reads only, the
+    # app shows who holds it, and `startup.periodic_telemetry_loop` takes the
+    # claim and calls `start_as_library_writer` once the holder exits.
     try:
         require_mounted_storage(app_configuration.get_frames_path(), app_configuration)
     except StorageNotMountedError as not_mounted:
         # Not fatal: images from the stacks folder still load, and the frames
         # folder is served as soon as the drive is mounted.
         logger.warning("%s", not_mounted)
-    app.state.telemetry_task = asyncio.create_task(startup.periodic_telemetry_loop())
+    app.state.telemetry_task = asyncio.create_task(
+        startup.periodic_telemetry_loop(on_library_claimed=start_as_library_writer)
+    )
     app.state.sky_warmup_task = asyncio.create_task(_warm_up_in_order())
     # Reads a changed target's Image Processing reviews again during the
     # night. It waits for the start-up warm-up before reading anything.
@@ -346,13 +367,10 @@ async def global_exception_handler(request: Request, exc: Exception) -> JSONResp
     return _error_response(request, info)
 
 
-# Mount the routes of `backend.public_interface.ROUTES`. The file folders are
-# mounted before the figure routes so ``/figure/_images`` is matched first.
+# Mount the routes of `backend.public_interface.ROUTES`.
 app.include_router(rpc_router.router)
 static_files.mount_library_files(app, app_configuration)
-figures.mount_figure_assets(app)
 app.include_router(startup_routes.router)
-app.include_router(figures.router)
 app.include_router(websockets.router)
 
 

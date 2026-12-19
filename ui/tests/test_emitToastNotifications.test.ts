@@ -20,7 +20,7 @@ async function loadModules() {
 function makeAppReady(boot: Awaited<ReturnType<typeof loadModules>>): void {
   for (const mode of [
     'Image Viewer', 'Astronomy Manager', 'Planetarium', 'Image Processing',
-    'Observatory Manager', 'Observation Manager', 'Command Console',
+    'Observatory Manager', 'Observation Manager',
   ]) {
     boot.reportModeReady(mode);
   }

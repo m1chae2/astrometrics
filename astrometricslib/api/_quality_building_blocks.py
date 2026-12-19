@@ -1,9 +1,9 @@
 """Purpose: `QualityBlocks`, the measurements of one image.
 
-Description: The Command Console preloads only the `astrometrics` and
-`wayfinder` objects, so a script reaches the library through its public
-methods. `QualityBlocks` (``astrometrics.quality.blocks``) gives a script the
-measurements the pipelines make on one image: `measure_sky`, `measure_stars`
+Description: A script or notebook reaches the library through the public
+`astrometrics` and `wayfinder` objects. `QualityBlocks`
+(``astrometrics.quality.blocks``) gives a script the measurements the
+pipelines make on one image: `measure_sky`, `measure_stars`
 (the stars the astrometry run's finder detects, each with its point-source
 score), `measure_profile` (one star's radial profile), `measure_widths` (the
 star width of each color channel), `measure_sky_gradient`,

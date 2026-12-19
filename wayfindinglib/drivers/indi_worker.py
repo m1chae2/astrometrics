@@ -41,7 +41,7 @@ from multiprocessing.connection import Connection
 from multiprocessing.process import BaseProcess
 from typing import Any
 
-from astrometricslib.exceptions import HardwareError
+from astrometricslib.exceptions import HardwareError, LibraryInUseError
 from wayfindinglib.drivers.indi.pyindi_compatibility import INDI_ERRORS
 
 logger = logging.getLogger(__name__)
@@ -167,6 +167,7 @@ class RebuildingSession:
             Returns a new, unconnected client each time it is called.
         """
         self._factory = factory
+        self._refusal_reported: str | None = None
         self._client = self._new_client()
 
     def _new_client(self, previous: Any = None) -> Any:
@@ -231,6 +232,14 @@ class RebuildingSession:
             finally:
                 try:
                     self._replace_client_if_stale()
+                    self._refusal_reported = None
+                except LibraryInUseError as refusal:
+                    # Another program holds the library, so this one may not
+                    # drive the hardware. The device shows as not connected;
+                    # that is a status. Say so once per holder.
+                    if str(refusal) != self._refusal_reported:
+                        self._refusal_reported = str(refusal)
+                        logger.info("INDI hardware not connected: %s", refusal)
                 except Exception:
                     logger.exception("Replacing the stale INDI client failed")
 

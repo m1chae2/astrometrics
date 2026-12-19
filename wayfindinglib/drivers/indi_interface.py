@@ -37,6 +37,7 @@ from .indi.device_discovery import DeviceDiscovery
 from .indi.enclosure_controller import EnclosureController
 from .indi.filter_wheel_controller import FilterWheelController
 from .indi.focuser_controller import FocuserController
+from .indi.hardware_lock import hold_hardware
 from .indi.mount_controller import MountController
 from .indi.property_state import get_property_state, property_state_name
 from .indi.pyindi_compatibility import INDI_ERRORS, PyIndi
@@ -453,7 +454,13 @@ class IndiInterface(IndiClient):
         client : `IndiInterface` or `None`
             This instance if the connection succeeded, `None` if the
             server could not be reached.
+
+        If another program already holds the telescope connection, this
+        raises `DeviceInUseError`.
         """
+        # One program at a time connects to the telescope. The lock is held
+        # until this process exits.
+        hold_hardware("indi", self.config)
         # If we are not connected, try to sync config in case
         # hostname changed
         if not self.isServerConnected():

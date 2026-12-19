@@ -24,7 +24,6 @@ export const StarSourcesStatus: React.FC<StarSourcesStatusProps> = ({ error }) =
       <StatusChip
         status="warning"
         label="Stars not updated"
-        title={`The library stars could not be read (${error}). The last stars stay on the map. Moving or zooming the sky asks again.`}
       />
     </div>
   );

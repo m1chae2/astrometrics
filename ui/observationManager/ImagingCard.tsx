@@ -89,7 +89,6 @@ export const ImagingCard: React.FC<Props> = ({ sequence, isSelected = false, onR
                             className="card-edit-btn"
                             onClick={(e) => { e.stopPropagation(); onMoveEarlier(); }}
                             aria-label={`Move ${sequence.target_name} earlier`}
-                            title="Move earlier"
                         >
                             <span aria-hidden="true">←</span>
                         </Button>
@@ -101,7 +100,6 @@ export const ImagingCard: React.FC<Props> = ({ sequence, isSelected = false, onR
                             className="card-edit-btn"
                             onClick={(e) => { e.stopPropagation(); onMoveLater(); }}
                             aria-label={`Move ${sequence.target_name} later`}
-                            title="Move later"
                         >
                             <span aria-hidden="true">→</span>
                         </Button>
@@ -112,7 +110,6 @@ export const ImagingCard: React.FC<Props> = ({ sequence, isSelected = false, onR
                         className="card-edit-btn"
                         onClick={(e) => { e.stopPropagation(); onEdit(); }}
                         aria-label={`Edit ${sequence.target_name}`}
-                        title="Edit Sequence"
                     >
                         <span aria-hidden="true">✎</span>
                     </Button>
@@ -122,7 +119,6 @@ export const ImagingCard: React.FC<Props> = ({ sequence, isSelected = false, onR
                         className="card-remove-btn"
                         onClick={handleRemoveClick}
                         aria-label={`Remove ${sequence.target_name}`}
-                        title="Remove Sequence"
                     >
                         <span aria-hidden="true">✕</span>
                     </Button>

@@ -19,6 +19,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { fetchIngestStatus } from '../services/imaging/ingestionService';
 import { createTarget, fetchTargetObject } from '../services/targetService';
 import { emit as emitEvent } from '../utils/eventBus';
+import { reportError } from '../utils/reportError';
 import { emitToast } from '../utils/emitToast';
 import { useTargetContext } from './TargetContext';
 import { invalidateTargetReads } from '../queries/targetReadQueryKeys';
@@ -155,7 +156,7 @@ export const IngestionJobsProvider: React.FC<{ children: React.ReactNode }> = ({
                 try {
                     await createTarget(targetName);
                 } catch (error) {
-                    emitEvent('terminal:log', `[Ingest] Failed to ensure target exists: ${error}`);
+                    reportError(new Error(`Failed to ensure target ${targetName} exists: ${error}`), 'backend');
                 }
             }
             // New frames change the target list, the camera summary and what the

@@ -23,9 +23,6 @@ export const DEFAULT_FOCUSER_STEP = 100;
 /** Milliseconds between position reads while the section is visible. */
 export const FOCUSER_POLL_INTERVAL_MS = 3000;
 
-/** The tooltip and text for a focuser that cannot be read. */
-const NO_FOCUSER_REASON = 'No focuser is connected.';
-
 export interface FocuserControlProps {
     /** True while the Manual tab is on screen. The position is read only then. */
     active: boolean;
@@ -87,7 +84,6 @@ export const FocuserControl: React.FC<FocuserControlProps> = ({ active, disabled
 
     const noFocuser = position === null;
     const buttonsOff = disabled || noFocuser;
-    const offReason = !disabled && noFocuser ? NO_FOCUSER_REASON : undefined;
 
     return (
         <div className="focuser-control">
@@ -102,7 +98,6 @@ export const FocuserControl: React.FC<FocuserControlProps> = ({ active, disabled
                     id="btn-focus-in"
                     size="small"
                     aria-label="Focus in"
-                    title={offReason}
                     pending={moving}
                     disabled={buttonsOff}
                     onClick={() => { void move(-step); }}
@@ -122,7 +117,6 @@ export const FocuserControl: React.FC<FocuserControlProps> = ({ active, disabled
                     id="btn-focus-out"
                     size="small"
                     aria-label="Focus out"
-                    title={offReason}
                     pending={moving}
                     disabled={buttonsOff}
                     onClick={() => { void move(step); }}

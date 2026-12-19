@@ -60,6 +60,9 @@ class AstrometricsService:
                 "resources": {"system_ram_usage_percent": 0.0, "vram_status": "Unknown"},
                 "indi": {"status": "Disconnected"},
             },
+            # Whether another program holds the library claim, so this
+            # backend can only read (see `library_claim`).
+            "library": {"readOnly": False, "holderProcessId": None, "holderCommand": ""},
         }
 
     def get_state(self) -> dict[str, Any]:
@@ -134,6 +137,39 @@ class AstrometricsService:
             state_to_send = dict(self._state)
 
         self._broadcast_event("system_state_update", state_to_send)
+
+    def update_library_status(self, status: dict[str, Any]) -> None:
+        """Update who holds the library claim and broadcast the change.
+
+        Nothing is sent when the status is the same as before.
+
+        Parameters
+        ----------
+        status : `dict`
+            ``readOnly``, ``holderProcessId`` and ``holderCommand``, as
+            `LibraryClaim.status` gives them.
+        """
+        with self._lock:
+            if self._state["library"] == status:
+                return
+            self._state["library"] = dict(status)
+            state_to_send = dict(self._state)
+
+        self._broadcast_event("system_state_update", state_to_send)
+
+    def broadcast_library_changed(self, domain: str, reason: str) -> None:
+        """Tell every app window that library data changed.
+
+        Parameters
+        ----------
+        domain : `str`
+            The kind of data: ``targets``, ``stars``, ``settings`` or
+            ``jobs`` (a job ended; any of the data may be new).
+        reason : `str`
+            What changed it: the RPC method of the write, or a short name
+            such as ``job:ended``.
+        """
+        self._broadcast_event("library:changed", {"domain": domain, "reason": reason})
 
     def _broadcast_event(self, action: str, payload: dict) -> None:
         """Broadcast the action and payload to all WebSocket clients."""

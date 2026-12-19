@@ -125,14 +125,8 @@ export const TelescopeControl: React.FC<TelescopeControlProps> = ({
     };
 
     const startCaptureUnavailable = captureDisabled || isCapturing || Boolean(startCaptureBlockedReason);
-    const startCaptureTitle = isCapturing
-        ? 'A capture is running.'
-        : startCaptureBlockedReason ?? 'Take 60 s luminance light frames until you press Stop Capture.';
 
     const startAlignmentUnavailable = alignmentDisabled || isAligningActive || Boolean(startAlignmentBlockedReason);
-    const startAlignmentTitle = isAligningActive
-        ? 'Alignment is running.'
-        : startAlignmentBlockedReason ?? 'Center the mount on the selected target by plate solving.';
 
     return (
         <div id="telescope-status-controls" className="telescope-control">
@@ -147,7 +141,6 @@ export const TelescopeControl: React.FC<TelescopeControlProps> = ({
                     onClick={() => handleAction('align_start', () => onStartAlignment?.())}
                     disabled={startAlignmentUnavailable}
                     aria-disabled={startAlignmentUnavailable}
-                    title={startAlignmentTitle}
                 >
                     Start Alignment
                 </Button>
@@ -233,7 +226,6 @@ export const TelescopeControl: React.FC<TelescopeControlProps> = ({
                     onClick={() => handleCaptureAction('capture_start', onStartCapture)}
                     disabled={startCaptureUnavailable}
                     aria-disabled={startCaptureUnavailable}
-                    title={startCaptureTitle}
                 >
                     Start Capture
                 </Button>
@@ -246,7 +238,6 @@ export const TelescopeControl: React.FC<TelescopeControlProps> = ({
                     onClick={() => handleCaptureAction('capture_stop', onStopCapture)}
                     disabled={captureDisabled || !isCapturing}
                     aria-disabled={captureDisabled || !isCapturing}
-                    title={isCapturing ? 'Stop the capture. Frames already taken are kept.' : 'No capture is running.'}
                 >
                     Stop Capture
                 </Button>

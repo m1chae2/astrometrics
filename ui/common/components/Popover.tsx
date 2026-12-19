@@ -111,11 +111,11 @@ export const PopoverOption: React.FC<PopoverOptionProps> = ({ selected = false, 
 
 /**
  * Secondary text at the end of a {@link PopoverOption}.
- * @param props The text and its tooltip.
+ * @param props The text.
  * @return The detail element.
  */
-export const PopoverOptionDetail: React.FC<{ children: React.ReactNode; title?: string }> = ({ children, title }) => (
-    <span className="popover__option-detail" title={title}>{children}</span>
+export const PopoverOptionDetail: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+    <span className="popover__option-detail">{children}</span>
 );
 
 /**

@@ -6,6 +6,7 @@ import { useSettingsModal } from './hooks/useSettingsModal';
 import { describeFrameCopy } from './hooks/useFrameCopyNotice';
 import { SettingsPanel } from './SettingsPanel';
 import { ObservatorySourceChip } from './ObservatorySourceChip';
+import { LibraryClaimChip } from './LibraryClaimChip';
 import { useAstrometrics } from '../common/context/AstrometricsContext';
 import { useOptionalTargetContext } from '../common/context/TargetContext';
 import { getEnabledDisplayModes } from '../common/constants/displayFlags';
@@ -212,7 +213,6 @@ export const StatusHeader: React.FC = () => {
                 size="square"
                 className="header__settings-button"
                 aria-label="Open settings"
-                title="Open settings"
                 onClick={handleOpenSettings}
               >
                 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -250,7 +250,6 @@ export const StatusHeader: React.FC = () => {
                             variant="ghost"
                             className="mode-selector__popout"
                             onClick={(e) => handleOpenInNewWindow(m, e)}
-                            title={`Open ${m} in new window`}
                             aria-label={`Open ${m} in new window`}
                           >
                             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2">
@@ -268,17 +267,18 @@ export const StatusHeader: React.FC = () => {
               </div>
               {/* Simulation chip: right after the display button, so it never moves that button. */}
               <ObservatorySourceChip />
+              {/* Shown while another program holds the library, so the app can only read it. */}
+              <LibraryClaimChip />
             </div>
           </div>
 
           {/* Outside the Observatory Manager the whole strip opens it. The
               mouse click is caught by the strip itself, so a click on any word
-              or number works and each item keeps its own tooltip. The hidden
+              or number works. The hidden
               button below is for the keyboard and screen readers: pressing
               Enter on it sends a click that bubbles up to the strip. */}
           <div
             className={`header__right${inObservatory ? '' : ' header__right--clickable'}`}
-            title={inObservatory ? undefined : stripLabel}
             onClick={inObservatory ? undefined : () => chooseMode(OBSERVATORY_MODE)}
           >
             {!inObservatory && (
@@ -293,7 +293,7 @@ export const StatusHeader: React.FC = () => {
                 }}
               />
             )}
-            <div className="header__telemetry-item" title={`Mount: ${connTxt}, ${trackVal}`}>
+            <div className="header__telemetry-item" role="group" aria-label={`Mount: ${connTxt}, ${trackVal}`}>
               <span className={`header__status-dot header__status-dot--${connModifier}`} aria-hidden="true" />
               <span className={`header__telemetry-value header__telemetry-value--${trackModifier}`}>
                 {trackVal}
@@ -303,13 +303,12 @@ export const StatusHeader: React.FC = () => {
             {targetName && (
               <>
                 <span className="header__divider" aria-hidden="true" />
-                <div className="header__telemetry-item" title="Identified Target Pointing">
+                <div className="header__telemetry-item">
                   {inObservatory && (
                     <Button
                       variant="ghost"
                       className="header__target-button"
                       aria-label={targetLabel}
-                      title={targetLabel}
                       onClick={handleOpenTargetInImageProcessing}
                     />
                   )}
@@ -324,7 +323,7 @@ export const StatusHeader: React.FC = () => {
             {(displayCameraStatus || cameraTemperature) && (
               <>
                 <span className="header__divider hide-mobile" aria-hidden="true" />
-                <div className="header__telemetry-item hide-mobile" title="Camera Telemetry">
+                <div className="header__telemetry-item hide-mobile">
                   <span className="header__telemetry-label">CAM</span>
                   <span
                     className={`header__telemetry-value ${cameraExposing ? 'header__telemetry-value--exposing' : ''}`}
@@ -332,7 +331,7 @@ export const StatusHeader: React.FC = () => {
                     {cameraText}
                   </span>
                   {frameCopy && (
-                    <span className="header__frame-copy" title={frameCopy.description} data-testid="frame-copy" aria-live="polite">
+                    <span className="header__frame-copy" data-testid="frame-copy" aria-live="polite">
                       <span aria-hidden="true">· {frameCopy.text}</span>
                       <span className="header__visually-hidden">{frameCopy.description}</span>
                     </span>
@@ -351,7 +350,6 @@ export const StatusHeader: React.FC = () => {
             <span className="header__divider hide-mobile" aria-hidden="true" />
             <div
               className="header__telemetry-item hide-mobile"
-              title={guidingTooltip}
               aria-label={`Guiding RMS ${guidingRms ? guidingValueText + ', ' + guidingTooltip : 'unavailable'}`}
               role="group"
             >
@@ -366,7 +364,7 @@ export const StatusHeader: React.FC = () => {
 
             <span className="header__divider" aria-hidden="true" />
 
-            <div className="header__telemetry-item header__telemetry-item--coords" title="Equatorial Coordinates">
+            <div className="header__telemetry-item header__telemetry-item--coords" role="group" aria-label="Equatorial coordinates">
               <span className="header__telemetry-label">RA</span>
               <span className="header__telemetry-value header__telemetry-value--coord">{ra}</span>
               <span className="header__telemetry-label" style={{ marginLeft: '4px' }}>DEC</span>
@@ -375,7 +373,7 @@ export const StatusHeader: React.FC = () => {
 
             <span className="header__divider hide-mobile" aria-hidden="true" />
 
-            <div className="header__telemetry-item header__telemetry-item--coords hide-mobile" title="Horizontal Coordinates">
+            <div className="header__telemetry-item header__telemetry-item--coords hide-mobile" role="group" aria-label="Horizontal coordinates">
               <span className="header__telemetry-label">ALT</span>
               <span className="header__telemetry-value header__telemetry-value--coord">{altitude}</span>
               <span className="header__telemetry-label" style={{ marginLeft: '4px' }}>AZ</span>
@@ -384,7 +382,7 @@ export const StatusHeader: React.FC = () => {
 
             <span className="header__divider hide-mobile" aria-hidden="true" />
 
-            <div className="header__telemetry-item hide-mobile" title="Ambient Temperature">
+            <div className="header__telemetry-item hide-mobile" role="group" aria-label="Ambient temperature">
               <svg className="header__telemetry-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <path d="M12 2a3 3 0 0 0-3 3v7a5 5 0 1 0 6 0V5a3 3 0 0 0-3-3z" />
               </svg>
@@ -394,7 +392,7 @@ export const StatusHeader: React.FC = () => {
               </span>
             </div>
 
-            <div className="header__telemetry-item hide-mobile" title="Relative Humidity">
+            <div className="header__telemetry-item hide-mobile" role="group" aria-label="Relative humidity">
               <svg className="header__telemetry-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
               </svg>

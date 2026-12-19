@@ -153,12 +153,6 @@ export const ObservatoryManager: React.FC = () => {
     // is always running), so nothing here has to stay awake while this display
     // is hidden: it only shows the state.
 
-    const downloadFramesTitle = isDownloading
-        ? 'Frames are being downloaded from the telescope.'
-        : !selectedTarget
-            ? 'Pick a target in the list first.'
-            : 'Copy frames from the telescope into the library.';
-
     // Equipment commands also stay off while a past night is shown.
     const commandsDisabled = !availability.canCommand || !isLive;
     const commandsDisabledReason = !isLive ? liveOnlyReason : availability.reason;
@@ -271,14 +265,12 @@ export const ObservatoryManager: React.FC = () => {
                     <ListActions>
                         <Button
                             disabled={!isLive}
-                            title={isLive ? undefined : liveOnlyReason}
                             onClick={handlers.onAddTarget}
                         >
                             Add Target
                         </Button>
                         <Button
                             disabled={!isLive || !selectedTarget || isDownloading}
-                            title={isLive ? downloadFramesTitle : liveOnlyReason}
                             onClick={openIngestModal}
                         >
                             {isDownloading ? 'Downloading…' : 'Download Frames'}
@@ -287,7 +279,6 @@ export const ObservatoryManager: React.FC = () => {
                             <Button
                                 variant="primary"
                                 disabled={commandsDisabled || !selectedTarget}
-                                title={selectedTarget ? undefined : NO_TARGET_REASON}
                                 onClick={() => { if (selectedTarget) void handlers.onSlewToTarget(selectedTarget); }}
                             >
                                 Slew to Target

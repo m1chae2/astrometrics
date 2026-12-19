@@ -46,13 +46,13 @@ describe('Image Viewer fold state', () => {
     render(<ImageViewerDisplay />);
     expect(screen.getByText('details body')).toBeTruthy();
     expect(screen.getByText('Target Controls')).toBeTruthy();
-    const title = screen.getByTitle('Collapse Information');
+    const title = screen.getByRole('button', { name: 'Information', expanded: true });
     expect(title.getAttribute('aria-expanded')).toBe('true');
 
     await userEvent.click(title);
     expect(screen.queryByText('details body')).toBeNull();
     expect(screen.queryByText('Target Controls')).toBeNull();
-    const strip = screen.getByTitle('Expand Information');
+    const strip = screen.getByRole('button', { name: 'Information', expanded: false });
     expect(strip.getAttribute('aria-expanded')).toBe('false');
 
     await userEvent.click(strip);
@@ -62,10 +62,10 @@ describe('Image Viewer fold state', () => {
 
   it('remembers the folded right column after a refresh', async () => {
     const first = render(<ImageViewerDisplay />);
-    await userEvent.click(screen.getByTitle('Collapse Information'));
+    await userEvent.click(screen.getByRole('button', { name: 'Information', expanded: true }));
     first.unmount();
     render(<ImageViewerDisplay />);
-    expect(screen.getByTitle('Expand Information')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Information', expanded: false })).toBeTruthy();
     expect(screen.queryByText('Target Controls')).toBeNull();
   });
 

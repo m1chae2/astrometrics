@@ -144,6 +144,7 @@ astrometricslib/foundation/storage/butler.py,_IDS_PER_QUERY,"Plumbing: query siz
 astrometricslib/foundation/storage/local_database.py,WAL_SWITCH_ATTEMPTS,"Plumbing: query size, retry, report interval"
 astrometricslib/foundation/storage/local_database.py,WAL_SWITCH_RETRY_SECONDS,"Plumbing: query size, retry, report interval"
 astrometricslib/foundation/storage/local_database.py,connect_db.timeout,Timeout or wait; affects only failure handling
+astrometricslib/foundation/storage/local_database.py,connect_db_for_read.timeout,Timeout or wait; affects only failure handling
 astrometricslib/foundation/storage/process_locks.py,HOLDER_REPORT_INTERVAL_SECONDS,"Plumbing: query size, retry, report interval"
 astrometricslib/foundation/storage/process_locks.py,acquire_resource_slot.max_slots,Slot count of the shared work lock; plumbing
 astrometricslib/foundation/storage/process_locks.py,acquire_resource_slot.poll_interval_seconds,Polling interval; plumbing

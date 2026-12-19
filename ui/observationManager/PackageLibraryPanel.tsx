@@ -134,7 +134,6 @@ export const PackageLibraryPanel: React.FC<PackageLibraryPanelProps> = ({
                         size="small"
                         fit
                         onClick={onAddTarget}
-                        title="Add a target that is not in the library yet, by name and coordinates. New package picks from targets already there."
                     >
                         Add Target
                     </Button>

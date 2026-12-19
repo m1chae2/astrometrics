@@ -11,12 +11,6 @@ import { TextInput } from '../../common/components/TextInput';
 import { buildOpticOptions, filterFilesByCamera } from '../utils/opticSelection';
 import '../imageProcessingDisplay.css'; // Consolidated styles
 
-/** Why a frame is marked "Unusual brightness" (shown when you hover over it). */
-const UNUSUAL_BRIGHTNESS_TOOLTIP =
-    "This frame's reference stars were much brighter or dimmer than in the night's other frames " +
-    '(more than 3 standard deviations from the typical frame), so the variable-star search left it out. ' +
-    'It is still in the stack.';
-
 export interface FileItem {
     path: string;
     name: string;
@@ -58,7 +52,6 @@ const DEFAULT_STATUS: FrameStatusInfo = {
     kind: 'included',
     label: 'Included',
     tone: 'ok',
-    tooltip: 'This frame is in the last stack.',
     filterText: 'included',
     restorable: false,
     restoreNote: '',
@@ -158,7 +151,6 @@ export const FileBrowserToolbar: React.FC<{
                     className="file-browser__header-btn"
                     onClick={onShowHeader}
                     disabled={!onShowHeader}
-                    title="View FITS Header Info"
                 >
                     Header Info
                 </Button>
@@ -168,7 +160,6 @@ export const FileBrowserToolbar: React.FC<{
                         size="small"
                         className="file-browser__delete-btn"
                         onClick={handleDeleteClick}
-                        title={`Delete ${checkedFiles.size} Selected Files`}
                     >
                         <svg className="file-browser__icon file-browser__icon--small" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                             <polyline points="3 6 5 6 21 6"></polyline>
@@ -183,7 +174,6 @@ export const FileBrowserToolbar: React.FC<{
                         className="info-button__trigger"
                         aria-label="Search filter help"
                         onClick={() => setShowHelp(!showHelp)}
-                        title="Search Filter Help"
                     >
                         ?
                     </Button>
@@ -416,7 +406,6 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
                                         e.preventDefault();
                                         toggleOutlierFlag(file.path);
                                     }}
-                                    title="Left click: Select • Right click: Toggle Outlier Flag (Cosmic Rays / Satellite)"
                                     onClick={(e) => {
                                         if (e.shiftKey && lastActionIndex !== null) {
                                             const start = Math.min(lastActionIndex, index);
@@ -464,19 +453,15 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
                                         <StatusChip
                                             status={status.tone}
                                             label={status.label}
-                                            title={isSetAside && !status.restorable && status.restoreNote
-                                                ? `${status.tooltip} ${status.restoreNote}`
-                                                : status.tooltip}
                                         />
                                         {rejected && (
-                                            <StatusChip status="warning" label="Unusual brightness" title={UNUSUAL_BRIGHTNESS_TOOLTIP} />
+                                            <StatusChip status="warning" label="Unusual brightness" />
                                         )}
-                                        {isOutlier && <StatusChip status="warning" label="Outlier" title="You marked this frame as an outlier." />}
+                                        {isOutlier && <StatusChip status="warning" label="Outlier" />}
                                         {isSetAside && status.restorable && onPutBackFrame && (
                                             <Button
                                                 size="small"
                                                 variant="secondary"
-                                                title="Move this frame back into the target"
                                                 onClick={(e) => {
                                                     e.stopPropagation();
                                                     setPutBackPath(file.path);

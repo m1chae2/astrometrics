@@ -16,18 +16,6 @@ import { describePixelValues } from './utils/pixelValueUnits';
 import { createPixelToSky, formatDeclination, formatRightAscension } from './wcs';
 import type { SkyPosition } from './wcs';
 
-/** The tooltip of the position badge. */
-export const PIXEL_POSITION_TOOLTIP =
-  'Pixel column (x) and row (y) under the pointer. Counting starts at 1, as in FITS and DS9, so the first pixel is 1, 1.';
-
-/** The tooltip of the value badge. */
-export const PIXEL_VALUE_TOOLTIP =
-  'Value of this pixel in the original data, before any brightness scaling. A color image shows its red, green and blue values.';
-
-/** The tooltip of the sky badge. */
-export const PIXEL_SKY_TOOLTIP =
-  'Right ascension and declination at the center of this pixel, from the plate solution in the FITS header.';
-
 /** Where the pointer is and what the worker last said about it. */
 interface ReadoutState {
   reading: PixelReading;
@@ -187,10 +175,10 @@ export const PixelReadout: React.FC<PixelReadoutProps> = ({
 
   return (
     <div className="fits-renderer__readout" data-testid="pixel-readout">
-      <Badge opaque title={PIXEL_POSITION_TOOLTIP}>{`x ${state.reading.x}  y ${state.reading.y}`}</Badge>
-      <Badge opaque title={valueText.tooltip}>{valueText.text}</Badge>
+      <Badge opaque>{`x ${state.reading.x}  y ${state.reading.y}`}</Badge>
+      <Badge opaque>{valueText.text}</Badge>
       {state.sky && (
-        <Badge opaque title={PIXEL_SKY_TOOLTIP} data-testid="pixel-readout-sky">
+        <Badge opaque data-testid="pixel-readout-sky">
           {`RA ${formatRightAscension(state.sky.raDegrees)}  Dec ${formatDeclination(state.sky.decDegrees)}`}
         </Badge>
       )}

@@ -13,7 +13,7 @@ Usage::
     targets = call_rpc(47123, "target:list", {})
 """
 
-from simulator.rpc_client import call_rpc as _call_rpc
+from backend.public_interface import AstrometricsApp
 
 #: The real backend's port. The harness never calls it.
 REAL_BACKEND_PORT = 5000
@@ -22,8 +22,8 @@ REAL_BACKEND_PORT = 5000
 def call_rpc(port: int, method: str, params: dict, timeout: float = 60.0) -> object:
     """Call one method of the throwaway backend.
 
-    The call itself is `simulator.rpc_client.call_rpc`; this wrapper adds
-    the harness rule that the real backend's port is never called.
+    The call itself is `AstrometricsApp.call`; this wrapper adds the
+    harness rule that the real backend's port is never called.
 
     Parameters
     ----------
@@ -44,8 +44,9 @@ def call_rpc(port: int, method: str, params: dict, timeout: float = 60.0) -> obj
     Raises
     ------
     RuntimeError
-        If the backend answers with an error, or the port is the real one.
+        If the backend answers with an error (`AppRpcError`), or the port is
+        the real one.
     """
     if port == REAL_BACKEND_PORT:
         raise RuntimeError("Refusing to call port 5000: that is the real backend.")
-    return _call_rpc(port, method, params, timeout)
+    return AstrometricsApp(host="127.0.0.1", port=port, timeout=timeout).call(method, params)

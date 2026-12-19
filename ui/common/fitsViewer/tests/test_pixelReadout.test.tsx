@@ -127,16 +127,14 @@ describe('PixelReadout', () => {
     expect(worker.posted[0]).toMatchObject({ cmd: 'pixel', imageId: 5, column: 50, rowFromTop: 40 });
     expect(screen.getByText('x 51 y 120')).toBeTruthy();
     expect(screen.getByText('1234')).toBeTruthy();
-    expect(screen.getByText('x 51 y 120').getAttribute('title')).toContain('starts at 1');
   });
 
-  it('shows the value in ADU, by the rule for the file type, with its own tooltip', () => {
+  it('shows the value in ADU, by the rule for the file type', () => {
     const worker = new FakeWorker();
     worker.values = [0.5];
     const container = renderReadout(worker, makeImage({ BITPIX: -32 }));
     movePointer(container, 50, 40);
-    const badge = screen.getByText('32768 ADU');
-    expect(badge.getAttribute('title')).toContain('65,535');
+    expect(screen.getByText('32768 ADU')).toBeTruthy();
   });
 
   it('shows the three channel values of a color image', () => {

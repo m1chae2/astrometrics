@@ -12,14 +12,7 @@ export type TextInputWidth = 'full' | 'short' | 'fill';
 /** How tall a field is. `small` is the 24px height of a small Button, for panel headers and toolbars. */
 export type TextInputSize = 'small';
 
-/**
- * How the field is drawn. `boxed` (the default) has the usual edge and fill. `inline` has no
- * edge, fill or padding and takes the text color and font of where it sits, for a field that
- * is part of a line of text, such as the Command Console's ">>>" entry line.
- */
-export type TextInputAppearance = 'boxed' | 'inline';
-
-export interface TextInputProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type' | 'size'> {
+export interface TextInputProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type' | 'size' | 'title'> {
     /** The kind of field. Defaults to plain text. Use NumberInput for numbers. */
     type?: 'text' | 'password' | 'search' | 'number';
     /** The width of the field. Leave it out for 100% of the container. */
@@ -28,8 +21,6 @@ export interface TextInputProps extends Omit<React.InputHTMLAttributes<HTMLInput
     centered?: boolean;
     /** Leave it out for the regular 38px field. `small` matches a small Button and a compact PopoverSelect. */
     size?: TextInputSize;
-    /** `inline` draws the field with no edge or fill. Leave it out for the usual boxed field. */
-    appearance?: TextInputAppearance;
 }
 
 /**
@@ -38,17 +29,15 @@ export interface TextInputProps extends Omit<React.InputHTMLAttributes<HTMLInput
  * @param centered True to center the text.
  * @param size The size modifier, if any.
  * @param className Extra layout classes from the caller.
- * @param appearance The appearance modifier, if any.
  * @return The class names, joined by spaces.
  */
-export function entryClassName(width: TextInputWidth | undefined, centered: boolean | undefined, className?: string, size?: TextInputSize, appearance?: TextInputAppearance): string {
+export function entryClassName(width: TextInputWidth | undefined, centered: boolean | undefined, className?: string, size?: TextInputSize): string {
     return [
         'entry',
         width === 'short' ? 'entry--short' : '',
         width === 'fill' ? 'entry--fill' : '',
         centered ? 'entry--centered' : '',
         size === 'small' ? 'entry--small' : '',
-        appearance === 'inline' ? 'entry--inline' : '',
         className ?? '',
     ].filter(Boolean).join(' ');
 }
@@ -60,8 +49,8 @@ export function entryClassName(width: TextInputWidth | undefined, centered: bool
  * @return The input element.
  */
 export const TextInput = React.forwardRef<HTMLInputElement, TextInputProps>(({
-    type = 'text', width, centered, size, appearance, className, ...nativeProps
+    type = 'text', width, centered, size, className, ...nativeProps
 }, ref) => (
-    <input {...nativeProps} ref={ref} type={type} className={entryClassName(width, centered, className, size, appearance)} />
+    <input {...nativeProps} ref={ref} type={type} className={entryClassName(width, centered, className, size)} />
 ));
 TextInput.displayName = 'TextInput';

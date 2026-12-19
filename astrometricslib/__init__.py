@@ -242,6 +242,10 @@ class Astrometrics:
 
     def __init__(self, config: AppConfiguration | None = None) -> None:
         from astrometricslib._internal.drivers.driver_set import Drivers
+        from astrometricslib.foundation.logging import configure_default_logging
+
+        # A script that set up no logging still shows job progress.
+        configure_default_logging()
 
         self._build(config, None, Drivers())
         # Load astropy's Earth-rotation table in the background, once per

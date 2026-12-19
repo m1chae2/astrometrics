@@ -44,7 +44,7 @@ interface Props {
 }
 
 /**
- * Writes the tooltip of a star's label.
+ * Writes the accessible name of a star's label.
  *
  * @param star The overlay star.
  * @param clickable True when a click handler is set.
@@ -143,10 +143,9 @@ export const StarLabelLayer: React.FC<Props> = ({
               }
             }}
             role="button"
+            aria-label={starTooltip(star, Boolean(onStarClick))}
             tabIndex={0}
           >
-            <title>{starTooltip(star, Boolean(onStarClick))}</title>
-
             {/* Precision Reticle: Ring */}
             <circle
               cx={0}

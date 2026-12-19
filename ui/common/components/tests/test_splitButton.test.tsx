@@ -13,7 +13,7 @@ import { SplitButton, type SplitButtonOption } from '../SplitButton';
 const options: SplitButtonOption[] = [
     { id: 'astrometry', label: 'Astrometry' },
     { id: 'photometry', label: 'Photometry', detail: 'runs astrometry first when needed' },
-    { id: 'spectroscopy', label: 'Spectroscopy', disabled: true, title: 'No spectral stack' },
+    { id: 'spectroscopy', label: 'Spectroscopy', disabled: true },
 ];
 
 /**
@@ -55,13 +55,12 @@ describe('SplitButton', () => {
         expect(screen.queryByRole('menu')).toBeNull();
     });
 
-    /** A disabled entry shows its reason as a tooltip and cannot be picked. */
+    /** A disabled entry is marked disabled and cannot be picked. */
     it('does not pick a disabled entry', async () => {
         const user = userEvent.setup();
         const { onSelect } = setup();
         await user.click(screen.getByRole('button', { name: 'More options' }));
         const disabledItem = screen.getByRole('menuitem', { name: /Spectroscopy/ });
-        expect(disabledItem.getAttribute('title')).toBe('No spectral stack');
         expect(disabledItem.getAttribute('aria-disabled')).toBe('true');
         await user.click(disabledItem);
         expect(onSelect).not.toHaveBeenCalled();

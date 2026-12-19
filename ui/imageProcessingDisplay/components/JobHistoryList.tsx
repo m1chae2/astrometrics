@@ -65,22 +65,6 @@ const JobRow: React.FC<{
                 <span className={`job-history-item__status-pill status-pill--${job.status}`}>
                     {job.status}
                 </span>
-                <Button
-                    variant="secondary"
-                    size="small"
-                    className="job-history-item__inspect"
-                    onClick={(e) => {
-                        e.stopPropagation();
-                        window.dispatchEvent(
-                            new CustomEvent('astrometrics:modeChange', {
-                                detail: 'Command Console'
-                            })
-                        );
-                    }}
-                    title="Inspect in Command Console"
-                >
-                    Console
-                </Button>
             </div>
         </div>
         <div className="job-history-item__meta">

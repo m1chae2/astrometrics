@@ -171,7 +171,7 @@ export interface LimitSettingsProps {
     group: LimitGroup;
     /** True when the app may not command the equipment. Apply and the checkboxes are then greyed. */
     disabled?: boolean;
-    /** Why the controls are unavailable; shown on hover and read by screen readers. */
+    /** Why the controls are unavailable; read by screen readers. */
     reason?: string;
 }
 
@@ -217,7 +217,6 @@ export const LimitSettings: React.FC<LimitSettingsProps> = ({ form, group, disab
                 onClick={handleApply}
                 disabled={applyDisabled}
                 aria-disabled={applyDisabled}
-                title={disabled ? reason : undefined}
                 aria-describedby={refusal ? 'limit-settings-refusal' : (disabled ? APPLY_REASON_ID : undefined)}
             >
                 Apply safety limits

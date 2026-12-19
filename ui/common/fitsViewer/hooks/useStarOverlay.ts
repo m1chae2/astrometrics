@@ -2,7 +2,7 @@
  * @file useStarOverlay.ts
  * @description The astrometry star overlay of the FITS viewer: places the overlay stars on the
  * picture as it is shown (turned with it), chooses which stars get a name label, draws a thin
- * circle on every star on a canvas, and finds the star under the pointer for the tooltip.
+ * circle on every star on a canvas, and finds the star under the pointer for the hover highlight.
  */
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -107,7 +107,7 @@ export interface StarOverlay {
   hoveredStarId: string | null;
   /** Sets the star under the pointer (a label badge's own handlers use it). */
   setHoveredStarId: (id: string | null) => void;
-  /** Where the pointer is over a star circle, for the tooltip, or null. */
+  /** Where the pointer is over a star circle, for the hover highlight, or null. */
   hoverPoint: { x: number; y: number } | null;
   /** The star under the pointer, if any. */
   hoveredStar: AstrometryOverlayStar | undefined;
@@ -315,7 +315,7 @@ export function useStarOverlay(input: StarOverlayInput): StarOverlay {
   }, [overlayVisible, overlayStars, overlayObjects, labeledIds, objectLabels, hoveredStarId, hoveredObjectKey, scaleX, scaleY, panX, panY, containerW, containerH]);
 
   /**
-   * Finds the star circle under the pointer, labeled or not, for the tooltip.
+   * Finds the star circle under the pointer, labeled or not, for the hover highlight.
    * Pointers over a label badge are left to the badge's own handlers.
    *
    * @param event Pointer move event on the viewer container.
@@ -357,7 +357,7 @@ export function useStarOverlay(input: StarOverlayInput): StarOverlay {
   const foundStar = hoveredStarId && overlayStars ? overlayStars.find((star) => star.id === hoveredStarId) : undefined;
   const hoveredStar = foundStar && hoverStillValid(foundStar) ? foundStar : undefined;
 
-  // Forget a hover that no longer holds, so a later view change cannot bring a stale tooltip back.
+  // Forget a hover that no longer holds, so a later view change cannot bring a stale highlight back.
   useEffect(() => {
     if (hoveredStarId && !hoveredStar) {
       setHoveredStarId(null);

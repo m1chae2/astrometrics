@@ -386,7 +386,7 @@ export function describeObjectKind(kind: string): string {
 }
 
 /**
- * Writes the text a screen reader and the tooltip give for an object's label.
+ * Writes the text a screen reader gives for an object's label.
  *
  * @param object The overlay object.
  * @returns For example "NGC 7331, Galaxy, 10.5′ × 4.2′"; a group adds ", members: NGC 7317, NGC 7318A".

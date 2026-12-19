@@ -51,7 +51,7 @@ describe('Astronomy Manager left column fold', () => {
 
     it('folds to a strip naming the selected target, and opens again', async () => {
         render(<AstronomyManager />);
-        const hide = await screen.findByTitle('Hide target list');
+        const hide = await screen.findByLabelText('Hide target list');
         expect(screen.queryByText('Targets', { selector: '.panel__title-text, .panel__header button' })).toBeNull();
         expect(screen.getByRole('region', { name: 'Targets' })).toBeTruthy();
         expect(hide.getAttribute('aria-expanded')).toBe('true');
@@ -68,7 +68,7 @@ describe('Astronomy Manager left column fold', () => {
 
     it('remembers the folded state under its own key', async () => {
         const first = render(<AstronomyManager />);
-        await userEvent.click(await screen.findByTitle('Hide target list'));
+        await userEvent.click(await screen.findByLabelText('Hide target list'));
         expect(localStorage.getItem(STORAGE_KEY)).not.toBeNull();
         first.unmount();
         render(<AstronomyManager />);

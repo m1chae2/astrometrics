@@ -406,7 +406,6 @@ export const StarShapeChart: React.FC<StarShapeChartProps> = ({ series, flaggedP
     useEffect(() => { minSpanRef.current = minSpan; }, [minSpan]);
     const [dragging, setDragging] = useState(false);
     // The label of the mark under the pointer and where its top edge is, in the chart's own pixels.
-    const [tip, setTip] = useState<{ text: string; left: number; top: number } | null>(null);
     // True from the first drag movement until the next press, so the click that ends a drag picks nothing.
     const draggedRef = useRef(false);
     const isZoomed = xRange[1] - xRange[0] < FULL_X_RANGE[1] - FULL_X_RANGE[0] - 1e-9;
@@ -487,7 +486,7 @@ export const StarShapeChart: React.FC<StarShapeChartProps> = ({ series, flaggedP
             },
             autosize: true,
             showlegend: false,
-            // Pick the mark nearest in both x and y, and only when the pointer is on it, so every lane's marks can be reached.
+            // The marks are clicked to pick a frame, and Plotly sends a click only while hover mode is on. No hover label is shown (hoverinfo 'none').
             hovermode: 'closest',
             barmode: 'overlay',
             hoverdistance: 6,
@@ -526,20 +525,8 @@ export const StarShapeChart: React.FC<StarShapeChartProps> = ({ series, flaggedP
                     if (draggedRef.current) return;
                     if (typeof path === 'string') onSelectFrame(path);
                 }}
-                onHover={(event: { points?: Array<{ text?: unknown; bbox?: { x0: number; x1: number; y0: number } }> }) => {
-                    const point = event?.points?.[0];
-                    const box = wheelRef.current?.getBoundingClientRect();
-                    if (!point?.bbox || !box || typeof point.text !== 'string') return;
-                    setTip({ text: point.text, left: (point.bbox.x0 + point.bbox.x1) / 2 - box.left, top: point.bbox.y0 - box.top });
-                }}
-                onUnhover={() => setTip(null)}
                 style={{ width: '100%', height: '100%' }}
             />
-            {tip && (
-                <div className="star-shape-chart__tip" data-testid="star-shape-tip" style={{ left: tip.left, top: tip.top }}>
-                    {tip.text.split('<br>').map((line) => <div key={line}>{line}</div>)}
-                </div>
-            )}
         </div>
         </>
     );

@@ -3,7 +3,7 @@
  * @description A display's left column that folds to a thin strip and opens again. Image
  * Processing, the Image Viewer and the Astronomy Manager all use it, so the fold looks and works
  * the same on every screen. With `side="right"` it is a column on the right edge instead, such
- * as the Command Console's Console panel or Image Processing's Frame Analysis, and folds to a
+ * as Image Processing's Frame Analysis, and folds to a
  * strip on that edge. With `side="bottom"` it is a block under the viewer, such as Image
  * Processing's File Browser, and folds to a bar across the bottom. Screens remember the fold
  * with `usePersistentFlag`.
@@ -27,8 +27,6 @@ export interface CollapsibleColumnProps {
      * star list ("HD 338506"). The strip then reads "Albireo · HD 338506" under its title.
      */
     selectedDetail?: string;
-    /** Hover text of the strip when nothing is selected. */
-    showLabel: string;
     /**
      * Which edge the column sits on. `left` (the default) narrows the display's left grid column
      * to the strip. `right` draws the strip at a fixed width on the right edge and leaves the
@@ -47,9 +45,9 @@ export interface CollapsibleColumnProps {
  * the display's left grid column narrows to the strip's width (see `collapsibleColumn.css`), so
  * the rest of the screen takes the space.
  *
- * The strip's button reads "<title>, <selected>, <detail>" to screen readers and as its hover
- * text, so the selected items are never lost when the column is folded. A long note is cut
- * with an ellipsis on the strip; the hover text keeps it whole.
+ * The strip's button reads "<title>, <selected>, <detail>" to screen readers, so the
+ * selected items are never lost when the column is folded. A long note is cut with an ellipsis
+ * on the strip; the screen-reader name keeps it whole.
  *
  * @param props See `CollapsibleColumnProps`.
  * @returns The open column, or the strip.
@@ -60,7 +58,6 @@ export const CollapsibleColumn: React.FC<CollapsibleColumnProps> = ({
     stripTitle,
     selectedLabel,
     selectedDetail,
-    showLabel,
     side = 'left',
     className = '',
     children,
@@ -79,7 +76,6 @@ export const CollapsibleColumn: React.FC<CollapsibleColumnProps> = ({
                 collapsedNote={stripNote}
                 collapsed={side === 'bottom' ? 'down' : 'right'}
                 onTitleClick={() => onCollapsedChange(false)}
-                titleButtonLabel={stripNote ? fullStripLabel : showLabel}
                 collapsedAriaLabel={stripNote ? fullStripLabel : undefined}
             >
                 {null}

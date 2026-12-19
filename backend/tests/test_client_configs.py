@@ -82,7 +82,6 @@ def test_investigator_agent_has_only_offered_mcp_tools() -> None:
     assert all(tool.startswith("mcp__") for tool in tools)
     assert not set(tools) & set(BUILT_IN_TOOLS)
     for forbidden in (
-        "electron_run_python",
         "backend_call_rpc",
         "observatory_mount_park",
         "observatory_mount_slew",

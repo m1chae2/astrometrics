@@ -51,11 +51,12 @@ def test_the_lifespan_starts_the_services_and_stops_them(monkeypatch: pytest.Mon
     fake_container.init_resources.side_effect = lambda: calls.append("init")
     fake_container.shutdown_resources.side_effect = lambda: calls.append("shutdown")
 
-    async def idle_loop() -> None:
+    async def idle_loop(**_unused: object) -> None:
         """Stand in for the telemetry loop."""
 
     monkeypatch.setattr(main_backend, "container", fake_container)
     monkeypatch.setattr(main_backend, "attach_log_handlers", lambda: calls.append("attach"))
+    monkeypatch.setattr(main_backend, "attach_database_log_handler", lambda: None)
     monkeypatch.setattr(main_backend, "detach_log_handlers", lambda: calls.append("detach"))
     monkeypatch.setattr(startup, "periodic_telemetry_loop", idle_loop)
     monkeypatch.setattr(startup, "warm_start_up_caches", lambda: calls.append("warm"))
@@ -363,11 +364,12 @@ def test_the_lifespan_cancels_the_warm_up_task_and_runs_it_in_the_heavy_lane(
     monkeypatch.setattr(main_backend, "wait_for_quiet_heavy_lane", no_wait)
     fake_container = MagicMock()
 
-    async def idle_loop() -> None:
+    async def idle_loop(**_unused: object) -> None:
         """Stand in for the telemetry loop."""
 
     monkeypatch.setattr(main_backend, "container", fake_container)
     monkeypatch.setattr(main_backend, "attach_log_handlers", lambda: None)
+    monkeypatch.setattr(main_backend, "attach_database_log_handler", lambda: None)
     monkeypatch.setattr(main_backend, "detach_log_handlers", lambda: None)
     monkeypatch.setattr(startup, "periodic_telemetry_loop", idle_loop)
     monkeypatch.setattr(main_backend, "close_interrupted_jobs", lambda configuration: None)
@@ -402,11 +404,12 @@ def test_the_lifespan_starts_the_review_re_reads_and_cancels_them_at_shutdown(
         started.set()
         await asyncio.sleep(60)
 
-    async def idle_loop() -> None:
+    async def idle_loop(**_unused: object) -> None:
         """Stand in for the telemetry loop and the warm-up."""
 
     monkeypatch.setattr(main_backend, "container", MagicMock())
     monkeypatch.setattr(main_backend, "attach_log_handlers", lambda: None)
+    monkeypatch.setattr(main_backend, "attach_database_log_handler", lambda: None)
     monkeypatch.setattr(main_backend, "detach_log_handlers", lambda: None)
     monkeypatch.setattr(main_backend, "_warm_up_in_order", idle_loop)
     monkeypatch.setattr(startup, "periodic_telemetry_loop", idle_loop)

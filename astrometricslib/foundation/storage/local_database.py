@@ -8,7 +8,9 @@ the JSON encoder used to store values SQLite has no column type for.
 Both astrometricslib and wayfindinglib share this module, so nothing
 here knows anything about telescopes, targets, or stars -- only about
 databases. Coordinating separate programs is a different job and lives
-in `astrometricslib.foundation.storage.process_locks`.
+in `astrometricslib.foundation.storage.process_locks`; the two helpers
+`connect_db` and `connect_db_for_read` join the two, so only one process at a
+time writes the library.
 """
 
 import json
@@ -16,7 +18,11 @@ import logging
 import os
 import sqlite3
 import time
+from pathlib import Path
 from typing import Any
+
+from astrometricslib.foundation.paths import scratch_directory
+from astrometricslib.foundation.storage.process_locks import claim_library, library_holder
 
 logger = logging.getLogger(__name__)
 
@@ -94,9 +100,16 @@ def safe_json_dumps(obj: Any) -> str:
 
 
 def connect_db(db_path: str, timeout: float = 30.0) -> sqlite3.Connection:
-    """Connect to a SQLite database with WAL mode enabled.
+    """Connect to a SQLite database with WAL mode enabled, for writing.
 
     Ensures the parent directory exists before creating/opening the database.
+
+    Only one process at a time may write the library, so a database outside
+    the cache folder claims the library first (see `claim_library`). The first
+    process to call this keeps the claim until it exits. Files in the cache
+    folder (catalog caches and the like) can be rebuilt and are shared by
+    every program, so they take no claim. If another process holds the claim,
+    this raises `LibraryInUseError` before anything is opened or changed.
 
     Parameters
     ----------
@@ -104,6 +117,69 @@ def connect_db(db_path: str, timeout: float = 30.0) -> sqlite3.Connection:
         Absolute path to the SQLite database file.
     timeout : `float`, optional
         Connection timeout in seconds, by default 30.0.
+
+    Returns
+    -------
+    connection : `sqlite3.Connection`
+        Database connection instance with WAL mode active.
+    """
+    if not _is_in_cache_folder(db_path):
+        claim_library()
+    return _open_connection(db_path, timeout)
+
+
+def connect_db_for_read(db_path: str, timeout: float = 30.0) -> sqlite3.Connection:
+    """Connect to a library database to read it, without taking the claim.
+
+    When another process holds the library claim, the database opens
+    read-only, so this process cannot change it. Otherwise the connection is
+    the same as `connect_db` gives, but nothing is claimed.
+
+    Parameters
+    ----------
+    db_path : `str`
+        Absolute path to the SQLite database file.
+    timeout : `float`, optional
+        Connection timeout in seconds, by default 30.0.
+
+    Returns
+    -------
+    connection : `sqlite3.Connection`
+        A connection with named-column rows.
+    """
+    if _is_in_cache_folder(db_path) or library_holder() is None:
+        return _open_connection(db_path, timeout)
+    conn = sqlite3.connect(f"{Path(db_path).resolve().as_uri()}?mode=ro", uri=True, timeout=timeout)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=60000;")
+    return conn
+
+
+def _is_in_cache_folder(db_path: str) -> bool:
+    """Say whether a database file lives in the cache folder.
+
+    Parameters
+    ----------
+    db_path : `str`
+        Path of the database file.
+
+    Returns
+    -------
+    in_cache : `bool`
+        `True` if the file is inside the cache folder (`scratch_directory`).
+    """
+    return Path(scratch_directory()).resolve() in Path(db_path).resolve().parents
+
+
+def _open_connection(db_path: str, timeout: float) -> sqlite3.Connection:
+    """Open a database file with WAL mode, taking no claim.
+
+    Parameters
+    ----------
+    db_path : `str`
+        Absolute path to the SQLite database file.
+    timeout : `float`
+        Connection timeout in seconds.
 
     Returns
     -------

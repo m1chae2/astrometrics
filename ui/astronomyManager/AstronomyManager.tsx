@@ -96,7 +96,7 @@ export const AstronomyManager: React.FC = () => {
     .map(({ letter, label }) => ({ letter, label, count: countsQuery.data?.classes?.[letter] ?? 0 }))
     .filter(({ count }) => count > 0)
     .map(({ letter, label, count }) => ({
-      id: letter, value: letter, label, subtitle: starCountText(count), tooltip: `Stars measured as class ${label}`,
+      id: letter, value: letter, label, subtitle: starCountText(count),
     })), [countsQuery.data]);
 
   const featureItems: SelectableItem[] = React.useMemo(() => {
@@ -105,12 +105,12 @@ export const AstronomyManager: React.FC = () => {
       .map((line) => ({ line, count: counts?.lines?.[line] ?? 0 }))
       .sort((first, second) => second.count - first.count);
     const rows = [
-      { id: 'emission', label: 'Emission-line stars', count: counts?.emission ?? 0, tooltip: 'Stars whose spectrum shows their own emission lines' },
-      { id: 'variable', label: 'Variable stars', count: counts?.variable ?? 0, tooltip: 'Stars whose period or dip search found something' },
-      ...lineRows.map(({ line, count }) => ({ id: `line:${line}`, label: line, count, tooltip: `Stars whose spectrum shows the ${line} line` })),
+      { id: 'emission', label: 'Emission-line stars', count: counts?.emission ?? 0 },
+      { id: 'variable', label: 'Variable stars', count: counts?.variable ?? 0 },
+      ...lineRows.map(({ line, count }) => ({ id: `line:${line}`, label: line, count })),
     ];
     return rows.filter((row) => row.count > 0)
-      .map((row) => ({ id: row.id, value: row.id, label: row.label, subtitle: starCountText(row.count), tooltip: row.tooltip }));
+      .map((row) => ({ id: row.id, value: row.id, label: row.label, subtitle: starCountText(row.count) }));
   }, [countsQuery.data]);
 
   // The filters of the star list on the Classification and Features tabs, sent as `stars:query_filtered`.
@@ -257,7 +257,6 @@ export const AstronomyManager: React.FC = () => {
       stripTitle="Targets"
       selectedLabel={browserSelectedLabel}
       selectedDetail={browserSelectedStar}
-      showLabel="Show target list"
     >
       <div className="astronomy-display__browser">
         <RadioListManager
@@ -265,7 +264,6 @@ export const AstronomyManager: React.FC = () => {
           hideHeading
           className="astronomy-display__primary-list"
           onCollapsedChange={setBrowserCollapsed}
-          hideLabel="Hide target list"
           listHeader={
             <div className="astronomy-display__browse-tabs">
               <Tabs
@@ -276,7 +274,7 @@ export const AstronomyManager: React.FC = () => {
                 idPrefix="astronomy-browse"
                 size="compact"
               />
-              <Button variant="ghost" size="small" title="Hide target list" aria-label="Hide target list" aria-expanded={true} onClick={() => setBrowserCollapsed(true)}>
+              <Button variant="ghost" size="small" aria-label="Hide target list" aria-expanded={true} onClick={() => setBrowserCollapsed(true)}>
                 &laquo;
               </Button>
             </div>

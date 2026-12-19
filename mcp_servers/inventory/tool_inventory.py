@@ -167,23 +167,10 @@ CLASSIFICATION_RULES = (
         "Stops motion or secures the equipment.",
     ),
     _rule(
-        r"^(electron_run_python|backend_call_rpc)$",
+        r"^backend_call_rpc$",
         "unrestricted",
         "high",
-        "Runs Python in the backend, or sends any RPC method.",
-    ),
-    _rule(
-        r"^terminal_inspect_api$",
-        "unrestricted",
-        "medium",
-        "Builds Python code from its argument and runs it in the backend.",
-    ),
-    _rule(r"^terminal_get_workspace$", "observe", "medium", "Lists variables held in the backend."),
-    _rule(
-        r"^terminal_get_recent_runs$",
-        "observe",
-        "high",
-        "Reads the text and figures of the person's recent Command Console runs. Never runs code.",
+        "Sends any RPC method.",
     ),
     _rule(r"^backend_health_check$", "observe", "high", "Reports whether the backend answers."),
     _rule(r"^docs_get$", "observe", "medium", "Returns documentation text."),
@@ -194,12 +181,11 @@ CLASSIFICATION_RULES = (
         "Freezes or thaws background jobs (Siril, plate solver). Affects running work.",
     ),
     _rule(
-        r"^ui_(navigate_mode|editor_sync)$",
+        r"^ui_navigate_mode$",
         "ui-control",
         "medium",
         "Changes what the person sees in the app.",
     ),
-    _rule(r"^ui_inspect_variable$", "observe", "medium", "Reads one variable from the app."),
     _rule(
         r"^ui_(run_tests|diagnose_code|audit_accessibility|build_check)$",
         "develop",
@@ -210,7 +196,7 @@ CLASSIFICATION_RULES = (
         r"^terminal_add_script$",
         "author",
         "high",
-        "Saves a new user script for the person to review. Never runs it and never overwrites.",
+        "Writes a new script file for the person to review. Never runs it and never overwrites.",
     ),
     _rule(r"^typegen_contract_validator$", "develop", "high", "Developer check of model contracts."),
     # Writes to saved data.

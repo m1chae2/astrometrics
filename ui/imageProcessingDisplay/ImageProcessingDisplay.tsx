@@ -187,9 +187,7 @@ const ImageProcessingDisplayInner: React.FC = () => {
   // it also arrives when this display was hidden or paused when it was sent.
   // Set below, once the pieces it needs exist: shows one star asked for by the Astronomy Manager's "Back to image".
   const starFocusRequestRef = useRef<(request: StarFocusRequest) => void>(() => undefined);
-  // Set below too: shows one file asked for by the Command Console's show(target=..., path=...), once the target's files load.
-  const fileRequestRef = useRef<(targetId: string, filePath: string) => void>(() => undefined);
-  useHandoffConsumer<string | { targetId?: string; enableAstrometry?: boolean; starId?: string; filePath?: string } & Partial<StarFocusHandoff>>(
+  useHandoffConsumer<string | { targetId?: string; enableAstrometry?: boolean; starId?: string } & Partial<StarFocusHandoff>>(
     'Image Processing',
     'targetSelected',
     (raw) => {
@@ -210,8 +208,6 @@ const ImageProcessingDisplayInner: React.FC = () => {
         }
         if (targetId && raw.focusLibraryStarId) {
           starFocusRequestRef.current({ targetId, recordId: raw.focusLibraryStarId, starName: raw.focusStarName ?? '' });
-        } else if (targetId && raw.filePath) {
-          fileRequestRef.current(targetId, raw.filePath);
         }
       }
     }
@@ -282,9 +278,6 @@ const ImageProcessingDisplayInner: React.FC = () => {
     [isStackShown, namedOverlayStars]
   );
   const overlayStars = isStackShown ? namedOverlayStars : libraryStars;
-  const overlayReason: string | null = isStackShown
-    ? stackOverlay.reason
-    : overlayQuery.data?.reason ?? null;
   // A stack shows the loading state while its names are read or made, so a switched-on button with
   // nothing drawn yet says it is working.
   const isLoadingOverlay = showAstrometryOverlay && (isStackShown
@@ -533,17 +526,7 @@ const ImageProcessingDisplayInner: React.FC = () => {
     };
   }, [requestStarFocus]);
 
-  // The Command Console's show(target=..., path=...) asks for one file. It is put back the same way as a saved
-  // view (once the target's files have loaded), keeping the display mode and overlays as they are now.
-  React.useLayoutEffect(() => {
-    fileRequestRef.current = (targetId, filePath) => {
-      setPendingRestore({
-        ...snapshotRef.current, target: targetId, file: filePath, view: null, returnPending: false, arrivedFromStar: null,
-      });
-    };
-  }, []);
-
-  // --- What is picked, for the Command Console's `selection` object ---
+  // --- What is picked, for scripts and the AI (`AstrometricsApp.get_selection`) ---
   // The selected star is sent only while it is one of the overlay's stars on the shown picture, so a star
   // remembered from another file or target is never sent. The drawn stars come first, since they carry the library id.
   const selectedOverlayStar = useMemo(() => {
@@ -683,8 +666,6 @@ const ImageProcessingDisplayInner: React.FC = () => {
       actionsTitle="Target Controls"
       collapsed={targetListCollapsed}
       onCollapsedChange={setTargetListCollapsed}
-      hideLabel="Hide target list"
-      showLabel="Show target list"
       // Searchable target list with grouping
       items={allItems}
       selectedId={selectedTarget}
@@ -726,7 +707,6 @@ const ImageProcessingDisplayInner: React.FC = () => {
       showAstrometryOverlay={showAstrometryOverlay}
       onToggleAstrometryOverlay={handleToggleAstrometryOverlay}
       isLoadingOverlay={isLoadingOverlay}
-      overlayReason={overlayReason}
       onStarClick={handleStarClick}
       selectedStarId={selectedStarId}
       // Raw frames are shown turned to match the stack, so the two sides of a meridian flip look alike.

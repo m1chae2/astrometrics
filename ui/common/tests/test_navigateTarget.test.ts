@@ -38,8 +38,22 @@ describe('postNavigateTarget', () => {
     expect(peekHandoffs('Planetarium', 'showOnSky')[0].payload).toEqual({ targetId: 'M 81', fovDeg: 2 });
   });
 
-  /** Displays with no target list ignore the target. */
-  it.each(['Observatory Manager', 'Observation Manager', 'Command Console'])('ignores the target for %s', (mode) => {
+  /** A star goes with the target: Image Processing shows it on a stack, the Astronomy Manager opens it. */
+  it('hands a star to Image Processing and the Astronomy Manager', () => {
+    expect(postNavigateTarget('Image Processing', 'M 31', undefined, 'star-7')).toBe(true);
+    expect(peekHandoffs('Image Processing', 'targetSelected')[0].payload).toEqual({
+      targetId: 'M 31',
+      focusLibraryStarId: 'star-7',
+    });
+    expect(postNavigateTarget('Astronomy Manager', 'M 31', undefined, 'star-7')).toBe(true);
+    expect(peekHandoffs('Astronomy Manager', 'astronomySelectStar')[0].payload).toEqual({
+      starId: 'star-7',
+      targetId: 'M 31',
+    });
+  });
+
+  /** Displays with no target list ignore the target.  */
+  it.each(['Observatory Manager', 'Observation Manager'])('ignores the target for %s', (mode) => {
     const seen = vi.fn();
     const stop = observeHandoffs('targetSelected', seen);
     expect(postNavigateTarget(mode, 'M 31')).toBe(false);

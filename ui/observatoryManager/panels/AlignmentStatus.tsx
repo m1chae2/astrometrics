@@ -98,9 +98,9 @@ export const AlignmentStatus: React.FC<AlignmentStatusProps> = ({
                         alignmentAttempts.map((attempt, index) => (
                             <tr key={index}>
                                 <td className="alignment__cell alignment__cell--time">{formatTime(attempt.timestamp)}</td>
-                                <td className="alignment__cell alignment__cell--target" title={attempt.targetName ?? undefined}>{attempt.targetName || '—'}</td>
+                                <td className="alignment__cell alignment__cell--target">{attempt.targetName || '—'}</td>
                                 <td className={`alignment__cell alignment__symbol ${getStatusClass(attempt.status)}`}>
-                                    <span role="img" aria-label={STATUS_WORDS[attempt.status] ?? attempt.status} title={STATUS_WORDS[attempt.status] ?? attempt.status}>
+                                    <span role="img" aria-label={STATUS_WORDS[attempt.status] ?? attempt.status}>
                                         {getStatusSymbol(attempt.status)}
                                     </span>
                                 </td>

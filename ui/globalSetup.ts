@@ -158,9 +158,12 @@ async function trySpawnBackend(
     let ready = false;
     while (Date.now() - start < readinessTimeoutMs && !exitInfo) {
         try {
+            // The RPC route needs the session token, which this route gives out.
+            const tokenResponse = await fetch(`http://127.0.0.1:${port}/api/session-token`);
+            const { token } = (await tokenResponse.json()) as { token: string };
             const response = await fetch(`http://127.0.0.1:${port}/api/rpc`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
                 body: JSON.stringify({ jsonrpc: '2.0', method: 'system:save', params: {}, id: 'probe' }),
             });
             // Only our own child counts. If it already exited (for example because

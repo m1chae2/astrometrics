@@ -238,11 +238,6 @@
   --display-font-size: 28px;   /* the largest numbers and titles */
   --star-card-label-width: 84px;   /* the label column of the star card's slider rows */
   --collapsed-strip-width: 36px;     /* a folded column's strip (CollapsibleColumn) */
-  --console-name-field-width: 160px; /* the script name field in the Command Console toolbar */
-  --console-name-field-min-width: 80px; /* the narrowest the script name field gets in a narrow window */
-  --console-workspace-min-width: 360px; /* the Command Console Workspace table scrolls sideways below this */
-  --console-running-dot-size: 8px; /* the pulsing dot of the Command Console's running line */
-  --console-script-column-width: 300px; /* the open script list in the Command Console, wider for long recipe names */
   --star-card-plot-height: 150px;  /* the preferred height of the star card's plot */
 
   /* Named translucent surfaces (white or black over the panel color). */

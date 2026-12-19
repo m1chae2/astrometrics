@@ -13,15 +13,12 @@ export interface StatusChipProps {
     /** The word shown beside the icon, for example "Ready". */
     label: string;
     /**
-     * A shorter word for narrow windows, for example "SIM". The full label stays in the tooltip and the
+     * A shorter word for narrow windows, for example "SIM". The full label stays in the
      * accessible name, so the chip is never hidden.
      */
     shortLabel?: string;
-    /** The tooltip. With `shortLabel` it defaults to the full label. */
-    title?: string;
     /**
-     * Draws only the icon, as a small round chip for tight lists. The word stays in the page for screen readers
-     * and in the tooltip.
+     * Draws only the icon, as a small round chip for tight lists. The word stays in the page for screen readers.
      */
     compact?: boolean;
     /**
@@ -52,11 +49,10 @@ const STATUS_ICON_PATHS: Record<StatusChipStatus, React.ReactNode> = {
  * @return The chip element.
  */
 export const StatusChip: React.FC<StatusChipProps> = ({
-    status, label, shortLabel, title, compact = false, details,
+    status, label, shortLabel, compact = false, details,
 }) => {
     const chip = (
     <Badge
-        title={details ? title : (title ?? (shortLabel || compact ? label : undefined))}
         {...(shortLabel ? { role: 'img', 'aria-label': label } : {})}
         tone={status}
         className={`status-chip status-chip--${status}${compact ? ' status-chip--compact' : ''}`}

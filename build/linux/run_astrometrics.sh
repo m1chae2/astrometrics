@@ -16,6 +16,10 @@ set -euo pipefail
 # stop the backend; `foreground` stops it on exit only if it launched it.
 # Set DEV_LAN=1 to bind the backend to the LAN too, matching Vite.
 #
+# `start` with Electron already running does not restart it: it passes
+# --mode, an astrometrics:// link or a file to the open window, which switches
+# in place. `restart` does a full stop and start.
+#
 # Usage:
 #   ./run_astrometrics.sh start [port]        - Start in background
 #   ./run_astrometrics.sh stop                - Stop background processes
@@ -43,6 +47,7 @@ BACKEND_LAUNCHED_HERE=0
 CMD="foreground"
 PORT=5173
 OPEN_FILE=""
+OPEN_URL=""
 APP_MODE=""
 # Electron's own remote-debugging port (fixed, unrelated to Vite's $PORT).
 # stop_frontend force-frees this too, since a previous Electron instance
@@ -74,6 +79,10 @@ while [ $# -gt 0 ]; do
             ;;
         --lan)
             export DEV_LAN=1
+            shift
+            ;;
+        astrometrics://*)
+            OPEN_URL="$1"
             shift
             ;;
         *)
@@ -356,6 +365,39 @@ start_electron_bg() {
     fi
 }
 
+# ---------------------------------------------------------------------------
+# electron_is_running: true when Electron is already running for this app.
+# Same check as status_check: the PID file first, then Electron's own program.
+# ---------------------------------------------------------------------------
+electron_is_running() {
+  if [ -f "$ELECTRON_PID_FILE" ] && kill -0 "$(cat "$ELECTRON_PID_FILE" 2>/dev/null)" 2>/dev/null; then
+    return 0
+  fi
+  pgrep -f "node_modules/electron/dist/electron --remote-debugging-port" >/dev/null 2>&1
+}
+
+# ---------------------------------------------------------------------------
+# hand_over_to_running_electron: starts Electron once more with the display,
+# link or file. Electron's single-instance lock passes them to the open window
+# (electron/main.js, "second-instance"), which switches in place, and this
+# extra process exits at once. A time limit stops it if the lock was not held,
+# so it cannot stay behind as a second app.
+# ---------------------------------------------------------------------------
+hand_over_to_running_electron() {
+  local args=()
+  [ -n "$APP_MODE" ] && args+=("--mode=$APP_MODE")
+  [ -n "$OPEN_URL" ] && args+=("$OPEN_URL")
+  [ -n "$OPEN_FILE" ] && args+=("$OPEN_FILE")
+  echo "Astrometrics is already running; switching the open window."
+  local status=0
+  (cd "$ROOT_DIR" && SKIP_BACKEND=1 NODE_ENV=development exec timeout --kill-after=3 15 \
+    node_modules/.bin/electron . ${args[@]+"${args[@]}"}) >>"$LOG_DIR/electron-handover.log" 2>&1 || status=$?
+  if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+    echo "The extra Electron did not exit; stopped it. Use restart if the app is not responding." >&2
+    return 1
+  fi
+}
+
 wait_for_vite() {
   echo "Waiting for Vite..."
   local tries=0
@@ -483,6 +525,12 @@ status_check() {
 case "$CMD" in
   start)
     ensure_prerequisites
+    # A running app switches in place: hand the display, link or file to it.
+    # `restart` stops everything first, so it never reaches this branch running.
+    if electron_is_running; then
+        hand_over_to_running_electron
+        exit $?
+    fi
     # Stop a previous frontend, but leave any running backend alone
     stop_frontend
 
@@ -512,7 +560,7 @@ case "$CMD" in
     # own wait+SIGKILL+port-cleanup sequence) only returns once everything
     # is confirmed stopped, not just signaled.
     stop_all
-    "$0" start "$PORT"
+    "$0" start "$PORT" ${APP_MODE:+--mode="$APP_MODE"} ${OPEN_URL:+"$OPEN_URL"} ${OPEN_FILE:+"$OPEN_FILE"}
     ;;
   status)
     status_check

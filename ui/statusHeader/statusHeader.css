@@ -58,8 +58,7 @@
 }
 
 /* Outside the Observatory Manager the whole strip is clickable. The strip
-   itself takes the click, so every word and number works and keeps its own
-   tooltip. The highlight is drawn behind the text and reaches a little past
+   itself takes the click, so every word and number works. The highlight is drawn behind the text and reaches a little past
    the edges with a shadow of the same color. */
 .header__right--clickable {
   cursor: pointer;
@@ -833,10 +832,6 @@
   display: flex;
   gap: 8px;
   align-items: center;
-}
-
-.terminal-integration__file-input {
-  display: none;
 }
 
 /* Settings Maintenance Action Styles */

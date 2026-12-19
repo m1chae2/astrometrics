@@ -39,6 +39,7 @@ from simulator.source_choice import (
     LAUNCHER_VARIABLE,
     NO_TELESCOPE,
     REAL,
+    REAL_CACHE_HOME_VARIABLE,
     REAL_CONFIG_HOME_VARIABLE,
     RESTART_EXIT_CODE,
     SIMULATED,
@@ -79,6 +80,7 @@ class Rig:
             **{key: value for key, value in os.environ.items() if not key.startswith("ASTROMETRICS_")},
             "XDG_CONFIG_HOME": str(tmp_path / "config"),
             "XDG_DATA_HOME": str(tmp_path / "data"),
+            "XDG_CACHE_HOME": str(tmp_path / "cache"),
             "FAKE_BACKEND_RECORD": str(self.record),
             "FAKE_BACKEND_MARKER": str(self.marker),
             "FAKE_BACKEND_BEHAVIOR": behavior,
@@ -225,6 +227,8 @@ def test_simulated_choice_pins_the_backend_to_the_world(tmp_path: Path) -> None:
     assert ACTIVE_PORTS_VARIABLE not in environment
     # The real settings folder is still known (the real choice file).
     assert environment[REAL_CONFIG_HOME_VARIABLE] == rig.environ["XDG_CONFIG_HOME"]
+    # The real cache folder is passed too, for window pictures.
+    assert environment[REAL_CACHE_HOME_VARIABLE] == rig.environ["XDG_CACHE_HOME"]
     assert rig.events == ["built", "stopped", "removed"]
 
 

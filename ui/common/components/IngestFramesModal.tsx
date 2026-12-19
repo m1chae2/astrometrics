@@ -240,7 +240,6 @@ export const IngestFramesModal: React.FC<IngestFramesModalProps> = ({
                                             size="small"
                                             onClick={() => ingestionState.refreshFiles && ingestionState.refreshFiles()}
                                             disabled={isRunning || isLoadingStats}
-                                            title="Refresh file list from telescope"
                                         >
                                             ↻ Refresh
                                         </Button>
@@ -272,7 +271,6 @@ export const IngestFramesModal: React.FC<IngestFramesModalProps> = ({
                                                     className="ingest-modal__link"
                                                     onClick={() => setSelectedFiles(new Set(framesOfType))}
                                                     disabled={isRunning}
-                                                    title={`Select only the ${framesOfType.length} ${frameType} frame(s)`}
                                                 >
                                                     {frameType} Only
                                                 </Button>
@@ -296,7 +294,7 @@ export const IngestFramesModal: React.FC<IngestFramesModalProps> = ({
                                                     setSelectedFiles(next);
                                                 }}
                                             />
-                                            <span className="ingest-modal__filename-text" title={file}>{getFilename(file)}</span>
+                                            <span className="ingest-modal__filename-text">{getFilename(file)}</span>
                                         </label>
                                     ))}
                                 </div>

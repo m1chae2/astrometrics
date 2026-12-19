@@ -68,14 +68,14 @@ Build every screen from the components in `ui/common/components/` (`Button`, `Te
 
 `build/tpm/run_tpm.sh` measures how fast the app is and how many resources it uses (display switch times, blocking time, memory, CPU and backend calls) and compares the result with `build/tpm/tpm_baseline.json`. It runs only against a throwaway library and a throwaway backend on a random port, never your real backend or hardware. Run it before and after a change that could make the app slower or heavier. A **breached** TPM needs a fix or a stated reason in the pull request. Update the baseline only on purpose, with `--update-baseline`. [`build/tpm/README.md`](build/tpm/README.md) explains each measure.
 
-## Moving a console function into the library
+## Moving a script function into the library
 
-The Command Console is the place to try an analysis idea, by hand or with a script the AI companion writes. A function that proves useful then moves into `astrometricslib`, so the app, scripts and the AI tools share one copy. Two rules make the move a lookup rather than a rewrite.
+A script in VS Code (in the git-ignored `scripts/` folder) is the place to try an analysis idea, by hand or with a script the AI companion writes. A function that proves useful then moves into `astrometricslib`, so the app, scripts and the AI tools share one copy. Two rules make the move a lookup rather than a rewrite.
 
-- *Every public method names its owner.* Each method of the public API is a thin wrapper of one internal function, its *owner*, and its docstring names it on an `Owner:` line. `help(astrometrics.targets.frames.query)` in the console shows it. Library code may not call the public objects, so it calls the owners.
-- *A console script keeps its analysis in a function with explicit inputs.* The console-only helpers (`selection`, `show`, `doc`) and printing appear only in a few driver lines at the end. `selection.target` is the library's `Target` and `selection.star` gives `x_px` and `y_px` counted from 1, the same types and pixel count the library uses, so the function does not change when its inputs come from elsewhere.
+- *Every public method names its owner.* Each method of the public API is a thin wrapper of one internal function, its *owner*, and its docstring names it on an `Owner:` line. `help(astrometrics.targets.frames.query)` in the Interactive Window shows it. Library code may not call the public objects, so it calls the owners.
+- *A script keeps its analysis in a function with explicit inputs.* The app client (`AstrometricsApp`) and printing appear only in a few driver lines at the end, so the function does not change when its inputs come from elsewhere.
 
-A console script that follows the convention:
+A script that follows the convention:
 
 ```python
 def measure_night_sky(target, night):
@@ -84,7 +84,7 @@ def measure_night_sky(target, night):
     return [astrometrics.quality.blocks.measure_sky(frame.path) for frame in frames]
 
 
-levels = measure_night_sky(selection.target, "2026-11-20")
+levels = measure_night_sky("M 31", "2026-11-20")
 print([round(sky.level, 1) for sky in levels if sky is not None])
 ```
 
@@ -101,7 +101,7 @@ def measure_night_sky(target, night, config):
     return [measure_image_sky(frame.path) for frame in frames]
 ```
 
-The driver lines stay in the console. The steps:
+The driver lines stay in the script. The steps:
 
 1. Write the prototype with public calls only, following the convention above. Besides the sub-APIs, `astrometrics.quality.blocks` offers small building blocks that take a FITS path, a frame record or a pixel array and give 1-based pixel positions: `measure_sky`, `measure_stars`, `measure_profile`, `measure_widths`, `measure_sky_gradient`, `measure_aperture`, `measure_sky_corners`, `measure_robust_sigma` and `measure_clipped_values`. Do not copy library code into the script.
 2. Move the function into `astrometricslib/pipelines/shared/` when several pipelines need it, or else into the package of the stage it serves, such as `pipelines/stacking/post_processing/`. Replace each public call with the owner named on its `Owner:` line.

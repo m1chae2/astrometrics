@@ -183,7 +183,6 @@ describe('Observatory Manager night mode', () => {
         // Live-only controls are greyed with the reason.
         const park = screen.getByRole('button', { name: 'PARK' }) as HTMLButtonElement;
         expect(park.disabled).toBe(true);
-        expect(park.closest('[data-testid="command-gate"]')?.getAttribute('title')).toBe(NIGHT_REASON);
         for (const name of ['Add Target', 'Download Frames', 'Slew to Target', 'Ingest frames', 'Measure noise']) {
             const button = await screen.findByRole('button', { name }) as HTMLButtonElement;
             expect(button.disabled, name).toBe(true);
@@ -194,9 +193,6 @@ describe('Observatory Manager night mode', () => {
         expect((screen.getByLabelText('Alignment Accuracy') as HTMLInputElement).disabled).toBe(true);
         expect(((await screen.findByRole('button', { name: 'Apply safety limits' })) as HTMLButtonElement).disabled).toBe(true);
         await user.click(telescopeTabs.getByRole('tab', { name: 'Mount' }));
-        expect(screen.getByRole('button', { name: 'Add Target' }).getAttribute('title')).toBe(NIGHT_REASON);
-        expect(screen.getByRole('button', { name: 'Ingest frames' }).getAttribute('title')).toBe(NIGHT_REASON);
-        expect(screen.getByRole('button', { name: 'Measure noise' }).getAttribute('title')).toBe(NIGHT_REASON);
 
         // Guiding Trends shows the night's summary.
         expect(await screen.findByText('0.85 arcsec')).toBeTruthy();

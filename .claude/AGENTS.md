@@ -76,7 +76,7 @@ Each server's `tool_manifest.json` is the source of truth for which tools it off
 - **Run UI tests**: `call_mcp_tool(ServerName="astrometrics-ui", ToolName="ui_run_tests", Arguments={})`
 
 ## 6. Scripts and Analysis
-- **NEVER** spawn ad-hoc scripts (`python -c "..."`, shell scripts, SQL) against the live databases, the live backend or the telescope. `electron_run_python` and `backend_call_rpc` are not offered to an AI.
+- **NEVER** spawn ad-hoc scripts (`python -c "..."`, shell scripts, SQL) against the live databases, the live backend or the telescope. `backend_call_rpc` is not offered to an AI.
 - When an analysis needs something the tools do not offer, file a gap report and discuss the tool with the person. Do not write a one-off script to get the number.
 - Tests and scripts that you write while changing code must use a scratch library and configuration, as the test suite does.
-- A Command Console script saved with `terminal_add_script` uses only the public `astrometrics` and `wayfinder` calls. Put the analysis in a function with explicit inputs (for example `def measure_night(target, night): ...`) and use `selection`, `show`, `doc` and printing only in a few driver lines at the end that call it, so a useful function can move into the library by replacing each public call with the owner its docstring names (`CONTRIBUTING.md`, section "Moving a console function into the library").
+- A script saved with `terminal_add_script` goes in the repository's `scripts/` folder and uses only the public `astrometrics` and `wayfinder` calls. Put the analysis in a function with explicit inputs (for example `def measure_night(target, night): ...`) and use `app` (`AstrometricsApp`) and printing only in a few driver lines at the end that call it, so a useful function can move into the library by replacing each public call with the owner its docstring names (`CONTRIBUTING.md`, section "Moving a script function into the library").

@@ -6,6 +6,7 @@ registers, and that the profile offers no tool that commands a
 device, writes data, or is marked dropped.
 """
 
+from mcp_servers.common.app_job_tools import LIVE_STATUS_TOOLS
 from mcp_servers.common.profile import load_manifest
 from mcp_servers.common.tool_registry import ToolRegistry
 from mcp_servers.wayfinding_core.definition import MANIFEST_PATH
@@ -52,8 +53,7 @@ def test_profile_offers_no_device_command_or_writer(registry: ToolRegistry) -> N
         assert name not in copy.tools
 
 
-def test_tools_with_a_known_hazard_are_blocked_for_now(registry: ToolRegistry) -> None:
-    """A read-only tool with an interim block is not offered."""
-    copy = _profile_copy(registry)
-    assert "observatory_mount_get_status" not in copy.tools
-    assert "observatory_mount_get_status" in copy.withheld
+def test_the_live_status_tools_are_served_by_the_backend_server(registry: ToolRegistry) -> None:
+    """The tools that read live device state are not offered by this server."""
+    assert not set(LIVE_STATUS_TOOLS) & set(registry.tools)
+    assert not set(LIVE_STATUS_TOOLS) & set(load_manifest(MANIFEST_PATH)["tools"])

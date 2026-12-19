@@ -88,18 +88,10 @@ class ToolDecision:
 
 DECISIONS = {
     # ---- Withheld: code runners and the whole-app channel ----
-    "electron_run_python": ToolDecision("withhold", "Runs AI-written Python inside the backend."),
     "backend_call_rpc": ToolDecision(
         "withhold", "Reaches every backend method, including the night plan writes."
     ),
-    "terminal_inspect_api": ToolDecision("withhold", "Builds Python code from its argument. Console only."),
-    "terminal_get_recent_runs": ToolDecision("keep"),
     "terminal_add_script": ToolDecision("keep"),
-    "terminal_get_workspace": ToolDecision("withhold", "Console only. Has no use without the code runner."),
-    "ui_editor_sync": ToolDecision("withhold", "Console code editor. Has no use without the code runner."),
-    "ui_inspect_variable": ToolDecision(
-        "withhold", "Console variable viewer. Has no use without the code runner."
-    ),
     # ---- Connection tools: not device commands, but not needed ----
     "observatory_equipment_connect": ToolDecision(
         "drop", "Opens the INDI session, which the status tools already open on demand."
@@ -206,12 +198,12 @@ DECISIONS = {
     "quality_frames_map_positions": ToolDecision("keep", tool_class="compute"),
     "quality_blocks_measure_robust_sigma": ToolDecision(
         "drop",
-        "A Command Console building block: a spread of numbers the caller already has. Of no use to an AI "
+        "A building block for scripts: a spread of numbers the caller already has. Of no use to an AI "
         "client.",
     ),
     "quality_blocks_measure_clipped_values": ToolDecision(
         "drop",
-        "A Command Console building block: clips numbers the caller already has. Of no use to an AI client.",
+        "A building block for scripts: clips numbers the caller already has. Of no use to an AI client.",
     ),
     "quality_frames_get_blink_partner": ToolDecision("keep", tool_class="compute"),
     "quality_stacks_measure": ToolDecision("keep"),
@@ -510,9 +502,8 @@ def decision_for(name: str) -> ToolDecision | None:
 CATEGORY_RULES = (
     (
         re.compile(
-            r"^(electron_run_python|backend_call_rpc|terminal_.+|backend_health_check|docs_get|app_status|app_controls"
-            r"|ui_(navigate_mode|pause_pipelines|resume_pipelines|editor_sync"
-            r"|inspect_variable))$"
+            r"^(backend_call_rpc|terminal_.+|backend_health_check|docs_get|app_status|app_controls"
+            r"|ui_(navigate_mode|pause_pipelines|resume_pipelines))$"
         ),
         "app",
     ),

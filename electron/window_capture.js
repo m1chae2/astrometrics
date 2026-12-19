@@ -16,11 +16,27 @@
  */
 
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
-import { plotScratchDirectory } from './figure_target.js';
 
 /** The user guides' picture folder, from the top of the source checkout. */
 export const GUIDE_ASSETS_FOLDER = path.join('documentation', 'user_interface', 'user_guides', 'assets');
+
+/**
+ * Gives the backend's scratch folder (`~/.cache/astrometrics`, or
+ * `$XDG_CACHE_HOME/astrometrics` when that is set).
+ *
+ * This matches `scratch_directory()` in `astrometricslib/foundation/paths.py`.
+ * Electron keeps the user's own environment, so under a launcher that moves
+ * the cache (the simulator) the backend saves to the real cache folder it is
+ * given in `ASTROMETRICS_REAL_CACHE_HOME`, which is this folder.
+ *
+ * @returns {string} The folder's path.
+ */
+export function scratchDirectory() {
+  const cacheRoot = process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache');
+  return path.join(cacheRoot, 'astrometrics');
+}
 
 /** A picture file name: letters, digits, `_` and `-`, at most 80, then `.png`. */
 const CAPTURE_FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}\.png$/;
@@ -36,7 +52,7 @@ let captureCounter = 0;
  * @returns {string[]} The user guides' picture folder and the scratch folder.
  */
 export function captureFolders(appRoot) {
-  return [path.join(appRoot, GUIDE_ASSETS_FOLDER), plotScratchDirectory()];
+  return [path.join(appRoot, GUIDE_ASSETS_FOLDER), scratchDirectory()];
 }
 
 /**

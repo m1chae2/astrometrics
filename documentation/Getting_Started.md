@@ -14,7 +14,7 @@ The main window opens on the last view used. On a first run, this is the Image V
 
 ## Window layout
 
-The status header holds the Open settings button, the name of the current view and the mount status. Click the view name to open the list of seven views. [Window and views](user_interface/manual/window.md) describes the layout.
+The status header holds the Open settings button, the name of the current view and the mount status. Click the view name to open the list of six views. [Window and views](user_interface/manual/window.md) describes the layout.
 
 ## Target selection
 

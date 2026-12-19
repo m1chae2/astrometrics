@@ -10,7 +10,7 @@ import './Badge.css';
 /** The color of a badge. `ok` is green, `warning` amber, `error` red, `info` and `accent` blue. */
 export type BadgeTone = 'ok' | 'warning' | 'error' | 'info' | 'neutral' | 'accent' | 'purple';
 
-export interface BadgeProps extends Omit<React.HTMLAttributes<HTMLSpanElement>, 'onClick'> {
+export interface BadgeProps extends Omit<React.HTMLAttributes<HTMLSpanElement>, 'onClick' | 'title'> {
     /** The color. Leave it out for neutral grey. */
     tone?: BadgeTone;
     /** An icon drawn before the text, so the tone is not the only sign. It should carry `aria-hidden`. */
@@ -33,7 +33,7 @@ export interface BadgeProps extends Omit<React.HTMLAttributes<HTMLSpanElement>, 
 
 /**
  * Shows a badge. With `onClick` it is a native button, so it keeps keyboard access.
- * @param props See {@link BadgeProps}. Other props (such as `title`) go to the element.
+ * @param props See {@link BadgeProps}. Other props go to the element.
  * @return The badge element.
  */
 export const Badge: React.FC<BadgeProps> = ({

@@ -105,7 +105,6 @@ Astrometrics is a desktop application and a pair of Python libraries for astroph
    user_interface/manual/window
    user_interface/manual/image_viewer
    user_interface/manual/image_processing
-   user_interface/manual/command_console
    user_interface/manual/astronomy_manager
    user_interface/manual/planetarium
    user_interface/manual/observatory_manager

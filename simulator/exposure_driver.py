@@ -63,6 +63,7 @@ from astropy.io import fits
 
 from astrometricslib import Target
 from astrometricslib.exceptions import AstrometricsError
+from backend.public_interface import AstrometricsApp
 from simulator.device_settings import (
     DeviceSetting,
     device_settings_from_world,
@@ -75,7 +76,6 @@ from simulator.frame_source import FrameSource
 from simulator.goto_scatter import GotoScatter, GotoScatterSettings
 from simulator.guide_log_replay import ReplayItem, load_replay_items, render_line, replay
 from simulator.library_copy import nearest_target_id
-from simulator.rpc_client import call_rpc
 
 #: The devices of the INDI simulators and the property that connects each.
 DEVICES = ("Telescope Simulator", "CCD Simulator", "Focuser Simulator", "Filter Simulator", "Guide Simulator")
@@ -1133,9 +1133,11 @@ def main() -> int:
     find_target = None
     if arguments.backend_port is not None:
         backend_port = arguments.backend_port
-        find_target = BackendTargetFinder(lambda: call_rpc(backend_port, "target:get", {"detail": "summary"}))
+        find_target = BackendTargetFinder(
+            lambda: AstrometricsApp(port=backend_port).call("target:get", {"detail": "summary"})
+        )
         frame_source = FrameSource(
-            lambda method, params: call_rpc(backend_port, method, params),
+            lambda method, params: AstrometricsApp(port=backend_port).call(method, params),
             arguments.standin / "frame_source_cache",
             camera=(
                 str(world.get("Observatory.Camera", {}).get("default_primary_camera", "")).strip() or None

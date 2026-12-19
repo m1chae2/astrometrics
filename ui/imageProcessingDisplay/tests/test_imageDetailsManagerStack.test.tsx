@@ -111,7 +111,6 @@ describe('ImageDetailsManager Stack Frames split button', () => {
         setup({ hasMultipleOptics: true, selectedOptics: [200, 530] });
         const main = screen.getByRole('button', { name: /Pick one optic to stack/ }) as HTMLButtonElement;
         expect(main.disabled).toBe(true);
-        expect(main.getAttribute('title')).toContain('200, 530 mm');
     });
 
     /** The menu entry remakes the picture of the chosen stack only, and names its file. */
@@ -157,13 +156,12 @@ describe('ImageDetailsManager Stack Frames split button', () => {
     });
 
     /** With no stack, the entry is off and says why. */
-    it('turns the entry off with a reason when there is no stack', async () => {
+    it('turns the entry off when there is no stack', async () => {
         const user = userEvent.setup();
         setup({ analysisSelectionInput: { ...bothStacks, stackPath: null, stacks: [] } });
         await openMenu(user);
         const entry = screen.getByRole('menuitem', { name: /Post Process Target/ });
         expect(entry.getAttribute('aria-disabled')).toBe('true');
-        expect(entry.getAttribute('title')).toMatch(/no stack/);
         await user.click(entry);
         expect(callBackendMock).not.toHaveBeenCalled();
     });

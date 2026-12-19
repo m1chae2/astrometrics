@@ -316,3 +316,78 @@ def test_a_record_stored_by_a_job_handler_is_skipped_by_the_unscoped_one() -> No
         router.unregister(sink_key)
     assert "inside the job" in scoped.messages
     assert unscoped.messages == ["outside any job", "job with no handler"]
+
+
+@pytest.fixture
+def bare_root_logger(monkeypatch: pytest.MonkeyPatch) -> Iterator[logging.Logger]:
+    """Give the root logger and a fresh "checked once" flag.
+
+    Pytest adds its own capture handlers to the root logger for each test
+    phase, so a test calls `clear_root_handlers` itself, inside its body.
+
+    Parameters
+    ----------
+    monkeypatch : `pytest.MonkeyPatch`
+        Resets the module's once-per-process flag.
+
+    Yields
+    ------
+    root : `logging.Logger`
+        The root logger. Its handlers and level are restored after the test.
+    """
+    root = logging.getLogger()
+    saved_handlers = list(root.handlers)
+    saved_level = root.level
+    monkeypatch.setattr(shared_logging, "_default_logging_checked", False)
+    yield root
+    for handler in list(root.handlers):
+        root.removeHandler(handler)
+        handler.close()
+    for handler in saved_handlers:
+        root.addHandler(handler)
+    root.setLevel(saved_level)
+
+
+def clear_root_handlers(root: logging.Logger) -> None:
+    """Remove every handler from the root logger.
+
+    Parameters
+    ----------
+    root : `logging.Logger`
+        The root logger.
+    """
+    for handler in list(root.handlers):
+        root.removeHandler(handler)
+
+
+def test_default_logging_prints_info_to_stderr_without_a_file(
+    bare_root_logger: logging.Logger, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """With no handlers, INFO lines go to stderr and no log file is made."""
+    clear_root_handlers(bare_root_logger)
+    assert shared_logging.configure_default_logging() is True
+    logging.getLogger("astrometricslib.example").info("progress line")
+    assert "progress line" in capsys.readouterr().err
+    assert bare_root_logger.level == logging.INFO
+    assert not list(tmp_path.glob("*.jsonl"))
+    assert not any(isinstance(h, logging.FileHandler) for h in bare_root_logger.handlers)
+
+
+def test_default_logging_leaves_existing_handlers_alone(bare_root_logger: logging.Logger) -> None:
+    """A program that already set up logging keeps its handlers and level."""
+    clear_root_handlers(bare_root_logger)
+    own_handler = logging.NullHandler()
+    bare_root_logger.addHandler(own_handler)
+    bare_root_logger.setLevel(logging.WARNING)
+    assert shared_logging.configure_default_logging() is False
+    assert bare_root_logger.handlers == [own_handler]
+    assert bare_root_logger.level == logging.WARNING
+
+
+def test_default_logging_two_calls_add_one_console_handler(bare_root_logger: logging.Logger) -> None:
+    """Two calls (two `Astrometrics` objects) add only one console handler."""
+    clear_root_handlers(bare_root_logger)
+    shared_logging.configure_default_logging()
+    shared_logging.configure_default_logging()
+    consoles = [h for h in bare_root_logger.handlers if type(h) is logging.StreamHandler]
+    assert len(consoles) == 1

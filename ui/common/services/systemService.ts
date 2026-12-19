@@ -1,24 +1,11 @@
 /**
- * @fileoverview Service for fetching system configuration, status pulse, completions, and REPL introspection.
+ * @fileoverview Service for fetching system configuration, and status pulse.
  * Communicates via JSON-RPC.
  * Aligns with the Google TypeScript Style Guide.
  */
 
 import { callBackend, CallBackendOptions } from './backendApi';
 import { reportError } from '../utils/reportError';
-
-export interface IntrospectionObject {
-    name: string;
-    type: string;
-    doc?: string;
-    methods?: IntrospectionMethod[];
-}
-
-export interface IntrospectionMethod {
-    name: string;
-    doc?: string;
-    args?: string[];
-}
 
 export interface TelescopePulse {
     ra: string;
@@ -43,22 +30,6 @@ export interface SystemPulse {
     telescope: TelescopePulse;
     processing: Array<{ target_id: string; job_id: string; status: string }>;
 }
-
-/**
- * Fetches autocomplete suggestions for the given input text in the REPL console.
- * @param text Prefix text.
- * @return Array of completions.
- */
-export async function fetchSystemCompletions(text: string): Promise<string[]> {
-    try {
-        const data = await callBackend("terminal:completions", { text });
-        return Array.isArray(data) ? data : [];
-    } catch (err: unknown) {
-        reportError(err instanceof Error ? err : new Error(String(err)), 'backend');
-        return [];
-    }
-}
-
 
 /**
  * Fetches the entire application configuration from the backend.
@@ -101,20 +72,6 @@ export async function saveAstrometrics(): Promise<Record<string, unknown>> {
         const msg = err instanceof Error ? err.message : String(err);
         reportError(new Error(`Failed to persist library: ${msg}`), 'backend');
         throw new Error(`Failed to persist library: ${msg}`, { cause: err });
-    }
-}
-
-/**
- * Fetches the REPL console's namespace introspection metadata tree.
- * @return Introspection object metadata list.
- */
-export async function fetchSystemIntrospection(): Promise<IntrospectionObject[]> {
-    try {
-        const data = await callBackend("system:introspection", {});
-        return Array.isArray(data) ? data : [];
-    } catch (err: unknown) {
-        console.error('Failed to fetch system introspection', err);
-        return [];
     }
 }
 

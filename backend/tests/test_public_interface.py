@@ -25,17 +25,15 @@ from backend.routers.rpc_router import rpc_registry
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
 #: The only app and Electron files allowed to call `fetch` or open a
-#: WebSocket (ESLint rules enforce that), and the Electron module that decides
-#: which backend figure pages a figure window may open.
+#: WebSocket (ESLint rules enforce that).
 CLIENT_FILES = (
     "ui/common/services/backendApi.ts",
     "ui/common/utils/socketClient.ts",
     "electron/backend_client.js",
-    "electron/figure_target.js",
 )
 
 #: A backend path: one of the declared top-level folders, then more parts.
-_PATH_PATTERN = re.compile(r"(/(?:api|ws|static|figure|mpl_static|_images)(?![\w.\-])(?:/[\w.\-{}]*)*)")
+_PATH_PATTERN = re.compile(r"(/(?:api|ws|static)(?![\w.\-])(?:/[\w.\-{}]*)*)")
 
 
 def _flatten(routes: list, prefix: str = "") -> set[tuple[str, str]]:
@@ -129,7 +127,7 @@ def _declared_prefix(path: str) -> bool:
         ends in ``/`` and begins a declared route's path.
     """
     if path.endswith("/") and any(route.path.startswith(path) for route in ROUTES):
-        # A prefix the client tests a URL against, such as "/figure/".
+        # A prefix the client tests a URL against, such as "/static/frames/".
         return True
     path = path.rstrip("/") or "/"
     for route in ROUTES:
@@ -162,7 +160,8 @@ def test_the_path_check_finds_paths() -> None:
 def test_the_path_check_refuses_undeclared_paths() -> None:
     """A path that is not declared, such as a removed route, is caught."""
     assert not _declared_prefix("/api/handoff/state")
-    assert _declared_prefix("/figure/12")
+    assert not _declared_prefix("/figure/12")
+    assert not _declared_prefix("/ws/terminal")
     assert _declared_prefix("/static/frames/lights/M31/a.fits")
 
 
@@ -261,3 +260,23 @@ def test_the_event_finder_catches_an_undeclared_and_a_computed_name() -> None:
     )
     assert names == {"made:up", "other"}
     assert lines == [3]
+
+
+#: The files that call ``/api/rpc`` over HTTP. Each sends the session token.
+RPC_CALLER_FILES = ("ui/common/services/backendApi.ts", "electron/backend_client.js", "backend/app_client.py")
+
+
+def test_every_rpc_caller_sends_the_session_token() -> None:
+    """Each client file sends the session token as a bearer token."""
+    missing = [
+        relative
+        for relative in RPC_CALLER_FILES
+        if "Bearer" not in (REPOSITORY_ROOT / relative).read_text(encoding="utf-8")
+    ]
+    assert not missing, f"These files call /api/rpc without the session token: {missing}"
+
+
+def test_the_token_routes_stay_declared_and_open() -> None:
+    """The token, pairing and ready routes are declared and need no token."""
+    paths = {route.path for route in ROUTES}
+    assert {"/api/session-token", "/api/pairing-info", "/api/ready", "/"} <= paths

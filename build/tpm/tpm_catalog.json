@@ -73,10 +73,6 @@
     {
       "name": "Observation Manager",
       "excluded": "prototype display"
-    },
-    {
-      "name": "Command Console",
-      "excluded": "prototype display"
     }
   ],
   "tpms": [

@@ -1,6 +1,5 @@
 // Lightweight Plot utilities used by multiple viewers
 // Exported to keep Plotly-related plumbing in one place.
-import { themedHoverLabel } from './plotHoverLabel';
 import { readThemeToken, readThemeTokenNumber } from './themeToken';
 
 export type PlotlyTrace = {
@@ -73,7 +72,6 @@ export type PlotlyLayout = {
     font?: { size?: number; color?: string };
   };
   hovermode?: string | false;
-  hoverlabel?: { bgcolor?: string; bordercolor?: string; font?: { color?: string; family?: string; size?: number } };
   shapes?: any[];
   annotations?: any[];
 };
@@ -188,8 +186,8 @@ export const buildLayout = (overrides?: {
     },
     margin: { l: 60, r: 20, t: 20, b: 50, ...overrides?.margin },
     showlegend: false,
-    hovermode: 'closest',
-    hoverlabel: themedHoverLabel()
+    // No hover labels: the app shows no tooltips.
+    hovermode: false
   };
 };
 

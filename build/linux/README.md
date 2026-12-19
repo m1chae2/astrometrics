@@ -76,6 +76,8 @@ The group holds only what these scripts start. The MCP servers belong to the Cla
 
 `start` launches the backend in the background without waiting for it, starts Vite, and starts Electron as soon as Vite answers. The splash screen therefore appears within about a second, while the backend is still starting. The splash polls the backend's `/api/ready` route and stays up until the backend has finished its warm-up. A refused connection during that time is normal and is not logged as an error. If the backend dies while starting (its process id in `.run_pids/backend.pid` no longer exists), or nothing answers for two minutes, Electron shows a "backend not running" dialog with Retry and Quit. Electron is started from `node_modules/.bin/electron` directly, because `npx` adds a quarter of a second.
 
+If Electron is already running, `start` does not restart anything. It starts Electron once more with the same `--mode`, `astrometrics://` link or file. Electron's single-instance lock hands these to the open window, which switches in place without a reload, and the extra process exits. A 15-second limit stops it if the lock was not held. `restart` still does a full stop and start.
+
 When the saved observatory source is a simulator, the backend first copies the databases (about 1.5 GB). This copy, not Python imports, was most of the backend's start-up time (about 12 of 13 seconds). It now runs the four copies side by side. Importing the backend alone takes about 2 seconds.
 
 ## run_astrometrics.sh: graphics card

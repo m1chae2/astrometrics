@@ -75,8 +75,6 @@ export interface ToolbarValueProps {
   children: React.ReactNode;
   /** Text read by screen readers instead of the label and value, such as "Field of view 135.0 degrees". */
   ariaLabel?: string;
-  /** Hover text. */
-  title?: string;
 }
 
 /**
@@ -85,8 +83,8 @@ export interface ToolbarValueProps {
  * @param {ToolbarValueProps} props The value text.
  * @returns {React.ReactElement} The value.
  */
-export const ToolbarValue: React.FC<ToolbarValueProps> = ({ children, ariaLabel, title }) => (
-  <span className="toolbar__value" aria-label={ariaLabel} title={title}>{children}</span>
+export const ToolbarValue: React.FC<ToolbarValueProps> = ({ children, ariaLabel }) => (
+  <span className="toolbar__value" aria-label={ariaLabel}>{children}</span>
 );
 
 /**

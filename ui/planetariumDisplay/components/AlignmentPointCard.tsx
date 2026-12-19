@@ -435,7 +435,6 @@ export const AlignmentPointCard: React.FC<Props> = ({ source, onClose }) => {
           className="planetarium-info-card__close"
           onClick={onClose}
           aria-label="Close panel"
-          title="Close panel"
         >
           &times;
         </Button>

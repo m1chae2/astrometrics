@@ -38,6 +38,7 @@ from astrometricslib._internal.drivers.outside_services import (
 )
 from astrometricslib._internal.drivers.outside_services.failures import parse_retry_after
 from astrometricslib.foundation.errors import ExternalServiceError
+from astrometricslib.foundation.paths import catalog_cache_directory
 
 HARVARD = "simbad.harvard.edu"
 CDS = "simbad.cds.unistra.fr"
@@ -169,7 +170,12 @@ def _reserve_in_process(path: str, count: int, rate: float, queue: Any) -> None:
 
 def test_the_rate_limit_holds_across_two_processes(tmp_path: Path) -> None:
     """Two processes taking slots together never start two in one interval."""
-    path = str(tmp_path / "shared.db")
+    # The state file must be inside the cache folder. A database anywhere else
+    # makes its first writer claim the whole library, and the claim is refused
+    # to the second child unless this (parent) process already holds it, which
+    # depends on which tests ran before on this worker. Cache-folder files take
+    # no claim. The name is unique, and the file is removed at the end.
+    path = str(Path(catalog_cache_directory()) / f"shared_{tmp_path.name}.db")
     # "spawn" is the one start method every platform offers (Windows has no
     # "fork"). A spawned child starts fresh, so it gets the state file path
     # as an argument and sets it itself in `_reserve_in_process`.
@@ -185,6 +191,8 @@ def test_the_rate_limit_holds_across_two_processes(tmp_path: Path) -> None:
     for process in processes:
         process.join(timeout=30)
 
+    for suffix in ("", "-wal", "-shm"):
+        Path(path + suffix).unlink(missing_ok=True)
     gaps = [later - earlier for earlier, later in itertools.pairwise(starts)]
     assert min(gaps) >= 1.0 / rate - 0.005
 

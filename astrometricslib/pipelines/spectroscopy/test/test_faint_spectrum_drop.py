@@ -89,6 +89,40 @@ def test_a_spectrum_below_the_limit_is_dropped_and_one_above_it_is_kept(
     assert pipeline._is_below_feature_limit(_star("GAIA_B", 1, 1), _result(0.02), IMAGE) is False
 
 
+def test_a_spectrum_good_over_4200_to_8000_but_noisy_beyond_8000_is_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The cut reads 4200 to 8000 A, so a noisy red end does not sink it."""
+    # A long red end (the real one is 8000 to 10000 A, where every star reads
+    # about 1) makes the whole-range number read low enough to be dropped.
+    wavelengths = np.arange(4200.0, 11100.0, 11.0)
+    noise = np.random.default_rng(5).normal(0.0, 1.0, wavelengths.size)
+    brightness = np.where(wavelengths > 8000.0, 3000.0 * noise, 1000.0 + 200.0 * noise)
+
+    def fake_correction(self: SpectroscopyPipeline, result: dict, image: Any) -> _CorrectedSpectrum:
+        """Give the extracted brightness with the unshifted wavelengths.
+
+        Returns
+        -------
+        corrected : `_CorrectedSpectrum`
+            The spectrum with no correction applied.
+        """
+        return _CorrectedSpectrum(None, 0.0, None, None, wavelengths, None)
+
+    monkeypatch.setattr(SpectroscopyPipeline, "_correct_wavelengths_and_efficiency", fake_correction)
+    pipeline = _build_pipeline()
+    result = {
+        "intensities": brightness.tolist(),
+        "trail_width_px": [10.0] * wavelengths.size,
+        "zero_order_saturated_pixel_fraction": 0.0,
+    }
+    in_range = wavelengths <= 8000.0
+    limit = MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE.default
+    assert estimate_spectrum_signal_to_noise(wavelengths, brightness, 80.0) < limit
+    assert estimate_spectrum_signal_to_noise(wavelengths[in_range], brightness[in_range], 80.0) > limit
+    assert pipeline._is_below_feature_limit(_star("GAIA_A", 1, 1), result, IMAGE) is False
+
+
 @pytest.mark.parametrize("exemption", ["target", "central", "extended", "follow"])
 def test_the_target_star_and_other_exempt_stars_are_never_dropped(
     monkeypatch: pytest.MonkeyPatch, exemption: str

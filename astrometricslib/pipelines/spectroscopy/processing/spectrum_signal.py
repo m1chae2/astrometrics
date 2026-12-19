@@ -21,6 +21,11 @@ from astrometricslib.models.tuned_parameter import (
     ParameterSource,
     TunedParameter,
 )
+from astrometricslib.pipelines.spectroscopy.pre_processing.held_parameter_values import held_value
+from astrometricslib.pipelines.spectroscopy.pre_processing.intensity_variance import (
+    SIGNAL_TO_NOISE_MAXIMUM_WAVELENGTH_ANGSTROM,
+    SIGNAL_TO_NOISE_MINIMUM_WAVELENGTH_ANGSTROM,
+)
 from astrometricslib.utilities.robust_statistics import robust_sigma
 
 # A spectrum whose typical resolution element is less than this many times
@@ -73,17 +78,28 @@ MINIMUM_SPECTRUM_SIGNAL_TO_NOISE = TunedParameter(
 # a ceiling of the detector in general. Below about 7 no realistic line is
 # found, so the absorption analysis is not run. An extended target is not held
 # to this cut (see `analyze_spectrum`).
+#
+# 2026-12-18: the cut now reads the signal-to-noise over 4200 to 8000 A only
+# (`estimate_usable_range_signal_to_noise`), not over the whole extracted
+# range of 3800 to 10000 A. Beyond 8000 A the signal-to-noise is about 1 for
+# every star and 24 to 35 percent of samples are at or below zero, so the whole
+# range read low: the carbon star Case 634 reads 14 to 19 over 4200 to 8000 A
+# but 6.4 over the whole range, and was dropped. The value 7 was measured on
+# the whole-range number, so it is kept but is a design estimate until the
+# injection test above is repeated on the new basis.
 MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE = TunedParameter(
     name="spectroscopy.minimum_feature_analysis_signal_to_noise",
     default=7.0,
     unit="signal-to-noise",
-    description="A spectrum below this signal-to-noise per resolution element skips feature analysis.",
+    description=(
+        "A spectrum below this signal-to-noise per resolution element, read over 4200 to 8000 A, "
+        "skips feature analysis."
+    ),
     role=ParameterRole.JUDGMENT,
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="SPE-31",
-    status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("94 stored spectra of 17 targets",),
+    status=EvidenceStatus.DESIGN_ESTIMATE,
 )
 
 # The limit for the headline signal-to-noise, which is worked out from the
@@ -235,3 +251,38 @@ def estimate_spectrum_signal_to_noise(
     if scatter <= 0:
         return float("inf")
     return signal / scatter
+
+
+def estimate_usable_range_signal_to_noise(
+    wavelength_angstrom: np.ndarray, intensity: np.ndarray, resolution_element_angstrom: float
+) -> float | None:
+    """Measure the signal-to-noise over the usable wavelength range.
+
+    This is `estimate_spectrum_signal_to_noise` on the samples between
+    `SIGNAL_TO_NOISE_MINIMUM_WAVELENGTH_ANGSTROM` and
+    `SIGNAL_TO_NOISE_MAXIMUM_WAVELENGTH_ANGSTROM` (4200 to 8000 A by
+    default), the same range the stored headline signal-to-noise uses. The
+    camera is nearly blind beyond 8000 A, so those samples are noise for every
+    star and would pull a good spectrum below the cuts.
+
+    Parameters
+    ----------
+    wavelength_angstrom : `numpy.ndarray`
+        The spectrum's wavelengths, in Angstroms.
+    intensity : `numpy.ndarray`
+        The spectrum's brightness.
+    resolution_element_angstrom : `float`
+        The width of one resolution element, in Angstroms.
+
+    Returns
+    -------
+    signal_to_noise : `float` or `None`
+        As `estimate_spectrum_signal_to_noise`, for the samples in range.
+    """
+    wavelength = np.asarray(wavelength_angstrom, dtype=float)
+    in_range = (wavelength >= held_value(SIGNAL_TO_NOISE_MINIMUM_WAVELENGTH_ANGSTROM)) & (
+        wavelength <= held_value(SIGNAL_TO_NOISE_MAXIMUM_WAVELENGTH_ANGSTROM)
+    )
+    return estimate_spectrum_signal_to_noise(
+        wavelength[in_range], np.asarray(intensity, dtype=float)[in_range], resolution_element_angstrom
+    )

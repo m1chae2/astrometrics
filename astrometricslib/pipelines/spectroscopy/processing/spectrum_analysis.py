@@ -66,7 +66,7 @@ from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE,
     MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION,
     MINIMUM_SPECTRUM_SIGNAL_TO_NOISE,
-    estimate_spectrum_signal_to_noise,
+    estimate_usable_range_signal_to_noise,
 )
 from astrometricslib.pipelines.spectroscopy.processing.synthetic_colour import synthetic_b_minus_v
 
@@ -92,7 +92,7 @@ class SpectrumAnalysis:
         width, `False` when the fixed fallback was used.
     signal_to_noise : `float` or `None`
         How strongly the spectrum stands out from its own scatter (see
-        `estimate_spectrum_signal_to_noise`), `None` when it could not be
+        `estimate_usable_range_signal_to_noise`), `None` when it could not be
         judged.
     response_corrected_intensity : `list` [`float`] or `None`
         The spectrum with the instrument's own tilt removed (see
@@ -663,7 +663,7 @@ def analyze_spectrum(
     # Before anything is compared with anything: is there a spectrum at all?
     # A star too faint for the frames leaves only sky noise, and the
     # classifier and the feature detector would still give it an answer.
-    signal_to_noise = estimate_spectrum_signal_to_noise(
+    signal_to_noise = estimate_usable_range_signal_to_noise(
         wavelength_angstrom, intensity, resolution_element_angstrom
     )
     # The estimate takes the spectrum's median as the signal, and that is

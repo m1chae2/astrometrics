@@ -195,7 +195,7 @@ from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import 
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE,
-    estimate_spectrum_signal_to_noise,
+    estimate_usable_range_signal_to_noise,
 )
 from astrometricslib.pipelines.spectroscopy.processing.star_reddening import (
     look_up_star_reddening,
@@ -4052,7 +4052,7 @@ class SpectroscopyPipeline:
             # The same headline signal-to-noise the stored spectrum will carry:
             # from the per-sample errors when they are known, else the
             # estimate from the brightness alone.
-            signal_to_noise = estimate_spectrum_signal_to_noise(
+            signal_to_noise = estimate_usable_range_signal_to_noise(
                 wavelengths, brightness, resolution_element_angstrom
             )
             raw_errors = result.get("intensity_errors")
@@ -4243,7 +4243,9 @@ class SpectroscopyPipeline:
         """Say whether a star's spectrum is too faint to keep.
 
         A spectrum below `MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE` per
-        resolution element is too faint for an absorption line to be found.
+        resolution element, read over 4200 to 8000 A (the range of
+        `estimate_usable_range_signal_to_noise`), is too faint for an
+        absorption line to be found.
         It is dropped here, before analysis, classification and any catalog
         download. The signal-to-noise is read from the same wavelengths and
         brightness `analyze_spectrum` reads, so the two never disagree. The
@@ -4283,7 +4285,7 @@ class SpectroscopyPipeline:
         resolution_element_angstrom, _ = resolve_resolution_element_angstrom(
             corrected.corrected_wavelengths, result.get("trail_width_px")
         )
-        signal_to_noise = estimate_spectrum_signal_to_noise(
+        signal_to_noise = estimate_usable_range_signal_to_noise(
             corrected.corrected_wavelengths, np.asarray(brightness, dtype=float), resolution_element_angstrom
         )
         return (

@@ -60,7 +60,10 @@ from astrometricslib.models.tuned_parameter import (
     RunBasis,
     TunedParameter,
 )
-from astrometricslib.pipelines.spectroscopy.pipeline import _is_inside_dispersion_trail
+from astrometricslib.pipelines.spectroscopy.pipeline import (
+    _capped_extraction_radius_px,
+    _is_inside_dispersion_trail,
+)
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_placement import (
     CENTRAL_SOURCE,
     PLACED_SOURCE,
@@ -85,7 +88,6 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_extractor im
     CENTROID_WINDOW_HALF_WIDTH_PX,
     SpectrumExtractor,
     _clipped_band_statistics,
-    _sky_from_band_statistics,
     box_pixel_weights,
     sky_bands,
 )
@@ -729,7 +731,10 @@ def place_zero_orders(
 
 
 def estimate_trail_signal_to_noise(
-    plane: np.ndarray, position: tuple[float, float], geometry: DispersionGeometry
+    plane: np.ndarray,
+    position: tuple[float, float],
+    geometry: DispersionGeometry,
+    neighbor_positions: Collection[tuple[float, float]] = (),
 ) -> float | None:
     """Estimate how strong a star's spectrum will be, without extracting it.
 
@@ -738,14 +743,22 @@ def estimate_trail_signal_to_noise(
     (`SpectroscopyPipeline._extract_via_dispersion_line`), with the same box
     width. Each box is read with the extractor's box and sky-strip code: the
     light is the box total (`box_pixel_weights`) minus the sky level of the
-    two bands beside it (`measure_sky`), and the noise is the scatter of
-    the cleaner of the two bands (as `measure_sky` does, so a neighbor's
-    trail in one band does not raise it) times the root of the box's squared
-    weights. The scatter comes from the image itself, so the estimate does
-    not depend on the camera noise model. The estimate is the sum of the
-    boxes' light over the square root of the sum of their noise squared. It
-    is the signal-to-noise ratio of the whole trail, not of one resolution
-    element, so it is a screen, not the final number.
+    two bands beside it, and the noise is the scatter of the cleaner of the
+    two bands (as `measure_sky` does, so a neighbor's trail in one band does
+    not raise it) times the root of the box's squared weights. The sky level
+    is the lower of the two band medians, not `measure_sky`'s level. When a
+    bright neighbor's trail falls in one band, its scatter raises the
+    reference noise of `measure_sky`, the contamination test misses, and the
+    sky comes out as the mean of both bands. That mean is too high, and a
+    real star (Albireo B) read a negative estimate and was dropped. The
+    minimum of two medians is slightly low-biased on clean sky, so the screen
+    is a bit more permissive, and the signal-to-noise cut after extraction
+    catches the weak stars it lets through. The scatter comes from the image
+    itself, so the estimate does not depend on the camera noise model. The
+    estimate is the sum of the boxes' light over the square root of the sum
+    of their noise squared. It is the signal-to-noise ratio of the whole
+    trail, not of one resolution element, so it is a screen, not the final
+    number.
 
     Parameters
     ----------
@@ -755,6 +768,12 @@ def estimate_trail_signal_to_noise(
         The zero order, ``(x, y)``.
     geometry : `DispersionGeometry`
         The streak direction, start and length.
+    neighbor_positions : `collections.abc.Collection`, optional
+        Each a `tuple` of ``(x, y)``.
+        The zero orders of the other stars. A close neighbor shrinks the
+        reading box exactly as full extraction does
+        (`_capped_extraction_radius_px`), so a bright neighbor's trail does
+        not fall into this star's sky bands.
 
     Returns
     -------
@@ -767,7 +786,13 @@ def estimate_trail_signal_to_noise(
     start_x = position[0] + geometry.dispersion_offset_px[0] + geometry.zero_order_offset_px * vector[0]
     start_y = position[1] + geometry.dispersion_offset_px[1] + geometry.zero_order_offset_px * vector[1]
     is_horizontal = abs(vector[0]) > abs(vector[1])
-    radius = round(geometry.extraction_radius)
+    radius = _capped_extraction_radius_px(
+        position,
+        list(neighbor_positions),
+        vector,
+        geometry.expected_length_px,
+        round(geometry.extraction_radius),
+    )
     total_light = 0.0
     total_variance = 0.0
     box_count = 0
@@ -783,9 +808,9 @@ def estimate_trail_signal_to_noise(
         bands = [statistics for statistics in (lower_statistics, upper_statistics) if statistics is not None]
         if box_indices.size == 0 or not bands:
             continue
-        # The sky level is `measure_sky`'s, made from the band statistics
-        # already in hand so the bands are cleaned once.
-        sky_level = _sky_from_band_statistics(lower_statistics, upper_statistics).level_per_pixel
+        # The sky level is the lower of the two band medians (see the
+        # docstring), taken from the band statistics already in hand.
+        sky_level = float(min(band[0] for band in bands))
         pixel_noise = float(min(band[1] for band in bands))
         total_light += float(np.sum(box_weights * line[box_indices])) - sky_level * float(np.sum(box_weights))
         total_variance += pixel_noise**2 * float(np.sum(box_weights**2))
@@ -827,10 +852,18 @@ def _keep_stars_with_a_usable_trail(
         star.
     """
     limit = float(resolve(PLACEMENT_MINIMUM_TRAIL_SIGNAL_TO_NOISE).value)
+    positions = [_pixel_position(star) for star in stars]
     kept: list[SpectralPlacement] = []
-    for star in stars:
-        position = _pixel_position(star)
-        estimate = None if position is None else estimate_trail_signal_to_noise(plane, position, geometry)
+    for index, star in enumerate(stars):
+        position = positions[index]
+        neighbors = [
+            (float(other[0]), float(other[1]))
+            for other_index, other in enumerate(positions)
+            if other_index != index and other is not None
+        ]
+        estimate = (
+            None if position is None else estimate_trail_signal_to_noise(plane, position, geometry, neighbors)
+        )
         if estimate is not None:
             star.trail_signal_to_noise = estimate
         if (

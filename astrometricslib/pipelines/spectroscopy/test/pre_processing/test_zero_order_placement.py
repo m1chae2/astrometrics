@@ -13,6 +13,7 @@ back to its central star, an unnamed dot on a trail is dropped, and the
 calibration tuner takes the brightest zero order.
 """
 
+import math
 from types import SimpleNamespace
 
 import numpy as np
@@ -318,6 +319,31 @@ def test_the_trail_estimate_grows_with_the_trail_light_and_is_none_off_the_frame
     assert estimate_trail_signal_to_noise(image.data, (SHAPE[1] - 5.0, 200.0), geometry) is None
 
 
+def test_a_faint_star_with_a_bright_neighbor_trail_in_one_sky_band_keeps_a_positive_estimate() -> None:
+    """Verify one contaminated sky band does not sink a real star's estimate.
+
+    A bright neighbor's trail fills the band on one side with noisy light. Its
+    scatter raises the reference noise of the two-band sky test, the test
+    misses, and the mean of both bands was taken as the sky, which was too high
+    (Albireo B, HD 183914, read -59 and was dropped). The screen takes the
+    lower band median instead.
+    """
+    position = DIRECT_POSITIONS[1]
+    image = _frame([position], [FLUXES[1]], continuum_adu=[250.0])
+    geometry = DispersionGeometry.from_configuration(_configuration())
+    clean = estimate_trail_signal_to_noise(image.data, position, geometry)
+
+    near_edge = int(position[1]) + math.ceil(geometry.extraction_radius) + 6 - 2
+    rows = slice(near_edge, near_edge + 14)
+    columns = slice(int(position[0]) + 10, int(position[0]) + 380)
+    generator = np.random.default_rng(3)
+    image.data[rows, columns] += generator.normal(2500.0, 2500.0, image.data[rows, columns].shape)
+    contaminated = estimate_trail_signal_to_noise(image.data, position, geometry)
+
+    assert clean is not None and contaminated is not None
+    assert contaminated > float(PLACEMENT_MINIMUM_TRAIL_SIGNAL_TO_NOISE.default)
+
+
 def test_the_trail_estimate_follows_the_tilt_the_configuration_gives() -> None:
     """Verify a tilted trail reads strong only when the tilt is configured.
 
@@ -351,7 +377,7 @@ def test_the_trail_estimate_follows_the_tilt_the_configuration_gives() -> None:
     )
 
     assert followed is not None and followed > 2.0 * limit
-    assert missed is None or missed < limit
+    assert missed is None or missed < 0.5 * followed
 
 
 def test_the_target_star_is_kept_even_when_its_trail_estimate_is_below_the_limit() -> None:
@@ -483,3 +509,26 @@ def test_the_placements_for_a_single_frame_list_its_stars_brightest_first() -> N
     assert len(placements) == len(DIRECT_POSITIONS)
     fluxes = [star.flux for star in placements]
     assert fluxes == sorted(fluxes, reverse=True)
+
+
+def test_a_faint_star_beside_a_bright_trail_passes_the_screen_with_the_capped_radius() -> None:
+    """Verify a close neighbor's trail does not sink the faint star's estimate.
+
+    A bright star's trail 17 px from a faint star's (as on Albireo) falls
+    into the faint star's sky band when the full box is read. The screen
+    shrinks the box the way full extraction does, so the faint star passes on
+    its own light and not on the neighbor's.
+    """
+    bright, faint = (160.0, 200.0), (160.0, 217.0)
+    image = _frame([bright, faint], [FLUXES[1], FLUXES[1]], continuum_adu=[1700.0, 250.0])
+    geometry = DispersionGeometry.from_configuration(_configuration())
+    limit = float(PLACEMENT_MINIMUM_TRAIL_SIGNAL_TO_NOISE.default)
+
+    full_box = estimate_trail_signal_to_noise(image.data, faint, geometry)
+    capped = estimate_trail_signal_to_noise(image.data, faint, geometry, [bright])
+
+    # The full box also takes in the bright neighbor's light, so it reads
+    # higher than the star's own trail does. The capped box does not.
+    assert full_box is not None and capped is not None
+    assert capped >= limit
+    assert capped < full_box

@@ -28,6 +28,7 @@ from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION,
     MINIMUM_SPECTRUM_SIGNAL_TO_NOISE,
     estimate_spectrum_signal_to_noise,
+    estimate_usable_range_signal_to_noise,
 )
 
 WAVELENGTHS = np.arange(3800.0, 8000.0, 11.0)
@@ -222,7 +223,7 @@ def _faint_but_real_spectrum() -> tuple[np.ndarray, float]:
     """
     intensity = _star_spectrum(1.5)
     intensity = intensity * (1.0 - 0.7 * np.exp(-0.5 * ((WAVELENGTHS - 5175.0) / 25.0) ** 2))
-    measured = estimate_spectrum_signal_to_noise(WAVELENGTHS, intensity, 45.0)
+    measured = estimate_usable_range_signal_to_noise(WAVELENGTHS, intensity, 45.0)
     assert measured is not None
     assert (
         MINIMUM_SPECTRUM_SIGNAL_TO_NOISE.default < measured < MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE.default
@@ -254,7 +255,7 @@ def test_strong_emission_lines_between_the_floors_make_the_spectrum_glowing_gas(
     # A narrow hump about one resolution element wide, 3 times the continuum.
     for centre in (6563.0, 4861.0):
         intensity = intensity + 3e-3 * np.exp(-0.5 * ((WAVELENGTHS - centre) / 20.0) ** 2)
-    measured = estimate_spectrum_signal_to_noise(WAVELENGTHS, intensity, 45.0)
+    measured = estimate_usable_range_signal_to_noise(WAVELENGTHS, intensity, 45.0)
     assert measured is not None
     assert (
         MINIMUM_SPECTRUM_SIGNAL_TO_NOISE.default < measured < MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE.default
@@ -307,7 +308,7 @@ def _glowing_gas_spectrum() -> np.ndarray:
 def test_a_spectrum_above_the_feature_limit_is_analyzed_as_before() -> None:
     """A star above the limit gets its feature tests."""
     intensity = _star_spectrum(40.0)
-    measured = estimate_spectrum_signal_to_noise(WAVELENGTHS, intensity, 45.0)
+    measured = estimate_usable_range_signal_to_noise(WAVELENGTHS, intensity, 45.0)
     assert measured is not None
     assert measured > MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE.default
 
@@ -380,7 +381,7 @@ def test_a_pure_emission_spectrum_below_the_cut_is_still_glowing_gas() -> None:
     0.6, and neither was ever tested for emission lines.
     """
     intensity = _pure_emission_spectrum()
-    measured = estimate_spectrum_signal_to_noise(WAVELENGTHS, intensity, 45.0)
+    measured = estimate_usable_range_signal_to_noise(WAVELENGTHS, intensity, 45.0)
     assert measured is not None
     assert measured < MINIMUM_SPECTRUM_SIGNAL_TO_NOISE.default
 

@@ -401,6 +401,8 @@ astrometricslib/pipelines/spectroscopy/pre_processing/measured_line_spread.py,HA
 astrometricslib/pipelines/spectroscopy/pre_processing/neighbor_trail_deblending.py,_FINE_SAMPLES_PER_PIXEL,Numerical sampling finer than blur
 astrometricslib/pipelines/spectroscopy/pre_processing/neighbor_trail_deblending.py,_MAXIMUM_CACHED_STAR_SHAPES,software plumbing
 astrometricslib/pipelines/spectroscopy/pre_processing/neighbor_trail_deblending.py,_SKY_AWARE_PLACE_COUNT,Sampling count along streak
+astrometricslib/pipelines/spectroscopy/pre_processing/neighbor_wing_correction.py,_ZERO_ORDER_BOX_HALF_WIDTH_PX,"Only ranks two stars by dot brightness: a box about twice the star width holds nearly all of the dot"
+astrometricslib/pipelines/spectroscopy/pre_processing/neighbor_wing_correction.py,_ZERO_ORDER_SKY_HALF_WIDTH_PX,"Only ranks two stars by dot brightness: a sky box big enough that the dot and trail are a small part of it"
 astrometricslib/pipelines/spectroscopy/pre_processing/optics_physics.py,BALMER_SERIES_NM,"Balmer rest wavelengths, physical"
 astrometricslib/pipelines/spectroscopy/pre_processing/spectral_frame_check.py,MAXIMUM_BLOBS_REPORTED,Length of reported list
 astrometricslib/pipelines/spectroscopy/pre_processing/spectral_resolution.py,FWHM_PER_SIGMA,unit or physical constant
@@ -416,6 +418,7 @@ astrometricslib/pipelines/spectroscopy/pre_processing/spectrum_extractor.py,Spec
 astrometricslib/pipelines/spectroscopy/pre_processing/wavelength_zero_point.py,SEARCH_STEP_ANGSTROM,Numerical search grid step
 astrometricslib/pipelines/spectroscopy/pre_processing/zero_order_placement.py,_MINIMUM_RING_PIXELS,Plumbing guard: the fewest sky pixels needed to read a median and a scatter
 astrometricslib/pipelines/spectroscopy/pre_processing/zero_order_placement.py,_TRAIL_ESTIMATE_MINIMUM_BOXES,Plumbing guard: the fewest reading boxes on the image for the trail estimate to count
+astrometricslib/pipelines/spectroscopy/pre_processing/zero_order_placement.py,SECOND_ORDER_DISTANCE_FACTOR,"Grating equation: the second order lies twice as far from the zero order as the first"
 astrometricslib/pipelines/spectroscopy/pre_processing/zero_order_placement.py,TRAIL_ESTIMATE_STEP_PX,"Sampling density of the screening estimate; the extraction limit is set for this step, so it is not a separate setting"
 astrometricslib/pipelines/spectroscopy/processing/class_gap_calibration.py,CLASS_GAP_DEFINITION_VERSION,software plumbing
 astrometricslib/pipelines/spectroscopy/processing/class_gap_calibration.py,_MAXIMUM_BISECTION_STEPS,Bisection step cap

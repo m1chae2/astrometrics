@@ -911,11 +911,12 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
             # the seeds (and the central target) remain. The trail of a tilted
             # grating must be read along its tilt: the quick trail check of the
             # placement reads the configured angle, so the angle is measured
-            # from the bright dots first (the extraction measures it again from
-            # the stars that remain). The target star is never removed by that
-            # check.
-            if seeds:
-                spectroscopy.resolve_global_dispersion_angle(image, seeds)
+            # from the bright dots first. The extraction keeps that angle and
+            # measures again only when the dots gave none. A second pass over
+            # every placed star, with its fainter and more crowded stars,
+            # drifted by 0.13 degree on Alcor and lost faint stars. The target
+            # star is never removed by that check.
+            dots_gave_angle = bool(seeds) and spectroscopy.resolve_global_dispersion_angle(image, seeds)
             target_star_ids = _target_star_ids(target, reference_stars, target_center)
             placements = place_zero_orders(
                 image,
@@ -946,6 +947,7 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
                 # The same sky map named and placed the stars. The refraction
                 # correction reads it too, since the stack's header has none.
                 sky_map=spectral_image_wcs,
+                auto_detect_angle=not dots_gave_angle,
             )
         finally:
             spectroscopy.close_worker_pool()

@@ -513,6 +513,66 @@ def test_the_mirror_test_is_skipped_before_seeds_are_matched_to_the_catalog() ->
     assert [star.star_id for star in kept] == ["HD 1", "Star_1"]
 
 
+def _second_order_case() -> tuple[SimpleNamespace, SpectralPlacement]:
+    """Build the streak geometry and a bright owner star for these tests.
+
+    Returns
+    -------
+    geometry : `types.SimpleNamespace`
+        A horizontal streak with a 335 px start and a 630 px length.
+    bright : `SpectralPlacement`
+        The bright star that owns the trails.
+    """
+    geometry = SimpleNamespace(
+        dispersion_vector=np.array([1.0, 0.0]),
+        zero_order_offset_px=335.0,
+        expected_length_px=630.0,
+        extraction_radius=20.0,
+    )
+    bright = SpectralPlacement(star_id="HD 1", x=3000.0, y=500.0, position_source="seed", flux=1.0e6)
+    return geometry, bright
+
+
+@pytest.mark.parametrize("offset_px", [-1100.0, 1300.0])
+def test_an_unnamed_dot_on_a_second_order_is_dropped_only_after_matching(offset_px: float) -> None:
+    """Verify a second order drops an unnamed dot, but only after matching."""
+    geometry, bright = _second_order_case()
+    blob = SpectralPlacement(
+        star_id="Star_1", x=bright.x + offset_px, y=501.0, position_source="seed", flux=1.0e3
+    )
+
+    kept = _drop_seeds_on_streaks([bright, blob], geometry, drop_on_mirror=True)  # type: ignore[arg-type]
+    assert [star.star_id for star in kept] == ["HD 1"]
+    kept = _drop_seeds_on_streaks([bright, blob], geometry, drop_on_mirror=False)  # type: ignore[arg-type]
+    assert [star.star_id for star in kept] == ["HD 1", "Star_1"]
+
+
+@pytest.mark.parametrize("offset_px", [-1100.0, 1300.0])
+def test_a_named_star_on_a_second_order_is_kept(offset_px: float) -> None:
+    """Verify a catalog star on a second order is kept."""
+    geometry, bright = _second_order_case()
+    named = SpectralPlacement(
+        star_id="HD 2", x=bright.x + offset_px, y=501.0, position_source="seed", flux=1.0e3
+    )
+
+    kept = _drop_seeds_on_streaks([bright, named], geometry, drop_on_mirror=True)  # type: ignore[arg-type]
+
+    assert [star.star_id for star in kept] == ["HD 1", "HD 2"]
+
+
+@pytest.mark.parametrize("offset_px", [-1980.0, 1980.0])
+def test_an_unnamed_dot_past_the_end_of_a_second_order_is_kept(offset_px: float) -> None:
+    """Verify a seed 50 px past the second order's end (1930 px) is kept."""
+    geometry, bright = _second_order_case()
+    far = SpectralPlacement(
+        star_id="Star_1", x=bright.x + offset_px, y=501.0, position_source="seed", flux=1.0e3
+    )
+
+    kept = _drop_seeds_on_streaks([bright, far], geometry, drop_on_mirror=True)  # type: ignore[arg-type]
+
+    assert [star.star_id for star in kept] == ["HD 1", "Star_1"]
+
+
 def test_the_dispersion_geometry_reads_the_configuration() -> None:
     """Verify the streak direction and start that placement uses."""
     geometry = DispersionGeometry.from_configuration(_configuration())

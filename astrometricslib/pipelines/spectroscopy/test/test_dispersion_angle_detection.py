@@ -1104,3 +1104,20 @@ def test_the_batch_angle_keeps_the_configured_angle_when_no_trail_is_clear(
     angle = _resolve_angle_from_stars(monkeypatch, [(100.0, 7.0, 1.0), (200.0, 8.0, 2.0)])
 
     assert angle == pipeline_default
+
+
+def test_resolve_global_dispersion_angle_reports_whether_it_adopted_an_angle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Return True for an adopted angle and False when none is clear."""
+    star = _star(400.0, 400.0)
+    image = MockAstrometricsImage(np.zeros((900, 900)))
+    for contrast_sigma, expected in ((50.0, True), (0.0, False)):
+        pipeline = _build_pipeline("vertical")
+        monkeypatch.setattr(
+            SpectroscopyPipeline,
+            "measure_dispersion_trail",
+            lambda self, image, star_pos, roi_half_width_px=0.0, sigma=contrast_sigma: (5.0, sigma),
+        )
+
+        assert pipeline.resolve_global_dispersion_angle(image, [star]) is expected

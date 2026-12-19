@@ -2626,7 +2626,7 @@ class SpectroscopyPipeline:
             trail_width_px,
         )
 
-    def resolve_global_dispersion_angle(self, image: AstrometricsImage, target_stars: list[Any]) -> None:
+    def resolve_global_dispersion_angle(self, image: AstrometricsImage, target_stars: list[Any]) -> bool:
         """Auto-detect the grating dispersion angle once for a whole batch.
 
         Measures the streak angle from every target star whose full
@@ -2646,6 +2646,13 @@ class SpectroscopyPipeline:
         If no candidate shows a streak clearer than
         `DISPERSION_ANGLE_MINIMUM_TRAIL_CONTRAST_SIGMA`, the configured
         angle is left unchanged instead of adopting a noise fit.
+
+        Returns
+        -------
+        adopted : `bool`
+            True when a measured angle replaced the configured one. False
+            when the configured angle was kept (no measurement, or no streak
+            clear enough).
         """
         dispersion_angle_roi_half_width_px = resolve(DISPERSION_ANGLE_ROI_HALF_WIDTH_PX).value
         offset_px = self.instrument.zero_order_offset_px
@@ -2719,7 +2726,7 @@ class SpectroscopyPipeline:
             measurements.append((contrast_sigma, angle))
 
         if not measurements:
-            return
+            return False
 
         minimum_contrast_sigma = resolve(DISPERSION_ANGLE_MINIMUM_TRAIL_CONTRAST_SIGMA).value
         clear_measurements = sorted(
@@ -2733,7 +2740,7 @@ class SpectroscopyPipeline:
                 minimum_contrast_sigma,
                 self.config.dispersion_angle_degrees,
             )
-            return
+            return False
         clear_angles = np.array([angle for _, angle in clear_measurements])
         global_angle = float(np.median(clear_angles))
         logger.info(
@@ -2746,6 +2753,7 @@ class SpectroscopyPipeline:
         )
         self.config.dispersion_angle_degrees = global_angle
         self.instrument.config.dispersion_angle_degrees = global_angle
+        return True
 
     def _process_target_stars(
         self,

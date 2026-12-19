@@ -35,7 +35,9 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.equipment_correction 
     ShapeFit,
     StackSpectrum,
     TypedSpectrum,
+    _grid,
     _reference_on,
+    _weighted_band_profile,
     a_star_drift,
     a_star_drift_with_reason,
     build_shape,
@@ -414,6 +416,71 @@ def test_air_bands_are_removed_with_enough_hot_stars() -> None:
         assert _a_band_depth(star, corrections[star.index]) < 0.05
 
 
+def _noisy(star: StackSpectrum, scatter: float, dip: float) -> StackSpectrum:
+    """Make a copy of a star with random scatter and a fake deep air band.
+
+    Returns
+    -------
+    star : `StackSpectrum`
+        The star with log flux scatter of `scatter` and an extra A-band dip
+        of depth `dip`.
+    """
+    noise = np.random.default_rng(star.index).normal(0.0, scatter, _WAVELENGTH.size)
+    return StackSpectrum(**{**star.__dict__, "flux": star.flux * np.exp(noise + _air_band(_WAVELENGTH, dip))})
+
+
+def test_noisy_hot_stars_are_left_out_of_the_air_band_profile() -> None:
+    """Faint stars with fake deep bands do not deepen the correction."""
+    labels = ("B9V", "A0V", "A2V", "A5V", "A3V", "B9V", "F5V", "G2V")
+    stars = _stack(labels, lambda w: _air_band(w, 0.2))
+    mixed = [_noisy(star, 0.4, 0.8) if star.index in (4, 5) else star for star in stars]
+    clean, _ = plan_stack_corrections(stars, None)
+    corrections, _ = plan_stack_corrections(mixed, None)
+    assert corrections[7].is_telluric_applied
+    assert np.allclose(corrections[7].log_divisor, clean[7].log_divisor, atol=0.02)
+    assert _a_band_depth(stars[7], corrections[7]) < 0.05
+
+
+def test_too_few_quiet_hot_stars_skip_the_air_band_layer_with_a_note() -> None:
+    """With under three quiet A or B stars layer 3 is skipped and says so."""
+    labels = ("B9V", "A0V", "A2V", "A5V", "A3V", "F5V", "G2V")
+    stars = _stack(labels, lambda w: _air_band(w, 0.2))
+    mixed = [_noisy(star, 0.4, 0.8) if star.index in (2, 3, 4) else star for star in stars]
+    corrections, notes = plan_stack_corrections(mixed, None)
+    assert any("2 A or B star(s) quiet enough at the A band, 3 needed" in note for note in notes)
+    assert all(not correction.is_telluric_applied for correction in corrections.values())
+
+
+def test_the_weighted_air_band_profile_is_a_weighted_median() -> None:
+    """A star over half the weight decides; equal weights give the median."""
+    grid = _grid()
+    grid_size = grid.size
+    profiles = np.array([np.full(grid_size, -0.2), np.full(grid_size, -0.4), np.full(grid_size, -0.1)])
+    # Weights 400, 25 and 25: the first star holds most of the weight.
+    quiet = _weighted_band_profile(profiles, np.tile([[0.05], [0.2], [0.2]], (1, 3)), None, float("inf"))
+    equal = _weighted_band_profile(profiles, np.full((3, 3), 0.1), None, float("inf"))
+    in_band = (grid >= 7500.0) & (grid <= 7700.0)
+    assert np.allclose(quiet[in_band], -0.2)
+    assert np.allclose(equal[in_band], -0.2)
+    assert np.allclose(equal[(grid < 6000.0)], 0.0)
+
+
+def test_one_stars_fake_dip_in_one_band_does_not_pull_the_profile() -> None:
+    """One quiet star's fake water dip does not pull the band."""
+    grid = _grid()
+    grid_size = grid.size
+    water = (grid >= 7160.0) & (grid <= 7340.0)
+    honest = np.zeros(grid_size)
+    honest[water] = -0.06
+    fake = honest.copy()
+    fake[water] = -0.9
+    profiles = np.array([honest, honest * 1.1, fake])
+    # The fake star is the quietest at the A band, so a mean would lean to it.
+    noises = np.array([[0.05, 0.08, 0.10], [0.05, 0.08, 0.10], [0.05, 0.07, 0.02]])
+    result = _weighted_band_profile(profiles, noises, None, float("inf"))
+    assert np.allclose(result[water], -0.06, atol=0.02)
+
+
 def test_air_bands_are_left_alone_with_two_hot_stars() -> None:
     """With two A or B stars the air bands are left alone, with a note."""
     stars = _stack(("A0V", "A2V", "F0V", "F5V", "G2V", "F2V"), lambda w: _air_band(w, 0.2))
@@ -433,7 +500,9 @@ def test_a_stars_air_bands_come_from_other_stars_only() -> None:
         "flux": stars[1].flux * np.exp(_air_band(_WAVELENGTH, 0.5)),
     })
     after, _ = plan_stack_corrections(changed, None)
-    assert np.array_equal(base[1].log_divisor, after[1].log_divisor)
+    # The star's own band may move the profile by one grid step (its position),
+    # never by its depth: 0.5 deeper would show as a change of about 0.3.
+    assert np.allclose(base[1].log_divisor, after[1].log_divisor, atol=0.03)
 
 
 def test_one_odd_a_star_gives_no_drift_notice() -> None:

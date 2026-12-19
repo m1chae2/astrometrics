@@ -358,18 +358,29 @@ def test_a_stars_own_spectrum_never_sets_its_own_correction() -> None:
 
 @pytest.mark.parametrize("count", [1, 2])
 def test_a_stack_with_too_few_typed_stars_is_left_alone(count: int) -> None:
-    """Under three typed stars the stack keeps layer 1 and says why."""
+    """Under five typed stars the stack keeps layer 1 and says why."""
     stars = _stack(("A0V", "F5V")[:count], lambda w: _tilt(w, 0.1))
     corrections, notes = plan_stack_corrections(stars, None)
     assert corrections == {}
-    assert any("tilt skipped" in note for note in notes)
+    assert any("stack tilt not applied" in note for note in notes)
 
 
-def test_three_typed_stars_leave_each_with_two_others_and_no_tilt() -> None:
-    """With three typed stars each has two others, so none gets a tilt."""
-    stars = _stack(("A0V", "A2V", "F5V"), lambda w: _tilt(w, 0.1))
+@pytest.mark.parametrize("count", [3, 4])
+def test_three_or_four_calibrators_give_no_tilt_and_say_why(count: int) -> None:
+    """Three or four calibrators are too few to screen, so no tilt."""
+    stars = _stack(("A0V", "A2V", "A5V", "F0V")[:count], lambda w: _tilt(w, 0.1))
+    corrections, notes = plan_stack_corrections(stars, None)
+    assert not any(correction.is_tilt_applied for correction in corrections.values())
+    assert (
+        f"stack tilt not applied: {count} calibrator(s), 5 needed to screen them against each other" in notes
+    )
+
+
+def test_five_calibrators_leave_each_calibrator_four_others_and_no_tilt() -> None:
+    """In a stack of exactly five, each calibrator has four others: no tilt."""
+    stars = _stack(("A0V", "A2V", "A5V", "F0V", "F5V"), lambda w: _tilt(w, 0.1))
     corrections, _ = plan_stack_corrections(stars, None)
-    assert corrections == {}
+    assert not any(correction.is_tilt_applied for correction in corrections.values())
 
 
 def _stack_with_tilts(tilts: tuple[float, ...]) -> list[StackSpectrum]:
@@ -380,7 +391,7 @@ def _stack_with_tilts(tilts: tuple[float, ...]) -> list[StackSpectrum]:
     stars : `list` [`StackSpectrum`]
         One star for each tilt, of types A0V, A2V, A5V and so on.
     """
-    types = ("A0V", "A2V", "A5V", "F0V", "F5V", "G2V")
+    types = ("A0V", "A2V", "A5V", "F0V", "F5V", "G2V", "A3V", "F2V")
     stars = []
     for index, tilt in enumerate(tilts):
         star = _stack((types[index],), lambda w, tilt=tilt: _tilt(w, tilt))[0]
@@ -400,24 +411,31 @@ def _rows_with_tilts(tilts: tuple[float, ...]) -> np.ndarray:
     return np.array([_tilt(grid, tilt) for tilt in tilts])
 
 
-def test_the_tilt_screen_rejects_one_wild_star_among_three() -> None:
-    """With three calibrators the star far from the other two is left out."""
+def test_the_tilt_screen_rejects_one_wild_star_among_five() -> None:
+    """With five calibrators the star far from the other four is left out."""
     masked = np.zeros(_grid().size, dtype=bool)
-    keep = _agreeing(_rows_with_tilts((-0.015, 0.032, 1.151)), masked, 3)
-    assert keep.tolist() == [True, True, False]
+    keep = _agreeing(_rows_with_tilts((0.10, 0.12, 0.14, 0.11, 1.2)), masked)
+    assert keep.tolist() == [True, True, True, True, False]
 
 
-def test_the_tilt_screen_keeps_three_agreeing_stars() -> None:
-    """Three calibrators with ordinary scatter all stay."""
+def test_the_tilt_screen_keeps_five_agreeing_stars() -> None:
+    """Five calibrators with ordinary scatter all stay."""
     masked = np.zeros(_grid().size, dtype=bool)
-    keep = _agreeing(_rows_with_tilts((0.08, 0.10, 0.13)), masked, 3)
-    assert keep.tolist() == [True, True, True]
+    keep = _agreeing(_rows_with_tilts((0.08, 0.10, 0.13, 0.11, 0.09)), masked)
+    assert keep.all()
+
+
+def test_the_tilt_screen_keeps_four_stars_even_with_a_wild_one() -> None:
+    """With under five rows the screen keeps every row."""
+    masked = np.zeros(_grid().size, dtype=bool)
+    keep = _agreeing(_rows_with_tilts((0.10, 0.12, 0.14, 1.2)), masked)
+    assert keep.all()
 
 
 def test_a_tilt_within_its_noise_is_not_applied_and_says_why() -> None:
-    """Calibrators that scatter around zero give no tilt."""
+    """Five calibrators that scatter around zero give no tilt."""
     masked = np.zeros(_grid().size, dtype=bool)
-    curve, keep, reason = _tilt_decision(_rows_with_tilts((-0.04, 0.03, 0.05)), masked, 3)
+    curve, keep, reason = _tilt_decision(_rows_with_tilts((-0.04, 0.03, 0.05, -0.02, 0.0)), masked)
     assert curve is None
     assert keep.all()
     assert reason is not None
@@ -425,28 +443,37 @@ def test_a_tilt_within_its_noise_is_not_applied_and_says_why() -> None:
 
 
 def test_a_clearly_nonzero_tilt_is_applied() -> None:
-    """Calibrators that agree on a tilt well above their scatter give it."""
+    """Five calibrators that agree on a tilt well above scatter give it."""
     masked = np.zeros(_grid().size, dtype=bool)
-    curve, _keep, reason = _tilt_decision(_rows_with_tilts((0.11, 0.12, 0.13)), masked, 3)
+    curve, _keep, reason = _tilt_decision(_rows_with_tilts((0.11, 0.12, 0.13, 0.12, 0.11)), masked)
     assert reason is None
     assert curve is not None
     assert curve[-1] > curve[0]
 
 
-def test_fewer_than_three_agreeing_calibrators_give_no_tilt() -> None:
-    """With two stars left after the screen no tilt is applied."""
+def test_five_calibrators_with_one_outlier_give_the_tilt_of_the_other_four() -> None:
+    """The outlier is screened out and the four that agree give the tilt."""
     masked = np.zeros(_grid().size, dtype=bool)
-    curve, keep, reason = _tilt_decision(_rows_with_tilts((0.1, 0.11, 1.5)), masked, 3)
+    curve, keep, reason = _tilt_decision(_rows_with_tilts((0.11, 0.12, 0.13, 0.12, 1.5)), masked)
+    assert keep.tolist() == [True, True, True, True, False]
+    assert reason is None
+    assert curve is not None
+
+
+def test_four_calibrators_give_no_tilt_and_say_why() -> None:
+    """Under five calibrators the reason names the count."""
+    masked = np.zeros(_grid().size, dtype=bool)
+    curve, keep, reason = _tilt_decision(_rows_with_tilts((0.1, 0.11, 0.12, 1.5)), masked)
     assert curve is None
-    assert keep.tolist() == [True, True, False]
-    assert reason == "2 calibrator(s) agree, 3 needed"
+    assert keep.all()
+    assert reason == "4 calibrator(s), 5 needed to screen them against each other"
 
 
 def test_a_stack_names_the_wild_calibrator_and_applies_the_tilt_of_the_rest() -> None:
     """The plan leaves a disagreeing star out, says so, and tilts the rest."""
-    stars = _stack_with_tilts((0.10, 0.12, 0.14, 0.11, 1.2))
+    stars = _stack_with_tilts((0.10, 0.12, 0.14, 0.11, 0.13, 0.12, 1.2))
     corrections, notes = plan_stack_corrections(stars, None)
-    assert any("Star 4" in note and "disagree" in note for note in notes)
+    assert any("Star 6" in note and "disagree" in note for note in notes)
     assert corrections[0].is_tilt_applied
 
 
@@ -460,7 +487,7 @@ def test_a_stack_with_a_tilt_inside_its_noise_records_no_tilt() -> None:
 
 def test_untyped_stars_get_the_stacks_tilt() -> None:
     """A field star with no catalog type is corrected by the typed stars."""
-    typed = _stack(("A0V", "A2V", "A5V", "F0V"), lambda w: _tilt(w, 0.1))
+    typed = _stack(("A0V", "A2V", "A5V", "F0V", "G2V"), lambda w: _tilt(w, 0.1))
     untyped = StackSpectrum(
         index=10,
         catalog_type=None,

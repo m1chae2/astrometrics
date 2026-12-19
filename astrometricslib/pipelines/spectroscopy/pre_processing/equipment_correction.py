@@ -982,13 +982,15 @@ def _log_ratio_on_grid(
     return ratio - _nanmedian(ratio)
 
 
-def _agreeing(rows: np.ndarray, masked: np.ndarray, minimum_rows: int | None = None) -> np.ndarray:
+def _agreeing(rows: np.ndarray, masked: np.ndarray) -> np.ndarray:
     """Pick the rows whose shape agrees with the others'.
 
     Each row's mismatch is the RMS of its difference from the median row over
     the points outside `masked`. A row whose mismatch is above the median
     mismatch by more than `OUTLIER_SIGMA` robust sigmas is left out. Fewer
-    than `minimum_rows` rows are all kept.
+    than `MINIMUM_STARS_FOR_SCREEN` rows are all kept: with three or four
+    rows the robust spread (the median of the gaps) is too small to tell an
+    outlier from the rest.
 
     Parameters
     ----------
@@ -996,8 +998,6 @@ def _agreeing(rows: np.ndarray, masked: np.ndarray, minimum_rows: int | None = N
         One log ratio per row, on the grid.
     masked : `numpy.ndarray`
         Grid points the comparison skips.
-    minimum_rows : `int`, optional
-        The fewest rows to screen. Defaults to `MINIMUM_STARS_FOR_SCREEN`.
 
     Returns
     -------
@@ -1005,7 +1005,7 @@ def _agreeing(rows: np.ndarray, masked: np.ndarray, minimum_rows: int | None = N
         `True` for each row to keep.
     """
     keep = np.ones(len(rows), dtype=bool)
-    if len(rows) < (int(resolve(MINIMUM_STARS_FOR_SCREEN).value) if minimum_rows is None else minimum_rows):
+    if len(rows) < int(resolve(MINIMUM_STARS_FOR_SCREEN).value):
         return keep
     median = _nanmedian(rows, axis=0)
     points = np.isfinite(median) & ~masked
@@ -1459,16 +1459,18 @@ def _spectrum_ratio(star: StackSpectrum, profile: ResolutionProfile | None) -> n
     )
 
 
-def _tilt_decision(
-    rows: np.ndarray, masked: np.ndarray, minimum: int
-) -> tuple[np.ndarray | None, np.ndarray, str | None]:
+def _tilt_decision(rows: np.ndarray, masked: np.ndarray) -> tuple[np.ndarray | None, np.ndarray, str | None]:
     """Decide whether a set of calibrators gives a tilt worth applying.
 
-    The calibrators are screened against each other only (`_agreeing`, from
-    `minimum` rows). The tilt is the median of their line slopes. Its noise is
-    the standard error of that median, taken from the spread of the agreeing
-    slopes. The tilt is applied only when it is more than
-    `STACK_TILT_NOISE_FACTOR` standard errors from zero.
+    The calibrators are screened against each other only (`_agreeing`), and
+    that screen needs `MINIMUM_STARS_FOR_SCREEN` of them: with fewer it cannot
+    tell an outlier from the rest, so no tilt is applied. The count is of the
+    set given, so a star in a stack of exactly that many calibrators, whose
+    own set is one short, gets no tilt. After the screen at least
+    `MINIMUM_STACK_STARS` calibrators must agree. The tilt is the median of
+    their line slopes. Its noise is the standard error of that median, taken
+    from the spread of the agreeing slopes. The tilt is applied only when it is
+    more than `STACK_TILT_NOISE_FACTOR` standard errors from zero.
 
     Parameters
     ----------
@@ -1476,8 +1478,6 @@ def _tilt_decision(
         The calibrators' log ratios, one row each, on the grid.
     masked : `numpy.ndarray`
         Grid points left out of the fits.
-    minimum : `int`
-        The fewest calibrators that must agree.
 
     Returns
     -------
@@ -1486,10 +1486,18 @@ def _tilt_decision(
         that agrees, and a plain sentence saying why no tilt is applied
         (`None` when it is).
     """
-    keep = _agreeing(rows, masked, minimum)
+    screen_minimum = int(resolve(MINIMUM_STARS_FOR_SCREEN).value)
+    if len(rows) < screen_minimum:
+        return (
+            None,
+            np.ones(len(rows), dtype=bool),
+            f"{len(rows)} calibrator(s), {screen_minimum} needed to screen them against each other",
+        )
+    keep = _agreeing(rows, masked)
     agreeing = rows[keep]
-    if len(agreeing) < minimum:
-        return None, keep, f"{len(agreeing)} calibrator(s) agree, {minimum} needed"
+    agree_minimum = int(resolve(MINIMUM_STACK_STARS).value)
+    if len(agreeing) < agree_minimum:
+        return None, keep, f"{len(agreeing)} calibrator(s) agree, {agree_minimum} needed"
     grid = _grid()
     slopes = []
     for row in agreeing:
@@ -1760,9 +1768,10 @@ def plan_stack_corrections(
     """Work out layers 2 and 3 for every star of one stack.
 
     Each star's correction uses only the other stars, so a star never
-    calibrates its own spectrum. A star whose others number fewer than
-    `MINIMUM_STACK_STARS` typed stars gets no tilt, nor does one whose
-    agreeing calibrators give a tilt within its noise (`_tilt_decision`).
+    calibrates its own spectrum. A star gets no tilt when its other
+    typed stars number fewer than `MINIMUM_STARS_FOR_SCREEN` (a calibrator in a
+    stack of exactly that many gets none), nor when its agreeing calibrators
+    give a tilt within its noise (`_tilt_decision`).
     Fewer than that many other A and B stars quiet enough at the oxygen A band
     (`MAXIMUM_BAND_NOISE`) gets no air-band correction.
 
@@ -1782,6 +1791,7 @@ def plan_stack_corrections(
     grid = _grid()
     masked = _line_and_air_mask(profile)
     minimum = int(resolve(MINIMUM_STACK_STARS).value)
+    screen_minimum = int(resolve(MINIMUM_STARS_FOR_SCREEN).value)
     flat = np.zeros(grid.size)
     own_profiles: dict[int, np.ndarray] = {}
     band_noises: dict[int, np.ndarray] = {}
@@ -1808,10 +1818,13 @@ def plan_stack_corrections(
         for index, _, is_hot in calibrators
         if is_hot and index in band_noises and band_noises[index][-1] <= noise_limit
     )
-    if typed_total < minimum:
-        notes.append(f"stack tilt skipped: {typed_total} typed star(s), {minimum} needed")
+    if typed_total < screen_minimum:
+        notes.append(
+            f"stack tilt not applied: {typed_total} calibrator(s), {screen_minimum} needed to screen them "
+            "against each other"
+        )
     else:
-        _, everyone, reason = _tilt_decision(np.array([row for _, row, _ in calibrators]), masked, minimum)
+        _, everyone, reason = _tilt_decision(np.array([row for _, row, _ in calibrators]), masked)
         left_out = [
             stars_by_index[index].name or str(index)
             for (index, _, _), kept in zip(calibrators, everyone, strict=True)
@@ -1834,7 +1847,7 @@ def plan_stack_corrections(
         divisor = np.zeros(grid.size)
         has_tilt = False
         if others:
-            tilt, keep, _reason = _tilt_decision(np.array([row for _, row, _ in others]), masked, minimum)
+            tilt, keep, _reason = _tilt_decision(np.array([row for _, row, _ in others]), masked)
             others = [item for item, kept in zip(others, keep, strict=True) if kept]
             if tilt is not None:
                 divisor += tilt

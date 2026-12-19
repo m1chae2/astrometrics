@@ -337,6 +337,19 @@ def test_the_features_table_leaves_out_a_line_the_spectrum_does_not_reach() -> N
     assert list(table["name"]) == ["H-alpha"]
 
 
+def test_the_features_table_keeps_the_best_fit_expectation_as_text() -> None:
+    """Yes, no and unknown are stored as "yes", "no" and an empty string."""
+    absorption = [
+        {"feature": "H-alpha", "verdict": "detected", "kind": "absorption", "expected_by_best_fit": True},
+        {"feature": "Na D", "verdict": "possible", "kind": "absorption", "expected_by_best_fit": False},
+        {"feature": "Mg b", "verdict": "possible", "kind": "absorption"},
+    ]
+
+    table = build_features_table(absorption, [], None)
+
+    assert list(table["expected_by_best_fit"]) == ["yes", "no", ""]
+
+
 _H_ALPHA_DIP = {
     "feature": "Hydrogen Balmer series (H-alpha)",
     "verdict": "detected",

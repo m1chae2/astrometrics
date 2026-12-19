@@ -1,6 +1,8 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { fetchAstronomyData } from '../../common/services/astronomyService';
 import { reportError } from '../../common/utils/reportError';
+import { on as onEvent } from '../../common/utils/eventBus';
+import { getTargetsUpdatedVersion } from '../../common/utils/targetsUpdatedVersion';
 
 import { Spectrum, StarPhotometryTransfer } from '../../common/types/backendTypes';
 
@@ -25,7 +27,23 @@ export interface UseSpectrumDataResult {
 }
 
 /**
+ * Turns a star record from the backend into the parsed form the display uses.
+ * @param star The star record as the backend sent it.
+ * @return The record with its plot arrays copied to `wavelength` and `spectrumFlux`.
+ */
+function parseStar(star: Spectrum): ParsedAstronomyData {
+    const plotData = star.plotData || { wavelengths: [], intensities: [] };
+    return { ...star, wavelength: plotData.wavelengths, spectrumFlux: plotData.intensities };
+}
+
+/**
  * Custom hook to fetch and parse astronomy data.
+ *
+ * When the library reports that a target changed (`targetsUpdated`, which the app also sends
+ * when an analysis job ends, wherever it was started), the shown star is read again in the
+ * background if it belongs to that target. The star stays on screen until the new record
+ * arrives, so the person's selection, tab and scroll do not change. A display that was hidden
+ * (paused) while an update happened reads the shown star again once, when it runs again.
  * @param pendingId The ID of the object to load.
  * @param onLoaded Optional callback triggered when loading is complete.
  */
@@ -43,9 +61,18 @@ export function useSpectrumData(
     // cleared once a star loads, so this is what its cached copy is keyed by.
     const loadedKeyRef = useRef<string>('');
 
+    // The shown star, and the count of target updates already handled.
+    const shownStarRef = useRef<ParsedAstronomyData | null>(null);
+    const seenVersionRef = useRef<number>(getTargetsUpdatedVersion());
+    const refreshControllerRef = useRef<AbortController | null>(null);
+
     useEffect(() => {
         onLoadedRef.current = onLoaded;
     }, [onLoaded]);
+
+    useEffect(() => {
+        shownStarRef.current = astronomyData;
+    }, [astronomyData]);
 
     useEffect(() => {
         if (!pendingId) return;
@@ -72,13 +99,7 @@ export function useSpectrumData(
                 if (cancelled || !fetched) return;
 
                 // Use canonical plotData from backend to eliminate client-side guessing
-                const plotData = fetched.plotData || { wavelengths: [], intensities: [] };
-
-                const result: ParsedAstronomyData = {
-                    ...fetched,
-                    wavelength: plotData.wavelengths,
-                    spectrumFlux: plotData.intensities
-                };
+                const result = parseStar(fetched);
 
                 cacheRef.current.set(pendingId, result);
                 if (!cancelled) {
@@ -103,6 +124,59 @@ export function useSpectrumData(
             controller.abort();
         };
     }, [pendingId]);
+
+    // Declared after the load effect above, so when a paused display runs again that effect
+    // reads the cache first and this one then clears it and reads the shown star again.
+    // Read the shown star again in the background after its target changed.
+    useEffect(() => {
+        /** Reads the shown star again and swaps it in when it arrives. */
+        const refreshShownStar = (): void => {
+            const key = loadedKeyRef.current;
+            if (!key || !shownStarRef.current) return;
+            refreshControllerRef.current?.abort();
+            const controller = new AbortController();
+            refreshControllerRef.current = controller;
+            void (async () => {
+                try {
+                    const fetched = (await fetchAstronomyData(key, controller.signal)) as Spectrum | null;
+                    if (controller.signal.aborted || !fetched || loadedKeyRef.current !== key) return;
+                    const replacement = parseStar(fetched);
+                    cacheRef.current.set(key, replacement);
+                    setAstronomyData(replacement);
+                } catch (err: unknown) {
+                    if (controller.signal.aborted) return;
+                    const msg = err instanceof Error ? err.message : String(err);
+                    reportError(err instanceof Error ? err : new Error(msg), 'astronomy-hook');
+                }
+            })();
+        };
+
+        // Updates that came while this display was paused: its cached stars may be old.
+        const currentVersion = getTargetsUpdatedVersion();
+        if (seenVersionRef.current !== currentVersion) {
+            seenVersionRef.current = currentVersion;
+            cacheRef.current.clear();
+            refreshShownStar();
+        }
+
+        const detach = onEvent('targetsUpdated', (payload) => {
+            seenVersionRef.current = getTargetsUpdatedVersion();
+            const updatedTarget = (payload as { id?: string } | undefined)?.id;
+            const belongsToTarget = (star: ParsedAstronomyData): boolean =>
+                !updatedTarget || (Array.isArray(star.targetIds) && star.targetIds.includes(updatedTarget));
+            // Other cached stars of that target are old too: drop them so they load fresh when opened.
+            for (const [key, star] of cacheRef.current) {
+                if (belongsToTarget(star)) cacheRef.current.delete(key);
+            }
+            const shown = shownStarRef.current;
+            if (shown && belongsToTarget(shown)) refreshShownStar();
+        });
+
+        return () => {
+            detach();
+            refreshControllerRef.current?.abort();
+        };
+    }, []);
 
     const replaceAstronomyData = useCallback((updatedStar: Spectrum) => {
         const plotData = updatedStar.plotData || { wavelengths: [], intensities: [] };

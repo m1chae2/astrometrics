@@ -5,6 +5,8 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+    featureLineDash,
+    featureLabelWithPartners,
     plainFeatureName,
     buildStarListSubtitle,
     formatCatalogMagnitude,
@@ -482,11 +484,31 @@ describe('plain wording for the Stellar Analysis rows', () => {
         expect(plainFeatureName('Unknown line (X 1234)')).toBe('X 1234');
     });
 
+    /** The label names every blend partner once, drawn or not, and never repeats the line's own name. */
+    it('names every blend partner on a label', () => {
+        expect(featureLabelWithPartners('He I 5876', 'Sodium D doublet')).toBe('Helium / Sodium');
+        expect(featureLabelWithPartners('Sodium D doublet', 'Sodium D doublet, He I 5876')).toBe('Sodium / Helium');
+        expect(featureLabelWithPartners('Sodium D doublet', null)).toBe('Sodium');
+        expect(featureLabelWithPartners('Sodium D doublet', '')).toBe('Sodium');
+    });
+
     it('formats a false-alarm probability', async () => {
         const { formatFalseAlarmProbability } = await import('../utils/starDisplayFormat');
         expect(formatFalseAlarmProbability(0.0005)).toBe('< 0.1%');
         expect(formatFalseAlarmProbability(0.036)).toBe('3.6%');
         expect(formatFalseAlarmProbability(0.47)).toBe('47%');
         expect(formatFalseAlarmProbability(undefined)).toBe('n/a');
+    });
+});
+
+describe('featureLineDash', () => {
+    /** The three chart styles follow the verdict and the best-fit expectation. */
+    it('gives solid, dash and dot by verdict and expectation', () => {
+        expect(featureLineDash({ verdict: 'detected', expectedByBestFit: false })).toBe('solid');
+        expect(featureLineDash({ verdict: 'possible', expectedByBestFit: true })).toBe('dash');
+        expect(featureLineDash({ verdict: 'possible', expectedByBestFit: false })).toBe('dot');
+        expect(featureLineDash({ verdict: 'possible', expectedByBestFit: null })).toBe('dot');
+        expect(featureLineDash({ verdict: 'possible' })).toBe('dot');
+        expect(featureLineDash({ verdict: 'not_measurable', expectedByBestFit: true })).toBe('dot');
     });
 });

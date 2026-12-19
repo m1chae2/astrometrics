@@ -813,7 +813,7 @@ class _PlacedTrace:
         The row of the zero-order star in the laid-out image.
     zero_order_flux : `float`
         The light of the zero-order dot: the sum of a small box around it,
-        less the local sky (see `_zero_order_flux`).
+        less the local sky (see `zero_order_flux`).
     """
 
     trace: StarTrace
@@ -823,7 +823,7 @@ class _PlacedTrace:
     zero_order_flux: float
 
 
-def _zero_order_flux(working_image: np.ndarray, row: float, column: float) -> float:
+def zero_order_flux(working_image: np.ndarray, row: float, column: float) -> float:
     """Measure the light of a star's zero-order dot.
 
     Parameters
@@ -888,7 +888,7 @@ def _place_trace(
     zero_along, zero_cross = frame.coordinates(
         np.array([trace.zero_order_x_px]), np.array([trace.zero_order_y_px])
     )
-    flux = _zero_order_flux(working_image, float(zero_along[0]), float(zero_cross[0]))
+    flux = zero_order_flux(working_image, float(zero_along[0]), float(zero_cross[0]))
     return _PlacedTrace(trace, along, cross, float(zero_along[0]), flux)
 
 

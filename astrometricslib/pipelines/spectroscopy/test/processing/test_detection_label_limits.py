@@ -28,7 +28,7 @@ def test_the_record_repeats_the_detector_constants() -> None:
     )
     lines = limits.emission_lines
     assert lines.detected_significance == emission_line_detector.DETECTED_SIGNIFICANCE.default
-    assert lines.unclear_significance == emission_line_detector.UNCLEAR_SIGNIFICANCE.default
+    assert lines.possible_significance == emission_line_detector.POSSIBLE_SIGNIFICANCE.default
     assert lines.minimum_covered_fraction == emission_line_detector.MINIMUM_COVERED_FRACTION.default
     assert (
         lines.minimum_detected_for_emission_source

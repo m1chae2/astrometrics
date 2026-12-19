@@ -608,6 +608,24 @@ export function plainFeatureName(featureName: string): string {
 }
 
 /**
+ * Builds the label of a line: its plain name, then the plain names of the lines the spectrum cannot
+ * tell it from, whether or not those lines are drawn.
+ * @param featureName The backend's full name of the line.
+ * @param blendedWith The names of the blended lines joined with ", ", or null or empty when there are none.
+ * @returns For example "Helium / Sodium"; repeated names and the line's own name are left out.
+ */
+export function featureLabelWithPartners(featureName: string, blendedWith: string | null | undefined): string {
+    const ownName = plainFeatureName(featureName);
+    const partnerNames = (blendedWith ?? '')
+        .split(',')
+        .map((partner) => partner.trim())
+        .filter((partner) => partner.length > 0)
+        .map((partner) => plainFeatureName(partner));
+    const otherNames = [...new Set(partnerNames)].filter((name) => name !== ownName);
+    return [ownName, ...otherNames].join(' / ');
+}
+
+/**
  * Formats a period in the unit that reads best: minutes, hours or days.
  * @param periodDays The period in days.
  * @returns For example "4.5 min", "6.0 h" or "2.35 d", or "n/a" when the period is not a positive number.
@@ -641,4 +659,21 @@ function isShownNumber(value: unknown): value is number {
 export function formatCatalogSpectralType(spectralType: string | null | undefined): string {
     const trimmed = (spectralType ?? '').trim();
     return trimmed && trimmed.toLowerCase() !== 'unknown' ? trimmed : MISSING_VALUE_TEXT;
+}
+
+/**
+ * Says how a spectral feature's line is drawn on the Spectrum chart.
+ *
+ * A detected feature is solid. A possible feature is dashed when the star's best-fit reference spectrum
+ * shows it too, and dotted when the reference does not, or when the star has no type. Any other verdict
+ * (such as one that cannot be measured) is dotted. The type never hides or renames a feature.
+ *
+ * @param {{ verdict: string, expectedByBestFit?: boolean | null }} feature - The feature row.
+ * @returns {'solid' | 'dash' | 'dot'} The Plotly line style.
+ */
+export function featureLineDash(feature: { verdict: string; expectedByBestFit?: boolean | null }): 'solid' | 'dash' | 'dot' {
+    if (feature.verdict === 'detected') {
+        return 'solid';
+    }
+    return feature.verdict === 'possible' && feature.expectedByBestFit === true ? 'dash' : 'dot';
 }

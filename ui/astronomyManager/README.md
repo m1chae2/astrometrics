@@ -27,6 +27,9 @@ Key behavior
   spectra. When a `pendingSpectrum` is selected it calls
   `src/services/backendApi.fetchAstronomyData(name, signal)` which returns a parsed
   JSON object from the backend.
+- The open star reads itself again when its target changes (`targetsUpdated`, which the app also sends when any
+  analysis job ends, even one started outside the app). It swaps in the new record without losing the tab or scroll,
+  and a display that was hidden at the time reads it once when shown (`hooks/useSpectrumData.ts`).
 - The display code contains parsing logic to support several possible shapes
   returned by the backend. The parsing block normalizes those shapes into two
   `number[]` arrays (wavelength and flux).

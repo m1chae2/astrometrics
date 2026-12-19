@@ -439,7 +439,7 @@ def test_a_pool_gives_the_same_spectra_and_mask_counts_as_one_process(
         assert serial_result["extraction_diagnostics"] == pooled_result["extraction_diagnostics"]
         assert serial_result["sky_mask_counts"] == pooled_result["sky_mask_counts"]
         assert "sky_mask_counts" not in serial_result["extraction_diagnostics"]
-        assert serial_result["intensities"] == pooled_result["intensities"]
+        np.testing.assert_equal(serial_result["intensities"], pooled_result["intensities"])
 
 
 def test_the_mask_is_off_by_default_and_then_gives_the_sky_of_no_mask(

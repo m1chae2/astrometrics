@@ -145,11 +145,15 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.neighbor_wing_correct
     estimate_neighbor_shares,
     load_cross_trail_blur,
     star_trace_from_result,
+    zero_order_flux,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.neighbor_zero_point import (
     NEIGHBOR_METHOD,
     NeighborStar,
     borrow_neighbor_shifts,
+)
+from astrometricslib.pipelines.spectroscopy.pre_processing.other_dot_samples import (
+    find_samples_under_other_dots,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.quantum_efficiency_correction import (
     apply_quantum_efficiency_correction,
@@ -200,6 +204,8 @@ from astrometricslib.pipelines.spectroscopy.processing.second_order_risk import 
     compute_second_order_blue_to_red_ratio,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import (
+    NEIGHBOR_CONTAMINATION_MINIMUM_FLUX_RATIO,
+    _neighbor_contamination_windows,
     analyze_spectrum,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
@@ -2968,6 +2974,9 @@ class SpectroscopyPipeline:
         # applied. The estimate changes no spectrum.
         if len(extracted) > 1:
             self._subtract_neighbor_wings(image, [result for _, _, result in extracted])
+        # A sample under another star's dot is left out of every later step.
+        # This comes after the wing step, which reads the readings as they are.
+        self._mask_samples_under_other_dots(extracted, placed_positions, dispersion_vector, image.data)
 
         # A spectrum below the feature-analysis limit is dropped here, after
         # the neighbor-wing step (which needs every trace) and before the
@@ -3615,6 +3624,79 @@ class SpectroscopyPipeline:
                 result["intensities"] = outcome.corrected_flux.tolist()
                 result["neighbor_wing_fraction"] = outcome.wing_fraction.tolist()
 
+    @staticmethod
+    def _mask_samples_under_other_dots(
+        extracted: list[tuple[Any, bool, dict[str, Any]]],
+        placed_positions: list[tuple[int, tuple[float, float]]],
+        dispersion_vector: np.ndarray,
+        image_data: np.ndarray,
+    ) -> None:
+        """Make the samples a bright other-star dot spoils not-a-number.
+
+        A sample is spoiled when the dots of other placed stars near its box
+        or sky strips add at least the neighbor-contamination flux ratio
+        (`NEIGHBOR_CONTAMINATION_MINIMUM_FLUX_RATIO`, 5 percent) of the star's
+        own light there (see `pre_processing.other_dot_samples` for the
+        share). Its ``"intensities"`` and ``"intensity_errors"`` become NaN,
+        so every later step (zero point, corrections, signal-to-noise,
+        features, classification) skips it, and the stored brightness columns
+        are blank there (the stacked image is the source of truth). A dot that
+        was near but too faint is recorded, so the check is never silent. A
+        star with no near dot is not changed.
+
+        Parameters
+        ----------
+        extracted : `list` [`tuple`]
+            Each read star, whether it is a placement, and its result. The
+            result gets ``"masked_samples"`` (a list of what was masked and
+            why, with each dot's share) when a dot was near a sample.
+        placed_positions : `list` [`tuple`]
+            Every placed star as its `id` and zero-order position.
+        dispersion_vector : `numpy.ndarray`
+            The unit vector along the trail.
+        image_data : `numpy.ndarray`
+            The image, to measure each dot's light.
+        """
+        vector = (float(dispersion_vector[0]), float(dispersion_vector[1]))
+        share_limit = float(resolve(NEIGHBOR_CONTAMINATION_MINIMUM_FLUX_RATIO).value)
+        dot_fluxes: dict[int, float] = {}
+        for star, _is_stellar_obj, result in extracted:
+            trace = star_trace_from_result(result)
+            if trace is None:
+                continue
+            others = []
+            for identity, (position_x, position_y) in placed_positions:
+                if identity == id(star):
+                    continue
+                if identity not in dot_fluxes:
+                    dot_fluxes[identity] = zero_order_flux(image_data, position_y, position_x)
+                others.append((position_x, position_y, dot_fluxes[identity]))
+            found = find_samples_under_other_dots(trace, vector, others, share_limit)
+            if found.dots_below_limit:
+                result.setdefault("masked_samples", []).append({
+                    "reason": "another_star_dot_below_limit",
+                    "sample_count": 0,
+                    "share_limit": found.share_limit,
+                    "dot_radius_px": found.dot_radius_px,
+                    "dots": found.dots_below_limit,
+                })
+            if not found.is_bad.any():
+                continue
+            intensities = np.asarray(result["intensities"], dtype=float)
+            result["intensities"] = np.where(found.is_bad, np.nan, intensities).tolist()
+            errors = result.get("intensity_errors")
+            if errors is not None and len(errors) == found.is_bad.size:
+                result["intensity_errors"] = np.where(
+                    found.is_bad, np.nan, np.asarray(errors, dtype=float)
+                ).tolist()
+            result.setdefault("masked_samples", []).append({
+                "reason": "another_star_dot",
+                "sample_count": int(found.is_bad.sum()),
+                "share_limit": found.share_limit,
+                "dot_radius_px": found.dot_radius_px,
+                "dots": found.dots,
+            })
+
     def _gaia_xp_comparison(
         self,
         star: StellarObject,
@@ -3873,6 +3955,40 @@ class SpectroscopyPipeline:
             build_spectrum_data(wavelengths_array, flux, flux_error_array, {}),
             is_glowing_gas=analysis.is_emission_line_source,
         )
+        # Stretches left out because the data there is bad (another star's
+        # light in the box) are marked in the stored arrays only, after the
+        # analysis and the line table used the samples as before.
+        stored_flux = flux
+        stored_flux_error_array = flux_error_array
+        raw_flux_column = np.asarray(intensities, dtype=float)
+        raw_error_column = None if raw_errors is None else np.asarray(raw_errors, dtype=float)
+        qe_flux_column = (
+            None
+            if quantum_efficiency_corrected_intensities is None
+            else np.asarray(quantum_efficiency_corrected_intensities, dtype=float)
+        )
+        masked_samples = list(result.get("masked_samples") or [])
+        windows = _neighbor_contamination_windows(result.get("possible_neighbor_contamination"))
+        if windows:
+            in_window = np.zeros(wavelengths_array.shape, dtype=bool)
+            for window_low, window_high in windows:
+                in_window |= (wavelengths_array >= window_low) & (wavelengths_array <= window_high)
+            newly_masked = in_window & np.isfinite(stored_flux)
+            if newly_masked.any():
+                # Every brightness and error column is blank in the window.
+                raw_flux_column = np.where(in_window, np.nan, raw_flux_column)
+                if raw_error_column is not None:
+                    raw_error_column = np.where(in_window, np.nan, raw_error_column)
+                if qe_flux_column is not None:
+                    qe_flux_column = np.where(in_window, np.nan, qe_flux_column)
+                stored_flux = np.where(in_window, np.nan, stored_flux)
+                if stored_flux_error_array is not None:
+                    stored_flux_error_array = np.where(in_window, np.nan, stored_flux_error_array)
+                masked_samples.append({
+                    "reason": "neighbor_contamination_window",
+                    "sample_count": int(newly_masked.sum()),
+                    "windows_angstrom": [[low, high] for low, high in windows],
+                })
         source = self.spectrum_source or SpectrumSource("", "", "", "")
         headline = (
             noise_summary.median_snr_per_resolution_element
@@ -3955,11 +4071,12 @@ class SpectroscopyPipeline:
                 else None
             ),
             counts_per_second_factor=counts_per_second_factor(getattr(image, "header", None)),
+            masked_samples=masked_samples or None,
         )
         result["spectrum"] = build_stellar_spectrum(
             wavelengths_array,
-            flux,
-            flux_error_array,
+            stored_flux,
+            stored_flux_error_array,
             target_id=source.target_id,
             configuration_id=source.configuration_id,
             filter=source.filter,
@@ -3983,9 +4100,9 @@ class SpectroscopyPipeline:
                 trail_width_px=result.get("trail_width_px"),
                 second_order_blue_to_red_ratio=second_order_blue_to_red_ratio,
                 neighbor_wing_fraction=result.get("neighbor_wing_fraction"),
-                extracted_flux=intensities,
-                quantum_efficiency_corrected_flux=quantum_efficiency_corrected_intensities,
-                extracted_flux_err=raw_errors,
+                extracted_flux=raw_flux_column,
+                quantum_efficiency_corrected_flux=qe_flux_column,
+                extracted_flux_err=raw_error_column,
             ),
         )
         result["analysis_signal_to_noise"] = analysis.signal_to_noise

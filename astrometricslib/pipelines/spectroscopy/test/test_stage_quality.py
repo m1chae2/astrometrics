@@ -379,7 +379,7 @@ def test_processing_checkpoint_flags_second_order_risk_and_emission() -> None:
     """A large blue-to-red ratio and two detected lines raise their flags."""
     checkpoint = processing_checkpoint(
         second_order_blue_to_red_ratio=[0.0, 2.0, 50.0, 50.0],
-        emission_lines=[{"verdict": "detected"}, {"verdict": "detected"}, {"verdict": "unclear"}],
+        emission_lines=[{"verdict": "detected"}, {"verdict": "detected"}, {"verdict": "possible"}],
         is_emission_line_source=True,
     )
     metrics = by_name(checkpoint)

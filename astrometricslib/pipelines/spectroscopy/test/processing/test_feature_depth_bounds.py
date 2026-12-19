@@ -102,8 +102,7 @@ def test_a_strong_emission_line_over_a_good_continuum_is_still_detected() -> Non
     assert len(windows) == 1
     assert windows[0][0] < 6563.0 < windows[0][1]
     assert names == ["H-alpha"]
-    confirmed = [{"verdict": "detected", "members": ["H-alpha"]}]
-    assert _shows_emission(features, confirmed) is True  # type: ignore[arg-type]
+    assert _shows_emission(features) is True
 
 
 def test_a_dip_that_takes_all_the_light_sits_on_the_bound() -> None:

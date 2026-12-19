@@ -1,0 +1,280 @@
+"""Purpose: Tests for blanking the samples that lie under another star's dot.
+
+Description: A bright dot of another star on the reading box adds light, and
+on a sky strip it is taken off as sky. Both make a spike. These tests put a
+dot on the box, on a sky strip and clear of both, on a synthetic trail, and
+check which samples are marked, that every brightness column is blank
+there, and that the stored spectrum says what was masked and why. One more
+test checks the stretches of neighbor contamination.
+"""
+
+from types import SimpleNamespace
+from typing import Any
+
+import numpy as np
+import pytest
+
+from astrometricslib.foundation.parameters import resolve
+from astrometricslib.models.stellar_spectrum import SpectrumExtraction
+from astrometricslib.pipelines.spectroscopy.pre_processing.neighbor_wing_correction import (
+    StarTrace,
+    star_trace_from_result,
+)
+from astrometricslib.pipelines.spectroscopy.pre_processing.other_dot_samples import (
+    find_samples_under_other_dots,
+)
+from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import (
+    NEIGHBOR_CONTAMINATION_MINIMUM_FLUX_RATIO,
+)
+from astrometricslib.pipelines.spectroscopy.test.spectrum_helpers import apply_result
+from astrometricslib.pipelines.spectroscopy.test.test_result_diagnostics import (
+    FRAME_SHAPE,
+    ZERO_ORDER_XY,
+    _ArrayImage,
+    _build_pipeline,
+)
+from astrometricslib.test.synthetic import make_spectral_frame
+
+_BRIGHTNESS_COLUMNS = ("RAW_FLUX", "RAW_FLUX_ERR", "QE_FLUX")
+
+
+def _read_trail() -> tuple[Any, _ArrayImage, dict[str, Any], SimpleNamespace]:
+    """Read a synthetic horizontal trail with the untraced box.
+
+    Returns
+    -------
+    pipeline, image, result, star : `tuple`
+        The pipeline, the picture, the extraction result and a stand-in star.
+    """
+    frame = make_spectral_frame(
+        zero_order_xy=ZERO_ORDER_XY, angle_deg=0.0, lines=(), shape=FRAME_SHAPE, add_noise=False
+    )
+    image = _ArrayImage(frame.image, header={})
+    pipeline = _build_pipeline("fixed")
+    pipeline.config.use_flare_mask_extraction = False
+    result = pipeline._process_single_star(image, ZERO_ORDER_XY, auto_detect_angle=False)
+    return pipeline, image, result, SimpleNamespace(star_id="Own")
+
+
+def _add_dot(image_data: np.ndarray, position: tuple[float, float], peak: float) -> np.ndarray:
+    """Add a star-like dot (a small Gaussian) to a copy of the image.
+
+    Returns
+    -------
+    image_data : `numpy.ndarray`
+        The image with the dot added.
+    """
+    rows, columns = np.indices(image_data.shape)
+    dot = peak * np.exp(-0.5 * ((columns - position[0]) ** 2 + (rows - position[1]) ** 2) / 1.2**2)
+    return image_data + dot
+
+
+def _mask_with_dot(
+    dot_position: tuple[float, float] | None,
+    dot_peak: float = 1.0e6,
+) -> tuple[dict[str, Any], np.ndarray, Any, _ArrayImage]:
+    """Read a trail, put one other dot on the frame, and mask the samples.
+
+    Parameters
+    ----------
+    dot_position : `tuple` or `None`
+        Where the other star's dot is, or `None` for no other star.
+    dot_peak : `float`
+        The dot's peak brightness above the sky, in counts. The default is far
+        brighter than the trail.
+
+    Returns
+    -------
+    result, raw, pipeline, image : `tuple`
+        The result after masking, the intensities as read, the pipeline, and
+        the picture.
+    """
+    pipeline, image, result, star = _read_trail()
+    raw = np.asarray(result["intensities"], dtype=float)
+    placed = [(id(star), ZERO_ORDER_XY)]
+    if dot_position is not None:
+        placed.append((id(object()), dot_position))
+    image_data = image.data if dot_position is None else _add_dot(image.data, dot_position, dot_peak)
+    pipeline._mask_samples_under_other_dots(
+        [(star, True, result)], placed, np.asarray(pipeline.instrument.get_dispersion_vector()), image_data
+    )
+    return result, raw, pipeline, image
+
+
+def _trace_row_and_reach() -> tuple[float, float, float]:
+    """Locate the middle of the trail.
+
+    Returns
+    -------
+    row, column, reach : `tuple`
+        The trail's row, a column in its middle and how far across the sky
+        strips reach.
+    """
+    _, _, result, _ = _read_trail()
+    trace = star_trace_from_result(result)
+    assert trace is not None
+    middle = trace.x_px.size // 2
+    return float(trace.y_px[middle]), float(trace.x_px[middle]), float(trace.box_half_width_px[middle]) + 20.0
+
+
+def test_a_dot_on_the_box_marks_the_samples_it_touches() -> None:
+    """A dot on the trail blanks the samples next to it and records why."""
+    row, column, _ = _trace_row_and_reach()
+    result, raw, _, _ = _mask_with_dot((column, row))
+
+    flags = np.isnan(np.asarray(result["intensities"], dtype=float))
+    assert flags.any()
+    assert not flags.all()
+    assert np.array_equal(np.asarray(result["intensities"], dtype=float)[~flags], raw[~flags])
+    record = result["masked_samples"][0]
+    assert record["reason"] == "another_star_dot"
+    assert record["sample_count"] == int(flags.sum())
+    assert record["dots"][0]["x_px"] == pytest.approx(column)
+
+
+def test_a_dot_on_a_sky_strip_marks_the_samples_beside_it() -> None:
+    """A dot a little off the box, on a sky strip, still marks samples."""
+    row, column, reach = _trace_row_and_reach()
+    result, _, _, _ = _mask_with_dot((column, row + reach - 3.0))
+
+    assert np.isnan(np.asarray(result["intensities"], dtype=float)).any()
+
+
+def test_a_dot_clear_of_the_box_and_strips_marks_nothing() -> None:
+    """A far dot, and no dot at all, leave the result untouched."""
+    row, column, reach = _trace_row_and_reach()
+    for position in ((column, row + reach + 40.0), None):
+        result, raw, _, _ = _mask_with_dot(position)
+        assert np.array_equal(np.asarray(result["intensities"], dtype=float), raw)
+        assert "masked_samples" not in result
+
+
+def test_a_faint_dot_in_a_sky_strip_is_recorded_but_not_blanked() -> None:
+    """A very faint dot in a sky strip is listed but not blanked."""
+    row, column, reach = _trace_row_and_reach()
+    result, raw, _, _ = _mask_with_dot((column, row + reach - 3.0), dot_peak=0.5)
+
+    assert np.array_equal(np.asarray(result["intensities"], dtype=float), raw)
+    record = result["masked_samples"][0]
+    assert record["reason"] == "another_star_dot_below_limit"
+    assert record["sample_count"] == 0
+    assert record["dots"][0]["largest_share"] < record["share_limit"]
+
+
+def test_the_share_limit_is_the_neighbor_contamination_ratio() -> None:
+    """Blanking uses the one 5 percent limit the contamination windows use."""
+    row, column, _ = _trace_row_and_reach()
+    result, _, _, _ = _mask_with_dot((column, row))
+    limit = resolve(NEIGHBOR_CONTAMINATION_MINIMUM_FLUX_RATIO).value
+
+    assert result["masked_samples"][0]["share_limit"] == pytest.approx(limit)
+    assert limit == pytest.approx(0.05)
+
+
+def _single_sample_trace(own_light: float) -> StarTrace:
+    """Build a one-sample horizontal trace at the origin.
+
+    Returns
+    -------
+    trace : `StarTrace`
+        A sample at (0, 0) with a 2-pixel box half-width and the given light.
+    """
+    return StarTrace(
+        x_px=np.array([0.0]),
+        y_px=np.array([0.0]),
+        distance_px=np.array([0.0]),
+        box_flux=np.array([own_light]),
+        box_half_width_px=np.array([2.0]),
+        zero_order_x_px=0.0,
+        zero_order_y_px=0.0,
+    )
+
+
+def test_a_dot_is_blanked_at_the_limit_and_not_just_below_it() -> None:
+    """On the box, one slice of a 7 by 7 dot adds a seventh of its light."""
+    # A dot centered on the sample puts 1/7 of its light in the one-pixel
+    # slice, all of it across the 5-pixel box width only for 5/7 of the dot's
+    # width, so the share is flux * (1/7) * (5/7) / own light.
+    added_per_flux = (1.0 / 7.0) * (5.0 / 7.0)
+    own_light = 1000.0
+    limit = 0.05
+    at_limit = limit * own_light / added_per_flux
+    for flux, expected in ((at_limit * 1.01, True), (at_limit * 0.99, False)):
+        found = find_samples_under_other_dots(
+            _single_sample_trace(own_light), (1.0, 0.0), [(0.0, 0.0, flux)], limit
+        )
+        assert bool(found.is_bad[0]) is expected
+        assert found.share[0] == pytest.approx(flux * added_per_flux / own_light)
+        assert bool(found.dots) is expected
+        assert bool(found.dots_below_limit) is not expected
+
+
+def test_the_stored_spectrum_blanks_every_brightness_column_under_a_dot() -> None:
+    """MASK is 1 and the brightness columns are NaN; the record says why."""
+    row, column, _ = _trace_row_and_reach()
+    result, _, pipeline, image = _mask_with_dot((column, row))
+    dot_samples = np.isnan(np.asarray(result["intensities"], dtype=float))
+    applied = apply_result(pipeline, result, image)
+
+    spectrum = applied.spectrum
+    mask = np.asarray(spectrum.data.mask, dtype=bool)
+    assert dot_samples.any()
+    assert mask[dot_samples].all()
+    mask = dot_samples
+    assert np.isnan(np.asarray(spectrum.data.flux.value)[mask]).all()
+    assert np.isnan(np.asarray(spectrum.data.uncertainty.array)[mask]).all()
+    extras = spectrum.data.meta["extra_arrays"]
+    for name in _BRIGHTNESS_COLUMNS:
+        if name in extras:
+            assert np.isnan(np.asarray(extras[name], dtype=float)[mask]).all()
+    for name in ("TRAIL_Y", "TRAIL_WIDTH"):
+        if name in extras:
+            assert np.isfinite(np.asarray(extras[name], dtype=float)).all()
+    record = spectrum.extraction.masked_samples
+    assert record is not None
+    assert record[0]["reason"] == "another_star_dot"
+    reread = SpectrumExtraction.model_validate(spectrum.extraction.model_dump(mode="json"))
+    assert reread.masked_samples == record
+    assert reread.star_position_px is not None
+
+
+def test_a_neighbor_contamination_window_is_blank_in_the_stored_arrays() -> None:
+    """A contamination window is blank and masked in the stored spectrum."""
+    pipeline, image, result, _ = _read_trail()
+    wavelengths = np.asarray(result["wavelengths"], dtype=float) * 10.0
+    low, high = float(wavelengths[100]), float(wavelengths[120])
+    result["possible_neighbor_contamination"] = [
+        {"wavelength_low_angstrom": low, "wavelength_high_angstrom": high, "neighbor_flux_ratio": 1.0}
+    ]
+    spectrum = apply_result(pipeline, result, image).spectrum
+
+    stored_wavelength = np.asarray(spectrum.data.spectral_axis.value)
+    in_window = (stored_wavelength >= low) & (stored_wavelength <= high)
+    mask = np.asarray(spectrum.data.mask, dtype=bool)
+    assert in_window.any()
+    assert mask[in_window].all()
+    assert np.isnan(np.asarray(spectrum.data.flux.value)[in_window]).all()
+    extras = spectrum.data.meta["extra_arrays"]
+    for name in _BRIGHTNESS_COLUMNS:
+        if name in extras:
+            assert np.isnan(np.asarray(extras[name], dtype=float)[in_window]).all()
+    for name in ("TRAIL_Y", "TRAIL_WIDTH"):
+        if name in extras:
+            assert np.isfinite(np.asarray(extras[name], dtype=float)).all()
+    reasons = [entry["reason"] for entry in spectrum.extraction.masked_samples or []]
+    assert "neighbor_contamination_window" in reasons
+
+
+def test_the_dot_finder_uses_the_trace_geometry() -> None:
+    """A dot on one sample marks it and not the far end of the trail."""
+    _, _, result, _ = _read_trail()
+    trace = star_trace_from_result(result)
+    assert trace is not None
+    middle = trace.x_px.size // 2
+    found = find_samples_under_other_dots(
+        trace, (1.0, 0.0), [(float(trace.x_px[middle]), float(trace.y_px[middle]), 1.0e9)], 0.05
+    )
+    assert found.is_bad[middle]
+    assert not found.is_bad[0]
+    assert found.dots[0]["sample_count"] == found.is_bad.sum()
+    assert found.dots[0]["largest_share"] >= found.share_limit

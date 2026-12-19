@@ -75,6 +75,13 @@ class StarSpectralFeatureTransfer(_CamelCaseTransfer):
     blended_with: str | None = Field(
         default=None, description="A nearby line or band that shares the dip, or `None`."
     )
+    expected_by_best_fit: bool | None = Field(
+        default=None,
+        description=(
+            "Whether the best-fit reference spectrum shows this feature: `True`, `False`, "
+            "or `None` when the star has no type or the reference does not cover it."
+        ),
+    )
 
 
 class StarPeriodogramTransfer(_CamelCaseTransfer):
@@ -826,6 +833,10 @@ def _feature_rows(features: Any) -> list[StarSpectralFeatureTransfer]:
     has_flags = "_flags" in features.colnames
     for row in features:
         blended_with = str(row["blended_with"]) or None
+        # Spectra saved before the column existed have none: unknown.
+        expected_text = (
+            str(row["expected_by_best_fit"]) if "expected_by_best_fit" in features.colnames else ""
+        )
         verdict = str(row["verdict"])
         if verdict == "not_seen" and has_flags and _NEBULA_LIGHT_FLAG in str(row["_flags"]).split(","):
             verdict = "nebula_light"
@@ -844,6 +855,7 @@ def _feature_rows(features: Any) -> list[StarSpectralFeatureTransfer]:
                 p_value=_number(row["p_value"]),
                 verdict=verdict,
                 blended_with=blended_with,
+                expected_by_best_fit={"yes": True, "no": False}.get(expected_text),
             )
         )
     return rows

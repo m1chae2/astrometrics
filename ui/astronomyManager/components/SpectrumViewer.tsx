@@ -16,6 +16,8 @@ import { StarReferenceSpectrumTransfer, StarSpectralFeatureTransfer } from '../.
 import {
     assignLabelRows,
     featureWavelength,
+    featureLineDash,
+    featureLabelWithPartners,
     plainFeatureName,
     significantFeatures,
     unmeasuredFeaturesWithPlace,
@@ -205,9 +207,10 @@ export const SpectrumViewer: React.FC<Props> = ({
         const unmeasuredColor = readThemeToken('--plot-red', '#ff5252');
         const featureColor = (feature: StarSpectralFeatureTransfer) =>
             feature.verdict === 'not_measurable' ? unmeasuredColor : detectedColor;
-        // A detected feature is drawn as a solid line, a possible one as a
-        // dotted, fainter line, and a not-measurable one (a dip found at a
-        // place whose depth cannot be given) as a dotted red line. The line
+        // A detected feature is drawn as a solid line. A possible one is a
+        // fainter dashed line when the best-fit reference shows it too and a
+        // fainter dotted line when not. A not-measurable one (a dip found at
+        // a place whose depth cannot be given) is a dotted red line. The line
         // sits where the dip was actually found, which can differ a little
         // from the feature's rest wavelength.
         const featureX = featureWavelength;
@@ -223,7 +226,7 @@ export const SpectrumViewer: React.FC<Props> = ({
             line: {
                 color: featureColor(f),
                 width: 1,
-                dash: f.verdict === 'detected' ? 'solid' : 'dot'
+                dash: featureLineDash(f)
             }
         }));
 
@@ -232,7 +235,9 @@ export const SpectrumViewer: React.FC<Props> = ({
         // Horizontal labels above the plot. Neighbors that would overlap go on higher rows, joined to
         // their line by a thin leader so it stays clear which line each name belongs to.
         const labelTexts = markedSpectralFeatures.map((f) => {
-            const name = plainFeatureName(String(f.name));
+            // The label shows what the resolution cannot separate: it names every line this one is blended
+            // with, whether or not that line is drawn (a blend partner that was not seen still blurs this one).
+            const name = featureLabelWithPartners(String(f.name), f.blendedWith);
             return { plain: name, shown: f.verdict === 'detected' ? `<b>${name}</b>` : name };
         });
         const wavelengths = (astronomyData?.wavelength ?? []).filter((value: number) => Number.isFinite(value));

@@ -47,7 +47,7 @@ def build_detection_label_limits() -> DetectionLabelLimits:
         ),
         emission_lines=EmissionLineLimits(
             detected_significance=resolve(emission_line_detector.DETECTED_SIGNIFICANCE).value,
-            unclear_significance=resolve(emission_line_detector.UNCLEAR_SIGNIFICANCE).value,
+            possible_significance=resolve(emission_line_detector.POSSIBLE_SIGNIFICANCE).value,
             minimum_covered_fraction=resolve(emission_line_detector.MINIMUM_COVERED_FRACTION).value,
             minimum_detected_for_emission_source=resolve(
                 emission_line_detector.MINIMUM_DETECTED_FOR_EMISSION_SOURCE

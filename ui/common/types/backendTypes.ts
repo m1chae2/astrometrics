@@ -681,13 +681,13 @@ export interface AbsorptionFeatureLimits {
 /**
  * The limits behind every emission-line label in one spectrum.
  *
- * Each line entry carries a label (detected, unclear, not seen, not
+ * Each line entry carries a label (detected, possible, not seen, not
  * covered) and its significance. The limits are the same for every line in
  * the spectrum, so they are stored here once.
  */
 export interface EmissionLineLimits {
   detectedSignificance: number;
-  unclearSignificance: number;
+  possibleSignificance: number;
   minimumCoveredFraction: number;
   minimumDetectedForEmissionSource: number;
   registerEntry: string;
@@ -6248,6 +6248,8 @@ export interface StarSpectralFeatureTransfer {
   verdict: string;
   /** A nearby line or band that shares the dip, or `None`. */
   blendedWith?: string | null;
+  /** Whether the best-fit reference spectrum shows this feature: `True`, `False`, or `None` when the star has no type or the reference does not cover it. */
+  expectedByBestFit?: boolean | null;
 }
 
 /**

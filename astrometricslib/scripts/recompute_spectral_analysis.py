@@ -13,6 +13,8 @@ extracting anything from the images again. For each stored spectrum it:
    have the stored offset removed, so the script adds it back, measures
    again and removes the new offset. Like the pipeline, the fit runs on the
    extracted brightness (``RAW_FLUX``), weighted by its extraction errors.
+   A sample the pipeline blanked (NaN, see
+   ``SpectrumExtraction.masked_samples``) is missing and is left out.
    A spectrum stored with its private ``RAW_FLUX_ERR`` array gives them
    exactly, over the whole spectrum. An older spectrum has only the errors
    of its stored flux; they are carried back by the ratio of the two

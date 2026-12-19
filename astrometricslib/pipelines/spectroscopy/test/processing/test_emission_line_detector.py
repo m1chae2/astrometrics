@@ -10,12 +10,12 @@ from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector im
     VERDICT_NEBULA_LIGHT,
     VERDICT_NOT_COVERED,
     VERDICT_NOT_SEEN,
-    VERDICT_UNCLEAR,
+    VERDICT_POSSIBLE,
     _box_profile,
     detect_emission_lines,
     is_emission_line_source,
     line_half_width_angstrom,
-    refuse_lines_a_star_cannot_show,
+    mark_lines_within_resolution,
     refuse_nebula_light_lines,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import analyze_spectrum
@@ -433,50 +433,121 @@ def test_an_extended_target_with_only_hydrogen_or_airglow_is_not_glowing_gas() -
 
 
 def test_an_extended_target_needs_the_oxygen_line_to_be_detected() -> None:
-    """An unclear [O III] line does not count, even on an extended target."""
-    assert not is_emission_line_source([_entry(["[O III] 4959+5007"], VERDICT_UNCLEAR)], True)
+    """A possible [O III] line does not count, even on an extended target."""
+    assert not is_emission_line_source([_entry(["[O III] 4959+5007"], VERDICT_POSSIBLE)], True)
 
 
-def test_a_star_keeps_only_hydrogen_the_feature_test_also_found() -> None:
-    """Non-hydrogen lines and unconfirmed hydrogen are set aside on a star."""
-    lines = [
-        _entry(["H-alpha + [N II]"], VERDICT_DETECTED),
-        _entry(["H-beta"], VERDICT_UNCLEAR),
-        _entry(["He II 4686"], VERDICT_DETECTED),
-        _entry(["[S II] 6717+6731"], VERDICT_NOT_SEEN),
-        _entry(["[O III] 4959+5007"], VERDICT_NEBULA_LIGHT),
-    ]
+def _helium_line(verdict: str = VERDICT_POSSIBLE, significance: float = 4.1) -> dict[str, object]:
+    """Make a He I 5876 emission entry, at a given significance.
 
-    checked = refuse_lines_a_star_cannot_show(lines, {"H-alpha"})
-
-    assert [entry["verdict"] for entry in checked] == [
-        VERDICT_DETECTED,
-        VERDICT_NOT_SEEN,
-        VERDICT_NOT_SEEN,
-        VERDICT_NOT_SEEN,
-        VERDICT_NEBULA_LIGHT,
-    ]
-    assert checked[1]["not_a_star_line"] is True
-    assert checked[2]["not_a_star_line"] is True
-    assert "not_a_star_line" not in checked[3]
-    assert checked[2]["significance"] == pytest.approx(6.0)
+    Returns
+    -------
+    entry : `dict`
+        The entry.
+    """
+    entry = _entry(["He I 5876"], verdict)
+    entry.update({"line": "He I 5876", "rest_wavelengths_angstrom": [5876.0], "significance": significance})
+    return entry
 
 
-def test_analysis_sets_aside_a_forbidden_line_on_a_star() -> None:
-    """A bump at [S II] on a star's spectrum is not reported as its line."""
+def _sodium_feature(verdict: str = "detected") -> dict[str, object]:
+    """Make a Sodium D doublet entry like the absorption-feature test's.
+
+    Returns
+    -------
+    feature : `dict`
+        The entry.
+    """
+    return {
+        "feature": "Sodium D doublet",
+        "kind": "absorption",
+        "wavelength_angstrom": 5893.0,
+        "verdict": verdict,
+        "blended_with": None,
+    }
+
+
+def test_a_possible_helium_line_keeps_its_verdict_and_is_marked_blended_with_sodium_d() -> None:
+    """He I 5876, 17 A from Sodium D: both keep their fit, name each other."""
+    sodium = _sodium_feature()
+
+    checked = mark_lines_within_resolution([_helium_line()], [sodium], 30.0)
+
+    assert checked[0]["verdict"] == VERDICT_POSSIBLE
+    assert checked[0]["significance"] == pytest.approx(4.1)
+    assert "not_a_star_line" not in checked[0]
+    assert checked[0]["blended_with"] == "Sodium D doublet"
+    assert sodium["blended_with"] == "He I 5876"
+
+
+def test_a_line_is_marked_blended_whatever_the_partner_feature_verdict() -> None:
+    """The two cannot be told apart even if the feature was not found."""
+    for verdict in ("not_detected", "inconclusive", "not_measurable"):
+        sodium = _sodium_feature(verdict)
+
+        checked = mark_lines_within_resolution([_helium_line()], [sodium], 30.0)
+
+        assert checked[0]["blended_with"] == "Sodium D doublet"
+        assert sodium["blended_with"] == "He I 5876"
+
+
+def test_a_line_farther_than_one_resolution_element_is_not_marked() -> None:
+    """At 11 A per element, 17 A apart is resolved; far lines are alone."""
+    sodium = _sodium_feature()
+    far_line = _entry(["[S II] 6717+6731"], VERDICT_DETECTED)
+    far_line["rest_wavelengths_angstrom"] = [6724.0]
+
+    checked = mark_lines_within_resolution([_helium_line(), far_line], [sodium], 11.0)
+    checked_far = mark_lines_within_resolution([far_line], [sodium], 30.0)
+
+    assert "blended_with" not in checked[0]
+    assert "blended_with" not in checked[1]
+    assert "blended_with" not in checked_far[0]
+    assert sodium["blended_with"] is None
+
+
+def test_the_same_line_seen_as_absorption_and_emission_is_not_a_blend() -> None:
+    """H-alpha emission over the H-alpha feature is one line, not two."""
+    line = _entry(["H-alpha + [N II]"], VERDICT_DETECTED)
+    line["rest_wavelengths_angstrom"] = [6563.0]
+    feature = {
+        "feature": "Hydrogen Balmer series (H-alpha)",
+        "kind": "absorption",
+        "wavelength_angstrom": 6563.0,
+        "verdict": "detected",
+    }
+
+    checked = mark_lines_within_resolution([line], [feature], 30.0)
+
+    assert "blended_with" not in checked[0]
+    assert "blended_with" not in feature
+
+
+def test_a_not_seen_line_is_never_marked() -> None:
+    """Only a detected or possible line has anything to tell apart."""
+    checked = mark_lines_within_resolution([_helium_line(VERDICT_NOT_SEEN, 1.0)], [_sodium_feature()], 30.0)
+
+    assert "blended_with" not in checked[0]
+
+
+def test_analysis_keeps_a_forbidden_line_on_a_star_but_gives_no_e() -> None:
+    """A [S II] bump on a star keeps its verdict and gives no "e"."""
     blur_sigma = BE_RESOLUTION_ELEMENT / 2.355
     star = _be_star_spectrum(halpha=0.0, hbeta=0.0, noise=0.004, seed=22)
     star = star + 0.1 * _box_profile(BE_WAVELENGTHS, 6724.0, BE_HALF_WIDTH, blur_sigma)
-    assert _by_member(
+    own_verdict = _by_member(
         detect_emission_lines(BE_WAVELENGTHS, star, BE_HALF_WIDTH, BE_RESOLUTION_ELEMENT), "[S II] 6717+6731"
-    )["verdict"] in (VERDICT_DETECTED, VERDICT_UNCLEAR)
+    )["verdict"]
+    assert own_verdict in (VERDICT_DETECTED, VERDICT_POSSIBLE)
 
     analysis = analyze_spectrum(BE_WAVELENGTHS, star, None, extraction_box_width_px=7.0)
 
     entry = _by_member(analysis.emission_lines, "[S II] 6717+6731")
     assert not analysis.is_emission_line_source
-    assert entry["verdict"] == VERDICT_NOT_SEEN
-    assert entry["not_a_star_line"] is True
+    assert entry["verdict"] == own_verdict
+    assert "not_a_star_line" not in entry
+    assert not analysis.classification.get("is_emission_line_star")
+    assert not str(analysis.classification["spectral_type"]).endswith("e")
 
 
 def test_each_fitted_line_reports_the_continuum_under_it() -> None:

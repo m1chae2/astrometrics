@@ -95,6 +95,21 @@ describe('SpectrumViewer reference spectra', () => {
         expect(plot.layout.hovermode).toBe(false);
     });
 
+    /** Detected is solid; possible is dashed when the best fit shows it and dotted when not or unknown. */
+    it('draws detected lines solid, expected possible lines dashed and other possible lines dotted', async () => {
+        const star = starWithReferences();
+        star.spectroscopy.features = [
+            { name: 'Hydrogen Balmer series (H-delta)', restWavelength: 4102, lineType: 'absorption', measuredWavelength: 4210, verdict: 'detected', expectedByBestFit: false },
+            { name: 'Magnesium b triplet', restWavelength: 5175, lineType: 'absorption', measuredWavelength: 5180, verdict: 'possible', expectedByBestFit: true },
+            { name: 'Sodium D doublet', restWavelength: 5893, lineType: 'absorption', measuredWavelength: 5890, verdict: 'possible', expectedByBestFit: false },
+            { name: 'Hydrogen Balmer series (H-alpha)', restWavelength: 6563, lineType: 'absorption', measuredWavelength: 6560, verdict: 'possible', expectedByBestFit: null },
+        ];
+        render(<SpectrumViewer astronomyData={star} loading={false} />);
+        const plot = await lastPlot();
+        const dashes = plot.layout.shapes.map((shape: any) => shape.line.dash);
+        expect(dashes).toEqual(['solid', 'dash', 'dot', 'dot']);
+    });
+
     /** The catalog type in parentheses is left off when it matches the reference. */
     it('names the catalog curve without parentheses when the types agree', () => {
         const curve = { role: 'catalog', type: 'F8V' } as any;
@@ -123,6 +138,19 @@ describe('SpectrumViewer labels and axis', () => {
 
         const texts = plot.layout.annotations.map((annotation: any) => String(annotation.text).replace(/<\/?b>/g, ''));
         expect(texts).toEqual(['Hydrogen (Hδ)', 'Magnesium']);
+    });
+
+    /** A blend partner that is not drawn is still named on the label. */
+    it('names a blend partner that is not drawn', async () => {
+        const star = starWithReferences();
+        star.spectroscopy.features = [
+            { name: 'He I 5876', restWavelength: 5876, lineType: 'absorption', measuredWavelength: 5877, verdict: 'possible', blendedWith: 'Sodium D doublet' },
+        ];
+        render(<SpectrumViewer astronomyData={star} loading={false} />);
+        const plot = await lastPlot();
+
+        const texts = plot.layout.annotations.map((annotation: any) => String(annotation.text).replace(/<\/?b>/g, ''));
+        expect(texts).toEqual(['Helium / Sodium']);
     });
 
     /** The x-axis fits the spectrum and the references with a small margin, not a fixed 3000 to 10000. */

@@ -483,11 +483,13 @@ def build_features_table(
 ) -> QTable:
     """Write the two line tests' results as the features table.
 
-    The emission-line test runs on every spectrum, but a star's table keeps
-    each line once. When the spectrum is not glowing gas, an emission row
-    that repeats a line the absorption test already has a row for (for
-    example "H-alpha + [N II]" next to "H-alpha") is left out. Emission rows
-    for lines with no row of their own, including nebula light, stay. Glowing
+    A star's table keeps each line once. Its emission lines come from the
+    feature test (``"source"`` is ``"feature_test"`` on those entries), so
+    their rows are among `features` already and are not written again. An
+    emission-line entry from the detector (a spectrum too faint for the
+    feature test, or glowing gas) is written; when the spectrum is not glowing
+    gas, one that repeats a line the absorption test already has a row for
+    (for example "H-alpha + [N II]" next to "H-alpha") is left out. Glowing
     gas keeps every emission row.
 
     Parameters
@@ -513,7 +515,11 @@ def build_features_table(
         spectrum does not reach has no row.
     """
     rows = [row for row in (_absorption_row(entry) for entry in features) if row is not None]
-    emission_rows = [_emission_row(entry, spectrum) for entry in emission_lines]
+    # A star's emission lines come from the feature test (``"source"`` is
+    # ``"feature_test"``), so their rows are already in `rows`.
+    emission_rows = [
+        _emission_row(entry, spectrum) for entry in emission_lines if entry.get("source") != "feature_test"
+    ]
     if not is_glowing_gas:
         emission_rows = [row for row in emission_rows if row is None or not _repeats_a_stored_line(row, rows)]
     rows += [row for row in emission_rows if row is not None]

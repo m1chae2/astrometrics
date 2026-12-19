@@ -96,6 +96,7 @@ def _features() -> QTable:
         "p_value": [0.002, np.nan] * none,
         "verdict": np.array(["detected", "not_seen"]),
         "blended_with": np.array(["", "sky bands"]),
+        "expected_by_best_fit": np.array(["yes", ""]),
         "_flags": np.array(["", "nebula_light"]),
     })
     table.meta["p_value_method"] = "control_windows"
@@ -372,6 +373,8 @@ def test_the_features_table_becomes_the_line_list() -> None:
     assert detected["significance"] == pytest.approx(4.3)
     assert detected["pValue"] == pytest.approx(0.002)
     assert detected["blendedWith"] is None
+    assert detected["expectedByBestFit"] is True
+    assert nebula["expectedByBestFit"] is None
     assert nebula["verdict"] == "nebula_light"
     assert nebula["depth"] is None
     assert nebula["lineType"] == "emission"

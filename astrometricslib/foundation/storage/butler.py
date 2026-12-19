@@ -27,7 +27,11 @@ from typing import Any
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.foundation.paths import locks_directory
 from astrometricslib.foundation.storage.data_versions import bump_data_version
-from astrometricslib.foundation.storage.local_database import connect_db, safe_json_dumps
+from astrometricslib.foundation.storage.local_database import (
+    connect_db,
+    connect_db_for_read,
+    safe_json_dumps,
+)
 from astrometricslib.foundation.storage.process_locks import file_lock
 
 logger = logging.getLogger(__name__)
@@ -479,7 +483,7 @@ class Butler(AbstractButler):
         db_path = self._db_path()
         if not os.path.exists(db_path):
             return []
-        conn = connect_db(db_path)
+        conn = connect_db_for_read(db_path)
         try:
             cursor = conn.cursor()
             self._ensure_table(cursor, spec)
@@ -580,7 +584,7 @@ class Butler(AbstractButler):
         db_path = self._db_path()
         if not os.path.exists(db_path):
             return []
-        conn = connect_db(db_path)
+        conn = connect_db_for_read(db_path)
         try:
             cursor = conn.cursor()
             self._ensure_table(cursor, spec)
@@ -685,7 +689,7 @@ class Butler(AbstractButler):
             # SQLite needs a LIMIT before an OFFSET; -1 means no limit.
             query += " LIMIT ? OFFSET ?"
             values.extend([-1 if limit is None else int(limit), int(offset)])
-        conn = connect_db(db_path)
+        conn = connect_db_for_read(db_path)
         try:
             cursor = conn.cursor()
             self._ensure_table(cursor, spec)
@@ -725,7 +729,7 @@ class Butler(AbstractButler):
         query = f"SELECT COUNT(*) FROM {spec.table_name}"
         if where_sql:
             query += f" WHERE {where_sql}"
-        conn = connect_db(db_path)
+        conn = connect_db_for_read(db_path)
         try:
             cursor = conn.cursor()
             self._ensure_table(cursor, spec)
@@ -784,7 +788,7 @@ class Butler(AbstractButler):
         db_path = self._db_path()
         if not os.path.exists(db_path):
             return []
-        conn = connect_db(db_path)
+        conn = connect_db_for_read(db_path)
         try:
             cursor = conn.cursor()
             self._ensure_table(cursor, spec)
@@ -818,7 +822,7 @@ class Butler(AbstractButler):
         db_path = self._db_path()
         if not os.path.exists(db_path):
             return []
-        conn = connect_db(db_path)
+        conn = connect_db_for_read(db_path)
         try:
             cursor = conn.cursor()
             self._ensure_table(cursor, spec)
@@ -871,7 +875,7 @@ class Butler(AbstractButler):
         db_path = self._db_path()
         if not os.path.exists(db_path):
             return {}
-        conn = connect_db(db_path)
+        conn = connect_db_for_read(db_path)
         try:
             cursor = conn.cursor()
             self._ensure_table(cursor, spec)
@@ -915,7 +919,7 @@ class Butler(AbstractButler):
         db_path = self._db_path()
         if not os.path.exists(db_path):
             return set()
-        conn = connect_db(db_path)
+        conn = connect_db_for_read(db_path)
         try:
             cursor = conn.cursor()
             self._ensure_table(cursor, spec)

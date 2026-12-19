@@ -228,6 +228,8 @@ class Wayfinder:
 
         self.config = config or get_configuration()
 
+        # When no handle is given, `Astrometrics()` sets up console logging
+        # for a script that has none; a handle passed in did so already.
         self.astrometrics = astrometrics or Astrometrics(self.config)
 
         butler = DiskButler(app_config=self.config)

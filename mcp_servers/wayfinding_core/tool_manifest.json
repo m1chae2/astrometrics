@@ -44,13 +44,6 @@
       "interim_block": "",
       "note": ""
     },
-    "observatory_equipment_get_status": {
-      "tool_class": "observe",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
     "observatory_equipment_set_active": {
       "tool_class": "unclassified",
       "category": "observatory-status",
@@ -85,13 +78,6 @@
       "disposition": "withhold",
       "interim_block": "",
       "note": "Saves a guider calibration record that the delegation rules trust, and the AI is read-only; it reads the saved one with observatory_guiding_status."
-    },
-    "observatory_guiding_get_status": {
-      "tool_class": "observe",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
     },
     "observatory_guiding_query_guider_calibrations": {
       "tool_class": "observe",
@@ -135,13 +121,6 @@
       "interim_block": "",
       "note": "Saves a focus model record that the delegation rules trust, and the AI is read-only; it reads the saved one with observatory_imaging_status."
     },
-    "observatory_imaging_get_status": {
-      "tool_class": "observe",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "Returns empty filter and focuser sections without hardware access.",
-      "note": ""
-    },
     "observatory_imaging_move_focuser": {
       "tool_class": "actuate",
       "category": "observatory-control",
@@ -175,13 +154,6 @@
       "category": "observatory-status",
       "disposition": "keep",
       "interim_block": "",
-      "note": ""
-    },
-    "observatory_mount_get_status": {
-      "tool_class": "observe",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "Connects every INDI device that is off; app_status reports the mount.",
       "note": ""
     },
     "observatory_mount_move": {
@@ -259,13 +231,6 @@
       "category": "observatory-sync",
       "disposition": "keep",
       "interim_block": "",
-      "note": ""
-    },
-    "observatory_safety_get_status": {
-      "tool_class": "observe",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "Connects every INDI device that is off and cannot read the enclosure.",
       "note": ""
     },
     "observatory_safety_set_mode": {
@@ -550,13 +515,6 @@
     },
     "review_nights_get_ekos_session": {
       "tool_class": "compute",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "review_nights_get_live_status": {
-      "tool_class": "ingest",
       "category": "observatory-status",
       "disposition": "keep",
       "interim_block": "",

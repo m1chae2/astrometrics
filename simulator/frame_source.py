@@ -397,7 +397,7 @@ class FrameSource:
     ----------
     call : `~collections.abc.Callable`
         ``call(method, params)`` runs one backend RPC method and returns its
-        result (see `simulator.rpc_client.call_rpc`).
+        result (see `backend.public_interface.AstrometricsApp.call`).
     cache_directory : `pathlib.Path`
         A private folder in the simulator's world, where each delivered
         frame's original copy is kept for later rounds.

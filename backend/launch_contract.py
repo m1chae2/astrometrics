@@ -33,6 +33,7 @@ __all__ = [
     "MISSING_PROGRAMS_VARIABLE",
     "NO_TELESCOPE",
     "REAL",
+    "REAL_CACHE_HOME_VARIABLE",
     "REAL_CONFIG_HOME_VARIABLE",
     "REAL_CONFIG_PATH_VARIABLE",
     "REAL_DATA_HOME_VARIABLE",
@@ -86,12 +87,14 @@ RESTART_EXIT_CODE = 75
 
 #: Names of the variables in which a launcher keeps the user's real folders,
 #: after it has moved the ``XDG_*`` variables to a world of its own. The
-#: backend reads only the first, to find the choice file; the launcher side
-#: (`simulator.real_folders`) reads all four.
+#: backend reads the first, to find the choice file, and the cache home, to
+#: save window pictures where the app may write them; the launcher side
+#: (`simulator.real_folders`) reads all five.
 REAL_CONFIG_HOME_VARIABLE = "ASTROMETRICS_REAL_CONFIG_HOME"
 REAL_DATA_HOME_VARIABLE = "ASTROMETRICS_REAL_DATA_HOME"
 REAL_CONFIG_PATH_VARIABLE = "ASTROMETRICS_REAL_CONFIG_PATH"
 REAL_STATE_HOME_VARIABLE = "ASTROMETRICS_REAL_STATE_HOME"
+REAL_CACHE_HOME_VARIABLE = "ASTROMETRICS_REAL_CACHE_HOME"
 
 
 @dataclass(frozen=True)

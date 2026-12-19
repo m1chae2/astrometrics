@@ -40,6 +40,7 @@ class Container:
         """Start with every service unset; `init_resources` builds them."""
         # Core Infrastructure
         self.config_service = None
+        self.library_claim = None
         self.calibration = None
         self.calibration_service = None
 
@@ -54,6 +55,7 @@ class Container:
         self.quality_measurement_service = None
         self.stack_review_service = None
         self.job_history_service = None
+        self.library_call_service = None
         self.socket_manager = None
         self.telescope_service = None
         self.auto_download_service = None
@@ -63,7 +65,7 @@ class Container:
         self.settings_service = None
         self.observatory_source_service = None
         self.equipment_service = None
-        self.scripting_service = None
+        self.documentation_service = None
         self.ingestion_service = None
         self.system_status_service = None
         self.guiding_service = None
@@ -177,6 +179,20 @@ class Container:
 
         self.config_service = get_configuration()
 
+        # 1b. Claim the library before anything else, and so before the
+        # Wayfinder can start its INDI child process (it starts on the first
+        # call that needs INDI, never at construction). The child shares this
+        # process's claim. If another program holds the claim, the backend
+        # goes on read-only and shows who holds it (see `library_claim`).
+        from backend.services.infrastructure.library_claim import LibraryClaim
+
+        self.library_claim = LibraryClaim(str(self.config_service.get_logs_db_path()))
+        if not self.library_claim.try_claim():
+            logger.info(
+                "The library is held by %s; starting read-only until it exits.",
+                self.library_claim.holder.describe() if self.library_claim.holder else "another program",
+            )
+
         # The observatory source: the backend only reports it and saves a new
         # choice. A launcher, when one runs the backend, builds the world.
         from backend.services.observatory.observatory_source_service import ObservatorySourceService
@@ -221,7 +237,9 @@ class Container:
         self.image_service = ImageService(target_service=self.target_service)
         from astrometricslib.jobs import JobStore
 
-        self.job_repository = JobStore(str(self.config_service.get_logs_db_path()))
+        self.job_repository = JobStore(
+            str(self.config_service.get_logs_db_path()), read_only=self.library_claim.read_only
+        )
         self.job_service = JobService(self.job_repository, logs_folder=self.config_service.get_logs_path())
         self.maintenance_service = MaintenanceService(self.job_service)
         # Reuse the library's one calibration catalog, and load its index
@@ -262,8 +280,8 @@ class Container:
 
         from backend.services.infrastructure.app_selection_service import AppSelectionService
 
-        # What is picked in Image Processing, for the console's `selection`.
-        self.app_selection_service = AppSelectionService()
+        # What is picked in Image Processing, for scripts and the AI.
+        self.app_selection_service = AppSelectionService(handoff_service=self.handoff_service)
 
         from backend.services.observatory.guiding_service import GuidingService
 
@@ -329,6 +347,13 @@ class Container:
         from backend.services.processing.job_history_service import JobHistoryService
 
         self.job_history_service = JobHistoryService(self.astrometrics)
+        from backend.services.infrastructure.library_call_service import LibraryCallService
+
+        self.library_call_service = LibraryCallService(
+            self.astrometrics,
+            self.wayfinder,
+            announce=self.astrometrics_service.broadcast_library_changed,
+        )
         self.quality_measurement_service = QualityMeasurementService(
             astrometrics=self.astrometrics,
             socket_manager=self.socket_manager,
@@ -413,9 +438,9 @@ class Container:
 
         self.system_status_service = SystemStatusService(astrometrics_service=self.astrometrics_service)
 
-        from backend.services.infrastructure.scripting_service import ScriptingService
+        from backend.services.infrastructure.documentation_service import DocumentationService
 
-        self.scripting_service = ScriptingService(self)
+        self.documentation_service = DocumentationService()
 
         # 7. Start Background Maintenance
         self.maintenance_service.system_status_service = self.system_status_service

@@ -1,7 +1,7 @@
 /**
  * @file useSelectionPublisher.ts
  * @description Tells the backend what is picked in Image Processing: the target, the file on screen and the
- * selected star. The Command Console, which may be in another window, reads it as its `selection` object.
+ * selected star. A script or the AI reads it with `AstrometricsApp.get_selection`.
  * The hook waits until the pick has stayed the same for a short time, and it sends nothing when the pick is
  * the same as the last one sent. Sending is a quiet background task: if it fails (for example, an older
  * backend that does not know the call), nothing is shown and nothing is retried.

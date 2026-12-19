@@ -1,6 +1,6 @@
 # Window and views
 
-The Astrometrics desktop app has one window with seven views. This manual describes the controls of each view, with names spelled as the app shows them. For a walkthrough, see the [stacking tutorial](../../tutorials/stacking_images.md). This page describes the layout of the window, the seven views, the title bar, the status header, the tray menu, the target list and the Add New Target, FITS Header and Ingest From Telescope dialogs.
+The Astrometrics desktop app has one window with six views. This manual describes the controls of each view, with names spelled as the app shows them. For a walkthrough, see the [stacking tutorial](../../tutorials/stacking_images.md). This page describes the layout of the window, the seven views, the title bar, the status header, the tray menu, the target list and the Add New Target, FITS Header and Ingest From Telescope dialogs.
 
 ## Layout
 
@@ -8,13 +8,12 @@ The window has an optional title bar at the top, the status header below it and 
 
 ## Views
 
-The app has seven views. The mode button in the status header switches between them.
+The app has six views. The mode button in the status header switches between them.
 
 | View | Function |
 | --- | --- |
 | [Image Viewer](image_viewer.md) | Shows the finished image of a target; edits its catalog ID and common name |
 | [Image Processing](image_processing.md) | Checks frames, stacks them and runs star analysis |
-| [Command Console](command_console.md) | Runs Python commands and scripts; shows the documentation |
 | [Astronomy Manager](astronomy_manager.md) | Shows the light curve and spectrum of each star |
 | [Planetarium](planetarium.md) | Shows the sky, finds objects and slews the telescope to them |
 | [Observatory Manager](observatory_manager.md) | Configures the mount, camera profiles, safety limits and calibration library; shows guiding |
@@ -43,7 +42,7 @@ The status header is visible in every view. It switches views and shows the moun
 
 ## Tray menu
 
-The Astrometrics icon in the system tray opens a menu with the mount status and four kinds of item: view names that switch the main window, Park, Open App and Quit. The menu lists six views, with the Observatory Manager as Observatory and the Observation Manager as Observation Mgr. The Command Console is not in the menu. Park sends the park command to the mount. When the command fails, an error message states that the mount must be parked by hand.
+The Astrometrics icon in the system tray opens a menu with the mount status and four kinds of item: view names that switch the main window, Park, Open App and Quit. The menu lists six views, with the Observatory Manager as Observatory and the Observation Manager as Observation Mgr. Park sends the park command to the mount. When the command fails, an error message states that the mount must be parked by hand.
 
 ## Target list
 
@@ -86,7 +85,7 @@ The Download Frames button and the Ingest frames button of the Calibration Libra
 ## Summary
 
 - The window has an optional title bar, the status header and the active view.
-- The mode button in the status header switches between the seven views.
+- The mode button in the status header switches between the six views.
 - The Image Viewer, Image Processing and Observatory Manager share one target list and one selected target.
 - Three dialogs add a target, show a FITS header and copy frames from the telescope.
 

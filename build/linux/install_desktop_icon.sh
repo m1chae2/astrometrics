@@ -124,7 +124,7 @@ Type=Application
 Name=Astrometrics
 GenericName=Astronomy Application
 Comment=Astrometrics Astronomy Image Viewer and Analyzer (Development Mode)
-Exec=${LAUNCHER_SCRIPT} %F
+Exec=${LAUNCHER_SCRIPT} %U
 Path=${ROOT_DIR}
 Icon=${ICON_SOURCE}
 Terminal=false
@@ -132,7 +132,7 @@ Categories=Science;Astronomy;
 Keywords=astronomy;astrophotography;fits;planetarium;telescope;spectroscopy;imaging;
 StartupWMClass=${APP_ID}
 StartupNotify=true
-MimeType=image/fits;application/fits;application/x-fits;
+MimeType=image/fits;application/fits;application/x-fits;x-scheme-handler/astrometrics;
 Actions=Planetarium;ImageProcessing;Observatory;LAN;Stop;Restart;
 
 [Desktop Action Planetarium]

@@ -21,6 +21,7 @@ from pathlib import Path
 
 from astrometricslib.drivers import library_folders
 from backend.public_interface import (
+    REAL_CACHE_HOME_VARIABLE,
     REAL_CONFIG_HOME_VARIABLE,
     REAL_CONFIG_PATH_VARIABLE,
     REAL_DATA_HOME_VARIABLE,
@@ -36,9 +37,9 @@ class RealFolders:
 
     Attributes
     ----------
-    config_home, data_home, state_home : `pathlib.Path`
-        The folders that hold ``astrometrics/`` for settings, for data and
-        for state (the run logs).
+    config_home, data_home, state_home, cache_home : `pathlib.Path`
+        The folders that hold ``astrometrics/`` for settings, for data, for
+        state (the run logs) and for the cache (window pictures).
     config_file : `pathlib.Path`
         The real settings file.
     library, frames, stacks, wayfinding : `pathlib.Path`
@@ -55,6 +56,7 @@ class RealFolders:
     stacks: Path
     wayfinding: Path
     state_home: Path
+    cache_home: Path
 
     @property
     def logs(self) -> Path:
@@ -122,6 +124,9 @@ def real_folders(environ: Mapping[str, str] | None = None) -> RealFolders:
         or environment.get("XDG_STATE_HOME")
         or home / ".local" / "state"
     )
+    cache_home = Path(
+        environment.get(REAL_CACHE_HOME_VARIABLE) or environment.get("XDG_CACHE_HOME") or home / ".cache"
+    )
     named_file = (
         environment.get(REAL_CONFIG_PATH_VARIABLE)
         or environment.get("ASTROMETRICS_CONFIG_PATH")
@@ -140,4 +145,5 @@ def real_folders(environ: Mapping[str, str] | None = None) -> RealFolders:
         named.stacks,
         named.wayfinding,
         state_home,
+        cache_home,
     )

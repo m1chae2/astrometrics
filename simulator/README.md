@@ -36,7 +36,7 @@ When the mount points at a target you have already imaged, the exposure driver c
 | `simulated_calibration.py` | Records a guider calibration and a focus model for the simulator. |
 | `replay_driver.py`, `night_replay.py` | Harness only: play back a past night. |
 | `observatory_guard.py`, `connection_guard.py`, `real_folders.py` | The guards: refuse settings that reach beyond this computer or name a real folder, and list connections that leave it. |
-| `source_choice.py`, `rpc_client.py`, `errors.py` | The saved source choice (from `backend.public_interface`), backend calls on 127.0.0.1, and the layer's two errors. |
+| `source_choice.py`, `errors.py` | The saved source choice (from `backend.public_interface`, which also gives `AstrometricsApp`, the client for backend calls on 127.0.0.1), and the layer's two errors. |
 | `standin_ssh.sh` | A stand-in `ssh` that runs commands in the world's home folder. |
 
 ## How to run it

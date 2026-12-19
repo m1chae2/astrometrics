@@ -185,7 +185,7 @@ def test_an_event_loop_handler_is_timed(timing_lines: list[dict]) -> None:
         await asyncio.sleep(0.01)
         return "ok"
 
-    answer = asyncio.run(rpc_timing.RpcTiming("ui:navigate", "event-loop").run_coroutine(handler()))
+    answer = asyncio.run(rpc_timing.RpcTiming("ui:show", "event-loop").run_coroutine(handler()))
 
     assert answer == "ok"
     assert timing_lines[0]["lane"] == "event-loop"

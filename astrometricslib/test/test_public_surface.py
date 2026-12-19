@@ -102,6 +102,7 @@ EXPECTED_MODULE_NAMES = {
         "ExternalServiceError",
         "HardwareError",
         "InvalidArgumentError",
+        "LibraryInUseError",
         "NotFoundError",
         "OfflineModeError",
         "PermissionDeniedError",

@@ -15,7 +15,6 @@ export interface DisplayDefinition {
 export const DISPLAY_DEFINITIONS: DisplayDefinition[] = [
   { mode: 'Image Viewer', flag: 'enable_image_viewer' },
   { mode: 'Image Processing', flag: 'enable_image_processing' },
-  { mode: 'Command Console', flag: 'enable_command_console' },
   { mode: 'Astronomy Manager', flag: 'enable_astronomy' },
   { mode: 'Planetarium', flag: 'enable_planetarium' },
   { mode: 'Observatory Manager', flag: 'enable_observatory' },

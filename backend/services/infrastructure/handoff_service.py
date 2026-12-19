@@ -3,14 +3,16 @@
 Tracks the active workspace state (mode, selected target, coordinates,
 mount state) and synchronizes state across desktop and mobile companion
 clients via the ``handoff:*`` RPC methods and real-time WebSocket events.
-It also lets an agent move the desktop app to another screen
-(``ui:navigate``), show a terminal variable (``ui:inspect_variable``), or
-save a picture of the app's main window for the user guides
-(``ui:capture_window``).
+It also lets a script or an agent move the desktop app to another screen
+and select a target or star there (``ui:show``), save a picture of the app's
+main window for the user guides (``ui:capture_window``), or save one anywhere
+(``ui:save_screenshot``).
 """
 
 import logging
+import os
 import re
+import shutil
 import struct
 import threading
 import time
@@ -25,6 +27,7 @@ from astrometricslib.exceptions import (
     InvalidArgumentError,
     NotFoundError,
 )
+from backend.public_interface import DISPLAYS, REAL_CACHE_HOME_VARIABLE
 from backend.services.infrastructure.socket_manager import SocketManager
 
 logger = logging.getLogger(__name__)
@@ -106,7 +109,9 @@ def _capture_folder(folder: str) -> Path:
     Returns
     -------
     path : `Path`
-        The folder, which exists.
+        The folder, which exists. For ``"scratch"`` it is the real cache
+        folder's ``astrometrics`` folder when a launcher names one (see
+        `REAL_CACHE_HOME_VARIABLE`), else the scratch folder.
 
     Raises
     ------
@@ -120,6 +125,14 @@ def _capture_folder(folder: str) -> Path:
             f"folder must be one of {sorted(CAPTURE_FOLDERS)}; got {folder!r}.", details={"folder": folder}
         )
     if folder == "scratch":
+        real_cache = os.environ.get(REAL_CACHE_HOME_VARIABLE)
+        if real_cache:
+            # A launcher moved the cache for its own world. The app window
+            # (Electron) keeps the user's own environment, so the picture goes
+            # to the real cache folder, which holds no library data.
+            path = Path(real_cache) / "astrometrics"
+            path.mkdir(parents=True, exist_ok=True)
+            return path
         return Path(scratch_directory())
     repository = Path(__file__).resolve().parents[3]
     path = repository / CAPTURE_FOLDERS[folder]
@@ -289,19 +302,39 @@ class HandoffService:
 
         return snapshot
 
-    def navigate(self, mode: str, target: str | None = None, fov_deg: float | None = None) -> None:
-        """Ask every open app window to switch to another screen.
+    def get_displays(self) -> list[str]:
+        """Give the names of the app's displays, in screen order.
+
+        Returns
+        -------
+        displays : `list` [`str`]
+            The names `show` accepts.
+        """
+        return list(DISPLAYS)
+
+    def show(
+        self,
+        view: str,
+        target: str | None = None,
+        star: str | None = None,
+        fov_deg: float | None = None,
+    ) -> None:
+        """Ask every open app window to open a screen and select on it.
 
         Parameters
         ----------
-        mode : `str`
-            The screen to show, such as ``"Planetarium"``.
+        view : `str`
+            The screen to show, one of `DISPLAYS`, such as ``"Planetarium"``.
         target : `str`, optional
             A target to select on that screen. The Image Viewer, Image
             Processing, the Astronomy Manager and the Planetarium select it;
             the Planetarium also centers its sky map on it. The Observatory
-            Manager, the Observation Manager and the Command Console have no
+            Manager and the Observation Manager have no
             target list and ignore it.
+        star : `str`, optional
+            The id of a star's record in the library. Image Processing shows
+            the star on a stack of its target (give `target` too); the
+            Astronomy Manager opens the star. Other screens ignore it.
         fov_deg : `float`, optional
             For the Planetarium with a target: how wide the sky map shows,
             in degrees. Left out, the map keeps its zoom.
@@ -309,9 +342,16 @@ class HandoffService:
         Raises
         ------
         InvalidArgumentError
-            When ``fov_deg`` is not a number above 0 and at most 180.
+            When `view` is not one of `DISPLAYS`, or ``fov_deg`` is not a
+            number above 0 and at most 180.
         """
-        payload: dict[str, Any] = {"mode": mode, "target": target}
+        if view not in DISPLAYS:
+            raise InvalidArgumentError(
+                f"view must be one of {list(DISPLAYS)}; got {view!r}.", details={"view": view}
+            )
+        payload: dict[str, Any] = {"mode": view, "target": target}
+        if star is not None:
+            payload["star"] = star
         if fov_deg is not None:
             if isinstance(fov_deg, bool) or not isinstance(fov_deg, int | float) or not 0 < fov_deg <= 180:
                 raise InvalidArgumentError(
@@ -320,17 +360,6 @@ class HandoffService:
             payload["fov_deg"] = float(fov_deg)
         if self._socket_manager:
             self._socket_manager.broadcast_ui_event_sync("navigate-mode", payload)
-
-    def inspect_variable(self, variable_name: str) -> None:
-        """Ask every open app window to show a terminal variable.
-
-        Parameters
-        ----------
-        variable_name : `str`
-            The name of a variable in the terminal's workspace.
-        """
-        if self._socket_manager:
-            self._socket_manager.broadcast_ui_event_sync("inspect-variable", {"variable_name": variable_name})
 
     def capture_window(
         self, name: str, folder: str = "docs", timeout_seconds: float = CAPTURE_TIMEOUT_SECONDS
@@ -393,6 +422,49 @@ class HandoffService:
             "this feature was added.",
             details={"path": str(path)},
         )
+
+    def save_screenshot(self, path: str | None = None) -> dict[str, Any]:
+        """Save a picture of the desktop app's main window.
+
+        The picture is taken through `capture_window` into the backend's
+        scratch folder, the one place besides the user guides' folder that
+        the desktop app allows. If `path` is given, the backend then copies
+        the file there.
+
+        Parameters
+        ----------
+        path : `str`, optional
+            Where to keep the picture: a file name ending in ``.png``. Its
+            folder is made if needed. If `None` (default), the picture stays
+            in the scratch folder under a name made from the time.
+
+        Returns
+        -------
+        result : `dict`
+            ``path`` of the saved file, and its ``width`` and ``height`` in
+            pixels.
+
+        Raises
+        ------
+        InvalidArgumentError
+            If `path` does not end in ``.png``.
+
+        Notes
+        -----
+        `capture_window` raises `ConfigurationError` if no app is connected
+        and `ExternalServiceError` if no app saved the picture in time.
+        """
+        destination = None
+        if path is not None:
+            destination = Path(path).expanduser()
+            if destination.suffix.lower() != ".png":
+                raise InvalidArgumentError("path must end in .png.", details={"path": str(path)})
+        result = self.capture_window(f"screenshot-{datetime.now():%Y%m%d-%H%M%S-%f}", folder="scratch")
+        if destination is not None:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(result["path"], destination)
+            result["path"] = str(destination)
+        return result
 
     def beam_to_device(
         self,

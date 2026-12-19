@@ -31,7 +31,7 @@ from astrometricslib.foundation.errors import (
 )
 from astrometricslib.foundation.offline import OfflineModeError
 from astrometricslib.foundation.storage.mount import StorageNotMountedError
-from astrometricslib.foundation.storage.process_locks import DeviceInUseError
+from astrometricslib.foundation.storage.process_locks import DeviceInUseError, LibraryInUseError
 from astrometricslib.utilities.exceptions import PlateSolveFailedError
 
 __all__ = [
@@ -44,6 +44,7 @@ __all__ = [
     "ExternalServiceError",
     "HardwareError",
     "InvalidArgumentError",
+    "LibraryInUseError",
     "NotFoundError",
     "OfflineModeError",
     "ParameterUnavailableError",

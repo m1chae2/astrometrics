@@ -1,7 +1,7 @@
 /**
  * @file test_selectionPublish.test.tsx
  * @description Checks that Image Processing tells the backend what is picked (target, file, star) for the
- * Command Console's `selection` object, and that it shows a file the console asks for.
+ * scripts and the AI (`AstrometricsApp.get_selection`).
  */
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -116,7 +116,7 @@ function renderDisplay() {
     );
 }
 
-describe('Image Processing selection for the Command Console', () => {
+describe('Image Processing selection for scripts and the AI', () => {
     beforeEach(() => {
         callBackendMock.mockReset();
         navigateMock.mockClear();
@@ -158,14 +158,5 @@ describe('Image Processing selection for the Command Console', () => {
         ));
         // The default stack is never sent in between, because the pick rests on the restored file.
         expect(sentSelections()).not.toContainEqual(expect.objectContaining({ path: '/stack/M81.fits' }));
-    });
-
-    it('shows the file the Command Console asks for with show(target=..., path=...)', async () => {
-        postHandoff('Image Processing', 'targetSelected', { targetId: 'M 81', filePath: '/raw/a.fits' });
-        renderDisplay();
-        await waitFor(() => expect(screen.getByTestId('selected').textContent).toBe('/raw/a.fits'));
-        // It stays on that file: the default stack does not replace it.
-        await new Promise((resolve) => setTimeout(resolve, 50));
-        expect(screen.getByTestId('selected').textContent).toBe('/raw/a.fits');
     });
 });

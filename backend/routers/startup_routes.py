@@ -82,7 +82,6 @@ async def pairing_info(request: Request) -> dict[str, Any]:
         "endpoints": {
             "rpc": f"http://{host}:{port}/api/rpc",
             "ws_events": f"ws://{host}:{port}/ws/events?token={session_auth.SESSION_TOKEN}",
-            "ws_terminal": f"ws://{host}:{port}/ws/terminal?token={session_auth.SESSION_TOKEN}",
         },
     }
 

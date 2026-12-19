@@ -40,7 +40,6 @@ INCIDENTAL_TESTS = [
     "astrometricslib/foundation/test/test_errors.py",
     "mcp_servers/inventory/test/test_tool_inventory.py",
     "astrometricslib/scripts/test/test_run_all_target_processing_cameras.py",
-    "backend/tests/test_agent_code_policy.py",
     "astrometricslib/pipelines/photometry/test/test_session_without_comparison_stars.py",
 ]
 """Tests that only use a scratch folder, `multiprocessing`, `as_posix`,

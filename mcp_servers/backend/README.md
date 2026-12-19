@@ -9,10 +9,11 @@ Every tool calls the running backend through its `/api/rpc` route, the same rout
 - `__main__.py` — starts the server. Run it with `python -m mcp_servers.backend`. It builds the registry, applies the profile and calls the shared loop in `mcp_servers/common/server.py`.
 - `definition.py` — the tools. `build_registry()` puts them in the shared `ToolRegistry` with a recovery hint for failed calls (`suggest_remediation`). `execute_rpc` sends one JSON-RPC request (a remote procedure call: a method name and its parameters as JSON) and raises the backend's error again as the same error category. `NotificationResource` offers the unread job notifications as the `astrometrics://notifications` resource; it reads them with the `system:notifications` RPC method.
 - `app_jobs.py` — the tools that start a job in the app. Each calls the RPC method of the app's own button, named in `mcp_servers/common/app_job_tools.py`, so the job is the same job a click starts. See "Tools that start a job in the app" below.
-- `mcp_http.py` — the HTTP helpers: the backend's address and the HTTP methods the tools may use (`GET` and `POST`).
+- `live_status.py` — the six tools that read live device state (`observatory_*_get_status` for the mount, imaging, guiding, safety and equipment, and `review_nights_get_live_status`). Each runs the `Wayfinder` method of that name in the backend through the `library:call` RPC method, because only the backend owns the hardware. The names are in `LIVE_STATUS_TOOLS` (`mcp_servers/common/app_job_tools.py`), which makes `wayfinding_core` leave them out.
+- `mcp_http.py` — `post_to_backend`: sends a POST to the backend through `backend.app_client` (the address comes from `ASTROMETRICS_API_BASE`) and turns a failure into `ExternalServiceError`.
 - `tool_manifest.json` — the reviewed list of this server's tools, with a class and a disposition for each. The server offers only the tools this file allows. Do not edit it by hand: `python -m mcp_servers.inventory --write-runtime-manifests` writes it.
 
-The server imports two functions from the backend and nothing else: `destructive_rpc_reason`, which refuses RPC methods that delete data, and `check_agent_code`, which refuses Python code that deletes files or data. An import-linter contract in `pyproject.toml` checks this.
+The server imports the app client (`AstrometricsApp`, from `backend.public_interface`) and two guard functions and nothing else: `destructive_rpc_reason`, which refuses RPC methods that delete data, and `check_agent_code`, which refuses Python code that deletes files or data. An import-linter contract in `pyproject.toml` checks this.
 
 ## Which tools the server offers
 
@@ -21,25 +22,20 @@ When the server starts, it removes every tool that the manifest does not allow f
 The profile offers these backend tools:
 
 - `app_status` reports health, connections, system resources, which offline catalogs are installed (`catalogs`, with a hint to run the setup script when one is missing), the telescope, guiding, INDI devices and properties, and running jobs. The running jobs come from the `jobs:query` RPC method (`active_only`), and a job whose process most likely died is marked `looks_stale`. A section that fails holds an error record, and the other sections still answer.
-- `app_controls` switches the view, or saves a picture of the main window (`capture`). The `folder` input picks `docs` (the user guides' picture folder in the repository, the default) or `scratch` (the app's scratch folder outside the repository, for pictures that check an agent's work).
+- `app_controls` switches the view (the `ui:show` RPC method, the one `AstrometricsApp.show` uses), or saves a picture of the main window (`capture`). The `folder` input picks `docs` (the user guides' picture folder in the repository, the default) or `scratch` (the app's scratch folder outside the repository, for pictures that check an agent's work).
 - `docs_get` reads a documentation topic.
-- `terminal_add_script` lets an AI add a new Python script to the Command Console's My scripts list.
-- `terminal_get_recent_runs(limit=1, include_plots=True)` lets an AI read the results of scripts the person ran in the Command Console.
+- `terminal_add_script` lets an AI write a new Python script into the repository's `scripts` folder, for the person to open in VS Code.
 
 The profile also offers the five tools that start a job in the app (see the next section).
 
-`terminal_add_script` only adds a script: the AI cannot run it. The person opens the script in Command Console > Scripts > My scripts, reads it, and presses Run. The tool:
+`terminal_add_script` only writes a file: the AI cannot run it. The person opens the script in VS Code, reads it, and runs its cells. The tool:
 
 - takes a plain file name that ends in `.py` (letters, digits, `_` and `-`, no folders), the script text and an optional description;
-- refuses a name that is already in the list, and says which file it is, so it never replaces a script;
+- never replaces a file: when the name is taken (the check ignores case) it adds a number (`plot_2.py`) and returns the path it used;
 - puts a comment block at the top that says an AI client added the script, the date, and the description;
-- saves into the same folder as the console's My scripts list (the `scripts` folder at the repository root), through the `terminal:list_scripts` and `terminal:save_script` RPC methods and calls no method that runs code.
+- writes the file in the `scripts` folder at the repository root, creating the folder when it is missing (the folder is git-ignored), and calls no backend method.
 
-Its description tells the AI how to write the script: public `astrometrics` and `wayfinder` calls only, the analysis in a function with explicit inputs, and the console helpers (`selection`, `show`, `doc`) and printing only in a few driver lines that call it, so a useful function can move into the library ([Contributing](../../CONTRIBUTING.md#moving-a-console-function-into-the-library)).
-
-The Command Console reads its script list when it opens. Saving a script also sends the `scripts:changed` event, so an open console reloads its My scripts list at once. Its class is `author`, which the profile offers.
-
-`terminal_get_recent_runs` is read-only (class `observe`). It calls the `terminal:get_recent_runs` RPC method and returns the newest runs first, from 1 to 20 (default 1). Each run has its time, label, source, code, status, printed text (`stdout`), error text (`stderr`) and figure file paths. The backend keeps no workspace variables. With `include_plots`, each figure also comes back as a real MCP image (PNG), after the text, in run order. A figure wider than 1200 pixels is shrunk. The tool reads only `.png` files inside the app's scratch folder. A figure file that is gone or outside that folder is listed under `plot_images.problems` instead of as an image.
+Its description tells the AI how to write the script: the imports and `# %%` cells, public `astrometrics` and `wayfinder` calls only, the analysis in a function with explicit inputs, and the app client (`app`) and printing only in a few driver lines that call it, so a useful function can move into the library ([Contributing](../../CONTRIBUTING.md#moving-a-script-function-into-the-library)).
 
 ## Tools that start a job in the app
 
@@ -49,6 +45,6 @@ A started job's reply has a `follow` sentence that says how to follow it with `j
 
 ## What it does not offer
 
-It does not offer `electron_run_python` (which runs AI-written Python) or `backend_call_rpc` (which reaches every backend method). The rules live in `mcp_servers/common/profile.py`. `test/test_profile.py` fails if a tool has no manifest entry.
+It does not offer `backend_call_rpc` (which reaches every backend method), and it offers no tool that runs code. The rules live in `mcp_servers/common/profile.py`. `test/test_profile.py` fails if a tool has no manifest entry.
 
 For exact behavior, read the code.

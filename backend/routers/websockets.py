@@ -1,10 +1,10 @@
-"""Purpose: The event, terminal and app-request WebSockets.
+"""Purpose: The event and app-request WebSockets.
 
 Description: ``/ws/events`` streams live events and telemetry to every app
-window. ``/ws/terminal`` runs the plain Python terminal. ``/ws/rpc`` carries
-app requests (see `backend.routers.rpc_socket`). All check the
-caller's origin and session token first (`authorize_websocket`), because
-browsers do not apply CORS to a WebSocket handshake.
+window. ``/ws/rpc`` carries app requests (see `backend.routers.rpc_socket`).
+All check the caller's origin and session token first
+(`authorize_websocket`), because browsers do not apply CORS to a WebSocket
+handshake.
 """
 
 import asyncio
@@ -50,35 +50,6 @@ async def authorize_websocket(websocket: WebSocket) -> bool:
         await websocket.close(code=4401)
         return False
     return True
-
-
-@router.websocket("/ws/terminal")
-async def terminal_websocket(websocket: WebSocket) -> None:
-    """Serve the plain Python terminal over a WebSocket.
-
-    Every text message received is run as Python code by
-    `container.scripting_service`, and any output is sent back.
-
-    Parameters
-    ----------
-    websocket : `~fastapi.WebSocket`
-        The client connection.
-    """
-    if not await authorize_websocket(websocket):
-        return
-
-    await websocket.accept()
-    await websocket.send_text("Connected to Astrometrics Terminal")
-    await websocket.send_text("Type 'list_commands()' to see available objects.\n")
-
-    try:
-        while True:
-            data = await websocket.receive_text()
-            output = container.scripting_service.execute(data)
-            if output:
-                await websocket.send_text(output)
-    except WebSocketDisconnect:
-        logger.info("Terminal disconnected")
 
 
 @router.websocket("/ws/events")

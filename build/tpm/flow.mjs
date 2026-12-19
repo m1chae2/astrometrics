@@ -10,8 +10,8 @@
  * JavaScript heap after each lap, and every RPC call the page makes. It also records every console error, failed
  * request and in-app toast (see `error_watch.mjs`), which `compile_tpm.py` turns into the error TPMs.
  *
- * The displays and the actions on each come from `tpm_catalog.json`. Observation Manager and Command Console
- * are prototype displays, so the catalog excludes them and the flow leaves them out. On each display the flow picks a seeded target that is not the
+ * The displays and the actions on each come from `tpm_catalog.json`. The Observation Manager
+ * is a prototype display, so the catalog excludes it and the flow leaves it out. On each display the flow picks a seeded target that is not the
  * selected one (the selection is shared between displays), so every click makes
  * the display load something new.
  *

@@ -7,7 +7,7 @@ A single frame of a faint object is noisy and carries camera flaws. Stacking com
 :::{admonition} In Python
 :class: python-call
 
-- `Astrometrics()` opens the library.
+- `Astrometrics()` opens the library. While the app is open, run changes through `app.astrometrics` instead ([Working with the running app](../api/using_the_libraries.md#working-with-the-running-app)).
 - {py:meth}`astrometrics.targets.get("M 13") <astrometricslib.TargetCatalog.get>` reads a target.
 - {py:meth}`astrometrics.processing.stacking.run(target) <astrometricslib.StackingPipeline.run>` runs every step below. A page of frames from {py:meth}`astrometrics.targets.frames.query <astrometricslib.TargetFrames.query>`, given as `frames=`, limits the stack to those frames.
 :::

@@ -13,7 +13,7 @@ as ``observatory_mount_park``. ``planning`` holds four objects and
 
 from pathlib import Path
 
-from mcp_servers.common.app_job_tools import APP_JOB_TOOLS
+from mcp_servers.common.app_job_tools import APP_JOB_TOOLS, LIVE_STATUS_TOOLS
 from mcp_servers.common.reflection import ClientLimits, register_reflected_tools
 from mcp_servers.common.tool_registry import ToolRegistry
 from wayfindinglib import Wayfinder
@@ -64,10 +64,17 @@ def build_registry() -> ToolRegistry:
     -------
     registry : `ToolRegistry`
         All tools, before a profile removes any. Path arguments are checked
-        against the library folders. The tools in `APP_JOB_TOOLS` are left
-        out: the astrometrics-backend server serves them, so the app runs
-        their work as its own job.
+        against the library folders. The tools in `APP_JOB_TOOLS` and
+        `LIVE_STATUS_TOOLS` are left out: the astrometrics-backend server
+        serves them, so the app runs their work as its own job and the
+        backend, the only owner of the hardware, reads the live state.
     """
     registry = ToolRegistry(sandbox_paths=True)
-    register_reflected_tools(registry, Wayfinder(), BRANCH_PREFIXES, skip=APP_JOB_TOOLS, limits=CLIENT_LIMITS)
+    register_reflected_tools(
+        registry,
+        Wayfinder(),
+        BRANCH_PREFIXES,
+        skip=[*APP_JOB_TOOLS, *LIVE_STATUS_TOOLS],
+        limits=CLIENT_LIMITS,
+    )
     return registry

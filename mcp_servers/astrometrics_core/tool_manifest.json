@@ -189,7 +189,7 @@
       "category": "image-processing",
       "disposition": "drop",
       "interim_block": "",
-      "note": "A Command Console building block: clips numbers the caller already has. Of no use to an AI client."
+      "note": "A building block for scripts: clips numbers the caller already has. Of no use to an AI client."
     },
     "quality_blocks_measure_profile": {
       "tool_class": "compute",
@@ -203,7 +203,7 @@
       "category": "image-processing",
       "disposition": "drop",
       "interim_block": "",
-      "note": "A Command Console building block: a spread of numbers the caller already has. Of no use to an AI client."
+      "note": "A building block for scripts: a spread of numbers the caller already has. Of no use to an AI client."
     },
     "quality_blocks_measure_sky": {
       "tool_class": "compute",

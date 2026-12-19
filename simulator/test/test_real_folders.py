@@ -58,6 +58,15 @@ def test_real_logs_folder_follows_the_real_state_variable(tmp_path: Path) -> Non
     assert folders.logs == tmp_path / "real_state" / "astrometrics" / "logs"
 
 
+def test_real_cache_folder_follows_the_real_cache_variable(tmp_path: Path) -> None:
+    """The real cache folder follows the real cache variable, not XDG."""
+    folders = real_folders({
+        real_folders_module.REAL_CACHE_HOME_VARIABLE: str(tmp_path / "real_cache"),
+        "XDG_CACHE_HOME": str(tmp_path / "world_cache"),
+    })
+    assert folders.cache_home == tmp_path / "real_cache"
+
+
 def test_the_folders_follow_the_apps_own_path_rules(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A relative setting resolves as `AppConfiguration` resolves it."""
     from astrometricslib.foundation.config import AppConfiguration, _TomlSectionedConfig

@@ -199,24 +199,3 @@ class SystemHealth(BaseModel):
 
     resources: dict[str, Any] = Field(default_factory=dict, alias="resources")
     indi: IndiStatus = Field(default_factory=IndiStatus, alias="indi")
-
-
-class IntrospectionMethod(BaseModel):
-    """Metadata for a callable method exposed to scripting."""
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    name: str = Field(..., alias="name")
-    doc: str = Field(default="", alias="doc")
-    args: list[str] = Field(default_factory=list, alias="args")
-
-
-class IntrospectionEndpoint(BaseModel):
-    """Expose a service class and its methods for RPC discovery."""
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    name: str = Field(..., alias="name")
-    type: str = Field(..., alias="type")
-    doc: str = Field(default="", alias="doc")
-    methods: list[IntrospectionMethod] = Field(default_factory=list, alias="methods")

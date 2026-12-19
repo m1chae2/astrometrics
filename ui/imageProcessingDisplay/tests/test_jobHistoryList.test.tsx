@@ -47,11 +47,11 @@ describe('JobHistoryList', () => {
         expect(rows[0].textContent).toContain('running');
     });
 
-    /** The delete button is gone and the Console button stays. */
-    it('has no delete button but keeps Console', () => {
+    /** A job row has no buttons: no delete, and no link to a console. */
+    it('has no delete button', () => {
         render(<JobHistoryList targetId="M 31" now={NOW} jobs={[job('a', '2026-11-05T20:00:00')] as never} />);
         expect(screen.queryByTitle('Dismiss Job')).toBeNull();
-        expect(screen.getByRole('button', { name: 'Console' })).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Console' })).toBeNull();
     });
 
     /** Clicking a row selects it. */

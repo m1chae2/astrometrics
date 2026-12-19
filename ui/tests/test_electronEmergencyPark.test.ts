@@ -4,8 +4,9 @@
  * reports every kind of failure instead of ignoring it.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { emergencyPark } from '../../electron/emergency_park.js';
+import { setSessionToken } from '../../electron/backend_client.js';
 
 /** Builds a fake fetch that answers with the given HTTP status and JSON body. */
 function fakeFetch(status: number, body: unknown) {
@@ -18,6 +19,9 @@ function fakeFetch(status: number, body: unknown) {
 }
 
 describe('emergencyPark', () => {
+  // The backend manager gives the token at start-up, so the park command needs no extra request.
+  beforeEach(() => setSessionToken('test-token'));
+
   /** The request goes to the RPC endpoint with the park method. */
   it('posts telescope:park to /api/rpc', async () => {
     const fetchImpl = fakeFetch(200, { jsonrpc: '2.0', id: 'emergency-park', result: true });

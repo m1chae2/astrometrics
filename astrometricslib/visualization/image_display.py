@@ -17,7 +17,7 @@ saved next to a stack:
 This module finds the marks (`collect_overlay_marks`) and draws them on the
 figure (`draw_image_figure`). The axes count pixels from 1, as FITS and DS9
 do. The figure is made with `matplotlib.pyplot`, so a Jupyter notebook shows
-it in the page and the app's Command Console opens it in a figure window.
+it in the page and a VS Code script shows it in the Interactive Window.
 Nothing is saved.
 """
 

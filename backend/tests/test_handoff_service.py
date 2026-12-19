@@ -384,6 +384,23 @@ def test_capture_window_docs_folder_is_the_guides_assets() -> None:
     assert folder.is_dir()
 
 
+def test_capture_window_scratch_folder_follows_the_real_cache_variable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Scratch follows the real cache home when one is named."""
+    from astrometricslib.drivers import scratch_directory
+    from backend.public_interface import REAL_CACHE_HOME_VARIABLE
+    from backend.services.infrastructure.handoff_service import _capture_folder
+
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "world_cache"))
+    monkeypatch.setenv(REAL_CACHE_HOME_VARIABLE, str(tmp_path / "real_cache"))
+    assert _capture_folder("scratch") == tmp_path / "real_cache" / "astrometrics"
+    assert (tmp_path / "real_cache" / "astrometrics").is_dir()
+
+    monkeypatch.delenv(REAL_CACHE_HOME_VARIABLE)
+    assert _capture_folder("scratch") == Path(scratch_directory())
+
+
 def test_show_sends_the_target_star_and_field_of_view() -> None:
     """`show` sends the target, star and optional zoom to the windows."""
     mock_socket_mgr = MagicMock()

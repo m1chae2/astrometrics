@@ -10,6 +10,7 @@ main window for the user guides (``ui:capture_window``), or save one anywhere
 """
 
 import logging
+import os
 import re
 import shutil
 import struct
@@ -26,7 +27,7 @@ from astrometricslib.exceptions import (
     InvalidArgumentError,
     NotFoundError,
 )
-from backend.public_interface import DISPLAYS
+from backend.public_interface import DISPLAYS, REAL_CACHE_HOME_VARIABLE
 from backend.services.infrastructure.socket_manager import SocketManager
 
 logger = logging.getLogger(__name__)
@@ -108,7 +109,9 @@ def _capture_folder(folder: str) -> Path:
     Returns
     -------
     path : `Path`
-        The folder, which exists.
+        The folder, which exists. For ``"scratch"`` it is the real cache
+        folder's ``astrometrics`` folder when a launcher names one (see
+        `REAL_CACHE_HOME_VARIABLE`), else the scratch folder.
 
     Raises
     ------
@@ -122,6 +125,14 @@ def _capture_folder(folder: str) -> Path:
             f"folder must be one of {sorted(CAPTURE_FOLDERS)}; got {folder!r}.", details={"folder": folder}
         )
     if folder == "scratch":
+        real_cache = os.environ.get(REAL_CACHE_HOME_VARIABLE)
+        if real_cache:
+            # A launcher moved the cache for its own world. The app window
+            # (Electron) keeps the user's own environment, so the picture goes
+            # to the real cache folder, which holds no library data.
+            path = Path(real_cache) / "astrometrics"
+            path.mkdir(parents=True, exist_ok=True)
+            return path
         return Path(scratch_directory())
     repository = Path(__file__).resolve().parents[3]
     path = repository / CAPTURE_FOLDERS[folder]

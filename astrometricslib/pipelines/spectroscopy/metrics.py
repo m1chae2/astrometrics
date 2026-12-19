@@ -1485,7 +1485,8 @@ _SPECTRUM_ROWS: tuple[_SpectrumRow, ...] = (
         "How closely the best reference spectrum fits, in relative RMS.",
         "RMS of the difference between the spectrum and the best reference. The limit is the "
         "spectrum's own: `POOR_FIT_FACTOR` times the expected RMS (its noise and `FIT_RMS_FLOOR` added in "
-        "quadrature); above it the spectrum has no good match.",
+        "quadrature); above it the spectrum has no good match. A spectrum with no flux errors has no limit "
+        "and no check outcome.",
         _PROCESSING_CHECK,
     ),
     (

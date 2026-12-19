@@ -32,6 +32,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement 
     PLACEMENT_MINIMUM_SIGNAL_TO_NOISE,
     PLACEMENT_MINIMUM_TRAIL_SIGNAL_TO_NOISE,
     DispersionGeometry,
+    _drop_seeds_on_streaks,
     build_zero_order_placements,
     estimate_trail_signal_to_noise,
     find_zero_order_seeds,
@@ -469,6 +470,47 @@ def test_an_unnamed_dot_on_a_trail_is_dropped_but_a_named_one_is_kept() -> None:
     companion = SpectralPlacement(star_id="HD 99", x=300.0, y=201.0, position_source="seed", flux=1.0e5)
     kept = place_zero_orders(image, configuration, [*seeds, companion])
     assert [star.star_id for star in kept] == ["Star_1", "HD 99"]
+
+
+def test_an_unnamed_dot_on_a_bright_stars_negative_order_is_dropped_but_a_named_one_is_kept() -> None:
+    """Verify the mirror-streak rule 900 px before a bright star."""
+    geometry = SimpleNamespace(
+        dispersion_vector=np.array([1.0, 0.0]),
+        zero_order_offset_px=335.0,
+        expected_length_px=630.0,
+        extraction_radius=20.0,
+    )
+    bright = SpectralPlacement(star_id="HD 1", x=2000.0, y=500.0, position_source="seed", flux=1.0e6)
+    blob = SpectralPlacement(star_id="Star_1", x=1100.0, y=501.0, position_source="seed", flux=1.0e3)
+    named = SpectralPlacement(star_id="HD 2", x=1100.0, y=501.0, position_source="seed", flux=1.0e3)
+    off_line = SpectralPlacement(star_id="Star_2", x=1100.0, y=600.0, position_source="seed", flux=1.0e3)
+
+    kept = _drop_seeds_on_streaks([bright, blob, off_line], geometry)  # type: ignore[arg-type]
+    assert [star.star_id for star in kept] == ["HD 1", "Star_2"]
+    kept = _drop_seeds_on_streaks([bright, named], geometry)  # type: ignore[arg-type]
+    assert [star.star_id for star in kept] == ["HD 1", "HD 2"]
+
+
+def test_the_mirror_test_is_skipped_before_seeds_are_matched_to_the_catalog() -> None:
+    """Verify an unmatched seed on a mirror streak survives the seed search.
+
+    At that stage a real catalog star on a mirror still looks unnamed, so
+    only `place_zero_orders` (after matching) may drop it. A seed on the
+    forward streak is still dropped.
+    """
+    geometry = SimpleNamespace(
+        dispersion_vector=np.array([1.0, 0.0]),
+        zero_order_offset_px=335.0,
+        expected_length_px=630.0,
+        extraction_radius=20.0,
+    )
+    bright = SpectralPlacement(star_id="HD 1", x=2000.0, y=500.0, position_source="seed", flux=1.0e6)
+    on_mirror = SpectralPlacement(star_id="Star_1", x=1100.0, y=501.0, position_source="seed", flux=1.0e3)
+    on_streak = SpectralPlacement(star_id="Star_2", x=2500.0, y=501.0, position_source="seed", flux=1.0e3)
+
+    kept = _drop_seeds_on_streaks([bright, on_mirror, on_streak], geometry, drop_on_mirror=False)  # type: ignore[arg-type]
+
+    assert [star.star_id for star in kept] == ["HD 1", "Star_1"]
 
 
 def test_the_dispersion_geometry_reads_the_configuration() -> None:

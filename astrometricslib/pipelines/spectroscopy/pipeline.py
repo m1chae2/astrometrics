@@ -6,6 +6,7 @@ of stars, and returns the final, cleaned-up color data (spectra) for each star.
 
 import contextlib
 import logging
+import math
 import os
 import pickle  # ruff: ignore[suspicious-pickle-import] -- the pool's scratch files are written by this run
 import tempfile
@@ -50,6 +51,7 @@ from astrometricslib.models.stellar_spectrum import (
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
     EvidenceStatus,
+    HardcodedKind,
     ParameterRole,
     ParameterSource,
     RunBasis,
@@ -186,6 +188,7 @@ from astrometricslib.pipelines.spectroscopy.processing.line_signal_to_noise impo
 )
 from astrometricslib.pipelines.spectroscopy.processing.ripple_significance import DetectionLimits
 from astrometricslib.pipelines.spectroscopy.processing.second_order_risk import (
+    NEGATIVE_ORDER_FRACTION_OF_FIRST_ORDER,
     SECOND_ORDER_MAXIMUM_PLAUSIBLE_FRACTION,
     SECOND_ORDER_RISKY_SHARE_OF_BRIGHTNESS,
     compute_second_order_blue_to_red_ratio,
@@ -481,6 +484,57 @@ EXTRACTION_RADIUS_MINIMUM_PX = TunedParameter(
 )
 
 
+# Star positions are good to about 0.1 px, so a separation that falls short of
+# a whole box width by that much must not shrink the radius by a step.
+# Albireo B sits 8.97 to 9.07 px across the trail from Albireo A, depending
+# on a 0.014 degree change of the angle, and its radius flipped between 4
+# and 3. Design estimate, set on 2026-12-18.
+EXTRACTION_RADIUS_SEPARATION_TOLERANCE_PX = TunedParameter(
+    name="spectroscopy.extraction_radius_separation_tolerance_px",
+    default=0.1,
+    unit="px",
+    description=(
+        "How far a neighbour's separation may fall short of a whole box width "
+        "before the extraction radius is shrunk a step."
+    ),
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+    register_entry="SPE-D67",
+    status=EvidenceStatus.DESIGN_ESTIMATE,
+)
+
+
+def nearest_zero_order_separation_px(
+    star_pos: tuple[float, float],
+    star_identity: int,
+    placed_positions: list[tuple[int, tuple[float, float]]],
+) -> float | None:
+    """Measure the plain distance to the nearest other star's zero order.
+
+    Parameters
+    ----------
+    star_pos : `tuple` [`float`, `float`]
+        The star's zero order, `(x, y)`, in pixels.
+    star_identity : `int`
+        The star's own identity (``id(star)``), to skip it.
+    placed_positions : `list` [`tuple` [`int`, `tuple` [`float`, `float`]]]
+        Every placed star, as its identity and zero-order position.
+
+    Returns
+    -------
+    separation_px : `float` or `None`
+        The smallest straight-line distance in pixels, or `None` when there
+        is no other placed star.
+    """
+    distances = [
+        math.hypot(position[0] - star_pos[0], position[1] - star_pos[1])
+        for identity, position in placed_positions
+        if identity != star_identity
+    ]
+    return min(distances) if distances else None
+
+
 def _capped_extraction_radius_px(
     star_pos: tuple[float, float],
     neighbor_positions: list[tuple[float, float]],
@@ -518,7 +572,7 @@ def _capped_extraction_radius_px(
         `default_radius_px`, or less when a neighbour's trail is closer
         than the full box width, never below `EXTRACTION_RADIUS_MINIMUM_PX`.
         A box `2 * radius + 1` wide just fits when `2 * radius + 1` is at
-        most the separation.
+        most the separation plus `EXTRACTION_RADIUS_SEPARATION_TOLERANCE_PX`.
     """
     along = np.asarray(dispersion_vector, dtype=float)
     across = np.array([-along[1], along[0]])
@@ -530,7 +584,8 @@ def _capped_extraction_radius_px(
         nearest_separation = min(nearest_separation, abs(float(offset @ across)))
     if not np.isfinite(nearest_separation):
         return default_radius_px
-    fitting_radius = int(np.floor((nearest_separation - 1.0) / 2.0))
+    tolerance_px = resolve(EXTRACTION_RADIUS_SEPARATION_TOLERANCE_PX).value
+    fitting_radius = int(np.floor((nearest_separation - 1.0) / 2.0 + tolerance_px))
     return max(resolve(EXTRACTION_RADIUS_MINIMUM_PX).value, min(default_radius_px, fitting_radius))
 
 
@@ -837,6 +892,68 @@ def _neighbor_second_order_window(
     }
 
 
+def _neighbor_negative_order_window(
+    along_trail: float,
+    flux_ratio: float | None,
+    offset_px: float,
+    length_px: float,
+    instrument: Any,
+) -> dict[str, Any] | None:
+    """Find where a bright neighbour's negative first order lands in this box.
+
+    A bright star has a weak negative first order on the other side of its
+    zero order, a mirror of its spectrum. It runs from `offset_px` to
+    `offset_px + length_px` before the neighbour. A star about twice that
+    distance behind the neighbour (Deneb's field star Gaia DR3
+    2070473028956855040 sits 894 px behind Deneb, which is 153 times
+    brighter) has that light inside its own box.
+
+    Parameters
+    ----------
+    along_trail : `float`
+        How far the neighbour's zero order is from this star's, along the
+        dispersion direction, in pixels. Positive means ahead of this star,
+        the side the negative order reaches back from.
+    flux_ratio : `float` or `None`
+        The neighbour's brightness over this star's. `None` when either is
+        unknown; nothing is flagged then, since the share cannot be judged.
+    offset_px : `float`
+        How far a trail starts from its star's zero order.
+    length_px : `float`
+        How long this star's trail runs.
+    instrument : `SpectroscopyInstrument`
+        Used to turn a pixel offset into a wavelength.
+
+    Returns
+    -------
+    window : `dict` or `None`
+        The part of this star's box the negative order reaches, with the keys
+        of `find_neighbor_contamination_windows`, or `None` when it does not
+        reach the box or the neighbour is too faint. The neighbour counts as
+        bright enough when `NEGATIVE_ORDER_FRACTION_OF_FIRST_ORDER` of its
+        brightness is at least `SECOND_ORDER_RISKY_SHARE_OF_BRIGHTNESS` of
+        this star's.
+    """
+    if flux_ratio is None:
+        return None
+    if (
+        resolve(NEGATIVE_ORDER_FRACTION_OF_FIRST_ORDER).value * flux_ratio
+        < resolve(SECOND_ORDER_RISKY_SHARE_OF_BRIGHTNESS).value
+    ):
+        return None
+    low_px = max(offset_px, along_trail - offset_px - length_px)
+    high_px = min(offset_px + length_px, along_trail - offset_px)
+    if low_px >= high_px:
+        return None
+    low_nm = instrument.wavelength_at_pixel_offset(low_px)
+    high_nm = instrument.wavelength_at_pixel_offset(high_px)
+    return {
+        "wavelength_low_angstrom": min(low_nm, high_nm) * 10.0,
+        "wavelength_high_angstrom": max(low_nm, high_nm) * 10.0,
+        "neighbor_flux_ratio": flux_ratio,
+    }
+
+
 def find_neighbor_contamination_windows(
     star_pos: tuple[float, float],
     star_flux: float | None,
@@ -894,7 +1011,8 @@ def find_neighbor_contamination_windows(
     windows : `list` [`dict`]
         One entry per neighbour whose position falls inside this box, and
         one per neighbour whose second-order light reaches it
-        (`_neighbor_second_order_window`):
+        (`_neighbor_second_order_window`), and one per neighbour whose
+        negative first order reaches it (`_neighbor_negative_order_window`):
         ``"wavelength_low_angstrom"``, ``"wavelength_high_angstrom"``
         (the window a neighbour's own image width could reach),
         ``"neighbor_flux_ratio"`` (neighbour flux / this star's flux, or
@@ -932,6 +1050,11 @@ def find_neighbor_contamination_windows(
         )
         if second_order_window is not None:
             windows.append(second_order_window)
+        negative_order_window = _neighbor_negative_order_window(
+            along_trail, flux_ratio, offset_px, length_px, instrument
+        )
+        if negative_order_window is not None:
+            windows.append(negative_order_window)
         if not (offset_px <= along_trail <= offset_px + length_px):
             continue
         low_wavelength_nm = instrument.wavelength_at_pixel_offset(along_trail - perpendicular_tolerance_px)
@@ -1863,6 +1986,9 @@ class SpectroscopyPipeline:
         # measured as much wider than the other stars' (an extended object),
         # by star id. See `pre_processing.extended_trail`.
         self._extended_radii: dict[str, int] = {}
+        # Every placed star of the latest run, as its identity and zero-order
+        # position, for the blend check.
+        self._placed_star_positions: list[tuple[int, tuple[float, float]]] = []
         # What the run-level checks read about each finished spectrum of the
         # latest run (see `SpectrumRunRecord`).
         self.last_run_records: list[SpectrumRunRecord] = []
@@ -2120,6 +2246,11 @@ class SpectroscopyPipeline:
             self.config.extraction_radius,
         )
 
+        self._placed_star_positions = [
+            (id(star), (float(position[0]), float(position[1])))
+            for star in candidate_stars
+            if (position := _star_pixel_position(star)[1])[0] is not None and position[1] is not None
+        ]
         self._name_unidentified_stars_locally(candidate_stars)
         selection = self.select_stars_for_spectra(image, candidate_stars, limit)
         self.last_run_skipped_no_trail_count = selection.skipped_no_trail_count
@@ -2606,6 +2737,13 @@ class SpectroscopyPipeline:
         extracted: list[tuple[Any, bool, dict[str, Any]]] = []
         batch = target_stars if limit is None else target_stars[:limit]
         batch_positions = [_star_pixel_position(star)[1] for star in batch]
+        # Every placed star counts for the blend check, also one that gets no
+        # spectrum; a direct call without a run falls back to the batch.
+        placed_positions = self._placed_star_positions or [
+            (id(star), (float(position[0]), float(position[1])))
+            for star, position in zip(batch, batch_positions, strict=True)
+            if position[0] is not None and position[1] is not None
+        ]
         dispersion_vector = self.instrument.get_dispersion_vector()
         jobs: list[_StarExtractionJob] = []
         for star_index, star in enumerate(batch):
@@ -2655,6 +2793,9 @@ class SpectroscopyPipeline:
             result = reading
             # Attach the original star object if possible for reference
             result["star_source"] = star
+            result["nearest_zero_order_separation_px"] = nearest_zero_order_separation_px(
+                (float(pos[0]), float(pos[1])), id(star), placed_positions
+            )
             if id(star) in neighbor_only_ids:
                 result["is_neighbor_only"] = True
                 extracted.append((star, is_stellar_obj, result))
@@ -3590,6 +3731,7 @@ class SpectroscopyPipeline:
             neighbor_wing_status=result.get("neighbor_wing_status"),
             neighbor_share_estimate=result.get("neighbor_share_estimate"),
             neighbor_overlap_count=result.get("neighbor_overlap_count", 0),
+            nearest_zero_order_separation_px=result.get("nearest_zero_order_separation_px"),
             possible_neighbor_contamination=result.get("possible_neighbor_contamination"),
             valid_fraction=result.get("valid_fraction"),
             requested_wavelength_range_angstrom=(
@@ -3611,6 +3753,8 @@ class SpectroscopyPipeline:
                 classification,
                 is_emission_source=analysis.is_emission_line_source,
                 emission_redshift=analysis.emission_redshift,
+                neighbor_share=extraction.neighbor_share_estimate,
+                nearest_zero_order_separation_px=extraction.nearest_zero_order_separation_px,
             ),
             features=features,
             calibration=calibration,

@@ -313,6 +313,10 @@ class SpectrumExtraction(BaseModel):
         A rough share of the box light that came from neighbor stars.
     neighbor_overlap_count : `int`
         How many neighbors have a trail alongside this one.
+    nearest_zero_order_separation_px : `float` or `None`
+        The straight-line distance, in pixels, from this star's zero order to
+        the nearest other placed star's zero order, counting stars that got
+        no spectrum too. `None` when there is no other placed star.
     possible_neighbor_contamination : `list` [`dict`] or `None`
         Wavelength windows where another star's position falls inside the
         reading box.
@@ -340,6 +344,7 @@ class SpectrumExtraction(BaseModel):
     neighbor_wing_status: str | None = None
     neighbor_share_estimate: float | None = None
     neighbor_overlap_count: int = 0
+    nearest_zero_order_separation_px: float | None = None
     possible_neighbor_contamination: list[dict[str, float | None]] | None = None
     valid_fraction: float | None = None
     requested_wavelength_range_angstrom: list[float] | None = None

@@ -961,6 +961,84 @@ def type_range_and_class_probability(
     return type_range, class_probability
 
 
+# The most neighboring references a 68% type range may hold before a spectrum
+# whose class gap is too small (`is_rms_gap_ambiguous`) and whose best match
+# is at either end of the range is left without a type.
+# A range of more than three references (O5 to B1 is four) means the scores
+# barely tell the hot end of the ladder from the cool end, so a best match at
+# the end of it is not a finding. The 2026-12-18 review of 27 spectra
+# self-typed O found all 27 failed the class gap (0.001 to 0.018) with ranges
+# from O5 to A2, B8 or B1. Of 931 typed spectra, the rule removes the type of
+# 26. The limit is a design estimate and was not tuned on data.
+MAXIMUM_DECIDED_RANGE_REFERENCES = TunedParameter(
+    name="spectroscopy.maximum_decided_range_references",
+    default=3,
+    unit="references",
+    description=("The most references the type range may hold before a best match at its end is dropped."),
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+    register_entry="SPE-D63",
+)
+
+
+# The share of a spectrum's light that one neighbor star may supply before
+# the spectrum is left without a type. The share is the pipeline's estimate of
+# the neighbors' part of the reading box's light (`neighbor_share_estimate`).
+# At half or more, the spectrum is mostly the neighbor's, so a type read from
+# it would describe the wrong star. The spectrum and its signal-to-noise are
+# kept. Decided by the user on 2026-12-18 as a design estimate; not tuned on
+# data. On the library that day it left 102 of 914 typed spectra without one.
+NEIGHBOR_DOMINATED_SHARE = TunedParameter(
+    name="spectroscopy.neighbor_dominated_share",
+    default=0.5,
+    unit="fraction",
+    description="The neighbor share of a spectrum's light at or above which it stores no type.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+    register_entry="SPE-D65",
+)
+
+# How close another star's zero order may come, as a plain distance in
+# pixels, before the two spectra count as a blend and the spectrum is left
+# without a type. Stars that close are not separated by this camera, so their
+# light is mixed. A neighbor whose trail only partly overlaps is not a blend
+# here; the neighbor share (`NEIGHBOR_DOMINATED_SHARE`) covers it. Decided by
+# the user on 2026-12-18 as a design estimate; not tuned on data.
+BLEND_SEPARATION_PX = TunedParameter(
+    name="spectroscopy.blend_separation_px",
+    default=3.0,
+    unit="px",
+    description="The distance between zero orders below which two stars make a blend.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+    register_entry="SPE-D66",
+)
+
+
+def type_range_reference_count(type_range: tuple[str, str]) -> int:
+    """Count the neighboring references a type range holds.
+
+    Parameters
+    ----------
+    type_range : `tuple` [`str`, `str`]
+        The range from `type_range_and_class_probability`, as class letter
+        and subtype, earlier type first.
+
+    Returns
+    -------
+    count : `int`
+        The number of rungs of `REFERENCE_SPECTRAL_TYPES` from the first type
+        to the last, both included. 1 when a label is not on the ladder.
+    """
+    labels = [_class_and_subtype(label) for label in REFERENCE_SPECTRAL_TYPES]
+    if type_range[0] not in labels or type_range[1] not in labels:
+        return 1
+    return labels.index(type_range[1]) - labels.index(type_range[0]) + 1
+
+
 # The spectral classes from hottest to coolest.
 _CLASS_LETTERS = "OBAFGKM"
 

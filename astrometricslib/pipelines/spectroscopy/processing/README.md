@@ -66,6 +66,8 @@ The reddening record (`ReddeningRecord`) holds `ebv`, `ebv_source`, `gaia_source
 `type_range_and_class_probability` in `spectral_classifier.py` gives each main-sequence reference a probability from its score. The cost of a reference is how much worse it fits than the best one, as a fraction of the best RMS (`rms / best rms - 1`). Its weight is `exp(-cost / T)`, with `T` the `TYPE_PROBABILITY_TEMPERATURE`, and the weights are scaled to add up to 1. From these probabilities:
 
 - `spectral_type_range` is the shortest run of neighboring references on the O-to-M ladder that holds at least 68% of the probability (`TYPE_RANGE_PROBABILITY`), written as class letter and subtype, earlier type first. Of two shortest runs, the one holding more is taken.
+- A spectrum stores no type when its class gap is below `AMBIGUOUS_RMS_GAP`, its range holds more than `MAXIMUM_DECIDED_RANGE_REFERENCES` (3, design estimate) references and its best match is at either end of that range (`build_classification`). The reason says so.
+- A spectrum also stores no type when a neighbor supplies at least `NEIGHBOR_DOMINATED_SHARE` (0.5, design estimate) of its light, or another star's zero order is closer than `BLEND_SEPARATION_PX` (3 px, design estimate; the plain distance between zero orders, counting stars with no spectrum too); the reason says "neighbor-dominated" or "blend", and the spectrum and its signal-to-noise stay.
 - `class_probability` is the sum of the probability over the references with the best reference's class letter.
 
 Both read the spectrum's own scores; no catalog value enters. A spectrum with no type has neither.

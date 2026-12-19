@@ -575,6 +575,8 @@ def recompute_spectrum(
             analysis.classification,
             is_emission_source=analysis.is_emission_line_source,
             emission_redshift=analysis.emission_redshift,
+            neighbor_share=extraction.neighbor_share_estimate,
+            nearest_zero_order_separation_px=extraction.nearest_zero_order_separation_px,
         ),
         features=features,
         calibration=calibration,

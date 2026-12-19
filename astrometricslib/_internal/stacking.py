@@ -8,7 +8,7 @@ lives today, so moving the code later changes this file only.
 
 from astrometricslib._internal.drivers.calibration_library import DEFAULT_DARK_TEMPERATURE_TOLERANCE_C
 from astrometricslib.models.processing_results import StackWeightPrediction
-from astrometricslib.models.stellar_source import AMBIGUOUS_RMS_GAP, NO_GOOD_MATCH_RMS
+from astrometricslib.models.stellar_source import AMBIGUOUS_RMS_GAP
 from astrometricslib.pipelines.stacking.post_processing.empty_apertures import (
     aperture_identity_from_number,
     aperture_identity_to_number,
@@ -37,7 +37,6 @@ __all__ = [
     "DEFAULT_DARK_TEMPERATURE_TOLERANCE_C",
     "MINIMUM_PENALTY_TO_WEIGHT",
     "NOISE_WEIGHT_MODE",
-    "NO_GOOD_MATCH_RMS",
     "SATURATED_BLOB_MINIMUM_PIXELS",
     "SATURATED_FRAME_FRACTION",
     "StackWeightPrediction",

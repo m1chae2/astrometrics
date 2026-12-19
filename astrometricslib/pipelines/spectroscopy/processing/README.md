@@ -38,9 +38,9 @@ The classifier reports three values built from these scores. None of them is a p
 
 The classifier also returns `ranked_types`, the list of every reference it compared, closest first. Each entry holds the type, its `rms` and its Pearson correlation (from -1 to 1; how closely the two spectra rise and fall together). The correlation is kept for comparison only, because it barely separates neighboring types.
 
-A best match above `NO_GOOD_MATCH_RMS` (0.15) fails the `classification_rms` check. The classifier returns no verdict word for it. 0.15 sits between the scores of right and wrong matches on stars of known type (partly measured). A best match above `UNRELIABLE_MATCH_RMS` (0.45) gets no type at all, because the closest reference would only invent one (partly measured).
+A best match above its own limit fails the `classification_rms` check. The classifier returns no verdict word for it. The limit is `POOR_FIT_FACTOR` (2.0) times the expected RMS, which is `FIT_RMS_FLOOR` (0.06) and the spectrum's noise added in quadrature (measured). The classifier returns the noise as `noise_rms`, taken from the flux errors over the samples of the best reference's RMS. A spectrum with no flux errors has no limit and no outcome. A best match above `UNRELIABLE_MATCH_RMS` (0.45) gets no type at all, because the closest reference would only invent one (partly measured).
 
-The limits `NO_GOOD_MATCH_RMS`, `UNRELIABLE_MATCH_RMS` and `AMBIGUOUS_RMS_GAP` are defined once, in `astrometricslib/models/stellar_source.py`, each with a docstring that states its unit and the measurement behind it. The classifier imports them and defines no limit of its own. A test (`test/test_threshold_single_definition.py`) fails if it does.
+The limits `FIT_RMS_FLOOR`, `POOR_FIT_FACTOR`, `UNRELIABLE_MATCH_RMS` and `AMBIGUOUS_RMS_GAP` are defined once, in `astrometricslib/models/stellar_source.py`, each with a docstring that states its unit and the measurement behind it. The classifier imports them and defines no limit of its own. A test (`test/test_threshold_single_definition.py`) fails if it does.
 
 Neighboring rungs of the reference ladder sit only a few hundredths of RMS apart (measured). Real spectra often fit two neighboring rungs almost equally well, and interstellar reddening shifts the score by about as much as one rung. A small gap therefore means the data cannot choose between the two rungs, and the failed gap check reports that.
 
@@ -119,7 +119,7 @@ This stage produces a likely spectral type with its 68% type range and class pro
 
 ## Settings
 
-- **Match limits.** `NO_GOOD_MATCH_RMS` is 0.15, the gap between correct and wrong matches on stars of known type (partly measured).
+- **Match limits.** `FIT_RMS_FLOOR` is 0.06, the mismatch left when noise is negligible, and `POOR_FIT_FACTOR` is 2.0, how many times the expected RMS a poor match is (both measured).
 - **Ambiguity gap.** `AMBIGUOUS_RMS_GAP` is 0.02, the smallest RMS distance between two neighboring templates on the reference ladder (measured). A smaller gap means the spectrum cannot prefer one rung over its neighbor even by the margin a perfect match to the closest-spaced pair would show.
 - **Disagreement limit.** `DIFFERS_FROM_CATALOG_LETTER_STEPS` is 0: the measured class letter must be the catalog's, so one letter apart, such as B to A, is a disagreement (partly measured).
 
@@ -131,7 +131,7 @@ This stage produces a likely spectral type with its 68% type range and class pro
 
 | Field | Unit | Limit (status) | High or low means | Read by |
 | --- | --- | --- | --- | --- |
-| `classification_rms` | relative RMS | `NO_GOOD_MATCH_RMS` (0.15), lower is better (partly measured) | How far the best reference spectrum is from this spectrum. | The `spectral_classification` gate; reviewers |
+| `classification_rms` | relative RMS | the spectrum's own poor-match limit (`POOR_FIT_FACTOR` times the expected RMS), lower is better (measured) | How far the best reference spectrum is from this spectrum. | The `spectral_classification` gate; reviewers |
 | `rms_gap_to_second_best` | relative RMS | none (reported only) | How much closer the best reference is than the runner-up. Below `AMBIGUOUS_RMS_GAP` (0.02) the subtype is uncertain. That is common at this resolution, so this metric has no limit and fails nothing at this checkpoint or in any run gate. Checkpoint 3 gives the same gap a limit and raises its `subtype_ambiguous` flag when it is below `AMBIGUOUS_RMS_GAP` (see the [post-processing README](../post_processing/README.md)). | Reviewers |
 | `rms_gap_to_next_class` | relative RMS | `AMBIGUOUS_RMS_GAP`, higher is better (measured) | The same gap to the best reference of another class letter. A small gap means the class is uncertain. | The `spectral_classification` gate |
 | `synthetic_colour_measured` | flag | 1, higher is better | 1 when the pipeline measured a B-V color from the spectrum. | Reviewers |

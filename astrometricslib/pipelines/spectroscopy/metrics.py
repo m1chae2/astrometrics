@@ -597,7 +597,7 @@ _STAGE_ROWS: tuple[_StageRow, ...] = (
         Direction.LOWER,
         "How close the best reference spectrum is to the star's spectrum, in relative RMS.",
         "The relative RMS between the spectrum and the best reference; not a probability.",
-        "SPE-16",
+        "SPE-46",
     ),
     (
         "processing",
@@ -1182,13 +1182,13 @@ SPECTROSCOPY_METRICS: tuple[MetricSpec, ...] = (
         "count",
         "How many classified stars have a poor best match.",
         "Count of the flagged classifications whose reason names a poor match: the best reference is "
-        "farther than the no-good-match limit in relative RMS.",
+        "farther than the spectrum's own poor-match limit in relative RMS.",
         "The classified stars of the run.",
         "It says how many spectral types in the run should be double-checked.",
         better=Direction.LOWER,
         computed_by="pipelines.spectroscopy.post_processing.assess_output_quality.is_classification_poor_match",
         uncertainty_method=_EXACT_COUNT,
-        register_entry="SPE-16",
+        register_entry="SPE-46",
     ),
     _context_metric(
         SPECTROSCOPY_AMBIGUOUS_CLASSIFICATION_COUNT,
@@ -1483,8 +1483,9 @@ _SPECTRUM_ROWS: tuple[_SpectrumRow, ...] = (
         "",
         Direction.LOWER,
         "How closely the best reference spectrum fits, in relative RMS.",
-        "RMS of the difference between the spectrum and the best reference. The limit is "
-        "`NO_GOOD_MATCH_RMS`; above it the spectrum has no good match.",
+        "RMS of the difference between the spectrum and the best reference. The limit is the "
+        "spectrum's own: `POOR_FIT_FACTOR` times the expected RMS (its noise and `FIT_RMS_FLOOR` added in "
+        "quadrature); above it the spectrum has no good match.",
         _PROCESSING_CHECK,
     ),
     (

@@ -22,7 +22,8 @@ from astrometricslib.models import stellar_source
 from astrometricslib.models.stellar_source import (
     AMBIGUOUS_RMS_GAP,
     DIFFERS_FROM_CATALOG_LETTER_STEPS,
-    NO_GOOD_MATCH_RMS,
+    FIT_RMS_FLOOR,
+    POOR_FIT_FACTOR,
     UNRELIABLE_MATCH_RMS,
 )
 from astrometricslib.pipelines.spectroscopy.post_processing import (
@@ -34,7 +35,8 @@ from astrometricslib.pipelines.spectroscopy.processing import assess_processing_
 
 # Each shared limit, its value, and the unit its docstring must state.
 SHARED_LIMITS: dict[str, tuple[float, str]] = {
-    "NO_GOOD_MATCH_RMS": (NO_GOOD_MATCH_RMS.default, "relative RMS"),
+    "FIT_RMS_FLOOR": (FIT_RMS_FLOOR.default, "relative RMS"),
+    "POOR_FIT_FACTOR": (POOR_FIT_FACTOR.default, "ratio"),
     "UNRELIABLE_MATCH_RMS": (UNRELIABLE_MATCH_RMS.default, "relative RMS"),
     "AMBIGUOUS_RMS_GAP": (AMBIGUOUS_RMS_GAP.default, "relative RMS"),
     "DIFFERS_FROM_CATALOG_LETTER_STEPS": (DIFFERS_FROM_CATALOG_LETTER_STEPS.default, "subtype steps"),

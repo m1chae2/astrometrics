@@ -19,7 +19,8 @@ from astropy.coordinates import SkyCoord
 
 from astrometricslib._internal.drivers.catalog_access import CatalogAccess
 from astrometricslib._internal.drivers.test.library_measurement_support import seed_measurement_targets
-from astrometricslib.models.stellar_source import StellarObject
+from astrometricslib.models.quality.spectroscopy_quality import StageQualityCheckpoint, metric
+from astrometricslib.models.stellar_source import StellarObject, poor_fit_limit
 from astrometricslib.models.stellar_spectrum import (
     SpectrumClassification,
     StellarSpectrum,
@@ -124,6 +125,12 @@ def test_concerns_are_built_from_the_saved_stars_not_the_raw_input(catalog_acces
         self_determined_spectral_type_candidates=[
             {"spectral_type": "O5V", "rms": 0.4, "correlation": 0.33},
             {"spectral_type": "B0V", "rms": 0.6, "correlation": 0.32},
+        ],
+        stage_quality=[
+            StageQualityCheckpoint(
+                stage="processing",
+                metrics=[metric("classification_rms", 0.4, "relative RMS", poor_fit_limit(0.01), False)],
+            )
         ],
     )
 

@@ -341,7 +341,7 @@ MINIMUM_CLASSIFICATION_COVERAGE_ANGSTROM = TunedParameter(
 )
 
 # The limits that the match scores are checked against live in
-# `astrometricslib.models.stellar_source` (`NO_GOOD_MATCH_RMS`,
+# `astrometricslib.models.stellar_source` (`FIT_RMS_FLOOR`, `POOR_FIT_FACTOR`,
 # `UNRELIABLE_MATCH_RMS` and `AMBIGUOUS_RMS_GAP`), so the checkpoints and the
 # gates all read one value. This module imports `UNRELIABLE_MATCH_RMS` and
 # defines none of its own.
@@ -691,6 +691,7 @@ def unclassified_result(reason: str) -> dict[str, object]:
         "excluded_windows_angstrom": [],
         "reduced_chi_square": None,
         "second_best_reduced_chi_square": None,
+        "noise_rms": None,
     }
 
 
@@ -1144,6 +1145,46 @@ def _reduced_chi_square(
     return float(np.sum(residual**2)) / float(keep.sum() - 1)
 
 
+def _relative_noise_rms(
+    comparison_wavelength: np.ndarray,
+    observed_wavelength: np.ndarray,
+    observed_errors: np.ndarray,
+    observed_average: float,
+) -> float | None:
+    """Measure the spectrum's noise on the samples the RMS comparison used.
+
+    The RMS is taken over a comparison grid, where the observed brightness is
+    read by interpolation and then divided by its average. The errors are read
+    onto the same grid and divided by the same average, so the noise and the
+    RMS are in the same units and cover the same samples.
+
+    Parameters
+    ----------
+    comparison_wavelength : `numpy.ndarray`
+        The wavelengths of the comparison grid, in Angstroms.
+    observed_wavelength : `numpy.ndarray`
+        The observed wavelengths, in Angstroms, in increasing order.
+    observed_errors : `numpy.ndarray`
+        The 1-sigma error of each observed brightness. NaN or zero marks a
+        sample without a usable error.
+    observed_average : `float`
+        The average observed brightness on the comparison grid, which the RMS
+        is divided by.
+
+    Returns
+    -------
+    noise_rms : `float` or `None`
+        The root-mean-square error divided by `observed_average`, over the
+        grid points with a usable error. `None` when fewer than
+        `_MINIMUM_OVERLAP_POINTS` of them have one.
+    """
+    errors_on_grid = np.interp(comparison_wavelength, observed_wavelength, observed_errors)
+    usable = np.isfinite(errors_on_grid) & (errors_on_grid > 0)
+    if usable.sum() < resolve(_MINIMUM_OVERLAP_POINTS).value:
+        return None
+    return float(np.sqrt(np.mean(errors_on_grid[usable] ** 2))) / observed_average
+
+
 def _comparison_grid(
     observed_wavelength: np.ndarray,
     template_wavelength: np.ndarray,
@@ -1305,6 +1346,10 @@ def classify_spectral_type(
         response are not exact.
         ``"excluded_windows_angstrom"``: the windows left out of the
         comparison, as (low, high) pairs (empty when there were none).
+        ``"noise_rms"``: the spectrum's flux errors as a fraction of its
+        average brightness, over the samples of the best reference's RMS
+        (`_relative_noise_rms`), or `None` when the spectrum came with no
+        usable errors. `poor_fit_limit` turns it into the poor-match limit.
     """
     minimum_overlap_points = resolve(_MINIMUM_OVERLAP_POINTS).value
     minimum_classification_coverage_angstrom = resolve(MINIMUM_CLASSIFICATION_COVERAGE_ANGSTROM).value
@@ -1345,6 +1390,7 @@ def classify_spectral_type(
     rms_by_type: dict[str, float] = {}
     correlation_by_type: dict[str, float] = {}
     reduced_chi_square_by_type: dict[str, float] = {}
+    noise_rms_by_type: dict[str, float] = {}
     allowed_types = set(REFERENCE_SPECTRAL_TYPES if reference_types is None else reference_types)
     for spectral_type, (template_wavelength, template_flux) in _get_blurred_templates(
         resolution_element_angstrom, resolution_profile
@@ -1375,6 +1421,9 @@ def classify_spectral_type(
         rms_by_type[spectral_type] = float(np.sqrt(np.mean(difference**2))) / observed_average
         correlation_by_type[spectral_type] = float(np.corrcoef(observed_on_grid, template_on_grid)[0, 1])
         if intensity_errors is not None:
+            noise_rms = _relative_noise_rms(common_grid, wavelength_angstrom, sample_errors, observed_average)
+            if noise_rms is not None:
+                noise_rms_by_type[spectral_type] = noise_rms
             reduced_chi_square = _reduced_chi_square(
                 wavelength_angstrom,
                 intensity,
@@ -1417,6 +1466,7 @@ def classify_spectral_type(
         "second_best_reduced_chi_square": ranked_types[1]["reduced_chi_square"]
         if len(ranked_types) > 1
         else None,
+        "noise_rms": noise_rms_by_type.get(best_type),
     }
 
 

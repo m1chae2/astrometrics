@@ -157,11 +157,12 @@ def test_classification_gate_fails_for_each_reason_the_limits_define() -> None:
     """A poor match or class tie fails the gate; a subtype-only tie does not.
 
     The stars go through `build_spectral_classification_concerns`, so the
-    gate reads the same limits (`NO_GOOD_MATCH_RMS` and `AMBIGUOUS_RMS_GAP`)
-    as the star's own fields. A subtype-only tie is reported in the gate's
-    detail but leaves it passed, and a clear match passes too.
+    gate reads the same limits (`FIT_RMS_FLOOR`, `POOR_FIT_FACTOR` and
+    `AMBIGUOUS_RMS_GAP`) as the star's own fields. A subtype-only tie is
+    reported in the gate's detail but leaves it passed, and a clear match
+    passes too.
     """
-    from astrometricslib.models.stellar_source import AMBIGUOUS_RMS_GAP, NO_GOOD_MATCH_RMS
+    from astrometricslib.models.stellar_source import AMBIGUOUS_RMS_GAP, poor_fit_limit
     from astrometricslib.pipelines.spectroscopy.post_processing.assess_output_quality import (
         build_spectral_classification_concerns,
     )
@@ -182,9 +183,15 @@ def test_classification_gate_fails_for_each_reason_the_limits_define() -> None:
                 {"spectral_type": "K5V", "rms": best},
                 {"spectral_type": second_type, "rms": second},
             ],
+            stage_quality=[
+                StageQualityCheckpoint(
+                    stage="processing",
+                    metrics=[metric("classification_rms", best, "relative RMS", poor_fit_limit(0.01), False)],
+                )
+            ],
         )
 
-    poor_star = star(NO_GOOD_MATCH_RMS.default + 0.05, 0.5)
+    poor_star = star((poor_fit_limit(0.01) or 0.0) + 0.05, 0.5)
     class_tie = star(0.05, 0.05 + AMBIGUOUS_RMS_GAP.default / 2)
     subtype_tie = star(0.05, 0.05 + AMBIGUOUS_RMS_GAP.default / 2, second_type="K7V")
     clear = star(0.05, 0.05 + 2 * AMBIGUOUS_RMS_GAP.default)

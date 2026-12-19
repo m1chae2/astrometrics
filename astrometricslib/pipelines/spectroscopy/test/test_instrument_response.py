@@ -12,7 +12,7 @@ import pytest
 from scipy.ndimage import gaussian_filter1d
 
 from astrometricslib.foundation.errors import InvalidArgumentError
-from astrometricslib.models.stellar_source import NO_GOOD_MATCH_RMS
+from astrometricslib.models.stellar_source import poor_fit_limit
 from astrometricslib.pipelines.spectroscopy.pre_processing.instrument_response import (
     apply_instrument_response,
     derive_instrument_response,
@@ -107,7 +107,7 @@ def test_analysis_recovers_the_type_of_a_spectrum_the_instrument_would_record() 
 
     assert analysis.response_applied is True
     assert analysis.classification["spectral_type"] == "K2"
-    assert analysis.classification["classification_rms"] <= NO_GOOD_MATCH_RMS.default
+    assert analysis.classification["classification_rms"] <= poor_fit_limit(0.0)
     assert len(analysis.features) == len(NAMED_FEATURES) + len(EMISSION_ONLY_FEATURES)
 
 

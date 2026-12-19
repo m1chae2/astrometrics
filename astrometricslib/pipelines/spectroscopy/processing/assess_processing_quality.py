@@ -7,7 +7,7 @@ the catalog. It never changes a result. It gathers the numbers into the common
 `StageQualityCheckpoint` shape so processing can be measured like every other
 stage.
 
-The limits for the classification (`NO_GOOD_MATCH_RMS` and
+The limits for the classification (`FIT_RMS_FLOOR`, `POOR_FIT_FACTOR` and
 `AMBIGUOUS_RMS_GAP`) are defined once, in
 `astrometricslib.models.stellar_source`. This module imports them and
 defines none of its own. Metrics without a limit (feature counts,
@@ -43,7 +43,7 @@ from astrometricslib.models.quality.spectroscopy_quality import (
 from astrometricslib.models.spectral_cross_checks import ReddeningRecord
 from astrometricslib.models.stellar_source import (
     AMBIGUOUS_RMS_GAP,
-    NO_GOOD_MATCH_RMS,
+    poor_fit_limit,
 )
 from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector import (
     VERDICT_DETECTED as EMISSION_LINE_DETECTED,
@@ -352,9 +352,13 @@ def assess_processing_quality(
             "classification_rms",
             rms,
             "relative RMS",
-            limit=resolve(NO_GOOD_MATCH_RMS).value,
+            limit=poor_fit_limit(_optional_float(classification.get("noise_rms"))) if is_classified else None,
             higher_is_better=False,
-            note="limit is NO_GOOD_MATCH_RMS; lower means the best reference fits more closely",
+            note=(
+                "limit is POOR_FIT_FACTOR times the expected RMS (FIT_RMS_FLOOR and the spectrum's noise "
+                "added in quadrature); it is None when the spectrum has no flux errors; lower means the "
+                "best reference fits more closely"
+            ),
         ),
         metric(
             "rms_gap_to_second_best",

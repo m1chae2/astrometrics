@@ -24,7 +24,7 @@ from astropy.table import QTable
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.quality.gaia_xp_comparison import GaiaXpComparison
 from astrometricslib.models.quality.gate_result import GateStatus
-from astrometricslib.models.quality.limit import QualityLimit
+from astrometricslib.models.quality.limit import LimitTier, QualityLimit
 from astrometricslib.models.quality.measurement import MeasurementStatus
 from astrometricslib.models.quality.quality_entry import QualityEntry
 from astrometricslib.models.quality.spectroscopy_quality import (
@@ -36,6 +36,7 @@ from astrometricslib.models.quality.spectroscopy_quality import (
 )
 from astrometricslib.models.spectral_cross_checks import ReddeningRecord
 from astrometricslib.models.stellar_source import (
+    POOR_FIT_FACTOR,
     is_rms_gap_ambiguous,
     rms_gap_to_next_class,
     rms_gap_to_second_best,
@@ -597,6 +598,33 @@ def _entry_from_metric(metric: StageQualityMetric, job_id: str) -> QualityEntry:
     )
 
 
+def _poor_fit_limit(metric: StageQualityMetric) -> QualityLimit:
+    """Describe the spectrum's own poor-match limit for its quality entry.
+
+    Parameters
+    ----------
+    metric : `StageQualityMetric`
+        The ``classification_rms`` metric, which has a limit.
+
+    Returns
+    -------
+    limit : `QualityLimit`
+        The limit, `POOR_FIT_FACTOR` times the expected RMS of this spectrum
+        (`FIT_RMS_FLOOR` and its noise added in quadrature). It differs from
+        one spectrum to the next because the noise does.
+    """
+    return QualityLimit(
+        value=metric.limit,
+        unit=metric.unit,
+        tier=LimitTier.TUNED_PARAMETER,
+        derivation=(
+            "POOR_FIT_FACTOR times the expected RMS: FIT_RMS_FLOOR and this spectrum's noise added in "
+            "quadrature. A noisier spectrum has a higher limit."
+        ),
+        registerEntry=POOR_FIT_FACTOR.register_entry,
+    )
+
+
 def build_spectrum_quality(
     checkpoints: Sequence[StageQualityCheckpoint],
     *,
@@ -651,6 +679,8 @@ def build_spectrum_quality(
         metric = metrics.get((stage, metric_name))
         if metric is not None:
             fields[field_name] = _entry_from_metric(metric, job_id)
+            if field_name == "classification_rms" and metric.limit is not None:
+                fields[field_name] = fields[field_name].model_copy(update={"limit": _poor_fit_limit(metric)})
     if signal_to_noise is not None and math.isfinite(signal_to_noise):
         # The check runs on the headline value itself, against a limit on the
         # same (propagated) scale: the post-hoc limit times the ratio between

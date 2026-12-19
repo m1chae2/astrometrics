@@ -11,9 +11,10 @@ shaky stars across a whole batch.
 
 The match numbers are the relative RMS (root-mean-square difference as a
 fraction of the spectrum's average brightness) that the classifier records.
-None is a probability. The limits, `NO_GOOD_MATCH_RMS` and `AMBIGUOUS_RMS_GAP`,
-are defined once, in `astrometricslib.models.stellar_source`. The catalog
-limit, `DIFFERS_FROM_CATALOG_LETTER_STEPS`, is imported from the same module,
+None is a probability. The limits (`FIT_RMS_FLOOR`, `POOR_FIT_FACTOR` and
+`AMBIGUOUS_RMS_GAP`) are defined once, in
+`astrometricslib.models.stellar_source`. The catalog limit,
+`DIFFERS_FROM_CATALOG_LETTER_STEPS`, is imported from the same module,
 and the colour limit, `COLOUR_DISAGREEMENT_MAGNITUDES`, from
 `compare_to_catalog`.
 
@@ -42,9 +43,9 @@ from astrometricslib.models.quality.spectroscopy_quality import (
 from astrometricslib.models.stellar_source import (
     AMBIGUOUS_RMS_GAP,
     DIFFERS_FROM_CATALOG_LETTER_STEPS,
-    NO_GOOD_MATCH_RMS,
     class_letter_steps_between,
     is_rms_gap_ambiguous,
+    poor_fit_limit,
     rms_gap_to_next_class,
 )
 from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_catalog import (
@@ -56,7 +57,7 @@ if TYPE_CHECKING:
     from astrometricslib.pipelines.spectroscopy.post_processing.spectrum_record import SpectrumRunRecord
 
 
-def is_classification_poor_match(classification_rms: float | None) -> bool:
+def is_classification_poor_match(classification_rms: float | None, rms_limit: float | None) -> bool:
     """Decide if the best reference still fits the spectrum badly.
 
     Parameters
@@ -64,15 +65,42 @@ def is_classification_poor_match(classification_rms: float | None) -> bool:
     classification_rms : `float`, optional
         The best reference's relative RMS (lower is closer), or `None` for
         an unclassified star.
+    rms_limit : `float`, optional
+        The spectrum's own poor-match limit (`poor_fit_limit`), or `None`
+        when the spectrum has no flux errors to set one.
 
     Returns
     -------
     is_poor_match : `bool`
-        `True` if there was a classification and its RMS is above
-        `NO_GOOD_MATCH_RMS`. `False` for an unclassified star (`None`) --
-        that is a separate "nothing to compare" case, not a shaky match.
+        `True` if there was a classification and its RMS is above the limit.
+        `False` for an unclassified star (`None`) -- that is a separate
+        "nothing to compare" case, not a shaky match -- and for a spectrum
+        with no limit, which is never judged on a guessed number.
     """
-    return classification_rms is not None and classification_rms > resolve(NO_GOOD_MATCH_RMS).value
+    return classification_rms is not None and rms_limit is not None and classification_rms > rms_limit
+
+
+def _stored_poor_fit_limit(record: SpectrumRunRecord) -> float | None:
+    """Read the poor-match limit that the processing checkpoint recorded.
+
+    Parameters
+    ----------
+    record : `SpectrumRunRecord`
+        One finished spectrum.
+
+    Returns
+    -------
+    limit : `float` or `None`
+        The limit of the ``classification_rms`` metric at the ``processing``
+        checkpoint, or `None` when there is none.
+    """
+    for checkpoint in record.stage_quality:
+        if checkpoint.stage != "processing":
+            continue
+        for entry in checkpoint.metrics:
+            if entry.name == "classification_rms":
+                return entry.limit
+    return None
 
 
 def is_classification_class_ambiguous(ranked_types: Iterable[dict[str, object]]) -> bool:
@@ -129,7 +157,9 @@ def build_spectral_classification_concerns(
             continue
 
         reasons = []
-        if is_classification_poor_match(record.self_determined_spectral_type_rms):
+        if is_classification_poor_match(
+            record.self_determined_spectral_type_rms, _stored_poor_fit_limit(record)
+        ):
             reasons.append("poor_match")
         if is_classification_class_ambiguous(record.self_determined_spectral_type_candidates):
             reasons.append("class_ambiguous")
@@ -261,7 +291,10 @@ def output_quality_checkpoint(
         # checkpoint 2 (`classification_rms` and `rms_gap_to_next_class`); the
         # flags here repeat those outcomes for a reader of this checkpoint.
         passed_by_name = {entry.name: entry.passed for entry in metrics}
-        if is_classification_poor_match(_optional_float(classification.get("classification_rms"))):
+        if is_classification_poor_match(
+            _optional_float(classification.get("classification_rms")),
+            poor_fit_limit(_optional_float(classification.get("noise_rms"))),
+        ):
             flags.append("poor_match")
         if passed_by_name["rms_gap_to_second_best"] is False:
             flags.append("subtype_ambiguous")

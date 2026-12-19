@@ -70,6 +70,21 @@ def test_the_quality_group_takes_each_metric_from_its_checkpoint() -> None:
     assert quality.zero_order_saturated_fraction is None
 
 
+def test_the_classification_entry_carries_the_spectrums_own_limit() -> None:
+    """The spectrum's own poor-match limit is the entry's limit."""
+    quality = build_spectrum_quality(_checkpoints(), job_id="job", signal_to_noise=None)
+    assert quality.classification_rms.limit.value == pytest.approx(0.15)
+    assert quality.classification_rms.limit.register_entry == "SPE-46"
+
+    unlimited = _checkpoints()
+    unlimited[2] = StageQualityCheckpoint(
+        stage="processing", metrics=[metric("classification_rms", 0.05, "", None, False)]
+    )
+    entry = build_spectrum_quality(unlimited, job_id="job", signal_to_noise=None).classification_rms
+    assert entry.limit is None
+    assert entry.check_outcome is None
+
+
 def test_a_metric_with_no_value_is_not_measured_and_says_why() -> None:
     """A metric of `None` is stored as not measured, with its note."""
     quality = build_spectrum_quality(_checkpoints(), job_id="job", signal_to_noise=None)

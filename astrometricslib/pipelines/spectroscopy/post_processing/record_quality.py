@@ -49,7 +49,8 @@ from astrometricslib.models.quality.spectroscopy_quality import (
 from astrometricslib.models.stellar_source import (
     AMBIGUOUS_RMS_GAP,
     DIFFERS_FROM_CATALOG_LETTER_STEPS,
-    NO_GOOD_MATCH_RMS,
+    FIT_RMS_FLOOR,
+    POOR_FIT_FACTOR,
     is_rms_gap_ambiguous,
     types_differ_on_ladder,
 )
@@ -395,8 +396,9 @@ def spectroscopy_run_gates(
             )
 
     classification_source = (
-        f"best reference within {resolve(NO_GOOD_MATCH_RMS).value} "
-        f"relative RMS of the spectrum, and the best "
+        f"best reference within {resolve(POOR_FIT_FACTOR).value} times the expected relative RMS of "
+        f"the spectrum (its noise and a systematic floor of {resolve(FIT_RMS_FLOOR).value} added in "
+        f"quadrature), and the best "
         f"reference of another spectral class at least {resolve(AMBIGUOUS_RMS_GAP).value} RMS further away "
         "(not a probability); neighbouring subtypes closer than that are reported, not failed"
     )

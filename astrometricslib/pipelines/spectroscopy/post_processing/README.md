@@ -30,7 +30,7 @@ The catalog comparison records the numbers and, when a check fails, a short note
 
 The classification's own match numbers are three more checks, all in relative RMS:
 
-- **Best match distance.** The best reference's relative RMS (`classification_rms`). The check fails when it is above `NO_GOOD_MATCH_RMS` (0.15). It is empty for a star with no classification.
+- **Best match distance.** The best reference's relative RMS (`classification_rms`). The check fails when it is above the spectrum's own limit: `POOR_FIT_FACTOR` (2.0) times the expected RMS, which is `FIT_RMS_FLOOR` (0.06) and the spectrum's noise added in quadrature. The noisier the spectrum, the higher the limit. It is empty for a star with no classification, and it has no outcome for a spectrum with no flux errors.
 - **Gap to the second best.** The gap between the best and the second-best reference (`rms_gap_to_second_best`). The check fails when it is below `AMBIGUOUS_RMS_GAP` (0.02). The gap is a difference in RMS, not a probability. It is empty when fewer than two references were compared. Neighboring subtypes of one class are often this close, so this check often fails. It fails no run gate (the `spectral_classification` and `processing_quality` gates look only at the class-level gap).
 - **Gap to the next class.** The gap between the best reference and the best reference of a different spectral class letter (`rms_gap_to_next_class`). The check fails when it is below `AMBIGUOUS_RMS_GAP`. It is empty when no other class was compared. The `spectral_classification` gate fails on this check, not on the subtype one.
 
@@ -66,7 +66,8 @@ At the run level, the summary's `gaiaXpSummary` (`GaiaXpRunSummary`) gives, for 
 
 | Limit | Value (status) | Unit | Read by |
 | --- | --- | --- | --- |
-| `NO_GOOD_MATCH_RMS` | 0.15 (partly measured) | Relative RMS | `is_classification_poor_match`, the checkpoint 2 `classification_rms` metric, the `spectral_classification` gate |
+| `FIT_RMS_FLOOR` | 0.06 (measured) | Relative RMS | `poor_fit_limit` |
+| `POOR_FIT_FACTOR` | 2.0 (measured) | Ratio | `poor_fit_limit`, which gives `is_classification_poor_match`, the checkpoint 2 `classification_rms` metric and the `spectral_classification` gate their limit |
 | `UNRELIABLE_MATCH_RMS` | 0.45 (partly measured) | Relative RMS | The classifier (above it, no type is named) |
 | `AMBIGUOUS_RMS_GAP` | 0.02 (measured) | Relative RMS (a difference of two RMS values) | `is_classification_class_ambiguous` (class level), the checkpoint 2 class-gap metric, the checkpoint 3 subtype-gap metric, the `spectral_classification` gate (class level only) |
 | `DIFFERS_FROM_CATALOG_LETTER_STEPS` | 0 (partly measured) | Subtype steps | `compare_to_catalog`, the checkpoint 3 `catalog_type_steps_apart` metric, the `catalog_agreement` gate |

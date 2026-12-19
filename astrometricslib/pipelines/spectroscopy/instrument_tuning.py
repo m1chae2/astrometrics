@@ -24,7 +24,6 @@ import numpy as np
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.tuning import Tuner, TuningInputs, TuningResult, TuningSkippedError
-from astrometricslib.models.stellar_source import NO_GOOD_MATCH_RMS
 from astrometricslib.models.tuned_parameter import (
     HardcodedKind,
 )
@@ -741,9 +740,9 @@ def _response_standards(
     standards : `list` [`tuple` [`StoredStarSpectrum`, `str`]]
         Spectra with a brightness corrected for quantum efficiency, a
         catalog type that has a bundled reference, and a match to the
-        references already better than the poor-match limit.
+        references already better than the spectrum's own poor-match limit
+        (stored with its match; a spectrum with none is skipped).
     """
-    poor_match = resolve(NO_GOOD_MATCH_RMS).value
     standards = []
     for spectrum in spectra:
         label = reference_label(spectrum.catalog_type, labels)
@@ -751,7 +750,8 @@ def _response_standards(
             label is not None
             and spectrum.quantum_efficiency_corrected is not None
             and spectrum.own_rms is not None
-            and spectrum.own_rms <= poor_match
+            and spectrum.own_rms_limit is not None
+            and spectrum.own_rms <= spectrum.own_rms_limit
         ):
             standards.append((spectrum, label))
     return standards

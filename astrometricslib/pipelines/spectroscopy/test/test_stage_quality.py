@@ -22,7 +22,7 @@ from astrometricslib.models.quality.spectroscopy_quality import (
     StageQualityMetric,
     metric,
 )
-from astrometricslib.models.stellar_source import AMBIGUOUS_RMS_GAP, NO_GOOD_MATCH_RMS
+from astrometricslib.models.stellar_source import AMBIGUOUS_RMS_GAP, poor_fit_limit
 from astrometricslib.pipelines.shared.quality.saturation import DEFAULT_SATURATION_FLAG_THRESHOLD
 from astrometricslib.pipelines.spectroscopy.post_processing.assess_output_quality import (
     output_quality_checkpoint,
@@ -83,6 +83,7 @@ def good_classification(**overrides: object) -> dict[str, object]:
         "classification_rms": 0.05,
         "rms_gap_to_second_best": 0.05,
         "rms_gap_to_next_class": 0.08,
+        "noise_rms": 0.01,
         "ranked_types": [{"spectral_type": "G2V", "rms": 0.05}, {"spectral_type": "G5V", "rms": 0.10}],
     }
     result.update(overrides)
@@ -284,7 +285,7 @@ def test_processing_checkpoint_passes_a_clean_classification() -> None:
 
     assert checkpoint.stage == "processing"
     assert checkpoint.has_failed_metric is False
-    assert metrics["classification_rms"].limit == NO_GOOD_MATCH_RMS.default
+    assert metrics["classification_rms"].limit == poor_fit_limit(0.01)
     assert metrics["rms_gap_to_second_best"].limit is None
     assert metrics["rms_gap_to_next_class"].limit == AMBIGUOUS_RMS_GAP.default
     assert metrics["significant_feature_count"].value == pytest.approx(1.0)
@@ -299,7 +300,7 @@ def test_processing_checkpoint_passes_a_clean_classification() -> None:
 @pytest.mark.parametrize(
     ("change", "failed_metric"),
     [
-        ({"classification_rms": NO_GOOD_MATCH_RMS.default + 0.01}, "classification_rms"),
+        ({"classification_rms": (poor_fit_limit(0.01) or 0.0) + 0.01}, "classification_rms"),
         ({"rms_gap_to_next_class": 0.0}, "rms_gap_to_next_class"),
     ],
 )
@@ -325,11 +326,32 @@ def test_a_subtype_tie_alone_does_not_fail_the_processing_checkpoint() -> None:
     assert checkpoint.has_failed_metric is False
 
 
+def test_a_noisy_spectrum_passes_at_a_fit_that_fails_a_clean_one() -> None:
+    """A fit of 0.20 passes with noise 0.18; 0.13 fails with noise 0.01."""
+    noisy = processing_checkpoint(classification=good_classification(classification_rms=0.20, noise_rms=0.18))
+    clean = processing_checkpoint(classification=good_classification(classification_rms=0.13, noise_rms=0.01))
+
+    assert by_name(noisy)["classification_rms"].passed is True
+    assert by_name(clean)["classification_rms"].passed is False
+
+
+def test_a_spectrum_without_flux_errors_has_no_classification_limit_or_outcome() -> None:
+    """With no noise there is no limit, so the check gives no outcome."""
+    checkpoint = processing_checkpoint(
+        classification=good_classification(classification_rms=0.9, noise_rms=None)
+    )
+    entry = by_name(checkpoint)["classification_rms"]
+
+    assert entry.value == pytest.approx(0.9)
+    assert entry.limit is None
+    assert entry.passed is None
+
+
 def test_processing_checkpoint_sits_on_the_limits_without_failing() -> None:
     """A value exactly at a classification limit passes."""
     checkpoint = processing_checkpoint(
         classification=good_classification(
-            classification_rms=NO_GOOD_MATCH_RMS.default, rms_gap_to_second_best=AMBIGUOUS_RMS_GAP.default
+            classification_rms=poor_fit_limit(0.01), rms_gap_to_second_best=AMBIGUOUS_RMS_GAP.default
         )
     )
 
@@ -606,9 +628,7 @@ def checkpoints_for(processing_rms: float | None, colour: float | None) -> list[
         StageQualityCheckpoint(
             stage="processing",
             metrics=[
-                metric(
-                    "classification_rms", processing_rms, "relative RMS", NO_GOOD_MATCH_RMS.default, False
-                ),
+                metric("classification_rms", processing_rms, "relative RMS", poor_fit_limit(0.01), False),
                 metric("synthetic_b_minus_v", colour, "magnitude"),
             ],
         ),

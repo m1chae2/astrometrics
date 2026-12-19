@@ -14,6 +14,7 @@ import pytest
 from astrometricslib.foundation.tuning import Tuner, TuningInputs, TuningSkippedError
 from astrometricslib.pipelines.spectroscopy import instrument_tuning
 from astrometricslib.pipelines.spectroscopy.spectrum_tuning_data import (
+    StoredStarSpectrum,
     reference_label,
     require_spectral_filter,
     symmetric_limit_from_spread,
@@ -225,3 +226,49 @@ def test_no_tuned_parameter_of_these_tuners_is_pending() -> None:
             assert not parameter.pending_conversion, parameter.name
             assert parameter.allowed_range is not None
             assert parameter.minimum_sample is not None
+
+
+def _stored_spectrum(own_rms: float | None, own_rms_limit: float | None) -> StoredStarSpectrum:
+    """Build a stored spectrum with a match and a quantum-efficiency flux.
+
+    Parameters
+    ----------
+    own_rms : `float`, optional
+        The stored relative RMS of the match.
+    own_rms_limit : `float`, optional
+        The stored poor-match limit of the spectrum.
+
+    Returns
+    -------
+    spectrum : `StoredStarSpectrum`
+        The record.
+    """
+    grid = np.linspace(4000.0, 8000.0, 50)
+    return StoredStarSpectrum(
+        star_id="S",
+        wavelength_angstrom=grid,
+        intensity=np.ones(50),
+        intensity_error=None,
+        quantum_efficiency_corrected=np.ones(50),
+        response_corrected=None,
+        resolution_element_angstrom=None,
+        trail_width_px=None,
+        catalog_type="A0V",
+        catalog_b_minus_v=None,
+        own_rms=own_rms,
+        gaia_residual_rms=None,
+        gaia_slope_percent=None,
+        own_rms_limit=own_rms_limit,
+    )
+
+
+def test_response_standards_use_each_spectrums_own_limit() -> None:
+    """A star over its own limit, or with none, is not a standard."""
+    labels = ("A0V",)
+    noisy_but_within = _stored_spectrum(own_rms=0.20, own_rms_limit=0.38)
+    clean_over = _stored_spectrum(own_rms=0.13, own_rms_limit=0.12)
+    no_limit = _stored_spectrum(own_rms=0.05, own_rms_limit=None)
+
+    standards = instrument_tuning._response_standards([noisy_but_within, clean_over, no_limit], labels)
+
+    assert [spectrum for spectrum, _ in standards] == [noisy_but_within]

@@ -701,10 +701,11 @@ class SpectroscopyPipelineQualityMetrics(StarIdentificationMetrics):
     dispersion_angle_deg: float | None = Field(default=None, alias="dispersionAngleDeg")
     trail_width_profile_available: bool = Field(default=False, alias="trailWidthProfileAvailable")
     median_trail_width_px: float | None = Field(default=None, alias="medianTrailWidthPx")
-    # How many classified stars had a best match above `NO_GOOD_MATCH_RMS`, or
-    # a gap to the best reference of another spectral class below
-    # `AMBIGUOUS_RMS_GAP`. Each star's own match number and gap are on the
-    # star (`self_determined_spectral_type_rms`, `rms_gap_to_next_class`).
+    # How many classified stars had a best match above its own limit
+    # (`poor_fit_limit`), or a gap to the best reference of another spectral
+    # class below `AMBIGUOUS_RMS_GAP`. Each star's own match number and gap
+    # are on the star (`self_determined_spectral_type_rms`,
+    # `rms_gap_to_next_class`).
     poor_match_classification_count: int = Field(default=0, alias="poorMatchClassificationCount")
     ambiguous_classification_count: int = Field(default=0, alias="ambiguousClassificationCount")
     # How many detected stars the run left out before extraction: stars with

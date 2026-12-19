@@ -14,6 +14,7 @@
     "python.analysis.diagnosticsSource": "Pylance + Pyrefly",
     "python.terminal.executeInFileDir": false,
     "python.pyrefly.syncNotebooks": false,
+    "pyrefly.lspPath": ".venv/bin/pyrefly",
     "jupyter.notebookFileRoot": "${workspaceFolder}",
     "jupyter.interactiveWindow.cellMarker.default": "# %%",
     "jupyter.interactiveWindow.textEditor.executeSelection": true,

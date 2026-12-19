@@ -958,6 +958,8 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
                 records=spectroscopy.last_run_records,
                 catalog_access=catalog_access,
                 target_id=target.id,
+                # A capped run must not remove other stars' records.
+                remove_stale=limit is None,
             )
         )
 

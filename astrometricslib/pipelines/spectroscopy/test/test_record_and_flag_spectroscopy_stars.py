@@ -20,7 +20,11 @@ from astropy.coordinates import SkyCoord
 from astrometricslib._internal.drivers.catalog_access import CatalogAccess
 from astrometricslib._internal.drivers.test.library_measurement_support import seed_measurement_targets
 from astrometricslib.models.stellar_source import StellarObject
-from astrometricslib.models.stellar_spectrum import build_stellar_spectrum
+from astrometricslib.models.stellar_spectrum import (
+    SpectrumClassification,
+    StellarSpectrum,
+    build_stellar_spectrum,
+)
 from astrometricslib.pipelines.spectroscopy.post_processing.assess_output_quality import (
     build_spectral_classification_concerns,
 )
@@ -129,3 +133,175 @@ def test_concerns_are_built_from_the_saved_stars_not_the_raw_input(catalog_acces
 
     assert concerns == build_spectral_classification_concerns([record])
     assert {concern["star_id"] for concern in concerns} == {"HD 2"}
+
+
+def _spectrum(
+    filter_name: str = "Star Analyzer 200", configuration_id: str = "cam@405mm", job_id: str = "job"
+) -> StellarSpectrum:
+    """Build a small spectrum on a stack of the seeded target.
+
+    Parameters
+    ----------
+    filter_name, configuration_id, job_id : `str`, optional
+        The stack the spectrum names, and the job that made it.
+
+    Returns
+    -------
+    spectrum : `StellarSpectrum`
+        The spectrum.
+    """
+    return build_stellar_spectrum(
+        np.array([4000.0, 4100.0]),
+        np.array([1.0, 1.0]),
+        None,
+        target_id="TestTarget",
+        configuration_id=configuration_id,
+        filter=filter_name,
+        job_id=job_id,
+        classification=SpectrumClassification(spectral_type="A0e"),
+    )
+
+
+def _spectrum_rows(catalog_access: CatalogAccess, star_id: str) -> list[tuple[int, str]]:
+    """Read a star's spectrum rows straight from the database.
+
+    Returns
+    -------
+    rows : `list` [`tuple` [`int`, `str`]]
+        ``(stack_key, file_path)`` of each row.
+    """
+    import sqlite3
+
+    with sqlite3.connect(catalog_access._database_path()) as connection:
+        return connection.execute(
+            "SELECT p.stack_key, p.file_path FROM spectra p JOIN stellar_objects s USING (star_key) "
+            "WHERE s.id = ? ORDER BY p.stack_key",
+            (star_id,),
+        ).fetchall()
+
+
+def _star_columns(catalog_access: CatalogAccess, star_id: str) -> tuple[int, str, int, int]:
+    """Read a star's spectrum-derived columns.
+
+    Returns
+    -------
+    columns : `tuple` [`int`, `str`, `int`, `int`]
+        ``has_spectra``, ``spectral_type``, ``emission`` and the number of
+        ``star_features`` rows.
+    """
+    import sqlite3
+
+    with sqlite3.connect(catalog_access._database_path()) as connection:
+        row = connection.execute(
+            "SELECT has_spectra, spectral_type, emission, "
+            "(SELECT COUNT(*) FROM star_features f WHERE f.star_key = s.star_key) "
+            "FROM stellar_objects s WHERE id = ?",
+            (star_id,),
+        ).fetchone()
+    return row
+
+
+def test_a_rerun_that_drops_a_star_removes_its_record_and_keeps_the_file(
+    catalog_access: CatalogAccess,
+) -> None:
+    """A star the rerun no longer extracts loses its record, not its file."""
+    first = [
+        StellarObject(id="HD 1", sky=_sky(10.0, 20.0), spectra=[_spectrum(job_id="old")]),
+        StellarObject(id="HD 2", sky=_sky(30.0, 20.0), spectra=[_spectrum(job_id="old")]),
+    ]
+    record_and_flag_spectroscopy_stars(
+        first, records=[], catalog_access=catalog_access, target_id="TestTarget"
+    )
+    ((_stack_key, dropped_path),) = _spectrum_rows(catalog_access, "HD 2")
+    stacks_path = Path(catalog_access._stacks_path())
+    assert (stacks_path / dropped_path).exists() or any(stacks_path.rglob(Path(dropped_path).name))
+    assert _star_columns(catalog_access, "HD 2")[:2] == (1, "A0e")
+
+    rerun = [StellarObject(id="HD 1", sky=_sky(10.0, 20.0), spectra=[_spectrum(job_id="new")])]
+    record_and_flag_spectroscopy_stars(
+        rerun, records=[], catalog_access=catalog_access, target_id="TestTarget"
+    )
+
+    assert _spectrum_rows(catalog_access, "HD 2") == []
+    assert _star_columns(catalog_access, "HD 2") == (0, "", 0, 0)
+    assert len(_spectrum_rows(catalog_access, "HD 1")) == 1
+    assert catalog_access.get_by_ids("stellar_catalog", ["HD 2"])  # the star stays
+    assert any(stacks_path.rglob(Path(dropped_path).name))  # the file stays
+
+
+def test_a_spectrum_on_another_stack_is_untouched(catalog_access: CatalogAccess) -> None:
+    """A rerun of one stack leaves a star's spectrum on another stack."""
+    from astrometricslib._internal.drivers.library_tables import TargetStore
+    from astrometricslib.models.target import StackConfigurationResult
+
+    database_path = catalog_access._database_path()
+    store = TargetStore(database_path)
+    (target,) = store.load(["TestTarget"])
+    target.stacks.append(
+        StackConfigurationResult(
+            configuration_key="cam@200mm", filter="Star Analyzer 200", stacked_image="/s/other.fits"
+        )
+    )
+    store.save([target])
+    both = StellarObject(
+        id="HD 2",
+        sky=_sky(30.0, 20.0),
+        spectra=[_spectrum(job_id="old"), _spectrum(configuration_id="cam@200mm", job_id="other")],
+    )
+    keeper = StellarObject(id="HD 1", sky=_sky(10.0, 20.0), spectra=[_spectrum(job_id="old")])
+    record_and_flag_spectroscopy_stars(
+        [both, keeper], records=[], catalog_access=catalog_access, target_id="TestTarget"
+    )
+    assert len(_spectrum_rows(catalog_access, "HD 2")) == 2
+
+    rerun = [StellarObject(id="HD 1", sky=_sky(10.0, 20.0), spectra=[_spectrum(job_id="new")])]
+    record_and_flag_spectroscopy_stars(
+        rerun, records=[], catalog_access=catalog_access, target_id="TestTarget"
+    )
+
+    assert len(_spectrum_rows(catalog_access, "HD 2")) == 1
+    assert _star_columns(catalog_access, "HD 2")[:2] == (1, "A0e")
+
+
+def test_a_failed_run_removes_nothing(catalog_access: CatalogAccess, monkeypatch: pytest.MonkeyPatch) -> None:
+    """When the save raises, no earlier spectrum record is removed."""
+    first = [StellarObject(id="HD 2", sky=_sky(30.0, 20.0), spectra=[_spectrum(job_id="old")])]
+    record_and_flag_spectroscopy_stars(
+        first, records=[], catalog_access=catalog_access, target_id="TestTarget"
+    )
+
+    def fail(*_arguments: object, **_keywords: object) -> None:
+        """Stand in for a save that fails.
+
+        Raises
+        ------
+        RuntimeError
+            Always.
+        """
+        raise RuntimeError("save failed")
+
+    monkeypatch.setattr(catalog_access, "merge_and_record", fail)
+    rerun = [StellarObject(id="HD 1", sky=_sky(10.0, 20.0), spectra=[_spectrum(job_id="new")])]
+    with pytest.raises(RuntimeError):
+        record_and_flag_spectroscopy_stars(
+            rerun, records=[], catalog_access=catalog_access, target_id="TestTarget"
+        )
+
+    assert len(_spectrum_rows(catalog_access, "HD 2")) == 1
+    assert _star_columns(catalog_access, "HD 2")[:2] == (1, "A0e")
+
+
+def test_a_limited_run_removes_nothing(catalog_access: CatalogAccess) -> None:
+    """A run capped to the brightest stars keeps the other stars' records."""
+    first = [StellarObject(id="HD 2", sky=_sky(30.0, 20.0), spectra=[_spectrum(job_id="old")])]
+    record_and_flag_spectroscopy_stars(
+        first, records=[], catalog_access=catalog_access, target_id="TestTarget"
+    )
+
+    rerun = [StellarObject(id="HD 1", sky=_sky(10.0, 20.0), spectra=[_spectrum(job_id="new")])]
+    record_and_flag_spectroscopy_stars(
+        rerun, records=[], catalog_access=catalog_access, target_id="TestTarget", remove_stale=False
+    )
+
+    assert len(_spectrum_rows(catalog_access, "HD 2")) == 1
+    assert _star_columns(catalog_access, "HD 2")[:2] == (1, "A0e")

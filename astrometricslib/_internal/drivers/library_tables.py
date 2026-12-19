@@ -3423,6 +3423,66 @@ class StarStore:
         self._remove_unreferenced(files, connection)
         connection.close()
 
+    def remove_stale_spectra(self, saved_stars: Sequence[Any]) -> int:
+        """Remove the spectrum rows of a stack that a run did not save again.
+
+        A spectroscopy run saves a spectrum for each star it extracts. A star
+        that an earlier run extracted and this run did not (dropped by the
+        signal-to-noise cut, say) keeps its old row, which then shows as
+        current. This removes those rows, for the stacks the run saved
+        spectra on only. A star left with no spectrum gets its spectrum
+        columns and feature rows reset, as for a star never extracted; a star
+        that still has a spectrum on another stack keeps the best of those.
+        The spectrum files stay on disk, and no star is deleted.
+
+        Parameters
+        ----------
+        saved_stars : `Sequence` [`StellarObject`]
+            The stars the run saved, with the spectra it wrote. Stars with no
+            spectrum are ignored. With no spectrum at all, nothing is removed.
+
+        Returns
+        -------
+        removed : `int`
+            How many spectrum rows were removed.
+        """
+        if not os.path.exists(self.database_path):
+            return 0
+        kept_ids_by_stack: dict[int, set[str]] = {}
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            for star in saved_stars:
+                for spectrum in star.__dict__.get("spectra", []):
+                    stack_key = _spectrum_stack(connection, star.id, spectrum)[0]
+                    kept_ids_by_stack.setdefault(stack_key, set()).add(star.id)
+            touched: set[int] = set()
+            removed = 0
+            for stack_key, kept_ids in kept_ids_by_stack.items():
+                for star_key, star_id in connection.execute(
+                    "SELECT p.star_key, s.id FROM spectra p JOIN stellar_objects s USING (star_key) "
+                    "WHERE p.stack_key = ?",
+                    (stack_key,),
+                ).fetchall():
+                    if star_id in kept_ids:
+                        continue
+                    connection.execute(
+                        "DELETE FROM spectra WHERE star_key = ? AND stack_key = ?", (star_key, stack_key)
+                    )
+                    touched.add(int(star_key))
+                    removed += 1
+            for star_key in touched:
+                _refresh_star_columns(connection, star_key)
+            if touched:
+                bump_data_version(connection, STARS_KIND)
+            connection.commit()
+        except BaseException:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+        return removed
+
     def write_with(
         self,
         connection: sqlite3.Connection,

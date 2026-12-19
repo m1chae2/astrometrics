@@ -41,6 +41,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.equipment_correction 
     a_star_drift,
     a_star_drift_with_reason,
     build_shape,
+    compare_scores,
     is_a_star_check_star,
     is_calibration_star,
     measure_tilt_and_ripple,
@@ -922,6 +923,82 @@ def test_a_version_that_fits_the_a_and_b_stars_worse_is_rejected_with_a_warning(
     assert [attempt["status"] for attempt in fake.attempts] == [REJECTED]
     assert any(level == "warning" and "rejected" in text for level, text in choice.notices)
     assert choice.response is json_response
+
+
+def _paired_scores(
+    tilt_shift: float, ripple_shift: float
+) -> tuple[list[tuple[float, float] | None], list[tuple[float, float] | None]]:
+    """Make candidate and in-use scores of 40 stars with a known shift.
+
+    Parameters
+    ----------
+    tilt_shift : `float`
+        Added to each in-use tilt to give the candidate's tilt.
+    ripple_shift : `float`
+        Added to each in-use ripple to give the candidate's ripple.
+
+    Returns
+    -------
+    scores : `tuple` [`list`, `list`]
+        The candidate's and the in-use scores; one star is `None`.
+    """
+    rng = np.random.default_rng(1)
+    tilt = 0.05 + 0.02 * rng.standard_normal(40)
+    ripple = 0.035 + 0.01 * rng.standard_normal(40)
+    # A candidate score follows its in-use score, plus a little noise.
+    wiggle = 0.002 * rng.standard_normal((40, 2))
+    old: list[tuple[float, float] | None] = [(float(t), float(r)) for t, r in zip(tilt, ripple, strict=True)]
+    new: list[tuple[float, float] | None] = [
+        (float(t + tilt_shift + w[0]), float(r + ripple_shift + w[1]))
+        for t, r, w in zip(tilt, ripple, wiggle, strict=True)
+    ]
+    old[3] = None
+    return new, old
+
+
+def test_a_tiny_worse_ripple_within_noise_with_a_better_tilt_is_accepted() -> None:
+    """A tilt gain is kept despite a ripple change smaller than its noise."""
+    new, old = _paired_scores(-0.008, 0.0002)
+    comparison = compare_scores(new, old)
+    assert comparison is not None
+    assert comparison.spectrum_count == 39
+    assert comparison.differences[1] > 0
+    assert comparison.differences[1] <= comparison.allowances[1]
+    assert comparison.is_better
+    assert "tilt" in comparison.describe() and "noise allowance" in comparison.describe()
+
+
+def test_a_clearly_worse_ripple_is_rejected_even_with_a_better_tilt() -> None:
+    """A ripple loss beyond its noise allowance refuses the candidate."""
+    new, old = _paired_scores(-0.008, 0.02)
+    comparison = compare_scores(new, old)
+    assert comparison is not None
+    assert comparison.differences[1] > comparison.allowances[1]
+    assert not comparison.is_better
+
+
+def test_a_candidate_better_on_both_scores_is_accepted() -> None:
+    """Better tilt and better ripple are accepted."""
+    new, old = _paired_scores(-0.01, -0.005)
+    comparison = compare_scores(new, old)
+    assert comparison is not None
+    assert comparison.differences[0] < 0 and comparison.differences[1] < 0
+    assert comparison.is_better
+
+
+def test_a_candidate_with_no_score_better_is_not_accepted() -> None:
+    """Equal scores are not a gain, so the version in use stays."""
+    _, old = _paired_scores(0.0, 0.0)
+    comparison = compare_scores(old, old)
+    assert comparison is not None
+    assert not comparison.is_better
+
+
+def test_the_comparison_is_the_same_every_time_and_empty_scores_give_none() -> None:
+    """The fixed seed makes the verdict repeatable."""
+    new, old = _paired_scores(-0.008, 0.0002)
+    assert compare_scores(new, old) == compare_scores(new, old)
+    assert compare_scores([None], [None]) is None
 
 
 def test_without_a_library_the_json_response_is_used() -> None:

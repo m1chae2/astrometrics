@@ -7,10 +7,11 @@ star. The function counts the typed spectra of the setup (one camera, one
 grating, one focal length), compares the count and the setup's fingerprint
 with the last build, and builds a new version when the setup has none yet, has
 changed, or has about 20% more typed spectra. A new version must fit the
-catalog A and B stars at least as well as the response in use (a lower or
-equal median residual tilt and ripple), or it is stored as rejected and a
-warning is returned. Without a library version the stored JSON response stays
-in use.
+catalog A and B stars better than the response in use on at least one of
+median residual tilt and ripple, and not worse on the other beyond its
+measured noise (a bootstrap over the scored stars, see `compare_scores`),
+or it is stored as rejected and a warning is returned. Without a library
+version the stored JSON response stays in use.
 
 On the same triggers the setup's detection limits are measured again from the
 same typed spectra (see `processing.detection_limit_measurement`) and stored
@@ -37,6 +38,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.equipment_correction 
     EquipmentSetup,
     TypedSpectrum,
     build_shape,
+    compare_scores,
     measure_tilt_and_ripple,
     median_scores,
     should_rebuild,
@@ -76,7 +78,7 @@ logger = logging.getLogger(__name__)
 
 # Written into every stored build, so a later reader knows which algorithm
 # made it. Change it when `build_shape` or the star choice changes.
-EQUIPMENT_CORRECTION_CODE_VERSION = "equipment-correction-3"
+EQUIPMENT_CORRECTION_CODE_VERSION = "equipment-correction-4"
 
 
 @dataclass(frozen=True)
@@ -166,6 +168,44 @@ def setup_fingerprint(
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()[:16]
 
 
+def _spectrum_scores(
+    spectra: list[TypedSpectrum], response: InstrumentResponse, profile: ResolutionProfile | None
+) -> list[tuple[float, float] | None]:
+    """Score a response on each catalog A and B star.
+
+    Parameters
+    ----------
+    spectra : `list` [`TypedSpectrum`]
+        The typed spectra; only those of type A or B are scored.
+    response : `InstrumentResponse`
+        The response to apply, as the pipeline applies it.
+    profile : `ResolutionProfile` or `None`
+        The instrument's line spread.
+
+    Returns
+    -------
+    scores : `list` [`tuple` [`float`, `float`] or `None`]
+        The residual tilt and ripple of each A or B star, in order, with
+        `None` for a star that could not be scored.
+    """
+    scores: list[tuple[float, float] | None] = []
+    for spectrum in spectra:
+        if not spectrum.catalog_type.strip().upper().startswith(("A", "B")):
+            continue
+        flux = apply_instrument_response(spectrum.wavelength_angstrom, spectrum.flux, response)
+        reference_airmass = (
+            REFERENCE_AIRMASS if response.reference_airmass is None else response.reference_airmass
+        )
+        flux = flux * extinction_correction_factor(
+            spectrum.wavelength_angstrom, spectrum.airmass, reference_airmass
+        )
+        score = measure_tilt_and_ripple(
+            spectrum.wavelength_angstrom, flux, spectrum.catalog_type, spectrum.reddening_ebv, profile
+        )
+        scores.append(score)
+    return scores
+
+
 def _scores(
     spectra: list[TypedSpectrum], response: InstrumentResponse, profile: ResolutionProfile | None
 ) -> tuple[float, float] | None:
@@ -186,23 +226,7 @@ def _scores(
         The median residual tilt size and the median ripple, or `None` when
         no A or B star could be scored.
     """
-    scores = []
-    for spectrum in spectra:
-        if not spectrum.catalog_type.strip().upper().startswith(("A", "B")):
-            continue
-        flux = apply_instrument_response(spectrum.wavelength_angstrom, spectrum.flux, response)
-        reference_airmass = (
-            REFERENCE_AIRMASS if response.reference_airmass is None else response.reference_airmass
-        )
-        flux = flux * extinction_correction_factor(
-            spectrum.wavelength_angstrom, spectrum.airmass, reference_airmass
-        )
-        score = measure_tilt_and_ripple(
-            spectrum.wavelength_angstrom, flux, spectrum.catalog_type, spectrum.reddening_ebv, profile
-        )
-        if score is not None:
-            scores.append(score)
-    return median_scores(scores)
+    return median_scores([score for score in _spectrum_scores(spectra, response, profile) if score])
 
 
 def _library_response(
@@ -297,15 +321,24 @@ def _rebuild_shape(
         REFERENCE_AIRMASS,
     )
     baseline = _library_response(setup, current, json_response) if current is not None else json_response
-    new_scores = _scores(spectra, candidate, profile)
-    old_scores = None if baseline is None else _scores(spectra, baseline, profile)
-    is_good = new_scores is not None and (
-        old_scores is None or (new_scores[0] <= old_scores[0] and new_scores[1] <= old_scores[1])
-    )
+    new_each = _spectrum_scores(spectra, candidate, profile)
+    old_each = None if baseline is None else _spectrum_scores(spectra, baseline, profile)
+    new_scores = median_scores([score for score in new_each if score])
+    old_scores = None if old_each is None else median_scores([score for score in old_each if score])
+    comparison = None if old_each is None else compare_scores(new_each, old_each)
+    if new_scores is None:
+        is_good = False
+    elif old_each is None or old_scores is None:
+        is_good = True
+    else:
+        is_good = comparison is not None and comparison.is_better
     detail = {
         "reason": reason,
         "new_median_tilt_and_ripple": None if new_scores is None else list(new_scores),
         "old_median_tilt_and_ripple": None if old_scores is None else list(old_scores),
+        "difference_and_noise_allowance": None
+        if comparison is None
+        else [list(comparison.differences), list(comparison.allowances)],
         "nights": shape.night_count,
     }
     version = store.save_attempt(
@@ -320,14 +353,19 @@ def _rebuild_shape(
     if is_good:
         notices.append((
             "info",
-            f"Equipment correction rebuilt from {len(shape.star_ids)} stars, version {version} ({reason}).",
+            f"Equipment correction rebuilt from {len(shape.star_ids)} stars, version {version} ({reason})"
+            + ("." if comparison is None else f": {comparison.describe()}."),
         ))
         return
     notices.append((
         "warning",
-        f"Equipment correction version {version} was rejected ({reason}): its median "
-        f"A and B star tilt and ripple {new_scores} are not as good as the response in use "
-        f"{old_scores}. The earlier response stays.",
+        f"Equipment correction version {version} was rejected ({reason}): "
+        + (
+            f"{comparison.describe()}."
+            if comparison is not None
+            else "no A or B star could be scored with both responses."
+        )
+        + " The earlier response stays.",
     ))
     rejections.append(
         "The equipment correction was built again from the stored spectra, but it fit the A and B stars "

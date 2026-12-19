@@ -92,7 +92,9 @@ describe('SpectrumViewer reference spectra', () => {
         }
         expect(dashed[0].line.color).not.toBe(dashed[1].line.color);
         expect(plot.layout.showlegend).toBe(true);
-        expect(plot.layout.hovermode).toBe(false);
+        // Clicks need a hover mode, but no trace may draw a hover label.
+        expect(plot.layout.hovermode).toBe('closest');
+        expect(plot.data.every((trace: any) => trace.hoverinfo === 'none')).toBe(true);
     });
 
     /** Detected is solid; possible is dashed when the best fit shows it and dotted when not or unknown. */

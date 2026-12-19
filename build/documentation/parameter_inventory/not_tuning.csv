@@ -913,3 +913,4 @@ astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_G
 astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_MAXIMUM_GAP_ANGSTROM,A gap in a spectrum wider than this is not interpolated across
 astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_METRIC_HIGH_ANGSTROM,Range the A-star check measures over; 200 A short of the response's red end
 astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_METRIC_LOW_ANGSTROM,Range the A-star check measures over; the response range
+astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_BOOTSTRAP_SEED,Fixed seed of the resampling so a verdict is repeatable; plumbing not tuning

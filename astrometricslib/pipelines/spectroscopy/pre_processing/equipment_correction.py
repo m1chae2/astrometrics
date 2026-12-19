@@ -66,6 +66,7 @@ __all__ = [
     "NO_GRATING",
     "REFERENCE_AIRMASS",
     "EquipmentSetup",
+    "ScoreComparison",
     "ShapeFit",
     "StackCorrection",
     "StackSpectrum",
@@ -73,6 +74,7 @@ __all__ = [
     "a_star_drift",
     "a_star_drift_with_reason",
     "build_shape",
+    "compare_scores",
     "is_a_star_check_star",
     "is_calibration_star",
     "measure_tilt_and_ripple",
@@ -100,6 +102,41 @@ REBUILD_GROWTH_FRACTION = TunedParameter(
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="SPE-D55",
 )
+
+# A rebuilt shape is compared with the one in use on the same spectra. The
+# median scores of a few dozen stars move by a fraction of a percent with one
+# star more or less, so a plain "no worse" test refuses a clear gain in one
+# score for noise in the other (version 4: tilt 12% better, ripple +0.16%).
+# The noise is measured, by resampling the stars, and a loss within this many
+# standard errors of the paired difference counts as no loss. Two is the usual
+# rough 95% limit; it was chosen by judgment, not tuned on the library.
+REBUILD_NOISE_ALLOWANCE_FACTOR = TunedParameter(
+    name="spectroscopy.equipment_rebuild_noise_allowance_factor",
+    default=2.0,
+    unit="standard errors",
+    description="How many standard errors of the paired score difference a rebuilt shape may be worse by.",
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.STATISTICS,
+    register_entry="SPE-D55",
+    status=EvidenceStatus.DESIGN_ESTIMATE,
+)
+# A standard error from resampling settles after about 100 draws; 200 keeps
+# it steady to a few percent and costs well under a second for 100 stars.
+REBUILD_BOOTSTRAP_DRAWS = TunedParameter(
+    name="spectroscopy.equipment_rebuild_bootstrap_draws",
+    default=200,
+    unit="count",
+    description="How many resamples of the scored stars measure the noise of a score difference.",
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.STATISTICS,
+    register_entry="SPE-D55",
+    status=EvidenceStatus.DESIGN_ESTIMATE,
+)
+# The resampling uses a fixed seed so the same spectra always give the same
+# verdict. It is plumbing, not tuning.
+_BOOTSTRAP_SEED = 269
 
 # A typed star needs this signal-to-noise per resolution element to calibrate.
 # Fainter stars add noise to the median faster than they add stars.
@@ -1221,6 +1258,129 @@ def median_scores(scores: Sequence[tuple[float, float]]) -> tuple[float, float] 
         return None
     array = np.asarray(scores, dtype=float)
     return float(np.median(np.abs(array[:, 0]))), float(np.median(array[:, 1]))
+
+
+@dataclass(frozen=True)
+class ScoreComparison:
+    """How a rebuilt shape's scores compare with the shape in use.
+
+    Attributes
+    ----------
+    new_medians : `tuple` [`float`, `float`]
+        The candidate's median tilt size and median ripple.
+    old_medians : `tuple` [`float`, `float`]
+        The same medians for the version in use.
+    differences : `tuple` [`float`, `float`]
+        Candidate minus in use, for the tilt and the ripple. Negative is
+        better.
+    allowances : `tuple` [`float`, `float`]
+        The noise allowance of each difference: the factor times the
+        standard error of the paired difference.
+    is_better : `bool`
+        `True` when the candidate is accepted.
+    spectrum_count : `int`
+        How many spectra were scored with both responses.
+    """
+
+    new_medians: tuple[float, float]
+    old_medians: tuple[float, float]
+    differences: tuple[float, float]
+    allowances: tuple[float, float]
+    is_better: bool
+    spectrum_count: int
+
+    def describe(self) -> str:
+        """Say the comparison in plain words.
+
+        Returns
+        -------
+        sentence : `str`
+            The two differences, as percentages of the version in use, and
+            the noise allowance of each.
+        """
+
+        def part(name: str, index: int) -> str:
+            """Give one score's clause.
+
+            Parameters
+            ----------
+            name : `str`
+                The score's name.
+            index : `int`
+                0 for the tilt, 1 for the ripple.
+
+            Returns
+            -------
+            clause : `str`
+                The clause for the sentence.
+            """
+            old = self.old_medians[index]
+            change = 100.0 * self.differences[index] / old if old else float("nan")
+            word = "better" if self.differences[index] < 0 else "worse"
+            return (
+                f"{name} {abs(change):.2f}% {word} ({self.new_medians[index]:.4f} against {old:.4f}; "
+                f"noise allowance {self.allowances[index]:.4f})"
+            )
+
+        return (
+            f"{part('median tilt', 0)}, {part('median ripple', 1)}, over {self.spectrum_count} stars; "
+            "a score may be worse by no more than its noise allowance and at least one must be better"
+        )
+
+
+def compare_scores(
+    new_scores: Sequence[tuple[float, float] | None], old_scores: Sequence[tuple[float, float] | None]
+) -> ScoreComparison | None:
+    """Decide whether a rebuilt shape is better than the one in use.
+
+    Both versions are scored on the same stars, so the stars are resampled
+    together (with replacement, fixed seed) and the spread of the difference
+    of the two medians gives the noise of each comparison. The candidate is
+    accepted when neither median is worse than the version in use by more
+    than the allowance (a factor times that spread) and at least one is
+    better.
+
+    Parameters
+    ----------
+    new_scores : `Sequence` [`tuple` [`float`, `float`] or `None`]
+        The candidate's tilt and ripple of each star, `None` for a star that
+        could not be scored.
+    old_scores : `Sequence` [`tuple` [`float`, `float`] or `None`]
+        The same for the version in use, in the same order.
+
+    Returns
+    -------
+    comparison : `ScoreComparison` or `None`
+        The comparison, or `None` when no star was scored with both.
+    """
+    pairs = [(new, old) for new, old in zip(new_scores, old_scores, strict=True) if new and old]
+    if not pairs:
+        return None
+    new = np.abs(np.asarray([pair[0] for pair in pairs], dtype=float))
+    old = np.abs(np.asarray([pair[1] for pair in pairs], dtype=float))
+    # Only the tilt's size matters, not its sign.
+    new_medians = np.median(new, axis=0)
+    old_medians = np.median(old, axis=0)
+    differences = new_medians - old_medians
+    count = len(pairs)
+    if count < 2:
+        spread = np.zeros(2)
+    else:
+        draws = int(resolve(REBUILD_BOOTSTRAP_DRAWS).value)
+        chosen = np.random.default_rng(_BOOTSTRAP_SEED).integers(0, count, size=(draws, count))
+        resampled = np.median(new[chosen], axis=1) - np.median(old[chosen], axis=1)
+        spread = resampled.std(axis=0, ddof=1)
+    allowances = resolve(REBUILD_NOISE_ALLOWANCE_FACTOR).value * spread
+    not_worse = bool(np.all(differences <= allowances))
+    is_better = not_worse and bool(np.any(differences < 0))
+    return ScoreComparison(
+        (float(new_medians[0]), float(new_medians[1])),
+        (float(old_medians[0]), float(old_medians[1])),
+        (float(differences[0]), float(differences[1])),
+        (float(allowances[0]), float(allowances[1])),
+        is_better,
+        count,
+    )
 
 
 def should_rebuild(

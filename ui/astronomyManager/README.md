@@ -51,6 +51,20 @@ Default star
 - A target with no stars selects nothing, so the list shows its "No stars found" message.
 - The Planetarium's "Stars in <target>" list uses the same hook, so it gets the same default.
 
+Spectrum chart
+
+- Drag a box on the chart to zoom the wavelength and brightness axes. The zoom stays while the same star is
+  open; opening another star, or double-clicking, goes back to the full range (`uirevision` in `SpectrumViewer.tsx`).
+- Brightness is shown as "Normalized flux": the star's curve and each dashed reference curve are scaled so
+  their median between 5,450 and 5,650 Å is 1 (5,556 Å is where the Pickles reference library is normalized).
+  A curve with no samples in that window uses the median of its whole range. Only the display changes; the
+  stored data does not.
+- Click the star's own line to add a marker: a thin white line at the nearest measured wavelength, labeled such
+  as "6,563 Å · Hydrogen (Hα)". The name appears when a drawn line lies within one resolution element. You can
+  place as many markers as you like; labels of close markers sit at different heights. Click near an existing
+  marker (within two samples or 1.5% of the visible axis) to remove it. A click off the line changes nothing.
+  Opening another star clears all markers.
+
 Caching and cancellation
 
 - This module uses a local cache and an `AbortController` signal to cancel

@@ -117,6 +117,20 @@ class SpectralPlacement:
         """
         return self.x, self.y
 
+    @property
+    def label(self) -> str:
+        """Give the name a log line uses for the dot.
+
+        Returns
+        -------
+        label : `str`
+            The star id, or ``(x, y)`` in pixels when the dot has no id or
+            only a placeholder one.
+        """
+        if not self.star_id or self.star_id.startswith(_UNNAMED_PREFIX):
+            return f"({self.x:.1f}, {self.y:.1f})"
+        return self.star_id
+
 
 @dataclass
 class ReferenceStar:

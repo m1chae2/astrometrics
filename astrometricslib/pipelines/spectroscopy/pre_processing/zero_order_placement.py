@@ -860,6 +860,7 @@ def _keep_stars_with_a_usable_trail(
     limit = float(resolve(PLACEMENT_MINIMUM_TRAIL_SIGNAL_TO_NOISE).value)
     positions = [_pixel_position(star) for star in stars]
     kept: list[SpectralPlacement] = []
+    dropped: list[tuple[SpectralPlacement, float | None]] = []
     for index, star in enumerate(stars):
         position = positions[index]
         neighbors = [
@@ -878,13 +879,20 @@ def _keep_stars_with_a_usable_trail(
             or (estimate is not None and estimate >= limit)
         ):
             kept.append(star)
-    if len(kept) < len(stars):
+        else:
+            dropped.append((star, estimate))
+    if dropped:
+        # Weakest first; a star with no estimate comes before them all.
+        dropped.sort(key=lambda item: -1.0 if item[1] is None else item[1])
         logger.info(
-            "Kept %s of %s stars: %s have a trail estimate below a signal-to-noise of %.1f.",
+            "Kept %s of %s stars: %s have a trail estimate below a signal-to-noise of %.1f: %s.",
             len(kept),
             len(stars),
-            len(stars) - len(kept),
+            len(dropped),
             limit,
+            ", ".join(
+                f"{star.label} ({'none' if value is None else f'{value:.1f}'})" for star, value in dropped
+            ),
         )
     return kept
 

@@ -122,13 +122,18 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.error_jump_samples im
     find_error_jumps,
     window_length_samples,
 )
-from astrometricslib.pipelines.spectroscopy.pre_processing.held_parameter_values import hold_parameter_values
+from astrometricslib.pipelines.spectroscopy.pre_processing.held_parameter_values import (
+    held_value,
+    hold_parameter_values,
+)
 from astrometricslib.pipelines.spectroscopy.pre_processing.instrument_response import (
     apply_instrument_response,
     load_instrument_response,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.intensity_scale import counts_per_second_factor
 from astrometricslib.pipelines.spectroscopy.pre_processing.intensity_variance import (
+    SIGNAL_TO_NOISE_MAXIMUM_WAVELENGTH_ANGSTROM,
+    SIGNAL_TO_NOISE_MINIMUM_WAVELENGTH_ANGSTROM,
     PixelNoiseModel,
     build_pixel_noise_model,
     find_rejection_map,
@@ -708,6 +713,21 @@ def _read_xy_source_position(source: Any) -> tuple[Any, Any]:
             source.get("ycentroid", source.get("y_centroid")),
         )
     return source["xcentroid"], source["ycentroid"]
+
+
+def _star_label(star: Any) -> str:
+    """Give the name a log line uses for a star.
+
+    Returns
+    -------
+    label : `str`
+        The star id of a `SpectralPlacement` that has one, else the pixel
+        position as ``(x, y)``.
+    """
+    if isinstance(star, SpectralPlacement):
+        return star.label
+    x, y = _star_pixel_position(star)[1]
+    return f"({float(x):.1f}, {float(y):.1f})"
 
 
 def _star_pixel_position(star: Any) -> tuple[bool, tuple[Any, Any]]:
@@ -1759,8 +1779,9 @@ def _correct_star_in_worker(item_id: str, run_directory: str) -> dict[str, Any]:
     outcome : `dict`
         ``status`` is ``"success"``. ``corrected`` holds the star's
         `_CorrectedSpectrum`, or `None` when its spectrum is below the
-        feature-analysis limit. ``notices`` lists the default-value notices
-        recorded.
+        feature-analysis limit. ``signal_to_noise`` is the value that check
+        read (`None` when it made none). ``notices`` lists the default-value
+        notices recorded.
     """
     pipeline, image, run_inputs = _analysis_worker_state(run_directory)
     job = run_inputs.jobs[int(item_id)]
@@ -1768,13 +1789,19 @@ def _correct_star_in_worker(item_id: str, run_directory: str) -> dict[str, Any]:
         if context is not None:
             context.bases.update(run_inputs.run_bases)
         corrected = None
-        if not (job.applies_feature_limit and pipeline._is_below_feature_limit(job.star, job.result, image)):
+        is_below_limit, signal_to_noise = (
+            pipeline._check_feature_limit(job.star, job.result, image)
+            if job.applies_feature_limit
+            else (False, None)
+        )
+        if not is_below_limit:
             corrected = job.result.pop(_CORRECTED_SPECTRUM_KEY, None)
             if corrected is None:
                 corrected = pipeline._correct_wavelengths_and_efficiency(job.result, image)
         return {
             "status": "success",
             "corrected": corrected,
+            "signal_to_noise": signal_to_noise,
             "notices": list(context.notices) if context is not None else [],
         }
 
@@ -2050,6 +2077,9 @@ class SpectroscopyPipeline:
         self.last_run_skipped_unidentified_count = 0
         self.last_run_stored_unidentified_count = 0
         self.last_run_below_feature_limit_count = 0
+        # The signal-to-noise each star of the latest worker pass was judged
+        # by, by star index (for the log line of the stars dropped).
+        self._pool_signal_to_noise: dict[int, float | None] = {}
         self.last_run_gaia_xp_download_failed_count = 0
         # How many stars had no catalog reddening because the Gaia lookup
         # failed. Read by the runner for the run's quality metrics.
@@ -2995,6 +3025,7 @@ class SpectroscopyPipeline:
         analysis_indices = self._star_analysis_indices(extracted)
         analysis_worker_count = self._extraction_worker_count(len(analysis_indices), auto_detect_angle)
         parts_by_index: dict[int, _SpectrumParts] = {}
+        dropped_below_limit: list[tuple[Any, float | None]] = []
         kept = []
         if analysis_worker_count > 1:
             # Two passes: the first corrects every star's wavelengths (the
@@ -3009,6 +3040,7 @@ class SpectroscopyPipeline:
                 worker_function=_correct_star_in_worker,
                 output_key="corrected",
             )
+            first_pass_signal_to_noise = self._pool_signal_to_noise
             corrected_by_index = self._apply_neighbor_zero_points(extracted, corrected_by_index)
             stack_corrections = self._plan_stack_corrections(image, extracted, corrected_by_index)
             outcomes = self._analyze_stars_in_pool(
@@ -3036,6 +3068,7 @@ class SpectroscopyPipeline:
             for index, (star, is_stellar_obj, result) in enumerate(extracted):
                 if index in corrected_by_index and corrected_by_index[index] is None:
                     self.last_run_below_feature_limit_count += 1
+                    dropped_below_limit.append((star, first_pass_signal_to_noise.get(index)))
                     continue
                 if outcomes.get(index) is not None:
                     parts_by_index[index] = outcomes[index]
@@ -3043,12 +3076,14 @@ class SpectroscopyPipeline:
         else:
             corrected_by_index = {}
             for index, (star, is_stellar_obj, result) in enumerate(extracted):
-                if (
-                    not result.get("is_neighbor_only")
-                    and is_stellar_obj
-                    and self._is_below_feature_limit(star, result, image)
-                ):
+                is_below_limit, signal_to_noise = (
+                    self._check_feature_limit(star, result, image)
+                    if not result.get("is_neighbor_only") and is_stellar_obj
+                    else (False, None)
+                )
+                if is_below_limit:
                     self.last_run_below_feature_limit_count += 1
+                    dropped_below_limit.append((star, signal_to_noise))
                     continue
                 kept.append((index, star, is_stellar_obj, result))
                 if index in analysis_indices:
@@ -3063,6 +3098,7 @@ class SpectroscopyPipeline:
             stack_corrections = self._plan_stack_corrections(image, extracted, corrected_by_index)
             for index, correction in stack_corrections.items():
                 extracted[index][2][_STACK_CORRECTION_KEY] = correction
+        self._log_dropped_below_feature_limit(len(extracted), dropped_below_limit)
         # The Gaia XP download (`GaiaXpDriver.prefetch_spectra`) used to be
         # called here. It is turned off until the download is fixed: the
         # Gaia archive builds each spectrum slowly, so a request for a whole
@@ -3458,12 +3494,14 @@ class SpectroscopyPipeline:
                 f"{first_item} of this run, with: {first_error}"
             )
         outcomes: dict[int, _SpectrumParts | None] = {}
+        self._pool_signal_to_noise = {}
         for position, (index, _job) in enumerate(jobs):
             outcome = summary.results[str(position)]
             if parameter_context is not None:
                 for notice in outcome["notices"]:
                     parameter_context.note(notice)
             outcomes[index] = outcome[output_key]
+            self._pool_signal_to_noise[index] = outcome.get("signal_to_noise")
         return outcomes
 
     def _can_store_unidentified_star(self, star: SpectralPlacement) -> bool:
@@ -4774,8 +4812,63 @@ class SpectroscopyPipeline:
             )
         return updated
 
+    @staticmethod
+    def _log_dropped_below_feature_limit(
+        extracted_count: int, dropped: list[tuple[Any, float | None]]
+    ) -> None:
+        """Log which spectra the feature limit dropped, in one line.
+
+        Nothing is logged when no spectrum was dropped. The weakest spectrum
+        comes first.
+
+        Parameters
+        ----------
+        extracted_count : `int`
+            How many spectra the run extracted.
+        dropped : `list` [`tuple` [`Any`, `float` or `None`]]
+            Each dropped star and the signal-to-noise it was judged by.
+        """
+        if not dropped:
+            return
+        dropped.sort(key=lambda item: -1.0 if item[1] is None else item[1])
+        names = ", ".join(
+            f"{_star_label(star)} ({'unknown' if value is None else f'{value:.1f}'})"
+            for star, value in dropped
+        )
+        logger.info(
+            "Extracted %d spectra; %d were not kept because their signal-to-noise per resolution element "
+            "over %s\u2013%s \u00c5 is below %g: %s.",
+            extracted_count,
+            len(dropped),
+            f"{held_value(SIGNAL_TO_NOISE_MINIMUM_WAVELENGTH_ANGSTROM):,.0f}",
+            f"{held_value(SIGNAL_TO_NOISE_MAXIMUM_WAVELENGTH_ANGSTROM):,.0f}",
+            resolve(MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE).value,
+            names,
+        )
+
     def _is_below_feature_limit(self, star: Any, result: dict[str, Any], image: AstrometricsImage) -> bool:
         """Say whether a star's spectrum is too faint to keep.
+
+        Parameters
+        ----------
+        star : `Any`
+            The star, a `SpectralPlacement` or a position.
+        result : `dict`
+            The star's extraction result (see `_check_feature_limit`).
+        image : `AstrometricsImage`
+            The picture it was read from.
+
+        Returns
+        -------
+        is_below_limit : `bool`
+            `True` when the spectrum should be dropped.
+        """
+        return self._check_feature_limit(star, result, image)[0]
+
+    def _check_feature_limit(
+        self, star: Any, result: dict[str, Any], image: AstrometricsImage
+    ) -> tuple[bool, float | None]:
+        """Say whether a star's spectrum is too faint to keep, and by how much.
 
         A spectrum below `MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE` per
         resolution element, read over 4200 to 8000 A (the range of
@@ -4801,6 +4894,9 @@ class SpectroscopyPipeline:
         -------
         is_below_limit : `bool`
             `True` when the spectrum should be dropped.
+        signal_to_noise : `float` or `None`
+            The signal-to-noise per resolution element it was judged by,
+            or `None` when the star is exempt or the value is unknown.
         """
         is_placement = isinstance(star, SpectralPlacement)
         if (
@@ -4809,7 +4905,7 @@ class SpectroscopyPipeline:
             or (is_placement and star.position_source in (CENTRAL_SOURCE, TARGET_SOURCE))
             or (is_placement and star.star_id in self._extended_radii)
         ):
-            return False
+            return False, None
         corrected = self._correct_wavelengths_and_efficiency(result, image)
         result[_CORRECTED_SPECTRUM_KEY] = corrected
         brightness = (
@@ -4823,10 +4919,11 @@ class SpectroscopyPipeline:
         signal_to_noise = estimate_usable_range_signal_to_noise(
             corrected.corrected_wavelengths, np.asarray(brightness, dtype=float), resolution_element_angstrom
         )
-        return (
+        is_below_limit = (
             signal_to_noise is not None
             and signal_to_noise < resolve(MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE).value
         )
+        return is_below_limit, signal_to_noise
 
     def _correct_differential_refraction(
         self, result: dict[str, Any], image: AstrometricsImage, dispersion_image_angle_degrees: float

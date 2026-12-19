@@ -292,13 +292,18 @@ def test_a_placed_star_with_a_faint_trail_is_not_extracted_but_a_strong_one_is()
     assert all(star.trail_signal_to_noise >= limit for star in stars)
 
 
-def test_a_faint_seed_is_not_extracted_when_there_is_no_sky_map() -> None:
-    """Verify an unnamed dot with no trail goes and a strong one stays."""
+def test_a_faint_seed_is_not_extracted_when_there_is_no_sky_map(caplog: pytest.LogCaptureFixture) -> None:
+    """Check a trail-less dot goes, a strong one stays, and it is named."""
     image = _frame([DIRECT_POSITIONS[1], (700.0, 100.0)], [FLUXES[1], 3000.0], continuum_adu=[250.0, 0.0])
     configuration = _configuration()
 
     seeds = find_zero_order_seeds(image, configuration)
-    stars = place_zero_orders(image, configuration, seeds)
+    with caplog.at_level("INFO"):
+        stars = place_zero_orders(image, configuration, seeds)
+    lines = [record.getMessage() for record in caplog.records if record.getMessage().startswith("Kept ")]
+    assert len(lines) == 1
+    assert lines[0].startswith("Kept 1 of 2 stars: 1 have a trail estimate below a signal-to-noise of ")
+    assert "(700." in lines[0] and "Star_" not in lines[0]
 
     assert len(seeds) == 2
     assert [star.position_source for star in stars] == ["seed"]

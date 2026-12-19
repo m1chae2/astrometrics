@@ -933,7 +933,8 @@ class ExposureDriver:
     def take_exposures(self) -> None:
         """Take exposures one after another until stopped (``driver`` mode).
 
-        An exposure starts only when the mount is not slewing.
+        An exposure starts only when the mount is not slewing. A frame that
+        finishes just as the driver stops is still filed.
         """
         while not self.stop_event.is_set():
             self.wait_for_slew_to_end()
@@ -949,6 +950,12 @@ class ExposureDriver:
                     new_name = sorted(added)[0]
                     break
                 self.stop_event.wait(0.5)
+            if new_name is None:
+                # Look once more, stopped or not: a frame may have finished
+                # while the wait loop was ending.
+                added = self._fits_files() - before
+                if added:
+                    new_name = sorted(added)[0]
             if new_name is None:
                 if not self.stop_event.is_set():
                     print("No frame appeared in time; trying the next exposure.", file=sys.stderr)

@@ -260,15 +260,18 @@ describe('spectral type and verdict helpers', () => {
         expect(significantFeatures(features).map((feature) => feature.name)).toEqual(['H-alpha']);
     });
 
-    it('picks out a not-measurable dip that was found at a place, and no other', async () => {
-        const { unmeasuredFeaturesWithPlace } = await import('../utils/starDisplayFormat');
+    /** Not-measurable lines are dropped for display, and their names are listed so labels can leave them out. */
+    it('hides not-measurable lines and lists their names', async () => {
+        const { displayableFeatures, notMeasurableFeatureNames } = await import('../utils/starDisplayFormat');
         const features = [
             line({ name: 'H-beta', verdict: 'not_measurable', measuredWavelength: 4880 }),
             line({ name: 'Mg b', verdict: 'not_measurable' }),
             line({ name: 'H-alpha', verdict: 'detected', measuredWavelength: 6563 }),
+            line({ name: 'Na D', verdict: 'not_seen' }),
         ];
-        expect(unmeasuredFeaturesWithPlace(features).map((feature) => feature.name)).toEqual(['H-beta']);
-        expect(unmeasuredFeaturesWithPlace(null)).toEqual([]);
+        expect(displayableFeatures(features).map((feature) => feature.name)).toEqual(['H-alpha', 'Na D']);
+        expect(displayableFeatures(null)).toEqual([]);
+        expect([...notMeasurableFeatureNames(features)]).toEqual(['H-beta', 'Mg b']);
     });
 
     it('draws a line where it was found, else where it sits at rest', async () => {
@@ -490,6 +493,12 @@ describe('plain wording for the Stellar Analysis rows', () => {
         expect(featureLabelWithPartners('Sodium D doublet', 'Sodium D doublet, He I 5876')).toBe('Sodium / Helium');
         expect(featureLabelWithPartners('Sodium D doublet', null)).toBe('Sodium');
         expect(featureLabelWithPartners('Sodium D doublet', '')).toBe('Sodium');
+    });
+
+    /** A blend partner that is not measurable is not named on the label. */
+    it('leaves a not-measurable blend partner off the label', () => {
+        expect(featureLabelWithPartners('He I 5876', 'Sodium D doublet', new Set(['Sodium D doublet']))).toBe('Helium');
+        expect(featureLabelWithPartners('He I 5876', 'Sodium D doublet', new Set(['H-beta']))).toBe('Helium / Sodium');
     });
 
     it('formats a false-alarm probability', async () => {

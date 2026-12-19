@@ -53,6 +53,9 @@ Default star
 
 Spectrum chart
 
+- Only detected and possible lines are drawn. A line the library could not measure (its samples were
+  blanked, or it sits in an air band) is not drawn, not listed in Stellar Analysis and not named in a
+  blend label; the gap in the star's line shows the missing data. The stored data is unchanged.
 - Drag a box on the chart to zoom the wavelength and brightness axes. The zoom stays while the same star is
   open; opening another star, or double-clicking, goes back to the full range (`uirevision` in `SpectrumViewer.tsx`).
 - Brightness is shown as "Normalized flux": the star's curve and each dashed reference curve are scaled so

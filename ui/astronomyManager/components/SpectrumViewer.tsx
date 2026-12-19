@@ -23,7 +23,7 @@ import {
     featureLabelWithPartners,
     plainFeatureName,
     significantFeatures,
-    unmeasuredFeaturesWithPlace,
+    notMeasurableFeatureNames,
 } from '../../common/utils/starDisplayFormat';
 
 import { Skeleton } from '../../common/components/Skeleton';
@@ -301,8 +301,7 @@ export const SpectrumViewer: React.FC<Props> = ({
 
     // Every named line (Balmer series, Ca II H&K, emission lines, etc.) the
     // backend tested for. Those it judged detected or possible are drawn in
-    // blue; those found at a place but not measurable are drawn in red; the
-    // rest are listed only in the Stellar Analysis panel.
+    // blue. Lines that are not measurable are not drawn or named anywhere.
     const testedSpectralFeatures = useMemo<StarSpectralFeatureTransfer[]>(
         () => (astronomyData?.spectroscopy?.features ?? []) as StarSpectralFeatureTransfer[],
         [astronomyData]
@@ -311,23 +310,22 @@ export const SpectrumViewer: React.FC<Props> = ({
         () => significantFeatures(testedSpectralFeatures),
         [testedSpectralFeatures]
     );
-    const unmeasuredSpectralFeatures = useMemo(
-        () => unmeasuredFeaturesWithPlace(testedSpectralFeatures),
+    const hiddenFeatureNames = useMemo(
+        () => notMeasurableFeatureNames(testedSpectralFeatures),
         [testedSpectralFeatures]
     );
-    // Blue and red lines share one drawing path below; they differ only in color and wording. A line
-    // outside the observed samples (first to last finite brightness) is left out, since it would only
+    // A line outside the observed samples (first to last finite brightness) is left out, since it would only
     // stretch the x-axis into empty space.
     const markedSpectralFeatures = useMemo(() => {
         const observed = observedWavelengths(astronomyData);
         const first = observed.length > 0 ? Math.min(...observed) : -Infinity;
         const last = observed.length > 0 ? Math.max(...observed) : Infinity;
-        return [...probableSpectralFeatures, ...unmeasuredSpectralFeatures].filter((feature) => {
+        return probableSpectralFeatures.filter((feature) => {
             if (observed.length === 0) return true;
             const wavelength = featureWavelength(feature);
             return wavelength >= first && wavelength <= last;
         });
-    }, [probableSpectralFeatures, unmeasuredSpectralFeatures, astronomyData]);
+    }, [probableSpectralFeatures, astronomyData]);
 
     const referenceSpectra = useMemo<StarReferenceSpectrumTransfer[]>(
         () => astronomyData?.spectroscopy?.referenceSpectra ?? [],
@@ -435,13 +433,9 @@ export const SpectrumViewer: React.FC<Props> = ({
         }
 
         const detectedColor = readThemeToken('--slate-blue-light', '#4b8ec8');
-        const unmeasuredColor = readThemeToken('--plot-red', '#ff5252');
-        const featureColor = (feature: StarSpectralFeatureTransfer) =>
-            feature.verdict === 'not_measurable' ? unmeasuredColor : detectedColor;
         // A detected feature is drawn as a solid line. A possible one is a
         // fainter dashed line when the best-fit reference shows it too and a
-        // fainter dotted line when not. A not-measurable one (a dip found at
-        // a place whose depth cannot be given) is a dotted red line. The line
+        // fainter dotted line when not. The line
         // sits where the dip was actually found, which can differ a little
         // from the feature's rest wavelength.
         const featureX = featureWavelength;
@@ -455,7 +449,7 @@ export const SpectrumViewer: React.FC<Props> = ({
             yref: 'paper',
             opacity: f.verdict === 'detected' ? 0.9 : 0.5,
             line: {
-                color: featureColor(f),
+                color: detectedColor,
                 width: 1,
                 dash: featureLineDash(f)
             }
@@ -468,7 +462,7 @@ export const SpectrumViewer: React.FC<Props> = ({
         const labelTexts = markedSpectralFeatures.map((f) => {
             // The label shows what the resolution cannot separate: it names every line this one is blended
             // with, whether or not that line is drawn (a blend partner that was not seen still blurs this one).
-            const name = featureLabelWithPartners(String(f.name), f.blendedWith);
+            const name = featureLabelWithPartners(String(f.name), f.blendedWith, hiddenFeatureNames);
             return { plain: name, shown: f.verdict === 'detected' ? `<b>${name}</b>` : name };
         });
         const wavelengths = (astronomyData?.wavelength ?? []).filter((value: number) => Number.isFinite(value));
@@ -500,11 +494,11 @@ export const SpectrumViewer: React.FC<Props> = ({
                 showarrow: true,
                 arrowhead: 0,
                 arrowwidth: 1,
-                arrowcolor: featureColor(f),
+                arrowcolor: detectedColor,
                 ax: 0,
                 ay: -(FEATURE_LABEL_FIRST_ROW_OFFSET + labelRows[index] * FEATURE_LABEL_ROW_HEIGHT),
                 text: labelTexts[index].shown,
-                font: { color: featureColor(f), size: FEATURE_LABEL_FONT_SIZE },
+                font: { color: detectedColor, size: FEATURE_LABEL_FONT_SIZE },
             };
         });
 
@@ -560,7 +554,7 @@ export const SpectrumViewer: React.FC<Props> = ({
         }
 
         return base;
-    }, [markedSpectralFeatures, astronomyData, referenceSpectra, starKey, markedWavelengths, resolutionElement]);
+    }, [markedSpectralFeatures, hiddenFeatureNames, astronomyData, referenceSpectra, starKey, markedWavelengths, resolutionElement]);
 
     // A click on the star's own line adds a marker at the nearest measured sample, or removes the marker
     // already there. A click anywhere else changes nothing.

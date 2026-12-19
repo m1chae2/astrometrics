@@ -445,16 +445,27 @@ export function significantFeatures(features: StarSpectralFeatureTransfer[] | nu
 }
 
 /**
- * Picks the lines whose depth could not be measured but which were found at a place on the spectrum
- * (for example a dip that belongs to a molecular band).
+ * Drops the lines that could not be measured (their samples were blanked, or they sit in an air band).
+ * The data stays stored; the Spectrum chart and the Stellar Analysis panel do not show these lines.
  * @param features Every tested line.
- * @returns The "not_measurable" lines with a measured wavelength.
+ * @returns The lines whose verdict is not "not_measurable".
  */
-export function unmeasuredFeaturesWithPlace(
+export function displayableFeatures(
     features: StarSpectralFeatureTransfer[] | null | undefined
 ): StarSpectralFeatureTransfer[] {
-    return (features ?? []).filter(
-        (feature) => feature.verdict === 'not_measurable' && feature.measuredWavelength != null
+    return (features ?? []).filter((feature) => feature.verdict !== 'not_measurable');
+}
+
+/**
+ * Lists the names of the lines that could not be measured, so labels can leave them out.
+ * @param features Every tested line.
+ * @returns The backend names of the "not_measurable" lines.
+ */
+export function notMeasurableFeatureNames(
+    features: StarSpectralFeatureTransfer[] | null | undefined
+): Set<string> {
+    return new Set(
+        (features ?? []).filter((feature) => feature.verdict === 'not_measurable').map((feature) => feature.name)
     );
 }
 
@@ -612,14 +623,19 @@ export function plainFeatureName(featureName: string): string {
  * tell it from, whether or not those lines are drawn.
  * @param featureName The backend's full name of the line.
  * @param blendedWith The names of the blended lines joined with ", ", or null or empty when there are none.
+ * @param hiddenNames Backend names of lines that are not shown (not measurable); they are left out of the label.
  * @returns For example "Helium / Sodium"; repeated names and the line's own name are left out.
  */
-export function featureLabelWithPartners(featureName: string, blendedWith: string | null | undefined): string {
+export function featureLabelWithPartners(
+    featureName: string,
+    blendedWith: string | null | undefined,
+    hiddenNames: ReadonlySet<string> = new Set()
+): string {
     const ownName = plainFeatureName(featureName);
     const partnerNames = (blendedWith ?? '')
         .split(',')
         .map((partner) => partner.trim())
-        .filter((partner) => partner.length > 0)
+        .filter((partner) => partner.length > 0 && !hiddenNames.has(partner))
         .map((partner) => plainFeatureName(partner));
     const otherNames = [...new Set(partnerNames)].filter((name) => name !== ownName);
     return [ownName, ...otherNames].join(' / ');
@@ -666,7 +682,7 @@ export function formatCatalogSpectralType(spectralType: string | null | undefine
  *
  * A detected feature is solid. A possible feature is dashed when the star's best-fit reference spectrum
  * shows it too, and dotted when the reference does not, or when the star has no type. Any other verdict
- * (such as one that cannot be measured) is dotted. The type never hides or renames a feature.
+ * is dotted (the chart does not draw lines that cannot be measured). The type never hides or renames a feature.
  *
  * @param {{ verdict: string, expectedByBestFit?: boolean | null }} feature - The feature row.
  * @returns {'solid' | 'dash' | 'dot'} The Plotly line style.

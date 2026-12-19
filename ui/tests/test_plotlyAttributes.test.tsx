@@ -161,7 +161,7 @@ describe('chart settings are all known to Plotly', () => {
     expect(problemsWith(plot)).toEqual([]);
   });
 
-  /** A spectrum with a detected, a not-measurable and a possible feature line and their labels. */
+  /** A spectrum with a detected, a not-measurable and a possible feature: the not-measurable one is not drawn or labeled. */
   it('SpectrumViewer with feature lines and labels', async () => {
     const features = [
       { name: 'H-alpha', restWavelength: 6563, lineType: 'absorption', measuredWavelength: 6561, verdict: 'detected', depth: 0.3, pValue: 0.001 },
@@ -175,9 +175,28 @@ describe('chart settings are all known to Plotly', () => {
     } as any;
     render(<SpectrumViewer astronomyData={astronomyData} loading={false} />);
     const plot = await lastPlot();
-    expect(plot.layout.shapes.length).toBe(3);
-    expect(plot.layout.annotations.length).toBe(3);
+    expect(plot.layout.shapes.length).toBe(2);
+    expect(plot.layout.annotations.length).toBe(2);
+    expect(plot.layout.shapes.map((shape: any) => shape.x0)).not.toContain(4870);
     expect(problemsWith(plot)).toEqual([]);
+  });
+
+  /** A blend partner that is not measurable is left off the label of the line drawn. */
+  it('SpectrumViewer leaves a not-measurable blend partner off a label', async () => {
+    const features = [
+      { name: 'He I 5876', restWavelength: 5876, lineType: 'absorption', measuredWavelength: 5876, verdict: 'detected', depth: 0.3, blendedWith: 'Sodium D doublet' },
+      { name: 'Sodium D doublet', restWavelength: 5893, lineType: 'absorption', measuredWavelength: 5893, verdict: 'not_measurable' },
+    ];
+    const astronomyData = {
+      wavelength: [4000, 5000, 6000, 7000],
+      spectrumFlux: [1, 0.8, 0.9, 1.1],
+      spectroscopy: { features },
+    } as any;
+    render(<SpectrumViewer astronomyData={astronomyData} loading={false} />);
+    const plot = await lastPlot();
+    expect(plot.layout.shapes.length).toBe(1);
+    expect(plot.layout.annotations.length).toBe(1);
+    expect(plot.layout.annotations[0].text).not.toContain('Sodium');
   });
 
   /** A spectrum with dashed reference curves, a legend and a fixed x-axis range. */

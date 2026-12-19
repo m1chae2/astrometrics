@@ -592,6 +592,42 @@ def _drop_removed_columns(connection: sqlite3.Connection) -> None:
             connection.execute(f"ALTER TABLE targets DROP COLUMN {column}")
 
 
+_TABLE_NAME = re.compile(r"CREATE TABLE IF NOT EXISTS (\w+)")
+"""Finds the table a statement of `_SCHEMA_STATEMENTS` creates."""
+
+
+def _layout_is_current(connection: sqlite3.Connection) -> bool:
+    """Tell whether the database needs no change before it is read.
+
+    The version number alone is not enough: a version 4 library made before
+    the star query columns, the star-to-target links or the spectral-line
+    table still needs `create_library_tables` to add and fill them, and that
+    is a write.
+
+    Parameters
+    ----------
+    connection : `sqlite3.Connection`
+        An open connection, which may be read-only.
+
+    Returns
+    -------
+    current : `bool`
+        `True` when the version is 4, every table exists, the star query
+        columns exist and no removed column is left.
+    """
+    if library_schema_version(connection) != LIBRARY_SCHEMA_VERSION:
+        return False
+    tables = {
+        str(row[0]) for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    }
+    needed = {match.group(1) for statement in _SCHEMA_STATEMENTS if (match := _TABLE_NAME.search(statement))}
+    if not needed <= tables:
+        return False
+    if not {"variable", "emission"} <= _table_columns(connection, "stellar_objects"):
+        return False
+    return not set(_REMOVED_TARGET_COLUMNS) & _table_columns(connection, "targets")
+
+
 def open_library_database(
     database_path: str, *, read_only: bool = False, for_read: bool = False
 ) -> sqlite3.Connection:
@@ -623,7 +659,7 @@ def open_library_database(
     """
     if for_read and not read_only:
         connection = connect_db_for_read(database_path)
-        if library_schema_version(connection) == LIBRARY_SCHEMA_VERSION:
+        if _layout_is_current(connection):
             connection.execute("PRAGMA foreign_keys=ON")
             return connection
         version = library_schema_version(connection)

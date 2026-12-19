@@ -96,6 +96,7 @@ def test_the_extended_targets_aperture_is_never_shrunk_by_a_nearby_star(
         auto_detect_angle: bool = True,
         extraction_radius: int | None = None,
         reject_narrow_contaminants: bool | None = None,
+        sky_mask: object | None = None,
     ) -> dict:
         """Record the per-star radius/override this star was processed with.
 

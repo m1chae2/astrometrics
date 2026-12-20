@@ -63,6 +63,7 @@ vi.mock('../hooks/useFilteredStars', () => ({
   }),
 }));
 vi.mock('../../common/queries/useGalaxyTargetsQuery', () => ({ useGalaxyTargetsQuery: () => ({ data: undefined }) }));
+vi.mock('../../common/queries/useDetectedFieldObjectsQuery', () => ({ useDetectedFieldObjectsQuery: () => ({ data: undefined }) }));
 vi.mock('../hooks/useTrackingRiskMap', () => ({ useTrackingRiskMap: () => ({ trackingRisk: null }) }));
 vi.mock('../hooks/useSourceMerging', () => ({
   useSourceMerging: () => ({

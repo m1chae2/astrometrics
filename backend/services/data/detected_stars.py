@@ -30,6 +30,7 @@ import json
 import logging
 import os
 import threading
+from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
@@ -48,6 +49,9 @@ logger = logging.getLogger(__name__)
 # library's catalog match radius (2 arcseconds): the same size of miss that
 # lets a detection take a catalog star.
 SAME_STAR_RADIUS_ARCSEC = 2.0
+
+# The most scopes (sets of targets) whose last count is kept.
+_MAXIMUM_KEPT_SCOPES = 32
 
 # The saved layouts this reader understands. Version 4 keeps 1-based pixel
 # positions and version 3 kept 0-based ones; the sky positions read here are
@@ -236,8 +240,10 @@ class DetectedStars:
         # What each stack gave last time, by the stack's path, with the stack's
         # and the identification file's stamps it was read at.
         self._by_stack_path: dict[str, tuple[Any, Any, _StackStars | None]] = {}
-        # The last count for each scope, with the stamps of the stacks it used.
-        self._counts: dict[str | None, tuple[tuple[Any, ...], int]] = {}
+        # The last count for each scope (the sorted target ids, or `None` for
+        # the library), with the stamps of the stacks it used. The oldest
+        # scope is dropped past `_MAXIMUM_KEPT_SCOPES`.
+        self._counts: dict[tuple[str, ...] | None, tuple[tuple[Any, ...], int]] = {}
 
     def _read_stack(self, stack_path: str) -> _StackStars | None:
         """Read one stack's detected stars, kept while its files are unchanged.
@@ -264,13 +270,17 @@ class DetectedStars:
             self._by_stack_path[stack_path] = (stack_stamp, saved_stamp, stars)
         return stars
 
-    def read(self, target_id: str | None = None) -> dict[str, Any]:
+    def read(self, target_id: str | None = None, target_ids: Sequence[str] | None = None) -> dict[str, Any]:
         """Count the distinct stars the image stacks detected.
 
         Parameters
         ----------
         target_id : `str`, optional
             Only this target's stacks are read. Left out, every target is.
+        target_ids : `~collections.abc.Sequence` [`str`], optional
+            Only these targets' stacks are read, and a star the stacks of
+            two of them both show counts once. An empty list reads no
+            stacks. Used instead of ``target_id`` when given.
 
         Returns
         -------
@@ -283,10 +293,17 @@ class DetectedStars:
         """
         astrometrics = self._astrometrics
         configurations = known_configurations(astrometrics)
-        if target_id:
+        scope: tuple[str, ...] | None
+        if target_ids is not None:
+            scope = tuple(sorted(set(target_ids)))
+            known = (astrometrics.targets.get(name) for name in scope)
+            targets = [target for target in known if target is not None]
+        elif target_id:
+            scope = (target_id,)
             target = astrometrics.targets.get(target_id)
             targets = [] if target is None else [target]
         else:
+            scope = None
             targets = list(astrometrics.targets.query(include_empty=True))
         seen: set[str] = set()
         found: list[_StackStars] = []
@@ -313,11 +330,14 @@ class DetectedStars:
                 keys.append((path, _file_stamp(path)))
         signature = tuple(keys)
         with self._lock:
-            kept = self._counts.get(target_id or None)
+            kept = self._counts.get(scope)
         if kept is not None and kept[0] == signature:
             count = kept[1]
         else:
             count = count_distinct_stars(found)
             with self._lock:
-                self._counts[target_id or None] = (signature, count)
+                self._counts.pop(scope, None)
+                self._counts[scope] = (signature, count)
+                while len(self._counts) > _MAXIMUM_KEPT_SCOPES:
+                    del self._counts[next(iter(self._counts))]
         return {"star_count": count, "stacks_without_identification": missing}

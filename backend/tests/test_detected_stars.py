@@ -171,6 +171,19 @@ def test_scope_counts_only_that_targets_stacks_and_lists_missing_ones(
     assert {item["stack"] for item in everything["stacks_without_identification"]} == {"c.fits", "d.fits"}
 
 
+def test_a_set_of_targets_counts_a_star_the_stacks_share_once(tmp_path: Path) -> None:
+    """A set reads only its targets' stacks and merges the stars they share."""
+    first = _write_stack(tmp_path, "a.fits", [_star(10, 20, "1"), _star(11, 20, "2")])
+    second = _write_stack(tmp_path, "b.fits", [_star(10, 20, "1"), _star(12, 20, "3")])
+    third = _write_stack(tmp_path, "c.fits", [_star(40, 20, "9")])
+    reader = _reader({"A": [first], "B": [second], "C": [third]})
+
+    assert reader.read(target_ids=["B", "A"])["star_count"] == 3
+    assert reader.read(target_ids=["A", "B", "C"])["star_count"] == 4
+    assert reader.read(target_ids=[])["star_count"] == 0
+    assert reader.read(target_ids=["Nowhere"])["star_count"] == 0
+
+
 def test_a_stack_made_again_is_read_again(tmp_path: Path) -> None:
     """The kept answer is dropped when the stack's file changes."""
     path = _write_stack(tmp_path, "a.fits", [_star(10, 20, "1")])

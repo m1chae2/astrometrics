@@ -16,6 +16,7 @@ import logging
 import math
 import os
 import threading
+from collections.abc import Sequence
 from typing import Any
 
 from astrometricslib import Astrometrics
@@ -151,13 +152,16 @@ class DetectedFieldObjects:
             self._by_stack_path[path] = (stamp, rows)
         return rows
 
-    def read(self, target_id: str | None = None) -> dict[str, Any]:
+    def read(self, target_id: str | None = None, target_ids: Sequence[str] | None = None) -> dict[str, Any]:
         """List the objects the image stacks show, each once.
 
         Parameters
         ----------
         target_id : `str`, optional
             Only this target's stacks are read. Left out, every target is.
+        target_ids : `~collections.abc.Sequence` [`str`], optional
+            Only these targets' stacks are read. An empty list reads no
+            stacks. Used instead of ``target_id`` when given.
 
         Returns
         -------
@@ -178,7 +182,10 @@ class DetectedFieldObjects:
         """
         astrometrics = self._astrometrics
         configurations = known_configurations(astrometrics)
-        if target_id:
+        if target_ids is not None:
+            known = (astrometrics.targets.get(name) for name in sorted(set(target_ids)))
+            targets = [target for target in known if target is not None]
+        elif target_id:
             target = astrometrics.targets.get(target_id)
             targets = [] if target is None else [target]
         else:

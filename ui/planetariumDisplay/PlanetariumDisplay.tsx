@@ -235,6 +235,8 @@ export const PlanetariumDisplay: React.FC = () => {
     filteredEntries: targetList.items,
     browserItems: targetBrowser.items,
     horizonCheck,
+    targets: targetList.targets,
+    cameraIndex: targetList.cameraIndex,
   });
   const { targetListItems } = targetFilter;
 
@@ -277,7 +279,16 @@ export const PlanetariumDisplay: React.FC = () => {
 
   // The chips and their counts cover the picked target's stars while its star list is open, else the library.
   const filterTarget = drill.isDrilledIn && scopedTarget ? scopedTarget : undefined;
-  const countsQuery = usePlanetariumCountsQuery(filterTarget);
+  // With a catalog, camera, search, horizon box or Galaxies chip filter on, the chips count over the targets
+  // the list shows (the horizon box keeps the targets that are up now; the list changes as they rise and set,
+  // and the counts follow it). With none on, they count the whole library.
+  const isTargetListFiltered = targetFilter.isShowFilterOn || (targetFilter.isAboveHorizonOnly && !!horizonCheck)
+    || targetBrowser.filterText.trim() !== '' || starFilters.galaxies;
+  const listedTargetIds = useMemo(
+    () => (isTargetListFiltered ? shownTargetItems.map((item) => item.id) : undefined),
+    [isTargetListFiltered, shownTargetItems],
+  );
+  const countsQuery = usePlanetariumCountsQuery(filterTarget, listedTargetIds);
   const countsScopeLabel = filterTarget
     ? (targetBrowser.items.find((item) => item.id === filterTarget)?.label ?? filterTarget)
     : undefined;
@@ -627,7 +638,7 @@ export const PlanetariumDisplay: React.FC = () => {
       targetFilter={targetFilter}
       targetItems={shownTargetItems}
       targetEmptyMessage={targetEmptyMessage}
-      filterPanel={targetList.filterPanel}
+      filterPanel={targetFilter.countedFilterPanel}
       canFilterByHorizon={!!horizonCheck}
       highlightedIds={targetList.highlightedIds}
       scopedTarget={scopedTarget}

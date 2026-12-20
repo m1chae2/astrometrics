@@ -52,7 +52,7 @@ The Image Viewer, Image Processing and Observatory Manager each have a target li
 | --- | --- |
 | Search box | Filters the list by name or ID |
 | By catalog tab in Filter Targets | Lists the catalog choices: All Targets, Messier Catalog, NGC IC Catalog, Stars, Planets and No Image |
-| By camera tab in Filter Targets | Lists the configured cameras with the number of targets each one imaged, plus All Cameras. The catalog and camera choices work together |
+| By camera tab in Filter Targets | Lists the configured cameras, plus All Cameras, each with a number at its right: the targets that camera imaged (in the Planetarium, the targets the list would show with that camera). The catalog and camera choices work together |
 | A to Z and Newest | Sorts the list by name or by the most recently imaged |
 | List rows | Click a row to select the target |
 

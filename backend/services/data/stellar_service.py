@@ -69,6 +69,11 @@ _CATALOG_ANSWER_CACHE_FALLBACK_MAX_AGE_SECONDS = 300.0
 # `get_astrometry_overlay_stars`).
 _OVERLAY_CACHE_SIZE = 64
 
+# The most count answers kept, one per scope (the library, a target or a set
+# of targets). Kept apart from the overlay cache so a run of filter changes
+# does not push its entries out.
+_COUNTS_CACHE_SIZE = 32
+
 # Most stars one overlay answer places when the app gives a limit.
 _OVERLAY_STAR_CAP = 200
 
@@ -243,6 +248,7 @@ class StellarService:
         """
         self.config = config
         self._overlay_cache = VersionedCache(maximum_entries=_OVERLAY_CACHE_SIZE)
+        self._counts_cache = VersionedCache(maximum_entries=_COUNTS_CACHE_SIZE)
         self.astrometrics = astrometrics or Astrometrics(config)
         self._wayfinder = wayfinder
         self._detected_field_objects = DetectedFieldObjects(self.astrometrics)
@@ -719,18 +725,27 @@ class StellarService:
             lambda: [entry.model_dump(by_alias=True) for entry in self.astrometrics.stars.count_by_class()],
         )
 
-    def get_planetarium_counts(self, target: str | None = None) -> dict[str, Any]:
+    def get_planetarium_counts(
+        self, target: str | None = None, target_ids: list[str] | None = None
+    ) -> dict[str, Any]:
         """Count the stars and galaxies the Planetarium's chips show.
 
-        Every count is one indexed count query (``limit=0``), so the answer
-        takes a few milliseconds. It is kept until a star, target or quality
-        write changes the library.
+        Inside one target, or the whole library, every count is one indexed
+        count query (``limit=0``), so the answer takes a few milliseconds.
+        Inside a set of targets the stars of each target are listed once and
+        merged, so a star that two targets share counts once. The answer is
+        kept until a star, target or quality write changes the library.
 
         Parameters
         ----------
         target : `str`, optional
             A target id. Stars and galaxies are counted only inside this
             target. Left out, the whole library is counted.
+        target_ids : `list` [`str`], optional
+            Count only inside these targets (the ones the target list shows
+            under the camera, catalog and search filters). An empty list
+            counts nothing, so every count is zero. Used instead of
+            ``target`` when given.
 
         Returns
         -------
@@ -746,8 +761,10 @@ class StellarService:
             ``lines`` (a dict of the stars that show each spectral line in
             `SPECTRAL_LINE_NAMES`).
         """
-        scope = None if target is None or target == "" else target
-        counts = self._overlay_cache.get_or_build(
+        scope: str | tuple[str, ...] | None = None if target is None or target == "" else target
+        if target_ids is not None:
+            scope = tuple(sorted(set(target_ids)))
+        counts = self._counts_cache.get_or_build(
             ("planetarium_counts", scope),
             lambda: library_version(self.astrometrics),
             lambda: self._count_planetarium(scope),
@@ -755,25 +772,30 @@ class StellarService:
         # The galaxies and detected stars come from files an astrometry run
         # saves without touching the database, so they are not kept with the
         # cached counts (each stack's answer is kept by its file).
-        return {
-            **counts,
-            "galaxies": self._detected_field_objects.read(scope)["galaxy_count"],
-            "detectedStars": self._detected_stars.read(scope)["star_count"],
-        }
+        if isinstance(scope, tuple):
+            galaxies = self._detected_field_objects.read(target_ids=scope)["galaxy_count"]
+            detected = self._detected_stars.read(target_ids=scope)["star_count"]
+        else:
+            galaxies = self._detected_field_objects.read(scope)["galaxy_count"]
+            detected = self._detected_stars.read(scope)["star_count"]
+        return {**counts, "galaxies": galaxies, "detectedStars": detected}
 
-    def _count_planetarium(self, target_id: str | None) -> dict[str, Any]:
+    def _count_planetarium(self, target_id: str | tuple[str, ...] | None) -> dict[str, Any]:
         """Run the count queries behind `get_planetarium_counts`.
 
         Parameters
         ----------
-        target_id : `str` or `None`
-            The target to count inside, or `None` for the whole library.
+        target_id : `str`, `tuple` [`str`] or `None`
+            The target to count inside, the set of targets, or `None` for
+            the whole library.
 
         Returns
         -------
         counts : `dict` [`str`, `Any`]
             The counts, as `get_planetarium_counts` describes them.
         """
+        if isinstance(target_id, tuple):
+            return self._count_planetarium_in_targets(target_id)
         stars = self.astrometrics.stars
         scope: dict[str, Any] = {}
         known_target = None
@@ -781,13 +803,7 @@ class StellarService:
             known_target = self.astrometrics.targets.get(target_id)
             if known_target is None:
                 # A name that is not a library target has no stars of its own.
-                return {
-                    "measured": 0,
-                    "variable": 0,
-                    "emission": 0,
-                    "classes": dict.fromkeys(MEASURED_CLASSES, 0),
-                    "lines": dict.fromkeys(SPECTRAL_LINE_NAMES, 0),
-                }
+                return self._empty_counts()
             scope = {"target": known_target}
 
         def total(**filters: Any) -> int:
@@ -809,6 +825,69 @@ class StellarService:
             "emission": total(emission=True),
             "classes": {letter: total(spectral_class=letter) for letter in MEASURED_CLASSES},
             "lines": {name: total(feature=name) for name in SPECTRAL_LINE_NAMES},
+        }
+
+    @staticmethod
+    def _empty_counts() -> dict[str, Any]:
+        """Give the counts of a scope with no stars.
+
+        Returns
+        -------
+        counts : `dict` [`str`, `Any`]
+            Every count zero.
+        """
+        return {
+            "measured": 0,
+            "variable": 0,
+            "emission": 0,
+            "classes": dict.fromkeys(MEASURED_CLASSES, 0),
+            "lines": dict.fromkeys(SPECTRAL_LINE_NAMES, 0),
+        }
+
+    def _count_planetarium_in_targets(self, target_ids: tuple[str, ...]) -> dict[str, Any]:
+        """Count the stars of a set of targets, each star once.
+
+        The library counts inside one target at a time, and a star can
+        belong to two targets, so each target's stars are listed and merged
+        by star id. A spectral line is counted from the library's list of
+        stars that show it, cut down to the stars of the set.
+
+        Parameters
+        ----------
+        target_ids : `tuple` [`str`]
+            The targets to count inside.
+
+        Returns
+        -------
+        counts : `dict` [`str`, `Any`]
+            The counts, as `get_planetarium_counts` describes them.
+        """
+        stars = self.astrometrics.stars
+        members: dict[str, Any] = {}
+        for name in target_ids:
+            known_target = self.astrometrics.targets.get(name)
+            if known_target is None:
+                continue
+            for summary in stars.query(target=known_target).items:
+                members.setdefault(summary.id, summary)
+        if not members:
+            return self._empty_counts()
+        measured = [star for star in members.values() if star.has_spectra or star.has_photometry]
+        classes = dict.fromkeys(MEASURED_CLASSES, 0)
+        for star in measured:
+            letter = star.spectral_class
+            if letter in classes:
+                classes[letter] += 1
+        lines = {
+            name: sum(1 for star in stars.query(feature=name).items if star.id in members)
+            for name in SPECTRAL_LINE_NAMES
+        }
+        return {
+            "measured": len(measured),
+            "variable": sum(1 for star in members.values() if star.variable),
+            "emission": sum(1 for star in members.values() if star.emission),
+            "classes": classes,
+            "lines": lines,
         }
 
     def get_galaxy_targets(self) -> list[str]:

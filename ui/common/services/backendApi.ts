@@ -222,7 +222,7 @@ export interface ActionRegistry {
     "planetarium:get_deep_catalog_status": { payload: Record<string, never>; response: DeepCatalogStatus };
     "planetarium:list_catalog_drivers": { payload: Record<string, never>; response: Array<{ driver_name: string; display_name: string; maximum_query_radius_deg: number }> };
     "planetarium:get_constellation_lines": { payload: Record<string, never>; response: ConstellationLineSegment[] };
-    "planetarium:get_counts": { payload: { target?: string }; response: PlanetariumCounts };
+    "planetarium:get_counts": { payload: { target?: string; target_ids?: string[] }; response: PlanetariumCounts };
     "planetarium:get_galaxy_targets": { payload: Record<string, never>; response: string[] };
     "planetarium:get_detected_field_objects": { payload: Record<string, never>; response: DetectedFieldObjectsAnswer };
     "stars:query_filtered": { payload: { target?: string; spectral_class?: string; variable?: boolean; emission?: boolean; measured?: boolean; feature?: string; text?: string; limit?: number; offset?: number }; response: FilteredStarsAnswer };

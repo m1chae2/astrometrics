@@ -4045,16 +4045,26 @@ class SpectroscopyPipeline:
         wavelengths_array = np.asarray(wavelengths_angstrom, dtype=float)
         flux_error_array = None if flux_errors is None else np.asarray(flux_errors, dtype=float)
         limits = build_detection_label_limits()
+        # Stretches left out because the data there is bad (another star's
+        # light in the box) are blank for the line analysis (see
+        # `analyze_spectrum`), the line table and the stored arrays alike, so
+        # no line is listed on samples nobody can see.
+        windows = _neighbor_contamination_windows(result.get("possible_neighbor_contamination"))
+        in_window = np.zeros(wavelengths_array.shape, dtype=bool)
+        for window_low, window_high in windows:
+            in_window |= (wavelengths_array >= window_low) & (wavelengths_array <= window_high)
         features = build_features_table(
             probable_spectral_features,
             analysis.emission_lines,
             limits,
-            build_spectrum_data(wavelengths_array, flux, flux_error_array, {}),
+            build_spectrum_data(
+                wavelengths_array,
+                np.where(in_window, np.nan, flux),
+                None if flux_error_array is None else np.where(in_window, np.nan, flux_error_array),
+                {},
+            ),
             is_glowing_gas=analysis.is_emission_line_source,
         )
-        # Stretches left out because the data there is bad (another star's
-        # light in the box) are marked in the stored arrays only, after the
-        # analysis and the line table used the samples as before.
         stored_flux = flux
         stored_flux_error_array = flux_error_array
         raw_flux_column = np.asarray(intensities, dtype=float)
@@ -4065,11 +4075,7 @@ class SpectroscopyPipeline:
             else np.asarray(quantum_efficiency_corrected_intensities, dtype=float)
         )
         masked_samples = list(result.get("masked_samples") or [])
-        windows = _neighbor_contamination_windows(result.get("possible_neighbor_contamination"))
         if windows:
-            in_window = np.zeros(wavelengths_array.shape, dtype=bool)
-            for window_low, window_high in windows:
-                in_window |= (wavelengths_array >= window_low) & (wavelengths_array <= window_high)
             newly_masked = in_window & np.isfinite(stored_flux)
             if newly_masked.any():
                 # Every brightness and error column is blank in the window.

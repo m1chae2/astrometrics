@@ -439,4 +439,14 @@ def assess_processing_quality(
         flags.append("emission_line_source")
     if risky_fraction:
         flags.append("second_order_risk")
+    # An emission line the trail's own width disagrees with is probably
+    # another object's light in the box: a warning on the star, since the line
+    # is still listed.
+    if any(
+        feature.get("kind") == "emission"
+        and feature.get("verdict") in ("detected", "possible")
+        and "trail_width_jump" in (feature.get("flags") or [])
+        for feature in features
+    ):
+        flags.append("emission_trail_width_jump")
     return StageQualityCheckpoint(stage=STAGE, metrics=metrics, flags=flags)

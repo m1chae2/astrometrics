@@ -243,6 +243,81 @@ def _shows_emission(features: list[dict[str, object]]) -> bool:
     )
 
 
+def _refuse_nebula_light_on_feature_bumps(
+    detector_lines: list[dict[str, object]],
+    features: list[dict[str, object]],
+    wavelength_angstrom: np.ndarray,
+    lower_band_level: np.ndarray,
+    upper_band_level: np.ndarray,
+    half_width_angstrom: float,
+    resolution_element_angstrom: float,
+    star_intensity: np.ndarray,
+) -> list[dict[str, object]]:
+    """Refuse nebula light in the lines only the feature test found.
+
+    A star's emission lines are the feature test's bumps, but the nebula-light
+    test first ran on the emission-line detector's own lines. A bump the
+    feature test calls detected or possible while the detector does not (its
+    line model is narrower and its limits differ) was never compared with the
+    sky bands, so nebula light in a field star's box was listed as the star's
+    emission (M 27 and M 57, 2026-12-20). Each such line is compared with the
+    bands the same way, using the detector's fit of the line.
+
+    Parameters
+    ----------
+    detector_lines : `list` [`dict`]
+        The entries from `detect_emission_lines`, after
+        `refuse_nebula_light_lines`.
+    features : `list` [`dict`]
+        The results of `detect_named_features`.
+    wavelength_angstrom : `numpy.ndarray`
+        The wavelength grid shared by the star and the bands.
+    lower_band_level, upper_band_level : `numpy.ndarray`
+        The sky level of each band beside the trail, on the same grid.
+    half_width_angstrom : `float`
+        The half-width the detector used for the star.
+    resolution_element_angstrom : `float`
+        The spectrum's resolution element, in Angstroms.
+    star_intensity : `numpy.ndarray`
+        The star's brightness the lines were fitted on.
+
+    Returns
+    -------
+    lines : `list` [`dict`]
+        A copy of `detector_lines`; a line the feature test found and the
+        bands show too has the verdict nebula light and the bands' keys.
+    """
+    by_name = {str(feature["feature"]): feature for feature in features}
+    candidates = []
+    for line in detector_lines:
+        feature = by_name.get(BALMER_FEATURE_FOR_LINE_GROUP.get(str(line["line"]), str(line["line"])))
+        if (
+            feature is not None
+            and feature.get("kind") == KIND_EMISSION
+            and feature["verdict"] in (VERDICT_DETECTED, VERDICT_POSSIBLE)
+            and line["verdict"] not in (VERDICT_DETECTED, VERDICT_POSSIBLE, VERDICT_NEBULA_LIGHT)
+            and "members" in line
+            and "amplitude" in line
+        ):
+            candidates.append({**line, "verdict": feature["verdict"]})
+    if not candidates:
+        return detector_lines
+    refused = {
+        str(line["line"]): line
+        for line in refuse_nebula_light_lines(
+            candidates,
+            wavelength_angstrom,
+            lower_band_level,
+            upper_band_level,
+            half_width_angstrom,
+            resolution_element_angstrom=resolution_element_angstrom,
+            star_intensity=star_intensity,
+        )
+        if line["verdict"] == VERDICT_NEBULA_LIGHT
+    }
+    return [refused.get(str(line["line"]), line) for line in detector_lines]
+
+
 def _emission_lines_from_features(
     features: list[dict[str, object]], detector_lines: list[dict[str, object]]
 ) -> list[dict[str, object]]:
@@ -834,6 +909,27 @@ def analyze_spectrum(
                     outside_response_range, np.nan, np.asarray(intensity_errors, dtype=float)
                 )
 
+    # Stretches where another star's light is in the box are blanked before
+    # any line test reads the spectrum. A line found there is that star's, and
+    # the stretch is blanked in the stored spectrum too, so a line "detected"
+    # on samples the reader cannot see would have nothing to show for it
+    # (2026-12-20: H-alpha detected, depth 0.92, on a star with no stored
+    # sample from 6500 to 6630 A). The windows are the ones the classifier
+    # already leaves out (see `_neighbor_contamination_windows`).
+    contamination_windows = _neighbor_contamination_windows(possible_neighbor_contamination)
+    if contamination_windows:
+        in_contamination_window = np.zeros(wavelength_angstrom.shape, dtype=bool)
+        for window_low, window_high in contamination_windows:
+            in_contamination_window |= (wavelength_angstrom >= window_low) & (
+                wavelength_angstrom <= window_high
+            )
+        if in_contamination_window.shape == intensity.shape and in_contamination_window.any():
+            intensity = np.where(in_contamination_window, np.nan, intensity)
+            if intensity_errors is not None:
+                intensity_errors = np.where(
+                    in_contamination_window, np.nan, np.asarray(intensity_errors, dtype=float)
+                )
+
     # Emission lines are tested for every spectrum, including a faint one and
     # one below the signal-to-noise cut (see `fails_signal_to_noise_cut`). The
     # emission-line detector was measured on its own, and it keeps working
@@ -994,7 +1090,19 @@ def analyze_spectrum(
         errors=intensity_errors,
         zero_point_uncertainty_angstrom=zero_point_uncertainty_angstrom,
         detection_limits=detection_limits,
+        trail_width_px=None if trail_width_px is None else np.asarray(trail_width_px, dtype=float),
     )
+    if lower_band_level is not None and upper_band_level is not None:
+        emission_lines = _refuse_nebula_light_on_feature_bumps(
+            emission_lines,
+            features,
+            wavelength_angstrom,
+            lower_band_level,
+            upper_band_level,
+            emission_half_width_angstrom,
+            resolution_element_angstrom,
+            intensity,
+        )
     # A star's emission lines are the feature test's bump measurements, the
     # same method as its absorption lines. The detector above only decided
     # that this is not glowing gas (and refused nebula light). A line closer

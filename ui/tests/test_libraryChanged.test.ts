@@ -26,14 +26,14 @@ function staleNames(client: QueryClient): string[] {
     .sort();
 }
 
-const ALL = ['targetList', 'stackSummary', 'astronomyList', 'filteredStars', 'quality', 'observatory', 'other'];
+const ALL = ['targetList', 'stackSummary', 'stackPictures', 'astronomyList', 'filteredStars', 'quality', 'observatory', 'other'];
 
 describe('handleLibraryChanged', () => {
   /** A target write marks the target reads old and leaves stars, settings and others alone. */
   it('marks only the target reads for the targets domain', () => {
     const client = clientWith(ALL);
     handleLibraryChanged(client, { domain: 'targets', reason: 'target:update' });
-    expect(staleNames(client)).toEqual(['stackSummary', 'targetList']);
+    expect(staleNames(client)).toEqual(['stackPictures', 'stackSummary', 'targetList']);
   });
 
   /** A star write marks the star reads old and bumps the Planetarium's version. */
@@ -57,7 +57,7 @@ describe('handleLibraryChanged', () => {
   it('marks every data read when a job ended', () => {
     const client = clientWith(ALL);
     handleLibraryChanged(client, { domain: 'jobs', reason: 'job:ended' });
-    expect(staleNames(client)).toEqual(['astronomyList', 'filteredStars', 'quality', 'stackSummary', 'targetList']);
+    expect(staleNames(client)).toEqual(['astronomyList', 'filteredStars', 'quality', 'stackPictures', 'stackSummary', 'targetList']);
   });
 
   /** An event without a payload is treated like a finished job. */

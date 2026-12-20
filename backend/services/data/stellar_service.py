@@ -1161,16 +1161,37 @@ class StellarService:
         -------
         pictures : `list` [`dict`]
             One entry per target with a placed picture: ``targetId``,
-            ``picturePath``, ``width``, ``height``, ``gridSize`` and
-            ``grid`` (``[ra, dec]`` pairs in degrees, row by row from the
-            picture's top-left corner).
+            ``picturePath``, ``pictureVersion``, ``width``, ``height``,
+            ``gridSize`` and ``grid`` (``[ra, dec]`` pairs in degrees, row by
+            row from the picture's top-left corner). ``pictureVersion`` is a
+            text that changes when the picture file is rewritten (a remake
+            keeps the file name), so the app knows to load it again.
         """
         pictures = []
         for target in self.astrometrics.targets.query(include_empty=True).items:
             placement = self.astrometrics.visualization.get_sky_picture(target)
             if placement is not None:
-                pictures.append({**placement.model_dump(by_alias=True), "targetId": target.id})
+                entry = placement.model_dump(by_alias=True)
+                entry["pictureVersion"] = self._picture_version(entry.get("picturePath"))
+                entry["targetId"] = target.id
+                pictures.append(entry)
         return pictures
+
+    @staticmethod
+    def _picture_version(picture_path: Any) -> str:
+        """Name the current state of a picture file, for the app's caches.
+
+        Returns
+        -------
+        version : `str`
+            The file's modification time in nanoseconds and its size, joined
+            by a dash; an empty text when the file cannot be read.
+        """
+        try:
+            status = os.stat(str(picture_path))
+        except OSError, ValueError:
+            return ""
+        return f"{status.st_mtime_ns}-{status.st_size}"
 
     def save_objects(self) -> str:
         """Report that the stellar catalog is saved; there is nothing to do.

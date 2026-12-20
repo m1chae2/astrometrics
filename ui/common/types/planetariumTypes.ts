@@ -187,6 +187,8 @@ export interface StackSkyPicture {
   targetId: string;
   /** The picture file on the backend's computer; load it with `resolveImageSrc`. */
   picturePath: string;
+  /** Changes when the picture file is remade (it keeps its name); empty when unknown. */
+  pictureVersion?: string;
   /** The picture's size in pixels. */
   width: number;
   height: number;

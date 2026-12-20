@@ -71,6 +71,22 @@ if solution is not None:
 
 The call returns `None` when the image has too few stars to try a solve. It raises `PlateSolveFailedError` when the star pattern does not match. To solve a whole stack and name its stars, call `astrometrics.processing.astrometry.run(target, stack)`, where `stack` is an entry of `target.stacks`. The analysis calls change the target only in memory, so `astrometrics.targets.update(target)` saves it afterwards. Stacking saves the target itself.
 
+## Galaxies and nebulae in a stack
+
+After astrometry has run, a stack lists the galaxies, nebulae and galaxy groups that its picture shows. Each entry has a name, a kind, its sky and pixel position, its size and angle, the catalog it came from and, for a group, its members. It also says whether the shape was assumed.
+
+```python
+from astrometricslib import Astrometrics
+
+astro = Astrometrics()
+target = astro.targets.get("NGC 7331")
+for stack in target.stacks:
+    for field_object in stack.field_objects:
+        print(field_object.kind, field_object.name, field_object.major_axis_arcmin)
+```
+
+The same object can appear in the stacks of two targets. To match the Planetarium's galaxy count, count each name once across stacks and add the members of each group.
+
 ## Brightness and light curves
 
 A light curve is the brightness of one star over time. Photometry needs a stack that has been through astrometry.

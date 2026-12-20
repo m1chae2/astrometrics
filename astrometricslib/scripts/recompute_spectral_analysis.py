@@ -483,6 +483,7 @@ def recompute_spectrum(
             and calibration.wavelength_zero_point.offset_angstrom is not None
             else None
         ),
+        neighbor_share=spectrum.extraction.neighbor_share_estimate,
     )
     is_response_corrected = analysis.response_corrected_intensity is not None
     new_flux = np.asarray(

@@ -449,4 +449,12 @@ def assess_processing_quality(
         for feature in features
     ):
         flags.append("emission_trail_width_jump")
+    # An emission bump held back because the box light is mostly a neighbor's
+    # keeps its row (inconclusive, with the reason), and the star carries a
+    # warning so the reason is not lost.
+    if any(
+        feature.get("kind") == "emission" and "emission_on_neighbor_light" in (feature.get("flags") or [])
+        for feature in features
+    ):
+        flags.append("emission_on_neighbor_light")
     return StageQualityCheckpoint(stage=STAGE, metrics=metrics, flags=flags)

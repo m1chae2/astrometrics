@@ -20,7 +20,6 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.instrument_response i
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import _get_reference_templates
 from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
-    EMISSION_ONLY_FEATURES,
     NAMED_FEATURES,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import analyze_spectrum
@@ -108,7 +107,9 @@ def test_analysis_recovers_the_type_of_a_spectrum_the_instrument_would_record() 
     assert analysis.response_applied is True
     assert analysis.classification["spectral_type"] == "K2"
     assert analysis.classification["classification_rms"] <= poor_fit_limit(0.0)
-    assert len(analysis.features) == len(NAMED_FEATURES) + len(EMISSION_ONLY_FEATURES)
+    assert len(analysis.features) == len(
+        NAMED_FEATURES
+    )  # a point source is tested for hydrogen emission only
 
 
 def test_analysis_without_a_response_does_not_classify_but_still_tests_features() -> None:
@@ -119,7 +120,9 @@ def test_analysis_without_a_response_does_not_classify_but_still_tests_features(
 
     assert analysis.response_applied is False
     assert analysis.classification["spectral_type"] == "Unknown"
-    assert len(analysis.features) == len(NAMED_FEATURES) + len(EMISSION_ONLY_FEATURES)
+    assert len(analysis.features) == len(
+        NAMED_FEATURES
+    )  # a point source is tested for hydrogen emission only
 
 
 def test_the_fit_range_can_be_widened_to_the_full_reference_range() -> None:

@@ -66,7 +66,10 @@ def test_a_k_stars_own_hump_near_he_ii_4686_is_not_emission() -> None:
     for seed in range(5):
         wavelength, intensity = _reference_with_noise("K0V", seed, 0.004)
 
-        analysis = analyze_spectrum(wavelength, intensity, intensity, resolution_profile=None)
+        # An extended target is tested for the nebula lines; a star is not.
+        analysis = analyze_spectrum(
+            wavelength, intensity, intensity, resolution_profile=None, has_wide_trail=True
+        )
 
         line = _line(analysis.emission_lines, "He II 4686")
         assert line["verdict"] not in ("detected", "possible"), seed
@@ -74,19 +77,19 @@ def test_a_k_stars_own_hump_near_he_ii_4686_is_not_emission() -> None:
         assert not analysis.is_emission_line_source
 
 
-def test_a_real_helium_bump_on_a_smooth_hot_continuum_is_found() -> None:
-    """A 10% He I 5876 bump on a smooth continuum is detected or possible."""
+def test_a_real_forbidden_line_bump_on_a_smooth_continuum_is_found() -> None:
+    """A 10% [S II] bump on a smooth continuum is detected or possible."""
     wavelength = np.arange(4300.0, 8000.0, 11.0)
     continuum = 1000.0 * (1.0 + 0.00004 * (wavelength - 4300.0))
     sigma = RESOLUTION_ANGSTROM / 2.355
-    bump = 100.0 * np.exp(-0.5 * ((wavelength - 5876.0) / sigma) ** 2)
+    bump = 100.0 * np.exp(-0.5 * ((wavelength - 6724.0) / sigma) ** 2)
     noise = np.random.default_rng(3).normal(0.0, 3.0, wavelength.size)
 
     features = detect_named_features(
         wavelength, continuum + bump + noise, resolution_element_angstrom=RESOLUTION_ANGSTROM
     )
 
-    entry = _line(features, "He I 5876")
+    entry = _line(features, "[S II] 6717+6731")
     assert entry["kind"] == "emission"
     assert entry["verdict"] in ("detected", "possible")
     assert float(entry["depth"]) > 0.05  # type: ignore[arg-type]
@@ -124,15 +127,15 @@ def test_a_line_the_sky_bands_show_too_stays_nebula_light() -> None:
     """The nebula-light refusal is carried onto the feature row and line."""
     wavelength = np.arange(4300.0, 8000.0, 11.0)
     sigma = RESOLUTION_ANGSTROM / 2.355
-    bump = 150.0 * np.exp(-0.5 * ((wavelength - 5876.0) / sigma) ** 2)
+    bump = 150.0 * np.exp(-0.5 * ((wavelength - 6724.0) / sigma) ** 2)
     noise = np.random.default_rng(4).normal(0.0, 3.0, wavelength.size)
     features = detect_named_features(
         wavelength, 1000.0 + bump + noise, resolution_element_angstrom=RESOLUTION_ANGSTROM
     )
     refused = [
         {
-            "line": "He I 5876",
-            "members": ["He I 5876"],
+            "line": "[S II] 6717+6731",
+            "members": ["[S II] 6717+6731"],
             "verdict": VERDICT_NEBULA_LIGHT,
             "nebula_light_bands": ["lower"],
             "nebula_light_significance": 6.0,
@@ -141,10 +144,10 @@ def test_a_line_the_sky_bands_show_too_stays_nebula_light() -> None:
 
     lines = _emission_lines_from_features(features, refused)
 
-    assert _line(lines, "He I 5876")["verdict"] == VERDICT_NEBULA_LIGHT
-    assert _line(features, "He I 5876")["verdict"] == VERDICT_NEBULA_LIGHT
+    assert _line(lines, "[S II] 6717+6731")["verdict"] == VERDICT_NEBULA_LIGHT
+    assert _line(features, "[S II] 6717+6731")["verdict"] == VERDICT_NEBULA_LIGHT
     table = build_features_table(features, lines, None, is_glowing_gas=False)
-    rows = [row for row in table if str(row["name"]) == "He I 5876"]
+    rows = [row for row in table if str(row["name"]) == "[S II] 6717+6731"]
     assert len(rows) == 1
     assert "nebula_light" in str(rows[0]["_flags"])
 
@@ -154,11 +157,18 @@ def test_a_star_has_one_table_row_per_emission_line() -> None:
     wavelength, intensity = _reference_with_noise("G2V", 6, 0.003)
 
     analysis = analyze_spectrum(wavelength, intensity, intensity)
+    extended = analyze_spectrum(wavelength, intensity, intensity, has_wide_trail=True)
     table = build_features_table(analysis.features, analysis.emission_lines, None, is_glowing_gas=False)
+    extended_table = build_features_table(
+        extended.features, extended.emission_lines, None, is_glowing_gas=False
+    )
 
     names = [str(name) for name in table["name"]]
     assert len(names) == len(set(names))
-    assert "He II 4686" in names
+    # A star is tested for hydrogen emission only; an extended target for all.
+    assert "He II 4686" not in names
+    assert "Hydrogen Balmer series (H-alpha)" in names
+    assert "He II 4686" in [str(name) for name in extended_table["name"]]
     assert not any(" / " in name or "+" in name for name in names if name.startswith("H-"))
 
 
@@ -195,7 +205,7 @@ def test_blanked_samples_in_a_window_keep_the_feature_as_not_measurable() -> Non
     lines = _emission_lines_from_features(features, [])
     assert [line["line"] for line in lines] == [name for name, _ in NEBULA_LINE_GROUPS]
     assert _line(lines, "He I 5876")["verdict"] == VERDICT_NOT_MEASURABLE
-    analysis = analyze_spectrum(wavelength, intensity, intensity)
+    analysis = analyze_spectrum(wavelength, intensity, intensity, has_wide_trail=True)
     table = build_features_table(analysis.features, analysis.emission_lines, None, is_glowing_gas=False)
     rows = dict(zip((str(name) for name in table["name"]), table["verdict"], strict=True))
     for name in ("He I 5876", "Sodium D doublet"):

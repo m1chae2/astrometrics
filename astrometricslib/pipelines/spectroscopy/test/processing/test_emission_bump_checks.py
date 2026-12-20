@@ -19,8 +19,11 @@ from astrometricslib.pipelines.spectroscopy.processing.assess_processing_quality
     assess_processing_quality,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
+    EMISSION_ONLY_FEATURES,
     FLAG_EMISSION_AT_SEARCH_EDGE,
     FLAG_EMISSION_NOT_SIGNIFICANT_BY_ERRORS,
+    FLAG_EMISSION_ON_ABSORPTION_SHOULDER,
+    FLAG_EMISSION_ON_NEIGHBOR_LIGHT,
     FLAG_EMISSION_TOO_NARROW,
     FLAG_SAMPLES_BLANKED,
     FLAG_TRAIL_WIDTH_JUMP,
@@ -28,6 +31,7 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector
     VERDICT_DETECTED,
     VERDICT_INCONCLUSIVE,
     VERDICT_NOT_MEASURABLE,
+    VERDICT_POSSIBLE,
     bump_error_uncertainty,
     detect_named_features,
     measure_emission_shape,
@@ -269,3 +273,137 @@ def test_a_bump_only_the_feature_test_found_is_compared_with_the_sky_bands() -> 
     assert (
         next(row for row in kept if row["line"] == "H-alpha + [N II]")["verdict"] == h_alpha_line["verdict"]
     )
+
+
+def test_a_point_source_is_tested_for_hydrogen_emission_only() -> None:
+    """With the nebula lines off, no forbidden or helium row is listed."""
+    wavelength, intensity = _hump(6563.0, 0.25)
+
+    everything = detect_named_features(wavelength, intensity)
+    star = detect_named_features(wavelength, intensity, include_nebula_lines=False)
+
+    nebula_names = {str(feature["name"]) for feature in EMISSION_ONLY_FEATURES}
+    assert nebula_names <= {str(entry["feature"]) for entry in everything}
+    assert not nebula_names & {str(entry["feature"]) for entry in star}
+    assert _h_alpha(star)["verdict"] == VERDICT_DETECTED
+
+
+def test_a_bump_of_a_nebula_line_is_still_found_when_the_nebula_lines_are_on() -> None:
+    """An extended target keeps the forbidden-line test."""
+    wavelength, intensity = _hump(6724.0, 0.25)
+
+    entry = next(
+        row
+        for row in detect_named_features(wavelength, intensity)
+        if str(row["feature"]).startswith("[S II]")
+    )
+
+    assert entry["verdict"] == VERDICT_DETECTED
+
+
+def test_a_helium_bump_on_the_sodium_d_shoulder_is_only_inconclusive() -> None:
+    """He I 5876 is 17 A from Na D, too close to tell apart."""
+    wavelength, intensity = _hump(5876.0, 0.25)
+
+    entry = next(row for row in detect_named_features(wavelength, intensity) if row["feature"] == "He I 5876")
+
+    assert entry["verdict"] == VERDICT_INCONCLUSIVE
+    assert FLAG_EMISSION_ON_ABSORPTION_SHOULDER in entry["flags"]  # type: ignore[operator]
+
+
+def test_a_hydrogen_bump_is_not_held_to_the_absorption_shoulder_rule() -> None:
+    """H-alpha sits over its own absorption line and keeps its verdict."""
+    wavelength, intensity = _hump(6563.0, 0.25)
+
+    entry = _h_alpha(detect_named_features(wavelength, intensity))
+
+    assert FLAG_EMISSION_ON_ABSORPTION_SHOULDER not in entry["flags"]  # type: ignore[operator]
+
+
+def _bump_entries() -> list[dict[str, object]]:
+    """Build two emission entries, one detected and one possible, and one dip.
+
+    Returns
+    -------
+    features : `list` [`dict`]
+        Entries in the layout of `detect_named_features`.
+    """
+    return [
+        {
+            "feature": "Hydrogen Balmer series (H-alpha)",
+            "kind": "emission",
+            "verdict": "detected",
+            "flags": [],
+        },
+        {"feature": "He II 4686", "kind": "emission", "verdict": VERDICT_POSSIBLE},
+        {"feature": "Ca II K", "kind": "absorption", "verdict": "detected", "flags": []},
+    ]
+
+
+def test_emission_on_a_neighbor_dominated_spectrum_is_held_back_and_flagged() -> None:
+    """At the neighbor-share limit a bump becomes inconclusive, flagged."""
+    from astrometricslib.foundation.parameters import resolve
+    from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import NEIGHBOR_DOMINATED_SHARE
+    from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import (
+        hold_back_emission_on_neighbor_light,
+    )
+
+    features = _bump_entries()
+
+    hold_back_emission_on_neighbor_light(features, resolve(NEIGHBOR_DOMINATED_SHARE).value)
+
+    assert [entry["verdict"] for entry in features] == [
+        VERDICT_INCONCLUSIVE,
+        VERDICT_INCONCLUSIVE,
+        "detected",
+    ]
+    assert FLAG_EMISSION_ON_NEIGHBOR_LIGHT in features[0]["flags"]  # type: ignore[operator]
+    assert FLAG_EMISSION_ON_NEIGHBOR_LIGHT in features[1]["flags"]  # type: ignore[operator]
+    assert features[2]["flags"] == []
+
+
+def test_emission_on_a_star_with_a_small_or_unknown_neighbor_share_is_kept() -> None:
+    """Below the limit, or with no estimate, nothing is held back."""
+    from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import (
+        hold_back_emission_on_neighbor_light,
+    )
+
+    for share in (0.1, None):
+        features = _bump_entries()
+        hold_back_emission_on_neighbor_light(features, share)
+        assert [entry["verdict"] for entry in features] == ["detected", VERDICT_POSSIBLE, "detected"]
+
+
+def test_a_held_back_emission_reaches_the_stars_warnings() -> None:
+    """The checkpoint raises ``emission_on_neighbor_light``."""
+    features = [
+        {
+            "feature": "Hydrogen Balmer series (H-alpha)",
+            "kind": "emission",
+            "verdict": VERDICT_INCONCLUSIVE,
+            "flags": [FLAG_EMISSION_ON_NEIGHBOR_LIGHT],
+        },
+    ]
+    common = {
+        "classification": {"spectral_type": "Unknown"},
+        "synthetic_b_minus_v": None,
+        "emission_lines": [],
+        "is_emission_line_source": False,
+        "second_order_blue_to_red_ratio": None,
+    }
+
+    assert "emission_on_neighbor_light" in assess_processing_quality(features=features, **common).flags
+
+
+def test_a_star_lists_only_the_emission_lines_the_feature_test_ran() -> None:
+    """Nebula lines a point source is not tested for are not listed."""
+    from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import (
+        _emission_lines_from_features,
+    )
+
+    wavelength, intensity = _hump(6563.0, 0.25)
+    features = detect_named_features(wavelength, intensity, include_nebula_lines=False)
+
+    lines = _emission_lines_from_features(features, [])
+
+    assert [line["line"] for line in lines] == ["H-beta", "H-alpha + [N II]"]

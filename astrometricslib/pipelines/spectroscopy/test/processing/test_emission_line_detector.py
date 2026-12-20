@@ -530,8 +530,8 @@ def test_a_not_seen_line_is_never_marked() -> None:
     assert "blended_with" not in checked[0]
 
 
-def test_analysis_keeps_a_forbidden_line_on_a_star_but_gives_no_e() -> None:
-    """A [S II] bump on a star keeps its verdict and gives no "e"."""
+def test_analysis_does_not_test_a_forbidden_line_on_a_star_and_gives_no_e() -> None:
+    """A [S II] bump on a star is not tested: no row, no "e"."""
     blur_sigma = BE_RESOLUTION_ELEMENT / 2.355
     star = _be_star_spectrum(halpha=0.0, hbeta=0.0, noise=0.004, seed=22)
     star = star + 0.1 * _box_profile(BE_WAVELENGTHS, 6724.0, BE_HALF_WIDTH, blur_sigma)
@@ -542,10 +542,9 @@ def test_analysis_keeps_a_forbidden_line_on_a_star_but_gives_no_e() -> None:
 
     analysis = analyze_spectrum(BE_WAVELENGTHS, star, None, extraction_box_width_px=7.0)
 
-    entry = _by_member(analysis.emission_lines, "[S II] 6717+6731")
+    assert all("[S II] 6717+6731" not in line["members"] for line in analysis.emission_lines)  # type: ignore[operator]
+    assert not any("[S II]" in str(feature["feature"]) for feature in analysis.features)
     assert not analysis.is_emission_line_source
-    assert entry["verdict"] == own_verdict
-    assert "not_a_star_line" not in entry
     assert not analysis.classification.get("is_emission_line_star")
     assert not str(analysis.classification["spectral_type"]).endswith("e")
 

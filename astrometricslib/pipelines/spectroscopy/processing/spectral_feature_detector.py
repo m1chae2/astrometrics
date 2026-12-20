@@ -53,6 +53,9 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution i
     FALLBACK_RESOLUTION_ELEMENT_ANGSTROM,
     ResolutionProfile,
 )
+from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector import (
+    _SAME_LINE_TOLERANCE_ANGSTROM as _SAME_EMISSION_LINE_TOLERANCE_ANGSTROM,
+)
 from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector import NEBULA_LINE_GROUPS
 from astrometricslib.pipelines.spectroscopy.processing.equivalent_width import (
     EquivalentWidthMeasurement,
@@ -2055,6 +2058,16 @@ FLAG_EMISSION_TOO_NARROW = "emission_too_narrow"
 FLAG_TRAIL_WIDTH_JUMP = "trail_width_jump"
 # The bump's measured errors alone leave it below the detection limit.
 FLAG_EMISSION_NOT_SIGNIFICANT_BY_ERRORS = "emission_not_significant_by_errors"
+# A bump of a line other than hydrogen that lies within one resolution element
+# of a named absorption line (He I 5876 and the sodium D lines are 17 Angstroms
+# apart): this instrument cannot tell the line from the edge of the absorption
+# line, so the bump is only inconclusive.
+FLAG_EMISSION_ON_ABSORPTION_SHOULDER = "emission_on_absorption_shoulder"
+# The spectrum is mostly a neighbor star's light (see
+# `NEIGHBOR_DOMINATED_SHARE`), so a bump in it may be the neighbor's, not this
+# star's. Set by `hold_back_emission_on_neighbor_light`; the verdict is lowered
+# to inconclusive and this flag says why.
+FLAG_EMISSION_ON_NEIGHBOR_LIGHT = "emission_on_neighbor_light"
 FLAG_DEPTH_OUTSIDE_RANGE = "depth_outside_0_to_1"
 FLAG_DEPTH_ON_BOUND = "depth_on_bound"
 FLAG_DEEPER_THAN_ANY_TEMPLATE = "deeper_than_any_template"
@@ -2522,6 +2535,35 @@ def _check_emission_bump(
     return verdict
 
 
+def _is_within_resolution_of_absorption_line(
+    rest_wavelength: float, resolution_element_angstrom: float
+) -> bool:
+    """Say whether a named absorption line is too close to separate.
+
+    Parameters
+    ----------
+    rest_wavelength : `float`
+        The emission line's wavelength, in Angstroms.
+    resolution_element_angstrom : `float`
+        The width of one independent measurement, in Angstroms.
+
+    Returns
+    -------
+    is_close : `bool`
+        `True` when a line of `NAMED_FEATURES` that is not the same line
+        (more than the emission-line detector's same-line tolerance away) lies
+        within one resolution element. This is the distance rule
+        `mark_lines_within_resolution` uses to mark a line as blended.
+    """
+    return any(
+        _SAME_EMISSION_LINE_TOLERANCE_ANGSTROM
+        < abs(float(feature["wavelength_angstrom"]) - rest_wavelength)  # type: ignore[arg-type]
+        <= resolution_element_angstrom
+        for feature in NAMED_FEATURES
+        if not feature.get("is_band", False)
+    )
+
+
 def detect_named_features(
     wavelength_angstrom: np.ndarray,
     intensity: np.ndarray,
@@ -2531,12 +2573,16 @@ def detect_named_features(
     zero_point_uncertainty_angstrom: float | None = None,
     detection_limits: DetectionLimits | None = None,
     trail_width_px: np.ndarray | None = None,
+    include_nebula_lines: bool = True,
 ) -> list[dict[str, object]]:
     """Test a spectrum for each named line, as absorption or as emission.
 
     Every line of `EMISSION_ONLY_FEATURES` (the emission lines of the
     emission-line detector other than the two Balmer lines) is tested for a
-    bump only, the same way a Balmer bump is: its entry has kind emission
+    bump only, the same way a Balmer bump is, unless `include_nebula_lines`
+    is `False` (a point source: only hydrogen is tested for emission, and
+    the other lines get no entry at all, as a feature that was not tested has
+    no verdict). Its entry has kind emission
     whatever the verdict, and a bump lower than `MINIMUM_EMISSION_HEIGHT` is
     `VERDICT_NOT_DETECTED`. One whose search window reaches the air's own
     absorption (`TELLURIC_WINDOWS_ANGSTROM`) is `VERDICT_NOT_MEASURABLE` with
@@ -2594,6 +2640,16 @@ def detect_named_features(
         emission bump with a trail much wider or narrower than beside it is
         flagged `FLAG_TRAIL_WIDTH_JUMP` (see `trail_width_jump`): the light
         is probably another object's. The verdict is not changed.
+    include_nebula_lines : `bool`, optional
+        `True` (the default) also tests the nebula lines of
+        `EMISSION_ONLY_FEATURES` ([O III], [S II], He I, He II, [O I],
+        [Ar III]). Pass `False` for a point source: those lines are not
+        tested on a star. On 2026-12-20 about 0.4% of ~5,800 such tests on
+        stars reached p <= 0.01 by chance, and the ones found were chance
+        ripple, sodium D shoulders or a neighbor's light; only hydrogen
+        emission was real. Hydrogen stays tested either way. The caller
+        passes `True` for a target the pipeline measured as extended, where
+        those lines are what separates glowing gas from a star.
 
     Returns
     -------
@@ -2645,6 +2701,9 @@ def detect_named_features(
         `FLAG_EMISSION_TOO_NARROW` (narrower than
         `MINIMUM_EMISSION_WIDTH_RESOLUTION_ELEMENTS` resolution elements) make
         it `VERDICT_INCONCLUSIVE`. `FLAG_TRAIL_WIDTH_JUMP` only warns.
+        A bump of a line other than hydrogen within one resolution element of
+        a named absorption line is `VERDICT_INCONCLUSIVE` with
+        `FLAG_EMISSION_ON_ABSORPTION_SHOULDER`.
 
         A feature whose search window has more than
         `1 - MINIMUM_FEATURE_WINDOW_COVERAGE` of its samples blanked is
@@ -2704,7 +2763,7 @@ def detect_named_features(
     detected_goal = resolve(DETECTED_FALSE_ALARM_RATE).value
     possible_goal = resolve(POSSIBLE_FALSE_ALARM_RATE).value
     deepest_by_feature: dict[str, float] | None = None
-    for feature in (*NAMED_FEATURES, *EMISSION_ONLY_FEATURES):
+    for feature in (*NAMED_FEATURES, *(EMISSION_ONLY_FEATURES if include_nebula_lines else ())):
         name = str(feature["name"])
         rest_wavelength = float(feature["wavelength_angstrom"])
         half_window = float(feature["window_angstrom"])
@@ -2954,6 +3013,13 @@ def detect_named_features(
                 sample_trail_widths,
                 detection_limits,
             )
+            if (
+                is_bump_only
+                and verdict in (VERDICT_DETECTED, VERDICT_POSSIBLE)
+                and _is_within_resolution_of_absorption_line(rest_wavelength, resolution_element_angstrom)
+            ):
+                flags.append(FLAG_EMISSION_ON_ABSORPTION_SHOULDER)
+                verdict = VERDICT_INCONCLUSIVE
             reported_uncertainty = _bump_reported_uncertainty(
                 observed.depth_uncertainty,
                 wavelength_angstrom,

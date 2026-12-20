@@ -4390,6 +4390,7 @@ class SpectroscopyPipeline:
             # that is not hydrogen (issue #266).
             has_wide_trail=getattr(result.get("star_source"), "star_id", None) in self._extended_radii,
             detection_limits=self.detection_limits,
+            neighbor_share=result.get("neighbor_share_estimate"),
             # The redshift of an emission-line source is measured with the
             # zero-point shift undone (the fit slides lines to rest).
             # A shift borrowed from the neighbors is not from this star's own

@@ -47,6 +47,7 @@ from astrometricslib.pipelines.spectroscopy.processing.emission_redshift import 
 )
 from astrometricslib.pipelines.spectroscopy.processing.ripple_significance import DetectionLimits
 from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import (
+    NEIGHBOR_DOMINATED_SHARE,
     blurred_reference_spectrum,
     classify_spectral_type,
     reported_spectral_type,
@@ -55,12 +56,14 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier impor
 from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
     BALMER_FEATURE_FOR_LINE_GROUP,
     EMISSION_ONLY_FEATURES,
+    FLAG_EMISSION_ON_NEIGHBOR_LIGHT,
     KIND_BAND,
     KIND_EMISSION,
     MINIMUM_EMISSION_HEIGHT,
     MINIMUM_REPORTED_DEPTH,
     NAMED_FEATURES,
     VERDICT_DETECTED,
+    VERDICT_INCONCLUSIVE,
     VERDICT_NOT_COVERED,
     VERDICT_NOT_MEASURABLE,
     VERDICT_POSSIBLE,
@@ -165,6 +168,42 @@ EMISSION_EXCLUSION_HALF_WIDTH_RESOLUTION_ELEMENTS = TunedParameter(
 # (see `_emission_lines_from_features`) share.
 EMISSION_LINE_NOT_SEEN = "not_seen"
 EMISSION_LINE_NOT_COVERED = "not_covered"
+
+
+def hold_back_emission_on_neighbor_light(
+    features: list[dict[str, object]], neighbor_share: float | None
+) -> None:
+    """Lower an emission bump when the spectrum is mostly a neighbor's.
+
+    A spectrum whose box light is mostly another star's (`neighbor_share` at
+    or above `NEIGHBOR_DOMINATED_SHARE`, the same limit that withholds its
+    stellar type) is not this star's light, so a bump in it says nothing about
+    this star. Its detected or possible emission bumps become
+    `VERDICT_INCONCLUSIVE` with `FLAG_EMISSION_ON_NEIGHBOR_LIGHT`. Of the 76
+    detected or possible emission bumps stored on 2026-12-20, 12 sat on
+    spectra at or above 0.5 (He I 5876, [O III], [S II], He II and
+    hydrogen bumps alike), among them every forbidden or helium line of those
+    spectra.
+
+    Parameters
+    ----------
+    features : `list` [`dict`]
+        The results of `detect_named_features`; changed in place.
+    neighbor_share : `float` or `None`
+        The estimated neighbor share of the box light, or `None` when
+        unknown (nothing is held back then).
+    """
+    if neighbor_share is None or neighbor_share < resolve(NEIGHBOR_DOMINATED_SHARE).value:
+        return
+    for feature in features:
+        if feature.get("kind") == KIND_EMISSION and feature["verdict"] in (
+            VERDICT_DETECTED,
+            VERDICT_POSSIBLE,
+        ):
+            feature["verdict"] = VERDICT_INCONCLUSIVE
+            flags = list(feature.get("flags") or [])  # type: ignore[call-overload]
+            flags.append(FLAG_EMISSION_ON_NEIGHBOR_LIGHT)
+            feature["flags"] = flags
 
 
 def _emission_windows(
@@ -323,8 +362,10 @@ def _emission_lines_from_features(
 ) -> list[dict[str, object]]:
     """Give a star's emission lines from the feature test's bump measurements.
 
-    Each line the emission-line detector names (`NEBULA_LINE_GROUPS`) gets one
-    entry, in the detector's layout, read from the feature test's entry for
+    Each line the emission-line detector names (`NEBULA_LINE_GROUPS`) that the
+    feature test ran on gets one entry (a point source is tested for
+    hydrogen only, so its list holds H-beta and H-alpha), in the detector's
+    layout, read from the feature test's entry for
     that line: the Balmer lines from their named feature, every other line
     from its `EMISSION_ONLY_FEATURES` entry. The verdict is the feature
     test's: detected and possible stay, a bump that is not there (or, for a
@@ -372,7 +413,13 @@ def _emission_lines_from_features(
             "source": "feature_test",
         }
         lines.append(line)
-        if feature is None or feature["verdict"] == VERDICT_NOT_COVERED:
+        if feature is None:
+            # A line the feature test did not run on this spectrum (the nebula
+            # lines are not tested on a point source) is not listed: it was
+            # never looked for, which is not "not covered" or "not seen".
+            lines.pop()
+            continue
+        if feature["verdict"] == VERDICT_NOT_COVERED:
             line["verdict"] = EMISSION_LINE_NOT_COVERED
             continue
         verdict = str(feature["verdict"])
@@ -732,6 +779,7 @@ def analyze_spectrum(
     applied_zero_point_offset_angstrom: float | None = None,
     has_wide_trail: bool = False,
     detection_limits: DetectionLimits | None = None,
+    neighbor_share: float | None = None,
 ) -> SpectrumAnalysis:
     """Classify a spectrum and test it for the named absorption features.
 
@@ -834,6 +882,12 @@ def analyze_spectrum(
     detection_limits : `DetectionLimits`, optional
         The setup's measured "detected" and "possible" significances for the
         absorption-line test. `None` keeps the fixed defaults.
+    neighbor_share : `float`, optional
+        The pipeline's estimate of the neighbors' share of the star's box
+        light (`neighbor_share_estimate`). At or above
+        `NEIGHBOR_DOMINATED_SHARE` an emission bump is not reported as
+        detected or possible (`hold_back_emission_on_neighbor_light`).
+        `None` means unknown and holds nothing back.
 
     Returns
     -------
@@ -1091,7 +1145,12 @@ def analyze_spectrum(
         zero_point_uncertainty_angstrom=zero_point_uncertainty_angstrom,
         detection_limits=detection_limits,
         trail_width_px=None if trail_width_px is None else np.asarray(trail_width_px, dtype=float),
+        # Only an extended target is tested for the nebula lines. On a point
+        # source they were chance outliers, sodium D shoulders and a
+        # neighbor's light; only hydrogen emission was real.
+        include_nebula_lines=has_wide_trail,
     )
+    hold_back_emission_on_neighbor_light(features, neighbor_share)
     if lower_band_level is not None and upper_band_level is not None:
         emission_lines = _refuse_nebula_light_on_feature_bumps(
             emission_lines,

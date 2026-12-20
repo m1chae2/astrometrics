@@ -240,6 +240,7 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "planetarium:get_constellation_lines": ("stellar_service", "get_constellation_lines"),
     "planetarium:get_counts": ("stellar_service", "get_planetarium_counts"),
     "planetarium:get_galaxy_targets": ("stellar_service", "get_galaxy_targets"),
+    "planetarium:get_detected_field_objects": ("stellar_service", "get_detected_field_objects"),
     "stars:query_filtered": ("stellar_service", "query_filtered_stars"),
     "planetarium:get_stack_pictures": ("stellar_service", "get_stack_sky_pictures"),
     # Camera capture

@@ -24,6 +24,11 @@ export interface ProjectionContext {
   selectedTargetId: string;
   sources: PlanetariumSource[];
   targets: PlanetariumTarget[];
+  /**
+   * The galaxies astrometry saw on the library's stacks, drawn as outlines with names when zoomed
+   * in (the Galaxies chip is on). Empty or absent draws none.
+   */
+  detectedGalaxies?: PlanetariumTarget[];
   showStars: boolean;
   showFOV: boolean;
   showEnvironment: boolean;

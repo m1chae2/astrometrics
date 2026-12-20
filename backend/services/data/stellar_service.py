@@ -29,6 +29,7 @@ from astrometricslib.drivers import (
 )
 from astrometricslib.exceptions import AstrometricsError, ConflictError, InvalidArgumentError, NotFoundError
 from backend.services.data.deletion_archive import archive_record_before_delete
+from backend.services.data.detected_field_objects import DetectedFieldObjects
 from backend.services.data.offline_catalog_status import OfflineCatalogReport, build_offline_catalog_report
 from backend.services.data.stack_kinds import default_configuration_id, newest_stack_path
 from backend.services.data.star_transfer import (
@@ -243,6 +244,7 @@ class StellarService:
         self._overlay_cache = VersionedCache(maximum_entries=_OVERLAY_CACHE_SIZE)
         self.astrometrics = astrometrics or Astrometrics(config)
         self._wayfinder = wayfinder
+        self._detected_field_objects = DetectedFieldObjects(self.astrometrics)
         self._period_search_slots = threading.BoundedSemaphore(_MAXIMUM_CONCURRENT_PERIOD_SEARCHES)
         self._catalog_answers: dict[str, tuple[float, int, Any]] = {}
         self._catalog_answers_lock = threading.Lock()
@@ -725,26 +727,31 @@ class StellarService:
         Parameters
         ----------
         target : `str`, optional
-            A target id. Stars are counted only inside this target, and
-            ``galaxies`` is 1 when the target itself is a galaxy, else 0.
-            Left out, the whole library is counted.
+            A target id. Stars and galaxies are counted only inside this
+            target. Left out, the whole library is counted.
 
         Returns
         -------
         counts : `dict` [`str`, `Any`]
             ``measured`` (stars with photometry or a spectrum), ``variable``
             (our period or dip search found something), ``emission``
-            (emission-line stars), ``galaxies`` and ``classes`` (a dict of
-            the stars of each measured class O, B, A, F, G, K, M, C and W) and
+            (emission-line stars), ``galaxies`` (the distinct galaxies the
+            image stacks show, see `get_detected_field_objects`) and
+            ``classes`` (a dict of the stars of each measured class O, B, A,
+            F, G, K, M, C and W) and
             ``lines`` (a dict of the stars that show each spectral line in
             `SPECTRAL_LINE_NAMES`).
         """
         scope = None if target is None or target == "" else target
-        return self._overlay_cache.get_or_build(
+        counts = self._overlay_cache.get_or_build(
             ("planetarium_counts", scope),
             lambda: library_version(self.astrometrics),
             lambda: self._count_planetarium(scope),
         )
+        # The galaxies come from the stacks' saved objects, which an astrometry
+        # run changes without touching the database, so they are not kept
+        # with the cached counts (each stack's objects are kept by its file).
+        return {**counts, "galaxies": self._detected_field_objects.read(scope)["galaxy_count"]}
 
     def _count_planetarium(self, target_id: str | None) -> dict[str, Any]:
         """Run the count queries behind `get_planetarium_counts`.
@@ -770,7 +777,6 @@ class StellarService:
                     "measured": 0,
                     "variable": 0,
                     "emission": 0,
-                    "galaxies": 0,
                     "classes": dict.fromkeys(MEASURED_CLASSES, 0),
                     "lines": dict.fromkeys(SPECTRAL_LINE_NAMES, 0),
                 }
@@ -789,38 +795,79 @@ class StellarService:
         # Photometry or a spectrum: the stars with a spectrum, plus the
         # stars with photometry only.
         measured = total(has_spectra=True) + total(has_photometry=True, has_spectra=False)
-        if known_target is None:
-            galaxies = sum(
-                1
-                for entry in self.astrometrics.targets.query(include_empty=True)
-                if entry.object_category == "galaxy"
-            )
-        else:
-            galaxies = 1 if known_target.object_category == "galaxy" else 0
         return {
             "measured": measured,
             "variable": total(variable=True),
             "emission": total(emission=True),
-            "galaxies": galaxies,
             "classes": {letter: total(spectral_class=letter) for letter in MEASURED_CLASSES},
             "lines": {name: total(feature=name) for name in SPECTRAL_LINE_NAMES},
         }
 
     def get_galaxy_targets(self) -> list[str]:
-        """List the library targets that are galaxies.
+        """List the library targets that are, or show, a galaxy.
 
-        The Galaxies chip filters the target list with this answer.
+        The Galaxies chip filters the target list with this answer: a target
+        is listed when its own object category is ``"galaxy"``, or when one
+        of its image stacks shows a galaxy (or a group of galaxies).
 
         Returns
         -------
         target_ids : `list` [`str`]
-            The id of each target whose object category is ``"galaxy"``.
+            The id of each such target.
         """
-        return [
+        ids = {
             entry.id
             for entry in self.astrometrics.targets.query(include_empty=True)
             if entry.object_category == "galaxy"
-        ]
+        }
+        for item in self._detected_field_objects.read()["objects"]:
+            if item["kind"] in ("galaxy", "group"):
+                ids.update(item["seen_in"])
+        return sorted(ids)
+
+    def get_detected_field_objects(self) -> dict[str, Any]:
+        """List every galaxy, nebula and group the library's image stacks show.
+
+        The Planetarium draws the objects on the sky and counts the galaxies.
+        Spectral stacks are left out. See `DetectedFieldObjects.read` for how
+        the objects are merged; the names here are the app's camel-case ones.
+
+        Returns
+        -------
+        answer : `dict` [`str`, `Any`]
+            ``objects`` (each with ``name``, ``simbadId``, ``kind``, ``ra``,
+            ``dec``, ``majorAxisArcmin``, ``minorAxisArcmin``,
+            ``positionAngleDeg`` or `None`, ``shapeAssumed``, ``members`` and
+            ``seenIn``, the ids of the targets that show it), ``galaxyCount``,
+            ``groupCount``, ``nebulaCount`` and ``stacksWithoutObjects``
+            (each with ``targetId`` and ``stack``).
+        """
+        answer = self._detected_field_objects.read()
+        return {
+            "objects": [
+                {
+                    "name": item["name"],
+                    "simbadId": item["simbad_id"],
+                    "kind": item["kind"],
+                    "ra": item["ra_deg"],
+                    "dec": item["dec_deg"],
+                    "majorAxisArcmin": item["major_axis_arcmin"],
+                    "minorAxisArcmin": item["minor_axis_arcmin"],
+                    "positionAngleDeg": item["position_angle_deg"],
+                    "shapeAssumed": item["shape_assumed"],
+                    "members": item["members"],
+                    "seenIn": item["seen_in"],
+                }
+                for item in answer["objects"]
+            ],
+            "galaxyCount": answer["galaxy_count"],
+            "groupCount": answer["group_count"],
+            "nebulaCount": answer["nebula_count"],
+            "stacksWithoutObjects": [
+                {"targetId": item["target_id"], "stack": item["stack"]}
+                for item in answer["stacks_without_objects"]
+            ],
+        }
 
     def query_filtered_stars(
         self,

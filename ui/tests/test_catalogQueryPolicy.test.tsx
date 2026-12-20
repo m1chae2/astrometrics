@@ -88,7 +88,7 @@ describe('catalog query policy', () => {
 
     it('App.tsx invalidates every catalog query key on catalog:changed', () => {
         const source = readFileSync(resolve(__dirname, '../App.tsx'), 'utf8');
-        for (const key of ['astronomyList', 'astronomyCount', 'targetDataAvailability', 'planetariumCounts', 'filteredStars', 'galaxyTargets']) {
+        for (const key of ['astronomyList', 'astronomyCount', 'targetDataAvailability', 'planetariumCounts', 'filteredStars', 'galaxyTargets', 'detectedFieldObjects']) {
             expect(source).toContain(`invalidateQueries({ queryKey: ['${key}'] })`);
         }
         const client = newClient();

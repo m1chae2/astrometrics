@@ -56,6 +56,8 @@ interface Props {
   sources: PlanetariumSource[];
   /** Target objects to render reticle bounds and FITS images for. */
   targets: PlanetariumTarget[];
+  /** Galaxies astrometry saw on the library's stacks, outlined and named when zoomed in; none when absent. */
+  detectedGalaxies?: PlanetariumTarget[];
   /** Observer geographic position for coordinate transforms. */
   location: ObserverLocation | null;
   /** Show star catalog overlay. */
@@ -177,6 +179,7 @@ export const CelestialSkyMap: React.FC<Props> = ({
   center,
   sources,
   targets,
+  detectedGalaxies,
   location,
   showStars,
   showFOV,
@@ -769,6 +772,7 @@ export const CelestialSkyMap: React.FC<Props> = ({
         selectedTargetId,
         sources,
         targets,
+        detectedGalaxies,
         showStars,
         showFOV,
         showEnvironment,
@@ -854,7 +858,7 @@ export const CelestialSkyMap: React.FC<Props> = ({
       window.removeEventListener('keydown', wake);
     };
   }, [
-    sources, targets, showStars, showFOV,
+    sources, targets, detectedGalaxies, showStars, showFOV,
     showEnvironment, showGrid, showMyStars, showTelescope, selectedTargetId,
     showConstellations, constellationLines,
     showAlignment, showTrackingRisk, alignmentTargets, trackingRisk, polarAlignment, selectedSessionId,

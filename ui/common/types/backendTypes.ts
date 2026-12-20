@@ -6989,6 +6989,7 @@ export const RPC_METHODS = [
   "planetarium:get_constellation_lines",
   "planetarium:get_counts",
   "planetarium:get_galaxy_targets",
+  "planetarium:get_detected_field_objects",
   "stars:query_filtered",
   "planetarium:get_stack_pictures",
   "imaging:capture",

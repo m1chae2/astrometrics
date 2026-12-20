@@ -48,6 +48,8 @@ import { DeepCatalogPrompt } from './components/DeepCatalogPrompt';
 import { StarSourcesStatus } from './components/StarSourcesStatus';
 import { useFilteredStars } from './hooks/useFilteredStars';
 import { useGalaxyTargetsQuery } from '../common/queries/useGalaxyTargetsQuery';
+import { useDetectedFieldObjectsQuery } from '../common/queries/useDetectedFieldObjectsQuery';
+import { detectedGalaxyMarkers, withDetectedGalaxyShapes } from './layers/detectedGalaxies';
 import { usePlanetariumCountsQuery } from '../common/queries/usePlanetariumCountsQuery';
 import { useStackPictures } from './hooks/useStackPictures';
 import { completeStarFromLibrary, readMeasuredSpectralType } from './utils/libraryStarCard';
@@ -238,6 +240,12 @@ export const PlanetariumDisplay: React.FC = () => {
 
   // The Galaxies chip keeps only the galaxy targets in the target list and on the sky.
   const galaxyIds = useGalaxyTargetsQuery(starFilters.galaxies).data;
+  // The galaxies astrometry saw on the library's stacks are outlined on the sky while the chip is on.
+  const detectedObjects = useDetectedFieldObjectsQuery(starFilters.galaxies).data;
+  const detectedGalaxies = useMemo(
+    () => (starFilters.galaxies && detectedObjects ? detectedGalaxyMarkers(detectedObjects.objects, libraryTargets) : []),
+    [starFilters.galaxies, detectedObjects, libraryTargets],
+  );
   const galaxyKeys = useMemo(() => (galaxyIds ? new Set(galaxyIds) : null), [galaxyIds]);
   const shownTargetItems = useMemo(
     () => (starFilters.galaxies && galaxyKeys ? targetListItems.filter((item) => galaxyKeys.has(item.id)) : targetListItems),
@@ -581,6 +589,13 @@ export const PlanetariumDisplay: React.FC = () => {
     stackPictureLayer,
   });
 
+  // With the Galaxies chip on, a library target that is a detected galaxy is drawn as the galaxy's
+  // real ellipse, and is still the target (same id, label and click).
+  const mapTargets = useMemo(
+    () => (starFilters.galaxies && detectedObjects ? withDetectedGalaxyShapes(visibleTargets, detectedObjects.objects) : visibleTargets),
+    [starFilters.galaxies, visibleTargets, detectedObjects],
+  );
+
   // What the card column shows. The session's alignment content shows only with a session
   // chosen in the toolbar: with "No Session Selected" the list of alignment points is empty.
   // A picked object that is the session's target gets one card with both; a clicked session
@@ -670,7 +685,8 @@ export const PlanetariumDisplay: React.FC = () => {
       <CelestialSkyMap
         center={selectedSource ? { ra: selectedSource.ra, dec: selectedSource.dec } : (selectedTarget ? { ra: selectedTarget.ra, dec: selectedTarget.dec } : null)}
         sources={visibleStars}
-        targets={visibleTargets}
+        targets={mapTargets}
+        detectedGalaxies={detectedGalaxies}
         location={location}
         showStars={showStars}
         showFOV={showFOVOutline}

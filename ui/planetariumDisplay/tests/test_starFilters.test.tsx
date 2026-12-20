@@ -188,6 +188,15 @@ describe('Planetarium star filters', () => {
         return { stars: params.variable ? variableRows : [variableRows[0]], total: 2 };
       }
       if (method === 'planetarium:get_galaxy_targets') return ['M 31'];
+      if (method === 'planetarium:get_detected_field_objects') {
+        return {
+          objects: [{
+            name: 'NGC 7335', simbadId: 'NGC  7335', kind: 'galaxy', ra: 330, dec: 34, majorAxisArcmin: 1.2,
+            minorAxisArcmin: 0.8, positionAngleDeg: 40, shapeAssumed: false, members: [], seenIn: ['M 31'],
+          }],
+          galaxyCount: 1, groupCount: 0, nebulaCount: 0, stacksWithoutObjects: [],
+        };
+      }
       return [];
     });
   });
@@ -315,6 +324,37 @@ describe('Planetarium star filters', () => {
     await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith('planetarium:get_galaxy_targets', {}, { silent: true }));
     expect(await screen.findByRole('radio', { name: /M 31/ })).toBeTruthy();
     expect(callBackendMock.mock.calls.some(([method]) => method === 'stars:query_filtered')).toBe(false);
+  });
+});
+
+describe('Planetarium Galaxies chip layer', () => {
+  /** The chip shows how many distinct galaxies the stacks show (the backend's count) and turns on their outlines. */
+  it('asks for the detected galaxies only while the chip is on, and gives them to the sky map', async () => {
+    callBackendMock.mockImplementation(async (method: string) => {
+      if (method === 'planetarium:get_counts') {
+        return { measured: 0, variable: 0, emission: 0, galaxies: 19, classes: {}, lines: {} };
+      }
+      if (method === 'planetarium:get_detected_field_objects') {
+        return {
+          objects: [{
+            name: 'NGC 7335', simbadId: 'NGC  7335', kind: 'galaxy', ra: 330, dec: 34, majorAxisArcmin: 1.2,
+            minorAxisArcmin: 0.8, positionAngleDeg: 40, shapeAssumed: false, members: [], seenIn: ['M 31'],
+          }],
+          galaxyCount: 1, groupCount: 0, nebulaCount: 0, stacksWithoutObjects: [],
+        };
+      }
+      if (method === 'planetarium:get_galaxy_targets') return ['M 31'];
+      return [];
+    });
+    const { user } = renderPlanetarium();
+    const row = await screen.findByTestId('star-filter-bar');
+    await waitFor(() => expect(row.textContent).toContain('Galaxies19'));
+    expect(callBackendMock.mock.calls.some(([method]) => method === 'planetarium:get_detected_field_objects')).toBe(false);
+
+    await user.click(document.querySelector('[data-chip="galaxies"]') as HTMLElement);
+
+    await waitFor(() => expect(mapProps.current.detectedGalaxies).toHaveLength(1));
+    expect(mapProps.current.detectedGalaxies[0].commonName).toBe('NGC 7335');
   });
 });
 

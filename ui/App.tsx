@@ -383,6 +383,7 @@ const AppContent: React.FC = () => {
           queryClient.invalidateQueries({ queryKey: ['planetariumCounts'] });
           queryClient.invalidateQueries({ queryKey: ['filteredStars'] });
           queryClient.invalidateQueries({ queryKey: ['galaxyTargets'] });
+          queryClient.invalidateQueries({ queryKey: ['detectedFieldObjects'] });
           // The Planetarium's sky sources are kept outside the query cache; this makes it read them again.
           bumpCatalogVersion();
         } else if (action === UI_EVENTS['plan:changed']) {

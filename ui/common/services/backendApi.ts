@@ -40,6 +40,7 @@ import {
     ObserverLocation,
     ConstellationLineSegment,
     PlanetariumCounts,
+    DetectedFieldObjectsAnswer,
     StackSkyPicture
 } from '../types/planetariumTypes';
 import type { FilteredStarsAnswer } from '../types/starFilterTypes';
@@ -223,6 +224,7 @@ export interface ActionRegistry {
     "planetarium:get_constellation_lines": { payload: Record<string, never>; response: ConstellationLineSegment[] };
     "planetarium:get_counts": { payload: { target?: string }; response: PlanetariumCounts };
     "planetarium:get_galaxy_targets": { payload: Record<string, never>; response: string[] };
+    "planetarium:get_detected_field_objects": { payload: Record<string, never>; response: DetectedFieldObjectsAnswer };
     "stars:query_filtered": { payload: { target?: string; spectral_class?: string; variable?: boolean; emission?: boolean; measured?: boolean; feature?: string; text?: string; limit?: number; offset?: number }; response: FilteredStarsAnswer };
     "planetarium:get_stack_pictures": { payload: Record<string, never>; response: StackSkyPicture[] };
 
@@ -689,6 +691,7 @@ const IDEMPOTENT_READ_ACTIONS: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
     'astronomy:spectral_class_summary',
     'planetarium:get_counts',
     'planetarium:get_galaxy_targets',
+    'planetarium:get_detected_field_objects',
     'stars:query_filtered',
     'observatory:get_equipment_configuration',
     'observatory:get_active_telescope',

@@ -6,6 +6,7 @@ position after proper motion. The fixture files are a few rows in a temporary
 folder in the real layouts; no test touches the network.
 """
 
+import logging
 from pathlib import Path
 
 import pytest
@@ -33,6 +34,7 @@ from astrometricslib._internal.drivers.local_catalogs.test.test_local_catalog_re
     SKIFF_ROWS,
     write_skiff,
 )
+from astrometricslib.pipelines.shared import local_star_names, optional_catalogs
 from astrometricslib.pipelines.shared.catalog_star_identity import most_familiar_name
 from astrometricslib.pipelines.shared.local_star_names import (
     BRIGHT_STAR_SOURCE_NAME,
@@ -48,6 +50,7 @@ MOVED_DEC = FAST_STAR_DEC + 8.75 * FAST_STAR_PM_DEC_MAS / 3.6e6
 @pytest.fixture(autouse=True)
 def fresh_readers() -> None:
     """Forget every loaded catalog so a test starts from its own files."""
+    optional_catalogs.forget_failed_catalogs()
     for module in (skiff_types, iau_star_names, hipparcos_stars, bright_star_names):
         module._loaded.clear()
 
@@ -155,3 +158,44 @@ def test_missing_new_catalogs_leave_the_skiff_answer_unchanged(tmp_path: Path) -
     assert answer.sources == ("Skiff B/mk",)
     assert answer.identifiers == ("* gam Cas", "HD 5394")
     assert answer.spectral_type == "B0IV"
+
+
+@pytest.mark.parametrize("error", [ValueError("bad row"), OSError("disk"), ImportError("no pandas")])
+def test_a_catalog_that_fails_is_skipped_with_one_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, error: Exception
+) -> None:
+    """A failing reader costs only its names; the others answer."""
+    _write_gamma_cas(tmp_path)
+    calls: list[int] = []
+
+    def broken(folder: object) -> None:
+        calls.append(1)
+        raise error
+
+    monkeypatch.setattr(local_star_names, "get_hipparcos_catalog", broken)
+    with caplog.at_level(logging.WARNING):
+        first = look_up_local_star(GAMMA_CAS_RA_DEG, GAMMA_CAS_DEC_DEG, 10.0, tmp_path)
+        second = look_up_local_star(GAMMA_CAS_RA_DEG, GAMMA_CAS_DEC_DEG, 10.0, tmp_path)
+
+    assert first is not None and second is not None
+    assert first.sources == (BRIGHT_STAR_SOURCE_NAME, "Skiff B/mk")
+    assert "HIP 4427" not in first.identifiers
+    assert calls == [1]
+    warnings = [
+        record for record in caplog.records if "Hipparcos catalog could not be read" in record.message
+    ]
+    assert len(warnings) == 1
+
+
+def test_a_programming_error_in_a_reader_is_not_hidden(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the catalogs' own failures are caught; a bug still shows."""
+    _write_gamma_cas(tmp_path)
+
+    def buggy(folder: object) -> None:
+        raise KeyError("bug")
+
+    monkeypatch.setattr(local_star_names, "get_skiff_catalog", buggy)
+    with pytest.raises(KeyError):
+        look_up_local_star(GAMMA_CAS_RA_DEG, GAMMA_CAS_DEC_DEG, 10.0, tmp_path)

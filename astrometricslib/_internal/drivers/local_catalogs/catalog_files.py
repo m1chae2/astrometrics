@@ -42,6 +42,7 @@ from typing import IO
 
 from astrometricslib._internal.drivers import outside_services
 from astrometricslib._internal.drivers.local_catalogs import (
+    hipparcos_stars,
     iau_star_names,
     openngc_objects,
     skiff_types,
@@ -299,6 +300,17 @@ def _build_vsx_cache(folder: Path) -> None:
     vsx_variables.get_vsx_catalog(folder)
 
 
+def _build_hipparcos_cache(folder: Path) -> None:
+    """Build the Hipparcos compact cache so the first search does not wait.
+
+    Parameters
+    ----------
+    folder : `pathlib.Path`
+        The catalogs folder.
+    """
+    hipparcos_stars.get_hipparcos_catalog(folder)
+
+
 @dataclass(frozen=True)
 class CatalogFile:
     """One downloadable catalog file.
@@ -417,6 +429,7 @@ HIPPARCOS_FILE = CatalogFile(
     minimum_size_bytes=50_000_000,
     size_bytes=53_316_318,
     content_problem=_hipparcos_problem,
+    build_cache=_build_hipparcos_cache,
 )
 
 BRIGHT_STAR_FILE = CatalogFile(
@@ -725,7 +738,7 @@ def set_up_catalogs(
             report(100, f"Building the compact cache of {catalog_file.label} (can take minutes)")
             try:
                 catalog_file.build_cache(catalogs_folder(folder))
-            except (OSError, ValueError) as error:
+            except (OSError, ValueError, ImportError) as error:
                 logger.warning(
                     "The compact cache of %s was not built (%s); it is built on first use.",
                     catalog_file.label,

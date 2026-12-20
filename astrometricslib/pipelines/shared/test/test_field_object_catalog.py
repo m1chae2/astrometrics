@@ -4,15 +4,18 @@ They cover the query, the cleaning and the group members, with fake SIMBAD
 tables and a fake SIMBAD driver, so they run offline.
 """
 
+import logging
 from pathlib import Path
 
 import numpy as np
+import pytest
 from astropy.table import Table
 
 from astrometricslib._internal.drivers.local_catalogs import openngc_objects
 from astrometricslib._internal.drivers.local_catalogs.test.test_openngc_objects import HEADER, row
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.models.processing_results import BrightObjectChoice
+from astrometricslib.pipelines.shared import field_object_catalog, optional_catalogs
 from astrometricslib.pipelines.shared.field_object_catalog import (
     FIELD_COMMON_NAME_PATTERNS,
     MEMBER_TYPES,
@@ -399,6 +402,25 @@ def test_openngc_answers_alone_when_simbad_cannot_be_reached(tmp_path: Path) -> 
     cleaned = clean_field_objects(found.candidates, found.common_names)
     assert [c.display_name for c in cleaned] == ["NGC 7331"] and cleaned[0].source == "OpenNGC"
     assert offline_field_objects_available(tmp_path)
+
+
+def test_an_openngc_reader_failure_is_skipped_and_simbad_still_answers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A broken OpenNGC file costs only its objects."""
+    optional_catalogs.forget_failed_catalogs()
+
+    def broken(folder: object) -> None:
+        raise ValueError("NGC.csv is damaged")
+
+    monkeypatch.setattr(field_object_catalog, "get_openngc_catalog", broken)
+    simbad = FakeSimbad(region=None, tap=None, failure=ExternalServiceError("down"))
+    with caplog.at_level(logging.WARNING):
+        found = find_field_candidates(simbad, _field_wcs(), SIZE, SIZE, _circle(), catalogs_folder=tmp_path)
+        assert not offline_field_objects_available(tmp_path)
+    optional_catalogs.forget_failed_catalogs()
+    assert found.candidates == [] and not found.openngc_reached
+    assert any("OpenNGC catalog could not be read" in record.message for record in caplog.records)
 
 
 def test_nothing_answers_when_both_catalogs_fail(tmp_path: Path) -> None:

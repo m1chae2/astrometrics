@@ -55,6 +55,7 @@ from astrometricslib._internal.drivers.local_catalogs.openngc_objects import (
 )
 from astrometricslib.foundation.errors import AstrometricsError, ExternalServiceError
 from astrometricslib.models.processing_results import BrightObjectChoice
+from astrometricslib.pipelines.shared.optional_catalogs import open_optional_catalog
 from astrometricslib.pipelines.shared.simbad_object_types import quote_adql, without_name_prefix
 from astrometricslib.utilities.table_cells import optional_float
 from astrometricslib.utilities.target_object_category import (
@@ -818,7 +819,7 @@ def offline_field_objects_available(catalogs_folder: str | Path | None = None) -
     available : `bool`
         True when the OpenNGC files are on the disk and can be read.
     """
-    return get_openngc_catalog(catalogs_folder) is not None
+    return open_optional_catalog("OpenNGC", get_openngc_catalog, catalogs_folder) is not None
 
 
 def candidates_from_openngc(
@@ -982,7 +983,7 @@ def find_field_candidates(
         The merged candidates and which catalogs answered.
     """
     center_ra, center_dec, radius_deg = circle
-    openngc = get_openngc_catalog(catalogs_folder)
+    openngc = open_optional_catalog("OpenNGC", get_openngc_catalog, catalogs_folder)
     openngc_rows = openngc.cone(center_ra, center_dec, radius_deg) if openngc is not None else []
     candidates = candidates_from_openngc(openngc_rows, wcs, columns, rows)
     simbad_reached = False

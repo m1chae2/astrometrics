@@ -14,13 +14,18 @@ import pytest
 
 from astrometricslib._internal.drivers.local_catalogs import (
     catalog_files,
+    hipparcos_stars,
     iau_star_names,
     openngc_objects,
     skiff_types,
     vsx_variables,
 )
 from astrometricslib._internal.drivers.local_catalogs.catalog_files import CatalogFile
+from astrometricslib._internal.drivers.local_catalogs.column_cache import read_column_cache
 from astrometricslib._internal.drivers.local_catalogs.status import local_catalog_status
+from astrometricslib._internal.drivers.local_catalogs.test.test_hipparcos_and_bright_star_readers import (
+    hipparcos_line,
+)
 from astrometricslib._internal.drivers.local_catalogs.test.test_local_catalog_readers import (
     IAU_TEXT,
     SKIFF_ROWS,
@@ -318,3 +323,36 @@ def test_hipparcos_and_bright_star_files_are_checked_and_downloaded(tmp_path: Pa
         [short_file], tmp_path / "short", FakeDownloader(dict.fromkeys(bright.urls, short))
     )
     assert "fewer than" in problems["bsc"]
+
+
+def test_setup_builds_the_hipparcos_compact_cache(tmp_path: Path) -> None:
+    """The setup hook builds the cache, so a run does not."""
+    hip_bytes = b"".join(
+        hipparcos_line(number, 10.0, 20.0, 0.0, 0.0).encode("ascii") + b"\n" for number in (1, 2)
+    )
+    hipparcos = dataclasses.replace(
+        catalog_files.HIPPARCOS_FILE,
+        minimum_size_bytes=1,
+        size_bytes=None,
+        content_problem=lambda path: None,
+    )
+    assert hipparcos.build_cache is not None
+    hipparcos_stars._loaded.clear()
+    downloader = FakeDownloader({hipparcos.urls[0]: hip_bytes})
+    failures = catalog_files.set_up_catalogs([hipparcos], tmp_path, downloader)
+    path = tmp_path / hipparcos_stars.HIPPARCOS_RELATIVE_PATH
+    assert failures == {}
+    assert read_column_cache(path, hipparcos_stars.CACHE_FORMAT) is not None
+    hipparcos_stars._loaded.clear()
+
+
+def test_a_cache_build_that_cannot_import_is_reported_not_raised(tmp_path: Path) -> None:
+    """An import failure in a cache build leaves the file set up."""
+
+    def fail(folder: Path) -> None:
+        raise ImportError("pandas did not start")
+
+    broken_cache = dataclasses.replace(PINNED, urls=PINNED.urls[:1], build_cache=fail)
+    downloader = FakeDownloader({PINNED.urls[0]: PAYLOAD})
+    assert catalog_files.set_up_catalogs([broken_cache], tmp_path, downloader) == {}
+    assert (tmp_path / PINNED.relative_path).exists()

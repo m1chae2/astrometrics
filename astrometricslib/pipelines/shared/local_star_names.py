@@ -59,6 +59,7 @@ from astrometricslib.models.tuned_parameter import (
     TunedParameter,
 )
 from astrometricslib.pipelines.shared.catalog_star_identity import name_simbad_star
+from astrometricslib.pipelines.shared.optional_catalogs import open_optional_catalog
 from astrometricslib.utilities.gaia_record_ids import GAIA_DR3_PREFIX
 
 __all__ = [
@@ -201,10 +202,10 @@ def local_catalogs_are_present(folder: str | Path | None = None) -> bool:
         Bright Star Catalogue can be read.
     """
     return (
-        get_skiff_catalog(folder) is not None
-        or get_iau_star_names(folder) is not None
-        or get_hipparcos_catalog(folder) is not None
-        or get_bright_star_catalog(folder) is not None
+        open_optional_catalog("Skiff", get_skiff_catalog, folder) is not None
+        or open_optional_catalog("IAU", get_iau_star_names, folder) is not None
+        or open_optional_catalog("Hipparcos", get_hipparcos_catalog, folder) is not None
+        or open_optional_catalog("Bright Star", get_bright_star_catalog, folder) is not None
     )
 
 
@@ -459,23 +460,24 @@ def _entries_near(
     -------
     entries : `list` [`_Entry`]
         The entries in the order IAU, Hipparcos, Bright Star, Skiff, each
-        catalog nearest first. A catalog that is not on the disk adds none.
+        catalog nearest first. A catalog that is not on the disk, or that
+        cannot be read, adds none (a warning is logged once).
     """
     entries: list[_Entry] = []
-    iau = get_iau_star_names(folder)
+    iau = open_optional_catalog("IAU", get_iau_star_names, folder)
     if iau is not None:
         entries.extend(_iau_entry(entry) for entry in iau.cone(ra_deg, dec_deg, radius_arcsec))
-    hipparcos = get_hipparcos_catalog(folder)
+    hipparcos = open_optional_catalog("Hipparcos", get_hipparcos_catalog, folder)
     if hipparcos is not None:
         entries.extend(
             _hipparcos_entry(star) for star in hipparcos.cone(ra_deg, dec_deg, radius_arcsec, _QUERY_EPOCH)
         )
-    bright = get_bright_star_catalog(folder)
+    bright = open_optional_catalog("Bright Star", get_bright_star_catalog, folder)
     if bright is not None:
         entries.extend(
             _bright_star_entry(star) for star in bright.cone(ra_deg, dec_deg, radius_arcsec, _QUERY_EPOCH)
         )
-    skiff = get_skiff_catalog(folder)
+    skiff = open_optional_catalog("Skiff", get_skiff_catalog, folder)
     if skiff is not None:
         entries.extend(_skiff_entry(star) for star in skiff.cone(ra_deg, dec_deg, radius_arcsec))
     return entries

@@ -20,9 +20,13 @@ draw an object only when the stack shows it.
 3. **The brightness test** runs on every object (`brightness_test`): the
    mean of the pixels inside the outline against the median of a ring around
    it, with the catalog-matched stars masked (except those on the object's
-   own core, see `CORE_UNMASKED_SCALE`), in units of the scatter of empty
-   apertures of the same shape placed on the sky. An object whose ring does
-   not fit in the frame is "not measurable" by it.
+   own core, see `CORE_UNMASKED_SCALE`), in units of the scatter of the same
+   measurement made on empty apertures of the same shape placed on the sky.
+   Each empty aperture has its own sky ring (same scales, same star mask, same
+   usable-ring rule) and its excess is its mean minus its ring's median, so
+   the sky's slow gradient across the frame cancels in both the object and
+   the noise. An object whose ring does not fit in the frame is "not
+   measurable" by it.
 4. **The count test** also runs on every object (`count_test`): the expected
    number of extended detections is the local density, measured in an
    elliptical ring around the object, times the outline's area, and the
@@ -31,8 +35,10 @@ draw an object only when the stack shows it.
    chance, so the count test counts only for a small object (major axis
    under `SMALL_OBJECT_MAJOR_AXIS_ARCMIN`).
 5. **Seen** means the brightness test passed, or the object is small and the
-   count test passed. Both results are kept, and ``method`` says which test
-   (or ``"both"``) made the object seen.
+   count test passed, or the object's outline contains the frame's center and
+   is larger than the frame (``method`` is ``"fills the frame"``: no sky
+   ring fits, and the frame is the object). Both tests' results are kept,
+   and ``method`` says which test (or ``"both"``) made the object seen.
 6. **A group** of galaxies is seen when any of its members is seen.
 
 SIMBAD being unreachable is a status, not an error. When OpenNGC answered,
@@ -219,10 +225,19 @@ MINIMUM_SKY_RING_FRACTION = TunedParameter(
 )
 
 # How far the object's mean light must stand above the sky, in sigma of the
-# empty apertures' scatter. Derivation: with 30 empty apertures the scatter is
-# known to about 13 percent and its tails are wider than a Gaussian's (sky
-# structure), so 5 sigma is used, not 3. A real galaxy such as M 31 is
-# hundreds of sigma.
+# scatter of the same measurement (mean minus ring median) on empty apertures.
+# Measured 2026-12-19 on the empty apertures of the field's own galaxy shapes
+# (10 placements of 30 apertures per shape, stars masked, apertures near the
+# catalog galaxies left out) on M 51, M 106, M 101, M 81, NGC 2903, NGC 2403,
+# NGC 4438 and NGC 7331. The sky's tails are heavy (nebulosity, the halos of
+# bright stars and faint galaxies the catalog does not list), so an empty
+# aperture reaches 5 sigma in 1.0 to 2.7 percent of the places on most
+# stacks (4 to 7 percent on NGC 7331 and NGC 2903, where the fields are
+# dusty or crowded) and 10 sigma in 0.4 to 0.9 percent of them. A Gaussian
+# would give 0.00003 percent at 5 sigma. Raising the limit would not remove
+# these places, because the tail falls slowly, so 5 sigma is kept. The real
+# galaxies in the same fields are 6 to 670 sigma, most above 20. M 31 has no
+# empty places in its field and was not measured.
 BRIGHTNESS_EXCESS_SIGMA = TunedParameter(
     name="astrometry.field_object_brightness_excess_sigma",
     default=5.0,
@@ -231,6 +246,8 @@ BRIGHTNESS_EXCESS_SIGMA = TunedParameter(
     role=ParameterRole.JUDGMENT,
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("M 51", "M 106", "M 101", "M 81", "NGC 2903", "NGC 2403", "NGC 4438", "NGC 7331"),
 )
 
 # The radius of the circle masked around each catalog-matched star, in pixels.
@@ -329,6 +346,11 @@ _EMPTY_APERTURE_SEED = 7331
 _TOUCHING_DISTANCE_SCALE = 2.0
 
 
+# The ``method`` of an object so large that it covers the whole frame: no sky
+# ring fits, so the brightness test cannot run, but the frame is the object.
+METHOD_FILLS_FRAME = "fills the frame"
+
+
 @dataclass(frozen=True)
 class PixelEllipse:
     """An ellipse on the stack, in 1-based pixels.
@@ -423,7 +445,8 @@ class BrightnessTestResult:
     sigma : `float`
         The excess in units of the empty apertures' scatter.
     noise : `float`
-        The scatter (one standard deviation) of the empty apertures' means.
+        The scatter (one standard deviation) of the empty apertures' excesses
+        (each the aperture's mean minus its own ring's median).
     empty_apertures : `int`
         How many empty apertures gave the noise.
     seen : `bool`
@@ -464,11 +487,13 @@ class FieldObjectResult:
         True when the outline is a circle for want of a minor axis or angle.
     method : `str`
         The test that made the object seen: ``"brightness"``, ``"count"`` or
-        ``"both"``; ``"none"`` when it is not seen; ``"members"`` for a group.
+        ``"both"``; ``"fills the frame"`` for an outline that covers the whole
+        frame; ``"none"`` when it is not seen; ``"members"`` for a group.
     numbers : `dict` [`str`, `Any`]
         Both tests' numbers: ``small`` (whether the count test counts),
         ``brightness`` (``measurable``, ``reason``, ``excess``, ``sigma``,
-        ``noise``, ``empty_apertures``, ``core_stars_unmasked``, ``passed``)
+        ``noise``, ``empty_apertures``, ``core_stars_unmasked``, ``passed``,
+        ``fills_frame``)
         and ``count`` (``count``, ``expected``, ``probability``,
         ``density_source``, ``passed``). For a group, ``listed_members`` and
         ``seen_members``.
@@ -783,6 +808,36 @@ def _star_mask(
     return mask
 
 
+def _outline_mask(shape: tuple[int, int], ellipse: PixelEllipse) -> np.ndarray:
+    """Mark the pixels inside an object's outline.
+
+    Parameters
+    ----------
+    shape : `tuple` [`int`, `int`]
+        The frame's rows and columns.
+    ellipse : `PixelEllipse`
+        The outline in 1-based pixels.
+
+    Returns
+    -------
+    inside : `numpy.ndarray` of `bool`
+        True for each pixel whose center lies inside the outline.
+    """
+    inside = np.zeros(shape, dtype=bool)
+    reach = 0.5 * max(ellipse.major_axis_px, ellipse.minor_axis_px)
+    first_column = max(math.floor(ellipse.x - 1.0 - reach), 0)
+    last_column = min(math.ceil(ellipse.x - 1.0 + reach) + 1, shape[1])
+    first_row = max(math.floor(ellipse.y - 1.0 - reach), 0)
+    last_row = min(math.ceil(ellipse.y - 1.0 + reach) + 1, shape[0])
+    if first_column >= last_column or first_row >= last_row:
+        return inside
+    rows, columns = np.mgrid[first_row:last_row, first_column:last_column]
+    inside[first_row:last_row, first_column:last_column] = points_inside_ellipse(
+        ellipse, columns + 1.0, rows + 1.0
+    )
+    return inside
+
+
 def _empty_aperture_centers(
     ellipse: PixelEllipse, shape: tuple[int, int], rng: np.random.Generator
 ) -> np.ndarray:
@@ -832,6 +887,67 @@ def _empty_aperture_centers(
     return candidates[distance_in_outlines >= _TOUCHING_DISTANCE_SCALE][:wanted]
 
 
+def _empty_aperture_excesses(
+    data: np.ndarray, ellipse: PixelEllipse, mask: np.ndarray, rng: np.random.Generator
+) -> np.ndarray | None:
+    """Measure the object's statistic on empty places of the sky.
+
+    Each empty aperture has the object's shape and its own elliptical sky ring
+    with the same inner and outer scales, the same star mask and the same
+    usable-ring rule. Its excess is its mean minus its ring's median, which is
+    the same statistic as the object's own excess, so the scatter of these
+    values is the noise of that statistic, with the sky's large-scale gradient
+    taken out by the ring. The object's outline is masked in the rings,
+    because an empty aperture two outline sizes away has a ring that reaches
+    back toward the object.
+
+    Parameters
+    ----------
+    data : `numpy.ndarray`
+        The stack's pixels, 2-D.
+    ellipse : `PixelEllipse`
+        The object's outline, which gives the shape.
+    mask : `numpy.ndarray` of `bool`
+        The pixels that do not count (stars, pixels that are not numbers).
+    rng : `numpy.random.Generator`
+        The random numbers that place the empty apertures.
+
+    Returns
+    -------
+    excesses : `numpy.ndarray` or `None`
+        The excess of each usable empty aperture, in pixel units; `None` when
+        no empty aperture fits in the frame.
+    """
+    shape = (int(data.shape[0]), int(data.shape[1]))
+    centers = _empty_aperture_centers(ellipse, shape, rng)
+    if len(centers) == 0:
+        return None
+    inner_scale = float(resolve(SKY_RING_INNER_SCALE).value)  # type: ignore[arg-type]
+    outer_scale = float(resolve(SKY_RING_OUTER_SCALE).value)  # type: ignore[arg-type]
+    semi_major, semi_minor = 0.5 * ellipse.major_axis_px, 0.5 * ellipse.minor_axis_px
+    empty_mask = mask | _outline_mask(shape, ellipse)
+    theta = math.radians(ellipse.angle_deg)
+    empty = EllipticalAperture(centers, a=semi_major, b=semi_minor, theta=theta)
+    empty_rings = EllipticalAnnulus(
+        centers,
+        a_in=semi_major * inner_scale,
+        a_out=semi_major * outer_scale,
+        b_in=semi_minor * inner_scale,
+        b_out=semi_minor * outer_scale,
+        theta=theta,
+    )
+    usable = (
+        _usable_area(empty, shape, mask) >= _MINIMUM_USABLE_APERTURE_FRACTION * float(np.ravel(empty.area)[0])
+    ) & (
+        _usable_area(empty_rings, shape, empty_mask)
+        >= float(resolve(MINIMUM_SKY_RING_FRACTION).value) * float(np.ravel(empty_rings.area)[0])  # type: ignore[arg-type]
+    )
+    means = np.atleast_1d(ApertureStats(data, empty, mask=mask).mean)
+    ring_medians = np.atleast_1d(ApertureStats(data, empty_rings, mask=empty_mask).median)
+    excesses = (means - ring_medians)[usable]
+    return excesses[np.isfinite(excesses)]
+
+
 def brightness_test(
     data: np.ndarray, ellipse: PixelEllipse, star_x: np.ndarray, star_y: np.ndarray
 ) -> BrightnessTestResult:
@@ -844,10 +960,11 @@ def brightness_test(
     enough because the sky is a median. A matched star on the object's own
     core (inside `CORE_UNMASKED_SCALE` of the outline) is not masked: it is
     most often the galaxy's core, which Gaia lists as a point source, and
-    masking it would hide the object. The noise is the scatter of the means
-    of empty apertures of the same shape, placed where no object is, so it
-    includes the sky's own structure. The part of the outline outside the
-    frame is left out.
+    masking it would hide the object. The noise is the scatter of the same
+    statistic (mean minus ring median) on empty apertures of the same shape,
+    each with its own ring, placed where this object is not, so it includes
+    the sky's own structure but not its slow gradient. The part of the
+    outline outside the frame is left out.
 
     Parameters
     ----------
@@ -921,18 +1038,12 @@ def brightness_test(
     sky = float(ApertureStats(data, ring, mask=mask).median[()])
     inside = float(ApertureStats(data, aperture, mask=mask).mean[()])
 
-    centers = _empty_aperture_centers(ellipse, shape, np.random.default_rng(_EMPTY_APERTURE_SEED))
-    if len(centers) == 0:
+    excesses = _empty_aperture_excesses(data, ellipse, mask, np.random.default_rng(_EMPTY_APERTURE_SEED))
+    if excesses is None:
         return not_measurable("no room for empty apertures", 0.0, 0)
-    empty = EllipticalAperture(centers, a=semi_major, b=semi_minor, theta=math.radians(ellipse.angle_deg))
-    usable = _usable_area(empty, shape, mask) >= _MINIMUM_USABLE_APERTURE_FRACTION * float(
-        empty.area[0] if np.ndim(empty.area) else empty.area
-    )
-    means = np.atleast_1d(ApertureStats(data, empty, mask=mask).mean)[usable]
-    means = means[np.isfinite(means)]
-    if len(means) < int(resolve(MINIMUM_EMPTY_APERTURES).value):  # type: ignore[arg-type]
-        return not_measurable("too few empty apertures fit on the sky", 0.0, len(means))
-    noise = float(mad_std(means))
+    if len(excesses) < int(resolve(MINIMUM_EMPTY_APERTURES).value):  # type: ignore[arg-type]
+        return not_measurable("too few empty apertures fit on the sky", 0.0, len(excesses))
+    noise = float(mad_std(excesses))
     excess = inside - sky
     sigma = excess / noise if noise > 0.0 else (math.inf if excess > 0.0 else 0.0)
     return BrightnessTestResult(
@@ -941,10 +1052,39 @@ def brightness_test(
         excess=float(excess),
         sigma=float(sigma),
         noise=noise,
-        empty_apertures=len(means),
+        empty_apertures=len(excesses),
         seen=sigma >= float(resolve(BRIGHTNESS_EXCESS_SIGMA).value),  # type: ignore[arg-type]
         core_stars_unmasked=core_stars,
     )
+
+
+def _fills_frame(ellipse: PixelEllipse, shape: tuple[int, int]) -> bool:
+    """Say whether an outline contains the frame's center and spans the frame.
+
+    The outline spans the frame when its extent along each axis of the picture
+    is longer than the frame is. An object that only partly overlaps the frame
+    does not qualify.
+
+    Parameters
+    ----------
+    ellipse : `PixelEllipse`
+        The object's outline in 1-based pixels.
+    shape : `tuple` [`int`, `int`]
+        The frame's rows and columns.
+
+    Returns
+    -------
+    fills : `bool`
+        True when the outline contains the frame's center and is larger than
+        the frame both across and up and down.
+    """
+    angle = math.radians(ellipse.angle_deg)
+    semi_major, semi_minor = 0.5 * ellipse.major_axis_px, 0.5 * ellipse.minor_axis_px
+    width = 2.0 * math.hypot(semi_major * math.cos(angle), semi_minor * math.sin(angle))
+    height = 2.0 * math.hypot(semi_major * math.sin(angle), semi_minor * math.cos(angle))
+    center_x, center_y = 0.5 * (shape[1] + 1.0), 0.5 * (shape[0] + 1.0)
+    contains_center = bool(points_inside_ellipse(ellipse, np.array([center_x]), np.array([center_y]))[0])
+    return contains_center and width > shape[1] and height > shape[0]
 
 
 def _test_object(
@@ -960,9 +1100,11 @@ def _test_object(
 ) -> tuple[str, dict[str, Any], bool]:
     """Run both tests on one object and say whether it is seen.
 
-    The object is seen when the brightness test passes, or when it is small
+    The object is seen when the brightness test passes, when it is small
     (major axis under `SMALL_OBJECT_MAJOR_AXIS_ARCMIN`) and the count test
-    passes.
+    passes, or when its outline contains the frame's center and is larger
+    than the frame (no sky ring fits, so the brightness test cannot run, and
+    the frame is the object).
 
     Parameters
     ----------
@@ -983,7 +1125,7 @@ def _test_object(
     -------
     method : `str`
         ``"brightness"``, ``"count"`` or ``"both"`` (the tests that made it
-        seen), or ``"none"``.
+        seen), `METHOD_FILLS_FRAME`, or ``"none"``.
     numbers : `dict`
         ``small`` and the numbers of both tests (see `FieldObjectResult`).
     seen : `bool`
@@ -995,12 +1137,15 @@ def _test_object(
     measured = brightness_test(load_image(), ellipse, star_x, star_y)
     by_count = small and counted.seen
     by_brightness = measured.seen
+    fills = not measured.measurable and _fills_frame(ellipse, shape)
     if by_brightness and by_count:
         method = "both"
     elif by_brightness:
         method = "brightness"
     elif by_count:
         method = "count"
+    elif fills:
+        method = METHOD_FILLS_FRAME
     else:
         method = "none"
     numbers = {
@@ -1014,6 +1159,7 @@ def _test_object(
             "empty_apertures": measured.empty_apertures,
             "core_stars_unmasked": measured.core_stars_unmasked,
             "passed": measured.seen,
+            "fills_frame": fills,
         },
         "count": {
             "count": counted.count,
@@ -1023,7 +1169,7 @@ def _test_object(
             "passed": counted.seen,
         },
     }
-    return method, numbers, by_brightness or by_count
+    return method, numbers, by_brightness or by_count or fills
 
 
 def _positions(records: Iterable[Any]) -> tuple[np.ndarray, np.ndarray]:

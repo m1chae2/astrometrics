@@ -80,6 +80,7 @@ from astropy.wcs import WCS
 
 from astrometricslib._internal.drivers.fits_access import collapse_to_2d, read_header
 from astrometricslib._internal.drivers.image import AstrometricsImage
+from astrometricslib._internal.drivers.live_simbad import LIVE_SIMBAD_OFF_SENTENCE, live_simbad_is_off
 from astrometricslib.foundation.errors import AstrometricsError, InvalidArgumentError
 from astrometricslib.foundation.offline import network_is_offline
 from astrometricslib.foundation.parameters import resolve
@@ -188,6 +189,9 @@ CATALOG_ONLY_MARGIN_MAG = 1.0
 UNNAMED_STAR = "Unnamed star"
 
 # The statuses of an object search that could not reach any source.
+# The note when no SIMBAD answer is used because live lookups are off.
+LIVE_SIMBAD_OFF_NOTE = LIVE_SIMBAD_OFF_SENTENCE
+
 _UNREACHABLE_STATUSES = frozenset({"offline", "unreachable", "members_unreachable"})
 
 # The share of the work each step stands for, for the progress report.
@@ -494,8 +498,10 @@ def _save_labels(
             "stack_path": stack_path,
             "pipeline_version": ASTROMETRY_PIPELINE_VERSION,
             "identification_version": IDENTIFICATION_FILE_VERSION,
+            # SIMBAD left off by the user's choice does not make the names
+            # incomplete: asking it again would change nothing.
             "complete": bool(
-                identification.simbad_used
+                (identification.simbad_used or live_simbad_is_off())
                 and identification.gaia_tiles_missing == 0
                 and (field_objects is None or field_objects.finished)
             ),
@@ -765,6 +771,8 @@ def _asked_simbad_names(
         logger.info("SIMBAD could not be asked for the stack's names: %s", error)
         table, coords = None, None
     if table is None or coords is None or len(table) == 0:
+        if live_simbad_is_off():
+            return None, [], LIVE_SIMBAD_OFF_NOTE
         return None, [], "SIMBAD did not answer, so the names come from Gaia only."
     # One entry per star: [main ids, identifiers, position], keyed by the
     # Gaia number or (for a star with none) by the row number.
@@ -1178,7 +1186,8 @@ def identify_stack_stars(
     if simbad_note:
         kept_names = _carry_over_stored_names(stars, _read_previous_stars(stack_path), match_radius)
         if kept_names:
-            notes.append(f"{kept_names} names kept from the earlier run because SIMBAD was not reached.")
+            reason = "live SIMBAD is off" if simbad_note == LIVE_SIMBAD_OFF_NOTE else "SIMBAD was not reached"
+            notes.append(f"{kept_names} names kept from the earlier run because {reason}.")
     alias_records_updated = _record_simbad_aliases(config, stars, simbad_names)
     predicted_limit = (
         float(prediction.limiting_magnitude)

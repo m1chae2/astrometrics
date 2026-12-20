@@ -161,7 +161,8 @@ class TargetCatalog:
         """
         from astrometricslib.pipelines.shared.target_records import create_named_target
 
-        return create_named_target(self, name, self._drivers.simbad_or_default() if from_catalog else None)
+        simbad = self._drivers.simbad_or_default(user_request=True) if from_catalog else None
+        return create_named_target(self, name, simbad)
 
     def add(self, target: Target) -> Target:
         """Add a `Target` object to the catalog and save it.
@@ -266,7 +267,8 @@ class TargetCatalog:
         """
         from astrometricslib.pipelines.shared.name_resolution import resolve_name
 
-        return resolve_name(self, self._catalog_access, name, self._drivers.simbad_or_default())
+        simbad = self._drivers.simbad_or_default(user_request=True)
+        return resolve_name(self, self._catalog_access, name, simbad)
 
     # -- Lists and counts -------------------------------------------------
 

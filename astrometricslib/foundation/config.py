@@ -725,6 +725,9 @@ class AppConfiguration:
             # Harvard first: the Strasbourg server was down for days and each
             # start waited out a 30 s timeout before trying the mirror.
             "Catalogs": {
+                # Off: with the offline catalogs on the disk, an analysis names
+                # stars and objects from them and from stored SIMBAD answers.
+                "ask_simbad_online": "false",
                 "simbad_preferred_server": DEFAULT_SIMBAD_SERVER,
                 "vizier_preferred_server": DEFAULT_VIZIER_SERVER,
             },
@@ -1348,6 +1351,24 @@ class AppConfiguration:
         """
         val = str(self.get_value("Processing.Siril", "preview_colour_calibration_method", fallback="pcc"))
         return val.strip().lower() if val.strip().lower() in ("pcc", "stars") else "pcc"
+
+    def get_ask_simbad_online(self) -> bool:
+        """Return whether an analysis may ask SIMBAD over the network.
+
+        The offline catalogs (the star-name catalogs and OpenNGC) and the
+        stored SIMBAD answers name most stars and objects. With this off, the
+        automatic lookups of the pipelines read only the stored answers and
+        never wait on the network, as long as those offline catalogs are on
+        the disk (see `_internal/drivers/live_simbad.py`). Looking up a name
+        the user types, for example when adding a target, always asks live.
+
+        Returns
+        -------
+        enabled : `bool`
+            `True` if the pipelines may ask SIMBAD live. Default `False`.
+        """
+        val = self.get_value("Catalogs", "ask_simbad_online", fallback="false")
+        return str(val).strip().lower() == "true"
 
     def get_simbad_preferred_server(self) -> str:
         """Return the SIMBAD server to ask first.

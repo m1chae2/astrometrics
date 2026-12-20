@@ -1,3 +1,4 @@
+import { Checkbox } from '../../../common/components/Checkbox';
 import { PopoverSelect } from '../../../common/components/PopoverSelect';
 import { TextInput } from '../../../common/components/TextInput';
 import { ConfigData } from '../utils/configUtils';
@@ -53,6 +54,18 @@ export const AdvancedForm: React.FC<AdvancedFormProps> = ({
             <div className="settings__divider">
                 <h4>Catalogs</h4>
                 <OfflineCatalogStatusLine />
+                <div className="settings__field settings__field--spaced">
+                    <Checkbox
+                        className="settings__field settings__field--row"
+                        label="Ask SIMBAD online during analysis"
+                        checked={configData[CATALOGS_SECTION]?.['ask_simbad_online'] === 'true'}
+                        onChange={(e) => handleConfigChange(CATALOGS_SECTION, 'ask_simbad_online', e.target.checked ? 'true' : 'false')}
+                        disabled={loadingConfig}
+                    />
+                    <div className="settings__help">
+                        Off: analysis names stars and objects from the offline catalogs and from SIMBAD answers stored earlier, and never waits on SIMBAD. If the offline catalogs are not installed, SIMBAD is still asked. Looking up a name you type, such as a new target, always asks SIMBAD.
+                    </div>
+                </div>
                 <div className="settings__field settings__field--spaced">
                     <span className="settings__label">SIMBAD Server</span>
                     <PopoverSelect

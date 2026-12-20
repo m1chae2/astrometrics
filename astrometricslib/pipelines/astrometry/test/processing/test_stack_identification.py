@@ -9,7 +9,7 @@ detections, the tiles and SIMBAD, so no network is needed.
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 import numpy as np
 import pytest
@@ -19,6 +19,7 @@ from astropy.io import fits
 from astropy.table import Table
 from astropy.wcs import WCS
 
+from astrometricslib._internal.drivers.catalog_cache import LiveLookupOffError
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.foundation.run_abandonment import RunAbandonedError
 from astrometricslib.models.quality.detections import StarDetection
@@ -882,3 +883,58 @@ def test_the_objects_are_searched_without_simbad_only_when_the_offline_catalog_e
 
     assert bool(calls) is offline_available
     assert read_labels_record(path).get("stars_named_without_simbad", False) is offline_available
+
+
+def test_live_simbad_off_with_nothing_stored_says_what_happened(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Live SIMBAD off, nothing stored: the note names the setting."""
+    monkeypatch.setattr(module, "network_is_offline", lambda: False)
+    monkeypatch.setattr(module, "live_simbad_is_off", lambda: True)
+    missing = LiveLookupOffError("SIMBAD was not asked (live lookups are off) and has no stored results")
+
+    class _NothingStored:
+        """An identifier whose SIMBAD question finds no stored answer."""
+
+        def _simbad_region_for(self, *_arguments: Any) -> NoReturn:
+            """Fail as the stored-answers-only driver does."""
+            raise missing
+
+    coords, names, note = module._asked_simbad_names(_NothingStored(), _wcs(), SIZE, SIZE)  # type: ignore[arg-type]
+
+    assert (coords, names) == (None, [])
+    assert note == module.LIVE_SIMBAD_OFF_NOTE
+    assert "Live SIMBAD is off" in note
+    assert "did not answer" not in note
+
+
+def test_live_simbad_off_keeps_earlier_names_and_the_labels_stay_complete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Earlier names carry over with live SIMBAD off."""
+    path = _stack(tmp_path)
+    _setup(monkeypatch, path, _vega_answer())
+    monkeypatch.setattr(module, "_search_field_objects", lambda *_a: None)
+    module.identify_stack_stars(path, config=None)
+    with fits.open(path, mode="update", memmap=False) as hdul:
+        hdul[0].header["NEWCARD"] = 1
+    _setup(monkeypatch, path, (None, [], module.LIVE_SIMBAD_OFF_NOTE))
+    monkeypatch.setattr(module, "live_simbad_is_off", lambda: True)
+
+    result = module.identify_stack_stars(path, config=None)
+
+    assert result.stars[0].name == "Vega"
+    assert not result.simbad_used
+    assert "1 names kept from the earlier run because live SIMBAD is off." in result.notes
+    assert read_labels_record(path)["complete"]
+
+
+def test_live_simbad_on_and_unanswered_still_says_simbad_did_not_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With live SIMBAD on, a failure leaves the labels incomplete."""
+    path = _stack(tmp_path)
+    _setup(monkeypatch, path)
+    monkeypatch.setattr(module, "live_simbad_is_off", lambda: False)
+
+    module.identify_stack_stars(path, config=None)
+
+    assert not read_labels_record(path)["complete"]

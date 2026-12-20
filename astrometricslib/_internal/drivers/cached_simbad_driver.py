@@ -7,6 +7,13 @@ otherwise SIMBAD is asked, preferred server first, and the answer is stored;
 when SIMBAD cannot be reached the stored answer is used, even an old one, with
 a warning.
 
+An automatic lookup of a pipeline asks live only when the user allows it (the
+setting ``[Catalogs] ask_simbad_online``) or the offline catalogs are missing
+(see ``_internal/drivers/live_simbad.py``). Otherwise it reads the stored
+answer of any age, with no warning, and a question with no stored answer
+raises `LiveLookupOffError` at once. A driver made for a user's own request
+(`Drivers.simbad_or_default` with ``user_request=True``) always asks live.
+
 The three kinds of question are stored differently:
 
 - ``query_region`` (the stars and objects around a point) is cut into sky
@@ -38,6 +45,7 @@ from astrometricslib._internal.drivers.catalog_cache import (
     SIMBAD_ANSWER_LIFETIME_DAYS,
     SIMBAD_ANSWER_TILE_LEVEL,
     SIMBAD_PREVIOUS_ANSWER_TILE_LEVEL,
+    announce_live_lookup_off,
     answer_for_cone,
     answer_through_cache,
 )
@@ -62,17 +70,42 @@ class CachedSimbadDriver(AstroquerySimbadDriver):
         The driver that asks SIMBAD live (the built-in astroquery driver).
         It is a subclass of that driver so code that checks for the built-in
         driver still accepts this one.
+    user_request : `bool`, optional
+        `True` for a lookup the user asked for (resolving a typed name): it
+        always asks live when it must. `False` (default) for the automatic
+        lookups of the pipelines, which obey ``[Catalogs] ask_simbad_online``.
     """
 
-    def __init__(self, inner: SimbadDriver) -> None:
+    def __init__(self, inner: SimbadDriver, *, user_request: bool = False) -> None:
         """Keep the driver that asks SIMBAD live.
 
         Parameters
         ----------
         inner : `SimbadDriver`
             The driver that asks SIMBAD live.
+        user_request : `bool`, optional
+            Whether the lookups are the user's own request.
         """
         self.inner = inner
+        self.user_request = user_request
+
+    def _live_allowed(self) -> bool:
+        """Say whether this question may go to SIMBAD over the network.
+
+        Returns
+        -------
+        allowed : `bool`
+            `False` when an automatic lookup must read stored answers only.
+            The first such question of a catalog scope logs one info line.
+        """
+        if self.user_request:
+            return True
+        from astrometricslib._internal.drivers.live_simbad import LIVE_SIMBAD_OFF_SENTENCE, live_simbad_is_off
+
+        if not live_simbad_is_off():
+            return True
+        announce_live_lookup_off(SIMBAD_CATALOG_NAME, LIVE_SIMBAD_OFF_SENTENCE)
+        return False
 
     @staticmethod
     def _region_variant(votable_fields: tuple[str, ...], row_limit: int | None) -> str:
@@ -119,7 +152,8 @@ class CachedSimbadDriver(AstroquerySimbadDriver):
             The most rows one stored tile may hold.
         allow_live : `bool`, optional
             When `False` only stored tiles are read and no network call is
-            made.
+            made. Even when `True`, an automatic lookup reads stored tiles
+            only while live SIMBAD is off.
 
         Returns
         -------
@@ -129,6 +163,8 @@ class CachedSimbadDriver(AstroquerySimbadDriver):
         """
         center = SkyCoord(coordinates).icrs
         radius_degrees = self._radius_degrees(radius)
+        live_off_by_choice = allow_live and not self._live_allowed()
+        allow_live = allow_live and not live_off_by_choice
 
         def fetch_circle(ra: float, dec: float, circle_radius: float) -> Table | None:
             """Ask SIMBAD live for the circle that holds one tile.
@@ -156,6 +192,7 @@ class CachedSimbadDriver(AstroquerySimbadDriver):
             fetch_circle=fetch_circle,
             key_columns=_ROW_KEY_COLUMNS,
             allow_live=allow_live,
+            live_off_by_choice=live_off_by_choice,
             coarser_level=SIMBAD_PREVIOUS_ANSWER_TILE_LEVEL,
             rows_inside_circle=lambda table, ra, dec, circle_radius: self._inside_cone(
                 table, SkyCoord(ra * u.deg, dec * u.deg), circle_radius
@@ -231,11 +268,14 @@ class CachedSimbadDriver(AstroquerySimbadDriver):
 
         """
         key = f"object|{' '.join(object_name.casefold().split())}|{','.join(sorted(votable_fields))}"
+        allow_live = self._live_allowed()
         return answer_through_cache(
             SIMBAD_CATALOG_NAME,
             key,
             SIMBAD_ANSWER_LIFETIME_DAYS,
             lambda: self.inner.query_object(object_name, votable_fields=votable_fields),
+            allow_live=allow_live,
+            live_off_by_choice=not allow_live,
         )
 
     def query_tap(self, adql_query: str) -> Any:
@@ -252,20 +292,27 @@ class CachedSimbadDriver(AstroquerySimbadDriver):
             The rows, or `None` when there are none.
 
         """
+        allow_live = self._live_allowed()
         return answer_through_cache(
             SIMBAD_CATALOG_NAME,
             f"tap|{' '.join(adql_query.split())}",
             SIMBAD_ANSWER_LIFETIME_DAYS,
             lambda: self.inner.query_tap(adql_query),
+            allow_live=allow_live,
+            live_off_by_choice=not allow_live,
         )
 
 
 def get_simbad_driver() -> SimbadDriver:
-    """Give the SIMBAD driver that keeps and reuses its answers.
+    """Give the SIMBAD driver for a lookup the user asked for.
 
     Every outside catalog is asked the same way: a fresh stored answer is
     used with no network call, and when SIMBAD cannot be reached the last
-    stored answer stands in with a warning that gives its age.
+    stored answer stands in with a warning that gives its age. This driver
+    always asks live when it must, whatever ``[Catalogs] ask_simbad_online``
+    says, because its callers are the user's own lookups (a typed name, the
+    planning catalogs). A pipeline gets its driver from
+    `Drivers.simbad_or_default`, which obeys that setting.
 
     Returns
     -------
@@ -274,4 +321,4 @@ def get_simbad_driver() -> SimbadDriver:
     """
     from astrometricslib._internal.drivers.driver_set import Drivers
 
-    return Drivers().simbad_or_default()
+    return Drivers().simbad_or_default(user_request=True)

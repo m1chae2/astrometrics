@@ -172,6 +172,7 @@ def test_a_failed_section_is_reported_as_error_info(
     [
         ({"action": "navigate"}, "needs mode"),
         ({"action": "capture"}, "needs name"),
+        ({"action": "navigate", "mode": "Image Processing", "star": "HD 1"}, "star needs target"),
         ({"action": "notify"}, "action must be one of"),
         ({"action": "pause"}, "action must be one of"),
     ],
@@ -180,6 +181,32 @@ def test_app_controls_refuses_bad_arguments(arguments: dict, message: str) -> No
     """A bad action or a missing argument raises InvalidArgumentError."""
     with pytest.raises(InvalidArgumentError, match=message):
         asyncio.run(tool_app_controls(**arguments))
+
+
+def test_app_controls_navigate_sends_target_and_star(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Navigate sends `star` with `target` only when a star is given."""
+    sent: list[tuple[str, dict]] = []
+
+    async def record(method: str, params: dict | None = None) -> dict:
+        """Note the call and answer as the backend does.
+
+        Returns
+        -------
+        response : `dict`
+            An empty answer.
+        """
+        await asyncio.sleep(0)
+        sent.append((method, params or {}))
+        return {}
+
+    monkeypatch.setattr(definition, "execute_rpc", record)
+    result = asyncio.run(
+        tool_app_controls(action="navigate", mode="Astronomy Manager", target="Lyra", star="HD 174638")
+    )
+    asyncio.run(tool_app_controls(action="navigate", mode="Planetarium", target="Lyra"))
+    assert result["star"] == "HD 174638"
+    assert sent[0] == ("ui:show", {"view": "Astronomy Manager", "target": "Lyra", "star": "HD 174638"})
+    assert "star" not in sent[1][1]
 
 
 def test_app_controls_capture_sends_the_chosen_folder(monkeypatch: pytest.MonkeyPatch) -> None:

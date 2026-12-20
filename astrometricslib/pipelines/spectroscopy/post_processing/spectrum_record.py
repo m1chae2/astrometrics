@@ -24,7 +24,7 @@ from astropy.table import QTable
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.quality.gaia_xp_comparison import GaiaXpComparison
 from astrometricslib.models.quality.gate_result import GateStatus
-from astrometricslib.models.quality.limit import QualityLimit
+from astrometricslib.models.quality.limit import LimitTier, QualityLimit
 from astrometricslib.models.quality.measurement import MeasurementStatus
 from astrometricslib.models.quality.quality_entry import QualityEntry
 from astrometricslib.models.quality.spectroscopy_quality import (
@@ -35,7 +35,12 @@ from astrometricslib.models.quality.spectroscopy_quality import (
     StageQualityMetric,
 )
 from astrometricslib.models.spectral_cross_checks import ReddeningRecord
-from astrometricslib.models.stellar_source import rms_gap_to_next_class, rms_gap_to_second_best
+from astrometricslib.models.stellar_source import (
+    POOR_FIT_FACTOR,
+    is_rms_gap_ambiguous,
+    rms_gap_to_next_class,
+    rms_gap_to_second_best,
+)
 from astrometricslib.models.stellar_spectrum import (
     _P_VALUE_METHOD,
     ReferenceSpectrum,
@@ -51,10 +56,14 @@ from astrometricslib.pipelines.spectroscopy.processing.emission_redshift import 
     EmissionRedshift,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import (
+    BLEND_SEPARATION_PX,
+    MAXIMUM_DECIDED_RANGE_REFERENCES,
+    NEIGHBOR_DOMINATED_SHARE,
     emission_line_star_type_range,
     nearest_reference_type,
     reference_curve,
     type_range_and_class_probability,
+    type_range_reference_count,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     MINIMUM_PROPAGATED_SIGNAL_TO_NOISE,
@@ -215,6 +224,8 @@ def build_classification(
     *,
     is_emission_source: bool,
     emission_redshift: EmissionRedshift | None = None,
+    neighbor_share: float | None = None,
+    nearest_zero_order_separation_px: float | None = None,
 ) -> SpectrumClassification:
     """Map the classifier's result to the classification record.
 
@@ -230,6 +241,20 @@ def build_classification(
     and the gas around an emission-line star breaks that. The reason starts
     with `EMISSION_LINE_STAR_NOTE`. Every typed star's reason ends with
     `OBSERVED_SPECTRUM_NOTE`.
+
+    A spectrum whose class gap is too small (`is_rms_gap_ambiguous` on
+    ``"rms_gap_to_next_class"``) and whose type range holds more than
+    `MAXIMUM_DECIDED_RANGE_REFERENCES` references, with the best match at
+    either end of that range, stores no type: the best match is only the end
+    of an undecided range. The reason says so.
+    The run's own records and warnings still count the spectrum as an
+    ambiguous class match.
+
+    A spectrum whose light is mostly a neighbor's (`neighbor_share` at or above
+    `NEIGHBOR_DOMINATED_SHARE`) or whose zero order has another star's closer
+    than `BLEND_SEPARATION_PX` (`nearest_zero_order_separation_px`) stores no
+    type either, and the reason says "neighbor-dominated" or "blend". The
+    spectrum and its signal-to-noise are kept.
 
     Our own reddening (`reddening_ebv` and its range) stays `None` for every
     star. Fitting E(B-V) together with the type failed the check across all
@@ -252,6 +277,13 @@ def build_classification(
     emission_redshift : `EmissionRedshift`, optional
         The redshift measurement of an emission-line source
         (`SpectrumAnalysis.emission_redshift`). `None` means none was tried.
+    neighbor_share : `float`, optional
+        The share of the box light that came from neighbor stars
+        (`SpectrumExtraction.neighbor_share_estimate`). `None` means unknown.
+    nearest_zero_order_separation_px : `float`, optional
+        How far the nearest other zero order is, in pixels
+        (`SpectrumExtraction.nearest_zero_order_separation_px`). `None` means
+        no star is close enough to overlap.
 
     Returns
     -------
@@ -273,6 +305,44 @@ def build_classification(
         if has_type
         else (None, None)
     )
+    if has_type and type_range is not None:
+        gap = classification.get("rms_gap_to_next_class")
+        range_count = type_range_reference_count(type_range)
+        ranked = classification.get("ranked_types") or []
+        best_match = nearest_reference_type(str(ranked[0].get("spectral_type", ""))) if ranked else None
+        best_match = best_match[:-1] if best_match and best_match.endswith("V") else best_match
+        if (
+            is_rms_gap_ambiguous(float(gap) if isinstance(gap, int | float) else None)
+            and range_count > resolve(MAXIMUM_DECIDED_RANGE_REFERENCES).value
+            and best_match in type_range
+        ):
+            note = (
+                f"no type: the 68% range runs from {type_range[0]} to {type_range[1]} "
+                f"({range_count} references) and the best match is not clearly better than the "
+                "next class, and the best match is at the end of a wide, undecided range"
+            )
+            reason = f"{reason}; {note}" if reason else note
+            has_type = False
+            type_range, class_probability = None, None
+    if has_type:
+        for is_blocked, note in (
+            (
+                neighbor_share is not None and neighbor_share >= resolve(NEIGHBOR_DOMINATED_SHARE).value,
+                "no type: neighbor-dominated, a neighbor star supplies at least "
+                f"{resolve(NEIGHBOR_DOMINATED_SHARE).value:.0%} of the light",
+            ),
+            (
+                nearest_zero_order_separation_px is not None
+                and nearest_zero_order_separation_px < resolve(BLEND_SEPARATION_PX).value,
+                "no type: blend, another star's zero order is closer than "
+                f"{resolve(BLEND_SEPARATION_PX).value:g} px",
+            ),
+        ):
+            if is_blocked:
+                reason = f"{reason}; {note}" if reason else note
+                has_type = False
+                type_range, class_probability = None, None
+                break
     if has_type:
         is_emission_line_star = bool(classification.get("is_emission_line_star"))
         if is_emission_line_star:
@@ -414,11 +484,13 @@ def build_features_table(
 ) -> QTable:
     """Write the two line tests' results as the features table.
 
-    The emission-line test runs on every spectrum, but a star's table keeps
-    each line once. When the spectrum is not glowing gas, an emission row
-    that repeats a line the absorption test already has a row for (for
-    example "H-alpha + [N II]" next to "H-alpha") is left out. Emission rows
-    for lines with no row of their own, including nebula light, stay. Glowing
+    A star's table keeps each line once. Its emission lines come from the
+    feature test (``"source"`` is ``"feature_test"`` on those entries), so
+    their rows are among `features` already and are not written again. An
+    emission-line entry from the detector (a spectrum too faint for the
+    feature test, or glowing gas) is written; when the spectrum is not glowing
+    gas, one that repeats a line the absorption test already has a row for
+    (for example "H-alpha + [N II]" next to "H-alpha") is left out. Glowing
     gas keeps every emission row.
 
     Parameters
@@ -444,7 +516,11 @@ def build_features_table(
         spectrum does not reach has no row.
     """
     rows = [row for row in (_absorption_row(entry) for entry in features) if row is not None]
-    emission_rows = [_emission_row(entry, spectrum) for entry in emission_lines]
+    # A star's emission lines come from the feature test (``"source"`` is
+    # ``"feature_test"``), so their rows are already in `rows`.
+    emission_rows = [
+        _emission_row(entry, spectrum) for entry in emission_lines if entry.get("source") != "feature_test"
+    ]
     if not is_glowing_gas:
         emission_rows = [row for row in emission_rows if row is None or not _repeats_a_stored_line(row, rows)]
     rows += [row for row in emission_rows if row is not None]
@@ -522,6 +598,33 @@ def _entry_from_metric(metric: StageQualityMetric, job_id: str) -> QualityEntry:
     )
 
 
+def _poor_fit_limit(metric: StageQualityMetric) -> QualityLimit:
+    """Describe the spectrum's own poor-match limit for its quality entry.
+
+    Parameters
+    ----------
+    metric : `StageQualityMetric`
+        The ``classification_rms`` metric, which has a limit.
+
+    Returns
+    -------
+    limit : `QualityLimit`
+        The limit, `POOR_FIT_FACTOR` times the expected RMS of this spectrum
+        (`FIT_RMS_FLOOR` and its noise added in quadrature). It differs from
+        one spectrum to the next because the noise does.
+    """
+    return QualityLimit(
+        value=metric.limit,
+        unit=metric.unit,
+        tier=LimitTier.TUNED_PARAMETER,
+        derivation=(
+            "POOR_FIT_FACTOR times the expected RMS: FIT_RMS_FLOOR and this spectrum's noise added in "
+            "quadrature. A noisier spectrum has a higher limit."
+        ),
+        registerEntry=POOR_FIT_FACTOR.register_entry,
+    )
+
+
 def build_spectrum_quality(
     checkpoints: Sequence[StageQualityCheckpoint],
     *,
@@ -576,6 +679,8 @@ def build_spectrum_quality(
         metric = metrics.get((stage, metric_name))
         if metric is not None:
             fields[field_name] = _entry_from_metric(metric, job_id)
+            if field_name == "classification_rms" and metric.limit is not None:
+                fields[field_name] = fields[field_name].model_copy(update={"limit": _poor_fit_limit(metric)})
     if signal_to_noise is not None and math.isfinite(signal_to_noise):
         # The check runs on the headline value itself, against a limit on the
         # same (propagated) scale: the post-hoc limit times the ratio between

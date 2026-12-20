@@ -6,7 +6,7 @@ The servers need version 2 of the MCP SDK, the `mcp` package. It is an optional 
 
 ## What each folder is for
 
-- `common/` — code every server shares.
+- `common/` — code every server shares. `plot_backend.py` selects matplotlib's non-interactive Agg backend, because tools draw PNGs in worker threads.
   - `reflection.py` — reads the public methods of a facade such as `Astrometrics` at startup and turns each one into a tool, so tools are not listed by hand. Before a call it turns three kinds of argument into objects, chosen by the parameter's type hint (see "How a tool call reaches a method").
   - `resolvers.py` — turns the id a client sends into the object a method takes (`Target`, `StellarObject`, `Camera`, `ObservationSession`, `ObservationPackage`), through the public lookups. A camera is found by any spelling of its name. `SUBJECT_KINDS` is the one table; a new subject type is one more row.
   - `input_models.py` — offers a pydantic model parameter (or a list of them) as the model's JSON schema and builds the model from the client's JSON.

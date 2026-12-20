@@ -43,6 +43,7 @@ export const STAR_QUERY_KEY_NAMES = [
     'planetariumCounts',
     'filteredStars',
     'galaxyTargets',
+    'detectedFieldObjects',
     'astrometryOverlayStars',
 ] as const;
 

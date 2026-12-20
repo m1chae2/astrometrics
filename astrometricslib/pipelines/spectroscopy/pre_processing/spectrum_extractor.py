@@ -95,7 +95,7 @@ not been tested that a 2D fit would remove the gap.
 
 import logging
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import numpy as np
@@ -119,6 +119,10 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.intensity_variance im
     PixelNoiseModel,
     combine_neighbour_variances,
     median_variance_factor,
+)
+from astrometricslib.pipelines.spectroscopy.pre_processing.sky_neighbor_mask import (
+    SKY_MASKED_FRACTION_LIMIT,
+    NeighborTrails,
 )
 from astrometricslib.utilities.robust_statistics import robust_sigma
 
@@ -584,6 +588,11 @@ SKY_CLIP_MAX_PASSES = TunedParameter(
 # contaminated (a neighbour's trail or glow in it) and uses only the
 # lower-valued band. A false alarm costs little: the answer then falls back
 # to that band alone, which reads about half a band-median noise low.
+# Measured 2026-12-19 on 370 clean rows of the Alcor spectral stack (the star's
+# own trail, before the dot): with the camera-noise floor (see
+# `_sky_from_band_statistics`) the difference of the two band medians in noise
+# units had a standard deviation of 1.19 and 1.4 percent of rows passed 3;
+# with the pooled floor of 0.75 it had 1.76 and 8.4 percent. One field.
 SKY_CONTAMINATION_SIGMA = TunedParameter(
     name="spectroscopy.sky_contamination_sigma",
     default=3.0,
@@ -595,11 +604,15 @@ SKY_CONTAMINATION_SIGMA = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-03",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Alcor",),
 )
 
 # The noise used to judge whether the two band medians differ is the lower
-# of the two bands' pixel scatter, but never below this fraction of the
-# scatter of both bands pooled. With only 10 pixels per band, the lower of
+# of the two bands' pixel scatter, but never below the camera model's noise at
+# the sky level (`PixelNoiseModel`). Only when there is no camera model, the
+# floor is this fraction of the scatter of both bands pooled. With only 10
+# pixels per band, the lower of
 # two scatter estimates is often well below the true scatter, and with the
 # lower one alone about 11 percent of steps on plain sky noise were flagged
 # as contaminated; with this floor about 4 percent are, while a band half
@@ -660,11 +673,27 @@ class SkyMeasurement:
         ``(pi / 2) * s**2 / (n + 1.4)`` for `n` pixels with scatter `s` (see
         `median_variance_factor`); the mean of two bands has a quarter of
         the sum of their two variances. `0.0` when no sky could be measured.
+    masked_pixel_count : `int`
+        How many band pixels the neighbor mask left out of the two bands
+        (0 when no mask was given).
+    band_pixel_count : `int`
+        How many pixels the two bands held on the image before any were left
+        out (0 when no mask was given).
+    dropped_band_count : `int`
+        How many bands were not used because too much of them was left out
+        (0, 1 or 2). With 2, `used_unmasked_fallback` is `True`.
+    used_unmasked_fallback : `bool`
+        `True` when no band was left to use and the sky was measured with
+        nothing left out, as it is without a mask.
     """
 
     level_per_pixel: float
     mode: str
     level_variance: float = 0.0
+    masked_pixel_count: int = 0
+    band_pixel_count: int = 0
+    dropped_band_count: int = 0
+    used_unmasked_fallback: bool = False
 
 
 @dataclass
@@ -683,6 +712,18 @@ class ExtractionDiagnostics:
     sky_mode_counts : `dict` [`str`, `int`]
         How many sky readings used each `SkyMeasurement.mode`. Each step
         makes one reading, and a step between two columns makes two.
+    sky_mask_counts : `dict` [`str`, `int`]
+        How the neighbor mask treated the sky readings, empty when the
+        extractor has no neighbors to keep out. ``masked_reads``: readings
+        with at least one band pixel left out. ``masked_pixels`` and
+        ``band_pixels``: the pixels left out and the pixels of the two bands
+        before that, summed over the readings. ``dropped_band_reads``:
+        readings that did not use one band (or both) because more than
+        `SKY_MASKED_FRACTION_LIMIT` of it was left out, or fewer than
+        `SKY_BAND_MINIMUM_SAMPLE_COUNT` pixels were left.
+        ``fallback_reads``: readings where that was true of both bands, so
+        the sky was measured with nothing left out. Like `sky_mode_counts`,
+        a step between two columns makes two readings.
     sample_variance : `list` [`float`]
         The variance of each step's reading (the square of its 1-sigma
         error), in the image's units squared, one value per step in the same
@@ -706,6 +747,7 @@ class ExtractionDiagnostics:
 
     aperture_half_width_px: list[float] = field(default_factory=list)
     sky_mode_counts: dict[str, int] = field(default_factory=dict)
+    sky_mask_counts: dict[str, int] = field(default_factory=dict)
     sample_variance: list[float] = field(default_factory=list)
     _sky_band_readings: list[tuple[float, float, float, float]] = field(default_factory=list)
 
@@ -751,8 +793,9 @@ class ExtractionDiagnostics:
         Returns
         -------
         summary : `dict`
-            ``sky_mode_counts`` (`dict` [`str`, `int`]), ``dominant_sky_mode``
-            (`str` or `None`), ``contaminated_sky_fraction`` (`float`),
+            ``sky_mode_counts`` (`dict` [`str`, `int`]),
+            ``dominant_sky_mode`` (`str` or `None`),
+            ``contaminated_sky_fraction`` (`float`),
             ``aperture_half_width_median_px`` (`float` or `None`) and
             ``aperture_half_width_spread_px`` (`float` or `None`, the
             standard deviation). Both half-width values are `None` for the
@@ -878,6 +921,44 @@ def _blend_band_readings(
     return (blended[0], blended[1], blended[2], blended[3])
 
 
+def sky_band_ranges(
+    line_length: int, aperture_center: float, aperture_half_width: float
+) -> tuple[tuple[int, int], tuple[int, int]]:
+    """Give the pixel ranges of the two sky bands on one line.
+
+    The bands start `SKY_BAND_GAP_PX` beyond the reading box and are
+    `SKY_BAND_WIDTH_PX` wide. A band that runs off the image is shorter, or
+    empty.
+
+    Parameters
+    ----------
+    line_length : `int`
+        How many pixels the line across the spectrum has.
+    aperture_center : `float`
+        Index on the line of the middle of the reading box. A fractional
+        value is rounded to the nearest pixel.
+    aperture_half_width : `float`
+        How many pixels the reading box reaches on each side of its middle.
+        A fractional value is rounded up, so the bands never overlap the box.
+
+    Returns
+    -------
+    lower_range, upper_range : `tuple` [`int`, `int`]
+        The first pixel index of the band before the box and one past its
+        last, then the same for the band after the box.
+    """
+    centre = round(aperture_center)
+    nearest_band_edge = math.ceil(aperture_half_width) + held_value(SKY_BAND_GAP_PX)
+    farthest_band_edge = nearest_band_edge + held_value(SKY_BAND_WIDTH_PX)
+    return (
+        (max(0, centre - farthest_band_edge), max(0, centre - nearest_band_edge)),
+        (
+            min(line_length, centre + nearest_band_edge + 1),
+            min(line_length, centre + farthest_band_edge + 1),
+        ),
+    )
+
+
 def sky_bands(
     cross_section: np.ndarray, aperture_center: float, aperture_half_width: float
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -903,15 +984,72 @@ def sky_bands(
     lower_band, upper_band : `numpy.ndarray`
         The pixels of the band before the box and of the band after it.
     """
-    centre = round(aperture_center)
-    nearest_band_edge = math.ceil(aperture_half_width) + held_value(SKY_BAND_GAP_PX)
-    farthest_band_edge = nearest_band_edge + held_value(SKY_BAND_WIDTH_PX)
-    line_length = cross_section.size
-    lower_band = cross_section[max(0, centre - farthest_band_edge) : max(0, centre - nearest_band_edge)]
-    upper_band = cross_section[
-        min(line_length, centre + nearest_band_edge + 1) : min(line_length, centre + farthest_band_edge + 1)
-    ]
-    return lower_band, upper_band
+    (lower_start, lower_end), (upper_start, upper_end) = sky_band_ranges(
+        cross_section.size, aperture_center, aperture_half_width
+    )
+    return cross_section[lower_start:lower_end], cross_section[upper_start:upper_end]
+
+
+def _interval_flags(first_index: int, size: int, blocked_intervals: np.ndarray) -> np.ndarray:
+    """Say which pixels of a band lie in any of the blocked stretches.
+
+    Parameters
+    ----------
+    first_index : `int`
+        The index on the line of the band's first pixel.
+    size : `int`
+        How many pixels the band has.
+    blocked_intervals : `numpy.ndarray`
+        Shape ``(count, 2)``: the lowest and highest pixel index each
+        neighbor covers, both included (`NeighborTrails.blocked_intervals`).
+
+    Returns
+    -------
+    is_blocked : `numpy.ndarray`
+        Boolean, one value for each pixel of the band.
+    """
+    indices = np.arange(first_index, first_index + size)
+    is_blocked = np.zeros(size, dtype=bool)
+    for lowest, highest in blocked_intervals:
+        is_blocked |= (indices >= lowest) & (indices <= highest)
+    return is_blocked
+
+
+def _unblocked_band_statistics(
+    band: np.ndarray, is_blocked: np.ndarray
+) -> tuple[tuple[float, float, int] | None, int, bool]:
+    """Find a sky band's statistics with the pixels of neighbors left out.
+
+    Parameters
+    ----------
+    band : `numpy.ndarray`
+        The pixels of one sky band.
+    is_blocked : `numpy.ndarray`
+        Boolean, `True` for each pixel of the band that a neighbor covers.
+
+    Returns
+    -------
+    statistics : `tuple` [`float`, `float`, `int`] or `None`
+        The band's statistics as `_clipped_band_statistics` gives them from
+        the pixels not left out, or `None` when the band is not used.
+    masked_count : `int`
+        How many pixels of the band were left out.
+    is_dropped : `bool`
+        `True` when the band would have been used with nothing left out but
+        is not, because more than `SKY_MASKED_FRACTION_LIMIT` of it was left
+        out or fewer than `SKY_BAND_MINIMUM_SAMPLE_COUNT` pixels remain.
+    """
+    if band.size == 0:
+        return _clipped_band_statistics(band), 0, False
+    masked_count = int(is_blocked.sum())
+    if masked_count == 0:
+        return _clipped_band_statistics(band), 0, False
+    remaining = band[~is_blocked]
+    if masked_count > held_value(SKY_MASKED_FRACTION_LIMIT) * band.size or remaining.size < held_value(
+        SKY_BAND_MINIMUM_SAMPLE_COUNT
+    ):
+        return None, masked_count, band.size >= held_value(SKY_BAND_MINIMUM_SAMPLE_COUNT)
+    return _clipped_band_statistics(remaining), masked_count, False
 
 
 def measure_sky(
@@ -920,6 +1058,8 @@ def measure_sky(
     aperture_half_width: float,
     noise_model: PixelNoiseModel | None = None,
     band_statistics: list[tuple[float, float, int] | None] | None = None,
+    blocked_intervals: np.ndarray | None = None,
+    blocked_flags: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> SkyMeasurement:
     """Measure how bright the night sky is beside the spectrum.
 
@@ -950,6 +1090,14 @@ def measure_sky(
       which has no neighbour in it.
     * When only one band has enough pixels on the image, that band is used.
 
+    When `blocked_intervals` is given, the pixels in them are left out of
+    the bands first (the light of bright neighbors, see `sky_neighbor_mask`).
+    A band with more than `SKY_MASKED_FRACTION_LIMIT` of its pixels left out,
+    or fewer than `SKY_BAND_MINIMUM_SAMPLE_COUNT` pixels left, is not used,
+    and the other band is used alone. If neither band can be used, the sky is
+    measured with nothing left out, as without a mask, and the result says
+    so.
+
     Parameters
     ----------
     cross_section : `numpy.ndarray`
@@ -972,6 +1120,14 @@ def measure_sky(
         the reading box (each as `_clipped_band_statistics` gives them, or
         `None`) are appended to it, so a caller that wants them need not
         clean the bands again. The sky level is the same either way.
+    blocked_intervals : `numpy.ndarray`, optional
+        Shape ``(count, 2)``: the lowest and highest pixel index of each
+        stretch of the line to leave out of the bands, both included
+        (`NeighborTrails.blocked_intervals`). Left out, no pixel is left out.
+    blocked_flags : `tuple` [`numpy.ndarray`, `numpy.ndarray`], optional
+        The same thing as one boolean array for each band, `True` for a pixel
+        to leave out (`NeighborTrails.band_flags`). It is used when
+        `blocked_intervals` is not given.
 
     Returns
     -------
@@ -979,12 +1135,38 @@ def measure_sky(
         The sky level per pixel, in ADU, how it was found, and the variance
         of that level.
     """
-    lower_band, upper_band = sky_bands(cross_section, aperture_center, aperture_half_width)
-    lower = _clipped_band_statistics(lower_band)
-    upper = _clipped_band_statistics(upper_band)
+    (lower_start, lower_end), (upper_start, upper_end) = sky_band_ranges(
+        cross_section.size, aperture_center, aperture_half_width
+    )
+    lower_band, upper_band = cross_section[lower_start:lower_end], cross_section[upper_start:upper_end]
+    if blocked_intervals is not None:
+        blocked_flags = (
+            _interval_flags(lower_start, lower_band.size, blocked_intervals),
+            _interval_flags(upper_start, upper_band.size, blocked_intervals),
+        )
+    if blocked_flags is None:
+        lower = _clipped_band_statistics(lower_band)
+        upper = _clipped_band_statistics(upper_band)
+        if band_statistics is not None:
+            band_statistics.extend((lower, upper))
+        return _sky_from_band_statistics(lower, upper, noise_model)
+
+    lower, lower_masked, lower_dropped = _unblocked_band_statistics(lower_band, blocked_flags[0])
+    upper, upper_masked, upper_dropped = _unblocked_band_statistics(upper_band, blocked_flags[1])
+    dropped_count = int(lower_dropped) + int(upper_dropped)
+    used_fallback = lower is None and upper is None and dropped_count > 0
+    if used_fallback:
+        lower = _clipped_band_statistics(lower_band)
+        upper = _clipped_band_statistics(upper_band)
     if band_statistics is not None:
         band_statistics.extend((lower, upper))
-    return _sky_from_band_statistics(lower, upper, noise_model)
+    return replace(
+        _sky_from_band_statistics(lower, upper, noise_model),
+        masked_pixel_count=lower_masked + upper_masked,
+        band_pixel_count=int(lower_band.size + upper_band.size),
+        dropped_band_count=dropped_count,
+        used_unmasked_fallback=used_fallback,
+    )
 
 
 def _sky_from_band_statistics(
@@ -1022,11 +1204,21 @@ def _sky_from_band_statistics(
     lower_median, lower_noise, lower_count = lower
     upper_median, upper_noise, upper_count = upper
     # The lower of two noisy scatter estimates reads low on average, which
-    # would flag clean sky as contaminated. Pooling both bands reads high when
-    # one band holds a neighbour. So the reference noise is the lower band
-    # scatter, but not below `SKY_POOLED_NOISE_FLOOR` of the pooled scatter.
-    pooled_noise = math.sqrt(0.5 * (lower_noise**2 + upper_noise**2))
-    reference_noise = max(min(lower_noise, upper_noise), held_value(SKY_POOLED_NOISE_FLOOR) * pooled_noise)
+    # would flag clean sky as contaminated, so it needs a floor. Pooling both
+    # bands for the floor reads high when one band holds a neighbour: a
+    # bright dot in one band raised its scatter about 15 times and hid the
+    # contamination (the Alcor field, 2026-12-19). So when the camera noise is
+    # known, the floor is what the camera model predicts for the sky level
+    # (photon and read noise, `PixelNoiseModel`), which no neighbour can
+    # raise. Without a model, the floor is `SKY_POOLED_NOISE_FLOOR` of the
+    # pooled scatter.
+    if noise_model is not None:
+        sky_level = max(min(lower_median, upper_median), 0.0)
+        noise_floor = math.sqrt(noise_model.poisson_coefficient * sky_level + noise_model.read_variance)
+    else:
+        pooled_noise = math.sqrt(0.5 * (lower_noise**2 + upper_noise**2))
+        noise_floor = held_value(SKY_POOLED_NOISE_FLOOR) * pooled_noise
+    reference_noise = max(min(lower_noise, upper_noise), noise_floor)
     difference_noise = (
         MEDIAN_STANDARD_ERROR_FACTOR * reference_noise * math.sqrt(1.0 / lower_count + 1.0 / upper_count)
     )
@@ -1252,6 +1444,8 @@ class SpectrumExtractor:
     noise_model : `PixelNoiseModel` or `None`
         The camera noise used to give each reading a variance. `None` skips
         the variance, and `last_diagnostics.sample_variance` stays empty.
+    neighbor_trails : `NeighborTrails` or `None`
+        The bright neighbors kept out of the sky bands, or `None` for none.
     """
 
     def __init__(
@@ -1260,6 +1454,7 @@ class SpectrumExtractor:
         subtract_sky_background: bool = True,
         reject_narrow_contaminants: bool = False,
         noise_model: PixelNoiseModel | None = None,
+        neighbor_trails: NeighborTrails | None = None,
     ) -> None:
         """Set up the extractor.
 
@@ -1284,11 +1479,18 @@ class SpectrumExtractor:
             variance (see `intensity_variance`), kept in
             `last_diagnostics.sample_variance`. The default `None` computes
             no variance.
+        neighbor_trails : `NeighborTrails`, optional
+            Bright neighbors whose light is left out of the sky bands (see
+            `sky_neighbor_mask`). The default `None` leaves nothing out.
         """
         self.radius = radius
         self.subtract_sky_background = subtract_sky_background
         self.reject_narrow_contaminants = reject_narrow_contaminants
         self.noise_model = noise_model
+        self.neighbor_trails = neighbor_trails
+        # The neighbors that can lie inside this star's own box (see
+        # `NeighborTrails.own_candidates`). `None` checks every neighbor.
+        self.neighbor_own_candidates: np.ndarray | None = None
         self.last_diagnostics = ExtractionDiagnostics()
         # The sky levels measured during the extraction in progress, so a
         # line read again with the same bands is not measured again (see
@@ -1301,7 +1503,7 @@ class SpectrumExtractor:
         # for `_measure_aperture` to record (see
         # `ExtractionDiagnostics._sky_band_readings`).
         self._latest_band_reading: tuple[float, float, float, float] = _EMPTY_BAND_READING
-        self._sky_memo_owner: tuple[Any, Any, Any] | None = None
+        self._sky_memo_owner: tuple[Any, Any, Any, Any] | None = None
 
     def _sky_beside_box(
         self,
@@ -1343,7 +1545,7 @@ class SpectrumExtractor:
         sky : `SkyMeasurement`
             What `measure_sky` gives for this line and box.
         """
-        owner = (data, self.noise_model, self.last_diagnostics)
+        owner = (data, self.noise_model, self.last_diagnostics, self.neighbor_trails)
         if self._sky_memo_owner is None or any(
             kept is not current for kept, current in zip(self._sky_memo_owner, owner, strict=True)
         ):
@@ -1353,13 +1555,111 @@ class SpectrumExtractor:
         kept = self._sky_memo.get(key)
         if kept is None:
             band_statistics: list[tuple[float, float, int] | None] = []
-            sky = measure_sky(
-                cross_section, aperture_center, aperture_half_width, self.noise_model, band_statistics
+            sky = self._measure_sky_with_mask(
+                cross_section,
+                data.shape,
+                line_index,
+                aperture_center,
+                aperture_half_width,
+                is_horizontal,
+                band_statistics,
             )
             kept = (sky, self._band_reading(band_statistics[0], band_statistics[1]))
             self._sky_memo[key] = kept
         self._latest_band_reading = kept[1]
         return kept[0]
+
+    def _measure_sky_with_mask(
+        self,
+        cross_section: np.ndarray,
+        image_shape: tuple[int, int],
+        line_index: int,
+        aperture_center: float,
+        aperture_half_width: float,
+        is_horizontal: bool,
+        band_statistics: list[tuple[float, float, int] | None],
+    ) -> SkyMeasurement:
+        """Measure the sky of one line, leaving out the neighbors' pixels.
+
+        Most lines have no neighbor inside the box, and their covered pixels
+        are read from the raster of the frame (`NeighborTrails.band_flags`).
+        A line where a neighbor is inside the box is worked out the plain way
+        (`NeighborTrails.blocked_intervals`), which skips that neighbor.
+
+        Parameters
+        ----------
+        cross_section : `numpy.ndarray`
+            The line of pixels across the spectrum.
+        image_shape : `tuple` [`int`, `int`]
+            The image's ``(rows, columns)``.
+        line_index : `int`
+            Which line of the image `cross_section` is.
+        aperture_center : `float`
+            Where the middle of the reading box is, across the spectrum.
+        aperture_half_width : `float`
+            How many pixels the box reaches on each side of its middle.
+        is_horizontal : `bool`
+            `True` when the spectrum runs left to right.
+        band_statistics : `list`
+            Filled with the two bands' statistics (see `measure_sky`).
+
+        Returns
+        -------
+        sky : `SkyMeasurement`
+            What `measure_sky` gives for this line and box.
+        """
+        trails = self.neighbor_trails
+        if trails is None:
+            return measure_sky(
+                cross_section, aperture_center, aperture_half_width, self.noise_model, band_statistics
+            )
+        center = round(aperture_center)
+        half_width = math.ceil(aperture_half_width)
+        if trails.has_own_trail_on_line(
+            is_horizontal, line_index, center, half_width, self.neighbor_own_candidates
+        ):
+            intervals = trails.blocked_intervals(is_horizontal, line_index, center, half_width)
+            return measure_sky(
+                cross_section,
+                aperture_center,
+                aperture_half_width,
+                self.noise_model,
+                band_statistics,
+                blocked_intervals=intervals,
+            )
+        flags = trails.band_flags(
+            is_horizontal,
+            image_shape,
+            line_index,
+            half_width,
+            sky_band_ranges(cross_section.size, aperture_center, aperture_half_width),
+        )
+        return measure_sky(
+            cross_section,
+            aperture_center,
+            aperture_half_width,
+            self.noise_model,
+            band_statistics,
+            blocked_flags=flags,
+        )
+
+    def _count_sky_mask(self, sky: SkyMeasurement) -> None:
+        """Add one sky reading to the neighbor mask counts of the extraction.
+
+        Parameters
+        ----------
+        sky : `SkyMeasurement`
+            The sky reading just used.
+        """
+        counts = self.last_diagnostics.sky_mask_counts
+        for name, amount in (
+            ("masked_reads", int(sky.masked_pixel_count > 0)),
+            ("masked_pixels", sky.masked_pixel_count),
+            ("band_pixels", sky.band_pixel_count),
+            ("dropped_band_reads", int(sky.dropped_band_count > 0)),
+            ("fallback_reads", int(sky.used_unmasked_fallback)),
+        ):
+            counts[name] = counts.get(name, 0) + amount
 
     def _band_reading(
         self,
@@ -1489,6 +1789,8 @@ class SpectrumExtractor:
         band_readings[-1] = self._latest_band_reading
         counts = self.last_diagnostics.sky_mode_counts
         counts[sky.mode] = counts.get(sky.mode, 0) + 1
+        if self.neighbor_trails is not None:
+            self._count_sky_mask(sky)
         total_weight = float(np.sum(box_weights))
         # The sky level is subtracted once for each pixel-area of the box, so
         # its error is multiplied by the total weight, and its variance by the

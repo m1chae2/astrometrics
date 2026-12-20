@@ -53,9 +53,26 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution i
     FALLBACK_RESOLUTION_ELEMENT_ANGSTROM,
     ResolutionProfile,
 )
+from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector import (
+    _SAME_LINE_TOLERANCE_ANGSTROM as _SAME_EMISSION_LINE_TOLERANCE_ANGSTROM,
+)
+from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector import NEBULA_LINE_GROUPS
 from astrometricslib.pipelines.spectroscopy.processing.equivalent_width import (
     EquivalentWidthMeasurement,
     measure_equivalent_width,
+)
+from astrometricslib.pipelines.spectroscopy.processing.ripple_significance import (
+    DETECTED_FALSE_ALARM_RATE,
+    DETECTED_SIGNIFICANCE,
+    MINIMUM_INCONCLUSIVE_SIGNIFICANCE,
+    POSSIBLE_FALSE_ALARM_RATE,
+    POSSIBLE_SIGNIFICANCE,
+    WIDE_CORE_FACTOR,
+    ControlDips,
+    DetectionLimits,
+    false_alarm_rate,
+    is_line_shaped,
+    ripple_noise_significance,
 )
 from astrometricslib.pipelines.spectroscopy.processing.side_band_continuum import (
     evaluate_continuum,
@@ -144,17 +161,63 @@ KIND_ABSORPTION = "absorption"
 KIND_EMISSION = "emission"
 KIND_BAND = "band"
 
-# Only these lines are tested for emission. They are where stars show it (Be
-# stars, active stars, winds) and where the continuum beside the line is
-# smooth enough for a bump to mean emission. The blue lines and the Ca H & K,
-# G band, Mg b and Na D features of cooler stars sit in blanketed spectra where
-# the gaps between absorption bands stand up as bumps against a local
-# continuum: an H-gamma "emission" of 9% to 21% appeared in K and M stars
-# (2026-09-25). Dividing by the reference type's spectrum to remove that
-# structure was tried and does not work yet: the observed Balmer lines are only
-# 55 to 70% as deep as the bundled A0V template's at the best-fit blur, so the
-# ratio shows every Balmer line as emission in every star.
+# The two Balmer lines have a named feature above, so the same measurement
+# gives each a dip and a bump, and the one that stands out more is reported.
+# Every other emission line the emission-line detector names (see
+# `EMISSION_ONLY_FEATURES`) has no absorption test, so it is measured as a
+# bump only. A bump is the star's light above the local continuum read from
+# the side bands, so it needs no reference spectrum and no guess at the star's
+# type. Gaps between a cool star's absorption dips stand up as bumps against a
+# local continuum (an H-gamma "emission" of 9% to 21% appeared in K and M
+# stars on 2026-09-25, which is why the list was once limited to the Balmer
+# lines). They are now held back by the control significance (the bump must
+# beat the spectrum's own ripple) and by `MINIMUM_EMISSION_HEIGHT`. Dividing by
+# the best-fit reference instead was tried and failed: the observed Balmer
+# lines are only 55 to 70% as deep as the bundled A0V template's, so every
+# Balmer line came out as emission.
 EMISSION_TESTED_FEATURES = ("H-alpha", "H-beta")
+
+
+def _emission_only_window_angstrom(members: tuple[tuple[float, float], ...]) -> float:
+    """Give the core half-width for one emission-only line or line pair.
+
+    Parameters
+    ----------
+    members : `tuple` [`tuple` [`float`, `float`]]
+        The (rest wavelength, weight) of each line in the group.
+
+    Returns
+    -------
+    half_window : `float`
+        25 Angstroms, the window H-alpha and H-beta use, or 35 when the group
+        spans more than 40 Angstroms ([O III], whose lines are 48 apart). A
+        design estimate: no emission-only line has been checked on a real
+        spectrum with it.
+    """
+    rest_wavelengths = [rest for rest, _ in members]
+    return 35.0 if max(rest_wavelengths) - min(rest_wavelengths) > 40.0 else 25.0
+
+
+# The lines that are tested for a bump only. These are the lines of
+# `NEBULA_LINE_GROUPS` other than the two Balmer lines above, each at the
+# weighted center the emission-line detector uses for the group.
+EMISSION_ONLY_FEATURES: tuple[dict[str, object], ...] = tuple(
+    {
+        "name": name,
+        "wavelength_angstrom": sum(rest * weight for rest, weight in members)
+        / sum(weight for _, weight in members),
+        "window_angstrom": _emission_only_window_angstrom(members),
+        "emission_only": True,
+    }
+    for name, members in NEBULA_LINE_GROUPS
+    if name not in ("H-beta", "H-alpha + [N II]")
+)
+
+# The emission-line detector's group that each Balmer named feature stands for.
+BALMER_FEATURE_FOR_LINE_GROUP: dict[str, str] = {
+    "H-beta": "Hydrogen Balmer series (H-beta)",
+    "H-alpha + [N II]": "Hydrogen Balmer series (H-alpha)",
+}
 
 # A bump is called emission only when it stands at least this fraction of the
 # continuum above it. On a bright star the noise is tiny (0.1% of the
@@ -188,6 +251,134 @@ MINIMUM_EMISSION_HEIGHT = TunedParameter(
         "1,088 captured spectra of 15 targets, 2026-12-17",
         "realcheck239 library copy",
     ),
+)
+
+# The least of a feature's search window that must hold good samples. A
+# window whose samples were left out (another star's light was in the box, so
+# the stretch is blanked) gives a fit on the few that are left, and the bump or
+# dip it finds belongs to those few. "About half" was the agreed rule: with
+# less than half of a window left, the feature is `not_measurable`, never
+# detected. A method choice, not a measurement.
+MINIMUM_FEATURE_WINDOW_COVERAGE = TunedParameter(
+    name="spectroscopy.minimum_feature_window_coverage",
+    default=0.5,
+    unit="fraction",
+    description="The share of a feature's search window that must hold good samples for a verdict.",
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+    register_entry="SPE-24",
+)
+
+# The shape test of an emission bump looks at the bump's own samples: the
+# baseline is a straight line through the samples between `INNER` and `OUTER`
+# core half-widths from the bump, and the bump's width is read where it falls
+# to half its height. 2 and 3 half-widths (50 and 75 A for the 25 A core) are
+# just outside the wings of a line blurred to one resolution element (43 A),
+# which is about 1 FWHM = 43 A, so the baseline sees continuum and not the
+# bump. A method choice.
+EMISSION_BASELINE_INNER_HALF_WIDTHS = TunedParameter(
+    name="spectroscopy.emission_baseline_inner_half_widths",
+    default=2.0,
+    unit="× core half-width",
+    description="Where the baseline of an emission bump's shape test starts, in core half-widths.",
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+    register_entry="SPE-24",
+)
+EMISSION_BASELINE_OUTER_HALF_WIDTHS = TunedParameter(
+    name="spectroscopy.emission_baseline_outer_half_widths",
+    default=3.0,
+    unit="× core half-width",
+    description="Where the baseline of an emission bump's shape test ends, in core half-widths.",
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+    register_entry="SPE-24",
+)
+
+# A line blurred to one resolution element is at least one resolution element
+# wide at half height, by the definition of the element. The width read from
+# the samples is noisy, and a sample is 0.2 to 0.5 of an element wide, so the
+# floor is half an element: below it the bump is one or two samples, a spike.
+# Measured 2026-12-20 on the 133 bumps called detected or possible on 800
+# stored spectra (Albireo, M 27, M 57, Schedar, Mirfak): the width ran from
+# 0.37 to 2.5 elements (median 1.1) and 8 bumps (6%) fell below 0.5, all of
+# them on spectra whose element is 45 A or wider (3 or 4 samples across a
+# fully blurred line). The credible emission lines checked by hand (the
+# H-alpha of Gaia 2026218201335127296 and 2091946117392390656, the H-beta of
+# 1827255078298377344, and Sheliak's He I and H-alpha) measure 0.96 to 1.8.
+MINIMUM_EMISSION_WIDTH_RESOLUTION_ELEMENTS = TunedParameter(
+    name="spectroscopy.minimum_emission_width_resolution_elements",
+    default=0.5,
+    unit="× resolution element",
+    description="An emission bump narrower than this at half height is a spike, not a blurred line.",
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.STATISTICS,
+    register_entry="SPE-24",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("133 emission bumps on 800 stored spectra of 5 targets", "2026-12-20"),
+)
+# Helium lines that a point-source star may show in emission, and the classes
+# of the star's own measured type that may show each (the caller applies the
+# type; see `spectrum_analysis.demote_helium_emission_on_cool_stars`). He I
+# 5876 is emitted by hot stars with a disk or wind (Be stars and the like); He
+# II 4686 needs hotter gas still, so only O and B stars. Every other
+# emission-only line stays off for a point source: on point sources those were
+# chance outliers, sodium D shoulders and a neighbor's light.
+HOT_STAR_EMISSION_LINE_TYPES: dict[str, str] = {"He I 5876": "OBA", "He II 4686": "OB"}
+
+# A helium bump must stand this many sigma above the continuum on the samples'
+# own errors (`bump_error_uncertainty`, the extractor's per-sample FLUX_ERR) to
+# be called emission on a point source. Measured 2026-12-20 on 13 stored
+# spectra whose helium test gave a hit before this rule: the one real line
+# (Sheliak's He I 5876, +7% over the continuum, FWHM 33 to 44 A) stands at 75
+# sigma; the 12 other hits (sodium D shoulders on F, G and K stars, He II
+# artifacts on M and F stars, noise on two A stars) span 1.7 to 22.7 sigma.
+# 30 sits between them, 1.3 times above the strongest false hit. The gate
+# rests on one real line, so it is only partly measured. It is not a
+# stricter p-value: the bump p-values floor near 0.001 (the control count)
+# and Sheliak's is 0.001 to 0.005, so p cannot tell it from the noise.
+MINIMUM_HELIUM_EMISSION_ERROR_SIGNIFICANCE = TunedParameter(
+    name="spectroscopy.minimum_helium_emission_error_significance",
+    default=30.0,
+    unit="sigma",
+    description=(
+        "A helium emission bump on a point-source star must stand this many sigma above the continuum "
+        "on the samples' own errors."
+    ),
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.STATISTICS,
+    register_entry="SPE-24",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("13 stored spectra with a helium hit (1 real line, 12 false hits)", "2026-12-20"),
+)
+# The trail of a star's own light has one width along the spectrum, which
+# changes only slowly and by noise; light from another object in the box has
+# its own width. The size of the change is the median trail width in the
+# bump's core over the median in the bands beside it, minus 1 (never
+# negative). Measured 2026-12-20 at 3,042 positions with no named line, on 361
+# stored spectra of Schedar, Mirfak and Albireo (the change is not zero there:
+# faint spectra have noisy widths): the median is 0.065, 90% are below 0.25,
+# 95% below 0.35 and 99% below 0.64. 0.35 flags about 1 in 20 line-free
+# positions; it is a warning, so it does not change a verdict. The credible
+# emission lines checked by hand change by 0.04 to 0.18, and the point-like
+# contaminant at 4808 A of FIELD_J52.6438_49.7843 changes the trail from 2.4
+# to 1.3 pixels at its peak (0.46).
+MAXIMUM_TRAIL_WIDTH_JUMP = TunedParameter(
+    name="spectroscopy.maximum_trail_width_jump",
+    default=0.35,
+    unit="fraction",
+    description="A trail this much wider or narrower at an emission bump than beside it is flagged.",
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.STATISTICS,
+    register_entry="SPE-24",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("3,042 line-free positions on 361 stored spectra of 3 targets", "2026-12-20"),
 )
 
 # The answers this module gives for each feature.
@@ -251,16 +442,22 @@ ZERO_POINT_SEARCH_TOLERANCE_UNCERTAINTIES = TunedParameter(
 # TiO is a series of bands, so a lone dip at one head is not TiO: the dip at
 # 5167 A is also where Mg b sits. A band is reported (detected or possible)
 # only when at least this many bands are. Two is the least that makes a
-# series. A design estimate: no real M star has been used to check it.
+# series, but with the ripple-and-noise test (`ripple_significance`) two
+# bands were reported together in an F2V and an F9V star, where the broad
+# blanketing of metal lines near 5170 and 5450 A dips like a band. Measured
+# 2026-12-18 on 199 stored spectra: at two bands, 2 of 24 F stars and 0 of 23
+# G stars, 4 of 56 K and 7 of 26 M stars show a series; at three, none of the
+# A to K stars and 2 M stars do (the earlier test showed a series in 1 M star).
 MINIMUM_TIO_BANDS = TunedParameter(
     name="spectroscopy.minimum_tio_bands",
-    default=2,
+    default=3,
     unit="count",
     description="The fewest TiO bands that must be detected together.",
     role=ParameterRole.JUDGMENT,
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
-    status=EvidenceStatus.DESIGN_ESTIMATE,
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("199 stored spectra", "realcheck239 library", "2026-12-18"),
 )
 
 # A depth or bump height is a fraction of the local continuum, so it only
@@ -1298,6 +1495,75 @@ def deepest_template_depths(
     return depths
 
 
+def measure_template_feature_depth(
+    template_wavelength_angstrom: np.ndarray,
+    template_flux: np.ndarray,
+    rest_wavelength_angstrom: float,
+    half_window_angstrom: float,
+    resolution_element_angstrom: float,
+    tolerance_angstrom: float,
+    is_emission: bool = False,
+    is_band: bool = False,
+) -> float | None:
+    """Measure how much a reference spectrum shows one feature.
+
+    This is the dip measurement `detect_named_features` uses
+    (`_candidate_dips`, with the same search for the best center within the
+    tolerance), in the feature's own direction, run on a noiseless
+    reference spectrum instead of an observed one. The depth is a
+    fraction of the continuum, so the reference's scale does not matter.
+
+    Parameters
+    ----------
+    template_wavelength_angstrom, template_flux : `np.ndarray`
+        A reference spectrum already blurred to the observed spectrum's
+        resolution (see `spectral_classifier.blurred_reference_spectrum`).
+    rest_wavelength_angstrom : `float`
+        The feature's rest wavelength, in Angstroms.
+    half_window_angstrom : `float`
+        The core's half-width, in Angstroms.
+    resolution_element_angstrom : `float`
+        The observed spectrum's resolution element, in Angstroms.
+    tolerance_angstrom : `float`
+        How far either side of the rest wavelength to search, in Angstroms.
+    is_emission : `bool`, optional
+        Measure a bump (emission) instead of a dip (absorption).
+    is_band : `bool`, optional
+        The feature is a band head: only centers from the head redward count.
+
+    Returns
+    -------
+    depth : `float` or `None`
+        The deepest dip (or, for emission, the tallest bump) as a positive
+        fraction of the continuum, or `None` when the reference does not cover
+        the feature or its continuum cannot be measured there.
+    """
+    wavelength = np.asarray(template_wavelength_angstrom, dtype=float)
+    flux = np.asarray(template_flux, dtype=float)
+    valid = np.isfinite(wavelength) & np.isfinite(flux)
+    wavelength, flux = wavelength[valid], flux[valid]
+    order = np.argsort(wavelength)
+    wavelength, flux = wavelength[order], flux[order]
+    if wavelength.size < resolve(_MINIMUM_SPECTRUM_POINTS).value:
+        return None
+    candidates = _candidate_dips(
+        wavelength,
+        flux,
+        rest_wavelength_angstrom,
+        half_window_angstrom,
+        resolution_element_angstrom,
+        tolerance_angstrom,
+    )
+    if is_band and not is_emission:
+        candidates = [
+            candidate for candidate in candidates if candidate.center_angstrom >= rest_wavelength_angstrom
+        ]
+    depths = [candidate.depth for candidate in candidates if candidate.continuum_measurable]
+    if not depths:
+        return None
+    return -min(depths) if is_emission else max(depths)
+
+
 def _label_features_sharing_a_dip(
     entries: list[dict[str, object]], resolution_element_angstrom: float
 ) -> None:
@@ -1530,7 +1796,12 @@ def _one_sided_p_value(
     return float(stats.gumbel_r.sf(observed_significance, loc=location, scale=width))
 
 
-def _verdict_for(magnitude: float, p_value: float) -> str:
+def _verdict_for(
+    magnitude: float,
+    p_value: float,
+    detected_p_value: float | None = None,
+    possible_p_value: float | None = None,
+) -> str:
     """Turn a feature's size and p-value into a verdict, before the noise cap.
 
     Parameters
@@ -1541,6 +1812,10 @@ def _verdict_for(magnitude: float, p_value: float) -> str:
     p_value : `float`
         The chance of a result at least this significant in noise, after
         allowing for both directions.
+    detected_p_value, possible_p_value : `float`, optional
+        The p-values at or below which a feature is detected or possible;
+        default `DETECTED_P_VALUE` and `POSSIBLE_P_VALUE`. An absorption dip
+        passes its false-alarm goals (see `ripple_significance`).
 
     Returns
     -------
@@ -1548,9 +1823,11 @@ def _verdict_for(magnitude: float, p_value: float) -> str:
         `VERDICT_DETECTED`, `VERDICT_POSSIBLE`, `VERDICT_INCONCLUSIVE` or
         `VERDICT_NOT_DETECTED`.
     """
-    if magnitude >= resolve(MINIMUM_REPORTED_DEPTH).value and p_value <= resolve(DETECTED_P_VALUE).value:
+    detected_p_value = resolve(DETECTED_P_VALUE).value if detected_p_value is None else detected_p_value
+    possible_p_value = resolve(POSSIBLE_P_VALUE).value if possible_p_value is None else possible_p_value
+    if magnitude >= resolve(MINIMUM_REPORTED_DEPTH).value and p_value <= detected_p_value:
         return VERDICT_DETECTED
-    if magnitude >= resolve(MINIMUM_REPORTED_DEPTH).value and p_value <= resolve(POSSIBLE_P_VALUE).value:
+    if magnitude >= resolve(MINIMUM_REPORTED_DEPTH).value and p_value <= possible_p_value:
         return VERDICT_POSSIBLE
     if (
         magnitude >= resolve(INCONCLUSIVE_MINIMUM_DEPTH).value
@@ -1633,6 +1910,128 @@ def _control_significances(
     return dip_significances, bump_significances
 
 
+# Where the air hides the star's light (oxygen B and A bands, the water band
+# near 7200 A) and where the response has fallen away (beyond 7800 A). A
+# control
+# whose window reaches one would measure the air, not the spectrum's ripple.
+# Start and end of each, in Angstroms.
+TELLURIC_WINDOWS_ANGSTROM = ((6840.0, 6950.0), (7150.0, 7350.0), (7560.0, 7720.0), (7800.0, 1.0e5))
+
+
+def control_dips(
+    wavelength_angstrom: np.ndarray,
+    intensity: np.ndarray,
+    half_window: float,
+    resolution_element_angstrom: float,
+    center_search_tolerance_angstrom: float,
+) -> ControlDips:
+    """Measure the best dip at every line-free, air-free control position.
+
+    The search is the one a named feature gets, so a control's dip carries the
+    same noise, ripple and price for trying several centers.
+
+    Parameters
+    ----------
+    wavelength_angstrom : `np.ndarray`
+        Wavelengths, sorted, in Angstroms.
+    intensity : `np.ndarray`
+        The brightness at each wavelength.
+    half_window : `float`
+        The core's half-width, in Angstroms.
+    resolution_element_angstrom : `float`
+        The width of one independent measurement, in Angstroms.
+    center_search_tolerance_angstrom : `float`
+        How far either side of each control position the search reaches.
+
+    Returns
+    -------
+    controls : `ControlDips`
+        One entry for each control position that could be measured.
+    """
+    settings = _dip_settings()
+    step = _candidate_step(wavelength_angstrom)
+    reach = center_search_tolerance_angstrom + half_window
+    centers = _control_centers(
+        wavelength_angstrom, half_window, center_search_tolerance_angstrom, resolution_element_angstrom
+    )
+    for start, end in TELLURIC_WINDOWS_ANGSTROM:
+        centers = centers[(centers + reach < start) | (centers - reach > end)]
+    groups = [_candidate_centers(float(c), center_search_tolerance_angstrom, step) for c in centers]
+    measured = _measure_dips(
+        wavelength_angstrom,
+        intensity,
+        np.concatenate(groups) if groups else np.array([]),
+        half_window,
+        resolution_element_angstrom,
+        settings,
+    )
+    kept: list[float] = []
+    best: list[_DipMeasurement] = []
+    position = 0
+    for center, group in zip(centers, groups, strict=True):
+        found = [
+            m for m in measured[position : position + group.size] if m is not None and m.continuum_measurable
+        ]
+        position += group.size
+        if found:
+            kept.append(float(center))
+            best.append(max(found, key=lambda m: m.significance))
+    depths = np.array([m.depth for m in best])
+    ratio = _wide_to_narrow_ratio(
+        wavelength_angstrom,
+        intensity,
+        np.array([m.center_angstrom for m in best]),
+        depths,
+        half_window,
+        resolution_element_angstrom,
+        settings,
+    )
+    return ControlDips(np.array(kept), depths, np.array([m.depth_uncertainty for m in best]), ratio)
+
+
+def _wide_to_narrow_ratio(
+    wavelength_angstrom: np.ndarray,
+    intensity: np.ndarray,
+    centers: np.ndarray,
+    depths: np.ndarray,
+    half_window: float,
+    resolution_element_angstrom: float,
+    settings: _DipSettings,
+) -> np.ndarray:
+    """Measure how much of each dip's depth stays in a wider core.
+
+    Parameters
+    ----------
+    wavelength_angstrom, intensity : `np.ndarray`
+        The spectrum, sorted by wavelength.
+    centers, depths : `np.ndarray`
+        Where each dip was found and its depth with the ordinary core.
+    half_window : `float`
+        The ordinary core's half-width, in Angstroms.
+    resolution_element_angstrom : `float`
+        The width of one independent measurement, in Angstroms.
+    settings : `_DipSettings`
+        The tuned values a dip measurement reads.
+
+    Returns
+    -------
+    ratio : `np.ndarray`
+        The wider core's depth over the ordinary depth; `nan` where either is
+        not a measurable positive dip.
+    """
+    wide = _measure_dips(
+        wavelength_angstrom,
+        intensity,
+        centers,
+        resolve(WIDE_CORE_FACTOR).value * half_window,
+        resolution_element_angstrom,
+        settings,
+    )
+    wide_depths = np.array([m.depth if m is not None and m.continuum_measurable else np.nan for m in wide])
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(depths > 0.0, wide_depths / depths, np.nan)
+
+
 def center_search_tolerance_angstrom(
     wavelength_angstrom: np.ndarray, zero_point_uncertainty_angstrom: float | None = None
 ) -> float:
@@ -1670,10 +2069,57 @@ def center_search_tolerance_angstrom(
 # Why a feature is flagged. A flag says why a feature's depth cannot be
 # trusted; it replaces the per-feature `reason` text.
 FLAG_TOO_FEW_CONTROLS = "too_few_controls"
+# An emission-only line whose search window reaches the air's own absorption
+# (oxygen and water bands, `TELLURIC_WINDOWS_ANGSTROM`): the air makes the
+# bump or hides it, so the line is not measured.
+FLAG_IN_AIR_BAND = "in_air_band"
+# A feature whose search window has blanked samples (not-a-number brightness,
+# for example under another star's dot) and too few good ones left to measure:
+# it is listed as not measurable, never left out as if the spectrum did not
+# reach it.
+FLAG_SAMPLES_BLANKED = "samples_blanked"
 FLAG_CONTINUUM_NOT_MEASURABLE = "continuum_not_measurable"
 FLAG_NOISE_LIMITED = "noise_limited"
 FLAG_CONTINUUM_NOT_SIGNIFICANT = "continuum_not_significant"
 FLAG_LONE_BAND = "lone_band"
+FLAG_DIP_NOT_LINE_SHAPED = "dip_not_line_shaped"
+# An emission bump whose peak is at the edge of the center search window: the
+# search stopped, it did not find a peak, so the line may lie outside it.
+FLAG_EMISSION_AT_SEARCH_EDGE = "emission_at_search_edge"
+# An emission bump narrower than a blurred line can be (a spike).
+FLAG_EMISSION_TOO_NARROW = "emission_too_narrow"
+# The trail is much wider or narrower at the bump than beside it: the light is
+# probably another object's, not this star's. A warning; the verdict stays.
+FLAG_TRAIL_WIDTH_JUMP = "trail_width_jump"
+# The bump's measured errors alone leave it below the detection limit.
+FLAG_EMISSION_NOT_SIGNIFICANT_BY_ERRORS = "emission_not_significant_by_errors"
+# A bump of a line other than hydrogen that lies within one resolution element
+# of a named absorption line (He I 5876 and the sodium D lines are 17 Angstroms
+# apart): this instrument cannot tell the line from the edge of the absorption
+# line, so the bump is only inconclusive.
+FLAG_EMISSION_ON_ABSORPTION_SHOULDER = "emission_on_absorption_shoulder"
+# A helium emission bump that the measured test refuses (see
+# `HOT_STAR_EMISSION_LINE_TYPES`): too faint on the samples' own errors to
+# stand apart from the noise (`MINIMUM_HELIUM_EMISSION_ERROR_SIGNIFICANCE`).
+FLAG_EMISSION_BELOW_HELIUM_GATE = "emission_below_helium_gate"
+# A helium emission bump on a star whose own measured type is too cool for
+# that line to be emission. Set by
+# `spectrum_analysis.demote_helium_emission_on_cool_stars`.
+FLAG_EMISSION_NEEDS_HOT_STAR = "emission_needs_hot_star"
+# A forbidden or helium line on a point source in a spectrum with no feature
+# analysis (faint or mostly unusable). Only an extended target (glowing gas)
+# shows the forbidden lines, and the helium lines need the star's own type,
+# which such a spectrum does not have. Set by
+# `spectrum_analysis.gate_emission_lines_without_feature_analysis`.
+FLAG_EMISSION_NEEDS_EXTENDED_SOURCE = "emission_needs_extended_source"
+# The line is [O I] 6300, which the night sky itself shines in. What is left
+# of the sky after it is taken off can show as a bump on any star.
+FLAG_EMISSION_IS_AIRGLOW = "emission_airglow"
+# The spectrum is mostly a neighbor star's light (see
+# `NEIGHBOR_DOMINATED_SHARE`), so a bump in it may be the neighbor's, not this
+# star's. Set by `hold_back_emission_on_neighbor_light`; the verdict is lowered
+# to inconclusive and this flag says why.
+FLAG_EMISSION_ON_NEIGHBOR_LIGHT = "emission_on_neighbor_light"
 FLAG_DEPTH_OUTSIDE_RANGE = "depth_outside_0_to_1"
 FLAG_DEPTH_ON_BOUND = "depth_on_bound"
 FLAG_DEEPER_THAN_ANY_TEMPLATE = "deeper_than_any_template"
@@ -1685,6 +2131,12 @@ _DEPTH_BOUND_TOLERANCE = 1e-6
 # How the p-value was made: calibrated on this spectrum's own control windows
 # (see `_control_significances`), not from a formula.
 P_VALUE_METHOD = "control_windows"
+
+# How the p-value of an absorption dip or a band is found: against the
+# ripple and noise of the nearest control positions
+# (`ripple_noise_significance`), read as a false-alarm rate
+# (`false_alarm_rate`). An emission bump keeps `P_VALUE_METHOD`.
+RIPPLE_NOISE_P_VALUE_METHOD = "ripple_noise_controls"
 
 
 def _depth_bound_flags(depth: float, verdict: str, kind: str = KIND_ABSORPTION) -> list[str]:
@@ -1725,6 +2177,578 @@ def _depth_bound_flags(depth: float, verdict: str, kind: str = KIND_ABSORPTION) 
     return flags
 
 
+def _has_blanked_samples(
+    blanked_wavelength_angstrom: np.ndarray, rest_wavelength_angstrom: float, reach_angstrom: float
+) -> bool:
+    """Say whether any blanked sample lies in a feature's search window.
+
+    Parameters
+    ----------
+    blanked_wavelength_angstrom : `numpy.ndarray`
+        The wavelengths of the samples whose brightness is blank, sorted.
+    rest_wavelength_angstrom : `float`
+        The feature's wavelength, in Angstroms.
+    reach_angstrom : `float`
+        How far from it the test looks (the core's half-width plus the search
+        tolerance), in Angstroms.
+
+    Returns
+    -------
+    has_blanked : `bool`
+        `True` when a blanked sample is inside the window.
+    """
+    low = np.searchsorted(blanked_wavelength_angstrom, rest_wavelength_angstrom - reach_angstrom, side="left")
+    high = np.searchsorted(
+        blanked_wavelength_angstrom, rest_wavelength_angstrom + reach_angstrom, side="right"
+    )
+    return bool(high > low)
+
+
+class EmissionShape(NamedTuple):
+    """How an emission bump looks in the samples themselves.
+
+    Attributes
+    ----------
+    peak_angstrom : `float`
+        The wavelength of the highest sample above the baseline.
+    width_angstrom : `float`
+        The full width of the bump at half its height, in Angstroms. A bump
+        that stays above half its height out to the edge of the baseline
+        window is given the window's width.
+    """
+
+    peak_angstrom: float
+    width_angstrom: float
+
+
+def _blanked_share(
+    wavelength_angstrom: np.ndarray,
+    blanked_wavelength_angstrom: np.ndarray,
+    rest_wavelength_angstrom: float,
+    reach_angstrom: float,
+) -> float:
+    """Give the share of a feature's search window whose samples are blanked.
+
+    Parameters
+    ----------
+    wavelength_angstrom : `numpy.ndarray`
+        The wavelengths of the good samples, sorted, in Angstroms.
+    blanked_wavelength_angstrom : `numpy.ndarray`
+        The wavelengths of the blanked samples, sorted.
+    rest_wavelength_angstrom : `float`
+        The feature's wavelength, in Angstroms.
+    reach_angstrom : `float`
+        How far from it the test looks, in Angstroms.
+
+    Returns
+    -------
+    share : `float`
+        Blanked samples over all samples in the window; 0 when the window has
+        none.
+    """
+    low = rest_wavelength_angstrom - reach_angstrom
+    high = rest_wavelength_angstrom + reach_angstrom
+    good = int(
+        np.searchsorted(wavelength_angstrom, high, side="right")
+        - np.searchsorted(wavelength_angstrom, low, side="left")
+    )
+    blanked = int(
+        np.searchsorted(blanked_wavelength_angstrom, high, side="right")
+        - np.searchsorted(blanked_wavelength_angstrom, low, side="left")
+    )
+    total = good + blanked
+    return 0.0 if total == 0 else blanked / total
+
+
+def measure_emission_shape(
+    wavelength_angstrom: np.ndarray,
+    intensity: np.ndarray,
+    center_angstrom: float,
+    half_window_angstrom: float,
+) -> EmissionShape | None:
+    """Measure the peak position and width of an emission bump.
+
+    The baseline is a straight line through the samples that lie between
+    `EMISSION_BASELINE_INNER_HALF_WIDTHS` and
+    `EMISSION_BASELINE_OUTER_HALF_WIDTHS` core half-widths from the center,
+    on both sides. The peak is the highest
+    sample above it within one core half-width of the center. The width is
+    taken where the samples fall to half the peak, found by straight lines
+    between neighboring samples.
+
+    Parameters
+    ----------
+    wavelength_angstrom, intensity : `numpy.ndarray`
+        The spectrum's good samples, sorted by wavelength.
+    center_angstrom : `float`
+        The center the bump search gave, in Angstroms.
+    half_window_angstrom : `float`
+        The core's half-width, in Angstroms.
+
+    Returns
+    -------
+    shape : `EmissionShape` or `None`
+        `None` when a side of the baseline has fewer than two samples or
+        nothing in the core is above the baseline.
+    """
+    inner = resolve(EMISSION_BASELINE_INNER_HALF_WIDTHS).value * half_window_angstrom
+    outer = resolve(EMISSION_BASELINE_OUTER_HALF_WIDTHS).value * half_window_angstrom
+    offset = wavelength_angstrom - center_angstrom
+    in_band = (np.abs(offset) >= inner) & (np.abs(offset) <= outer)
+    if (in_band & (offset < 0)).sum() < 2 or (in_band & (offset > 0)).sum() < 2:
+        return None
+    slope, level = np.polyfit(offset[in_band], intensity[in_band], 1)
+    excess = intensity - (level + slope * offset)
+    core = np.flatnonzero(np.abs(offset) <= half_window_angstrom)
+    if core.size == 0:
+        return None
+    peak_index = int(core[np.argmax(excess[core])])
+    peak = float(excess[peak_index])
+    if peak <= 0.0:
+        return None
+    half_height = peak / 2.0
+    inside = np.flatnonzero(np.abs(offset) < outer)
+    first, last = int(inside[0]), int(inside[-1])
+
+    def crossing(step: int) -> float:
+        """Find where the bump falls to half its height on one side.
+
+        Parameters
+        ----------
+        step : `int`
+            -1 to walk toward shorter wavelengths, +1 toward longer ones.
+
+        Returns
+        -------
+        wavelength : `float`
+            The crossing, in Angstroms; the window's edge when the bump
+            never falls that far.
+        """
+        index = peak_index
+        limit = first if step < 0 else last
+        while index != limit and excess[index + step] >= half_height:
+            index += step
+        if index == limit:
+            return float(wavelength_angstrom[limit])
+        near, far = excess[index], excess[index + step]
+        fraction = (near - half_height) / (near - far)
+        return float(
+            wavelength_angstrom[index]
+            + fraction * (wavelength_angstrom[index + step] - wavelength_angstrom[index])
+        )
+
+    return EmissionShape(float(wavelength_angstrom[peak_index]), crossing(+1) - crossing(-1))
+
+
+def trail_width_jump(
+    wavelength_angstrom: np.ndarray,
+    trail_width_px: np.ndarray,
+    center_angstrom: float,
+    half_window_angstrom: float,
+) -> float | None:
+    """Measure how much the trail's width changes at a bump.
+
+    Parameters
+    ----------
+    wavelength_angstrom : `numpy.ndarray`
+        The wavelengths of the good samples, sorted, in Angstroms.
+    trail_width_px : `numpy.ndarray`
+        The trail's width at each sample (finite or not), in pixels.
+    center_angstrom : `float`
+        The bump's center, in Angstroms.
+    half_window_angstrom : `float`
+        The core's half-width, in Angstroms.
+
+    Returns
+    -------
+    jump : `float` or `None`
+        The median width in the core over the median width in the baseline
+        bands (see `measure_emission_shape`), minus 1, as a size (never
+        negative). `None` when the core or either band has fewer than two
+        finite widths.
+    """
+    inner = resolve(EMISSION_BASELINE_INNER_HALF_WIDTHS).value * half_window_angstrom
+    outer = resolve(EMISSION_BASELINE_OUTER_HALF_WIDTHS).value * half_window_angstrom
+    offset = np.abs(wavelength_angstrom - center_angstrom)
+    finite = np.isfinite(trail_width_px) & (trail_width_px > 0)
+    core = finite & (offset <= half_window_angstrom)
+    band = finite & (offset >= inner) & (offset <= outer)
+    if core.sum() < 2 or band.sum() < 2:
+        return None
+    return abs(float(np.median(trail_width_px[core]) / np.median(trail_width_px[band])) - 1.0)
+
+
+def bump_error_uncertainty(
+    wavelength_angstrom: np.ndarray,
+    intensity: np.ndarray,
+    errors: np.ndarray,
+    center_angstrom: float,
+    half_window_angstrom: float,
+    height: float,
+    resolution_element_angstrom: float,
+) -> float | None:
+    """Give a bump's height uncertainty from the samples' own errors.
+
+    The core's mean level has the error of its samples, counted as
+    independent measurements the same way the scatter-based uncertainty
+    counts them (at most one per resolution element). It is divided by the
+    continuum under the core, which is the core's mean level over one plus
+    the bump's height.
+
+    Parameters
+    ----------
+    wavelength_angstrom, intensity, errors : `numpy.ndarray`
+        The good samples, sorted, and each one's 1-sigma error.
+    center_angstrom : `float`
+        The bump's center, in Angstroms.
+    half_window_angstrom : `float`
+        The core's half-width, in Angstroms.
+    height : `float`
+        The bump's height as a fraction of the continuum (positive).
+    resolution_element_angstrom : `float`
+        The width of one independent measurement, in Angstroms.
+
+    Returns
+    -------
+    uncertainty : `float` or `None`
+        The 1-sigma error of the height, as a fraction of the continuum;
+        `None` when the core has no finite error or no light above zero.
+    """
+    in_core = (np.abs(wavelength_angstrom - center_angstrom) <= half_window_angstrom) & np.isfinite(errors)
+    count = int(in_core.sum())
+    if count == 0:
+        return None
+    level = float(np.mean(intensity[in_core]))
+    if level <= 0.0:
+        return None
+    continuum = level / (1.0 + height)
+    independent = max(1.0, min(float(count), 2.0 * half_window_angstrom / resolution_element_angstrom))
+    return float(math.sqrt(float(np.mean(errors[in_core] ** 2)) / independent) / continuum)
+
+
+def _bump_reported_uncertainty(
+    scatter_uncertainty: float,
+    wavelength_angstrom: np.ndarray,
+    intensity: np.ndarray,
+    errors: np.ndarray | None,
+    center_angstrom: float,
+    half_window_angstrom: float,
+    height: float,
+    resolution_element_angstrom: float,
+) -> float:
+    """Give the uncertainty reported for an emission bump's height.
+
+    Parameters
+    ----------
+    scatter_uncertainty : `float`
+        The uncertainty from the scatter beside the bump.
+    wavelength_angstrom, intensity : `numpy.ndarray`
+        The good samples, sorted.
+    errors : `numpy.ndarray` or `None`
+        Each sample's 1-sigma error, or `None` when there are none.
+    center_angstrom : `float`
+        The bump's center, in Angstroms.
+    half_window_angstrom : `float`
+        The core's half-width, in Angstroms.
+    height : `float`
+        The bump's height as a fraction of the continuum.
+    resolution_element_angstrom : `float`
+        The width of one independent measurement, in Angstroms.
+
+    Returns
+    -------
+    uncertainty : `float`
+        The larger of `scatter_uncertainty` and the uncertainty the samples'
+        own errors give (`bump_error_uncertainty`). The scatter holds the
+        ripple the errors do not, and the errors hold noise a smooth stretch
+        of samples can hide.
+    """
+    if errors is None:
+        return scatter_uncertainty
+    from_errors = bump_error_uncertainty(
+        wavelength_angstrom,
+        intensity,
+        errors,
+        center_angstrom,
+        half_window_angstrom,
+        height,
+        resolution_element_angstrom,
+    )
+    return scatter_uncertainty if from_errors is None else max(scatter_uncertainty, from_errors)
+
+
+def _check_emission_bump(
+    verdict: str,
+    flags: list[str],
+    observed: _DipMeasurement,
+    magnitude: float,
+    rest_wavelength: float,
+    half_window: float,
+    center_search_tolerance: float,
+    resolution_element_angstrom: float,
+    wavelength_angstrom: np.ndarray,
+    intensity: np.ndarray,
+    errors: np.ndarray | None,
+    trail_widths: np.ndarray | None,
+    detection_limits: DetectionLimits | None,
+) -> str:
+    """Hold a detected or possible emission bump to the tests of a real line.
+
+    Parameters
+    ----------
+    verdict : `str`
+        `VERDICT_DETECTED` or `VERDICT_POSSIBLE`.
+    flags : `list` [`str`]
+        The entry's flags; the reasons found here are added in place.
+    observed : `_DipMeasurement`
+        The best bump (its ``depth`` is negative).
+    magnitude : `float`
+        The bump's height as a fraction of the continuum.
+    rest_wavelength, half_window : `float`
+        The feature's wavelength and core half-width, in Angstroms.
+    center_search_tolerance : `float`
+        How far from the rest wavelength the center was searched, in Angstroms.
+    resolution_element_angstrom : `float`
+        The width of one independent measurement, in Angstroms.
+    wavelength_angstrom, intensity : `numpy.ndarray`
+        The good samples, sorted.
+    errors : `numpy.ndarray` or `None`
+        Each sample's 1-sigma error, or `None` when there are none.
+    trail_widths : `numpy.ndarray` or `None`
+        The trail's width at each sample, or `None`.
+    detection_limits : `DetectionLimits` or `None`
+        The setup's limits, or `None` for the fixed defaults.
+
+    Returns
+    -------
+    verdict : `str`
+        The verdict after the tests. A bump that is not significant on the
+        samples' own errors drops one step (detected to possible, possible to
+        inconclusive). A bump at the edge of the search or narrower than a
+        blurred line becomes `VERDICT_INCONCLUSIVE`.
+    """
+    if errors is not None:
+        from_errors = bump_error_uncertainty(
+            wavelength_angstrom,
+            intensity,
+            errors,
+            observed.center_angstrom,
+            half_window,
+            magnitude,
+            resolution_element_angstrom,
+        )
+        if from_errors is not None:
+            significance = magnitude / max(from_errors, observed.depth_uncertainty)
+            detected_limit = (
+                resolve(DETECTED_SIGNIFICANCE).value
+                if detection_limits is None
+                else detection_limits.detected_significance
+            )
+            possible_limit = (
+                resolve(POSSIBLE_SIGNIFICANCE).value
+                if detection_limits is None
+                else detection_limits.possible_significance
+            )
+            if verdict == VERDICT_DETECTED and significance < detected_limit:
+                verdict = VERDICT_POSSIBLE if significance >= possible_limit else VERDICT_INCONCLUSIVE
+                flags.append(FLAG_EMISSION_NOT_SIGNIFICANT_BY_ERRORS)
+            elif verdict == VERDICT_POSSIBLE and significance < possible_limit:
+                verdict = VERDICT_INCONCLUSIVE
+                flags.append(FLAG_EMISSION_NOT_SIGNIFICANT_BY_ERRORS)
+
+    shape: EmissionShape | None = None
+    if verdict in (VERDICT_DETECTED, VERDICT_POSSIBLE):
+        centers = _candidate_centers(
+            rest_wavelength, center_search_tolerance, _candidate_step(wavelength_angstrom)
+        )
+        shape = measure_emission_shape(wavelength_angstrom, intensity, observed.center_angstrom, half_window)
+        at_edge = (
+            observed.center_angstrom <= centers[0] + 1e-6 or observed.center_angstrom >= centers[-1] - 1e-6
+        )
+        if shape is not None and abs(shape.peak_angstrom - rest_wavelength) >= center_search_tolerance:
+            at_edge = True
+        if at_edge:
+            flags.append(FLAG_EMISSION_AT_SEARCH_EDGE)
+            verdict = VERDICT_INCONCLUSIVE
+        elif (
+            shape is not None
+            and shape.width_angstrom
+            < resolve(MINIMUM_EMISSION_WIDTH_RESOLUTION_ELEMENTS).value * resolution_element_angstrom
+        ):
+            flags.append(FLAG_EMISSION_TOO_NARROW)
+            verdict = VERDICT_INCONCLUSIVE
+
+    if verdict in (VERDICT_DETECTED, VERDICT_POSSIBLE) and trail_widths is not None:
+        # The peak is where the extra light is, so the trail is read there.
+        jump_center = observed.center_angstrom if shape is None else shape.peak_angstrom
+        jump = trail_width_jump(wavelength_angstrom, trail_widths, jump_center, half_window)
+        if jump is not None and jump >= resolve(MAXIMUM_TRAIL_WIDTH_JUMP).value:
+            flags.append(FLAG_TRAIL_WIDTH_JUMP)
+    return verdict
+
+
+def _is_within_resolution_of_absorption_line(
+    rest_wavelength: float, resolution_element_angstrom: float
+) -> bool:
+    """Say whether a named absorption line is too close to separate.
+
+    Parameters
+    ----------
+    rest_wavelength : `float`
+        The emission line's wavelength, in Angstroms.
+    resolution_element_angstrom : `float`
+        The width of one independent measurement, in Angstroms.
+
+    Returns
+    -------
+    is_close : `bool`
+        `True` when a line of `NAMED_FEATURES` that is not the same line
+        (more than the emission-line detector's same-line tolerance away) lies
+        within one resolution element. This is the distance rule
+        `mark_lines_within_resolution` uses to mark a line as blended.
+    """
+    return any(
+        _SAME_EMISSION_LINE_TOLERANCE_ANGSTROM
+        < abs(float(feature["wavelength_angstrom"]) - rest_wavelength)  # type: ignore[arg-type]
+        <= resolution_element_angstrom
+        for feature in NAMED_FEATURES
+        if not feature.get("is_band", False)
+    )
+
+
+def _own_wavelength_shift_angstrom(entries: list[dict[str, object]], center_search_tolerance: float) -> float:
+    """Read the spectrum's own leftover wavelength error.
+
+    The wavelengths already carry the zero-point shift, but a shift that came
+    from other stars is good to only about its uncertainty, so every line may
+    still sit a few Angstroms from rest. The hydrogen lines tested earlier in
+    the same call show it: a detected or possible H-alpha, or failing that
+    H-beta, at ``measured - rest``.
+
+    Parameters
+    ----------
+    entries : `list` [`dict`]
+        The feature entries made so far (the named features come first).
+    center_search_tolerance : `float`
+        How far a line's center may lie from rest, in Angstroms. A larger
+        offset is not read as a shift of the scale.
+
+    Returns
+    -------
+    shift : `float`
+        The line's measured minus rest wavelength, in Angstroms, from the
+        first of H-alpha and H-beta that is detected or possible. Zero when
+        neither is, or when the offset is larger than the search tolerance.
+    """
+    for balmer_line in ("H-alpha", "H-beta"):
+        for entry in entries:
+            if balmer_line in str(entry["feature"]) and entry["verdict"] in (
+                VERDICT_DETECTED,
+                VERDICT_POSSIBLE,
+            ):
+                shift = float(entry["measured_wavelength_angstrom"]) - float(entry["wavelength_angstrom"])  # type: ignore[arg-type]
+                return shift if abs(shift) <= center_search_tolerance else 0.0
+    return 0.0
+
+
+def _helium_emission_refusals(
+    rest_wavelength: float,
+    entries: list[dict[str, object]],
+    wavelength_angstrom: np.ndarray,
+    intensity: np.ndarray,
+    errors: np.ndarray | None,
+    center_angstrom: float,
+    peak_angstrom: float,
+    half_window: float,
+    magnitude: float,
+    resolution_element_angstrom: float,
+    center_search_tolerance: float,
+) -> list[str]:
+    """Say why a helium bump on a point-source star is not the helium line.
+
+    The helium lines sit within one resolution element of a sodium D or other
+    absorption line (He I 5876 and sodium D are 17 Angstroms apart), so the
+    rest wavelengths alone cannot say which one the bump is. Four tests read
+    the spectrum itself, with no catalog value.
+
+    Parameters
+    ----------
+    rest_wavelength : `float`
+        The line's rest wavelength, in Angstroms.
+    entries : `list` [`dict`]
+        The entries already made; the absorption lines and the hydrogen lines
+        come first.
+    wavelength_angstrom, intensity : `numpy.ndarray`
+        The good samples, sorted.
+    errors : `numpy.ndarray` or `None`
+        Each sample's 1-sigma error, or `None` when there are none.
+    center_angstrom : `float`
+        The bump's measured center, in Angstroms.
+    peak_angstrom : `float`
+        Where the bump's highest sample is, in Angstroms.
+    half_window : `float`
+        The line's core half-width, in Angstroms.
+    magnitude : `float`
+        The bump's height as a fraction of the continuum.
+    resolution_element_angstrom : `float`
+        The width of one independent measurement, in Angstroms.
+    center_search_tolerance : `float`
+        How far from rest the center was searched, in Angstroms.
+
+    Returns
+    -------
+    flags : `list` [`str`]
+        Empty when the bump passes. `FLAG_EMISSION_BELOW_HELIUM_GATE` when it
+        is below `MINIMUM_HELIUM_EMISSION_ERROR_SIGNIFICANCE` on the samples'
+        own errors (or has no errors to judge it by).
+        `FLAG_EMISSION_ON_ABSORPTION_SHOULDER` when its peak is nearer
+        another named absorption line than this line, once both are moved by
+        the spectrum's own wavelength shift (`_own_wavelength_shift_angstrom`),
+        or when an absorption line within one resolution element of this line
+        is itself detected or possible in the spectrum.
+    """
+    flags: list[str] = []
+    from_errors = (
+        None
+        if errors is None
+        else bump_error_uncertainty(
+            wavelength_angstrom,
+            intensity,
+            errors,
+            center_angstrom,
+            half_window,
+            magnitude,
+            resolution_element_angstrom,
+        )
+    )
+    if (
+        from_errors is None
+        or from_errors <= 0
+        or magnitude / from_errors < resolve(MINIMUM_HELIUM_EMISSION_ERROR_SIGNIFICANCE).value
+    ):
+        flags.append(FLAG_EMISSION_BELOW_HELIUM_GATE)
+    shift = _own_wavelength_shift_angstrom(entries, center_search_tolerance)
+    rivals = [
+        float(feature["wavelength_angstrom"])  # type: ignore[arg-type]
+        for feature in NAMED_FEATURES
+        if not feature.get("is_band", False)
+        and abs(float(feature["wavelength_angstrom"]) - rest_wavelength)  # type: ignore[arg-type]
+        > _SAME_EMISSION_LINE_TOLERANCE_ANGSTROM
+    ]
+    nearest_rival = min((abs(peak_angstrom - (rival + shift)) for rival in rivals), default=math.inf)
+    absorption_nearby_is_seen = any(
+        entry["verdict"] in (VERDICT_DETECTED, VERDICT_POSSIBLE)
+        and entry.get("kind") != KIND_EMISSION
+        and _SAME_EMISSION_LINE_TOLERANCE_ANGSTROM
+        < abs(float(entry["wavelength_angstrom"]) - rest_wavelength)  # type: ignore[arg-type]
+        <= resolution_element_angstrom
+        for entry in entries
+    )
+    if nearest_rival <= abs(peak_angstrom - (rest_wavelength + shift)) or absorption_nearby_is_seen:
+        flags.append(FLAG_EMISSION_ON_ABSORPTION_SHOULDER)
+    return flags
+
+
 def detect_named_features(
     wavelength_angstrom: np.ndarray,
     intensity: np.ndarray,
@@ -1732,8 +2756,23 @@ def detect_named_features(
     resolution_profile: ResolutionProfile | None = None,
     errors: np.ndarray | None = None,
     zero_point_uncertainty_angstrom: float | None = None,
+    detection_limits: DetectionLimits | None = None,
+    trail_width_px: np.ndarray | None = None,
+    include_nebula_lines: bool = True,
+    helium_lines: Sequence[str] = (),
 ) -> list[dict[str, object]]:
     """Test a spectrum for each named line, as absorption or as emission.
+
+    Every line of `EMISSION_ONLY_FEATURES` (the emission lines of the
+    emission-line detector other than the two Balmer lines) is tested for a
+    bump only, the same way a Balmer bump is, unless `include_nebula_lines`
+    is `False` (a point source: only hydrogen is tested for emission, and
+    the other lines get no entry at all, as a feature that was not tested has
+    no verdict). Its entry has kind emission
+    whatever the verdict, and a bump lower than `MINIMUM_EMISSION_HEIGHT` is
+    `VERDICT_NOT_DETECTED`. One whose search window reaches the air's own
+    absorption (`TELLURIC_WINDOWS_ANGSTROM`) is `VERDICT_NOT_MEASURABLE` with
+    `FLAG_IN_AIR_BAND`.
 
     For every feature in `NAMED_FEATURES` the spectrum is searched near
     the rest wavelength for the most significant dip and the most
@@ -1763,13 +2802,46 @@ def detect_named_features(
         The 1-sigma error of each brightness, in the same units and order as
         `intensity` (see `intensity_variance`). When given, each covered
         feature also gets an equivalent width and its error (see
-        `equivalent_width`). Without it those entries are `None`. The
-        verdicts and p-values never use it.
+        `equivalent_width`). Without it those entries are `None`. The verdicts
+        and p-values of a dip or band never use it. An emission bump's
+        significance does: its uncertainty is the larger of the scatter-based
+        one and the one the samples' own errors give
+        (`bump_error_uncertainty`), and a bump whose significance on that
+        uncertainty is below the detection limit it would need is lowered a
+        step (`FLAG_EMISSION_NOT_SIGNIFICANT_BY_ERRORS`).
     zero_point_uncertainty_angstrom : `float`, optional
         The uncertainty of the zero-point shift applied to this spectrum's
         wavelengths, in Angstroms. When given, the center search narrows
         (see `center_search_tolerance_angstrom`); `None` keeps today's wider
         search.
+    detection_limits : `DetectionLimits`, optional
+        The "detected" and "possible" significances measured for this
+        spectrum's equipment setup. Without them the fixed defaults
+        (`DETECTED_SIGNIFICANCE`, `POSSIBLE_SIGNIFICANCE`) are used. The
+        inconclusive minimum is always the fixed
+        `MINIMUM_INCONCLUSIVE_SIGNIFICANCE`.
+    trail_width_px : `np.ndarray`, optional
+        The width of the spectrum's trail at each sample, in pixels, lined up
+        one to one with `wavelength_angstrom`. A detected or possible
+        emission bump with a trail much wider or narrower than beside it is
+        flagged `FLAG_TRAIL_WIDTH_JUMP` (see `trail_width_jump`): the light
+        is probably another object's. The verdict is not changed.
+    helium_lines : `Sequence` [`str`], optional
+        Names of the helium lines (keys of `HOT_STAR_EMISSION_LINE_TYPES`) to
+        test as a bump on a point source, which `include_nebula_lines=False`
+        otherwise leaves out. Such a line is called emission only when its
+        bump passes the measured test (`_helium_emission_refusals`); the
+        caller decides whether the star's own type allows it.
+    include_nebula_lines : `bool`, optional
+        `True` (the default) also tests the nebula lines of
+        `EMISSION_ONLY_FEATURES` ([O III], [S II], He I, He II, [O I],
+        [Ar III]). Pass `False` for a point source: those lines are not
+        tested on a star. On 2026-12-20 about 0.4% of ~5,800 such tests on
+        stars reached p <= 0.01 by chance, and the ones found were chance
+        ripple, sodium D shoulders or a neighbor's light; only hydrogen
+        emission was real. Hydrogen stays tested either way. The caller
+        passes `True` for a target the pipeline measured as extended, where
+        those lines are what separates glowing gas from a star.
 
     Returns
     -------
@@ -1796,18 +2868,39 @@ def detect_named_features(
         ``"significance"``: the depth divided by its uncertainty, in sigma.
         ``"p_value"``: the chance that noise like this spectrum's gives a
         dip or bump at least this significant, in either direction.
-        ``"p_value_method"``: always ``"control_windows"``, the p-value is
-        calibrated on the spectrum's own control positions.
+        ``"p_value_method"``: ``"ripple_noise_controls"`` for a dip or band
+        (see `ripple_significance`: the depth is judged against the ripple
+        and noise of the nearest line-free positions, and the p-value is the
+        false-alarm rate that significance matches), ``"control_windows"``
+        for an emission bump (the p-value is calibrated on the spectrum's own
+        control positions). ``"ripple_noise_significance"`` and ``"ripple"``
+        give the significance and the ripple (`None` for a bump).
         ``"blended_with"``: the name of a nearby feature that measured the
         same dip, or the molecular band a line's dip belongs to, or `None`.
         ``"flags"``: a list of why the depth is not to be trusted
         (`FLAG_NOISE_LIMITED`, `FLAG_DEPTH_OUTSIDE_RANGE`,
         `FLAG_DEPTH_ON_BOUND`, `FLAG_DEEPER_THAN_ANY_TEMPLATE`,
-        `FLAG_DIP_INSIDE_BAND`); empty when nothing is wrong.
+        `FLAG_DIP_INSIDE_BAND`, `FLAG_DIP_NOT_LINE_SHAPED`); empty when
+        nothing is wrong.
         ``"equivalent_width_angstrom"`` (positive for a dip, negative for a
         bump) and ``"equivalent_width_error_angstrom"``: `None` when no
         `errors` were given or the equivalent width could not be measured. It
         is measured at ``"measured_wavelength_angstrom"``.
+
+        Three more flags belong to an emission bump that would have been
+        detected or possible. `FLAG_EMISSION_AT_SEARCH_EDGE` (its center is an
+        end of the center search, or its peak lies outside it) and
+        `FLAG_EMISSION_TOO_NARROW` (narrower than
+        `MINIMUM_EMISSION_WIDTH_RESOLUTION_ELEMENTS` resolution elements) make
+        it `VERDICT_INCONCLUSIVE`. `FLAG_TRAIL_WIDTH_JUMP` only warns.
+        A bump of a line other than hydrogen within one resolution element of
+        a named absorption line is `VERDICT_INCONCLUSIVE` with
+        `FLAG_EMISSION_ON_ABSORPTION_SHOULDER`.
+
+        A feature whose search window has more than
+        `1 - MINIMUM_FEATURE_WINDOW_COVERAGE` of its samples blanked is
+        `VERDICT_NOT_MEASURABLE` with `FLAG_SAMPLES_BLANKED`, whatever else
+        the remaining samples show.
 
         A dip with a depth uncertainty above
         `MAXIMUM_UNCERTAINTY_FOR_A_VERDICT` is flagged `FLAG_NOISE_LIMITED`,
@@ -1820,11 +2913,28 @@ def detect_named_features(
     wavelength_angstrom = np.asarray(wavelength_angstrom, dtype=float)
     intensity = np.asarray(intensity, dtype=float)
     sample_errors = None if errors is None else np.asarray(errors, dtype=float)
+    sample_trail_widths = None if trail_width_px is None else np.asarray(trail_width_px, dtype=float)
+    if sample_trail_widths is not None and sample_trail_widths.shape != wavelength_angstrom.shape:
+        sample_trail_widths = None
     valid = np.isfinite(wavelength_angstrom) & np.isfinite(intensity)
+    # Samples that are blanked (a real wavelength with no brightness) are
+    # remembered, so a feature they empty is listed as not measurable and not
+    # mistaken for one the spectrum never reached.
+    # Only blanks between the first and last good sample count: a blank end
+    # (below the instrument's response range, say) is a spectrum that does not
+    # reach the feature, which stays `not_covered`.
+    blanked_wavelength_angstrom = np.sort(wavelength_angstrom[np.isfinite(wavelength_angstrom) & ~valid])
+    if valid.any():
+        blanked_wavelength_angstrom = blanked_wavelength_angstrom[
+            (blanked_wavelength_angstrom > wavelength_angstrom[valid].min())
+            & (blanked_wavelength_angstrom < wavelength_angstrom[valid].max())
+        ]
     wavelength_angstrom = wavelength_angstrom[valid]
     intensity = intensity[valid]
     if sample_errors is not None:
         sample_errors = sample_errors[valid]
+    if sample_trail_widths is not None:
+        sample_trail_widths = sample_trail_widths[valid]
     if wavelength_angstrom.size < resolve(_MINIMUM_SPECTRUM_POINTS).value:
         return []
 
@@ -1833,19 +2943,30 @@ def detect_named_features(
     intensity = intensity[order]
     if sample_errors is not None:
         sample_errors = sample_errors[order]
+    if sample_trail_widths is not None:
+        sample_trail_widths = sample_trail_widths[order]
     center_search_tolerance = center_search_tolerance_angstrom(
         wavelength_angstrom, zero_point_uncertainty_angstrom
     )
 
     entries: list[dict[str, object]] = []
     control_significances_by_window: dict[float, tuple[list[float], list[float]]] = {}
+    control_dips_by_window: dict[float, ControlDips] = {}
+    detected_goal = resolve(DETECTED_FALSE_ALARM_RATE).value
+    possible_goal = resolve(POSSIBLE_FALSE_ALARM_RATE).value
     deepest_by_feature: dict[str, float] | None = None
-    for feature in NAMED_FEATURES:
+    emission_only_features = tuple(
+        feature
+        for feature in EMISSION_ONLY_FEATURES
+        if include_nebula_lines or feature["name"] in helium_lines
+    )
+    for feature in (*NAMED_FEATURES, *emission_only_features):
         name = str(feature["name"])
         rest_wavelength = float(feature["wavelength_angstrom"])
         half_window = float(feature["window_angstrom"])
         is_band = bool(feature.get("is_band", False))
-        emission_tested = any(key in name for key in EMISSION_TESTED_FEATURES)
+        is_bump_only = bool(feature.get("emission_only", False))
+        emission_tested = is_bump_only or any(key in name for key in EMISSION_TESTED_FEATURES)
         entry: dict[str, object] = {
             "feature": name,
             "wavelength_angstrom": rest_wavelength,
@@ -1860,6 +2981,31 @@ def detect_named_features(
             resolution_element_angstrom,
             center_search_tolerance,
         )
+        if is_bump_only and any(
+            rest_wavelength - center_search_tolerance - half_window < end
+            and rest_wavelength + center_search_tolerance + half_window > start
+            for start, end in TELLURIC_WINDOWS_ANGSTROM
+        ):
+            # The search window reaches the air's own absorption, which makes
+            # bumps and dips of its own. Not measured, and said so.
+            entry.update({"verdict": VERDICT_NOT_MEASURABLE, "flags": [FLAG_IN_AIR_BAND]})
+            entries.append(entry)
+            continue
+        if (
+            _blanked_share(
+                wavelength_angstrom,
+                blanked_wavelength_angstrom,
+                rest_wavelength,
+                half_window + center_search_tolerance,
+            )
+            > 1.0 - resolve(MINIMUM_FEATURE_WINDOW_COVERAGE).value
+        ):
+            # Most of the window was left out (another star's light was in
+            # the box). What is left is a few samples, and a bump or dip found
+            # in them says nothing about the star.
+            entry.update({"verdict": VERDICT_NOT_MEASURABLE, "flags": [FLAG_SAMPLES_BLANKED]})
+            entries.append(entry)
+            continue
         if is_band:
             # A band head has its absorption on the red side only, so the
             # dip is sought from the head redward.
@@ -1867,6 +3013,10 @@ def detect_named_features(
                 candidate for candidate in observed_candidates if candidate.center_angstrom >= rest_wavelength
             ]
         if not observed_candidates:
+            if _has_blanked_samples(
+                blanked_wavelength_angstrom, rest_wavelength, half_window + center_search_tolerance
+            ):
+                entry.update({"verdict": VERDICT_NOT_MEASURABLE, "flags": [FLAG_SAMPLES_BLANKED]})
             entries.append(entry)
             continue
         measurable_candidates = [
@@ -1923,7 +3073,7 @@ def detect_named_features(
         # is the spectrum's own ripple, however significant.
         bump_magnitude = -best_bump.depth
         bump_p_value = min(1.0, 2.0 * p_bump)
-        is_emission = (
+        is_emission = is_bump_only or (
             p_bump < p_dip
             and bump_magnitude >= resolve(MINIMUM_EMISSION_HEIGHT).value
             and _verdict_for(bump_magnitude, bump_p_value) != VERDICT_NOT_DETECTED
@@ -1934,12 +3084,72 @@ def detect_named_features(
         p_one_sided = p_bump if is_emission else p_dip
         p_value = min(1.0, 2.0 * p_one_sided)
 
-        verdict = _verdict_for(magnitude, p_value)
+        p_value_method = P_VALUE_METHOD
+        ripple_noise: tuple[float, float] | None = None
+        line_shaped = True
+        if not is_emission:
+            # An absorption dip or a band is judged against the ripple and
+            # noise of its own spectrum at the line's scale, not against the
+            # curve of control significances above (which divides every depth
+            # by the noise alone and so lets the ripple set the limit).
+            if half_window not in control_dips_by_window:
+                control_dips_by_window[half_window] = control_dips(
+                    wavelength_angstrom,
+                    intensity,
+                    half_window,
+                    resolution_element_angstrom,
+                    center_search_tolerance,
+                )
+            ripple_noise = ripple_noise_significance(
+                observed.depth,
+                observed.depth_uncertainty,
+                observed.center_angstrom,
+                control_dips_by_window[half_window],
+                resolve(MINIMUM_CONTROL_POSITIONS).value,
+            )
+            if ripple_noise is None:
+                entry.update({"verdict": VERDICT_NOT_MEASURABLE, "flags": [FLAG_TOO_FEW_CONTROLS]})
+                entries.append(entry)
+                continue
+            p_value = false_alarm_rate(ripple_noise[0], detected_goal, possible_goal, detection_limits)
+            p_value_method = RIPPLE_NOISE_P_VALUE_METHOD
+            if not is_band:
+                wide_ratio = _wide_to_narrow_ratio(
+                    wavelength_angstrom,
+                    intensity,
+                    np.array([observed.center_angstrom]),
+                    np.array([observed.depth]),
+                    half_window,
+                    resolution_element_angstrom,
+                    _dip_settings(),
+                )[0]
+                line_shaped = is_line_shaped(float(wide_ratio))
+
+        verdict = (
+            _verdict_for(magnitude, p_value)
+            if is_emission
+            else _verdict_for(magnitude, p_value, detected_goal, possible_goal)
+        )
+        if is_bump_only and magnitude < resolve(MINIMUM_EMISSION_HEIGHT).value:
+            # A bump lower than the spectrum's own ripple is not emission, the
+            # same floor a Balmer bump has to clear.
+            verdict = VERDICT_NOT_DETECTED
+        if (
+            ripple_noise is not None
+            and verdict == VERDICT_INCONCLUSIVE
+            and ripple_noise[0] < resolve(MINIMUM_INCONCLUSIVE_SIGNIFICANCE).value
+        ):
+            verdict = VERDICT_NOT_DETECTED
         flags = _depth_bound_flags(magnitude, verdict, kind)
         if flags:
             # An absorption depth outside 0 to 1 is not a fraction of the
             # continuum, so no line can be called from it.
             verdict = VERDICT_NOT_MEASURABLE
+        if not line_shaped and verdict in (VERDICT_DETECTED, VERDICT_POSSIBLE):
+            # Too narrow or too broad to be a blurred line: worth a second
+            # look, not a finding.
+            flags.append(FLAG_DIP_NOT_LINE_SHAPED)
+            verdict = VERDICT_INCONCLUSIVE
         # The depth uncertainty is the continuum's error as a share of the
         # continuum, so 1 / uncertainty is how many errors the continuum is
         # above zero. A fraction of a continuum lost in noise means nothing.
@@ -1981,15 +3191,77 @@ def detect_named_features(
             if deepest is not None and magnitude - observed.depth_uncertainty > deepest:
                 flags.append(FLAG_DEEPER_THAN_ANY_TEMPLATE)
 
+        # Last of all, so a verdict that noise or the continuum already made
+        # `not_measurable` stays that.
+        reported_uncertainty = observed.depth_uncertainty
+        if is_emission and verdict in (VERDICT_DETECTED, VERDICT_POSSIBLE):
+            verdict = _check_emission_bump(
+                verdict,
+                flags,
+                observed,
+                magnitude,
+                rest_wavelength,
+                half_window,
+                center_search_tolerance,
+                resolution_element_angstrom,
+                wavelength_angstrom,
+                intensity,
+                sample_errors,
+                sample_trail_widths,
+                detection_limits,
+            )
+            if is_bump_only and verdict in (VERDICT_DETECTED, VERDICT_POSSIBLE):
+                if name in helium_lines and not include_nebula_lines:
+                    # A helium line on a point source is read on the samples
+                    # themselves, not from where its rest wavelength lies.
+                    bump_shape = measure_emission_shape(
+                        wavelength_angstrom, intensity, observed.center_angstrom, half_window
+                    )
+                    refusals = _helium_emission_refusals(
+                        rest_wavelength,
+                        entries,
+                        wavelength_angstrom,
+                        intensity,
+                        sample_errors,
+                        observed.center_angstrom,
+                        observed.center_angstrom if bump_shape is None else bump_shape.peak_angstrom,
+                        half_window,
+                        magnitude,
+                        resolution_element_angstrom,
+                        center_search_tolerance,
+                    )
+                    refused = bool(refusals)
+                    flags.extend(refusals)
+                else:
+                    refused = _is_within_resolution_of_absorption_line(
+                        rest_wavelength, resolution_element_angstrom
+                    )
+                    if refused:
+                        flags.append(FLAG_EMISSION_ON_ABSORPTION_SHOULDER)
+                if refused:
+                    verdict = VERDICT_INCONCLUSIVE
+            reported_uncertainty = _bump_reported_uncertainty(
+                observed.depth_uncertainty,
+                wavelength_angstrom,
+                intensity,
+                sample_errors,
+                observed.center_angstrom,
+                half_window,
+                magnitude,
+                resolution_element_angstrom,
+            )
+
         entry.update({
             "verdict": verdict,
             "kind": kind,
             "measured_wavelength_angstrom": observed.center_angstrom,
             "depth": magnitude,
-            "depth_uncertainty": observed.depth_uncertainty,
-            "significance": magnitude / observed.depth_uncertainty,
+            "depth_uncertainty": reported_uncertainty,
+            "significance": magnitude / reported_uncertainty,
             "p_value": p_value,
-            "p_value_method": P_VALUE_METHOD,
+            "p_value_method": p_value_method,
+            "ripple_noise_significance": None if ripple_noise is None else ripple_noise[0],
+            "ripple": None if ripple_noise is None else ripple_noise[1],
             "blended_with": None,
             "flags": flags,
             "equivalent_width_angstrom": None if width is None else width.equivalent_width_angstrom,

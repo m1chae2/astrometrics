@@ -251,7 +251,11 @@ def test_the_class_summary_comes_from_the_library() -> None:
     ]
 
 
-def _counting_service(totals: dict[tuple[str, ...], int], galaxy_ids: tuple[str, ...] = ()) -> StellarService:
+def _counting_service(
+    totals: dict[tuple[str, ...], int],
+    galaxy_ids: tuple[str, ...] = (),
+    detected: dict[str | None, dict[str, Any]] | None = None,
+) -> StellarService:
     """Build a service whose star queries answer counts from a table.
 
     Parameters
@@ -261,6 +265,9 @@ def _counting_service(totals: dict[tuple[str, ...], int], galaxy_ids: tuple[str,
         for example ``("has_spectra=True",)``. A missing key counts 0.
     galaxy_ids : `tuple` [`str`]
         The ids of library targets that are galaxies.
+    detected : `dict`, optional
+        What the detected-objects reader answers for a scope (a target id, or
+        `None` for the library). A scope not listed has no objects.
 
     Returns
     -------
@@ -268,6 +275,12 @@ def _counting_service(totals: dict[tuple[str, ...], int], galaxy_ids: tuple[str,
         A service over mock libraries.
     """
     service = _service()
+    answers = detected or {}
+    empty = {"objects": [], "galaxy_count": 0}
+    service._detected_field_objects = MagicMock()
+    service._detected_field_objects.read.side_effect = lambda scope=None: answers.get(scope, empty)
+    service._detected_stars = MagicMock()
+    service._detected_stars.read.side_effect = lambda scope=None: {"star_count": 100 if scope is None else 7}
 
     def query(**filters: Any) -> Page[Any]:
         """Answer a count query from the table.
@@ -306,13 +319,14 @@ _COUNTS = {
 def test_the_planetarium_counts_cover_the_whole_library_with_one_query_per_count(
     mocker: MockerFixture,
 ) -> None:
-    """Measured is spectra plus photometry only; galaxies are targets."""
+    """Measured is spectra plus photometry; galaxies are detected ones."""
     mocker.patch.object(stellar_service_module, "library_version", return_value=("t", "q", "s"))
-    service = _counting_service(_COUNTS, galaxy_ids=("M 31", "M 81"))
+    service = _counting_service(_COUNTS, detected={None: {"objects": [], "galaxy_count": 2}})
 
     counts = service.get_planetarium_counts()
 
     assert counts["measured"] == 12
+    assert counts["detectedStars"] == 100
     assert (counts["variable"], counts["emission"], counts["galaxies"]) == (3, 2, 2)
     assert counts["classes"] == {"O": 0, "B": 0, "A": 0, "F": 0, "G": 4, "K": 1, "M": 0, "C": 0, "W": 0}
     assert all(call.kwargs.get("limit") == 0 for call in service.astrometrics.stars.query.call_args_list)
@@ -320,18 +334,133 @@ def test_the_planetarium_counts_cover_the_whole_library_with_one_query_per_count
 
 
 def test_the_planetarium_counts_inside_a_target_use_that_targets_stars(mocker: MockerFixture) -> None:
-    """A target scope reaches every query; only a galaxy counts as one."""
+    """A target scope reaches every query and counts its own galaxies."""
     mocker.patch.object(stellar_service_module, "library_version", return_value=("t", "q", "s"))
-    service = _counting_service(_COUNTS, galaxy_ids=("M 31",))
+    service = _counting_service(_COUNTS, detected={"M 31": {"objects": [], "galaxy_count": 1}})
 
     inside_cluster = service.get_planetarium_counts("M 13")
     inside_galaxy = service.get_planetarium_counts("M 31")
 
     assert inside_cluster["galaxies"] == 0
     assert inside_galaxy["galaxies"] == 1
+    assert inside_cluster["detectedStars"] == 7
     scoped = [call.kwargs["target"].id for call in service.astrometrics.stars.query.call_args_list]
     assert set(scoped) == {"M 13", "M 31"}
     service.astrometrics.targets.query.assert_not_called()
+
+
+def _set_service(mocker: MockerFixture, stars_by_target: dict[str, list[SimpleNamespace]]) -> StellarService:
+    """Build a service whose library lists the given stars for each target.
+
+    Returns
+    -------
+    service : `StellarService`
+        A service over mock libraries; ``stars.query(target=...)`` lists
+        that target's stars and ``stars.query(feature=...)`` lists the stars
+        of every target that show the line.
+    """
+    mocker.patch.object(stellar_service_module, "library_version", return_value=("t", "q", "s"))
+    service = _service()
+    service._detected_field_objects = MagicMock()
+    service._detected_field_objects.read.return_value = {"objects": [], "galaxy_count": 0}
+    service._detected_stars = MagicMock()
+    service._detected_stars.read.return_value = {"star_count": 0}
+    service.astrometrics.targets.get.side_effect = lambda name: (
+        SimpleNamespace(id=name) if name in stars_by_target else None
+    )
+    everyone = {star.id: star for stars in stars_by_target.values() for star in stars}
+
+    def query(**filters: Any) -> Page[Any]:
+        """List the stars of one target, or the stars with a line.
+
+        Returns
+        -------
+        page : `Page`
+            The matching summaries.
+        """
+        if "target" in filters:
+            items = stars_by_target[filters["target"].id]
+        else:
+            items = [star for star in everyone.values() if filters["feature"] in star.lines]
+        return Page[Any](items=items, total=len(items))
+
+    service.astrometrics.stars.query.side_effect = query
+    return service
+
+
+def _star(identifier: str, **fields: Any) -> SimpleNamespace:
+    """Make a star summary with the facts the counts read.
+
+    Returns
+    -------
+    star : `SimpleNamespace`
+        The summary.
+    """
+    base: dict[str, Any] = {
+        "id": identifier,
+        "has_spectra": False,
+        "has_photometry": False,
+        "variable": False,
+        "emission": False,
+        "spectral_class": None,
+        "lines": (),
+    }
+    return SimpleNamespace(**{**base, **fields})
+
+
+def test_the_planetarium_counts_inside_a_set_of_targets_count_a_shared_star_once(
+    mocker: MockerFixture,
+) -> None:
+    """Every count covers the set; a star two targets share counts once."""
+    shared = _star("S", has_spectra=True, spectral_class="G", variable=True, lines=("H-alpha",))
+    service = _set_service(
+        mocker,
+        {
+            "M 31": [shared, _star("A", has_photometry=True, emission=True, spectral_class="K")],
+            "M 13": [shared, _star("B", has_spectra=True, spectral_class="G", lines=("H-alpha", "Na D"))],
+            "M 81": [_star("OUT", has_spectra=True, spectral_class="O", lines=("Mg b",))],
+        },
+    )
+    service._detected_field_objects.read.return_value = {"objects": [], "galaxy_count": 3}
+    service._detected_stars.read.return_value = {"star_count": 41}
+
+    counts = service.get_planetarium_counts(target_ids=["M 13", "M 31"])
+
+    assert counts["measured"] == 3
+    assert (counts["variable"], counts["emission"]) == (1, 1)
+    assert counts["classes"]["G"] == 2 and counts["classes"]["K"] == 1 and counts["classes"]["O"] == 0
+    assert (counts["lines"]["H-alpha"], counts["lines"]["Na D"], counts["lines"]["Mg b"]) == (2, 1, 0)
+    # The galaxies and the detected stars are read over the same targets.
+    assert (counts["galaxies"], counts["detectedStars"]) == (3, 41)
+    service._detected_stars.read.assert_called_with(target_ids=("M 13", "M 31"))
+    service._detected_field_objects.read.assert_called_with(target_ids=("M 13", "M 31"))
+
+
+def test_the_planetarium_counts_inside_an_empty_set_of_targets_are_zero(mocker: MockerFixture) -> None:
+    """No listed target means no stars, whatever the library holds."""
+    service = _set_service(mocker, {"M 31": [_star("A", has_spectra=True)]})
+
+    counts = service.get_planetarium_counts(target_ids=[])
+
+    assert counts["measured"] == 0
+    assert all(value == 0 for value in counts["classes"].values())
+    assert all(value == 0 for value in counts["lines"].values())
+    service._detected_stars.read.assert_called_with(target_ids=())
+
+
+def test_the_planetarium_counts_keep_one_answer_per_set_of_targets(mocker: MockerFixture) -> None:
+    """The same set, in any order, is kept; another set is counted anew."""
+    service = _set_service(
+        mocker, {"M 31": [_star("A", has_spectra=True)], "M 13": [_star("B", has_spectra=True)]}
+    )
+
+    service.get_planetarium_counts(target_ids=["M 31", "M 13"])
+    calls = service.astrometrics.stars.query.call_count
+    service.get_planetarium_counts(target_ids=["M 13", "M 31"])
+    assert service.astrometrics.stars.query.call_count == calls
+
+    service.get_planetarium_counts(target_ids=["M 13"])
+    assert service.astrometrics.stars.query.call_count > calls
 
 
 def test_the_planetarium_counts_are_kept_until_the_library_changes(mocker: MockerFixture) -> None:
@@ -365,6 +494,20 @@ def test_the_galaxy_targets_are_the_library_targets_in_the_galaxy_category() -> 
     service = _counting_service({}, galaxy_ids=("M 31", "M 81"))
 
     assert service.get_galaxy_targets() == ["M 31", "M 81"]
+
+
+def test_the_galaxy_targets_include_targets_whose_stacks_show_a_galaxy() -> None:
+    """A target whose picture shows a galaxy or a group is listed too."""
+    objects = [
+        {"kind": "galaxy", "seen_in": ["M 13"]},
+        {"kind": "nebula", "seen_in": ["M 57"]},
+        {"kind": "group", "seen_in": ["NGC 7331", "M 13"]},
+    ]
+    service = _counting_service(
+        {}, galaxy_ids=("M 31",), detected={None: {"objects": objects, "galaxy_count": 3}}
+    )
+
+    assert service.get_galaxy_targets() == ["M 13", "M 31", "NGC 7331"]
 
 
 def _filtering_service(by_filter: dict[tuple[str, ...], list[Any]]) -> StellarService:
@@ -417,6 +560,56 @@ def test_a_filtered_listing_combines_every_filter_and_adds_the_class_probability
     assert answer["total"] == 1
     assert [(row["id"], row["classProbability"]) for row in answer["stars"]] == [("Gamma Cas", 0.7)]
     service.astrometrics.stars.get.assert_not_called()
+
+
+def test_a_filtered_listing_inside_a_set_of_targets_lists_only_their_stars(mocker: MockerFixture) -> None:
+    """The list covers the stars the chip counts cover, each once."""
+    service = _filtering_service({
+        ("emission=True",): [
+            _listed("A", emission=True),
+            _listed("B", emission=True),
+            _listed("C", emission=True),
+        ],
+    })
+    mocker.patch.object(service, "_stars_in_targets", return_value={"A": object(), "C": object()})
+
+    answer = service.query_filtered_stars(emission=True, target_ids=["M 31", "M 13"])
+    second = service.query_filtered_stars(emission=True, target_ids=["M 31", "M 13"], limit=1, offset=1)
+
+    assert (answer["total"], [row["id"] for row in answer["stars"]]) == (2, ["A", "C"])
+    assert (second["total"], [row["id"] for row in second["stars"]]) == (2, ["C"])
+    service._stars_in_targets.assert_called_with(("M 13", "M 31"))
+
+
+def test_a_filtered_listing_inside_an_empty_set_of_targets_is_empty() -> None:
+    """No listed target means no stars, as the counts say."""
+    service = _filtering_service({("emission=True",): [_listed("A", emission=True)]})
+    service.astrometrics.targets.get.side_effect = lambda name: None
+
+    assert service.query_filtered_stars(emission=True, target_ids=[]) == {"stars": [], "total": 0}
+    assert service.query_filtered_stars(emission=True, target_ids=["Nowhere"]) == {"stars": [], "total": 0}
+
+
+def test_the_list_and_the_counts_use_the_same_stars_of_a_set_of_targets() -> None:
+    """Both read `_stars_in_targets`, so a chip's number and its list agree."""
+    service = _filtering_service({})
+    service.astrometrics.targets.get.side_effect = lambda name: SimpleNamespace(id=name)
+    shared = _listed("S", emission=True)
+
+    def query(**filters: Any) -> Page[Any]:
+        """List one target's stars; both targets hold the shared star.
+
+        Returns
+        -------
+        page : `Page`
+            The target's summaries.
+        """
+        items = [shared] if "target" in filters else []
+        return Page[Any](items=items, total=len(items))
+
+    service.astrometrics.stars.query.side_effect = query
+
+    assert list(service._stars_in_targets(["M 31", "M 13"])) == ["S"]
 
 
 def test_a_chosen_class_ranks_by_probability_and_pages_the_ranking() -> None:
@@ -889,3 +1082,37 @@ def test_period_searches_are_limited_to_two_at_a_time() -> None:
     for thread in threads:
         thread.join(timeout=5.0)
     assert peak == 2
+
+
+def test_the_detected_objects_answer_uses_the_apps_camel_case_names() -> None:
+    """The RPC answer renames the merged fields and keeps every count."""
+    service = _service()
+    service._detected_field_objects = MagicMock()
+    service._detected_field_objects.read.return_value = {
+        "objects": [
+            {
+                "name": "NGC 1",
+                "simbad_id": "NGC 1",
+                "kind": "galaxy",
+                "ra_deg": 1.0,
+                "dec_deg": 2.0,
+                "major_axis_arcmin": 3.0,
+                "minor_axis_arcmin": 2.0,
+                "position_angle_deg": None,
+                "shape_assumed": True,
+                "members": [],
+                "seen_in": ["A"],
+            }
+        ],
+        "galaxy_count": 1,
+        "group_count": 0,
+        "nebula_count": 0,
+        "stacks_without_objects": [{"target_id": "B", "stack": "b.fits"}],
+    }
+
+    answer = service.get_detected_field_objects()
+
+    assert answer["objects"][0]["simbadId"] == "NGC 1"
+    assert (answer["objects"][0]["ra"], answer["objects"][0]["seenIn"]) == (1.0, ["A"])
+    assert answer["galaxyCount"] == 1
+    assert answer["stacksWithoutObjects"] == [{"targetId": "B", "stack": "b.fits"}]

@@ -171,6 +171,10 @@ KNOWN_WALL_CLOCK_SITES = frozenset({
     # Writes the date of a sensor noise measurement into its provenance
     # sentence. It dates the measurement, not any frame's observation.
     "pipelines/stacking/sensor_noise_run.py",
+    # Stamps when an equipment correction build or a set of detection limits
+    # was stored, and when an A-star check was recorded. It dates the library
+    # bookkeeping, not any frame's observation.
+    "pipelines/spectroscopy/pre_processing/equipment_correction_store.py",
 })
 
 

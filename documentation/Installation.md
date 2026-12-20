@@ -70,7 +70,7 @@ The setup script installs uv and Python 3.15 for the current user, without `sudo
    ./build/linux/setup_siril_catalog.sh
    ```
 
-6. Download the star catalogs the app reads on your computer before it asks online services. They name bright stars, give their catalog spectral types and list known variable stars. The download is about 1.1 GB. Run the script without `sudo`.
+6. Download the star catalogs the app reads on your computer before it asks online services. They name bright stars, galaxies and nebulae, give their catalog spectral types and list known variable stars. The download is about 1.2 GB. Run the script without `sudo`.
 
    ```bash
    ./build/linux/setup_offline_catalogs.sh

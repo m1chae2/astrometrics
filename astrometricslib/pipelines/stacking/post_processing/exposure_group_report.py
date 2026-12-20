@@ -307,6 +307,8 @@ def build_group_summary(
     left_out_reason: str | None = None,
     gain_measurement: GroupGainMeasurement | None = None,
     gain_applied: float | None = None,
+    stack_flux_ratio: float | None = None,
+    stack_flux_warning: str | None = None,
 ) -> dict[str, Any]:
     """Build the entry describing one exposure group.
 
@@ -341,6 +343,12 @@ def build_group_summary(
         The gain the final combination applied to the group, when it measured
         one (see `ExposureGroupCombination`). Leave it out for a group that was
         left out, or whose gain the combination could not measure.
+    stack_flux_ratio : `float`, optional
+        The group stack's bright-pixel flux over its frames' (see
+        `group_flux_check`).
+    stack_flux_warning : `str`, optional
+        The sentence about a kept group whose flux ratio is outside the
+        warning range.
 
     Returns
     -------
@@ -386,6 +394,8 @@ def build_group_summary(
         **gain_fields,
         "gain_applied": None if gain_applied is None else float(gain_applied),
         "left_out_reason": left_out_reason,
+        "stack_flux_ratio": None if stack_flux_ratio is None else float(stack_flux_ratio),
+        "stack_flux_warning": stack_flux_warning,
         **group_peak_fields(frames, saturation),
     }
 

@@ -63,6 +63,7 @@ positions, is moved to 1-based pixels when read. The labels writer
 never name a star twice.
 """
 
+import json
 import logging
 import math
 import os
@@ -79,6 +80,7 @@ from astropy.wcs import WCS
 
 from astrometricslib._internal.drivers.fits_access import collapse_to_2d, read_header
 from astrometricslib._internal.drivers.image import AstrometricsImage
+from astrometricslib._internal.drivers.live_simbad import LIVE_SIMBAD_OFF_SENTENCE, live_simbad_is_off
 from astrometricslib.foundation.errors import AstrometricsError, InvalidArgumentError
 from astrometricslib.foundation.offline import network_is_offline
 from astrometricslib.foundation.parameters import resolve
@@ -116,6 +118,7 @@ from astrometricslib.pipelines.shared.catalog_star_identity import (
     CATALOG_MATCH_RADIUS_ARCSEC,
     SimbadStarNames,
     aliases_of,
+    familiarity_key,
     name_simbad_star,
     set_aliases,
 )
@@ -184,6 +187,12 @@ CATALOG_ONLY_MARGIN_MAG = 1.0
 # The name of a detection no catalog star is close to. The library's one copy
 # of this text; the viewer keeps its own display string.
 UNNAMED_STAR = "Unnamed star"
+
+# The statuses of an object search that could not reach any source.
+# The note when no SIMBAD answer is used because live lookups are off.
+LIVE_SIMBAD_OFF_NOTE = LIVE_SIMBAD_OFF_SENTENCE
+
+_UNREACHABLE_STATUSES = frozenset({"offline", "unreachable", "members_unreachable"})
 
 # The share of the work each step stands for, for the progress report.
 _PROGRESS_SOLVED = 0.25
@@ -287,6 +296,126 @@ def _save(
     _save_labels(stack_path, identification, field_objects)
 
 
+def _read_previous_stars(stack_path: str) -> list[NamedDetection]:
+    """Read the stars of the saved identification, even if the stack changed.
+
+    Unlike `read_stack_identification`, this ignores the stamp, so a rerun can
+    keep earlier names. The caller may use the names and the sky positions;
+    the pixel positions belong to the earlier stack and are not reliable.
+
+    Parameters
+    ----------
+    stack_path : `str`
+        The stack.
+
+    Returns
+    -------
+    stars : `list` [`NamedDetection`]
+        The saved stars, or an empty list when there is no readable file.
+    """
+    saved = sidecar_path(stack_path, IDENTIFICATION_SIDECAR_SUFFIX)
+    try:
+        with open(saved, encoding="utf-8") as handle:
+            record = json.load(handle)
+        if record.get("version") not in (IDENTIFICATION_FILE_VERSION, _ZERO_BASED_FILE_VERSION):
+            return []
+        return [NamedDetection.model_validate(star) for star in record["identification"]["stars"]]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        logger.debug("Could not read the earlier identification %s: %s", saved, error)
+        return []
+
+
+def _carry_over_stored_names(
+    stars: list[NamedDetection], previous: list[NamedDetection], radius: float
+) -> int:
+    """Keep the names an earlier run took from SIMBAD or the local catalogs.
+
+    Used when SIMBAD gave no names this run, so a rerun does not replace a
+    familiar name with a Gaia number. A new star takes the name, aliases and
+    library id of the earlier star with the same Gaia number or, failing
+    that, the nearest earlier star on the sky within the match radius. The
+    name source stays ``simbad`` or ``local`` (the viewers know no other
+    value); the run's notes say that the names are kept. A star keeps a name
+    only when the earlier one ranks as more familiar than the new one.
+
+    Parameters
+    ----------
+    stars : `list` [`NamedDetection`]
+        The new detections, changed in place.
+    previous : `list` [`NamedDetection`]
+        The earlier run's stars.
+    radius : `float`
+        The match radius, in arcseconds.
+
+    Returns
+    -------
+    kept : `int`
+        How many stars took an earlier name.
+    """
+    named = [
+        star for star in previous if star.name_source in ("simbad", "local") and star.kind != "unmatched"
+    ]
+    if not named or not stars:
+        return 0
+    by_gaia = {star.gaia_source_id: star for star in named if star.gaia_source_id}
+    named_coords = SkyCoord(ra=[s.ra_deg for s in named] * u.deg, dec=[s.dec_deg for s in named] * u.deg)
+    used: set[int] = set()
+    kept = 0
+    for star in stars:
+        if star.name_source not in ("gaia", "none"):
+            continue
+        earlier = by_gaia.get(star.gaia_source_id) if star.gaia_source_id else None
+        if earlier is None:
+            index, separation = nearest_catalog_entries(
+                SkyCoord(ra=[star.ra_deg] * u.deg, dec=[star.dec_deg] * u.deg), named_coords
+            )
+            if separation[0] < radius:
+                earlier = named[int(index[0])]
+        if earlier is None or id(earlier) in used:
+            continue
+        if star.name_source == "gaia" and familiarity_key(earlier.name) >= familiarity_key(star.name):
+            continue
+        used.add(id(earlier))
+        star.name, star.name_source, star.kind = earlier.name, earlier.name_source, "matched"
+        star.aliases, star.library_id = list(earlier.aliases), earlier.library_id
+        kept += 1
+    return kept
+
+
+def _read_previous_objects(stack_path: str) -> list[dict[str, Any]]:
+    """Read the objects of the saved labels file, even if the stack changed.
+
+    Parameters
+    ----------
+    stack_path : `str`
+        The stack.
+
+    Returns
+    -------
+    objects : `list` [`dict`]
+        The saved objects, or an empty list when there is no readable file.
+    """
+    try:
+        with open(labels_path_for(stack_path), encoding="utf-8") as handle:
+            objects = json.load(handle)["objects"]
+        return objects if isinstance(objects, list) else []
+    except OSError, ValueError, KeyError, TypeError:
+        return []
+
+
+def _offline_objects_available() -> bool:
+    """Say whether the local catalogs can name the objects of a field.
+
+    Returns
+    -------
+    available : `bool`
+        True when the offline object catalog is installed.
+    """
+    from astrometricslib.pipelines.shared.field_object_catalog import offline_field_objects_available
+
+    return offline_field_objects_available()
+
+
 def _one_detection_per_star(stack_path: str, stars: list[NamedDetection]) -> list[NamedDetection]:
     """Pick the matched stars that have a library id, one detection per id.
 
@@ -336,8 +465,10 @@ def _save_labels(
 
     The file is complete (so a later run may skip the stack) only when SIMBAD
     answered, no Gaia tile was missing and, when the objects were looked for,
-    that search finished. No two stars share an id: when two detections hold
-    one star, only the closest is written. ``objects`` lists only the objects
+    that search finished. When the run found no objects only because every
+    source was out of reach, the earlier file's list is kept. No two stars
+    share an id: when two detections hold one star, only the closest is
+    written. ``objects`` lists only the objects
     that passed the seen test.
 
     Parameters
@@ -354,6 +485,10 @@ def _save_labels(
         {"name": star.name, "x": star.x, "y": star.y, "star_id": star.library_id}
         for star in _one_detection_per_star(stack_path, identification.stars)
     ]
+    objects = field_objects.to_record() if field_objects is not None else {"objects": []}
+    if not objects["objects"] and (field_objects is None or field_objects.status in _UNREACHABLE_STATUSES):
+        # Every source was out of reach: do not empty a good earlier list.
+        objects["objects"] = _read_previous_objects(stack_path)
     write_stamped_record(
         labels_path_for(stack_path),
         stack_path,
@@ -363,14 +498,23 @@ def _save_labels(
             "stack_path": stack_path,
             "pipeline_version": ASTROMETRY_PIPELINE_VERSION,
             "identification_version": IDENTIFICATION_FILE_VERSION,
+            # SIMBAD left off by the user's choice does not make the names
+            # incomplete: asking it again would change nothing.
             "complete": bool(
-                identification.simbad_used
+                (identification.simbad_used or live_simbad_is_off())
                 and identification.gaia_tiles_missing == 0
                 and (field_objects is None or field_objects.finished)
             ),
             "job_id": identification.job_id,
             "stars": stars,
-            **(field_objects.to_record() if field_objects is not None else {"objects": []}),
+            **objects,
+            # An added key that older readers ignore: the objects were searched
+            # for, but SIMBAD did not name the stars.
+            **(
+                {"stars_named_without_simbad": True}
+                if field_objects and not identification.simbad_used
+                else {}
+            ),
         },
     )
 
@@ -627,6 +771,8 @@ def _asked_simbad_names(
         logger.info("SIMBAD could not be asked for the stack's names: %s", error)
         table, coords = None, None
     if table is None or coords is None or len(table) == 0:
+        if live_simbad_is_off():
+            return None, [], LIVE_SIMBAD_OFF_NOTE
         return None, [], "SIMBAD did not answer, so the names come from Gaia only."
     # One entry per star: [main ids, identifiers, position], keyed by the
     # Gaia number or (for a star with none) by the row number.
@@ -1036,6 +1182,12 @@ def identify_stack_stars(
     _report(progress, _PROGRESS_SIMBAD_DONE, "Matching the detections to the catalogs")
 
     stars = _match(detections, wcs, gaia_table, gaia_coords, simbad_coords, simbad_names)
+    match_radius = float(resolve(CATALOG_MATCH_RADIUS_ARCSEC).value)
+    if simbad_note:
+        kept_names = _carry_over_stored_names(stars, _read_previous_stars(stack_path), match_radius)
+        if kept_names:
+            reason = "live SIMBAD is off" if simbad_note == LIVE_SIMBAD_OFF_NOTE else "SIMBAD was not reached"
+            notes.append(f"{kept_names} names kept from the earlier run because {reason}.")
     alias_records_updated = _record_simbad_aliases(config, stars, simbad_names)
     predicted_limit = (
         float(prediction.limiting_magnitude)
@@ -1045,7 +1197,6 @@ def identify_stack_stars(
     limit = predicted_limit - CATALOG_ONLY_MARGIN_MAG
     catalog_only = _catalog_only(stars, wcs, width, height, gaia_table, gaia_coords, limit)
     matched = sum(1 for star in stars if star.kind == "matched")
-    match_radius = float(resolve(CATALOG_MATCH_RADIUS_ARCSEC).value)
     chance_share = chance_concentration(
         match_radius,
         float(resolve(SOLUTION_CHECK_RADIUS_FACTOR).value) * match_radius,
@@ -1085,8 +1236,10 @@ def identify_stack_stars(
     # The objects are looked for only when the run is complete: with missing
     # catalogs, real stars would count as unmatched detections.
     field_objects = None
-    if identification.simbad_used and identification.gaia_tiles_missing == 0:
-        _report(progress, _PROGRESS_MATCHED, "Asking SIMBAD for the objects in the field")
+    if identification.gaia_tiles_missing == 0 and (
+        identification.simbad_used or _offline_objects_available()
+    ):
+        _report(progress, _PROGRESS_MATCHED, "Looking for the objects in the field")
         field_objects = _search_field_objects(stack_path, header, wcs, width, height, stars, identifier)
     _save(stack_path, identification, field_objects)
     _report(progress, 1.0, "Done")

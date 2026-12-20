@@ -310,7 +310,7 @@ def main(argv: Sequence[str] | None = None, simbad: SimbadDriver | None = None) 
         print(f"No catalog database at {database}.")
         return 1
     findings = audit_positions(
-        load_stored_targets(database), simbad or Drivers().simbad_or_default(), arguments.floor_arcmin
+        load_stored_targets(database), simbad or Drivers().simbad_or_default(user_request=True), arguments.floor_arcmin
     )
     print(format_findings(findings, arguments.floor_arcmin, arguments.show_all))
     return 0

@@ -19,7 +19,7 @@ Each method is a thin wrapper of one function in
 """
 
 from collections.abc import Iterable
-from typing import Any, Literal
+from typing import Any, Literal, overload
 
 import astropy.units as u
 from astropy.coordinates import SkyCoord
@@ -58,6 +58,16 @@ class StellarCatalog:
     def __init__(self, config: AppConfiguration, storage: AbstractCatalogAccess) -> None:
         self._config = config
         self._catalog_access = storage
+
+    @overload
+    def get(
+        self, star_id: str, *, include: Iterable[str] | None = None, required: Literal[True]
+    ) -> StellarObject: ...
+
+    @overload
+    def get(
+        self, star_id: str, *, include: Iterable[str] | None = None, required: bool = False
+    ) -> StellarObject | None: ...
 
     def get(
         self, star_id: str, *, include: Iterable[str] | None = None, required: bool = False

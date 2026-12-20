@@ -481,6 +481,39 @@ def build_master_calibration_commands(
     return script
 
 
+STACK_NORMALIZATION_MODES = ("addscale", "add")
+
+
+def stack_normalization_option(normalization: str | None) -> str:
+    """Give Siril's ``-norm`` option for a stack.
+
+    Siril's ``addscale`` shifts each frame and multiplies it by a scale it
+    measures from the frame's spread (a median absolute deviation). On frames
+    that are mostly clipped at zero that spread comes from how the frame was
+    resampled, not from the light, so the scale can be far from 1. ``add``
+    only shifts the frames.
+
+    Parameters
+    ----------
+    normalization : `str` or `None`
+        ``"addscale"``, ``"add"`` or `None` (``"addscale"``).
+
+    Returns
+    -------
+    option : `str`
+        The option, for example ``"-norm=add"``.
+
+    Raises
+    ------
+    ValueError
+        If the mode is not one of `STACK_NORMALIZATION_MODES`.
+    """
+    mode = normalization or "addscale"
+    if mode not in STACK_NORMALIZATION_MODES:
+        raise ValueError(f"Unknown stack normalization {mode!r}; use one of {STACK_NORMALIZATION_MODES}.")
+    return f"-norm={mode}"
+
+
 @dataclass(frozen=True)
 class LightScriptSettings:
     """The inputs that decide the commands for the light frames.
@@ -506,6 +539,8 @@ class LightScriptSettings:
         Whether to make a rejection map.
     reference_frame_path : `str` or `None`
         The frame to line the others up with, or `None` to let Siril choose.
+    normalization : `str` or `None`
+        Siril's ``-norm`` mode, or `None` for ``addscale``.
     light_paths : `list` [`str`]
         The real paths of the staged lights, in the order they were staged.
         Siril counts the sequence from 1 in this order.
@@ -523,6 +558,7 @@ class LightScriptSettings:
     generate_rejmap: bool
     reference_frame_path: str | None
     light_paths: list[str]
+    normalization: str | None = None
 
 
 @dataclass(frozen=True)
@@ -771,7 +807,7 @@ def build_light_script(target_folder: str, settings: LightScriptSettings) -> Lig
                 stack_options.append(f"-weight={settings.stack_weight}")
             if settings.generate_rejmap:
                 stack_options.append("-rejmap")
-            stack_options += ["-norm=addscale", "-out=result_stacked"]
+            stack_options += [stack_normalization_option(settings.normalization), "-out=result_stacked"]
 
             script += [
                 *register_commands,

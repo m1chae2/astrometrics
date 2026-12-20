@@ -75,6 +75,8 @@ SPECTROSCOPY_SKIPPED_UNIDENTIFIED_STAR_COUNT = "spectroscopy.skipped_unidentifie
 SPECTROSCOPY_NOTICE_BELOW_FEATURE_LIMIT = "spectroscopy.notice_stars_below_feature_limit"
 SPECTROSCOPY_NOTICE_GAIA_XP_DOWNLOAD_FAILED = "spectroscopy.notice_gaia_xp_download_failed"
 SPECTROSCOPY_NOTICE_REDDENING_LOOKUP_FAILED = "spectroscopy.notice_reddening_lookup_failed"
+SPECTROSCOPY_NOTICE_EQUIPMENT_DRIFT = "spectroscopy.notice_equipment_correction_drift"
+SPECTROSCOPY_NOTICE_EQUIPMENT_REJECTED = "spectroscopy.notice_equipment_rebuild_rejected"
 SPECTROSCOPY_POOR_MATCH_CLASSIFICATION_COUNT = "spectroscopy.poor_match_classification_count"
 SPECTROSCOPY_AMBIGUOUS_CLASSIFICATION_COUNT = "spectroscopy.ambiguous_classification_count"
 
@@ -595,7 +597,7 @@ _STAGE_ROWS: tuple[_StageRow, ...] = (
         Direction.LOWER,
         "How close the best reference spectrum is to the star's spectrum, in relative RMS.",
         "The relative RMS between the spectrum and the best reference; not a probability.",
-        "SPE-16",
+        "SPE-46",
     ),
     (
         "processing",
@@ -1007,6 +1009,61 @@ def reddening_lookup_failed_notice_spec() -> MetricSpec:
     )
 
 
+def equipment_drift_notice_spec() -> MetricSpec:
+    """Declare the notice for A stars that drift together from the correction.
+
+    Returns
+    -------
+    spec : `MetricSpec`
+        A run-level notice. Its value is 1; the row is stored only when
+        several recent A-type stars lean the same way (see
+        `pre_processing.equipment_correction.a_star_drift_with_reason`).
+    """
+    return notice_spec(
+        SPECTROSCOPY_NOTICE_EQUIPMENT_DRIFT,
+        Checkpoint.SPECTROSCOPY,
+        SubjectLevel.RUN,
+        "count",
+        "Whether the stored equipment correction may be out of date.",
+        "One when several of the newest A-type stars of the setup lean the same way (tilted toward one end "
+        "of the spectrum, or rippled) after the stored correction was applied. One odd star never raises "
+        "it. The spectra are still corrected with the stored correction.",
+        "pipelines.spectroscopy.post_processing.record_quality.equipment_drift_notice_measurement",
+        (
+            "A-type stars have nearly the same spectrum, so when several of them lean the same way, the "
+            "equipment has probably changed, and every spectrum of the setup is tilted a little. A person "
+            "should know before trusting the colors."
+        ),
+    )
+
+
+def equipment_rejected_notice_spec() -> MetricSpec:
+    """Declare the notice for an equipment rebuild that was refused.
+
+    Returns
+    -------
+    spec : `MetricSpec`
+        A run-level notice. Its value is the number of new versions refused
+        in the run (the correction, the detection limits, or both); the row
+        is stored only when there was at least one.
+    """
+    return notice_spec(
+        SPECTROSCOPY_NOTICE_EQUIPMENT_REJECTED,
+        Checkpoint.SPECTROSCOPY,
+        SubjectLevel.RUN,
+        "count",
+        "Whether a new equipment correction or new detection limits were measured and not used.",
+        "The number of new versions the run built from the stored spectra and refused: a correction that "
+        "fit the A and B stars worse than the one in use, or detection limits that rested on too few "
+        "positions or lay far from the usual values. The earlier version stays in use.",
+        "pipelines.spectroscopy.post_processing.record_quality.equipment_rejected_notice_measurement",
+        (
+            "The setup has changed or has more spectra, but the new numbers were not good enough to use. "
+            "A person should know the earlier ones are still in use, and why."
+        ),
+    )
+
+
 def below_feature_limit_notice_spec() -> MetricSpec:
     """Declare the notice for spectra dropped below the feature-analysis limit.
 
@@ -1125,13 +1182,13 @@ SPECTROSCOPY_METRICS: tuple[MetricSpec, ...] = (
         "count",
         "How many classified stars have a poor best match.",
         "Count of the flagged classifications whose reason names a poor match: the best reference is "
-        "farther than the no-good-match limit in relative RMS.",
+        "farther than the spectrum's own poor-match limit in relative RMS.",
         "The classified stars of the run.",
         "It says how many spectral types in the run should be double-checked.",
         better=Direction.LOWER,
         computed_by="pipelines.spectroscopy.post_processing.assess_output_quality.is_classification_poor_match",
         uncertainty_method=_EXACT_COUNT,
-        register_entry="SPE-16",
+        register_entry="SPE-46",
     ),
     _context_metric(
         SPECTROSCOPY_AMBIGUOUS_CLASSIFICATION_COUNT,
@@ -1309,6 +1366,8 @@ SPECTROSCOPY_METRICS: tuple[MetricSpec, ...] = (
     below_feature_limit_notice_spec(),
     gaia_xp_download_failed_notice_spec(),
     reddening_lookup_failed_notice_spec(),
+    equipment_drift_notice_spec(),
+    equipment_rejected_notice_spec(),
 )
 
 
@@ -1424,8 +1483,10 @@ _SPECTRUM_ROWS: tuple[_SpectrumRow, ...] = (
         "",
         Direction.LOWER,
         "How closely the best reference spectrum fits, in relative RMS.",
-        "RMS of the difference between the spectrum and the best reference. The limit is "
-        "`NO_GOOD_MATCH_RMS`; above it the spectrum has no good match.",
+        "RMS of the difference between the spectrum and the best reference. The limit is the "
+        "spectrum's own: `POOR_FIT_FACTOR` times the expected RMS (its noise and `FIT_RMS_FLOOR` added in "
+        "quadrature); above it the spectrum has no good match. A spectrum with no flux errors has no limit "
+        "and no check outcome.",
         _PROCESSING_CHECK,
     ),
     (

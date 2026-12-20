@@ -105,33 +105,56 @@ MINIMUM_POINTS_FOR_TRANSIT_SEARCH = TunedParameter(
 """Fewest brightness measurements the repeating-dip (box least squares)
 search accepts."""
 
-NO_GOOD_MATCH_RMS = TunedParameter(
-    name="models.no_good_match_rms",
-    default=0.15,
-    unit="RMS",
-    description="Spectrum fit RMS above which no catalog star counts as a good match.",
+FIT_RMS_FLOOR = TunedParameter(
+    name="models.fit_rms_floor",
+    default=0.06,
+    unit="relative RMS",
+    description="Mismatch between a spectrum and its best reference that remains when noise is negligible.",
     role=ParameterRole.JUDGMENT,
     source=ParameterSource.TUNED_PARAMETER,
     equipment=frozenset({EquipmentKind.CAMERA, EquipmentKind.FILTER_OR_GRATING}),
-    register_entry="SPE-16",
-    status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("14 stars incl. Vega, Alcor pair stars", "95 stored spectra with SIMBAD types"),
-    allowed_range=(0.08, 0.4),
+    register_entry="SPE-45",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("122 stored spectra with noise under 3%, 15 ZWO fields, 2026-12-19",),
+    allowed_range=(0.02, 0.2),
     # A sample is a stored star spectrum.
-    minimum_sample=10,
+    minimum_sample=20,
 )
-"""Poor-match limit. Unit: relative RMS (the root-mean-square difference as a
-fraction of the spectrum's average brightness; 0.15 means a typical sample is
-15% off). A spectrum is a poor match ("no good match") when its closest
-reference differs from it by more than this. Measured on 14 stars with a
-known type or a standard: the A to K stars matched within three
-spectral-type steps of the catalog scored 0.046 to 0.105 (two M dwarfs also
-within three steps scored 0.61 and 0.64), and stars matched to the wrong type
-scored 0.181 to 0.283. A low RMS means the reference is close to the
-spectrum, not that the type is right: two known-wrong matches (K2 matched as
-M0 at 0.086, and A2 matched as F2 at 0.048) score below this limit. The model
-field, the run gate and the checkpoint metric all compare the best reference's
-RMS with this one value."""
+"""Systematic-mismatch floor. Unit: relative RMS (the root-mean-square
+difference as a fraction of the spectrum's average brightness). Even a spectrum
+with no noise does not match its best reference exactly: the references and
+the instrument response are not exact. For the bright stars, where noise is
+small, this mismatch is all that is left, so it sets how close a fit can be
+expected to get. It is the median of sqrt(rms**2 - noise**2) over 122 stored
+spectra whose noise was under 3%, with the noise the classifier measures. The
+16th to 84th percentile range was 0.038 to 0.101. `poor_fit_limit` combines
+it with the spectrum's noise."""
+
+POOR_FIT_FACTOR = TunedParameter(
+    name="models.poor_fit_factor",
+    default=2.0,
+    unit="ratio",
+    description="How many times the expected RMS the best match may be before it counts as a poor match.",
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.TUNED_PARAMETER,
+    equipment=frozenset({EquipmentKind.CAMERA, EquipmentKind.FILTER_OR_GRATING}),
+    register_entry="SPE-46",
+    status=EvidenceStatus.MEASURED,
+    measured_on=("736 typed spectra, 15 ZWO fields, 2026-12-19",),
+    allowed_range=(1.2, 4.0),
+    # A sample is a stored star spectrum.
+    minimum_sample=50,
+)
+"""Poor-match factor. Unit: ratio of the best reference's relative RMS to the
+expected RMS (`FIT_RMS_FLOOR` and the spectrum's noise added in quadrature).
+A spectrum is a poor match ("no good match") when its closest reference is
+more than this many times the expected RMS away. On 736 typed spectra the
+median ratio was 1.28, the 84th percentile 1.92 and the 95th 2.85, so 2.0 flags
+14% of them: a fit four times worse, in chi-square terms, than noise and floor
+explain. Survey pipelines set such a cut from their own data in the same way.
+Noise dominates the mismatch of a faint star and the systematic floor
+dominates a bright one, so one fixed RMS would flag every faint star or pass
+every bright misfit; the limit follows the noise instead."""
 
 UNRELIABLE_MATCH_RMS = TunedParameter(
     name="models.unreliable_match_rms",
@@ -148,7 +171,7 @@ UNRELIABLE_MATCH_RMS = TunedParameter(
     # A sample is a stored star spectrum.
     minimum_sample=20,
 )
-"""No-match limit. Unit: relative RMS, as for `NO_GOOD_MATCH_RMS`. When even
+"""No-match limit. Unit: relative RMS, as for `FIT_RMS_FLOOR`. When even
 the closest reference is further away than this, the classifier names no type
 at all, because the least-bad reference would only invent one. Of 55 stars
 classified on 2026-09-24, 19 scored above 0.45, and 18 of those had no catalog
@@ -425,6 +448,31 @@ def is_rms_gap_ambiguous(gap: float | None) -> bool | None:
         "clearly separated".
     """
     return None if gap is None else gap < resolve(AMBIGUOUS_RMS_GAP).value
+
+
+def poor_fit_limit(noise_rms: float | None) -> float | None:
+    """Give the relative RMS above which a best match counts as a poor match.
+
+    This is the one place that applies `FIT_RMS_FLOOR` and `POOR_FIT_FACTOR`.
+    The expected RMS is the floor and the noise added in quadrature.
+
+    Parameters
+    ----------
+    noise_rms : `float`, optional
+        The spectrum's noise as a fraction of its average brightness, over the
+        samples the best reference was compared on (relative RMS), or `None`
+        when the spectrum has no usable flux errors.
+
+    Returns
+    -------
+    limit : `float` or `None`
+        `POOR_FIT_FACTOR` times the expected RMS. `None` when there is no
+        noise value: no fixed number stands in for it.
+    """
+    if noise_rms is None or not math.isfinite(noise_rms) or noise_rms < 0:
+        return None
+    expected_rms = math.hypot(resolve(FIT_RMS_FLOOR).value, noise_rms)
+    return resolve(POOR_FIT_FACTOR).value * expected_rms
 
 
 def has_catalog_magnitude(magnitude: object) -> bool:

@@ -142,6 +142,7 @@ READ_ONLY_METHODS = frozenset({
     "planetarium:get_sources",
     "planetarium:get_counts",
     "planetarium:get_galaxy_targets",
+    "planetarium:get_detected_field_objects",
     "stars:query_filtered",
     "planetarium:get_stack_pictures",
     "planetarium:get_targets",

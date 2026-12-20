@@ -235,6 +235,9 @@ def _with_notice_rows(pipeline: str, rows: list[QualityMeasurement]) -> list[Qua
                     framesStacked=1,
                     darkApplied=True,
                     gainNotJudgedReason="the bright end was saturated",
+                    # A kept group whose stack drifted from its frames' flux:
+                    # raises the "flux drift" notice.
+                    stackFluxWarning="was kept, but its stacked image is 1.7 times dimmer than its frames",
                 ),
             ],
             framesAccepted=1,
@@ -318,6 +321,8 @@ def _with_notice_rows(pipeline: str, rows: list[QualityMeasurement]) -> list[Qua
     if pipeline == "spectroscopy":
         from astrometricslib.pipelines.spectroscopy.post_processing.record_quality import (
             below_feature_limit_notice_measurement,
+            equipment_drift_notice_measurement,
+            equipment_rejected_notice_measurement,
             gaia_xp_download_failed_notice_measurement,
             reddening_lookup_failed_notice_measurement,
         )
@@ -325,6 +330,16 @@ def _with_notice_rows(pipeline: str, rows: list[QualityMeasurement]) -> list[Qua
         notice_rows.append(below_feature_limit_notice_measurement(2, context, context.run_subject()))
         notice_rows.append(gaia_xp_download_failed_notice_measurement(2, context, context.run_subject()))
         notice_rows.append(reddening_lookup_failed_notice_measurement(2, context, context.run_subject()))
+        notice_rows.append(
+            equipment_drift_notice_measurement(
+                "Several A-type stars lean red.", context, context.run_subject()
+            )
+        )
+        notice_rows.append(
+            equipment_rejected_notice_measurement(
+                ["A new correction was refused."], context, context.run_subject()
+            )
+        )
     return [*rows, *notice_rows]
 
 

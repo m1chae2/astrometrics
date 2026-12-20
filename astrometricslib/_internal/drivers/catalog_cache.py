@@ -94,7 +94,7 @@ SIMBAD_PREVIOUS_ANSWER_TILE_LEVEL = 6
 # four requests.
 VARIABLE_CATALOG_TILE_LEVEL = 5
 
-CatalogOutcome = Literal["stored", "live", "stale", "unavailable"]
+CatalogOutcome = Literal["stored", "live", "stale", "unavailable", "skipped"]
 
 
 class CatalogUnavailableError(ExternalServiceError):
@@ -106,6 +106,18 @@ class CatalogUnavailableError(ExternalServiceError):
 
     report = "status"
     log_level = "WARNING"
+
+
+class LiveLookupOffError(CatalogUnavailableError):
+    """A catalog was not asked: live lookups are off and nothing is stored.
+
+    Turning a live lookup off is the user's choice (for SIMBAD, the setting
+    ``[Catalogs] ask_simbad_online``), so this is plain information, not a
+    warning. Callers that treat an unreachable catalog as a status treat this
+    the same way, and they get the answer at once, with no waiting.
+    """
+
+    log_level = "INFO"
 
 
 @dataclass(frozen=True)
@@ -122,7 +134,8 @@ class CatalogUse:
         ``"stored"`` (a fresh stored answer was used), ``"live"`` (the
         catalog was asked), ``"stale"`` (the catalog could not be reached and
         an old stored answer was used) or ``"unavailable"`` (no answer at
-        all).
+        all) or ``"skipped"`` (live lookups were off by the user's choice and
+        nothing was stored, so the catalog was not asked).
     fetched_at : `datetime.datetime` or `None`
         When the answer used was fetched; `None` for ``"unavailable"``.
     """
@@ -146,10 +159,14 @@ class CatalogUseLog:
         requests sent, the failures, the requests refused because a service
         was paused or the launch is offline, the pauses that started and the
         waits the rate limit caused.
+    live_off_announced : `set` [`str`]
+        The catalogs whose "live lookups are off" line this scope already
+        logged (see `announce_live_lookup_off`).
     """
 
     uses: list[CatalogUse] = field(default_factory=list)
     service_events: list[ServiceEvent] = field(default_factory=list)
+    live_off_announced: set[str] = field(default_factory=set)
 
     def requests_sent(self, service: str | None = None) -> int:
         """Count the requests sent over the network.
@@ -219,6 +236,8 @@ class CatalogUseLog:
         ]
         if self.count("unavailable"):
             parts.append(f"{self.count('unavailable')} unavailable")
+        if self.count("skipped"):
+            parts.append(f"{self.count('skipped')} not asked (live lookups off)")
         text = ", ".join(parts)
         paused = [
             f"{service} paused {self.pause_seconds(service) / 60:.0f} min"
@@ -326,6 +345,7 @@ def catalog_use_scope(*, refresh: bool = False) -> Generator[CatalogUseLog]:
         if outer is not None:
             outer.uses.extend(log.uses)
             outer.service_events.extend(log.service_events)
+            outer.live_off_announced |= log.live_off_announced
 
 
 def current_catalog_use_log() -> CatalogUseLog | None:
@@ -337,6 +357,25 @@ def current_catalog_use_log() -> CatalogUseLog | None:
         The log filled so far, or `None` outside a scope.
     """
     return _current_log.get()
+
+
+def announce_live_lookup_off(catalog: str, sentence: str) -> None:
+    """Log once per scope that a catalog is read from stored answers only.
+
+    Parameters
+    ----------
+    catalog : `str`
+        The catalog's name.
+    sentence : `str`
+        The line to log at ``INFO`` level. Outside any scope it is logged at
+        ``DEBUG`` level, so a long-lived process does not repeat it.
+    """
+    log = _current_log.get()
+    if log is None:
+        logger.debug("%s", sentence)
+    elif catalog not in log.live_off_announced:
+        log.live_off_announced.add(catalog)
+        logger.info("%s", sentence)
 
 
 def describe_outside_requests(log: CatalogUseLog) -> str:
@@ -418,6 +457,7 @@ def answer_through_cache(
     service: str | None = None,
     allow_live: bool = True,
     fallback_answer: Callable[[], StoredAnswer | None] | None = None,
+    live_off_by_choice: bool = False,
 ) -> Table | None:
     """Answer one catalog question from the store, or live when needed.
 
@@ -442,6 +482,10 @@ def answer_through_cache(
         Gives an older answer of another key (of any age) to stand in when
         the question has no stored answer of its own and nothing fresh was
         got. It is used and recorded as a stale answer.
+    live_off_by_choice : `bool`, optional
+        `True` when `allow_live` is `False` because the user turned live
+        lookups off. A stored answer of any age is then used with no warning
+        (nothing failed), and a missing answer raises `LiveLookupOffError`.
 
     Returns
     -------
@@ -452,6 +496,8 @@ def answer_through_cache(
     ------
     CatalogUnavailableError
         If the catalog cannot be reached and nothing is stored.
+    LiveLookupOffError
+        If live lookups are off by choice and nothing is stored.
     """
     now = datetime.now(UTC)
     stored = read_stored_answer(catalog, key)
@@ -474,6 +520,12 @@ def answer_through_cache(
             return table
     if stored is None and fallback_answer is not None:
         stored = fallback_answer()
+    if live_off_by_choice and not allow_live:
+        if stored is not None:
+            _note(CatalogUse(catalog, key, "stored", stored.fetched_at))
+            return stored.table
+        _note(CatalogUse(catalog, key, "skipped"))
+        raise LiveLookupOffError(f"{catalog} was not asked (live lookups are off) and has no stored results")
     if stored is not None:
         logger.warning(
             "%s could not be reached; used stored results from %s (%.0f days old).",
@@ -506,6 +558,7 @@ def answer_for_cone(
     allow_live: bool = True,
     coarser_level: int | None = None,
     rows_inside_circle: Callable[[Table, float, float, float], Table | None] | None = None,
+    live_off_by_choice: bool = False,
 ) -> Table | None:
     """Answer a circle on the sky by asking for, and storing, whole tiles.
 
@@ -543,6 +596,9 @@ def answer_for_cone(
     rows_inside_circle : `Callable`, optional
         Keeps the rows of a table inside a circle: ``(table, ra, dec,
         radius)`` in degrees, giving the rows or `None` when there are none.
+    live_off_by_choice : `bool`, optional
+        As for `answer_through_cache`: `allow_live` is `False` because the
+        user turned live lookups off.
 
     Returns
     -------
@@ -618,6 +674,7 @@ def answer_for_cone(
             fetch,
             allow_live=allow_live,
             fallback_answer=older_coarser_answer,
+            live_off_by_choice=live_off_by_choice,
         )
         if asked_live:
             tiles_asked_live += 1

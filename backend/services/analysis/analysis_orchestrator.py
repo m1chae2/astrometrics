@@ -41,12 +41,6 @@ logger = logging.getLogger(__name__)
 # real plate solution (``results["astrometry"]["identification"]``).
 NO_PLATE_SOLUTION = "no plate solution"
 
-# How many stars are measured in the master stacked spectral image. It has
-# the best signal-to-noise ratio of any spectral image, so the brightest
-# ten stars are enough to set the baseline without spending time on faint
-# detections that are mostly noise.
-MASTER_STACK_STAR_LIMIT = 10
-
 SELECTABLE_STAGES = ("astrometry", "photometry", "spectroscopy")
 """The stages a client may ask for with the `stages` argument of
 `analysis:analyze_image` (`run_analysis`), in the order they run. Each is one
@@ -1609,12 +1603,11 @@ class AnalysisOrchestrator(BaseBackgroundService):
                 imaging_stack = sent_light_paths[0]
 
         spectral_stack = None
-        max_stars = None
         newest_spectral = self._newest_stack(target, spectral=True)
         if chosen_is_spectral:
-            spectral_stack, max_stars = chosen_stack, MASTER_STACK_STAR_LIMIT
+            spectral_stack = chosen_stack
         elif _existing_file(newest_spectral):
-            spectral_stack, max_stars = newest_spectral, MASTER_STACK_STAR_LIMIT
+            spectral_stack = newest_spectral
         elif sent_spectral_paths:
             spectral_stack = sent_spectral_paths[0]
 
@@ -1626,7 +1619,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
             "photometry": lambda: processing.photometry.run(
                 target, imaging_stack, self._photometry_frames(target, filter_name, imaging_stack)
             ),
-            "spectroscopy": lambda: processing.spectroscopy.run(target, spectral_stack, max_stars=max_stars),
+            "spectroscopy": lambda: processing.spectroscopy.run(target, spectral_stack),
         }
 
         self._update_job_progress(job_id, target_id, 1, 2, filter_name=filter_name)

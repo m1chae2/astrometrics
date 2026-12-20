@@ -144,7 +144,7 @@ def _feature_rows(spectrum: Any) -> tuple[list[dict[str, Any]], list[dict[str, A
     features : `list` [`dict`]
         The absorption dips and bands with a verdict other than not seen.
     lines : `list` [`dict`]
-        The emission lines that are detected or unclear.
+        The emission lines that are detected or possible.
     """
     features: list[dict[str, Any]] = []
     lines: list[dict[str, Any]] = []
@@ -152,7 +152,7 @@ def _feature_rows(spectrum: Any) -> tuple[list[dict[str, Any]], list[dict[str, A
         verdict = str(row["verdict"])
         kind = str(row["line_type"])
         if kind == "emission":
-            if verdict in ("detected", "unclear", "possible"):
+            if verdict in ("detected", "possible"):
                 lines.append({
                     "line": str(row["name"]),
                     "verdict": verdict,

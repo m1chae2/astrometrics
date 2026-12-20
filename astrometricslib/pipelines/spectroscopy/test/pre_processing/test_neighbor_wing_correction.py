@@ -13,6 +13,7 @@ correction is turned off, so the tests that need it turn it on.
 The tests also check the rough neighbor-share estimate that replaces it.
 """
 
+import dataclasses
 import json
 
 import numpy as np
@@ -511,3 +512,68 @@ def test_the_fit_sees_eight_neighbors_but_every_wing_is_subtracted(
     assert outcomes[0].status == STATUS_APPLIED
     assert seen["fitted_positions"] == 1 + MAXIMUM_FITTED_NEIGHBORS.default
     assert seen["wing_calls"] == 11
+
+
+def _on_top_pair(zero_order_offset_px: float, across_px: float = 2.0) -> tuple[np.ndarray, list[StarTrace]]:
+    """Build a bright streak and a faint streak lying across_px beside it.
+
+    Each star has a zero-order dot: a bright one for the bright star and a
+    faint one for the faint star, at its zero order.
+
+    Parameters
+    ----------
+    zero_order_offset_px : `float`
+        How far along the trail the faint star's zero order sits from the
+        bright star's zero order.
+    across_px : `float`, optional
+        How far across the trail the faint streak lies.
+
+    Returns
+    -------
+    image, traces : `tuple`
+        The image and the traces (bright star first).
+    """
+    faint_column = BRIGHT_COLUMN - across_px
+    image = make_image(
+        [(BRIGHT_COLUMN, np.full(ROWS, 8000.0)), (faint_column, np.linspace(800.0, 20.0, ROWS))], 1.1, seed=5
+    )
+    faint = dataclasses.replace(make_trace(image, faint_column), zero_order_y_px=zero_order_offset_px)
+    bright = make_trace(image, BRIGHT_COLUMN)
+    faint_row = round(zero_order_offset_px)
+    image[0:3, round(BRIGHT_COLUMN) - 1 : round(BRIGHT_COLUMN) + 2] += 200000.0 / 9.0
+    image[faint_row - 1 : faint_row + 2, round(faint_column) - 1 : round(faint_column) + 2] += 300.0 / 9.0
+    return image, [bright, faint]
+
+
+def test_only_the_faint_star_on_a_bright_trail_has_a_neighbor() -> None:
+    """Only the faint star has the bright star as a neighbor."""
+    image, traces = _on_top_pair(77.0)
+    shares = estimate_neighbor_shares(image, traces, stored_blur(), VERTICAL)
+    assert [share.overlap_count for share in shares] == [0, 1]
+    assert shares[0].share_estimate is None
+
+
+def test_a_streak_2_px_across_and_1_px_along_is_the_same_star() -> None:
+    """A star listed twice (zero orders together) is not its own neighbor."""
+    image, traces = _on_top_pair(1.0)
+    shares = estimate_neighbor_shares(image, traces, stored_blur(), VERTICAL)
+    assert [share.overlap_count for share in shares] == [0, 0]
+    assert [share.share_estimate for share in shares] == [None, None]
+
+
+def test_a_bright_star_on_top_of_a_faint_trail_gives_a_large_share_estimate() -> None:
+    """A neighbor 10 times brighter, 2 px across, swamps the faint box."""
+    image, traces = _on_top_pair(77.0)
+    shares = estimate_neighbor_shares(image, traces, stored_blur(), VERTICAL)
+    faint_share = shares[1].share_estimate
+    assert faint_share is not None
+    assert np.isfinite(faint_share)
+    assert faint_share >= 0.5
+
+
+def test_a_faint_star_on_top_does_not_give_the_bright_star_a_large_share() -> None:
+    """The bright star is not hurt by the faint star lying on its trail."""
+    image, traces = _on_top_pair(77.0)
+    shares = estimate_neighbor_shares(image, traces, stored_blur(), VERTICAL)
+    assert shares[0].overlap_count == 0
+    assert shares[0].share_estimate is None or shares[0].share_estimate < 0.5

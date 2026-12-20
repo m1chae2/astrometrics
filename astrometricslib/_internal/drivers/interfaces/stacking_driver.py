@@ -51,6 +51,12 @@ class StackSettings:
     reference_frame_path : `str` or `None`
         The frame to line the others up with. `None` lets the engine choose
         its own. A frame that is not among the frames stacked is ignored.
+    normalization : `str` or `None`
+        How each frame is matched to the others before they are combined:
+        ``"addscale"`` (shift and scale each frame to the reference) or
+        ``"add"`` (shift only). `None` uses ``"addscale"``. ``"add"`` is for
+        frames that are mostly clipped at zero, where the scale comes from
+        resampling, not from the light.
     """
 
     rejection_sigma: tuple[float, float] | None = None
@@ -59,6 +65,7 @@ class StackSettings:
     stack_weight: str | None = None
     generate_rejmap: bool | None = None
     reference_frame_path: str | None = None
+    normalization: str | None = None
 
     def as_options(self) -> dict[str, Any]:
         """List the settings that were given as keyword options.

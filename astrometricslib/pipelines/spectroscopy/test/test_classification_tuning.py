@@ -34,16 +34,6 @@ class _EmptyCatalog:
         return []
 
 
-def test_separating_limit_sits_between_the_groups() -> None:
-    """Right matches below 0.1 and wrong ones above 0.2 give 0.15."""
-    assert classification_tuning.separating_limit([0.05, 0.1], [0.2, 0.3]) == pytest.approx(0.15)
-
-
-def test_separating_limit_needs_both_groups() -> None:
-    """Without wrong matches there is nothing to separate."""
-    assert classification_tuning.separating_limit([0.05, 0.1], []) is None
-
-
 def test_limit_above_which_untyped_stops_where_the_share_fails() -> None:
     """The limit is the lowest score from which 90% above it are untyped."""
     typed = [0.1, 0.2, 0.3]

@@ -9,8 +9,10 @@ see `masked_stretch`.)
 
 1. The stack's plate solution (its sky coordinate header) gives the sky area
    the stack covers. A stack without one cannot be listed.
-2. SIMBAD is asked for the objects inside a circle around that area whose main
-   type is a nebula or a galaxy (see `target_object_category`).
+2. The OpenNGC files on the disk, then SIMBAD, are asked for the objects
+   inside a circle around that area whose main type is a nebula or a galaxy
+   (see `target_object_category`). A SIMBAD object that OpenNGC already lists
+   is dropped (`find_field_candidates`).
 3. The objects that fall inside the stack's pixels are kept.
 4. The list is cleaned (`clean_candidates`). The query, the common-name
    rules and the cleaning that has no size limit live in
@@ -43,9 +45,9 @@ see `masked_stretch`.)
    field reuses the stored answer. The next call reads it without asking
    SIMBAD until it is older than the SIMBAD lifetime.
 
-SIMBAD being unreachable is a status, not an error: stored answers are used
-when there are any; otherwise the answer has no objects and a message that
-says so.
+SIMBAD being unreachable is a status, not an error: the OpenNGC objects and
+stored answers are used when there are any; otherwise the answer has no
+objects and a message that says so.
 """
 
 import logging
@@ -55,7 +57,6 @@ import os
 from astrometricslib._internal.drivers.catalog_cache import catalog_use_scope
 from astrometricslib._internal.drivers.fits_access import read_header
 from astrometricslib._internal.drivers.interfaces.simbad_driver import SimbadDriver
-from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.models.processing_results import BrightObjectChoice, BrightObjectChoices
 from astrometricslib.pipelines.shared.field_object_catalog import (
     KEEP_INSIDE_OTHER_ARCMIN,
@@ -63,11 +64,10 @@ from astrometricslib.pipelines.shared.field_object_catalog import (
     MINIMUM_UNNAMED_ARCMIN,
     OPTICAL_TYPES,
     FieldObjectCandidate,
-    best_common_names,
     build_footprint_query,
-    candidates_from_table,
     clean_field_objects,
     common_name_rank,
+    find_field_candidates,
     footprint_circle,
 )
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
@@ -218,43 +218,18 @@ def list_bright_object_choices(
     radius_deg = 1.1 * 0.5 * math.hypot(columns, rows) * pixel_scale_arcsec(wcs) / 3600.0
     center_ra, center_dec, radius_deg = footprint_circle(center_ra, center_dec, radius_deg)
     with catalog_use_scope(refresh=not use_cache) as use_log:
-        try:
-            table = simbad.query_tap(build_footprint_query(center_ra, center_dec, radius_deg))
-        except ExternalServiceError as error:
-            logger.warning("Objects in the frame of '%s' not listed: %s", stacked_path, error)
+        circle = (center_ra, center_dec, radius_deg)
+        found = find_field_candidates(
+            simbad, wcs, columns, rows, circle, name_patterns=MENU_COMMON_NAME_PATTERNS
+        )
+        if not found.answered:
+            logger.warning("Objects in the frame of '%s' not listed: no catalog answered", stacked_path)
             return BrightObjectChoices(target_id=target_id, message=MESSAGE_SIMBAD_UNREACHABLE)
-        objects = _choices_from_table(table, wcs, columns, rows, simbad)
+        short_side_arcmin = min(columns, rows) * pixel_scale_arcsec(wcs) / 60.0
+        objects = clean_candidates(found.candidates, found.common_names, short_side_arcmin)
     return BrightObjectChoices(
         target_id=target_id,
         objects=objects,
         message=None if objects else MESSAGE_NONE_FOUND,
         from_cache=bool(use_log.uses) and use_log.live_calls == 0,
-    )
-
-
-def _choices_from_table(
-    table: object, wcs: object, columns: int, rows: int, simbad: SimbadDriver
-) -> list[BrightObjectChoice]:
-    """Pick, clean and name the SIMBAD objects that lie in the stack.
-
-    Parameters
-    ----------
-    table : `astropy.table.Table` or `None`
-        SIMBAD's answer for the footprint circle.
-    wcs : `astropy.wcs.WCS`
-        The stack's sky solution.
-    columns, rows : `int`
-        The stack's size in pixels.
-    simbad : `SimbadDriver`
-        The SIMBAD driver, asked for common names.
-
-    Returns
-    -------
-    objects : `list` [`BrightObjectChoice`]
-        The kept objects, nearest the center first.
-    """
-    candidates = candidates_from_table(table, wcs, columns, rows)
-    short_side_arcmin = min(columns, rows) * pixel_scale_arcsec(wcs) / 60.0
-    return clean_candidates(
-        candidates, best_common_names(simbad, candidates, MENU_COMMON_NAME_PATTERNS), short_side_arcmin
     )

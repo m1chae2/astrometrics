@@ -28,7 +28,7 @@ import numpy as np
 import pytest
 from scipy.ndimage import gaussian_filter1d
 
-from astrometricslib.models.stellar_source import AMBIGUOUS_RMS_GAP, NO_GOOD_MATCH_RMS, UNRELIABLE_MATCH_RMS
+from astrometricslib.models.stellar_source import AMBIGUOUS_RMS_GAP, UNRELIABLE_MATCH_RMS, poor_fit_limit
 from astrometricslib.pipelines.spectroscopy.processing import spectral_classifier
 from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import (
     GIANT_REFERENCE_SPECTRAL_TYPES,
@@ -191,7 +191,7 @@ def test_a_spectrum_unlike_every_reference_is_flagged_as_a_poor_match() -> None:
 
     result = classify_spectral_type(wavelength, tilted)
 
-    assert result["classification_rms"] > NO_GOOD_MATCH_RMS.default
+    assert result["classification_rms"] > poor_fit_limit(0.0)
 
 
 def test_the_score_separates_types_that_correlation_cannot() -> None:
@@ -477,3 +477,34 @@ def test_the_reference_curve_is_none_for_a_missing_reference_or_too_little_overl
 
     assert reference_curve("Z9V", wavelength, intensity, _TEST_RESOLUTION_ANGSTROM) is None
     assert reference_curve("G0V", wavelength[:5], intensity[:5], _TEST_RESOLUTION_ANGSTROM) is None
+
+
+def test_the_noise_is_the_flux_errors_over_the_average_brightness() -> None:
+    """A constant error of 10% of the mean brightness gives a noise of 0.1."""
+    wavelength, intensity = _observation_from_blurred_templates("G2V")
+    errors = np.full(intensity.shape, 0.1 * float(np.mean(intensity)))
+
+    result = classify_spectral_type(
+        wavelength, intensity, resolution_element_angstrom=_TEST_RESOLUTION_ANGSTROM, intensity_errors=errors
+    )
+
+    assert result["noise_rms"] == pytest.approx(0.1, rel=0.05)
+
+
+def test_a_spectrum_without_errors_has_no_noise() -> None:
+    """With no flux errors the noise is `None`."""
+    wavelength, intensity = _observation_from_blurred_templates("G2V")
+
+    result = classify_spectral_type(
+        wavelength, intensity, resolution_element_angstrom=_TEST_RESOLUTION_ANGSTROM
+    )
+    nan_errors = classify_spectral_type(
+        wavelength,
+        intensity,
+        resolution_element_angstrom=_TEST_RESOLUTION_ANGSTROM,
+        intensity_errors=np.full(intensity.shape, np.nan),
+    )
+
+    assert result["noise_rms"] is None
+    assert nan_errors["noise_rms"] is None
+    assert spectral_classifier.unclassified_result("none")["noise_rms"] is None

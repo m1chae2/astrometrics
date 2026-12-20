@@ -41,15 +41,19 @@ from astrometricslib._internal.drivers.interfaces.stacking_driver import (
     StackSettings,
 )
 from astrometricslib._internal.drivers.siril.core.session import SIRIL_COMMUNICATION_ERROR_KEY
+from astrometricslib._internal.drivers.siril.stacking.spectral_stacker import STACK_FAILURE_REASON_KEY
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import StarWidthEstimator, record_star_width
+from astrometricslib.foundation.work_progress import WorkLabel, work_label
 from astrometricslib.models.tuned_parameter import (
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
     TunedParameter,
 )
 from astrometricslib.pipelines.stacking.pre_processing.flat_calibration import assess_flats
+from astrometricslib.pipelines.stacking.processing.group_flux_check import describe_group_too_empty_to_line_up
 from astrometricslib.pipelines.stacking.processing.spectral_frame_alignment import align_calibrated_frames
 from astrometricslib.utilities.exceptions import DATA_ERRORS
 
@@ -83,6 +87,26 @@ MINIMUM_REGISTERED_FRACTION = TunedParameter(
     register_entry="STK-12",
 )
 
+# The largest turn, in degrees, Siril's plate-solve alignment may apply to a
+# spectral group stack. A slitless grating is fixed to the camera, so the
+# spectrum must keep its direction on the sensor whatever way the mount
+# points. After a meridian flip Siril's solution turns the whole group by
+# about 180 degrees (Vega's September groups, -179.8) and the trail lands on
+# the wrong side of its star (rows 1000-1100 instead of 1900-2000). A real
+# field rotation of the camera is a few degrees, so 90 is far from both.
+SPECTRAL_MAXIMUM_ALIGNMENT_ROTATION_DEGREES = TunedParameter(
+    name="stacking.spectral_maximum_alignment_rotation_degrees",
+    default=90.0,
+    unit="degrees",
+    description="Largest turn Siril's alignment may apply to a spectral group stack.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+    register_entry="STK-D75",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Vega September groups (PIERSIDE EAST, -179.8 degrees)", "Vega May groups (PIERSIDE WEST)"),
+)
+
 # The star-detection settings to try for spectral frames, in order (see
 # `siril.stacking.script_builders.SPECTRAL_STAR_DETECTION_COMMANDS`).
 # "phase_correlation" is not a detection setting at all -- it tells
@@ -95,6 +119,10 @@ MINIMUM_REGISTERED_FRACTION = TunedParameter(
 # reference selection or frame filtering the way star-based registration
 # can.
 SPECTRAL_STAR_DETECTION_ORDER = ("standard", "relaxed", "phase_correlation")
+
+# The key in a skipped group's diagnostics that holds why it was not stacked
+# at all (see `describe_group_too_empty_to_line_up`).
+GROUP_SKIP_REASON_KEY = "exposure_group_skip_reason"
 
 
 def split_into_stack_batches(frames: list[Any], is_spectral: bool) -> list[ExposureGroup]:
@@ -351,16 +379,17 @@ def _stack_one_batch(
             else:
                 # Siril gave up before it reported any registration totals.
                 logger.warning(
-                    "Stacking %d frames for '%s' failed with %s star detection; trying %s.",
+                    "Stacking %d frames for '%s' failed with %s star detection%s; trying %s.",
                     len(frames),
                     target_id,
                     mode,
+                    _reason_in_brackets(diagnostics),
                     modes[attempt_index + 1],
                 )
 
     usable = [attempt for attempt in attempts if attempt[0]]
     if not usable:
-        return None, attempts[-1][1]
+        return None, _with_failure_reason(attempts)
     kept = max(usable, key=lambda attempt: (attempt[2], _registered_count(attempt[1])))
     if len(attempts) > 1:
         _keep_only(kept[0], [attempt[0] for attempt in attempts if attempt[0]], output_file)
@@ -436,6 +465,50 @@ def _registered_count(diagnostics: dict[str, Any]) -> int:
         The number registered, or 0 when Siril did not say.
     """
     return int(diagnostics.get("registered_frames") or 0)
+
+
+def _reason_in_brackets(diagnostics: dict[str, Any]) -> str:
+    """Give the engine's cause of a failed run as text for a log line.
+
+    Parameters
+    ----------
+    diagnostics : `dict`
+        What the engine reported for the run.
+
+    Returns
+    -------
+    text : `str`
+        ``" (cause)"``, or an empty string when the engine gave no cause.
+    """
+    cause = diagnostics.get(STACK_FAILURE_REASON_KEY)
+    return f" ({cause})" if cause else ""
+
+
+def _with_failure_reason(attempts: list[tuple[str | None, dict[str, Any], float]]) -> dict[str, Any]:
+    """Pick the diagnostics of a group no attempt could stack.
+
+    Parameters
+    ----------
+    attempts : `list` [`tuple`]
+        The path, diagnostics and registered fraction of each attempt.
+
+    Returns
+    -------
+    diagnostics : `dict`
+        The last attempt's diagnostics, with the latest cause any attempt
+        gave (``STACK_FAILURE_REASON_KEY``) so a retry that says nothing does
+        not hide it.
+    """
+    diagnostics = dict(attempts[-1][1])
+    if not diagnostics.get(STACK_FAILURE_REASON_KEY):
+        reasons = [
+            attempt[1][STACK_FAILURE_REASON_KEY]
+            for attempt in attempts
+            if attempt[1].get(STACK_FAILURE_REASON_KEY)
+        ]
+        if reasons:
+            diagnostics[STACK_FAILURE_REASON_KEY] = reasons[-1]
+    return diagnostics
 
 
 def _with_suffix(name: str | None, suffix: str) -> str | None:
@@ -637,6 +710,12 @@ class GroupResult:
         The gain the combine applied, if one was measured.
     kept_path : `str` or `None`
         Where the group's stack was moved to, in the ``groups`` folder.
+    stack_flux_ratio : `float` or `None`
+        The stack's bright-pixel flux over its frames' (see
+        `group_flux_check`), or `None` when it was not measured.
+    stack_flux_warning : `str` or `None`
+        A sentence about a kept group whose flux ratio is outside the warning
+        range, or `None`.
     """
 
     group: Any
@@ -657,6 +736,8 @@ class GroupResult:
     gain_measurement: Any = None
     gain_applied: float | None = None
     kept_path: str | None = None
+    stack_flux_ratio: float | None = None
+    stack_flux_warning: str | None = None
 
 
 def used_groups(results: list[GroupResult]) -> list[GroupResult]:
@@ -761,7 +842,11 @@ def _stack_exposure_groups(
     if not results:
         return None, {}
     measurements = _measure_group_stacks(engine, results, target_id, is_spectral)
-    _align_and_screen_groups(results, measurements, target_id, is_spectral, drivers)
+    still_used = used_groups(results)
+    if still_used:
+        # A group the flux check left out is neither lined up nor allowed to
+        # be the reference the others are lined up with.
+        _align_and_screen_groups(still_used, measurements, target_id, is_spectral, drivers)
     final_path, combination, stacked_fwhm = _write_combined_stack(
         results, measurements, output_file, is_spectral
     )
@@ -775,6 +860,55 @@ def _stack_exposure_groups(
         stack_options.get("stack_weight"),
     )
     return final_path, merged_diagnostics
+
+
+def _could_not_stack_reason(diagnostics: dict[str, Any]) -> str:
+    """Say why a group has no stack of its own.
+
+    Parameters
+    ----------
+    diagnostics : `dict`
+        What the engine reported for the group's last attempt.
+
+    Returns
+    -------
+    reason : `str`
+        ``"could not be stacked"``, with the engine's cause after a colon
+        when it gave one (for example "only 1 of 30 frames aligned").
+    """
+    cause = diagnostics.get(STACK_FAILURE_REASON_KEY)
+    return f"could not be stacked: {cause}" if cause else "could not be stacked"
+
+
+def _choose_group_normalization(group: Any, target_id: str) -> tuple[str, float | None]:
+    """Pick Siril's normalization for one exposure group and log the choice.
+
+    Parameters
+    ----------
+    group : `ExposureGroup`
+        The group to stack.
+    target_id : `str`
+        The target's name, for the log.
+
+    Returns
+    -------
+    normalization : `str`
+        ``"add"`` for a group whose frames are mostly zero, else ``"addscale"``
+        (see `choose_group_normalization`).
+    zero_fraction : `float` or `None`
+        The share of zero pixels in the sampled frames, `None` if unread.
+    """
+    from astrometricslib.pipelines.stacking.processing.group_flux_check import choose_group_normalization
+
+    normalization, zero_fraction = choose_group_normalization(group.frames)
+    logger.info(
+        "The %g s exposure group of '%s' is stacked with -norm=%s (%s of the sampled pixels are zero).",
+        group.exposure_s,
+        target_id,
+        normalization,
+        "unread" if zero_fraction is None else f"{100 * zero_fraction:.0f}%",
+    )
+    return normalization, zero_fraction
 
 
 def _stack_each_group(
@@ -827,28 +961,49 @@ def _stack_each_group(
     # Groups at one exposure length but different ISOs would share a file
     # name, so the ISO joins the name whenever the groups' ISOs differ.
     mixed_isos = len({group.gain for group in groups}) > 1
-    for group in groups:
+    for group_index, group in enumerate(groups):
         tag = f"exp{group.exposure_s:g}s".replace(".", "p")
         if mixed_isos and group.gain is not None:
             tag += f"_iso{group.gain:g}".replace(".", "p")
         if group.night is not None:
             tag += f"_{group.night}"
-        path, diagnostics = _stack_one_batch(
-            engine,
-            group.frames,
-            target_id,
-            _with_suffix(output_file, f"_{tag}"),
-            _with_suffix(log_file, f"_{tag}"),
-            is_spectral,
-            job_id=job_id,
-            **stack_options,
-        )
-        if path is None:
+        normalization, sampled_zero_fraction = _choose_group_normalization(group, target_id)
+        skip_reason = describe_group_too_empty_to_line_up(sampled_zero_fraction) if is_spectral else None
+        if skip_reason:
             logger.warning(
-                "The %g s exposure group (%d frames) of '%s' could not be stacked; leaving it out.",
+                "The %g s exposure group (%d frames) of '%s' %s; leaving it out.",
                 group.exposure_s,
                 len(group.frames),
                 target_id,
+                skip_reason,
+            )
+            failed_groups.append((group, {GROUP_SKIP_REASON_KEY: skip_reason}))
+            continue
+        label = WorkLabel(
+            f"Stacking exposure group {group_index + 1} of {len(groups)} ({group.exposure_s:g} s)",
+            start=group_index / len(groups),
+            span=1 / len(groups),
+        )
+        with work_label(label):
+            path, diagnostics = _stack_one_batch(
+                engine,
+                group.frames,
+                target_id,
+                _with_suffix(output_file, f"_{tag}"),
+                _with_suffix(log_file, f"_{tag}"),
+                is_spectral,
+                job_id=job_id,
+                **{**stack_options, "normalization": normalization},
+            )
+        diagnostics["stack_normalization"] = normalization
+        diagnostics["stack_normalization_zero_fraction"] = sampled_zero_fraction
+        if path is None:
+            logger.warning(
+                "The %g s exposure group (%d frames) of '%s' could not be stacked%s; leaving it out.",
+                group.exposure_s,
+                len(group.frames),
+                target_id,
+                _reason_in_brackets(diagnostics),
             )
             failed_groups.append((group, diagnostics))
             continue
@@ -964,12 +1119,90 @@ def _measure_group_stacks(
             "other group can replace them. Longer exposures or a higher camera offset avoid this.",
             target_id,
         )
+    _screen_stack_flux(results, target_id)
     return _GroupStackMeasurements(
         clip_ceiling_adu=clip_ceiling_adu,
         clipped_groups=clipped_groups,
         measured_zero_fractions=measured_zero_fractions,
         frame_noises_read=frame_noises_read,
     )
+
+
+def _screen_stack_flux(results: list[GroupResult], target_id: str) -> None:
+    """Leave out the groups whose stack did not keep the light of its frames.
+
+    A stack is an average of its frames, so its bright-pixel flux should match
+    a frame's (see `group_flux_check`). Sets ``stack_flux_ratio`` and
+    ``stack_flux_warning`` of every group it could measure, and
+    ``left_out_reason`` of a group outside the left-out range. Every reason
+    and warning is logged and reaches the job warnings through the group
+    summary (see `record_quality`). When every group would be left out, none
+    is: the stack would be empty, so each is kept with a warning instead.
+
+    Parameters
+    ----------
+    results : `list` [`GroupResult`]
+        The stacked groups, with ``image`` set; updated in place.
+    target_id : `str`
+        The target's name, for the log.
+    """
+    from astrometricslib.pipelines.stacking.processing.group_flux_check import (
+        STACK_FLUX_LEFT_OUT_RANGE,
+        STACK_FLUX_WARNING_RANGE,
+        describe_flux_lost_group,
+        describe_flux_warning,
+        judge_stack_flux_ratio,
+        measure_stack_flux_ratio,
+    )
+
+    judgements = []
+    for result in results:
+        try:
+            ratio = measure_stack_flux_ratio(result.group.frames, result.image)
+        except OSError as read_error:
+            logger.warning(
+                "Could not read the frames of the %g s exposure group of '%s' to check its flux (%s); "
+                "the group is kept unchecked.",
+                result.exposure_s,
+                target_id,
+                read_error,
+            )
+            ratio = None
+        judgements.append(judge_stack_flux_ratio(ratio))
+        result.stack_flux_ratio = ratio
+    every_group_lost = all(judgement.left_out for judgement in judgements)
+    for result, judgement in zip(results, judgements, strict=True):
+        if judgement.ratio is None:
+            continue
+        if judgement.left_out and not every_group_lost:
+            reason = describe_flux_lost_group(judgement.ratio)
+            result.left_out_reason = reason
+            logger.warning(
+                "The %g s exposure group of '%s' %s (flux ratio %.3f, limits %s).",
+                result.exposure_s,
+                target_id,
+                reason,
+                judgement.ratio,
+                resolve(STACK_FLUX_LEFT_OUT_RANGE).value,
+            )
+        elif judgement.left_out:
+            result.stack_flux_warning = (
+                f"{describe_flux_warning(judgement.ratio)}; every group failed the check, "
+                "so none could be left out"
+            )
+            logger.warning(
+                "The %g s exposure group of '%s' %s.", result.exposure_s, target_id, result.stack_flux_warning
+            )
+        elif judgement.warning:
+            result.stack_flux_warning = judgement.warning
+            logger.warning(
+                "The %g s exposure group of '%s' %s (flux ratio %.3f, limits %s).",
+                result.exposure_s,
+                target_id,
+                judgement.warning,
+                judgement.ratio,
+                resolve(STACK_FLUX_WARNING_RANGE).value,
+            )
 
 
 def alignment_left_out_reason(reference_exposure: float, alignment: Any) -> str:
@@ -1157,6 +1390,79 @@ def _keep_reference_unmoved(
     )
 
 
+def _group_pier_sides(group: Any) -> str:
+    """Name the sides of the pier a group's frames were taken on.
+
+    Parameters
+    ----------
+    group : `ExposureGroup`
+        The group; its frames carry ``pier_side`` (or a dictionary key).
+
+    Returns
+    -------
+    pier_sides : `str`
+        The distinct sides, such as ``"EAST"``, joined by ``"/"``, or
+        ``"unknown"`` when the frames record none.
+    """
+    sides = {
+        str(frame.get("pier_side") if isinstance(frame, dict) else getattr(frame, "pier_side", None))
+        for frame in group.frames
+    } - {"None", ""}
+    return "/".join(sorted(sides)) or "unknown"
+
+
+def _refuse_spectral_flips(
+    results: list[GroupResult],
+    reference_index: int,
+    target_id: str,
+    aligned: list[Any],
+    covered: list[Any],
+    alignments: list[Any],
+) -> None:
+    """Take back a Siril alignment that turns a spectral group too far.
+
+    The grating is fixed to the camera, so a spectrum must not turn when the
+    mount flips. A group Siril turned by more than
+    `SPECTRAL_MAXIMUM_ALIGNMENT_ROTATION_DEGREES` is marked as one Siril did
+    not line up (its lined-up image and mask are removed and the move carries
+    the reason), so `_line_up_spectral_groups` shifts it by its zero-order
+    star. The refusal is logged as a warning that names the group and its
+    pier side.
+
+    Parameters
+    ----------
+    results : `list` [`GroupResult`]
+        The stacked groups.
+    reference_index : `int`
+        The place of the reference group, which is never refused.
+    target_id : `str`
+        The target's name, for the log.
+    aligned, covered, alignments : `list`
+        Siril's answers from `_siril_alignment`; updated in place.
+    """
+    limit = resolve(SPECTRAL_MAXIMUM_ALIGNMENT_ROTATION_DEGREES).value
+    for index, (result, alignment) in enumerate(zip(results, alignments, strict=True)):
+        if index == reference_index or aligned[index] is None or alignment.failure_reason is not None:
+            continue
+        turn = (alignment.rotation_degrees + 180.0) % 360.0 - 180.0
+        if abs(turn) <= limit:
+            continue
+        reason = (
+            f"Siril's alignment would turn the stack {turn:.1f} degrees (limit {limit:g}), but the "
+            "grating is fixed to the camera and the spectrum must not turn "
+            f"(pier side {_group_pier_sides(result.group)})"
+        )
+        logger.warning(
+            "The %g s exposure group of '%s' was not turned by Siril: %s.",
+            result.exposure_s,
+            target_id,
+            reason,
+        )
+        aligned[index] = None
+        covered[index] = None
+        alignment.failure_reason = reason
+
+
 def _line_up_spectral_groups(
     results: list[GroupResult],
     reference_index: int,
@@ -1208,6 +1514,7 @@ def _line_up_spectral_groups(
 
     count = len(results)
     aligned, covered, alignments = _siril_alignment(results, reference_index, target_id)
+    _refuse_spectral_flips(results, reference_index, target_id, aligned, covered, alignments)
     solved = [image is not None for image in aligned]
     images = [aligned[index] if solved[index] else results[index].image for index in range(count)]
 
@@ -1677,12 +1984,16 @@ def _describe_groups(
                 left_out_reason=result.left_out_reason,
                 gain_measurement=result.gain_measurement,
                 gain_applied=result.gain_applied,
+                stack_flux_ratio=result.stack_flux_ratio,
+                stack_flux_warning=result.stack_flux_warning,
             )
         )
         details.append({
             "weight": result.weight,
             "frame_noise_counts": result.frame_noise,
             "frame_zero_fraction": result.frame_zero_fraction,
+            "stack_normalization": result.diagnostics.get("stack_normalization"),
+            "stack_flux_ratio": result.stack_flux_ratio,
             **_alignment_details(alignment),
         })
     for group, diagnostics in failed_groups:
@@ -1692,7 +2003,8 @@ def _describe_groups(
                 group.frames,
                 diagnostics,
                 [],
-                left_out_reason="could not be stacked",
+                left_out_reason=diagnostics.get(GROUP_SKIP_REASON_KEY)
+                or _could_not_stack_reason(diagnostics),
             )
         )
         details.append({})

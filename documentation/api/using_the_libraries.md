@@ -23,7 +23,7 @@ from astrometricslib import Astrometrics
 astrometrics = Astrometrics()
 
 page = astrometrics.targets.query(include_empty=True)
-print(page.total, [target.name for target in page.items])
+print(page.total, [target.id for target in page.items])
 
 target = astrometrics.targets.get("M 13")
 ```
@@ -70,6 +70,22 @@ if solution is not None:
 ```
 
 The call returns `None` when the image has too few stars to try a solve. It raises `PlateSolveFailedError` when the star pattern does not match. To solve a whole stack and name its stars, call `astrometrics.processing.astrometry.run(target, stack)`, where `stack` is an entry of `target.stacks`. The analysis calls change the target only in memory, so `astrometrics.targets.update(target)` saves it afterwards. Stacking saves the target itself.
+
+## Galaxies and nebulae in a stack
+
+After astrometry has run, a stack lists the galaxies, nebulae and galaxy groups that its picture shows. Each entry has a name, a kind, its sky and pixel position, its size and angle, the catalog it came from and, for a group, its members. It also says whether the shape was assumed.
+
+```python
+from astrometricslib import Astrometrics
+
+astro = Astrometrics()
+target = astro.targets.get("NGC 7331")
+for stack in target.stacks:
+    for field_object in stack.field_objects:
+        print(field_object.kind, field_object.name, field_object.major_axis_arcmin)
+```
+
+The same object can appear in the stacks of two targets. To match the Planetarium's galaxy count, count each name once across stacks and add the members of each group.
 
 ## Brightness and light curves
 
@@ -127,13 +143,15 @@ astrometrics.processing.astrometry.run(target, stack)
 astrometrics.processing.spectroscopy.run(target, stack)
 astrometrics.targets.update(target)
 
-star = astrometrics.stars.get("Vega", required=True)
+star = astrometrics.stars.get("Vega", required=True)  # use a star in your library
 spectrum = star.spectrum
 print(spectrum.classification.spectral_type, spectrum.classification.class_probability)
 print(spectrum.data.wavelength[:3], spectrum.data.flux[:3])
 print(spectrum.features["name", "verdict"])
 figure = astrometrics.visualization.plot_spectroscopy(target)
 ```
+
+Replace `"Vega"` with a star your library holds, or `stars.get` raises `NotFoundError`. To find one, call `astrometrics.stars.query(has_spectra=True, limit=1)` and use the `id` of its first summary.
 
 `star.spectrum` is the spectrum of the star with the highest signal-to-noise ratio, and `star.spectra` lists every spectrum. The `data` of a spectrum is a specutils `Spectrum`: `data.wavelength` holds the wavelengths in air, in Å, `data.flux` the relative brightness and `data.uncertainty` the 1σ error bar. The type of the spectrum is the one measured from it, and the catalog type is `star.catalog.spectral_type`. A target with no spectral data is skipped, not reported as an error.
 
@@ -144,13 +162,16 @@ The `Wayfinder` object holds an `Astrometrics` object as `wayfinder.astrometrics
 ```python
 from wayfindinglib import Wayfinder
 
+from datetime import datetime, timedelta, timezone
+
 wayfinder = Wayfinder()
 
-report = wayfinder.planning.sky.get_visibility([target], until="2026-12-13T12:00:00")
+until = datetime.now(timezone.utc) + timedelta(hours=8)
+report = wayfinder.planning.sky.get_visibility([target], until=until)
 ranking = wayfinder.planning.sky.get_tonight_advice()
 ```
 
-Without `until`, the report covers one moment, and each object gets its altitude, azimuth, and rise and set times. With `until`, it covers a span and adds the usable hours of the night. Times are in UTC. The call `get_tonight_advice` ranks the targets by what the next hour of each would add. The calls store nothing. The other parts of `wayfinder` are `control` (the devices), `execution` (running an observing session) and `review` (how past nights went).
+Without `until`, the report covers one moment, and each object gets its altitude, azimuth, and rise and set times. With `until`, it covers a span and adds the usable hours of the night. Times are in UTC. The `until` argument takes ISO 8601 text, a `datetime` or an Astropy `Time`, and a time with no zone counts as UTC. The call `get_tonight_advice` ranks the targets by what the next hour of each would add. The calls store nothing. The other parts of `wayfinder` are `control` (the devices), `execution` (running an observing session) and `review` (how past nights went).
 
 ## Results
 

@@ -70,6 +70,9 @@ class StoredStarSpectrum:
         The residual RMS against Gaia XP, when the comparison ran.
     gaia_slope_percent : `float` or `None`
         The slope against Gaia XP, in percent per 1000 Angstroms.
+    own_rms_limit : `float` or `None`
+        The poor-match limit stored with `own_rms` (the spectrum's own
+        limit, from its noise), or `None` when none was stored.
     """
 
     star_id: str
@@ -85,6 +88,7 @@ class StoredStarSpectrum:
     own_rms: float | None
     gaia_residual_rms: float | None
     gaia_slope_percent: float | None
+    own_rms_limit: float | None = None
 
 
 def require_spectral_filter(inputs: TuningInputs) -> None:
@@ -153,6 +157,9 @@ def stored_star_spectrum(star: Any) -> StoredStarSpectrum | None:
         own_rms=optional_float(None if rms_entry is None else rms_entry.value),
         gaia_residual_rms=optional_float(comparison.residual_rms_fraction) if compared else None,
         gaia_slope_percent=optional_float(comparison.slope_pct_per_1000_angstrom) if compared else None,
+        own_rms_limit=optional_float(
+            None if rms_entry is None or rms_entry.limit is None else rms_entry.limit.value
+        ),
     )
 
 

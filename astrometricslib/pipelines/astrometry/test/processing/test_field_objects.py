@@ -19,11 +19,18 @@ from astropy.io import fits
 from astropy.table import Table
 from astropy.wcs import WCS
 
+from astrometricslib._internal.drivers.local_catalogs import openngc_objects
+from astrometricslib._internal.drivers.local_catalogs.test.test_openngc_objects import (
+    HEADER as OPENNGC_HEADER,
+)
+from astrometricslib._internal.drivers.local_catalogs.test.test_openngc_objects import row as openngc_row
 from astrometricslib.foundation.errors import ExternalServiceError
+from astrometricslib.foundation.paths import catalog_cache_directory
 from astrometricslib.models.stack_identification import NamedDetection, StackIdentification
 from astrometricslib.models.target import StackConfigurationResult, Target
 from astrometricslib.pipelines.astrometry.processing import field_objects, stack_identification
 from astrometricslib.pipelines.astrometry.processing.field_objects import (
+    METHOD_FILLS_FRAME,
     PixelEllipse,
     brightness_test,
     catalog_ellipse_in_pixels,
@@ -558,19 +565,40 @@ def test_a_small_object_passing_both_tests_says_both() -> None:
     assert search.results[0].seen is True
 
 
-def test_a_large_object_whose_sky_ring_does_not_fit_is_not_measurable() -> None:
-    """An object bigger than the frame has no sky ring and is not shown."""
+def test_an_object_that_fills_the_frame_is_seen_as_filling_it() -> None:
+    """An outline over the frame's center and larger than the frame is seen."""
     sky = _offset(0.0, 0.0)
     simbad = _FakeSimbad([_row("M  31", "G", sky, 150.0, 60.0, 40.0, 1)], {1: "M  31"})
 
     search = _search(simbad, load_image=lambda: _sky_image(glow=2.0, seed=14))
 
     result = search.results[0]
-    assert result.method == "none"
+    assert result.method == METHOD_FILLS_FRAME == "fills the frame"
     assert result.numbers["brightness"]["measurable"] is False
     assert result.numbers["brightness"]["reason"]
+    assert result.numbers["brightness"]["fills_frame"] is True
+    assert result.seen is True
+    assert search.seen_objects == [result]
+
+
+def test_a_large_object_that_only_partly_overlaps_the_frame_is_not_filling_it() -> None:
+    """A long outline beside the frame's center does not fill the frame."""
+    sky = _offset(25.0, 0.0)
+    simbad = _FakeSimbad([_row("NGC 1", "G", sky, 150.0, 20.0, 0.0, 1)], {1: "NGC 1"})
+
+    search = _search(simbad, load_image=lambda: np.full((FRAME_SIZE, FRAME_SIZE), 100.0))
+
+    result = search.results[0]
+    assert result.method != METHOD_FILLS_FRAME
+    assert result.numbers["brightness"]["fills_frame"] is False
     assert result.seen is False
-    assert search.seen_objects == []
+
+
+def test_an_outline_larger_than_the_frame_in_one_direction_does_not_fill_it() -> None:
+    """An outline must exceed the frame both ways and cover its center."""
+    assert field_objects._fills_frame(PixelEllipse(300.5, 300.5, 1500.0, 200.0, 0.0), (600, 600)) is False
+    assert field_objects._fills_frame(PixelEllipse(300.5, 300.5, 1500.0, 900.0, 0.0), (600, 600)) is True
+    assert field_objects._fills_frame(PixelEllipse(1200.0, 300.5, 1500.0, 900.0, 0.0), (600, 600)) is False
 
 
 def test_the_image_is_loaded_once_for_every_object() -> None:
@@ -602,6 +630,70 @@ def test_simbad_unreachable_gives_no_objects_and_no_exception() -> None:
     assert search.status == "unreachable"
     assert search.results == []
     assert search.finished is False
+
+
+def _install_openngc(*lines: str) -> None:
+    """Put an OpenNGC file in the test's catalogs folder.
+
+    Parameters
+    ----------
+    *lines : `str`
+        The data rows of the file.
+    """
+    path = Path(catalog_cache_directory()) / openngc_objects.OPENNGC_RELATIVE_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join([OPENNGC_HEADER, *lines]) + "\n", encoding="utf-8")
+
+
+def test_openngc_objects_are_tested_when_simbad_is_unreachable() -> None:
+    """The result is measured, names OpenNGC as the source and notes SIMBAD."""
+    _install_openngc(
+        openngc_row(
+            Name="NGC7331",
+            Type="G",
+            RA="22:36:00.00",
+            Dec="+34:00:00.0",
+            MajAx="10.0",
+            MinAx="4.0",
+            PosAng="80",
+            V_Mag="10.4",
+        )
+    )
+    search = _search(
+        _FakeSimbad([], {}, fail=True), load_image=lambda: np.full((FRAME_SIZE, FRAME_SIZE), 5.0)
+    )
+
+    assert search.status == "measured" and search.finished
+    assert search.flags["simbad_reached"] is False
+    assert [(result.name, result.source) for result in search.results] == [("NGC 7331", "OpenNGC")]
+    assert search.results[0].to_record()["source"] == "OpenNGC"
+
+
+def test_a_group_from_openngc_is_not_seen_without_simbad_members() -> None:
+    """A group needs SIMBAD's members, so the search is not finished."""
+    _install_openngc(
+        openngc_row(
+            Name="NGC7317",
+            Type="GGroup",
+            RA="22:36:00.00",
+            Dec="+34:00:00.0",
+            MajAx="4.0",
+            Common_names="Stephan's Quintet",
+        )
+    )
+    search = _search(_FakeSimbad([], {}, fail=True))
+
+    assert search.status == "members_unreachable" and not search.finished
+    assert [result.seen for result in search.results] == [False]
+
+
+def test_simbad_objects_record_their_source() -> None:
+    """Objects from SIMBAD say so, and an old label file reads as SIMBAD."""
+    simbad, _ = _quintet_field()
+    search = _search(simbad)
+    assert {result.source for result in search.results} == {"SIMBAD"}
+    old_record = {key: value for key, value in search.results[0].to_record().items() if key != "source"}
+    assert stack_labels.FieldObject.model_validate(old_record).source == "SIMBAD"
 
 
 def test_a_spectral_stack_is_skipped_without_asking_simbad() -> None:
@@ -803,3 +895,68 @@ def test_a_version_one_file_reads_without_objects_and_is_not_current(tmp_path: P
     assert [star.name for star in stack_labels.read_field_stars(stack)] == ["Name 1"]
     assert stack_labels.read_field_objects(stack) == []
     assert stack_identification.labels_are_current(stack) is False
+
+
+def _gradient_image(*, glow: float, seed: int, slope: float) -> np.ndarray:
+    """Make a noisy sky with a strong straight-line gradient and a round glow.
+
+    Parameters
+    ----------
+    glow : `float`
+        The glow's peak above the sky at the frame's center; 0 for none.
+    seed : `int`
+        The random seed.
+    slope : `float`
+        The sky's rise per pixel across the frame, along x.
+
+    Returns
+    -------
+    data : `numpy.ndarray`
+        The 600 by 600 image, noise sigma 1.
+    """
+    rng = np.random.default_rng(seed)
+    rows, columns = np.mgrid[0:FRAME_SIZE, 0:FRAME_SIZE]
+    data = rng.normal(100.0, 1.0, (FRAME_SIZE, FRAME_SIZE)) + slope * columns
+    radius_squared = ((columns + 1 - 300.5) ** 2 + (rows + 1 - 300.5) ** 2) / 30.0**2
+    return data + glow * np.exp(-radius_squared)
+
+
+def test_a_sky_gradient_does_not_inflate_the_noise_and_an_empty_aperture_is_not_seen() -> None:
+    """The ring takes the gradient out of the object and of each empty one."""
+    ellipse = PixelEllipse(300.5, 300.5, 60.0, 40.0, 30.0)
+    star_x = star_y = np.array([])
+
+    flat = brightness_test(_gradient_image(glow=0.6, seed=21, slope=0.0), ellipse, star_x, star_y)
+    sloped = brightness_test(_gradient_image(glow=0.6, seed=21, slope=0.02), ellipse, star_x, star_y)
+
+    # A rise of 12 across the frame is 12 times the pixel noise; the scatter of
+    # the raw empty means (the old noise) would be over 3, 100 times the
+    # aperture noise, and would hide the glow.
+    assert sloped.measurable is True
+    assert sloped.noise < 2.0 * flat.noise
+    assert sloped.sigma > 5.0
+    assert sloped.seen is True
+
+    empty_data = _gradient_image(glow=0.0, seed=22, slope=0.02)
+    mask = np.zeros(empty_data.shape, dtype=bool)
+    excesses = field_objects._empty_aperture_excesses(empty_data, ellipse, mask, np.random.default_rng(3))
+    assert excesses is not None
+    assert len(excesses) >= 10
+    assert np.max(excesses) < 5.0 * sloped.noise
+    assert not brightness_test(empty_data, ellipse, star_x, star_y).seen
+
+
+def test_a_flat_frame_noise_is_the_ring_corrected_pixel_noise() -> None:
+    """On a flat sky the noise is the pixel noise over the area."""
+    ellipse = PixelEllipse(300.5, 300.5, 60.0, 40.0, 30.0)
+
+    result = brightness_test(
+        _gradient_image(glow=0.0, seed=23, slope=0.0), ellipse, np.array([]), np.array([])
+    )
+
+    area = np.pi * 30.0 * 20.0
+    # Pixel noise 1: the aperture mean has 1/sqrt(area); the ring median adds
+    # about 1.25**2 / 1.8 of the aperture's variance, so about 1.37 times more.
+    assert 0.7 / np.sqrt(area) < result.noise < 2.0 / np.sqrt(area)
+    assert result.seen is False
+    assert result.empty_apertures >= 10

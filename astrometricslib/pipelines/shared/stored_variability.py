@@ -67,6 +67,7 @@ from astrometricslib.models.tuned_parameter import (
     ParameterSource,
     TunedParameter,
 )
+from astrometricslib.pipelines.shared.optional_catalogs import open_optional_catalog
 from astrometricslib.pipelines.shared.simbad_object_types import (
     STAR_REGION_VOTABLE_FIELDS,
     read_simbad_object_types,
@@ -329,7 +330,7 @@ def _fill_vsx_and_gaia(stars: Sequence[StellarObject], report: VariabilityFillRe
     need_gaia = [s for s in named if _answers_of(s)[1] is None and s.catalog.gaia_source_id]
     # The downloaded VSX file answers first; VizieR is asked only when the file
     # is not on the disk.
-    local_vsx = get_vsx_catalog() if need_vsx else None
+    local_vsx = open_optional_catalog("VSX", lambda folder: get_vsx_catalog(), None) if need_vsx else None
     for name, needing in (("VSX", need_vsx), ("Gaia DR3", need_gaia)):
         if not needing:
             continue

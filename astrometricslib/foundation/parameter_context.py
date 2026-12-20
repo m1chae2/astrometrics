@@ -250,6 +250,27 @@ def record_basis(basis: RunBasis, value: float) -> None:
     context.bases[basis] = float(value)
 
 
+def forget_bases(bases: Iterable[RunBasis]) -> None:
+    """Drop bases the running code measured earlier, so it measures them again.
+
+    A step that records a basis from its own data (for example the median
+    trail width of a run's spectra) calls this first when the same run
+    context may already hold the value from an earlier call. Until the step
+    records it again, `run_basis_value` gives the setup's value, as it did
+    before the first call. Outside any run context it does nothing.
+
+    Parameters
+    ----------
+    bases : `Iterable` [`RunBasis`]
+        The bases to drop. One the run never recorded is ignored.
+    """
+    context = _CURRENT_CONTEXT.get()
+    if context is None:
+        return
+    for basis in bases:
+        context.bases.pop(basis, None)
+
+
 _CURRENT_CONTEXT: contextvars.ContextVar[ParameterContext | None] = contextvars.ContextVar(
     "astrometrics_parameter_context", default=None
 )
@@ -698,6 +719,7 @@ __all__ = [
     "default_parameter_context",
     "equipment_parameter_context",
     "equipment_values_to_write",
+    "forget_bases",
     "frames_parameter_context",
     "note_default_notices",
     "parameter_context",

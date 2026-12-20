@@ -19,7 +19,7 @@ vi.mock('../../common/services/backendApi', () => ({
 vi.mock('../../common/components/PlanningTimeIndicator', () => ({ PlanningTimeIndicator: () => null }));
 
 import { buildMesh, isTriangleOffCanvas, pickReducedCopy, projectGrid, StackPictureOverlay, triangleScreenScale } from '../layers/StackPictureOverlay';
-import { useStackPictures } from '../hooks/useStackPictures';
+import { pictureUrl, useStackPictures } from '../hooks/useStackPictures';
 import { PlanetariumToolbar } from '../components/PlanetariumToolbar';
 import type { StackSkyPicture } from '../../common/types/planetariumTypes';
 import type { ProjectionContext } from '../layers/overlayTypes';
@@ -318,5 +318,52 @@ describe('Images layer coverage on M 31 (regression)', () => {
       expect(sampled, `view ${fov} deg at ${centerRa}, ${centerDec}`).toBeGreaterThan(100);
       expect(uncovered, `view ${fov} deg at ${centerRa}, ${centerDec}`).toBe(0);
     }
+  });
+});
+
+describe('Images layer picture versions', () => {
+  /** The version rides on the address as a query string; file addresses stay as they are. */
+  it('adds the version to the picture address', () => {
+    expect(pictureUrl('http://backend/static/a.jpg', '12-34')).toBe('http://backend/static/a.jpg?v=12-34');
+    expect(pictureUrl('http://backend/a.jpg?x=1', '5')).toBe('http://backend/a.jpg?x=1&v=5');
+    expect(pictureUrl('http://backend/a.jpg', '')).toBe('http://backend/a.jpg');
+    expect(pictureUrl('file:///a.jpg', '5')).toBe('file:///a.jpg');
+  });
+
+  /** A remade picture (same path, new version) is loaded again from an address with the new version. */
+  it('loads a picture again when its version changes', async () => {
+    const requested: string[] = [];
+    class FakeImage {
+      decoding = '';
+      naturalWidth = 10;
+      naturalHeight = 10;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(value: string) {
+        requested.push(value);
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    vi.stubGlobal('Image', FakeImage);
+    localStorage.setItem('astrometrics:planetarium:showImages', 'true');
+    callBackendMock.mockReset();
+    callBackendMock.mockResolvedValue([]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    const { result } = renderHook(() => useStackPictures(), { wrapper });
+    const first = { ...picture, pictureVersion: '1-1' };
+    result.current.getDrawable(first, false);
+    await vi.waitFor(() => expect(result.current.getDrawable(first, false)).not.toBeNull());
+    expect(requested).toEqual([`http://backend/static//stacks/M_31_preview.jpg?v=1-1`]);
+    // The same version is not loaded twice.
+    result.current.getDrawable(first, false);
+    expect(requested).toHaveLength(1);
+    // A remake changes the version: the old copy is dropped and the new file is fetched.
+    const remade = { ...picture, pictureVersion: '2-2' };
+    expect(result.current.getDrawable(remade, false)).toBeNull();
+    await vi.waitFor(() => expect(result.current.getDrawable(remade, false)).not.toBeNull());
+    expect(requested).toHaveLength(2);
+    expect(requested[1]).toContain('?v=2-2');
+    vi.unstubAllGlobals();
   });
 });

@@ -98,8 +98,16 @@ class Drivers:
 
         return SirilStackingDriver()
 
-    def simbad_or_default(self) -> SimbadDriver:
+    def simbad_or_default(self, *, user_request: bool = False) -> SimbadDriver:
         """Give the chosen SIMBAD driver, or build the built-in one.
+
+        Parameters
+        ----------
+        user_request : `bool`, optional
+            `True` when the user asked for the lookup (resolving a typed
+            name): the built-in driver then asks live whatever
+            ``[Catalogs] ask_simbad_online`` says. `False` (default) for the
+            automatic lookups of a pipeline.
 
         Returns
         -------
@@ -112,7 +120,7 @@ class Drivers:
         from astrometricslib._internal.drivers.astroquery_simbad_driver import AstroquerySimbadDriver
         from astrometricslib._internal.drivers.cached_simbad_driver import CachedSimbadDriver
 
-        return CachedSimbadDriver(AstroquerySimbadDriver())
+        return CachedSimbadDriver(AstroquerySimbadDriver(), user_request=user_request)
 
     def gaia_xp_or_default(self) -> GaiaXpDriver:
         """Give the chosen Gaia XP driver, or build the built-in one.

@@ -35,13 +35,15 @@ class LocalCatalogs:
         Parameters
         ----------
         folder : `str` or `pathlib.Path`, optional
-            The folder of the Skiff, IAU and VSX files. Defaults to the
+            The folder of the offline catalog files (Skiff, IAU, VSX, OpenNGC,
+            Hipparcos and the Bright Star Catalogue). Defaults to the
             app's catalogs folder.
 
         Returns
         -------
         statuses : `list` [`LocalCatalogStatus`]
-            One entry each for ``skiff``, ``iau``, ``vsx``, ``siril_gaia``
+            One entry each for ``skiff``, ``iau``, ``vsx``, ``openngc``,
+            ``openngc_addendum``, ``hipparcos``, ``bsc``, ``siril_gaia``
             and ``gaia_tiles``, with ``present``, ``file_date`` and
             ``row_count``. A missing catalog has ``present`` `False`.
 

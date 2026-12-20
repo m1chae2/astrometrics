@@ -48,6 +48,8 @@ import { DeepCatalogPrompt } from './components/DeepCatalogPrompt';
 import { StarSourcesStatus } from './components/StarSourcesStatus';
 import { useFilteredStars } from './hooks/useFilteredStars';
 import { useGalaxyTargetsQuery } from '../common/queries/useGalaxyTargetsQuery';
+import { useDetectedFieldObjectsQuery } from '../common/queries/useDetectedFieldObjectsQuery';
+import { detectedGalaxyLayers } from './layers/detectedGalaxies';
 import { usePlanetariumCountsQuery } from '../common/queries/usePlanetariumCountsQuery';
 import { useStackPictures } from './hooks/useStackPictures';
 import { completeStarFromLibrary, readMeasuredSpectralType } from './utils/libraryStarCard';
@@ -233,11 +235,16 @@ export const PlanetariumDisplay: React.FC = () => {
     filteredEntries: targetList.items,
     browserItems: targetBrowser.items,
     horizonCheck,
+    targets: targetList.targets,
+    cameraIndex: targetList.cameraIndex,
   });
   const { targetListItems } = targetFilter;
 
   // The Galaxies chip keeps only the galaxy targets in the target list and on the sky.
   const galaxyIds = useGalaxyTargetsQuery(starFilters.galaxies).data;
+  // The galaxies astrometry saw on the library's stacks. Targets always take their shape; the other
+  // galaxies are outlined on the sky only while the chip is on.
+  const detectedObjects = useDetectedFieldObjectsQuery().data;
   const galaxyKeys = useMemo(() => (galaxyIds ? new Set(galaxyIds) : null), [galaxyIds]);
   const shownTargetItems = useMemo(
     () => (starFilters.galaxies && galaxyKeys ? targetListItems.filter((item) => galaxyKeys.has(item.id)) : targetListItems),
@@ -272,12 +279,21 @@ export const PlanetariumDisplay: React.FC = () => {
 
   // The chips and their counts cover the picked target's stars while its star list is open, else the library.
   const filterTarget = drill.isDrilledIn && scopedTarget ? scopedTarget : undefined;
-  const countsQuery = usePlanetariumCountsQuery(filterTarget);
+  // With a catalog, camera, search, horizon box or Galaxies chip filter on, the chips count over the targets
+  // the list shows (the horizon box keeps the targets that are up now; the list changes as they rise and set,
+  // and the counts follow it). With none on, they count the whole library.
+  const isTargetListFiltered = targetFilter.isShowFilterOn || (targetFilter.isAboveHorizonOnly && !!horizonCheck)
+    || targetBrowser.filterText.trim() !== '' || starFilters.galaxies;
+  const listedTargetIds = useMemo(
+    () => (isTargetListFiltered ? shownTargetItems.map((item) => item.id) : undefined),
+    [isTargetListFiltered, shownTargetItems],
+  );
+  const countsQuery = usePlanetariumCountsQuery(filterTarget, listedTargetIds);
   const countsScopeLabel = filterTarget
     ? (targetBrowser.items.find((item) => item.id === filterTarget)?.label ?? filterTarget)
     : undefined;
   // The stars that match the chips: the left list and the sky show them while any star chip is on.
-  const filteredStars = useFilteredStars(starFilters, filterTarget);
+  const filteredStars = useFilteredStars(starFilters, filterTarget, listedTargetIds);
   const isStarFilterActive = filteredStars.isActive;
   const scopedStarList = isStarFilterActive ? filteredStars : starsInScopedTarget;
 
@@ -581,6 +597,14 @@ export const PlanetariumDisplay: React.FC = () => {
     stackPictureLayer,
   });
 
+  // A library target that is a detected galaxy is drawn as the galaxy's real ellipse, chip on or
+  // off, and is still the target (same id, label and click). The other detected galaxies draw only
+  // with the Galaxies chip on.
+  const { detectedGalaxies, mapTargets } = useMemo(
+    () => detectedGalaxyLayers(detectedObjects?.objects ?? [], libraryTargets, visibleTargets, starFilters.galaxies),
+    [detectedObjects, libraryTargets, visibleTargets, starFilters.galaxies],
+  );
+
   // What the card column shows. The session's alignment content shows only with a session
   // chosen in the toolbar: with "No Session Selected" the list of alignment points is empty.
   // A picked object that is the session's target gets one card with both; a clicked session
@@ -614,7 +638,7 @@ export const PlanetariumDisplay: React.FC = () => {
       targetFilter={targetFilter}
       targetItems={shownTargetItems}
       targetEmptyMessage={targetEmptyMessage}
-      filterPanel={targetList.filterPanel}
+      filterPanel={targetFilter.countedFilterPanel}
       canFilterByHorizon={!!horizonCheck}
       highlightedIds={targetList.highlightedIds}
       scopedTarget={scopedTarget}
@@ -670,7 +694,8 @@ export const PlanetariumDisplay: React.FC = () => {
       <CelestialSkyMap
         center={selectedSource ? { ra: selectedSource.ra, dec: selectedSource.dec } : (selectedTarget ? { ra: selectedTarget.ra, dec: selectedTarget.dec } : null)}
         sources={visibleStars}
-        targets={visibleTargets}
+        targets={mapTargets}
+        detectedGalaxies={detectedGalaxies}
         location={location}
         showStars={showStars}
         showFOV={showFOVOutline}

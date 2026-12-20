@@ -388,8 +388,10 @@ async def tool_backend_health_check() -> dict[str, Any]:
         "required": ["mode"],
     },
 )
-async def tool_ui_navigate_mode(mode: str, target: str | None = None) -> dict[str, Any]:
-    """Switch active UI workspace mode and optionally select a target.
+async def tool_ui_navigate_mode(
+    mode: str, target: str | None = None, star: str | None = None
+) -> dict[str, Any]:
+    """Switch the UI view, and optionally select a target and a star.
 
     Parameters
     ----------
@@ -397,14 +399,29 @@ async def tool_ui_navigate_mode(mode: str, target: str | None = None) -> dict[st
         Target view mode name.
     target : `str`, optional
         Target object to select in the new view.
+    star : `str`, optional
+        A star to select, by its library record id (such as ``"HD 174638"``).
+        It is sent only when given, and needs `target`.
 
     Returns
     -------
     result : `dict[str, Any]`
-        Dispatch status.
+        Dispatch status, with the mode, target and star.
+
+    Raises
+    ------
+    InvalidArgumentError
+        If `star` is given without `target`.
     """
-    await execute_rpc("ui:show", {"view": mode, "target": target})
-    return {"status": "success", "mode": mode, "target": target}
+    params: dict[str, Any] = {"view": mode, "target": target}
+    if star is not None:
+        if target is None:
+            raise InvalidArgumentError(
+                "star needs target: Image Processing shows a star on its target's stack."
+            )
+        params["star"] = star
+    await execute_rpc("ui:show", params)
+    return {"status": "success", "mode": mode, "target": target, "star": star}
 
 
 @tool(
@@ -833,6 +850,14 @@ async def _active_jobs() -> Any:
                     "and Planetarium select it (Planetarium also centers on it); the other views ignore it."
                 ),
             },
+            "star": {
+                "type": "string",
+                "description": (
+                    'For navigate: a star to select, by its library record id (such as "HD 174638"), '
+                    "with its target. The Astronomy Manager opens the star's record; Image Processing "
+                    "shows it on the target's stack; other views ignore it."
+                ),
+            },
             "name": {
                 "type": "string",
                 "description": "For capture: a file name of letters, digits, '_' and '-'.",
@@ -855,6 +880,7 @@ async def tool_app_controls(
     action: str,
     mode: str | None = None,
     target: str | None = None,
+    star: str | None = None,
     name: str | None = None,
     folder: str = "docs",
 ) -> dict[str, Any]:
@@ -868,6 +894,9 @@ async def tool_app_controls(
         The view, for ``navigate``.
     target : `str`, optional
         A target to select, for ``navigate``.
+    star : `str`, optional
+        A star to select, by its library record id, for ``navigate``. It
+        needs `target`.
     name : `str`, optional
         The picture's file name, for ``capture``. It is saved through
         ``ui:capture_window``.
@@ -886,12 +915,13 @@ async def tool_app_controls(
     ------
     InvalidArgumentError
         If the action is not one of `APP_CONTROL_ACTIONS`, or a needed
-        argument is missing, or `folder` is not one of `APP_CAPTURE_FOLDERS`.
+        argument is missing, `star` is given without `target`, or `folder`
+        is not one of `APP_CAPTURE_FOLDERS`.
     """
     if action == "navigate":
         if not mode:
             raise InvalidArgumentError("action='navigate' needs mode.")
-        return await tool_ui_navigate_mode(mode, target)
+        return await tool_ui_navigate_mode(mode, target, star)
     if action == "capture":
         if not name:
             raise InvalidArgumentError("action='capture' needs name.")

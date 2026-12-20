@@ -11,8 +11,10 @@ import { normalizeTargetName, type HorizonCheck } from './useTargetsBelowHorizon
 import { usePersistentFlag } from '../../common/hooks/usePersistentFlag';
 import type { SelectableItem } from '../../common/components/SelectableList';
 import type { TargetListFilterPanelProps } from '../../common/radioList/TargetListFilterPanel';
+import type { TargetCameraIndex } from '../../common/services/backendApi';
 import {
-  CAMERA_ALL, CATALOG_ALL, SORT_ALPHABETICAL,
+  CAMERA_ALL, CATALOG_ALL, SORT_ALPHABETICAL, countTargetChoices, targetListId,
+  type TargetListEntry,
 } from '../../common/hooks/targetListFiltering';
 
 // Browser storage key for the "Only targets above the horizon" choice, and the key it was saved
@@ -30,6 +32,10 @@ export interface TargetListFilterInput {
   browserItems: SelectableItem[];
   /** Which targets are under the horizon, or null until the site is known. */
   horizonCheck: HorizonCheck | null;
+  /** The library's targets, before any filter; the rows' counts in the filter panel are taken from them. */
+  targets?: ReadonlyArray<TargetListEntry>;
+  /** The backend's camera summary, which says which targets each camera imaged. */
+  cameraIndex?: TargetCameraIndex;
 }
 
 /** What `useTargetListFilter` gives back. */
@@ -46,6 +52,12 @@ export interface TargetListFilter {
   targetListItems: SelectableItem[];
   /** Says why the target list is empty. */
   emptyMessage: string;
+  /**
+   * The shared filter panel with a count on every catalog and camera row: the number of targets the list
+   * would show if that row were picked, with the search box and the horizon box applied. Undefined while
+   * the shared filter is.
+   */
+  countedFilterPanel: TargetListFilterPanelProps | undefined;
 }
 
 /**
@@ -55,7 +67,7 @@ export interface TargetListFilter {
  * @returns The rows to show, the pickers' state and the horizon box (see `TargetListFilter`).
  */
 export const useTargetListFilter = ({
-  filterPanel, filteredEntries, browserItems, horizonCheck,
+  filterPanel, filteredEntries, browserItems, horizonCheck, targets, cameraIndex,
 }: TargetListFilterInput): TargetListFilter => {
   const [isAboveHorizonOnly, setIsAboveHorizonOnly] = usePersistentFlag(ABOVE_HORIZON_ONLY_STORAGE_KEY, false);
 
@@ -120,7 +132,32 @@ export const useTargetListFilter = ({
     ? 'No targets are above the horizon.'
     : 'No targets match the filter.';
 
+  // The panel's counts follow the list: the search box (the browser rows) and the horizon box apply to
+  // every number, and a row's number is what the list would show if it were picked.
+  const countedFilterPanel = useMemo(() => {
+    if (!filterPanel || !targets) return filterPanel;
+    const searchedIds = new Set(browserItems.map((item) => normalizeTargetName(item.id)));
+    const isIncluded = (target: TargetListEntry): boolean => {
+      const key = normalizeTargetName(targetListId(target));
+      if (!searchedIds.has(key)) return false;
+      if (!isAboveHorizonOnly || !horizonCheck) return true;
+      return horizonCheck.checked.has(key) && !horizonCheck.belowHorizon.has(key);
+    };
+    const counts = countTargetChoices(
+      targets,
+      filterPanel.catalogOptions,
+      filterPanel.cameras.map((camera) => camera.name),
+      filterPanel.selectedCatalog,
+      filterPanel.selectedCamera,
+      cameraIndex,
+      isIncluded,
+      filterPanel.sort === SORT_ALPHABETICAL,
+    );
+    return { ...filterPanel, catalogCounts: counts.catalog, cameraCounts: counts.camera };
+  }, [filterPanel, targets, browserItems, isAboveHorizonOnly, horizonCheck, cameraIndex]);
+
   return {
+    countedFilterPanel,
     isAboveHorizonOnly,
     handleAboveHorizonOnlyChange,
     isShowFilterOn,

@@ -16,7 +16,7 @@ import math
 import os
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -29,6 +29,8 @@ from astrometricslib.drivers import (
 )
 from astrometricslib.exceptions import AstrometricsError, ConflictError, InvalidArgumentError, NotFoundError
 from backend.services.data.deletion_archive import archive_record_before_delete
+from backend.services.data.detected_field_objects import DetectedFieldObjects
+from backend.services.data.detected_stars import DetectedStars
 from backend.services.data.offline_catalog_status import OfflineCatalogReport, build_offline_catalog_report
 from backend.services.data.stack_kinds import default_configuration_id, newest_stack_path
 from backend.services.data.star_transfer import (
@@ -66,6 +68,11 @@ _CATALOG_ANSWER_CACHE_FALLBACK_MAX_AGE_SECONDS = 300.0
 # How many overlay answers are remembered (see
 # `get_astrometry_overlay_stars`).
 _OVERLAY_CACHE_SIZE = 64
+
+# The most count answers kept, one per scope (the library, a target or a set
+# of targets). Kept apart from the overlay cache so a run of filter changes
+# does not push its entries out.
+_COUNTS_CACHE_SIZE = 32
 
 # Most stars one overlay answer places when the app gives a limit.
 _OVERLAY_STAR_CAP = 200
@@ -241,8 +248,11 @@ class StellarService:
         """
         self.config = config
         self._overlay_cache = VersionedCache(maximum_entries=_OVERLAY_CACHE_SIZE)
+        self._counts_cache = VersionedCache(maximum_entries=_COUNTS_CACHE_SIZE)
         self.astrometrics = astrometrics or Astrometrics(config)
         self._wayfinder = wayfinder
+        self._detected_field_objects = DetectedFieldObjects(self.astrometrics)
+        self._detected_stars = DetectedStars(self.astrometrics)
         self._period_search_slots = threading.BoundedSemaphore(_MAXIMUM_CONCURRENT_PERIOD_SEARCHES)
         self._catalog_answers: dict[str, tuple[float, int, Any]] = {}
         self._catalog_answers_lock = threading.Lock()
@@ -715,50 +725,77 @@ class StellarService:
             lambda: [entry.model_dump(by_alias=True) for entry in self.astrometrics.stars.count_by_class()],
         )
 
-    def get_planetarium_counts(self, target: str | None = None) -> dict[str, Any]:
+    def get_planetarium_counts(
+        self, target: str | None = None, target_ids: list[str] | None = None
+    ) -> dict[str, Any]:
         """Count the stars and galaxies the Planetarium's chips show.
 
-        Every count is one indexed count query (``limit=0``), so the answer
-        takes a few milliseconds. It is kept until a star, target or quality
-        write changes the library.
+        Inside one target, or the whole library, every count is one indexed
+        count query (``limit=0``), so the answer takes a few milliseconds.
+        Inside a set of targets the stars of each target are listed once and
+        merged, so a star that two targets share counts once. The answer is
+        kept until a star, target or quality write changes the library.
 
         Parameters
         ----------
         target : `str`, optional
-            A target id. Stars are counted only inside this target, and
-            ``galaxies`` is 1 when the target itself is a galaxy, else 0.
-            Left out, the whole library is counted.
+            A target id. Stars and galaxies are counted only inside this
+            target. Left out, the whole library is counted.
+        target_ids : `list` [`str`], optional
+            Count only inside these targets (the ones the target list shows
+            under the camera, catalog and search filters). An empty list
+            counts nothing, so every count is zero. Used instead of
+            ``target`` when given.
 
         Returns
         -------
         counts : `dict` [`str`, `Any`]
             ``measured`` (stars with photometry or a spectrum), ``variable``
             (our period or dip search found something), ``emission``
-            (emission-line stars), ``galaxies`` and ``classes`` (a dict of
-            the stars of each measured class O, B, A, F, G, K, M, C and W) and
+            (emission-line stars), ``galaxies`` (the distinct galaxies the
+            image stacks show, see `get_detected_field_objects`),
+            ``detectedStars`` (the distinct stars the image stacks detected,
+            see `DetectedStars.read`; the Stars chip shows it) and
+            ``classes`` (a dict of the stars of each measured class O, B, A,
+            F, G, K, M, C and W) and
             ``lines`` (a dict of the stars that show each spectral line in
             `SPECTRAL_LINE_NAMES`).
         """
-        scope = None if target is None or target == "" else target
-        return self._overlay_cache.get_or_build(
+        scope: str | tuple[str, ...] | None = None if target is None or target == "" else target
+        if target_ids is not None:
+            scope = tuple(sorted(set(target_ids)))
+        counts = self._counts_cache.get_or_build(
             ("planetarium_counts", scope),
             lambda: library_version(self.astrometrics),
             lambda: self._count_planetarium(scope),
         )
+        # The galaxies and detected stars come from files an astrometry run
+        # saves without touching the database, so they are not kept with the
+        # cached counts (each stack's answer is kept by its file).
+        if isinstance(scope, tuple):
+            galaxies = self._detected_field_objects.read(target_ids=scope)["galaxy_count"]
+            detected = self._detected_stars.read(target_ids=scope)["star_count"]
+        else:
+            galaxies = self._detected_field_objects.read(scope)["galaxy_count"]
+            detected = self._detected_stars.read(scope)["star_count"]
+        return {**counts, "galaxies": galaxies, "detectedStars": detected}
 
-    def _count_planetarium(self, target_id: str | None) -> dict[str, Any]:
+    def _count_planetarium(self, target_id: str | tuple[str, ...] | None) -> dict[str, Any]:
         """Run the count queries behind `get_planetarium_counts`.
 
         Parameters
         ----------
-        target_id : `str` or `None`
-            The target to count inside, or `None` for the whole library.
+        target_id : `str`, `tuple` [`str`] or `None`
+            The target to count inside, the set of targets, or `None` for
+            the whole library.
 
         Returns
         -------
         counts : `dict` [`str`, `Any`]
             The counts, as `get_planetarium_counts` describes them.
         """
+        if isinstance(target_id, tuple):
+            return self._count_planetarium_in_targets(target_id)
         stars = self.astrometrics.stars
         scope: dict[str, Any] = {}
         known_target = None
@@ -766,14 +803,7 @@ class StellarService:
             known_target = self.astrometrics.targets.get(target_id)
             if known_target is None:
                 # A name that is not a library target has no stars of its own.
-                return {
-                    "measured": 0,
-                    "variable": 0,
-                    "emission": 0,
-                    "galaxies": 0,
-                    "classes": dict.fromkeys(MEASURED_CLASSES, 0),
-                    "lines": dict.fromkeys(SPECTRAL_LINE_NAMES, 0),
-                }
+                return self._empty_counts()
             scope = {"target": known_target}
 
         def total(**filters: Any) -> int:
@@ -789,38 +819,163 @@ class StellarService:
         # Photometry or a spectrum: the stars with a spectrum, plus the
         # stars with photometry only.
         measured = total(has_spectra=True) + total(has_photometry=True, has_spectra=False)
-        if known_target is None:
-            galaxies = sum(
-                1
-                for entry in self.astrometrics.targets.query(include_empty=True)
-                if entry.object_category == "galaxy"
-            )
-        else:
-            galaxies = 1 if known_target.object_category == "galaxy" else 0
         return {
             "measured": measured,
             "variable": total(variable=True),
             "emission": total(emission=True),
-            "galaxies": galaxies,
             "classes": {letter: total(spectral_class=letter) for letter in MEASURED_CLASSES},
             "lines": {name: total(feature=name) for name in SPECTRAL_LINE_NAMES},
         }
 
-    def get_galaxy_targets(self) -> list[str]:
-        """List the library targets that are galaxies.
+    @staticmethod
+    def _empty_counts() -> dict[str, Any]:
+        """Give the counts of a scope with no stars.
 
-        The Galaxies chip filters the target list with this answer.
+        Returns
+        -------
+        counts : `dict` [`str`, `Any`]
+            Every count zero.
+        """
+        return {
+            "measured": 0,
+            "variable": 0,
+            "emission": 0,
+            "classes": dict.fromkeys(MEASURED_CLASSES, 0),
+            "lines": dict.fromkeys(SPECTRAL_LINE_NAMES, 0),
+        }
+
+    def _stars_in_targets(self, target_ids: Sequence[str]) -> dict[str, Any]:
+        """List the stars of a set of targets, each star once.
+
+        The library lists one target at a time, and a star can belong to two
+        targets, so the lists are merged by star id. The chip counts and the
+        filtered star list both use this, so they cover the same stars.
+
+        Parameters
+        ----------
+        target_ids : `~collections.abc.Sequence` [`str`]
+            The targets to list inside. A name that is not a library target
+            adds nothing.
+
+        Returns
+        -------
+        members : `dict` [`str`, `Any`]
+            Each star's summary, by star id.
+        """
+        members: dict[str, Any] = {}
+        for name in target_ids:
+            known_target = self.astrometrics.targets.get(name)
+            if known_target is None:
+                continue
+            for summary in self.astrometrics.stars.query(target=known_target).items:
+                members.setdefault(summary.id, summary)
+        return members
+
+    def _count_planetarium_in_targets(self, target_ids: tuple[str, ...]) -> dict[str, Any]:
+        """Count the stars of a set of targets, each star once.
+
+        The library counts inside one target at a time, and a star can
+        belong to two targets, so each target's stars are listed and merged
+        by star id. A spectral line is counted from the library's list of
+        stars that show it, cut down to the stars of the set.
+
+        Parameters
+        ----------
+        target_ids : `tuple` [`str`]
+            The targets to count inside.
+
+        Returns
+        -------
+        counts : `dict` [`str`, `Any`]
+            The counts, as `get_planetarium_counts` describes them.
+        """
+        stars = self.astrometrics.stars
+        members = self._stars_in_targets(target_ids)
+        if not members:
+            return self._empty_counts()
+        measured = [star for star in members.values() if star.has_spectra or star.has_photometry]
+        classes = dict.fromkeys(MEASURED_CLASSES, 0)
+        for star in measured:
+            letter = star.spectral_class
+            if letter in classes:
+                classes[letter] += 1
+        lines = {
+            name: sum(1 for star in stars.query(feature=name).items if star.id in members)
+            for name in SPECTRAL_LINE_NAMES
+        }
+        return {
+            "measured": len(measured),
+            "variable": sum(1 for star in members.values() if star.variable),
+            "emission": sum(1 for star in members.values() if star.emission),
+            "classes": classes,
+            "lines": lines,
+        }
+
+    def get_galaxy_targets(self) -> list[str]:
+        """List the library targets that are, or show, a galaxy.
+
+        The Galaxies chip filters the target list with this answer: a target
+        is listed when its own object category is ``"galaxy"``, or when one
+        of its image stacks shows a galaxy (or a group of galaxies).
 
         Returns
         -------
         target_ids : `list` [`str`]
-            The id of each target whose object category is ``"galaxy"``.
+            The id of each such target.
         """
-        return [
+        ids = {
             entry.id
             for entry in self.astrometrics.targets.query(include_empty=True)
             if entry.object_category == "galaxy"
-        ]
+        }
+        for item in self._detected_field_objects.read()["objects"]:
+            if item["kind"] in ("galaxy", "group"):
+                ids.update(item["seen_in"])
+        return sorted(ids)
+
+    def get_detected_field_objects(self) -> dict[str, Any]:
+        """List every galaxy, nebula and group the library's image stacks show.
+
+        The Planetarium draws the objects on the sky and counts the galaxies.
+        Spectral stacks are left out. See `DetectedFieldObjects.read` for how
+        the objects are merged; the names here are the app's camel-case ones.
+
+        Returns
+        -------
+        answer : `dict` [`str`, `Any`]
+            ``objects`` (each with ``name``, ``simbadId``, ``kind``, ``ra``,
+            ``dec``, ``majorAxisArcmin``, ``minorAxisArcmin``,
+            ``positionAngleDeg`` or `None`, ``shapeAssumed``, ``members`` and
+            ``seenIn``, the ids of the targets that show it), ``galaxyCount``,
+            ``groupCount``, ``nebulaCount`` and ``stacksWithoutObjects``
+            (each with ``targetId`` and ``stack``).
+        """
+        answer = self._detected_field_objects.read()
+        return {
+            "objects": [
+                {
+                    "name": item["name"],
+                    "simbadId": item["simbad_id"],
+                    "kind": item["kind"],
+                    "ra": item["ra_deg"],
+                    "dec": item["dec_deg"],
+                    "majorAxisArcmin": item["major_axis_arcmin"],
+                    "minorAxisArcmin": item["minor_axis_arcmin"],
+                    "positionAngleDeg": item["position_angle_deg"],
+                    "shapeAssumed": item["shape_assumed"],
+                    "members": item["members"],
+                    "seenIn": item["seen_in"],
+                }
+                for item in answer["objects"]
+            ],
+            "galaxyCount": answer["galaxy_count"],
+            "groupCount": answer["group_count"],
+            "nebulaCount": answer["nebula_count"],
+            "stacksWithoutObjects": [
+                {"targetId": item["target_id"], "stack": item["stack"]}
+                for item in answer["stacks_without_objects"]
+            ],
+        }
 
     def query_filtered_stars(
         self,
@@ -833,6 +988,7 @@ class StellarService:
         text: str | None = None,
         limit: int | None = None,
         offset: int = 0,
+        target_ids: list[str] | None = None,
     ) -> dict[str, Any]:
         """List the stars that match every filter chip that is on.
 
@@ -862,6 +1018,12 @@ class StellarService:
             Most stars to return. Left out (or zero), every match is returned.
         offset : `int`, optional
             How many matching stars to skip.
+        target_ids : `list` [`str`], optional
+            List only stars inside these targets (the ones the Planetarium's
+            target list shows under its filters), each star once. This is the
+            scope `get_planetarium_counts` counts in, so the list and the chip
+            counts always agree. An empty list matches no star. Used instead
+            of ``target`` when given.
 
         Returns
         -------
@@ -893,6 +1055,33 @@ class StellarService:
         capped_offset = max(0, offset or 0)
         wanted = limit if limit is not None and limit > 0 else None
         needle = text.strip() if text and text.strip() else None
+        if target_ids is not None:
+            scope_ids = tuple(sorted(set(target_ids)))
+            return self._heavy_reads.run(
+                (
+                    "filtered_in_targets",
+                    scope_ids,
+                    spectral_class,
+                    variable,
+                    emission,
+                    measured,
+                    feature,
+                    needle,
+                    wanted,
+                    capped_offset,
+                ),
+                lambda: self._run_filtered_query_in_targets(
+                    scope_ids,
+                    spectral_class,
+                    variable,
+                    emission,
+                    measured,
+                    feature,
+                    needle,
+                    wanted,
+                    capped_offset,
+                ),
+            )
         key = (
             "filtered",
             target,
@@ -911,6 +1100,44 @@ class StellarService:
                 target, spectral_class, variable, emission, measured, feature, needle, wanted, capped_offset
             ),
         )
+
+    def _run_filtered_query_in_targets(
+        self,
+        target_ids: tuple[str, ...],
+        spectral_class: str | None,
+        variable: bool | None,
+        emission: bool | None,
+        measured: bool | None,
+        feature: str | None,
+        text: str | None,
+        limit: int | None,
+        offset: int,
+    ) -> dict[str, Any]:
+        """Run the filtered query inside a set of targets, each star once.
+
+        Every match in the library is listed in the order the filter gives,
+        then cut down to the stars of the targets (`_stars_in_targets`, the
+        same stars the chip counts cover) and paged.
+
+        Parameters
+        ----------
+        target_ids : `tuple` [`str`]
+            The targets to list inside.
+
+        Returns
+        -------
+        answer : `dict` [`str`, `Any`]
+            ``stars`` and ``total``, as `query_filtered_stars` describes them.
+        """
+        members = self._stars_in_targets(target_ids)
+        if not members:
+            return {"stars": [], "total": 0}
+        everything = self._run_filtered_query(
+            None, spectral_class, variable, emission, measured, feature, text, None, 0
+        )
+        matches = [row for row in everything["stars"] if row["id"] in members]
+        page = matches[offset : None if limit is None else offset + limit]
+        return {"stars": page, "total": len(matches)}
 
     def _run_filtered_query(
         self,
@@ -1027,16 +1254,37 @@ class StellarService:
         -------
         pictures : `list` [`dict`]
             One entry per target with a placed picture: ``targetId``,
-            ``picturePath``, ``width``, ``height``, ``gridSize`` and
-            ``grid`` (``[ra, dec]`` pairs in degrees, row by row from the
-            picture's top-left corner).
+            ``picturePath``, ``pictureVersion``, ``width``, ``height``,
+            ``gridSize`` and ``grid`` (``[ra, dec]`` pairs in degrees, row by
+            row from the picture's top-left corner). ``pictureVersion`` is a
+            text that changes when the picture file is rewritten (a remake
+            keeps the file name), so the app knows to load it again.
         """
         pictures = []
         for target in self.astrometrics.targets.query(include_empty=True).items:
             placement = self.astrometrics.visualization.get_sky_picture(target)
             if placement is not None:
-                pictures.append({**placement.model_dump(by_alias=True), "targetId": target.id})
+                entry = placement.model_dump(by_alias=True)
+                entry["pictureVersion"] = self._picture_version(entry.get("picturePath"))
+                entry["targetId"] = target.id
+                pictures.append(entry)
         return pictures
+
+    @staticmethod
+    def _picture_version(picture_path: Any) -> str:
+        """Name the current state of a picture file, for the app's caches.
+
+        Returns
+        -------
+        version : `str`
+            The file's modification time in nanoseconds and its size, joined
+            by a dash; an empty text when the file cannot be read.
+        """
+        try:
+            status = os.stat(str(picture_path))
+        except OSError, ValueError:
+            return ""
+        return f"{status.st_mtime_ns}-{status.st_size}"
 
     def save_objects(self) -> str:
         """Report that the stellar catalog is saved; there is nothing to do.

@@ -24,6 +24,7 @@ from astrometricslib.pipelines.shared.stack_preview_path import (
 from astrometricslib.pipelines.stacking.post_processing.sky_plane import (
     SKY_PLANE_GRADIENT_LIMIT,
 )
+from astrometricslib.pipelines.stacking.post_processing.viewer_copy_check import check_viewer_copy
 
 logger = logging.getLogger(__name__)
 
@@ -105,7 +106,9 @@ def preview_is_out_of_date(stacked_path: str) -> str | None:
     settings saved in its record differ from the settings now in force. A
     picture made with choices for one run (``custom`` in its record) is
     never replaced this way, and neither is a picture whose record is
-    missing or older than the saved settings: nothing shows what made it.
+    missing or older than the saved settings: nothing shows what made it. It
+    is also made again when the stretched FITS beside it lies away from its
+    place on the stack (`check_viewer_copy`), settings or not.
 
     Parameters
     ----------
@@ -120,6 +123,11 @@ def preview_is_out_of_date(stacked_path: str) -> str | None:
     """
     if not os.path.isfile(preview_path_for(stacked_path)):
         return "the stack has no preview picture"
+    # A viewer copy whose pixels moved away from the stack's puts the picture
+    # on the wrong part of the sky, so it is made again whatever its settings.
+    copy_check = check_viewer_copy(stacked_path)
+    if not copy_check.matches:
+        return copy_check.reason
     record = read_preview_settings(stacked_path)
     if record is None or record.get("custom") or not isinstance(record.get("configuration"), dict):
         return None

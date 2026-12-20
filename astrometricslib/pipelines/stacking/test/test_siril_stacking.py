@@ -21,6 +21,8 @@ import numpy as np
 import pytest
 from astropy.io import fits
 
+from astrometricslib._internal.drivers.siril.stacking.spectral_stacker import STACK_FAILURE_REASON_KEY
+from astrometricslib.foundation.work_progress import WorkLabel, current_work_label
 from astrometricslib.pipelines.stacking.stack_runner import (
     MINIMUM_REGISTERED_FRACTION,
     run_siril_stack,
@@ -64,11 +66,13 @@ class FakeSirilDriver:
         outcomes : `list` [`dict`]
             One entry per expected call: ``fill`` (brightness of the stack),
             ``failed`` and ``registered`` (Siril's registration totals),
-            ``ok`` (`False` for a run that produces nothing).
+            ``ok`` (`False` for a run that produces nothing) and ``reason``
+            (the cause a failed run reports).
         """
         self.library = library
         self.outcomes = list(outcomes)
         self.calls: list[dict[str, Any]] = []
+        self.labels: list[WorkLabel | None] = []
         self.last_run_diagnostics: dict[str, Any] = {}
 
     def process_target(self, request: Any) -> str | None:
@@ -81,6 +85,7 @@ class FakeSirilDriver:
         """
         kwargs = {item.name: getattr(request, item.name) for item in fields(request)}
         self.calls.append(kwargs)
+        self.labels.append(current_work_label())
         outcome = self.outcomes.pop(0)
         failed, registered = outcome.get("failed", 0), outcome.get("registered", 10)
         self.last_run_diagnostics = {
@@ -93,6 +98,8 @@ class FakeSirilDriver:
             "stacking_duration_s": 2.0,
         }
         if not outcome.get("ok", True):
+            if "reason" in outcome:
+                self.last_run_diagnostics[STACK_FAILURE_REASON_KEY] = outcome["reason"]
             return None
         generator = np.random.default_rng(len(self.calls))
         # A group stack holds counts, so its stars scale with the group's
@@ -752,3 +759,95 @@ def test_the_multi_group_path_lists_every_groups_zero_fraction(tmp_path: Path) -
     measured = diagnostics["exposure_group_frame_zero_fractions"]
     assert [entry["exposure_s"] for entry in measured] == [0.5, 5.0]
     assert measured[0]["frame_zero_fraction"] > 0.4 > measured[1]["frame_zero_fraction"]
+
+
+def _zero_frame(folder: Path, exposure: str, name: str, zero_fraction: float) -> SimpleNamespace:
+    """Write a raw frame with a chosen share of its pixels at zero.
+
+    Returns
+    -------
+    frame : `types.SimpleNamespace`
+        A frame with a real file at `path`; its non-zero pixels read 500.
+    """
+    data = np.zeros((64, 64), np.uint16)
+    data.flat[: round((1.0 - zero_fraction) * data.size)] = 500
+    path = folder / f"{name}.fits"
+    fits.writeto(path, data)
+    return SimpleNamespace(
+        path=str(path),
+        name=name,
+        exposure_s=exposure,
+        model_dump=lambda path=str(path), exposure=exposure: {"path": path, "exposure_s": exposure},
+    )
+
+
+def test_a_spectral_group_that_is_nearly_all_zero_is_skipped_before_siril_runs(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A group too empty to line up costs no Siril run and says why."""
+    frames = [_zero_frame(tmp_path, "0.02", f"short_{i}", 0.95) for i in range(5)] + [
+        _zero_frame(tmp_path, "5.0", f"long_{i}", 0.2) for i in range(5)
+    ]
+    driver = FakeSirilDriver(tmp_path, [{"registered": 5}])
+
+    with caplog.at_level(logging.WARNING):
+        path, diagnostics = run_siril_stack(driver, frames, "Vega", "Vega_SPEC.fits", None, True)
+
+    assert path is not None
+    assert len(driver.calls) == 1
+    entries = {entry["exposure_s"]: entry for entry in diagnostics["exposure_group_summaries"]}
+    assert "skipped before stacking" in entries[0.02]["left_out_reason"]
+    assert "95.0% of its pixels are clipped at zero" in entries[0.02]["left_out_reason"]
+    assert entries[0.02]["frames_stacked"] == 0
+    assert entries[5.0]["left_out_reason"] is None
+    assert "0.02 s exposure group (5 frames) of 'Vega' was skipped before stacking" in caplog.text
+
+
+def test_groups_that_can_line_up_are_never_skipped(tmp_path: Path) -> None:
+    """A group below the limit and an imaging group above it are stacked."""
+    spectral = [_zero_frame(tmp_path, "0.1", f"a_{i}", 0.92) for i in range(5)] + [
+        _zero_frame(tmp_path, "5.0", f"b_{i}", 0.2) for i in range(5)
+    ]
+    driver = FakeSirilDriver(tmp_path, [{"registered": 5}, {"registered": 5}])
+    run_siril_stack(driver, spectral, "Vega", "Vega_SPEC.fits", None, True)
+    assert len(driver.calls) == 2
+
+    imaging = [_zero_frame(tmp_path, "0.02", f"c_{i}", 0.97) for i in range(5)] + [
+        _zero_frame(tmp_path, "5.0", f"d_{i}", 0.2) for i in range(5)
+    ]
+    imaging_driver = FakeSirilDriver(tmp_path, [{"registered": 5}, {"registered": 5}])
+    run_siril_stack(imaging_driver, imaging, "Albireo", "Albireo_L.fits", None, False)
+    assert len(imaging_driver.calls) == 2
+
+
+def test_each_group_is_stacked_under_a_label_that_moves_the_bar(tmp_path: Path) -> None:
+    """Siril's progress is reported under the group's name and share."""
+    frames = [_frame("0.5", f"s{i}") for i in range(5)] + [_frame("5.0", f"l{i}") for i in range(5)]
+    driver = FakeSirilDriver(tmp_path, [{"registered": 5}, {"registered": 5}])
+
+    run_siril_stack(driver, frames, "Vega", "Vega_SPEC.fits", None, True)
+
+    assert driver.labels == [
+        WorkLabel("Stacking exposure group 1 of 2 (0.5 s)", start=0.0, span=0.5),
+        WorkLabel("Stacking exposure group 2 of 2 (5 s)", start=0.5, span=0.5),
+    ]
+
+
+def test_a_failed_group_says_why_in_the_warnings_and_the_summary(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The driver's cause is in the log and the left-out reason."""
+    frames = [_frame("0.5", f"s{i}") for i in range(5)] + [_frame("5.0", f"l{i}") for i in range(5)]
+    cause = "only 1 of 30 frames aligned; nothing to stack"
+    driver = FakeSirilDriver(
+        tmp_path,
+        [{"ok": False, "reason": cause}] * 3 + [{"registered": 5}],
+    )
+
+    with caplog.at_level(logging.WARNING):
+        _, diagnostics = run_siril_stack(driver, frames, "Vega", "Vega_SPEC.fits", None, True)
+
+    assert f"failed with standard star detection ({cause}); trying relaxed" in caplog.text
+    assert f"could not be stacked ({cause}); leaving it out" in caplog.text
+    entries = {entry["exposure_s"]: entry for entry in diagnostics["exposure_group_summaries"]}
+    assert entries[0.5]["left_out_reason"] == f"could not be stacked: {cause}"

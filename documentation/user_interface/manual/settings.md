@@ -56,6 +56,7 @@ These settings are rarely changed. They are grouped under Siril, Catalogs and Pa
 | Control | Action |
 | --- | --- |
 | Stack Weight | Blank unless Siril came from Flathub. On a Flathub install, a weighting option makes sharper frames count more in a stack |
+| Ask SIMBAD online during analysis | Off by default. Analysis names stars and objects from the offline catalogs and from SIMBAD answers stored earlier, and never waits on SIMBAD. Turn it on to ask SIMBAD for fields with no stored answer. If the offline catalogs are not installed, SIMBAD is asked whatever this says. Looking up a name you type, such as a new target, always asks SIMBAD |
 | SIMBAD Server | Harvard or Strasbourg: the SIMBAD server asked first. If it cannot be reached, the other one is used |
 | VizieR Server | Harvard or Strasbourg: the VizieR server asked first for Gaia star data. If it cannot be reached, the other one is used |
 | Workers per Job | Maximum processes for one job. A number, or auto |

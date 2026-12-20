@@ -184,6 +184,31 @@ def test_each_frame_gets_its_own_name_and_is_recorded_when_it_appears(tmp_path: 
     assert [frame["name"] for frame in stats["frames"]][:3] == names[:3]
 
 
+def test_a_frame_that_finishes_as_the_driver_stops_is_still_filed(tmp_path: Path) -> None:
+    """A frame finished as the driver is told to stop is filed, not lost."""
+
+    class _StoppingCamera(_CameraDriver):
+        """A camera that finishes its frame and stops the driver at once."""
+
+        def _set(self, *settings: str) -> None:
+            """Write the frame, then set the stop event.
+
+            Parameters
+            ----------
+            *settings : `str`
+                The INDI settings; only the exposure one is acted on.
+            """
+            super()._set(*settings)
+            if any("CCD_EXPOSURE" in text for text in settings):
+                self.stop_event.set()
+
+    driver = _StoppingCamera(1, tmp_path, Path("log"), tmp_path / "stats.json", 0.1, "M 13", 0.0, 0.0)
+    driver.take_exposures()
+    assert [frame["name"] for frame in driver.frames] == ["M_13_Light_001.fits"]
+    assert (driver.pictures_directory / "M_13_Light_001.fits").is_file()
+    assert not list(driver.staging_directory.glob("*.fits"))
+
+
 def test_the_picture_folder_of_the_target_exists_before_the_first_frame(tmp_path: Path) -> None:
     """Connecting makes the target's picture folder the app lists early."""
     driver = _driver(tmp_path)

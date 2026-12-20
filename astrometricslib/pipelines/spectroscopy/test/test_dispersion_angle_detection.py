@@ -460,6 +460,21 @@ def test_extraction_radius_shrinks_so_a_close_neighbours_boxes_do_not_overlap() 
     assert 2 * radius + 1 <= 16.7
 
 
+def test_extraction_radius_tolerates_a_separation_a_tenth_of_a_pixel_short_of_a_box() -> None:
+    """Albireo B sits 8.97 to 9.07 px from A; 8.95 px must still give radius 4.
+
+    A box of radius 4 is 9 px wide. Positions are good to about 0.1 px, so a
+    shortfall of that size must not shrink the radius to 3; a larger one
+    still does.
+    """
+    along = np.array([0.0, 1.0])
+    kept = _capped_extraction_radius_px((1500.0, 1000.0), [(1508.95, 1000.0)], along, 631.8, 10)
+    shrunk = _capped_extraction_radius_px((1500.0, 1000.0), [(1508.8, 1000.0)], along, 631.8, 10)
+
+    assert kept == 4
+    assert shrunk == 3
+
+
 def test_extraction_radius_ignores_a_neighbour_whose_trail_is_far_along_the_axis() -> None:
     """A star more than one trail length away along the axis cannot overlap."""
     radius = _capped_extraction_radius_px(
@@ -787,6 +802,47 @@ def test_find_neighbor_contamination_windows_flags_a_bright_stars_second_order_o
     assert windows[0]["neighbor_flux_ratio"] == pytest.approx(100.0)
 
 
+def test_find_neighbor_contamination_windows_flags_a_bright_stars_negative_order() -> None:
+    """A star about 900 px behind a 100 times brighter one gets a window.
+
+    The neighbour's negative first order runs 120 to 750 px before it, so it
+    covers 150 to 780 px past this star's zero order. The box runs 120 to
+    750 px, so the part reached is 150 to 750 px, 650 to 1250 nm at 1 nm per
+    px.
+    """
+    windows = find_neighbor_contamination_windows(
+        (1000.0, 1000.0),
+        1.0,
+        [_star(1000.0, 1900.0, flux=100.0)],
+        dispersion_vector=np.array([0.0, 1.0]),
+        offset_px=120.0,
+        length_px=630.0,
+        perpendicular_tolerance_px=20.0,
+        instrument=_linear_instrument(),
+    )
+
+    assert len(windows) == 1
+    assert windows[0]["wavelength_low_angstrom"] == pytest.approx(6500.0)
+    assert windows[0]["wavelength_high_angstrom"] == pytest.approx(12500.0)
+    assert windows[0]["neighbor_flux_ratio"] == pytest.approx(100.0)
+
+
+def test_find_neighbor_contamination_windows_ignores_a_faint_neighbours_negative_order() -> None:
+    """A neighbour only twice as bright puts too little light in the box."""
+    windows = find_neighbor_contamination_windows(
+        (1000.0, 1000.0),
+        1.0,
+        [_star(1000.0, 1900.0, flux=2.0)],
+        dispersion_vector=np.array([0.0, 1.0]),
+        offset_px=120.0,
+        length_px=630.0,
+        perpendicular_tolerance_px=20.0,
+        instrument=_linear_instrument(),
+    )
+
+    assert windows == []
+
+
 def test_find_neighbor_contamination_windows_ignores_a_neighbours_spectra_when_it_is_not_bright_enough() -> (
     None
 ):
@@ -1048,3 +1104,20 @@ def test_the_batch_angle_keeps_the_configured_angle_when_no_trail_is_clear(
     angle = _resolve_angle_from_stars(monkeypatch, [(100.0, 7.0, 1.0), (200.0, 8.0, 2.0)])
 
     assert angle == pipeline_default
+
+
+def test_resolve_global_dispersion_angle_reports_whether_it_adopted_an_angle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Return True for an adopted angle and False when none is clear."""
+    star = _star(400.0, 400.0)
+    image = MockAstrometricsImage(np.zeros((900, 900)))
+    for contrast_sigma, expected in ((50.0, True), (0.0, False)):
+        pipeline = _build_pipeline("vertical")
+        monkeypatch.setattr(
+            SpectroscopyPipeline,
+            "measure_dispersion_trail",
+            lambda self, image, star_pos, roi_half_width_px=0.0, sigma=contrast_sigma: (5.0, sigma),
+        )
+
+        assert pipeline.resolve_global_dispersion_angle(image, [star]) is expected

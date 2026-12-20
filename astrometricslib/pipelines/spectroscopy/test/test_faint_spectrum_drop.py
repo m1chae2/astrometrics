@@ -89,6 +89,40 @@ def test_a_spectrum_below_the_limit_is_dropped_and_one_above_it_is_kept(
     assert pipeline._is_below_feature_limit(_star("GAIA_B", 1, 1), _result(0.02), IMAGE) is False
 
 
+def test_a_spectrum_good_over_4200_to_8000_but_noisy_beyond_8000_is_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The cut reads 4200 to 8000 A, so a noisy red end does not sink it."""
+    # A long red end (the real one is 8000 to 10000 A, where every star reads
+    # about 1) makes the whole-range number read low enough to be dropped.
+    wavelengths = np.arange(4200.0, 11100.0, 11.0)
+    noise = np.random.default_rng(5).normal(0.0, 1.0, wavelengths.size)
+    brightness = np.where(wavelengths > 8000.0, 3000.0 * noise, 1000.0 + 200.0 * noise)
+
+    def fake_correction(self: SpectroscopyPipeline, result: dict, image: Any) -> _CorrectedSpectrum:
+        """Give the extracted brightness with the unshifted wavelengths.
+
+        Returns
+        -------
+        corrected : `_CorrectedSpectrum`
+            The spectrum with no correction applied.
+        """
+        return _CorrectedSpectrum(None, 0.0, None, None, wavelengths, None)
+
+    monkeypatch.setattr(SpectroscopyPipeline, "_correct_wavelengths_and_efficiency", fake_correction)
+    pipeline = _build_pipeline()
+    result = {
+        "intensities": brightness.tolist(),
+        "trail_width_px": [10.0] * wavelengths.size,
+        "zero_order_saturated_pixel_fraction": 0.0,
+    }
+    in_range = wavelengths <= 8000.0
+    limit = MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE.default
+    assert estimate_spectrum_signal_to_noise(wavelengths, brightness, 80.0) < limit
+    assert estimate_spectrum_signal_to_noise(wavelengths[in_range], brightness[in_range], 80.0) > limit
+    assert pipeline._is_below_feature_limit(_star("GAIA_A", 1, 1), result, IMAGE) is False
+
+
 @pytest.mark.parametrize("exemption", ["target", "central", "extended", "follow"])
 def test_the_target_star_and_other_exempt_stars_are_never_dropped(
     monkeypatch: pytest.MonkeyPatch, exemption: str
@@ -109,7 +143,9 @@ def test_the_target_star_and_other_exempt_stars_are_never_dropped(
     assert pipeline._is_below_feature_limit(star, _result(3.0), IMAGE) is False
 
 
-def test_dropped_spectra_are_counted_not_stored_and_not_analyzed(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_dropped_spectra_are_counted_not_stored_and_not_analyzed(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     """Only the strong star and the faint target are analyzed and returned."""
     _use_uncorrected_spectra(monkeypatch)
     pipeline = _build_pipeline()
@@ -152,10 +188,40 @@ def test_dropped_spectra_are_counted_not_stored_and_not_analyzed(monkeypatch: py
         _star("TARGET", 400, 100),
     ]
 
-    results = pipeline.process_image(IMAGE, target_stars=stars, auto_detect_angle=False)
+    with caplog.at_level("INFO"):
+        results = pipeline.process_image(IMAGE, target_stars=stars, auto_detect_angle=False)
 
     assert [result["star_source"].star_id for result in results] == ["STRONG", "TARGET"]
     assert applied == ["STRONG", "TARGET"]
     assert pipeline.last_run_below_feature_limit_count == 2
     assert reddening_requests == [["STRONG", "TARGET"]]
     assert all(isinstance(result["star_source"], SpectralPlacement) for result in results)
+    lines = [record.getMessage() for record in caplog.records if "were not kept" in record.getMessage()]
+    assert len(lines) == 1
+    assert lines[0].startswith(
+        "Extracted 4 spectra; 2 were not kept because their signal-to-noise per resolution "
+    )
+    assert "over 4,200\u20138,000 \u00c5 is below 7: " in lines[0]
+    assert "FAINT_ONE (" in lines[0] and "FAINT_TWO (" in lines[0]
+    assert "STRONG" not in lines[0] and "TARGET" not in lines[0]
+
+
+def test_no_line_is_logged_when_no_spectrum_is_dropped(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A run that drops nothing leaves no line about dropped spectra."""
+    _use_uncorrected_spectra(monkeypatch)
+    pipeline = _build_pipeline()
+    pipeline.config.subtract_neighbor_wings = False
+    monkeypatch.setattr(
+        SpectroscopyPipeline,
+        "_process_single_star",
+        lambda self, image, pos, **keywords: {**_result(0.02), "target_pos": pos},
+    )
+    monkeypatch.setattr(
+        SpectroscopyPipeline, "_build_spectrum_record", lambda self, placement, result, image: None
+    )
+    monkeypatch.setattr(pipeline_module, "prefetch_star_reddening", lambda stars, driver: None)
+    with caplog.at_level("INFO"):
+        pipeline.process_image(IMAGE, target_stars=[_star("STRONG", 100, 100)], auto_detect_angle=False)
+    assert not [record for record in caplog.records if "were not kept" in record.getMessage()]

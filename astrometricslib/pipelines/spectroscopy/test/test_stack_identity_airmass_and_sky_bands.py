@@ -138,7 +138,7 @@ def test_a_stack_path_names_its_stack_and_a_stranger_names_none() -> None:
     assert spectrum_source_for_path(target, None, "job-1") is None
 
 
-def test_analysis_refuses_lines_the_bands_show_and_counts_them_as_not_detected(
+def test_analysis_hands_the_bands_to_the_refusal_and_keeps_feature_test_lines(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The analysis hands the bands and the star's width to the refusal."""
@@ -183,6 +183,9 @@ def test_analysis_refuses_lines_the_bands_show_and_counts_them_as_not_detected(
     assert calls[0][0] is lower
     assert calls[0][1] is upper
     assert calls[0][3]["resolution_element_angstrom"] == with_bands.resolution_element_angstrom
-    assert {line["verdict"] for line in with_bands.emission_lines} == {VERDICT_NEBULA_LIGHT}
+    # A star's lines are the feature test's measurements: flat noise has no
+    # bump to refuse, so no line becomes nebula light and the two agree.
+    assert {line["source"] for line in with_bands.emission_lines} == {"feature_test"}
+    assert VERDICT_NEBULA_LIGHT not in {line["verdict"] for line in with_bands.emission_lines}
     assert with_bands.is_emission_line_source is False
-    assert without_bands.emission_lines != with_bands.emission_lines
+    assert without_bands.emission_lines == with_bands.emission_lines

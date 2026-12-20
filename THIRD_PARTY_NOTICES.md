@@ -91,6 +91,9 @@ The app sends questions to these services, or reads data files that other progra
 | ESA Gaia archive (Gaia DR3 cone searches and XP spectra) | Star positions, magnitudes and spectra | [CC BY-NC 3.0 IGO](https://www.cosmos.esa.int/web/gaia-users/license) | Open data, non-commercial | Acknowledgement below. Commercial use needs ESA's permission ([terms](https://www.cosmos.esa.int/web/esdc/terms-and-conditions)). |
 | SIMBAD (CDS, Strasbourg) | Object names, types and positions | [ODbL](https://cds.unistra.fr/legals/), free without registration | Yes | CDS asks users to cite Wenger et al. (2000), A&AS 143, 9, and the acknowledgement below. |
 | VizieR (CDS, Strasbourg): Gaia DR3 (`I/355`), Gaia DR3 variability (`I/358`), AAVSO VSX (`B/vsx`) | Catalog queries | [CDS legal notice](https://cds.unistra.fr/legals/): each catalog keeps its own license | Mostly | Cite Ochsenbein et al. (2000), A&AS 143, 23. VSX states no license (*not confirmed*); AAVSO's acknowledgement is below. |
+| OpenNGC (Mattia Verga, [GitHub](https://github.com/mattiaverga/OpenNGC)): `NGC.csv` and `addendum.csv` | Names, types, positions and sizes of NGC, IC and Messier objects, read from the disk before SIMBAD is asked | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) | Yes | Downloaded by the offline catalog setup. The app reads the files and does not change them. The project's README asks users to credit OpenNGC and its sources (see below). Keep the files' license if you share them. |
+| Hipparcos main catalog (VizieR `I/239`, `hip_main.dat`) | Star names and positions read from the disk | [CC BY-NC 3.0 IGO](https://www.cosmos.esa.int/web/hipparcos/catalogues) (ESA SP-1200) | Open data, non-commercial | Downloaded by the offline catalog setup. Acknowledgement below. |
+| Bright Star Catalogue, 5th revised edition (VizieR `V/50`, `catalog.gz`) | Bright star names and types read from the disk | [CDS legal notice](https://cds.unistra.fr/legals/); no separate license is stated (*not confirmed*) | Mostly | Hoffleit and Warren (1991). Downloaded by the offline catalog setup. |
 | CDS TAP service (`tapvizier.u-strasbg.fr`) | Siril's online Gaia queries | The same CDS terms | Yes | The app only checks that the service answers. |
 | SkyBoT (IMCCE) | Known asteroids in a field | [Acknowledgement requested](https://ssp.imcce.fr/webservices/skybot/) | Service | Cite Berthier et al. (2006), ASP Conf. Ser. 351, 367. |
 | Astrometry.net online service (`nova.astrometry.net`) | Online plate solving, with your API key | [Upload terms](https://nova.astrometry.net/upload) | Service | Images you upload can be viewed publicly. The upload page licenses anonymous uploads under CC BY 3.0; a signed-in account sets its own choice. No separate terms of use page was found. |
@@ -120,6 +123,10 @@ For images and data products, ESA's archive terms ask for the credit line "Credi
 **SkyBoT.**
 
 > This research has made use of LTE SkyBoT VO tool
+
+**OpenNGC.** OpenNGC is licensed under CC BY-SA 4.0. Its README asks for credit to the project and to the sources it draws on (NED, SIMBAD, HyperLEDA, Wikipedia and others, named in each row's `Sources` column):
+
+> This research has made use of OpenNGC (<https://github.com/mattiaverga/OpenNGC>) by Mattia Verga and contributors, licensed under CC BY-SA 4.0.
 
 **Hipparcos.** "Credit: ESA", and ESA (1997), *The Hipparcos and Tycho Catalogues*, ESA SP-1200.
 

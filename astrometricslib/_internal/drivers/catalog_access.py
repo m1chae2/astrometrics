@@ -623,6 +623,22 @@ class AbstractCatalogAccess(ABC):
         wanted_ids = set(ids)
         return [record for record in self.get(dataset_type, {}) if record.id in wanted_ids]
 
+    def remove_stale_spectra(self, saved_stars: list[Any]) -> int:
+        """Remove spectrum rows a run did not save again (library use only).
+
+        Parameters
+        ----------
+        saved_stars : `list` [`StellarObject`]
+            The stars the run saved, with the spectra it wrote. Only the
+            stacks of those spectra are cleaned; other stacks stay.
+
+        Returns
+        -------
+        removed : `int`
+            How many spectrum rows were removed. The spectrum files stay.
+        """
+        return self._stars().remove_stale_spectra(saved_stars)
+
     def write_stack_detections(self, stack: StackReference, table: Any) -> int:
         """Replace the detection rows of one stack (library use only).
 

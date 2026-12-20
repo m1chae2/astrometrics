@@ -509,8 +509,8 @@ def test_each_detection_is_fitted_in_one_round_without_a_residual_search(crowd: 
     assert count == 1
 
 
-def test_a_listed_neighbor_is_fitted_together_with_the_star(crowd: dict) -> None:
-    """Two listed detections 4.5 pixels apart are fitted as one group."""
+def test_a_listed_neighbor_is_not_fitted_together_with_the_star(crowd: dict) -> None:
+    """Two listed detections 4.5 pixels apart are fitted one by one."""
     image = crowd["image"] + crowd["glow"]
     image = image + 100 * _aperture_noise() * _moffat(image.shape, 150.0, 150.0)
     image = image + 60.0 * _aperture_noise() * _moffat(image.shape, 154.5, 150.0)
@@ -521,7 +521,8 @@ def test_a_listed_neighbor_is_fitted_together_with_the_star(crowd: dict) -> None
     )
 
     assert len(qfit) == 2
-    assert float(qfit[0] * snr[0]) < 12.0
+    # A joint fit read below 12 here; alone, the neighbor's light stays.
+    assert float(qfit[0] * snr[0]) > 12.0
 
 
 def test_a_bright_isolated_star_with_a_slightly_different_shape_is_a_point_source(
@@ -834,16 +835,24 @@ class _InProcessExecutor:
         """Count one pool started."""
         type(self).started += 1
 
-    def map(self, function: object, tasks: list) -> Iterator:
-        """Run each task here, as the pool would, and count the call.
+    def submit(self, function: Callable[..., object], *arguments: object) -> Future:
+        """Run the task here, as a pool would in another process, and count it.
 
         Returns
         -------
-        results : `Iterator`
-            The results in task order.
+        future : `concurrent.futures.Future`
+            Holding the task's result, or its error.
         """
         type(self).mapped += 1
-        return map(function, tasks)
+        future: Future = Future()
+        try:
+            future.set_result(function(*arguments))
+        except (ValueError, RuntimeError) as error:
+            future.set_exception(error)
+        return future
+
+    def terminate_workers(self) -> None:
+        """Do nothing: there are no processes."""
 
     def shutdown(self, **kwargs: object) -> None:
         """Do nothing: there is nothing to stop."""
@@ -928,21 +937,22 @@ def test_a_short_clean_star_list_in_small_blocks_gives_one_set_of_numbers(
     )
     task_counts: list[int] = []
 
-    class CountingExecutor(_InProcessExecutor):
-        """A stand-in pool that records how many tasks (blocks) it gets."""
+    original_map = point_source_module._WorkerPool.map
 
-        def map(self, function: object, tasks: list) -> Iterator:
-            """Record the task count and run each task here.
+    def counting_map(self: object, function: Callable, tasks: list) -> list:
+        """Record the task count and run the tasks as usual.
 
-            Returns
-            -------
-            results : `Iterator`
-                The results in task order.
-            """
+        Returns
+        -------
+        results : `list`
+            The results in task order.
+        """
+        if self.parallel:  # type: ignore[attr-defined]
             task_counts.append(len(tasks))
-            return super().map(function, tasks)
+        return original_map(self, function, tasks)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(point_source_module, "ProcessPoolExecutor", CountingExecutor)
+    monkeypatch.setattr(point_source_module._WorkerPool, "map", counting_map)
+    monkeypatch.setattr(point_source_module, "ProcessPoolExecutor", _InProcessExecutor)
     serial = point_source_module._fit(
         image, crowd["epsf"], positions, FWHM, 1.0, point_source_module._WorkerPool(1), sources_per_block=20
     )
@@ -982,7 +992,7 @@ def test_a_failure_in_a_worker_keeps_every_detection_with_a_warning(
     class FailingExecutor(_InProcessExecutor):
         """A pool whose tasks fail."""
 
-        def map(self, function: object, tasks: list) -> Iterator:
+        def submit(self, function: Callable[..., object], *arguments: object) -> Future:
             """Fail the way a worker's bad fit does.
 
             Raises
@@ -1007,7 +1017,7 @@ def test_a_pool_that_cannot_run_falls_back_to_this_process(
     class BrokenExecutor(_InProcessExecutor):
         """A pool whose workers cannot start."""
 
-        def map(self, function: object, tasks: list) -> Iterator:
+        def submit(self, function: Callable[..., object], *arguments: object) -> Future:
             """Fail the way a pool of dead workers does.
 
             Raises
@@ -1058,8 +1068,8 @@ class _CountingExecutor(_InProcessExecutor):
     submitted = 0
     stopped = 0
 
-    def submit(self, function: Callable[[], object]) -> Future:
-        """Run a warm-up task here and count it.
+    def submit(self, function: Callable[..., object], *arguments: object) -> Future:
+        """Run a task here and count it.
 
         Returns
         -------
@@ -1067,9 +1077,7 @@ class _CountingExecutor(_InProcessExecutor):
             Holding the task's result.
         """
         type(self).submitted += 1
-        future: Future = Future()
-        future.set_result(function())
-        return future
+        return super().submit(function, *arguments)
 
     def shutdown(self, **kwargs: object) -> None:
         """Count one stop."""
@@ -1162,3 +1170,306 @@ def test_a_block_with_one_worker_starts_nothing(monkeypatch: pytest.MonkeyPatch)
     with point_source_worker_pool():
         pass
     assert _CountingExecutor.started == 0
+
+
+def _chain(count: int, start_x: float, y: float) -> np.ndarray:
+    """Make positions in a row, each closer than the grouping distance.
+
+    Returns
+    -------
+    positions : `numpy.ndarray`
+        Zero-based (x, y), shape (count, 2); the spacing is 1.5 star widths,
+        under the 2.6 of the grouping.
+    """
+    return np.array([(start_x + 1.5 * FWHM * index, y) for index in range(count)])
+
+
+def test_a_chain_of_close_detections_is_fitted_one_by_one_with_no_grouper(
+    crowd: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No joint fit is asked for; each detection of a long chain is fitted."""
+    seen: list[object] = []
+    original = point_source_module.PSFPhotometry
+
+    def recording(*args: object, **kwargs: object) -> object:
+        """Record the grouper that is asked for and build the real fitter.
+
+        Returns
+        -------
+        photometry : `object`
+            The photutils fitter.
+        """
+        seen.append(kwargs.get("grouper", "missing"))
+        return original(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(point_source_module, "PSFPhotometry", recording)
+    chain = np.array([(30.0 + 4.0 * index, 150.0 + (index % 3)) for index in range(60)])
+
+    qfit, cfit = point_source_module._fit(
+        crowd["image"], crowd["epsf"], chain, FWHM, 1.0, point_source_module._WorkerPool(1)
+    )
+
+    assert seen == [None]
+    assert np.all(np.isfinite(qfit)) and np.all(np.isfinite(cfit))
+
+
+def _clean_fixture(crowd: dict, positions: np.ndarray) -> object:
+    """Make the fixture of a crowd: only the clean stars' concentration is set.
+
+    Returns
+    -------
+    fixture : `object`
+        A `_Fixture` with the median and robust spread of the concentration
+        of the given clean stars.
+    """
+    concentration = point_source_module._concentration(crowd["image"], positions, FWHM)
+    median = float(np.median(concentration))
+    sigma = float(1.4826 * np.median(np.abs(concentration - median)))
+    return point_source_module._Fixture(
+        method="grid", warning=None, concentration_median=median, concentration_sigma=sigma
+    )
+
+
+def test_a_bright_isolated_star_passes_without_a_fit_and_a_doubtful_one_does_not(crowd: dict) -> None:
+    """Bright star-like detections pass; a wide one goes to the fit."""
+    clean = np.array(
+        [(40 + 30 * i, 40 + 30 * j) for i in range(8) for j in range(8) if (i, j) != (3, 3)], float
+    )
+    fixture = _clean_fixture(crowd, clean)
+    image = crowd["image"].copy()
+    wide = np.array([[150.0, 150.0]])
+    image += 120 * _aperture_noise() * _moffat(image.shape, 150.0, 150.0, fwhm=2.5 * FWHM)
+    positions = np.vstack([clean, wide])
+    snr, _, _ = point_source_module._ring_statistics(image, positions, FWHM, 1.0)
+
+    clear = point_source_module._clear_stars(
+        image, positions, snr, FWHM, np.ones(len(positions), dtype=bool), fixture
+    )
+
+    assert clear[:-1].mean() > 0.5
+    assert not clear[-1]
+    assert np.all(snr[clear] >= point_source_module.POINT_SOURCE_PREPASS_MINIMUM_SIGNAL_TO_NOISE.default)
+
+
+def test_a_detection_with_a_neighbor_in_its_fit_box_is_not_passed_without_a_fit(crowd: dict) -> None:
+    """Only a detection alone in its fit box can pass without a fit."""
+    clean = np.array(
+        [(40 + 30 * i, 40 + 30 * j) for i in range(8) for j in range(8) if (i, j) != (3, 3)], float
+    )
+    fixture = _clean_fixture(crowd, clean)
+    image = crowd["image"]
+    snr, _, _ = point_source_module._ring_statistics(image, clean, FWHM, 1.0)
+    everyone = np.ones(len(clean), dtype=bool)
+    alone = point_source_module._clear_stars(image, clean, snr, FWHM, everyone, fixture)
+    index = int(np.flatnonzero(alone)[0])
+
+    close = np.vstack([clean, clean[index] + [4.0, 0.0]])
+    snr_close = np.append(snr, snr[index])
+    crowded = point_source_module._clear_stars(
+        image, close, snr_close, FWHM, np.ones(len(close), dtype=bool), fixture
+    )
+
+    assert alone[index] and not crowded[index]
+
+
+def test_the_prepass_gives_the_declared_probability_and_no_fit_numbers(
+    light_patch: pytest.MonkeyPatch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A detection passed without a fit has the set probability, no qfit."""
+    clear_point_source_cache()
+    image, truth = _shared_scene(13)
+
+    def everything(
+        image: np.ndarray,
+        positions: np.ndarray,
+        snr: np.ndarray,
+        width: float,
+        candidates: np.ndarray,
+        fixture: object,
+    ) -> np.ndarray:
+        """Pass every candidate, as a very loose pre-pass would.
+
+        Returns
+        -------
+        clear : `numpy.ndarray`
+            The candidates.
+        """
+        return candidates
+
+    monkeypatch.setattr(point_source_module, "_clear_stars", everything)
+
+    scores = score_point_sources(image, _sources(truth), 1.0, FWHM)
+
+    passed = np.isnan(scores.qfit) & (np.asarray(scores.status) == STATUS_TESTED)
+    assert passed.sum() > 0
+    assert np.allclose(
+        scores.probability[passed], point_source_module.POINT_SOURCE_PREPASS_PROBABILITY.default
+    )
+
+
+def test_detections_whose_block_of_fits_failed_are_untested_and_the_warning_counts_them(
+    light_patch: pytest.MonkeyPatch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A block that timed out leaves its detections untested (warning)."""
+    clear_point_source_cache()
+    image, truth = _shared_scene(13)
+    original = point_source_module._fit
+    calls: list[int] = []
+
+    def nothing_after_the_shape(
+        image: np.ndarray, model: object, positions: np.ndarray, *args: object, **kwargs: object
+    ) -> tuple:
+        """Fit the clean stars as usual and give NaN for every later list.
+
+        Returns
+        -------
+        result : `tuple`
+            ``qfit`` and ``cfit``.
+        """
+        calls.append(len(positions))
+        if len(calls) == 1:
+            return original(image, model, positions, *args, **kwargs)  # type: ignore[arg-type]
+        return np.full(len(positions), np.nan), np.full(len(positions), np.nan)
+
+    monkeypatch.setattr(point_source_module, "_fit", nothing_after_the_shape)
+
+    scores = score_point_sources(image, _sources(truth), 1.0, FWHM)
+
+    assert scores.warning is not None
+    assert "left untested as point sources" in scores.warning
+    assert STATUS_UNTESTED in scores.status
+
+
+def test_a_star_width_inflated_by_wide_bright_detections_is_measured_again_from_clean_stars(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Bright wide blobs (nebulosity) do not set the width of the test."""
+    generator = np.random.default_rng(9)
+    image = generator.normal(0.0, 1.0, (450, 450))
+    grid = [(24 + 48 * i, 24 + 48 * j) for i in range(9) for j in range(9)]
+    order = generator.permutation(len(grid))
+    blobs, stars = [grid[i] for i in order[:30]], [grid[i] for i in order[30:]]
+    for x, y in blobs:
+        image += 400 * _aperture_noise() * _moffat(image.shape, x, y, fwhm=8.0)
+    for x, y in stars:
+        image += 150 * _aperture_noise() * _moffat(image.shape, x, y)
+    sources = [{"x_centroid": x, "y_centroid": y, "flux": 2.0} for x, y in blobs] + [
+        {"x_centroid": x, "y_centroid": y, "flux": 1.0} for x, y in stars
+    ]
+    # A tolerance no width can reach keeps the first width, from the blobs.
+    parameter = point_source_module.POINT_SOURCE_STAR_WIDTH_INFLATION_TOLERANCE
+    monkeypatch.setattr(
+        point_source_module,
+        "POINT_SOURCE_STAR_WIDTH_INFLATION_TOLERANCE",
+        parameter.model_copy(update={"default": 100.0}),
+    )
+    first = measure_star_width(image, sources, 3.0 * 1.7 / 1.7)
+    monkeypatch.setattr(point_source_module, "POINT_SOURCE_STAR_WIDTH_INFLATION_TOLERANCE", parameter)
+
+    width = measure_star_width(image, sources, 3.0 * 1.7 / 1.7)
+
+    assert first is not None and width is not None
+    assert first > 1.1 * width
+    assert abs(width - FWHM) < 0.5
+
+
+def test_a_block_that_does_not_finish_in_time_is_left_untested_and_the_workers_stop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Blocks not done within the limit give None; workers stop."""
+    stopped: list[str] = []
+
+    class StuckExecutor(_InProcessExecutor):
+        """A pool whose first task finishes and whose others never do."""
+
+        def submit(self, function: Callable[..., object], *arguments: object) -> Future:
+            """Finish the first task; leave the others waiting.
+
+            Returns
+            -------
+            future : `concurrent.futures.Future`
+                Done for the first task, not done for the rest.
+            """
+            if type(self).mapped == 0:
+                type(self).mapped += 1
+                future: Future = Future()
+                future.set_result(function(*arguments))
+                return future
+            type(self).mapped += 1
+            return Future()
+
+        def terminate_workers(self) -> None:
+            """Note that the processes were stopped."""
+            stopped.append("terminate")
+
+    StuckExecutor.mapped = 0
+    monkeypatch.setattr(point_source_module, "ProcessPoolExecutor", StuckExecutor)
+    parameter = point_source_module.POINT_SOURCE_BLOCK_TIME_LIMIT
+    monkeypatch.setattr(
+        point_source_module, "POINT_SOURCE_BLOCK_TIME_LIMIT", parameter.model_copy(update={"default": 0.05})
+    )
+    pool = point_source_module._WorkerPool(2)
+
+    results = pool.map(lambda value: value * 2, [1, 2, 3])
+
+    assert results == [2, None, None]
+    assert stopped == ["terminate"]
+    assert pool.timed_out_blocks == 2
+    assert pool._executor is None
+
+
+def test_a_cancelled_wait_stops_the_workers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An error while waiting (a cancelled job) stops the worker processes."""
+    stopped: list[str] = []
+
+    class CancelledExecutor(_InProcessExecutor):
+        """A pool whose tasks never finish, and that notes a stop."""
+
+        def submit(self, function: Callable[..., object], *arguments: object) -> Future:
+            """Give a task that never finishes.
+
+            Returns
+            -------
+            future : `concurrent.futures.Future`
+                Never done.
+            """
+            return Future()
+
+        def terminate_workers(self) -> None:
+            """Note that the processes were stopped."""
+            stopped.append("terminate")
+
+    def cancel(*args: object, **kwargs: object) -> None:
+        """Fail the way a cancelled job does.
+
+        Raises
+        ------
+        KeyboardInterrupt
+            Always.
+        """
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(point_source_module, "ProcessPoolExecutor", CancelledExecutor)
+    monkeypatch.setattr(point_source_module, "wait", cancel)
+    pool = point_source_module._WorkerPool(2)
+
+    with pytest.raises(KeyboardInterrupt):
+        pool.map(lambda value: value, [1, 2])
+
+    assert stopped == ["terminate"]
+
+
+def test_the_time_limit_and_the_prepass_are_declared_values() -> None:
+    """The limit, the width tolerance and the pre-pass are tuned parameters."""
+    limit = point_source_module.POINT_SOURCE_BLOCK_TIME_LIMIT
+    assert limit.status == EvidenceStatus.DESIGN_ESTIMATE
+    for parameter in (
+        point_source_module.POINT_SOURCE_PREPASS_MINIMUM_SIGNAL_TO_NOISE,
+        point_source_module.POINT_SOURCE_PREPASS_CONCENTRATION_SIGMA,
+        point_source_module.POINT_SOURCE_PREPASS_PROBABILITY,
+        point_source_module.POINT_SOURCE_STAR_WIDTH_INFLATION_TOLERANCE,
+    ):
+        assert parameter.status == EvidenceStatus.MEASURED and parameter.measured_on
+    settings = point_source_module.point_source_settings()
+    assert settings[limit.name] == limit.default
+    assert not hasattr(point_source_module, "POINT_SOURCE_MAXIMUM_GROUP_SIZE")

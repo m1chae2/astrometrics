@@ -1,7 +1,8 @@
 """Purpose: Say which local catalogs are on the disk, for a status line.
 
-Description: `local_catalog_status` gives, for each of the three catalogs
-(Skiff, IAU star names, VSX), whether its file is present, the date of the
+Description: `local_catalog_status` gives, for each of the catalogs
+(Skiff, IAU star names, VSX, OpenNGC, Hipparcos, Bright Star Catalogue),
+whether its file is present, the date of the
 file and how many records it holds. It reads no catalog in full. The record
 count comes from the compact cache when that is current, and from the file
 itself for the small IAU list; a catalog that has no current cache yet reports
@@ -12,7 +13,12 @@ import datetime
 from dataclasses import dataclass
 from pathlib import Path
 
-from astrometricslib._internal.drivers.local_catalogs import iau_star_names, skiff_types, vsx_variables
+from astrometricslib._internal.drivers.local_catalogs import (
+    iau_star_names,
+    openngc_objects,
+    skiff_types,
+    vsx_variables,
+)
 from astrometricslib._internal.drivers.local_catalogs.catalog_files import CATALOG_FILES, catalogs_folder
 from astrometricslib._internal.drivers.local_catalogs.column_cache import read_column_cache
 
@@ -24,7 +30,8 @@ class LocalCatalogStatus:
     Attributes
     ----------
     key : `str`
-        Short name: ``skiff``, ``iau`` or ``vsx``.
+        Short name: ``skiff``, ``iau``, ``vsx``, ``openngc``,
+        ``openngc_addendum``, ``hipparcos`` or ``bsc``.
     label : `str`
         The catalog's name.
     present : `bool`
@@ -65,6 +72,13 @@ def _row_count(key: str, path: Path) -> int | None:
             return len(iau_star_names.parse_iau_star_names(path.read_text(encoding="utf-8")))
         except OSError, UnicodeDecodeError:
             return None
+    if key in ("openngc", "openngc_addendum"):
+        try:
+            return len(openngc_objects.parse_openngc(path.read_text(encoding="utf-8")))
+        except OSError, UnicodeDecodeError:
+            return None
+    if key in ("hipparcos", "bsc"):
+        return None
     cache_format = skiff_types.CACHE_FORMAT if key == "skiff" else vsx_variables.CACHE_FORMAT
     cached = read_column_cache(path, cache_format)
     if cached is None:
@@ -83,8 +97,10 @@ def local_catalog_status(folder: str | Path | None = None) -> list[LocalCatalogS
     Returns
     -------
     statuses : `list` [`LocalCatalogStatus`]
-        One entry per catalog, in the order Skiff, IAU, VSX. The Skiff count
-        is rows of the file; the VSX count is the variables kept.
+        One entry per catalog, in the order of `CATALOG_FILES`. The Skiff
+        count is rows of the file; the VSX count is the variables kept; the
+        OpenNGC count is the objects of the kept types; the Hipparcos and
+        Bright Star counts are not read (`None`).
     """
     root = catalogs_folder(folder)
     statuses = []

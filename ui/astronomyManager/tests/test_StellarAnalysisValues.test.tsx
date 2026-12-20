@@ -108,6 +108,15 @@ describe('StellarAnalysisDetails values from the new records', () => {
     expect(document.querySelector('table')).toBeNull();
   });
 
+  /** A star whose only tested line is not measurable shows no feature section at all. */
+  it('shows no section for lines that are only not measurable', () => {
+    const features = [{ ...detectedLine, name: 'Sodium D doublet', verdict: 'not_measurable' }];
+    render(<StellarAnalysisDetails astronomyData={{ id: 'Vega', spectroscopy: { features } }} />);
+
+    expect(screen.queryByText('Absorption Features')).toBeNull();
+    expect(screen.queryByText(/Sodium/)).toBeNull();
+  });
+
   /** Not-measurable, nebula-light and not-seen lines get no row; nebula light gets its note. */
   it('lists no row for lines that were not found, and notes the nebula light', () => {
     const features = [

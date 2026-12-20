@@ -14,6 +14,7 @@ import {
     formatCatalogSpectralType,
     formatFeatureDepth,
     formatPeriod,
+    displayableFeatures,
     groupFeaturesByKind,
     isSignificantVerdict,
     plainFeatureName,
@@ -82,7 +83,7 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
     const testedFeatures = (spectroscopy?.features ?? []) as StarSpectralFeatureTransfer[];
     // A glowing-gas source (such as a nebula) is described by its emission lines, not by a star type.
     const isGlowingGas = spectroscopy?.isEmissionLineSource === true;
-    const featureGroups = groupFeaturesByKind(testedFeatures);
+    const featureGroups = groupFeaturesByKind(displayableFeatures(testedFeatures));
     const nebulaLines = testedFeatures.filter((feature) => feature.verdict === 'nebula_light');
     // Emission and absorption features are listed apart. A section shows when a feature of its kind was tested
     // (the emission section also shows when nebula light was seen, so that its note has a place).

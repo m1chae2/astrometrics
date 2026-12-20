@@ -365,3 +365,13 @@ def test_a_settings_file_with_the_old_local_solver_keys_still_loads(
 
     assert config.get_maximum_identified_stars() == 123
     assert config.get_value("Processing.Astrometry.Online Solver", "api_key") == "abc"
+
+
+def test_asking_simbad_online_is_off_unless_turned_on(config_in_tmp_path: AppConfiguration) -> None:
+    """Live SIMBAD lookups during analysis are off by default."""
+    config = config_in_tmp_path
+    assert config.get_ask_simbad_online() is False
+    config.app_config.set("Catalogs", "ask_simbad_online", "true")
+    assert config.get_ask_simbad_online() is True
+    config.app_config.set("Catalogs", "ask_simbad_online", "false")
+    assert config.get_ask_simbad_online() is False

@@ -3,8 +3,8 @@
 Description: Issue #175 Phase D. Three tuners for the values that decide when
 a spectrum's best reference match is believed:
 
-* ``spectroscopy.match_limits``: the poor-match and no-match limits, from
-  the stored spectra of stars with a catalog type.
+* ``spectroscopy.match_limits``: the no-match limit, from the stored spectra
+  of stars with and without a catalog type.
 * ``spectroscopy.ambiguity_gap``: the least gap between two references that
   the classifier can tell apart, from the bundled reference ladder blurred to
   this instrument's resolution.
@@ -33,7 +33,6 @@ from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.tuning import Tuner, TuningInputs, TuningResult, TuningSkippedError
 from astrometricslib.models.stellar_source import (
     AMBIGUOUS_RMS_GAP,
-    NO_GOOD_MATCH_RMS,
     UNRELIABLE_MATCH_RMS,
     ladder_position,
 )
@@ -57,18 +56,6 @@ from astrometricslib.pipelines.spectroscopy.spectrum_tuning_data import (
     declare_method_choice,
     load_stored_star_spectra,
     require_spectral_filter,
-)
-
-# A spectrum is a right match when its type is within this many steps of the
-# catalog type on the ladder (ten steps to a class). The entry counts the
-# stars matched within three steps as right.
-RIGHT_MATCH_WITHIN_STEPS = declare_method_choice(
-    "spectroscopy.tuning_right_match_within_steps",
-    3.0,
-    "subtype steps",
-    "How near the catalog type a matched type must be to count as a right match.",
-    "SPE-16",
-    HardcodedKind.METHOD_CHOICE,
 )
 
 # The share of stars above the no-match limit that must have no catalog type.
@@ -213,35 +200,6 @@ def classify_with_limits_open(spectrum: StoredStarSpectrum) -> ClassifiedSpectru
 # --- Match limits ------------------------------------------
 
 
-def separating_limit(right_rms: Sequence[float], wrong_rms: Sequence[float]) -> float | None:
-    """Find the score that best separates right matches from wrong ones.
-
-    Parameters
-    ----------
-    right_rms : `Sequence` [`float`]
-        The relative RMS of the right matches.
-    wrong_rms : `Sequence` [`float`]
-        The relative RMS of the wrong matches.
-
-    Returns
-    -------
-    limit : `float` or `None`
-        The limit with the most right matches below it plus wrong matches
-        above it. When several limits tie, the middle of the tied ones.
-        `None` when either list is empty.
-    """
-    if not len(right_rms) or not len(wrong_rms):
-        return None
-    right, wrong = np.asarray(right_rms, dtype=float), np.asarray(wrong_rms, dtype=float)
-    levels = np.unique(np.concatenate([right, wrong]))
-    if levels.size < 2:
-        return None
-    candidates = 0.5 * (levels[:-1] + levels[1:])
-    scores = np.array([np.mean(right <= limit) + np.mean(wrong > limit) for limit in candidates])
-    tied = candidates[scores == scores.max()]
-    return float(0.5 * (tied.min() + tied.max()))
-
-
 def limit_above_which_untyped(
     typed_rms: Sequence[float], untyped_rms: Sequence[float], required_share: float
 ) -> float | None:
@@ -275,7 +233,10 @@ def limit_above_which_untyped(
 
 
 def tune_match_limits(inputs: TuningInputs) -> TuningResult:
-    """Derive the poor-match limit and the no-match limit.
+    """Derive the no-match limit.
+
+    The poor-match limit is not tuned here: it follows each spectrum's noise
+    (`FIT_RMS_FLOOR` and `POOR_FIT_FACTOR`).
 
     Parameters
     ----------
@@ -285,64 +246,42 @@ def tune_match_limits(inputs: TuningInputs) -> TuningResult:
     Returns
     -------
     result : `TuningResult`
-        The limits that could be derived.
+        The limit, when it could be derived.
 
     Raises
     ------
     TuningSkippedError
-        If the filter is not the grating or neither limit can be derived.
+        If the filter is not the grating or the limit cannot be derived.
     """
     require_spectral_filter(inputs)
     spectra = load_stored_star_spectra(inputs.service("astrometrics"))
-    right_rms: list[float] = []
-    wrong_rms: list[float] = []
     typed_rms: list[float] = []
     untyped_rms: list[float] = []
     for spectrum in spectra:
         classified = classify_with_limits_open(spectrum)
         if classified is None or classified.best_type is None or classified.best_rms is None:
             continue
-        catalog_position = ladder_position(spectrum.catalog_type)
-        if catalog_position is None:
-            if not spectrum.catalog_type.strip():
-                untyped_rms.append(classified.best_rms)
-            continue
-        typed_rms.append(classified.best_rms)
-        own_position = ladder_position(classified.best_type)
-        if own_position is None:
-            continue
-        if abs(own_position - catalog_position) <= RIGHT_MATCH_WITHIN_STEPS.default:
-            right_rms.append(classified.best_rms)
-        else:
-            wrong_rms.append(classified.best_rms)
-    values: dict[str, float] = {}
-    poor_match = separating_limit(right_rms, wrong_rms)
-    if poor_match is not None:
-        values[NO_GOOD_MATCH_RMS.name] = poor_match
+        if ladder_position(spectrum.catalog_type) is not None:
+            typed_rms.append(classified.best_rms)
+        elif not spectrum.catalog_type.strip():
+            untyped_rms.append(classified.best_rms)
     no_match = limit_above_which_untyped(typed_rms, untyped_rms, UNTYPED_SHARE_ABOVE_LIMIT.default)
-    if no_match is not None and (poor_match is None or no_match > poor_match):
-        values[UNRELIABLE_MATCH_RMS.name] = no_match
-    if not values:
-        raise TuningSkippedError(
-            "the stored spectra hold no right and wrong matches or no untyped stars to separate"
-        )
+    if no_match is None:
+        raise TuningSkippedError("the stored spectra hold no untyped stars to separate")
     return TuningResult(
-        values=values,
+        values={UNRELIABLE_MATCH_RMS.name: no_match},
         sample=len(typed_rms) + len(untyped_rms),
         source=(
-            f"Poor-match limit separates {len(right_rms)} right from {len(wrong_rms)} wrong matches; "
-            f"no-match limit is where 90% of stars above it ({len(untyped_rms)} untyped) have no catalog type"
+            f"No-match limit is where 90% of stars above it ({len(untyped_rms)} untyped) have no catalog type"
         ),
     )
 
 
 MATCH_LIMITS_TUNER = Tuner(
     name="spectroscopy.match_limits",
-    parameters=(NO_GOOD_MATCH_RMS, UNRELIABLE_MATCH_RMS),
+    parameters=(UNRELIABLE_MATCH_RMS,),
     method=(
-        "Classifies the stored star spectra again with the limits opened wide. The poor-match limit is "
-        "the score that best separates matches within three steps of the catalog type from the others. "
-        "The no-match limit "
+        "Classifies the stored star spectra again with the limits opened wide. The no-match limit "
         "is the lowest score above which 90% of stars have no catalog type."
     ),
     tune=tune_match_limits,
@@ -577,7 +516,6 @@ def tune_classification_limits(inputs: TuningInputs) -> TuningResult:
         RANGE_BAND_ANGSTROM.default,
     )
 
-    poor_match = resolve(NO_GOOD_MATCH_RMS).value
     lowest_coverage = MINIMUM_CLASSIFICATION_COVERAGE_ANGSTROM.allowed_range[0]
     lowest_points = _MINIMUM_OVERLAP_POINTS.allowed_range[0]
     trial = {
@@ -588,7 +526,12 @@ def tune_classification_limits(inputs: TuningInputs) -> TuningResult:
     stable_points: list[float] = []
     for spectrum in spectra:
         classified = classify_with_limits_open(spectrum)
-        if classified is None or classified.best_rms is None or classified.best_rms > poor_match:
+        if (
+            classified is None
+            or classified.best_rms is None
+            or spectrum.own_rms_limit is None
+            or classified.best_rms > spectrum.own_rms_limit
+        ):
             continue
         wavelength = spectrum.wavelength_angstrom
         brightness = spectrum.response_corrected

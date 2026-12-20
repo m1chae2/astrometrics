@@ -1,4 +1,4 @@
-"""Purpose: Read the galaxies, nebulae and groups SIMBAD puts in a field.
+"""Purpose: Read the galaxies, nebulae and groups OpenNGC and SIMBAD list.
 
 Description: Two readers need the same catalog facts about a field: the
 preview's list of nebulae and galaxies (the "menu",
@@ -24,6 +24,16 @@ Astrometry overlay. This module is their shared owner of
 It also reads the members of galaxy groups from SIMBAD's hierarchy table
 (`query_group_members`).
 
+`find_field_candidates` asks both catalogs for a field. The OpenNGC files on
+the disk answer first (no network call). SIMBAD is asked next, and only its
+rows that match no OpenNGC row are kept: a SIMBAD row matches when its name,
+tidied, is an OpenNGC name, or when it lies within `DUPLICATE_RADIUS_ARCSEC`
+or `DUPLICATE_AXIS_FRACTION` of the OpenNGC major axis (whichever is larger)
+of an OpenNGC row of the same kind. Sub-components that only SIMBAD lists
+stay. A group is the one exception: SIMBAD's row is kept in place of
+OpenNGC's, because only SIMBAD gives a group's members. Each candidate records
+its ``source``. SIMBAD being unreachable then still leaves OpenNGC's objects.
+
 SIMBAD's answers are kept in the library's stored catalog answers (see
 ``drivers/catalog_cache.py``). SIMBAD being unreachable is a status, not an
 error: a failed question gives no names and no members.
@@ -34,12 +44,18 @@ import math
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import numpy as np
 
 from astrometricslib._internal.drivers.interfaces.simbad_driver import SimbadDriver
-from astrometricslib.foundation.errors import ExternalServiceError
+from astrometricslib._internal.drivers.local_catalogs.openngc_objects import (
+    OpenNgcObject,
+    get_openngc_catalog,
+)
+from astrometricslib.foundation.errors import AstrometricsError, ExternalServiceError
 from astrometricslib.models.processing_results import BrightObjectChoice
+from astrometricslib.pipelines.shared.optional_catalogs import open_optional_catalog
 from astrometricslib.pipelines.shared.simbad_object_types import quote_adql, without_name_prefix
 from astrometricslib.utilities.table_cells import optional_float
 from astrometricslib.utilities.target_object_category import (
@@ -49,6 +65,21 @@ from astrometricslib.utilities.target_object_category import (
 )
 
 logger = logging.getLogger(__name__)
+
+SOURCE_OPENNGC = "OpenNGC"
+"""The ``source`` of an object that came from the OpenNGC files on the disk."""
+
+SOURCE_SIMBAD = "SIMBAD"
+"""The ``source`` of an object from SIMBAD (also an old labels file's)."""
+
+# A SIMBAD row is the same object as an OpenNGC row when the two positions are
+# closer than the larger of these two. Design choice: the catalogs round
+# positions to a few arcseconds (OpenNGC to 0.1 arcsecond, SIMBAD's older
+# entries to about 10 arcseconds), so 15 arcseconds covers a point-like core;
+# a quarter of the major axis covers a large galaxy whose two catalogs put
+# the center at different bright spots. Not measured yet.
+DUPLICATE_RADIUS_ARCSEC = 15.0
+DUPLICATE_AXIS_FRACTION = 0.25
 
 MESSAGE_GROUP_MEMBERS_UNREACHABLE = (
     "SIMBAD could not be reached, so the members of the groups are not listed."
@@ -183,6 +214,8 @@ class FieldObjectCandidate:
     display_name: str | None = None
     # SIMBAD's main identifier, kept when `choice` is renamed by the name.
     main_identifier: str | None = field(default=None)
+    # The catalog that listed the object: SOURCE_SIMBAD or SOURCE_OPENNGC.
+    source: str = SOURCE_SIMBAD
 
 
 @dataclass(frozen=True)
@@ -571,6 +604,7 @@ def _replace_name(candidate: FieldObjectCandidate, common_name: str | None) -> F
         common_name=common_name,
         display_name=common_name or without_name_prefix(candidate.choice.simbad_id),
         main_identifier=candidate.choice.simbad_id,
+        source=candidate.source,
     )
 
 
@@ -736,3 +770,250 @@ def query_group_members(simbad: SimbadDriver, groups: Iterable[FieldObjectCandid
             members[group].append(member)
     members = {group: names for group, names in members.items() if names}
     return GroupMembers(members=members)
+
+
+@dataclass
+class FieldCandidates:
+    """What the two catalogs listed in a field, merged.
+
+    Attributes
+    ----------
+    candidates : `list` [`FieldObjectCandidate`]
+        The objects inside the stack's pixels, nearest the center first, not
+        cleaned.
+    common_names : `dict` [`int`, `str`]
+        The best common name of each SIMBAD object, by its object number.
+    simbad_reached : `bool`
+        True when SIMBAD answered.
+    openngc_reached : `bool`
+        True when the OpenNGC files were on the disk and read.
+    """
+
+    candidates: list[FieldObjectCandidate]
+    common_names: dict[int, str]
+    simbad_reached: bool
+    openngc_reached: bool
+
+    @property
+    def answered(self) -> bool:
+        """Say whether at least one catalog answered.
+
+        Returns
+        -------
+        answered : `bool`
+            False only when neither catalog could be asked.
+        """
+        return self.simbad_reached or self.openngc_reached
+
+
+def offline_field_objects_available(catalogs_folder: str | Path | None = None) -> bool:
+    """Say whether the OpenNGC files can answer a field with no network call.
+
+    Parameters
+    ----------
+    catalogs_folder : `str` or `pathlib.Path`, optional
+        The catalogs folder. Default: the app's catalogs folder.
+
+    Returns
+    -------
+    available : `bool`
+        True when the OpenNGC files are on the disk and can be read.
+    """
+    return open_optional_catalog("OpenNGC", get_openngc_catalog, catalogs_folder) is not None
+
+
+def candidates_from_openngc(
+    objects: Iterable[OpenNgcObject], wcs: object, columns: int, rows: int
+) -> list[FieldObjectCandidate]:
+    """Read the OpenNGC objects that lie in a stack's pixels.
+
+    Parameters
+    ----------
+    objects : `Iterable` [`OpenNgcObject`]
+        The objects of the field's circle.
+    wcs : `astropy.wcs.WCS`
+        The stack's sky solution.
+    columns, rows : `int`
+        The stack's size in pixels.
+
+    Returns
+    -------
+    candidates : `list` [`FieldObjectCandidate`]
+        The objects, nearest the center first, not cleaned. The type is kept
+        only when it is a nebula or a galaxy (`target_object_category`).
+    """
+    candidates: list[FieldObjectCandidate] = []
+    for item in objects:
+        category = target_object_category(item.object_type)
+        if category not in ("nebula", "galaxy"):
+            continue
+        column, line = (float(value) for value in wcs.world_to_pixel_values(item.ra_deg, item.dec_deg))  # type: ignore[attr-defined]
+        if not (np.isfinite(column) and np.isfinite(line) and 0 <= column < columns and 0 <= line < rows):
+            continue
+        candidates.append(
+            FieldObjectCandidate(
+                distance=math.hypot(column - (columns - 1) / 2, line - (rows - 1) / 2),
+                object_id=None,
+                magnitude=item.magnitude,
+                choice=_as_choice(item),
+                minor_axis_arcmin=item.minor_axis_arcmin,
+                position_angle_deg=item.position_angle_deg,
+                size_band=item.size_band,
+                shape_assumed=item.minor_axis_arcmin is None or item.position_angle_deg is None,
+                source=SOURCE_OPENNGC,
+            )
+        )
+    candidates.sort(key=lambda candidate: (candidate.distance, candidate.choice.simbad_id))
+    return candidates
+
+
+def _as_choice(item: OpenNgcObject) -> BrightObjectChoice:
+    """Write an OpenNGC object as the model that holds a position.
+
+    Parameters
+    ----------
+    item : `OpenNgcObject`
+        The object.
+
+    Returns
+    -------
+    choice : `BrightObjectChoice`
+        The object with its name, type, position and major axis.
+    """
+    return BrightObjectChoice(
+        simbad_id=item.main_id,
+        object_type=item.object_type,
+        category=target_object_category(item.object_type) or "galaxy",
+        ra_deg=item.ra_deg,
+        dec_deg=item.dec_deg,
+        major_axis_arcmin=item.major_axis_arcmin,
+    )
+
+
+def _same_name(first: str, second: str) -> bool:
+    """Say whether two catalog names are the same once tidied.
+
+    Parameters
+    ----------
+    first, second : `str`
+        Names such as ``"M  31"`` and ``"M 31"``.
+
+    Returns
+    -------
+    same : `bool`
+        True when they match with repeated spaces collapsed, a leading
+        ``NAME `` removed and capital letters ignored.
+    """
+    return without_name_prefix(first).casefold() == without_name_prefix(second).casefold()
+
+
+def _matching_openngc(
+    simbad_row: FieldObjectCandidate, openngc_rows: Sequence[OpenNgcObject]
+) -> OpenNgcObject | None:
+    """Find the OpenNGC object a SIMBAD row repeats.
+
+    Parameters
+    ----------
+    simbad_row : `FieldObjectCandidate`
+        A SIMBAD candidate.
+    openngc_rows : `Sequence` [`OpenNgcObject`]
+        The OpenNGC objects of the field's circle.
+
+    Returns
+    -------
+    match : `OpenNgcObject` or `None`
+        The OpenNGC object with the same tidied name or, when it is of the
+        same kind (group or not, galaxy or nebula), within the larger of
+        `DUPLICATE_RADIUS_ARCSEC` and `DUPLICATE_AXIS_FRACTION` of its major
+        axis; `None` when SIMBAD's row is not in OpenNGC.
+    """
+    choice = simbad_row.choice
+    is_group = choice.object_type in GROUP_TYPES
+    for other in openngc_rows:
+        if _same_name(choice.simbad_id, other.main_id):
+            return other
+        if (other.object_type in GROUP_TYPES) != is_group:
+            continue
+        if target_object_category(other.object_type) != choice.category:
+            continue
+        reach_arcsec = max(
+            DUPLICATE_RADIUS_ARCSEC, DUPLICATE_AXIS_FRACTION * 60.0 * (other.major_axis_arcmin or 0.0)
+        )
+        if separation_arcmin(choice, _as_choice(other)) * 60.0 <= reach_arcsec:
+            return other
+    return None
+
+
+def find_field_candidates(
+    simbad: SimbadDriver,
+    wcs: object,
+    columns: int,
+    rows: int,
+    circle: tuple[float, float, float],
+    *,
+    name_patterns: Sequence[re.Pattern[str]] = FIELD_COMMON_NAME_PATTERNS,
+    ask_simbad: bool = True,
+    catalogs_folder: str | Path | None = None,
+) -> FieldCandidates:
+    """List the objects of a field from OpenNGC first, then SIMBAD.
+
+    Neither catalog being reachable is a status, never an exception.
+
+    Parameters
+    ----------
+    simbad : `SimbadDriver`
+        The SIMBAD driver (its stored answers are used).
+    wcs : `astropy.wcs.WCS`
+        The stack's sky solution.
+    columns, rows : `int`
+        The stack's size in pixels.
+    circle : `tuple` [`float`, `float`, `float`]
+        The circle that holds the stack, from `footprint_circle`: right
+        ascension, declination and radius, in degrees.
+    name_patterns : `Sequence` [`re.Pattern`], optional
+        The catalog patterns that count as a common name.
+    ask_simbad : `bool`, optional
+        False to leave SIMBAD out (the network is off).
+    catalogs_folder : `str` or `pathlib.Path`, optional
+        The catalogs folder. Default: the app's catalogs folder.
+
+    Returns
+    -------
+    found : `FieldCandidates`
+        The merged candidates and which catalogs answered.
+    """
+    center_ra, center_dec, radius_deg = circle
+    openngc = open_optional_catalog("OpenNGC", get_openngc_catalog, catalogs_folder)
+    openngc_rows = openngc.cone(center_ra, center_dec, radius_deg) if openngc is not None else []
+    candidates = candidates_from_openngc(openngc_rows, wcs, columns, rows)
+    simbad_reached = False
+    common_names: dict[int, str] = {}
+    if ask_simbad:
+        try:
+            table = simbad.query_tap(build_footprint_query(center_ra, center_dec, radius_deg))
+        except AstrometricsError as error:
+            logger.info("SIMBAD did not list the objects in the field: %s", error)
+        else:
+            simbad_reached = True
+            kept = []
+            for row in candidates_from_table(table, wcs, columns, rows):
+                match = _matching_openngc(row, openngc_rows)
+                if match is None:
+                    kept.append(row)
+                elif row.choice.object_type in GROUP_TYPES:
+                    # Only SIMBAD gives a group's members, so its row stands
+                    # in for OpenNGC's.
+                    candidates = [
+                        other
+                        for other in candidates
+                        if not (
+                            other.source == SOURCE_OPENNGC
+                            and _same_name(other.choice.simbad_id, match.main_id)
+                        )
+                    ]
+                    kept.append(row)
+            candidates = sorted(
+                [*candidates, *kept], key=lambda candidate: (candidate.distance, candidate.choice.simbad_id)
+            )
+            common_names = best_common_names(simbad, kept, name_patterns)
+    return FieldCandidates(candidates, common_names, simbad_reached, openngc is not None)

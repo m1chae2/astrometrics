@@ -471,6 +471,11 @@ def _figure_as_image(figure: Any) -> list[ImageContent | TextContent]:
     content : `list` [`ImageContent` or `TextContent`]
         The picture, and a short description of its size and titles.
     """
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    # A figure made under an interactive backend carries that backend's
+    # canvas, which fails off the main thread. Draw it with the Agg canvas.
+    FigureCanvasAgg(figure)
     buffer = io.BytesIO()
     figure.savefig(buffer, format="png", dpi=FIGURE_DOTS_PER_INCH, bbox_inches="tight")
     width_inches, height_inches = figure.get_size_inches()

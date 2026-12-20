@@ -30,6 +30,13 @@ colour calibration (`preview.color_calibration`) uses it with only a catalog.
    and no attempt runs longer than `SOLVE_TIMEOUT_SECONDS`. A Siril that
    cannot be started or that hangs past its limit ends the solve at once:
    another focal length would meet the same problem.
+   If every one of those attempts found no match, one last attempt runs with
+   the header's focal length and Siril's ``-downscale`` option. Siril then
+   looks for the stars in a half-size copy of the image. A large, dense
+   field can hold more star candidates than Siril keeps (2,000), so the full
+   size image fails while the smaller copy solves. Siril still reports the
+   solution for the full-size image. The earlier attempts are unchanged, so an
+   image that solves without ``-downscale`` is solved the same way as before.
 4. It reads the solution from the file Siril saved and the fit's size from
    what Siril printed (`parse_fit`), and returns them as a `PlateSolveHeader`
    in a `PlateSolveOutcome`. A run that fails carries Siril's own reason in
@@ -134,6 +141,7 @@ def platesolve_command(
     focal_length_mm: float | None = None,
     pixel_size_um: float | None = None,
     force: bool = False,
+    downscale: bool = False,
 ) -> str:
     """Write Siril's command that plate-solves the loaded image.
 
@@ -152,6 +160,9 @@ def platesolve_command(
     force : `bool`, optional
         Whether to solve an image that already holds a solution. Default
         `False`.
+    downscale : `bool`, optional
+        Whether Siril looks for stars in a smaller copy of the image
+        (``-downscale``). Default `False`.
 
     Returns
     -------
@@ -166,6 +177,8 @@ def platesolve_command(
         words.append(f"-focal={focal_length_mm:.3f}")
     if pixel_size_um is not None:
         words.append(f"-pixelsize={pixel_size_um:.4f}")
+    if downscale:
+        words.append("-downscale")
     if force:
         words.append("-force")
     words.append("-noflip")
@@ -489,6 +502,7 @@ def _solve_once(
     siril_executable: str,
     catalog_path: str,
     timeout_seconds: float,
+    downscale: bool = False,
 ) -> _Attempt:
     """Run Siril once with one focal length.
 
@@ -506,6 +520,8 @@ def _solve_once(
         Siril's Gaia catalog file on the disk.
     timeout_seconds : `float`
         The longest the run may take.
+    downscale : `bool`, optional
+        Whether to add Siril's ``-downscale`` option. Default `False`.
 
     Returns
     -------
@@ -531,6 +547,7 @@ def _solve_once(
                 focal_length_mm=focal_length_mm,
                 pixel_size_um=inputs.pixel_size_um,
                 force=True,
+                downscale=downscale,
             ),
             f'save "{_SOLVED_STEM}"',
             "close",
@@ -563,9 +580,10 @@ def _solve_once(
             failure_match = _FAILURE_PATTERN.search(output)
             failure_text = failure_match.group(0).strip() if failure_match else "no solution"
             logger.info(
-                "Siril did not solve %s with a focal length of %.1f mm: %s",
+                "Siril did not solve %s with a focal length of %.1f mm%s: %s",
                 image_path,
                 focal_length_mm,
+                " and a downscaled search" if downscale else "",
                 failure_text,
             )
             return _Attempt(None, failure_text, can_retry=True)
@@ -639,10 +657,13 @@ def solve_image(
         logger.warning("Siril's Gaia astrometry catalog is not installed; no local plate solve.")
         return PlateSolveOutcome(None, "Siril's Gaia astrometry catalog is not installed")
     factors = (1.0, *(float(factor) for factor in resolve(FOCAL_LENGTH_RETRY_FACTORS).value))
+    # The attempts in order: each focal length, then one last run with the
+    # header's focal length and a downscaled star search.
+    attempts_planned = [(factor, False) for factor in factors] + [(1.0, True)]
     deadline = time.monotonic() + timeout_seconds
     first_failure = ""
     attempts_made = 0
-    for attempt_number, factor in enumerate(factors):
+    for attempt_number, (factor, downscale) in enumerate(attempts_planned):
         time_left = deadline - time.monotonic()
         if time_left <= 0:
             break
@@ -653,10 +674,18 @@ def solve_image(
             siril_executable,
             catalog_path,
             min(time_left, SOLVE_TIMEOUT_SECONDS),
+            downscale=downscale,
         )
         attempts_made += 1
         if attempt.header is not None:
-            if attempt_number > 0:
+            if downscale:
+                logger.info(
+                    "Siril solved %s on the last attempt, with a downscaled star search and the header's "
+                    "focal length of %.1f mm; the attempts without it found no match.",
+                    image_path,
+                    inputs.focal_length_mm,
+                )
+            elif attempt_number > 0:
                 logger.info(
                     "Siril solved %s with a focal length of %.1f mm, %.0f%% of the header's %.1f mm.",
                     image_path,
@@ -670,17 +699,18 @@ def solve_image(
             # not be read: another focal length would meet the same problem.
             return PlateSolveOutcome(None, attempt.failure)
         first_failure = first_failure or attempt.failure
-    if attempts_made < len(factors):
+    if attempts_made < len(attempts_planned):
         return PlateSolveOutcome(
             None,
             f"Siril found no solution from the header position in the {timeout_seconds:.0f} s allowed; "
-            f"it tried {attempts_made} of {len(factors)} focal lengths (the header's "
-            f"{inputs.focal_length_mm:.1f} mm and shorter or longer ones) before the time was up; "
-            f"Siril said: {first_failure}",
+            f"it tried {attempts_made} of {len(attempts_planned)} attempts (the header's "
+            f"{inputs.focal_length_mm:.1f} mm, shorter or longer focal lengths, and a downscaled "
+            f"search) before the time was up; Siril said: {first_failure}",
         )
     return PlateSolveOutcome(
         None,
         f"Siril found no solution from the header position with the header's focal length of "
-        f"{inputs.focal_length_mm:.1f} mm or {len(factors) - 1} other focal lengths "
-        f"(from {min(factors) * 100:.0f}% to {max(factors) * 100:.0f}% of it); Siril said: {first_failure}",
+        f"{inputs.focal_length_mm:.1f} mm, {len(factors) - 1} other focal lengths "
+        f"(from {min(factors) * 100:.0f}% to {max(factors) * 100:.0f}% of it) or a downscaled star search; "
+        f"Siril said: {first_failure}",
     )

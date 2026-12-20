@@ -783,7 +783,10 @@ def save_solution_in_viewer_copy(stacked_path: str, wcs: Any, *, replace: bool) 
     The copy has the stack's pixel grid, or a crop of it whose place on the
     stack its header gives (``CROPX0`` and the other crop cards); a crop gets
     the solution moved by that offset. A copy that is missing, cannot be read
-    or has a grid this function cannot place is left alone.
+    or has a grid this function cannot place is left alone. So is a copy whose
+    pixels do not lie on the stack's pixels (see `check_viewer_copy`): a
+    warning says so, and the picture is made again by the next run (see
+    `preview_is_out_of_date`).
 
     Parameters
     ----------
@@ -805,6 +808,7 @@ def save_solution_in_viewer_copy(stacked_path: str, wcs: Any, *, replace: bool) 
         CropBox,
         shift_header_for_crop,
     )
+    from astrometricslib.pipelines.stacking.post_processing.viewer_copy_check import check_viewer_copy
     from astrometricslib.utilities.stack_preview_path import processed_fits_path_for
 
     processed_path = processed_fits_path_for(stacked_path)
@@ -821,6 +825,17 @@ def save_solution_in_viewer_copy(stacked_path: str, wcs: Any, *, replace: bool) 
         stack_header.get("NAXIS2"),
     )
     if header_is_plate_solved(processed_header) and not replace:
+        return
+    # The solution is only true if the copy's pixels lie where its header
+    # says on the stack. A copy that was damaged would put every star label
+    # in the wrong place, so it gets no solution and is made again.
+    check = check_viewer_copy(stacked_path, processed_path)
+    if not check.matches:
+        logger.warning(
+            "The plate solution was not saved in the viewer's copy %s: %s. The picture will be made again.",
+            os.path.basename(processed_path),
+            check.reason,
+        )
         return
     if same_grid:
         write_wcs_to_fits_header(processed_path, wcs)

@@ -101,7 +101,7 @@ def test_the_errors_never_change_the_rms_decision() -> None:
         intensity_errors=errors * np.linspace(0.1, 10.0, errors.size),
     )
 
-    chi_keys = {"reduced_chi_square", "second_best_reduced_chi_square"}
+    chi_keys = {"reduced_chi_square", "second_best_reduced_chi_square", "noise_rms"}
     for other in (scored, skewed):
         for key, value in plain.items():
             if key in chi_keys or key == "ranked_types":

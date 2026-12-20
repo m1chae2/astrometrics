@@ -28,6 +28,7 @@ from astrometricslib._internal.drivers.siril.core.output_parsing import (
     parse_stacked_image_count,
 )
 from astrometricslib._internal.drivers.siril.core.program import gui_arguments, pipe_session_arguments
+from astrometricslib._internal.drivers.siril.core.progress import observe_siril_command, observe_siril_line
 from astrometricslib._internal.drivers.siril.core.settings import prepare_private_settings
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import ExternalServiceError
@@ -419,6 +420,7 @@ class SirilSession:
                     pipe.flush()
                     return
                 for cmd in commands:
+                    observe_siril_command(cmd)
                     pipe.write(cmd + "\n")
                     pipe.flush()
 
@@ -603,6 +605,7 @@ class SirilSession:
             with pipe_context as pipe:
                 for line in pipe:
                     log(line.strip())
+                    observe_siril_line(line)
                     ready = getattr(status_queue, "ready", None)
                     if ready is not None and line.strip().lower().startswith("ready"):
                         ready.set()

@@ -201,6 +201,20 @@ describe('Planetarium counts follow the target filters', () => {
     );
   });
 
+  /** The star list covers the same targets as the chip counts, so a chip's number and its list agree. */
+  it('sends the listed targets with the star list request, as it does with the counts', async () => {
+    filterState.camera = 'ZWO ASI 533MM Pro';
+    const { user } = renderPlanetarium();
+    await user.click(document.querySelector('[data-chip="emission"]') as HTMLElement);
+    await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith(
+      'stars:query_filtered', { target_ids: ['M 31'], emission: true }, { silent: true },
+    ));
+    await waitFor(
+      () => expect(countsRequests()).toContainEqual({ target_ids: ['M 31'] }),
+      { timeout: COUNTS_SETTLE_MS + 2000 },
+    );
+  });
+
   /** The rows of the filter panel carry the number of targets each would list, at the right of the row. */
   it('shows the number of targets on the camera rows', async () => {
     renderPlanetarium();

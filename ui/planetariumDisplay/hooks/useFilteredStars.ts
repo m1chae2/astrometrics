@@ -44,12 +44,18 @@ export interface FilteredStars {
  *
  * @param {StarFilters} filters The chips.
  * @param {string | undefined} target The target to look inside, or undefined for the whole library.
+ * @param {string[] | undefined} targetIds The targets the target list shows, or undefined when nothing filters it.
+ *   The chip counts cover the same targets, so the list and the counts agree.
  * @returns {FilteredStars} The list rows, the sky sources and the loading state.
  */
-export const useFilteredStars = (filters: StarFilters, target: string | undefined): FilteredStars => {
+export const useFilteredStars = (
+  filters: StarFilters,
+  target: string | undefined,
+  targetIds?: string[],
+): FilteredStars => {
   const isActive = isStarFilterOn(filters);
   const [filterText, setFilterText] = useState<string>('');
-  const query = useFilteredStarsQuery(filters, { target }, isActive);
+  const query = useFilteredStarsQuery(filters, { target, targetIds }, isActive);
   const rows = useMemo(() => (isActive ? (query.data?.stars ?? []) : []), [isActive, query.data]);
 
   const items = useMemo<SelectableItem[]>(() => {

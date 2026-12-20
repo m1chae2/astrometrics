@@ -14,6 +14,9 @@ import type { FilteredStarsAnswer, StarFilters } from '../types/starFilterTypes'
 export interface FilteredStarsScope {
     /** A target id to list inside, or undefined for the whole library. */
     target?: string;
+    /** Target ids to list inside (the targets the Planetarium's target list shows), so the list covers the stars the
+     * chip counts cover. An empty array lists no star. The backend uses it instead of `target` when given. */
+    targetIds?: string[];
     /** Text to find in a star's id or name. */
     text?: string;
     /** Most stars to return; leave it out for every match. */
@@ -34,6 +37,7 @@ export interface FilteredStarsScope {
 export async function fetchFilteredStars(filters: StarFilters, scope: FilteredStarsScope): Promise<FilteredStarsAnswer> {
     const payload: Record<string, unknown> = {};
     if (scope.target) payload.target = scope.target;
+    if (scope.targetIds) payload.target_ids = scope.targetIds;
     if (filters.spectralClass) payload.spectral_class = filters.spectralClass;
     if (filters.variable) payload.variable = true;
     if (filters.emission) payload.emission = true;
@@ -60,7 +64,7 @@ export const useFilteredStarsQuery = (filters: StarFilters, scope: FilteredStars
     const policy = catalogQueryPolicy(isDisplayActive);
     return useQuery({
         queryKey: [
-            'filteredStars', scope.target ?? '', filters.spectralClass, filters.variable, filters.emission,
+            'filteredStars', scope.target ?? '', scope.targetIds ?? null, filters.spectralClass, filters.variable, filters.emission,
             filters.measured, filters.line, scope.text ?? '', scope.limit ?? 0, scope.offset ?? 0,
         ],
         queryFn: () => fetchFilteredStars(filters, scope),

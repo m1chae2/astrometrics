@@ -225,7 +225,7 @@ export interface ActionRegistry {
     "planetarium:get_counts": { payload: { target?: string; target_ids?: string[] }; response: PlanetariumCounts };
     "planetarium:get_galaxy_targets": { payload: Record<string, never>; response: string[] };
     "planetarium:get_detected_field_objects": { payload: Record<string, never>; response: DetectedFieldObjectsAnswer };
-    "stars:query_filtered": { payload: { target?: string; spectral_class?: string; variable?: boolean; emission?: boolean; measured?: boolean; feature?: string; text?: string; limit?: number; offset?: number }; response: FilteredStarsAnswer };
+    "stars:query_filtered": { payload: { target?: string; target_ids?: string[]; spectral_class?: string; variable?: boolean; emission?: boolean; measured?: boolean; feature?: string; text?: string; limit?: number; offset?: number }; response: FilteredStarsAnswer };
     "planetarium:get_stack_pictures": { payload: Record<string, never>; response: StackSkyPicture[] };
 
     // Equipment Configuration

@@ -293,7 +293,7 @@ export const PlanetariumDisplay: React.FC = () => {
     ? (targetBrowser.items.find((item) => item.id === filterTarget)?.label ?? filterTarget)
     : undefined;
   // The stars that match the chips: the left list and the sky show them while any star chip is on.
-  const filteredStars = useFilteredStars(starFilters, filterTarget);
+  const filteredStars = useFilteredStars(starFilters, filterTarget, listedTargetIds);
   const isStarFilterActive = filteredStars.isActive;
   const scopedStarList = isStarFilterActive ? filteredStars : starsInScopedTarget;
 

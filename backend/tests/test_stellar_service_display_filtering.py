@@ -562,6 +562,56 @@ def test_a_filtered_listing_combines_every_filter_and_adds_the_class_probability
     service.astrometrics.stars.get.assert_not_called()
 
 
+def test_a_filtered_listing_inside_a_set_of_targets_lists_only_their_stars(mocker: MockerFixture) -> None:
+    """The list covers the stars the chip counts cover, each once."""
+    service = _filtering_service({
+        ("emission=True",): [
+            _listed("A", emission=True),
+            _listed("B", emission=True),
+            _listed("C", emission=True),
+        ],
+    })
+    mocker.patch.object(service, "_stars_in_targets", return_value={"A": object(), "C": object()})
+
+    answer = service.query_filtered_stars(emission=True, target_ids=["M 31", "M 13"])
+    second = service.query_filtered_stars(emission=True, target_ids=["M 31", "M 13"], limit=1, offset=1)
+
+    assert (answer["total"], [row["id"] for row in answer["stars"]]) == (2, ["A", "C"])
+    assert (second["total"], [row["id"] for row in second["stars"]]) == (2, ["C"])
+    service._stars_in_targets.assert_called_with(("M 13", "M 31"))
+
+
+def test_a_filtered_listing_inside_an_empty_set_of_targets_is_empty() -> None:
+    """No listed target means no stars, as the counts say."""
+    service = _filtering_service({("emission=True",): [_listed("A", emission=True)]})
+    service.astrometrics.targets.get.side_effect = lambda name: None
+
+    assert service.query_filtered_stars(emission=True, target_ids=[]) == {"stars": [], "total": 0}
+    assert service.query_filtered_stars(emission=True, target_ids=["Nowhere"]) == {"stars": [], "total": 0}
+
+
+def test_the_list_and_the_counts_use_the_same_stars_of_a_set_of_targets() -> None:
+    """Both read `_stars_in_targets`, so a chip's number and its list agree."""
+    service = _filtering_service({})
+    service.astrometrics.targets.get.side_effect = lambda name: SimpleNamespace(id=name)
+    shared = _listed("S", emission=True)
+
+    def query(**filters: Any) -> Page[Any]:
+        """List one target's stars; both targets hold the shared star.
+
+        Returns
+        -------
+        page : `Page`
+            The target's summaries.
+        """
+        items = [shared] if "target" in filters else []
+        return Page[Any](items=items, total=len(items))
+
+    service.astrometrics.stars.query.side_effect = query
+
+    assert list(service._stars_in_targets(["M 31", "M 13"])) == ["S"]
+
+
 def test_a_chosen_class_ranks_by_probability_and_pages_the_ranking() -> None:
     """Most probable first, none last; the page is cut after ranking."""
     service = _filtering_service({

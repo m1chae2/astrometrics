@@ -16,7 +16,7 @@ import math
 import os
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -844,6 +844,33 @@ class StellarService:
             "lines": dict.fromkeys(SPECTRAL_LINE_NAMES, 0),
         }
 
+    def _stars_in_targets(self, target_ids: Sequence[str]) -> dict[str, Any]:
+        """List the stars of a set of targets, each star once.
+
+        The library lists one target at a time, and a star can belong to two
+        targets, so the lists are merged by star id. The chip counts and the
+        filtered star list both use this, so they cover the same stars.
+
+        Parameters
+        ----------
+        target_ids : `~collections.abc.Sequence` [`str`]
+            The targets to list inside. A name that is not a library target
+            adds nothing.
+
+        Returns
+        -------
+        members : `dict` [`str`, `Any`]
+            Each star's summary, by star id.
+        """
+        members: dict[str, Any] = {}
+        for name in target_ids:
+            known_target = self.astrometrics.targets.get(name)
+            if known_target is None:
+                continue
+            for summary in self.astrometrics.stars.query(target=known_target).items:
+                members.setdefault(summary.id, summary)
+        return members
+
     def _count_planetarium_in_targets(self, target_ids: tuple[str, ...]) -> dict[str, Any]:
         """Count the stars of a set of targets, each star once.
 
@@ -863,13 +890,7 @@ class StellarService:
             The counts, as `get_planetarium_counts` describes them.
         """
         stars = self.astrometrics.stars
-        members: dict[str, Any] = {}
-        for name in target_ids:
-            known_target = self.astrometrics.targets.get(name)
-            if known_target is None:
-                continue
-            for summary in stars.query(target=known_target).items:
-                members.setdefault(summary.id, summary)
+        members = self._stars_in_targets(target_ids)
         if not members:
             return self._empty_counts()
         measured = [star for star in members.values() if star.has_spectra or star.has_photometry]
@@ -967,6 +988,7 @@ class StellarService:
         text: str | None = None,
         limit: int | None = None,
         offset: int = 0,
+        target_ids: list[str] | None = None,
     ) -> dict[str, Any]:
         """List the stars that match every filter chip that is on.
 
@@ -996,6 +1018,12 @@ class StellarService:
             Most stars to return. Left out (or zero), every match is returned.
         offset : `int`, optional
             How many matching stars to skip.
+        target_ids : `list` [`str`], optional
+            List only stars inside these targets (the ones the Planetarium's
+            target list shows under its filters), each star once. This is the
+            scope `get_planetarium_counts` counts in, so the list and the chip
+            counts always agree. An empty list matches no star. Used instead
+            of ``target`` when given.
 
         Returns
         -------
@@ -1027,6 +1055,33 @@ class StellarService:
         capped_offset = max(0, offset or 0)
         wanted = limit if limit is not None and limit > 0 else None
         needle = text.strip() if text and text.strip() else None
+        if target_ids is not None:
+            scope_ids = tuple(sorted(set(target_ids)))
+            return self._heavy_reads.run(
+                (
+                    "filtered_in_targets",
+                    scope_ids,
+                    spectral_class,
+                    variable,
+                    emission,
+                    measured,
+                    feature,
+                    needle,
+                    wanted,
+                    capped_offset,
+                ),
+                lambda: self._run_filtered_query_in_targets(
+                    scope_ids,
+                    spectral_class,
+                    variable,
+                    emission,
+                    measured,
+                    feature,
+                    needle,
+                    wanted,
+                    capped_offset,
+                ),
+            )
         key = (
             "filtered",
             target,
@@ -1045,6 +1100,44 @@ class StellarService:
                 target, spectral_class, variable, emission, measured, feature, needle, wanted, capped_offset
             ),
         )
+
+    def _run_filtered_query_in_targets(
+        self,
+        target_ids: tuple[str, ...],
+        spectral_class: str | None,
+        variable: bool | None,
+        emission: bool | None,
+        measured: bool | None,
+        feature: str | None,
+        text: str | None,
+        limit: int | None,
+        offset: int,
+    ) -> dict[str, Any]:
+        """Run the filtered query inside a set of targets, each star once.
+
+        Every match in the library is listed in the order the filter gives,
+        then cut down to the stars of the targets (`_stars_in_targets`, the
+        same stars the chip counts cover) and paged.
+
+        Parameters
+        ----------
+        target_ids : `tuple` [`str`]
+            The targets to list inside.
+
+        Returns
+        -------
+        answer : `dict` [`str`, `Any`]
+            ``stars`` and ``total``, as `query_filtered_stars` describes them.
+        """
+        members = self._stars_in_targets(target_ids)
+        if not members:
+            return {"stars": [], "total": 0}
+        everything = self._run_filtered_query(
+            None, spectral_class, variable, emission, measured, feature, text, None, 0
+        )
+        matches = [row for row in everything["stars"] if row["id"] in members]
+        page = matches[offset : None if limit is None else offset + limit]
+        return {"stars": page, "total": len(matches)}
 
     def _run_filtered_query(
         self,

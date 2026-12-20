@@ -18,13 +18,15 @@ The method, in five steps:
    (the shape changes over the field), combined into a `GriddedPSFModel`.
    When a cell has too few clean stars, one ePSF for the whole image is
    used; when there are too few stars for that, nothing is tested.
-3. Fit every detection with that shape (`PSFPhotometry`, one round, close
-   detections fitted together). The fit gives ``qfit`` (the fit residual,
-   relative to the flux) and ``cfit`` (the residual of the central pixel,
-   relative to the flux). A point source fits well, an extended source
-   leaves a residual. The residual is not searched for more sources: on a
-   bright star the small mismatch of the shape would be found as false
-   sources inside the star itself.
+3. Fit each detection with that shape (`PSFPhotometry`, one round, each
+   detection on its own, so the cost grows in step with their number; a
+   bright detection alone in its fit box and as concentrated as the clean
+   stars passes without a fit, see `_clear_stars`). The fit gives ``qfit``
+   (the fit residual, relative to the flux) and ``cfit`` (the residual of
+   the central pixel, relative to the flux). A point source fits well, an
+   extended source leaves a residual. The residual is not searched for more
+   sources: on a bright star the small mismatch of the shape would be found
+   as false sources inside the star itself.
 4. Measure the signal-to-noise ratio of each detection in an aperture, with
    the background and the noise taken from a ring around the detection.
 5. Turn ``qfit``, ``cfit`` and the signal-to-noise ratio into a probability
@@ -84,10 +86,12 @@ import hashlib
 import logging
 import multiprocessing
 import os
+import threading
+import time
 import warnings
 from collections import OrderedDict
 from collections.abc import Callable, Generator, Sequence
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -105,7 +109,6 @@ from photutils.psf import (
     GriddedPSFModel,
     ImagePSF,
     PSFPhotometry,
-    SourceGrouper,
     extract_stars,
 )
 from scipy.ndimage import map_coordinates
@@ -210,6 +213,24 @@ POINT_SOURCE_STAR_WIDTH_ISOLATION_KERNELS = _method_choice(
     "A star used to measure the star width has no other detection closer than this.",
     ParameterRole.EXCLUSION_CRITERIA,
     measured=False,
+)
+# The first star width (brightest isolated detections) is replaced by the
+# width of clean, star-like detections only when it is wider by more than this
+# factor. Measured 2026-12-20 (first width / clean-star width): NGC 1499 1.02,
+# M 13 1.01, NGC 7000 1.30 (6.2 px against 4.7 px, nebulosity widens the
+# bright "isolated" detections). The limit sits between the two groups, so a
+# normal field keeps its width and its test outcomes.
+POINT_SOURCE_STAR_WIDTH_INFLATION_TOLERANCE = TunedParameter(
+    name="astrometry.point_source_star_width_inflation_tolerance",
+    default=1.1,
+    unit="× clean-star width",
+    description="Widest the first star width may be, against the clean stars' width, before that is used.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+    register_entry=_REGISTER_ENTRY,
+    status=EvidenceStatus.MEASURED,
+    measured_on=("NGC 1499", "M 13", "NGC 7000"),
 )
 POINT_SOURCE_DROP_PROBABILITY = _method_choice(
     "drop_probability",
@@ -341,12 +362,69 @@ POINT_SOURCE_FIT_APERTURE_FWHM = _method_choice(
     "Radius of the aperture that gives the fit its starting flux.",
     ParameterRole.MEASUREMENT,
 )
-POINT_SOURCE_GROUPING_FWHM = _method_choice(
-    "grouping_fwhm",
-    2.6,
-    "× star width",
-    "Detections closer than this are fitted together.",
-    ParameterRole.MEASUREMENT,
+# Cheap pre-pass: a detection that is bright, alone in its fit box and shaped
+# like the clean stars is called a point source without a fit; the fit decides
+# every other detection (see `_clear_stars`). The values were set on NGC 1499
+# (Nikon) and M 13 (ZWO, 2026-12-20) against the fit of every detection. Among
+# the isolated, tested detections with signal-to-noise 40 or more and a
+# concentration within 1 robust sigma of the clean stars (NGC 1499: 594 of
+# 5,456, M 13: 566 of 3,551), the fit would have dropped 0.17% and 0.35%
+# (probability below the drop limit). With 2 sigma it was 1.1% and 0.5%, and
+# with 3 sigma 2.7% and 0.8%, so 1 sigma it is. Their fit probabilities had
+# medians of 0.89 and 0.99, so they get 0.9, under both.
+POINT_SOURCE_PREPASS_MINIMUM_SIGNAL_TO_NOISE = TunedParameter(
+    name="astrometry.point_source_prepass_minimum_signal_to_noise",
+    default=40.0,
+    unit="signal-to-noise",
+    description="Faintest detection (signal-to-noise ratio) that can pass without a fit.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+    register_entry=_REGISTER_ENTRY,
+    status=EvidenceStatus.MEASURED,
+    measured_on=("NGC 1499", "M 13"),
+)
+POINT_SOURCE_PREPASS_CONCENTRATION_SIGMA = TunedParameter(
+    name="astrometry.point_source_prepass_concentration_sigma",
+    default=1.0,
+    unit="σ",
+    description="Concentration distance from the clean stars (robust σ) that passes without a fit.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+    register_entry=_REGISTER_ENTRY,
+    status=EvidenceStatus.MEASURED,
+    measured_on=("NGC 1499", "M 13"),
+)
+POINT_SOURCE_PREPASS_PROBABILITY = TunedParameter(
+    name="astrometry.point_source_prepass_probability",
+    default=0.9,
+    unit="probability",
+    description="The point-source probability given to a detection that passes without a fit.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+    register_entry=_REGISTER_ENTRY,
+    status=EvidenceStatus.MEASURED,
+    measured_on=("NGC 1499", "M 13"),
+)
+# The backstop of the fit cost: when no block of fits finishes for this long,
+# the blocks still running are stopped and their detections left untested.
+# A normal block of about 150 detections takes about a second (NGC 1499 and
+# M 13: 9,800 and 5,600 detections in 85 to 96 s on one core, including the
+# star-shape build); 600 s is hundreds of times that, so only a stuck block
+# meets it. A design estimate, not measured.
+POINT_SOURCE_BLOCK_TIME_LIMIT = TunedParameter(
+    name="astrometry.point_source_block_time_limit",
+    default=600.0,
+    unit="s",
+    description="Longest wait for a block of fits; blocks still running after it are left untested.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+    register_entry=_REGISTER_ENTRY,
+    status=EvidenceStatus.DESIGN_ESTIMATE,
+    measured_on=(),
 )
 POINT_SOURCE_LOCAL_BACKGROUND_FWHM_RANGE = _method_choice(
     "local_background_fwhm_range",
@@ -482,6 +560,9 @@ _SIGMA_CLIP_ITERATIONS = 3
 _RANDOM_SEED = 20261129
 _CACHE_SIZE = 4
 _STAR_WIDTH_MINIMUM_STARS = 5
+# The second pass of the star width looks at this many times the star count
+# of the brightest far-from-neighbor detections, then keeps the star-like ones.
+_STAR_WIDTH_POOL_FACTOR = 3
 # About how many detections one block of a fit holds. A list shorter than two
 # blocks is fitted whole. The block count depends only on the list, never on
 # the number of workers, so the numbers do not depend on it either.
@@ -496,6 +577,8 @@ _SOURCES_PER_BLOCK = 150
 # detection by 0.22, no detection changed between kept and dropped, and the
 # star search took about 22 s less.
 _CLEAN_SOURCES_PER_BLOCK = 20
+# How often a worker process checks that its parent is alive, in seconds.
+_PARENT_CHECK_SECONDS = 5.0
 
 
 @dataclass(frozen=True)
@@ -574,12 +657,18 @@ class _Fixture:
         The star and extended likelihoods.
     measured : `dict`
         The measurements already made, by rounded position.
+    concentration_median, concentration_sigma : `float`
+        The median and the robust spread (1.4826 times the median absolute
+        deviation) of the light concentration of the clean stars; NaN when
+        there are too few to say. The pre-pass compares with them.
     """
 
     method: str
     warning: str | None
     model: Any = None
     likelihoods: _Likelihoods | None = None
+    concentration_median: float = np.nan
+    concentration_sigma: float = np.nan
     measured: dict[tuple[float, float], tuple[float, float, float]] = field(default_factory=dict)
 
 
@@ -648,6 +737,7 @@ class _WorkerPool:
         """Remember the size; start nothing."""
         self.worker_count = worker_count
         self._executor: ProcessPoolExecutor | None = None
+        self.timed_out_blocks = 0
 
     @property
     def parallel(self) -> bool:
@@ -667,8 +757,8 @@ class _WorkerPool:
         return ProcessPoolExecutor(
             max_workers=self.worker_count,
             mp_context=multiprocessing.get_context("spawn"),
-            initializer=lower_process_priority,
-            initargs=(get_configuration().get_worker_niceness(),),
+            initializer=_start_worker,
+            initargs=(get_configuration().get_worker_niceness(), os.getpid()),
         )
 
     def start(self) -> None:
@@ -701,14 +791,46 @@ class _WorkerPool:
         Returns
         -------
         results : `list`
-            One result per task, in the order of ``tasks``.
+            One result per task, in the order of ``tasks``; `None` for a task
+            that did not finish (see Notes).
+
+        Notes
+        -----
+        Tasks sent to other processes have a time limit,
+        `POINT_SOURCE_BLOCK_TIME_LIMIT`: when no task finishes for that long,
+        the tasks still running or waiting give `None`, and the worker
+        processes are stopped (a new set starts with the next call). A task
+        run in this process has no limit. When the wait ends with an error
+        (for example a cancelled job), the workers are stopped too, so no
+        process is left running a long fit.
         """
         if not self.parallel or len(tasks) < 2:
             return [function(task) for task in tasks]
         if self._executor is None:
             self._executor = self._new_executor()
+        executor = self._executor
         try:
-            return list(self._executor.map(function, tasks))
+            futures = [executor.submit(function, task) for task in tasks]
+            pending: set[Future] = set(futures)
+            limit = float(resolve(POINT_SOURCE_BLOCK_TIME_LIMIT).value)
+            try:
+                while pending:
+                    finished, pending = wait(pending, timeout=limit, return_when=FIRST_COMPLETED)
+                    if not finished:
+                        break
+            except BaseException:
+                self._stop_workers()
+                raise
+            if pending:
+                logger.warning(
+                    "No point-source block finished in %.0f s; %d of %d blocks are left untested.",
+                    limit,
+                    len(pending),
+                    len(tasks),
+                )
+                self._stop_workers()
+                self.timed_out_blocks += len(pending)
+            return [None if future in pending else future.result() for future in futures]
         except (BrokenProcessPool, OSError) as error:
             # The workers could not start or died (for example a script with no
             # ``if __name__ == "__main__"`` guard, which a spawned worker
@@ -721,11 +843,45 @@ class _WorkerPool:
             self.worker_count = 1
             return [function(task) for task in tasks]
 
+    def _stop_workers(self) -> None:
+        """Stop the worker processes now, even in the middle of a task."""
+        if self._executor is not None:
+            executor, self._executor = self._executor, None
+            executor.terminate_workers()
+            executor.shutdown(wait=False, cancel_futures=True)
+
     def close(self) -> None:
         """Stop the worker processes, if any were started."""
         if self._executor is not None:
             self._executor.shutdown(wait=True, cancel_futures=True)
             self._executor = None
+
+
+def _start_worker(niceness: int, parent_process_id: int) -> None:
+    """Prepare a worker process: lower its priority and tie it to its parent.
+
+    A worker whose parent ends (a killed or restarted backend) would otherwise
+    go on with its task, at full speed, with nobody to take the result. A
+    small thread checks every few seconds that the parent is still the
+    parent, and ends the worker when it is not.
+
+    Parameters
+    ----------
+    niceness : `int`
+        The priority to lower the worker to (`lower_process_priority`).
+    parent_process_id : `int`
+        The process id of the process that started the worker.
+    """
+    lower_process_priority(niceness)
+
+    def watch() -> None:
+        """End this process when its parent has gone."""
+        while True:
+            time.sleep(_PARENT_CHECK_SECONDS)
+            if os.getppid() != parent_process_id:
+                os._exit(1)
+
+    threading.Thread(target=watch, daemon=True, name="parent-watch").start()
 
 
 def _warm_up() -> int:
@@ -1369,8 +1525,6 @@ class _FitSettings:
         The fit box in pixels.
     background_inner, background_outer : `float`
         The ring of the local background, in pixels.
-    grouping_distance : `float`
-        Detections closer than this are fitted together, in pixels.
     aperture_radius : `float`
         The radius of the first flux estimate, in pixels.
     noise : `float`
@@ -1380,7 +1534,6 @@ class _FitSettings:
     box: int
     background_inner: float
     background_outer: float
-    grouping_distance: float
     aperture_radius: float
     noise: float
 
@@ -1398,21 +1551,21 @@ def _fit(
 
     Each fit has its own local background (the median of a ring around the
     detection, which keeps the unresolved light of a crowded field out of the
-    shape) and runs as photutils `PSFPhotometry`, in one round. Detections
-    closer than the grouping distance are fitted together, so a listed
-    neighbor does not leave its light in a detection's ``qfit``. No sources
-    are looked for in the residual: on a bright star a shape mismatch of 1%
-    is already far above the noise, so a residual search found false sources
-    inside the star's own profile and its ``qfit`` jumped (see the comment in
-    `_fit_here`).
+    shape) and runs as photutils `PSFPhotometry`, in one round. Each
+    detection is fitted on its own (no grouper), so the cost grows in step
+    with the number of detections: joint fits of close detections chained
+    into groups of hundreds in a dense field, and one such fit ran for hours.
+    The light of a close neighbor inside the fit box stays in the residual.
+    No sources are looked for in the residual: on a bright star a shape
+    mismatch of 1% is already far above the noise, so a residual search found
+    false sources inside the star's own profile and its ``qfit`` jumped (see
+    the comment in `_fit_here`).
 
     A list of two blocks' worth of detections or more is cut into blocks
     (`_split_into_blocks`) of about ``sources_per_block`` detections, each
-    fitted on its own part of the image; the ``pool`` runs them at once. A
-    block also fits the detections within a margin around it, so the neighbors
-    across the cut are seen, and returns only its own. The margin is the local
-    background ring and the fit box, plus two grouping distances, so a
-    detection's ring, fit box and group are all inside the part. The blocks
+    fitted on its own part of the image; the ``pool`` runs them at once. The
+    part reaches a margin past the block, the local background ring and the
+    fit box, so a detection's ring and fit box are inside it. The blocks
     depend only on the positions, so one worker and many give the same numbers.
     (A fit is not exactly the same when the part's corner moves, so a block is
     the same part in both cases.)
@@ -1448,7 +1601,6 @@ def _fit(
         box=box,
         background_inner=inner,
         background_outer=outer,
-        grouping_distance=float(resolve(POINT_SOURCE_GROUPING_FWHM).value) * width,
         aperture_radius=float(resolve(POINT_SOURCE_FIT_APERTURE_FWHM).value) * width,
         noise=noise,
     )
@@ -1457,26 +1609,26 @@ def _fit(
     block_count = len(positions) // sources_per_block
     if block_count < 2:
         return _fit_here(image, model, positions, settings)
-    margin = max(outer, box) + box + 2.0 * settings.grouping_distance
+    pad = max(outer, box) + box
     tasks = []
     blocks = _split_into_blocks(positions, block_count)
     for owned in blocks:
-        low, high = positions[owned].min(axis=0) - margin, positions[owned].max(axis=0) + margin
-        around = np.all((positions >= low) & (positions <= high), axis=1)
-        around[owned] = False
-        included = np.concatenate([owned, np.flatnonzero(around)])
-        crop, left, bottom = _crop(image, positions[included], margin + outer + box)
+        crop, left, bottom = _crop(image, positions[owned], pad)
         tasks.append((
             crop,
             _moved_model(model, left, bottom),
-            positions[included] - np.array([left, bottom]),
+            positions[owned] - np.array([left, bottom]),
             len(owned),
             settings,
         ))
     qfit = np.empty(len(positions))
     cfit = np.empty(len(positions))
-    for owned, (block_qfit, block_cfit) in zip(blocks, pool.map(_fit_task, tasks), strict=True):
-        qfit[owned], cfit[owned] = block_qfit, block_cfit
+    for owned, outcome in zip(blocks, pool.map(_fit_task, tasks), strict=True):
+        if outcome is None:
+            # The block ran out of time (`_WorkerPool.map`): left untested.
+            qfit[owned] = cfit[owned] = np.nan
+        else:
+            qfit[owned], cfit[owned] = outcome
     return qfit, cfit
 
 
@@ -1561,13 +1713,12 @@ def _fit_here(
     # residual of about 10 times the noise, so it added false sources inside
     # the star's own profile. On the M 27 ZWO stack (2026-12-16), a slightly
     # different star shape then moved isolated bright stars from P 0.99 to
-    # 0.06, and log10(qfit) by 0.49 dex (0.06 dex with one round). The finder
-    # keeps close pairs down to 4 pixels, so the neighbors the second round
-    # was meant to catch are mostly listed and fitted together already.
+    # 0.06, and log10(qfit) by 0.49 dex (0.06 dex with one round). A close
+    # neighbor's light inside the fit box stays in the residual.
     photometry = PSFPhotometry(
         model,
         (settings.box, settings.box),
-        grouper=SourceGrouper(min_separation=settings.grouping_distance),
+        grouper=None,
         aperture_radius=settings.aperture_radius,
         local_bkg_estimator=local_background,
     )
@@ -2103,6 +2254,60 @@ def score_point_sources(
             pool.close()
 
 
+def _clear_stars(
+    image: np.ndarray,
+    positions: np.ndarray,
+    snr: np.ndarray,
+    width: float,
+    candidates: np.ndarray,
+    fixture: _Fixture,
+) -> np.ndarray:
+    """Say which detections are clearly stars, so they need no fit.
+
+    A detection is clear when it is bright
+    (`POINT_SOURCE_PREPASS_MINIMUM_SIGNAL_TO_NOISE`), no other detection lies
+    inside its fit box (so no neighbor's light is in it), and its light
+    concentration is within `POINT_SOURCE_PREPASS_CONCENTRATION_SIGMA` robust
+    sigma of the clean stars'. Nebulosity, a blend or a galaxy lowers the
+    concentration, so those are left for the fit.
+
+    Parameters
+    ----------
+    image : `numpy.ndarray`
+        The background-subtracted image.
+    positions : `numpy.ndarray`
+        Zero-based (x, y) of every detection, shape (n, 2).
+    snr : `numpy.ndarray`
+        The signal-to-noise ratio of every detection.
+    width : `float`
+        The star width in pixels.
+    candidates : `numpy.ndarray`
+        Boolean, which detections may pass (not saturated, not faint, not
+        already fitted).
+    fixture : `_Fixture`
+        Holds the concentration of the clean stars.
+
+    Returns
+    -------
+    clear : `numpy.ndarray`
+        Boolean, True for each detection that passes without a fit.
+    """
+    clear = np.zeros(len(positions), dtype=bool)
+    if not np.isfinite(fixture.concentration_median) or not fixture.concentration_sigma > 0:
+        return clear
+    bright = candidates & (snr >= float(resolve(POINT_SOURCE_PREPASS_MINIMUM_SIGNAL_TO_NOISE).value))
+    if len(positions) > 1:
+        nearest = cKDTree(positions).query(positions, k=2)[0][:, 1]
+        bright &= nearest > _odd_pixels(float(resolve(POINT_SOURCE_FIT_BOX_FWHM).value) * width)
+    index = np.flatnonzero(bright)
+    if index.size == 0:
+        return clear
+    concentration = _concentration(image, positions[index], width)
+    spread = float(resolve(POINT_SOURCE_PREPASS_CONCENTRATION_SIGMA).value) * fixture.concentration_sigma
+    clear[index] = np.abs(concentration - fixture.concentration_median) <= spread
+    return clear
+
+
 def _score(
     image: np.ndarray,
     sources: Sequence[dict[str, Any]],
@@ -2149,11 +2354,10 @@ def _score(
     keys = [_position_key(position) for position in positions]
     # Too faint to tell apart: not fitted, and left at the prior below.
     faint = ~(snr >= float(resolve(POINT_SOURCE_FIT_MINIMUM_SIGNAL_TO_NOISE).value))
-    todo = [
-        i
-        for i, k in enumerate(keys)
-        if k not in fixture.measured and inside[i] and not exempt[i] and not wide[i] and not faint[i]
-    ]
+    fittable = inside & ~exempt & ~wide & ~faint
+    already = np.array([k in fixture.measured for k in keys], dtype=bool)
+    clear = _clear_stars(image, positions, snr, width, fittable & ~already, fixture)
+    todo = list(np.flatnonzero(fittable & ~already & ~clear))
     if todo:
         qfit_new, cfit_new = _fit(image, fixture.model, positions[todo], width, noise, pool)
         for i, q_value, c_value in zip(todo, qfit_new, cfit_new, strict=True):
@@ -2174,11 +2378,23 @@ def _score(
         probability[measured] = np.where(
             denominator > 0, prior * star / np.where(denominator > 0, denominator, 1.0), prior
         )
+    probability[clear] = float(resolve(POINT_SOURCE_PREPASS_PROBABILITY).value)
     probability[wide] = 0.0
     status = [
-        STATUS_SATURATED if exempt[i] else (STATUS_TESTED if measured[i] or wide[i] else STATUS_UNTESTED)
+        STATUS_SATURATED
+        if exempt[i]
+        else (STATUS_TESTED if measured[i] or wide[i] or clear[i] else STATUS_UNTESTED)
         for i in range(len(sources))
     ]
+    # A detection that should have been fitted and was not: its block of
+    # fits ran out of time (see `_fit`).
+    unfitted = int(np.count_nonzero(fittable & ~clear & ~measured))
+    warning = fixture.warning
+    if unfitted:
+        unfitted_warning = (
+            f"{unfitted} detections were left untested as point sources: their block of fits ran out of time."
+        )
+        warning = unfitted_warning if warning is None else f"{warning} {unfitted_warning}"
     return PointSourceScores(
         probability=probability,
         qfit=qfit,
@@ -2186,7 +2402,7 @@ def _score(
         snr=snr,
         status=status,
         method=fixture.method,
-        warning=fixture.warning,
+        warning=warning,
     )
 
 
@@ -2232,7 +2448,14 @@ def _make_fixture(
         image, model, positions[clean], width, noise, pool, sources_per_block=_CLEAN_SOURCES_PER_BLOCK
     )
     likelihoods = _build_likelihoods(center_epsf, snr[clean], clean_qfit, clean_cfit, noise, width, pool)
+    clean_concentration = _concentration(image, positions[clean], width)
+    clean_concentration = clean_concentration[np.isfinite(clean_concentration)]
     fixture = _Fixture(method=method, warning=warning, model=model, likelihoods=likelihoods)
+    if clean_concentration.size:
+        fixture.concentration_median = float(np.median(clean_concentration))
+        fixture.concentration_sigma = float(
+            1.4826 * np.median(np.abs(clean_concentration - fixture.concentration_median))
+        )
     for index, q_value, c_value in zip(clean, clean_qfit, clean_cfit, strict=True):
         fixture.measured[_position_key(positions[index])] = (
             float(q_value),
@@ -2255,7 +2478,11 @@ def measure_star_width(
     detections that have no other detection near them
     (`POINT_SOURCE_STAR_WIDTH_ISOLATION_KERNELS` finder kernel widths) and stay
     below `POINT_SOURCE_CLEAN_MAXIMUM_PEAK_FRACTION` of the saturation level.
-    It is the width the apertures, the fit box and the synthetic disks scale
+    A second pass replaces it with the median width of star-like detections
+    (isolated, with the clean stars' light concentration) when the first is
+    wider than `POINT_SOURCE_STAR_WIDTH_INFLATION_TOLERANCE` times that:
+    nebulosity widens the bright detections of a dense nebular field. It is
+    the width the apertures, the fit box and the synthetic disks scale
     with. Nothing is measured again from the file, so it is cheap.
 
     Parameters
@@ -2276,8 +2503,6 @@ def measure_star_width(
         The median FWHM in pixels, or `None` when the image is not a 2-D
         array or fewer than five stars could be fitted.
     """
-    from photutils.psf import fit_fwhm
-
     if not isinstance(image, np.ndarray) or image.ndim != 2:
         return None
     if len(sources) < _STAR_WIDTH_MINIMUM_STARS:
@@ -2301,15 +2526,68 @@ def measure_star_width(
             [index for index in candidates if _box_maximum(image, positions[index], half) < limit],
             dtype=int,
         )
-    candidates = candidates[: int(resolve(POINT_SOURCE_STAR_WIDTH_STAR_COUNT).value)]
-    if candidates.size < _STAR_WIDTH_MINIMUM_STARS:
+    count = int(resolve(POINT_SOURCE_STAR_WIDTH_STAR_COUNT).value)
+    first = _median_fwhm(image, positions[candidates[:count]], kernel_width_px)
+    if first is None:
+        return None
+    # Second pass: nebulosity widens the bright "isolated" detections, and the
+    # kernel (measured from the same image) is widened with them. Pick again,
+    # now at the clean stars' isolation distance in star widths, and keep only
+    # those whose light concentration is that of the stars (within
+    # `POINT_SOURCE_CLEAN_CONCENTRATION_SIGMA` robust sigma of the median).
+    # The width of the picked stars replaces the first only when the first is
+    # wider by more than `POINT_SOURCE_STAR_WIDTH_INFLATION_TOLERANCE`, so a
+    # normal field keeps the width it always had; when too few stars remain,
+    # the first width stands.
+    pool_size = _STAR_WIDTH_POOL_FACTOR * count
+    far = candidates[nearest[candidates] > float(resolve(POINT_SOURCE_CLEAN_ISOLATION_FWHM).value) * first][
+        :pool_size
+    ]
+    if far.size < _STAR_WIDTH_MINIMUM_STARS:
+        return first
+    concentration = _concentration(image, positions[far], first)
+    # The robust spread (median absolute deviation) keeps a large share of
+    # blobs from widening the limit.
+    clipped = SigmaClip(
+        sigma=float(resolve(POINT_SOURCE_CLEAN_CONCENTRATION_SIGMA).value),
+        maxiters=_SIGMA_CLIP_ITERATIONS,
+        stdfunc="mad_std",
+    )(concentration)
+    far = far[~np.ma.getmaskarray(clipped) & np.isfinite(concentration)][:count]
+    second = _median_fwhm(image, positions[far], kernel_width_px)
+    if second is None or first <= float(resolve(POINT_SOURCE_STAR_WIDTH_INFLATION_TOLERANCE).value) * second:
+        return first
+    return second
+
+
+def _median_fwhm(image: np.ndarray, positions: np.ndarray, kernel_width_px: float) -> float | None:
+    """Give the median Gaussian full width of some stars.
+
+    Parameters
+    ----------
+    image : `numpy.ndarray`
+        The background-subtracted image.
+    positions : `numpy.ndarray`
+        Zero-based (x, y) of the stars, shape (n, 2).
+    kernel_width_px : `float`
+        The finder's kernel width in pixels; it sets the fit window.
+
+    Returns
+    -------
+    width : `float` or `None`
+        The median FWHM in pixels, or `None` when fewer than five stars
+        could be fitted.
+    """
+    from photutils.psf import fit_fwhm
+
+    if len(positions) < _STAR_WIDTH_MINIMUM_STARS:
         return None
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         widths = np.asarray(
             fit_fwhm(
                 image,
-                xypos=positions[candidates],
+                xypos=positions,
                 fwhm=max(kernel_width_px / 1.7, 1.0),
                 fit_shape=_odd_pixels(2.5 * kernel_width_px),
             ),

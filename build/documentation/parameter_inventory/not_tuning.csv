@@ -200,6 +200,8 @@ astrometricslib/pipelines/astrometry/processing/point_source_test.py,_RANDOM_SEE
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_SIGMA_CLIP_ITERATIONS,"Clipping passes; statistics, not a limit"
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_SOURCES_PER_BLOCK,"Detections in one image block of a fit; speed, and a result changes only at the fit's noise level"
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_STAR_WIDTH_MINIMUM_STARS,Fewest fitted stars for a median width; statistics
+astrometricslib/pipelines/astrometry/processing/point_source_test.py,_STAR_WIDTH_POOL_FACTOR,"How many times the star count the second width pass looks at before it keeps the star-like ones; a size of a list"
+astrometricslib/pipelines/astrometry/processing/point_source_test.py,_PARENT_CHECK_SECONDS,"How often a worker process checks that its parent is alive; housekeeping, no effect on results"
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_SYNTHETIC_LOG_SNR_RANGE,Signal-to-noise range of the tables; covers every detection
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_SYNTHETIC_STAR_COUNT,"Size of the noise-only star table; sampling, not a limit"
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_odd_pixels.minimum,Smallest odd size in pixels; arithmetic

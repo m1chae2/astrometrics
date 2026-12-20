@@ -555,6 +555,7 @@ astrometricslib/pipelines/stacking/post_processing/star_width_match.py,_MAXIMUM_
 astrometricslib/pipelines/stacking/post_processing/stretch_sky.py,_CLIP_CHECK_SAMPLE_COUNT,"Sample size of the clipped-share check, a speed limit and not a threshold. Design estimate STK-D78."
 astrometricslib/pipelines/stacking/post_processing/sun_like_balance.py,SUN_BP_RP,Published constant: the Gaia BP - RP color of the Sun.
 astrometricslib/pipelines/stacking/post_processing/sun_like_balance.py,_FIELD_MARGIN_DEGREES,"Sampling, numerics, plumbing or math constant."
+astrometricslib/pipelines/stacking/post_processing/viewer_copy_check.py,_MINIMUM_SIDE_BINNED_PIXELS,"Smallest binned frame side worth comparing; a guard against frames with too few stars, not tuning."
 astrometricslib/pipelines/stacking/pre_processing/blink_pair.py,EDGE_MARGIN_PX,Display margin so the zoomed view has pixels around the star
 astrometricslib/pipelines/stacking/pre_processing/blink_pair.py,REFERENCE_MINIMUM_FLUX_FRACTION,"Display choice of a reference star, picked by eye; does not act on data"
 astrometricslib/pipelines/stacking/pre_processing/blink_pair.py,REFERENCE_STAR_COUNT,Number of candidate stars offered to the caller for a display; not a detection limit

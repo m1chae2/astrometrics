@@ -4,9 +4,13 @@ They cover the query, the cleaning and the group members, with fake SIMBAD
 tables and a fake SIMBAD driver, so they run offline.
 """
 
+from pathlib import Path
+
 import numpy as np
 from astropy.table import Table
 
+from astrometricslib._internal.drivers.local_catalogs import openngc_objects
+from astrometricslib._internal.drivers.local_catalogs.test.test_openngc_objects import HEADER, row
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.models.processing_results import BrightObjectChoice
 from astrometricslib.pipelines.shared.field_object_catalog import (
@@ -18,6 +22,8 @@ from astrometricslib.pipelines.shared.field_object_catalog import (
     candidates_from_table,
     clean_field_objects,
     common_name_rank,
+    find_field_candidates,
+    offline_field_objects_available,
     query_group_members,
 )
 from astrometricslib.pipelines.stacking.post_processing.bright_object_choices import clean_candidates
@@ -296,3 +302,153 @@ def test_display_names_collapse_spaces_and_drop_the_name_prefix() -> None:
     assert [entry.display_name for entry in kept] == ["Stephan's Quintet", "NGC 7331"]
     named = clean_field_objects([galaxy], {0: "NGC 7331"})
     assert named[0].display_name == "NGC 7331"
+
+
+def _write_openngc(folder: Path, *lines: str) -> None:
+    """Write an OpenNGC fixture into a catalogs folder.
+
+    Parameters
+    ----------
+    folder : `pathlib.Path`
+        The catalogs folder.
+    *lines : `str`
+        The data rows (see `row` of the OpenNGC reader tests).
+    """
+    path = folder / openngc_objects.OPENNGC_RELATIVE_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join([HEADER, *lines]) + "\n", encoding="utf-8")
+
+
+def _field_wcs() -> object:
+    """Give the plate solution of the test field.
+
+    Returns
+    -------
+    wcs : `astropy.wcs.WCS`
+        A SIZE by SIZE pixel field at the test center.
+    """
+    return tan_sky_map(
+        CENTER_RA, CENTER_DEC, (SIZE / 2 + 0.5, SIZE / 2 + 0.5), degrees_per_pixel=SCALE_ARCSEC / 3600.0
+    )
+
+
+def _simbad_rows(*entries: tuple[int, str, float, float, str, float | None]) -> Table:
+    """Build a SIMBAD-like footprint table.
+
+    Parameters
+    ----------
+    *entries : `tuple`
+        Object number, name, right ascension, declination, type code and
+        major axis.
+
+    Returns
+    -------
+    table : `astropy.table.Table`
+        The table.
+    """
+    return Table({
+        "oid": [entry[0] for entry in entries],
+        "main_id": [entry[1] for entry in entries],
+        "ra": [entry[2] for entry in entries],
+        "dec": [entry[3] for entry in entries],
+        "otype": [entry[4] for entry in entries],
+        "major_axis": np.ma.masked_invalid([np.nan if entry[5] is None else entry[5] for entry in entries]),
+    })
+
+
+def _sexagesimal(ra_deg: float, dec_deg: float) -> tuple[str, str]:
+    """Write a position the way OpenNGC does.
+
+    Parameters
+    ----------
+    ra_deg, dec_deg : `float`
+        The position in degrees.
+
+    Returns
+    -------
+    ra, dec : `tuple` [`str`, `str`]
+        ``hh:mm:ss.ss`` and ``+dd:mm:ss.s``.
+    """
+    hours = ra_deg / 15.0
+    hour, minute = int(hours), int((hours % 1) * 60)
+    second = ((hours % 1) * 60 % 1) * 60
+    degrees, arcminutes = int(dec_deg), int((dec_deg % 1) * 60)
+    arcseconds = ((dec_deg % 1) * 60 % 1) * 60
+    return f"{hour:02d}:{minute:02d}:{second:05.2f}", f"+{degrees:02d}:{arcminutes:02d}:{arcseconds:04.1f}"
+
+
+def _circle() -> tuple[float, float, float]:
+    """Give the circle that holds the test field.
+
+    Returns
+    -------
+    circle : `tuple` [`float`, `float`, `float`]
+        Right ascension, declination and radius in degrees.
+    """
+    return CENTER_RA, CENTER_DEC, 0.5
+
+
+def test_openngc_answers_alone_when_simbad_cannot_be_reached(tmp_path: Path) -> None:
+    """OpenNGC objects list with a failed SIMBAD, and the result says so."""
+    ra, dec = _sexagesimal(CENTER_RA, CENTER_DEC + 0.02)
+    _write_openngc(tmp_path, row(Name="NGC7331", Type="G", RA=ra, Dec=dec, MajAx="10.2", V_Mag="9.5"))
+    simbad = FakeSimbad(region=None, tap=None, failure=ExternalServiceError("down"))
+    found = find_field_candidates(simbad, _field_wcs(), SIZE, SIZE, _circle(), catalogs_folder=tmp_path)
+    assert found.answered and found.openngc_reached and not found.simbad_reached
+    assert [(c.choice.simbad_id, c.source) for c in found.candidates] == [("NGC 7331", "OpenNGC")]
+    cleaned = clean_field_objects(found.candidates, found.common_names)
+    assert [c.display_name for c in cleaned] == ["NGC 7331"] and cleaned[0].source == "OpenNGC"
+    assert offline_field_objects_available(tmp_path)
+
+
+def test_nothing_answers_when_both_catalogs_fail(tmp_path: Path) -> None:
+    """With no OpenNGC file and no SIMBAD, no catalog answered."""
+    simbad = FakeSimbad(region=None, tap=None, failure=ExternalServiceError("down"))
+    found = find_field_candidates(simbad, _field_wcs(), SIZE, SIZE, _circle(), catalogs_folder=tmp_path)
+    assert not found.answered and found.candidates == []
+    assert not offline_field_objects_available(tmp_path)
+
+
+def test_a_simbad_row_matching_openngc_by_name_or_position_is_dropped(tmp_path: Path) -> None:
+    """The same object is listed once; a SIMBAD-only object stays."""
+    ra, dec = _sexagesimal(CENTER_RA, CENTER_DEC + 0.02)
+    _write_openngc(tmp_path, row(Name="NGC7331", Type="G", RA=ra, Dec=dec, MajAx="10.0", V_Mag="9.5"))
+    simbad = FakeSimbad(
+        region=None,
+        tap=lambda query: (
+            None
+            if "FROM ident" in query
+            else _simbad_rows(
+                (1, "NGC  7331", CENTER_RA + 0.3, CENTER_DEC, "G", 10.0),
+                (2, "UGC 99999", CENTER_RA, CENTER_DEC + 0.02 + 1.0 / 3600.0, "G", 1.5),
+                (3, "KUG 1234+567", CENTER_RA - 0.1, CENTER_DEC - 0.05, "G", 2.0),
+                (4, "PGC 5", CENTER_RA, CENTER_DEC + 0.02 + 0.5 / 60.0, "HII", 0.5),
+            )
+        ),
+    )
+    found = find_field_candidates(simbad, _field_wcs(), SIZE, SIZE, _circle(), catalogs_folder=tmp_path)
+    assert found.simbad_reached and found.openngc_reached
+    assert {(c.choice.simbad_id, c.source) for c in found.candidates} == {
+        ("NGC 7331", "OpenNGC"),
+        ("KUG 1234+567", "SIMBAD"),
+        ("PGC 5", "SIMBAD"),
+    }
+
+
+def test_a_simbad_group_replaces_the_openngc_group_so_its_members_can_be_asked(tmp_path: Path) -> None:
+    """SIMBAD's group row stands in for OpenNGC's, with its object number."""
+    ra, dec = _sexagesimal(CENTER_RA, CENTER_DEC)
+    _write_openngc(
+        tmp_path,
+        row(Name="NGC7317", Type="GGroup", RA=ra, Dec=dec, MajAx="4", Common_names="Stephan's Quintet"),
+    )
+    simbad = FakeSimbad(
+        region=None,
+        tap=lambda query: (
+            None
+            if "FROM ident" in query
+            else _simbad_rows((7, "NAME Stephan's Quintet", CENTER_RA, CENTER_DEC, "GrG", 4.0))
+        ),
+    )
+    found = find_field_candidates(simbad, _field_wcs(), SIZE, SIZE, _circle(), catalogs_folder=tmp_path)
+    assert [(c.object_id, c.source) for c in found.candidates] == [(7, "SIMBAD")]

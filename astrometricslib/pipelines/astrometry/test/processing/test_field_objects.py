@@ -19,7 +19,13 @@ from astropy.io import fits
 from astropy.table import Table
 from astropy.wcs import WCS
 
+from astrometricslib._internal.drivers.local_catalogs import openngc_objects
+from astrometricslib._internal.drivers.local_catalogs.test.test_openngc_objects import (
+    HEADER as OPENNGC_HEADER,
+)
+from astrometricslib._internal.drivers.local_catalogs.test.test_openngc_objects import row as openngc_row
 from astrometricslib.foundation.errors import ExternalServiceError
+from astrometricslib.foundation.paths import catalog_cache_directory
 from astrometricslib.models.stack_identification import NamedDetection, StackIdentification
 from astrometricslib.models.target import StackConfigurationResult, Target
 from astrometricslib.pipelines.astrometry.processing import field_objects, stack_identification
@@ -602,6 +608,70 @@ def test_simbad_unreachable_gives_no_objects_and_no_exception() -> None:
     assert search.status == "unreachable"
     assert search.results == []
     assert search.finished is False
+
+
+def _install_openngc(*lines: str) -> None:
+    """Put an OpenNGC file in the test's catalogs folder.
+
+    Parameters
+    ----------
+    *lines : `str`
+        The data rows of the file.
+    """
+    path = Path(catalog_cache_directory()) / openngc_objects.OPENNGC_RELATIVE_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join([OPENNGC_HEADER, *lines]) + "\n", encoding="utf-8")
+
+
+def test_openngc_objects_are_tested_when_simbad_is_unreachable() -> None:
+    """The result is measured, names OpenNGC as the source and notes SIMBAD."""
+    _install_openngc(
+        openngc_row(
+            Name="NGC7331",
+            Type="G",
+            RA="22:36:00.00",
+            Dec="+34:00:00.0",
+            MajAx="10.0",
+            MinAx="4.0",
+            PosAng="80",
+            V_Mag="10.4",
+        )
+    )
+    search = _search(
+        _FakeSimbad([], {}, fail=True), load_image=lambda: np.full((FRAME_SIZE, FRAME_SIZE), 5.0)
+    )
+
+    assert search.status == "measured" and search.finished
+    assert search.flags["simbad_reached"] is False
+    assert [(result.name, result.source) for result in search.results] == [("NGC 7331", "OpenNGC")]
+    assert search.results[0].to_record()["source"] == "OpenNGC"
+
+
+def test_a_group_from_openngc_is_not_seen_without_simbad_members() -> None:
+    """A group needs SIMBAD's members, so the search is not finished."""
+    _install_openngc(
+        openngc_row(
+            Name="NGC7317",
+            Type="GGroup",
+            RA="22:36:00.00",
+            Dec="+34:00:00.0",
+            MajAx="4.0",
+            Common_names="Stephan's Quintet",
+        )
+    )
+    search = _search(_FakeSimbad([], {}, fail=True))
+
+    assert search.status == "members_unreachable" and not search.finished
+    assert [result.seen for result in search.results] == [False]
+
+
+def test_simbad_objects_record_their_source() -> None:
+    """Objects from SIMBAD say so, and an old label file reads as SIMBAD."""
+    simbad, _ = _quintet_field()
+    search = _search(simbad)
+    assert {result.source for result in search.results} == {"SIMBAD"}
+    old_record = {key: value for key, value in search.results[0].to_record().items() if key != "source"}
+    assert stack_labels.FieldObject.model_validate(old_record).source == "SIMBAD"
 
 
 def test_a_spectral_stack_is_skipped_without_asking_simbad() -> None:

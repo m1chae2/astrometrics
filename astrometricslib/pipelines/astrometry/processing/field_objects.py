@@ -1,7 +1,8 @@
 """Purpose: Say which catalog galaxies, nebulae and groups a stack shows.
 
-Description: SIMBAD lists the galaxies and nebulae inside a stack's pixels
-(`pipelines/shared/field_object_catalog.py`). An outline in the catalog is
+Description: The OpenNGC files on the disk and SIMBAD list the galaxies and
+nebulae inside a stack's pixels (`pipelines/shared/field_object_catalog.py`;
+each object records its ``source``). An outline in the catalog is
 not a sighting: most listed objects are too faint for the stack. This module
 runs the "seen" test on each one and keeps the ones that pass, so the viewers
 draw an object only when the stack shows it.
@@ -34,8 +35,12 @@ draw an object only when the stack shows it.
    (or ``"both"``) made the object seen.
 6. **A group** of galaxies is seen when any of its members is seen.
 
-SIMBAD being unreachable is a status, not an error: `find_field_objects`
-then returns no objects and says why. Spectral stacks are skipped, and a
+SIMBAD being unreachable is a status, not an error. When OpenNGC answered,
+`find_field_objects` still tests its objects and records in the result's flags
+that SIMBAD was not reached (``simbad_reached``); a group is then not seen,
+because only SIMBAD gives its members (status ``members_unreachable``). When
+neither catalog answered it returns no objects and says why. Spectral
+stacks are skipped, and a
 field where the point-source test dropped an unusually large share of the
 detections is flagged in the result (the count test is less reliable there).
 
@@ -59,7 +64,6 @@ from photutils.aperture import ApertureStats, EllipticalAnnulus, EllipticalApert
 from scipy.stats import poisson
 
 from astrometricslib._internal.drivers.interfaces.simbad_driver import SimbadDriver
-from astrometricslib.foundation.errors import AstrometricsError
 from astrometricslib.foundation.offline import network_is_offline
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
@@ -72,11 +76,12 @@ from astrometricslib.models.tuned_parameter import (
 from astrometricslib.pipelines.astrometry.processing.simbad_matching import naming_circle
 from astrometricslib.pipelines.shared.field_object_catalog import (
     GROUP_TYPES,
+    MESSAGE_GROUP_MEMBERS_UNREACHABLE,
+    SOURCE_SIMBAD,
     FieldObjectCandidate,
-    best_common_names,
-    build_footprint_query,
-    candidates_from_table,
+    GroupMembers,
     clean_field_objects,
+    find_field_candidates,
     footprint_circle,
     query_group_members,
 )
@@ -99,9 +104,9 @@ logger = logging.getLogger(__name__)
 
 # What the search did. "measured": the catalog answered and every object was
 # tested. "skipped_spectrum": a spectral stack, no search made. "offline" and
-# "unreachable": SIMBAD could not be asked or did not answer (a status, not an
-# error). "members_unreachable": the objects were tested but SIMBAD did not
-# give the members of the groups.
+# "unreachable": neither OpenNGC nor SIMBAD could be asked or answered (a
+# status, not an error). "members_unreachable": the objects were tested but
+# SIMBAD did not give the members of the groups.
 STATUS_MEASURED = "measured"
 STATUS_SKIPPED_SPECTRUM = "skipped_spectrum"
 STATUS_OFFLINE = "offline"
@@ -471,6 +476,8 @@ class FieldObjectResult:
         Whether the stack shows the object.
     members : `list` [`str`]
         For a group, the names of its seen members.
+    source : `str`
+        The catalog that listed the object: ``"OpenNGC"`` or ``"SIMBAD"``.
     """
 
     name: str
@@ -492,6 +499,7 @@ class FieldObjectResult:
     numbers: dict[str, Any]
     seen: bool = False
     members: list[str] = field(default_factory=list)
+    source: str = SOURCE_SIMBAD
 
     def to_record(self) -> dict[str, Any]:
         """Give the object as the plain dictionary the labels file keeps.
@@ -1088,16 +1096,18 @@ def find_field_objects(
     """
     if is_spectrum:
         return FieldObjectSearch(STATUS_SKIPPED_SPECTRUM)
-    if network_is_offline():
-        return FieldObjectSearch(STATUS_OFFLINE)
-    center_ra, center_dec, radius_deg = footprint_circle(*naming_circle(wcs, width, height))
-    try:
-        table = simbad.query_tap(build_footprint_query(center_ra, center_dec, radius_deg))
-    except AstrometricsError as error:
-        logger.info("The objects in the stack's field were not read: %s", error)
-        return FieldObjectSearch(STATUS_UNREACHABLE)
-    candidates = candidates_from_table(table, wcs, width, height)
-    cleaned = clean_field_objects(candidates, best_common_names(simbad, candidates))
+    offline = network_is_offline()
+    found = find_field_candidates(
+        simbad,
+        wcs,
+        width,
+        height,
+        footprint_circle(*naming_circle(wcs, width, height)),
+        ask_simbad=not offline,
+    )
+    if not found.answered:
+        return FieldObjectSearch(STATUS_OFFLINE if offline else STATUS_UNREACHABLE)
+    cleaned = clean_field_objects(found.candidates, found.common_names)
     shape = (int(height), int(width))
 
     dropped_x, dropped_y = _positions(dropped_detections or [])
@@ -1116,6 +1126,7 @@ def find_field_objects(
         "unmatched_kept_detections": len(unmatched_x),
         "dropped_fraction": dropped_fraction,
         "dropped_fraction_high": dropped_fraction > float(resolve(HIGH_DROPPED_FRACTION).value),  # type: ignore[arg-type]
+        "simbad_reached": found.simbad_reached,
     }
 
     loaded: list[np.ndarray] = []
@@ -1183,15 +1194,19 @@ def find_field_objects(
                 method=method,
                 numbers=numbers,
                 seen=seen,
+                source=candidate.source,
             )
         )
 
-    status = _see_groups_through_members(simbad, cleaned, results)
+    status = _see_groups_through_members(simbad, cleaned, results, found.simbad_reached)
     return FieldObjectSearch(status, results, flags)
 
 
 def _see_groups_through_members(
-    simbad: SimbadDriver, cleaned: list[FieldObjectCandidate], results: list[FieldObjectResult]
+    simbad: SimbadDriver,
+    cleaned: list[FieldObjectCandidate],
+    results: list[FieldObjectResult],
+    simbad_reached: bool = True,
 ) -> str:
     """Mark each group seen when one of its members is, and list those members.
 
@@ -1203,6 +1218,8 @@ def _see_groups_through_members(
         The catalog objects of the field.
     results : `list` [`FieldObjectResult`]
         The tested objects; the groups among them are changed in place.
+    simbad_reached : `bool`, optional
+        False when SIMBAD gave no objects, so no group has members to ask for.
 
     Returns
     -------
@@ -1213,7 +1230,10 @@ def _see_groups_through_members(
     groups = [c for c in cleaned if c.choice.object_type in GROUP_TYPES]
     if not groups:
         return STATUS_MEASURED
-    group_members = query_group_members(simbad, groups)
+    if simbad_reached:
+        group_members = query_group_members(simbad, groups)
+    else:
+        group_members = GroupMembers(members={}, message=MESSAGE_GROUP_MEMBERS_UNREACHABLE)
     members_by_group = {without_name_prefix(group): names for group, names in group_members.members.items()}
     seen_by_name = {
         without_name_prefix(name): result

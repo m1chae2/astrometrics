@@ -7,6 +7,7 @@ listed too. These tests use a small made-up stack and stand-ins for the
 detections, the tiles and SIMBAD, so no network is needed.
 """
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -23,12 +24,25 @@ from astrometricslib.foundation.run_abandonment import RunAbandonedError
 from astrometricslib.models.quality.detections import StarDetection
 from astrometricslib.models.quality.image_measurements import FoundStars
 from astrometricslib.pipelines.astrometry.processing import stack_identification as module
+from astrometricslib.pipelines.astrometry.processing.field_objects import FieldObjectSearch
 from astrometricslib.pipelines.astrometry.processing.gaia_field_stars import FieldGaiaStars
 from astrometricslib.pipelines.shared.catalog_star_identity import SimbadStarNames
 from astrometricslib.test.synthetic.sky_map import tan_sky_map
-from astrometricslib.utilities.stack_labels import read_field_stars
+from astrometricslib.utilities.stack_labels import labels_path_for, read_field_stars, read_labels_record
 
 SIZE = 200
+
+
+@pytest.fixture(autouse=True)
+def _no_offline_object_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the offline object catalog unavailable unless a test changes it.
+
+    Parameters
+    ----------
+    monkeypatch : `pytest.MonkeyPatch`
+        Replaces the availability check.
+    """
+    monkeypatch.setattr(module, "_offline_objects_available", lambda: False)
 
 
 def _wcs() -> WCS:
@@ -225,7 +239,7 @@ def test_each_stage_names_what_it_asks_simbad(
     module.identify_stack_stars(path, config=None, progress=lambda _share, text: stages.append(text))
 
     assert naming_stage in stages
-    assert stages.index(naming_stage) < stages.index("Asking SIMBAD for the objects in the field")
+    assert stages.index(naming_stage) < stages.index("Looking for the objects in the field")
     assert skipped != any("familiar names" in stage for stage in stages)
 
 
@@ -747,3 +761,124 @@ def test_a_solution_made_this_run_replaces_the_viewer_copys_older_one(
     module.identify_stack_stars(path, config=None, wcs=_wcs(), wcs_solved_this_run=solved_this_run)
 
     assert seen == [solved_this_run]
+
+
+def _vega_answer() -> tuple[Any, list[SimbadStarNames], str]:
+    """Build a SIMBAD answer that names the first Gaia star Vega.
+
+    Returns
+    -------
+    answer : `tuple`
+        The SIMBAD step's result.
+    """
+    ra, dec = _sky(50, 50)
+    return (
+        SkyCoord([ra] * u.deg, [dec] * u.deg),
+        [SimbadStarNames("Gaia DR3 11", "Vega", 11, ["HD 172167"])],
+        "",
+    )
+
+
+def test_a_rerun_without_simbad_keeps_the_names_of_the_earlier_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Earlier SIMBAD names stay when SIMBAD is down, after a stack change."""
+    path = _stack(tmp_path)
+    _setup(monkeypatch, path, _vega_answer())
+    monkeypatch.setattr(module, "_search_field_objects", lambda *_a: None)
+    module.identify_stack_stars(path, config=None)
+    with fits.open(path, mode="update", memmap=False) as hdul:
+        hdul[0].header["NEWCARD"] = 1
+    _setup(monkeypatch, path)
+
+    result = module.identify_stack_stars(path, config=None)
+
+    assert result.stars[0].name == "Vega"
+    assert result.stars[0].name_source == "simbad"
+    assert result.stars[0].aliases == ["HD 172167"]
+    assert result.stars[0].library_id == "Gaia DR3 11"
+    assert result.stars[1].name == "Gaia DR3 22"
+    assert not result.simbad_used
+    assert "1 names kept from the earlier run because SIMBAD was not reached." in result.notes
+    assert not read_labels_record(path)["complete"]
+
+
+def test_a_rerun_without_an_earlier_file_adds_no_kept_names_note(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With nothing saved before, the offline result is as before."""
+    path = _stack(tmp_path)
+    _setup(monkeypatch, path)
+
+    result = module.identify_stack_stars(path, config=None)
+
+    assert result.stars[0].name == "Gaia DR3 11"
+    assert not any("kept" in note for note in result.notes)
+
+
+def test_an_earlier_name_that_is_not_more_familiar_does_not_replace_a_new_one() -> None:
+    """A stored Gaia-style name never beats an equal or better new name."""
+    stored = module.NamedDetection(
+        id="a", name="Gaia DR3 11", kind="matched", x=1, y=1, ra_deg=10.0, dec_deg=10.0,
+        gaia_source_id="11", name_source="simbad", library_id="Gaia DR3 11",
+    )  # fmt: skip
+    new = stored.model_copy(
+        update={"id": "b", "name": "HD 172167", "name_source": "gaia", "library_id": None}
+    )
+
+    kept = module._carry_over_stored_names([new], [stored], 1.0)
+
+    assert kept == 0
+    assert new.name == "HD 172167"
+
+
+def test_the_earlier_objects_stay_when_every_source_was_out_of_reach(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Unreachable sources keep the old objects; an empty search clears."""
+    path = _stack(tmp_path)
+    _setup(monkeypatch, path)
+    result = module.identify_stack_stars(path, config=None)
+    labels = labels_path_for(path)
+    with open(labels, encoding="utf-8") as handle:
+        record = json.load(handle)
+    record["objects"] = [{"name": "M 31"}]
+    with open(labels, "w", encoding="utf-8") as handle:
+        json.dump(record, handle)
+
+    module._save_labels(path, result, FieldObjectSearch("unreachable"))
+    kept = read_labels_record(path)["objects"]
+    module._save_labels(path, result, FieldObjectSearch("measured"))
+    cleared = read_labels_record(path)["objects"]
+
+    assert kept == [{"name": "M 31"}]
+    assert cleared == []
+
+
+@pytest.mark.parametrize("offline_available", [True, False])
+def test_the_objects_are_searched_without_simbad_only_when_the_offline_catalog_exists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, offline_available: bool
+) -> None:
+    """Without SIMBAD the offline catalog runs the search; labels say so."""
+    path = _stack(tmp_path)
+    _setup(monkeypatch, path)
+    monkeypatch.setattr(module, "_offline_objects_available", lambda: offline_available)
+    calls: list[int] = []
+
+    def search(*_args: Any) -> FieldObjectSearch:
+        """Record the call.
+
+        Returns
+        -------
+        search : `FieldObjectSearch`
+            An empty finished search.
+        """
+        calls.append(1)
+        return FieldObjectSearch("measured")
+
+    monkeypatch.setattr(module, "_search_field_objects", search)
+
+    module.identify_stack_stars(path, config=None)
+
+    assert bool(calls) is offline_available
+    assert read_labels_record(path).get("stars_named_without_simbad", False) is offline_available

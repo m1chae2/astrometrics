@@ -1,14 +1,22 @@
 """Purpose: Name a star and give its comparison values from the local catalogs.
 
-Description: The downloaded Skiff catalog of MK spectral types and the IAU list
-of star names answer "which star is this?" with no network call.
-`look_up_local_star` finds the nearest star of those two files near a
-position and joins them into one `LocalStarAnswer`: every name the star has
+Description: Four downloaded catalogs answer "which star is this?" with no
+network call: the IAU list of star names, the Hipparcos main catalog (I/239),
+the Bright Star Catalogue (V/50) and Skiff's catalog of MK spectral types.
+`look_up_local_star` finds the stars of those files near a position, joins the
+entries that are one star and gives the one the position names as a
+`LocalStarAnswer`. Two entries are one star when they share a Henry Draper
+(HD) number, or, when either has none, when they lie within `SAME_STAR_ARCSEC`
+of each other after the Hipparcos and Bright Star positions are moved to J2000
+by proper motion. The answer holds every name the star has
 (written the way SIMBAD writes them, so the library's one ranking of names
-applies, see `catalog_star_identity.most_familiar_name`), its Henry Draper (HD)
-number, its V magnitude and its comparison spectral type. The display name
+applies, see `catalog_star_identity.most_familiar_name`), its HD number, its V
+magnitude and its comparison spectral type (Skiff's, else the Bright Star
+Catalogue's, else Hipparcos's). The display name
 follows that ranking: an IAU proper name such as ``Vega`` first, then a Bayer
-name such as ``gam Cas``, then the HD number, then any other name.
+name such as ``gam Cas``, then the HD number, then any other name. The names
+and numbers are catalog values; the joining only decides which entries share a
+star.
 `local_stars_in_circle` gives every such star of a circle of sky, for naming a
 whole stack.
 
@@ -28,6 +36,14 @@ from typing import Any
 import astropy.units as u
 from astropy.coordinates import Angle
 
+from astrometricslib._internal.drivers.local_catalogs.bright_star_names import (
+    BrightStar,
+    get_bright_star_catalog,
+)
+from astrometricslib._internal.drivers.local_catalogs.hipparcos_stars import (
+    HipparcosStar,
+    get_hipparcos_catalog,
+)
 from astrometricslib._internal.drivers.local_catalogs.iau_star_names import IauStarName, get_iau_star_names
 from astrometricslib._internal.drivers.local_catalogs.skiff_types import SkiffStar, get_skiff_catalog
 from astrometricslib.foundation.parameters import resolve
@@ -46,6 +62,8 @@ from astrometricslib.pipelines.shared.catalog_star_identity import name_simbad_s
 from astrometricslib.utilities.gaia_record_ids import GAIA_DR3_PREFIX
 
 __all__ = [
+    "BRIGHT_STAR_SOURCE_NAME",
+    "HIPPARCOS_SOURCE_NAME",
     "IAU_SOURCE_NAME",
     "SKIFF_SOURCE_NAME",
     "UNRESOLVED_COMPANION_RADIUS_ARCSEC",
@@ -62,8 +80,19 @@ SKIFF_SOURCE_NAME = "Skiff B/mk"
 IAU_SOURCE_NAME = "IAU WGSN"
 """How a catalog value says it came from the IAU star names list."""
 
-# An IAU entry and a Skiff entry are one star when they carry the same HD
-# number, or else when they sit this close together. Both give J2000
+HIPPARCOS_SOURCE_NAME = "Hipparcos I/239"
+"""How a catalog value says it came from the Hipparcos main catalog."""
+
+BRIGHT_STAR_SOURCE_NAME = "Bright Star Catalogue V/50"
+"""How a catalog value says it came from the Bright Star Catalogue."""
+
+# The epoch of the positions asked for and of the Skiff and IAU positions
+# (J2000). Hipparcos (epoch 1991.25) is moved to it by proper motion.
+_QUERY_EPOCH = 2000.0
+
+# Two catalog entries are one star when they carry the same HD number, or
+# else (when either has none) when they sit this close together, with the
+# Hipparcos and Bright Star positions moved to J2000. All give J2000
 # positions of one star, which agree to well under an arcsecond; the
 # separation of Aldebaran's two entries in the real files is 0.01 arcsec.
 # Three arcseconds leaves room for a rounded position and is smaller than
@@ -168,9 +197,15 @@ def local_catalogs_are_present(folder: str | Path | None = None) -> bool:
     Returns
     -------
     is_present : `bool`
-        `True` when the Skiff file or the IAU list can be read.
+        `True` when the Skiff file, the IAU list, the Hipparcos file or the
+        Bright Star Catalogue can be read.
     """
-    return get_skiff_catalog(folder) is not None or get_iau_star_names(folder) is not None
+    return (
+        get_skiff_catalog(folder) is not None
+        or get_iau_star_names(folder) is not None
+        or get_hipparcos_catalog(folder) is not None
+        or get_bright_star_catalog(folder) is not None
+    )
 
 
 def _in_simbad_style(name: str) -> str:
@@ -239,17 +274,285 @@ def _iau_identifiers(entry: IauStarName) -> list[str]:
     return [name for name in identifiers if name]
 
 
-def _join(
-    skiff_star: SkiffStar | None, iau_entry: IauStarName | None, separation_arcsec: float
-) -> LocalStarAnswer:
-    """Join one Skiff star and one IAU entry of the same star.
+@dataclass(frozen=True)
+class _Entry:
+    """What one catalog says about one star.
+
+    Attributes
+    ----------
+    source : `str`
+        The catalog's source name.
+    identifiers : `tuple` [`str`]
+        The names the entry gives the star, in SIMBAD's style.
+    hd : `int` or `None`
+        The HD number.
+    ra_deg, dec_deg : `float`
+        The position at `_QUERY_EPOCH`, in degrees.
+    magnitude : `float` or `None`
+        The magnitude.
+    band : `str`
+        The band of that magnitude.
+    spectral_type : `str`
+        The spectral type, empty when none.
+    separation_arcsec : `float`
+        Distance from the position asked, in arcseconds.
+    """
+
+    source: str
+    identifiers: tuple[str, ...]
+    hd: int | None
+    ra_deg: float
+    dec_deg: float
+    magnitude: float | None
+    band: str
+    spectral_type: str
+    separation_arcsec: float
+
+
+@dataclass(frozen=True)
+class _Group:
+    """The entries of the catalogs that are one star.
+
+    Attributes
+    ----------
+    entries : `tuple` [`_Entry`]
+        The entries, in the order IAU, Hipparcos, Bright Star, Skiff.
+    separation_arcsec : `float`
+        The smallest separation of any entry from the position asked.
+    magnitude : `float` or `None`
+        The first magnitude among the entries, in that order.
+    """
+
+    entries: tuple[_Entry, ...]
+    separation_arcsec: float
+    magnitude: float | None
+
+
+def _iau_entry(entry: IauStarName) -> _Entry:
+    """Describe an IAU entry.
 
     Parameters
     ----------
-    skiff_star : `SkiffStar` or `None`
-        The Skiff star, if any.
-    iau_entry : `IauStarName` or `None`
-        The IAU entry, if any. At least one of the two must be given.
+    entry : `IauStarName`
+        The IAU entry.
+
+    Returns
+    -------
+    entry : `_Entry`
+        Its names, HD number, position and magnitude.
+    """
+    return _Entry(
+        source=IAU_SOURCE_NAME,
+        identifiers=tuple(_iau_identifiers(entry)),
+        hd=entry.hd,
+        ra_deg=entry.ra_deg,
+        dec_deg=entry.dec_deg,
+        magnitude=entry.magnitude,
+        band=entry.magnitude_band,
+        spectral_type="",
+        separation_arcsec=entry.separation_arcsec,
+    )
+
+
+def _hipparcos_entry(star: HipparcosStar) -> _Entry:
+    """Describe a Hipparcos star.
+
+    Parameters
+    ----------
+    star : `HipparcosStar`
+        The star, with its position at `_QUERY_EPOCH`.
+
+    Returns
+    -------
+    entry : `_Entry`
+        Its names (``HIP``, ``HD``, then the Durchmusterung names), position,
+        magnitude and spectral type.
+    """
+    identifiers = [f"HIP {star.hip}"]
+    if star.hd is not None:
+        identifiers.append(f"HD {star.hd}")
+    identifiers.extend(star.durchmusterung_names)
+    return _Entry(
+        source=HIPPARCOS_SOURCE_NAME,
+        identifiers=tuple(identifiers),
+        hd=star.hd,
+        ra_deg=star.ra_deg,
+        dec_deg=star.dec_deg,
+        magnitude=star.magnitude,
+        band="V" if star.magnitude is not None else "",
+        spectral_type=star.spectral_type,
+        separation_arcsec=star.separation_arcsec,
+    )
+
+
+def _bright_star_entry(star: BrightStar) -> _Entry:
+    """Describe a Bright Star Catalogue star.
+
+    Parameters
+    ----------
+    star : `BrightStar`
+        The star, with its position at `_QUERY_EPOCH`.
+
+    Returns
+    -------
+    entry : `_Entry`
+        Its names (Bayer and Flamsteed, then ``HR`` and ``HD``), position,
+        magnitude and spectral type.
+    """
+    identifiers = [*star.names, f"HR {star.hr}"]
+    if star.hd is not None:
+        identifiers.append(f"HD {star.hd}")
+    return _Entry(
+        source=BRIGHT_STAR_SOURCE_NAME,
+        identifiers=tuple(identifiers),
+        hd=star.hd,
+        ra_deg=star.ra_deg,
+        dec_deg=star.dec_deg,
+        magnitude=star.magnitude,
+        band="V" if star.magnitude is not None else "",
+        spectral_type=star.spectral_type,
+        separation_arcsec=star.separation_arcsec,
+    )
+
+
+def _skiff_entry(star: SkiffStar) -> _Entry:
+    """Describe a Skiff star.
+
+    Parameters
+    ----------
+    star : `SkiffStar`
+        The Skiff star.
+
+    Returns
+    -------
+    entry : `_Entry`
+        Its names, HD number, position, magnitude and MK spectral type.
+    """
+    return _Entry(
+        source=SKIFF_SOURCE_NAME,
+        identifiers=tuple(_in_simbad_style(name) for name in star.names),
+        hd=_hd_number(star.names),
+        ra_deg=star.ra_deg,
+        dec_deg=star.dec_deg,
+        magnitude=star.magnitude,
+        band=star.magnitude_band,
+        spectral_type=star.spectral_type,
+        separation_arcsec=star.separation_arcsec,
+    )
+
+
+def _entries_near(
+    ra_deg: float, dec_deg: float, radius_arcsec: float, folder: str | Path | None
+) -> list[_Entry]:
+    """Collect the entries of every catalog on the disk inside a circle.
+
+    Parameters
+    ----------
+    ra_deg, dec_deg : `float`
+        The center, in degrees.
+    radius_arcsec : `float`
+        The radius, in arcseconds.
+    folder : `str` or `pathlib.Path` or `None`
+        The catalogs folder.
+
+    Returns
+    -------
+    entries : `list` [`_Entry`]
+        The entries in the order IAU, Hipparcos, Bright Star, Skiff, each
+        catalog nearest first. A catalog that is not on the disk adds none.
+    """
+    entries: list[_Entry] = []
+    iau = get_iau_star_names(folder)
+    if iau is not None:
+        entries.extend(_iau_entry(entry) for entry in iau.cone(ra_deg, dec_deg, radius_arcsec))
+    hipparcos = get_hipparcos_catalog(folder)
+    if hipparcos is not None:
+        entries.extend(
+            _hipparcos_entry(star) for star in hipparcos.cone(ra_deg, dec_deg, radius_arcsec, _QUERY_EPOCH)
+        )
+    bright = get_bright_star_catalog(folder)
+    if bright is not None:
+        entries.extend(
+            _bright_star_entry(star) for star in bright.cone(ra_deg, dec_deg, radius_arcsec, _QUERY_EPOCH)
+        )
+    skiff = get_skiff_catalog(folder)
+    if skiff is not None:
+        entries.extend(_skiff_entry(star) for star in skiff.cone(ra_deg, dec_deg, radius_arcsec))
+    return entries
+
+
+def _same_star(first: _Entry, second: _Entry) -> bool:
+    """Say whether two entries are one star.
+
+    Parameters
+    ----------
+    first, second : `_Entry`
+        Entries of two catalogs.
+
+    Returns
+    -------
+    is_same : `bool`
+        With an HD number on both, whether the numbers are equal; otherwise
+        whether the positions are within `SAME_STAR_ARCSEC`.
+    """
+    if first.hd is not None and second.hd is not None:
+        return first.hd == second.hd
+    delta_ra = (first.ra_deg - second.ra_deg) * math.cos(math.radians(first.dec_deg))
+    delta_dec = first.dec_deg - second.dec_deg
+    return (delta_ra**2 + delta_dec**2) ** 0.5 * 3600.0 <= resolve(SAME_STAR_ARCSEC).value
+
+
+def _group_stars(entries: list[_Entry]) -> list[_Group]:
+    """Join the entries that are one star.
+
+    An entry joins the first group that has an entry it is the same star as,
+    unless a member of the group has another HD number than the entry (two
+    stars of a close double stay apart).
+
+    Parameters
+    ----------
+    entries : `list` [`_Entry`]
+        The entries, in priority order.
+
+    Returns
+    -------
+    groups : `list` [`_Group`]
+        One group per star, nearest first.
+    """
+    members: list[list[_Entry]] = []
+    for entry in entries:
+        for group in members:
+            has_other_hd = any(
+                entry.hd is not None and member.hd is not None and member.hd != entry.hd for member in group
+            )
+            if not has_other_hd and any(_same_star(entry, member) for member in group):
+                group.append(entry)
+                break
+        else:
+            members.append([entry])
+    groups = [
+        _Group(
+            entries=tuple(group),
+            separation_arcsec=min(entry.separation_arcsec for entry in group),
+            magnitude=next((entry.magnitude for entry in group if entry.magnitude is not None), None),
+        )
+        for group in members
+    ]
+    return sorted(groups, key=lambda group: group.separation_arcsec)
+
+
+def _join(group: _Group, separation_arcsec: float) -> LocalStarAnswer:
+    """Join the entries of one star into one answer.
+
+    Names come from every entry, in the order IAU, Hipparcos, Bright Star,
+    Skiff. The position is the first entry's. The magnitude is the first one
+    any entry has. The spectral type is Skiff's, else the Bright Star
+    Catalogue's, else Hipparcos's.
+
+    Parameters
+    ----------
+    group : `_Group`
+        The entries of one star; at least one.
     separation_arcsec : `float`
         The distance from the position asked, in arcseconds.
 
@@ -258,59 +561,28 @@ def _join(
     answer : `LocalStarAnswer`
         The joined answer.
     """
-    identifiers: list[str] = []
-    sources: list[str] = []
-    if iau_entry is not None:
-        identifiers.extend(_iau_identifiers(iau_entry))
-        sources.append(IAU_SOURCE_NAME)
-    if skiff_star is not None:
-        identifiers.extend(_in_simbad_style(name) for name in skiff_star.names)
-        sources.append(SKIFF_SOURCE_NAME)
-    identifiers = list(dict.fromkeys(identifiers))
-    hd_number = iau_entry.hd if iau_entry is not None and iau_entry.hd is not None else None
-    if hd_number is None and skiff_star is not None:
-        hd_number = _hd_number(skiff_star.names)
-    magnitude: float | None = None
-    band = ""
-    if iau_entry is not None and iau_entry.magnitude is not None:
-        magnitude, band = iau_entry.magnitude, iau_entry.magnitude_band
-    elif skiff_star is not None and skiff_star.magnitude is not None:
-        magnitude, band = skiff_star.magnitude, skiff_star.magnitude_band
-    primary = skiff_star if skiff_star is not None else iau_entry
+    entries = group.entries
+    identifiers = list(dict.fromkeys(name for entry in entries for name in entry.identifiers))
+    hd_number = next((entry.hd for entry in entries if entry.hd is not None), None)
+    with_magnitude = next((entry for entry in entries if entry.magnitude is not None), None)
+    spectral_type = ""
+    for source in (SKIFF_SOURCE_NAME, BRIGHT_STAR_SOURCE_NAME, HIPPARCOS_SOURCE_NAME):
+        spectral_type = next(
+            (entry.spectral_type for entry in entries if entry.source == source and entry.spectral_type), ""
+        )
+        if spectral_type:
+            break
     return LocalStarAnswer(
         identifiers=tuple(identifiers),
         hd_id=f"HD {hd_number}" if hd_number is not None else "",
-        ra_deg=float(primary.ra_deg),
-        dec_deg=float(primary.dec_deg),
-        magnitude=magnitude,
-        magnitude_band=band,
-        spectral_type=skiff_star.spectral_type if skiff_star is not None else "",
-        sources=tuple(sources),
+        ra_deg=float(entries[0].ra_deg),
+        dec_deg=float(entries[0].dec_deg),
+        magnitude=with_magnitude.magnitude if with_magnitude is not None else None,
+        magnitude_band=with_magnitude.band if with_magnitude is not None else "",
+        spectral_type=spectral_type,
+        sources=tuple(dict.fromkeys(entry.source for entry in entries)),
         separation_arcsec=separation_arcsec,
     )
-
-
-def _same_star(skiff_star: SkiffStar, iau_entry: IauStarName) -> bool:
-    """Say whether a Skiff star and an IAU entry are one star.
-
-    Parameters
-    ----------
-    skiff_star : `SkiffStar`
-        The Skiff star.
-    iau_entry : `IauStarName`
-        The IAU entry.
-
-    Returns
-    -------
-    is_same : `bool`
-        `True` when they share an HD number, or sit within `SAME_STAR_ARCSEC`.
-    """
-    skiff_hd = _hd_number(skiff_star.names)
-    if skiff_hd is not None and iau_entry.hd is not None:
-        return skiff_hd == iau_entry.hd
-    delta_ra = (skiff_star.ra_deg - iau_entry.ra_deg) * math.cos(math.radians(skiff_star.dec_deg))
-    delta_dec = skiff_star.dec_deg - iau_entry.dec_deg
-    return (delta_ra**2 + delta_dec**2) ** 0.5 * 3600.0 <= resolve(SAME_STAR_ARCSEC).value
 
 
 def _brightest_unresolved(stars: list[Any], magnitude_of: Callable[[Any], float | None]) -> Any:
@@ -353,7 +625,7 @@ def look_up_local_star(
     Parameters
     ----------
     ra_deg, dec_deg : `float`
-        The position, in degrees.
+        The position (J2000), in degrees.
     radius_arcsec : `float`
         The search radius, in arcseconds.
     folder : `str` or `pathlib.Path`, optional
@@ -362,22 +634,15 @@ def look_up_local_star(
     Returns
     -------
     answer : `LocalStarAnswer` or `None`
-        The Skiff star joined with its IAU entry, or the nearest IAU
-        entry when Skiff has no star there. `None` when neither file has a star
-        in the circle or no file is on the disk.
+        The entries of the IAU, Hipparcos, Bright Star and Skiff catalogs that
+        are the star, joined. `None` when no file has a star in the circle or
+        no file is on the disk.
     """
-    skiff = get_skiff_catalog(folder)
-    iau = get_iau_star_names(folder)
-    skiff_stars = skiff.cone(ra_deg, dec_deg, radius_arcsec) if skiff is not None else []
-    iau_entries = iau.cone(ra_deg, dec_deg, radius_arcsec) if iau is not None else []
-    if skiff_stars:
-        skiff_star = _brightest_unresolved(skiff_stars, lambda star: star.magnitude)
-        partner = next((entry for entry in iau_entries if _same_star(skiff_star, entry)), None)
-        return _join(skiff_star, partner, skiff_star.separation_arcsec)
-    if iau_entries:
-        iau_entry = _brightest_unresolved(iau_entries, lambda entry: entry.magnitude)
-        return _join(None, iau_entry, iau_entry.separation_arcsec)
-    return None
+    groups = _group_stars(_entries_near(ra_deg, dec_deg, radius_arcsec, folder))
+    if not groups:
+        return None
+    group = _brightest_unresolved(groups, lambda candidate: candidate.magnitude)
+    return _join(group, group.separation_arcsec)
 
 
 def local_stars_in_circle(
@@ -388,7 +653,7 @@ def local_stars_in_circle(
     Parameters
     ----------
     ra_deg, dec_deg : `float`
-        The center of the circle, in degrees.
+        The center of the circle (J2000), in degrees.
     radius_deg : `float`
         The radius, in degrees.
     folder : `str` or `pathlib.Path`, optional
@@ -397,31 +662,11 @@ def local_stars_in_circle(
     Returns
     -------
     answers : `list` [`LocalStarAnswer`]
-        One answer per star, each Skiff star joined with its IAU entry, and
-        every IAU entry no Skiff star matches. Empty when no file is on the
-        disk.
+        One answer per star, joining the entries of every catalog that lists
+        it. Empty when no file is on the disk.
     """
-    radius_arcsec = radius_deg * 3600.0
-    skiff = get_skiff_catalog(folder)
-    iau = get_iau_star_names(folder)
-    skiff_stars = skiff.cone(ra_deg, dec_deg, radius_arcsec) if skiff is not None else []
-    iau_entries = iau.cone(ra_deg, dec_deg, radius_arcsec) if iau is not None else []
-    answers: list[LocalStarAnswer] = []
-    used: set[int] = set()
-    for skiff_star in skiff_stars:
-        partner = next(
-            (
-                (index, entry)
-                for index, entry in enumerate(iau_entries)
-                if index not in used and _same_star(skiff_star, entry)
-            ),
-            None,
-        )
-        if partner is not None:
-            used.add(partner[0])
-        answers.append(_join(skiff_star, partner[1] if partner else None, 0.0))
-    answers.extend(_join(None, entry, 0.0) for index, entry in enumerate(iau_entries) if index not in used)
-    return answers
+    groups = _group_stars(_entries_near(ra_deg, dec_deg, radius_deg * 3600.0, folder))
+    return [_join(group, 0.0) for group in groups]
 
 
 def join_sources(existing: str, added: tuple[str, ...]) -> str:

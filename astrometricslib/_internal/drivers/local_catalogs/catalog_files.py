@@ -1,12 +1,19 @@
 """Purpose: Download the local catalog files, check them and keep them current.
 
-Description: Three files make the offline catalogs (see `README.md`): the
-Skiff MK types, the IAU star names and the AAVSO variable star index. Each is
-described by one `CatalogFile`: where it is downloaded from, where it goes in
-the catalogs folder, and how to tell that a copy is good.
+Description: Seven files make the offline catalogs (see `README.md`): the
+Skiff MK types, the IAU star names, the AAVSO variable star index, the two
+OpenNGC files (galaxies and nebulae), the Hipparcos main catalog and the
+Bright Star Catalogue. Each is described by one `CatalogFile`: where it is
+downloaded from, where it goes in the catalogs folder, and how to tell that a
+copy is good.
 
 - Skiff (VizieR B/mk, 97 MB) never changes, so its exact size and SHA-256
   checksum are pinned. Pinned 2026-12-17 from the file in use.
+- The OpenNGC files come from a tagged release, so they never change; their
+  exact sizes and SHA-256 checksums are pinned. The Hipparcos main catalog
+  (53 MB) never changes either, so its exact size is pinned. The Bright Star
+  Catalogue (574 kB) is kept as the gzip file it is served as; its reader opens
+  it with `gzip`, and the check unpacks it to count its rows.
 - The IAU list (about 70 kB) and VSX (about 1 GB) are updated by their
   owners, so no checksum is pinned. A copy is good when it is at least a
   minimum size and its content has the expected layout: the IAU list parses
@@ -24,6 +31,7 @@ External services soft-fail: `set_up_catalogs` sets up each file in turn and
 reports each failure, so one unreachable source does not stop the others.
 """
 
+import gzip
 import hashlib
 import logging
 import os
@@ -33,7 +41,12 @@ from pathlib import Path
 from typing import IO
 
 from astrometricslib._internal.drivers import outside_services
-from astrometricslib._internal.drivers.local_catalogs import iau_star_names, skiff_types, vsx_variables
+from astrometricslib._internal.drivers.local_catalogs import (
+    iau_star_names,
+    openngc_objects,
+    skiff_types,
+    vsx_variables,
+)
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.offline import require_online
 from astrometricslib.foundation.paths import catalog_cache_directory
@@ -49,6 +62,21 @@ DOWNLOAD_TIMEOUT_SECONDS = 60
 # The fewest names a copy of the IAU list must hold. The list has about 450
 # (2022); a page that is not the list parses to none.
 MINIMUM_IAU_NAMES = 300
+
+MINIMUM_OPENNGC_ROWS = 13_000
+"""The fewest rows of ``NGC.csv`` (OpenNGC has about 14,000)."""
+
+MINIMUM_ADDENDUM_ROWS = 10
+"""The fewest rows a copy of OpenNGC's ``addendum.csv`` must hold."""
+
+MINIMUM_BRIGHT_STAR_ROWS = 9_000
+"""The fewest rows of the Bright Star Catalogue (it has 9,110)."""
+
+HIPPARCOS_RELATIVE_PATH = "hipparcos/hip_main.dat"
+"""Where the Hipparcos main catalog sits inside the catalogs folder."""
+
+BRIGHT_STAR_CATALOG_RELATIVE_PATH = "bsc/catalog.gz"
+"""Where the Bright Star Catalogue sits (kept gzip-compressed)."""
 
 Opener = Callable[[str], IO[bytes]]
 """A function that opens a download address and gives the reply to read."""
@@ -111,6 +139,144 @@ def _vsx_problem(path: Path) -> str | None:
     return None if vsx_variables.file_has_vsx_header(path) else "does not start with the VSX column header"
 
 
+def _first_lines(path: Path, count: int) -> list[str]:
+    """Read the first lines of a file.
+
+    Parameters
+    ----------
+    path : `pathlib.Path`
+        The file.
+    count : `int`
+        How many lines.
+
+    Returns
+    -------
+    lines : `list` [`str`]
+        The lines (fewer when the file is shorter).
+    """
+    with path.open(encoding="utf-8", errors="replace") as source:
+        return [line for _, line in zip(range(count), source, strict=False)]
+
+
+def _count_lines(path: Path) -> int:
+    """Count the lines of a file.
+
+    Parameters
+    ----------
+    path : `pathlib.Path`
+        The file.
+
+    Returns
+    -------
+    count : `int`
+        The number of lines.
+    """
+    with path.open("rb") as source:
+        return sum(chunk.count(b"\n") for chunk in iter(lambda: source.read(DOWNLOAD_CHUNK_BYTES), b""))
+
+
+def _openngc_problem(path: Path, minimum_rows: int) -> str | None:
+    """Say what is wrong with a copy of an OpenNGC file.
+
+    Parameters
+    ----------
+    path : `pathlib.Path`
+        The file.
+    minimum_rows : `int`
+        The fewest rows the file must hold.
+
+    Returns
+    -------
+    problem : `str` or `None`
+        A message, or `None` when the header is there and the rows are enough.
+    """
+    try:
+        first = _first_lines(path, 1)
+        rows = _count_lines(path) - 1
+    except OSError as error:
+        return f"cannot be read ({error})"
+    if not first or not first[0].startswith(openngc_objects.HEADER_START):
+        return "does not start with the OpenNGC column header"
+    if rows < minimum_rows:
+        return f"has {rows} rows, fewer than the {minimum_rows} expected"
+    return None
+
+
+def _openngc_main_problem(path: Path) -> str | None:
+    """Say what is wrong with a copy of ``NGC.csv``.
+
+    Parameters
+    ----------
+    path : `pathlib.Path`
+        The file.
+
+    Returns
+    -------
+    problem : `str` or `None`
+        A message, or `None` when the file is good.
+    """
+    return _openngc_problem(path, MINIMUM_OPENNGC_ROWS)
+
+
+def _openngc_addendum_problem(path: Path) -> str | None:
+    """Say what is wrong with a copy of ``addendum.csv``.
+
+    Parameters
+    ----------
+    path : `pathlib.Path`
+        The file.
+
+    Returns
+    -------
+    problem : `str` or `None`
+        A message, or `None` when the file is good.
+    """
+    return _openngc_problem(path, MINIMUM_ADDENDUM_ROWS)
+
+
+def _hipparcos_problem(path: Path) -> str | None:
+    """Say what is wrong with a copy of the Hipparcos main catalog.
+
+    Parameters
+    ----------
+    path : `pathlib.Path`
+        The file.
+
+    Returns
+    -------
+    problem : `str` or `None`
+        A message, or `None` when the first line starts with ``H|``.
+    """
+    try:
+        first = _first_lines(path, 1)
+    except OSError as error:
+        return f"cannot be read ({error})"
+    return None if first and first[0].startswith("H|") else "does not start with the Hipparcos row layout"
+
+
+def _bright_star_problem(path: Path) -> str | None:
+    """Say what is wrong with a copy of the Bright Star Catalogue.
+
+    Parameters
+    ----------
+    path : `pathlib.Path`
+        The gzip file.
+
+    Returns
+    -------
+    problem : `str` or `None`
+        A message, or `None` when the file unpacks to enough fixed-width rows.
+    """
+    try:
+        with gzip.open(path, "rb") as source:
+            lines = source.read().splitlines()
+    except (OSError, EOFError) as error:
+        return f"cannot be unpacked ({error})"
+    if len(lines) < MINIMUM_BRIGHT_STAR_ROWS:
+        return f"has {len(lines)} rows, fewer than the {MINIMUM_BRIGHT_STAR_ROWS} expected"
+    return None if len(lines[0]) >= 100 else "rows are shorter than the catalog layout"
+
+
 def _build_skiff_cache(folder: Path) -> None:
     """Build the Skiff compact cache so the first search does not wait.
 
@@ -140,7 +306,8 @@ class CatalogFile:
     Attributes
     ----------
     key : `str`
-        Short name used on the command line: ``skiff``, ``iau`` or ``vsx``.
+        Short name used on the command line: ``skiff``, ``iau``, ``vsx``,
+        ``openngc``, ``openngc_addendum``, ``hipparcos`` or ``bsc``.
     label : `str`
         The catalog's name, for messages.
     relative_path : `str`
@@ -214,7 +381,67 @@ VSX_FILE = CatalogFile(
     build_cache=_build_vsx_cache,
 )
 
-CATALOG_FILES = (SKIFF_FILE, IAU_FILE, VSX_FILE)
+OPENNGC_FILE = CatalogFile(
+    key="openngc",
+    label="OpenNGC catalog of NGC, IC and Messier objects (NGC.csv)",
+    relative_path=openngc_objects.OPENNGC_RELATIVE_PATH,
+    urls=("https://raw.githubusercontent.com/mattiaverga/OpenNGC/v20260501/database_files/NGC.csv",),
+    approximate_size="4 MB",
+    minimum_size_bytes=3_000_000,
+    size_bytes=3_876_288,
+    sha256="840fe0c9ee1332e551b2e722a0e92726cd7b157914a3d2177602832aadd3aa9e",
+    content_problem=_openngc_main_problem,
+)
+
+OPENNGC_ADDENDUM_FILE = CatalogFile(
+    key="openngc_addendum",
+    label="OpenNGC addendum (objects outside the NGC and IC lists)",
+    relative_path=openngc_objects.OPENNGC_ADDENDUM_RELATIVE_PATH,
+    urls=("https://raw.githubusercontent.com/mattiaverga/OpenNGC/v20260501/database_files/addendum.csv",),
+    approximate_size="17 kB",
+    minimum_size_bytes=10_000,
+    size_bytes=17_484,
+    sha256="1d8f0914e643ada325a5a94d88d8fefad6a4937a2f77cc34f21483af22b11983",
+    content_problem=_openngc_addendum_problem,
+)
+
+HIPPARCOS_FILE = CatalogFile(
+    key="hipparcos",
+    label="Hipparcos main catalog (VizieR I/239)",
+    relative_path=HIPPARCOS_RELATIVE_PATH,
+    urls=(
+        "https://cdsarc.cds.unistra.fr/ftp/cats/I/239/hip_main.dat",
+        "https://vizier.cfa.harvard.edu/ftp/cats/I/239/hip_main.dat",
+    ),
+    approximate_size="53 MB",
+    minimum_size_bytes=50_000_000,
+    size_bytes=53_316_318,
+    content_problem=_hipparcos_problem,
+)
+
+BRIGHT_STAR_FILE = CatalogFile(
+    key="bsc",
+    label="Bright Star Catalogue, 5th revised edition (VizieR V/50)",
+    relative_path=BRIGHT_STAR_CATALOG_RELATIVE_PATH,
+    urls=(
+        "https://cdsarc.cds.unistra.fr/ftp/cats/V/50/catalog.gz",
+        "https://vizier.cfa.harvard.edu/ftp/cats/V/50/catalog.gz",
+    ),
+    approximate_size="574 kB",
+    minimum_size_bytes=400_000,
+    size_bytes=573_921,
+    content_problem=_bright_star_problem,
+)
+
+CATALOG_FILES = (
+    SKIFF_FILE,
+    IAU_FILE,
+    VSX_FILE,
+    OPENNGC_FILE,
+    OPENNGC_ADDENDUM_FILE,
+    HIPPARCOS_FILE,
+    BRIGHT_STAR_FILE,
+)
 """Every file, in the order the setup command handles them."""
 
 
@@ -469,7 +696,7 @@ def set_up_catalogs(
     Parameters
     ----------
     catalog_files : `~collections.abc.Sequence` [`CatalogFile`], optional
-        Which files. Default: all three.
+        Which files. Default: all of them.
     folder : `str` or `pathlib.Path`, optional
         The catalogs folder. Default: the app's catalogs folder.
     opener : `Opener`, optional

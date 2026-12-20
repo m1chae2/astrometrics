@@ -290,6 +290,8 @@ astrometricslib/pipelines/shared/binned_sky_plane.py,block_medians.minimum_valid
 astrometricslib/pipelines/shared/catalog_star_identity.py,_ALIAS_NAME_RANK_LIMIT,Which SIMBAD names are kept as aliases for display; no measurement uses them
 astrometricslib/pipelines/shared/catalog_star_identity.py,_MAXIMUM_ALIASES,Cap on the aliases kept for display; record size only
 astrometricslib/pipelines/shared/equipment.py,query_configurations.offset,Pagination start; 0 means from the first row
+astrometricslib/pipelines/shared/field_object_catalog.py,DUPLICATE_AXIS_FRACTION,"Design choice for which catalog rows count as one object; a duplicate filter, not a measurement"
+astrometricslib/pipelines/shared/field_object_catalog.py,DUPLICATE_RADIUS_ARCSEC,"Design choice for which catalog rows count as one object; a duplicate filter, not a measurement"
 astrometricslib/pipelines/shared/field_object_catalog.py,KEEP_INSIDE_OTHER_ARCMIN,"Design choice for which listed objects the menu keeps; a menu filter, not a measurement"
 astrometricslib/pipelines/shared/field_object_catalog.py,MAXIMUM_IDENTIFIER_LOOKUPS,"Plumbing: timeout, cache size, retention or query size"
 astrometricslib/pipelines/shared/field_object_catalog.py,MINIMUM_UNNAMED_ARCMIN,"Design choice for which listed objects the menu keeps; a menu filter, not a measurement"
@@ -886,6 +888,9 @@ astrometricslib/_internal/drivers/catalog_store.py,_ROW_LENGTH_WITH_DUST,Number 
 astrometricslib/_internal/drivers/local_catalogs/catalog_files.py,DOWNLOAD_CHUNK_BYTES,Bytes read per step of a download; plumbing
 astrometricslib/_internal/drivers/local_catalogs/catalog_files.py,DOWNLOAD_TIMEOUT_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
 astrometricslib/_internal/drivers/local_catalogs/catalog_files.py,MINIMUM_IAU_NAMES,Sanity check that a downloaded name list is whole; affects only whether a download is accepted
+astrometricslib/_internal/drivers/local_catalogs/catalog_files.py,MINIMUM_ADDENDUM_ROWS,Sanity check that a downloaded file is whole; affects only whether a download is accepted
+astrometricslib/_internal/drivers/local_catalogs/catalog_files.py,MINIMUM_BRIGHT_STAR_ROWS,Sanity check that a downloaded file is whole; affects only whether a download is accepted
+astrometricslib/_internal/drivers/local_catalogs/catalog_files.py,MINIMUM_OPENNGC_ROWS,Sanity check that a downloaded file is whole; affects only whether a download is accepted
 astrometricslib/_internal/drivers/local_catalogs/iau_star_names.py,_NAME_WIDTH,Column width of the published file layout; structure
 astrometricslib/_internal/drivers/local_catalogs/iau_star_names.py,_DISTINCT_NAME_WIDTH,Column width of the published file layout; structure
 astrometricslib/_internal/drivers/local_catalogs/skiff_types.py,_CHUNK_ROWS,Rows read per step while building the cache; plumbing
@@ -916,3 +921,9 @@ astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_M
 astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_BOOTSTRAP_SEED,Fixed seed of the resampling so a verdict is repeatable; plumbing not tuning
 astrometricslib/pipelines/spectroscopy/pre_processing/error_jump_samples.py,_MINIMUM_WINDOW_SAMPLES,Method choice: fewest samples that give a steady median of the neighbors' errors
 astrometricslib/pipelines/spectroscopy/pre_processing/other_dot_samples.py,_PROFILE_STRIP_HALF_WIDTH_PX,Method choice: pixels each side of the line through the dot that its profile is averaged over
+astrometricslib/_internal/drivers/local_catalogs/bright_star_names.py,BRIGHT_STAR_EPOCH,Catalog format fact: the epoch the bright-star catalog positions are given at
+astrometricslib/_internal/drivers/local_catalogs/hipparcos_stars.py,HIPPARCOS_EPOCH,Catalog format fact: the epoch the Hipparcos positions are given at
+astrometricslib/_internal/drivers/local_catalogs/hipparcos_stars.py,MILLIARCSECONDS_PER_DEGREE,Unit conversion
+astrometricslib/_internal/drivers/local_catalogs/hipparcos_stars.py,_COLUMN_SPECS,Catalog format fact: fixed column positions of the fields read from the Hipparcos file
+astrometricslib/_internal/drivers/local_catalogs/hipparcos_stars.py,HipparcosCatalog.cone.epoch,Default epoch of a query (J2000); a convention not a tuning value
+astrometricslib/pipelines/shared/local_star_names.py,_QUERY_EPOCH,Default epoch of a name lookup (J2000); a convention not a tuning value

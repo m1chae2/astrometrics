@@ -1,6 +1,6 @@
-r"""Set up the offline star catalogs: Skiff MK types, IAU star names and VSX.
+r"""Set up the offline catalogs: Skiff, IAU names, VSX, OpenNGC, Hipparcos, BSC.
 
-Three files in the app's catalogs folder (``~/.cache/astrometrics/catalogs``
+Seven files in the app's catalogs folder (``~/.cache/astrometrics/catalogs``
 on Linux, ``%LOCALAPPDATA%\astrometrics\Cache\catalogs`` on Windows) let the
 pipelines name stars, give comparison spectral types and find known variable
 stars with no network call:
@@ -10,6 +10,12 @@ stars with no network call:
 - ``iau/IAU-CSN.txt``, the IAU Working Group on Star Names list (about 70 kB).
 - ``vsx/vsx_csv.dat``, the AAVSO variable star index (VizieR
   B/vsx, about 1 GB).
+- ``openngc/NGC.csv`` and ``openngc/addendum.csv``, the OpenNGC list of
+  galaxies and nebulae (about 4 MB, pinned by size).
+- ``hipparcos/hip_main.dat``, the Hipparcos main catalog (VizieR I/239,
+  53 MB, pinned by size).
+- ``bsc/catalog.gz``, the Bright Star Catalogue (VizieR V/50, 574 kB, kept
+  compressed).
 
 A file that is already there and good is kept: nothing is downloaded. A
 download is checked before it is put in place, and one that fails is deleted.
@@ -27,7 +33,8 @@ Run::
 ``--check`` changes nothing and downloads nothing. It prints the state of each
 file and exits with 0 only when all of them are ready. ``--force`` downloads
 the chosen files again even when they are good (for example to get a newer
-VSX). ``--only`` limits the work to ``skiff``, ``iau`` or ``vsx``.
+VSX). ``--only`` limits the work to ``skiff``, ``iau``, ``vsx``, ``openngc``, ``openngc_addendum``,
+``hipparcos`` or ``bsc``.
 """
 
 import argparse

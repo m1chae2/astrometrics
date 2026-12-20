@@ -68,6 +68,34 @@ def solved_group(image: np.ndarray, column_offset: float = 0.0) -> RegisteredGro
     )
 
 
+def turned_group(image: np.ndarray, rotation_degrees: float) -> RegisteredGroup:
+    """Make what the driver returns for a stack Siril turned on the sky.
+
+    Parameters
+    ----------
+    image : `numpy.ndarray`
+        The lined-up image the driver returns.
+    rotation_degrees : `float`
+        How far the group's own sky map is turned from the common grid's.
+
+    Returns
+    -------
+    group : `RegisteredGroup`
+        A solved group whose sky map is turned.
+    """
+    return RegisteredGroup(
+        True,
+        None,
+        100,
+        80,
+        0.2,
+        3,
+        make_wcs(80, 80).to_header(),
+        image,
+        make_wcs(80, 80, rotation_degrees).to_header(),
+    )
+
+
 def make_results(images: list[np.ndarray], exposures: list[float]) -> list[stack_runner.GroupResult]:
     """Make stacked groups the way the run holds them.
 
@@ -78,7 +106,7 @@ def make_results(images: list[np.ndarray], exposures: list[float]) -> list[stack
     """
     return [
         stack_runner.GroupResult(
-            group=SimpleNamespace(frames=[]),
+            group=SimpleNamespace(frames=[SimpleNamespace(pier_side="EAST")]),
             path=f"group_{index}.fits",
             diagnostics={},
             summary_index=index,
@@ -291,6 +319,67 @@ def test_a_spectral_group_keeps_its_zero_order_shift_when_the_reference_is_unsol
     assert (row, column) == pytest.approx((80, 80), abs=1)
     assert alignments[1].shift_rows_pixels == pytest.approx(-4.0, abs=0.3)
     assert alignments[0].is_reference and aligned[0] is not None
+
+
+def test_a_spectral_group_siril_would_turn_a_half_turn_is_shifted_instead(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A meridian flip must not turn a spectrum (the grating is on the camera).
+
+    The group's own image (not Siril's turned one) is shifted onto the
+    reference's star, the move carries the refusal, and the warning names
+    the group and its pier side.
+    """
+    reference = star_image(80, 80)
+    own_stack = star_image(84, 77)
+    turned_by_siril = np.zeros((SIZE, SIZE), dtype=np.float32)
+    install(monkeypatch, [solved_group(reference), turned_group(turned_by_siril, 179.8)])
+
+    with caplog.at_level("WARNING"):
+        aligned, _, alignments = stack_runner._line_up_groups(
+            make_results([reference, own_stack], [5.0, 0.25]), 0, "Vega", True
+        )
+
+    assert alignments[1].method == "zero_order"
+    assert alignments[1].siril_reason is not None
+    assert "must not turn" in alignments[1].siril_reason
+    assert "pier side EAST" in alignments[1].siril_reason
+    assert aligned[1] is not None and float(aligned[1].max()) > 50.0
+    row, column = np.unravel_index(int(np.argmax(aligned[1])), aligned[1].shape)
+    assert (row, column) == pytest.approx((80, 80), abs=1)
+    refusals = [
+        record.getMessage() for record in caplog.records if "was not turned by Siril" in record.getMessage()
+    ]
+    assert len(refusals) == 1
+    assert "0.25 s" in refusals[0] and "'Vega'" in refusals[0] and "EAST" in refusals[0]
+
+
+def test_a_spectral_group_turned_a_few_degrees_keeps_sirils_alignment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A real field rotation of a few degrees is not a meridian flip."""
+    reference = star_image(80, 80)
+    install(monkeypatch, [solved_group(reference), turned_group(reference, 2.0)])
+
+    _, _, alignments = stack_runner._line_up_groups(
+        make_results([reference, reference], [5.0, 4.0]), 0, "Vega", True
+    )
+
+    assert alignments[1].method == "siril"
+
+
+def test_an_imaging_group_siril_turns_a_half_turn_is_still_turned(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only spectra are protected: an imaging stack rotates with the sky."""
+    reference = star_image(80, 80)
+    install(monkeypatch, [solved_group(reference), turned_group(reference, 179.8)])
+
+    aligned, _, alignments = stack_runner._line_up_groups(
+        make_results([reference, reference], [60.0, 30.0]), 0, "Albireo", False
+    )
+
+    assert alignments[1].method == "siril"
+    assert abs(abs(alignments[1].rotation_degrees) - 179.8) < 1.0
+    assert aligned[1] is not None
 
 
 def test_zero_pixels_inside_a_stack_are_still_data() -> None:

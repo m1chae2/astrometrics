@@ -60,7 +60,6 @@ LineVerdict = Literal["detected", "possible", "not_seen", "not_measurable"]
 #   nothing was there", which is `not_seen`;
 # - inconclusive (absorption) was a weak dip below "possible", with too little
 #   depth to say either way, so it reads as `not_seen`;
-# - unclear (emission) sits between detected and not seen, as `possible` does;
 # - nebula_light (emission) is a line the sky bands show too, so it is not the
 #   star's own, which is `not_seen` (the row's `blended_with` says "sky");
 # - not_covered (either) means the spectrum does not reach the line: the row
@@ -71,7 +70,6 @@ _VERDICT_MAP: dict[str, LineVerdict | None] = {
     "inconclusive": "not_seen",
     "not_detected": "not_seen",
     "not_measurable": "not_measurable",
-    "unclear": "possible",
     "not_seen": "not_seen",
     "nebula_light": "not_seen",
     "not_covered": None,
@@ -225,6 +223,20 @@ class InstrumentResponseRecord(BaseModel):
         The airmass (how much air the light crossed, 1.0 straight overhead)
         of the standard star's observation. The response includes the air's
         dimming at this airmass.
+    version : `int` or `None`
+        The library version of the fixed equipment shape (issue #269), or
+        `None` for the stored JSON response and for records made before it.
+    detection_limits_version : `int` or `None`
+        The library version of the detection limits (the "detected" and
+        "possible" significances) that judged the spectrum's absorption lines,
+        or `None` when the fixed defaults were used and for records made
+        before the limits were kept.
+    is_stack_tilt_applied : `bool` or `None`
+        Whether the stack's own tilt correction was applied. `None` for a
+        record made before the correction.
+    is_stack_telluric_applied : `bool` or `None`
+        Whether the stack's air-band correction was applied. `None` for a
+        record made before the correction.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -234,6 +246,10 @@ class InstrumentResponseRecord(BaseModel):
     standard_star: str | None = None
     reference_source: str | None = None
     reference_airmass: float | None = None
+    version: int | None = None
+    detection_limits_version: int | None = None
+    is_stack_tilt_applied: bool | None = None
+    is_stack_telluric_applied: bool | None = None
 
 
 class SpectrumCalibration(BaseModel):
@@ -295,6 +311,10 @@ class SpectrumExtraction(BaseModel):
         A rough share of the box light that came from neighbor stars.
     neighbor_overlap_count : `int`
         How many neighbors have a trail alongside this one.
+    nearest_zero_order_separation_px : `float` or `None`
+        The straight-line distance, in pixels, from this star's zero order to
+        the nearest other placed star's zero order, counting stars that got
+        no spectrum too. `None` when there is no other placed star.
     possible_neighbor_contamination : `list` [`dict`] or `None`
         Wavelength windows where another star's position falls inside the
         reading box.
@@ -307,6 +327,17 @@ class SpectrumExtraction(BaseModel):
     counts_per_second_factor : `float` or `None`
         Multiply the stored brightness by this to get detector counts per
         second. `None` when the image did not say enough.
+    masked_samples : `list` [`dict`] or `None`
+        Samples marked as not to be used (``MASK`` is 1 and the brightness is
+        NaN) because the data there is bad, one entry for each reason, with
+        ``"reason"`` and ``"sample_count"``. ``"another_star_dot"`` also has
+        ``"dot_radius_px"`` (how far the largest dot reaches, measured on the
+        image) and ``"dots"`` (the position and reach of each dot and how
+        many samples it touched); ``"error_jump"`` (error bar far above its
+        neighbors') has ``"error_jump_factor"`` and ``"wavelengths_angstrom"``;
+        ``"neighbor_contamination_window"`` has ``"windows_angstrom"``. `None`
+        when no sample was marked. In those samples every brightness and error
+        column of the spectrum's file is blank (NaN).
     """
 
     model_config = ConfigDict(frozen=True)
@@ -322,10 +353,12 @@ class SpectrumExtraction(BaseModel):
     neighbor_wing_status: str | None = None
     neighbor_share_estimate: float | None = None
     neighbor_overlap_count: int = 0
+    nearest_zero_order_separation_px: float | None = None
     possible_neighbor_contamination: list[dict[str, float | None]] | None = None
     valid_fraction: float | None = None
     requested_wavelength_range_angstrom: list[float] | None = None
     counts_per_second_factor: float | None = None
+    masked_samples: list[dict[str, Any]] | None = None
 
 
 class StellarSpectrumQuality(SpectrumQuality):
@@ -415,6 +448,11 @@ class StellarSpectrum(AstropyRecord):
             ("p_value", "", "Chance that noise alone gives a feature this strong."),
             ("verdict", "", "detected, possible, not_seen or not_measurable."),
             ("blended_with", "", "A nearby line or band that shares the dip, or empty."),
+            (
+                "expected_by_best_fit",
+                "",
+                "yes if the best-fit reference spectrum shows the feature, no if not, empty if unknown.",
+            ),
         ),
     }
 
@@ -619,6 +657,11 @@ def _quantity_column(rows: list[dict[str, Any]], key: str, unit: u.UnitBase) -> 
     return u.Quantity([float("nan") if row[key] is None else row[key] for row in rows], unit, dtype=float)
 
 
+# How the table stores "does the best-fit reference show the feature": text,
+# so a value that is unknown (no type, or no reference coverage) stays empty.
+_EXPECTED_TEXT: dict[bool | None, str] = {True: "yes", False: "no", None: ""}
+
+
 def _features_table(rows: list[dict[str, Any]], p_value_method: str) -> QTable:
     """Write the line rows as the features table.
 
@@ -652,6 +695,9 @@ def _features_table(rows: list[dict[str, Any]], p_value_method: str) -> QTable:
         "p_value": _quantity_column(rows, "p_value", none),
         "verdict": np.array([row["verdict"] for row in rows], dtype=str),
         "blended_with": np.array([row["blended_with"] or "" for row in rows], dtype=str),
+        "expected_by_best_fit": np.array(
+            [_EXPECTED_TEXT[row.get("expected_by_best_fit")] for row in rows], dtype=str
+        ),
         "_flags": np.array([",".join(row["flags"]) for row in rows], dtype=str),
     })
     table.meta["p_value_method"] = p_value_method
@@ -692,6 +738,7 @@ def _absorption_row(entry: dict[str, Any]) -> dict[str, Any] | None:
     verdict = _VERDICT_MAP.get(str(entry.get("verdict")))
     if verdict is None:
         return None
+    is_nebula_light = entry.get("verdict") == "nebula_light"
     depth = _number_or_none(entry.get("depth"))
     depth_error = _number_or_none(entry.get("depth_uncertainty"))
     # The depth is a fraction of the continuum, so its 68% range (depth plus
@@ -713,8 +760,14 @@ def _absorption_row(entry: dict[str, Any]) -> dict[str, Any] | None:
         "significance": _number_or_none(entry.get("significance")),
         "p_value": _number_or_none(entry.get("p_value")),
         "verdict": verdict,
-        "blended_with": entry.get("blended_with"),
-        "flags": [str(flag) for flag in entry.get("flags") or []],
+        # The sky bands show the line too, so it is nebula light (see
+        # `_emission_row`); the flag lets a reader tell without the text.
+        "blended_with": _SKY_BLEND_NAME if is_nebula_light else entry.get("blended_with"),
+        "expected_by_best_fit": entry.get("expected_by_best_fit"),
+        "flags": [
+            *([_FLAG_NEBULA_LIGHT] if is_nebula_light else []),
+            *(str(flag) for flag in entry.get("flags") or []),
+        ],
     }
 
 
@@ -791,8 +844,14 @@ def _emission_row(entry: dict[str, Any], spectrum: Spectrum | None = None) -> di
     blended_with: str | None = None
     if raw_verdict == "nebula_light":
         blended_with = _SKY_BLEND_NAME
-    elif entry.get("is_blend"):
-        blended_with = ", ".join(members)
+    else:
+        # Lines fitted together, then any absorption feature the spectrum's
+        # resolution cannot separate it from (`mark_lines_within_resolution`).
+        names = [
+            *(members if entry.get("is_blend") else []),
+            *([str(entry["blended_with"])] if entry.get("blended_with") else []),
+        ]
+        blended_with = ", ".join(names) or None
     rest_wavelength = float(np.mean(rest_wavelengths)) if rest_wavelengths else None
     fitted_continuum = _number_or_none(entry.get("continuum"))
     if "continuum" in entry:
@@ -821,7 +880,12 @@ def _emission_row(entry: dict[str, Any], spectrum: Spectrum | None = None) -> di
         "p_value": None,
         "verdict": verdict,
         "blended_with": blended_with,
+        "expected_by_best_fit": entry.get("expected_by_best_fit"),
         # The sky bands show the line too, so it is nebula light. The flag
         # lets a reader tell without matching the text of ``blended_with``.
-        "flags": [_FLAG_NEBULA_LIGHT] if raw_verdict == "nebula_light" else [],
+        "flags": (
+            [_FLAG_NEBULA_LIGHT]
+            if raw_verdict == "nebula_light"
+            else [str(flag) for flag in entry.get("flags") or []]
+        ),
     }

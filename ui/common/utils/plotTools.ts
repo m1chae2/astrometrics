@@ -72,6 +72,8 @@ export type PlotlyLayout = {
     font?: { size?: number; color?: string };
   };
   hovermode?: string | false;
+  /** A key that keeps the user's zoom and pan through redraws until the key changes. */
+  uirevision?: string | number;
   shapes?: any[];
   annotations?: any[];
 };

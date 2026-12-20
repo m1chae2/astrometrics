@@ -49,7 +49,8 @@ from astrometricslib.models.quality.spectroscopy_quality import (
 from astrometricslib.models.stellar_source import (
     AMBIGUOUS_RMS_GAP,
     DIFFERS_FROM_CATALOG_LETTER_STEPS,
-    NO_GOOD_MATCH_RMS,
+    FIT_RMS_FLOOR,
+    POOR_FIT_FACTOR,
     is_rms_gap_ambiguous,
     types_differ_on_ladder,
 )
@@ -106,6 +107,8 @@ from astrometricslib.pipelines.spectroscopy.metrics import (
     STAGE_METRIC_KEYS,
     STAGE_NAMES,
     below_feature_limit_notice_spec,
+    equipment_drift_notice_spec,
+    equipment_rejected_notice_spec,
     gaia_xp_band_metric_name,
     gaia_xp_download_failed_notice_spec,
     reddening_lookup_failed_notice_spec,
@@ -393,8 +396,9 @@ def spectroscopy_run_gates(
             )
 
     classification_source = (
-        f"best reference within {resolve(NO_GOOD_MATCH_RMS).value} "
-        f"relative RMS of the spectrum, and the best "
+        f"best reference within {resolve(POOR_FIT_FACTOR).value} times the expected relative RMS of "
+        f"the spectrum (its noise and a systematic floor of {resolve(FIT_RMS_FLOOR).value} added in "
+        f"quadrature), and the best "
         f"reference of another spectral class at least {resolve(AMBIGUOUS_RMS_GAP).value} RMS further away "
         "(not a probability); neighbouring subtypes closer than that are reported, not failed"
     )
@@ -892,6 +896,65 @@ def reddening_lookup_failed_notice_measurement(
     )
 
 
+def equipment_drift_notice_measurement(
+    reason: str, context: PipelineRunContext, subject: QualitySubject
+) -> QualityMeasurement:
+    """Build the row that says the equipment correction may have drifted.
+
+    Parameters
+    ----------
+    reason : `str`
+        The plain sentence that says which way the recent A stars lean.
+    context : `PipelineRunContext`
+        The run's shared facts.
+    subject : `QualitySubject`
+        The run.
+
+    Returns
+    -------
+    measurement : `QualityMeasurement`
+        A failed notice whose value is 1. The stored correction stays in use.
+    """
+    return notice_measurement(
+        equipment_drift_notice_spec(),
+        1.0,
+        context,
+        subject,
+        reason,
+        action_taken="kept the stored equipment correction and went on",
+    )
+
+
+def equipment_rejected_notice_measurement(
+    reasons: Sequence[str], context: PipelineRunContext, subject: QualitySubject
+) -> QualityMeasurement:
+    """Build the row that says new equipment numbers were refused.
+
+    Parameters
+    ----------
+    reasons : `Sequence` [`str`]
+        One plain sentence for each refused version.
+    context : `PipelineRunContext`
+        The run's shared facts.
+    subject : `QualitySubject`
+        The run.
+
+    Returns
+    -------
+    measurement : `QualityMeasurement`
+        A failed notice whose value is the number of refused versions and
+        whose reason joins their sentences.
+    """
+    return notice_measurement(
+        equipment_rejected_notice_spec(),
+        float(len(reasons)),
+        context,
+        subject,
+        " ".join(reasons),
+        action_taken="kept the earlier equipment correction and detection limits and went on",
+    )
+
+
 def spectroscopy_run_measurements(
     metrics: SpectroscopyPipelineQualityMetrics,
     gates: Sequence[GateResult],
@@ -945,6 +1008,15 @@ def spectroscopy_run_measurements(
             reddening_lookup_failed_notice_measurement(
                 metrics.reddening_lookup_failed_star_count, context, subject
             )
+        )
+
+    if metrics.equipment_a_star_drift_reason:
+        measurements.append(
+            equipment_drift_notice_measurement(metrics.equipment_a_star_drift_reason, context, subject)
+        )
+    if metrics.equipment_rejection_reasons:
+        measurements.append(
+            equipment_rejected_notice_measurement(metrics.equipment_rejection_reasons, context, subject)
         )
 
     gates_by_name = {gate.name: gate for gate in gates}

@@ -125,15 +125,24 @@ MAXIMUM_FITTED_NEIGHBORS = TunedParameter(
     measured_on=("M 13", "Albireo"),
 )
 
-# Two streaks closer than this across the streak are treated as the same star
-# (for example a star listed twice), not as a neighbour.
+# Two streaks are treated as the same star (for example a star listed twice),
+# not as a neighbour, only when their zero orders are closer than this in BOTH
+# directions: across the streak and along it. A streak this close across but
+# with its zero order farther along is another star lying on top of the trail.
+# It counts as a neighbour only when its zero-order dot is brighter than the
+# star's own: a faint star on top of a bright trail reads the bright star's
+# light, but the bright star is not hurt by the faint one.
 # It stands for less than one trail width (3 on the reference setup, 0.77 ×
 # the trail width), so it follows the trail width the run measures.
 MINIMUM_NEIGHBOR_DISTANCE_PX = TunedParameter(
     name="spectroscopy.minimum_neighbor_distance_px",
     default=factor_for(3.0, RunBasis.TRAIL_WIDTH_PX),
     unit="× trail width",
-    description="Two streaks closer than this across the streak are treated as the same star.",
+    description=(
+        "Two streaks are treated as the same star when their zero orders are closer than this "
+        "both across and along the streak. A streak closer than this across but farther along "
+        "is a neighbor only when its zero-order dot is brighter."
+    ),
     role=ParameterRole.MEASUREMENT,
     source=ParameterSource.DETERMINED_EACH_RUN,
     equipment=frozenset({EquipmentKind.TELESCOPE, EquipmentKind.CAMERA}),
@@ -194,6 +203,15 @@ _SKY_SCATTER_HALF_WIDTH_PX = TunedParameter(
     basis=RunBasis.TRAIL_WIDTH_PX,
     reference_value=75,
 )
+
+# The zero-order dot is measured in a 7 by 7 pixel box (half-width 3), about
+# twice the star's width on the reference setup, so the box holds nearly all
+# the dot's light. The sky is the median of the 21 by 21 box around it (half-
+# width 10), large enough that the dot and the trail cover a small part of it.
+# They are used only to tell which of two stars lying on the same trail has the
+# brighter dot. Not varied.
+_ZERO_ORDER_BOX_HALF_WIDTH_PX = 3
+_ZERO_ORDER_SKY_HALF_WIDTH_PX = 10
 
 
 @dataclass(frozen=True)
@@ -556,7 +574,7 @@ def correct_neighbor_wings(
     """
     frame = working_frame_for(dispersion_vector, plane.shape)
     working_image = frame.image(plane)
-    placed = [_place_trace(frame, trace) for trace in traces]
+    placed = [_place_trace(frame, working_image, trace) for trace in traces]
     outcomes = []
     for target_index, target in enumerate(placed):
         if neighbor_only is not None and neighbor_only[target_index]:
@@ -582,8 +600,15 @@ def _find_neighbors(
 
     A star counts as a neighbor when its streak covers at least
     `MINIMUM_OVERLAP_FRACTION` of the star's samples and its median distance
-    across the streak is between `MINIMUM_NEIGHBOR_DISTANCE_PX` and
-    `MAXIMUM_NEIGHBOR_DISTANCE_PX`.
+    across the streak is at most `MAXIMUM_NEIGHBOR_DISTANCE_PX`. A streak
+    closer than `MINIMUM_NEIGHBOR_DISTANCE_PX` across is skipped as the same
+    star when its zero order is also closer than that along the streak (a
+    star listed twice). With its zero order farther along, it is another star
+    lying on top of this star's trail, and it counts only when its zero-order
+    dot is brighter than this star's own. A faint star on top of a bright
+    trail reads the bright star's light, but the bright star is not hurt by
+    the faint one, and the faint star's box flux is mostly the bright star's
+    own light.
 
     Parameters
     ----------
@@ -614,8 +639,14 @@ def _find_neighbors(
         if covered.mean() < minimum_overlap_fraction:
             continue
         median_offset = float(np.median(offset[covered]))
-        if minimum_neighbor_distance_px <= abs(median_offset) <= maximum_neighbor_distance_px:
-            neighbors.append((other, offset))
+        if abs(median_offset) > maximum_neighbor_distance_px:
+            continue
+        if abs(median_offset) < minimum_neighbor_distance_px:
+            if abs(other.zero_order_along_px - target.zero_order_along_px) < minimum_neighbor_distance_px:
+                continue
+            if not other.zero_order_flux > target.zero_order_flux:
+                continue
+        neighbors.append((other, offset))
     return neighbors
 
 
@@ -751,7 +782,7 @@ def estimate_neighbor_shares(
     """
     frame = working_frame_for(dispersion_vector, plane.shape)
     working_image = frame.image(plane)
-    placed = [_place_trace(frame, trace) for trace in traces]
+    placed = [_place_trace(frame, working_image, trace) for trace in traces]
     shares = []
     for target_index, target in enumerate(placed):
         if target is None or (neighbor_only is not None and neighbor_only[target_index]):
@@ -780,21 +811,69 @@ class _PlacedTrace:
         Each sample's row and column in the laid-out image.
     zero_order_along_px : `float`
         The row of the zero-order star in the laid-out image.
+    zero_order_flux : `float`
+        The light of the zero-order dot: the sum of a small box around it,
+        less the local sky (see `zero_order_flux`).
     """
 
     trace: StarTrace
     along_px: np.ndarray
     cross_px: np.ndarray
     zero_order_along_px: float
+    zero_order_flux: float
 
 
-def _place_trace(frame: WorkingFrame, trace: StarTrace | None) -> _PlacedTrace | None:
+def zero_order_flux(working_image: np.ndarray, row: float, column: float) -> float:
+    """Measure the light of a star's zero-order dot.
+
+    Parameters
+    ----------
+    working_image : `numpy.ndarray`
+        The image laid out with the spectra running down the rows.
+    row, column : `float`
+        Where the zero-order star sits in the laid-out image.
+
+    Returns
+    -------
+    flux : `float`
+        The sum of the box of half-width `_ZERO_ORDER_BOX_HALF_WIDTH_PX` around
+        the dot, less the median of the larger box of half-width
+        `_ZERO_ORDER_SKY_HALF_WIDTH_PX` for each pixel. Both boxes are cut at
+        the image edge. 0.0 when the dot is off the image.
+    """
+    center_row, center_column = round(row), round(column)
+
+    def cut(half_width: int) -> np.ndarray:
+        """Cut a square box around the dot, clipped to the image.
+
+        Returns
+        -------
+        box : `numpy.ndarray`
+            The pixels of the box.
+        """
+        return working_image[
+            max(center_row - half_width, 0) : center_row + half_width + 1,
+            max(center_column - half_width, 0) : center_column + half_width + 1,
+        ]
+
+    dot_box = cut(_ZERO_ORDER_BOX_HALF_WIDTH_PX)
+    if dot_box.size == 0:
+        return 0.0
+    sky_per_pixel = float(np.nanmedian(cut(_ZERO_ORDER_SKY_HALF_WIDTH_PX)))
+    return float(np.nansum(dot_box) - sky_per_pixel * dot_box.size)
+
+
+def _place_trace(
+    frame: WorkingFrame, working_image: np.ndarray, trace: StarTrace | None
+) -> _PlacedTrace | None:
     """Put a trace's samples into the laid-out image.
 
     Parameters
     ----------
     frame : `WorkingFrame`
         How the image was laid out.
+    working_image : `numpy.ndarray`
+        The image laid out with the spectra running down the rows.
     trace : `StarTrace` or `None`
         The trace, or `None` when the star has no known geometry.
 
@@ -806,8 +885,11 @@ def _place_trace(frame: WorkingFrame, trace: StarTrace | None) -> _PlacedTrace |
     if trace is None:
         return None
     along, cross = frame.coordinates(trace.x_px, trace.y_px)
-    zero_along, _ = frame.coordinates(np.array([trace.zero_order_x_px]), np.array([trace.zero_order_y_px]))
-    return _PlacedTrace(trace, along, cross, float(zero_along[0]))
+    zero_along, zero_cross = frame.coordinates(
+        np.array([trace.zero_order_x_px]), np.array([trace.zero_order_y_px])
+    )
+    flux = zero_order_flux(working_image, float(zero_along[0]), float(zero_cross[0]))
+    return _PlacedTrace(trace, along, cross, float(zero_along[0]), flux)
 
 
 def brightest_neighbor_indices(

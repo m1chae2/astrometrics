@@ -16,7 +16,7 @@ def test_packages_that_need_an_eager_import_are_not_delayed(module_name: str) ->
     assert lazy_imports.should_import_lazily("backend.container", module_name) is False
 
 
-@pytest.mark.parametrize("module_name", ["scipy", "scipy.signal", "numpy", "pandas", "scipyx.fft"])
+@pytest.mark.parametrize("module_name", ["scipy", "scipy.signal", "numpy", "scipyx.fft"])
 def test_other_packages_may_be_delayed(module_name: str) -> None:
     """A package outside the eager list may be delayed."""
     assert lazy_imports.should_import_lazily("backend.container", module_name) is True
@@ -55,4 +55,10 @@ def test_enable_installs_the_filter_and_turns_on_all_imports(monkeypatch: pytest
 )
 def test_cupy_is_imported_at_once(module_name: str) -> None:
     """CuPy crashes the process when its import is delayed: it stays eager."""
+    assert lazy_imports.should_import_lazily("astrometricslib.processing", module_name) is False
+
+
+@pytest.mark.parametrize("module_name", ["pandas", "pandas._libs.lib", "pandas.io.parsers"])
+def test_pandas_is_imported_at_once(module_name: str) -> None:
+    """Pandas fails in a job thread when delayed: it stays eager."""
     assert lazy_imports.should_import_lazily("astrometricslib.processing", module_name) is False

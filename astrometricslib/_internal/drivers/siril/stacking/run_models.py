@@ -93,6 +93,9 @@ class SirilStackRequest:
         sequence's reference (``setref``) before the two-pass registration,
         so Siril does not choose its own. If it is not among them, nothing
         is set and Siril chooses. Default is `None` (Siril chooses).
+    normalization : `str`, optional
+        Siril ``-norm`` value of the stack: ``"addscale"`` or ``"add"``.
+        If `None` (default), ``"addscale"`` is used.
     """
 
     id: str
@@ -110,6 +113,7 @@ class SirilStackRequest:
     spectral_star_detection: str = "standard"
     steps: PipelineSteps | None = None
     reference_frame_path: str | None = None
+    normalization: str | None = None
 
 
 @dataclass

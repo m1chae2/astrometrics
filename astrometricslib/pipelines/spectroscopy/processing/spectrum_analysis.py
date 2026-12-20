@@ -32,40 +32,58 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution i
     resolve_resolution_element_angstrom,
 )
 from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector import (
-    VERDICT_DETECTED as EMISSION_LINE_DETECTED,
-)
-from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector import (
-    VERDICT_UNCLEAR as EMISSION_LINE_UNCLEAR,
-)
-from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector import (
+    AIRGLOW_LINE_GROUPS,
+    HYDROGEN_LINE_GROUPS,
+    NEBULA_LINE_GROUPS,
+    VERDICT_NEBULA_LIGHT,
     detect_emission_lines,
     detects_only_hydrogen_lines,
     is_emission_line_source,
     line_half_width_angstrom,
-    refuse_lines_a_star_cannot_show,
+    mark_lines_within_resolution,
     refuse_nebula_light_lines,
 )
 from astrometricslib.pipelines.spectroscopy.processing.emission_redshift import (
     EmissionRedshift,
     measure_emission_redshift,
 )
+from astrometricslib.pipelines.spectroscopy.processing.ripple_significance import DetectionLimits
 from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import (
+    NEIGHBOR_DOMINATED_SHARE,
+    blurred_reference_spectrum,
     classify_spectral_type,
+    emission_line_star_type_range,
     reported_spectral_type,
+    type_range_and_class_probability,
     unclassified_result,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
-    INCONCLUSIVE_MINIMUM_DEPTH,
+    BALMER_FEATURE_FOR_LINE_GROUP,
+    EMISSION_ONLY_FEATURES,
+    FLAG_EMISSION_IS_AIRGLOW,
+    FLAG_EMISSION_NEEDS_EXTENDED_SOURCE,
+    FLAG_EMISSION_NEEDS_HOT_STAR,
+    FLAG_EMISSION_ON_NEIGHBOR_LIGHT,
+    HOT_STAR_EMISSION_LINE_TYPES,
+    KIND_BAND,
     KIND_EMISSION,
+    MINIMUM_EMISSION_HEIGHT,
+    MINIMUM_REPORTED_DEPTH,
+    NAMED_FEATURES,
     VERDICT_DETECTED,
+    VERDICT_INCONCLUSIVE,
+    VERDICT_NOT_COVERED,
+    VERDICT_NOT_MEASURABLE,
     VERDICT_POSSIBLE,
+    center_search_tolerance_angstrom,
     detect_named_features,
+    measure_template_feature_depth,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE,
     MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION,
     MINIMUM_SPECTRUM_SIGNAL_TO_NOISE,
-    estimate_spectrum_signal_to_noise,
+    estimate_usable_range_signal_to_noise,
 )
 from astrometricslib.pipelines.spectroscopy.processing.synthetic_colour import synthetic_b_minus_v
 
@@ -91,7 +109,7 @@ class SpectrumAnalysis:
         width, `False` when the fixed fallback was used.
     signal_to_noise : `float` or `None`
         How strongly the spectrum stands out from its own scatter (see
-        `estimate_spectrum_signal_to_noise`), `None` when it could not be
+        `estimate_usable_range_signal_to_noise`), `None` when it could not be
         judged.
     response_corrected_intensity : `list` [`float`] or `None`
         The spectrum with the instrument's own tilt removed (see
@@ -154,6 +172,171 @@ EMISSION_EXCLUSION_HALF_WIDTH_RESOLUTION_ELEMENTS = TunedParameter(
 )
 
 
+# The emission-line detector's verdict words, which the star's emission lines
+# (see `_emission_lines_from_features`) share.
+EMISSION_LINE_NOT_SEEN = "not_seen"
+EMISSION_LINE_NOT_COVERED = "not_covered"
+
+
+def hold_back_emission_on_neighbor_light(
+    features: list[dict[str, object]], neighbor_share: float | None
+) -> None:
+    """Lower an emission bump when the spectrum is mostly a neighbor's.
+
+    A spectrum whose box light is mostly another star's (`neighbor_share` at
+    or above `NEIGHBOR_DOMINATED_SHARE`, the same limit that withholds its
+    stellar type) is not this star's light, so a bump in it says nothing about
+    this star. Its detected or possible emission bumps become
+    `VERDICT_INCONCLUSIVE` with `FLAG_EMISSION_ON_NEIGHBOR_LIGHT`. Of the 76
+    detected or possible emission bumps stored on 2026-12-20, 12 sat on
+    spectra at or above 0.5 (He I 5876, [O III], [S II], He II and
+    hydrogen bumps alike), among them every forbidden or helium line of those
+    spectra.
+
+    Parameters
+    ----------
+    features : `list` [`dict`]
+        The results of `detect_named_features`; changed in place.
+    neighbor_share : `float` or `None`
+        The estimated neighbor share of the box light, or `None` when
+        unknown (nothing is held back then).
+    """
+    if neighbor_share is None or neighbor_share < resolve(NEIGHBOR_DOMINATED_SHARE).value:
+        return
+    for feature in features:
+        if feature.get("kind") == KIND_EMISSION and feature["verdict"] in (
+            VERDICT_DETECTED,
+            VERDICT_POSSIBLE,
+        ):
+            feature["verdict"] = VERDICT_INCONCLUSIVE
+            flags = list(feature.get("flags") or [])  # type: ignore[call-overload]
+            flags.append(FLAG_EMISSION_ON_NEIGHBOR_LIGHT)
+            feature["flags"] = flags
+
+
+def gate_emission_lines_without_feature_analysis(
+    lines: list[dict[str, object]], has_wide_trail: bool, neighbor_share: float | None
+) -> list[dict[str, object]]:
+    """Hold back the emission lines of a spectrum that skips the feature test.
+
+    A faint spectrum, or one with too few usable samples, returns the
+    emission-line detector's raw lines. The star rules the full analysis
+    applies did not run on them, so a one-sample spike or the sky's own glow
+    was stored as the star's emission (2026-12-20: [Ar III] on an M 27 field
+    star, [O III] and He II on M 57, M 13 and Albireo field stars, [O I] 6300
+    on a Vega field star). This applies the rules that need no star type.
+    Each detected or possible line becomes `VERDICT_INCONCLUSIVE` with a flag
+    that says why when:
+
+    - the target is not extended and the line is not hydrogen: forbidden
+      lines are tested only on glowing gas
+      (`FLAG_EMISSION_NEEDS_EXTENDED_SOURCE`), and helium lines need the
+      star's own type, which this spectrum has not
+      (`FLAG_EMISSION_NEEDS_HOT_STAR`);
+    - the line is [O I] 6300, the night sky's glow, on a point source
+      (`FLAG_EMISSION_IS_AIRGLOW`). On an extended target it only gets the
+      flag, because a nebula does shine in that line;
+    - the spectrum is mostly a neighbor's light
+      (`hold_back_emission_on_neighbor_light`).
+
+    Parameters
+    ----------
+    lines : `list` [`dict`]
+        The entries from `detect_emission_lines`.
+    has_wide_trail : `bool`
+        `True` when the pipeline measured the target as extended.
+    neighbor_share : `float` or `None`
+        The estimated neighbor share of the box light.
+
+    Returns
+    -------
+    gated : `list` [`dict`]
+        Copies of the entries; the input is not changed.
+    """
+    limit = resolve(NEIGHBOR_DOMINATED_SHARE).value
+    on_neighbor_light = neighbor_share is not None and neighbor_share >= limit
+    gated: list[dict[str, object]] = []
+    for entry in lines:
+        copied = dict(entry)
+        gated.append(copied)
+        if copied["verdict"] not in ("detected", "possible"):
+            continue
+        members = [str(member) for member in copied["members"]]  # type: ignore[attr-defined]
+        flags: list[str] = []
+        if all(member in AIRGLOW_LINE_GROUPS for member in members):
+            flags.append(FLAG_EMISSION_IS_AIRGLOW)
+            holds_back = not has_wide_trail
+        elif not has_wide_trail and any(member not in HYDROGEN_LINE_GROUPS for member in members):
+            helium_only = all(member in HOT_STAR_EMISSION_LINE_TYPES for member in members)
+            flags.append(FLAG_EMISSION_NEEDS_HOT_STAR if helium_only else FLAG_EMISSION_NEEDS_EXTENDED_SOURCE)
+            holds_back = True
+        else:
+            holds_back = False
+        if on_neighbor_light:
+            flags.append(FLAG_EMISSION_ON_NEIGHBOR_LIGHT)
+            holds_back = True
+        if flags:
+            copied["flags"] = flags
+        if holds_back:
+            copied["verdict"] = VERDICT_INCONCLUSIVE
+    return gated
+
+
+def _hold_helium_emission_to_own_type(
+    features: list[dict[str, object]],
+    wavelength_angstrom: np.ndarray,
+    corrected_intensity: np.ndarray | None,
+    resolution_element_angstrom: float,
+    resolution_profile: ResolutionProfile | None,
+    response_corrected_intensity_errors: np.ndarray | None,
+) -> None:
+    """Apply the own-type rule to helium bumps, typing the star only if needed.
+
+    Typing is the slow step, and a helium bump is rare, so the star is typed
+    here only when one is detected or possible. That type leaves out every
+    other emission line (not the helium ones) and is used for the rule alone;
+    the final type is made afterwards with all the emission left out.
+
+    Parameters
+    ----------
+    features : `list` [`dict`]
+        The results of `detect_named_features`; changed in place.
+    wavelength_angstrom : `numpy.ndarray`
+        The spectrum's wavelengths, in Angstroms.
+    corrected_intensity : `numpy.ndarray` or `None`
+        The response-corrected spectrum, or `None` when there is none.
+    resolution_element_angstrom : `float`
+        The spectrum's resolution element, in Angstroms.
+    resolution_profile : `ResolutionProfile` or `None`
+        How the blur changes along the spectrum.
+    response_corrected_intensity_errors : `numpy.ndarray` or `None`
+        The errors of `corrected_intensity`.
+    """
+    helium_hits = [
+        feature
+        for feature in features
+        if str(feature["feature"]) in HOT_STAR_EMISSION_LINE_TYPES
+        and feature.get("kind") == KIND_EMISSION
+        and feature["verdict"] in (VERDICT_DETECTED, VERDICT_POSSIBLE)
+    ]
+    if not helium_hits:
+        return
+    classification: dict[str, object] | None = None
+    if corrected_intensity is not None:
+        other_windows, _ = _emission_windows(
+            [feature for feature in features if feature not in helium_hits], resolution_element_angstrom
+        )
+        classification = classify_spectral_type(
+            wavelength_angstrom,
+            corrected_intensity,
+            resolution_element_angstrom=resolution_element_angstrom,
+            excluded_windows_angstrom=other_windows,
+            resolution_profile=resolution_profile,
+            intensity_errors=response_corrected_intensity_errors,
+        )
+    demote_helium_emission_on_cool_stars(features, classification)
+
+
 def _emission_windows(
     features: list[dict[str, object]], resolution_element_angstrom: float
 ) -> tuple[list[tuple[float, float]], list[str]]:
@@ -161,7 +344,9 @@ def _emission_windows(
 
     Emission fills the lines a star of its type shows in absorption, so
     comparing the star with the reference spectra there would make it look
-    like a different type. Only emission that is detected or possible counts.
+    like a different type. Only emission that is detected or possible counts,
+    and so does a line the sky bands show too (nebula light), which is in the
+    star's own box all the same.
 
     Parameters
     ----------
@@ -186,6 +371,7 @@ def _emission_windows(
         if feature.get("kind") != KIND_EMISSION or feature["verdict"] not in (
             VERDICT_DETECTED,
             VERDICT_POSSIBLE,
+            VERDICT_NEBULA_LIGHT,
         ):
             continue
         centre = float(feature["measured_wavelength_angstrom"])  # type: ignore[arg-type]
@@ -194,79 +380,269 @@ def _emission_windows(
     return windows, names
 
 
-def _emission_line_detector_confirms(
-    feature: dict[str, object], emission_lines: list[dict[str, object]]
-) -> bool:
-    """Say whether the emission-line detector also sees a bump's line.
-
-    "Sees" means detected or unclear: at least `UNCLEAR_SIGNIFICANCE` (3)
-    error bars above zero. The feature test has already found the bump, so
-    the detector only has to agree that a line is there. Its error bar on a
-    bright star is set mostly by how badly its smooth local continuum
-    follows the star's broad Balmer absorption, not by noise, so 5 sigma
-    there is too strict: gamma Cas's H-alpha (feature test 10.9 sigma) reads
-    4.2 sigma. A line refused as nebula light does not count.
-
-    Parameters
-    ----------
-    feature : `dict`
-        One result of `detect_named_features`, for example the
-        "Hydrogen Balmer series (H-alpha)" feature.
-    emission_lines : `list` [`dict`]
-        The entries from `detect_emission_lines`.
-
-    Returns
-    -------
-    is_confirmed : `bool`
-        `True` when an entry that holds the feature's Balmer line (alone or
-        blended, as in "H-alpha + [N II]") has the verdict detected or
-        unclear.
-    """
-    balmer_line = str(feature["feature"]).split("(")[-1].strip(")")
-    return any(
-        entry["verdict"] in (EMISSION_LINE_DETECTED, EMISSION_LINE_UNCLEAR)
-        and any(balmer_line in str(member) for member in entry["members"])  # type: ignore[attr-defined]
-        for entry in emission_lines
-    )
-
-
-def _shows_emission(features: list[dict[str, object]], emission_lines: list[dict[str, object]]) -> bool:
+def _shows_emission(features: list[dict[str, object]]) -> bool:
     """Say whether the star shows an emission line worth an "e".
 
     A star that does is an emission-line star, such as a Be star: a star
-    with significant Balmer emission over its own absorption spectrum. The
-    feature test must find the emission (detected, or possible with a bump
-    at least `INCONCLUSIVE_MINIMUM_DEPTH` deep), and the emission-line
-    detector must also see that Balmer line (detected or unclear, see
-    `_emission_line_detector_confirms`). The feature test alone is not
-    enough: it makes two bump tests per spectrum, so noise alone gives about
-    2.5% of them a "possible" or better verdict, and the real library
-    shows more such bumps than that in K and M stars, where bands of the
-    star's own spectrum stand up against the local continuum. The detector
-    fits the line and its blur together, a separate test with a separate
-    failure mode. On the 344 spectra of the copy of the library recomputed
-    on 2026-12-16 this marks three stars: gamma Cassiopeiae (H-alpha, depth
-    0.27; detector 4.2 sigma), one other Navi field star (depth 0.66,
-    detector 4.3 sigma) and HD 345471 in the M 27 field (detector 9.6
-    sigma). With the detector held to 5 sigma only HD 345471 was marked and
-    gamma Cas was not.
+    with Balmer emission over its own absorption spectrum. One measurement
+    decides it: the feature test's hydrogen bump (H-alpha or H-beta) is
+    detected or possible. A possible bump is a maybe, so the "e" it gives is
+    a maybe too; the spectrum's features table shows which verdict the bump
+    has. The emission-line detector does not have to agree.
 
     Parameters
     ----------
     features : `list` [`dict`]
         The results of `detect_named_features`.
-    emission_lines : `list` [`dict`]
-        The entries from `detect_emission_lines`.
 
     Returns
     -------
     shows_emission : `bool`
-        `True` when at least one emission feature counts.
+        `True` when a Balmer emission feature counts. A line the sky bands
+        show too (nebula light) does not.
     """
+    balmer_names = set(BALMER_FEATURE_FOR_LINE_GROUP.values())
     return any(
-        _is_found_by_feature_test(feature) and _emission_line_detector_confirms(feature, emission_lines)
-        for feature in features
+        _is_found_by_feature_test(feature) for feature in features if str(feature["feature"]) in balmer_names
     )
+
+
+def _refuse_nebula_light_on_feature_bumps(
+    detector_lines: list[dict[str, object]],
+    features: list[dict[str, object]],
+    wavelength_angstrom: np.ndarray,
+    lower_band_level: np.ndarray,
+    upper_band_level: np.ndarray,
+    half_width_angstrom: float,
+    resolution_element_angstrom: float,
+    star_intensity: np.ndarray,
+) -> list[dict[str, object]]:
+    """Refuse nebula light in the lines only the feature test found.
+
+    A star's emission lines are the feature test's bumps, but the nebula-light
+    test first ran on the emission-line detector's own lines. A bump the
+    feature test calls detected or possible while the detector does not (its
+    line model is narrower and its limits differ) was never compared with the
+    sky bands, so nebula light in a field star's box was listed as the star's
+    emission (M 27 and M 57, 2026-12-20). Each such line is compared with the
+    bands the same way, using the detector's fit of the line.
+
+    Parameters
+    ----------
+    detector_lines : `list` [`dict`]
+        The entries from `detect_emission_lines`, after
+        `refuse_nebula_light_lines`.
+    features : `list` [`dict`]
+        The results of `detect_named_features`.
+    wavelength_angstrom : `numpy.ndarray`
+        The wavelength grid shared by the star and the bands.
+    lower_band_level, upper_band_level : `numpy.ndarray`
+        The sky level of each band beside the trail, on the same grid.
+    half_width_angstrom : `float`
+        The half-width the detector used for the star.
+    resolution_element_angstrom : `float`
+        The spectrum's resolution element, in Angstroms.
+    star_intensity : `numpy.ndarray`
+        The star's brightness the lines were fitted on.
+
+    Returns
+    -------
+    lines : `list` [`dict`]
+        A copy of `detector_lines`; a line the feature test found and the
+        bands show too has the verdict nebula light and the bands' keys.
+    """
+    by_name = {str(feature["feature"]): feature for feature in features}
+    candidates = []
+    for line in detector_lines:
+        feature = by_name.get(BALMER_FEATURE_FOR_LINE_GROUP.get(str(line["line"]), str(line["line"])))
+        if (
+            feature is not None
+            and feature.get("kind") == KIND_EMISSION
+            and feature["verdict"] in (VERDICT_DETECTED, VERDICT_POSSIBLE)
+            and line["verdict"] not in (VERDICT_DETECTED, VERDICT_POSSIBLE, VERDICT_NEBULA_LIGHT)
+            and "members" in line
+            and "amplitude" in line
+        ):
+            candidates.append({**line, "verdict": feature["verdict"]})
+    if not candidates:
+        return detector_lines
+    refused = {
+        str(line["line"]): line
+        for line in refuse_nebula_light_lines(
+            candidates,
+            wavelength_angstrom,
+            lower_band_level,
+            upper_band_level,
+            half_width_angstrom,
+            resolution_element_angstrom=resolution_element_angstrom,
+            star_intensity=star_intensity,
+        )
+        if line["verdict"] == VERDICT_NEBULA_LIGHT
+    }
+    return [refused.get(str(line["line"]), line) for line in detector_lines]
+
+
+def _emission_lines_from_features(
+    features: list[dict[str, object]], detector_lines: list[dict[str, object]]
+) -> list[dict[str, object]]:
+    """Give a star's emission lines from the feature test's bump measurements.
+
+    Each line the emission-line detector names (`NEBULA_LINE_GROUPS`) that the
+    feature test ran on gets one entry (a point source is tested for
+    hydrogen only, so its list holds H-beta and H-alpha), in the detector's
+    layout, read from the feature test's entry for
+    that line: the Balmer lines from their named feature, every other line
+    from its `EMISSION_ONLY_FEATURES` entry. The verdict is the feature
+    test's: detected and possible stay, a bump that is not there (or, for a
+    Balmer line, a dip that stood out more) is ``"not_seen"``, a line the
+    test could not measure is ``"not_measurable"`` and one the spectrum does
+    not reach is ``"not_covered"``.
+
+    The detector's one refusal is kept. A line the detector found in the sky
+    bands too is nebula light, so its feature entry and its line get the
+    verdict ``"nebula_light"``, with the bands that show it.
+
+    Parameters
+    ----------
+    features : `list` [`dict`]
+        The results of `detect_named_features`; a nebula-light entry is
+        changed in place.
+    detector_lines : `list` [`dict`]
+        The entries from `detect_emission_lines`, after
+        `refuse_nebula_light_lines`.
+
+    Returns
+    -------
+    lines : `list` [`dict`]
+        One entry per group of `NEBULA_LINE_GROUPS`, in that order. Each
+        also has ``"source"`` (``"feature_test"``), and a covered one
+        ``"significance"`` and ``"depth"``.
+    """
+    by_name = {str(feature["feature"]): feature for feature in features}
+    refused = {
+        str(member): line
+        for line in detector_lines
+        if line["verdict"] == VERDICT_NEBULA_LIGHT
+        for member in line["members"]  # type: ignore[attr-defined]
+    }
+    lines: list[dict[str, object]] = []
+    for name, members in NEBULA_LINE_GROUPS:
+        feature = by_name.get(BALMER_FEATURE_FOR_LINE_GROUP.get(name, name))
+        rest_wavelengths = [rest for rest, _ in members]
+        line: dict[str, object] = {
+            "line": name,
+            "members": [name],
+            "rest_wavelengths_angstrom": rest_wavelengths,
+            "is_blend": False,
+            "second_order_ghost_angstrom": 2.0 * min(rest_wavelengths),
+            "source": "feature_test",
+        }
+        lines.append(line)
+        if feature is None:
+            # A line the feature test did not run on this spectrum (the nebula
+            # lines are not tested on a point source) is not listed: it was
+            # never looked for, which is not "not covered" or "not seen".
+            lines.pop()
+            continue
+        if feature["verdict"] == VERDICT_NOT_COVERED:
+            line["verdict"] = EMISSION_LINE_NOT_COVERED
+            continue
+        verdict = str(feature["verdict"])
+        if verdict == VERDICT_NOT_MEASURABLE:
+            line["verdict"] = VERDICT_NOT_MEASURABLE
+            continue
+        if feature.get("kind") != KIND_EMISSION:
+            # A Balmer line whose dip stood out more than its bump.
+            line["verdict"] = EMISSION_LINE_NOT_SEEN
+            continue
+        line["verdict"] = (
+            verdict if verdict in (VERDICT_DETECTED, VERDICT_POSSIBLE) else EMISSION_LINE_NOT_SEEN
+        )
+        line["significance"] = feature.get("significance")
+        line["depth"] = feature.get("depth")
+        if verdict in (VERDICT_DETECTED, VERDICT_POSSIBLE) and name in refused:
+            line["verdict"] = VERDICT_NEBULA_LIGHT
+            feature["verdict"] = VERDICT_NEBULA_LIGHT
+            for key in ("nebula_light_bands", "nebula_light_significance"):
+                line[key] = feature[key] = refused[name][key]
+    return lines
+
+
+# The classes from hottest to coolest, for reading the hot end of a type range.
+_CLASS_ORDER = "OBAFGKM"
+
+
+def _hottest_class_letter(classification: dict[str, object], shows_hydrogen_emission: bool) -> str | None:
+    """Give the hottest class the star's own measured type allows.
+
+    The hot end of the star's 68% type range, the range the star's record
+    reports. A star that shows hydrogen emission has its range widened one
+    class hotter (see `emission_line_star_type_range`), because the emission
+    disc makes the continuum read cooler. A star without it keeps the range
+    as measured.
+
+    Parameters
+    ----------
+    classification : `dict`
+        The result of `classify_spectral_type`, with its ``spectral_type``
+        and ``ranked_types``.
+    shows_hydrogen_emission : `bool`
+        `True` when the star shows its own hydrogen emission.
+
+    Returns
+    -------
+    letter : `str` or `None`
+        The hottest class letter among the best reference and the early end of
+        the type range, or `None` when the star has no measured type.
+    """
+    best = classification.get("spectral_type")
+    if not best or best == "Unknown":
+        return None
+    labels = [str(best)]
+    type_range, _ = type_range_and_class_probability(classification.get("ranked_types") or [])  # type: ignore[arg-type]
+    if type_range is not None:
+        labels.append(
+            (emission_line_star_type_range(type_range) if shows_hydrogen_emission else type_range)[0]
+        )
+    letters = [label[0] for label in labels if label[0] in _CLASS_ORDER]
+    return min(letters, key=_CLASS_ORDER.index) if letters else None
+
+
+def demote_helium_emission_on_cool_stars(
+    features: list[dict[str, object]], classification: dict[str, object] | None
+) -> None:
+    """Hold a helium emission bump to the star's own measured type.
+
+    A point-source star is tested for He I 5876 and He II 4686 emission
+    (`HOT_STAR_EMISSION_LINE_TYPES`), but only a hot star shows them. On a
+    cool star the same bump is a sodium D shoulder or an artifact (the F, G, K
+    and M stars of 2026-12-20). A detected or possible helium bump on a star
+    whose hottest allowed class is not in the line's list becomes
+    `VERDICT_INCONCLUSIVE` with `FLAG_EMISSION_NEEDS_HOT_STAR`. No catalog
+    type is read: the star's own measured type decides.
+
+    Parameters
+    ----------
+    features : `list` [`dict`]
+        The results of `detect_named_features`; changed in place.
+    classification : `dict` or `None`
+        The star's own classification, or `None` when it has none (every
+        helium bump is then held back).
+    """
+    letter = (
+        None if classification is None else _hottest_class_letter(classification, _shows_emission(features))
+    )
+    for feature in features:
+        allowed = HOT_STAR_EMISSION_LINE_TYPES.get(str(feature["feature"]))
+        if (
+            allowed is None
+            or feature.get("kind") != KIND_EMISSION
+            or feature["verdict"] not in (VERDICT_DETECTED, VERDICT_POSSIBLE)
+        ):
+            continue
+        if letter is None or letter not in allowed:
+            feature["verdict"] = VERDICT_INCONCLUSIVE
+            feature["flags"] = [*(feature.get("flags") or []), FLAG_EMISSION_NEEDS_HOT_STAR]  # type: ignore[misc]
 
 
 def _is_found_by_feature_test(feature: dict[str, object]) -> bool:
@@ -280,16 +656,11 @@ def _is_found_by_feature_test(feature: dict[str, object]) -> bool:
     Returns
     -------
     is_found : `bool`
-        `True` for an emission feature that is detected, or possible with a
-        bump at least `INCONCLUSIVE_MINIMUM_DEPTH` deep.
+        `True` for an emission bump that is detected or possible.
     """
-    if feature.get("kind") != KIND_EMISSION:
-        return False
-    depth = feature.get("depth")
-    return feature["verdict"] == VERDICT_DETECTED or (
-        feature["verdict"] == VERDICT_POSSIBLE
-        and isinstance(depth, int | float)
-        and depth >= resolve(INCONCLUSIVE_MINIMUM_DEPTH).value
+    return feature.get("kind") == KIND_EMISSION and feature["verdict"] in (
+        VERDICT_DETECTED,
+        VERDICT_POSSIBLE,
     )
 
 
@@ -367,25 +738,118 @@ def withhold_g_band_from_hot_stars(
     return kept
 
 
-def _balmer_emission_found_by_feature_test(features: list[dict[str, object]]) -> set[str]:
-    """List the Balmer lines whose emission bump the feature test found.
+def mark_features_expected_by_best_fit(
+    classification: dict[str, object],
+    features: list[dict[str, object]],
+    emission_lines: list[dict[str, object]],
+    wavelength_angstrom: np.ndarray,
+    resolution_element_angstrom: float,
+    resolution_profile: ResolutionProfile | None,
+    zero_point_uncertainty_angstrom: float | None,
+    emission_half_width_angstrom: float,
+) -> None:
+    """Say, for each feature, whether the best-fit reference spectrum shows it.
+
+    The reference is the one the classifier ranked first, blurred to this
+    spectrum's resolution exactly as the classifier compared it. Each feature
+    is measured on that reference with the dip measurement the feature test
+    uses (`measure_template_feature_depth`). The reference shows the feature
+    when the depth, in the feature's own direction, reaches the feature
+    test's own floor for that direction: `MINIMUM_REPORTED_DEPTH` for a dip
+    (absorption and bands) and `MINIMUM_EMISSION_HEIGHT` for a bump
+    (emission), below which the feature test calls a bump the spectrum's own
+    ripple. The references hold no emission lines, so an emission line is
+    expected only where a reference's own shape (such as the gap between two
+    absorption lines or the peaks between TiO bands) stands that high.
+
+    This is only an interpretation stored beside each entry as
+    ``"expected_by_best_fit"``. It changes no verdict, no type and no
+    window. The value is `None` when the star has no type, or the reference
+    does not cover the feature.
 
     Parameters
     ----------
+    classification : `dict`
+        The result of `classify_spectral_type`.
     features : `list` [`dict`]
-        The results of `detect_named_features`.
-
-    Returns
-    -------
-    balmer_lines : `set` [`str`]
-        The Balmer line names, such as ``"H-alpha"``, taken from feature
-        names like "Hydrogen Balmer series (H-alpha)".
+        The entries from `detect_named_features`; changed in place.
+    emission_lines : `list` [`dict`]
+        The entries from `detect_emission_lines`; changed in place.
+    wavelength_angstrom : `numpy.ndarray`
+        The spectrum's wavelengths, in Angstroms.
+    resolution_element_angstrom : `float`
+        The spectrum's resolution element, in Angstroms.
+    resolution_profile : `ResolutionProfile` or `None`
+        How the resolution changes along the spectrum, as given to the
+        classifier.
+    zero_point_uncertainty_angstrom : `float` or `None`
+        The uncertainty of the wavelength zero point, which sets how far the
+        feature test searches for each center.
+    emission_half_width_angstrom : `float`
+        The half-width the emission lines were fitted with, in Angstroms.
     """
-    return {
-        str(feature["feature"]).split("(")[-1].strip(")")
-        for feature in features
-        if _is_found_by_feature_test(feature)
-    }
+    ranked_types = classification.get("ranked_types") or []
+    template: tuple[np.ndarray, np.ndarray] | None = None
+    if ranked_types:
+        template = blurred_reference_spectrum(
+            str(ranked_types[0]["spectral_type"]),
+            resolution_element_angstrom,
+            resolution_profile,  # type: ignore[index]
+        )
+    minimum_dip_depth = resolve(MINIMUM_REPORTED_DEPTH).value
+    minimum_bump_height = resolve(MINIMUM_EMISSION_HEIGHT).value
+    tolerance = center_search_tolerance_angstrom(
+        np.sort(np.asarray(wavelength_angstrom, dtype=float)), zero_point_uncertainty_angstrom
+    )
+    named = {str(feature["name"]): feature for feature in (*NAMED_FEATURES, *EMISSION_ONLY_FEATURES)}
+
+    def expected(
+        rest_wavelength: float, half_window: float, is_emission: bool, is_band: bool = False
+    ) -> bool | None:
+        """Say whether the best-fit reference shows one feature.
+
+        Returns
+        -------
+        shown : `bool` or `None`
+            Whether it does, or `None` when that cannot be told.
+        """
+        if template is None:
+            return None
+        depth = measure_template_feature_depth(
+            template[0],
+            template[1],
+            rest_wavelength,
+            half_window,
+            resolution_element_angstrom,
+            tolerance,
+            is_emission=is_emission,
+            is_band=is_band,
+        )
+        if depth is None:
+            return None
+        return bool(depth >= (minimum_bump_height if is_emission else minimum_dip_depth))
+
+    for entry in features:
+        definition = named.get(str(entry.get("feature")))
+        if definition is None or entry.get("verdict") == VERDICT_NOT_COVERED:
+            entry["expected_by_best_fit"] = None
+            continue
+        is_emission = entry.get("kind") == KIND_EMISSION
+        is_band = entry.get("kind") == KIND_BAND or bool(definition.get("is_band", False))
+        entry["expected_by_best_fit"] = expected(
+            float(definition["wavelength_angstrom"]),  # type: ignore[arg-type]
+            float(definition["window_angstrom"]),  # type: ignore[arg-type]
+            is_emission,
+            is_band,
+        )
+    for line in emission_lines:
+        rest_wavelengths = [float(value) for value in line.get("rest_wavelengths_angstrom") or []]  # type: ignore[attr-defined]
+        if line.get("verdict") == VERDICT_NOT_COVERED or not rest_wavelengths:
+            line["expected_by_best_fit"] = None
+            continue
+        line["expected_by_best_fit"] = expected(
+            float(np.mean(rest_wavelengths)), emission_half_width_angstrom, True
+        )
 
 
 # A flagged neighbour is left out of the comparison only when its flux is at
@@ -518,6 +982,8 @@ def analyze_spectrum(
     upper_band_level: np.ndarray | None = None,
     applied_zero_point_offset_angstrom: float | None = None,
     has_wide_trail: bool = False,
+    detection_limits: DetectionLimits | None = None,
+    neighbor_share: float | None = None,
 ) -> SpectrumAnalysis:
     """Classify a spectrum and test it for the named absorption features.
 
@@ -617,6 +1083,15 @@ def analyze_spectrum(
         line that is not hydrogen and not airglow then makes it glowing gas
         (see `is_emission_line_source`). A point source keeps the two-line
         rule.
+    detection_limits : `DetectionLimits`, optional
+        The setup's measured "detected" and "possible" significances for the
+        absorption-line test. `None` keeps the fixed defaults.
+    neighbor_share : `float`, optional
+        The pipeline's estimate of the neighbors' share of the star's box
+        light (`neighbor_share_estimate`). At or above
+        `NEIGHBOR_DOMINATED_SHARE` an emission bump is not reported as
+        detected or possible (`hold_back_emission_on_neighbor_light`).
+        `None` means unknown and holds nothing back.
 
     Returns
     -------
@@ -658,7 +1133,7 @@ def analyze_spectrum(
     # Before anything is compared with anything: is there a spectrum at all?
     # A star too faint for the frames leaves only sky noise, and the
     # classifier and the feature detector would still give it an answer.
-    signal_to_noise = estimate_spectrum_signal_to_noise(
+    signal_to_noise = estimate_usable_range_signal_to_noise(
         wavelength_angstrom, intensity, resolution_element_angstrom
     )
     # The estimate takes the spectrum's median as the signal, and that is
@@ -690,6 +1165,27 @@ def analyze_spectrum(
             if intensity_errors is not None:
                 intensity_errors = np.where(
                     outside_response_range, np.nan, np.asarray(intensity_errors, dtype=float)
+                )
+
+    # Stretches where another star's light is in the box are blanked before
+    # any line test reads the spectrum. A line found there is that star's, and
+    # the stretch is blanked in the stored spectrum too, so a line "detected"
+    # on samples the reader cannot see would have nothing to show for it
+    # (2026-12-20: H-alpha detected, depth 0.92, on a star with no stored
+    # sample from 6500 to 6630 A). The windows are the ones the classifier
+    # already leaves out (see `_neighbor_contamination_windows`).
+    contamination_windows = _neighbor_contamination_windows(possible_neighbor_contamination)
+    if contamination_windows:
+        in_contamination_window = np.zeros(wavelength_angstrom.shape, dtype=bool)
+        for window_low, window_high in contamination_windows:
+            in_contamination_window |= (wavelength_angstrom >= window_low) & (
+                wavelength_angstrom <= window_high
+            )
+        if in_contamination_window.shape == intensity.shape and in_contamination_window.any():
+            intensity = np.where(in_contamination_window, np.nan, intensity)
+            if intensity_errors is not None:
+                intensity_errors = np.where(
+                    in_contamination_window, np.nan, np.asarray(intensity_errors, dtype=float)
                 )
 
     # Emission lines are tested for every spectrum, including a faint one and
@@ -752,15 +1248,6 @@ def analyze_spectrum(
             signal_to_noise,
         )
 
-    # On a spectrum that is not glowing gas, only hydrogen emission that the
-    # feature test also finds can be the star's own (see
-    # `refuse_lines_a_star_cannot_show`). The feature test has not run yet,
-    # so every line is set aside here and the confirmed hydrogen lines are
-    # put back once it has.
-    detected_emission_lines = emission_lines
-    if not is_emission_source:
-        emission_lines = refuse_lines_a_star_cannot_show(detected_emission_lines, set())
-
     # A star above the cut above but below the feature limit has a continuum,
     # yet too little signal for an absorption line to be found (see
     # `MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE`). Its spectrum and its
@@ -785,7 +1272,7 @@ def analyze_spectrum(
             resolution_element_angstrom,
             is_resolution_measured,
             signal_to_noise,
-            emission_lines,
+            gate_emission_lines_without_feature_analysis(emission_lines, has_wide_trail, neighbor_share),
             is_emission_source,
         )
 
@@ -812,7 +1299,7 @@ def analyze_spectrum(
             resolution_element_angstrom,
             is_resolution_measured,
             signal_to_noise,
-            emission_lines,
+            gate_emission_lines_without_feature_analysis(emission_lines, has_wide_trail, neighbor_share),
             is_emission_source,
         )
 
@@ -860,10 +1347,65 @@ def analyze_spectrum(
         resolution_profile=resolution_profile,
         errors=intensity_errors,
         zero_point_uncertainty_angstrom=zero_point_uncertainty_angstrom,
+        detection_limits=detection_limits,
+        trail_width_px=None if trail_width_px is None else np.asarray(trail_width_px, dtype=float),
+        # Only an extended target is tested for the nebula lines. On a point
+        # source they were chance outliers, sodium D shoulders and a
+        # neighbor's light; only hydrogen emission was real.
+        include_nebula_lines=has_wide_trail,
+        # The helium lines are tested for a point source too, but are called
+        # emission only when the bump passes the measured test and the star's
+        # own type is hot (see `demote_helium_emission_on_cool_stars`).
+        helium_lines=() if has_wide_trail else tuple(HOT_STAR_EMISSION_LINE_TYPES),
     )
-    emission_lines = refuse_lines_a_star_cannot_show(
-        detected_emission_lines, _balmer_emission_found_by_feature_test(features)
+    hold_back_emission_on_neighbor_light(features, neighbor_share)
+    corrected_intensity = (
+        None
+        if response_corrected_intensity is None
+        else np.asarray(response_corrected_intensity, dtype=float)
     )
+    _hold_helium_emission_to_own_type(
+        features,
+        wavelength_angstrom,
+        corrected_intensity,
+        resolution_element_angstrom,
+        resolution_profile,
+        response_corrected_intensity_errors,
+    )
+    if lower_band_level is not None and upper_band_level is not None:
+        emission_lines = _refuse_nebula_light_on_feature_bumps(
+            emission_lines,
+            features,
+            wavelength_angstrom,
+            lower_band_level,
+            upper_band_level,
+            emission_half_width_angstrom,
+            resolution_element_angstrom,
+            intensity,
+        )
+    # A star's emission lines are the feature test's bump measurements, the
+    # same method as its absorption lines. The detector above only decided
+    # that this is not glowing gas (and refused nebula light). A line closer
+    # to a named absorption feature than the resolution can separate is
+    # marked as blended with it, on the line and on its feature entry.
+    emission_lines = mark_lines_within_resolution(
+        _emission_lines_from_features(features, emission_lines), features, resolution_element_angstrom
+    )
+    feature_for_line = {
+        line_name: BALMER_FEATURE_FOR_LINE_GROUP.get(line_name, line_name)
+        for line_name, _ in NEBULA_LINE_GROUPS
+    }
+    for line in emission_lines:
+        if line.get("blended_with"):
+            for feature in features:
+                if (
+                    feature["feature"] == feature_for_line[str(line["line"])]
+                    and feature.get("kind") == KIND_EMISSION
+                ):
+                    existing = feature.get("blended_with")
+                    feature["blended_with"] = (
+                        f"{existing}, {line['blended_with']}" if existing else line["blended_with"]
+                    )
     emission_windows, emission_names = _emission_windows(features, resolution_element_angstrom)
     # Two unrelated causes can each make part of the spectrum untrustworthy
     # for classification -- emission filling an absorption line, and a
@@ -871,11 +1413,6 @@ def analyze_spectrum(
     # are excluded together, not one replacing the other.
     excluded_windows = emission_windows + _neighbor_contamination_windows(possible_neighbor_contamination)
 
-    corrected_intensity = (
-        None
-        if response_corrected_intensity is None
-        else np.asarray(response_corrected_intensity, dtype=float)
-    )
     synthetic_colour: float | None = None
     if corrected_intensity is None:
         classification = unclassified_result(
@@ -904,7 +1441,7 @@ def analyze_spectrum(
     # The reference label stays in `ranked_types`. The reported type is the
     # class letter, with a subtype only when decisive and an "e" for emission
     # (see `reported_spectral_type`).
-    has_emission_feature = _shows_emission(features, emission_lines)
+    has_emission_feature = _shows_emission(features)
     # A typed star that shows its own emission is an emission-line star. Its
     # continuum type is less sure (see `build_classification`).
     classification["is_emission_line_star"] = (
@@ -914,6 +1451,19 @@ def analyze_spectrum(
     # The type is known only now, so the G band rule runs after it (see
     # `withhold_g_band_from_hot_stars`).
     features = withhold_g_band_from_hot_stars(features, str(classification["spectral_type"]))
+    # Last of all, and read-only for the findings: which features the
+    # best-fit reference shows is stored beside each entry as an
+    # interpretation.
+    mark_features_expected_by_best_fit(
+        classification,
+        features,
+        emission_lines,
+        wavelength_angstrom,
+        resolution_element_angstrom,
+        resolution_profile,
+        zero_point_uncertainty_angstrom,
+        emission_half_width_angstrom,
+    )
     return SpectrumAnalysis(
         classification,
         features,

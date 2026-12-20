@@ -125,6 +125,9 @@ class FieldObject(BaseModel):
     shape_assumed : `bool`
         True when the catalog gave no minor axis or no angle, so the outline
         is a circle of the major axis.
+    source : `str`
+        The catalog that listed the object, ``"OpenNGC"`` or ``"SIMBAD"``. A
+        file written before OpenNGC was used has none and reads as SIMBAD.
     members : `list` [`str`]
         For a group, the names of its members seen in the stack; empty for
         any other object.
@@ -145,6 +148,7 @@ class FieldObject(BaseModel):
     major_axis_arcmin: float
     minor_axis_arcmin: float
     shape_assumed: bool = False
+    source: str = "SIMBAD"
     members: list[str] = []
 
 

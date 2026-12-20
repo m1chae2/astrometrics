@@ -232,7 +232,25 @@ ensure_prerequisites() {
 
 # --- Background execution functions ---
 
+# Waits while run_backend.sh is stopping a backend (its backend.stopping
+# marker), so a launch right after closing the app does not mistake the
+# backend that is shutting down for one that is running. A marker older than
+# 60 s is left over from a stop that was killed, and is ignored.
+wait_for_backend_stop() {
+  local marker="$PID_DIR/backend.stopping"
+  local waited=0
+  while [ -f "$marker" ] && [ "$waited" -lt 60 ]; do
+    if [ $(( $(date +%s) - $(stat -c %Y "$marker" 2>/dev/null || date +%s) )) -gt 60 ]; then
+      break
+    fi
+    [ "$waited" -eq 0 ] && echo "Waiting for the previous backend to finish stopping..."
+    sleep 1
+    waited=$((waited + 1))
+  done
+}
+
 backend_is_running() {
+  wait_for_backend_stop
   if [ -f "$BACKEND_PID_FILE" ] && kill -0 "$(cat "$BACKEND_PID_FILE" 2>/dev/null)" 2>/dev/null; then
     return 0
   fi

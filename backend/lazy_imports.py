@@ -63,6 +63,14 @@ EAGER_PACKAGES: frozenset[str] = frozenset({
     "cupy",
     "cupyx",
     "cupy_backends",
+    # Measured 2026-12-19. Without this, the first use of pandas in a job
+    # worker thread (the Hipparcos and Skiff catalog readers) fails with
+    # "AttributeError: module 'pandas' has no attribute
+    # '_pandas_datetime_CAPI'", then "numpy._core.multiarray failed to
+    # import". Pandas' compiled modules call back into each other and into
+    # NumPy's C interface while they start up, so a delayed import leaves
+    # them half started.
+    "pandas",
 })
 
 

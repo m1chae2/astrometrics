@@ -264,6 +264,8 @@ def test_the_single_image_runner_writes_one_row_per_metric_and_a_repeat_writes_n
         last_run_below_feature_limit_count=0,
         last_run_gaia_xp_download_failed_count=0,
         last_run_reddening_lookup_failed_count=0,
+        last_run_a_star_drift_reason=None,
+        last_run_equipment_rejection_reasons=[],
         config=SimpleNamespace(camera=SimpleNamespace(name="ZWO ASI 533MM Pro")),
     )
     result = Result(
@@ -309,6 +311,8 @@ def test_a_run_without_a_time_stores_nothing(tmp_path: Path, monkeypatch: pytest
         last_run_below_feature_limit_count=0,
         last_run_gaia_xp_download_failed_count=0,
         last_run_reddening_lookup_failed_count=0,
+        last_run_a_star_drift_reason=None,
+        last_run_equipment_rejection_reasons=[],
         config=SimpleNamespace(camera=SimpleNamespace(name="ZWO ASI 533MM Pro")),
     )
     result = Result(
@@ -352,6 +356,8 @@ def test_a_storage_failure_does_not_fail_the_run(
         last_run_below_feature_limit_count=0,
         last_run_gaia_xp_download_failed_count=0,
         last_run_reddening_lookup_failed_count=0,
+        last_run_a_star_drift_reason=None,
+        last_run_equipment_rejection_reasons=[],
         config=SimpleNamespace(camera=SimpleNamespace(name="ZWO ASI 533MM Pro")),
     )
     result = Result(
@@ -427,3 +433,34 @@ def test_failed_reddening_lookups_are_stored_as_a_notice() -> None:
     assert notices[0].value == pytest.approx(4.0)
     assert notices[0].check_outcome is GateStatus.FAILED
     assert not [m for m in quiet if ".notice_" in m.metric]
+
+
+def test_equipment_drift_is_stored_as_a_notice_with_its_plain_sentence() -> None:
+    """A drift of the A stars gives a failed notice with its sentence."""
+    sentence = "Several A-type stars now look tilted the same way, so the correction may be out of date."
+    metrics = healthy_summary_metrics().model_copy(update={"equipment_a_star_drift_reason": sentence})
+
+    stored = rg.spectroscopy_run_measurements(metrics, healthy_gates(), run_context())
+    quiet = rg.spectroscopy_run_measurements(healthy_summary_metrics(), healthy_gates(), run_context())
+
+    notices = [m for m in stored if m.metric == "spectroscopy.notice_equipment_correction_drift"]
+    assert len(notices) == 1
+    assert notices[0].check_outcome is GateStatus.FAILED
+    assert sentence in str(notices[0].reason)
+    assert not [m for m in quiet if ".notice_" in m.metric]
+
+
+def test_a_refused_equipment_rebuild_is_stored_as_a_notice_counting_the_refusals() -> None:
+    """Each refused correction or set of limits is counted and told."""
+    reasons = [
+        "The correction fit worse, so the earlier one stays.",
+        "The limits were thin, so the old stay.",
+    ]
+    metrics = healthy_summary_metrics().model_copy(update={"equipment_rejection_reasons": reasons})
+
+    stored = rg.spectroscopy_run_measurements(metrics, healthy_gates(), run_context())
+
+    notices = [m for m in stored if m.metric == "spectroscopy.notice_equipment_rebuild_rejected"]
+    assert len(notices) == 1
+    assert notices[0].value == pytest.approx(2.0)
+    assert all(reason in str(notices[0].reason) for reason in reasons)

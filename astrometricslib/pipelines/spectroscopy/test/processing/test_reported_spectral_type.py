@@ -109,24 +109,21 @@ def test_the_checkpoint_distance_uses_the_letter() -> None:
 
 
 @pytest.mark.parametrize(
-    ("verdict", "depth", "detector_verdict", "expected"),
+    ("verdict", "depth", "expected"),
     [
-        ("detected", 0.02, "detected", True),
-        ("possible", 0.29, "detected", True),
-        ("possible", 0.03, "detected", False),
-        ("inconclusive", 0.5, "detected", False),
-        ("possible", 0.29, "not_seen", False),
-        ("possible", 0.27, "unclear", True),
-        ("detected", 0.33, "nebula_light", False),
+        ("detected", 0.02, True),
+        ("possible", 0.29, True),
+        ("possible", 0.03, True),
+        ("inconclusive", 0.5, False),
+        ("nebula_light", 0.33, False),
     ],
 )
-def test_the_e_needs_the_feature_test_and_the_emission_line_detector(
-    verdict: str, depth: float, detector_verdict: str, expected: bool
+def test_the_e_rests_on_the_feature_tests_hydrogen_bump_alone(
+    verdict: str, depth: float, expected: bool
 ) -> None:
-    """Gamma Cas counts; a bump the detector misses or refuses does not.
+    """A detected or possible hydrogen bump gives the "e", a held-back one not.
 
-    Gamma Cas's H-alpha is a possible bump 0.27 deep that the detector sees
-    at 4.2 sigma (unclear), which is enough.
+    The emission-line detector is not asked to agree.
     """
     from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import _shows_emission
 
@@ -142,28 +139,46 @@ def test_the_e_needs_the_feature_test_and_the_emission_line_detector(
         "verdict": "detected",
         "depth": 0.5,
     }
-    line = {"line": "H-alpha + [N II]", "members": ["H-alpha + [N II]"], "verdict": detector_verdict}
 
-    assert _shows_emission([emission], [line]) is expected
-    assert _shows_emission([absorption], [line]) is False
+    assert _shows_emission([emission]) is expected
+    assert _shows_emission([absorption]) is False
 
 
-def test_a_detected_line_elsewhere_does_not_confirm_a_bump() -> None:
-    """A detected H-alpha does not confirm an H-beta bump."""
+def test_a_possible_h_beta_bump_gives_the_e_like_a_detected_one() -> None:
+    """A possible H-beta bump gives the "e", as a detected one does."""
     from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import _shows_emission
 
-    bump = {
+    def bump(verdict: str, significance: float) -> dict[str, object]:
+        """Build an H-beta emission bump with the given verdict and sigma.
+
+        Returns
+        -------
+        feature : `dict`
+            A feature result like `detect_named_features` gives.
+        """
+        return {
+            "feature": "Hydrogen Balmer series (H-beta)",
+            "kind": "emission",
+            "verdict": verdict,
+            "depth": 0.3,
+            "significance": significance,
+        }
+
+    assert _shows_emission([bump("possible", 4.5)]) is True
+    assert _shows_emission([bump("detected", 6.0)]) is True
+
+
+def test_a_bump_of_another_atom_does_not_give_the_e() -> None:
+    """A detected He I bump is emission, but it is not hydrogen: no "e"."""
+    from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import _shows_emission
+
+    helium = {"feature": "He I 5876", "kind": "emission", "verdict": "detected", "depth": 0.3}
+    hydrogen = {
         "feature": "Hydrogen Balmer series (H-beta)",
         "kind": "emission",
         "verdict": "detected",
         "depth": 0.3,
     }
-    other_line = {"line": "H-alpha + [N II]", "members": ["H-alpha + [N II]"], "verdict": "detected"}
-    same_line = {
-        "line": "H-beta / [O III] 4959+5007",
-        "members": ["H-beta", "[O III] 4959+5007"],
-        "verdict": "detected",
-    }
 
-    assert _shows_emission([bump], [other_line]) is False
-    assert _shows_emission([bump], [same_line]) is True
+    assert _shows_emission([helium]) is False
+    assert _shows_emission([helium, hydrogen]) is True

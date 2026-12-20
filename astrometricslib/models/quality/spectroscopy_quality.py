@@ -276,7 +276,7 @@ class AbsorptionFeatureLimits(BaseModel):
 class EmissionLineLimits(BaseModel):
     """The limits behind every emission-line label in one spectrum.
 
-    Each line entry carries a label (detected, unclear, not seen, not
+    Each line entry carries a label (detected, possible, not seen, not
     covered) and its significance. The limits are the same for every line in
     the spectrum, so they are stored here once.
     """
@@ -285,8 +285,8 @@ class EmissionLineLimits(BaseModel):
 
     # A line is "detected" at or above this many error bars above zero.
     detected_significance: float = Field(alias="detectedSignificance")
-    # A line is "unclear" at or above this many error bars, below the above.
-    unclear_significance: float = Field(alias="unclearSignificance")
+    # A line is "possible" at or above this many error bars, below the above.
+    possible_significance: float = Field(alias="possibleSignificance")
     # A line is "covered" only when this fraction of its box was fitted.
     minimum_covered_fraction: float = Field(alias="minimumCoveredFraction")
     # The spectrum is an emission-line source at this many detected lines.

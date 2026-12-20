@@ -216,13 +216,18 @@ git_untracked_show_sourcelink = False
 html_baseurl = os.environ.get("READTHEDOCS_CANONICAL_URL", "https://astrometrics.readthedocs.io/en/latest/")
 sitemap_url_scheme = "{link}"
 
-# Intersphinx mapping for external scientific library links
+# Intersphinx mapping for external scientific library links. Each project has
+# two inventory locations: its website first, then a saved copy in
+# documentation/intersphinx_inventories/. When a website is down, Sphinx logs
+# a note and uses the saved copy, so the -W build does not fail. Refresh the
+# copies with build/documentation/refresh_intersphinx_inventories.sh.
+_INVENTORY_DIR = "intersphinx_inventories"
 intersphinx_mapping = {
-    "python": ("https://docs.python.org/3", None),
-    "astropy": ("https://docs.astropy.org/en/stable/", None),
-    "numpy": ("https://numpy.org/doc/stable/", None),
-    "scipy": ("https://docs.scipy.org/doc/scipy/", None),
-    "matplotlib": ("https://matplotlib.org/stable/", None),
+    "python": ("https://docs.python.org/3", (None, f"{_INVENTORY_DIR}/python.inv")),
+    "astropy": ("https://docs.astropy.org/en/stable/", (None, f"{_INVENTORY_DIR}/astropy.inv")),
+    "numpy": ("https://numpy.org/doc/stable/", (None, f"{_INVENTORY_DIR}/numpy.inv")),
+    "scipy": ("https://docs.scipy.org/doc/scipy/", (None, f"{_INVENTORY_DIR}/scipy.inv")),
+    "matplotlib": ("https://matplotlib.org/stable/", (None, f"{_INVENTORY_DIR}/matplotlib.inv")),
 }
 
 # MyST-NB Execution Configuration

@@ -23,7 +23,17 @@ def test_missing_catalogs_are_reported_as_not_present(tmp_path: Path) -> None:
     ):
         statuses = LocalCatalogs(AppConfiguration()).get_status(folder=tmp_path)
 
-    assert [status.key for status in statuses] == ["skiff", "iau", "vsx", "siril_gaia", "gaia_tiles"]
+    assert [status.key for status in statuses] == [
+        "skiff",
+        "iau",
+        "vsx",
+        "openngc",
+        "openngc_addendum",
+        "hipparcos",
+        "bsc",
+        "siril_gaia",
+        "gaia_tiles",
+    ]
     assert all(isinstance(status, LocalCatalogStatus) for status in statuses)
     assert not any(status.present for status in statuses)
     assert all(status.row_count is None and status.file_date is None for status in statuses)

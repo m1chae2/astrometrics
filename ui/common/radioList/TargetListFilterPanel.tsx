@@ -21,6 +21,16 @@ export interface TargetListFilterPanelProps {
     onCameraChange: (camera: string) => void;
     sort: SortChoice;
     onSortChange: (sort: SortChoice) => void;
+    /**
+     * How many targets each catalog choice lists (by choice name), shown at the right of its row.
+     * Leave it out to show no counts.
+     */
+    catalogCounts?: Record<string, number>;
+    /**
+     * How many targets each camera choice lists (by choice name, with "All Cameras"), shown at the
+     * right of its row. Left out, a camera row shows the number of targets that camera imaged.
+     */
+    cameraCounts?: Record<string, number>;
 }
 
 type FilterTab = 'catalog' | 'camera';
@@ -42,6 +52,8 @@ export const TargetListFilterPanel: React.FC<TargetListFilterPanelProps> = ({
     onCameraChange,
     sort,
     onSortChange,
+    catalogCounts,
+    cameraCounts,
 }) => {
     const [activeTab, setActiveTab] = useState<FilterTab>('catalog');
 
@@ -49,16 +61,17 @@ export const TargetListFilterPanel: React.FC<TargetListFilterPanelProps> = ({
         id: option,
         value: option,
         label: option,
+        count: catalogCounts?.[option],
     }));
     const cameraItems: SelectableItem[] = [
-        { id: CAMERA_ALL, value: CAMERA_ALL, label: CAMERA_ALL },
+        { id: CAMERA_ALL, value: CAMERA_ALL, label: CAMERA_ALL, count: cameraCounts?.[CAMERA_ALL] },
         ...cameras.map((camera) => ({
             id: camera.name,
             value: camera.name,
             label: camera.name,
-            subtitle: camera.targetCount === 0
-                ? 'No images yet'
-                : `${camera.targetCount} ${camera.targetCount === 1 ? 'target' : 'targets'}`,
+            // The number of targets is at the right, so the row stays as short as a catalog row. A camera with
+            // no images shows 0, which says the same as the old "No images yet" note.
+            count: cameraCounts?.[camera.name] ?? camera.targetCount,
         })),
     ];
 

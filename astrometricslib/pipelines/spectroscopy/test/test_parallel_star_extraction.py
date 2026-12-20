@@ -141,7 +141,9 @@ def test_a_pool_reads_the_same_spectra_as_one_process(monkeypatch: pytest.Monkey
             if key == "star_source":
                 assert value == pooled_result[key]
             else:
-                assert pooled_result[key] == value, key
+                # A sample under another star's dot is NaN, and NaN is not
+                # equal to itself, so the values are compared as arrays.
+                np.testing.assert_equal(pooled_result[key], value, err_msg=key)
 
 
 def _placements(positions: list[tuple[float, float]]) -> list[SpectralPlacement]:

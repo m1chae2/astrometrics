@@ -44,6 +44,7 @@ __all__ = [
     "EXTENDED_EDGE_MARGIN",
     "EXTENDED_MINIMUM_REFERENCE_STARS",
     "EXTENDED_SEARCH_HALF_WIDTH_PX",
+    "EXTENDED_STAR_LIKE_WIDE_TRAIL_RATIO",
     "EXTENDED_TRAIL_WIDTH_RATIO",
     "EXTENDED_WIDE_MINIMUM_SIGNIFICANCE",
     "find_extended_placements",
@@ -68,6 +69,35 @@ EXTENDED_TRAIL_WIDTH_RATIO = TunedParameter(
     register_entry="SPE-D62",
     status=EvidenceStatus.DESIGN_ESTIMATE,
     allowed_range=(1.5, 8.0),
+    minimum_sample=5,  # a sample is a spectral stack with a nebula or cluster target
+)
+
+# How much wider than the other stars' blur the wide measurement of a target
+# must be to mark it extended when its star-sized measurement is star-like (no
+# wider than `EXTENDED_TRAIL_WIDTH_RATIO` blurs). A very bright star, Vega
+# above all, has a saturated zero order and glare that spread far out, so the
+# wide window sees a broad profile around a perfectly stellar core. Measured on
+# the copy library on 2026-12-18 (wide width over the other dots' median blur,
+# star-sized width over the same blur): Vega's 490-frame spectral stack 3.0
+# (star-sized 0.9) and its 177-frame stack 2.9 (1.4); M 57 6.7 and M 27 16.3
+# (no star-sized width: no peak on the dot's own line); M 13's cluster 13.
+# 4.5 is the geometric mean of Vega's 3.0 and M 57's 6.7. A target whose
+# star-sized width is also wide is judged by `EXTENDED_TRAIL_WIDTH_RATIO`
+# alone, as before, and so is one with no star-sized width.
+# PROVISIONAL: set between two groups with one nebula on the near side, to be
+# revisited when more bright stars and nebulae are read.
+EXTENDED_STAR_LIKE_WIDE_TRAIL_RATIO = TunedParameter(
+    name="spectroscopy.extended_star_like_wide_trail_ratio",
+    default=4.5,
+    unit="× star blur",
+    description="How wide a target with a star-like core must measure, against other stars, to be extended.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.TUNED_PARAMETER,
+    equipment=frozenset({EquipmentKind.TELESCOPE, EquipmentKind.CAMERA, EquipmentKind.FILTER_OR_GRATING}),
+    register_entry="SPE-D62",
+    status=EvidenceStatus.PARTLY_MEASURED,  # provisional: set between Vega (3.0) and M 57 (6.7)
+    measured_on=("Vega", "M 57", "M 27"),
+    allowed_range=(2.5, 10.0),
     minimum_sample=5,  # a sample is a spectral stack with a nebula or cluster target
 )
 
@@ -198,6 +228,12 @@ _BACKGROUND_FRACTION = 0.15
 # of plain noise.
 _CLIP_SIGMA = 3.0
 
+# How far from the trail's line, in pixels, the peak of the narrow profile may
+# lie and still be the dot's own trail. The zero order is centered to about a
+# pixel and a trail bends by a few pixels along its length, so 5 px holds a
+# star's own trail, which is only about 2 px wide in sigma.
+_CENTER_SEARCH_PX = 5
+
 # The wide profile is median filtered over this many pixels before its edge is
 # found. A median ignores anything narrower than half the window, so the
 # nebula's own central star (a trail about 6 px wide at half maximum) does
@@ -246,6 +282,42 @@ def _half_maximum_edge(profile: np.ndarray, peak_index: int, direction: int) -> 
             return index + direction * fraction
         index = following
     return None
+
+
+def _has_close_neighbor_trail(
+    placement: SpectralPlacement, placements: Sequence[SpectralPlacement], geometry: DispersionGeometry
+) -> bool:
+    """Tell whether another dot's trail lies inside this dot's narrow profile.
+
+    Trails run side by side along the dispersion direction. Another dot whose
+    trail overlaps this one along that direction and lies within the narrow
+    profile's reach across it adds its light to this dot's profile, so a
+    star close beside another looks wider than it is.
+
+    Parameters
+    ----------
+    placement : `SpectralPlacement`
+        The dot being judged.
+    placements : `~collections.abc.Sequence` [`SpectralPlacement`]
+        All the run's dots.
+    geometry : `DispersionGeometry`
+        The streak direction, start and length.
+
+    Returns
+    -------
+    has_neighbor : `bool`
+        `True` when another dot's trail is that close.
+    """
+    along = np.asarray(geometry.dispersion_vector, dtype=float)
+    across = np.array([-along[1], along[0]])
+    reach = _PROFILE_HALF_WIDTH_RADII * geometry.extraction_radius
+    for other in placements:
+        if other.star_id == placement.star_id:
+            continue
+        offset = np.subtract(other.position, placement.position)
+        if abs(float(offset @ along)) < geometry.expected_length_px and abs(float(offset @ across)) < reach:
+            return True
+    return False
 
 
 def measure_trail_width_px(
@@ -299,7 +371,11 @@ def measure_trail_width_px(
     background = float(np.median(np.concatenate([summed[:edge_count], summed[-edge_count:]])))
     net = summed - background
     peak_index = int(np.argmax(net))
-    if net[peak_index] <= 0:
+    # The trail lies on the dot's own line. A peak farther from it than the
+    # zero order's centering error is another star's trail beside this one
+    # (a faint star next to a bright trail), not this star, so there is no
+    # width to measure.
+    if net[peak_index] <= 0 or abs(peak_index - half_width) > _CENTER_SEARCH_PX:
         return None
     lower_edge = _half_maximum_edge(net, peak_index, -1)
     upper_edge = _half_maximum_edge(net, peak_index, 1)
@@ -392,6 +468,34 @@ def measure_wide_trail_width_px(
     return float(2.0 * edge / _FWHM_PER_SIGMA), significance
 
 
+def median_trail_width_px(
+    plane: np.ndarray, placements: Sequence[SpectralPlacement], geometry: DispersionGeometry
+) -> float | None:
+    """Give the typical trail width of the dots, before any spectrum is read.
+
+    Parameters
+    ----------
+    plane : `numpy.ndarray`
+        The 2-D spectral image.
+    placements : `~collections.abc.Sequence` [`SpectralPlacement`]
+        The run's dots.
+    geometry : `DispersionGeometry`
+        The streak direction, start and length.
+
+    Returns
+    -------
+    sigma_px : `float` or `None`
+        The median of the dots' trail widths (`measure_trail_width_px`), as a
+        standard deviation in pixels, or `None` when none could be measured.
+    """
+    widths = [
+        width
+        for placement in placements
+        if (width := measure_trail_width_px(plane, placement.position, geometry)) is not None
+    ]
+    return float(np.median(widths)) if widths else None
+
+
 def find_extended_placements(
     plane: np.ndarray,
     placements: Sequence[SpectralPlacement],
@@ -405,14 +509,22 @@ def find_extended_placements(
     any other extended object, hardly moves it. A dot is extended when its
     width is more than `EXTENDED_TRAIL_WIDTH_RATIO` times that blur, and the
     blur is known from at least `EXTENDED_MINIMUM_REFERENCE_STARS` others.
+    A dot whose brightest trail lies off its own line is a faint star beside
+    a bright trail, and gets no width. A dot that is not the target and has
+    another dot's trail within the reach of its profile is never marked: the
+    neighbor's light widens it, and `pipeline._capped_extraction_radius_px`
+    handles close pairs.
 
     The star-sized window of `measure_trail_width_px` cannot see the edge of
     a nebula tens of pixels across, and the nebula's own central star, or a
     neighbor's trail, can give it a star-like width. So the stack's target
     (and only the target: a nebula or cluster is what a spectral stack is
     pointed at) is also read by `measure_wide_trail_width_px`, whose width
-    then decides. On a field of stars, the wide window of a faint star picks
-    up the wings of neighbors, so it is not used on them.
+    then decides, unless its star-sized width is star-like: then it must be
+    `EXTENDED_STAR_LIKE_WIDE_TRAIL_RATIO` times the blur, because the glare of
+    a very bright star (Vega) also reads wide. On a field of stars, the wide
+    window of a faint star picks up the wings of neighbors, so it is not used
+    on them.
 
     Parameters
     ----------
@@ -444,6 +556,7 @@ def find_extended_placements(
     minimum_references = int(resolve(EXTENDED_MINIMUM_REFERENCE_STARS).value)
     sigmas = float(resolve(EXTENDED_APERTURE_SIGMAS).value)
     edge_margin = float(resolve(EXTENDED_EDGE_MARGIN).value)
+    star_like_ratio = float(resolve(EXTENDED_STAR_LIKE_WIDE_TRAIL_RATIO).value)
     radii: dict[str, int] = {}
     for placement in placements:
         star_id = placement.star_id
@@ -455,12 +568,21 @@ def find_extended_placements(
             continue
         width = widths.get(star_id)
         box_radius = math.ceil(sigmas * width) if width is not None else 0
-        if star_id in target_star_ids or placement.position_source == TARGET_SOURCE:
+        is_target = star_id in target_star_ids or placement.position_source == TARGET_SOURCE
+        if not is_target and _has_close_neighbor_trail(placement, placements, geometry):
+            continue
+        limit = ratio * blur
+        if is_target:
             wide = measure_wide_trail_width_px(plane, placement.position, geometry)
             if wide is not None:
+                # A target with a star-like core, however wide its glare
+                # measures, must be a good deal wider than that to count: a
+                # very bright star is not a nebula.
+                if width is not None and width <= limit:
+                    limit = max(limit, star_like_ratio * blur)
                 width = wide[0]
                 box_radius = math.ceil(edge_margin * 0.5 * _FWHM_PER_SIGMA * width)
-        if width is not None and width > ratio * blur:
+        if width is not None and width > limit:
             radii[star_id] = max(box_radius, math.ceil(geometry.extraction_radius))
             logger.info(
                 "%s is an extended object: its trail is %.1f px wide against a star blur of %.1f px.",

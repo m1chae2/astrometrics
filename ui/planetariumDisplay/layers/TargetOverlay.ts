@@ -10,19 +10,29 @@
  * selected and is drawn as a ring or an ellipse (with or without a picture) also gets a name label that looks like the
  * FITS viewer's Astrometry label for a galaxy or nebula (see `targetLabels.ts`). No label is
  * drawn for the selected target, because its panel is open beside the map.
+ *
+ * When the Galaxies chip is on, the galaxies astrometry saw on the library's stacks are drawn the
+ * same way (ellipse and label, in the FITS viewer's green) once the view is
+ * `DETECTED_GALAXY_MAX_FOV_DEG` wide or less. A small galaxy is drawn at the smallest marker size,
+ * keeping its shape. Its label shows from `DETECTED_GALAXY_LABEL_MAX_FOV_DEG`, or at any zoom when
+ * its true outline is large enough (see `detectedGalaxies.ts`).
  */
 
 import type { PlanetariumTarget, StackSkyPicture } from '../../common/types/planetariumTypes';
 import { PlanetariumOverlay, ProjectionContext } from './overlayTypes';
 import { pixelsPerDegree } from '../utils/projectionMath';
 import { readThemeToken, readThemeTokenNumber } from '../../common/utils/themeToken';
-import { chooseFootprintOutline, chooseTargetMarker } from './targetMarkers';
+import { SMALL_MARKER_RADIUS_PX, chooseFootprintOutline, chooseTargetMarker } from './targetMarkers';
 import type { ScreenPoint, TargetMarker, TargetMarkerInput } from './targetMarkers';
 import { chooseTargetLabels } from './targetLabels';
 import { LABEL_TEXT_INSET_PX } from './targetLabels';
 import type { LabelCandidate, PlacedTargetLabel } from './targetLabels';
 import type { ObjectLabelSide } from '../../common/fitsViewer/utils/fieldObjectLayout';
 import { isGridInView, projectGrid } from './StackPictureOverlay';
+import {
+  DETECTED_GALAXY_ID_PREFIX, DETECTED_GALAXY_LABEL_MAX_FOV_DEG, DETECTED_GALAXY_LABEL_MIN_SEMI_MAJOR_PX,
+  DETECTED_GALAXY_MAX_FOV_DEG,
+} from './detectedGalaxies';
 
 /** Line width of a marker on a target that is not selected, in pixels. */
 const MARKER_LINE_PX = 1;
@@ -209,11 +219,13 @@ export class TargetOverlay implements PlanetariumOverlay {
    *
    * @param {number} x - The point's x in map pixels.
    * @param {number} y - The point's y in map pixels.
-   * @returns {string | null} The target's id, or null when no label is there.
+   * @returns {string | null} The target's id, or null when no label is there. A detected
+   *   galaxy's label is not a target, so it is never found.
    */
   findLabelAt(x: number, y: number): string | null {
-    const hit = this.placedLabels.find(({ badge }) => (
-      x >= badge.left && x <= badge.left + badge.width && y >= badge.top && y <= badge.top + badge.height
+    const hit = this.placedLabels.find(({ id, badge }) => (
+      !id.startsWith(DETECTED_GALAXY_ID_PREFIX)
+      && x >= badge.left && x <= badge.left + badge.width && y >= badge.top && y <= badge.top + badge.height
     ));
     return hit ? hit.id : null;
   }
@@ -235,7 +247,10 @@ export class TargetOverlay implements PlanetariumOverlay {
       return;
     }
     const targets = projectionContext.targets.filter(target => !(target.ra === 0 && target.dec === 0));
-    if (targets.length === 0) return;
+    const detectedGalaxies = projectionContext.fov <= DETECTED_GALAXY_MAX_FOV_DEG
+      ? (projectionContext.detectedGalaxies ?? [])
+      : [];
+    if (targets.length === 0 && detectedGalaxies.length === 0) return;
 
     const pictures = picturesByTarget(projectionContext);
     const scale = pixelsPerDegree(projectionContext.width, projectionContext.height, projectionContext.fov);
@@ -268,6 +283,28 @@ export class TargetOverlay implements PlanetariumOverlay {
       context.lineWidth = isSelected ? SELECTED_MARKER_LINE_PX : MARKER_LINE_PX;
       strokeMarker(context, marker);
       if (!isSelected) candidates.push({ id: target.id, name: target.commonName || target.id, marker });
+    }
+    // Each detected galaxy's outline, in the same green as its label (the FITS viewer's galaxy style).
+    const galaxyColor = readThemeToken('--field-object-marker', MISSING_MARKER_COLOR);
+    for (const galaxy of detectedGalaxies) {
+      const marker = chooseTargetMarker({
+        target: galaxy,
+        isSelected: false,
+        shownPicture: null,
+        projectCoords: projectionContext.projectCoords,
+        pixelsPerDeg: scale,
+        width: projectionContext.width,
+        height: projectionContext.height,
+      });
+      if (marker.kind !== 'ellipse') continue;
+      context.strokeStyle = galaxyColor;
+      context.lineWidth = MARKER_LINE_PX;
+      strokeMarker(context, marker);
+      // A marker grown to the smallest size is named only in the closer view, so names do not pile up.
+      const isGrown = marker.semiMajorPx <= SMALL_MARKER_RADIUS_PX;
+      const isNamed = projectionContext.fov <= DETECTED_GALAXY_LABEL_MAX_FOV_DEG
+        || (!isGrown && marker.semiMajorPx >= DETECTED_GALAXY_LABEL_MIN_SEMI_MAJOR_PX);
+      if (isNamed) candidates.push({ id: galaxy.id, name: galaxy.commonName || galaxy.id, marker });
     }
     const viewKey = `${scale}|${projectionContext.width}|${projectionContext.height}`;
     if (viewKey !== this.previousViewKey) this.previousSides.clear();

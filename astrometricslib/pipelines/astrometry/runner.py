@@ -21,6 +21,7 @@ from astrometricslib._internal.drivers.catalog_cache import (
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS
 from astrometricslib._internal.drivers.library_tables import StackReference
+from astrometricslib._internal.drivers.live_simbad import live_simbad_is_off
 from astrometricslib.foundation.errors import AstrometricsError, ExternalServiceError
 from astrometricslib.foundation.run_tally import RunTally
 from astrometricslib.models.quality.gate_result import failed_gate, passed_gate
@@ -150,7 +151,12 @@ def _fill_target_position(target: Any, context: Any, drivers: Any = None) -> Non
         simbad = (drivers or Drivers()).simbad_or_default()
         fill_target_position(target, simbad, frame_center, footprint_radius)
     except (ExternalServiceError, *ONLINE_QUERY_ERRORS) as lookup_error:
-        logger.warning("Could not look up the position of target %s: %s", target.id, lookup_error)
+        logger.log(
+            getattr(lookup_error, "log_level_number", logging.WARNING),
+            "Could not look up the position of target %s: %s",
+            target.id,
+            lookup_error,
+        )
 
 
 def _write_solved_wcs_to_fits_header(path: str | None, context: Any) -> None:
@@ -509,7 +515,9 @@ def _name_stack_stars(
     return {
         "status": "named",
         "matched_count": identification.matched_count,
-        "complete": bool(identification.simbad_used and identification.gaia_tiles_missing == 0),
+        "complete": bool(
+            (identification.simbad_used or live_simbad_is_off()) and identification.gaia_tiles_missing == 0
+        ),
         "notes": list(identification.notes),
     }
 

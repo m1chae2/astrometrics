@@ -16,6 +16,7 @@ import {
     SORT_NEWEST,
     TargetListEntry,
     cleanTargetName,
+    countTargetChoices,
     formatLastImaged,
     hasProcessedImage,
     lastImagedTime,
@@ -219,6 +220,22 @@ export const useTargetListLogic = (
         });
     }, [filteredTargets, camera, cameraIndex, sort]);
 
+    // How many targets each catalog row would list, with the camera choice, the search box and the
+    // processed-only rule applied, so the numbers follow the list. The camera rows keep their library-wide
+    // number here; the Planetarium counts them with its horizon box too.
+    const choiceCounts = useMemo(
+        () => countTargetChoices(
+            targets,
+            catalogOptions,
+            configuredCameraNames,
+            catalog,
+            camera,
+            cameraIndex,
+            (target) => applyTextFilter(target as Target) && (!filterProcessedOnly || hasProcessedImage(target))
+        ),
+        [targets, catalogOptions, configuredCameraNames, catalog, camera, cameraIndex, applyTextFilter, filterProcessedOnly]
+    );
+
     const filterPanel: TargetListFilterPanelProps = useMemo(
         () => ({
             catalogOptions,
@@ -229,8 +246,9 @@ export const useTargetListLogic = (
             onCameraChange: (nextCamera: string) => updateTargetListFilter({ camera: nextCamera }),
             sort,
             onSortChange: (nextSort) => updateTargetListFilter({ sort: nextSort }),
+            catalogCounts: choiceCounts.catalog,
         }),
-        [catalogOptions, catalog, cameraIndex, camera, sort]
+        [catalogOptions, catalog, cameraIndex, camera, sort, choiceCounts]
     );
 
     return {
@@ -243,6 +261,8 @@ export const useTargetListLogic = (
         /** Loads the target list again. */
         refetchTargets: () => { void targetListQuery.refetch(); },
         filterPanel,
+        /** The backend's per-target camera summary, or undefined while it loads. */
+        cameraIndex,
         filterText,
         setFilterText,
         highlightedIds: highlightedIds,

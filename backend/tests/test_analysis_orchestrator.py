@@ -555,7 +555,7 @@ class TestChosenStages:
             "job1", "HasStacksTarget", ["/lib/light.fits", "/lib/spec.fits"], "L", ["spectroscopy"]
         )
 
-        pipelines.spectroscopy.run.assert_called_once_with(target, str(spectral_stack), max_stars=10)
+        pipelines.spectroscopy.run.assert_called_once_with(target, str(spectral_stack))
         pipelines.astrometry.run.assert_not_called()
         assert result["prerequisitesRun"] == ["astrometry"]
         assert result["message"] == ("Astrometry \u2192 Spectroscopy")
@@ -581,7 +581,7 @@ class TestChosenStages:
         )
 
         pipelines.astrometry.run.assert_called_once_with(target, "/lib/light.fits", force=False)
-        pipelines.spectroscopy.run.assert_called_once_with(target, "/lib/spec.fits", max_stars=None)
+        pipelines.spectroscopy.run.assert_called_once_with(target, "/lib/spec.fits")
 
     def test_skipped_stages_are_reported_with_their_reasons(self) -> None:
         """Verify the job message and result name each skipped stage.

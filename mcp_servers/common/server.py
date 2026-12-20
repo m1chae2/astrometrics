@@ -37,6 +37,7 @@ from mcp.types import (
     Tool,
 )
 
+from mcp_servers.common import plot_backend  # ruff: ignore[unused-import]  (selects the Agg backend)
 from mcp_servers.common.tool_errors import as_call_tool_result
 
 logger = logging.getLogger(__name__)

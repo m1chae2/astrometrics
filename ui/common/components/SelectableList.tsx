@@ -34,6 +34,8 @@ export interface SelectableItem {
     isBelowHorizon?: boolean;
     /** Optional badges drawn after the name, for lists that need their own markers. */
     badges?: SelectableItemBadge[];
+    /** Optional count (such as how many targets a filter choice holds), drawn at the right end of the row in the same small grey text as a subtitle. */
+    count?: number;
 }
 
 export interface SelectableListProps {
@@ -227,6 +229,9 @@ export const SelectableList: React.FC<SelectableListProps> = ({
                                     </span>
                                 ) : (
                                     <span className={labelTextClass}>{item.label}</span>
+                                )}
+                                {item.count !== undefined && (
+                                    <span className="selectable-list__subtitle selectable-list__count">{item.count}</span>
                                 )}
                                 {item.badges?.map((badge) => (
                                     <Badge

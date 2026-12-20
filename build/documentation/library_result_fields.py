@@ -277,6 +277,40 @@ def _field_comments(model: type[BaseModel]) -> dict[str, str]:
     return comments
 
 
+def _attribute_docs(model: type[BaseModel]) -> dict[str, str]:
+    """Read the Attributes and Parameters sections of a model's docstring.
+
+    Parameters
+    ----------
+    model : `type` [`pydantic.BaseModel`]
+        The model class.
+
+    Returns
+    -------
+    docs : `dict` [`str`, `str`]
+        The description of each documented attribute, keyed by name. A line
+        such as ``a, b : float`` gives both names the same text. The base
+        classes are read too; the nearest class wins.
+    """
+    from numpydoc.docscrape import NumpyDocString
+
+    docs: dict[str, str] = {}
+    for cls in reversed(model.__mro__):
+        if cls is BaseModel or not issubclass(cls, BaseModel) or not cls.__doc__:
+            continue
+        try:
+            parsed = NumpyDocString(inspect.cleandoc(cls.__doc__))
+        except ValueError, TypeError:
+            continue
+        for parameter in [*parsed["Parameters"], *parsed["Attributes"]]:
+            text = " ".join(" ".join(parameter.desc).split())
+            if not text:
+                continue
+            for name in parameter.name.split(","):
+                docs[name.strip()] = text
+    return docs
+
+
 def _dedent(source_lines: list[str]) -> str:
     """Join source lines and remove the common indentation.
 
@@ -469,7 +503,7 @@ def render_model(model: type[BaseModel]) -> list[str]:
         The class's module is not shown.
     """
     lines = [f".. rubric:: {model.__name__}", "", _summary(model) or "", ""]
-    comments = _field_comments(model)
+    comments = {**_attribute_docs(model), **_field_comments(model)}
     hints = _field_hints(model)
     if not model.model_fields:
         return [*lines, "This result has no fields of its own.", ""]

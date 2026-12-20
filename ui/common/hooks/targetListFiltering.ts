@@ -260,3 +260,56 @@ export const pickDefaultTargetId = (
     if (first === undefined) return null;
     return (typeof first === 'string' ? first : targetListId(first)) || null;
 };
+
+/** The target counts shown beside the filter choices of the target list. */
+export interface TargetChoiceCounts {
+    /** How many targets each catalog choice would list, given the camera choice and the other filters. */
+    catalog: Record<string, number>;
+    /** How many targets each camera choice would list (and CAMERA_ALL), given the catalog choice and the other filters. */
+    camera: Record<string, number>;
+}
+
+/**
+ * Counts the targets each catalog choice and each camera choice would list. A catalog choice is counted
+ * with the camera choice applied, and a camera choice with the catalog choice applied, so every number is
+ * what the list would show if that row were picked. Targets that `isIncluded` rejects (the search box, the
+ * horizon box) are left out of every number.
+ *
+ * @param {ReadonlyArray<TargetListEntry>} targets - Every target the library lists.
+ * @param {ReadonlyArray<string>} catalogOptions - The catalog choices.
+ * @param {ReadonlyArray<string>} cameraNames - The configured camera names.
+ * @param {string} catalog - The catalog now chosen.
+ * @param {string} camera - The camera now chosen, or CAMERA_ALL.
+ * @param {TargetCameraIndex | undefined} cameraIndex - The backend's camera summary.
+ * @param {(target: TargetListEntry) => boolean} [isIncluded] - Keeps only the targets that pass the other filters.
+ * @param {boolean} [listsEveryTargetWhenUnfiltered] - True for a list (the Planetarium's) that shows every target,
+ *     unprocessed ones too, while the catalog is "All Targets" and the camera is "All Cameras" and no sort is set.
+ * @return {TargetChoiceCounts} The counts by choice.
+ */
+export const countTargetChoices = (
+    targets: ReadonlyArray<TargetListEntry>,
+    catalogOptions: ReadonlyArray<string>,
+    cameraNames: ReadonlyArray<string>,
+    catalog: string,
+    camera: string,
+    cameraIndex: TargetCameraIndex | undefined,
+    isIncluded: (target: TargetListEntry) => boolean = () => true,
+    listsEveryTargetWhenUnfiltered = false
+): TargetChoiceCounts => {
+    const kept = targets.filter(isIncluded);
+    const showsAll = (catalogChoice: string, cameraChoice: string): boolean =>
+        listsEveryTargetWhenUnfiltered && catalogChoice === CATALOG_ALL && cameraChoice === CAMERA_ALL;
+    const catalogCounts: Record<string, number> = {};
+    for (const option of catalogOptions) {
+        catalogCounts[option] = kept.filter(
+            (target) => showsAll(option, camera) || (matchesCatalog(target, option) && matchesCamera(target, camera, cameraIndex))
+        ).length;
+    }
+    const cameraCounts: Record<string, number> = {};
+    for (const name of [CAMERA_ALL, ...cameraNames]) {
+        cameraCounts[name] = kept.filter(
+            (target) => showsAll(catalog, name) || (matchesCatalog(target, catalog) && matchesCamera(target, name, cameraIndex))
+        ).length;
+    }
+    return { catalog: catalogCounts, camera: cameraCounts };
+};

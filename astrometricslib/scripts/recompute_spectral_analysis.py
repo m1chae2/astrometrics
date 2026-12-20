@@ -13,6 +13,8 @@ extracting anything from the images again. For each stored spectrum it:
    have the stored offset removed, so the script adds it back, measures
    again and removes the new offset. Like the pipeline, the fit runs on the
    extracted brightness (``RAW_FLUX``), weighted by its extraction errors.
+   A sample the pipeline blanked (NaN, see
+   ``SpectrumExtraction.masked_samples``) is missing and is left out.
    A spectrum stored with its private ``RAW_FLUX_ERR`` array gives them
    exactly, over the whole spectrum. An older spectrum has only the errors
    of its stored flux; they are carried back by the ratio of the two
@@ -481,6 +483,7 @@ def recompute_spectrum(
             and calibration.wavelength_zero_point.offset_angstrom is not None
             else None
         ),
+        neighbor_share=spectrum.extraction.neighbor_share_estimate,
     )
     is_response_corrected = analysis.response_corrected_intensity is not None
     new_flux = np.asarray(
@@ -575,6 +578,8 @@ def recompute_spectrum(
             analysis.classification,
             is_emission_source=analysis.is_emission_line_source,
             emission_redshift=analysis.emission_redshift,
+            neighbor_share=extraction.neighbor_share_estimate,
+            nearest_zero_order_separation_px=extraction.nearest_zero_order_separation_px,
         ),
         features=features,
         calibration=calibration,

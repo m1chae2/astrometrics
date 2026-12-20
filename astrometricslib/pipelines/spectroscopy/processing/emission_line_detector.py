@@ -65,9 +65,14 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution i
     FALLBACK_RESOLUTION_ELEMENT_ANGSTROM,
 )
 
+# Two rest wavelengths this close are one line, not two (the Balmer lines of
+# the emission and absorption tests agree to within 1 A, and the nearest
+# pair of different lines is hundreds of Angstroms apart).
+_SAME_LINE_TOLERANCE_ANGSTROM = 5.0
+
 # The answers this module gives for each line or blend.
 VERDICT_DETECTED = "detected"
-VERDICT_UNCLEAR = "unclear"
+VERDICT_POSSIBLE = "possible"
 VERDICT_NOT_SEEN = "not_seen"
 VERDICT_NOT_COVERED = "not_covered"
 # A star's line that a sky band shows too; see `refuse_nebula_light_lines`.
@@ -160,7 +165,7 @@ BLEND_CORRELATION_THRESHOLD = TunedParameter(
 )
 
 # How many error bars above zero a line must be. 5 means "very unlikely to
-# be noise"; between 3 and 5 is called unclear. Judgement calls, checked
+# be noise"; between 3 and 5 is called possible. Judgement calls, checked
 # against noise-only spectra in the tests and against M 57 only.
 DETECTED_SIGNIFICANCE = TunedParameter(
     name="spectroscopy.detected_significance",
@@ -174,11 +179,11 @@ DETECTED_SIGNIFICANCE = TunedParameter(
     status=EvidenceStatus.PARTLY_MEASURED,
     measured_on=("M 57", "gamma Cas", "228 stored spectra"),
 )
-UNCLEAR_SIGNIFICANCE = TunedParameter(
-    name="spectroscopy.unclear_significance",
+POSSIBLE_SIGNIFICANCE = TunedParameter(
+    name="spectroscopy.emission_possible_significance",
     default=3.0,
     unit="sigma",
-    description="How many error bars above zero an emission line must be to count as unclear.",
+    description="How many error bars above zero an emission line must be to count as possible.",
     role=ParameterRole.JUDGMENT,
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
@@ -257,8 +262,8 @@ _MAXIMUM_INFLATION_FRACTION = TunedParameter(
 # A star's emission line is refused as nebula light when a sky band shows the
 # same line at least this many error bars above what the star's own spilled
 # light explains (see `refuse_nebula_light_lines`), in the same fit that
-# scored the star's line. 3 is `UNCLEAR_SIGNIFICANCE`: a bump the detector
-# would already call "unclear" in a sky band is enough, because a band that
+# scored the star's line. 3 is `POSSIBLE_SIGNIFICANCE`: a bump the detector
+# would already call "possible" in a sky band is enough, because a band that
 # holds nebula glow only needs to show it, not prove it, to cast doubt on the
 # star's line. It is its own parameter so it can be set apart from the
 # threshold for calling a line in the star itself. Set from the M 27
@@ -501,7 +506,7 @@ def detect_emission_lines(
         ``"is_blend"`` (`True` when more than one named line is inside),
         ``"second_order_ghost_angstrom"`` (twice the lightest member's
         wavelength, where its second-order copy lands; not fitted) and
-        ``"verdict"`` (`VERDICT_DETECTED`, `VERDICT_UNCLEAR`,
+        ``"verdict"`` (`VERDICT_DETECTED`, `VERDICT_POSSIBLE`,
         `VERDICT_NOT_SEEN` or `VERDICT_NOT_COVERED`). A covered entry also
         has ``"amplitude"`` (height above the continuum, in the spectrum's
         own units), ``"amplitude_uncertainty"`` and ``"significance"``
@@ -544,7 +549,7 @@ def detect_emission_lines(
         )
         entries.extend(_fit_covered(wavelengths, brightness, covered, region_half_extent))
 
-    verdict_rank = {VERDICT_DETECTED: 0, VERDICT_UNCLEAR: 1, VERDICT_NOT_SEEN: 2, VERDICT_NOT_COVERED: 3}
+    verdict_rank = {VERDICT_DETECTED: 0, VERDICT_POSSIBLE: 1, VERDICT_NOT_SEEN: 2, VERDICT_NOT_COVERED: 3}
     entries.sort(
         key=lambda entry: (
             verdict_rank[str(entry["verdict"])],
@@ -612,7 +617,7 @@ def _fit_covered(
         for its fit gives its lines as not covered.
     """
     detected_significance = resolve(DETECTED_SIGNIFICANCE).value
-    unclear_significance = resolve(UNCLEAR_SIGNIFICANCE).value
+    possible_significance = resolve(POSSIBLE_SIGNIFICANCE).value
     continuum_term_count = resolve(CONTINUUM_POLYNOMIAL_DEGREE).value + 1
     # Which lines are look-alikes is a property of the boxes alone, so it is
     # judged once, against the continuum over the whole spectrum (the way the
@@ -674,8 +679,8 @@ def _fit_covered(
             significance = amplitude / uncertainty if uncertainty > 0.0 else 0.0
             if significance >= detected_significance:
                 verdict = VERDICT_DETECTED
-            elif significance >= unclear_significance:
-                verdict = VERDICT_UNCLEAR
+            elif significance >= possible_significance:
+                verdict = VERDICT_POSSIBLE
             else:
                 verdict = VERDICT_NOT_SEEN
             entry = _entry_for([group[index] for index in blend], verdict)
@@ -906,59 +911,67 @@ def _spill_ratio(
     return max(band_continuum - pedestal, 0.0) / star_continuum
 
 
-def refuse_lines_a_star_cannot_show(
-    star_lines: list[dict[str, object]], balmer_lines_found_by_feature_test: set[str]
+def mark_lines_within_resolution(
+    emission_lines: list[dict[str, object]],
+    absorption_features: list[dict[str, object]],
+    resolution_element_angstrom: float,
 ) -> list[dict[str, object]]:
-    """Set aside the emission lines an ordinary star's spectrum cannot show.
+    """Mark emission lines the spectrum cannot tell from an absorption feature.
 
-    At this resolution an ordinary star shows emission only in hydrogen (a
-    Be star's H-alpha and H-beta). The other named lines ([O III], [S II],
-    [Ar III], [O I], He I, He II) come from glowing gas. On a star's
-    spectrum their boxes sit beside the star's own dips (He I 5876 beside
-    the sodium D lines, He II 4686 between H-gamma and H-beta, [S II] beside
-    H-alpha, [Ar III] and [O I] among the bands of cool stars), and the gap
-    between two dips stands up from the smooth local continuum like a bump.
-    On the copy of the library on 2026-12-16 this rule set aside the lines
-    of 87 of 848 spectra. None was an emission-line star in SIMBAD, and of
-    the 64 stars with a SIMBAD type that is not an emission type, 9 showed a
-    line before and 2 after (both H-alpha the feature test also found). A
-    nebula's line seen through a star is caught by
-    `refuse_nebula_light_lines`, not here.
-
-    A hydrogen line is kept only when the absorption-feature test, a
-    separate test with a different continuum, also finds the bump there:
-    the same rule that gives a star its "e".
+    An emission line is never set aside here: every line keeps the verdict
+    its own fit gave. The only expectation the spectrum's resolution sets is
+    that two lines closer together than one resolution element cannot be
+    told apart. When a detected or possible emission line lies within one
+    resolution element of a named absorption feature (He I 5876 and the
+    sodium D lines at 5893 are 17 Angstroms apart), each is marked with the
+    other's name in ``"blended_with"``. The feature's own verdict does not
+    matter: at this resolution the two cannot be told apart even when the
+    feature itself was not found. A
+    feature that shares the emission line's own wavelength (H-alpha seen as
+    both emission and absorption) is the same line, not a second one, and
+    is not marked.
 
     Parameters
     ----------
-    star_lines : `list` [`dict`]
-        The entries for a spectrum that is not glowing gas (see
-        `is_emission_line_source`).
-    balmer_lines_found_by_feature_test : `set` [`str`]
-        The Balmer lines (such as ``"H-alpha"``) whose emission bump the
-        feature test found.
+    emission_lines : `list` [`dict`]
+        The entries from `detect_emission_lines`.
+    absorption_features : `list` [`dict`]
+        The entries from `detect_named_features`. Matching entries are
+        changed in place: ``"blended_with"`` gets the emission line's name,
+        after any name it already holds.
+    resolution_element_angstrom : `float`
+        The spectrum's own resolution element, in Angstroms.
 
     Returns
     -------
     lines : `list` [`dict`]
-        A copy of `star_lines` in the same order. A detected or unclear
-        entry with no confirmed hydrogen member has verdict
-        `VERDICT_NOT_SEEN` and the added key ``"not_a_star_line"`` set to
-        `True`; its fit numbers stay. Other entries are unchanged.
+        A copy of `emission_lines` in the same order. A marked entry has
+        ``"blended_with"`` set to the names of the features it cannot be
+        told from, joined with ", ". Other entries are unchanged.
     """
+    reported = (VERDICT_DETECTED, VERDICT_POSSIBLE)
     result: list[dict[str, object]] = []
-    for entry in star_lines:
+    for entry in emission_lines:
         copied = dict(entry)
-        if entry["verdict"] in (VERDICT_DETECTED, VERDICT_UNCLEAR):
-            is_confirmed_hydrogen = any(
-                str(member) in HYDROGEN_LINE_GROUPS and balmer_line in str(member)
-                for member in entry["members"]  # type: ignore[attr-defined]
-                for balmer_line in balmer_lines_found_by_feature_test
-            )
-            if not is_confirmed_hydrogen:
-                copied["verdict"] = VERDICT_NOT_SEEN
-                copied["not_a_star_line"] = True
         result.append(copied)
+        rest_wavelengths = [float(value) for value in entry.get("rest_wavelengths_angstrom") or []]  # type: ignore[attr-defined]
+        if entry["verdict"] not in reported or not rest_wavelengths:
+            continue
+        line_wavelength = float(np.mean(rest_wavelengths))
+        partners = [
+            feature
+            for feature in absorption_features
+            if feature.get("kind") != "emission"
+            and _SAME_LINE_TOLERANCE_ANGSTROM
+            < abs(float(feature["wavelength_angstrom"]) - line_wavelength)  # type: ignore[arg-type]
+            <= resolution_element_angstrom
+        ]
+        if not partners:
+            continue
+        copied["blended_with"] = ", ".join(str(feature["feature"]) for feature in partners)
+        for feature in partners:
+            existing = feature.get("blended_with")
+            feature["blended_with"] = f"{existing}, {entry['line']}" if existing else entry["line"]
     return result
 
 
@@ -1017,7 +1030,7 @@ def refuse_nebula_light_lines(
     -------
     lines : `list` [`dict`]
         A copy of `star_lines` in the same order. A line whose verdict was
-        detected or unclear, and whose band line is above the spill by at
+        detected or possible, and whose band line is above the spill by at
         least `NEBULA_BAND_BUMP_SIGNIFICANCE` error bars in either band, has
         verdict `VERDICT_NEBULA_LIGHT` and these added keys:
         ``"nebula_light_bands"`` (a list of ``"lower"`` and ``"upper"``) and
@@ -1053,7 +1066,7 @@ def refuse_nebula_light_lines(
                 if kept is None or float(entry["significance"]) > float(kept["significance"]):  # type: ignore[arg-type]
                     by_band[band_name] = entry
 
-    refused_verdicts = (VERDICT_DETECTED, VERDICT_UNCLEAR)
+    refused_verdicts = (VERDICT_DETECTED, VERDICT_POSSIBLE)
     result: list[dict[str, object]] = []
     for entry in star_lines:
         copied = dict(entry)

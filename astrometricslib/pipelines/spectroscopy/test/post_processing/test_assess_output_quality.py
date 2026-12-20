@@ -6,13 +6,18 @@ and neither of which is a probability. Also verifies that
 `build_spectral_classification_concerns` only raises a concern for a
 classified star that is actually shaky, not for one left unclassified or one
 that matched cleanly, and that `output_quality_checkpoint` reports each
-number against the limits `NO_GOOD_MATCH_RMS` and `AMBIGUOUS_RMS_GAP`.
+number against the limits (`FIT_RMS_FLOOR`, `POOR_FIT_FACTOR` and
+`AMBIGUOUS_RMS_GAP`).
 """
 
 import pytest
 
-from astrometricslib.models.quality.spectroscopy_quality import CatalogComparison
-from astrometricslib.models.stellar_source import AMBIGUOUS_RMS_GAP, NO_GOOD_MATCH_RMS
+from astrometricslib.models.quality.spectroscopy_quality import (
+    CatalogComparison,
+    StageQualityCheckpoint,
+    metric,
+)
+from astrometricslib.models.stellar_source import AMBIGUOUS_RMS_GAP, poor_fit_limit
 from astrometricslib.pipelines.spectroscopy.post_processing.assess_output_quality import (
     build_spectral_classification_concerns,
     is_classification_class_ambiguous,
@@ -49,10 +54,46 @@ def _candidates(best_rms: float, second_rms: float, second_type: str = "M0V") ->
     ]
 
 
-def test_is_classification_poor_match_flags_rms_above_the_gate_constant() -> None:
-    """Verify `NO_GOOD_MATCH_RMS` separates poor from good matches."""
-    assert is_classification_poor_match(NO_GOOD_MATCH_RMS.default + 0.01) is True
-    assert is_classification_poor_match(NO_GOOD_MATCH_RMS.default - 0.01) is False
+def _processing_checkpoint(rms: float, noise_rms: float | None) -> StageQualityCheckpoint:
+    """Build the processing checkpoint that holds a spectrum's own limit.
+
+    Parameters
+    ----------
+    rms : `float`
+        The best reference's relative RMS.
+    noise_rms : `float`, optional
+        The spectrum's noise (relative RMS), or `None` for no flux errors.
+
+    Returns
+    -------
+    checkpoint : `StageQualityCheckpoint`
+        A checkpoint with the ``classification_rms`` metric and its limit.
+    """
+    limit = poor_fit_limit(noise_rms)
+    return StageQualityCheckpoint(
+        stage="processing",
+        metrics=[metric("classification_rms", rms, "relative RMS", limit, False)],
+    )
+
+
+def test_is_classification_poor_match_flags_rms_above_the_spectrums_limit() -> None:
+    """Verify the spectrum's own limit separates poor from good matches."""
+    limit = poor_fit_limit(0.01)
+    assert limit is not None
+    assert is_classification_poor_match(limit + 0.01, limit) is True
+    assert is_classification_poor_match(limit - 0.01, limit) is False
+
+
+def test_a_noisy_spectrum_is_judged_against_a_higher_limit() -> None:
+    """A fit of 0.20 passes with noise 0.18; 0.13 fails with noise 0.01."""
+    assert is_classification_poor_match(0.20, poor_fit_limit(0.18)) is False
+    assert is_classification_poor_match(0.13, poor_fit_limit(0.01)) is True
+
+
+def test_a_spectrum_without_a_limit_is_never_a_poor_match() -> None:
+    """No flux errors means no limit, and no number is guessed in its place."""
+    assert poor_fit_limit(None) is None
+    assert is_classification_poor_match(0.9, None) is False
 
 
 def test_is_classification_poor_match_treats_unclassified_as_not_poor() -> None:
@@ -61,7 +102,7 @@ def test_is_classification_poor_match_treats_unclassified_as_not_poor() -> None:
     It's a separate "nothing to compare" case -- flagging it the same
     way would conflate "no data" with "shaky match".
     """
-    assert is_classification_poor_match(None) is False
+    assert is_classification_poor_match(None, poor_fit_limit(0.01)) is False
 
 
 def test_build_spectral_classification_concerns_flags_poor_match_and_class_ambiguous() -> None:
@@ -72,6 +113,7 @@ def test_build_spectral_classification_concerns_flags_poor_match_and_class_ambig
         self_determined_spectral_type="O5V",
         self_determined_spectral_type_rms=0.25,
         self_determined_spectral_type_candidates=_candidates(0.25, 0.40),
+        stage_quality=[_processing_checkpoint(0.25, 0.01)],
     )
     ambiguous = SpectrumRunRecord(
         star_id="AmbiguousStar",
@@ -155,6 +197,7 @@ def _classification(best_rms: float, gap_second: float | None, gap_class: float 
         "classification_rms": best_rms,
         "rms_gap_to_second_best": gap_second,
         "rms_gap_to_next_class": gap_class,
+        "noise_rms": 0.01,
     }
 
 
@@ -220,7 +263,7 @@ def test_checkpoint_three_flags_name_the_failed_checks_and_no_trust_verdict() ->
     """Verify flags follow the failed checks, with no trust verdict."""
     checkpoint = output_quality_checkpoint(
         _classification(
-            NO_GOOD_MATCH_RMS.default + 0.05, AMBIGUOUS_RMS_GAP.default / 4, AMBIGUOUS_RMS_GAP.default / 4
+            (poor_fit_limit(0.01) or 0.0) + 0.05, AMBIGUOUS_RMS_GAP.default / 4, AMBIGUOUS_RMS_GAP.default / 4
         ),
         own_spectral_type="K5V",
         catalog_spectral_type="B0V",

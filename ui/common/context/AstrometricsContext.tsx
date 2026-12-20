@@ -4,10 +4,12 @@
  * Aligns with the Google TypeScript Style Guide.
  */
 
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef, ReactNode } from 'react';
 import { socketClient } from '../utils/socketClient';
 import { SystemPulse, SystemHealth, TelescopePulse, ProcessingJobPulse, ProcessingJob } from '../types/backendTypes';
 import { getSystemConfig } from '../services/systemService';
+import { emit as emitEvent } from '../utils/eventBus';
+import { endedJobTargets } from '../utils/endedJobTargets';
 import { fetchAllProcesses } from '../services/imaging/processingService';
 import type { JobKind } from '../services/imaging/jobRecords';
 
@@ -173,6 +175,16 @@ export const AstrometricsProvider: React.FC<AstrometricsProviderProps> = ({ chil
         // this effect still runs exactly once; listing it satisfies the
         // exhaustive-deps rule without altering subscription behaviour.
     }, [refetchConfig]);
+
+    // A job that ends leaves the list of running jobs. Tell the screens its target changed
+    // (`targetsUpdated`), so an open view of that target reads its data again. This also covers
+    // a job started outside the app, such as by an AI tool.
+    const previousProcessingRef = useRef<ProcessingJobPulse[]>([]);
+    useEffect(() => {
+        const ended = endedJobTargets(previousProcessingRef.current, processing);
+        previousProcessingRef.current = processing;
+        for (const targetId of ended) emitEvent('targetsUpdated', { id: targetId });
+    }, [processing]);
 
     // Every pipeline (stacking, astrometry, photometry, spectroscopy, asteroid
     // detection, ingestion, ...) registers through the same job service, whose

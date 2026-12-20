@@ -16,7 +16,13 @@ from astropy.io import fits
 from astropy.table import Table
 
 from astrometricslib._internal.drivers.cached_simbad_driver import CachedSimbadDriver
+from astrometricslib._internal.drivers.local_catalogs import openngc_objects
+from astrometricslib._internal.drivers.local_catalogs.test.test_openngc_objects import (
+    HEADER as OPENNGC_HEADER,
+)
+from astrometricslib._internal.drivers.local_catalogs.test.test_openngc_objects import row as openngc_row
 from astrometricslib.foundation.errors import ExternalServiceError
+from astrometricslib.foundation.paths import catalog_cache_directory
 from astrometricslib.pipelines.stacking.post_processing import bright_object_choices
 from astrometricslib.pipelines.stacking.post_processing.bright_object_choices import (
     common_name_rank,
@@ -169,6 +175,27 @@ def test_simbad_out_of_reach_is_a_message_not_an_error(tmp_path: Path) -> None:
 
     assert result.objects == []
     assert result.message == bright_object_choices.MESSAGE_SIMBAD_UNREACHABLE
+
+
+def test_openngc_lists_objects_when_simbad_is_out_of_reach(tmp_path: Path) -> None:
+    """The OpenNGC files still give a list, with no message."""
+    catalog_file = Path(catalog_cache_directory()) / openngc_objects.OPENNGC_RELATIVE_PATH
+    catalog_file.parent.mkdir(parents=True, exist_ok=True)
+    catalog_file.write_text(
+        "\n".join([
+            OPENNGC_HEADER,
+            openngc_row(
+                Name="NGC7635", Type="EmN", RA="23:20:42.00", Dec="+61:12:00.0", MajAx="15", V_Mag="10"
+            ),
+        ])
+        + "\n",
+        encoding="utf-8",
+    )
+    simbad = fake_simbad(failure=ExternalServiceError("down"))
+    result = list_bright_object_choices("M 52", write_stack(tmp_path / "stack.fits"), simbad)
+
+    assert result.message is None
+    assert [(entry.simbad_id, entry.object_type) for entry in result.objects] == [("NGC 7635", "EmO")]
 
 
 def test_the_list_is_stored_and_reused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

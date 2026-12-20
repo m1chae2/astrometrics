@@ -6,7 +6,10 @@ picture, where each point lies on the sky. This module works that out from
 the stretched stack's header (``<stack>_processed.fits``): its plate solution,
 including the SIP distortion terms (polynomial corrections a plate solver
 adds for lens distortion), maps a pixel to a right ascension and declination.
-Only the header is read; no pixels are.
+Only the header is read to place the picture. Once for each change of the
+files, the stretched stack's pixels are also compared with the stack's (see
+`check_viewer_copy`); a picture that lies away from its place on the stack is
+left off the sky, because its plate solution would put it in the wrong place.
 
 Only a real plate solution counts (`header_is_plate_solved`). A header that
 holds just the place the mount was told to point can sit about 80 pixels off,
@@ -46,6 +49,7 @@ from astrometricslib.foundation.paths import resolve_mounted_path
 from astrometricslib.models.target import Target
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
 from astrometricslib.pipelines.shared.stack_entries import newest_stack_path
+from astrometricslib.pipelines.stacking.post_processing.viewer_copy_check import check_viewer_copy
 from astrometricslib.utilities.stack_preview_path import (
     color_preview_fits_path_for,
     color_preview_path_for,
@@ -242,6 +246,17 @@ def get_sky_picture(target: Target) -> SkyPicturePlacement | None:
     if cached is not None and cached[0] == stamp:
         return cached[1]
     placement = place_picture_on_sky(processed, picture)
+    if placement is not None:
+        # The grid comes from the header alone, so check once per file change
+        # that the stretched stack's pixels lie where the header says.
+        copy_check = check_viewer_copy(stack_path or "", processed)
+        if not copy_check.matches:
+            logger.warning(
+                "The picture of '%s' was left off the sky: %s. Make its picture again.",
+                target.id,
+                copy_check.reason,
+            )
+            placement = None
     with _placements_lock:
         _placements[key] = (stamp, placement)
     return placement

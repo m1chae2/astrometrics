@@ -22,6 +22,7 @@ import numpy as np
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -66,6 +67,26 @@ SECOND_ORDER_RISKY_SHARE_OF_BRIGHTNESS = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="SPE-D18",
+)
+
+# How bright a bright star's negative first order is, as a fraction of its
+# positive first order. The negative order is the mirror image of the spectrum
+# on the other side of the zero order. Seen on 2026-12-18 on Mizar, Vega,
+# Alhena, Deneb and gamma Cas, where it lay 380 to 740 px from the zero order
+# at 3 to 5% of the positive order's peak. 3% is the low end of those five
+# stars, so a neighbor is flagged only when it is bright enough to matter even
+# then. Not measured on any other star.
+NEGATIVE_ORDER_FRACTION_OF_FIRST_ORDER = TunedParameter(
+    name="spectroscopy.negative_order_fraction_of_first_order",
+    default=0.03,
+    unit="fraction",
+    description="A bright star's negative first order, as a fraction of its positive first order.",
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.METHOD_CHOICE,
+    register_entry="SPE-D64",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Mizar", "Vega", "Alhena", "Deneb", "gamma Cas", "2026-12-18"),
 )
 
 # The largest ratio that is ever stored. Where the star is dim or

@@ -28,6 +28,7 @@ from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION,
     MINIMUM_SPECTRUM_SIGNAL_TO_NOISE,
     estimate_spectrum_signal_to_noise,
+    estimate_usable_range_signal_to_noise,
 )
 
 WAVELENGTHS = np.arange(3800.0, 8000.0, 11.0)
@@ -222,7 +223,7 @@ def _faint_but_real_spectrum() -> tuple[np.ndarray, float]:
     """
     intensity = _star_spectrum(1.5)
     intensity = intensity * (1.0 - 0.7 * np.exp(-0.5 * ((WAVELENGTHS - 5175.0) / 25.0) ** 2))
-    measured = estimate_spectrum_signal_to_noise(WAVELENGTHS, intensity, 45.0)
+    measured = estimate_usable_range_signal_to_noise(WAVELENGTHS, intensity, 45.0)
     assert measured is not None
     assert (
         MINIMUM_SPECTRUM_SIGNAL_TO_NOISE.default < measured < MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE.default
@@ -254,7 +255,7 @@ def test_strong_emission_lines_between_the_floors_make_the_spectrum_glowing_gas(
     # A narrow hump about one resolution element wide, 3 times the continuum.
     for centre in (6563.0, 4861.0):
         intensity = intensity + 3e-3 * np.exp(-0.5 * ((WAVELENGTHS - centre) / 20.0) ** 2)
-    measured = estimate_spectrum_signal_to_noise(WAVELENGTHS, intensity, 45.0)
+    measured = estimate_usable_range_signal_to_noise(WAVELENGTHS, intensity, 45.0)
     assert measured is not None
     assert (
         MINIMUM_SPECTRUM_SIGNAL_TO_NOISE.default < measured < MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE.default
@@ -307,7 +308,7 @@ def _glowing_gas_spectrum() -> np.ndarray:
 def test_a_spectrum_above_the_feature_limit_is_analyzed_as_before() -> None:
     """A star above the limit gets its feature tests."""
     intensity = _star_spectrum(40.0)
-    measured = estimate_spectrum_signal_to_noise(WAVELENGTHS, intensity, 45.0)
+    measured = estimate_usable_range_signal_to_noise(WAVELENGTHS, intensity, 45.0)
     assert measured is not None
     assert measured > MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE.default
 
@@ -380,7 +381,7 @@ def test_a_pure_emission_spectrum_below_the_cut_is_still_glowing_gas() -> None:
     0.6, and neither was ever tested for emission lines.
     """
     intensity = _pure_emission_spectrum()
-    measured = estimate_spectrum_signal_to_noise(WAVELENGTHS, intensity, 45.0)
+    measured = estimate_usable_range_signal_to_noise(WAVELENGTHS, intensity, 45.0)
     assert measured is not None
     assert measured < MINIMUM_SPECTRUM_SIGNAL_TO_NOISE.default
 
@@ -400,3 +401,84 @@ def test_a_faint_star_with_no_emission_still_has_no_measurable_spectrum() -> Non
     assert analysis.is_emission_line_source is False
     assert analysis.emission_lines == []
     assert "no measurable spectrum" in str(analysis.classification["reason"])
+
+
+def _raw_emission_lines() -> list[dict[str, object]]:
+    """Build raw detector lines: a forbidden line, the sky's glow and H-beta.
+
+    Returns
+    -------
+    lines : `list` [`dict`]
+        Entries like `detect_emission_lines` gives; only one is detected
+        and not airglow, so the spectrum is not glowing gas.
+    """
+    return [
+        {
+            "line": name,
+            "members": [name],
+            "rest_wavelengths_angstrom": [rest],
+            "is_blend": False,
+            "second_order_ghost_angstrom": 2.0 * rest,
+            "verdict": verdict,
+        }
+        for name, rest, verdict in (
+            ("[Ar III] 7136", 7136.0, "detected"),
+            ("[O I] 6300", 6300.0, "detected"),
+            ("H-beta", 4861.0, "possible"),
+        )
+    ]
+
+
+@pytest.mark.parametrize("branch", ["faint", "thin"])
+def test_the_lines_of_a_spectrum_with_no_feature_analysis_follow_the_star_rules(
+    monkeypatch: pytest.MonkeyPatch, branch: str
+) -> None:
+    """Both early returns hold back forbidden lines and airglow on a star.
+
+    Hydrogen stays possible. A target measured as extended keeps its
+    forbidden line.
+    """
+    import astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis as analysis_module
+
+    monkeypatch.setattr(analysis_module, "detect_emission_lines", lambda *_, **__: _raw_emission_lines())
+    if branch == "faint":
+        intensity, _ = _faint_but_real_spectrum()
+        extra: dict[str, object] = {}
+    else:
+        intensity = _star_spectrum(20.0)
+        extra = {"valid_fraction": MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION.default - 0.01}
+    corrected = apply_instrument_response(WAVELENGTHS, intensity, RESPONSE)
+
+    point = analyze_spectrum(WAVELENGTHS, intensity, corrected, **extra)
+    extended = analyze_spectrum(WAVELENGTHS, intensity, corrected, has_wide_trail=True, **extra)
+    near_neighbor = analyze_spectrum(WAVELENGTHS, intensity, corrected, neighbor_share=0.9, **extra)
+
+    assert point.features == []
+    verdicts = {line["line"]: line["verdict"] for line in point.emission_lines}
+    assert verdicts == {"[Ar III] 7136": "inconclusive", "[O I] 6300": "inconclusive", "H-beta": "possible"}
+    assert {line["line"]: line["verdict"] for line in extended.emission_lines}["[Ar III] 7136"] == "detected"
+    assert {line["line"]: line["verdict"] for line in near_neighbor.emission_lines}[
+        "H-beta"
+    ] == "inconclusive"
+
+
+def test_an_extended_target_with_a_forbidden_line_stays_glowing_gas_with_its_lines(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A nebula keeps its detected lines and its glowing-gas flag.
+
+    The star rules of the early returns do not touch it: one detected
+    forbidden line on an extended target makes it glowing gas, which takes
+    the glowing-gas branch before the early returns.
+    """
+    import astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis as analysis_module
+
+    monkeypatch.setattr(analysis_module, "detect_emission_lines", lambda *_, **__: _raw_emission_lines())
+    intensity, _ = _faint_but_real_spectrum()
+    corrected = apply_instrument_response(WAVELENGTHS, intensity, RESPONSE)
+
+    analysis = analyze_spectrum(WAVELENGTHS, intensity, corrected, has_wide_trail=True)
+
+    verdicts = {line["line"]: line["verdict"] for line in analysis.emission_lines}
+    assert analysis.is_emission_line_source is True
+    assert verdicts["[Ar III] 7136"] == "detected"

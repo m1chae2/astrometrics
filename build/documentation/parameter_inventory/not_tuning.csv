@@ -200,6 +200,8 @@ astrometricslib/pipelines/astrometry/processing/point_source_test.py,_RANDOM_SEE
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_SIGMA_CLIP_ITERATIONS,"Clipping passes; statistics, not a limit"
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_SOURCES_PER_BLOCK,"Detections in one image block of a fit; speed, and a result changes only at the fit's noise level"
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_STAR_WIDTH_MINIMUM_STARS,Fewest fitted stars for a median width; statistics
+astrometricslib/pipelines/astrometry/processing/point_source_test.py,_STAR_WIDTH_POOL_FACTOR,"How many times the star count the second width pass looks at before it keeps the star-like ones; a size of a list"
+astrometricslib/pipelines/astrometry/processing/point_source_test.py,_PARENT_CHECK_SECONDS,"How often a worker process checks that its parent is alive; housekeeping, no effect on results"
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_SYNTHETIC_LOG_SNR_RANGE,Signal-to-noise range of the tables; covers every detection
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_SYNTHETIC_STAR_COUNT,"Size of the noise-only star table; sampling, not a limit"
 astrometricslib/pipelines/astrometry/processing/point_source_test.py,_odd_pixels.minimum,Smallest odd size in pixels; arithmetic
@@ -290,6 +292,8 @@ astrometricslib/pipelines/shared/binned_sky_plane.py,block_medians.minimum_valid
 astrometricslib/pipelines/shared/catalog_star_identity.py,_ALIAS_NAME_RANK_LIMIT,Which SIMBAD names are kept as aliases for display; no measurement uses them
 astrometricslib/pipelines/shared/catalog_star_identity.py,_MAXIMUM_ALIASES,Cap on the aliases kept for display; record size only
 astrometricslib/pipelines/shared/equipment.py,query_configurations.offset,Pagination start; 0 means from the first row
+astrometricslib/pipelines/shared/field_object_catalog.py,DUPLICATE_AXIS_FRACTION,"Design choice for which catalog rows count as one object; a duplicate filter, not a measurement"
+astrometricslib/pipelines/shared/field_object_catalog.py,DUPLICATE_RADIUS_ARCSEC,"Design choice for which catalog rows count as one object; a duplicate filter, not a measurement"
 astrometricslib/pipelines/shared/field_object_catalog.py,KEEP_INSIDE_OTHER_ARCMIN,"Design choice for which listed objects the menu keeps; a menu filter, not a measurement"
 astrometricslib/pipelines/shared/field_object_catalog.py,MAXIMUM_IDENTIFIER_LOOKUPS,"Plumbing: timeout, cache size, retention or query size"
 astrometricslib/pipelines/shared/field_object_catalog.py,MINIMUM_UNNAMED_ARCMIN,"Design choice for which listed objects the menu keeps; a menu filter, not a measurement"
@@ -401,6 +405,8 @@ astrometricslib/pipelines/spectroscopy/pre_processing/measured_line_spread.py,HA
 astrometricslib/pipelines/spectroscopy/pre_processing/neighbor_trail_deblending.py,_FINE_SAMPLES_PER_PIXEL,Numerical sampling finer than blur
 astrometricslib/pipelines/spectroscopy/pre_processing/neighbor_trail_deblending.py,_MAXIMUM_CACHED_STAR_SHAPES,software plumbing
 astrometricslib/pipelines/spectroscopy/pre_processing/neighbor_trail_deblending.py,_SKY_AWARE_PLACE_COUNT,Sampling count along streak
+astrometricslib/pipelines/spectroscopy/pre_processing/neighbor_wing_correction.py,_ZERO_ORDER_BOX_HALF_WIDTH_PX,"Only ranks two stars by dot brightness: a box about twice the star width holds nearly all of the dot"
+astrometricslib/pipelines/spectroscopy/pre_processing/neighbor_wing_correction.py,_ZERO_ORDER_SKY_HALF_WIDTH_PX,"Only ranks two stars by dot brightness: a sky box big enough that the dot and trail are a small part of it"
 astrometricslib/pipelines/spectroscopy/pre_processing/optics_physics.py,BALMER_SERIES_NM,"Balmer rest wavelengths, physical"
 astrometricslib/pipelines/spectroscopy/pre_processing/spectral_frame_check.py,MAXIMUM_BLOBS_REPORTED,Length of reported list
 astrometricslib/pipelines/spectroscopy/pre_processing/spectral_resolution.py,FWHM_PER_SIGMA,unit or physical constant
@@ -416,7 +422,8 @@ astrometricslib/pipelines/spectroscopy/pre_processing/spectrum_extractor.py,Spec
 astrometricslib/pipelines/spectroscopy/pre_processing/wavelength_zero_point.py,SEARCH_STEP_ANGSTROM,Numerical search grid step
 astrometricslib/pipelines/spectroscopy/pre_processing/zero_order_placement.py,_MINIMUM_RING_PIXELS,Plumbing guard: the fewest sky pixels needed to read a median and a scatter
 astrometricslib/pipelines/spectroscopy/pre_processing/zero_order_placement.py,_TRAIL_ESTIMATE_MINIMUM_BOXES,Plumbing guard: the fewest reading boxes on the image for the trail estimate to count
-astrometricslib/pipelines/spectroscopy/pre_processing/zero_order_placement.py,_TRAIL_ESTIMATE_STEP_PX,"Sampling density of the screening estimate; the extraction limit is set for this step, so it is not a separate setting"
+astrometricslib/pipelines/spectroscopy/pre_processing/zero_order_placement.py,SECOND_ORDER_DISTANCE_FACTOR,"Grating equation: the second order lies twice as far from the zero order as the first"
+astrometricslib/pipelines/spectroscopy/pre_processing/zero_order_placement.py,TRAIL_ESTIMATE_STEP_PX,"Sampling density of the screening estimate; the extraction limit is set for this step, so it is not a separate setting"
 astrometricslib/pipelines/spectroscopy/processing/class_gap_calibration.py,CLASS_GAP_DEFINITION_VERSION,software plumbing
 astrometricslib/pipelines/spectroscopy/processing/class_gap_calibration.py,_MAXIMUM_BISECTION_STEPS,Bisection step cap
 astrometricslib/pipelines/spectroscopy/processing/class_gap_calibration.py,class_gap_table.seed,Random seed; reproducibility only
@@ -548,6 +555,7 @@ astrometricslib/pipelines/stacking/post_processing/star_width_match.py,_MAXIMUM_
 astrometricslib/pipelines/stacking/post_processing/stretch_sky.py,_CLIP_CHECK_SAMPLE_COUNT,"Sample size of the clipped-share check, a speed limit and not a threshold. Design estimate STK-D78."
 astrometricslib/pipelines/stacking/post_processing/sun_like_balance.py,SUN_BP_RP,Published constant: the Gaia BP - RP color of the Sun.
 astrometricslib/pipelines/stacking/post_processing/sun_like_balance.py,_FIELD_MARGIN_DEGREES,"Sampling, numerics, plumbing or math constant."
+astrometricslib/pipelines/stacking/post_processing/viewer_copy_check.py,_MINIMUM_SIDE_BINNED_PIXELS,"Smallest binned frame side worth comparing; a guard against frames with too few stars, not tuning."
 astrometricslib/pipelines/stacking/pre_processing/blink_pair.py,EDGE_MARGIN_PX,Display margin so the zoomed view has pixels around the star
 astrometricslib/pipelines/stacking/pre_processing/blink_pair.py,REFERENCE_MINIMUM_FLUX_FRACTION,"Display choice of a reference star, picked by eye; does not act on data"
 astrometricslib/pipelines/stacking/pre_processing/blink_pair.py,REFERENCE_STAR_COUNT,Number of candidate stars offered to the caller for a display; not a detection limit
@@ -883,6 +891,9 @@ astrometricslib/_internal/drivers/catalog_store.py,_ROW_LENGTH_WITH_DUST,Number 
 astrometricslib/_internal/drivers/local_catalogs/catalog_files.py,DOWNLOAD_CHUNK_BYTES,Bytes read per step of a download; plumbing
 astrometricslib/_internal/drivers/local_catalogs/catalog_files.py,DOWNLOAD_TIMEOUT_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
 astrometricslib/_internal/drivers/local_catalogs/catalog_files.py,MINIMUM_IAU_NAMES,Sanity check that a downloaded name list is whole; affects only whether a download is accepted
+astrometricslib/_internal/drivers/local_catalogs/catalog_files.py,MINIMUM_ADDENDUM_ROWS,Sanity check that a downloaded file is whole; affects only whether a download is accepted
+astrometricslib/_internal/drivers/local_catalogs/catalog_files.py,MINIMUM_BRIGHT_STAR_ROWS,Sanity check that a downloaded file is whole; affects only whether a download is accepted
+astrometricslib/_internal/drivers/local_catalogs/catalog_files.py,MINIMUM_OPENNGC_ROWS,Sanity check that a downloaded file is whole; affects only whether a download is accepted
 astrometricslib/_internal/drivers/local_catalogs/iau_star_names.py,_NAME_WIDTH,Column width of the published file layout; structure
 astrometricslib/_internal/drivers/local_catalogs/iau_star_names.py,_DISTINCT_NAME_WIDTH,Column width of the published file layout; structure
 astrometricslib/_internal/drivers/local_catalogs/skiff_types.py,_CHUNK_ROWS,Rows read per step while building the cache; plumbing
@@ -898,3 +909,24 @@ astrometricslib/_internal/drivers/catalog_access.py,AbstractCatalogAccess.query_
 astrometricslib/pipelines/shared/star_catalog_queries.py,query_star_summaries.offset,Paging start of a query; zero means the first row; not tuning
 astrometricslib/pipelines/photometry/post_processing/missing_star_reasons.py,SATURATION_NOTE_MINIMUM_PIXELS,Smallest count of saturated pixels worth mentioning in a note; wording only
 astrometricslib/pipelines/photometry/post_processing/record_quality.py,_MAXIMUM_NAMED_MISSING_STARS,Number of missing stars listed by name in a report; display limit
+astrometricslib/_internal/drivers/siril/core/progress.py,MIN_REPORT_INTERVAL_SECONDS,"Plumbing: how often a progress line is written; no effect on a result"
+astrometricslib/_internal/drivers/siril/stacking/spectral_stacker.py,MINIMUM_ALIGNED_FRAMES_TO_STACK,"Logical minimum: stacking needs at least two frames, so one frame cannot be combined"
+astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_FOCAL_LENGTH_STEP_MM,"Rounding step of a stored focal length so a rounding difference is not a new setup; identity, not tuning"
+astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,GRID_STEP_ANGSTROM,Layout of the stored shape grid; not a tuning value
+astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,REFERENCE_AIRMASS,Physical reference airmass (straight overhead) the library shape is stated at
+astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_A_BAND_ANGSTROM,Physical position of the oxygen A band
+astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_DEPTH_WINDOW_ANGSTROM,Physical position of the oxygen A band
+astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_GRID_HIGH_ANGSTROM,The response's own wavelength range (see DEFAULT_RESPONSE_WAVELENGTH_RANGE_ANGSTROM)
+astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_GRID_LOW_ANGSTROM,The response's own wavelength range (see DEFAULT_RESPONSE_WAVELENGTH_RANGE_ANGSTROM)
+astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_MAXIMUM_GAP_ANGSTROM,A gap in a spectrum wider than this is not interpolated across
+astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_METRIC_HIGH_ANGSTROM,Range the A-star check measures over; 200 A short of the response's red end
+astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_METRIC_LOW_ANGSTROM,Range the A-star check measures over; the response range
+astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_BOOTSTRAP_SEED,Fixed seed of the resampling so a verdict is repeatable; plumbing not tuning
+astrometricslib/pipelines/spectroscopy/pre_processing/error_jump_samples.py,_MINIMUM_WINDOW_SAMPLES,Method choice: fewest samples that give a steady median of the neighbors' errors
+astrometricslib/pipelines/spectroscopy/pre_processing/other_dot_samples.py,_PROFILE_STRIP_HALF_WIDTH_PX,Method choice: pixels each side of the line through the dot that its profile is averaged over
+astrometricslib/_internal/drivers/local_catalogs/bright_star_names.py,BRIGHT_STAR_EPOCH,Catalog format fact: the epoch the bright-star catalog positions are given at
+astrometricslib/_internal/drivers/local_catalogs/hipparcos_stars.py,HIPPARCOS_EPOCH,Catalog format fact: the epoch the Hipparcos positions are given at
+astrometricslib/_internal/drivers/local_catalogs/hipparcos_stars.py,MILLIARCSECONDS_PER_DEGREE,Unit conversion
+astrometricslib/_internal/drivers/local_catalogs/hipparcos_stars.py,_COLUMN_SPECS,Catalog format fact: fixed column positions of the fields read from the Hipparcos file
+astrometricslib/_internal/drivers/local_catalogs/hipparcos_stars.py,HipparcosCatalog.cone.epoch,Default epoch of a query (J2000); a convention not a tuning value
+astrometricslib/pipelines/shared/local_star_names.py,_QUERY_EPOCH,Default epoch of a name lookup (J2000); a convention not a tuning value

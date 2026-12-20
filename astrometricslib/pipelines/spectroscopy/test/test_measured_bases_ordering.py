@@ -11,12 +11,14 @@ frame's measurements out of the next frame's.
 
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from astrometricslib.foundation import parameter_context as parameter_context_module
 from astrometricslib.foundation.parameter_context import (
     ParameterContext,
     collect_default_notices,
+    forget_bases,
     note_default_notices,
     parameter_context,
     record_basis,
@@ -36,6 +38,14 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.wavelength_zero_point
 from astrometricslib.pipelines.spectroscopy.test.test_extended_target_batch_processing import (
     _build_pipeline,
     _ordinary_star,
+)
+from astrometricslib.pipelines.spectroscopy.test.test_parallel_star_extraction import (
+    _ArrayImage,
+    _image_with_trails,
+    _placements,
+)
+from astrometricslib.pipelines.spectroscopy.test.test_parallel_star_extraction import (
+    _build_pipeline as build_synthetic_pipeline,
 )
 from astrometricslib.utilities import parallel_batch
 
@@ -102,10 +112,10 @@ def test_the_bases_are_known_before_the_first_star_is_applied(monkeypatch: pytes
     # The wavelength correction reads a full extraction result (intensities,
     # angle, trail widths); these tests are about selection and order.
     monkeypatch.setattr(SpectroscopyPipeline, "_correct_wavelengths_and_efficiency", lambda *_arguments: None)
-    monkeypatch.setattr(SpectroscopyPipeline, "_is_below_feature_limit", lambda *_arguments: False)
+    monkeypatch.setattr(SpectroscopyPipeline, "_check_feature_limit", lambda *_arguments: (False, None))
     monkeypatch.setattr(SpectroscopyPipeline, "_subtract_neighbor_wings", lambda *_: None)
     with parameter_context() as context:
-        pipeline._process_target_stars(SimpleNamespace(), stars, None, False)
+        pipeline._process_target_stars(SimpleNamespace(data=np.zeros((10, 10))), stars, None, False)
     assert len(seen) == 3
     line_spread = 2.355 * 2.0 * 10.0
     expected_limit = ZERO_POINT_OFFSET_LIMIT_ANGSTROM.reference_value * line_spread
@@ -176,3 +186,122 @@ def test_notices_from_a_worker_reach_the_job() -> None:
         note_default_notices(["a", "b", "a"])
         note_default_notices(context.notices)
     assert job_notices == ["a", "b", "one"]
+
+
+def test_forgetting_a_basis_gives_back_the_setup_value() -> None:
+    """A dropped basis gives back the setup value; others stay."""
+    forget_bases([RunBasis.TRAIL_WIDTH_PX])
+    with parameter_context():
+        record_basis(RunBasis.TRAIL_WIDTH_PX, 7.0)
+        record_basis(RunBasis.DISPERSION_ANGSTROM_PER_PX, 3.0)
+        forget_bases([RunBasis.TRAIL_WIDTH_PX, RunBasis.SPECTRAL_RESOLUTION_ANGSTROM])
+        assert run_basis_value(RunBasis.TRAIL_WIDTH_PX) != pytest.approx(7.0)
+        assert run_basis_value(RunBasis.DISPERSION_ANGSTROM_PER_PX) == pytest.approx(3.0)
+
+
+def test_a_second_call_in_one_run_context_starts_from_the_setup_bases(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two calls in one run context start from the same bases."""
+    pipeline = build_synthetic_pipeline()
+    monkeypatch.setattr(pipeline, "_extraction_worker_count", lambda *_args, **_keywords: 1)
+    positions = [(100.0, 60.0), (230.0, 80.0), (350.0, 70.0)]
+    image = _ArrayImage(_image_with_trails(pipeline, positions))
+    seen_at_start: list[float | None] = []
+    original = pipeline._extract_stars
+
+    def watch(*arguments: object, **keywords: object) -> object:
+        """Note the trail width basis the reading boxes are sized from.
+
+        Returns
+        -------
+        readings : `object`
+            What the real method gives.
+        """
+        seen_at_start.append(run_basis_value(RunBasis.TRAIL_WIDTH_PX))
+        return original(*arguments, **keywords)
+
+    monkeypatch.setattr(pipeline, "_extract_stars", watch)
+    with parameter_context():
+        pipeline.process_image(image, target_stars=_placements(positions), auto_detect_angle=False)
+        recorded = run_basis_value(RunBasis.TRAIL_WIDTH_PX)
+        pipeline.process_image(image, target_stars=_placements(positions), auto_detect_angle=False)
+
+    assert recorded != seen_at_start[0]
+    assert seen_at_start[1] == seen_at_start[0]
+
+
+def test_the_run_star_positions_are_passed_not_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`process` passes the placed positions on and keeps none."""
+    pipeline = build_synthetic_pipeline()
+    positions = [(100.0, 60.0), (230.0, 80.0)]
+    image = _ArrayImage(_image_with_trails(pipeline, positions))
+    seen: list[list] = []
+
+    def fake_process_image(*_arguments: object, placed_star_positions: list, **_keywords: object) -> list:
+        """Note the positions the run passed and read nothing.
+
+        Returns
+        -------
+        results : `list`
+            Nothing.
+        """
+        seen.append(list(placed_star_positions))
+        return []
+
+    monkeypatch.setattr(pipeline, "process_image", fake_process_image)
+    pipeline.process(image, _placements(positions))
+
+    assert len(seen[0]) == len(positions)
+    assert not hasattr(pipeline, "_placed_star_positions")
+
+
+def _spectra_of(results: list[dict]) -> list[dict]:
+    """Keep the numbers of each result that two identical calls must share.
+
+    Returns
+    -------
+    kept : `list` [`dict`]
+        One dict per result: the spectrum and its signal-to-noise.
+    """
+    return [
+        {"spectrum": result["spectrum"].model_dump(), "sn": result["analysis_signal_to_noise"]}
+        for result in results
+    ]
+
+
+def test_two_calls_on_one_image_give_identical_results(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One pipeline, one image, two `process_image` calls: the same spectra."""
+    pipeline = build_synthetic_pipeline()
+    monkeypatch.setattr(pipeline, "_extraction_worker_count", lambda *_args, **_keywords: 1)
+    positions = [(100.0, 60.0), (230.0, 80.0), (350.0, 70.0), (470.0, 90.0)]
+    image = _ArrayImage(_image_with_trails(pipeline, positions))
+    with parameter_context():
+        first = pipeline.process_image(image, target_stars=_placements(positions), auto_detect_angle=False)
+        second = pipeline.process_image(image, target_stars=_placements(positions), auto_detect_angle=False)
+
+    assert first
+    assert _spectra_of(first) == _spectra_of(second)
+    assert len(pipeline.last_run_records) == len(second)
+
+
+def test_a_call_on_another_image_first_leaves_no_trace(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A first call on another image does not change the next call."""
+    positions = [(100.0, 60.0), (230.0, 80.0), (350.0, 70.0), (470.0, 90.0)]
+    reference_pipeline = build_synthetic_pipeline()
+    monkeypatch.setattr(reference_pipeline, "_extraction_worker_count", lambda *_args, **_keywords: 1)
+    image = _ArrayImage(_image_with_trails(reference_pipeline, positions))
+    with parameter_context():
+        alone = reference_pipeline.process_image(
+            image, target_stars=_placements(positions), auto_detect_angle=False
+        )
+
+    pipeline = build_synthetic_pipeline()
+    monkeypatch.setattr(pipeline, "_extraction_worker_count", lambda *_args, **_keywords: 1)
+    other_positions = [(150.0, 70.0), (300.0, 60.0)]
+    other = _ArrayImage(_image_with_trails(pipeline, other_positions) * 1.7)
+    with parameter_context():
+        pipeline.process_image(other, target_stars=_placements(other_positions), auto_detect_angle=False)
+        after = pipeline.process_image(image, target_stars=_placements(positions), auto_detect_angle=False)
+
+    assert _spectra_of(alone) == _spectra_of(after)

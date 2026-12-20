@@ -40,3 +40,41 @@ def test_a_figure_comes_back_as_a_png_and_is_closed() -> None:
     assert base64.b64decode(reply[0].data).startswith(PNG_SIGNATURE)
     assert "Light curve" in reply[1].text
     assert len(plt.get_fignums()) == before
+
+
+def test_importing_the_server_package_selects_the_agg_backend() -> None:
+    """A fresh process that imports the shared package uses Agg, not Tk."""
+    import os
+    import subprocess  # ruff: ignore[suspicious-subprocess-import]
+    import sys
+
+    environment = {key: value for key, value in os.environ.items() if key != "MPLBACKEND"}
+    environment["DISPLAY"] = ":99"
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import mcp_servers.common.server, matplotlib; print(matplotlib.get_backend())",
+        ],
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.strip().lower() == "agg"
+
+
+def test_a_figure_is_drawn_from_a_worker_thread() -> None:
+    """The picture is made when the tool runs off the main thread."""
+    import threading
+
+    from mcp_servers.common.tool_registry import _figure_as_image
+
+    figure, axis = plt.subplots(figsize=(3, 2))
+    axis.plot([1, 2], [1, 2])
+    replies: list[object] = []
+    thread = threading.Thread(target=lambda: replies.append(_figure_as_image(figure)))
+    thread.start()
+    thread.join()
+    assert replies
+    assert base64.b64decode(replies[0][0].data).startswith(PNG_SIGNATURE)

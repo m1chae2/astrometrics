@@ -6,6 +6,7 @@ ones shouldn't be trusted as-is. Keeping both steps here means a caller
 cannot do one without the other.
 """
 
+import logging
 from collections.abc import Iterable
 from typing import Any
 
@@ -20,6 +21,8 @@ from astrometricslib.pipelines.spectroscopy.post_processing.assess_output_qualit
 )
 from astrometricslib.pipelines.spectroscopy.post_processing.spectrum_record import SpectrumRunRecord
 
+logger = logging.getLogger(__name__)
+
 
 def record_and_flag_spectroscopy_stars(
     stellar_objects: list[StellarObject],
@@ -27,12 +30,14 @@ def record_and_flag_spectroscopy_stars(
     records: Iterable[SpectrumRunRecord],
     catalog_access: Any,
     target_id: str,
+    remove_stale: bool = True,
 ) -> tuple[list[StellarObject], StarIdentificationBreakdown | None, list[dict[str, object]]]:
     """Reconcile, save, and flag one batch of spectroscopy results.
 
     Runs `record_pipeline_stars` (target-id tagging, unresolved-star
     dropping, position-only/identified-star reconciliation, and the
-    catalog merge/save of the stars with a spectrum), then builds
+    catalog merge/save of the stars with a spectrum), removes the stack's
+    spectrum records that this run did not write, then builds
     spectral-classification concerns on the run's stars -- so every
     spectroscopy save path does the exact same steps in the exact same
     order, instead of each one hand-rolling its own subset.
@@ -48,6 +53,10 @@ def record_and_flag_spectroscopy_stars(
         Provides catalog reads and the merge/record call.
     target_id : `str`
         The target these stars belong to.
+    remove_stale : `bool`, optional
+        Whether to remove the stack's earlier spectrum records that this run
+        did not write. Pass `False` for a run capped to the brightest stars,
+        which did not look at the others.
 
     Returns
     -------
@@ -68,5 +77,15 @@ def record_and_flag_spectroscopy_stars(
         pipeline_name="spectroscopy",
         measured_only=True,
     )
+    # The save above finished, so the stack's earlier spectra of stars this
+    # run did not extract are out of date; a failed save raised before here.
+    removed_count = catalog_access.remove_stale_spectra(stellar_objects) if remove_stale else 0
+    if removed_count:
+        logger.info(
+            "[%s] Removed %s earlier spectrum records of stars this run did not extract; "
+            "their spectrum files were kept.",
+            target_id,
+            removed_count,
+        )
     concerns = build_spectral_classification_concerns(records)
     return stellar_objects, breakdown, concerns

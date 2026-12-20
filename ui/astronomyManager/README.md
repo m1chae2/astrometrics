@@ -27,6 +27,9 @@ Key behavior
   spectra. When a `pendingSpectrum` is selected it calls
   `src/services/backendApi.fetchAstronomyData(name, signal)` which returns a parsed
   JSON object from the backend.
+- The open star reads itself again when its target changes (`targetsUpdated`, which the app also sends when any
+  analysis job ends, even one started outside the app). It swaps in the new record without losing the tab or scroll,
+  and a display that was hidden at the time reads it once when shown (`hooks/useSpectrumData.ts`).
 - The display code contains parsing logic to support several possible shapes
   returned by the backend. The parsing block normalizes those shapes into two
   `number[]` arrays (wavelength and flux).
@@ -47,6 +50,23 @@ Default star
   the first target in the star's record. The Image Viewer sends the target it was showing.
 - A target with no stars selects nothing, so the list shows its "No stars found" message.
 - The Planetarium's "Stars in <target>" list uses the same hook, so it gets the same default.
+
+Spectrum chart
+
+- Only detected and possible lines are drawn. A line the library could not measure (its samples were
+  blanked, or it sits in an air band) is not drawn, not listed in Stellar Analysis and not named in a
+  blend label; the gap in the star's line shows the missing data. The stored data is unchanged.
+- Drag a box on the chart to zoom the wavelength and brightness axes. The zoom stays while the same star is
+  open; opening another star, or double-clicking, goes back to the full range (`uirevision` in `SpectrumViewer.tsx`).
+- Brightness is shown as "Normalized flux": the star's curve and each dashed reference curve are scaled so
+  their median between 5,450 and 5,650 Å is 1 (5,556 Å is where the Pickles reference library is normalized).
+  A curve with no samples in that window uses the median of its whole range. Only the display changes; the
+  stored data does not.
+- Click the star's own line to add a marker: a thin white line at the nearest measured wavelength, labeled such
+  as "6,563 Å · Hydrogen (Hα)". The name appears when a drawn line lies within one resolution element. You can
+  place as many markers as you like; labels of close markers sit at different heights. Click near an existing
+  marker (within two samples or 1.5% of the visible axis) to remove it. A click off the line changes nothing.
+  Opening another star clears all markers.
 
 Caching and cancellation
 

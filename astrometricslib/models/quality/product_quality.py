@@ -191,7 +191,10 @@ class SpectrumQuality(BaseModel):
     Metric ``spectroscopy.classification_rms``, no unit. Lower is better.
 
     RMS of the difference between the spectrum and the best reference. The
-    limit is `NO_GOOD_MATCH_RMS`; above it the spectrum has no good match.
+    limit is the spectrum's own: `POOR_FIT_FACTOR` times the expected RMS
+    (its noise and `FIT_RMS_FLOOR` added in quadrature); above it the
+    spectrum has no good match. A spectrum with no flux errors has no limit
+    and no check outcome.
     """
 
     rms_gap_to_next_class: QualityEntry | None = None

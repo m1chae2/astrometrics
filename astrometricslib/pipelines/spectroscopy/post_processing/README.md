@@ -12,6 +12,7 @@ In plain words, the classifier always names some closest reference spectrum, eve
 
    A catalog giant or supergiant (a large, evolved star; luminosity class III or I) is a known special case: the classifier only compares against ordinary, dwarf (main-sequence, class V), reference stars, so a giant not matching a dwarf reference is an expected outcome, not a contradiction.
 2. **Check the classification's own match numbers.** Independent of the catalog comparison, the pipeline checks the classification for two warning signs: a best match that is still far from the spectrum, and a best match that is nearly tied with a rival type. Both checks read the relative RMS (root-mean-square difference as a fraction of the spectrum's average brightness) that the classifier records. Neither check uses a probability.
+   `build_classification` (in `spectrum_record.py`) also stores no type, with the reason "neighbor-dominated" or "blend", when a neighbor supplies at least half the light or another star's zero order is closer than 3 px (plain distance); the spectrum and its signal-to-noise are kept.
 3. **Report each check as a number against its limit.** The final quality checkpoint (checkpoint 3) lists the catalog distance, the color difference and the gap to the second best reference, each with its limit and whether it passed. The other two match numbers are checked at checkpoint 2. The pipeline makes no single trust verdict. Whether a result is good enough to use is a suggestion for wayfindinglib (the library that plans the observing) to make from these numbers.
 4. **Compare with Gaia XP.** Independent of the catalog, the pipeline compares the calibrated spectrum with the star's Gaia DR3 XP spectrum, a low-resolution spectrum from a different instrument. The comparison measures the tilt, the residual and the wavelength shift of the calibration. The code is in `compare_to_gaia_xp.py`. [Check against Gaia XP](#check-against-gaia-xp) below gives the method and the limits. A star with no known Gaia id, or whose XP spectrum is not cached, is recorded as not checked, with the reason.
 
@@ -29,7 +30,7 @@ The catalog comparison records the numbers and, when a check fails, a short note
 
 The classification's own match numbers are three more checks, all in relative RMS:
 
-- **Best match distance.** The best reference's relative RMS (`classification_rms`). The check fails when it is above `NO_GOOD_MATCH_RMS` (0.15). It is empty for a star with no classification.
+- **Best match distance.** The best reference's relative RMS (`classification_rms`). The check fails when it is above the spectrum's own limit: `POOR_FIT_FACTOR` (2.0) times the expected RMS, which is `FIT_RMS_FLOOR` (0.06) and the spectrum's noise added in quadrature. The noisier the spectrum, the higher the limit. It is empty for a star with no classification, and it has no outcome for a spectrum with no flux errors.
 - **Gap to the second best.** The gap between the best and the second-best reference (`rms_gap_to_second_best`). The check fails when it is below `AMBIGUOUS_RMS_GAP` (0.02). The gap is a difference in RMS, not a probability. It is empty when fewer than two references were compared. Neighboring subtypes of one class are often this close, so this check often fails. It fails no run gate (the `spectral_classification` and `processing_quality` gates look only at the class-level gap).
 - **Gap to the next class.** The gap between the best reference and the best reference of a different spectral class letter (`rms_gap_to_next_class`). The check fails when it is below `AMBIGUOUS_RMS_GAP`. It is empty when no other class was compared. The `spectral_classification` gate fails on this check, not on the subtype one.
 
@@ -65,7 +66,8 @@ At the run level, the summary's `gaiaXpSummary` (`GaiaXpRunSummary`) gives, for 
 
 | Limit | Value (status) | Unit | Read by |
 | --- | --- | --- | --- |
-| `NO_GOOD_MATCH_RMS` | 0.15 (partly measured) | Relative RMS | `is_classification_poor_match`, the checkpoint 2 `classification_rms` metric, the `spectral_classification` gate |
+| `FIT_RMS_FLOOR` | 0.06 (measured) | Relative RMS | `poor_fit_limit` |
+| `POOR_FIT_FACTOR` | 2.0 (measured) | Ratio | `poor_fit_limit`, which gives `is_classification_poor_match`, the checkpoint 2 `classification_rms` metric and the `spectral_classification` gate their limit |
 | `UNRELIABLE_MATCH_RMS` | 0.45 (partly measured) | Relative RMS | The classifier (above it, no type is named) |
 | `AMBIGUOUS_RMS_GAP` | 0.02 (measured) | Relative RMS (a difference of two RMS values) | `is_classification_class_ambiguous` (class level), the checkpoint 2 class-gap metric, the checkpoint 3 subtype-gap metric, the `spectral_classification` gate (class level only) |
 | `DIFFERS_FROM_CATALOG_LETTER_STEPS` | 0 (partly measured) | Subtype steps | `compare_to_catalog`, the checkpoint 3 `catalog_type_steps_apart` metric, the `catalog_agreement` gate |

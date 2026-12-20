@@ -497,6 +497,14 @@ skip_unchanged_stacks_enabled = "true"
 flat_match_time_limit_seconds = "300"
 
 ["Catalogs"]
+# Whether an analysis may ask SIMBAD over the network. "false" (the default):
+# stars and objects are named from the offline catalogs (the star-name catalogs
+# and OpenNGC) and from SIMBAD answers stored earlier, and the analysis never
+# waits on SIMBAD. If those offline catalogs are not on the disk, SIMBAD is
+# still asked live. "true": SIMBAD is asked for every field that has no fresh
+# stored answer. A name typed by the user, such as a new target, is always
+# looked up live.
+ask_simbad_online = "false"
 # Which SIMBAD server to ask first. SIMBAD has two servers with the same data:
 # "simbad.harvard.edu" (the Harvard mirror, the default) and
 # "simbad.cds.unistra.fr" (Strasbourg). If the first cannot be reached, the

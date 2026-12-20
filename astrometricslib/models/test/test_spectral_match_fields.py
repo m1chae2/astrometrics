@@ -8,13 +8,18 @@ the checks compare them with (`AMBIGUOUS_RMS_GAP`,
 `DIFFERS_FROM_CATALOG_LETTER_STEPS`) are defined once in `stellar_source`.
 """
 
+import math
+
 import pytest
 
 from astrometricslib.models.stellar_source import (
     AMBIGUOUS_RMS_GAP,
     DIFFERS_FROM_CATALOG_LETTER_STEPS,
+    FIT_RMS_FLOOR,
+    POOR_FIT_FACTOR,
     is_rms_gap_ambiguous,
     ladder_position,
+    poor_fit_limit,
     rms_gap_to_next_class,
     rms_gap_to_second_best,
     types_differ_on_ladder,
@@ -88,3 +93,13 @@ def test_the_catalog_gate_needs_the_same_class_letter() -> None:
     assert types_differ_on_ladder("A3V", "B9V") is True  # one letter apart
     assert types_differ_on_ladder("G", "G9V") is False
     assert types_differ_on_ladder("Be", "B9V") is False  # the subtype and the "e" are not compared
+
+
+def test_the_poor_fit_limit_grows_with_the_noise_and_is_none_without_it() -> None:
+    """The limit is the factor times the floor and the noise in quadrature."""
+    expected = POOR_FIT_FACTOR.default * math.hypot(FIT_RMS_FLOOR.default, 0.18)
+    assert poor_fit_limit(0.18) == pytest.approx(expected)
+    assert poor_fit_limit(0.0) == pytest.approx(POOR_FIT_FACTOR.default * FIT_RMS_FLOOR.default)
+    assert poor_fit_limit(0.18) > poor_fit_limit(0.01)
+    assert poor_fit_limit(None) is None
+    assert poor_fit_limit(float("nan")) is None

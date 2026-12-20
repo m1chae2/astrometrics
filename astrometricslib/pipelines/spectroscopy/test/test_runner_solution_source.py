@@ -99,6 +99,7 @@ class _Calls:
         self.sky_map_calls = 0
         self.detections_stack_path: str | None = None
         self.process_keywords: dict[str, Any] = {}
+        self.dots_give_angle = False
 
 
 @pytest.fixture
@@ -125,6 +126,16 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
 
         def close_worker_pool(self) -> None:
             """Stop no worker processes."""
+
+        def resolve_global_dispersion_angle(self, image: Any, stars: Any) -> bool:
+            """Report whether the dots gave an angle, as the test chose.
+
+            Returns
+            -------
+            adopted : `bool`
+                The test's choice.
+            """
+            return recorded.dots_give_angle
 
         def process(self, image: Any, placements: Any, **keywords: Any) -> list:
             """Extract nothing, and record the keywords it was given.
@@ -454,3 +465,25 @@ def test_the_direct_stacks_solution_moved_onto_the_spectral_stack_is_given_to_th
     _run(target, spectral)
 
     assert calls.process_keywords["sky_map"] is moved
+
+
+@pytest.mark.parametrize("dots_give_angle", [True, False])
+def test_extraction_keeps_the_dots_angle_only_when_the_dots_gave_one(
+    tmp_path: Path, calls: _Calls, monkeypatch: pytest.MonkeyPatch, dots_give_angle: bool
+) -> None:
+    """Verify the angle is re-measured only when the dots gave none."""
+    spectral = _write_stack(tmp_path / "spectral.fits", SPECTRAL_CENTER)
+    target = Target(
+        id="Vega",
+        stacks=[
+            StackConfigurationResult(
+                configuration_key="main", filter="Star Analyzer 200", stacked_image=spectral
+            )
+        ],
+    )
+    monkeypatch.setattr(zero_order_placement, "find_zero_order_seeds", lambda *_args: ["seed"])
+    calls.dots_give_angle = dots_give_angle
+
+    _run(target, spectral)
+
+    assert calls.process_keywords["auto_detect_angle"] is (not dots_give_angle)

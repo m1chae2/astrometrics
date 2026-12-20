@@ -107,6 +107,15 @@
   overflow-wrap: anywhere;
 }
 
+/* A row's count sits at the right end of the row, in the subtitle's small grey text (the class is added beside
+   .selectable-list__subtitle, which gives the size, color and weight); it has no box. */
+.selectable-list__subtitle.selectable-list__count {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding-left: 8px;
+  min-height: 0;
+}
+
 /* Space between a row's name and a badge from the item's badges list. */
 .selectable-list__row-badge {
   flex-shrink: 0;

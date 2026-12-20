@@ -370,7 +370,8 @@ class SimbadMatching(GaiaFieldMatching):
                 row_limit=5000,  # Prevent massive result sets
             )
         except (ExternalServiceError, ValueError) as simbad_error:
-            logger.warning("%s", simbad_error)
+            # A SIMBAD that was left off by the user's choice is information.
+            logger.log(getattr(simbad_error, "log_level_number", logging.WARNING), "%s", simbad_error)
             self.simbad_region_failed = True
             return None, None
 

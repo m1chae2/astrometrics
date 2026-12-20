@@ -70,6 +70,30 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 }
 
 /**
+ * Names a loaded picture in the caches: its file path and its version.
+ *
+ * @param {string} path The picture file's path.
+ * @param {string} version The picture's version (it changes when the file is remade).
+ * @returns {string} The cache key.
+ */
+function pictureCacheKey(path: string, version: string): string {
+  return `${path}|${version}`;
+}
+
+/**
+ * Adds the picture's version to its address, so the browser fetches a remade file
+ * instead of the copy it kept for the old one. A file address is left as it is.
+ *
+ * @param {string} url The picture's address, or an empty text when it has none.
+ * @param {string} version The picture's version.
+ * @returns {string} The address to load.
+ */
+export function pictureUrl(url: string, version: string): string {
+  if (!url || !version || /^file:/i.test(url)) return url;
+  return `${url}${url.includes('?') ? '&' : '?'}v=${encodeURIComponent(version)}`;
+}
+
+/**
  * Makes the smaller copy of a picture, so a wide view does not keep every full picture.
  *
  * @param {HTMLImageElement} image The full picture.
@@ -126,44 +150,59 @@ export const useStackPictures = (): StackPictureLayer => {
     return () => { isMounted.current = false; };
   }, []);
 
+  /** The picture version each picture path was last asked for with. */
+  const versions = useRef(new Map<string, string>());
+
   const getDrawable = useCallback((picture: StackSkyPicture, full: boolean): PictureDrawable | null => {
     const path = picture.picturePath;
-    const fullImage = fulls.current.get(path);
+    const version = picture.pictureVersion ?? '';
+    // A remade picture keeps its file name; a new version drops what was loaded from the old file.
+    const knownVersion = versions.current.get(path);
+    if (knownVersion !== undefined && knownVersion !== version) {
+      for (const key of [...overviews.current.keys()]) if (key.startsWith(`${path}|`)) overviews.current.delete(key);
+      for (const key of [...fulls.current.keys()]) if (key.startsWith(`${path}|`)) fulls.current.delete(key);
+      for (const key of [...failed.current]) if (key.startsWith(`${path}|`)) failed.current.delete(key);
+    }
+    versions.current.set(path, version);
+    const key = pictureCacheKey(path, version);
+    const fullImage = fulls.current.get(key);
     if (fullImage) {
       // Keep the most recently used full pictures at the end of the list.
-      fulls.current.delete(path);
-      fulls.current.set(path, fullImage);
+      fulls.current.delete(key);
+      fulls.current.set(key, fullImage);
       if (full) return fullImage;
     }
-    const overview = overviews.current.get(path) ?? null;
+    const overview = overviews.current.get(key) ?? null;
     const wanted = full && !fullImage;
-    if ((overview && !wanted) || loading.current.has(path) || failed.current.has(path)) {
+    if ((overview && !wanted) || loading.current.has(key) || failed.current.has(key)) {
       return overview ?? fullImage ?? null;
     }
-    loading.current.add(path);
+    loading.current.add(key);
     void (async () => {
       try {
         await loadStaticMounts();
-        const url = resolveImageSrc(path);
+        const url = pictureUrl(resolveImageSrc(path), version);
         if (!url) {
-          failed.current.add(path);
+          failed.current.add(key);
           return;
         }
         const image = await loadImage(url);
-        if (!overviews.current.has(path)) overviews.current.set(path, overviewCopy(image));
+        // The picture was remade while this copy loaded: the newer version is loaded on its own.
+        if (versions.current.get(path) !== version) return;
+        if (!overviews.current.has(key)) overviews.current.set(key, overviewCopy(image));
         if (wanted) {
-          fulls.current.set(path, image);
+          fulls.current.set(key, image);
           while (fulls.current.size > MAXIMUM_FULL_PICTURES) {
             const oldest = fulls.current.keys().next().value as string;
             fulls.current.delete(oldest);
           }
         }
-        if (isMounted.current) setLoadedVersion((version) => version + 1);
+        if (isMounted.current) setLoadedVersion((count) => count + 1);
       } catch {
         // A picture that cannot be loaded is simply not drawn.
-        failed.current.add(path);
+        failed.current.add(key);
       } finally {
-        loading.current.delete(path);
+        loading.current.delete(key);
       }
     })();
     return overview ?? null;

@@ -182,12 +182,21 @@ describe('Planetarium star filters', () => {
   beforeEach(() => {
     callBackendMock.mockImplementation(async (method: string, params: Record<string, unknown>) => {
       if (method === 'planetarium:get_counts') {
-        return { measured: 9, variable: 4, emission: 1, galaxies: 2, classes: { O: 0, B: 1, A: 0, F: 0, G: 0, K: 3, M: 0 }, lines: { 'H-alpha': 3, 'Na D': 0 } };
+        return { measured: 9, detectedStars: 1234, variable: 4, emission: 1, galaxies: 2, classes: { O: 0, B: 1, A: 0, F: 0, G: 0, K: 3, M: 0 }, lines: { 'H-alpha': 3, 'Na D': 0 } };
       }
       if (method === 'stars:query_filtered') {
         return { stars: params.variable ? variableRows : [variableRows[0]], total: 2 };
       }
       if (method === 'planetarium:get_galaxy_targets') return ['M 31'];
+      if (method === 'planetarium:get_detected_field_objects') {
+        return {
+          objects: [{
+            name: 'NGC 7335', simbadId: 'NGC  7335', kind: 'galaxy', ra: 330, dec: 34, majorAxisArcmin: 1.2,
+            minorAxisArcmin: 0.8, positionAngleDeg: 40, shapeAssumed: false, members: [], seenIn: ['M 31'],
+          }],
+          galaxyCount: 1, groupCount: 0, nebulaCount: 0, stacksWithoutObjects: [],
+        };
+      }
       return [];
     });
   });
@@ -214,7 +223,7 @@ describe('Planetarium star filters', () => {
   it('shows the library counts in the chip row', async () => {
     renderPlanetarium();
     const row = await screen.findByTestId('star-filter-bar');
-    await waitFor(() => expect(row.textContent).toContain('Stars9'));
+    await waitFor(() => expect(row.textContent).toContain('Stars1,234'));
     expect(row.textContent).toContain('Galaxies2');
     expect(callBackendMock).toHaveBeenCalledWith('planetarium:get_counts', {}, { silent: true });
   });
@@ -315,6 +324,38 @@ describe('Planetarium star filters', () => {
     await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith('planetarium:get_galaxy_targets', {}, { silent: true }));
     expect(await screen.findByRole('radio', { name: /M 31/ })).toBeTruthy();
     expect(callBackendMock.mock.calls.some(([method]) => method === 'stars:query_filtered')).toBe(false);
+  });
+});
+
+describe('Planetarium Galaxies chip layer', () => {
+  /** The chip shows how many distinct galaxies the stacks show (the backend's count) and turns on their outlines. */
+  it('loads the detected galaxies always, and gives them to the sky map only while the chip is on', async () => {
+    callBackendMock.mockImplementation(async (method: string) => {
+      if (method === 'planetarium:get_counts') {
+        return { measured: 0, detectedStars: 0, variable: 0, emission: 0, galaxies: 19, classes: {}, lines: {} };
+      }
+      if (method === 'planetarium:get_detected_field_objects') {
+        return {
+          objects: [{
+            name: 'NGC 7335', simbadId: 'NGC  7335', kind: 'galaxy', ra: 330, dec: 34, majorAxisArcmin: 1.2,
+            minorAxisArcmin: 0.8, positionAngleDeg: 40, shapeAssumed: false, members: [], seenIn: ['M 31'],
+          }],
+          galaxyCount: 1, groupCount: 0, nebulaCount: 0, stacksWithoutObjects: [],
+        };
+      }
+      if (method === 'planetarium:get_galaxy_targets') return ['M 31'];
+      return [];
+    });
+    const { user } = renderPlanetarium();
+    const row = await screen.findByTestId('star-filter-bar');
+    await waitFor(() => expect(row.textContent).toContain('Galaxies19'));
+    await waitFor(() => expect(callBackendMock.mock.calls.some(([method]) => method === 'planetarium:get_detected_field_objects')).toBe(true));
+    expect(mapProps.current.detectedGalaxies).toHaveLength(0);
+
+    await user.click(document.querySelector('[data-chip="galaxies"]') as HTMLElement);
+
+    await waitFor(() => expect(mapProps.current.detectedGalaxies).toHaveLength(1));
+    expect(mapProps.current.detectedGalaxies[0].commonName).toBe('NGC 7335');
   });
 });
 

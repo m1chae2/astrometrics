@@ -9,6 +9,11 @@
 # outside ASTROMETRICS_SCRATCH, or when the copy databases store absolute paths outside it (other
 # than under frames_path), so a mistaken copy cannot reach the real library.
 #
+# The copy library lists the REAL frame files, and stacking's set-aside step moves cloudy or
+# trailed frames into an `_excluded` folder beside them. So the script never reads the copy config
+# itself: it reads a derived file (<copy config>.realrun.toml) in which
+# `set_aside_bad_frames_enabled` is forced to "false", whatever the copy config says.
+#
 # Required environment variables:
 #   ASTROMETRICS_SCRATCH       the folder that holds the copies and the scripts
 #   ASTROMETRICS_COPY_CONFIG   the copy's config file, inside ASTROMETRICS_SCRATCH
@@ -30,4 +35,11 @@ done
 # The copy database must not store paths to the real stacks or data folders (frames may stay).
 ASTROMETRICS_SCRATCH="$SCRATCH" "$PY/python" "$TOOLS/copy_path_guard.py" check "$CONFIG" || exit 2
 
-ASTROMETRICS_CONFIG_PATH="$CONFIG" PYTHONPATH="$WT" heavy "$PY/python" "$script" "$@"
+# Derive the config the run reads, with the set-aside step forced off (see the header). The awk
+# program (set_aside_off.awk) replaces the key inside [Processing.Siril], or adds it after that header; it adds the
+# section when the config has none.
+RUN_CONFIG="${CONFIG%.toml}.realrun.toml"
+awk -f "$TOOLS/set_aside_off.awk" "$CONFIG" > "$RUN_CONFIG" || exit 2
+grep -q '^set_aside_bad_frames_enabled = "false"$' "$RUN_CONFIG" || { echo "could not turn the set-aside step off in $RUN_CONFIG" >&2; exit 2; }
+
+ASTROMETRICS_CONFIG_PATH="$RUN_CONFIG" PYTHONPATH="$WT" heavy "$PY/python" "$script" "$@"

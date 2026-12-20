@@ -62,12 +62,49 @@ export interface PlanetariumCounts {
   variable: number;
   /** Emission-line stars. */
   emission: number;
-  /** Library targets that are galaxies (1 or 0 inside one target). */
+  /** Distinct stars the image stacks detected (inside one target: the ones its stacks detected). */
+  detectedStars: number;
+  /** Distinct galaxies the image stacks show (inside one target: the ones its stacks show). */
   galaxies: number;
   /** Stars of each measured class, keyed by the letters O, B, A, F, G, K, M, C and W. */
   classes: Record<string, number>;
   /** Stars that show each spectral line, keyed by the line name such as "H-alpha". */
   lines: Record<string, number>;
+}
+
+/**
+ * One galaxy, nebula or group of galaxies that an astrometry run saw on a library image stack,
+ * listed once however many stacks show it (`planetarium:get_detected_field_objects`).
+ */
+export interface DetectedFieldObject {
+  name: string;
+  simbadId: string;
+  /** A group is a set of galaxies; its `members` are named, not listed as objects of their own. */
+  kind: 'galaxy' | 'nebula' | 'group';
+  /** The catalog position, in degrees. */
+  ra: number;
+  dec: number;
+  /** The catalog's full axes in arcminutes (the minor axis equals the major one when no shape is known). */
+  majorAxisArcmin: number;
+  minorAxisArcmin: number;
+  /** The direction of the major axis in degrees east of north, or null when it could not be found. */
+  positionAngleDeg: number | null;
+  /** True when the catalog gave no shape, so the outline is a circle. */
+  shapeAssumed: boolean;
+  members: string[];
+  /** The ids of the library targets whose image stacks show the object. */
+  seenIn: string[];
+}
+
+/** What `planetarium:get_detected_field_objects` replies with. */
+export interface DetectedFieldObjectsAnswer {
+  objects: DetectedFieldObject[];
+  /** Distinct galaxies, the members of groups included once each. */
+  galaxyCount: number;
+  groupCount: number;
+  nebulaCount: number;
+  /** Image stacks with no saved objects (their astrometry run came before the object search). */
+  stacksWithoutObjects: Array<{ targetId: string; stack: string }>;
 }
 
 /** The spectral lines of the Lines filter, in the order shown (the names the library accepts). */
@@ -150,6 +187,8 @@ export interface StackSkyPicture {
   targetId: string;
   /** The picture file on the backend's computer; load it with `resolveImageSrc`. */
   picturePath: string;
+  /** Changes when the picture file is remade (it keeps its name); empty when unknown. */
+  pictureVersion?: string;
   /** The picture's size in pixels. */
   width: number;
   height: number;

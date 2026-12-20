@@ -9,7 +9,7 @@ one owner function in `astrometricslib.pipelines.shared`, which it names.
 """
 
 import logging
-from typing import Any, Literal
+from typing import Any, Literal, overload
 
 from astrometricslib._internal.drivers.catalog_access import AbstractCatalogAccess
 from astrometricslib._internal.drivers.driver_set import Drivers
@@ -89,6 +89,12 @@ class TargetCatalog:
 
     # -- Create, read, change, delete ---------------------------------------
 
+    @overload
+    def get(self, target_id: str, required: Literal[True]) -> Target: ...
+
+    @overload
+    def get(self, target_id: str, required: bool = False) -> Target | None: ...
+
     def get(self, target_id: str, required: bool = False) -> Target | None:
         """Find one target by its id, allowing small differences in spelling.
 
@@ -155,7 +161,8 @@ class TargetCatalog:
         """
         from astrometricslib.pipelines.shared.target_records import create_named_target
 
-        return create_named_target(self, name, self._drivers.simbad_or_default() if from_catalog else None)
+        simbad = self._drivers.simbad_or_default(user_request=True) if from_catalog else None
+        return create_named_target(self, name, simbad)
 
     def add(self, target: Target) -> Target:
         """Add a `Target` object to the catalog and save it.
@@ -260,7 +267,8 @@ class TargetCatalog:
         """
         from astrometricslib.pipelines.shared.name_resolution import resolve_name
 
-        return resolve_name(self, self._catalog_access, name, self._drivers.simbad_or_default())
+        simbad = self._drivers.simbad_or_default(user_request=True)
+        return resolve_name(self, self._catalog_access, name, simbad)
 
     # -- Lists and counts -------------------------------------------------
 

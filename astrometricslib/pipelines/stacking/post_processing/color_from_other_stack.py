@@ -75,7 +75,7 @@ from PIL import Image
 from scipy import ndimage
 from skimage.color import lab2rgb, rgb2lab
 
-from astrometricslib._internal.drivers.cached_simbad_driver import get_simbad_driver
+from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib._internal.drivers.fits_access import read_data, read_header, write_image
 from astrometricslib._internal.drivers.siril.core.script_run import run_siril_script
 from astrometricslib._internal.drivers.siril.preview.starnet import (
@@ -1129,11 +1129,15 @@ def _bright_star_colors(wcs: WCS, shape: tuple[int, int]) -> tuple[Table | None,
     center = SkyCoord(float(center_ra[0]) * u.deg, float(center_dec[0]) * u.deg)
     radius = float(center.separation(SkyCoord(float(corner_ra[0]) * u.deg, float(corner_dec[0]) * u.deg)).deg)
     try:
-        table = get_simbad_driver().query_region(
-            center,
-            f"{radius + _GAIA_MARGIN_DEGREES:.4f}d",
-            votable_fields=STAR_REGION_VOTABLE_FIELDS,
-            row_limit=_SIMBAD_ROW_LIMIT,
+        table = (
+            Drivers()
+            .simbad_or_default()
+            .query_region(
+                center,
+                f"{radius + _GAIA_MARGIN_DEGREES:.4f}d",
+                votable_fields=STAR_REGION_VOTABLE_FIELDS,
+                row_limit=_SIMBAD_ROW_LIMIT,
+            )
         )
     except (ExternalServiceError, ValueError, OSError) as error:
         return None, f"The catalog colors of the bright stars could not be had: {error}."

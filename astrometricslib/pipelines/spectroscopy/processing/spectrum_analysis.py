@@ -50,13 +50,17 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier impor
     NEIGHBOR_DOMINATED_SHARE,
     blurred_reference_spectrum,
     classify_spectral_type,
+    emission_line_star_type_range,
     reported_spectral_type,
+    type_range_and_class_probability,
     unclassified_result,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
     BALMER_FEATURE_FOR_LINE_GROUP,
     EMISSION_ONLY_FEATURES,
+    FLAG_EMISSION_NEEDS_HOT_STAR,
     FLAG_EMISSION_ON_NEIGHBOR_LIGHT,
+    HOT_STAR_EMISSION_LINE_TYPES,
     KIND_BAND,
     KIND_EMISSION,
     MINIMUM_EMISSION_HEIGHT,
@@ -204,6 +208,61 @@ def hold_back_emission_on_neighbor_light(
             flags = list(feature.get("flags") or [])  # type: ignore[call-overload]
             flags.append(FLAG_EMISSION_ON_NEIGHBOR_LIGHT)
             feature["flags"] = flags
+
+
+def _hold_helium_emission_to_own_type(
+    features: list[dict[str, object]],
+    wavelength_angstrom: np.ndarray,
+    corrected_intensity: np.ndarray | None,
+    resolution_element_angstrom: float,
+    resolution_profile: ResolutionProfile | None,
+    response_corrected_intensity_errors: np.ndarray | None,
+) -> None:
+    """Apply the own-type rule to helium bumps, typing the star only if needed.
+
+    Typing is the slow step, and a helium bump is rare, so the star is typed
+    here only when one is detected or possible. That type leaves out every
+    other emission line (not the helium ones) and is used for the rule alone;
+    the final type is made afterwards with all the emission left out.
+
+    Parameters
+    ----------
+    features : `list` [`dict`]
+        The results of `detect_named_features`; changed in place.
+    wavelength_angstrom : `numpy.ndarray`
+        The spectrum's wavelengths, in Angstroms.
+    corrected_intensity : `numpy.ndarray` or `None`
+        The response-corrected spectrum, or `None` when there is none.
+    resolution_element_angstrom : `float`
+        The spectrum's resolution element, in Angstroms.
+    resolution_profile : `ResolutionProfile` or `None`
+        How the blur changes along the spectrum.
+    response_corrected_intensity_errors : `numpy.ndarray` or `None`
+        The errors of `corrected_intensity`.
+    """
+    helium_hits = [
+        feature
+        for feature in features
+        if str(feature["feature"]) in HOT_STAR_EMISSION_LINE_TYPES
+        and feature.get("kind") == KIND_EMISSION
+        and feature["verdict"] in (VERDICT_DETECTED, VERDICT_POSSIBLE)
+    ]
+    if not helium_hits:
+        return
+    classification: dict[str, object] | None = None
+    if corrected_intensity is not None:
+        other_windows, _ = _emission_windows(
+            [feature for feature in features if feature not in helium_hits], resolution_element_angstrom
+        )
+        classification = classify_spectral_type(
+            wavelength_angstrom,
+            corrected_intensity,
+            resolution_element_angstrom=resolution_element_angstrom,
+            excluded_windows_angstrom=other_windows,
+            resolution_profile=resolution_profile,
+            intensity_errors=response_corrected_intensity_errors,
+        )
+    demote_helium_emission_on_cool_stars(features, classification)
 
 
 def _emission_windows(
@@ -441,6 +500,83 @@ def _emission_lines_from_features(
             for key in ("nebula_light_bands", "nebula_light_significance"):
                 line[key] = feature[key] = refused[name][key]
     return lines
+
+
+# The classes from hottest to coolest, for reading the hot end of a type range.
+_CLASS_ORDER = "OBAFGKM"
+
+
+def _hottest_class_letter(classification: dict[str, object], shows_hydrogen_emission: bool) -> str | None:
+    """Give the hottest class the star's own measured type allows.
+
+    The hot end of the star's 68% type range, the range the star's record
+    reports. A star that shows hydrogen emission has its range widened one
+    class hotter (see `emission_line_star_type_range`), because the emission
+    disc makes the continuum read cooler. A star without it keeps the range
+    as measured.
+
+    Parameters
+    ----------
+    classification : `dict`
+        The result of `classify_spectral_type`, with its ``spectral_type``
+        and ``ranked_types``.
+    shows_hydrogen_emission : `bool`
+        `True` when the star shows its own hydrogen emission.
+
+    Returns
+    -------
+    letter : `str` or `None`
+        The hottest class letter among the best reference and the early end of
+        the type range, or `None` when the star has no measured type.
+    """
+    best = classification.get("spectral_type")
+    if not best or best == "Unknown":
+        return None
+    labels = [str(best)]
+    type_range, _ = type_range_and_class_probability(classification.get("ranked_types") or [])  # type: ignore[arg-type]
+    if type_range is not None:
+        labels.append(
+            (emission_line_star_type_range(type_range) if shows_hydrogen_emission else type_range)[0]
+        )
+    letters = [label[0] for label in labels if label[0] in _CLASS_ORDER]
+    return min(letters, key=_CLASS_ORDER.index) if letters else None
+
+
+def demote_helium_emission_on_cool_stars(
+    features: list[dict[str, object]], classification: dict[str, object] | None
+) -> None:
+    """Hold a helium emission bump to the star's own measured type.
+
+    A point-source star is tested for He I 5876 and He II 4686 emission
+    (`HOT_STAR_EMISSION_LINE_TYPES`), but only a hot star shows them. On a
+    cool star the same bump is a sodium D shoulder or an artifact (the F, G, K
+    and M stars of 2026-12-20). A detected or possible helium bump on a star
+    whose hottest allowed class is not in the line's list becomes
+    `VERDICT_INCONCLUSIVE` with `FLAG_EMISSION_NEEDS_HOT_STAR`. No catalog
+    type is read: the star's own measured type decides.
+
+    Parameters
+    ----------
+    features : `list` [`dict`]
+        The results of `detect_named_features`; changed in place.
+    classification : `dict` or `None`
+        The star's own classification, or `None` when it has none (every
+        helium bump is then held back).
+    """
+    letter = (
+        None if classification is None else _hottest_class_letter(classification, _shows_emission(features))
+    )
+    for feature in features:
+        allowed = HOT_STAR_EMISSION_LINE_TYPES.get(str(feature["feature"]))
+        if (
+            allowed is None
+            or feature.get("kind") != KIND_EMISSION
+            or feature["verdict"] not in (VERDICT_DETECTED, VERDICT_POSSIBLE)
+        ):
+            continue
+        if letter is None or letter not in allowed:
+            feature["verdict"] = VERDICT_INCONCLUSIVE
+            feature["flags"] = [*(feature.get("flags") or []), FLAG_EMISSION_NEEDS_HOT_STAR]  # type: ignore[misc]
 
 
 def _is_found_by_feature_test(feature: dict[str, object]) -> bool:
@@ -1149,8 +1285,25 @@ def analyze_spectrum(
         # source they were chance outliers, sodium D shoulders and a
         # neighbor's light; only hydrogen emission was real.
         include_nebula_lines=has_wide_trail,
+        # The helium lines are tested for a point source too, but are called
+        # emission only when the bump passes the measured test and the star's
+        # own type is hot (see `demote_helium_emission_on_cool_stars`).
+        helium_lines=() if has_wide_trail else tuple(HOT_STAR_EMISSION_LINE_TYPES),
     )
     hold_back_emission_on_neighbor_light(features, neighbor_share)
+    corrected_intensity = (
+        None
+        if response_corrected_intensity is None
+        else np.asarray(response_corrected_intensity, dtype=float)
+    )
+    _hold_helium_emission_to_own_type(
+        features,
+        wavelength_angstrom,
+        corrected_intensity,
+        resolution_element_angstrom,
+        resolution_profile,
+        response_corrected_intensity_errors,
+    )
     if lower_band_level is not None and upper_band_level is not None:
         emission_lines = _refuse_nebula_light_on_feature_bumps(
             emission_lines,
@@ -1192,11 +1345,6 @@ def analyze_spectrum(
     # are excluded together, not one replacing the other.
     excluded_windows = emission_windows + _neighbor_contamination_windows(possible_neighbor_contamination)
 
-    corrected_intensity = (
-        None
-        if response_corrected_intensity is None
-        else np.asarray(response_corrected_intensity, dtype=float)
-    )
     synthetic_colour: float | None = None
     if corrected_intensity is None:
         classification = unclassified_result(

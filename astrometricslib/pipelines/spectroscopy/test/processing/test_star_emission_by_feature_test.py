@@ -165,10 +165,12 @@ def test_a_star_has_one_table_row_per_emission_line() -> None:
 
     names = [str(name) for name in table["name"]]
     assert len(names) == len(set(names))
-    # A star is tested for hydrogen emission only; an extended target for all.
-    assert "He II 4686" not in names
+    # A star is tested for hydrogen and helium emission; an extended target for
+    # all, forbidden lines included.
+    assert "He II 4686" in names
+    assert "[O III] 4959+5007" not in names
     assert "Hydrogen Balmer series (H-alpha)" in names
-    assert "He II 4686" in [str(name) for name in extended_table["name"]]
+    assert "[O III] 4959+5007" in [str(name) for name in extended_table["name"]]
     assert not any(" / " in name or "+" in name for name in names if name.startswith("H-"))
 
 

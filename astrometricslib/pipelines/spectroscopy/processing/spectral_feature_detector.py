@@ -321,6 +321,41 @@ MINIMUM_EMISSION_WIDTH_RESOLUTION_ELEMENTS = TunedParameter(
     status=EvidenceStatus.PARTLY_MEASURED,
     measured_on=("133 emission bumps on 800 stored spectra of 5 targets", "2026-12-20"),
 )
+# Helium lines that a point-source star may show in emission, and the classes
+# of the star's own measured type that may show each (the caller applies the
+# type; see `spectrum_analysis.demote_helium_emission_on_cool_stars`). He I
+# 5876 is emitted by hot stars with a disk or wind (Be stars and the like); He
+# II 4686 needs hotter gas still, so only O and B stars. Every other
+# emission-only line stays off for a point source: on point sources those were
+# chance outliers, sodium D shoulders and a neighbor's light.
+HOT_STAR_EMISSION_LINE_TYPES: dict[str, str] = {"He I 5876": "OBA", "He II 4686": "OB"}
+
+# A helium bump must stand this many sigma above the continuum on the samples'
+# own errors (`bump_error_uncertainty`, the extractor's per-sample FLUX_ERR) to
+# be called emission on a point source. Measured 2026-12-20 on 13 stored
+# spectra whose helium test gave a hit before this rule: the one real line
+# (Sheliak's He I 5876, +7% over the continuum, FWHM 33 to 44 A) stands at 75
+# sigma; the 12 other hits (sodium D shoulders on F, G and K stars, He II
+# artifacts on M and F stars, noise on two A stars) span 1.7 to 22.7 sigma.
+# 30 sits between them, 1.3 times above the strongest false hit. The gate
+# rests on one real line, so it is only partly measured. It is not a
+# stricter p-value: the bump p-values floor near 0.001 (the control count)
+# and Sheliak's is 0.001 to 0.005, so p cannot tell it from the noise.
+MINIMUM_HELIUM_EMISSION_ERROR_SIGNIFICANCE = TunedParameter(
+    name="spectroscopy.minimum_helium_emission_error_significance",
+    default=30.0,
+    unit="sigma",
+    description=(
+        "A helium emission bump on a point-source star must stand this many sigma above the continuum "
+        "on the samples' own errors."
+    ),
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.STATISTICS,
+    register_entry="SPE-24",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("13 stored spectra with a helium hit (1 real line, 12 false hits)", "2026-12-20"),
+)
 # The trail of a star's own light has one width along the spectrum, which
 # changes only slowly and by noise; light from another object in the box has
 # its own width. The size of the change is the median trail width in the
@@ -2063,6 +2098,14 @@ FLAG_EMISSION_NOT_SIGNIFICANT_BY_ERRORS = "emission_not_significant_by_errors"
 # apart): this instrument cannot tell the line from the edge of the absorption
 # line, so the bump is only inconclusive.
 FLAG_EMISSION_ON_ABSORPTION_SHOULDER = "emission_on_absorption_shoulder"
+# A helium emission bump that the measured test refuses (see
+# `HOT_STAR_EMISSION_LINE_TYPES`): too faint on the samples' own errors to
+# stand apart from the noise (`MINIMUM_HELIUM_EMISSION_ERROR_SIGNIFICANCE`).
+FLAG_EMISSION_BELOW_HELIUM_GATE = "emission_below_helium_gate"
+# A helium emission bump on a star whose own measured type is too cool for
+# that line to be emission. Set by
+# `spectrum_analysis.demote_helium_emission_on_cool_stars`.
+FLAG_EMISSION_NEEDS_HOT_STAR = "emission_needs_hot_star"
 # The spectrum is mostly a neighbor star's light (see
 # `NEIGHBOR_DOMINATED_SHARE`), so a bump in it may be the neighbor's, not this
 # star's. Set by `hold_back_emission_on_neighbor_light`; the verdict is lowered
@@ -2564,6 +2607,139 @@ def _is_within_resolution_of_absorption_line(
     )
 
 
+def _own_wavelength_shift_angstrom(entries: list[dict[str, object]], center_search_tolerance: float) -> float:
+    """Read the spectrum's own leftover wavelength error.
+
+    The wavelengths already carry the zero-point shift, but a shift that came
+    from other stars is good to only about its uncertainty, so every line may
+    still sit a few Angstroms from rest. The hydrogen lines tested earlier in
+    the same call show it: a detected or possible H-alpha, or failing that
+    H-beta, at ``measured - rest``.
+
+    Parameters
+    ----------
+    entries : `list` [`dict`]
+        The feature entries made so far (the named features come first).
+    center_search_tolerance : `float`
+        How far a line's center may lie from rest, in Angstroms. A larger
+        offset is not read as a shift of the scale.
+
+    Returns
+    -------
+    shift : `float`
+        The line's measured minus rest wavelength, in Angstroms, from the
+        first of H-alpha and H-beta that is detected or possible. Zero when
+        neither is, or when the offset is larger than the search tolerance.
+    """
+    for balmer_line in ("H-alpha", "H-beta"):
+        for entry in entries:
+            if balmer_line in str(entry["feature"]) and entry["verdict"] in (
+                VERDICT_DETECTED,
+                VERDICT_POSSIBLE,
+            ):
+                shift = float(entry["measured_wavelength_angstrom"]) - float(entry["wavelength_angstrom"])  # type: ignore[arg-type]
+                return shift if abs(shift) <= center_search_tolerance else 0.0
+    return 0.0
+
+
+def _helium_emission_refusals(
+    rest_wavelength: float,
+    entries: list[dict[str, object]],
+    wavelength_angstrom: np.ndarray,
+    intensity: np.ndarray,
+    errors: np.ndarray | None,
+    center_angstrom: float,
+    peak_angstrom: float,
+    half_window: float,
+    magnitude: float,
+    resolution_element_angstrom: float,
+    center_search_tolerance: float,
+) -> list[str]:
+    """Say why a helium bump on a point-source star is not the helium line.
+
+    The helium lines sit within one resolution element of a sodium D or other
+    absorption line (He I 5876 and sodium D are 17 Angstroms apart), so the
+    rest wavelengths alone cannot say which one the bump is. Four tests read
+    the spectrum itself, with no catalog value.
+
+    Parameters
+    ----------
+    rest_wavelength : `float`
+        The line's rest wavelength, in Angstroms.
+    entries : `list` [`dict`]
+        The entries already made; the absorption lines and the hydrogen lines
+        come first.
+    wavelength_angstrom, intensity : `numpy.ndarray`
+        The good samples, sorted.
+    errors : `numpy.ndarray` or `None`
+        Each sample's 1-sigma error, or `None` when there are none.
+    center_angstrom : `float`
+        The bump's measured center, in Angstroms.
+    peak_angstrom : `float`
+        Where the bump's highest sample is, in Angstroms.
+    half_window : `float`
+        The line's core half-width, in Angstroms.
+    magnitude : `float`
+        The bump's height as a fraction of the continuum.
+    resolution_element_angstrom : `float`
+        The width of one independent measurement, in Angstroms.
+    center_search_tolerance : `float`
+        How far from rest the center was searched, in Angstroms.
+
+    Returns
+    -------
+    flags : `list` [`str`]
+        Empty when the bump passes. `FLAG_EMISSION_BELOW_HELIUM_GATE` when it
+        is below `MINIMUM_HELIUM_EMISSION_ERROR_SIGNIFICANCE` on the samples'
+        own errors (or has no errors to judge it by).
+        `FLAG_EMISSION_ON_ABSORPTION_SHOULDER` when its peak is nearer
+        another named absorption line than this line, once both are moved by
+        the spectrum's own wavelength shift (`_own_wavelength_shift_angstrom`),
+        or when an absorption line within one resolution element of this line
+        is itself detected or possible in the spectrum.
+    """
+    flags: list[str] = []
+    from_errors = (
+        None
+        if errors is None
+        else bump_error_uncertainty(
+            wavelength_angstrom,
+            intensity,
+            errors,
+            center_angstrom,
+            half_window,
+            magnitude,
+            resolution_element_angstrom,
+        )
+    )
+    if (
+        from_errors is None
+        or from_errors <= 0
+        or magnitude / from_errors < resolve(MINIMUM_HELIUM_EMISSION_ERROR_SIGNIFICANCE).value
+    ):
+        flags.append(FLAG_EMISSION_BELOW_HELIUM_GATE)
+    shift = _own_wavelength_shift_angstrom(entries, center_search_tolerance)
+    rivals = [
+        float(feature["wavelength_angstrom"])  # type: ignore[arg-type]
+        for feature in NAMED_FEATURES
+        if not feature.get("is_band", False)
+        and abs(float(feature["wavelength_angstrom"]) - rest_wavelength)  # type: ignore[arg-type]
+        > _SAME_EMISSION_LINE_TOLERANCE_ANGSTROM
+    ]
+    nearest_rival = min((abs(peak_angstrom - (rival + shift)) for rival in rivals), default=math.inf)
+    absorption_nearby_is_seen = any(
+        entry["verdict"] in (VERDICT_DETECTED, VERDICT_POSSIBLE)
+        and entry.get("kind") != KIND_EMISSION
+        and _SAME_EMISSION_LINE_TOLERANCE_ANGSTROM
+        < abs(float(entry["wavelength_angstrom"]) - rest_wavelength)  # type: ignore[arg-type]
+        <= resolution_element_angstrom
+        for entry in entries
+    )
+    if nearest_rival <= abs(peak_angstrom - (rest_wavelength + shift)) or absorption_nearby_is_seen:
+        flags.append(FLAG_EMISSION_ON_ABSORPTION_SHOULDER)
+    return flags
+
+
 def detect_named_features(
     wavelength_angstrom: np.ndarray,
     intensity: np.ndarray,
@@ -2574,6 +2750,7 @@ def detect_named_features(
     detection_limits: DetectionLimits | None = None,
     trail_width_px: np.ndarray | None = None,
     include_nebula_lines: bool = True,
+    helium_lines: Sequence[str] = (),
 ) -> list[dict[str, object]]:
     """Test a spectrum for each named line, as absorption or as emission.
 
@@ -2640,6 +2817,12 @@ def detect_named_features(
         emission bump with a trail much wider or narrower than beside it is
         flagged `FLAG_TRAIL_WIDTH_JUMP` (see `trail_width_jump`): the light
         is probably another object's. The verdict is not changed.
+    helium_lines : `Sequence` [`str`], optional
+        Names of the helium lines (keys of `HOT_STAR_EMISSION_LINE_TYPES`) to
+        test as a bump on a point source, which `include_nebula_lines=False`
+        otherwise leaves out. Such a line is called emission only when its
+        bump passes the measured test (`_helium_emission_refusals`); the
+        caller decides whether the star's own type allows it.
     include_nebula_lines : `bool`, optional
         `True` (the default) also tests the nebula lines of
         `EMISSION_ONLY_FEATURES` ([O III], [S II], He I, He II, [O I],
@@ -2763,7 +2946,12 @@ def detect_named_features(
     detected_goal = resolve(DETECTED_FALSE_ALARM_RATE).value
     possible_goal = resolve(POSSIBLE_FALSE_ALARM_RATE).value
     deepest_by_feature: dict[str, float] | None = None
-    for feature in (*NAMED_FEATURES, *(EMISSION_ONLY_FEATURES if include_nebula_lines else ())):
+    emission_only_features = tuple(
+        feature
+        for feature in EMISSION_ONLY_FEATURES
+        if include_nebula_lines or feature["name"] in helium_lines
+    )
+    for feature in (*NAMED_FEATURES, *emission_only_features):
         name = str(feature["name"])
         rest_wavelength = float(feature["wavelength_angstrom"])
         half_window = float(feature["window_angstrom"])
@@ -3013,13 +3201,36 @@ def detect_named_features(
                 sample_trail_widths,
                 detection_limits,
             )
-            if (
-                is_bump_only
-                and verdict in (VERDICT_DETECTED, VERDICT_POSSIBLE)
-                and _is_within_resolution_of_absorption_line(rest_wavelength, resolution_element_angstrom)
-            ):
-                flags.append(FLAG_EMISSION_ON_ABSORPTION_SHOULDER)
-                verdict = VERDICT_INCONCLUSIVE
+            if is_bump_only and verdict in (VERDICT_DETECTED, VERDICT_POSSIBLE):
+                if name in helium_lines and not include_nebula_lines:
+                    # A helium line on a point source is read on the samples
+                    # themselves, not from where its rest wavelength lies.
+                    bump_shape = measure_emission_shape(
+                        wavelength_angstrom, intensity, observed.center_angstrom, half_window
+                    )
+                    refusals = _helium_emission_refusals(
+                        rest_wavelength,
+                        entries,
+                        wavelength_angstrom,
+                        intensity,
+                        sample_errors,
+                        observed.center_angstrom,
+                        observed.center_angstrom if bump_shape is None else bump_shape.peak_angstrom,
+                        half_window,
+                        magnitude,
+                        resolution_element_angstrom,
+                        center_search_tolerance,
+                    )
+                    refused = bool(refusals)
+                    flags.extend(refusals)
+                else:
+                    refused = _is_within_resolution_of_absorption_line(
+                        rest_wavelength, resolution_element_angstrom
+                    )
+                    if refused:
+                        flags.append(FLAG_EMISSION_ON_ABSORPTION_SHOULDER)
+                if refused:
+                    verdict = VERDICT_INCONCLUSIVE
             reported_uncertainty = _bump_reported_uncertainty(
                 observed.depth_uncertainty,
                 wavelength_angstrom,

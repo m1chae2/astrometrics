@@ -21,6 +21,8 @@ from astrometricslib.pipelines.spectroscopy.processing.assess_processing_quality
 from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
     EMISSION_ONLY_FEATURES,
     FLAG_EMISSION_AT_SEARCH_EDGE,
+    FLAG_EMISSION_BELOW_HELIUM_GATE,
+    FLAG_EMISSION_NEEDS_HOT_STAR,
     FLAG_EMISSION_NOT_SIGNIFICANT_BY_ERRORS,
     FLAG_EMISSION_ON_ABSORPTION_SHOULDER,
     FLAG_EMISSION_ON_NEIGHBOR_LIGHT,
@@ -32,12 +34,16 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector
     VERDICT_INCONCLUSIVE,
     VERDICT_NOT_MEASURABLE,
     VERDICT_POSSIBLE,
+    _helium_emission_refusals,
     bump_error_uncertainty,
     detect_named_features,
     measure_emission_shape,
     trail_width_jump,
 )
-from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import analyze_spectrum
+from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import (
+    analyze_spectrum,
+    demote_helium_emission_on_cool_stars,
+)
 
 GRID = np.arange(3500.0, 8000.0, 5.0)
 
@@ -407,3 +413,254 @@ def test_a_star_lists_only_the_emission_lines_the_feature_test_ran() -> None:
     lines = _emission_lines_from_features(features, [])
 
     assert [line["line"] for line in lines] == ["H-beta", "H-alpha + [N II]"]
+
+
+HELIUM = ("He I 5876", "He II 4686")
+
+
+def _helium_spectrum(
+    center: float,
+    height: float,
+    error_fraction: float,
+    sodium_depth: float = 0.0,
+    sigma: float = 15.0,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Build a point-source spectrum with a helium bump and a sodium dip.
+
+    Parameters
+    ----------
+    center : `float`
+        Where the bump peaks, in Angstroms.
+    height : `float`
+        The bump's height as a fraction of the continuum.
+    error_fraction : `float`
+        Each sample's 1-sigma error as a fraction of the continuum; the
+        scatter of the samples follows it.
+    sodium_depth : `float`, optional
+        The depth of a sodium D dip as a fraction of the continuum.
+    sigma : `float`, optional
+        The standard deviation of the bump and of the dip, in Angstroms (15
+        is a full width of 35 Angstroms, a line blurred by this instrument).
+
+    Returns
+    -------
+    spectrum : `tuple` [`np.ndarray`, `np.ndarray`, `np.ndarray`]
+        The 5 Angstrom grid, the brightness and its errors, in that order.
+    """
+    shape = 1.0 + height * np.exp(-0.5 * ((GRID - center) / sigma) ** 2)
+    shape = shape - sodium_depth * np.exp(-0.5 * ((GRID - 5893.0) / sigma) ** 2)
+    noise = np.random.default_rng(1).normal(0.0, error_fraction, GRID.size)
+    return GRID, 1000.0 * shape * (1.0 + noise), np.full_like(GRID, 1000.0 * error_fraction)
+
+
+def _helium_entry(features: list[dict[str, object]], name: str = "He I 5876") -> dict[str, object]:
+    """Pick one helium entry.
+
+    Returns
+    -------
+    entry : `dict`
+        The feature entry named `name`.
+    """
+    return next(row for row in features if row["feature"] == name)
+
+
+def _detect_helium(
+    wavelength: np.ndarray, intensity: np.ndarray, errors: np.ndarray | None
+) -> list[dict[str, object]]:
+    """Run the point-source test with the helium lines on.
+
+    Returns
+    -------
+    features : `list` [`dict`]
+        The entries of `detect_named_features`.
+    """
+    return detect_named_features(
+        wavelength, intensity, errors=errors, include_nebula_lines=False, helium_lines=HELIUM
+    )
+
+
+def test_a_strong_helium_bump_off_the_sodium_line_is_detected_on_a_point_source() -> None:
+    """A bump over the error gate and nearer He I than sodium D is emission."""
+    wavelength, intensity, errors = _helium_spectrum(5870.0, 0.15, 0.0015)
+
+    entry = _helium_entry(_detect_helium(wavelength, intensity, errors))
+
+    assert entry["verdict"] == VERDICT_DETECTED
+    assert entry["flags"] == []
+
+
+def test_a_helium_bump_below_the_error_gate_is_inconclusive() -> None:
+    """The same bump with large errors is below the gate, so it is flagged."""
+    wavelength, intensity, errors = _helium_spectrum(5870.0, 0.15, 0.0015)
+    errors = errors * 10.0
+
+    entry = _helium_entry(_detect_helium(wavelength, intensity, errors))
+
+    assert entry["verdict"] == VERDICT_INCONCLUSIVE
+    assert FLAG_EMISSION_BELOW_HELIUM_GATE in entry["flags"]  # type: ignore[operator]
+
+
+def test_a_helium_bump_with_no_errors_cannot_pass_the_gate() -> None:
+    """Without per-sample errors the gate cannot be met."""
+    wavelength, intensity, _ = _helium_spectrum(5870.0, 0.15, 0.0015)
+
+    entry = _helium_entry(_detect_helium(wavelength, intensity, None))
+
+    assert entry["verdict"] == VERDICT_INCONCLUSIVE
+    assert FLAG_EMISSION_BELOW_HELIUM_GATE in entry["flags"]  # type: ignore[operator]
+
+
+def test_a_bump_nearer_the_sodium_line_than_helium_is_a_shoulder() -> None:
+    """A bump near 5889 A is closer to sodium D (5893) than to He I (5876)."""
+    wavelength, intensity, errors = _helium_spectrum(5889.0, 0.15, 0.0015)
+
+    entry = _helium_entry(_detect_helium(wavelength, intensity, errors))
+
+    assert entry["verdict"] == VERDICT_INCONCLUSIVE
+    assert FLAG_EMISSION_ON_ABSORPTION_SHOULDER in entry["flags"]  # type: ignore[operator]
+
+
+def test_a_helium_bump_beside_a_significant_sodium_dip_is_a_shoulder() -> None:
+    """A sodium D dip that is detected makes the bump unsafe to call."""
+    wavelength, intensity, errors = _helium_spectrum(5870.0, 0.15, 0.0015)
+    sodium = {
+        "feature": "Sodium D doublet",
+        "wavelength_angstrom": 5893.0,
+        "kind": "absorption",
+        "verdict": VERDICT_DETECTED,
+    }
+
+    refusals = _helium_emission_refusals(
+        5876.0, [sodium], wavelength, intensity, errors, 5868.0, 5868.0, 25.0, 0.15, 25.0, 30.0
+    )
+    quiet = _helium_emission_refusals(
+        5876.0,
+        [{**sodium, "verdict": "not_detected"}],
+        wavelength,
+        intensity,
+        errors,
+        5868.0,
+        5868.0,
+        25.0,
+        0.15,
+        25.0,
+        30.0,
+    )
+
+    assert refusals == [FLAG_EMISSION_ON_ABSORPTION_SHOULDER]
+    assert quiet == []
+
+
+def test_the_spectrums_own_hydrogen_shift_moves_both_helium_and_sodium() -> None:
+    """A bump that is 8 A blue of He I is He I when H-alpha is 8 A blue too."""
+    wavelength, intensity, errors = _helium_spectrum(5868.0, 0.15, 0.0015)
+    h_alpha = {
+        "feature": "Hydrogen Balmer series (H-alpha)",
+        "wavelength_angstrom": 6563.0,
+        "measured_wavelength_angstrom": 6555.0,
+        "kind": "emission",
+        "verdict": VERDICT_DETECTED,
+    }
+
+    refusals = _helium_emission_refusals(
+        5876.0, [h_alpha], wavelength, intensity, errors, 5868.0, 5868.0, 25.0, 0.15, 25.0, 30.0
+    )
+
+    assert refusals == []
+
+
+def test_the_helium_lines_are_off_for_a_point_source_unless_asked() -> None:
+    """With no helium lines named, a point source has no helium row."""
+    wavelength, intensity, errors = _helium_spectrum(5870.0, 0.15, 0.0015)
+
+    names = {
+        str(row["feature"])
+        for row in detect_named_features(wavelength, intensity, errors=errors, include_nebula_lines=False)
+    }
+
+    assert not names & set(HELIUM)
+    assert names.isdisjoint({"[O III] 4959+5007", "[S II] 6717+6731"})
+
+
+def _helium_features() -> list[dict[str, object]]:
+    """Build a He I and a He II bump, both detected.
+
+    Returns
+    -------
+    features : `list` [`dict`]
+        Entries in the layout of `detect_named_features`.
+    """
+    return [
+        {"feature": "He I 5876", "kind": "emission", "verdict": VERDICT_DETECTED, "flags": []},
+        {"feature": "He II 4686", "kind": "emission", "verdict": VERDICT_DETECTED, "flags": []},
+    ]
+
+
+def _classification(best: str, ranked: dict[str, float]) -> dict[str, object]:
+    """Build a classification with a best type and relative misfits.
+
+    Returns
+    -------
+    classification : `dict`
+        The fields the own-type rule reads.
+    """
+    return {
+        "spectral_type": best,
+        "ranked_types": [{"spectral_type": label, "rms": rms} for label, rms in ranked.items()],
+    }
+
+
+def test_helium_emission_on_a_cool_star_is_demoted_by_its_own_type() -> None:
+    """A K star may not show He I or He II emission."""
+    features = _helium_features()
+
+    demote_helium_emission_on_cool_stars(features, _classification("K0V", {"K0V": 0.01, "K5V": 0.02}))
+
+    for entry in features:
+        assert entry["verdict"] == VERDICT_INCONCLUSIVE
+        assert FLAG_EMISSION_NEEDS_HOT_STAR in entry["flags"]  # type: ignore[operator]
+
+
+def test_helium_emission_on_an_a_star_keeps_he_i_but_not_he_ii() -> None:
+    """He I is allowed on O, B and A stars, He II on O and B only."""
+    features = _helium_features()
+
+    demote_helium_emission_on_cool_stars(features, _classification("A0V", {"A0V": 0.01, "A2V": 0.011}))
+
+    assert features[0]["verdict"] == VERDICT_DETECTED
+    assert features[1]["verdict"] == VERDICT_INCONCLUSIVE
+
+
+def test_helium_emission_on_a_b_star_is_kept() -> None:
+    """A B star may show both lines."""
+    features = _helium_features()
+
+    demote_helium_emission_on_cool_stars(features, _classification("B1V", {"B1V": 0.01, "B3V": 0.011}))
+
+    assert [entry["verdict"] for entry in features] == [VERDICT_DETECTED, VERDICT_DETECTED]
+
+
+def test_helium_emission_with_no_measured_type_is_demoted() -> None:
+    """No type of its own means no helium emission is called."""
+    features = _helium_features()
+
+    demote_helium_emission_on_cool_stars(features, None)
+
+    assert all(entry["verdict"] == VERDICT_INCONCLUSIVE for entry in features)
+
+
+def test_a_star_showing_hydrogen_emission_has_its_type_range_widened_one_class() -> None:
+    """An emission star reads cooler than it is, so its range is widened."""
+    features = [
+        {
+            "feature": "Hydrogen Balmer series (H-alpha)",
+            "kind": "emission",
+            "verdict": VERDICT_DETECTED,
+            "flags": [],
+        },
+        *_helium_features(),
+    ]
+
+    demote_helium_emission_on_cool_stars(features, _classification("A5V", {"A0V": 0.01, "A5V": 0.0105}))
+
+    assert features[2]["verdict"] == VERDICT_DETECTED

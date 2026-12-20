@@ -883,5 +883,9 @@ def _emission_row(entry: dict[str, Any], spectrum: Spectrum | None = None) -> di
         "expected_by_best_fit": entry.get("expected_by_best_fit"),
         # The sky bands show the line too, so it is nebula light. The flag
         # lets a reader tell without matching the text of ``blended_with``.
-        "flags": [_FLAG_NEBULA_LIGHT] if raw_verdict == "nebula_light" else [],
+        "flags": (
+            [_FLAG_NEBULA_LIGHT]
+            if raw_verdict == "nebula_light"
+            else [str(flag) for flag in entry.get("flags") or []]
+        ),
     }

@@ -2106,6 +2106,15 @@ FLAG_EMISSION_BELOW_HELIUM_GATE = "emission_below_helium_gate"
 # that line to be emission. Set by
 # `spectrum_analysis.demote_helium_emission_on_cool_stars`.
 FLAG_EMISSION_NEEDS_HOT_STAR = "emission_needs_hot_star"
+# A forbidden or helium line on a point source in a spectrum with no feature
+# analysis (faint or mostly unusable). Only an extended target (glowing gas)
+# shows the forbidden lines, and the helium lines need the star's own type,
+# which such a spectrum does not have. Set by
+# `spectrum_analysis.gate_emission_lines_without_feature_analysis`.
+FLAG_EMISSION_NEEDS_EXTENDED_SOURCE = "emission_needs_extended_source"
+# The line is [O I] 6300, which the night sky itself shines in. What is left
+# of the sky after it is taken off can show as a bump on any star.
+FLAG_EMISSION_IS_AIRGLOW = "emission_airglow"
 # The spectrum is mostly a neighbor star's light (see
 # `NEIGHBOR_DOMINATED_SHARE`), so a bump in it may be the neighbor's, not this
 # star's. Set by `hold_back_emission_on_neighbor_light`; the verdict is lowered

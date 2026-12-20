@@ -32,6 +32,8 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution i
     resolve_resolution_element_angstrom,
 )
 from astrometricslib.pipelines.spectroscopy.processing.emission_line_detector import (
+    AIRGLOW_LINE_GROUPS,
+    HYDROGEN_LINE_GROUPS,
     NEBULA_LINE_GROUPS,
     VERDICT_NEBULA_LIGHT,
     detect_emission_lines,
@@ -58,6 +60,8 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier impor
 from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
     BALMER_FEATURE_FOR_LINE_GROUP,
     EMISSION_ONLY_FEATURES,
+    FLAG_EMISSION_IS_AIRGLOW,
+    FLAG_EMISSION_NEEDS_EXTENDED_SOURCE,
     FLAG_EMISSION_NEEDS_HOT_STAR,
     FLAG_EMISSION_ON_NEIGHBOR_LIGHT,
     HOT_STAR_EMISSION_LINE_TYPES,
@@ -210,6 +214,74 @@ def hold_back_emission_on_neighbor_light(
             feature["flags"] = flags
 
 
+def gate_emission_lines_without_feature_analysis(
+    lines: list[dict[str, object]], has_wide_trail: bool, neighbor_share: float | None
+) -> list[dict[str, object]]:
+    """Hold back the emission lines of a spectrum that skips the feature test.
+
+    A faint spectrum, or one with too few usable samples, returns the
+    emission-line detector's raw lines. The star rules the full analysis
+    applies did not run on them, so a one-sample spike or the sky's own glow
+    was stored as the star's emission (2026-12-20: [Ar III] on an M 27 field
+    star, [O III] and He II on M 57, M 13 and Albireo field stars, [O I] 6300
+    on a Vega field star). This applies the rules that need no star type.
+    Each detected or possible line becomes `VERDICT_INCONCLUSIVE` with a flag
+    that says why when:
+
+    - the target is not extended and the line is not hydrogen: forbidden
+      lines are tested only on glowing gas
+      (`FLAG_EMISSION_NEEDS_EXTENDED_SOURCE`), and helium lines need the
+      star's own type, which this spectrum has not
+      (`FLAG_EMISSION_NEEDS_HOT_STAR`);
+    - the line is [O I] 6300, the night sky's glow, on a point source
+      (`FLAG_EMISSION_IS_AIRGLOW`). On an extended target it only gets the
+      flag, because a nebula does shine in that line;
+    - the spectrum is mostly a neighbor's light
+      (`hold_back_emission_on_neighbor_light`).
+
+    Parameters
+    ----------
+    lines : `list` [`dict`]
+        The entries from `detect_emission_lines`.
+    has_wide_trail : `bool`
+        `True` when the pipeline measured the target as extended.
+    neighbor_share : `float` or `None`
+        The estimated neighbor share of the box light.
+
+    Returns
+    -------
+    gated : `list` [`dict`]
+        Copies of the entries; the input is not changed.
+    """
+    limit = resolve(NEIGHBOR_DOMINATED_SHARE).value
+    on_neighbor_light = neighbor_share is not None and neighbor_share >= limit
+    gated: list[dict[str, object]] = []
+    for entry in lines:
+        copied = dict(entry)
+        gated.append(copied)
+        if copied["verdict"] not in ("detected", "possible"):
+            continue
+        members = [str(member) for member in copied["members"]]  # type: ignore[attr-defined]
+        flags: list[str] = []
+        if all(member in AIRGLOW_LINE_GROUPS for member in members):
+            flags.append(FLAG_EMISSION_IS_AIRGLOW)
+            holds_back = not has_wide_trail
+        elif not has_wide_trail and any(member not in HYDROGEN_LINE_GROUPS for member in members):
+            helium_only = all(member in HOT_STAR_EMISSION_LINE_TYPES for member in members)
+            flags.append(FLAG_EMISSION_NEEDS_HOT_STAR if helium_only else FLAG_EMISSION_NEEDS_EXTENDED_SOURCE)
+            holds_back = True
+        else:
+            holds_back = False
+        if on_neighbor_light:
+            flags.append(FLAG_EMISSION_ON_NEIGHBOR_LIGHT)
+            holds_back = True
+        if flags:
+            copied["flags"] = flags
+        if holds_back:
+            copied["verdict"] = VERDICT_INCONCLUSIVE
+    return gated
+
+
 def _hold_helium_emission_to_own_type(
     features: list[dict[str, object]],
     wavelength_angstrom: np.ndarray,
@@ -312,17 +384,11 @@ def _shows_emission(features: list[dict[str, object]]) -> bool:
     """Say whether the star shows an emission line worth an "e".
 
     A star that does is an emission-line star, such as a Be star: a star
-    with significant Balmer emission over its own absorption spectrum. One
-    measurement decides it: the feature test's hydrogen bump (H-alpha or
-    H-beta) is detected. A possible bump is only a maybe, and the humps
-    between the absorption bands of K and M stars reach "possible", so a
-    possible bump stays in the features table and on the chart but does not
-    earn the "e". The emission-line detector does not
-    has to agree. It used to be asked as a second test because the feature
-    test alone was fooled by the bands of K and M stars standing up against
-    the local continuum; the control significance and the
-    `MINIMUM_EMISSION_HEIGHT` floor now hold that back, and a second
-    measurement with a different baseline only added a disagreement.
+    with Balmer emission over its own absorption spectrum. One measurement
+    decides it: the feature test's hydrogen bump (H-alpha or H-beta) is
+    detected or possible. A possible bump is a maybe, so the "e" it gives is
+    a maybe too; the spectrum's features table shows which verdict the bump
+    has. The emission-line detector does not have to agree.
 
     Parameters
     ----------
@@ -590,10 +656,12 @@ def _is_found_by_feature_test(feature: dict[str, object]) -> bool:
     Returns
     -------
     is_found : `bool`
-        `True` for a detected emission bump. A possible bump does not
-        count.
+        `True` for an emission bump that is detected or possible.
     """
-    return feature.get("kind") == KIND_EMISSION and feature["verdict"] == VERDICT_DETECTED
+    return feature.get("kind") == KIND_EMISSION and feature["verdict"] in (
+        VERDICT_DETECTED,
+        VERDICT_POSSIBLE,
+    )
 
 
 # Classes (the letter of the reported type) hot enough that the G band cannot
@@ -1204,7 +1272,7 @@ def analyze_spectrum(
             resolution_element_angstrom,
             is_resolution_measured,
             signal_to_noise,
-            emission_lines,
+            gate_emission_lines_without_feature_analysis(emission_lines, has_wide_trail, neighbor_share),
             is_emission_source,
         )
 
@@ -1231,7 +1299,7 @@ def analyze_spectrum(
             resolution_element_angstrom,
             is_resolution_measured,
             signal_to_noise,
-            emission_lines,
+            gate_emission_lines_without_feature_analysis(emission_lines, has_wide_trail, neighbor_share),
             is_emission_source,
         )
 

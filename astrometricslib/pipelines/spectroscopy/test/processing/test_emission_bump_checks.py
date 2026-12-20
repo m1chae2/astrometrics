@@ -664,3 +664,50 @@ def test_a_star_showing_hydrogen_emission_has_its_type_range_widened_one_class()
     demote_helium_emission_on_cool_stars(features, _classification("A5V", {"A0V": 0.01, "A5V": 0.0105}))
 
     assert features[2]["verdict"] == VERDICT_DETECTED
+
+
+def _raw_line(name: str, verdict: str) -> dict[str, object]:
+    """Build one raw entry of `detect_emission_lines`.
+
+    Returns
+    -------
+    entry : `dict`
+        The entry with the given line name and verdict.
+    """
+    return {
+        "line": name,
+        "members": [name],
+        "rest_wavelengths_angstrom": [6563.0],
+        "is_blend": False,
+        "second_order_ghost_angstrom": 8000.0,
+        "verdict": verdict,
+    }
+
+
+@pytest.mark.parametrize(
+    ("name", "wide", "share", "verdict", "flag"),
+    [
+        ("[Ar III] 7136", False, None, "inconclusive", "emission_needs_extended_source"),
+        ("[O III] 4959+5007", False, None, "inconclusive", "emission_needs_extended_source"),
+        ("He II 4686", False, None, "inconclusive", "emission_needs_hot_star"),
+        ("[O I] 6300", False, None, "inconclusive", "emission_airglow"),
+        ("[O I] 6300", True, None, "detected", "emission_airglow"),
+        ("[Ar III] 7136", True, None, "detected", None),
+        ("H-beta", False, None, "detected", None),
+        ("H-beta", False, 0.9, "inconclusive", "emission_on_neighbor_light"),
+    ],
+)
+def test_lines_of_a_spectrum_without_feature_analysis_get_the_star_rules(
+    name: str, wide: bool, share: float | None, verdict: str, flag: str | None
+) -> None:
+    """The early-return lines are held back like a fully analyzed star's."""
+    from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import (
+        gate_emission_lines_without_feature_analysis,
+    )
+
+    raw = [_raw_line(name, "detected")]
+    gated = gate_emission_lines_without_feature_analysis(raw, wide, share)
+
+    assert gated[0]["verdict"] == verdict
+    assert (flag in gated[0].get("flags", [])) if flag else not gated[0].get("flags")
+    assert raw[0]["verdict"] == "detected"

@@ -112,8 +112,8 @@ def test_the_checkpoint_distance_uses_the_letter() -> None:
     ("verdict", "depth", "expected"),
     [
         ("detected", 0.02, True),
-        ("possible", 0.29, False),
-        ("possible", 0.03, False),
+        ("possible", 0.29, True),
+        ("possible", 0.03, True),
         ("inconclusive", 0.5, False),
         ("nebula_light", 0.33, False),
     ],
@@ -121,7 +121,7 @@ def test_the_checkpoint_distance_uses_the_letter() -> None:
 def test_the_e_rests_on_the_feature_tests_hydrogen_bump_alone(
     verdict: str, depth: float, expected: bool
 ) -> None:
-    """Only a detected hydrogen bump gives the "e"; a possible one does not.
+    """A detected or possible hydrogen bump gives the "e", a held-back one not.
 
     The emission-line detector is not asked to agree.
     """
@@ -144,8 +144,8 @@ def test_the_e_rests_on_the_feature_tests_hydrogen_bump_alone(
     assert _shows_emission([absorption]) is False
 
 
-def test_a_possible_h_beta_bump_gives_no_e_but_a_detected_one_does() -> None:
-    """A possible H-beta bump (4.5 sigma) gives no "e"; a detected one does."""
+def test_a_possible_h_beta_bump_gives_the_e_like_a_detected_one() -> None:
+    """A possible H-beta bump gives the "e", as a detected one does."""
     from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import _shows_emission
 
     def bump(verdict: str, significance: float) -> dict[str, object]:
@@ -164,7 +164,7 @@ def test_a_possible_h_beta_bump_gives_no_e_but_a_detected_one_does() -> None:
             "significance": significance,
         }
 
-    assert _shows_emission([bump("possible", 4.5)]) is False
+    assert _shows_emission([bump("possible", 4.5)]) is True
     assert _shows_emission([bump("detected", 6.0)]) is True
 
 

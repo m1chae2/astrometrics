@@ -1,7 +1,7 @@
 /**
  * @module useDetectedFieldObjectsQuery
  * @fileoverview Query for the galaxies, nebulae and groups of galaxies that astrometry saw on the
- * library's image stacks, for the Planetarium's Galaxies chip and its galaxy outlines.
+ * library's image stacks, for the Planetarium's galaxy outlines and the real shape of galaxy targets.
  */
 
 import { useQuery } from '@tanstack/react-query';
@@ -11,20 +11,18 @@ import { callBackend } from '../services/backendApi';
 import type { DetectedFieldObjectsAnswer } from '../types/planetariumTypes';
 
 /**
- * Query for `planetarium:get_detected_field_objects`, asked only while `enabled` is true (the
- * Galaxies chip is on). Sent quietly (no error pop-up). The library-changed event marks this key
- * as old when a run saves new objects.
+ * Query for `planetarium:get_detected_field_objects`, always asked while the display is shown (the
+ * backend keeps each stack's answer). Sent quietly (no error pop-up). The library-changed event
+ * marks this key as old when a run saves new objects.
  *
- * @param {boolean} enabled Whether the Galaxies chip is on.
  * @returns {import('@tanstack/react-query').UseQueryResult<DetectedFieldObjectsAnswer>} The query result.
  */
-export const useDetectedFieldObjectsQuery = (enabled: boolean) => {
+export const useDetectedFieldObjectsQuery = () => {
     const isDisplayActive = useIsDisplayActive();
     const policy = catalogQueryPolicy(isDisplayActive);
     return useQuery({
         queryKey: ['detectedFieldObjects'],
         queryFn: () => callBackend('planetarium:get_detected_field_objects', {}, { silent: true }),
         ...policy,
-        enabled: enabled && policy.enabled,
     });
 };

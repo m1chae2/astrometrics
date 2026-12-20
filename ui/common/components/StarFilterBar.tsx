@@ -2,7 +2,7 @@
  * @module StarFilterBar
  * @fileoverview The row of star filter chips above the Planetarium's sky and the Astronomy Manager's
  * lists: Stars, Variable, Emission and Galaxies, then one chip for each spectral
- * class O to M, carbon stars (C) and Wolf-Rayet stars (WR). Each chip is a toggle with a count. The chips combine: every chip that is on narrows
+ * class O to M, carbon stars (C) and Wolf-Rayet stars (WR). Each chip is a toggle with a count (the Stars chip counts the stars the image stacks detected). The chips combine: every chip that is on narrows
  * the stars. The counts cover the scope (one target, or the whole library) and do not change when a
  * chip is turned on. A screen can put its own
  * controls at the right end of the bar (the Planetarium puts its sky controls there).
@@ -23,11 +23,11 @@ export const STAR_FILTER_CLASSES = [
   { letter: 'W', label: 'WR' },
 ] as const;
 
-/** The toggle chips before Galaxies: what each filters  */
+/** The toggle chips before Galaxies. `key` is the filter the chip sets; `countKey` is the count it shows (the Stars chip shows the detected stars, but filters the measured ones). */
 const TOGGLE_CHIPS = [
-  { key: 'measured', label: 'Stars' },
-  { key: 'variable', label: 'Variable' },
-  { key: 'emission', label: 'Emission' },
+  { key: 'measured', countKey: 'detectedStars', label: 'Stars' },
+  { key: 'variable', countKey: 'variable', label: 'Variable' },
+  { key: 'emission', countKey: 'emission', label: 'Emission' },
 ] as const;
 
 /** Props for StarFilterBar. */
@@ -82,7 +82,7 @@ export const StarFilterBar: React.FC<StarFilterBarProps> = ({ filters, onChange,
             data-chip={chip.key}
             pressed={filters[chip.key]}
             onClick={() => onChange({ ...filters, [chip.key]: !filters[chip.key] })}
-            value={countText(counts?.[chip.key])}
+            value={countText(counts?.[chip.countKey])}
             icon={<span className={`star-filter-bar__dot star-filter-bar__dot--${chip.key}`} aria-hidden="true" />}
           >
             {chip.label}

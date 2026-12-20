@@ -49,7 +49,7 @@ import { StarSourcesStatus } from './components/StarSourcesStatus';
 import { useFilteredStars } from './hooks/useFilteredStars';
 import { useGalaxyTargetsQuery } from '../common/queries/useGalaxyTargetsQuery';
 import { useDetectedFieldObjectsQuery } from '../common/queries/useDetectedFieldObjectsQuery';
-import { detectedGalaxyMarkers, withDetectedGalaxyShapes } from './layers/detectedGalaxies';
+import { detectedGalaxyLayers } from './layers/detectedGalaxies';
 import { usePlanetariumCountsQuery } from '../common/queries/usePlanetariumCountsQuery';
 import { useStackPictures } from './hooks/useStackPictures';
 import { completeStarFromLibrary, readMeasuredSpectralType } from './utils/libraryStarCard';
@@ -240,12 +240,9 @@ export const PlanetariumDisplay: React.FC = () => {
 
   // The Galaxies chip keeps only the galaxy targets in the target list and on the sky.
   const galaxyIds = useGalaxyTargetsQuery(starFilters.galaxies).data;
-  // The galaxies astrometry saw on the library's stacks are outlined on the sky while the chip is on.
-  const detectedObjects = useDetectedFieldObjectsQuery(starFilters.galaxies).data;
-  const detectedGalaxies = useMemo(
-    () => (starFilters.galaxies && detectedObjects ? detectedGalaxyMarkers(detectedObjects.objects, libraryTargets) : []),
-    [starFilters.galaxies, detectedObjects, libraryTargets],
-  );
+  // The galaxies astrometry saw on the library's stacks. Targets always take their shape; the other
+  // galaxies are outlined on the sky only while the chip is on.
+  const detectedObjects = useDetectedFieldObjectsQuery().data;
   const galaxyKeys = useMemo(() => (galaxyIds ? new Set(galaxyIds) : null), [galaxyIds]);
   const shownTargetItems = useMemo(
     () => (starFilters.galaxies && galaxyKeys ? targetListItems.filter((item) => galaxyKeys.has(item.id)) : targetListItems),
@@ -589,11 +586,12 @@ export const PlanetariumDisplay: React.FC = () => {
     stackPictureLayer,
   });
 
-  // With the Galaxies chip on, a library target that is a detected galaxy is drawn as the galaxy's
-  // real ellipse, and is still the target (same id, label and click).
-  const mapTargets = useMemo(
-    () => (starFilters.galaxies && detectedObjects ? withDetectedGalaxyShapes(visibleTargets, detectedObjects.objects) : visibleTargets),
-    [starFilters.galaxies, visibleTargets, detectedObjects],
+  // A library target that is a detected galaxy is drawn as the galaxy's real ellipse, chip on or
+  // off, and is still the target (same id, label and click). The other detected galaxies draw only
+  // with the Galaxies chip on.
+  const { detectedGalaxies, mapTargets } = useMemo(
+    () => detectedGalaxyLayers(detectedObjects?.objects ?? [], libraryTargets, visibleTargets, starFilters.galaxies),
+    [detectedObjects, libraryTargets, visibleTargets, starFilters.galaxies],
   );
 
   // What the card column shows. The session's alignment content shows only with a session

@@ -279,6 +279,8 @@ def _counting_service(
     empty = {"objects": [], "galaxy_count": 0}
     service._detected_field_objects = MagicMock()
     service._detected_field_objects.read.side_effect = lambda scope=None: answers.get(scope, empty)
+    service._detected_stars = MagicMock()
+    service._detected_stars.read.side_effect = lambda scope=None: {"star_count": 100 if scope is None else 7}
 
     def query(**filters: Any) -> Page[Any]:
         """Answer a count query from the table.
@@ -324,6 +326,7 @@ def test_the_planetarium_counts_cover_the_whole_library_with_one_query_per_count
     counts = service.get_planetarium_counts()
 
     assert counts["measured"] == 12
+    assert counts["detectedStars"] == 100
     assert (counts["variable"], counts["emission"], counts["galaxies"]) == (3, 2, 2)
     assert counts["classes"] == {"O": 0, "B": 0, "A": 0, "F": 0, "G": 4, "K": 1, "M": 0, "C": 0, "W": 0}
     assert all(call.kwargs.get("limit") == 0 for call in service.astrometrics.stars.query.call_args_list)
@@ -340,6 +343,7 @@ def test_the_planetarium_counts_inside_a_target_use_that_targets_stars(mocker: M
 
     assert inside_cluster["galaxies"] == 0
     assert inside_galaxy["galaxies"] == 1
+    assert inside_cluster["detectedStars"] == 7
     scoped = [call.kwargs["target"].id for call in service.astrometrics.stars.query.call_args_list]
     assert set(scoped) == {"M 13", "M 31"}
     service.astrometrics.targets.query.assert_not_called()

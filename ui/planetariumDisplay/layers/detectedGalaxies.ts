@@ -120,3 +120,28 @@ export function detectedGalaxyMarkers(
       positionAngleDeg: galaxy.shapeAssumed ? null : galaxy.positionAngleDeg,
     }));
 }
+
+/**
+ * Decides what the map draws from the detected galaxies. A library target that is a detected
+ * galaxy always gets the galaxy's real shape. The other detected galaxies are outlined only while
+ * the Galaxies chip is on.
+ *
+ * @param {DetectedFieldObject[]} objects What `planetarium:get_detected_field_objects` listed.
+ * @param {PlanetariumTarget[]} libraryTargets The library targets.
+ * @param {PlanetariumTarget[]} visibleTargets The targets the map draws.
+ * @param {boolean} isChipOn Whether the Galaxies chip is on.
+ * @returns {{ detectedGalaxies: PlanetariumTarget[], mapTargets: PlanetariumTarget[] }} The
+ *   outlines of the galaxies that are not targets (empty with the chip off), and the targets with
+ *   their real shapes.
+ */
+export function detectedGalaxyLayers(
+  objects: DetectedFieldObject[],
+  libraryTargets: PlanetariumTarget[],
+  visibleTargets: PlanetariumTarget[],
+  isChipOn: boolean,
+): { detectedGalaxies: PlanetariumTarget[]; mapTargets: PlanetariumTarget[] } {
+  return {
+    detectedGalaxies: isChipOn ? detectedGalaxyMarkers(objects, libraryTargets) : [],
+    mapTargets: withDetectedGalaxyShapes(visibleTargets, objects),
+  };
+}

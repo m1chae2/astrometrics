@@ -182,7 +182,7 @@ describe('Planetarium star filters', () => {
   beforeEach(() => {
     callBackendMock.mockImplementation(async (method: string, params: Record<string, unknown>) => {
       if (method === 'planetarium:get_counts') {
-        return { measured: 9, variable: 4, emission: 1, galaxies: 2, classes: { O: 0, B: 1, A: 0, F: 0, G: 0, K: 3, M: 0 }, lines: { 'H-alpha': 3, 'Na D': 0 } };
+        return { measured: 9, detectedStars: 1234, variable: 4, emission: 1, galaxies: 2, classes: { O: 0, B: 1, A: 0, F: 0, G: 0, K: 3, M: 0 }, lines: { 'H-alpha': 3, 'Na D': 0 } };
       }
       if (method === 'stars:query_filtered') {
         return { stars: params.variable ? variableRows : [variableRows[0]], total: 2 };
@@ -223,7 +223,7 @@ describe('Planetarium star filters', () => {
   it('shows the library counts in the chip row', async () => {
     renderPlanetarium();
     const row = await screen.findByTestId('star-filter-bar');
-    await waitFor(() => expect(row.textContent).toContain('Stars9'));
+    await waitFor(() => expect(row.textContent).toContain('Stars1,234'));
     expect(row.textContent).toContain('Galaxies2');
     expect(callBackendMock).toHaveBeenCalledWith('planetarium:get_counts', {}, { silent: true });
   });
@@ -329,10 +329,10 @@ describe('Planetarium star filters', () => {
 
 describe('Planetarium Galaxies chip layer', () => {
   /** The chip shows how many distinct galaxies the stacks show (the backend's count) and turns on their outlines. */
-  it('asks for the detected galaxies only while the chip is on, and gives them to the sky map', async () => {
+  it('loads the detected galaxies always, and gives them to the sky map only while the chip is on', async () => {
     callBackendMock.mockImplementation(async (method: string) => {
       if (method === 'planetarium:get_counts') {
-        return { measured: 0, variable: 0, emission: 0, galaxies: 19, classes: {}, lines: {} };
+        return { measured: 0, detectedStars: 0, variable: 0, emission: 0, galaxies: 19, classes: {}, lines: {} };
       }
       if (method === 'planetarium:get_detected_field_objects') {
         return {
@@ -349,7 +349,8 @@ describe('Planetarium Galaxies chip layer', () => {
     const { user } = renderPlanetarium();
     const row = await screen.findByTestId('star-filter-bar');
     await waitFor(() => expect(row.textContent).toContain('Galaxies19'));
-    expect(callBackendMock.mock.calls.some(([method]) => method === 'planetarium:get_detected_field_objects')).toBe(false);
+    await waitFor(() => expect(callBackendMock.mock.calls.some(([method]) => method === 'planetarium:get_detected_field_objects')).toBe(true));
+    expect(mapProps.current.detectedGalaxies).toHaveLength(0);
 
     await user.click(document.querySelector('[data-chip="galaxies"]') as HTMLElement);
 

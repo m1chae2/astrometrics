@@ -13,7 +13,7 @@ import { NO_STAR_FILTERS, isStarFilterOn, type StarFilters } from '../common/typ
 import type { PlanetariumCounts } from '../common/types/planetariumTypes';
 
 const counts: PlanetariumCounts = {
-  measured: 12, variable: 3, emission: 2, galaxies: 19,
+  measured: 12, detectedStars: 14500, variable: 3, emission: 2, galaxies: 19,
   classes: { O: 0, B: 1, A: 2, F: 3, G: 4, K: 5, M: 6 },
   lines: { 'H-alpha': 7 },
 };
@@ -42,7 +42,7 @@ describe('StarFilterBar', () => {
   it('shows each chip with its count and the right-end controls', () => {
     render(<Harness onChange={vi.fn()} />);
     const bar = screen.getByTestId('star-filter-bar');
-    expect(bar.textContent).toContain('Stars12');
+    expect(bar.textContent).toContain('Stars14,500');
     expect(bar.textContent).toContain('Galaxies19');
     expect(Array.from(bar.querySelectorAll('[data-chip^="class-"]')).map((c) => c.textContent))
       .toEqual(['O0', 'B1', 'A2', 'F3', 'G4', 'K5', 'M6', 'C0', 'WR0']);

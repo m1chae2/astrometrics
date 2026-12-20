@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import { DETECTED_GALAXY_ID_PREFIX, detectedGalaxyMarkers, withDetectedGalaxyShapes } from '../layers/detectedGalaxies';
+import { DETECTED_GALAXY_ID_PREFIX, detectedGalaxyLayers, detectedGalaxyMarkers, withDetectedGalaxyShapes } from '../layers/detectedGalaxies';
 import { chooseTargetMarker } from '../layers/targetMarkers';
 import { DETECTED_GALAXY_LABEL_MAX_FOV_DEG, DETECTED_GALAXY_MAX_FOV_DEG } from '../layers/detectedGalaxies';
 import { SMALL_MARKER_RADIUS_PX } from '../layers/targetMarkers';
@@ -201,5 +201,21 @@ describe('library targets that are detected galaxies', () => {
     const target: PlanetariumTarget = { id: 'NGC 7335', ra: 10, dec: 20 };
 
     expect(withDetectedGalaxyShapes([target], [detected({ shapeAssumed: true })])[0]).toBe(target);
+  });
+});
+
+describe('what the map draws with the Galaxies chip off', () => {
+  /** The target keeps its real ellipse chip on or off; galaxies that are not targets show only chip on. */
+  it('shapes the target but hides the other galaxies until the chip is on', () => {
+    const target: PlanetariumTarget = { id: 'NGC 7331', ra: 10.01, dec: 20.01, majorAxisArcmin: 10 };
+    const objects = [detected(), detected({ name: 'NGC 7335', simbadId: 'NGC 7335', ra: 50, dec: 10 })];
+
+    const off = detectedGalaxyLayers(objects, [target], [target], false);
+    const on = detectedGalaxyLayers(objects, [target], [target], true);
+
+    expect(off.mapTargets[0].positionAngleDeg).toBe(90);
+    expect(off.detectedGalaxies).toHaveLength(0);
+    expect(on.mapTargets[0].positionAngleDeg).toBe(90);
+    expect(on.detectedGalaxies.map((galaxy) => galaxy.commonName)).toEqual(['NGC 7335']);
   });
 });

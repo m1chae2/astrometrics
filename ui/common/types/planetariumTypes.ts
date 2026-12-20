@@ -62,6 +62,8 @@ export interface PlanetariumCounts {
   variable: number;
   /** Emission-line stars. */
   emission: number;
+  /** Distinct stars the image stacks detected (inside one target: the ones its stacks detected). */
+  detectedStars: number;
   /** Distinct galaxies the image stacks show (inside one target: the ones its stacks show). */
   galaxies: number;
   /** Stars of each measured class, keyed by the letters O, B, A, F, G, K, M, C and W. */

@@ -18,7 +18,7 @@ vi.mock('../../common/queries/usePlanetariumCountsQuery', () => ({
     countsRequests.push(target);
     return {
       data: {
-        measured: 0, variable: 4, emission: 0, galaxies: 0,
+        measured: 0, detectedStars: 0, variable: 4, emission: 0, galaxies: 0,
         classes: { O: 0, B: 3, K: 67, C: 0 },
         lines: { 'H-alpha': 7, 'Ca H&K': 12, 'Mg b': 0 },
       },

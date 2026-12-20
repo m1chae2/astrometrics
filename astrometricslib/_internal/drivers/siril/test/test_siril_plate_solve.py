@@ -163,6 +163,14 @@ def test_platesolve_command_always_keeps_the_image_the_right_way_up() -> None:
     )
 
 
+def test_platesolve_command_can_ask_for_a_downscaled_search() -> None:
+    """Verify ``-downscale`` is written only when asked for."""
+    assert "-downscale" not in platesolve_command("localgaia", force=True)
+    assert platesolve_command("localgaia", focal_length_mm=405.0, force=True, downscale=True) == (
+        "platesolve -catalog=localgaia -focal=405.000 -downscale -force -noflip"
+    )
+
+
 def test_inputs_come_from_the_hints_first_then_the_header() -> None:
     """Verify a hinted position wins over the header's position."""
     header = fits.Header({"RA": 10.0, "DEC": 20.0, "FOCALLEN": 300.0, "XPIXSZ": 3.9})
@@ -319,9 +327,43 @@ def test_every_attempt_failing_gives_no_solution(
 
     assert outcome.header is None
     factors = FOCAL_LENGTH_RETRY_FACTORS.default
-    assert len(fake.calls) == 1 + len(factors)
+    assert len(fake.calls) == 1 + len(factors) + 1
     assert "-focal=192.000" in fake.calls[3]["commands"][3]
     assert "-focal=468.750" in fake.calls[4]["commands"][3]
+
+
+def test_the_downscaled_attempt_comes_last_with_the_header_focal_length(
+    tmp_path: Path, catalog: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify the order: normal, focal retries, then one downscaled run."""
+    frame = write_frame(tmp_path / "frame.fits", FOCALLEN=300.0)
+    fake = FakeSiril([False] * 5 + [True])
+    fake.install(monkeypatch)
+
+    assert solve_image(str(frame), "siril-cli", {}, catalog_path=catalog).header is not None
+
+    platesolve_lines = [call["commands"][3] for call in fake.calls]
+    assert [("-downscale" in line) for line in platesolve_lines] == [False] * 5 + [True]
+    assert focal_lengths_tried(fake) == [
+        "-focal=300.000",
+        "-focal=240.000",
+        "-focal=375.000",
+        "-focal=192.000",
+        "-focal=468.750",
+        "-focal=300.000",
+    ]
+
+
+def test_the_downscaled_attempt_is_not_tried_when_an_earlier_attempt_solves(
+    tmp_path: Path, catalog: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify an earlier solve never runs ``-downscale``."""
+    frame = write_frame(tmp_path / "frame.fits", FOCALLEN=300.0)
+    for outcomes in ([True], [False, True]):
+        fake = FakeSiril(outcomes)
+        fake.install(monkeypatch)
+        assert solve_image(str(frame), "siril-cli", {}, catalog_path=catalog).header is not None
+        assert not any("-downscale" in call["commands"][3] for call in fake.calls)
 
 
 def test_siril_running_out_of_time_is_not_solved_and_ends_the_solve(
@@ -384,7 +426,7 @@ def test_the_retries_share_the_callers_time_limit(
     assert [call["options"]["timeout_seconds"] for call in fake.calls] == [50, 30, 10]
     assert outcome.header is None
     assert outcome.failure_reason is not None
-    assert "50 s" in outcome.failure_reason and "3 of 5" in outcome.failure_reason
+    assert "50 s" in outcome.failure_reason and "3 of 6" in outcome.failure_reason
 
 
 def test_one_attempt_is_cut_at_the_run_limit_when_the_caller_gives_more_time(

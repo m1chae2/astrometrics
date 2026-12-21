@@ -28,6 +28,8 @@ import logging
 import os
 from typing import Any
 
+from astrometricslib.foundation.storage import library_files
+
 __all__ = ["file_stamp", "read_stamped_record", "sidecar_path", "write_stamped_record"]
 
 logger = logging.getLogger(__name__)
@@ -120,7 +122,13 @@ def read_stamped_record(
 
 
 def write_stamped_record(
-    saved_path: str, stack_path: str, version: int, stamp_key: str, contents: dict[str, Any]
+    saved_path: str,
+    stack_path: str,
+    version: int,
+    stamp_key: str,
+    contents: dict[str, Any],
+    *,
+    in_library: bool = True,
 ) -> bool:
     """Save a record with the stack's stamp, in one step.
 
@@ -136,28 +144,40 @@ def write_stamped_record(
         The key the stack's stamp is saved under.
     contents : `dict`
         The rest of the record, as plain data JSON can hold.
+    in_library : `bool`, optional
+        `False` when ``saved_path`` is in the scratch cache. The default,
+        `True`, is for a file in the library, which needs the library claim.
 
     Returns
     -------
     saved : `bool`
         `True` when the file was written. A failure is logged as a warning.
+
+    Notes
+    -----
+    Raises `LibraryInUseError` if the file is in the library and another
+    program holds it.
     """
     stamp = file_stamp(stack_path)
     if stamp is None:
         return False
     record = {"version": version, stamp_key: stamp, **contents}
     temporary_path = f"{saved_path}.{os.getpid()}.tmp"
+    make_folder = library_files.make_folder if in_library else os.makedirs
+    open_file = library_files.open_for_writing if in_library else open
+    replace_file = library_files.replace if in_library else os.replace
+    remove_file = library_files.delete_file if in_library else os.remove
     try:
         folder = os.path.dirname(saved_path)
         if folder:
-            os.makedirs(folder, exist_ok=True)
-        with open(temporary_path, "w", encoding="utf-8") as handle:
+            make_folder(folder, exist_ok=True)
+        with open_file(temporary_path, "w", encoding="utf-8") as handle:
             json.dump(record, handle, separators=(",", ":"))
-        os.replace(temporary_path, saved_path)
+        replace_file(temporary_path, saved_path)
     except (OSError, ValueError, TypeError) as error:
         logger.warning("Could not save %s: %s", saved_path, error)
         try:
-            os.remove(temporary_path)
+            remove_file(temporary_path)
         except OSError:
             pass
         return False

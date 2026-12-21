@@ -14,7 +14,8 @@ from typing import Any
 
 import numpy as np
 
-from astrometricslib._internal.drivers.fits_access import read_data, write_image
+from astrometricslib._internal.drivers.fits_access import read_data, write_library_image
+from astrometricslib.foundation.storage import library_files
 
 # A per-frame registration line in Siril's ``.seq`` file starts with R and the
 # frame's number (the same pattern `parse_seq_file` reads).
@@ -81,7 +82,7 @@ def merge_rejection_maps(
         weight_sum += count
     if total is None or weight_sum == 0:
         return False
-    write_image(output_path, (total / weight_sum).astype(np.float32), header)
+    write_library_image(output_path, (total / weight_sum).astype(np.float32), header)
     return True
 
 
@@ -117,6 +118,6 @@ def merge_registration_sequences(sequence_paths: list[str], output_path: str) ->
             )
     if not lines:
         return False
-    with open(output_path, "w") as output_file:
+    with library_files.open_for_writing(output_path, "w") as output_file:
         output_file.writelines(lines)
     return True

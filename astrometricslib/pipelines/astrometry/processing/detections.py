@@ -175,7 +175,7 @@ def measure_detections_in_file(path: str) -> FoundStars:
     if saved is not None:
         return saved
     measurement, dropped = _find_detections(path)
-    _write_saved(_cache_path(path), path, measurement, dropped)
+    _write_saved(_cache_path(path), path, measurement, dropped, in_library=False)
     return measurement
 
 
@@ -506,7 +506,14 @@ def read_dropped_detections(path: str) -> list[dict[str, Any]]:
     return read_saved_dropped_detections(path) or []
 
 
-def _write_saved(saved_path: str, path: str, measurement: FoundStars, dropped: list[dict[str, Any]]) -> bool:
+def _write_saved(
+    saved_path: str,
+    path: str,
+    measurement: FoundStars,
+    dropped: list[dict[str, Any]],
+    *,
+    in_library: bool = True,
+) -> bool:
     """Save a list with the image's stamp and the finder's settings.
 
     A failure to write is logged and ignored: the list is only a shortcut.
@@ -521,6 +528,8 @@ def _write_saved(saved_path: str, path: str, measurement: FoundStars, dropped: l
         The list.
     dropped : `list` [`dict`]
         The detections left out as extended, with their scores.
+    in_library : `bool`, optional
+        `False` when ``saved_path`` is in the scratch cache.
 
     Returns
     -------
@@ -532,7 +541,9 @@ def _write_saved(saved_path: str, path: str, measurement: FoundStars, dropped: l
         "measurement": measurement.model_dump(),
         "dropped": dropped,
     }
-    written = write_stamped_record(saved_path, path, DETECTIONS_FILE_VERSION, _STAMP_KEY, contents)
+    written = write_stamped_record(
+        saved_path, path, DETECTIONS_FILE_VERSION, _STAMP_KEY, contents, in_library=in_library
+    )
     if written and os.path.basename(os.path.dirname(saved_path)) == "detections":
         _prune_cache(os.path.dirname(saved_path))
     return written

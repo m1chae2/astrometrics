@@ -51,8 +51,9 @@ from astrometricslib._internal.drivers.fits_access import (
     read_data,
     read_header,
     update_first_header,
-    write_image,
+    write_library_image,
 )
+from astrometricslib.foundation.storage import library_files
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs, up_angle_degrees
 from astrometricslib.pipelines.shared.quarter_turn_wcs import (
     QUARTER_TURN_KEYWORD,
@@ -213,8 +214,8 @@ def _turn_one_file(path: str, degrees: int, wcs: WCS | None, *, keep_solved_mark
         put_wcs_in_header(header, wcs, mark_plate_solved=keep_solved_mark)
     header[QUARTER_TURN_KEYWORD] = (degrees, "degrees the image was turned for north-up")
     temporary = path + ".turn.fits"
-    write_image(temporary, turn_image(data, degrees), header)
-    os.replace(temporary, path)
+    write_library_image(temporary, turn_image(data, degrees), header)
+    library_files.replace(temporary, path)
 
 
 def _same_size(first: fits.Header, second: fits.Header) -> bool:

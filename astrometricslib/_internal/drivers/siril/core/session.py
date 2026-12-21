@@ -33,6 +33,7 @@ from astrometricslib._internal.drivers.siril.core.settings import prepare_privat
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.run_abandonment import launch_registered, stop_process_group
+from astrometricslib.foundation.storage import library_files
 from astrometricslib.foundation.system import child_process_options
 
 logger = logging.getLogger(__name__)
@@ -638,13 +639,16 @@ class SirilSession:
                         safe_name = target_name.replace(" ", "_")
                         final_filename = output_file if output_file else f"{safe_name}_Stacked.fits"
 
+                        # Without a library folder the copies stay in the
+                        # scratch work folder, which needs no library claim.
+                        copy_result = library_files.copy_file if library_dest else shutil.copy
                         if library_dest:
-                            os.makedirs(library_dest, exist_ok=True)
+                            library_files.make_folder(library_dest, exist_ok=True)
                             final_file_path = os.path.join(library_dest, final_filename)
                         else:
                             final_file_path = os.path.join(target_folder, final_filename)
 
-                        shutil.copy(stacked_file, final_file_path)
+                        copy_result(stacked_file, final_file_path)
 
                         # The -rejmap option writes its output next to
                         # result_stacked in the same scratch "process"
@@ -667,7 +671,7 @@ class SirilSession:
                                     break
                             if rejmap_src:
                                 rejmap_dest = os.path.splitext(final_file_path)[0] + "_RejMap.fits"
-                                shutil.copy(rejmap_src, rejmap_dest)
+                                copy_result(rejmap_src, rejmap_dest)
                             else:
                                 log("Rejection map was requested but no rejmap output was found.")
 
@@ -700,7 +704,7 @@ class SirilSession:
                             seq_src = os.path.join(target_folder, "process", f"{registered_seq_name}.seq")
                             if os.path.exists(seq_src):
                                 seq_dest = os.path.splitext(final_file_path)[0] + "_Registration.seq"
-                                shutil.copy(seq_src, seq_dest)
+                                copy_result(seq_src, seq_dest)
                             else:
                                 log("Registration sequence file was expected but not found.")
 

@@ -29,6 +29,7 @@ import numpy as np
 
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib.foundation.parameters import resolve
+from astrometricslib.foundation.storage import library_files
 from astrometricslib.models.tuned_parameter import (
     EvidenceStatus,
     HardcodedKind,
@@ -262,7 +263,8 @@ def save_noise_sums(stack_path: str, result: StackNoiseResult) -> None:
         "aperture_sums": [value if math.isfinite(value) else None for value in result.aperture_sums],
     }
     try:
-        with open(noise_sums_path(stack_path), "w", encoding="utf-8") as handle:
+        path = noise_sums_path(stack_path)
+        with library_files.open_for_writing(path, "w", encoding="utf-8") as handle:
             json.dump(data, handle)
     except OSError as error:
         logger.warning("The per-aperture noise sums of %s could not be saved: %s", stack_path, error)
@@ -280,7 +282,7 @@ def discard_noise_sums(stack_path: str) -> None:
         The stack.
     """
     try:
-        os.unlink(noise_sums_path(stack_path))
+        library_files.delete_file(noise_sums_path(stack_path))
     except FileNotFoundError:
         return
     except OSError as error:

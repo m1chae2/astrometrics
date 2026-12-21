@@ -31,8 +31,8 @@ stack it is given.
 
 import logging
 import os
-import shutil
 
+from astrometricslib.foundation.storage import library_files
 from astrometricslib.pipelines.shared.previous_stack_path import previous_directory_for
 
 logger = logging.getLogger(__name__)
@@ -125,7 +125,7 @@ def _previous_files(stack_path: str) -> list[str]:
 def _remove_directory_if_empty(directory: str) -> None:
     """Remove a folder when nothing is left in it."""
     if os.path.isdir(directory) and not os.listdir(directory):
-        os.rmdir(directory)
+        library_files.delete_empty_folder(directory)
 
 
 def stack_files(stack_path: str) -> list[str]:
@@ -154,10 +154,10 @@ def _move_all(paths: list[str], destination_directory: str) -> list[str]:
     moved : `list` [`str`]
         The paths the files were moved from.
     """
-    os.makedirs(destination_directory, exist_ok=True)
+    library_files.make_folder(destination_directory, exist_ok=True)
     moved = []
     for path in paths:
-        shutil.move(path, os.path.join(destination_directory, os.path.basename(path)))
+        library_files.move(path, os.path.join(destination_directory, os.path.basename(path)))
         moved.append(path)
     return moved
 
@@ -181,7 +181,7 @@ def archive_current_stack(stack_path: str) -> str | None:
     if not files or not os.path.isfile(stack_path):
         return None
     staging = _staging_for(stack_path)
-    shutil.rmtree(staging, ignore_errors=True)
+    library_files.delete_folder_tree(staging, ignore_errors=True)
     _move_all(files, staging)
     return staging
 
@@ -197,12 +197,12 @@ def commit_archive(stack_path: str, staging: str) -> None:
         The folder `archive_current_stack` returned.
     """
     previous = previous_directory_for(stack_path)
-    os.makedirs(previous, exist_ok=True)
+    library_files.make_folder(previous, exist_ok=True)
     for path in _previous_files(stack_path):
-        os.remove(path)
+        library_files.delete_file(path)
     for name in os.listdir(staging):
-        os.replace(os.path.join(staging, name), os.path.join(previous, name))
-    shutil.rmtree(staging, ignore_errors=True)
+        library_files.replace(os.path.join(staging, name), os.path.join(previous, name))
+    library_files.delete_folder_tree(staging, ignore_errors=True)
 
 
 def rollback_archive(stack_path: str, staging: str) -> None:
@@ -220,8 +220,8 @@ def rollback_archive(stack_path: str, staging: str) -> None:
     """
     directory = os.path.dirname(stack_path)
     for name in os.listdir(staging):
-        os.replace(os.path.join(staging, name), os.path.join(directory, name))
-    shutil.rmtree(staging, ignore_errors=True)
+        library_files.replace(os.path.join(staging, name), os.path.join(directory, name))
+    library_files.delete_folder_tree(staging, ignore_errors=True)
 
 
 def previous_stack_path(stack_path: str) -> str | None:
@@ -256,7 +256,7 @@ def discard_previous_stack(stack_path: str) -> list[str]:
     """
     removed = _previous_files(stack_path)
     for path in removed:
-        os.remove(path)
+        library_files.delete_file(path)
     _remove_directory_if_empty(previous_directory_for(stack_path))
     return removed
 
@@ -284,15 +284,15 @@ def swap_with_previous_stack(stack_path: str) -> list[str]:
         return []
     directory = os.path.dirname(stack_path)
     exchange = _staging_for(stack_path) + ".exchange"
-    shutil.rmtree(exchange, ignore_errors=True)
+    library_files.delete_folder_tree(exchange, ignore_errors=True)
     _move_all(stack_files(stack_path), exchange)
     restored = []
     for path in previous_files:
         target = os.path.join(directory, os.path.basename(path))
-        os.replace(path, target)
+        library_files.replace(path, target)
         restored.append(target)
     previous = previous_directory_for(stack_path)
     for name in os.listdir(exchange):
-        os.replace(os.path.join(exchange, name), os.path.join(previous, name))
-    shutil.rmtree(exchange, ignore_errors=True)
+        library_files.replace(os.path.join(exchange, name), os.path.join(previous, name))
+    library_files.delete_folder_tree(exchange, ignore_errors=True)
     return restored

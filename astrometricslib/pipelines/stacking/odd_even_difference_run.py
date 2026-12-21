@@ -42,7 +42,6 @@ measurement time.
 import logging
 import math
 import os
-import shutil
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
@@ -53,6 +52,7 @@ import numpy as np
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.foundation.parameters import resolve
+from astrometricslib.foundation.storage import library_files
 from astrometricslib.models.quality.measurement import QualityMeasurement, QualitySubject
 from astrometricslib.models.quality.subset_stacks import OddEvenDifferenceNoiseResult
 from astrometricslib.models.target import FrameRecord, Target
@@ -1008,7 +1008,7 @@ def delete_half_folder(library_stack_path: str, label: str) -> None:
     check_subset_label(label)
     folder = os.path.join(os.path.dirname(library_stack_path), SUBSET_FOLDER_NAME, label)
     try:
-        shutil.rmtree(folder, ignore_errors=False)
+        library_files.delete_folder_tree(folder, ignore_errors=False)
     except FileNotFoundError:
         return
     except OSError as error:

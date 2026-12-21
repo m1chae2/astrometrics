@@ -92,3 +92,12 @@ html[data-theme="dark"] .rst-content .admonition.python-call .admonition-title {
     max-width: none !important;
   }
 }
+
+/* Diagrams (documentation/_static/diagrams/) are drawn on a transparent
+   background in light colors. In dark mode they are inverted, which turns the
+   pale boxes dark and the dark text light, and hue-rotate restores the hues. */
+html[data-theme="dark"] img[src*="diagrams/"],
+html[data-theme="dark"] .figure img,
+html[data-theme="dark"] figure img[src$=".svg"] {
+  filter: invert(0.88) hue-rotate(180deg);
+}

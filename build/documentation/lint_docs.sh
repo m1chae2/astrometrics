@@ -5,7 +5,11 @@
 # Runs Vale (prose: spelling, terms, units, status labels, voice) and
 # markdownlint-cli2 (Markdown mechanics) over the files listed in
 # .markdownlint-cli2.jsonc and the same set for Vale. The rules are explained
-# in .claude/skills/documentation-style/CONVENTIONS.md.
+# in .claude/skills/documentation-style/CONVENTIONS.md. Vale also checks the
+# reading level of each documentation page (Flesch-Kincaid grade, about 10).
+# The script then reports each documentation page's word count and warns about a
+# page that grew by more than 20% against the base branch (a prompt for a scope
+# check, never a failure).
 #
 # Usage: build/documentation/lint_docs.sh [--fix]
 #   --fix   let markdownlint repair what it can (list markers, blank lines).
@@ -42,4 +46,20 @@ else
     echo "vale not found; run ./build/linux/setup_venv.sh (vale is in the dev group)" >&2
     status=1
 fi
+# Word-count report. The base is the merge base with BASE_REF (default origin/main).
+echo "== page word counts (documentation/) =="
+BASE_REF="${BASE_REF:-origin/main}"
+BASE="$(git merge-base HEAD "${BASE_REF}" 2>/dev/null || true)"
+for page in $(git ls-files ':(glob)documentation/**/*.md' ':(exclude)documentation/api/parameters.md'); do
+    now=$(wc -w < "${page}")
+    before=0
+    if [[ -n "${BASE}" ]]; then
+        before=$(git show "${BASE}:${page}" 2>/dev/null | wc -w || true)
+    fi
+    note=""
+    if (( before > 0 && now * 100 > before * 120 )); then
+        note="  <- grew by more than 20% (was ${before}); check the scope"
+    fi
+    printf '%6d  %s%s\n' "${now}" "${page}" "${note}"
+done | sort -rn | head -"${WORD_REPORT_ROWS:-12}"
 exit "${status}"

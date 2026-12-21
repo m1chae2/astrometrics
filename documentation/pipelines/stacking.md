@@ -2,6 +2,13 @@
 
 A single frame of a faint object is noisy and carries camera flaws. Stacking combines many frames of one target into one cleaner, sharper image. The pipeline removes the known flaws from each frame, sets aside poor frames, lines up the rest and averages them. It produces a calibrated stack and a stretched preview image that shows faint detail. A target has one stack for each camera, optic and filter, and one for spectral frames. This page explains the processing steps, the results, the desktop app controls and the quality checks of stacking.
 
+:::{figure} ../_static/diagrams/stacking.svg
+:alt: The seven steps of stacking, from calibration frames and light frames to a calibrated stack and a preview stored in the library.
+:width: 100%
+
+The steps of stacking, in order. A dashed box holds the frames a step sets aside.
+:::
+
 ## Process
 
 :::{admonition} In Python
@@ -14,7 +21,7 @@ A single frame of a faint object is noisy and carries camera flaws. Stacking com
 
 1. **Match calibration frames.** The pipeline picks the [dark, bias and flat frames](../basics/images_and_calibration.md) that best match the light frames, and flags any that differ, such as in gain or sensor temperature.
 2. **Check the calibration frames.** Calibration frames with satellite streaks or overexposed pixels are left out.
-3. **Calibrate the light frames.** The program Siril combines the calibration frames of each kind into one master frame. It then subtracts the bias and dark signal from each light frame and divides by the flat.
+3. **Calibrate the light frames.** The program Siril combines the calibration frames of each kind into one master frame. It then subtracts the bias and dark signal from each light frame and divides by the flat. Learn more: [*Astronomy 2e*, 6.3 Visible-Light Detectors and Instruments](https://openstax.org/books/astronomy-2e/pages/6-3-visible-light-detectors-and-instruments).
 
    :::{admonition} Tools used
    :class: tip
@@ -27,7 +34,11 @@ A single frame of a faint object is noisy and carries camera flaws. Stacking com
 
    - {py:meth}`astrometrics.processing.stacking.predict(target) <astrometricslib.StackingPipeline.predict>` reports which frames a stack would set aside, without stacking.
    :::
-5. **Align and combine.** Frames of different exposure lengths form separate groups, because each length needs dark frames of the same length. Siril finds the stars in each frame, shifts and rotates the frame so that the stars coincide, and averages the frames. A pixel value far from the typical value, such as a satellite streak or a cosmic ray hit, is rejected first. Spectral frames are aligned by comparing the frames directly, because they have no usable star pattern.
+5. **Align and combine.** Frames of different exposure lengths form separate groups, because each length needs dark frames of the same length. Each group is aligned and combined in one of two ways. Learn more: [*Introductory Statistics 2e*, 7.1 The Central Limit Theorem for Sample Means (Averages)](https://openstax.org/books/introductory-statistics-2e/pages/7-1-the-central-limit-theorem-for-sample-means-averages) and [*Introductory Statistics 2e*, 12.6 Outliers](https://openstax.org/books/introductory-statistics-2e/pages/12-6-outliers).
+
+   **5a. Imaging frames.** Siril finds the stars in each frame, shifts and rotates the frame so that the stars coincide, and averages the frames. A pixel value far from the typical value, such as a satellite streak or a cosmic ray hit, is rejected first.
+
+   **5b. Spectral frames.** The frames are aligned by comparing them directly, because they have no usable star pattern. They are then combined in the same way.
 
    :::{admonition} Tools used
    :class: tip

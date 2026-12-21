@@ -2,6 +2,13 @@
 
 Asteroids are small rocky bodies that orbit the Sun. Against the background stars they shift from one frame to the next. The asteroid detection pipeline searches a sequence of frames of one field for faint point sources that move in this way, then checks each confirmed mover against a list of known asteroids. It produces a list of moving-object candidates, each marked as a known asteroid or as an unidentified mover. The pipeline is experimental, and every result needs a manual check. It needs a stack of the same field with a plate solution (see [astrometry](astrometry.md) and [stacking](stacking.md)). This page explains the processing steps, the results, how the desktop app starts the pipeline and the quality checks of asteroid detection.
 
+:::{figure} ../_static/diagrams/asteroid_detection.svg
+:alt: The six steps of asteroid detection, from individual frames and a plate-solved stack to moving-object candidates stored in the library.
+:width: 100%
+
+The steps of asteroid detection, in order. A dashed box holds what a step sets aside.
+:::
+
 ## Process
 
 :::{admonition} In Python
@@ -25,13 +32,13 @@ Asteroids are small rocky bodies that orbit the Sun. Against the background star
    :class: tip
    - Nearest-neighbor search: [`scipy.spatial.cKDTree`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.cKDTree.html).
    :::
-5. **Link point sources into tracks.** Point sources from consecutive frames of one session are joined into chains. A chain stays only if it moves in a straight line, at a plausible speed, by more than the position error, and in one direction.
+5. **Link point sources into tracks.** Point sources from consecutive frames of one session are joined into chains. A chain stays only if it moves in a straight line, at a plausible speed, by more than the position error, and in one direction. Learn more: [*Introductory Statistics 2e*, 12.3 The Regression Equation](https://openstax.org/books/introductory-statistics-2e/pages/12-3-the-regression-equation).
 
    :::{admonition} Tools used
    :class: tip
    - Nearest-neighbor search: [`scipy.spatial.cKDTree`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.cKDTree.html).
    :::
-6. **Check against known asteroids.** The pipeline asks the SkyBoT online service which known asteroids lay near the track at its start and end. A track that matches both is a known asteroid.
+6. **Check against known asteroids.** The pipeline asks the SkyBoT online service which known asteroids lay near the track at its start and end. A track that matches both is a known asteroid. Learn more: [*Astronomy 2e*, 13.1 Asteroids](https://openstax.org/books/astronomy-2e/pages/13-1-asteroids).
 
    :::{admonition} Tools used
    :class: tip

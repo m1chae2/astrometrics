@@ -332,6 +332,7 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "astrometricslib/_internal/drivers/siril/stacking/*.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # the stack run pipes Siril's output and stops its process tree
 "astrometricslib/scripts/check_drive_integrity.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"]
 "astrometricslib/scripts/upload_library.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"]
+"build/documentation/svg_pdf_converter.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # list-form rsvg-convert on the diagram files of the repository, for the PDF build
 "build/linux/record_performance.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import"]
 "astrometricslib/models/test/test_astropy_fields.py" = ["suspicious-subprocess-import", "subprocess-without-shell-equals-true"] # runs a fresh Python to check that importing astrometricslib does not import specutils
 "backend/tests/test_observatory_source.py" = ["suspicious-subprocess-import", "start-process-with-partial-path"] # starts a `sleep` to check that a restart ends child processes

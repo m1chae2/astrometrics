@@ -16,12 +16,20 @@ under its group heading. These tests check, from the source files alone:
 - every link to an OpenStax textbook (*Astronomy 2e*, *Introductory
   Statistics 2e*, *Principles of Data Science*, *University Physics Volume
   3*, *Introduction to Python Programming*) names a real section of that
-  book by its exact number and title.
+  book by its exact number and title;
+- each diagram page shows its diagram after the opening paragraph and before
+  the first section, every SVG under ``documentation/_static/diagrams/`` is
+  used by a page and renders, the steps of a pipeline diagram match the page's
+  ``## Process`` list, the overview's arrows between pipelines match the
+  "another pipeline" boxes of the pipeline diagrams, and diagram text has no
+  code names (documentation conventions §7).
 """
 
 import re
 from collections import Counter
 from pathlib import Path
+
+from lxml import etree
 
 from astrometricslib.test.test_documentation_style import _anchors
 
@@ -316,3 +324,156 @@ def test_textbook_links_name_real_sections() -> None:
             for slug in set(any_url.findall(text)) - named:
                 problems.append(f"{where}: link to {slug!r} lacks the '*{name}*, <number and title>' text")
     assert not problems, f"Fix these textbook links: {problems}"
+
+
+DIAGRAM_FOLDER = SOURCE / "_static" / "diagrams"
+PIPELINE_PAGES = ("stacking", "astrometry", "photometry", "spectroscopy", "asteroid_detection")
+# The pages that show a diagram: the overview and one for each pipeline.
+DIAGRAM_PAGES = (
+    "introduction/overview",
+    *(f"pipelines/{name}" for name in PIPELINE_PAGES),
+)
+FIGURE_DIRECTIVE = re.compile(r"^:::\{figure\} (\S+)$", re.MULTILINE)
+# Tool and product names spelled with an inner capital that are not code.
+SPELLED_NAMES = {"GraXpert", "StellarMate", "SciPy", "PHD2", "VS", "Code", "JupyterLab"}
+CODE_NAME = re.compile(r"_|\(\)|`|\.(?:py|json|yaml|toml|sqlite)\b|\b[a-z]+[A-Z]\w*|\b[A-Z][a-z]+[A-Z]\w*")
+
+
+def _svg_root(path: Path) -> etree._Element:
+    """Parse a diagram file.
+
+    Parameters
+    ----------
+    path : `pathlib.Path`
+        An SVG file.
+
+    Returns
+    -------
+    root : `xml.etree.etree._Element`
+        The ``svg`` element, with the namespace removed from every tag so
+        callers can search by plain tag name.
+    """
+    root = etree.parse(path, etree.XMLParser(resolve_entities=False)).getroot()
+    for element in root.iter("*"):
+        element.tag = element.tag.rsplit("}", 1)[-1]
+    return root
+
+
+def _figure_of(docname: str) -> Path:
+    """Find the diagram file a page shows.
+
+    Parameters
+    ----------
+    docname : `str`
+        A Sphinx document name, such as ``pipelines/stacking``.
+
+    Returns
+    -------
+    path : `pathlib.Path`
+        The file named by the page's first ``figure`` directive.
+    """
+    page = SOURCE / f"{docname}.md"
+    match = FIGURE_DIRECTIVE.search(page.read_text(encoding="utf-8"))
+    assert match, f"{docname} has no figure directive"
+    return (page.parent / match.group(1)).resolve()
+
+
+def _process_steps(docname: str) -> list[tuple[str, str]]:
+    """Read the numbered steps of a pipeline page's ``## Process`` list.
+
+    Parameters
+    ----------
+    docname : `str`
+        A pipeline page's document name.
+
+    Returns
+    -------
+    steps : `list` [`tuple` [`str`, `str`]]
+        Each step's number and its bold lead-in without the final period.
+    """
+    text = (SOURCE / f"{docname}.md").read_text(encoding="utf-8")
+    section = re.search(r"^## Process\n(.*?)(?=^## )", text, re.MULTILINE | re.DOTALL)
+    assert section, f"{docname} has no ## Process section"
+    return re.findall(r"^(\d+)\. \*\*(.+?)\.\*\*", section.group(1), re.MULTILINE)
+
+
+def test_diagram_follows_the_opening_paragraph() -> None:
+    """A diagram follows the opening and precedes the first section."""
+    for docname in DIAGRAM_PAGES:
+        text = (SOURCE / f"{docname}.md").read_text(encoding="utf-8")
+        match = FIGURE_DIRECTIVE.search(text)
+        assert match, f"{docname} shows no diagram"
+        first_section = re.search(r"^## ", text, re.MULTILINE)
+        assert first_section and match.start() < first_section.start(), (
+            f"{docname}: diagram is not before the first section"
+        )
+        opening = text[: match.start()].split("\n", 1)[1].strip()
+        assert opening and ":::" not in opening and not opening.startswith("#"), (
+            f"{docname}: no opening paragraph before the diagram"
+        )
+        assert _figure_of(docname).is_file(), f"{docname}: the diagram file is missing"
+        caption = text[match.end() :].split(":::", 1)[0].strip().splitlines()[-1]
+        assert not caption.startswith(":"), f"{docname}: the diagram has no caption"
+        assert ":alt:" in text[match.end() : match.end() + 600], f"{docname}: the diagram has no alt text"
+
+
+def test_every_diagram_is_used_and_renders() -> None:
+    """Each SVG is valid, sized and shown by a page."""
+    pages_text = "\n".join(page.read_text(encoding="utf-8") for page in _pages())
+    files = sorted(DIAGRAM_FOLDER.glob("*.svg"))
+    assert len(files) == len(DIAGRAM_PAGES), (
+        f"expected one SVG per diagram page, found {[f.name for f in files]}"
+    )
+    for path in files:
+        root = _svg_root(path)
+        assert root.tag == "svg" and root.get("viewBox"), f"{path.name} is not an SVG with a viewBox"
+        assert f"diagrams/{path.name}" in pages_text, f"{path.name} is not used by any page"
+
+
+def test_diagram_steps_match_the_page() -> None:
+    """A diagram's steps and branches appear on the page in the same order."""
+    for docname in DIAGRAM_PAGES:
+        if not docname.startswith("pipelines/"):
+            continue
+        root = _svg_root(_figure_of(docname))
+        steps = [(g.get("data-step"), g.get("data-name")) for g in root.iter("g") if g.get("class") == "step"]
+        assert steps, f"{docname}: the diagram has no steps"
+        numbered = [(number, name) for number, name in steps if number.isdigit()]
+        assert numbered == _process_steps(docname), f"{docname}: diagram steps differ from the Process list"
+        page = (SOURCE / f"{docname}.md").read_text(encoding="utf-8")
+        for label, name in steps:
+            if not label.isdigit():
+                assert f"**{label}. {name}.**" in page, f"{docname}: no lead-in for branch {label}"
+
+
+def test_overview_arrows_match_pipeline_diagrams() -> None:
+    """The overview's pipeline arrows equal each diagram's upstream boxes."""
+    overview = _svg_root(_figure_of("introduction/overview"))
+    flows = [(g.get("data-from"), g.get("data-to")) for g in overview.iter("g") if g.get("class") == "flow"]
+    drawn = {g.get("data-page") for g in overview.iter("g") if g.get("class") == "pipeline"}
+    assert drawn == set(PIPELINE_PAGES), f"the overview draws {sorted(drawn)}"
+    for source, target in flows:
+        assert source in drawn and target in drawn, (
+            f"overview arrow {source} -> {target} names an unknown pipeline"
+        )
+    for docname in DIAGRAM_PAGES:
+        if not docname.startswith("pipelines/"):
+            continue
+        name = docname.split("/")[1]
+        root = _svg_root(_figure_of(docname))
+        upstream = {g.get("data-page") for g in root.iter("g") if g.get("class") == "pipeline"}
+        assert upstream == {source for source, target in flows if target == name}, (
+            f"{name}: upstream boxes differ from the overview arrows"
+        )
+
+
+def test_diagram_text_has_no_code_names() -> None:
+    """Diagram text uses reader words, with no code names."""
+    problems = []
+    for path in sorted(DIAGRAM_FOLDER.glob("*.svg")):
+        for element in _svg_root(path).iter("*"):
+            if element.tag in ("text", "title") and element.text:
+                for word in element.text.split():
+                    if CODE_NAME.search(word) and word.strip(",.;:") not in SPELLED_NAMES:
+                        problems.append(f"{path.name}: {word!r}")
+    assert not problems, f"Diagram text with code names: {problems}"

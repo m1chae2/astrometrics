@@ -2,6 +2,13 @@
 
 Photometry measures how bright stars are. A star that changes in brightness may be a pulsating star, an eclipsing pair of stars or a star with a planet passing in front of it. The pipeline measures every star in each frame, removes changes that affect the whole frame, such as thin cloud, and flags stars that change more than noise explains. It produces a [light curve](../basics/brightness.md#light-curves) for each star that is bright enough. The stack needs a plate solution from [astrometry](astrometry.md). This page explains the processing steps, the results, the desktop app controls and the quality checks of photometry.
 
+:::{figure} ../_static/diagrams/photometry.svg
+:alt: The seven steps of photometry, from light frames and a plate-solved stack to light curves and variability results stored in the star record.
+:width: 100%
+
+The steps of photometry, in order. A dashed box holds the frames a step sets aside.
+:::
+
 ## Process
 
 :::{admonition} In Python
@@ -10,7 +17,7 @@ Photometry measures how bright stars are. A star that changes in brightness may 
 - {py:attr}`astrometrics.processing.photometry.run(target, stack) <astrometricslib.ProcessingPipelines.photometry>` runs every step below. The stack is an entry of `target.stacks`.
 :::
 
-1. **Group frames into sessions.** A session is the frames of one target from one continuous run with the same camera settings. Sessions are processed separately and joined at the end. Frames set aside by stacking are skipped.
+1. **Group frames into sessions.** A session is the frames of one target from one continuous run with the same camera settings. Frames set aside by stacking are skipped.
 2. **Locate the stars in each frame.** The stack supplies the star list and the plate solution. The pipeline finds each star in each frame from the record of how the stack lined up the frames, so that drift and field rotation are followed.
 
    :::{admonition} Tools used
@@ -18,7 +25,7 @@ Photometry measures how bright stars are. A star that changes in brightness may 
    - Star positions in each frame: [`photutils.centroids.centroid_sources`](https://photutils.readthedocs.io/en/stable/api/photutils.centroids.centroid_sources.html) with the [`photutils.centroids.centroid_com`](https://photutils.readthedocs.io/en/stable/api/photutils.centroids.centroid_com.html) method.
    - Pixel-to-sky fit: [`astropy.wcs.utils.fit_wcs_from_points`](https://docs.astropy.org/en/stable/api/astropy.wcs.utils.fit_wcs_from_points.html).
    :::
-3. **Measure the brightness.** Aperture photometry adds up the light inside a small circle around the star and subtracts the sky level measured in a ring around it. Each measurement receives an error estimate. A point where the star reached the saturation level of the camera is kept and flagged, and later steps leave it out. The magnitude of a point is instrumental: it comes from the star's own light and is not tied to a catalog scale.
+3. **Measure the brightness.** Aperture photometry adds up the light inside a small circle around the star and subtracts the sky level measured in a ring around it. Each measurement receives an error estimate. A point where the star reached the saturation level of the camera is kept and flagged, and later steps leave it out. The magnitude of a point is instrumental: it comes from the star's own light and is not tied to a catalog scale. Learn more: [*Astronomy 2e*, 17.1 The Brightness of Stars](https://openstax.org/books/astronomy-2e/pages/17-1-the-brightness-of-stars).
 
    :::{admonition} Tools used
    :class: tip
@@ -30,19 +37,19 @@ Photometry measures how bright stars are. A star that changes in brightness may 
    :class: tip
    - Barycentric time: [`astropy.time.Time.light_travel_time`](https://docs.astropy.org/en/stable/api/astropy.time.Time.html#astropy.time.Time.light_travel_time).
    :::
-5. **Normalize the frames.** The pipeline chooses comparison stars in the field that are bright, never saturated and not listed as variable in a catalog, and divides each star by their combined brightness in the same frame. Cloud and haze affect all stars alike and cancel out. Outlier frames are dropped.
+5. **Normalize the frames.** The pipeline chooses comparison stars in the field that are bright, never saturated and not listed as variable in a catalog, and divides each star by their combined brightness in the same frame. Cloud and haze affect all stars alike and cancel out. Outlier frames are dropped. Learn more: [*Introductory Statistics 2e*, 12.6 Outliers](https://openstax.org/books/introductory-statistics-2e/pages/12-6-outliers).
 
    :::{admonition} Tools used
    :class: tip
    - Outlier frames: [`astropy.stats.sigma_clip`](https://docs.astropy.org/en/stable/api/astropy.stats.sigma_clip.html).
    :::
-6. **Test for variability.** The pipeline compares the scatter of each star with that of constant stars of the same brightness. This is done separately for each setup (telescope, camera and filter), because setups differ in noise. Each test gives a chance of noise, and a second value that corrects it for the many stars tested in the field, the false-discovery value. A star that changes more than noise explains, by both values, becomes a candidate.
+6. **Test for variability.** The pipeline compares the scatter of each star with that of constant stars of the same brightness. This is done separately for each setup (telescope, camera and filter), because setups differ in noise. Each test gives a chance of noise, and a second value that corrects it for the many stars tested in the field, the false-discovery value. A star that changes more than noise explains, by both values, becomes a candidate. Learn more: [*Introductory Statistics 2e*, 9.1 Null and Alternative Hypotheses](https://openstax.org/books/introductory-statistics-2e/pages/9-1-null-and-alternative-hypotheses) and [*Introductory Statistics 2e*, 11.1 Facts About the Chi-Square Distribution](https://openstax.org/books/introductory-statistics-2e/pages/11-1-facts-about-the-chi-square-distribution).
 
    :::{admonition} Tools used
    :class: tip
    - Chance of scatter by noise: [`scipy.stats.chi2`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.chi2.html).
    :::
-7. **Join sessions and search for periods.** The pipeline scales the sessions of one setup onto one another, so that slow changes can be seen. For the target star and the brightest other stars, it then searches for a repeating rise and fall and for a repeating dip. Each search result carries the same field-wide correction as the variability test, because many searches are made. The offsets between different setups are not measured yet, so the setups stay separate.
+7. **Join sessions and search for periods.** The pipeline scales the sessions of one setup onto one another, so that slow changes can be seen. For the target star and the brightest other stars, it then searches for a repeating rise and fall and for a repeating dip. Each search result carries the same field-wide correction as the variability test, because many searches are made. The offsets between different setups are not measured yet, so the setups stay separate. Learn more: [*Principles of Data Science*, 5.1 Introduction to Time Series Analysis](https://openstax.org/books/principles-data-science/pages/5-1-introduction-to-time-series-analysis) and [*Astronomy 2e*, 19.3 Variable Stars: One Key to Cosmic Distances](https://openstax.org/books/astronomy-2e/pages/19-3-variable-stars-one-key-to-cosmic-distances).
 
    :::{admonition} Tools used
    :class: tip
@@ -74,8 +81,6 @@ A light curve is saved only for a star with a high enough signal-to-noise ratio,
 ## In the desktop app
 
 Open the Image Processing view and click Analyze Target. The arrow menu of Analyze Target runs Photometry alone on the final stack. Then open the Astronomy Manager, select a star with a P badge, and read the Photometry panel. For a star with no period search, click Run period analysis in the Brightness section of the Stellar Analysis panel. The Period row then gives the period of any regular pattern found. The Dips row gives how often the star dims. When a period is found, Cycles observed says how many cycles the light curve covers, and when a dip is found, Dip depth, Dip length and Dips seen describe it.
-
-Learn more about error bars and the chance of noise, which is a p-value: [*Introductory Statistics 2e*, 9.1 Null and Alternative Hypotheses](https://openstax.org/books/introductory-statistics-2e/pages/9-1-null-and-alternative-hypotheses). Learn more about a time-ordered series of measurements: [*Principles of Data Science*, 5.1 Introduction to Time Series Analysis](https://openstax.org/books/principles-data-science/pages/5-1-introduction-to-time-series-analysis).
 
 ## Quality checks
 

@@ -2,6 +2,13 @@
 
 Astrometry works out where an image points on the sky and which stars it contains. The pipeline finds the stars, matches their pattern to a star catalog, and saves the result as a [plate solution](../basics/sky_positions.md#plate-solving). It then names the stars, which gives a named star list for a stack. The [photometry](photometry.md) and [spectroscopy](spectroscopy.md) pipelines read these results, so astrometry runs first. This page explains the processing steps, the results, the desktop app controls and the quality checks of astrometry.
 
+:::{figure} ../_static/diagrams/astrometry.svg
+:alt: The seven steps of astrometry, from a stack to a plate solution and named stars stored in the library.
+:width: 100%
+
+The steps of astrometry, in order. A dashed box holds the detections and matches a step sets aside.
+:::
+
 ## Process
 
 :::{admonition} In Python
@@ -37,7 +44,7 @@ Astrometry works out where an image points on the sky and which stars it contain
 
    - {py:attr}`astrometrics.processing.astrometry.solve("image.fits") <astrometricslib.ProcessingPipelines.astrometry>` solves one image file and returns its center and scale, without the other steps. It returns `None` when the image has too few stars.
    :::
-4. **Prepare Gaia.** Gaia is a European Space Agency catalog of precise star positions. The pipeline downloads the part of the catalog that covers the image, if it is not stored. It then moves each star to the date of the image, because stars shift slightly across the sky over the years (the star's proper motion). The proper motion is a catalog value. It is used to compare positions and to identify stars, never to place a measurement.
+4. **Prepare Gaia.** Gaia is a European Space Agency catalog of precise star positions. The pipeline downloads the part of the catalog that covers the image, if it is not stored. It then moves each star to the date of the image, because stars shift slightly across the sky over the years (the star's proper motion). The proper motion is a catalog value. It is used to compare positions and to identify stars, never to place a measurement. Learn more: [*Astronomy 2e*, 17.4 Using Spectra to Measure Stellar Radius, Composition, and Motion](https://openstax.org/books/astronomy-2e/pages/17-4-using-spectra-to-measure-stellar-radius-composition-and-motion).
 
    :::{admonition} Tools used
    :class: tip
@@ -49,7 +56,7 @@ Astrometry works out where an image points on the sky and which stars it contain
    :class: tip
    - Nearest-star matching: [`astropy.coordinates.SkyCoord.match_to_catalog_sky`](https://docs.astropy.org/en/stable/api/astropy.coordinates.SkyCoord.html#astropy.coordinates.SkyCoord.match_to_catalog_sky).
    :::
-6. **Name the stars.** Each detection is matched to SIMBAD, an online database of named objects, and then to Gaia. A star in neither catalog receives a name based on its position. SIMBAD is asked once for the field. When it does not answer in time, the run stops asking it, names the stars from Gaia alone and says so. By default the app does not ask SIMBAD during analysis. It names stars and objects from the offline star-name and galaxy catalogs and from SIMBAD answers it stored earlier, and the run notes that live SIMBAD is off. The Ask SIMBAD online setting turns the live question back on, and it stays on when the offline catalogs are not installed. Only the stars that were detected are stored. A catalog star that the image did not show is marked in the viewer but gets no record. The pipeline also looks for the galaxies, nebulae and named galaxy groups of the field. After the plate solve, the offline catalog lists each one whose center falls inside the picture; online SIMBAD adds galaxy groups only when its setting is on. The catalog only proposes candidates. Each one is tested in your own stack, and it counts as seen in three cases. Its outline holds light that stands clearly above empty sky patches measured the same way. Or it is small, and its outline holds more fuzzy detections than chance gives. Or it is larger than the frame and covers the frame's center, as M 31 does. A group counts when one of its members is seen, and its members count as galaxies. Objects that are not seen are not stored. Spectrum stacks are not searched. A galaxy that sits inside a larger galaxy keeps its own label.
+6. **Name the stars.** Each detection is matched to SIMBAD, an online database of named objects, and then to Gaia. A star in neither catalog receives a name based on its position. SIMBAD is asked once for the field. When it does not answer in time, the run stops asking it, names the stars from Gaia alone and says so. By default the app does not ask SIMBAD during analysis. It names stars and objects from the offline star-name and galaxy catalogs and from SIMBAD answers it stored earlier, and the run notes that live SIMBAD is off. The Ask SIMBAD online setting turns the live question back on, and it stays on when the offline catalogs are not installed. Only the stars that were detected are stored. A catalog star that the image did not show is marked in the viewer but gets no record. The pipeline also looks for the galaxies, nebulae and named galaxy groups of the field. After the plate solve, the offline catalog lists each one whose center falls inside the picture; online SIMBAD adds galaxy groups only when its setting is on. The catalog only proposes candidates. Each one is tested in your own stack, and it counts as seen in three cases. Its outline holds light that stands clearly above empty sky patches measured the same way. Or it is small, and its outline holds more fuzzy detections than chance gives. Or it is larger than the frame and covers the frame's center, as M 31 does. A group counts when one of its members is seen, and its members count as galaxies. Objects that are not seen are not stored. Spectrum stacks are not searched. A galaxy that sits inside a larger galaxy keeps its own label. Learn more: [*Introductory Statistics 2e*, 9.4 Rare Events, the Sample, Decision and Conclusion](https://openstax.org/books/introductory-statistics-2e/pages/9-4-rare-events-the-sample-decision-and-conclusion).
 
    :::{admonition} Tools used
    :class: tip
@@ -73,8 +80,6 @@ Astrometry works out where an image points on the sky and which stars it contain
 ## In the desktop app
 
 Open the Image Processing view. Analyze Target runs astrometry, photometry and spectroscopy, and the arrow menu of Analyze Target runs Astrometry alone. The Astrometry button shows or hides star names over the image. A circle marks a named star, a dashed circle marks a detection with no catalog star, and a cross marks a catalog star that the pipeline did not detect. Galaxies, nebulae and galaxy groups appear as light-green outlines with names.
-
-Learn more about proper motion: [*Astronomy 2e*, 17.4 Using Spectra to Measure Stellar Radius, Composition, and Motion](https://openstax.org/books/astronomy-2e/pages/17-4-using-spectra-to-measure-stellar-radius-composition-and-motion).
 
 ## Quality checks
 

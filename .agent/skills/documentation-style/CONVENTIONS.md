@@ -1,6 +1,6 @@
 # Documentation conventions
 
-*Version 2.0 · 2026-12-12 · Status: current*
+*Version 2.1 · 2026-12-20 · Status: current*
 
 ## Abstract
 
@@ -28,7 +28,7 @@ Rules:
 
 ### 1.1 The site's sections
 
-The site has seven navigation groups: Introduction, Astronomy basics, Pipelines, Observatory, Desktop user guide, Tutorials and Python libraries. The reader is a person with a passing interest in astronomy, not an astronomer or a developer. Pages teach how to use the desktop app, how to use the Python libraries, and what each pipeline does and how it generally works. They do not describe the code: no module paths, internal names, configuration keys or tuning values. An installation step may name a setting the reader must edit. Keep pages short (pipeline pages under about 700 words, other pages under about 900). A desktop manual page may run longer, because it lists every control of a view. The root `index.rst` holds one captioned toctree per group.
+The site has seven navigation groups: Introduction, Astronomy basics, Pipelines, Observatory, Desktop user guide, Tutorials and Python libraries. The reader is a person with a passing interest in astronomy, not an astronomer or a developer. Pages teach how to use the desktop app, how to use the Python libraries, and what each pipeline does and how it generally works. They do not describe the code: no module paths, internal names, configuration keys or tuning values. An installation step may name a setting the reader must edit. Pages carry no word limit. Scope and reading level keep them in bounds: a page says what each step does and why, in general, and tuning numbers, special cases and internals belong in docstrings. `lint_docs.sh` reports each page's word count and flags a pull request that grows a page by more than about 20%, as a prompt for a scope check. The root `index.rst` holds one captioned toctree per group.
 
 A pipeline step can carry two kinds of box directly below it. A blue "Tools used" box (`:class: tip`) names the external functions and services the step calls, each linked to its official documentation. A green "In Python" box (`:class: python-call`) names the call of the Python libraries that runs or repeats that step, linked to its reference entry. Pipeline pages have no separate Python section, and pages carry no other cross-link boxes.
 
@@ -43,7 +43,7 @@ The three values of `status` are Measured, Partly measured and Design estimate. 
 ## 3. Voice and reading level
 
 - Neutral, formal tone. No superfluous words.
-- Reading level: first-year college engineering or science for the libraries, high school for `ui/`, `backend/`, `electron/` and the app pages.
+- Reading level: first-year college engineering or science for the libraries, high school for `ui/`, `backend/`, `electron/` and the app pages. Vale checks the Flesch-Kincaid grade of each page (about grade 10).
 - Sentences do one job. Aim for 25 words; rewrite any sentence over 40.
 - Active voice, with the module or pipeline as the subject.
 - No first person.
@@ -115,6 +115,8 @@ A general fact, one that the software does not decide, agrees with a free OpenSt
 - A physics fact agrees with *University Physics Volume 3*. Examples are diffraction gratings, the Doppler effect for light, and atomic and molecular spectra.
 - Python basics on notebook and tutorial pages point to *Introduction to Python Programming*.
 
+Each step of a pipeline's `## Process` list ends with a plain "Learn more:" sentence (not a box) that links a section teaching the idea the step rests on. Link only where a section genuinely teaches the idea, and check the section's content first. A step with no fitting section has no link, and the pull request lists those steps. The step's "Tools used" box links the function's own documentation, so the two together cover why and how.
+
 A topic ends with a line that points the reader to the section that teaches it, for example:
 
 > Learn more: [*Astronomy 2e*, 17.1 The Brightness of Stars](https://openstax.org/books/astronomy-2e/pages/17-1-the-brightness-of-stars).
@@ -127,20 +129,50 @@ Near the top of every README:
 
 > Terms are defined in the [glossary](<relative path>/documentation/Glossary.md). This document also defines each term the first time it appears.
 
-## 7. File names
+## 7. Diagrams
+
+Six diagrams exist: the system overview on `introduction/overview.md` and one on each pipeline page (stacking, astrometry, photometry, spectroscopy, asteroid detection). Another page gets one only when it clearly needs one. A diagram replaces words, so the step text does not repeat the links between steps that the diagram shows. Engineering diagrams belong in issues, not on the site.
+
+**Files.** A diagram is a hand-kept SVG text file in `documentation/_static/diagrams/`, shown with a `figure` directive that has alt text and a one-line caption. `diagram_template.svg`, next to this file, holds the classes and boxes to copy.
+
+**Placement.** The diagram sits at the top of its page, directly after the opening paragraph and before the first section (for a pipeline page, before `## Process`). The opening paragraph stays first, because it says what the page teaches.
+
+**Steps.** A pipeline diagram has one row or column of steps, the inputs on one side and the results on the other. Mark each step as `<g class="step" data-step="3" data-name="Calibrate the light frames">`.
+
+- Every step number and name matches a step of the page's `## Process` list, in the same order.
+- Branches by kind of object are side-by-side boxes under one step number, lettered `3a`, `3b`. On the page each branch opens with a bold lead-in inside its step, for example **3a. Extended object.**
+- Show steps, their branches, inputs, set-asides and where results are stored, and nothing else.
+- A set-aside is a dashed outlet box from the step that drops the items.
+- An upstream pipeline is a heavy dashed "another pipeline" box, `<g class="pipeline" data-page="astrometry">`. The overview draws each link between pipelines as `<g class="flow" data-from="stacking" data-to="astrometry">`, and the two must agree.
+
+**Three kinds of data**, drawn the same way on every diagram:
+
+| Kind | Color | Examples |
+| --- | --- | --- |
+| Measured data | Orange | Frames, stacks, star records, camera responses |
+| Reference data | Teal | Spectra of known star types, the spectrum of Vega |
+| Catalog data | Slate | SIMBAD and Gaia; arrows from it are dashed "check only" arrows |
+
+The star record is drawn with its three parts: Measured, Quality (checks and catalog comparisons) and Catalog values. Purple marks "Pipeline steps" on pipeline diagrams. A diagram has a transparent background; `custom.css` inverts its colors in dark mode, so draw it in light colors.
+
+**Wording.** Reader words, no code names (no function, module or class names, underscores or parentheses). A box says what a thing is or what a step produces. It carries no side comment about how the thing is used and says nothing about what it leaves out. Tools appear in italics inside the steps that use them; only the overview has a tools row.
+
+**Planning.** An issue whose change moves boxes puts a before and after diagram in its `## Analysis and Plan`, where engineering wording is allowed. The pull request updates the diagram on the site.
+
+## 8. File names
 
 - Guides: `Title_Case.md`.
 - Collections (how-to guides, introduction pages): `snake_case.md`.
 - Tutorials: `NN_snake_case.ipynb`.
 
-## 8. What enforces these rules
+## 9. What enforces these rules
 
 | Rule | Enforced by |
 | --- | --- |
-| Section structure, one place and one name per page; links in `llms.txt` resolve; textbook links name a real section | `astrometricslib/test/test_documentation_site.py` |
+| Section structure, one place and one name per page; links in `llms.txt` resolve; textbook links name a real section; every pipeline page shows its diagram before its first section, every SVG is used and renders, diagram labels match the page, diagram text has no code names | `astrometricslib/test/test_documentation_site.py` |
 | README layout, glossary line, relative links and anchors, matching `.claude` and `.agent` skill copies | `astrometricslib/test/test_documentation_style.py` |
-| Spelling, terms, units, voice | Vale (`.vale.ini`, `build/documentation/vale/`) |
+| Spelling, terms, units, voice, reading level | Vale (`.vale.ini`, `build/documentation/vale/`) |
 | Markdown mechanics | markdownlint (`.markdownlint-cli2.jsonc`) |
 | Docs site builds with no warnings | `build/linux/build_docs.sh` (`sphinx-build -W`) |
 
-`build/documentation/lint_docs.sh` runs both linters locally.
+`build/documentation/lint_docs.sh` runs both linters locally and reports page growth.

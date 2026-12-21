@@ -1,0 +1,144 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="1060" viewBox="0 0 1160 1060" font-family="Noto Sans, DejaVu Sans, sans-serif" role="img">
+  <title>Stacking pipeline: seven steps from light and calibration frames to a stack and a preview in the library</title>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#555"/>
+    </marker>
+    <style>
+      .t{font-size:17px;fill:#333;text-anchor:middle}
+      .s{font-size:14px;fill:#555;text-anchor:middle}
+      .tool{font-size:13px;fill:#666;text-anchor:middle;font-style:italic}
+      .n{font-size:13px;text-anchor:middle;font-style:italic}
+      .grn{fill:#e3f2ec;stroke:#2e7d5b;stroke-width:1.2}
+      .pur{fill:#ecebfa;stroke:#5b54b8;stroke-width:1.2}
+      .org{fill:#fbeedd;stroke:#9a5a26;stroke-width:1.2}
+      .ref{fill:#e3f3f4;stroke:#2a7f86;stroke-width:1.2}
+      .cat{fill:#eceff3;stroke:#5d6b7e;stroke-width:1.2}
+      .grey{fill:#f2f0eb;stroke:#8a877e;stroke-width:1.2}
+      .pipe{fill:#e3f2ec;stroke:#2e7d5b;stroke-width:2.4;stroke-dasharray:9,4}
+      .drop{fill:#fff;stroke:#8a877e;stroke-width:1.2;stroke-dasharray:3,3}
+      .tg{fill:#1f5e44}.tp{fill:#3c35a0}.to{fill:#8a4b1a}.tr{fill:#1f5f66}.tc{fill:#3e4b5c}
+      .a{stroke:#555;stroke-width:1.4;fill:none;marker-end:url(#ah)}
+      .ad{stroke:#555;stroke-width:1.4;fill:none;stroke-dasharray:6,5;marker-end:url(#ah)}
+      .num{font-size:14px;font-weight:bold;fill:#5b54b8;text-anchor:middle}
+      .key{font-size:14px;fill:#555}
+    </style>
+  </defs>
+
+  <!-- Inputs -->
+  <rect class="org" x="35" y="35" width="270" height="164" rx="8"/>
+  <text class="t to" x="170" y="108">Calibration frames</text>
+  <text class="s to" x="170" y="131">Dark, bias and flat frames</text>
+  <rect class="org" x="35" y="223" width="270" height="164" rx="8"/>
+  <text class="t to" x="170" y="296">Light frames</text>
+  <text class="s to" x="170" y="319">Exposures of one target</text>
+
+  <g class="step" data-step="1" data-name="Match calibration frames">
+    <rect class="pur" x="360" y="35" width="520" height="70" rx="8"/>
+    <text class="num" x="382" y="60">1</text>
+    <text class="t tp" x="620" y="62">Match calibration frames</text>
+    <text class="s tp" x="620" y="83">Pick the dark, bias and flat frames that fit the light frames</text>
+  </g>
+  <line class="a" x1="620" y1="105" x2="620" y2="128"/>
+
+  <g class="step" data-step="2" data-name="Check the calibration frames">
+    <rect class="pur" x="360" y="129" width="520" height="70" rx="8"/>
+    <text class="num" x="382" y="154">2</text>
+    <text class="t tp" x="620" y="156">Check the calibration frames</text>
+    <text class="s tp" x="620" y="177">Look for satellite streaks and overexposed pixels</text>
+  </g>
+  <line class="a" x1="620" y1="199" x2="620" y2="222"/>
+
+  <g class="step" data-step="3" data-name="Calibrate the light frames">
+    <rect class="pur" x="360" y="223" width="520" height="70" rx="8"/>
+    <text class="num" x="382" y="248">3</text>
+    <text class="t tp" x="620" y="250">Calibrate the light frames</text>
+    <text class="s tp" x="620" y="271">Combine each kind into a master; subtract bias and dark; divide by the flat</text>
+    <text class="tool" x="620" y="287">Siril</text>
+  </g>
+  <line class="a" x1="620" y1="293" x2="620" y2="316"/>
+
+  <g class="step" data-step="4" data-name="Screen the frames">
+    <rect class="pur" x="360" y="317" width="520" height="70" rx="8"/>
+    <text class="num" x="382" y="342">4</text>
+    <text class="t tp" x="620" y="344">Screen the frames</text>
+    <text class="s tp" x="620" y="365">Compare each frame with the others of its session</text>
+  </g>
+  <line class="a" x1="620" y1="387" x2="620" y2="410"/>
+
+  <g class="step" data-step="5" data-name="Align and combine">
+    <rect class="pur" x="360" y="411" width="520" height="44" rx="8"/>
+    <text class="num" x="382" y="438">5</text>
+    <text class="t tp" x="620" y="439">Align and combine</text>
+  </g>
+  <line class="a" x1="490" y1="455" x2="490" y2="478"/>
+  <line class="a" x1="750" y1="455" x2="750" y2="478"/>
+  <g class="step" data-step="5a" data-name="Imaging frames">
+    <rect class="pur" x="360" y="479" width="250" height="90" rx="8"/>
+    <text class="num" x="378" y="503">5a</text>
+    <text class="t tp" x="495" y="505">Imaging frames</text>
+    <text class="s tp" x="485" y="527" style="font-size:13px">Line up the stars, reject</text>
+    <text class="s tp" x="485" y="544" style="font-size:13px">outliers, average</text>
+    <text class="tool" x="485" y="562">Siril</text>
+  </g>
+  <g class="step" data-step="5b" data-name="Spectral frames">
+    <rect class="pur" x="630" y="479" width="250" height="90" rx="8"/>
+    <text class="num" x="648" y="503">5b</text>
+    <text class="t tp" x="765" y="505">Spectral frames</text>
+    <text class="s tp" x="755" y="527" style="font-size:13px">Compare the frames directly,</text>
+    <text class="s tp" x="755" y="544" style="font-size:13px">reject outliers, average</text>
+    <text class="tool" x="755" y="562">Siril</text>
+  </g>
+  <polyline fill="none" stroke="#555" stroke-width="1.4" points="485,569 485,581 755,581 755,569"/>
+  <line class="a" x1="620" y1="581" x2="620" y2="584"/>
+
+  <g class="step" data-step="6" data-name="Merge the groups">
+    <rect class="pur" x="360" y="585" width="520" height="70" rx="8"/>
+    <text class="num" x="382" y="610">6</text>
+    <text class="t tp" x="620" y="612">Merge the groups</text>
+    <text class="s tp" x="620" y="633">Match, scale and weight the group stacks into one stack</text>
+    <text class="tool" x="620" y="649">Siril</text>
+  </g>
+  <line class="a" x1="620" y1="655" x2="620" y2="678"/>
+
+  <g class="step" data-step="7" data-name="Make the preview">
+    <rect class="pur" x="360" y="679" width="520" height="70" rx="8"/>
+    <text class="num" x="382" y="704">7</text>
+    <text class="t tp" x="620" y="706">Make the preview</text>
+    <text class="s tp" x="620" y="727">Remove the sky gradient, balance color, stretch, reduce noise</text>
+    <text class="tool" x="620" y="743">GraXpert, Siril, Cosmic Clarity</text>
+  </g>
+  <line class="a" x1="305" y1="70" x2="359" y2="70"/>
+  <line class="a" x1="305" y1="258" x2="359" y2="258"/>
+  <rect class="drop" x="905" y="129" width="220" height="70" rx="8"/>
+  <text class="t" x="1015" y="154" style="font-size:15px">Set-aside calibration frames</text>
+  <text class="s" x="1015" y="176">Streaks, overexposed pixels</text>
+  <line class="a" x1="880" y1="164" x2="904" y2="164"/>
+  <rect class="drop" x="905" y="317" width="220" height="70" rx="8"/>
+  <text class="t" x="1015" y="342" style="font-size:15px">Set-aside light frames</text>
+  <text class="s" x="1015" y="364" style="font-size:13px">Clouds, trailed stars, sky jumps</text>
+  <text class="s" x="1015" y="380" style="font-size:13px">Pointing off the field</text>
+  <line class="a" x1="880" y1="352" x2="904" y2="352"/>
+
+  <!-- Results and library -->
+  <line class="a" x1="620" y1="749" x2="620" y2="772"/>
+  <rect class="pur" x="360" y="773" width="520" height="70" rx="8"/>
+  <text class="t tp" x="620" y="802">Results</text>
+  <text class="s tp" x="620" y="825">A calibrated stack, a stretched preview, a stack summary</text>
+  <line class="a" x1="620" y1="843" x2="620" y2="870"/>
+  <rect class="org" x="360" y="871" width="520" height="78" rx="8"/>
+  <text class="t to" x="620" y="902">Library</text>
+  <text class="s to" x="620" y="925">Stored with the target: stacks, previews, set-aside frames</text>
+
+  <!-- Legend -->
+  <line class="a" x1="45" y1="988" x2="80" y2="988"/>
+  <text class="key" x="90" y="993">Feeds or passes on</text>
+  <line class="ad" x1="245" y1="988" x2="280" y2="988"/>
+  <text class="key" x="290" y="993">Check only</text>
+  <rect x="390" y="982" width="16" height="12" fill="#ecebfa" stroke="#5b54b8"/><text class="key" x="414" y="993">Pipeline steps</text>
+  <rect x="540" y="982" width="16" height="12" fill="#fbeedd" stroke="#9a5a26"/><text class="key" x="564" y="993">Measured data</text>
+  <rect x="700" y="982" width="16" height="12" fill="#e3f3f4" stroke="#2a7f86"/><text class="key" x="724" y="993">Reference data</text>
+  <rect x="855" y="982" width="16" height="12" fill="#eceff3" stroke="#5d6b7e"/><text class="key" x="879" y="993">Catalog data</text>
+  <rect x="45" y="1010" width="16" height="12" fill="#e3f2ec" stroke="#2e7d5b" stroke-width="2" stroke-dasharray="4,2"/><text class="key" x="69" y="1021">Another pipeline, with its own page and diagram</text>
+  <rect x="440" y="1010" width="16" height="12" fill="#fff" stroke="#8a877e" stroke-dasharray="3,2"/><text class="key" x="464" y="1021">Set aside</text><text class="key" x="590" y="1021" font-style="italic">Italic: the outside tools a step uses</text>
+</svg>

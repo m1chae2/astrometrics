@@ -1,0 +1,136 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="1010" viewBox="0 0 1160 1010" font-family="Noto Sans, DejaVu Sans, sans-serif" role="img">
+  <title>Astrometry pipeline: seven steps from a stack to a plate solution and named stars in the library</title>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#555"/>
+    </marker>
+    <style>
+      .t{font-size:17px;fill:#333;text-anchor:middle}
+      .s{font-size:14px;fill:#555;text-anchor:middle}
+      .tool{font-size:13px;fill:#666;text-anchor:middle;font-style:italic}
+      .n{font-size:13px;text-anchor:middle;font-style:italic}
+      .grn{fill:#e3f2ec;stroke:#2e7d5b;stroke-width:1.2}
+      .pur{fill:#ecebfa;stroke:#5b54b8;stroke-width:1.2}
+      .org{fill:#fbeedd;stroke:#9a5a26;stroke-width:1.2}
+      .ref{fill:#e3f3f4;stroke:#2a7f86;stroke-width:1.2}
+      .cat{fill:#eceff3;stroke:#5d6b7e;stroke-width:1.2}
+      .grey{fill:#f2f0eb;stroke:#8a877e;stroke-width:1.2}
+      .pipe{fill:#e3f2ec;stroke:#2e7d5b;stroke-width:2.4;stroke-dasharray:9,4}
+      .drop{fill:#fff;stroke:#8a877e;stroke-width:1.2;stroke-dasharray:3,3}
+      .tg{fill:#1f5e44}.tp{fill:#3c35a0}.to{fill:#8a4b1a}.tr{fill:#1f5f66}.tc{fill:#3e4b5c}
+      .a{stroke:#555;stroke-width:1.4;fill:none;marker-end:url(#ah)}
+      .ad{stroke:#555;stroke-width:1.4;fill:none;stroke-dasharray:6,5;marker-end:url(#ah)}
+      .num{font-size:14px;font-weight:bold;fill:#5b54b8;text-anchor:middle}
+      .key{font-size:14px;fill:#555}
+    </style>
+  </defs>
+
+  <g class="step" data-step="1" data-name="Detect stars">
+    <rect class="pur" x="360" y="35" width="520" height="70" rx="8"/>
+    <text class="num" x="382" y="60">1</text>
+    <text class="t tp" x="620" y="62">Detect stars</text>
+    <text class="s tp" x="620" y="83">Find star-shaped points of light on the evened-out sky</text>
+    <text class="tool" x="620" y="99">photutils</text>
+  </g>
+  <line class="a" x1="620" y1="105" x2="620" y2="128"/>
+
+  <g class="step" data-step="2" data-name="Remove non-stellar detections">
+    <rect class="pur" x="360" y="129" width="520" height="70" rx="8"/>
+    <text class="num" x="382" y="154">2</text>
+    <text class="t tp" x="620" y="156">Remove non-stellar detections</text>
+    <text class="s tp" x="620" y="177">Keep the detections that fit the star shape of the image</text>
+    <text class="tool" x="620" y="193">photutils</text>
+  </g>
+  <line class="a" x1="620" y1="199" x2="620" y2="222"/>
+
+  <g class="step" data-step="3" data-name="Solve the plate">
+    <rect class="pur" x="360" y="223" width="520" height="70" rx="8"/>
+    <text class="num" x="382" y="248">3</text>
+    <text class="t tp" x="620" y="250">Solve the plate</text>
+    <text class="s tp" x="620" y="271">Find the center, rotation and scale of the image</text>
+    <text class="tool" x="620" y="287">Siril, astrometry.net</text>
+  </g>
+  <line class="a" x1="620" y1="293" x2="620" y2="316"/>
+
+  <g class="step" data-step="4" data-name="Prepare Gaia">
+    <rect class="pur" x="360" y="317" width="520" height="70" rx="8"/>
+    <text class="num" x="382" y="342">4</text>
+    <text class="t tp" x="620" y="344">Prepare Gaia</text>
+    <text class="s tp" x="620" y="365">Get the catalog stars of the field, moved to the image date</text>
+    <text class="tool" x="620" y="381">Gaia archive</text>
+  </g>
+  <line class="a" x1="620" y1="387" x2="620" y2="410"/>
+
+  <g class="step" data-step="5" data-name="Measure the solution">
+    <rect class="pur" x="360" y="411" width="520" height="70" rx="8"/>
+    <text class="num" x="382" y="436">5</text>
+    <text class="t tp" x="620" y="438">Measure the solution</text>
+    <text class="s tp" x="620" y="459">Match detections to catalog stars and measure the fit</text>
+    <text class="tool" x="620" y="475">Astropy</text>
+  </g>
+  <line class="a" x1="620" y1="481" x2="620" y2="504"/>
+
+  <g class="step" data-step="6" data-name="Name the stars">
+    <rect class="pur" x="360" y="505" width="520" height="70" rx="8"/>
+    <text class="num" x="382" y="530">6</text>
+    <text class="t tp" x="620" y="532">Name the stars</text>
+    <text class="s tp" x="620" y="553">Name stars, galaxies and nebulae from the catalogs</text>
+    <text class="tool" x="620" y="569">SIMBAD</text>
+  </g>
+  <line class="a" x1="620" y1="575" x2="620" y2="598"/>
+
+  <g class="step" data-step="7" data-name="Save the solution">
+    <rect class="pur" x="360" y="599" width="520" height="70" rx="8"/>
+    <text class="num" x="382" y="624">7</text>
+    <text class="t tp" x="620" y="626">Save the solution</text>
+    <text class="s tp" x="620" y="647">Write the solution into the image header</text>
+  </g>
+
+  <!-- Inputs -->
+  <g class="pipeline" data-page="stacking">
+    <rect class="pipe" x="35" y="35" width="270" height="70" rx="8"/>
+    <text class="t tg" x="170" y="68">Stacking pipeline</text><text class="s tg" x="170" y="90">A calibrated stack</text>
+  </g>
+  <line class="a" x1="305" y1="70" x2="359" y2="70"/>
+  <rect class="cat" x="35" y="317" width="270" height="70" rx="8"/>
+  <text class="t tc" x="170" y="350">Gaia</text><text class="s tc" x="170" y="372">Precise star positions</text>
+  <line class="a" x1="305" y1="352" x2="359" y2="352"/>
+  <rect class="cat" x="35" y="505" width="270" height="70" rx="8"/>
+  <text class="t tc" x="170" y="538">SIMBAD and offline catalogs</text><text class="s tc" x="170" y="560">Names, types, galaxies, nebulae</text>
+  <line class="a" x1="305" y1="540" x2="359" y2="540"/>
+
+  <!-- Set-asides -->
+  <rect class="drop" x="905" y="129" width="220" height="70" rx="8"/>
+  <text class="t" x="1015" y="154" style="font-size:15px">Set-aside detections</text>
+  <text class="s" x="1015" y="176">Galaxy cores, small knots</text>
+  <line class="a" x1="880" y1="164" x2="904" y2="164"/>
+  <rect class="drop" x="905" y="411" width="220" height="70" rx="8"/>
+  <text class="t" x="1015" y="436" style="font-size:15px">Set-aside matches</text>
+  <text class="s" x="1015" y="458">Blends, poor matches</text>
+  <line class="a" x1="880" y1="446" x2="904" y2="446"/>
+
+  <!-- Results and library -->
+  <line class="a" x1="620" y1="669" x2="620" y2="722"/>
+  <rect class="pur" x="360" y="723" width="520" height="70" rx="8"/>
+  <text class="t tp" x="620" y="752">Results</text>
+  <text class="s tp" x="620" y="775">A plate solution, named detections, seen galaxies and nebulae</text>
+  <line class="a" x1="620" y1="793" x2="620" y2="820"/>
+  <rect x="360" y="821" width="765" height="110" rx="10" fill="#fff" stroke="#9a5a26" stroke-width="1.3"/>
+  <text class="t to" x="742" y="846">Star records, stored in the library</text>
+  <rect class="org" x="380" y="858" width="230" height="56" rx="6"/><text class="t to" x="495" y="892">Measured</text>
+  <rect x="630" y="858" width="230" height="56" rx="6" fill="#fdf7ef" stroke="#9a5a26" stroke-width="1.2" stroke-dasharray="4,3"/><text class="t to" x="745" y="892">Quality</text>
+  <rect class="cat" x="880" y="858" width="225" height="56" rx="6"/><text class="t tc" x="992" y="892">Catalog values</text>
+
+  <!-- Legend -->
+
+  <line class="a" x1="45" y1="958" x2="80" y2="958"/>
+  <text class="key" x="90" y="963">Feeds or passes on</text>
+  <line class="ad" x1="245" y1="958" x2="280" y2="958"/>
+  <text class="key" x="290" y="963">Check only</text>
+  <rect x="390" y="952" width="16" height="12" fill="#ecebfa" stroke="#5b54b8"/><text class="key" x="414" y="963">Pipeline steps</text>
+  <rect x="540" y="952" width="16" height="12" fill="#fbeedd" stroke="#9a5a26"/><text class="key" x="564" y="963">Measured data</text>
+  <rect x="700" y="952" width="16" height="12" fill="#e3f3f4" stroke="#2a7f86"/><text class="key" x="724" y="963">Reference data</text>
+  <rect x="855" y="952" width="16" height="12" fill="#eceff3" stroke="#5d6b7e"/><text class="key" x="879" y="963">Catalog data</text>
+  <rect x="45" y="980" width="16" height="12" fill="#e3f2ec" stroke="#2e7d5b" stroke-width="2" stroke-dasharray="4,2"/><text class="key" x="69" y="991">Another pipeline, with its own page and diagram</text>
+  <rect x="440" y="980" width="16" height="12" fill="#fff" stroke="#8a877e" stroke-dasharray="3,2"/><text class="key" x="464" y="991">Set aside</text><text class="key" x="590" y="991" font-style="italic">Italic: the outside tools a step uses</text>
+</svg>

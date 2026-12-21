@@ -1,0 +1,7 @@
+# .claude/skills/documentation-style/CONVENTIONS.md §3: a page reads at about grade 10 or lower.
+extends: metric
+message: "Flesch-Kincaid grade is %s; shorten sentences and use plainer words (limit about grade 10)."
+level: error
+formula: |
+  (0.39 * (words / sentences)) + (11.8 * (syllables / words)) - 15.59
+condition: "> 10"

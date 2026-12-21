@@ -1,0 +1,153 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="1050" viewBox="0 0 1160 1050" font-family="Noto Sans, DejaVu Sans, sans-serif" role="img">
+  <title>Astrometrics overview: clients, the backend, the two libraries, the five pipelines and the stored data</title>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#555"/>
+    </marker>
+    <style>
+      .t{font-size:17px;fill:#333;text-anchor:middle}
+      .s{font-size:14px;fill:#555;text-anchor:middle}
+      .tool{font-size:13px;fill:#666;text-anchor:middle;font-style:italic}
+      .n{font-size:13px;text-anchor:middle;font-style:italic}
+      .grn{fill:#e3f2ec;stroke:#2e7d5b;stroke-width:1.2}
+      .pur{fill:#ecebfa;stroke:#5b54b8;stroke-width:1.2}
+      .org{fill:#fbeedd;stroke:#9a5a26;stroke-width:1.2}
+      .ref{fill:#e3f3f4;stroke:#2a7f86;stroke-width:1.2}
+      .cat{fill:#eceff3;stroke:#5d6b7e;stroke-width:1.2}
+      .grey{fill:#f2f0eb;stroke:#8a877e;stroke-width:1.2}
+      .pipe{fill:#e3f2ec;stroke:#2e7d5b;stroke-width:2.4;stroke-dasharray:9,4}
+      .drop{fill:#fff;stroke:#8a877e;stroke-width:1.2;stroke-dasharray:3,3}
+      .blu{fill:#e5effa;stroke:#2f5fb0;stroke-width:1.2}
+      .tb{fill:#2a55a0}
+      .tg{fill:#1f5e44}.tp{fill:#3c35a0}.to{fill:#8a4b1a}.tr{fill:#1f5f66}.tc{fill:#3e4b5c}
+      .a{stroke:#555;stroke-width:1.4;fill:none;marker-end:url(#ah)}
+      .ad{stroke:#555;stroke-width:1.4;fill:none;stroke-dasharray:6,5;marker-end:url(#ah)}
+      .num{font-size:14px;font-weight:bold;fill:#5b54b8;text-anchor:middle}
+      .key{font-size:14px;fill:#555}
+    </style>
+  </defs>
+
+  <!-- Clients -->
+  <rect class="grey" x="35" y="35" width="240" height="68" rx="8"/>
+  <text class="t " x="155" y="64.5">Scripts and notebooks</text>
+  <text class="s " x="155" y="85.5">VS Code, Jupyter, Python</text>
+  <rect class="grey" x="295" y="35" width="260" height="68" rx="8"/>
+  <text class="t " x="425" y="64.5">Desktop app</text>
+  <text class="s " x="425" y="85.5">Observatory, Observation, Image</text>
+  <rect class="grey" x="575" y="35" width="260" height="68" rx="8" stroke-dasharray="6,4"/>
+  <text class="t " x="705" y="64.5">Phone app (later)</text>
+  <text class="s " x="705" y="85.5">On the home network</text>
+  <rect class="grey" x="855" y="35" width="270" height="68" rx="8"/>
+  <text class="t " x="990" y="64.5">AI companion</text>
+  <text class="s " x="990" y="85.5">Looks things up, starts jobs</text>
+  <rect class="grey" x="120" y="125" width="920" height="84" rx="8"/>
+  <text class="s" style="font-size:15px;fill:#333" x="580" y="152.5">Backend</text>
+  <text class="s " x="580" y="173.5">The only writer of the library and the only owner of the telescope</text>
+  <text class="s " x="580" y="191.5">Jobs, saved results, settings, telescope control, what is on screen</text>
+  <line class="a" x1="155" y1="103" x2="155" y2="124"/>
+  <line class="a" x1="425" y1="103" x2="425" y2="124"/>
+  <line class="a" x1="705" y1="103" x2="705" y2="124"/>
+  <line class="a" x1="990" y1="103" x2="990" y2="124"/>
+  <line class="a" x1="580" y1="209" x2="580" y2="231"/>
+  <rect class="grey" x="35" y="232" width="1090" height="36" rx="8"/>
+  <text class="s" style="font-size:15px;fill:#333" x="580" y="255.5">Python libraries: the public interface</text>
+  <!-- Astrometrics library -->
+  <rect x="35" y="290" width="770" height="332" rx="12" fill="none" stroke="#2e7d5b" stroke-width="1.3" stroke-dasharray="8,6"/>
+  <text class="t tg" x="58" y="317" style="text-anchor:start">Astrometrics library: process, catalog, measure</text>
+  <g class="pipeline" data-page="stacking">
+    <rect class="pipe" x="57" y="340" width="214" height="90" rx="8"/>
+    <text class="t tg" x="164" y="380.5">Stacking</text>
+    <text class="s tg" x="164" y="401.5">Calibrated stacks and previews</text>
+  </g>
+  <g class="pipeline" data-page="astrometry">
+    <rect class="pipe" x="300" y="340" width="214" height="90" rx="8"/>
+    <text class="t tg" x="407" y="380.5">Astrometry</text>
+    <text class="s tg" x="407" y="401.5">Plate solutions, named stars</text>
+  </g>
+  <g class="pipeline" data-page="photometry">
+    <rect class="pipe" x="543" y="340" width="214" height="90" rx="8"/>
+    <text class="t tg" x="650" y="380.5">Photometry</text>
+    <text class="s tg" x="650" y="401.5">Light curves, variability</text>
+  </g>
+  <g class="pipeline" data-page="spectroscopy">
+    <rect class="pipe" x="57" y="480" width="214" height="90" rx="8"/>
+    <text class="t tg" x="164" y="520.5">Spectroscopy</text>
+    <text class="s tg" x="164" y="541.5">Spectra, types, lines</text>
+  </g>
+  <g class="pipeline" data-page="asteroid_detection">
+    <rect class="pipe" x="300" y="480" width="214" height="90" rx="8"/>
+    <text class="t tg" x="407" y="520.5">Asteroid detection</text>
+    <text class="s tg" x="407" y="541.5">Moving objects</text>
+  </g>
+  <g class="flow" data-from="stacking" data-to="astrometry"><line class="a" x1="271" y1="385" x2="299" y2="385"/></g>
+  <g class="flow" data-from="astrometry" data-to="photometry"><line class="a" x1="514" y1="385" x2="542" y2="385"/></g>
+  <g class="flow" data-from="stacking" data-to="spectroscopy"><line class="a" x1="110" y1="430" x2="110" y2="479"/></g>
+  <g class="flow" data-from="astrometry" data-to="spectroscopy"><polyline class="a" points="340,430 340,455 220,455 220,479"/></g>
+  <g class="flow" data-from="astrometry" data-to="asteroid_detection"><line class="a" x1="407" y1="430" x2="407" y2="479"/></g>
+  <rect class="grn" x="543" y="480" width="214" height="90" rx="8"/>
+  <text class="t " x="650" y="520.5">Frame quality</text>
+  <text class="s " x="650" y="541.5">Accepts or sets aside frames</text>
+  <!-- Wayfinding library -->
+  <rect x="827" y="290" width="299" height="332" rx="12" fill="none" stroke="#3866c4" stroke-width="1.3" stroke-dasharray="8,6"/>
+  <text class="t" x="850" y="317" style="text-anchor:start;fill:#2a55a0;font-size:15px">Wayfinding library: plan, run, control</text>
+  <rect class="blu" x="850" y="332" width="253" height="62" rx="8"/>
+  <text class="t tb" x="976.5" y="358.5">Planning</text>
+  <text class="s tb" x="976.5" y="379.5">Tonight's targets and hours</text>
+  <rect class="blu" x="850" y="402" width="253" height="62" rx="8"/>
+  <text class="t tb" x="976.5" y="428.5">Execution</text>
+  <text class="s tb" x="976.5" y="449.5">Runs the night, recovers</text>
+  <rect class="blu" x="850" y="472" width="253" height="62" rx="8"/>
+  <text class="t tb" x="976.5" y="498.5">Control</text>
+  <text class="s tb" x="976.5" y="519.5">Mount, camera, focus, guiding</text>
+  <rect class="blu" x="850" y="542" width="253" height="62" rx="8"/>
+  <text class="t tb" x="976.5" y="568.5">Session review</text>
+  <text class="s tb" x="976.5" y="589.5">Guiding, focus, past nights</text>
+  <!-- One writer and one owner -->
+  <line class="a" x1="420" y1="622" x2="420" y2="645"/>
+  <line class="a" x1="976" y1="622" x2="976" y2="645"/>
+  <rect class="grey" x="57" y="646" width="724" height="56" rx="8" style="fill:#fbf6dc;stroke:#a08a2a"/>
+  <text class="t " x="419" y="669.5">Storage and jobs</text>
+  <text class="s " x="419" y="690.5">One writer, many readers</text>
+  <rect class="grey" x="850" y="646" width="253" height="56" rx="8" style="fill:#fbf6dc;stroke:#a08a2a"/>
+  <text class="t " x="976.5" y="669.5">Device drivers</text>
+  <text class="s " x="976.5" y="690.5">One owner</text>
+  <line class="a" x1="265" y1="702" x2="265" y2="724"/>
+  <line class="a" x1="976" y1="702" x2="976" y2="724"/>
+  <rect class="org" x="35" y="725" width="470" height="150" rx="8"/>
+  <text class="t to" x="270" y="750">Library</text>
+  <text class="s to" x="270" y="770">Frames, stacks, pictures, equipment</text>
+  <rect x="52" y="782" width="436" height="82" rx="8" fill="#fff" stroke="#9a5a26" stroke-width="1.2"/>
+  <text class="s to" x="270" y="802" style="font-weight:bold">Star record</text>
+  <rect class="org" x="62" y="812" width="130" height="44" rx="6"/><text class="s to" x="127" y="839">Measured</text>
+  <rect x="202" y="812" width="130" height="44" rx="6" fill="#fdf7ef" stroke="#9a5a26" stroke-width="1.2" stroke-dasharray="4,3"/><text class="s to" x="267" y="839">Quality</text>
+  <rect class="cat" x="342" y="812" width="136" height="44" rx="6"/><text class="s tc" x="410" y="839">Catalog values</text>
+  <rect class="org" x="525" y="725" width="280" height="150" rx="8"/>
+  <text class="t to" x="665" y="795.5">Observatory records</text>
+  <text class="s to" x="665" y="816.5">Sessions, guide logs, plans</text>
+  <rect class="grey" x="827" y="725" width="299" height="150" rx="8"/>
+  <text class="t " x="976.5" y="785.5">Telescope</text>
+  <text class="s " x="976.5" y="806.5">Mount, cameras, focuser, guider</text>
+  <text class="s " x="976.5" y="824.5">INDI on StellarMate, PHD2</text>
+  <line class="ad" x1="150" y1="898" x2="150" y2="876"/>
+
+  <rect class="cat" x="35" y="899" width="230" height="70" rx="8"/>
+  <text class="t tc" x="150" y="929.5">Catalog data</text>
+  <text class="s tc" x="150" y="950.5">SIMBAD, Gaia</text>
+  <rect class="ref" x="285" y="899" width="230" height="70" rx="8"/>
+  <text class="t tr" x="400" y="929.5">Reference data</text>
+  <text class="s tr" x="400" y="950.5">Spectra of known star types</text>
+  <rect class="grey" x="535" y="899" width="270" height="70" rx="8"/>
+  <text class="t " x="670" y="929.5">Image tools</text>
+  <text class="s " x="670" y="950.5">Siril, GraXpert, Cosmic Clarity</text>
+  <!-- Legend -->
+  <line class="a" x1="45" y1="986" x2="80" y2="986"/>
+  <text class="key" x="90" y="991">Feeds or passes on</text>
+  <line class="ad" x1="245" y1="986" x2="280" y2="986"/>
+  <text class="key" x="290" y="991">Check only</text>
+  <rect x="390" y="980" width="16" height="12" fill="#ecebfa" stroke="#5b54b8"/><text class="key" x="414" y="991">Pipeline steps</text>
+  <rect x="540" y="980" width="16" height="12" fill="#fbeedd" stroke="#9a5a26"/><text class="key" x="564" y="991">Measured data</text>
+  <rect x="700" y="980" width="16" height="12" fill="#e3f3f4" stroke="#2a7f86"/><text class="key" x="724" y="991">Reference data</text>
+  <rect x="855" y="980" width="16" height="12" fill="#eceff3" stroke="#5d6b7e"/><text class="key" x="879" y="991">Catalog data</text>
+  <rect x="45" y="1008" width="16" height="12" fill="#e3f2ec" stroke="#2e7d5b" stroke-width="2" stroke-dasharray="4,2"/><text class="key" x="69" y="1019">Another pipeline, with its own page and diagram</text>
+  <rect x="440" y="1008" width="16" height="12" fill="#fff" stroke="#8a877e" stroke-dasharray="3,2"/><text class="key" x="464" y="1019">Set aside</text><text class="key" x="590" y="1019" font-style="italic">Italic: the outside tools a step uses</text>
+</svg>

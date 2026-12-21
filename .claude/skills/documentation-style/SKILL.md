@@ -9,7 +9,7 @@ description: House documentation conventions for the Astrometrics documentation.
 
 ## Structure
 
-The site has seven navigation groups: Introduction, Astronomy basics, Pipelines, Observatory, Desktop user guide, Tutorials and Python libraries. The reader is a person with a passing interest in astronomy, not an astronomer or a developer. Pages teach how to use the desktop app, how to use the Python libraries, and what each pipeline does and how it generally works. They do not describe the code: no module paths, internal names, configuration keys or tuning values. Keep pages short (pipeline pages under about 700 words, other pages under about 900).
+The site has seven navigation groups: Introduction, Astronomy basics, Pipelines, Observatory, Desktop user guide, Tutorials and Python libraries. The reader is a person with a passing interest in astronomy, not an astronomer or a developer. Pages teach how to use the desktop app, how to use the Python libraries, and what each pipeline does and how it generally works. They do not describe the code: no module paths, internal names, configuration keys or tuning values. Pages have no word limit; keep to the scope line: what each step does and why, in general, with tuning numbers and internals left to docstrings. Diagram rules are in CONVENTIONS.md section 7.
 
 - Introduction and Astronomy basics pages explain concepts in plain language and use no code names.
 - Pipeline pages explain what a pipeline produces and its general steps, in order.

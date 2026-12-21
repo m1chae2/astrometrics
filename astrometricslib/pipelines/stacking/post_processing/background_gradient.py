@@ -54,7 +54,7 @@ import numpy as np
 from astropy.coordinates import SkyCoord
 from astropy.io import fits
 
-from astrometricslib._internal.drivers.fits_access import write_image
+from astrometricslib._internal.drivers.fits_access import write_library_image
 from astrometricslib.models.quality.measurement import QualityMeasurement, QualitySubject
 from astrometricslib.models.quality.quality_summary import STACKING_PIPELINE_VERSION
 from astrometricslib.pipelines.shared.binned_sky_plane import (
@@ -419,7 +419,7 @@ def write_binned_sky(outcome: BackgroundGradientOutcome, path: str) -> bool:
     for key, value in outcome.crop_cards.items():
         header[key] = value
     try:
-        write_image(path, outcome.binned_sky.astype(np.float32), header)
+        write_library_image(path, outcome.binned_sky.astype(np.float32), header)
     except (OSError, ValueError) as error:
         logger.warning("The sky background map '%s' could not be written: %s", path, error)
         return False

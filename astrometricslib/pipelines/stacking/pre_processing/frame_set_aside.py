@@ -51,7 +51,6 @@ import json
 import logging
 import math
 import os
-import shutil
 import sqlite3
 import statistics
 from collections import defaultdict
@@ -75,6 +74,7 @@ from astrometricslib.foundation.run_abandonment import (
     raise_if_abandoned,
     stopping_on_abandonment,
 )
+from astrometricslib.foundation.storage import library_files
 from astrometricslib.models.quality.excluded_frames import SetAsideFrame
 from astrometricslib.models.quality.gate_result import GateResult, failed_gate, passed_gate, unchecked_gate
 from astrometricslib.models.quality.measurement import SubjectLevel
@@ -1851,9 +1851,9 @@ def _write_manifest(manifest_path: str, entries: list[dict[str, Any]]) -> None:
     crash never leaves a half-written manifest.
     """
     temporary_path = manifest_path + ".tmp"
-    with open(temporary_path, "w", encoding="utf-8") as manifest_file:
+    with library_files.open_for_writing(temporary_path, "w", encoding="utf-8") as manifest_file:
         json.dump(entries, manifest_file, indent=2)
-    os.replace(temporary_path, manifest_path)
+    library_files.replace(temporary_path, manifest_path)
 
 
 def _move_to_set_aside(decision: SetAsideDecision, warning: str | None = None) -> str:
@@ -1873,9 +1873,9 @@ def _move_to_set_aside(decision: SetAsideDecision, warning: str | None = None) -
         Where the frame now is.
     """
     set_aside_directory = os.path.join(os.path.dirname(decision.path), SET_ASIDE_FOLDER_NAME)
-    os.makedirs(set_aside_directory, exist_ok=True)
+    library_files.make_folder(set_aside_directory, exist_ok=True)
     new_path = _unused_destination(set_aside_directory, os.path.basename(decision.path))
-    shutil.move(decision.path, new_path)
+    library_files.move(decision.path, new_path)
 
     manifest_path = os.path.join(set_aside_directory, MANIFEST_FILE_NAME)
     entries = read_set_aside_manifest(manifest_path)
@@ -2069,16 +2069,16 @@ def restore_set_aside_frames(directory: str, only_files: Collection[str] | None 
         if not os.path.exists(current_path) or os.path.exists(original_path):
             remaining.append(entry)
             continue
-        os.makedirs(os.path.dirname(original_path), exist_ok=True)
-        shutil.move(current_path, original_path)
+        library_files.make_folder(os.path.dirname(original_path), exist_ok=True)
+        library_files.move(current_path, original_path)
         restored.append(original_path)
 
     if remaining:
         _write_manifest(manifest_path, remaining)
     elif os.path.exists(manifest_path):
-        os.remove(manifest_path)
+        library_files.delete_file(manifest_path)
         if not os.listdir(set_aside_directory):
-            os.rmdir(set_aside_directory)
+            library_files.delete_empty_folder(set_aside_directory)
     return restored
 
 

@@ -32,6 +32,7 @@ from typing import Any
 from astropy.io import fits
 
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
+from astrometricslib.foundation.storage import library_files
 from astrometricslib.models.catalog_queries import ReindexReport, TargetReindexChange
 from astrometricslib.models.image_deletion import FailedDeletion, ImageDeletionResult
 from astrometricslib.models.observatory_configuration import ObservatoryConfiguration
@@ -497,7 +498,7 @@ def delete_frames(
     for path in paths:
         try:
             if os.path.exists(path):
-                os.remove(path)
+                library_files.delete_file(path)
             deleted.append(path)
         except OSError as error:
             failed.append(FailedDeletion(path=path, reason=str(error)))

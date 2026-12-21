@@ -29,6 +29,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
+from astrometricslib.foundation.storage import library_files
+
 logger = logging.getLogger(__name__)
 
 __all__ = [
@@ -259,7 +261,7 @@ def write_registration_record(stack_path: str, record: RegistrationRecord) -> No
     }
     path = registration_record_path(stack_path)
     try:
-        with open(path, "w", encoding="utf-8") as record_file:
+        with library_files.open_for_writing(path, "w", encoding="utf-8") as record_file:
             json.dump(document, record_file)
     except OSError as error:
         logger.warning("The registration record %s could not be written: %s", path, error)

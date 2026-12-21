@@ -22,7 +22,9 @@ from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.errors import AstrometricsError
 from astrometricslib.foundation.observatory_site import ObservatorySite, load_observatory_site
+from astrometricslib.foundation.storage import library_files
 from astrometricslib.foundation.storage.mount import require_mounted_storage
+from astrometricslib.foundation.storage.process_locks import LibraryInUseError
 from astrometricslib.foundation.warn_once import warn_once
 from astrometricslib.models.target import FrameRecord, Target
 from astrometricslib.pipelines.shared.airmass import frame_airmass
@@ -685,9 +687,12 @@ def classify_and_sort_fits_files(
     -------
     processed_count : `int`
         The number of files that were successfully moved.
-    """
-    import shutil
 
+    Raises
+    ------
+    LibraryInUseError
+        If another program holds the library. No frame is moved.
+    """
     processed_count = 0
     fits_files = []
 
@@ -743,13 +748,16 @@ def classify_and_sort_fits_files(
                 dest_path = os.path.join(frames_path, "others")
 
             if dest_path:
-                os.makedirs(dest_path, exist_ok=True)
+                library_files.make_folder(dest_path, exist_ok=True)
                 destination_file = os.path.join(dest_path, file)
                 is_new_file = not os.path.exists(destination_file)
-                shutil.move(file_path, destination_file)
+                library_files.move(file_path, destination_file)
                 processed_count += 1
                 if added_paths is not None and is_new_file:
                     added_paths.append(destination_file)
+        except LibraryInUseError:
+            # Another program has the library, so no frame can be moved.
+            raise
         except (AstrometricsError, *FITS_READ_ERRORS):
             logger.exception("Error classifying frame %s", file)
 

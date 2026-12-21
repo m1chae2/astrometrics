@@ -21,7 +21,7 @@ The Controls panel in the left column holds three buttons.
 | Control | Action |
 | --- | --- |
 | Add Target | Opens the [Add New Target dialog](window.md#add-new-target-dialog) |
-| Download Frames | Opens the [Ingest From Telescope dialog](window.md#ingest-from-telescope-dialog) for the selected target |
+| Download Frames | Opens the [Download Frames dialog](window.md#download-frames-dialog) for the selected target |
 | Slew to Target | Moves the mount to the coordinates of the selected target |
 
 Telescope Control has three tabs: Mount, Manual and Limits.
@@ -59,7 +59,7 @@ A table with the columns Camera and setting, Gain (e‚Åª/ADU) and Read noise (e‚Å
 | Camera picker and refresh button | The picker selects the camera whose calibration sets are listed. The refresh button reads the library again |
 | Darks, Biases and Flats tabs | Each tab shows its count for that camera and a table of sets. Darks show Exposure, Offset, Temp, Count and Health. Biases show Gain, Offset, Count and Health. Flats show Filter, Gain, Offset, Count and Health |
 | Health | Reads OK, Warning or Not checked. Not checked means nothing could be judged, and does not indicate a good set. New dark and bias sets read Not checked until a background measurement finishes |
-| Ingest frames | In the panel header. Opens the [Ingest From Telescope dialog](window.md#ingest-from-telescope-dialog) |
+| Download Frames | In the panel header. Opens the [Download Frames dialog](window.md#download-frames-dialog) |
 
 ## Devices
 

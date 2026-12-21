@@ -535,7 +535,7 @@ class IngestionService(BaseBackgroundService):
         # looks frozen even while it is progressing normally.
         if self._job_service:
             self._job_service.update_job(
-                job_id, status="running", progress=0, status_message="Starting ingestion..."
+                job_id, status="running", progress=0, status_message="Starting download..."
             )
 
         # capture_job_logs attaches handlers to both this job's own logger
@@ -592,7 +592,7 @@ class IngestionService(BaseBackgroundService):
 
                 # Same lookup get_remote_stats/list_remote_files use, so
                 # what this job finds always matches what the dialog
-                # showed the user before they clicked Start Ingestion.
+                # showed the user before they clicked Start Download.
                 calibration_files_by_folder = self._list_calibration_files()
                 for remote_folder, folder_files in calibration_files_by_folder.items():
                     self._log(job_id, f"Found {remote_folder} ({len(folder_files)} files)")
@@ -700,7 +700,7 @@ class IngestionService(BaseBackgroundService):
                     astrometrics.targets.get(target_name, required=True), frames=list(added)
                 )
                 measurement_results = [summary.model_dump(mode="json")]
-            self._log(job_id, "Local frames ingested successfully.")
+            self._log(job_id, "Local frames added to the library.")
 
         # The sync already measured the frames it added. Announce that run's
         # own result; there is no second run (a frame that failed is measured
@@ -730,5 +730,5 @@ class IngestionService(BaseBackgroundService):
                     target = self._target_service.create_target(target_name)
                 self._target_service.refresh_target_images(target)
 
-        self._log(job_id, "Ingestion Complete.")
+        self._log(job_id, "Download Complete.")
         return True

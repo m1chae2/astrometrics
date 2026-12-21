@@ -183,9 +183,9 @@ export const StellarAnalysisDetails: React.FC<StellarAnalysisDetailsProps> = ({
     let periodSearchNote = '';
     if (!hasSearchResult && pointCount > 0) {
         if (!canRunPeriodSearch) {
-            periodSearchNote = `Too few measurements for a period search; this star has ${pointCount}.`;
+            periodSearchNote = `Too few measurements for a period analysis; this star has ${pointCount}.`;
         } else {
-            periodSearchNote = 'The period search has not been run yet.';
+            periodSearchNote = 'The period analysis has not been run yet.';
         }
     }
     const showBrightness = brightnessRows.length > 0 || !!periodSearchNote || canAnalyze || !!analysisError;

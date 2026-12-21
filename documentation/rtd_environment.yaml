@@ -23,3 +23,6 @@ dependencies:
   - scipy
   - astropy
   - matplotlib-base
+  # rsvg-convert turns the SVG diagrams into PDF for the PDF download
+  # (build/documentation/svg_pdf_converter.py).
+  - librsvg

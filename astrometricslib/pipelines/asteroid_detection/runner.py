@@ -147,9 +147,9 @@ class AsteroidDetectionPipelineAdapter(AnalysisPipeline):
             config=moving_object_config_from_options(request.options.get("moving_object_config"))
         )
         light_frames = [
-            (frame.path, frame.timestamp)
+            (frame.path, frame.capture._started_unix)
             for frame in (request.frames if request.frames is not None else target.frames)
-            if frame.role == "LIGHT" and frame.timestamp is not None
+            if frame.capture._started_unix is not None
         ]
         all_candidates = pipeline.process(target.id, _searched_stack(request), light_frames)
         metrics = pipeline.last_run_metrics
@@ -192,11 +192,7 @@ class AsteroidDetectionPipelineAdapter(AnalysisPipeline):
         target = request.target
         metrics = result.payload["metrics"]
 
-        light_frames = [
-            frame
-            for frame in (request.frames if request.frames is not None else target.frames)
-            if frame.role == "LIGHT"
-        ]
+        light_frames = list(target.frames if request.frames is None else request.frames)
         asteroid_detection_sessions = derive_target_sessions(target.id, light_frames)
         # Per-session frame-exclusion identity isn't tracked by the
         # pipeline today (only the aggregate

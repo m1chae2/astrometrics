@@ -293,13 +293,13 @@ def frames_by_night(frames: Sequence[FrameRecord]) -> tuple[dict[str, list[Frame
     grouped: dict[str, list[FrameRecord]] = defaultdict(list)
     undated = []
     for frame in frames:
-        if frame.timestamp is None:
+        if frame.capture._started_unix is None:
             undated.append(frame)
         else:
-            grouped[observing_night_id(frame.timestamp)].append(frame)
+            grouped[observing_night_id(frame.capture._started_unix)].append(frame)
     return (
         {
-            night: sorted(grouped[night], key=lambda frame: (frame.timestamp or 0.0, frame.path))
+            night: sorted(grouped[night], key=lambda frame: (frame.capture._started_unix or 0.0, frame.path))
             for night in sorted(grouped)
         },
         undated,
@@ -686,7 +686,7 @@ def _subset_frame_subject(context: PipelineRunContext, label: str, frame: FrameR
         Level ``frame``, in the frame's observing night, with the id from
         `subset_frame_subject_id` and the subset's label as its variant.
     """
-    subject = frame_subject(frame.path, context.target_id, frame.timestamp)
+    subject = frame_subject(frame.path, context.target_id, frame.capture._started_unix)
     return subject.model_copy(
         update={"subject_id": subset_frame_subject_id(subject.subject_id, label), "variant": label}
     )
@@ -854,7 +854,11 @@ def _stack_and_measure(
     output_path = subset_output_path(library_folder, label, output_folder)
     if os.path.abspath(output_path) == os.path.abspath(library_stack_path):
         raise InvalidArgumentError("A subset stack may never be written to the library stack's path.")
-    nights = sorted({observing_night_id(frame.timestamp) for frame in frames if frame.timestamp is not None})
+    nights = sorted({
+        observing_night_id(frame.capture._started_unix)
+        for frame in frames
+        if frame.capture._started_unix is not None
+    })
     result = SubsetStackResult(
         targetId=target.id, label=label, framesSubmitted=len(frames), observingNightIds=nights
     )
@@ -919,7 +923,7 @@ def _stack_and_measure(
     if membership is not None and membership.members:
         weights = normalized_weights(membership)
         exposures = [
-            float(member.frame.exposure_s) if member.frame.exposure_s else None
+            float(member.frame.capture.exposure_s) if member.frame.capture.exposure_s else None
             for member in membership.members
         ]
         result.frames_stacked = len(membership.members)

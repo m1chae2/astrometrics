@@ -40,6 +40,8 @@ import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from astrometricslib.models.target import FrameCapture
+
 os.environ.setdefault("ASTROMETRICS_TESTING", "1")
 
 import numpy as np
@@ -63,6 +65,7 @@ TARGETS = (
 )
 CAMERA = "ZWO ASI 533MM Pro"
 TELESCOPE = "Apertura 75Q"
+FOCAL_LENGTH_MM = 405.0
 
 
 def require_inside(path: Path, sandbox: Path, label: str) -> None:
@@ -250,6 +253,7 @@ def seed(sandbox: Path) -> dict[str, int]:
                 FILTER="L",
                 INSTRUME=CAMERA,
                 TELESCOP=TELESCOPE,
+                FOCALLEN=FOCAL_LENGTH_MM,
                 EXPTIME=30.0,
                 EXPOSURE=30.0,
                 GAIN=100,
@@ -259,13 +263,13 @@ def seed(sandbox: Path) -> dict[str, int]:
             records.append(
                 FrameRecord(
                     path=str(path),
-                    filter="Luminance",
-                    role="LIGHT",
-                    camera=CAMERA,
-                    telescope=TELESCOPE,
-                    date=when.strftime("%Y-%m-%d %H:%M:%S"),
-                    timestamp=when.timestamp(),
-                    exposure_s=30.0,
+                    capture=FrameCapture(
+                        filter="Luminance",
+                        camera=CAMERA,
+                        focal_length_mm=FOCAL_LENGTH_MM,
+                        started_at=when.timestamp(),
+                        exposure_s=30.0,
+                    ),
                 )
             )
             frame_total += 1

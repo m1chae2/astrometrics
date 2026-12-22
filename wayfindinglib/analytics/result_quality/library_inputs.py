@@ -46,7 +46,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from astrometricslib import CaptureSetting, Target, Telescope
+from astrometricslib import CaptureSetting, FrameRecord, Target, Telescope
 from astrometricslib.arguments import observing_night_id
 from astrometricslib.drivers import VersionedCache
 from astrometricslib.exceptions import AstrometricsError, NotFoundError
@@ -175,14 +175,14 @@ def frame_times(target: Target) -> dict[str, float]:
     -------
     times : `dict` [`str`, `float`]
         Seconds since the Unix epoch, by frame subject id. A frame with no
-        time stamp, and a frame that is not a light frame, is left out.
+        start time is left out.
     """
     times: dict[str, float] = {}
     for frame in target.frames:
-        if not str(frame.role).upper().endswith("LIGHT") or frame.timestamp is None:
+        if frame.capture.started_at is None:
             continue
-        half = (frame_exposure_s(frame.exposure_s) or 0.0) / 2.0
-        times[target._frame_subject_id(frame)] = float(frame.timestamp) + half
+        half = (frame_exposure_s(frame.capture.exposure_s) or 0.0) / 2.0
+        times[target._frame_subject_id(frame)] = frame.capture.started_at.timestamp() + half
     return times
 
 
@@ -235,7 +235,8 @@ def times_and_directions(
 
 def set_aside_reasons(
     rows: Iterable[QualityMeasurement],
-    listed_frames: Iterable[Any] = (),
+    listed_frames: Iterable[FrameRecord] = (),
+    target: Target | None = None,
 ) -> dict[str, str]:
     """Find the frames the stacker set aside, and why.
 
@@ -252,22 +253,28 @@ def set_aside_reasons(
     ----------
     rows : `Iterable` [`QualityMeasurement`]
         Frame-level rows.
-    listed_frames : `Iterable` [`SetAsideFrameRecord`], optional
+    listed_frames : `Iterable` [`FrameRecord`], optional
         The listing of the target's ``_excluded`` folders. Left out, only the
         rows are read.
+    target : `Target`, optional
+        The target, which names the listed frames. Needed with them.
 
     Returns
     -------
     reasons : `dict` [`str`, `str`]
-        The reason by frame subject id (by file path for a listed frame that
-        has no subject id). The reason is the kind (``clouded`` or
+        The reason by frame subject id (by file path for a listed frame whose
+        original place is not known). The reason is the kind (``clouded`` or
         ``trailed``) when it is known, else the recorded words, else a
         statement that no reason was recorded.
     """
     reasons: dict[str, str] = {}
     for record in listed_frames:
-        key = record.subject_id or record.path
-        reasons.setdefault(key, record.kind or record.reason or record.action_taken or NO_REASON_RECORDED)
+        exclusion = record.exclusion
+        original_path = exclusion.original_path if exclusion is not None else None
+        named = original_path is not None and target is not None
+        key = target._frame_subject_id(original_path) if named else record.path
+        known = (exclusion.kind or exclusion.reason) if exclusion is not None else None
+        reasons.setdefault(key, known or NO_REASON_RECORDED)
     for row in rows:
         if (
             row.subject.level == SubjectLevel.FRAME
@@ -579,8 +586,8 @@ class LibraryInputs:
             listed = list(self.astrometrics.targets.frames.get_set_aside(target))
         except (AstrometricsError, OSError, sqlite3.Error) as error:
             self.notes.append(f"The set-aside frames of {target_id} could not be listed: {error}")
-            listed = []
-        return set_aside_reasons(rows, listed)
+            target, listed = None, []
+        return set_aside_reasons(rows, listed, target)
 
     def targets(self) -> dict[str, Target]:
         """List the library's targets once.

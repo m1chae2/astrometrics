@@ -12,7 +12,7 @@ What one run does, in order:
 1. Take the run's turn (see "One run at a time" below).
 2. List the target's light frames, newest first.
 3. Skip a frame whose file has the size and last-change time it had when it
-   was last measured (`FrameRecord.quality_measured_file_size` and
+   was last measured (`FrameRecord._quality_measured_file_size` and
    `quality_measured_file_modified_ns`). Asking the file system for that
    stamp does not read the pixels, so a second run over an unchanged library
    costs almost nothing. Two kinds of
@@ -92,6 +92,7 @@ import numpy as np
 
 from astrometricslib._internal.drivers.camera_profile_store import resolve_camera_profile
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS, collapse_to_2d, open_primary_hdu
+from astrometricslib._internal.drivers.observatory_configuration_store import TelescopeNames
 from astrometricslib._internal.drivers.quality_store import QualityStore
 from astrometricslib.foundation.errors import AstrometricsError
 from astrometricslib.foundation.jobs.runner import JobHandle, get_current_job
@@ -371,10 +372,10 @@ def frame_needs_measuring(frame: FrameRecord, file_state: os.stat_result | None)
         so it needs measuring. A frame measured before a metric was added or
         redefined, or before the set was recorded, is measured again.
     """
-    if frame.quality_measured_metric_set != frame_metric_set_fingerprint():
+    if frame._quality_measured_metric_set != frame_metric_set_fingerprint():
         return True
     return not file_state_matches(
-        file_state, frame.quality_measured_file_size, frame.quality_measured_file_modified_ns
+        file_state, frame._quality_measured_file_size, frame._quality_measured_file_modified_ns
     )
 
 
@@ -445,7 +446,9 @@ def frames_whose_camera_profile_gap_closed(
             continue
         profile = find_camera_profile(frame)
         if (
-            profile.sensor_noise_for(frame.gain, frame.offset, frame.binning, clipped_at_zero=False)
+            profile.sensor_noise_for(
+                frame.capture.gain, frame.capture.offset, frame.capture.binning, clipped_at_zero=False
+            )
             is not None
         ):
             closed.add(frame.path)
@@ -463,9 +466,9 @@ def _stamp_frame_as_measured(frame: FrameRecord, file_state: os.stat_result) -> 
         The file's state taken before it was read, so a file that changed
         during the measurement still reads as changed next time.
     """
-    frame.quality_measured_file_size = file_state.st_size
-    frame.quality_measured_file_modified_ns = file_state.st_mtime_ns
-    frame.quality_measured_metric_set = frame_metric_set_fingerprint()
+    frame._quality_measured_file_size = file_state.st_size
+    frame._quality_measured_file_modified_ns = file_state.st_mtime_ns
+    frame._quality_measured_metric_set = frame_metric_set_fingerprint()
 
 
 def _whole_number(text: object) -> int | None:
@@ -488,38 +491,37 @@ def _whole_number(text: object) -> int | None:
     return int(number) if math.isfinite(number) and number == int(number) else None
 
 
-def build_capture_setting(frame: FrameRecord) -> CaptureSetting:
+def build_capture_setting(frame: FrameRecord, telescope_name: str | None) -> CaptureSetting:
     """Describe the equipment and exposure settings of a frame.
 
     Parameters
     ----------
     frame : `FrameRecord`
         The frame record.
+    telescope_name : `str` or `None`
+        The telescope of the frame's observatory configuration, when known.
 
     Returns
     -------
     setting : `CaptureSetting`
         The camera, telescope, focal length, pixel scale, filter, exposure,
         gain setting, offset and binning. A value the frame does not state is
-        `None`. A telescope recorded as ``"Unknown"`` is `None`.
+        `None`, except the offset: one that is not known counts as 0.
     """
-    try:
-        exposure_s: float | None = float(frame.exposure_s)
-    except TypeError, ValueError:
-        exposure_s = None
+    exposure_s = frame.capture.exposure_s
     if exposure_s is not None and not math.isfinite(exposure_s):
         exposure_s = None
-    filter_name = str(frame.filter)
+    filter_name = str(frame.capture.filter)
     return CaptureSetting(
-        camera=frame.camera,
-        telescope=None if frame.telescope in ("", "Unknown") else frame.telescope,
-        focal_length_mm=frame.focal_length_mm,
-        pixel_scale_arcsec=frame.pixel_scale_arcsec,
+        camera=frame.capture.camera or "Unknown",
+        telescope=telescope_name,
+        focal_length_mm=frame.capture.focal_length_mm,
+        pixel_scale_arcsec=frame.capture.pixel_scale_arcsec,
         filter_name=None if filter_name in ("", "None") else filter_name,
         exposure_s=exposure_s,
-        gain=_whole_number(canonical_gain_setting(frame.gain)),
-        offset=_whole_number(canonical_offset_setting(frame.offset)),
-        binning=_whole_number(canonical_binning_setting(frame.binning).split("x")[0]),
+        gain=_whole_number(canonical_gain_setting(frame.capture.gain)),
+        offset=_whole_number(canonical_offset_setting(frame.capture.offset)),
+        binning=_whole_number(canonical_binning_setting(frame.capture.binning).split("x")[0]),
     )
 
 
@@ -727,13 +729,13 @@ class BiasLevelFinder:
         reason : `str`
             Why the level is missing, or an empty string.
         """
-        gain = canonical_gain_setting(frame.gain)
-        offset = canonical_offset_setting(frame.offset)
-        binning = canonical_binning_setting(frame.binning)
-        key = (frame.camera, gain, offset, binning)
+        gain = canonical_gain_setting(frame.capture.gain)
+        offset = canonical_offset_setting(frame.capture.offset)
+        binning = canonical_binning_setting(frame.capture.binning)
+        key = (frame.capture.camera, gain, offset, binning)
         with self._lock:
             if key not in self._answers:
-                self._answers[key] = self._read_level(frame.camera, gain, offset, binning)
+                self._answers[key] = self._read_level(frame.capture.camera, gain, offset, binning)
             return self._answers[key]
 
     def _read_level(self, camera: str, gain: str, offset: str, binning: str) -> tuple[float | None, str]:
@@ -828,6 +830,7 @@ class FrameMeasurementSession:
         self.measured_at = measured_at
         self.use_worker_processes = use_worker_processes
         self._profiles: dict[str, CameraProfile] = {}
+        self._telescope_names = TelescopeNames()
         self._capture_setting_ids: dict[CaptureSetting, int] = {}
 
     def capture_setting_id(self, frame: FrameRecord) -> int:
@@ -848,7 +851,7 @@ class FrameMeasurementSession:
         A database failure raises `StorageError`. Call this from one thread:
         it writes.
         """
-        setting = build_capture_setting(frame)
+        setting = build_capture_setting(frame, self._telescope_names.of(frame))
         if setting not in self._capture_setting_ids:
             self._capture_setting_ids[setting] = self.store.get_or_create_capture_setting(setting)
         return self._capture_setting_ids[setting]
@@ -866,9 +869,9 @@ class FrameMeasurementSession:
         profile : `CameraProfile`
             The matching profile, or the generic fallback profile.
         """
-        if frame.camera not in self._profiles:
-            self._profiles[frame.camera] = resolve_camera_profile(frame.camera)
-        return self._profiles[frame.camera]
+        if frame.capture.camera not in self._profiles:
+            self._profiles[frame.capture.camera] = resolve_camera_profile(frame.capture.camera)
+        return self._profiles[frame.capture.camera]
 
     def measure(
         self, frame: FrameRecord, target_id: str, capture_setting_id: int
@@ -993,7 +996,9 @@ def set_aside_measurements_for_frame(
         measurement stores (`star_profile_measurements`), so the next stack
         reads the stored elongation and does not fit the frame again.
     """
-    subject = frame_subject(frame.path, target_id, frame.timestamp, capture_setting_id=capture_setting_id)
+    subject = frame_subject(
+        frame.path, target_id, frame.capture._started_unix, capture_setting_id=capture_setting_id
+    )
     common = {
         "definition_version": 1,
         "subject": subject,
@@ -1156,8 +1161,13 @@ def _measure_target_frames(
     """
     started = time.monotonic()
     chosen = list(target.frames if frames is None else frames)
-    lights = [frame for frame in chosen if str(frame.role).upper() == "LIGHT"]
-    lights.sort(key=lambda frame: frame.timestamp if frame.timestamp is not None else -math.inf, reverse=True)
+    lights = list(chosen)
+    lights.sort(
+        key=lambda frame: (
+            frame.capture._started_unix if frame.capture._started_unix is not None else -math.inf
+        ),
+        reverse=True,
+    )
     summary = FrameMeasurementSummary(target_id=target.id, frames_considered=len(lights))
 
     # One store query finds frames a profile edit made measurable.
@@ -1276,8 +1286,8 @@ def _measure_target_frames(
                     cut_short_notes.append(os.path.basename(frame.path))
                 elif failure is None:
                     _stamp_frame_as_measured(frame, file_state)
-                    if frame.timestamp is not None:
-                        night_ids.add(observing_night_id(frame.timestamp))
+                    if frame.capture._started_unix is not None:
+                        night_ids.add(observing_night_id(frame.capture._started_unix))
                     unsaved_stamp_count += 1
                     summary.frames_measured += 1
                     if unsaved_stamp_count >= STAMP_SAVE_INTERVAL_FRAMES:
@@ -1382,12 +1392,12 @@ def record_stage_frame_quality(
     """
     frames_by_path = {frame.path: frame for frame in all_checked_frames}
     needing = []
-    kept_lights = [frame for frame in kept_frames if str(frame.role).upper() == "LIGHT"]
+    kept_lights = list(kept_frames)
     profile_gap_closed = frames_whose_camera_profile_gap_closed(
         QualityStore.from_configuration(recording.configuration),
         target.id,
         kept_lights,
-        lambda frame: resolve_camera_profile(frame.camera),
+        lambda frame: resolve_camera_profile(frame.capture.camera),
     )
     for frame in kept_lights:
         file_state = _stat_or_none(frame.path)

@@ -611,17 +611,16 @@ def frame_path(frame: Any) -> str:
     Returns
     -------
     path : `str`
-        The path from a frame record or a dictionary of one.
+        The frame record's path.
 
     Raises
     ------
     OSError
         If the frame has no path, the same as if its file cannot be read.
     """
-    path = frame.get("path") if isinstance(frame, dict) else getattr(frame, "path", None)
-    if not path:
+    if not frame.path:
         raise OSError("A frame has no file path.")
-    return str(path)
+    return str(frame.path)
 
 
 def measure_frame_noise(frame_path: str) -> tuple[float, float]:

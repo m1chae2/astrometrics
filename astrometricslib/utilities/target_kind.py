@@ -4,20 +4,21 @@ Description: The name comes from the main type code SIMBAD gives the object,
 through `KIND_NAMES`. `target_object_category` sorts the same codes into five
 broad kinds; this module names each one more exactly.
 
-SIMBAD's main type is a star cluster for some objects that most people know
-as a nebula, such as NGC 7000 (the North America Nebula) and M 16. When the
-offline OpenNGC catalog calls such an object a nebula, its name is used. An
-object that OpenNGC lists as a cluster with its nebula is named so. Only the
-name changes: the category, which chooses how a picture is stretched, stays
-with SIMBAD.
+SIMBAD's main type is a star cluster or a star for some objects that most
+people know as a nebula, such as NGC 7000 (the North America Nebula), M 16 and
+NGC 6888 (the Crescent Nebula, where SIMBAD names the star that lights it).
+When the offline OpenNGC catalog calls such an object a nebula, its name is
+used. An object that OpenNGC lists as a cluster with its nebula is named so.
+Only the name changes: the category, which chooses how a picture is stretched,
+stays with SIMBAD.
 """
 
 from typing import Any
 
 from astrometricslib.utilities.target_object_category import (
-    CLUSTER_CODES,
     NEBULA_CODES,
     catalog_object_type,
+    target_object_category,
 )
 
 __all__ = ["KIND_NAMES", "target_kind"]
@@ -219,7 +220,7 @@ def target_kind(target: Any) -> str | None:
     code = catalog_object_type(target)
     if code is None:
         return None
-    if code in CLUSTER_CODES:
+    if target_object_category(code) in ("cluster", "star"):
         from astrometricslib._internal.drivers.local_catalogs.openngc_objects import get_openngc_catalog
 
         openngc = get_openngc_catalog()

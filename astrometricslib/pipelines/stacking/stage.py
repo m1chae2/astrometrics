@@ -372,10 +372,7 @@ def _name_output_file(run: StackRun) -> None:
     if run.has_spectral:
         filter_tag = "SPEC"
     else:
-        filters = {getattr(f, "filter", None) for f in run.target_frames}
-        filter_names = {
-            f.name.upper() if hasattr(f, "name") else str(f).upper() for f in filters if f is not None
-        }
+        filter_names = {frame.capture.filter.name.upper() for frame in run.target_frames}
         if len(filter_names) == 1:
             filter_tag = next(iter(filter_names))
 
@@ -979,7 +976,7 @@ def _point_target_at_stack(run: StackRun, stacked_path: str, summary: StackQuali
         spectral=run.has_spectral,
         job_id=run.job_id or current_job_id() or "",
         mid_exposure_time=mid_exposure_timestamp(
-            (getattr(frame, "timestamp", None), getattr(frame, "exposure_s", None)) for frame in stacked
+            (frame.capture._started_unix, frame.capture.exposure_s) for frame in stacked
         ),
     )
     entry = stack_entry_for_path(run.target, stacked_path)
@@ -1524,8 +1521,10 @@ def _record_configuration_stack(
     keys = {frame_configuration_key(frame) for frame in target_frames}
     keys.discard(None)
     if len(keys) == 1:
-        camera = target_frames[0].camera or ""
-        focal_length = next((frame.focal_length_mm for frame in target_frames if frame.focal_length_mm), None)
+        camera = target_frames[0].capture.camera or ""
+        focal_length = next(
+            (frame.capture.focal_length_mm for frame in target_frames if frame.capture.focal_length_mm), None
+        )
         configuration_id = _stack_configuration_id(target_frames, camera, focal_length)
     else:
         # Either no frame carried a focal length, or the stack blended
@@ -1626,7 +1625,7 @@ def _stack_configuration_id(target_frames: list[Any], camera: str, focal_length:
     """
     from astrometricslib.pipelines.shared.equipment import find_stack_configuration_id
 
-    frame_ids = {getattr(frame, "configuration_id", None) for frame in target_frames}
+    frame_ids = {frame.configuration_id for frame in target_frames}
     frame_ids.discard(None)
     if len(frame_ids) == 1:
         return next(iter(frame_ids))
@@ -1657,10 +1656,9 @@ def _stack_filter_name(target_frames: list[Any]) -> str:
     filter_name : `str`
         The one filter name the frames' headers record (``Luminance``,
         ``Star Analyzer 200``, ``None``), or an empty string when the frames
-        have none or more than one.
+        have more than one.
     """
     names = {frame_filter_name(frame) for frame in target_frames}
-    names.discard("")
     return next(iter(names)) if len(names) == 1 else ""
 
 

@@ -163,7 +163,8 @@ def frames_for_selection(
         for configuration in matching_configurations(astrometrics, camera_id, focal_length_mm):
             for frame in frames_api.query(target, configuration=configuration, **query):
                 chosen.setdefault(frame.path, frame)
-        frames = sorted(chosen.values(), key=lambda frame: frame.timestamp or 0.0)
+        # The query gives only frames with a start time.
+        frames = sorted(chosen.values(), key=lambda frame: frame.capture.started_at)
     else:
         frames = list(frames_api.query(target, **query))
     frames = [frame for frame in frames if frame.is_spectral == spectral]

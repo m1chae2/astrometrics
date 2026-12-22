@@ -8,7 +8,7 @@ time).
 import logging
 import os
 import re
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from astrometricslib._internal.drivers.camera_profile_store import (
@@ -19,16 +19,14 @@ from astrometricslib._internal.drivers.filter_detection import get_filter_type
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS, read_header
 from astrometricslib._internal.drivers.image import AstrometricsImage
 from astrometricslib.foundation.config import AppConfiguration
-from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.errors import AstrometricsError
 from astrometricslib.foundation.observatory_site import ObservatorySite, load_observatory_site
 from astrometricslib.foundation.storage import library_files
 from astrometricslib.foundation.storage.mount import require_mounted_storage
 from astrometricslib.foundation.storage.process_locks import LibraryInUseError
 from astrometricslib.foundation.warn_once import warn_once
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Target
 from astrometricslib.pipelines.shared.airmass import frame_airmass
-from astrometricslib.pipelines.shared.frame_optics import resolve_frame_telescope
 from astrometricslib.pipelines.shared.previous_stack_path import PREVIOUS_STACK_FOLDER_NAME
 from astrometricslib.pipelines.shared.set_aside_path import SET_ASIDE_FOLDER_NAME
 from astrometricslib.utilities.iso_text import iso_or_gain_text, setting_number
@@ -39,11 +37,10 @@ logger = logging.getLogger(__name__)
 # frames it set aside, and the stack a restack replaced.
 _SKIPPED_FOLDER_NAMES = (SET_ASIDE_FOLDER_NAME, PREVIOUS_STACK_FOLDER_NAME)
 
-# The ISO or gain written on a record when the image header gives none, the
-# camera's config section gives no `default_iso`, and so nothing is known.
-# These are stand-ins, not measurements. They are the values this module used
-# before `default_iso` existed. A warning is logged whenever one is used.
-PLACEHOLDER_RECORD_ISO = "800"
+# The ISO or gain in the folder name of a calibration frame when the image
+# header gives none and the camera's config section gives no `default_iso`. It
+# is a stand-in, not a measurement, and a warning is logged whenever it is
+# used. A frame record never gets one: its gain is `None` then.
 PLACEHOLDER_FOLDER_ISO = "0"
 
 
@@ -98,32 +95,34 @@ def _populate_acquisition_conditions(
     # abruptly. Without it, tracking analysis reads that jump as a bump
     # or cable snag rather than a normal, expected flip.
     if pier_side is not None and str(pier_side).strip():
-        record.pier_side = str(pier_side).strip().upper()
+        record.pointing.pier_side = str(pier_side).strip().upper()
 
     # The airmass is worked out from the frame's position, mid-exposure time
     # and site (see `airmass.frame_airmass`), and falls back to the header's
     # own numbers. `None` when the header gives nothing to go on.
     found_airmass = frame_airmass(header, site)
-    record.airmass = None if found_airmass is None else found_airmass.airmass
-    record.altitude_deg = _coerce_header_number(header.get("OBJCTALT"), float)
-    record.azimuth_deg = _coerce_header_number(header.get("OBJCTAZ"), float)
+    record.pointing.airmass = None if found_airmass is None else found_airmass.airmass
+    record.pointing.altitude_deg = _coerce_header_number(header.get("OBJCTALT"), float)
+    record.pointing.azimuth_deg = _coerce_header_number(header.get("OBJCTAZ"), float)
 
     # SECPIX1 is arcsec/pixel directly; SCALE is the same quantity under
     # a different writer's spelling. Recorded so a FWHM in pixels can be
     # expressed in arcsec, which is comparable across cameras and focal
     # lengths where a pixel count is not.
-    record.pixel_scale_arcsec = _coerce_header_number(header.get("SECPIX1", header.get("SCALE")), float)
+    record.capture.pixel_scale_arcsec = _coerce_header_number(
+        header.get("SECPIX1", header.get("SCALE")), float
+    )
 
     # FOCALLEN identifies the optic, which decides which frames may be
     # stacked together. Left None when the header does not carry it;
     # `scripts/backfill_focal_length` exists to fill those in
     # deliberately rather than having the library guess.
-    record.focal_length_mm = _coerce_header_number(header.get("FOCALLEN"), float)
-    record.binning = _coerce_header_number(header.get("XBINNING"), int)
+    record.capture.focal_length_mm = _coerce_header_number(header.get("FOCALLEN"), float)
+    record.capture.binning = _coerce_header_number(header.get("XBINNING"), int)
 
-    record.sensor_temperature_c = _coerce_header_number(header.get("CCD-TEMP"), float)
-    record.focuser_position = _coerce_header_number(header.get("FOCUSPOS"), int)
-    record.focuser_temperature_c = _coerce_header_number(header.get("FOCUSTEM"), float)
+    record.capture.sensor_temperature_c = _coerce_header_number(header.get("CCD-TEMP"), float)
+    record.capture.focuser_position = _coerce_header_number(header.get("FOCUSPOS"), int)
+    record.capture.focuser_temperature_c = _coerce_header_number(header.get("FOCUSTEM"), float)
 
 
 def _camera_default_iso(camera_name: str, config: Any) -> str | None:
@@ -164,14 +163,14 @@ def _camera_default_iso(camera_name: str, config: Any) -> str | None:
 HEADER_FIELDS_VERSION = 1
 
 
-def read_iso_or_gain(header: Any, camera_name: str, config: Any, placeholder: str) -> str:
+def read_iso_or_gain(header: Any, camera_name: str, config: Any) -> str | None:
     """Read the ISO (or gain) an image was taken at.
 
     The header's ``ISOSPEED`` is used first (written without a needless
     decimal, so ``800.0`` becomes ``800``), then its ``GAIN`` exactly as the
     header spells it. If it has
     neither, the camera's ``default_iso`` from the config is used, and if
-    there is none of those either, `placeholder` is used with a warning.
+    there is none of those either, a warning says so.
 
     Parameters
     ----------
@@ -181,13 +180,11 @@ def read_iso_or_gain(header: Any, camera_name: str, config: Any, placeholder: st
         The camera's name, used to find its ``default_iso``.
     config : `AppConfiguration`
         The application settings.
-    placeholder : `str`
-        The stand-in to use when nothing else gives a value.
 
     Returns
     -------
-    iso : `str`
-        The ISO or gain, as text.
+    iso : `str` or `None`
+        The ISO or gain, as text, or `None` when nothing gives a value.
     """
     value = iso_or_gain_text(header)
     if value is not None:
@@ -198,9 +195,9 @@ def read_iso_or_gain(header: Any, camera_name: str, config: Any, placeholder: st
     warn_once(
         logger,
         f"Images from camera {camera_name!r} carry no ISO or gain, and its config section has no "
-        f"default_iso; assuming {placeholder!r}. Add default_iso to the camera's section.",
+        "default_iso, so it is not known. Add default_iso to the camera's section.",
     )
-    return placeholder
+    return None
 
 
 def _record_camera_name(header_camera_name: str, config: Any) -> str:
@@ -230,33 +227,9 @@ def _record_camera_name(header_camera_name: str, config: Any) -> str:
     warn_once(
         logger,
         "An image header names no camera and no default observatory configuration is set; "
-        "the camera is recorded as 'Unknown'.",
+        "the camera is not known.",
     )
     return "Unknown"
-
-
-_FILE_NAME_CAPTURE_TIME = re.compile(r"(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})")
-"""The date and time a capture program writes into a frame's file name."""
-
-
-def capture_time_from_file_name(file_name: str) -> str:
-    """Read the capture time a capture program wrote into a frame's file name.
-
-    Parameters
-    ----------
-    file_name : `str`
-        The frame's file name, such as ``M_31_Light_2026-09-24T21-14-05.fits``.
-
-    Returns
-    -------
-    date : `str`
-        ``YYYY-MM-DD HH:MM:SS``, or an empty string when the name has none.
-    """
-    match = _FILE_NAME_CAPTURE_TIME.search(file_name)
-    if match is None:
-        return ""
-    day, hour, minute, second = match.groups()
-    return f"{day} {hour}:{minute}:{second}"
 
 
 def header_camera_text(header: Any) -> str:
@@ -275,7 +248,7 @@ def header_camera_text(header: Any) -> str:
     return str(header.get("INSTRUME", header.get("CAMERA", "Unknown")))
 
 
-def frame_camera_name(camera_text: str, config: Any) -> str:
+def frame_camera_name(camera_text: str, config: Any) -> str | None:
     """Give the camera name a frame record shows.
 
     Parameters
@@ -287,33 +260,13 @@ def frame_camera_name(camera_text: str, config: Any) -> str:
 
     Returns
     -------
-    camera_name : `str`
-        The record spelling of the camera; see `_record_camera_name` for the
-        case where the header names no camera.
+    camera_name : `str` or `None`
+        The record spelling of the camera, or `None` when it is not known.
+        See `_record_camera_name` for the case where the header names no
+        camera.
     """
-    return _record_camera_name(camera_text, config)
-
-
-def frame_capture_date(timestamp: float | None, file_name: str) -> str:
-    """Give the capture time a frame record shows.
-
-    Parameters
-    ----------
-    timestamp : `float` or `None`
-        The capture time from the header, in seconds since 1970 (see
-        `astrometricslib._internal.drivers.image.timestamp_from_header`).
-    file_name : `str`
-        The frame's file name, used when the header gives no time.
-
-    Returns
-    -------
-    date : `str`
-        The local time as ``YYYY-MM-DD HH:MM:SS``, or the time found in the
-        file name, or an empty string when neither gives one.
-    """
-    if timestamp:
-        return datetime.fromtimestamp(timestamp).strftime("%Y-%m-%d %H:%M:%S")
-    return capture_time_from_file_name(file_name)
+    name = _record_camera_name(camera_text, config)
+    return None if name == "Unknown" else name
 
 
 def create_frame_record_from_fits(path: str, camera: str | None = None, config: Any = None) -> FrameRecord:
@@ -330,55 +283,36 @@ def create_frame_record_from_fits(path: str, camera: str | None = None, config: 
     camera : `str`, optional
         The name of the camera, if it needs to be forced to a specific value.
     config : `AppConfiguration`, optional
-        The application settings, used to find the camera's default ISO and
-        the optic that took the frame. The system configuration is loaded
-        when this is left out.
+        The application settings, used to find the camera's default ISO. The
+        system configuration is loaded when this is left out.
 
     Returns
     -------
     record : `FrameRecord`
-        The record containing the image's information.
+        The record containing the image's information. A setting the image
+        does not hold is `None`.
     """
     if config is None:
         from astrometricslib.foundation.config import get_configuration
 
         config = get_configuration()
     filename = os.path.basename(path)
-    record = FrameRecord(
-        path=path,
-        filter=FilterType.NONE,
-        role="LIGHT",
-        gain=int(PLACEHOLDER_RECORD_ISO),
-        offset=0,
-        exposure_s=1.0,
-        camera=camera or "Unknown",
-        telescope="Unknown",
-    )
+    record = FrameRecord(path=path, capture=FrameCapture(camera=camera or None))
 
     try:
         image = AstrometricsImage(path)
         header = image.header
-        record.filter = image.filter_type
-        record.offset = setting_number(header.get("OFFSET", header.get("BLKLEVEL"))) or 0
-        exposure_s = _coerce_header_number(header.get("EXPTIME"), float)
-        record.exposure_s = 1.0 if exposure_s is None else exposure_s
-        record.timestamp = image.timestamp
-        # The file name gives the time when the header has none.
-        record.date = frame_capture_date(record.timestamp, filename) or record.date
-
+        capture = record.capture
+        capture.filter = image.filter_type
+        capture.offset = setting_number(header.get("OFFSET", header.get("BLKLEVEL")))
+        capture.exposure_s = _coerce_header_number(header.get("EXPTIME"), float)
+        started = image.timestamp
+        capture.started_at = None if started is None else datetime.fromtimestamp(started, UTC)
         if not camera:
-            record.camera = frame_camera_name(header_camera_text(header), config)
-
-        gain = setting_number(read_iso_or_gain(header, record.camera, config, PLACEHOLDER_RECORD_ISO))
-        record.gain = int(PLACEHOLDER_RECORD_ISO) if gain is None else gain
-        record.header_fields_version = HEADER_FIELDS_VERSION
-
-        # The focal length is read here, before the optic is chosen, because
-        # the optic is chosen by matching it.
+            capture.camera = frame_camera_name(header_camera_text(header), config)
+        capture.gain = setting_number(read_iso_or_gain(header, capture.camera or "Unknown", config))
+        record._header_fields_version = HEADER_FIELDS_VERSION
         _populate_acquisition_conditions(record, header, load_observatory_site(config))
-        record.telescope = resolve_frame_telescope(
-            record.camera, record.focal_length_mm, path, config.get_observatory_setups(), config
-        ).telescope_name
     except (AstrometricsError, *FITS_READ_ERRORS) as e:
         logger.warning("Failed to parse FITS header for %s: %s", filename, e)
 
@@ -423,8 +357,8 @@ def refresh_acquisition_conditions(frame: FrameRecord) -> bool:
     # camera's configured default and the stand-in are for new records only.
     header_gain = setting_number(iso_or_gain_text(header))
     if header_gain is not None:
-        frame.gain = header_gain
-    frame.header_fields_version = HEADER_FIELDS_VERSION
+        frame.capture.gain = header_gain
+    frame._header_fields_version = HEADER_FIELDS_VERSION
     return True
 
 
@@ -480,8 +414,8 @@ def _stamp_file_state(frame: Any, file_state: os.stat_result | None) -> None:
         The file's `os.stat` result. Nothing is stamped when this is `None`.
     """
     if file_state is not None:
-        frame.file_size = file_state.st_size
-        frame.file_modified_ns = file_state.st_mtime_ns
+        frame._file_size = file_state.st_size
+        frame._file_modified_ns = file_state.st_mtime_ns
 
 
 def _stat_or_none(file_path: str) -> os.stat_result | None:
@@ -538,11 +472,9 @@ def _is_unchanged(frame: Any, file_state: os.stat_result | None) -> bool:
         read before the current `HEADER_FIELDS_VERSION`, is never unchanged,
         so it is read once and stamped.
     """
-    if getattr(frame, "header_fields_version", None) != HEADER_FIELDS_VERSION:
+    if frame._header_fields_version != HEADER_FIELDS_VERSION:
         return False
-    return file_state_matches(
-        file_state, getattr(frame, "file_size", None), getattr(frame, "file_modified_ns", None)
-    )
+    return file_state_matches(file_state, frame._file_size, frame._file_modified_ns)
 
 
 def scan_target_directory(target: Target, frames_root_path: str, refresh_headers: bool = False) -> None:
@@ -610,6 +542,7 @@ def scan_target_directory(target: Target, frames_root_path: str, refresh_headers
                     if is_stacked_output(file, _read_header_or_none(file_path)):
                         continue
                     frame_record = create_frame_record_from_fits(file_path)
+                    frame_record.target_id = target.id
                     _stamp_file_state(frame_record, file_state)
                     target.frames.append(frame_record)
                     known_paths.add(file_path)
@@ -732,15 +665,15 @@ def classify_and_sort_fits_files(
                     continue
             elif "dark" in frame_type:
                 exposure = float(header.get("EXPTIME", 0))
-                gain = read_iso_or_gain(header, camera, config, PLACEHOLDER_FOLDER_ISO)
+                gain = read_iso_or_gain(header, camera, config) or PLACEHOLDER_FOLDER_ISO
                 dest_path = os.path.join(frames_path, "darks", camera, str(gain), str(exposure))
             elif "bias" in frame_type:
-                gain = read_iso_or_gain(header, camera, config, PLACEHOLDER_FOLDER_ISO)
+                gain = read_iso_or_gain(header, camera, config) or PLACEHOLDER_FOLDER_ISO
                 dest_path = os.path.join(frames_path, "biases", camera, str(gain))
             elif "flat" in frame_type:
                 filter_enum = get_filter_type(header)
                 filter_name = filter_enum.name if hasattr(filter_enum, "name") else str(filter_enum)
-                gain = read_iso_or_gain(header, camera, config, PLACEHOLDER_FOLDER_ISO)
+                gain = read_iso_or_gain(header, camera, config) or PLACEHOLDER_FOLDER_ISO
                 dest_path = os.path.join(frames_path, "flats", telescope_name, camera, filter_name, str(gain))
             else:
                 dest_path = os.path.join(frames_path, "others")

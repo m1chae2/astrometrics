@@ -46,7 +46,6 @@ from astrometricslib.models.quality.astrometry_quality import CatalogMatchQualit
 from astrometricslib.models.quality.blink_pair import BlinkPair
 from astrometricslib.models.quality.capture_setting import CaptureSetting
 from astrometricslib.models.quality.detections import PointSourceScore, StarDetection
-from astrometricslib.models.quality.excluded_frames import SetAsideFrameRecord
 from astrometricslib.models.quality.frame_status import FrameStatus, FrameStatusReport
 from astrometricslib.models.quality.gaia_xp_comparison import (
     GaiaXpBandResidual,
@@ -145,7 +144,7 @@ from backend.services.data.image_service import TargetPicture, ViewerImage
 from backend.services.data.offline_catalog_status import OfflineCatalogEntry, OfflineCatalogReport
 from backend.services.data.star_transfer import StarTransfer
 from backend.services.data.target_service import ListedFile, ListedStack, TargetFileList
-from backend.services.data.target_transfer import TargetTransfer
+from backend.services.data.target_transfer import SetAsideFrameTransfer, TargetTransfer
 from backend.services.infrastructure.system_status_service import (
     FrameCopyPulse,
     IndiStatus,
@@ -814,7 +813,7 @@ def render_types() -> str:
                 PredictedGroup,
                 PredictedCalibration,
                 PredictedFrame,
-                SetAsideFrameRecord,
+                SetAsideFrameTransfer,
                 BlinkPair,
                 StackReviewStart,
                 StackQualityReport,

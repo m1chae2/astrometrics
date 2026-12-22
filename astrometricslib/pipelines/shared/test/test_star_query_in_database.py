@@ -23,7 +23,7 @@ from astrometricslib.api.stars import StellarCatalog
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.catalog_values import CatalogValues
 from astrometricslib.models.stellar_source import StellarObject, has_catalog_magnitude
-from astrometricslib.models.target import FrameRecord, Stack, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Stack, Target
 from astrometricslib.pipelines.shared.star_catalog_queries import is_unresolved_detection
 
 
@@ -46,11 +46,10 @@ def _seed_targets(database_path: str, target_ids: list[str]) -> None:
             frames=[
                 FrameRecord(
                     path=f"/frames/{target_id}/light_0.fits",
-                    exposure_s=60.0,
-                    timestamp=1_700_000_000.0,
-                    camera="cam",
-                    configurationId="setup-1",
-                    filter="Luminance",
+                    configuration_id="setup-1",
+                    capture=FrameCapture(
+                        exposure_s=60.0, started_at=1_700_000_000.0, camera="cam", filter="Luminance"
+                    ),
                 )
             ],
             stacks=[

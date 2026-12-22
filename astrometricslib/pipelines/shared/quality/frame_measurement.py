@@ -259,7 +259,7 @@ class _Context:
                 subject=frame_subject(
                     self.path,
                     self.target_id,
-                    self.frame.timestamp,
+                    self.frame.capture._started_unix,
                     capture_setting_id=self.capture_setting_id,
                     channel=channel,
                 ),
@@ -393,8 +393,8 @@ def _pixel_scale_note(frame: FrameRecord) -> str:
         A sentence fragment for the measurement's reason.
     """
     return (
-        f"pixel scale {frame.pixel_scale_arcsec:g} arcsec/px from the frame "
-        "record (FrameRecord.pixel_scale_arcsec)"
+        f"pixel scale {frame.capture.pixel_scale_arcsec:g} arcsec/px from the frame "
+        "record (FrameRecord.capture.pixel_scale_arcsec)"
     )
 
 
@@ -441,7 +441,7 @@ def _emit_star_profile_measurements(
         reason=fit_note,
         channel=channel,
     )
-    pixel_scale = context.frame.pixel_scale_arcsec
+    pixel_scale = context.frame.capture.pixel_scale_arcsec
     if pixel_scale is None or not math.isfinite(pixel_scale) or pixel_scale <= 0.0:
         context.add(
             FRAME_STAR_WIDTH_MOFFAT_ARCSEC,
@@ -512,7 +512,7 @@ def _emit_effective_width_measurements(
         "(theory for a Gaussian core and a square pixel, not fitted) and p one original pixel; "
         "the error carries the width's bootstrap error only"
     )
-    pixel_scale = context.frame.pixel_scale_arcsec
+    pixel_scale = context.frame.capture.pixel_scale_arcsec
     if pixel_scale is None or not math.isfinite(pixel_scale) or pixel_scale <= 0.0:
         context.add(
             FRAME_STAR_WIDTH_EFFECTIVE_ARCSEC,
@@ -759,7 +759,7 @@ def measure_frame(
     )
     uncooled_note = (
         ""
-        if frame.sensor_temperature_c is not None
+        if frame.capture.sensor_temperature_c is not None
         else (
             "the frame records no sensor temperature (no CCD-TEMP card), so the camera is taken as "
             "uncooled, and the dark current and amp glow in the sky are unknown"
@@ -941,7 +941,7 @@ def _emit_synthetic_notice(context: _Context, header: fits.Header) -> None:
             frame_subject(
                 context.path,
                 context.target_id,
-                context.frame.timestamp,
+                context.frame.capture._started_unix,
                 capture_setting_id=context.capture_setting_id,
             ),
             SYNTHETIC_FRAME_REASON,
@@ -1004,10 +1004,14 @@ def _emit_header_measurements(context: _Context) -> None:
     """
     frame = context.frame
     for metric, value, card in (
-        (FRAME_SENSOR_TEMPERATURE, frame.sensor_temperature_c, "sensor temperature (header card CCD-TEMP)"),
+        (
+            FRAME_SENSOR_TEMPERATURE,
+            frame.capture.sensor_temperature_c,
+            "sensor temperature (header card CCD-TEMP)",
+        ),
         (
             FRAME_FOCUSER_TEMPERATURE,
-            frame.focuser_temperature_c,
+            frame.capture.focuser_temperature_c,
             "focuser temperature (header card FOCUSTEM)",
         ),
     ):

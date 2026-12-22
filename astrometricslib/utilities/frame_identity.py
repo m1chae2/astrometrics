@@ -3,8 +3,9 @@
 Description: Two small rules about a frame record that both the models and the
 pipelines need. `frame_subject_id` gives the id that the frame's quality rows
 carry. `frame_is_spectral` says whether a frame's filter is the spectroscopy
-grating. They live here, below the models and the pipelines, so a model can
-use them without importing a pipeline.
+grating, and `filter_is_spectral` says it for a filter's name. They live here,
+below the models and the pipelines, so a model can use them without importing
+a pipeline.
 """
 
 import os
@@ -13,7 +14,7 @@ from typing import Any
 
 from astrometricslib.foundation.enums import FilterType
 
-__all__ = ["frame_is_spectral", "frame_subject_id", "mid_exposure_timestamp"]
+__all__ = ["filter_is_spectral", "frame_is_spectral", "frame_subject_id", "mid_exposure_timestamp"]
 
 
 def frame_subject_id(path: str, target_id: str) -> str:
@@ -48,7 +49,23 @@ def frame_subject_id(path: str, target_id: str) -> str:
 def frame_is_spectral(frame: Any) -> bool:
     """Decide whether a frame is a spectroscopy frame.
 
-    A frame's filter can show up as an already-normalized `FilterType`
+    Parameters
+    ----------
+    frame : `FrameRecord`
+        The frame record.
+
+    Returns
+    -------
+    is_spectral : `bool`
+        True if the frame is a spectroscopy frame.
+    """
+    return filter_is_spectral(frame.capture.filter)
+
+
+def filter_is_spectral(frame_filter: Any) -> bool:
+    """Decide whether a filter is the spectroscopy grating.
+
+    A filter can show up as an already-normalized `FilterType`
     member, a bare string that skipped normalization, or the catalog
     value itself ("Star Analyzer 200") rather than the "SPEC" alias --
     checking all three keeps spectral frames recognized the same way
@@ -57,19 +74,14 @@ def frame_is_spectral(frame: Any) -> bool:
 
     Parameters
     ----------
-    frame : `Any`
-        The frame record (or anything with a `.filter` attribute or
-        `"filter"` key) to check.
+    frame_filter : `Any`
+        The `FilterType`, or the filter's name or value as text.
 
     Returns
     -------
     is_spectral : `bool`
-        True if the frame is a spectroscopy frame.
+        True if the filter is the grating.
     """
-    if isinstance(frame, dict):
-        frame_filter = frame.get("filter")
-    else:
-        frame_filter = getattr(frame, "filter", None)
     return (
         frame_filter == FilterType.SPEC
         or getattr(frame_filter, "name", None) == "SPEC"

@@ -14,9 +14,9 @@ from typing import Any
 import numpy as np
 import pytest
 
-from astrometricslib import AppConfiguration
-from astrometricslib._internal.frames import frame_is_spectral
+from astrometricslib import AppConfiguration, FrameRecord
 from astrometricslib.arguments import observing_night_id
+from astrometricslib.models.test.frame_support import make_frame as make_record
 from wayfindinglib.analytics.capture_history import (
     BACKGROUND_METRIC,
     PINNED_FRAME_METRICS,
@@ -91,22 +91,21 @@ def make_frame() -> Any:
     return make
 
 
-def _library_frame(**overrides: Any) -> SimpleNamespace:
+def _library_frame(**overrides: Any) -> FrameRecord:
     """Build a frame record as the science library holds it.
 
     Returns
     -------
-    frame : `SimpleNamespace`
+    frame : `FrameRecord`
         A 60 second light frame of this observatory's equipment.
     """
     fields: dict[str, Any] = {
         "path": "/lib/lights/Target/Apertura/ASI/Target_Light_001.fits",
-        "role": "LIGHT",
-        "timestamp": _NIGHT_ONE,
-        "exposure_s": "60.0",
+        "started_at": _NIGHT_ONE,
+        "exposure_s": 60.0,
         "filter": "Luminance",
         "camera": "ZWO ASI 533MM Pro",
-        "telescope": "Apertura 75Q",
+        "configuration_id": "Apertura 75Q",
         "sensor_temperature_c": -10.0,
         "altitude_deg": 45.0,
         "azimuth_deg": 120.0,
@@ -115,8 +114,7 @@ def _library_frame(**overrides: Any) -> SimpleNamespace:
         "binning": 1,
     }
     fields.update(overrides)
-    fields["is_spectral"] = frame_is_spectral({"filter": fields["filter"]})
-    return SimpleNamespace(**fields)
+    return make_record(**fields)
 
 
 _STORED = {
@@ -231,7 +229,7 @@ def test_frames_of_other_equipment_are_left_out(camera_profile_config: Any) -> N
     frames = [
         _library_frame(),
         _library_frame(camera="Nikon DSLR DSC D5300", path="/lib/lights/Target/x/n1.fits"),
-        _library_frame(telescope="Nikkor 300mm", path="/lib/lights/Target/x/n2.fits"),
+        _library_frame(configuration_id="Nikkor 300mm", path="/lib/lights/Target/x/n2.fits"),
     ]
 
     result = collect_capture_frames(
@@ -256,8 +254,7 @@ def test_calibration_frames_and_frames_with_no_time_are_left_out(camera_profile_
     """Verify only light frames with a capture time are collected."""
     frames = [
         _library_frame(),
-        _library_frame(role="DARK", path="/lib/lights/Target/x/d.fits"),
-        _library_frame(timestamp=None, path="/lib/lights/Target/x/t.fits"),
+        _library_frame(started_at=None, path="/lib/lights/Target/x/t.fits"),
     ]
 
     result = collect_capture_frames(
@@ -271,7 +268,7 @@ def test_post_processing_output_recorded_as_a_light_frame_is_left_out(camera_pro
     """Verify a stacked image stored among the lights is not a capture."""
     frames = [
         _library_frame(),
-        _library_frame(path="/library/NGC_2403/NGC_2403_Processed.fits", exposure="13740.0"),
+        _library_frame(path="/library/NGC_2403/NGC_2403_Processed.fits", exposure_s=13740.0),
     ]
 
     result = collect_capture_frames(
@@ -284,8 +281,8 @@ def test_post_processing_output_recorded_as_a_light_frame_is_left_out(camera_pro
 def test_frames_come_back_oldest_first(camera_profile_config: Any) -> None:
     """Verify the frames are ordered by capture time."""
     frames = [
-        _library_frame(timestamp=_NIGHT_ONE + 100.0, path="/lib/lights/Target/x/a.fits"),
-        _library_frame(timestamp=_NIGHT_ONE),
+        _library_frame(started_at=_NIGHT_ONE + 100.0, path="/lib/lights/Target/x/a.fits"),
+        _library_frame(started_at=_NIGHT_ONE),
     ]
 
     result = collect_capture_frames(

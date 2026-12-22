@@ -40,7 +40,7 @@ from astrometricslib._internal.drivers.quality_store import QualityStore
 from astrometricslib._internal.stacking import aperture_identity_from_number
 from astrometricslib.foundation.errors import ConflictError, InvalidArgumentError
 from astrometricslib.models.quality.measurement import MeasurementStatus, SubjectLevel
-from astrometricslib.models.target import FrameRecord, Stack, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Stack, Target
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.stacking import odd_even_difference_run
 from astrometricslib.pipelines.stacking.metrics import (
@@ -276,9 +276,9 @@ class FakeHalfStacker(StackingDriver):
         self.attempts += 1
         if self.fail or self.fail_on_call == self.attempts:
             raise RuntimeError("Siril stopped")
-        self.calls.append([frame["path"] for frame in frames])
+        self.calls.append([frame.path for frame in frames])
         self.requested.append(settings.reference_frame_path)
-        paths = [frame["path"] for frame in frames]
+        paths = [frame.path for frame in frames]
         _write(output_file, INJECTED_FRAME_NOISE / math.sqrt(len(frames)), seed=100 + len(self.calls))
         if self.reference is not None:
             reference = self.reference
@@ -332,10 +332,7 @@ def _frames(count: int = FRAME_COUNT, root: str = "/frames", **fields: Any) -> l
     return [
         FrameRecord(
             path=f"{root}/lights/M 99/Scope/Cam/f{index:03d}.fits",
-            camera="Cam",
-            exposure_s=60,
-            timestamp=start + index * 120.0,
-            **fields,
+            capture=FrameCapture(camera="Cam", exposure_s=60, started_at=start + index * 120.0, **fields),
         )
         for index in range(count)
     ]
@@ -506,13 +503,14 @@ def test_the_split_is_disjoint_alternates_in_time_and_shares_only_the_reference(
 
 def test_the_split_leaves_out_undated_frames_and_refuses_an_unknown_reference() -> None:
     """An undated frame is in neither half; the reference must be dated."""
-    frames = _frames(8)
-    undated = frames[3].model_copy(update={"timestamp": None})
+    dated, frames = _frames(8), _frames(8)
+    undated = frames[3]
+    undated.capture.started_at = None
     split = split_into_halves([*frames[:3], undated, *frames[4:]], frames[0].path)
     assert split.left_out == 1
     assert undated.path not in {frame.path for frame in (*split.odd, *split.even)}
     with pytest.raises(InvalidArgumentError):
-        split_into_halves(frames, "/not/a/member.fits")
+        split_into_halves(dated, "/not/a/member.fits")
     with pytest.raises(InvalidArgumentError):
         split_into_halves([*frames[:3], undated, *frames[4:]], undated.path)
 
@@ -854,7 +852,7 @@ def test_the_job_stores_the_model_variance_ratio_from_each_frames_own_noise(
     monkeypatch.setattr(odd_even_difference_run, "frame_noise_inputs_from_store", inputs)
     result = library.run()
     assert result.model_variance_ratio is not None
-    members = sorted(library.target.frames, key=lambda frame: frame.timestamp)
+    members = sorted(library.target.frames, key=lambda frame: frame.capture._started_unix)
     variances = {
         frame.path: (100.0 + 40.0 * index + 3.8**2) / 0.783**2 for index, frame in enumerate(members)
     }

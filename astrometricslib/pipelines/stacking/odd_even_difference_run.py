@@ -220,8 +220,8 @@ def split_into_halves(frames: Sequence[FrameRecord], shared_path: str) -> HalfSp
         If the shared frame is not among the dated frames.
     """
     dated = sorted(
-        (frame for frame in frames if frame.timestamp is not None),
-        key=lambda frame: (frame.timestamp or 0.0, frame.path),
+        (frame for frame in frames if frame.capture._started_unix is not None),
+        key=lambda frame: (frame.capture._started_unix or 0.0, frame.path),
     )
     shared = next((frame for frame in dated if frame.path == shared_path), None)
     if shared is None:
@@ -231,9 +231,9 @@ def split_into_halves(frames: Sequence[FrameRecord], shared_path: str) -> HalfSp
     odd = dated[0::2]
     even = dated[1::2]
     if shared not in odd:
-        odd = sorted([*odd, shared], key=lambda frame: (frame.timestamp or 0.0, frame.path))
+        odd = sorted([*odd, shared], key=lambda frame: (frame.capture._started_unix or 0.0, frame.path))
     if shared not in even:
-        even = sorted([*even, shared], key=lambda frame: (frame.timestamp or 0.0, frame.path))
+        even = sorted([*even, shared], key=lambda frame: (frame.capture._started_unix or 0.0, frame.path))
     return HalfSplit(
         odd=tuple(odd), even=tuple(even), shared_path=shared_path, left_out=len(frames) - len(dated)
     )
@@ -860,7 +860,7 @@ def _half_pattern_safely(
             return HalfPatternOutcome(None, "a half stack file holds no pixels")
         drift = drift_of_runs(
             [build_registration_record(stack.diagnostics, (0, 0), None) for stack in (odd_stack, even_stack)],
-            {frame.path: frame.timestamp for frame in library.members},
+            {frame.path: frame.capture._started_unix for frame in library.members},
             (odd_plane.shape[1], odd_plane.shape[0]),
         )
         return measure_half_pattern(

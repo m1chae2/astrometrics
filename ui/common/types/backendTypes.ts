@@ -4597,28 +4597,18 @@ export interface PredictedFrame {
 }
 
 /**
- * One frame that lies in a target's `_excluded` folder.
- *
- * The listing is read-only. Where the reason is known, it comes from the
- * first source that has it: the stored quality rows of the frame (which
- * carry the action taken), then the folder's `excluded_frames.json` file.
+ * One frame the stacker moved into an `_excluded` folder, and why.
  */
-export interface SetAsideFrameRecord {
+export interface SetAsideFrameTransfer {
   file: string;
   path: string;
-  subjectId?: string | null;
   originalPath?: string | null;
+  /** clouded, trailed, out_of_focus or off_field, or `None` when not recorded. */
   kind?: string | null;
   reason?: string;
-  reasonSource: any;
-  actionTaken?: string | null;
   exposureS?: number | null;
-  captureSettingId?: number | null;
-  movedAt?: string | null;
-  camera?: string;
-  filter?: string;
-  date?: string;
   restorable?: boolean;
+  /** Why the app cannot put the frame back. */
   restoreNote?: string;
 }
 
@@ -4837,37 +4827,12 @@ export interface StackTransfer {
 }
 
 /**
- * One raw photograph and its settings (like gain and exposure).
+ * One raw photograph of a target: what the Image Viewer counts.
  */
 export interface FrameTransfer {
   path: string;
   filter?: string;
-  role?: string;
-  gain?: number | null;
-  offset?: number;
-  exposureS?: number;
-  timestamp?: number | null;
-  camera?: string;
-  telescope?: string;
-  date?: string;
-  pierSide?: string | null;
-  airmass?: number | null;
-  altitudeDeg?: number | null;
-  azimuthDeg?: number | null;
-  pixelScaleArcsec?: number | null;
-  focalLengthMm?: number | null;
-  configurationId?: string | null;
-  binning?: number | null;
-  sensorTemperatureC?: number | null;
-  focuserPosition?: number | null;
-  focuserTemperatureC?: number | null;
-  fileSize?: number | null;
-  fileModifiedNs?: number | null;
-  headerFieldsVersion?: number | null;
-  qualityMeasuredFileSize?: number | null;
-  qualityMeasuredFileModifiedNs?: number | null;
-  qualityMeasuredMetricSet?: string | null;
-  measurements?: FrameMeasurementsTransfer;
+  exposureS?: number | null;
 }
 
 /**
@@ -6222,28 +6187,6 @@ export interface StarReferenceSpectrumTransfer {
   type: string;
   wavelengthsAngstrom?: number[];
   flux?: number[];
-}
-
-/**
- * What the library measured from one frame's pixels.
- *
- * A value that was not measured is `None`.
- */
-export interface FrameMeasurementsTransfer {
-  backgroundLevel?: number | null;
-  backgroundLevelMethod?: number | null;
-  saturatedPixelFraction?: number | null;
-  saturatedPixelFractionLimitAdu?: number | null;
-  measuredFwhmPx?: number | null;
-  registrationFwhmXPx?: number | null;
-  registrationWeightedFwhmPx?: number | null;
-  registrationRoundness?: number | null;
-  registrationQuality?: number | null;
-  registrationBackgroundLevel?: number | null;
-  registrationRotationDeg?: number | null;
-  registrationStarCount?: number | null;
-  registrationDxPx?: number | null;
-  registrationDyPx?: number | null;
 }
 
 /**

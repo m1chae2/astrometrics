@@ -14,7 +14,6 @@ import zlib
 from dataclasses import fields
 from datetime import datetime
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -23,6 +22,8 @@ from astropy.io import fits
 
 from astrometricslib._internal.drivers.siril.stacking.spectral_stacker import STACK_FAILURE_REASON_KEY
 from astrometricslib.foundation.work_progress import WorkLabel, current_work_label
+from astrometricslib.models.target import FrameRecord
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.stacking.stack_runner import (
     MINIMUM_REGISTERED_FRACTION,
     run_siril_stack,
@@ -106,7 +107,7 @@ class FakeSirilDriver:
         # exposure length (by its square root, to stay inside the believable
         # gain range); with equal stars the groups differ by an implausible
         # gain and the stacker leaves one out.
-        exposures = [float(frame["exposure_s"]) for frame in kwargs["image_files"] if frame.get("exposure_s")]
+        exposures = [frame.capture.exposure_s for frame in kwargs["image_files"] if frame.capture.exposure_s]
         star_scale = max(0.3, min(1.0, float(np.mean(exposures)) / 300.0) ** 0.5) if exposures else 1.0
         image = (
             outcome.get("fill", 0.2)
@@ -123,19 +124,15 @@ class FakeSirilDriver:
         return str(stack_path)
 
 
-def _frame(exposure: object = None, name: str = "frame") -> SimpleNamespace:
-    """Build a frame record that can describe itself like a real one.
+def _frame(exposure: object = None, name: str = "frame") -> FrameRecord:
+    """Build a frame record with an exposure length.
 
     Returns
     -------
-    frame : `types.SimpleNamespace`
-        A frame with an exposure length and a `model_dump` method.
+    frame : `FrameRecord`
+        The frame, with its name as its path.
     """
-    return SimpleNamespace(
-        name=name,
-        exposure_s=exposure,
-        model_dump=lambda name=name, exposure=exposure: {"path": name, "exposure_s": exposure},
-    )
+    return make_frame(path=name, exposure_s=exposure)
 
 
 def _stack_summary(path: Path) -> float:
@@ -263,19 +260,11 @@ def test_a_missing_output_name_uses_the_targets_default_name(tmp_path: Path) -> 
     """The name falls back to the driver's own default for the target."""
     driver = FakeSirilDriver(tmp_path, [{"fill": 0.3}])
 
-    path, _ = run_siril_stack(driver, [{"path": "a.fits"}, {"path": "b.fits"}], "M 42", None, None, False)
+    path, _ = run_siril_stack(
+        driver, [make_frame(path="a.fits"), make_frame(path="b.fits")], "M 42", None, None, False
+    )
 
     assert path == str(tmp_path / "M_42_Stacked.fits")
-
-
-def test_frames_may_be_plain_dictionaries(tmp_path: Path) -> None:
-    """The backend passes frame dictionaries, which must work as they are."""
-    driver = FakeSirilDriver(tmp_path, [{"fill": 0.3}])
-    frames = [{"path": "a.fits", "exposure_s": "30"}, {"path": "b.fits", "exposure_s": "30"}]
-
-    run_siril_stack(driver, frames, "Arcturus", "Arcturus_SPEC.fits", None, True)
-
-    assert driver.calls[0]["image_files"] == frames
 
 
 def test_a_bracketed_session_is_stacked_per_exposure_and_combined(tmp_path: Path) -> None:
@@ -398,26 +387,21 @@ def test_a_failed_standard_run_is_reported_as_a_failure_not_a_percentage(
     assert "Only 100%" not in caplog.text
 
 
-def _raw_frame(folder: Path, exposure: str, name: str, mean: float) -> SimpleNamespace:
+def _raw_frame(folder: Path, exposure: str, name: str, mean: float) -> FrameRecord:
     """Write a small raw frame and describe it like a frame record.
 
     Values below zero are clipped, like a real 16-bit frame.
 
     Returns
     -------
-    frame : `types.SimpleNamespace`
+    frame : `FrameRecord`
         A frame with a real file at `path`.
     """
     generator = np.random.default_rng(zlib.crc32(name.encode()))
     data = np.clip(generator.normal(mean, 8.0, (64, 64)), 0, None)
     path = folder / f"{name}.fits"
     fits.writeto(path, np.round(data).astype(np.uint16))
-    return SimpleNamespace(
-        path=str(path),
-        name=name,
-        exposure_s=exposure,
-        model_dump=lambda path=str(path), exposure=exposure: {"path": path, "exposure_s": exposure},
-    )
+    return make_frame(path=str(path), exposure_s=exposure)
 
 
 def test_clipped_groups_are_reported_and_flagged_in_the_diagnostics(
@@ -615,20 +599,15 @@ def test_a_blank_attempt_never_beats_a_real_stack_that_registered_fewer_frames(t
 def test_a_spectral_session_from_two_nights_is_stacked_one_night_at_a_time(tmp_path: Path) -> None:
     """Spectral frames from two nights become two group stacks."""
 
-    def night_frame(day: int, name: str) -> SimpleNamespace:
+    def night_frame(day: int, name: str) -> FrameRecord:
         """Build a frame taken at 22:00 local time on a day of January 2026.
 
         Returns
         -------
-        frame : `types.SimpleNamespace`
-            A frame with an exposure, a timestamp and `model_dump`.
+        frame : `FrameRecord`
+            A frame with an exposure and a start time.
         """
-        taken = datetime(2026, 1, day, 22, 0, 0).timestamp()
-        return SimpleNamespace(
-            exposure_s=0.5,
-            timestamp=str(taken),
-            model_dump=lambda: {"path": name, "exposure_s": "0.5", "timestamp": str(taken)},
-        )
+        return make_frame(path=name, exposure_s=0.5, started_at=datetime(2026, 1, day, 22).astimezone())
 
     frames = [night_frame(10, f"may_{i}") for i in range(6)] + [night_frame(20, f"sep_{i}") for i in range(6)]
     driver = FakeSirilDriver(tmp_path, [{"registered": 6}, {"registered": 6}])
@@ -647,11 +626,7 @@ def test_a_spectral_session_from_two_nights_is_stacked_one_night_at_a_time(tmp_p
 def test_imaging_frames_from_two_nights_are_not_split_by_night(tmp_path: Path) -> None:
     """Only spectral stacks are split by night; imaging stays one batch."""
     frames = [
-        SimpleNamespace(
-            exposure_s=0.5,
-            timestamp=str(datetime(2026, 1, day, 22, 0, 0).timestamp()),
-            model_dump=lambda: {"exposure_s": "0.5"},
-        )
+        make_frame(exposure_s=0.5, started_at=datetime(2026, 1, day, 22).astimezone())
         for day in (10, 20)
         for _ in range(6)
     ]
@@ -761,24 +736,19 @@ def test_the_multi_group_path_lists_every_groups_zero_fraction(tmp_path: Path) -
     assert measured[0]["frame_zero_fraction"] > 0.4 > measured[1]["frame_zero_fraction"]
 
 
-def _zero_frame(folder: Path, exposure: str, name: str, zero_fraction: float) -> SimpleNamespace:
+def _zero_frame(folder: Path, exposure: str, name: str, zero_fraction: float) -> FrameRecord:
     """Write a raw frame with a chosen share of its pixels at zero.
 
     Returns
     -------
-    frame : `types.SimpleNamespace`
+    frame : `FrameRecord`
         A frame with a real file at `path`; its non-zero pixels read 500.
     """
     data = np.zeros((64, 64), np.uint16)
     data.flat[: round((1.0 - zero_fraction) * data.size)] = 500
     path = folder / f"{name}.fits"
     fits.writeto(path, data)
-    return SimpleNamespace(
-        path=str(path),
-        name=name,
-        exposure_s=exposure,
-        model_dump=lambda path=str(path), exposure=exposure: {"path": path, "exposure_s": exposure},
-    )
+    return make_frame(path=str(path), exposure_s=exposure)
 
 
 def test_a_spectral_group_that_is_nearly_all_zero_is_skipped_before_siril_runs(
@@ -851,3 +821,13 @@ def test_a_failed_group_says_why_in_the_warnings_and_the_summary(
     assert f"could not be stacked ({cause}); leaving it out" in caplog.text
     entries = {entry["exposure_s"]: entry for entry in diagnostics["exposure_group_summaries"]}
     assert entries[0.5]["left_out_reason"] == f"could not be stacked: {cause}"
+
+
+def test_the_driver_gets_the_frame_records_themselves(tmp_path: Path) -> None:
+    """The stacker is given the records, not copies in another form."""
+    driver = FakeSirilDriver(tmp_path, [{"fill": 0.3}])
+    frames = [make_frame(path="a.fits", exposure_s=30.0), make_frame(path="b.fits", exposure_s=30.0)]
+
+    run_siril_stack(driver, frames, "Arcturus", "Arcturus_SPEC.fits", None, True)
+
+    assert all(given is frame for given, frame in zip(driver.calls[0]["image_files"], frames, strict=True))

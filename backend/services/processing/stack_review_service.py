@@ -409,7 +409,7 @@ class StackReviewService(_QuickReads):
     def start_stack_check(
         self,
         target_id: str,
-        image_files: list | None = None,
+        image_files: list[str] | None = None,
         kind: str | None = None,
         filter_name: str | None = None,
         first_file: str | None = None,
@@ -496,15 +496,15 @@ class StackReviewService(_QuickReads):
         stacking = self._astrometrics.processing.stacking
         return self._start(lambda: stacking.predict(target, frames))
 
-    def _frames_from_list(self, target_id: str, image_files: list) -> list[Any]:
-        """Find the target's frame records for a list of paths or dictionaries.
+    def _frames_from_list(self, target_id: str, image_files: list[str]) -> list[Any]:
+        """Find the target's frame records for a list of paths.
 
         Parameters
         ----------
         target_id : `str`
             The target the frames belong to.
-        image_files : `list`
-            Paths, or dictionaries with a ``path``.
+        image_files : `list` [`str`]
+            The frames' paths.
 
         Returns
         -------
@@ -521,12 +521,11 @@ class StackReviewService(_QuickReads):
         if target is None:
             raise NotFoundError(f"No target {target_id!r} in the library.", details={"target": target_id})
         by_path = {frame.path: frame for frame in target.frames}
-        paths = [item.get("path") if isinstance(item, dict) else item for item in image_files]
-        missing = [path for path in paths if path not in by_path]
+        missing = [path for path in image_files if path not in by_path]
         if missing:
             raise NotFoundError(
                 f"{len(missing)} of the listed frames are not frames of {target_id!r} "
                 f"(first: {missing[0]!r}).",
                 details={"target": target_id},
             )
-        return [by_path[path] for path in paths]
+        return [by_path[path] for path in image_files]

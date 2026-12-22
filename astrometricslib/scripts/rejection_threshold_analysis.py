@@ -24,6 +24,25 @@ SIGMA_GRID: list[tuple[float, float]] = [(2.0, 2.0), (2.5, 2.5), (3.0, 3.0), (3.
 FILTER_WFWHM_GRID: list[str | None] = [None, "90%", "80%"]
 
 
+def _started_on(frame: Any, date_prefix: str) -> bool:
+    """Tell whether a frame was taken on a local date.
+
+    Parameters
+    ----------
+    frame : `FrameRecord`
+        The frame.
+    date_prefix : `str`
+        The date, ``YYYY-MM-DD``, or the start of one.
+
+    Returns
+    -------
+    matches : `bool`
+        `True` when the frame's local start time begins with it.
+    """
+    started_at = frame.capture.started_at
+    return started_at is not None and started_at.astimezone().isoformat().startswith(date_prefix)
+
+
 def resolve_target_frames(
     target,  # ruff: ignore[missing-type-function-argument]
     camera: str,
@@ -45,7 +64,7 @@ def resolve_target_frames(
         Names of FilterType enum members a frame's filter must match.
     date_prefix : str, optional
         Restricts the selection to frames captured on this date.
-        Matched as a prefix of FrameRecord.date.
+        Matched as a prefix of the local start time.
 
     Returns
     -------
@@ -58,9 +77,9 @@ def resolve_target_frames(
     return [
         frame
         for frame in target.frames
-        if frame.camera == camera
-        and frame.filter in matching_filters
-        and (date_prefix is None or frame.date.startswith(date_prefix))
+        if frame.capture.camera == camera
+        and frame.capture.filter in matching_filters
+        and (date_prefix is None or _started_on(frame, date_prefix))
         and not any(k in frame.path.lower() for k in ("_stacked", "starless", "starmask"))
     ]
 

@@ -17,7 +17,7 @@ from pytest_mock import MockerFixture
 from astrometricslib.foundation.errors import ConflictError
 from astrometricslib.models.moving_object import CascadeStage
 from astrometricslib.models.moving_object_config import MovingObjectConfig
-from astrometricslib.models.target import FrameRecord, Stack, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Stack, Target
 from astrometricslib.pipelines.asteroid_detection.pipeline import (
     AsteroidDetectionPipeline,
 )
@@ -78,7 +78,7 @@ def _build_moving_target(tmp_path: Path, include_radec=True) -> Target:  # ruff:
     for index, (star_pixel, timestamp) in enumerate(zipped_frames):
         frame_path = tmp_path / f"frame{index}.fits"
         _write_frame_fits(frame_path, star_pixel, include_radec=include_radec)
-        frames.append(FrameRecord(path=str(frame_path), timestamp=timestamp))
+        frames.append(FrameRecord(path=str(frame_path), capture=FrameCapture(started_at=timestamp)))
 
     stack_path = tmp_path / "stack.fits"
     _write_stack_fits(stack_path)
@@ -97,9 +97,9 @@ def _light_frames(target):  # ruff: ignore[missing-return-type-private-function,
         Each light frame's `(path, timestamp)`.
     """
     return [
-        (frame.path, frame.timestamp)
+        (frame.path, frame.capture._started_unix)
         for frame in target.frames
-        if frame.role == "LIGHT" and frame.timestamp is not None
+        if frame.capture._started_unix is not None
     ]
 
 

@@ -15,6 +15,7 @@ from astropy.coordinates import Angle, SkyCoord
 from astrometricslib import FilterType, FrameRecord, Stack, Target
 from astrometricslib.exceptions import InvalidArgumentError
 from astrometricslib.models.quality.quality_summary import StackingPipelineQualityMetrics, StackQualitySummary
+from astrometricslib.models.target import FrameCapture
 from backend.services.data.target_service import TargetService
 from backend.services.data.target_transfer import FrameTransfer, TargetTransfer, target_to_transfer
 from backend.services.rpc_protocol import serialize_rpc_result
@@ -38,8 +39,11 @@ def _target() -> Target:
             is_spectral=False, frames_submitted=20, frames_stacked=12
         ),
     )
-    frame = FrameRecord(path="/f/a.fits", filter=FilterType.L, exposure_s=30.0, camera="ZWO ASI 533MM Pro")
-    frame.measurements.background_level = 480.0
+    frame = FrameRecord(
+        path="/f/a.fits",
+        capture=FrameCapture(filter=FilterType.L, exposure_s=30.0, camera="ZWO ASI 533MM Pro"),
+    )
+    frame.quality.sky_level_adu = 480.0
     return Target(
         id="M 57",
         name="Ring Nebula",
@@ -73,7 +77,7 @@ def test_the_app_gets_its_own_names() -> None:
     )
     (frame,) = sent["frames"]
     assert (frame["path"], frame["filter"], frame["exposureS"]) == ("/f/a.fits", "Luminance", 30.0)
-    assert frame["measurements"]["backgroundLevel"] == pytest.approx(480.0)
+    assert set(frame) == {"path", "filter", "exposureS"}
 
 
 def test_a_target_with_no_position_sends_empty_texts() -> None:

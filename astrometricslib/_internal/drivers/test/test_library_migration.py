@@ -2,8 +2,8 @@
 
 Description: Version 5 records the job that made each stack and when its
 frames were taken, names a stack's equipment by its configuration, keeps
-asteroid results on the searched stack, and drops target columns nothing reads
-and the rows of removed metrics.
+asteroid results on the searched stack, gives each frame its new form, and
+drops target columns nothing reads and the rows of removed metrics.
 The tests build a small library with the current code, turn it back into layout
 version 4, and then check that a dry run changes nothing, that an apply fills
 what the library knows and leaves the rest empty, that no star result is lost,
@@ -12,9 +12,11 @@ and that a library another program holds, has open or writes to is refused.
 """
 
 import json
+import math
 import os
 import sqlite3
 from contextlib import closing
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -25,6 +27,7 @@ from astrometricslib._internal.drivers.library_migration import CUT_METRICS, mig
 from astrometricslib._internal.drivers.library_tables import (
     LibrarySchemaError,
     TargetStore,
+    _frame_values,
     forget_checked_databases,
     library_schema_version,
     table_row_counts,
@@ -39,6 +42,7 @@ from astrometricslib.models.quality.quality_summary import (
     StackQualitySummary,
 )
 from astrometricslib.models.target import (
+    FrameCapture,
     FrameRecord,
     Stack,
     StackQualitySummaries,
@@ -71,6 +75,73 @@ _VERSION_4_STACKS = """CREATE TABLE stacks (
   UNIQUE (target_key, configuration_key, filter)
 ) STRICT"""
 """The stacks table of layout version 4."""
+
+
+_VERSION_4_FRAMES = """CREATE TABLE frames (
+  frame_key INTEGER PRIMARY KEY,
+  target_key INTEGER NOT NULL REFERENCES targets(target_key) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  path TEXT NOT NULL, role TEXT NOT NULL, filter TEXT NOT NULL,
+  gain INTEGER, "offset" INTEGER NOT NULL, exposure_s REAL NOT NULL, timestamp REAL,
+  camera TEXT NOT NULL, telescope TEXT NOT NULL, date TEXT NOT NULL, pier_side TEXT,
+  airmass REAL, altitude_deg REAL, azimuth_deg REAL, pixel_scale_arcsec REAL, focal_length_mm REAL,
+  configuration_id TEXT, binning INTEGER, sensor_temperature_c REAL,
+  focuser_position INTEGER, focuser_temperature_c REAL,
+  file_size INTEGER, file_modified_ns INTEGER, header_fields_version INTEGER,
+  quality_measured_file_size INTEGER, quality_measured_file_modified_ns INTEGER,
+  quality_measured_metric_set TEXT,
+  measurements_json TEXT NOT NULL,
+  extra_json TEXT,
+  UNIQUE (target_key, path)
+) STRICT"""
+"""The frames table of layout version 4."""
+
+_FULL_FRAME = {
+    "path": "/f/lights/M 27/R_2.fits",
+    "role": "LIGHT",
+    "filter": "R",
+    "gain": 800,
+    "offset": 0,
+    "exposure_s": 10.0,
+    "timestamp": 1791088413.566,
+    "camera": "cam",
+    "telescope": "scope",
+    "date": "2026-10-04 00:33:33",
+    "pier_side": "EAST",
+    "airmass": 1.25,
+    "altitude_deg": 53.0,
+    "azimuth_deg": 121.5,
+    "pixel_scale_arcsec": 1.92,
+    "focal_length_mm": 405.0,
+    "configuration_id": "setup-1",
+    "binning": 1,
+    "sensor_temperature_c": -10.5,
+    "focuser_position": 29987,
+    "focuser_temperature_c": 18.25,
+    "file_size": 11,
+    "file_modified_ns": 12,
+    "header_fields_version": 1,
+    "quality_measured_file_size": 13,
+    "quality_measured_file_modified_ns": 14,
+    "quality_measured_metric_set": "abc",
+    "measurements_json": json.dumps({
+        "backgroundLevel": 812.5,
+        "backgroundLevelMethod": 2,
+        "saturatedPixelFraction": 0.001,
+        "saturatedPixelFractionLimitAdu": 65000.0,
+        "measuredFwhmPx": None,
+        "registrationFwhmXPx": 3.25,
+        "registrationWeightedFwhmPx": 3.5,
+        "registrationRoundness": 0.9,
+        "registrationQuality": 0.0,
+        "registrationBackgroundLevel": 0.02,
+        "registrationRotationDeg": 0.001,
+        "registrationStarCount": 42,
+        "registrationDxPx": 1.5,
+        "registrationDyPx": -2.5,
+    }),
+}
+"""A version 4 frame row in which every column has a value."""
 
 
 _VERSION_4_TARGET_COLUMNS = {
@@ -129,10 +200,7 @@ def _frames(name: str) -> list[FrameRecord]:
     return [
         FrameRecord(
             path=f"/f/lights/M 27/{name}_{index}.fits",
-            filter=name,
-            camera="cam",
-            exposure_s=exposure,
-            timestamp=start,
+            capture=FrameCapture(filter=name, camera="cam", exposure_s=exposure, started_at=start),
         )
         for index, (start, exposure) in enumerate([(0.0, 10.0), (100.0, 30.0), (5000.0, 10.0)])
     ]
@@ -224,6 +292,44 @@ def _turn_stacks_back(connection: sqlite3.Connection) -> None:
     )
 
 
+def _turn_frames_back(connection: sqlite3.Connection) -> None:
+    """Give the library the frames table of version 4.
+
+    One frame has a value in every column (`_FULL_FRAME`) and one light-curve
+    point. One has an unknown camera and an airmass that is not a number.
+
+    Parameters
+    ----------
+    connection : `sqlite3.Connection`
+        The library database.
+    """
+    rows = connection.execute(
+        "SELECT frame_key, target_key, position, path, filter, exposure_s, started_at FROM frames"
+    ).fetchall()
+    connection.execute("DROP TABLE frames")
+    connection.execute(_VERSION_4_FRAMES)
+    connection.executemany(
+        "INSERT INTO frames (frame_key, target_key, position, path, filter, exposure_s, timestamp, role, "
+        'gain, "offset", camera, telescope, date, measurements_json) '
+        "VALUES (?, ?, ?, ?, ?, ?, ?, 'LIGHT', 800, 0, 'cam', 'scope', '1970-01-01 00:00:00', '{}')",
+        rows,
+    )
+    assignments = ", ".join(f'"{column}" = ?' for column in _FULL_FRAME)
+    connection.execute(
+        # ruff: ignore[hardcoded-sql-expression] -- constant column names
+        f"UPDATE frames SET {assignments} WHERE path = ?",
+        [*_FULL_FRAME.values(), _FULL_FRAME["path"]],
+    )
+    connection.execute(
+        "UPDATE frames SET camera = 'Unknown', extra_json = '{\"airmass\": NaN}' WHERE path LIKE '%/B_2.fits'"
+    )
+    connection.execute(
+        "INSERT INTO photometry_measurements (star_key, frame_key, time_bjd_tdb, flux) "
+        "SELECT 1, frame_key, 2461300.5, 7.0 FROM frames WHERE path = ?",
+        (_FULL_FRAME["path"],),
+    )
+
+
 def _name_searched_stack(database: str, stacked_image: str) -> None:
     """Give the target an asteroid result that names the image it searched.
 
@@ -293,6 +399,7 @@ def library(tmp_path: Path) -> tuple[str, str]:
     TargetStore(database).save([target, Target(id="Dark")])
     with closing(sqlite3.connect(database)) as connection, connection:
         _turn_stacks_back(connection)
+        _turn_frames_back(connection)
         connection.execute("UPDATE library_schema SET version = 4")
         _add_quality_rows(connection)
     logs = str(tmp_path / "library" / "astrometrics_log.db")
@@ -381,7 +488,7 @@ def test_the_targets_keep_what_the_library_still_reads(library: tuple[str, str],
     )
     assert (target.catalog.object_type, target.catalog.major_axis.arcmin) == ("PN", 6.7)
     assert (target.catalog.minor_axis, target.catalog.position_angle) == (None, None)
-    assert target.exposure_s == sum(frame.exposure_s for frame in target.frames) > 0
+    assert target.exposure_s == sum(frame.capture.exposure_s for frame in target.frames) > 0
     assert (dark.sky, dark.catalog) == (None, None)
     with closing(sqlite3.connect(database)) as connection:
         columns = {row[1] for row in connection.execute("PRAGMA table_info(targets)")}
@@ -487,6 +594,101 @@ def test_rows_of_removed_metrics_are_deleted(library: tuple[str, str], tmp_path:
 
     assert report.plan.cut_row_count == len(CUT_METRICS) == 249
     assert _contents(database)[1]["quality_measurements"] == kept
+
+
+def test_every_value_of_a_frame_is_kept(library: tuple[str, str], tmp_path: Path) -> None:
+    """Each version 4 value is found under its new name, and nothing else."""
+    database, logs = library
+
+    report = migrate_library(database, logs, apply=True, backup_root=str(tmp_path / "backup"))
+
+    assert (report.plan.frame_count, report.plan.unnamed_camera_count) == (12, 1)
+    frames = {frame.path: frame for frame in TargetStore(database).load(["M 27"])[0].frames}
+    frame = frames[str(_FULL_FRAME["path"])]
+    assert frame.model_dump(mode="python") == {
+        "path": _FULL_FRAME["path"],
+        "target_id": "M 27",
+        "configuration_id": "setup-1",
+        "exclusion": None,
+        "capture": {
+            "started_at": datetime(2026, 10, 4, 4, 33, 33, 566000, tzinfo=UTC),
+            "exposure_s": 10.0,
+            "filter": "R",
+            "gain": 800,
+            "offset": 0,
+            "binning": 1,
+            "camera": "cam",
+            "focal_length_mm": 405.0,
+            "pixel_scale_arcsec": 1.92,
+            "sensor_temperature_c": -10.5,
+            "focuser_position": 29987,
+            "focuser_temperature_c": 18.25,
+        },
+        "pointing": {"altitude_deg": 53.0, "azimuth_deg": 121.5, "airmass": 1.25, "pier_side": "EAST"},
+        "quality": {
+            "star_width_px": 3.25,
+            "star_roundness": 0.9,
+            "sky_level_adu": 812.5,
+            "saturated_fraction": 0.001,
+        },
+    }
+    assert frame.__pydantic_private__ == {
+        "_file_size": 11,
+        "_file_modified_ns": 12,
+        "_header_fields_version": 1,
+        "_quality_measured_file_size": 13,
+        "_quality_measured_file_modified_ns": 14,
+        "_quality_measured_metric_set": "abc",
+    }
+    assert frame.quality.__pydantic_private__ == {
+        "_sky_level_method": 2,
+        "_saturated_fraction_limit_adu": 65000.0,
+        "_registration_dx_px": 1.5,
+        "_registration_dy_px": -2.5,
+    }
+    unnamed = frames["/f/lights/M 27/B_2.fits"]
+    assert unnamed.capture.camera is None
+    assert unnamed.pointing.airmass is not None and math.isnan(unnamed.pointing.airmass)
+
+
+def test_a_light_curve_point_keeps_its_frame(library: tuple[str, str], tmp_path: Path) -> None:
+    """The points still point at their frame after the table is rebuilt."""
+    database, logs = library
+
+    migrate_library(database, logs, apply=True, backup_root=str(tmp_path / "backup"))
+
+    with closing(sqlite3.connect(database)) as connection:
+        found = connection.execute(
+            "SELECT path, flux FROM photometry_measurements JOIN frames USING (frame_key)"
+        ).fetchall()
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+    assert found == [(_FULL_FRAME["path"], 7.0)]
+
+
+def test_a_save_after_the_move_rewrites_no_frame(library: tuple[str, str], tmp_path: Path) -> None:
+    """The moved rows are written the way a save writes them."""
+    database, logs = library
+    migrate_library(database, logs, apply=True, backup_root=str(tmp_path / "backup"))
+
+    target = TargetStore(database).load(["M 27"])[0]
+    with closing(sqlite3.connect(database)) as connection:
+        connection.row_factory = sqlite3.Row
+        stored = {row["path"]: dict(row) for row in connection.execute("SELECT * FROM frames")}
+
+    for frame in target.frames:
+        values = _frame_values(frame)
+        assert values == {name: stored[frame.path][name] for name in values}
+
+
+def test_a_calibration_frame_in_a_target_is_refused(library: tuple[str, str], tmp_path: Path) -> None:
+    """A frame no longer says its kind, so only light frames can move."""
+    database, logs = library
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("UPDATE frames SET role = 'DARK' WHERE path LIKE '%/B_2.fits'")
+
+    with pytest.raises(StorageError, match="not light frames"):
+        migrate_library(database, logs, apply=True, backup_root=str(tmp_path / "backup"))
+    assert _contents(database)[0] == 4
 
 
 def test_a_second_run_does_nothing(library: tuple[str, str], tmp_path: Path) -> None:

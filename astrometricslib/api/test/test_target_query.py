@@ -13,7 +13,7 @@ from astropy.coordinates import SkyCoord
 
 from astrometricslib.api.targets import TargetCatalog
 from astrometricslib.foundation.errors import InvalidArgumentError
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Target
 
 NIGHT_ONE = 1_790_000_000.0
 NIGHT_TWO = NIGHT_ONE + 86_400.0
@@ -29,11 +29,7 @@ def make_frame(name: str, taken: float, filter_name: str = "Luminance", camera: 
     """
     return FrameRecord(
         path=f"/lights/{name}",
-        role="LIGHT",
-        filter=filter_name,
-        exposure_s=60,
-        timestamp=taken,
-        camera=camera,
+        capture=FrameCapture(filter=filter_name, exposure_s=60, started_at=taken, camera=camera),
     )
 
 

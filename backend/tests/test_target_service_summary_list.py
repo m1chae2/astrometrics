@@ -13,7 +13,7 @@ from astropy.coordinates import SkyCoord
 
 from astrometricslib import FrameRecord, Target
 from astrometricslib.exceptions import InvalidArgumentError
-from astrometricslib.models.target import Stack
+from astrometricslib.models.target import FrameCapture, Stack
 from backend.services.data.target_service import TargetService
 from backend.tests.equipment_stand_in import make_configuration
 
@@ -51,7 +51,10 @@ def _target(target_id: str) -> Target:
     target = Target(
         id=target_id,
         sky=SkyCoord("01 33 50.9", "+30 39 37", unit=("hourangle", "deg")),
-        frames=[FrameRecord(path="/a.fits", exposure_s=60.0), FrameRecord(path="/b.fits", exposure_s=60.0)],
+        frames=[
+            FrameRecord(path="/a.fits", capture=FrameCapture(exposure_s=60.0)),
+            FrameRecord(path="/b.fits", capture=FrameCapture(exposure_s=60.0)),
+        ],
     )
     target.stacks.append(Stack(configuration_id="main", stacked_image=f"/stacks/{target_id}.fits"))
     return target
@@ -95,8 +98,8 @@ def test_the_file_list_sends_each_frames_focal_length() -> None:
     """Each file carries its focal length as a float, or None if unknown."""
     target = _target("M 27")
     target.frames = [
-        FrameRecord(path="/lens.fits", focalLengthMm=300.0),
-        FrameRecord(path="/scope.fits", focalLengthMm=405.2),
+        FrameRecord(path="/lens.fits", capture=FrameCapture(focal_length_mm=300.0)),
+        FrameRecord(path="/scope.fits", capture=FrameCapture(focal_length_mm=405.2)),
         FrameRecord(path="/unknown.fits"),
     ]
     files = _service_with(target).get_file_list("M 27")["files"]

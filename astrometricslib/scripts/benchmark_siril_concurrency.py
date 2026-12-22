@@ -227,8 +227,8 @@ def run_benchmark(argv: list[str] | None = None) -> int:
         cameras: Counter = Counter()
         for target in targets:
             for frame in target.frames or []:
-                if frame.camera:
-                    cameras[frame.camera] += 1
+                if frame.capture.camera:
+                    cameras[frame.capture.camera] += 1
         if not cameras:
             print("The requested targets have no frames with a camera recorded.", flush=True)
             return 2

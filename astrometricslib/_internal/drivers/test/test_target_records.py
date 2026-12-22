@@ -23,7 +23,7 @@ from astrometricslib import Astrometrics, Target
 from astrometricslib._internal.drivers import local_database
 from astrometricslib._internal.testing import read_saved_target
 from astrometricslib.foundation.config import AppConfiguration
-from astrometricslib.models.target import FrameRecord, Stack
+from astrometricslib.models.target import FrameCapture, FrameRecord, Stack
 
 
 def _make_isolated_config(tmp_path: Path) -> AppConfiguration:
@@ -411,10 +411,10 @@ def test_a_listing_keeps_the_frame_objects_a_job_holds(tmp_path: Path) -> None:
     astrometrics.targets.query(include_empty=True)
 
     assert astrometrics.targets.get("Framed Target").frames[0] is held_frame
-    held_frame.quality_measured_file_size = 123
+    held_frame._quality_measured_file_size = 123
     astrometrics.targets._save()
     stored = Astrometrics(config=config).targets.get("Framed Target")
-    assert stored.frames[0].quality_measured_file_size == 123
+    assert stored.frames[0]._quality_measured_file_size == 123
 
 
 def test_a_listing_refreshes_held_frames_adds_new_ones_and_drops_gone_ones(tmp_path: Path) -> None:
@@ -428,7 +428,7 @@ def test_a_listing_refreshes_held_frames_adds_new_ones_and_drops_gone_ones(tmp_p
         id="Framed Target",
         frames=[
             FrameRecord(path="/frames/c.fits"),
-            FrameRecord(path="/frames/b.fits", camera="Changed Camera"),
+            FrameRecord(path="/frames/b.fits", capture=FrameCapture(camera="Changed Camera")),
         ],
     )
     local_database.save_target(app_config=config, target=other)
@@ -437,7 +437,7 @@ def test_a_listing_refreshes_held_frames_adds_new_ones_and_drops_gone_ones(tmp_p
     frames = astrometrics.targets.get("Framed Target").frames
     assert [frame.path for frame in frames] == ["/frames/c.fits", "/frames/b.fits"]
     assert frames[1] is held_b
-    assert held_b.camera == "Changed Camera"
+    assert held_b.capture.camera == "Changed Camera"
     assert held_a not in frames
 
 

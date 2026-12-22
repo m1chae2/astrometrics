@@ -45,7 +45,7 @@ from astrometricslib.models.quality.quality_summary import (
 )
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.stellar_spectrum import SpectrumClassification
-from astrometricslib.models.target import FrameRecord, Stack, Target
+from astrometricslib.models.target import FrameCapture, FramePointing, FrameRecord, Stack, Target
 
 
 @pytest.fixture
@@ -136,12 +136,14 @@ def _target(target_id: str = "M 27", frames: int = 3) -> Target:
         frames=[
             FrameRecord(
                 path=f"/frames/{target_id}/light_{index}.fits",
-                gain=100,
-                exposure_s=60.0,
-                timestamp=1_700_000_000.0 + index,
-                camera="ZWO ASI533MM Pro",
-                airmass=math.nan if index == 1 else 1.2,
-                focuserPosition=1200,
+                capture=FrameCapture(
+                    gain=100,
+                    exposure_s=60.0,
+                    started_at=1_700_000_000.0 + index,
+                    camera="ZWO ASI533MM Pro",
+                    focuser_position=1200,
+                ),
+                pointing=FramePointing(airmass=math.nan if index == 1 else 1.2),
             )
             for index in range(frames)
         ],
@@ -166,8 +168,8 @@ def test_target_round_trip_is_exact(database: str) -> None:
     # A loaded target has every field set, as a full stored record gave.
     assert loaded.model_fields_set == set(Target.model_fields)
     assert loaded.frames[0].model_fields_set >= target.frames[0].model_fields_set
-    assert math.isnan(loaded.frames[1].airmass)
-    assert loaded.frames[0].focuser_position == 1200
+    assert math.isnan(loaded.frames[1].pointing.airmass)
+    assert loaded.frames[0].capture.focuser_position == 1200
 
 
 def test_a_stacks_job_and_time_are_saved_and_left_alone(database: str) -> None:
@@ -254,14 +256,14 @@ def test_disjoint_concurrent_frame_saves_both_survive(database: str) -> None:
     TargetStore(database).save([_target()])
     (first,) = TargetStore(database).load()
     (second,) = TargetStore(database).load()
-    first.frames[0].quality_measured_file_size = 111
-    second.frames[2].quality_measured_file_size = 333
+    first.frames[0]._quality_measured_file_size = 111
+    second.frames[2]._quality_measured_file_size = 333
     second.name = "Apple Core"
     TargetStore(database).save([second])
     TargetStore(database).save([first])
     (stored,) = TargetStore(database).load()
-    assert stored.frames[0].quality_measured_file_size == 111
-    assert stored.frames[2].quality_measured_file_size == 333
+    assert stored.frames[0]._quality_measured_file_size == 111
+    assert stored.frames[2]._quality_measured_file_size == 333
     assert stored.name == "Apple Core"
 
 
@@ -319,7 +321,7 @@ def test_merge_function_sees_stored_target(database: str) -> None:
     """A merge rule receives the stored target and its result is saved."""
     TargetStore(database).save([_target()])
     stale = _target()
-    stale.frames[0].quality_measured_file_size = 5
+    stale.frames[0]._quality_measured_file_size = 5
 
     def keep_stamp(existing: Target | None, updated: Target) -> Target:
         """Copy one stamp onto the stored target.
@@ -330,12 +332,12 @@ def test_merge_function_sees_stored_target(database: str) -> None:
             The stored target with the stamp.
         """
         assert existing is not None
-        existing.frames[0].quality_measured_file_size = updated.frames[0].quality_measured_file_size
+        existing.frames[0]._quality_measured_file_size = updated.frames[0]._quality_measured_file_size
         return existing
 
     TargetStore(database).save([stale], keep_stamp)
     (stored,) = TargetStore(database).load()
-    assert stored.frames[0].quality_measured_file_size == 5
+    assert stored.frames[0]._quality_measured_file_size == 5
 
 
 def test_delete_removes_children(database: str) -> None:
@@ -352,7 +354,7 @@ def test_revision_signs_change_on_save(database: str) -> None:
     TargetStore(database).save([_target()])
     before = TargetStore(database).signs()
     (target,) = TargetStore(database).load()
-    target.frames[0].camera = "Nikon"
+    target.frames[0].capture.camera = "Nikon"
     TargetStore(database).save([target])
     after = TargetStore(database).signs()
     assert after["M 27"][0] == before["M 27"][0] + 1

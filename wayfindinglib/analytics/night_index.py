@@ -295,10 +295,10 @@ def read_night_frames(context: Any) -> list[NightFrame]:
         ):
             found[target.id].append(
                 NightFrame(
-                    night=observing_night_id(float(frame.timestamp)),
+                    night=observing_night_id(frame.capture.started_at.timestamp()),
                     target_id=target.id,
                     subject_id=target._frame_subject_id(frame),
-                    exposure_s=float(frame.exposure_s or 0.0),
+                    exposure_s=float(frame.capture.exposure_s or 0.0),
                     is_spectral=bool(frame.is_spectral),
                 )
             )

@@ -37,7 +37,7 @@ from astrometricslib.models.quality.quality_summary import (
     SpectroscopyQualitySummary,
     StackQualitySummary,
 )
-from astrometricslib.models.target import FrameRecord, Stack, Target, _detection_table
+from astrometricslib.models.target import FrameCapture, FrameRecord, Stack, Target, _detection_table
 from astrometricslib.pipelines import tasks
 from astrometricslib.pipelines.shared.provenance_recording import stacked_image_entity_id
 from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path
@@ -1094,7 +1094,7 @@ def test_the_batch_spectroscopy_stage_skips_without_a_solution(
 ) -> None:
     """Verify the batch spectroscopy step skips with no solution."""
     target = _spectral_target(tmp_path, imaging_solved=False, spectral_solved=False)
-    frames = [FrameRecord(path="/lib/raw_0.fits", role="LIGHT", filter="SPEC", timestamp=1000.0)]
+    frames = [FrameRecord(path="/lib/raw_0.fits", capture=FrameCapture(filter="SPEC", started_at=1000.0))]
 
     tasks._run_spectroscopy_stage(
         target, MagicMock(), MagicMock(), frames, 1, _first_stack(target, spectral=True).stacked_image, _NOW

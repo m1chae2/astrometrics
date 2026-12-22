@@ -53,24 +53,13 @@ RAW_FRAME_CLIPPING_GATE_NAME = "raw_frame_clipping"
 EXPOSURE_GROUPS_COMBINED_GATE_NAME = "exposure_groups_combined"
 
 
-def _attribute(frame: Any, name: str) -> Any:
-    """Read one field of a frame record or a dictionary of one.
-
-    Returns
-    -------
-    value : `Any`
-        The field's value, or `None` when it is missing.
-    """
-    return frame.get(name) if isinstance(frame, dict) else getattr(frame, name, None)
-
-
 def measure_group_saturation(frames: list[Any], sample_count: int | None = None) -> list[FrameSaturation]:
     """Measure saturation in a few raw frames spread through an exposure group.
 
     Parameters
     ----------
     frames : `list`
-        The frame records (or dictionaries of them) of one exposure group.
+        The frame records of one exposure group.
     sample_count : `int`, optional
         How many frames to read, spread evenly through the group.
         If `None`, the value of `FRAMES_SAMPLED_PER_GROUP` is used.
@@ -92,17 +81,13 @@ def measure_group_saturation(frames: list[Any], sample_count: int | None = None)
     measurements = []
     for position in positions:
         frame = frames[position]
-        path = _attribute(frame, "path")
-        if not path:
-            continue
-        fwhm = _attribute(_attribute(frame, "measurements"), "measured_fwhm_px") or default_star_fwhm_pixels
         try:
-            data = np.asarray(read_data(str(path)))
+            data = np.asarray(read_data(frame.path))
         except OSError as read_error:
-            logger.warning("Could not read %s to measure saturation: %s", path, read_error)
+            logger.warning("Could not read %s to measure saturation: %s", frame.path, read_error)
             continue
-        ceiling_adu = resolve_camera_profile(_attribute(frame, "camera")).clip_ceiling_adu.value
-        measurements.append(measure_frame_saturation(data, ceiling_adu, float(fwhm)))
+        ceiling_adu = resolve_camera_profile(frame.capture.camera).clip_ceiling_adu.value
+        measurements.append(measure_frame_saturation(data, ceiling_adu, float(default_star_fwhm_pixels)))
     return measurements
 
 
@@ -265,7 +250,7 @@ def group_peak_fields(frames: list[Any], saturation: list[FrameSaturation]) -> d
     Parameters
     ----------
     frames : `list`
-        The group's frame records (or dictionaries of them). The first one's
+        The group's frame records. The first one's
         camera gives the profile.
     saturation : `list` [`FrameSaturation`]
         The sampled frames' saturation.
@@ -281,7 +266,7 @@ def group_peak_fields(frames: list[Any], saturation: list[FrameSaturation]) -> d
     checked_range = 0.0
     if frames:
         try:
-            profile = resolve_camera_profile(_attribute(frames[0], "camera"))
+            profile = resolve_camera_profile(frames[0].capture.camera)
             ceiling_provenance = profile.clip_ceiling_adu.provenance.kind.value
             checked_range = checked_estimate_range()
             if profile.photometric_linearity_limit_adu is not None:

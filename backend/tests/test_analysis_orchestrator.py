@@ -17,7 +17,7 @@ import pytest
 from astrometricslib import FrameRecord, Target
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from astrometricslib.jobs import JobStore
-from astrometricslib.models.target import Stack
+from astrometricslib.models.target import FrameCapture, Stack
 from backend.services.analysis import analysis_orchestrator
 from backend.services.analysis.analysis_orchestrator import AnalysisOrchestrator
 from backend.services.processing.job_service import JobService
@@ -51,7 +51,7 @@ class TestStartAnalysisTaskClassification:
 
     def test_routes_light_frame_to_photometry_via_frame_record_filter(self) -> None:
         """Verify a Luminance-filter frame routes to photometry only."""
-        light_frame = FrameRecord(path="/lib/light.fits", role="LIGHT", filter="Luminance")
+        light_frame = FrameRecord(path="/lib/light.fits", capture=FrameCapture(filter="Luminance"))
         target = Target(id="ClassifyLightTarget", frames=[light_frame])
         orchestrator = self._make_orchestrator_with_target(target)
 
@@ -63,7 +63,7 @@ class TestStartAnalysisTaskClassification:
 
     def test_routes_spec_frame_to_spectroscopy_via_frame_record_filter(self) -> None:
         """Verify a SPEC-filter frame routes to spectroscopy only."""
-        spec_frame = FrameRecord(path="/lib/spec.fits", role="LIGHT", filter="SPEC")
+        spec_frame = FrameRecord(path="/lib/spec.fits", capture=FrameCapture(filter="SPEC"))
         target = Target(id="ClassifySpecTarget", frames=[spec_frame])
         orchestrator = self._make_orchestrator_with_target(target)
 
@@ -76,8 +76,8 @@ class TestStartAnalysisTaskClassification:
 
     def test_mixed_batch_runs_both_and_returns_combined_result(self) -> None:
         """Verify a mixed-type batch runs both handlers and merges results."""
-        light_frame = FrameRecord(path="/lib/light.fits", role="LIGHT", filter="Luminance")
-        spec_frame = FrameRecord(path="/lib/spec.fits", role="LIGHT", filter="SPEC")
+        light_frame = FrameRecord(path="/lib/light.fits", capture=FrameCapture(filter="Luminance"))
+        spec_frame = FrameRecord(path="/lib/spec.fits", capture=FrameCapture(filter="SPEC"))
         target = Target(id="ClassifyMixedTarget", frames=[light_frame, spec_frame])
         orchestrator = self._make_orchestrator_with_target(target)
 
@@ -515,7 +515,7 @@ class TestChosenStages:
 
     def test_another_configurations_stack_reaches_the_library(self) -> None:
         """Verify the pipelines are given that camera and optic's stack."""
-        frame = FrameRecord(path="/lib/nikon.fits", role="LIGHT", filter="Luminance")
+        frame = FrameRecord(path="/lib/nikon.fits", capture=FrameCapture(filter="Luminance"))
         target = Target(id="M 27", frames=[frame])
         orchestrator, pipelines = self._make_setup(target, self._outcome())
 
@@ -543,7 +543,7 @@ class TestChosenStages:
                 Stack(configuration_id="main", stacked_image=str(imaging_stack)),
                 Stack(configuration_id="main", filter="Star Analyzer 200", stacked_image=str(spectral_stack)),
             ],
-            frames=[FrameRecord(path="/lib/spec.fits", role="LIGHT", filter="SPEC")],
+            frames=[FrameRecord(path="/lib/spec.fits", capture=FrameCapture(filter="SPEC"))],
         )
         orchestrator, pipelines = self._make_setup(target, self._outcome())
 
@@ -562,8 +562,8 @@ class TestChosenStages:
         target = Target(
             id="NoStacksTarget",
             frames=[
-                FrameRecord(path="/lib/light.fits", role="LIGHT", filter="Luminance"),
-                FrameRecord(path="/lib/spec.fits", role="LIGHT", filter="SPEC"),
+                FrameRecord(path="/lib/light.fits", capture=FrameCapture(filter="Luminance")),
+                FrameRecord(path="/lib/spec.fits", capture=FrameCapture(filter="SPEC")),
             ],
         )
         orchestrator, pipelines = self._make_setup(target, self._outcome())

@@ -32,7 +32,7 @@ from astrometricslib.models.quality.measurement import MeasurementStatus
 from astrometricslib.models.quality.quality_entry import QualityEntry
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.stellar_spectrum import StellarSpectrum
-from astrometricslib.models.target import FrameRecord, Stack, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Stack, Target
 
 FRAMES_PER_TARGET = 40
 """Frames of each seeded target: as many as the longest test light curve has
@@ -91,11 +91,10 @@ def seed_targets(
             frames=[
                 FrameRecord(
                     path=path,
-                    exposure_s=60.0,
-                    timestamp=1_700_000_000.0 + index,
-                    camera="cam",
-                    configurationId=SETUP_ID,
-                    filter="Luminance",
+                    configuration_id=SETUP_ID,
+                    capture=FrameCapture(
+                        exposure_s=60.0, started_at=1_700_000_000.0 + index, camera="cam", filter="Luminance"
+                    ),
                 )
                 for index, path in enumerate(frame_paths(target_id, FRAMES_PER_TARGET))
             ],

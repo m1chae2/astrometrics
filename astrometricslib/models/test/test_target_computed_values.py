@@ -12,14 +12,14 @@ from astropy import units as u
 from astropy.coordinates import Angle, SkyCoord
 
 from astrometricslib.foundation.enums import FilterType
-from astrometricslib.models.target import FrameRecord, Stack, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Stack, Target
 from astrometricslib.pipelines.shared.frame_grouping import frame_is_spectral
 
 
 @pytest.mark.parametrize("filter_type", list(FilterType))
 def test_is_spectral_agrees_with_the_helper_for_every_filter(filter_type: FilterType) -> None:
     """The property gives the helper's answer for every filter."""
-    frame = FrameRecord(path="/frames/lights/M13/Scope/Cam/a.fits", filter=filter_type)
+    frame = FrameRecord(path="/frames/lights/M13/Scope/Cam/a.fits", capture=FrameCapture(filter=filter_type))
     assert frame.is_spectral == frame_is_spectral(frame)
     assert frame.is_spectral is (filter_type == FilterType.SPEC)
 
@@ -47,8 +47,8 @@ def test_a_position_is_kept_as_plain_icrs() -> None:
 
 def test_the_exposure_is_the_total_of_the_frames() -> None:
     """The total follows the frame list; nothing has to recalculate it."""
-    target = Target(id="M13", frames=[FrameRecord(path="a", exposure_s=30.0)])
-    target.frames.append(FrameRecord(path="b", exposure_s=12.5))
+    target = Target(id="M13", frames=[FrameRecord(path="a", capture=FrameCapture(exposure_s=30.0))])
+    target.frames.append(FrameRecord(path="b", capture=FrameCapture(exposure_s=12.5)))
     assert target.exposure_s == pytest.approx(42.5)
     assert target.model_dump(by_alias=True)["exposureS"] == pytest.approx(42.5)
     assert Target(id="Empty").exposure_s == 0

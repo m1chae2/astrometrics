@@ -25,7 +25,6 @@ import logging
 import math
 import statistics
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
 
 import numpy as np
 
@@ -303,20 +302,6 @@ def match_frame_positions(
     return match_positions_between_stars(stars_a, stars_b, shape_a, points)
 
 
-def _timestamp_from_date(date: str) -> float | None:
-    """Read a ``YYYY-MM-DD HH:MM:SS`` capture time as seconds since 1970 (UTC).
-
-    Returns
-    -------
-    timestamp : `float` or `None`
-        `None` when the text is not in that form.
-    """
-    try:
-        return datetime.strptime(date, "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC).timestamp()
-    except ValueError:
-        return None
-
-
 def choose_blink_pair(
     target_id: str,
     path: str,
@@ -343,7 +328,7 @@ def choose_blink_pair(
         The typical frame and the star in both frames, or the reason none was
         found.
     """
-    lights = [frame for frame in frames if frame.role == "LIGHT"]
+    lights = list(frames)
     own = next((frame for frame in lights if frame.path == path), clicked)
     if own is None:
         return BlinkPair(found=False, path=path, reason="This frame is not known to the target.")
@@ -430,86 +415,12 @@ def choose_blink_pair(
     )
 
 
-def frame_record_for_set_aside(
-    lights: Sequence[FrameRecord], path: str, camera: str, filter_name: str, exposure: float | None, date: str
-) -> FrameRecord | None:
-    """Build a frame record for a set-aside frame, so its session can be found.
-
-    A set-aside frame is no longer in the target's frame list. Its camera,
-    filter, exposure and capture time (read from its header) are matched to a
-    frame still in the stack, and that frame's record is copied with the
-    set-aside frame's path and time. Matching by the stack's own records keeps
-    the spelling of the camera, filter and exposure the same, so the frame
-    lands in the same batch as its neighbors.
-
-    Parameters
-    ----------
-    lights : `Sequence` [`FrameRecord`]
-        The target's light frames that are in the stack.
-    path : `str`
-        The set-aside frame's path.
-    camera, filter_name : `str`
-        The names read from the frame's header. Either may be empty.
-    exposure : `float` or `None`
-        The exposure in seconds, or `None` when unknown.
-    date : `str`
-        The capture time, ``YYYY-MM-DD HH:MM:SS`` (UTC).
-
-    Returns
-    -------
-    frame : `FrameRecord` or `None`
-        The record, or `None` when no frame in the stack has the same setup or
-        the capture time cannot be read.
-    """
-    timestamp = _timestamp_from_date(date)
-    if timestamp is None:
-        return None
-
-    def same_exposure(frame: FrameRecord) -> bool:
-        """Tell whether the frame's exposure equals the set-aside frame's.
-
-        Returns
-        -------
-        same : `bool`
-            `True` when both are known and equal.
-        """
-        try:
-            return exposure is not None and math.isclose(float(frame.exposure_s), exposure, abs_tol=1e-6)
-        except ValueError:
-            return False
-
-    def same_filter(frame: FrameRecord) -> bool:
-        """Tell whether the frame's filter equals the set-aside frame's.
-
-        Returns
-        -------
-        same : `bool`
-            `True` when the names agree, or the set-aside frame names none.
-        """
-        return (
-            not filter_name
-            or str(getattr(frame.filter, "value", frame.filter)).lower() == filter_name.lower()
-        )
-
-    template = next(
-        (
-            frame
-            for frame in lights
-            if same_exposure(frame) and same_filter(frame) and (not camera or frame.camera == camera)
-        ),
-        None,
-    )
-    if template is None:
-        return None
-    return template.model_copy(update={"path": path, "timestamp": timestamp, "date": date})
-
-
 def find_blink_partner(target: Target, path: str, configuration: AppConfiguration) -> BlinkPair:
     """Pick a typical frame and a reference star to blink a frame against.
 
     The owner of ``astrometrics.quality.frames.get_blink_partner``. The frame
     may be one of the target's light frames or one the stacker set aside;
-    a set-aside frame gets a record built from its set-aside entry.
+    a set-aside frame has a record read from its header.
 
     Parameters
     ----------
@@ -538,13 +449,9 @@ def find_blink_partner(target: Target, path: str, configuration: AppConfiguratio
 
     if not os.path.isfile(path):
         raise NotFoundError(f"No frame at {path}.")
-    lights = [frame for frame in target.frames if frame.role == "LIGHT"]
+    lights = list(target.frames)
     clicked = None
     if not any(frame.path == path for frame in lights):
         set_aside = list_set_aside_frames_with_reasons(target, configuration)
-        record = next((item for item in set_aside if item.path == path), None)
-        if record is not None:
-            clicked = frame_record_for_set_aside(
-                lights, path, record.camera, record.filter, record.exposure_s, record.date
-            )
+        clicked = next((frame for frame in set_aside if frame.path == path), None)
     return choose_blink_pair(target.id, path, lights, clicked)

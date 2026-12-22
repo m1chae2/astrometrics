@@ -125,11 +125,11 @@ class CalibrationMatch(BaseModel):
         The gain setting (or ISO) the frames record, or `None` when it is
         not known.
     offset : `int` or `None`
-        The camera offset the frames record.
+        The camera offset the frames record, or 0 when they record none.
     binning : `str` or `None`
         The binning the stacker matches the calibration with.
     exposure_s : `float`
-        The exposure of one frame, in seconds.
+        The exposure of one frame, in seconds. 0 when it is not known.
     frame_count : `int`
         How many light frames are in the group.
     dark, bias, flat : `CalibrationGroupMatch`

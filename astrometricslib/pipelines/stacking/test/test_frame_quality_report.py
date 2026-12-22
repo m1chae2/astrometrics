@@ -13,8 +13,9 @@ from unittest.mock import patch
 
 import pytest
 
+from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.errors import InvalidArgumentError
-from astrometricslib.models.target import FrameRecord
+from astrometricslib.models.target import FrameCapture, FrameRecord
 from astrometricslib.pipelines.shared.quality.star_width_labels import RAW_CHECK_WIDTH_ESTIMATOR
 from astrometricslib.pipelines.stacking import frame_quality_report
 
@@ -38,10 +39,7 @@ def _frames(exposures: list[float]) -> list[FrameRecord]:
     return [
         FrameRecord(
             path=f"/lights/f{number}.fits",
-            role="LIGHT",
-            camera="cam",
-            exposure_s=str(exposure),
-            timestamp=float(number),
+            capture=FrameCapture(camera="cam", exposure_s=str(exposure), started_at=float(number)),
         )
         for number, exposure in enumerate(exposures)
     ]
@@ -118,6 +116,6 @@ def test_the_raw_check_names_its_width_estimator_and_why_it_is_off_the_scale() -
 def test_a_mix_of_imaging_and_spectrum_frames_is_refused() -> None:
     """The frames' kind comes from their filters; a mix names both counts."""
     frames = _frames([30.0, 30.0])
-    frames[1] = frames[1].model_copy(update={"filter": "Star Analyzer 200"})
+    frames[1].capture.filter = FilterType.SPEC
     with pytest.raises(InvalidArgumentError, match=r"1 imaging, 1 spectral"):
         frame_quality_report.measure_frame_quality(frames, None, MEASURED_AT)

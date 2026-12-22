@@ -8,7 +8,6 @@ paths: no failure may stop a stack or drop the other rows.
 """
 
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -21,6 +20,7 @@ from astrometricslib.models.quality.measurement import (
     SubjectLevel,
 )
 from astrometricslib.models.quality.quality_summary import ExposureGroupSummary
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.shared.quality.frame_measurement import frame_subject_id
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.stacking.post_processing.expected_noise import (
@@ -391,9 +391,7 @@ def _membership(membership_reason: str = "") -> StackMembership:
     membership : `StackMembership`
         The members.
     """
-    frames = [
-        SimpleNamespace(path=f"/frames/{name}.fits", exposure_s=60.0, camera="Fake Cam") for name in "ab"
-    ]
+    frames = [make_frame(path=f"/frames/{name}.fits", exposure_s=60.0, camera="Fake Cam") for name in "ab"]
     return StackMembership(
         tuple(StackMember(frame, 1.0) for frame in frames), membership_reason=membership_reason
     )

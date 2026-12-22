@@ -29,7 +29,7 @@ from astrometricslib.pipelines.shared.quality.saturation import compute_saturate
 from astrometricslib.pipelines.shared.quality.star_profile_fitting import BAYER_CELL_SIZE_PX
 
 # The version of the method that gives a frame's stored background level
-# (`FrameMeasurements.background_level_method`). Level 1 was the sigma-clipped
+# (`FrameQuality._sky_level_method`). Level 1 was the sigma-clipped
 # median of every pixel of the frame as stored, so a raw color mosaic's red,
 # green and blue pixels were mixed. Level 2 (this file) takes the clipped
 # median of 2 x 2 super-pixels for a raw mosaic and is the same as level 1 for

@@ -68,16 +68,17 @@ def _seed_synthetic_test_library(directories: SimpleNamespace) -> None:
         hdu.writeto(frame_path, overwrite=True)
 
         from astrometricslib import FrameRecord
+        from astrometricslib.models.target import FrameCapture
 
         frame_records.append(
             FrameRecord(
                 path=frame_path,
-                filter="Luminance",
-                role="LIGHT",
-                camera="ZWO ASI 533MM Pro",
-                date=f"2026-05-01 00:0{i}:00",
-                timestamp=1777507200.0 + i * 60,
-                exposure_s=30.0,
+                capture=FrameCapture(
+                    filter="Luminance",
+                    camera="ZWO ASI 533MM Pro",
+                    started_at=1777507200.0 + i * 60,
+                    exposure_s=30.0,
+                ),
             )
         )
 

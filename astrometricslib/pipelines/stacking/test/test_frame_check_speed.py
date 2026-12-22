@@ -35,7 +35,7 @@ from astrometricslib.models.camera_profile import (
     SensorSettingNoise,
     ValueProvenance,
 )
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Target
 from astrometricslib.pipelines.shared.quality import background_measurement
 from astrometricslib.pipelines.shared.quality.background_measurement import (
     BACKGROUND_LEVEL_METHOD,
@@ -141,15 +141,16 @@ def _make_target(tmp_path: Path, count: int) -> Target:
         frames.append(
             FrameRecord(
                 path=str(path),
-                camera="Test Camera",
-                telescope="Scope",
-                gain=GAIN_SETTING,
-                offset=0,
-                binning=1,
-                exposure_s=10.0,
-                timestamp=1_792_000_000.0 + 60.0 * index,
-                pixelScaleArcsec=2.0,
-                sensorTemperatureC=-10.0,
+                capture=FrameCapture(
+                    camera="Test Camera",
+                    gain=GAIN_SETTING,
+                    offset=0,
+                    binning=1,
+                    exposure_s=10.0,
+                    started_at=1_792_000_000.0 + 60.0 * index,
+                    pixel_scale_arcsec=2.0,
+                    sensor_temperature_c=-10.0,
+                ),
             )
         )
     return Target(id="M 99", frames=frames)
@@ -417,7 +418,7 @@ def _screening_frames(tmp_path: Path, count: int) -> list[FrameRecord]:
         header = fits.Header()
         header["BAYERPAT"] = "RGGB"
         fits.PrimaryHDU(data, header=header).writeto(path)
-        frames.append(FrameRecord(path=str(path), camera="Test Camera"))
+        frames.append(FrameRecord(path=str(path), capture=FrameCapture(camera="Test Camera")))
     return frames
 
 
@@ -445,8 +446,8 @@ def test_the_backgrounds_are_measured_in_a_pool_with_the_same_results_as_one_by_
     monkeypatch.setattr(background_measurement, "measure_frame_background_level", spy)
     frame_screening._measure_frame_backgrounds(frames, dry_run=True)
 
-    assert [frame.measurements.background_level for frame in frames] == expected
-    assert {frame.measurements.background_level_method for frame in frames} == {BACKGROUND_LEVEL_METHOD}
+    assert [frame.quality.sky_level_adu for frame in frames] == expected
+    assert {frame.quality._sky_level_method for frame in frames} == {BACKGROUND_LEVEL_METHOD}
     assert len(threads_used) > 1
     assert threading.get_ident() not in threads_used
 
@@ -454,24 +455,20 @@ def test_the_backgrounds_are_measured_in_a_pool_with_the_same_results_as_one_by_
 def test_a_level_of_an_older_method_is_measured_again_and_a_current_one_is_kept(tmp_path: Path) -> None:
     """A level with no method (or an old one) is replaced, never mixed in."""
     frames = _screening_frames(tmp_path, 3)
-    frames[0].measurements.background_level = 123.0  # old method: no version stored
-    frames[1].measurements.background_level = 456.0
-    frames[1].measurements.background_level_method = BACKGROUND_LEVEL_METHOD
+    frames[0].quality.sky_level_adu = 123.0  # old method: no version stored
+    frames[1].quality.sky_level_adu = 456.0
+    frames[1].quality._sky_level_method = BACKGROUND_LEVEL_METHOD
     frame_screening._measure_frame_backgrounds(frames, dry_run=True)
-    assert frames[0].measurements.background_level == pytest.approx(
-        measure_frame_background_level(frames[0].path)
-    )
-    assert frames[0].measurements.background_level_method == BACKGROUND_LEVEL_METHOD
-    assert frames[1].measurements.background_level == pytest.approx(456.0)
-    assert frames[2].measurements.background_level == pytest.approx(
-        measure_frame_background_level(frames[2].path)
-    )
+    assert frames[0].quality.sky_level_adu == pytest.approx(measure_frame_background_level(frames[0].path))
+    assert frames[0].quality._sky_level_method == BACKGROUND_LEVEL_METHOD
+    assert frames[1].quality.sky_level_adu == pytest.approx(456.0)
+    assert frames[2].quality.sky_level_adu == pytest.approx(measure_frame_background_level(frames[2].path))
 
 
 def test_an_old_level_that_cannot_be_replaced_is_cleared(tmp_path: Path) -> None:
     """A frame whose file cannot be read ends with no level, not an old one."""
-    frame = FrameRecord(path=str(tmp_path / "missing.fits"), camera="Test Camera")
-    frame.measurements.background_level = 321.0
+    frame = FrameRecord(path=str(tmp_path / "missing.fits"), capture=FrameCapture(camera="Test Camera"))
+    frame.quality.sky_level_adu = 321.0
     frame_screening._measure_frame_backgrounds([frame], dry_run=True)
-    assert frame.measurements.background_level is None
-    assert frame.measurements.background_level_method is None
+    assert frame.quality.sky_level_adu is None
+    assert frame.quality._sky_level_method is None

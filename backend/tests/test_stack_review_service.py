@@ -19,8 +19,7 @@ import pytest
 from astrometricslib import EnhancementSettings, Target
 from astrometricslib.arguments import Page
 from astrometricslib.exceptions import InvalidArgumentError
-from astrometricslib.models.target import Stack
-from astrometricslib.reports import SetAsideFrameRecord
+from astrometricslib.models.target import FrameCapture, FrameExclusion, FrameRecord, Stack
 from backend.container import container
 from backend.public_interface import RPC_METHODS
 from backend.routers.rpc_router import rpc_registry
@@ -249,23 +248,23 @@ def test_the_set_aside_reply_keeps_the_stored_kind_and_the_missing_reason(
 ) -> None:
     """The reply keeps the stored kind and invents no reason."""
     frames = [
-        SetAsideFrameRecord(
-            file="a.fits",
+        FrameRecord(
             path="/x/_excluded/a.fits",
-            kind="trailed",
-            reason="3 stars against a typical 40",
-            reason_source="stored_row",
+            capture=FrameCapture(exposure_s=30.0),
+            exclusion=FrameExclusion(
+                kind="trailed", reason="3 stars against a typical 40", original_path="/x/a.fits"
+            ),
         ),
-        SetAsideFrameRecord(file="b.fits", path="/x/_excluded/b.fits", reason_source="folder_only"),
+        FrameRecord(path="/x/_excluded/b.fits", exclusion=FrameExclusion()),
     ]
     calls: list[str] = []
 
-    def get_set_aside(target: Target) -> Page[SetAsideFrameRecord]:
+    def get_set_aside(target: Target) -> Page[FrameRecord]:
         """Record the call and give the frames.
 
         Returns
         -------
-        frames : `Page` [`SetAsideFrameRecord`]
+        frames : `Page` [`FrameRecord`]
             The two frames.
         """
         calls.append(target.id)
@@ -279,7 +278,9 @@ def test_the_set_aside_reply_keeps_the_stored_kind_and_the_missing_reason(
     plain = serialize_rpc_result(reply)
     assert calls == ["M 81"]
     assert plain[0]["kind"] == "trailed"
-    assert plain[0]["reasonSource"] == "stored_row"
+    assert (plain[0]["file"], plain[0]["exposureS"], plain[0]["restorable"]) == ("a.fits", 30.0, True)
+    assert plain[1]["restorable"] is False
+    assert "by hand" in plain[1]["restoreNote"]
     assert plain[1]["kind"] is None
     assert plain[1]["reason"] == ""
 

@@ -248,7 +248,8 @@ def measure_run(
     log_star_list(star_list, merged_source_count, target.id)
     log_listed_variables(star_list)
     frame_setups = {
-        frame.path: (frame.configuration_id or "", _filter_name(frame.filter), "") for frame in target.frames
+        frame.path: (frame.configuration_id or "", _filter_name(frame.capture.filter), "")
+        for frame in target.frames
     }
     analyzers = measure_sessions(
         sessions,

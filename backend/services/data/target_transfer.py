@@ -12,7 +12,9 @@ the focal length and the setup's short name are looked up in the observatory
 configurations, which the caller passes in.
 """
 
+import os
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -29,59 +31,27 @@ class _CamelCaseTransfer(BaseModel):
     model_config = ConfigDict(populate_by_name=True, alias_generator=to_camel)
 
 
-class FrameMeasurementsTransfer(_CamelCaseTransfer):
-    """What the library measured from one frame's pixels.
-
-    A value that was not measured is `None`.
-    """
-
-    background_level: float | None = None
-    background_level_method: int | None = None
-    saturated_pixel_fraction: float | None = None
-    saturated_pixel_fraction_limit_adu: float | None = None
-    measured_fwhm_px: float | None = None
-    registration_fwhm_x_px: float | None = None
-    registration_weighted_fwhm_px: float | None = None
-    registration_roundness: float | None = None
-    registration_quality: float | None = None
-    registration_background_level: float | None = None
-    registration_rotation_deg: float | None = None
-    registration_star_count: int | None = None
-    registration_dx_px: float | None = None
-    registration_dy_px: float | None = None
-
-
 class FrameTransfer(_CamelCaseTransfer):
-    """One raw photograph and its settings (like gain and exposure)."""
+    """One raw photograph of a target: what the Image Viewer counts."""
 
     path: str
     filter: str = "None"
-    role: str = "LIGHT"
-    gain: int | None = None
-    offset: int = 0
-    exposure_s: float = 1.0
-    timestamp: float | None = None
-    camera: str = "Unknown"
-    telescope: str = "Unknown"
-    date: str = "Unknown"
-    pier_side: str | None = None
-    airmass: float | None = None
-    altitude_deg: float | None = None
-    azimuth_deg: float | None = None
-    pixel_scale_arcsec: float | None = None
-    focal_length_mm: float | None = None
-    configuration_id: str | None = None
-    binning: int | None = None
-    sensor_temperature_c: float | None = None
-    focuser_position: int | None = None
-    focuser_temperature_c: float | None = None
-    file_size: int | None = None
-    file_modified_ns: int | None = None
-    header_fields_version: int | None = None
-    quality_measured_file_size: int | None = None
-    quality_measured_file_modified_ns: int | None = None
-    quality_measured_metric_set: str | None = None
-    measurements: FrameMeasurementsTransfer = Field(default_factory=FrameMeasurementsTransfer)
+    exposure_s: float | None = None
+
+
+class SetAsideFrameTransfer(_CamelCaseTransfer):
+    """One frame the stacker moved into an `_excluded` folder, and why."""
+
+    file: str
+    path: str
+    original_path: str | None = None
+    kind: str | None = Field(
+        default=None, description="clouded, trailed, out_of_focus or off_field, or `None` when not recorded."
+    )
+    reason: str = ""
+    exposure_s: float | None = None
+    restorable: bool = False
+    restore_note: str = Field(default="", description="Why the app cannot put the frame back.")
 
 
 class StackTransfer(_CamelCaseTransfer):
@@ -126,6 +96,23 @@ class TargetTransfer(_CamelCaseTransfer):
     )
 
 
+def local_time_text(moment: datetime | None) -> str:
+    """Write a time as the local time a screen shows.
+
+    Parameters
+    ----------
+    moment : `datetime.datetime` or `None`
+        The time, in UTC as the library keeps it.
+
+    Returns
+    -------
+    text : `str`
+        ``YYYY-MM-DD HH:MM:SS`` in this computer's time zone, or an empty
+        string when the time is not known.
+    """
+    return "" if moment is None else moment.astimezone().strftime("%Y-%m-%d %H:%M:%S")
+
+
 def frame_to_transfer(frame: FrameRecord) -> FrameTransfer:
     """Build the record the app reads for one frame.
 
@@ -139,50 +126,37 @@ def frame_to_transfer(frame: FrameRecord) -> FrameTransfer:
     transfer : `FrameTransfer`
         The record to send.
     """
-    measured = frame.measurements
     return FrameTransfer(
+        path=frame.path, filter=frame.capture.filter.value, exposure_s=frame.capture.exposure_s
+    )
+
+
+def set_aside_frame_to_transfer(frame: FrameRecord) -> SetAsideFrameTransfer:
+    """Build the record the app reads for one set-aside frame.
+
+    Parameters
+    ----------
+    frame : `FrameRecord`
+        A frame with an ``exclusion``.
+
+    Returns
+    -------
+    transfer : `SetAsideFrameTransfer`
+        The record to send. A frame whose original place is not known cannot
+        be put back by the app.
+    """
+    exclusion = frame.exclusion
+    original_path = exclusion.original_path if exclusion is not None else None
+    return SetAsideFrameTransfer(
+        file=os.path.basename(frame.path),
         path=frame.path,
-        filter=frame.filter.value,
-        role=frame.role,
-        gain=frame.gain,
-        offset=frame.offset,
-        exposure_s=frame.exposure_s,
-        timestamp=frame.timestamp,
-        camera=frame.camera,
-        telescope=frame.telescope,
-        date=frame.date,
-        pier_side=frame.pier_side,
-        airmass=frame.airmass,
-        altitude_deg=frame.altitude_deg,
-        azimuth_deg=frame.azimuth_deg,
-        pixel_scale_arcsec=frame.pixel_scale_arcsec,
-        focal_length_mm=frame.focal_length_mm,
-        configuration_id=frame.configuration_id,
-        binning=frame.binning,
-        sensor_temperature_c=frame.sensor_temperature_c,
-        focuser_position=frame.focuser_position,
-        focuser_temperature_c=frame.focuser_temperature_c,
-        file_size=frame.file_size,
-        file_modified_ns=frame.file_modified_ns,
-        header_fields_version=frame.header_fields_version,
-        quality_measured_file_size=frame.quality_measured_file_size,
-        quality_measured_file_modified_ns=frame.quality_measured_file_modified_ns,
-        quality_measured_metric_set=frame.quality_measured_metric_set,
-        measurements=FrameMeasurementsTransfer(
-            background_level=measured.background_level,
-            background_level_method=measured.background_level_method,
-            saturated_pixel_fraction=measured.saturated_pixel_fraction,
-            saturated_pixel_fraction_limit_adu=measured.saturated_pixel_fraction_limit_adu,
-            measured_fwhm_px=measured.measured_fwhm_px,
-            registration_fwhm_x_px=measured.registration_fwhm_x_px,
-            registration_weighted_fwhm_px=measured.registration_weighted_fwhm_px,
-            registration_roundness=measured.registration_roundness,
-            registration_quality=measured.registration_quality,
-            registration_background_level=measured.registration_background_level,
-            registration_rotation_deg=measured.registration_rotation_deg,
-            registration_star_count=measured.registration_star_count,
-            registration_dx_px=measured.registration_dx_px,
-            registration_dy_px=measured.registration_dy_px,
+        original_path=original_path,
+        kind=exclusion.kind if exclusion is not None else None,
+        reason=exclusion.reason if exclusion is not None else "",
+        exposure_s=frame.capture.exposure_s,
+        restorable=original_path is not None,
+        restore_note=(
+            "" if original_path is not None else "Nothing records where this frame was. Move it back by hand."
         ),
     )
 

@@ -122,9 +122,7 @@ def _add_image_quality(astrometrics: Any, target: Any, frames: list[dict[str, An
     chosen = [
         frame
         for frame in target.frames
-        if os.path.basename(frame.path) in wanted_files
-        and str(frame.role).upper() == "LIGHT"
-        and not frame.is_spectral
+        if os.path.basename(frame.path) in wanted_files and not frame.is_spectral
     ]
     if not chosen:
         return "Image quality could not be measured: none of the frames is an imaging light frame."
@@ -172,7 +170,7 @@ def _chosen_frames(target: Target, frames: FrameChoice | None) -> list[Any]:
     """
     if isinstance(frames, Page) and not frames.is_complete:
         raise InvalidArgumentError("frames is a page cut short by limit; ask for every matching frame.")
-    lights = [frame for frame in target.frames if str(frame.role).upper() == "LIGHT"]
+    lights = list(target.frames)
     if frames is None:
         chosen = lights
     else:
@@ -183,7 +181,9 @@ def _chosen_frames(target: Target, frames: FrameChoice | None) -> list[Any]:
             if path not in by_path:
                 raise NotFoundError(f"{path} is not a frame of target {target.id!r}.", details={"path": path})
             chosen.append(by_path[path])
-    return sorted(chosen, key=lambda frame: frame.timestamp)
+    # A frame with no start time cannot be matched to the guide log.
+    timed = [frame for frame in chosen if frame.capture.started_at is not None]
+    return sorted(timed, key=lambda frame: frame.capture.started_at)
 
 
 def link_frames_to_guiding(
@@ -231,11 +231,9 @@ def link_frames_to_guiding(
 
     windows = []
     for frame in chosen:
-        try:
-            exposure_s = float(frame.exposure_s)
-        except ValueError:
-            exposure_s = 0.0
-        windows.append((frame, frame.timestamp, frame.timestamp + exposure_s, exposure_s))
+        exposure_s = frame.capture.exposure_s or 0.0
+        start = frame.capture.started_at.timestamp()
+        windows.append((frame, start, start + exposure_s, exposure_s))
     frame_windows = [
         FrameWindow(
             frame_id=os.path.basename(frame.path),
@@ -255,11 +253,11 @@ def link_frames_to_guiding(
     for (frame, start, end, exposure_s), statistics_for_frame in zip(windows, joined, strict=True):
         frames.append({
             "file": os.path.basename(frame.path),
-            "filter": str(getattr(frame.filter, "value", frame.filter)),
+            "filter": str(frame.capture.filter.value),
             "exposure_s": exposure_s,
             "starts_at": _iso(start),
             "ends_at": _iso(end),
-            "pier_side": frame.pier_side,
+            "pier_side": frame.pointing.pier_side,
             **statistics_for_frame,
         })
 

@@ -88,7 +88,7 @@ def select_targets(targets: list[Any], names: list[str] | None, camera: str | No
         if names is not None and target.id not in names:
             continue
         if camera is not None and not any(
-            camera.lower() in (frame.camera or "").lower() for frame in target.frames
+            camera.lower() in (frame.capture.camera or "").lower() for frame in target.frames
         ):
             continue
         selected.append(target)

@@ -33,7 +33,7 @@ from astrometricslib.models.catalog_values import _SIMBAD_EPOCH, CatalogValues, 
 from astrometricslib.models.moving_object import CascadeStage
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.stellar_spectrum import StellarSpectrum, build_stellar_spectrum
-from astrometricslib.models.target import FrameRecord, Stack, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Stack, Target
 from astrometricslib.pipelines import tasks
 from astrometricslib.pipelines.shared.frame_grouping import add_frame
 from astrometricslib.pipelines.shared.star_recording import (
@@ -351,8 +351,8 @@ def test_target_stack_frames_homogeneous_validation() -> None:
     target_mixed = Target(
         id="MixedTarget",
         frames=[
-            FrameRecord(path="/path/to/frame1.fits", type="light", filter="SPEC", exposure_s=10.0),
-            FrameRecord(path="/path/to/frame2.fits", type="light", filter="Ha", exposure_s=10.0),
+            FrameRecord(path="/path/to/frame1.fits", capture=FrameCapture(filter="SPEC", exposure_s=10.0)),
+            FrameRecord(path="/path/to/frame2.fits", capture=FrameCapture(filter="Ha", exposure_s=10.0)),
         ],
     )
     with pytest.raises(
@@ -365,8 +365,8 @@ def test_target_stack_frames_homogeneous_validation() -> None:
     target_homog = Target(
         id="SpectralTarget",
         frames=[
-            FrameRecord(path="/path/to/frame1.fits", type="light", filter="SPEC", exposure_s=10.0),
-            FrameRecord(path="/path/to/frame2.fits", type="light", filter="SPEC", exposure_s=10.0),
+            FrameRecord(path="/path/to/frame1.fits", capture=FrameCapture(filter="SPEC", exposure_s=10.0)),
+            FrameRecord(path="/path/to/frame2.fits", capture=FrameCapture(filter="SPEC", exposure_s=10.0)),
         ],
     )
 
@@ -406,9 +406,9 @@ def test_target_add_frame_validation(tmp_path: Path) -> None:
 
     # 1. Add standard frame
     rec1 = add_frame(target, str(standard_fit))
-    assert rec1.filter.name == "L"
-    assert rec1.exposure_s == pytest.approx(5.0)
-    assert rec1.gain == 800
+    assert rec1.capture.filter.name == "L"
+    assert rec1.capture.exposure_s == pytest.approx(5.0)
+    assert rec1.capture.gain == 800
     assert target.exposure_s == pytest.approx(5.0)
     assert len(target.frames) == 1
 
@@ -419,8 +419,8 @@ def test_target_add_frame_validation(tmp_path: Path) -> None:
 
     # 3. Add spectral frame to the same target (multi-modal target support)
     rec3 = add_frame(target, str(spectral_fit))
-    assert rec3.filter.name == "SPEC"
-    assert rec3.exposure_s == pytest.approx(10.0)
+    assert rec3.capture.filter.name == "SPEC"
+    assert rec3.capture.exposure_s == pytest.approx(10.0)
     assert target.exposure_s == pytest.approx(15.0)
     assert len(target.frames) == 2
 
@@ -641,7 +641,7 @@ def test_target_analyze_target_asteroid_detection(tmp_path: Path, mocker: Mocker
     for index, (star_pixel, timestamp) in enumerate(zip(star_pixel_positions, timestamps, strict=False)):
         frame_path = tmp_path / f"frame{index}.fits"
         _write_asteroid_detection_frame_fits(frame_path, star_pixel)
-        frames.append(FrameRecord(path=str(frame_path), timestamp=timestamp))
+        frames.append(FrameRecord(path=str(frame_path), capture=FrameCapture(started_at=timestamp)))
 
     stack_path = tmp_path / "stack.fits"
     _write_asteroid_detection_stack_fits(stack_path)
@@ -689,7 +689,7 @@ def test_target_analyze_target_asteroid_detection_drops_rejected_candidates(
         frame_path = tmp_path / f"frame{index}.fits"
         extra_sources = [(50.0, 10.0)] if index == 0 else []
         _write_asteroid_detection_frame_fits(frame_path, star_pixel, extra_sources)
-        frames.append(FrameRecord(path=str(frame_path), timestamp=timestamp))
+        frames.append(FrameRecord(path=str(frame_path), capture=FrameCapture(started_at=timestamp)))
 
     stack_path = tmp_path / "stack.fits"
     _write_asteroid_detection_stack_fits(stack_path)
@@ -882,11 +882,7 @@ def test_target_analyze_target_photometry_runs_each_session_independently(
             frame_path = tmp_path / f"session{session_index}_frame{frame_index}.fits"
             _write_photometry_frame_fits(frame_path, positions, frame_datetime.isoformat())
             frames.append(
-                FrameRecord(
-                    path=str(frame_path),
-                    role="LIGHT",
-                    timestamp=frame_datetime.timestamp(),
-                )
+                FrameRecord(path=str(frame_path), capture=FrameCapture(started_at=frame_datetime.timestamp()))
             )
 
     stars = [
@@ -952,7 +948,7 @@ def test_target_analyze_target_photometry_names_stars_from_the_stack_list(
     frame_datetime = datetime_module.datetime(2026, 1, 1, 22, 0, 0)
     frame_path = tmp_path / "frame0.fits"
     _write_photometry_frame_fits(frame_path, positions, frame_datetime.isoformat())
-    frames = [FrameRecord(path=str(frame_path), role="LIGHT", timestamp=frame_datetime.timestamp())]
+    frames = [FrameRecord(path=str(frame_path), capture=FrameCapture(started_at=frame_datetime.timestamp()))]
     _use_a_synthetic_stack(
         monkeypatch, [str(frame_path)], [("* alf Lyr", "Vega", positions[0])], simbad_named_count=1
     )
@@ -1006,7 +1002,7 @@ def test_target_analyze_target_photometry_measures_all_stars_but_saves_only_thos
         _write_photometry_frame_fits(
             frame_path, [(60.0, 60.0)], moment.isoformat(), faint_positions=[(150.0, 150.0)]
         )
-        frames.append(FrameRecord(path=str(frame_path), role="LIGHT", timestamp=moment.timestamp()))
+        frames.append(FrameRecord(path=str(frame_path), capture=FrameCapture(started_at=moment.timestamp())))
     _use_a_synthetic_stack(
         monkeypatch,
         [frame.path for frame in frames],
@@ -1048,7 +1044,7 @@ def test_a_rerun_of_photometry_replaces_the_targets_earlier_light_curves(
         moment = frame_datetime + datetime_module.timedelta(minutes=5 * frame_index)
         frame_path = tmp_path / f"frame{frame_index}.fits"
         _write_photometry_frame_fits(frame_path, positions, moment.isoformat())
-        frames.append(FrameRecord(path=str(frame_path), role="LIGHT", timestamp=moment.timestamp()))
+        frames.append(FrameRecord(path=str(frame_path), capture=FrameCapture(started_at=moment.timestamp())))
     paths = [frame.path for frame in frames]
     target = Target(id="PhotometryRerunTestTarget", frames=frames, stacks=[_photometry_stack()])
     # The light curves go on frames of the library, so save the target.
@@ -1086,7 +1082,7 @@ def test_target_analyze_target_photometry_without_detections_measures_nothing(
     frame_datetime = datetime_module.datetime(2026, 1, 1, 22, 0, 0)
     frame_path = tmp_path / "frame0.fits"
     _write_photometry_frame_fits(frame_path, _grid_star_positions(5), frame_datetime.isoformat())
-    frames = [FrameRecord(path=str(frame_path), role="LIGHT", timestamp=frame_datetime.timestamp())]
+    frames = [FrameRecord(path=str(frame_path), capture=FrameCapture(started_at=frame_datetime.timestamp()))]
     monkeypatch.setattr(runner, "stack_entry_for_path", lambda *_arguments: SimpleNamespace(detections=None))
 
     target = Target(id="PhotometryNoIdentificationTestTarget", frames=frames, stacks=[_photometry_stack()])

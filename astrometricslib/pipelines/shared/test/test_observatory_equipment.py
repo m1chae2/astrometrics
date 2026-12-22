@@ -23,7 +23,7 @@ from astrometricslib.models.observatory_configuration import (
     ObservatoryConfiguration,
     Telescope,
 )
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Target
 from astrometricslib.pipelines.shared.equipment import (
     create_configuration,
     frame_matches,
@@ -98,8 +98,11 @@ def _frame(camera: str, focal_length_mm: float | None, timestamp: float | None =
     frame : `FrameRecord`
         The record.
     """
-    frame = FrameRecord(path=f"/no/such/{camera}_{focal_length_mm}.fits", camera=camera, timestamp=timestamp)
-    frame.focal_length_mm = focal_length_mm
+    frame = FrameRecord(
+        path=f"/no/such/{camera}_{focal_length_mm}.fits",
+        capture=FrameCapture(camera=camera, started_at=timestamp),
+    )
+    frame.capture.focal_length_mm = focal_length_mm
     return frame
 
 
@@ -173,13 +176,12 @@ def test_an_unknown_frame_group_with_a_header_gets_its_own_configuration(
     target = Target(id="M13")
     frame = _frame("Other Camera", 135.0)
     frame.path = str(path)
-    frame.telescope = "Telephoto"
     target.frames = [frame]
     created = seed_configurations(store, config, [target]).created
     other = next(item for item in created if item.camera.name == "Other Camera")
     assert other.camera.pixel_size_um == pytest.approx(4.63)
     assert (other.camera.sensor_width_px, other.camera.sensor_height_px) == (3, 2)
-    assert other.telescope.name == "Telephoto"
+    assert other.telescope.name == "135 mm optic"
     assert other.valid_from == date(2026, 10, 3)
     assert frame.configuration_id == other.id
     assert frame_matches(frame, other, config)

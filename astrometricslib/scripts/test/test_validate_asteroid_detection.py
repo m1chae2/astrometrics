@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 from astropy.io import fits
 
+from astrometricslib.models.target import FrameCapture
 from astrometricslib._internal.drivers.library_tables import TargetStore
 from astrometricslib.models.moving_object import AsteroidDetectionCandidate, CascadeStage, FrameDetection
 from astrometricslib.models.target import FrameRecord, Stack, Target
@@ -146,10 +147,10 @@ def test_real_field_reads_light_frames_and_the_last_stack(
         Target(
             id="M 27",
             frames=[
-                FrameRecord(path=str(second), timestamp=20.0),
-                FrameRecord(path=str(first), timestamp=10.0),
-                FrameRecord(path=str(tmp_path / "dark.fits"), timestamp=5.0, role="DARK"),
-                FrameRecord(path=str(tmp_path / "missing.fits"), timestamp=1.0),
+                FrameRecord(path=str(second), capture=FrameCapture(started_at=20.0)),
+                FrameRecord(path=str(first), capture=FrameCapture(started_at=10.0)),
+                FrameRecord(path=str(tmp_path / "dark.fits"), capture=FrameCapture(started_at=5.0)),
+                FrameRecord(path=str(tmp_path / "missing.fits"), capture=FrameCapture(started_at=1.0)),
             ],
             stacks=[
                 Stack(configuration_id="a", filter="Luminance", stacked_image="/s/old.fits"),

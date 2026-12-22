@@ -18,6 +18,7 @@ from astrometricslib import AppConfiguration, FrameRecord, Target
 from astrometricslib._internal.drivers.calibration_library import CalibrationLibrary
 from astrometricslib.api.calibration import CalibrationCatalog
 from astrometricslib.exceptions import InvalidArgumentError
+from astrometricslib.models.target import FrameCapture
 from backend.services.processing.calibration_service import CalibrationService
 
 STATS = {
@@ -56,19 +57,35 @@ def service(tmp_path: Path) -> CalibrationService:
     """
     catalog = CalibrationCatalog(AppConfiguration(), None)
     library = CalibrationLibrary(
-        app_config=SimpleNamespace(get_library_file_path=lambda name: str(tmp_path / name))
+        app_config=SimpleNamespace(
+            get_library_file_path=lambda name: str(tmp_path / name), get_library_path=lambda: str(tmp_path)
+        )
     )
     object.__setattr__(library, "get_stats", lambda: STATS)
     catalog._library = library
     target = Target(
         id="M 81",
         frames=[
-            FrameRecord(path="a.fits", exposure_s=60.0, role="LIGHT", camera="ASI533", gain=100, offset=10),
-            FrameRecord(path="b.fits", exposure_s=60.0, role="LIGHT", camera="ASI533", gain=100, offset=10),
+            FrameRecord(
+                path="a.fits",
+                configuration_id="setup",
+                capture=FrameCapture(exposure_s=60.0, camera="ASI533", gain=100, offset=10),
+            ),
+            FrameRecord(
+                path="b.fits",
+                configuration_id="setup",
+                capture=FrameCapture(exposure_s=60.0, camera="ASI533", gain=100, offset=10),
+            ),
         ],
     )
     astrometrics: Any = SimpleNamespace(
-        calibration=catalog, targets=SimpleNamespace(get=lambda target_id, refresh=False: target)
+        calibration=catalog,
+        targets=SimpleNamespace(get=lambda target_id, refresh=False: target),
+        observatories=SimpleNamespace(
+            configurations=SimpleNamespace(
+                query=lambda: [SimpleNamespace(id="setup", telescope=SimpleNamespace(name="Refractor"))]
+            )
+        ),
     )
     return CalibrationService(astrometrics)
 
@@ -130,5 +147,5 @@ def test_target_details_keep_their_shapes(service: CalibrationService) -> None:
     }
     assert (groups[0]["exposureS"], groups[0]["count"]) == (60.0, 2)
     assert set(groups[0]["darkMatch"]) == {"count", "fallbacks", "problem"}
-    assert lights[0]["count"] == 2
+    assert (lights[0]["count"], lights[0]["telescope"]) == (2, "Refractor")
     assert set(lights[0]) == {"telescope", "camera", "gain", "exposure_s", "filter", "count"}

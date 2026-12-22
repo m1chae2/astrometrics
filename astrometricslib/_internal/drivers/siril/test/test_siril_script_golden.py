@@ -28,6 +28,7 @@ from astrometricslib._internal.drivers.siril.stacking import (
     imaging_stacker,
     spectral_stacker,
 )
+from astrometricslib.models.test.frame_support import make_frame
 
 GOLDEN_PATH = Path(__file__).parent / "golden" / "siril_scripts.json"
 
@@ -314,7 +315,7 @@ def _run_case(name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dic
     result = _call_process_target(
         driver,
         id="GoldenTarget",
-        image_files=[{"path": "a.fits", "camera": "Cam", "exposure_s": "30"}],
+        image_files=[make_frame(path="a.fits", camera="Cam", exposure_s="30")],
         output_file="golden_stack.fits",
         steps=PipelineSteps(
             assess_flats=lambda paths, camera: None,

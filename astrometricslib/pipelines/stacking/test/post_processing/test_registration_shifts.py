@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 
 from astrometricslib.models.quality.measurement import MeasurementStatus, QualityMeasurement
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.shared.registration_record import RegistrationRecord, build_registration_record
 from astrometricslib.pipelines.stacking import metrics as stacking_metrics
@@ -357,7 +358,7 @@ def _frames(paths: list[str], timestamps: dict[str, float]) -> list[SimpleNamesp
     frames : `list` of `SimpleNamespace`
         Records with a path and a timestamp.
     """
-    return [SimpleNamespace(path=path, timestamp=timestamps[path]) for path in paths]
+    return [make_frame(path=path, started_at=timestamps[path]) for path in paths]
 
 
 def _record(

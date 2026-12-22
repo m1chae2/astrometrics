@@ -809,6 +809,21 @@ def test_an_aperture_file_of_version_two_is_replaced(tmp_path: Path) -> None:
     assert json.loads(apertures.read_text())["version"] == APERTURE_FILE_VERSION
 
 
+@pytest.mark.parametrize("fwhm", [2.0, 3.5, 5.0])
+def test_the_reference_circle_grows_once_with_the_star_width(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fwhm: float
+) -> None:
+    """The radius is 3 star widths, and never below 8 pixels."""
+    monkeypatch.setattr(aperture_placement, "measure_fwhm_from_data", lambda plane: fwhm)
+    apertures = tmp_path / APERTURE_FILE_NAME
+    stack = _write(tmp_path / "stack.fits", _sky_image(2.0, seed=1), _sky_header())
+
+    assert measure_stack_noise(stack, None, str(apertures)).result is not None
+
+    (stored,) = json.loads(apertures.read_text())["sets"].values()
+    assert stored["reference_radius_px"] == pytest.approx(max(3.0 * fwhm, 8.0))
+
+
 def _identity_stack(tmp_path: Path, name: str, seed: int, center_ra: float = 150.0) -> str:
     """Write a synthetic stack whose coordinate solution has the given center.
 
@@ -941,7 +956,10 @@ def test_a_version_two_file_is_refused_with_a_reason_by_a_stack_that_may_not_cho
     stack = _identity_stack(tmp_path, "a.fits", seed=1)
     outcome = measure_stack_noise(stack, None, str(apertures), may_choose_apertures=False)
     assert outcome.result is None and outcome.reason == OLD_APERTURES_REASON
-    assert "predate version 3" in outcome.reason and "library stack chooses them" in outcome.reason
+    assert (
+        f"predate version {APERTURE_FILE_VERSION}" in outcome.reason
+        and "library stack chooses them" in outcome.reason
+    )
     assert apertures.read_text() == body
     assert load_apertures_with_reason(str(apertures)) == (None, OLD_APERTURES_REASON)
 

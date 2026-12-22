@@ -139,15 +139,17 @@ def is_plate_solve_wcs_source(wcs_source: str) -> bool:
     return str(wcs_source).startswith(PLATE_SOLVE_WCS_SOURCE)
 
 
-# The version of the file's layout. Version 3 holds one set of apertures for
-# each camera, optic and reference exposure, placed away from faint sources
-# as well as bright
-# stars (see `FAINT_SOURCE_THRESHOLD_SIGMAS`), with the depth of the stack that
-# defined it. Version 2 apertures were placed away from the 400 brightest stars
-# only; faint stars sat in them. Version 1 held one set, with no per-star
-# reference brightness. Older files are replaced when a library stack is
-# measured, never used, and a subset stack refuses them with a reason.
-APERTURE_FILE_VERSION = 3
+# The version of the file. Version 4 measures the reference stars in a circle
+# of 3 times the star width. Version 3 multiplied by the width twice, so its
+# circle was too large for wide stars. Since version 3 the file holds one set
+# of apertures for each camera, optic and reference exposure, placed away from
+# faint sources as well as bright stars (see `FAINT_SOURCE_THRESHOLD_SIGMAS`),
+# with the depth of the stack that defined it. Version 2 apertures were placed
+# away from the 400 brightest stars only; faint stars sat in them. Version 1
+# held one set, with no per-star reference brightness. Older files are
+# replaced when a library stack is measured, never used, and a subset stack
+# refuses them with a reason.
+APERTURE_FILE_VERSION = 4
 
 # A stored set is replaced when a library stack has at least this many times
 # the defining stack's effective frame count. Noise falls as 1 over the square

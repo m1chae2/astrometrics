@@ -61,7 +61,10 @@ from astrometricslib.pipelines.stacking.post_processing.aperture_storage import 
     APERTURE_FILE_NAME,
     load_apertures_with_reason,
 )
-from astrometricslib.pipelines.stacking.post_processing.empty_apertures import aperture_identity_to_number
+from astrometricslib.pipelines.stacking.post_processing.empty_apertures import (
+    APERTURE_FILE_VERSION,
+    aperture_identity_to_number,
+)
 from astrometricslib.pipelines.stacking.post_processing.expected_noise import FrameNoiseInput
 from astrometricslib.pipelines.stacking.post_processing.stack_noise import measure_stack_noise
 from astrometricslib.pipelines.stacking.subset_noise_run import (
@@ -964,10 +967,10 @@ def test_a_version_two_aperture_file_is_refused_by_the_subsets_and_left_alone(tm
     apertures.write_text(body, encoding="utf-8")
     result = _growth(library)
     assert all(subset.normalized_noise is None for subset in result.subsets)
-    assert all("predate version 3" in subset.noise_reason for subset in result.subsets)
+    assert all(f"predate version {APERTURE_FILE_VERSION}" in subset.noise_reason for subset in result.subsets)
     assert apertures.read_text(encoding="utf-8") == body
     rows = _rows(library, STACKING_EMPTY_APERTURE_NOISE_NORMALIZED)
-    assert rows and all("predate version 3" in row.reason for row in rows)
+    assert rows and all(f"predate version {APERTURE_FILE_VERSION}" in row.reason for row in rows)
 
 
 # -- The stack of the earlier nights ---------------------------

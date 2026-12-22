@@ -26,6 +26,7 @@ from wayfindinglib.analytics.frame_counting import (
 from wayfindinglib.analytics.test.frame_counting_helpers import (
     EQUIPMENT,
     NIGHT_START,
+    TELESCOPE_BY_CONFIGURATION,
     FakeLibrary,
     judgment_row,
     make_frame,
@@ -93,7 +94,6 @@ def test_a_matching_frame_counts() -> None:
         ({"gain": 200}, "gain"),
         ({"offset": 20}, "offset"),
         ({"binning": 2}, "binning"),
-        ({"role": "DARK"}, "frame type"),
     ],
 )
 def test_a_frame_that_differs_in_one_field_does_not_count(frame_changes: dict, reason: str) -> None:
@@ -137,7 +137,7 @@ def test_a_filter_name_the_library_does_not_know_still_compares() -> None:
 
 def test_the_session_equipment_matches_by_id_or_by_name() -> None:
     """Camera and telescope match by id or by name."""
-    by_id = EquipmentNames.from_names(["cam1"], ["scope1"])
+    by_id = EquipmentNames.from_names(["cam1"], ["scope1"], TELESCOPE_BY_CONFIGURATION)
     assert frame_matches_request(make_frame(0, camera="CAM1", telescope="scope1"), _request(), by_id)
     assert not frame_matches_request(make_frame(0), _request(), by_id)
     assert frame_matches_request(make_frame(0), _request(), EQUIPMENT)
@@ -175,7 +175,7 @@ def test_a_flagged_frame_counts_and_carries_the_flag() -> None:
     count = count_request_frames(_request(count=2), target_frames, EQUIPMENT, START)
     assert (count.judged, count.flagged) == (2, 1)
     assert count.met
-    assert target_frames.judgments[frames[0].path].flags == ("frame.set_aside_roundness",)
+    assert target_frames.judgments[frames[0].path].flags == ("frame.set_aside_sky_median_adu",)
 
 
 def test_frames_not_yet_judged_do_not_complete_a_row() -> None:

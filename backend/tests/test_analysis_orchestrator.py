@@ -7,6 +7,7 @@ chosen stage reaches its own library pipeline call
 stage.
 """
 
+import logging
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -16,10 +17,11 @@ import pytest
 from astrometricslib import FrameRecord, Target
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from astrometricslib.jobs import JobStore
-from astrometricslib.models.target import StackConfigurationResult
+from astrometricslib.models.target import FrameCapture, Stack
 from backend.services.analysis import analysis_orchestrator
 from backend.services.analysis.analysis_orchestrator import AnalysisOrchestrator
 from backend.services.processing.job_service import JobService
+from backend.tests.equipment_stand_in import make_configuration
 
 
 def _make_orchestrator(astrometrics: MagicMock | None = None) -> AnalysisOrchestrator:
@@ -49,7 +51,7 @@ class TestStartAnalysisTaskClassification:
 
     def test_routes_light_frame_to_photometry_via_frame_record_filter(self) -> None:
         """Verify a Luminance-filter frame routes to photometry only."""
-        light_frame = FrameRecord(path="/lib/light.fits", role="LIGHT", filter="Luminance")
+        light_frame = FrameRecord(path="/lib/light.fits", capture=FrameCapture(filter="Luminance"))
         target = Target(id="ClassifyLightTarget", frames=[light_frame])
         orchestrator = self._make_orchestrator_with_target(target)
 
@@ -61,7 +63,7 @@ class TestStartAnalysisTaskClassification:
 
     def test_routes_spec_frame_to_spectroscopy_via_frame_record_filter(self) -> None:
         """Verify a SPEC-filter frame routes to spectroscopy only."""
-        spec_frame = FrameRecord(path="/lib/spec.fits", role="LIGHT", filter="SPEC")
+        spec_frame = FrameRecord(path="/lib/spec.fits", capture=FrameCapture(filter="SPEC"))
         target = Target(id="ClassifySpecTarget", frames=[spec_frame])
         orchestrator = self._make_orchestrator_with_target(target)
 
@@ -74,8 +76,8 @@ class TestStartAnalysisTaskClassification:
 
     def test_mixed_batch_runs_both_and_returns_combined_result(self) -> None:
         """Verify a mixed-type batch runs both handlers and merges results."""
-        light_frame = FrameRecord(path="/lib/light.fits", role="LIGHT", filter="Luminance")
-        spec_frame = FrameRecord(path="/lib/spec.fits", role="LIGHT", filter="SPEC")
+        light_frame = FrameRecord(path="/lib/light.fits", capture=FrameCapture(filter="Luminance"))
+        spec_frame = FrameRecord(path="/lib/spec.fits", capture=FrameCapture(filter="SPEC"))
         target = Target(id="ClassifyMixedTarget", frames=[light_frame, spec_frame])
         orchestrator = self._make_orchestrator_with_target(target)
 
@@ -227,14 +229,16 @@ class TestChosenStages:
             spectroscopy=SimpleNamespace(run=MagicMock(return_value=outcome)),
         )
         frames = SimpleNamespace(
-            query=lambda subject, filter_name=None: [
+            query=lambda subject, filter_name=None, configuration=None: [
                 frame for frame in subject.frames if not frame.is_spectral
             ]
         )
         astrometrics = SimpleNamespace(
             processing=pipelines,
             targets=SimpleNamespace(frames=frames),
-            observatories=SimpleNamespace(configurations=SimpleNamespace(get_default=lambda: None)),
+            observatories=SimpleNamespace(
+                configurations=SimpleNamespace(get_default=lambda: None, query=list)
+            ),
         )
         orchestrator = _make_orchestrator(astrometrics=astrometrics)
         orchestrator._job_service = MagicMock()
@@ -301,6 +305,10 @@ class TestChosenStages:
         orchestrator._submit_job = MagicMock(return_value="job1")
         orchestrator._config_service.get_logs_path.return_value = Path("/tmp")
         orchestrator._target_service.get_targets.return_value = target
+        orchestrator.astrometrics.observatories.configurations.query.return_value = [
+            make_configuration("zwo", "ZWO", 405.0),
+            make_configuration("nikon", "Nikon D5300", 300.0),
+        ]
         return orchestrator
 
     @staticmethod
@@ -315,16 +323,12 @@ class TestChosenStages:
         target = Target(id="M 57")
         if imaging:
             (tmp_path / "M_57_L.fits").write_bytes(b"")
-            target.stacks.append(
-                StackConfigurationResult(
-                    configuration_key="main", stacked_image=str(tmp_path / "M_57_L.fits")
-                )
-            )
+            target.stacks.append(Stack(configuration_id="main", stacked_image=str(tmp_path / "M_57_L.fits")))
         if spectral:
             (tmp_path / "M_57_SPEC.fits").write_bytes(b"")
             target.stacks.append(
-                StackConfigurationResult(
-                    configuration_key="spectral",
+                Stack(
+                    configuration_id="spectral",
                     filter="Star Analyzer 200",
                     stacked_image=str(tmp_path / "M_57_SPEC.fits"),
                 )
@@ -348,8 +352,7 @@ class TestChosenStages:
             (tmp_path / name).write_bytes(b"")
             stacks.append(
                 SimpleNamespace(
-                    configuration_key="ZWO@405mm",
-                    configuration_id=None,
+                    configuration_id="zwo",
                     filter=filter_name,
                     stacked_image=str(tmp_path / name),
                     quality=SimpleNamespace(stacking=None),
@@ -418,9 +421,7 @@ class TestChosenStages:
         orchestrator = self._submitting_orchestrator(target)
         found = MagicMock(
             return_value=SimpleNamespace(
-                configuration_key="Nikon DSLR DSC D5300@300mm",
-                camera="Nikon DSLR DSC D5300",
-                focal_length_mm=300.0,
+                configuration_id="nikon",
                 stacked_image=str(tmp_path / "M_57_Nikon_300.fits"),
             )
         )
@@ -435,7 +436,7 @@ class TestChosenStages:
         }
         # Another camera has no spectral stack: the choice is photometry.
         assert orchestrator._submit_job.call_args_list[0].args[-2] == ["photometry"]
-        assert reply["configuration"] == "Nikon DSLR DSC D5300@300mm"
+        assert reply["configuration"] == "Nikon D5300@300mm"
         assert orchestrator._submit_job.call_args_list[1].args[-1] == {}
 
     def test_a_spectral_stage_for_another_camera_is_refused(
@@ -447,9 +448,7 @@ class TestChosenStages:
             analysis_orchestrator,
             "stack_for_equipment",
             lambda *_arguments: SimpleNamespace(
-                configuration_key="Nikon DSLR DSC D5300@300mm",
-                camera="Nikon DSLR DSC D5300",
-                focal_length_mm=300.0,
+                configuration_id="nikon",
                 stacked_image=str(tmp_path / "M_57_Nikon_300.fits"),
             ),
         )
@@ -516,7 +515,7 @@ class TestChosenStages:
 
     def test_another_configurations_stack_reaches_the_library(self) -> None:
         """Verify the pipelines are given that camera and optic's stack."""
-        frame = FrameRecord(path="/lib/nikon.fits", role="LIGHT", filter="Luminance")
+        frame = FrameRecord(path="/lib/nikon.fits", capture=FrameCapture(filter="Luminance"))
         target = Target(id="M 27", frames=[frame])
         orchestrator, pipelines = self._make_setup(target, self._outcome())
 
@@ -541,12 +540,10 @@ class TestChosenStages:
         target = Target(
             id="HasStacksTarget",
             stacks=[
-                StackConfigurationResult(configuration_key="main", stacked_image=str(imaging_stack)),
-                StackConfigurationResult(
-                    configuration_key="main", filter="Star Analyzer 200", stacked_image=str(spectral_stack)
-                ),
+                Stack(configuration_id="main", stacked_image=str(imaging_stack)),
+                Stack(configuration_id="main", filter="Star Analyzer 200", stacked_image=str(spectral_stack)),
             ],
-            frames=[FrameRecord(path="/lib/spec.fits", role="LIGHT", filter="SPEC")],
+            frames=[FrameRecord(path="/lib/spec.fits", capture=FrameCapture(filter="SPEC"))],
         )
         orchestrator, pipelines = self._make_setup(target, self._outcome())
 
@@ -565,8 +562,8 @@ class TestChosenStages:
         target = Target(
             id="NoStacksTarget",
             frames=[
-                FrameRecord(path="/lib/light.fits", role="LIGHT", filter="Luminance"),
-                FrameRecord(path="/lib/spec.fits", role="LIGHT", filter="SPEC"),
+                FrameRecord(path="/lib/light.fits", capture=FrameCapture(filter="Luminance")),
+                FrameRecord(path="/lib/spec.fits", capture=FrameCapture(filter="SPEC")),
             ],
         )
         orchestrator, pipelines = self._make_setup(target, self._outcome())
@@ -635,7 +632,9 @@ class TestRecordedSteps:
 
         astrometrics = SimpleNamespace(
             processing=SimpleNamespace(photometry=SimpleNamespace(run=run)),
-            observatories=SimpleNamespace(configurations=SimpleNamespace(get_default=lambda: None)),
+            observatories=SimpleNamespace(
+                configurations=SimpleNamespace(get_default=lambda: None, query=list)
+            ),
         )
         orchestrator = _make_orchestrator(astrometrics=astrometrics)
         orchestrator._job_service = job_service
@@ -662,7 +661,9 @@ class TestRecordedSteps:
         )
         astrometrics = SimpleNamespace(
             processing=SimpleNamespace(photometry=SimpleNamespace(run=MagicMock(return_value=outcome))),
-            observatories=SimpleNamespace(configurations=SimpleNamespace(get_default=lambda: None)),
+            observatories=SimpleNamespace(
+                configurations=SimpleNamespace(get_default=lambda: None, query=list)
+            ),
         )
         orchestrator = _make_orchestrator(astrometrics=astrometrics)
         orchestrator._job_service = job_service
@@ -698,6 +699,30 @@ class TestPhotometryReply:
         reply = orchestrator._run_photometry_analysis("job-1", "M 31", [])
 
         assert reply == {"status": "finished", "framesProcessed": 4, "rejectedFiles": ["/lib/a.fits"]}
+
+    @pytest.mark.parametrize(
+        ("reason", "level"),
+        [
+            ("the photometry is already up to date", logging.INFO),
+            ("needs astrometry: no stack", logging.WARNING),
+        ],
+    )
+    def test_only_a_missing_result_is_logged_as_a_warning(
+        self, reason: str, level: int, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Log an up-to-date result as normal, any other skip as a warning."""
+        astrometrics = MagicMock()
+        astrometrics.processing.photometry.run.return_value = SimpleNamespace(
+            outcome="skipped", reason=reason, stack=None, notes=[]
+        )
+        orchestrator = _make_orchestrator(astrometrics=astrometrics)
+        orchestrator._target_service.get_targets.return_value = Target(id="M 31")
+
+        with caplog.at_level(logging.INFO):
+            reply = orchestrator._run_photometry_analysis("job-1", "M 31", [])
+
+        assert reply == {"status": "skipped", "reason": reason}
+        assert [r.levelno for r in caplog.records if "Photometry was skipped" in r.getMessage()] == [level]
 
 
 class TestCancelAnalysis:

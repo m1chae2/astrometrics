@@ -63,7 +63,7 @@ def library(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         records : `list` [`types.SimpleNamespace`]
             One light-frame record per name.
         """
-        return [SimpleNamespace(path=f"/anywhere/{name}", role="LIGHT") for name in names]
+        return [SimpleNamespace(path=f"/anywhere/{name}") for name in names]
 
     fake_targets = SimpleNamespace(
         query=lambda **_k: SimpleNamespace(items=()), get=lambda target_id: SimpleNamespace(frames=frames())

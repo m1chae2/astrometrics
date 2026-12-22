@@ -8,7 +8,6 @@ paths: no failure may stop a stack or drop the other rows.
 """
 
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -21,6 +20,7 @@ from astrometricslib.models.quality.measurement import (
     SubjectLevel,
 )
 from astrometricslib.models.quality.quality_summary import ExposureGroupSummary
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.shared.quality.frame_measurement import frame_subject_id
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.stacking.post_processing.expected_noise import (
@@ -77,20 +77,12 @@ def _expected(assumed_reason: str = "") -> ExpectedNoiseOutcome:
     return ExpectedNoiseOutcome(ExpectedNoise(1e-4, 5e-5, 1.1e-4, 59.4, 1 / 65535, 2, 0.006, assumed_reason))
 
 
-def test_the_expected_noise_stores_its_parts_and_never_the_ratio() -> None:
-    """Six rows: three noises, area, unit scale and predicted sky level."""
-    rows = expected_noise_measurements(_expected(), CONTEXT, SUBJECT)
-    assert [row.metric for row in rows] == [
-        "stacking.expected_sky_noise_stack_unit",
-        "stacking.expected_read_noise_stack_unit",
-        "stacking.expected_empty_aperture_noise_stack_unit",
-        "stacking.expected_noise_aperture_area_px",
-        "stacking.expected_noise_scale_stack_unit_per_adu",
-        "stacking.expected_sky_level_stack_unit",
-    ]
-    assert all(row.status == MeasurementStatus.MEASURED and row.sample_count == 2 for row in rows)
-    assert all(row.reason == "" for row in rows)
-    assert not any("ratio" in row.metric for row in rows)
+def test_the_expected_noise_stores_one_row_and_never_the_ratio() -> None:
+    """One row: the noise the frames predict."""
+    (row,) = expected_noise_measurements(_expected(), CONTEXT, SUBJECT)
+    assert row.metric == "stacking.expected_empty_aperture_noise_stack_unit"
+    assert row.status == MeasurementStatus.MEASURED and row.sample_count == 2
+    assert row.reason == ""
 
 
 def test_an_assumed_gain_or_sky_makes_every_expected_row_assumed() -> None:
@@ -106,34 +98,27 @@ def test_no_expected_noise_gives_not_measured_rows_with_the_reason() -> None:
     rows = expected_noise_measurements(
         ExpectedNoiseOutcome(None, "no stored sky measurement"), CONTEXT, SUBJECT
     )
-    assert len(rows) == 6
+    assert len(rows) == 1
     assert all(
         row.status == MeasurementStatus.NOT_MEASURED and row.reason == "no stored sky measurement"
         for row in rows
     )
 
 
-def test_the_flat_rows_hold_the_sky_level_and_both_noise_values() -> None:
-    """Three rows, in the units of the stack's noise."""
-    rows = flat_noise_measurements(
-        FlatNoiseOutcome(FlatNoiseContribution(0.004, 3e-5, 0.006)), 0.006, CONTEXT, SUBJECT
-    )
-    assert [row.metric for row in rows] == [
-        "stacking.stack_sky_level_stack_unit",
-        "stacking.flat_noise_after_smoothing_fraction",
-        "stacking.flat_noise_in_aperture_stack_unit",
-    ]
-    assert [row.value for row in rows] == [0.006, 0.004, 3e-5]
+def test_the_flat_row_holds_the_flats_noise_in_an_aperture() -> None:
+    """One row, in the units of the stack's noise."""
+    outcome = FlatNoiseOutcome(FlatNoiseContribution(0.004, 3e-5, 0.006))
+    (row,) = flat_noise_measurements(outcome, CONTEXT, SUBJECT)
+    assert row.metric == "stacking.flat_noise_in_aperture_stack_unit"
+    assert row.value == pytest.approx(3e-5)
 
 
-def test_a_stack_without_flats_gives_not_measured_flat_rows_but_keeps_the_sky_level() -> None:
-    """The reason names the missing flats; the sky level is still stored."""
-    rows = flat_noise_measurements(
-        FlatNoiseOutcome(None, "the stack used no flat frames"), 0.006, CONTEXT, SUBJECT
-    )
-    assert rows[0].value == pytest.approx(0.006)
-    assert all(row.status == MeasurementStatus.NOT_MEASURED for row in rows[1:])
-    assert rows[1].reason == "the stack used no flat frames"
+def test_a_stack_without_flats_gives_a_not_measured_flat_row() -> None:
+    """The reason names the missing flats."""
+    outcome = FlatNoiseOutcome(None, "the stack used no flat frames")
+    (row,) = flat_noise_measurements(outcome, CONTEXT, SUBJECT)
+    assert row.status == MeasurementStatus.NOT_MEASURED
+    assert row.reason == "the stack used no flat frames"
 
 
 CHECKED_RANGE = 80.0
@@ -191,18 +176,16 @@ def _by_metric(rows: list[QualityMeasurement]) -> dict[str, QualityMeasurement]:
     return {row.metric: row for row in rows}
 
 
-def test_a_measured_peak_stores_its_parts_and_the_frame_count() -> None:
-    """The fraction, its parts, the limit and the two counts."""
-    rows = group_peak_measurements(_group(), CONTEXT, SUBJECT)
-    assert [row.value for row in rows] == [0.5, 32000.0, 500.0, 65532.0, 60000.0, 0.0, 0.0]
-    assert all(row.status == MeasurementStatus.MEASURED for row in rows)
-    assert rows[0].sample_count == 3
-    assert rows[-1].metric == "stacking.group_clipped_frame_count"
-    assert rows[-1].sample_count == 3
+def test_a_measured_peak_stores_the_fraction_and_the_frame_count() -> None:
+    """The peak as a fraction of the ceiling, with the frames behind it."""
+    (row,) = group_peak_measurements(_group(), CONTEXT, SUBJECT)
+    assert row.value == pytest.approx(0.5)
+    assert row.status == MeasurementStatus.MEASURED
+    assert row.sample_count == 3
 
 
 def test_an_estimate_inside_the_checked_range_is_assumed_with_the_checks_error() -> None:
-    """A clipped star's peak and fraction are assumed; the rest are not."""
+    """A clipped star's peak fraction is assumed."""
     group = _group(
         brightest_star_peak_fraction=1.3,
         brightest_star_peak_above_sky_adu=84000.0,
@@ -216,14 +199,10 @@ def test_an_estimate_inside_the_checked_range_is_assumed_with_the_checks_error()
     assert rows[0].status == MeasurementStatus.ASSUMED
     assert "3 of 3" in rows[0].reason
     assert "checked" in rows[0].reason
-    assert rows[1].status == MeasurementStatus.ASSUMED
-    assert [rows[index].status for index in (2, 3, 4, 5, 6)] == [MeasurementStatus.MEASURED] * 5
-    assert rows[5].value == pytest.approx(3.0)
-    assert rows[6].value == pytest.approx(3.0)
 
 
 def test_an_estimate_beyond_the_checked_range_is_not_measured_with_its_size() -> None:
-    """Beyond the range the fraction and the peak are not stored."""
+    """Beyond the range the fraction is not stored."""
     group = _group(
         brightest_star_peak_fraction=80.0,
         brightest_star_peak_above_sky_adu=5e6,
@@ -237,8 +216,6 @@ def test_an_estimate_beyond_the_checked_range_is_not_measured_with_its_size() ->
     assert fraction.status == MeasurementStatus.NOT_MEASURED
     assert "beyond the checked range" in fraction.reason
     assert f"{CHECKED_RANGE + 40.0:.0f} x" in fraction.reason
-    assert rows["stacking.group_brightest_star_peak_above_sky_adu"].status == MeasurementStatus.NOT_MEASURED
-    assert rows["stacking.group_clipped_frame_count"].value == pytest.approx(3.0)
 
 
 def test_the_edge_of_the_checked_range_is_inside_it() -> None:
@@ -252,27 +229,8 @@ def test_the_edge_of_the_checked_range_is_inside_it() -> None:
     assert rows["stacking.group_brightest_star_peak_fraction"].status == MeasurementStatus.ASSUMED
 
 
-def test_a_datasheet_ceiling_or_limit_is_assumed_not_measured() -> None:
-    """A datasheet or generic profile number is labeled assumed."""
-    group = _group(peak_clip_ceiling_provenance="datasheet", peak_linearity_limit_provenance="assumed")
-    rows = _by_metric(group_peak_measurements(group, CONTEXT, SUBJECT))
-    ceiling = rows["stacking.group_clip_ceiling_adu"]
-    limit = rows["stacking.group_linearity_limit_adu"]
-    assert ceiling.status == MeasurementStatus.ASSUMED
-    assert "datasheet" in ceiling.reason
-    assert limit.status == MeasurementStatus.ASSUMED
-    assert "assumed" in limit.reason
-
-
-def test_a_ceiling_the_clipped_frames_reached_themselves_is_measured_whatever_the_profile_says() -> None:
-    """If no frame used the profile's ceiling, its origin is irrelevant."""
-    group = _group(peak_clip_ceiling_provenance="datasheet", peak_frames_on_profile_ceiling=0)
-    rows = _by_metric(group_peak_measurements(group, CONTEXT, SUBJECT))
-    assert rows["stacking.group_clip_ceiling_adu"].status == MeasurementStatus.MEASURED
-
-
-def test_a_group_with_no_peak_and_no_limit_gives_reasons() -> None:
-    """Missing numbers are not zero; the clipped count still counts."""
+def test_a_group_with_no_peak_gives_a_reason() -> None:
+    """A missing peak is not zero."""
     group = _group(
         brightest_star_peak_fraction=None,
         brightest_star_peak_above_sky_adu=None,
@@ -283,14 +241,12 @@ def test_a_group_with_no_peak_and_no_limit_gives_reasons() -> None:
         peak_frames_with_peak=0,
         peak_frames_clipped=2,
     )
-    rows = group_peak_measurements(group, CONTEXT, SUBJECT)
-    clipped = rows[-1]
-    assert clipped.value == pytest.approx(2.0)
-    assert all(row.status == MeasurementStatus.NOT_MEASURED and row.reason for row in rows[:-1])
+    (row,) = group_peak_measurements(group, CONTEXT, SUBJECT)
+    assert row.status == MeasurementStatus.NOT_MEASURED and row.reason
 
 
 def test_a_group_whose_frames_could_not_be_read_stores_nothing_but_reasons() -> None:
-    """With no sampled frame even the clipped count is not measured."""
+    """With no sampled frame the peak is not measured."""
     group = _group(
         brightest_star_peak_fraction=None,
         brightest_star_peak_above_sky_adu=None,
@@ -308,9 +264,10 @@ def test_a_group_whose_frames_could_not_be_read_stores_nothing_but_reasons() -> 
 def test_without_science_every_value_is_not_measured() -> None:
     """A caller that gathered nothing still gets a row for each metric."""
     rows = science_measurements(None, CONTEXT, SUBJECT, [_group(), _group()], [SUBJECT, SUBJECT])
-    # + 2: the measured-to-predicted ratio and the master dark's noise.
-    assert len(rows) == 6 + 1 + 3 + 2 * 8 + 2
-    assert [row.status for row in rows[:10]] == [MeasurementStatus.NOT_MEASURED] * 10
+    # Expected noise, measured-to-predicted ratio, normalization scale, master
+    # dark and flat; then each group's peak and reference exposure.
+    assert len(rows) == 5 + 2 * 2
+    assert [row.status for row in rows[:5]] == [MeasurementStatus.NOT_MEASURED] * 5
 
 
 def test_group_values_follow_the_summarys_group_order_and_never_drift() -> None:
@@ -434,9 +391,7 @@ def _membership(membership_reason: str = "") -> StackMembership:
     membership : `StackMembership`
         The members.
     """
-    frames = [
-        SimpleNamespace(path=f"/frames/{name}.fits", exposure_s=60.0, camera="Fake Cam") for name in "ab"
-    ]
+    frames = [make_frame(path=f"/frames/{name}.fits", exposure_s=60.0, camera="Fake Cam") for name in "ab"]
     return StackMembership(
         tuple(StackMember(frame, 1.0) for frame in frames), membership_reason=membership_reason
     )
@@ -686,7 +641,6 @@ def test_the_stack_science_takes_the_sky_level_from_the_noise_step_without_readi
         {},
         noise=StackNoiseOutcome(None, "no solution", stack_sky_level=0.006),
     )
-    assert science.stack_sky_level == pytest.approx(0.006)
     assert science.expected_noise.result is not None
     assert science.flat_noise.result is not None
     assert science.flat_noise.result.sky_level == pytest.approx(0.006)
@@ -696,14 +650,15 @@ def test_a_stack_the_noise_step_did_not_read_has_its_sky_level_read_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A spectral stack skips the noise step, so the sampled reader is used."""
+    reads: list[str] = []
     monkeypatch.setattr(
         "astrometricslib.pipelines.stacking.post_processing.record_science.measure_stack_sky_level",
-        lambda _path: 0.007,
+        lambda path: reads.append(path) or 0.007,
     )
     science = compute_stack_science(
         "/nowhere/stack.fits", None, None, None, "no members", "M 99", {}, is_spectral=True
     )
-    assert science.stack_sky_level == pytest.approx(0.007)
+    assert reads == ["/nowhere/stack.fits"]
     assert science.expected_noise.reason == SPECTRAL_STACK_REASON
 
 
@@ -745,7 +700,7 @@ def test_a_failing_flat_step_does_not_drop_the_other_rows(
 
 
 def test_a_non_finite_blur_width_loses_no_row() -> None:
-    """A NaN blur width (it used to raise) loses only the flat rows."""
+    """A NaN blur width (it used to raise) loses only the flat row."""
     science = compute_stack_science(
         "/nowhere/stack.fits",
         0.004,
@@ -759,7 +714,7 @@ def test_a_non_finite_blur_width_loses_no_row() -> None:
     assert science.flat_noise.result is None
     assert "blur width" in science.flat_noise.reason
     rows = science_measurements(science, CONTEXT, SUBJECT, [_group()], [SUBJECT])
-    assert len(rows) == 6 + 1 + 3 + 8 + 2
+    assert len(rows) == 5 + 2
 
 
 def test_the_group_reference_exposure_is_stored_on_the_groups_own_subject() -> None:
@@ -768,7 +723,6 @@ def test_the_group_reference_exposure_is_stored_on_the_groups_own_subject() -> N
     science = StackScience(
         ExpectedNoiseOutcome(None, "x"),
         FlatNoiseOutcome(None, "x"),
-        None,
         group_references=references,
     )
     other = QualitySubject(level=SubjectLevel.STACK, subjectId="M 99/groups/b.fits", targetId="M 99")

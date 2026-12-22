@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 from astrometricslib._internal.drivers.library_tables import TargetStore
-from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
+from astrometricslib.models.target import FrameRecord, Stack, Target
 
 SCRIPT_PATH = Path(__file__).resolve().parent.parent.parent / "build" / "agent_tools" / "copy_path_guard.py"
 spec = importlib.util.spec_from_file_location("copy_path_guard", SCRIPT_PATH)
@@ -63,10 +63,10 @@ def _make_copy(
     TargetStore(str(library / "astrometrics.db")).save([
         Target(
             id="m13",
-            common_name="M 13",
+            name="M 13",
             frames=[FrameRecord(path=path) for path in frame_paths],
             stacks=[
-                StackConfigurationResult(configuration_key=f"camera{index}", filter="L", stacked_image=path)
+                Stack(configuration_id=f"camera{index}", filter="Luminance", stacked_image=path)
                 for index, path in enumerate(stacked_images)
             ],
         )

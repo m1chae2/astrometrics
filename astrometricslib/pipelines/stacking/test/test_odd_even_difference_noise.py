@@ -26,6 +26,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from astropy.coordinates import SkyCoord
 from astropy.io import fits
 from scipy.ndimage import gaussian_filter
 
@@ -39,20 +40,14 @@ from astrometricslib._internal.drivers.quality_store import QualityStore
 from astrometricslib._internal.stacking import aperture_identity_from_number
 from astrometricslib.foundation.errors import ConflictError, InvalidArgumentError
 from astrometricslib.models.quality.measurement import MeasurementStatus, SubjectLevel
-from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Stack, Target
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.stacking import odd_even_difference_run
 from astrometricslib.pipelines.stacking.metrics import (
     STACKING_EMPTY_APERTURE_NOISE_NORMALIZED,
-    STACKING_HALF_SHARED_FINE_SCALE_VARIANCE_RATIO,
-    STACKING_ODD_EVEN_DIFFERENCE_EVEN_EFFECTIVE_FRAME_COUNT,
     STACKING_ODD_EVEN_DIFFERENCE_MODEL_VARIANCE_RATIO,
     STACKING_ODD_EVEN_DIFFERENCE_NOISE_NORMALIZED,
     STACKING_ODD_EVEN_DIFFERENCE_NOISE_STACK_UNIT,
-    STACKING_ODD_EVEN_DIFFERENCE_ODD_EFFECTIVE_FRAME_COUNT,
-    STACKING_ODD_EVEN_DIFFERENCE_REFERENCE_FLUX_STACK_UNIT,
-    STACKING_ODD_EVEN_DIFFERENCE_SHARED_EVEN_WEIGHT_FRACTION,
-    STACKING_ODD_EVEN_DIFFERENCE_SHARED_ODD_WEIGHT_FRACTION,
     STACKING_ODD_EVEN_DIFFERENCE_VARIANCE_FACTOR,
 )
 from astrometricslib.pipelines.stacking.odd_even_difference_run import (
@@ -70,24 +65,17 @@ from astrometricslib.pipelines.stacking.post_processing.difference_noise import 
     save_noise_sums,
 )
 from astrometricslib.pipelines.stacking.post_processing.expected_noise import FrameNoiseInput
-from astrometricslib.pipelines.stacking.post_processing.half_pattern import PATTERN_ROW_NAMES
 from astrometricslib.pipelines.stacking.post_processing.stack_image import signed_aperture_sum
 from astrometricslib.pipelines.stacking.post_processing.stack_membership import effective_frame_count
 from astrometricslib.pipelines.stacking.post_processing.stack_noise import measure_stack_noise
 from astrometricslib.pipelines.stacking.target_stack_guard import library_stack_guard
 from astrometricslib.test.synthetic.point_stars import add_gaussian_star
 
-PATTERN_METRICS = PATTERN_ROW_NAMES
-NINE_METRICS = (
+DIFFERENCE_METRICS = (
     STACKING_ODD_EVEN_DIFFERENCE_NOISE_STACK_UNIT,
     STACKING_ODD_EVEN_DIFFERENCE_NOISE_NORMALIZED,
-    STACKING_ODD_EVEN_DIFFERENCE_REFERENCE_FLUX_STACK_UNIT,
-    STACKING_ODD_EVEN_DIFFERENCE_ODD_EFFECTIVE_FRAME_COUNT,
-    STACKING_ODD_EVEN_DIFFERENCE_EVEN_EFFECTIVE_FRAME_COUNT,
     STACKING_ODD_EVEN_DIFFERENCE_VARIANCE_FACTOR,
     STACKING_ODD_EVEN_DIFFERENCE_MODEL_VARIANCE_RATIO,
-    STACKING_ODD_EVEN_DIFFERENCE_SHARED_ODD_WEIGHT_FRACTION,
-    STACKING_ODD_EVEN_DIFFERENCE_SHARED_EVEN_WEIGHT_FRACTION,
 )
 
 SIZE = 900
@@ -288,9 +276,9 @@ class FakeHalfStacker(StackingDriver):
         self.attempts += 1
         if self.fail or self.fail_on_call == self.attempts:
             raise RuntimeError("Siril stopped")
-        self.calls.append([frame["path"] for frame in frames])
+        self.calls.append([frame.path for frame in frames])
         self.requested.append(settings.reference_frame_path)
-        paths = [frame["path"] for frame in frames]
+        paths = [frame.path for frame in frames]
         _write(output_file, INJECTED_FRAME_NOISE / math.sqrt(len(frames)), seed=100 + len(self.calls))
         if self.reference is not None:
             reference = self.reference
@@ -344,10 +332,7 @@ def _frames(count: int = FRAME_COUNT, root: str = "/frames", **fields: Any) -> l
     return [
         FrameRecord(
             path=f"{root}/lights/M 99/Scope/Cam/f{index:03d}.fits",
-            camera="Cam",
-            exposure_s=60,
-            timestamp=start + index * 120.0,
-            **fields,
+            capture=FrameCapture(camera="Cam", exposure_s=60, started_at=start + index * 120.0, **fields),
         )
         for index in range(count)
     ]
@@ -407,7 +392,7 @@ class _Library:
                 frames[reference_index].path
             )
             metrics = SimpleNamespace(registration_reference_frame=frames[reference_index].path)
-            entry = StackConfigurationResult(configuration_key="Cam@400mm", stacked_image=self.stack_path)
+            entry = Stack(configuration_id="Cam@400mm", stacked_image=self.stack_path)
             entry.quality.stacking = SimpleNamespace(stacking_metrics=metrics)
             self.target.stacks.append(entry)
         self.reference = None if reference_index is None else frames[reference_index].path
@@ -518,13 +503,14 @@ def test_the_split_is_disjoint_alternates_in_time_and_shares_only_the_reference(
 
 def test_the_split_leaves_out_undated_frames_and_refuses_an_unknown_reference() -> None:
     """An undated frame is in neither half; the reference must be dated."""
-    frames = _frames(8)
-    undated = frames[3].model_copy(update={"timestamp": None})
+    dated, frames = _frames(8), _frames(8)
+    undated = frames[3]
+    undated.capture.started_at = None
     split = split_into_halves([*frames[:3], undated, *frames[4:]], frames[0].path)
     assert split.left_out == 1
     assert undated.path not in {frame.path for frame in (*split.odd, *split.even)}
     with pytest.raises(InvalidArgumentError):
-        split_into_halves(frames, "/not/a/member.fits")
+        split_into_halves(dated, "/not/a/member.fits")
     with pytest.raises(InvalidArgumentError):
         split_into_halves([*frames[:3], undated, *frames[4:]], undated.path)
 
@@ -598,13 +584,13 @@ def test_the_difference_recovers_the_injected_noise_where_the_plain_noise_does_n
 
 
 def test_the_rows_sit_on_the_library_stack_beside_its_own_noise(tmp_path: Path) -> None:
-    """Twenty-three rows are stored on the library stack's subject."""
+    """The difference rows are stored on the library stack's subject."""
     library = _Library(tmp_path)
     library.record_library_count(float(FRAME_COUNT))
     result = library.run()
-    assert result.rows_written == 23
+    assert result.rows_written == 10
     subject_id = f"M 99/{STACK_NAME}"
-    for metric in NINE_METRICS:
+    for metric in DIFFERENCE_METRICS:
         rows = library.rows(metric)
         assert len(rows) == 1
         assert rows[0].subject.subject_id == subject_id
@@ -615,19 +601,9 @@ def test_the_rows_sit_on_the_library_stack_beside_its_own_noise(tmp_path: Path) 
             assert rows[0].reason
         else:
             assert rows[0].status == MeasurementStatus.MEASURED
-    flux = library.rows(STACKING_ODD_EVEN_DIFFERENCE_REFERENCE_FLUX_STACK_UNIT)[0]
-    normalized_row = library.rows(STACKING_ODD_EVEN_DIFFERENCE_NOISE_NORMALIZED)[0]
     stack_unit_row = library.rows(STACKING_ODD_EVEN_DIFFERENCE_NOISE_STACK_UNIT)[0]
-    # The denominator is stored, so the normalized value can be turned back.
-    assert flux.value == pytest.approx(result.reference_flux_stack_unit)
-    assert stack_unit_row.value / flux.value == pytest.approx(normalized_row.value)
-    # The shared frame's two shares and the two counts rebuild the factor.
-    odd_share = library.rows(STACKING_ODD_EVEN_DIFFERENCE_SHARED_ODD_WEIGHT_FRACTION)[0].value
-    even_share = library.rows(STACKING_ODD_EVEN_DIFFERENCE_SHARED_EVEN_WEIGHT_FRACTION)[0].value
-    odd_count = library.rows(STACKING_ODD_EVEN_DIFFERENCE_ODD_EFFECTIVE_FRAME_COUNT)[0].value
-    even_count = library.rows(STACKING_ODD_EVEN_DIFFERENCE_EVEN_EFFECTIVE_FRAME_COUNT)[0].value
-    factor = library.rows(STACKING_ODD_EVEN_DIFFERENCE_VARIANCE_FACTOR)[0].value
-    assert 1 / odd_count + 1 / even_count - 2 * odd_share * even_share == pytest.approx(factor)
+    normalized_row = library.rows(STACKING_ODD_EVEN_DIFFERENCE_NOISE_NORMALIZED)[0]
+    assert stack_unit_row.value / result.reference_flux_stack_unit == pytest.approx(normalized_row.value)
     normalized = library.rows(STACKING_ODD_EVEN_DIFFERENCE_NOISE_NORMALIZED)[0]
     assert normalized.value == pytest.approx(result.difference_noise_normalized)
     assert normalized.uncertainty is not None
@@ -638,51 +614,9 @@ def test_the_rows_sit_on_the_library_stack_beside_its_own_noise(tmp_path: Path) 
     identity_rows = library.rows("stacking.odd_even_difference_aperture_set_number")
     assert len(identity_rows) == 1 and identity_rows[0].status == MeasurementStatus.MEASURED
     assert aperture_identity_from_number(identity_rows[0].value).startswith("v3-")
-    odd_count = library.rows(STACKING_ODD_EVEN_DIFFERENCE_ODD_EFFECTIVE_FRAME_COUNT)[0].value
-    assert odd_count == result.odd_half_effective_frame_count == len(library.stacker.calls[0])
-    # The pattern the halves share is stored on the same subject: a value, or
-    # the reason there is none (the test frames carry no registration facts,
-    # so the walking-noise rows have no drift axis).
-    for metric in PATTERN_METRICS:
-        rows = library.rows(metric)
-        assert len(rows) == 1
-        assert rows[0].subject.subject_id == subject_id
-        assert rows[0].status == MeasurementStatus.MEASURED or rows[0].reason
-    assert (
-        library.rows(STACKING_HALF_SHARED_FINE_SCALE_VARIANCE_RATIO)[0].status == MeasurementStatus.MEASURED
-    )
+    assert result.odd_half_effective_frame_count == len(library.stacker.calls[0])
+    # What the halves share is given in the result, not stored.
     assert result.shared_fine_scale_variance_ratio is not None
-
-
-def test_a_failure_building_the_pattern_rows_leaves_the_nine_difference_rows(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The pattern rows are a by-product: their error costs only themselves."""
-
-    def explode(*_arguments: object) -> list[object]:
-        """Raise as a broken pattern row builder would.
-
-        Raises
-        ------
-        RuntimeError
-            Always.
-        """
-        raise RuntimeError("broken")
-
-    monkeypatch.setattr(odd_even_difference_run, "half_pattern_measurements", explode)
-    library = _Library(tmp_path)
-    library.record_library_count(float(FRAME_COUNT))
-    result = library.run()
-    assert result.reason == ""
-    for metric in NINE_METRICS:
-        assert len(library.rows(metric)) == 1
-    assert library.rows(STACKING_ODD_EVEN_DIFFERENCE_NOISE_STACK_UNIT)[0].status == MeasurementStatus.MEASURED
-    assert library.rows(STACKING_ODD_EVEN_DIFFERENCE_VARIANCE_FACTOR)[0].status == MeasurementStatus.MEASURED
-    for metric in PATTERN_METRICS:
-        rows = library.rows(metric)
-        assert len(rows) == 1
-        assert rows[0].status == MeasurementStatus.NOT_MEASURED
-        assert "could not be built" in rows[0].reason
 
 
 def test_each_half_is_read_once_as_32_bit_and_shared(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -774,7 +708,7 @@ def test_the_equivalent_follows_the_weights_formula_with_the_shared_frame(tmp_pa
 
 
 def _assert_not_measured(library: _Library, reason_part: str, result: Any) -> None:
-    """Check that a refusal stored nine not-measured rows and made no number.
+    """Check that a refusal stored not-measured rows and made no number.
 
     Parameters
     ----------
@@ -788,7 +722,7 @@ def _assert_not_measured(library: _Library, reason_part: str, result: Any) -> No
     assert reason_part in result.reason
     assert result.difference_noise_normalized is None
     assert result.full_stack_equivalent_normalized is None
-    for metric in NINE_METRICS:
+    for metric in DIFFERENCE_METRICS:
         rows = library.rows(metric)
         assert len(rows) == 1
         assert rows[0].status == MeasurementStatus.NOT_MEASURED
@@ -918,7 +852,7 @@ def test_the_job_stores_the_model_variance_ratio_from_each_frames_own_noise(
     monkeypatch.setattr(odd_even_difference_run, "frame_noise_inputs_from_store", inputs)
     result = library.run()
     assert result.model_variance_ratio is not None
-    members = sorted(library.target.frames, key=lambda frame: frame.timestamp)
+    members = sorted(library.target.frames, key=lambda frame: frame.capture._started_unix)
     variances = {
         frame.path: (100.0 + 40.0 * index + 3.8**2) / 0.783**2 for index, frame in enumerate(members)
     }
@@ -1136,8 +1070,7 @@ def test_the_per_aperture_record_and_the_line_pattern_are_stored(tmp_path: Path)
     library = _Library(tmp_path)
     library.record_library_count(float(FRAME_COUNT))
     # The test header puts (RA, Dec) = (150, 2) degrees at the image center.
-    library.target.ra = "10 00 00.00"
-    library.target.dec = "+02 00 00.0"
+    library.target.sky = SkyCoord(150.0, 2.0, unit="deg")
     result = library.run()
 
     assert result.reason == ""

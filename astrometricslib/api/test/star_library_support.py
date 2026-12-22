@@ -32,7 +32,7 @@ from astrometricslib.models.quality.measurement import MeasurementStatus
 from astrometricslib.models.quality.quality_entry import QualityEntry
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.stellar_spectrum import StellarSpectrum
-from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Stack, Target
 
 FRAMES_PER_TARGET = 40
 """Frames of each seeded target: as many as the longest test light curve has
@@ -41,7 +41,7 @@ points."""
 SETUP_ID = "setup-1"
 """The equipment setup of the seeded frames and stacks."""
 
-IMAGING_FILTER = "L"
+IMAGING_FILTER = "Luminance"
 """The filter of the seeded imaging stack."""
 
 GRATING_FILTER = "Star Analyzer 200"
@@ -85,26 +85,22 @@ def seed_targets(
     targets = [
         Target(
             id=target_id,
-            common_name=target_id,
-            ra="16h 41m 41s",
-            dec="+36d 27m 36s",
-            major_axis_arcmin=1.0,
+            name=target_id,
+            sky=SkyCoord("16h 41m 41s", "+36d 27m 36s", unit=("hourangle", "deg")),
+            catalog={"major_axis": Angle(1.0, "arcmin")},
             frames=[
                 FrameRecord(
                     path=path,
-                    exposure_s=60.0,
-                    timestamp=1_700_000_000.0 + index,
-                    camera="cam",
-                    configurationId=SETUP_ID,
-                    filter="Luminance",
+                    configuration_id=SETUP_ID,
+                    capture=FrameCapture(
+                        exposure_s=60.0, started_at=1_700_000_000.0 + index, camera="cam", filter="Luminance"
+                    ),
                 )
                 for index, path in enumerate(frame_paths(target_id, FRAMES_PER_TARGET))
             ],
             stacks=[
-                StackConfigurationResult(
-                    configuration_key="cam@405mm",
+                Stack(
                     configuration_id=SETUP_ID,
-                    camera="cam",
                     filter=filter_name,
                     stacked_image=paths.get(filter_name, f"/s/{filter_name.replace(' ', '_')}.fits"),
                 )
@@ -320,5 +316,5 @@ def write_detections(
     }
     if radius_px is not None:
         columns["radius_px"] = np.full(len(ids), radius_px) * u.pix
-    stack = StackReference(target_id, "cam@405mm", filter_name)
+    stack = StackReference(target_id, SETUP_ID, filter_name)
     catalog._catalog_access._stars().write_stack_detections(stack, QTable(columns))

@@ -98,12 +98,12 @@ def look_up_frame_sensor_noise(
     if camera_profile is None:
         return None, None, "no camera profile was given for this frame"
     gap = camera_profile.sensor_noise_gap_reason(
-        frame.gain, frame.offset, frame.binning, clipped_at_zero=clipped_at_zero
+        frame.capture.gain, frame.capture.offset, frame.capture.binning, clipped_at_zero=clipped_at_zero
     )
     if gap is not None:
         return None, None, gap
     entry = camera_profile.sensor_noise_for(
-        frame.gain, frame.offset, frame.binning, clipped_at_zero=clipped_at_zero
+        frame.capture.gain, frame.capture.offset, frame.capture.binning, clipped_at_zero=clipped_at_zero
     )
     if entry is None:
         return None, None, "camera profile has no entry for this setting"

@@ -10,6 +10,7 @@
  */
 import type { CalibrationGroupMatch, GroupedFrameStat, StackConfigurationRef } from '../../common/types/backendTypes';
 import { formatExposureSeconds } from './stackFormatting';
+import { matchCameraName } from './stackChoices';
 
 /** How well one kind of calibration frame fits one group. */
 export type CalibrationPartStatus = 'ok' | 'near' | 'missing';
@@ -167,8 +168,12 @@ export const filterGroupsByScope = (
     scope: CalibrationScope | null,
 ): GroupedFrameStat[] => {
     if (!scope) return groups;
+    // A stack names its camera the way the equipment list does, and a frame the way its header does.
+    const cameraNames = groups.map((group) => group.camera ?? '');
+    const camera = cameraNames.includes(scope.camera) ? scope.camera : matchCameraName(scope.camera, cameraNames);
     return groups.filter((group) =>
-        group.camera === scope.camera
+        camera !== null
+        && group.camera === camera
         && (scope.focalLengthMm === null
             || group.focalLengthMm === null
             || group.focalLengthMm === undefined

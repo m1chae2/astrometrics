@@ -11,6 +11,7 @@ from unittest.mock import MagicMock, patch
 
 import astropy.units as u
 import pytest
+from astropy.coordinates import SkyCoord
 from astropy.time import Time
 
 from astrometricslib import StellarObject, Target
@@ -57,7 +58,7 @@ def test_get_sources(mock_global: MagicMock, mock_local: MagicMock) -> None:
     sky = SkyEngine()
 
     star = StellarObject(id="S1", name="Star 1", sky=sky_from_degrees(12.0, 34.0))
-    target = Target(id="T1", commonName="Target 1", ra="12h", dec="34d")
+    target = Target(id="T1", name="Target 1", sky=SkyCoord("12h", "34d", unit=("hourangle", "deg")))
 
     mock_local.return_value = [target]
     mock_global.return_value = [star]
@@ -78,16 +79,11 @@ def test_get_sources(mock_global: MagicMock, mock_local: MagicMock) -> None:
     assert {source.id for source in result_merged} == {"T1", "S1"}
 
 
-def test_astrometrics_catalog_includes_letterless_plate_solved_targets() -> None:
-    """Verifies astrometrics_catalog includes letterless targets.
-
-    Covers Targets whose ra/dec are letterless sexagesimal strings
-    (e.g. "16 41 40.80"), as produced by the plate solver and SIMBAD
-    resolution. These previously raised "No unit specified" and were
-    silently dropped from every catalog search, since the coordinate
-    parsing omitted an explicit `unit=` on the SkyCoord construction.
-    """
-    plate_solved_target = Target(id="T1", commonName="Target 1", ra="16 41 40.80", dec="36 27 35.64")
+def test_astrometrics_catalog_includes_a_target_with_a_position() -> None:
+    """Verifies astrometrics_catalog finds a target inside the circle."""
+    plate_solved_target = Target(
+        id="T1", name="Target 1", sky=SkyCoord("16 41 40.80", "36 27 35.64", unit=("hourangle", "deg"))
+    )
 
     fake_astrometrics = MagicMock()
     fake_astrometrics.targets.query.return_value.items = [plate_solved_target]
@@ -104,14 +100,12 @@ def test_astrometrics_catalog_includes_letterless_plate_solved_targets() -> None
     assert results[0].id == "T1"
 
 
-def test_astrometrics_catalog_skips_unparseable_target_without_dropping_others() -> None:
-    """Verifies a malformed target does not drop other results.
-
-    A single malformed target's coordinates should not prevent
-    other, valid targets in the same batch from being returned.
-    """
-    good_target = Target(id="GOOD", commonName="Good Target", ra="16 41 40.80", dec="36 27 35.64")
-    bad_target = Target(id="BAD", commonName="Bad Target", ra="not a coordinate", dec="also not one")
+def test_astrometrics_catalog_skips_a_target_with_no_position() -> None:
+    """Verifies a target with no position does not drop the others."""
+    good_target = Target(
+        id="GOOD", name="Good Target", sky=SkyCoord("16 41 40.80", "36 27 35.64", unit=("hourangle", "deg"))
+    )
+    bad_target = Target(id="BAD", name="Bad Target")
 
     fake_astrometrics = MagicMock()
     fake_astrometrics.targets.query.return_value.items = [good_target, bad_target]
@@ -158,7 +152,9 @@ def test_astrometrics_catalog_leaves_the_stars_alone_when_asked_not_to_load_them
     caller that gets the stars another way must be able to skip that. The
     stellar objects are made to raise if they are read at all.
     """
-    target = Target(id="T1", commonName="Target 1", ra="16h 41m 40s", dec="+36d 27m 36s")
+    target = Target(
+        id="T1", name="Target 1", sky=SkyCoord("16h 41m 40s", "+36d 27m 36s", unit=("hourangle", "deg"))
+    )
 
     fake_astrometrics = MagicMock()
     fake_astrometrics.targets.query.return_value.items = [target]

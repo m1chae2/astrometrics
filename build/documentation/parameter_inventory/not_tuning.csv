@@ -30,6 +30,7 @@ astrometricslib/_internal/drivers/gaia_xp_driver.py,BATCH_SIZE,"Request size of 
 astrometricslib/_internal/drivers/gaia_xp_driver.py,_MINIMUM_SOURCE_ID_DIGITS,"Shortest run of digits read as a Gaia source id in a file name; parsing, not tuning"
 astrometricslib/_internal/drivers/interfaces/plate_solve_driver.py,PlateSolveDriver.solve.image_height,Fallback image size used only when the caller gives none
 astrometricslib/_internal/drivers/interfaces/plate_solve_driver.py,PlateSolveDriver.solve.image_width,Fallback image size used only when the caller gives none
+astrometricslib/_internal/drivers/job_ownership.py,find_expired_jobs.days,How long the job list keeps a job that owns no results; housekeeping
 astrometricslib/_internal/drivers/library_tables.py,LIBRARY_SCHEMA_VERSION,Storage format version of the library database
 astrometricslib/_internal/drivers/library_tables.py,ORPHAN_SPECTRUM_FILE_AGE_SECONDS,"Plumbing: timeout, cache size, retention or query size"
 astrometricslib/_internal/drivers/library_tables.py,SPECTRUM_FILE_SCHEMA,Storage format version written into each spectrum file
@@ -111,13 +112,13 @@ astrometricslib/foundation/config.py,[Observatory.Telescope] focal_ratio,0 means
 astrometricslib/foundation/config.py,[Observatory.Telescope] indi_port,Network port default
 astrometricslib/foundation/config.py,[Processing.Parallelism] max_concurrent_jobs,Plumbing: job concurrency
 astrometricslib/foundation/config.py,[Processing.Parallelism] worker_niceness,Process priority
-astrometricslib/foundation/config.py,[Processing.Siril] flat_match_time_limit_seconds,Operational time budget of the flat-to-light match; not tuning
 astrometricslib/foundation/config.py,[Processing] prefetch_workers,Plumbing: worker count
 astrometricslib/foundation/errors.py,RPC_CODES,Plumbing or protocol constant
 astrometricslib/foundation/jobs/background.py,JOB_RECORD_WAIT_SECONDS,Extra wait for a slow disk to write the job row; plumbing
 astrometricslib/foundation/jobs/background.py,run_as_background_job.grace_period_seconds,How long a caller waits before answering with the job id; plumbing
 astrometricslib/foundation/jobs/runner.py,JobHandle.mark.progress_current,Progress value of a finished job; plumbing
 astrometricslib/foundation/jobs/runner.py,_BorrowedJobHandle.mark.progress_current,Progress value of a finished job; plumbing
+astrometricslib/foundation/jobs/runner.py,_ChildJobHandle.mark.progress_current,Progress value of a finished job; plumbing
 astrometricslib/foundation/jobs/runner.py,background_job.grace_period_seconds,Job wait before returning a handle; plumbing
 astrometricslib/foundation/jobs/store.py,JobStore._connect.timeout,Timeout or wait; affects only failure handling
 astrometricslib/foundation/jobs/store.py,JobStore.get_jobs_by_target.limit,Row or item cap that callers pass; plumbing
@@ -171,9 +172,6 @@ astrometricslib/pipelines/asteroid_detection/mpc_report.py,_SECONDS_OF_TIME_PER_
 astrometricslib/pipelines/asteroid_detection/mpc_report.py,_SECONDS_PER_DAY,unit or physical constant
 astrometricslib/pipelines/asteroid_detection/pipeline.py,_POSITION_ERROR_MATCH_RADIUS_VOTE_BINS,Fixed multiple of the vote bin (MOV-D09: three vote bins); relative
 astrometricslib/pipelines/asteroid_detection/record_quality.py,gate_for_measurement.ephemeris_candidates_unchecked,Count that means none unchecked
-astrometricslib/pipelines/astrometry/post_processing/target_clipping.py,MAXIMUM_FRAMES_READ,Plumbing: read cap
-astrometricslib/pipelines/astrometry/post_processing/target_clipping.py,MAXIMUM_READ_SECONDS,Plumbing: read time limit
-astrometricslib/pipelines/astrometry/post_processing/target_clipping.py,TARGET_REGION_RADIUS_ARCSEC,"Decided not tuning in the #175 review (AST-19): smallest target disc, a sanity check only"
 astrometricslib/pipelines/astrometry/pre_processing/source_detection.py,BACKGROUND_SAMPLE_SEED,software plumbing
 astrometricslib/pipelines/astrometry/pre_processing/source_detection.py,_BACKGROUND_STATS_SUBSAMPLE_MIN_PIXELS,Speed switch for subsampling; no result choice
 astrometricslib/pipelines/astrometry/pre_processing/source_detection.py,_STAR_RADIUS_PEAK_FRACTION,Decided not tuning in the #175 review (AST-D18): radius drawn on the star overlay only
@@ -225,7 +223,6 @@ astrometricslib/pipelines/astrometry/utilities/catalog_seeding.py,_RETRY_BACKOFF
 astrometricslib/pipelines/astrometry/utilities/catalog_seeding.py,derive_field_centers.max_frames_per_target,Cap on frames read to find field centers; sampling only
 astrometricslib/pipelines/astrometry/utilities/catalog_seeding.py,measure_field_centers.max_frames_per_target,Cap on frames read to find field centers; sampling only
 astrometricslib/pipelines/photometry/post_processing/known_variability_labels.py,split_scores_by_catalog_status.chunk_size,Query batch size; plumbing
-astrometricslib/pipelines/photometry/post_processing/record_noise_budget.py,[Observatory.Location] elevation,Site setting; the default of zero stands for sea level
 astrometricslib/pipelines/photometry/post_processing/record_quality.py,MAXIMUM_TIMESTAMP_REASONS_SHOWN,Display cap on quoted reasons
 astrometricslib/pipelines/photometry/post_processing/record_quality.py,_LOGGED_WARNING_TEXT_LENGTH,Display cap on the text kept for one logged warning
 astrometricslib/pipelines/photometry/post_processing/record_quality.py,logged_warnings_notice_measurement.dropped_count,Count the caller passes; zero means none were dropped
@@ -264,7 +261,6 @@ astrometricslib/pipelines/photometry/processing/instrumental_artifacts.py,_MEDIA
 astrometricslib/pipelines/photometry/processing/instrumental_artifacts.py,_MINIMUM_FRAMES_PER_GROUP,Method choice: fewest frames that give a group's scatter
 astrometricslib/pipelines/photometry/processing/instrumental_artifacts.py,_STEP_FIELD_MINIMUM_STARS,Method choice: fewest stars that give a field median and spread
 astrometricslib/pipelines/photometry/processing/noise_budget.py,scintillation_relative_noise.site_elevation_m,0 means sea level; the caller passes the site value
-astrometricslib/pipelines/photometry/processing/observing_window.py,MINIMUM_NIGHTS_FOR_ALIASES,A single night cannot have a daily echo
 astrometricslib/pipelines/photometry/processing/period_checks.py,holdout_cycle.seed,Random seed; reproducibility only
 astrometricslib/pipelines/photometry/processing/period_checks.py,holdout_transit.shuffle_count,"Speed only; box_search treats 0 as its default, so 1 is the smallest real value"
 astrometricslib/pipelines/photometry/processing/periodicity_search.py,_CANDIDATE_PEAK_COUNT,Sampling numerics
@@ -364,7 +360,6 @@ astrometricslib/pipelines/shared/target_sessions.py,SESSION_NIGHT_BOUNDARY_HOUR,
 astrometricslib/pipelines/shared/variable_star_catalogs.py,FIELD_QUERY_TIMEOUT_SECONDS,Network deadline for one VizieR request; does not change any result
 astrometricslib/pipelines/shared/variable_star_catalogs.py,FIELD_RADIUS_DEGREES,Request size only; stars are matched the same way whatever the grouping
 astrometricslib/pipelines/shared/variable_star_catalogs.py,FIELD_ROW_LIMIT,Safety limit; an answer that reaches it is refused rather than used
-astrometricslib/pipelines/spectroscopy/metrics.py,GAIA_XP_BAND_EDGES_ANGSTROM,Band definitions of the comparison; method choice
 astrometricslib/pipelines/spectroscopy/pipeline.py,DISPERSION_ANGLE_DROP_ONE_TOLERANCE_DEGREES,"Acceptance limit of the SPE-43 tests, not read by the pipeline"
 astrometricslib/pipelines/spectroscopy/pipeline.py,DISPERSION_ANGLE_MAXIMUM_REFIT_COUNT,Iteration cap; result settled before cap on tested stars
 astrometricslib/pipelines/spectroscopy/pipeline.py,DISPERSION_ANGLE_REFIT_TOLERANCE,"Convergence tolerance, below measured scatter"
@@ -462,10 +457,6 @@ astrometricslib/pipelines/stacking/post_processing/aperture_placement.py,APERTUR
 astrometricslib/pipelines/stacking/post_processing/aperture_size_noise.py,_BOOTSTRAP_SEED,software plumbing
 astrometricslib/pipelines/stacking/post_processing/background_gradient.py,BACKGROUND_BIN_COUNT,"Grid of the measurement map (64 by 64), not a threshold. Design estimate STK-D74."
 astrometricslib/pipelines/stacking/post_processing/background_gradient.py,MINIMUM_FINITE_BIN_FRACTION,Share of bins (0.3) needed before a fit means anything; matches the sky selection's own minimum share. Design estimate STK-D74.
-astrometricslib/pipelines/stacking/post_processing/background_gradient.py,SPREAD_HIGH_PERCENTILE,Upper percentile that defines the spread; not a threshold. Design estimate STK-D74.
-astrometricslib/pipelines/stacking/post_processing/background_gradient.py,SPREAD_LOW_PERCENTILE,Lower percentile that defines the spread; not a threshold. Design estimate STK-D74.
-astrometricslib/pipelines/stacking/post_processing/background_gradient.py,_CORNER_RADIUS_SQUARED,Geometry of the fit: the corner sits at r squared of 2.
-astrometricslib/pipelines/stacking/post_processing/background_gradient.py,_SKY_DIRECTION_STEP_PIXELS,Step used to turn an array direction into a sky angle; any step inside the frame gives the same angle.
 astrometricslib/pipelines/stacking/post_processing/bright_object.py,_SAMPLE_STRIDE,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/stacking/post_processing/bright_object_choices.py,MAXIMUM_FRAME_FRACTION,"Design choice for which listed objects the menu keeps; a menu filter, not a measurement"
 astrometricslib/pipelines/stacking/post_processing/bright_object_choices.py,MAXIMUM_LISTED_OBJECTS,"Plumbing: timeout, cache size, retention or query size"
@@ -487,12 +478,6 @@ astrometricslib/pipelines/stacking/post_processing/empty_apertures.py,_MAXIMUM_I
 astrometricslib/pipelines/stacking/post_processing/expected_noise.py,_SKY_SAMPLE_STEP,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/stacking/post_processing/expected_noise.py,_SUBPIXEL_PLACES,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/stacking/post_processing/exposure_group_report.py,summarize_group_peak.checked_range_room_multiples,0 means not checked; the caller passes the value
-astrometricslib/pipelines/stacking/post_processing/flat_match.py,DEFAULT_TIME_LIMIT_SECONDS,"Sampling, numerics, plumbing or math constant."
-astrometricslib/pipelines/stacking/post_processing/flat_match.py,MINIMUM_MAP_CELLS,"Sampling, numerics, plumbing or math constant."
-astrometricslib/pipelines/stacking/post_processing/flat_match.py,NULL_OFFSETS_CELLS,Sampling geometry of the null cells
-astrometricslib/pipelines/stacking/post_processing/flat_match.py,_FrameReader.read_cells.bias_level_adu,0 means no bias; the caller passes the level
-astrometricslib/pipelines/stacking/post_processing/flat_match.py,_read_cells.bias_level_adu,0 means no bias; the caller passes the level
-astrometricslib/pipelines/stacking/post_processing/flat_match.py,_resample.fill,Fill value for pixels outside the frame
 astrometricslib/pipelines/stacking/post_processing/flat_noise_contribution.py,_KERNEL_TRUNCATE,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/stacking/post_processing/flat_noise_contribution.py,_SUBPIXEL_PLACES,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/stacking/post_processing/half_pattern.py,BOOTSTRAP_SEED,software plumbing
@@ -732,6 +717,8 @@ wayfindinglib/drivers/indi/pyindi_compatibility.py,PyIndiStub.IPS_IDLE,INDI prot
 wayfindinglib/drivers/indi/pyindi_compatibility.py,PyIndiStub.IPS_OK,INDI protocol value
 wayfindinglib/drivers/indi/pyindi_compatibility.py,PyIndiStub.ISS_OFF,INDI protocol value
 wayfindinglib/drivers/indi/pyindi_compatibility.py,PyIndiStub.ISS_ON,INDI protocol value
+wayfindinglib/drivers/indi_interface.py,_DEVICES_SETTLED_SECONDS,Wait until the list of announced devices stops changing after a new connection
+wayfindinglib/drivers/indi_interface.py,_DEVICE_ANNOUNCEMENT_SECONDS,Longest wait for a server to announce its devices after a new connection
 wayfindinglib/drivers/indi_worker.py,DEFAULT_CALL_TIMEOUT_SECONDS,Wedged-worker timeout; failure reporting
 wayfindinglib/drivers/indi_worker.py,_PARENT_LIVENESS_CHECK_SECONDS,Parent liveness poll
 wayfindinglib/drivers/phd2/guide_log_parser.py,_PERCENT_THRESHOLD,Percent versus fraction format detection
@@ -819,6 +806,7 @@ wayfindinglib/tasks/control_tasks/imaging_capture.py,check_capture.delay_s,Delay
 wayfindinglib/tasks/control_tasks/live_guiding.py,HISTORY_LIMIT,History buffer size
 wayfindinglib/tasks/control_tasks/live_guiding.py,RETRY_SECONDS,Retry pause between cycles
 wayfindinglib/tasks/control_tasks/live_guiding.py,stop_loop.timeout_s,Wait for a thread to end; plumbing
+wayfindinglib/tasks/control_tasks/live_guiding.py,UNRECORDED_LIMIT,Memory limit for guide samples that wait to be stored
 wayfindinglib/tasks/control_tasks/live_session_status_task.py,LIVE_SECTION_ITEMS,Reply count cap per section; size only
 wayfindinglib/tasks/control_tasks/live_session_status_task.py,MAXIMUM_STATUS_CHARACTERS,Reply size cap; plumbing
 wayfindinglib/tasks/control_tasks/live_session_status_task.py,get_live_session_status.limit,Row or item cap that callers pass; plumbing
@@ -835,7 +823,6 @@ wayfindinglib/tasks/control_tasks/safety_monitor.py,_NON_UNKNOWN_SEVERITY,Severi
 wayfindinglib/tasks/control_tasks/session_analysis_tasks.py,_GUIDE_FINGERPRINT_FIELDS,Fingerprint field layout
 wayfindinglib/tasks/control_tasks/session_analysis_tasks.py,_SAMPLE_READ_LIMIT,Read limit; plumbing
 wayfindinglib/tasks/control_tasks/target_changes.py,POSITION_WINDOW_SECONDS,Poll window; plumbing
-wayfindinglib/tasks/control_tasks/target_changes.py,_UNSOLVED_PLACEHOLDER,Sentinel for unsolved position
 wayfindinglib/tasks/execution_tasks/queue_runner.py,POLL_SECONDS,Queue poll interval
 wayfindinglib/tasks/execution_tasks/session_execution.py,build_recorder.snapshot_interval_s,Recording cadence; plumbing
 wayfindinglib/tasks/execution_tasks/session_recorder.py,ObservationSessionRecorder.__init__.snapshot_interval_seconds,Recording cadence; plumbing
@@ -874,7 +861,8 @@ astrometricslib/pipelines/shared/airmass.py,_MAXIMUM_HEADER_AIRMASS,Physical lim
 astrometricslib/pipelines/shared/quality/quality_class_generator.py,_DOCSTRING_LINE_LENGTH,Formatting width of generated docstrings; not a tuned value
 astrometricslib/pipelines/spectroscopy/pre_processing/wavelength_zero_point.py,LEFT_OUT_HALF_WIDTH_WIDTHS,"Geometry: the 3.5 sigma wing of a blurred line is 1.5 widths, as for SIDE_BAND_GAP_WIDTHS; not tuned"
 astrometricslib/pipelines/spectroscopy/processing/spectral_feature_detector.py,_DEPTH_BOUND_TOLERANCE,Floating-point tolerance for a depth sitting on the bound of 1; not tuned
-astrometricslib/_internal/drivers/library_migration_v4.py,SOURCE_LAYOUT_VERSIONS,Storage layout versions the migration reads; not a tuned value
+astrometricslib/_internal/drivers/library_migration.py,LOCK_WAIT_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
+astrometricslib/_internal/drivers/library_migration.py,SOURCE_LAYOUT_VERSION,Storage layout version the migration reads; not a tuned value
 astrometricslib/conftest.py,make_light_curve.make.first_jd,"Default of a test fixture; synthetic data, not a tuned value"
 astrometricslib/conftest.py,make_light_curve.make.base_flux,"Default of a test fixture; synthetic data, not a tuned value"
 astrometricslib/conftest.py,make_light_curve.make.exposure_s,"Default of a test fixture; synthetic data, not a tuned value"

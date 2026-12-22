@@ -166,7 +166,7 @@ def _run_two_sessions(
         for _session in photometry_sessions:
             DRIVER_LOGGER.warning("Catalog server %s could not be reached; trying the other one.", "primary")
         return [analyzers[session.id] for session in photometry_sessions], SimpleNamespace(
-            simbad_named_count=0, outside_gaia_rows={}
+            simbad_named_count=0, outside_gaia_rows={}, missing_gaia_tile_count=0
         )
 
     def fake_analyze_session(analyzer: SimpleNamespace) -> list:
@@ -231,6 +231,7 @@ def _run_two_sessions(
             "photometry_sessions": sessions,
             "image_paths": [],
             "photometry_frames_without_timestamp": [],
+            "run_frame_paths": [],
             "stack_path": "/stack.fits",
             "detections": None,
             "stack_shape": (100, 100),
@@ -346,17 +347,13 @@ def test_a_run_without_notices_stores_no_notice_rows(tmp_path: Path, monkeypatch
 def test_the_summary_is_kept_on_the_stack_the_run_analyzed() -> None:
     """The photometry summary goes onto the analyzed stack, else the newest."""
     from astrometricslib.models.quality.quality_summary import PhotometryQualitySummary
-    from astrometricslib.models.target import StackConfigurationResult, Target
+    from astrometricslib.models.target import Stack, Target
     from astrometricslib.pipelines.pipeline_base import _record_summary_on_stack
 
     target = Target(id="M 27")
     target.stacks = [
-        StackConfigurationResult(
-            configuration_key="Cam@405mm", configuration_id="c1", stacked_image="/a.fits"
-        ),
-        StackConfigurationResult(
-            configuration_key="Cam@405mm", configuration_id="c1", stacked_image="/b.fits"
-        ),
+        Stack(configuration_id="c1", stacked_image="/a.fits"),
+        Stack(configuration_id="c1", stacked_image="/b.fits"),
     ]
     named = PhotometryQualitySummary.model_construct(target_id="M 27")
     _record_summary_on_stack(

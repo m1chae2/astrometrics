@@ -30,6 +30,7 @@ from wayfindinglib import ObservatoryControl
 from wayfindinglib.api.control import equipment, guiding, imaging, mount, safety
 from wayfindinglib.api.review import ObservationReview
 from wayfindinglib.drivers.butler import DiskButler
+from wayfindinglib.drivers.interfaces.guiding_driver import GuidingDriver, GuidingReading
 from wayfindinglib.models.equipment_and_site.enclosure import Enclosure, EnclosureType
 from wayfindinglib.models.equipment_and_site.focus_model import FocusModel
 from wayfindinglib.models.equipment_and_site.guider_calibration import GuiderCalibration
@@ -740,18 +741,20 @@ def test_enter_monitoring_mode_always_fully_succeeds(control: ObservatoryControl
     assert len(outcome.applied) == len(ObservatoryCapability)
 
 
-def test_the_session_hears_whether_the_app_may_command_the_mount(
+def test_the_session_hears_what_the_app_may_command(
     control: ObservatoryControl, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Its motion watch stops the mount by itself, except in monitor mode."""
-    heard: list[bool] = []
-    session = SimpleNamespace(set_mount_commands_allowed=heard.append)
+    """The mount and "anything at all" are two facts: a camera may be ours."""
+    heard: list[tuple[bool, bool]] = []
+    session = SimpleNamespace(set_commands_allowed=lambda *facts: heard.append(facts))
     monkeypatch.setattr(control._context, "_driver", session)
 
     control.safety.set_mode("controller")
+    policy = control.safety.get_status(include=["delegation_policy"]).delegation_policy
+    control.safety.update(policy, {ObservatoryCapability.MOUNT_CONTROL: DelegationState.DELEGATED})
     control.safety.set_mode("monitor")
 
-    assert heard == [True, False]
+    assert heard == [(True, True), (False, True), (False, False)]
 
 
 def test_enter_controller_mode_reports_partial_success(control: ObservatoryControl) -> None:
@@ -1422,6 +1425,19 @@ def test_remote_query_folders_keeps_only_the_folder_a_name_refers_to(control: Ob
     assert list(control.remote.query_folders(text="M 31")) == []
 
 
+def _quiet_guider(mocker: MockerFixture) -> GuidingDriver:
+    """Stand in for a guider with nothing new, so no reader of PHD2 starts.
+
+    Returns
+    -------
+    driver : `GuidingDriver`
+        The stand-in.
+    """
+    driver = mocker.MagicMock(spec=GuidingDriver)
+    driver.read_samples = mocker.AsyncMock(return_value=GuidingReading())
+    return driver
+
+
 def test_poll_external_alignment_stores_syncs_and_polar_runs(
     control: ObservatoryControl, mocker: MockerFixture
 ) -> None:
@@ -1442,6 +1458,7 @@ def test_poll_external_alignment_stores_syncs_and_polar_runs(
         "timestamp": 1001.0,
     }
     control._driver = driver
+    control._context._guiding_driver = _quiet_guider(mocker)
 
     poll = external_alignment.poll_external_alignment(control._context)
 
@@ -1464,6 +1481,7 @@ def test_poll_external_alignment_with_nothing_queued_stores_nothing(
     driver.drain_external_syncs.return_value = []
     driver.drain_polar_alignment.return_value = None
     control._driver = driver
+    control._context._guiding_driver = _quiet_guider(mocker)
 
     poll = external_alignment.poll_external_alignment(control._context)
 

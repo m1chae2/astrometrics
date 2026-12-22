@@ -59,8 +59,6 @@ DEVICE_COMMAND_NOTE = (
 """Note for a tool that commands a device."""
 
 INTERIM_BLOCKS = {
-    "observatory_mount_get_status": "Connects every INDI device that is off; app_status reports the mount.",
-    "observatory_safety_get_status": "Connects every INDI device that is off and cannot read the enclosure.",
     "observatory_imaging_get_status": "Returns empty filter and focuser sections without hardware access.",
 }
 """Read-only tools that stay hidden from the AI until a known hazard is fixed.
@@ -94,7 +92,7 @@ DECISIONS = {
     "terminal_add_script": ToolDecision("keep"),
     # ---- Connection tools: not device commands, but not needed ----
     "observatory_equipment_connect": ToolDecision(
-        "drop", "Opens the INDI session, which the status tools already open on demand."
+        "drop", "Switches the devices on, which is a command. The AI is read-only."
     ),
     # ---- Withheld: the user decided an AI may not change configuration ----
     "observatory_equipment_set_active": ToolDecision(

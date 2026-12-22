@@ -4,9 +4,9 @@ Description: ``.claude/skills/documentation-style/CONVENTIONS.md`` sets how the
 library's documents are laid out and linked. These tests check the rules a
 script can check exactly:
 
-- every README under ``astrometricslib/`` carries the glossary line and ends
-  with the pointer to the code;
-- pipeline and stage READMEs have their required sections, in order;
+- every README under ``astrometricslib/`` carries the glossary line;
+- pipeline and stage READMEs have a table of files, and each file it names
+  exists;
 - no document uses a status word other than the three defined labels;
 - every relative link and anchor in the documentation resolves;
 - each shared agent skill has the same files under ``.claude`` and ``.agent``.
@@ -27,20 +27,9 @@ LIBRARY = REPO_ROOT / "astrometricslib"
 # has run. The site has none at present.
 GENERATED_PAGES: tuple[Path, ...] = ()
 
-GLOSSARY_SENTENCE = "This document also defines each term the first time it appears."
-CODE_POINTER = "For exact behavior, read the code."
+GLOSSARY_LINE = re.compile(r"^Terms are defined in the \[glossary\]\([^)]*Glossary\.md\)\.", re.MULTILINE)
 PIPELINES = ("stacking", "astrometry", "photometry", "spectroscopy", "asteroid_detection")
 STAGES = ("pre_processing", "processing", "post_processing")
-PIPELINE_SECTIONS = (
-    "Terms used here",
-    "What the pipeline does, in order",
-    "Settings",
-    "Quality outputs",
-    "Where each piece lives",
-    "Limits",
-    "Scope",
-)
-STAGE_SECTIONS = ("What this stage does, in order", "Settings", "Quality metrics", "Files")
 NON_STANDARD_LABELS = re.compile(
     r"\b(?:designed value|design value|designed limit|designed, not measured)\b",
     re.IGNORECASE,
@@ -57,27 +46,6 @@ def _readmes() -> list[Path]:
         The README files, sorted.
     """
     return sorted(LIBRARY.rglob("README.md"))
-
-
-def _headings(text: str, level: int) -> list[str]:
-    """Return the headings of one level, in document order.
-
-    Parameters
-    ----------
-    text : `str`
-        A Markdown document.
-    level : `int`
-        The number of ``#`` characters (2 for ``##``).
-
-    Returns
-    -------
-    headings : `list` [`str`]
-        The heading texts, stripped.
-    """
-    outside_code = re.sub(r"```.*?```", "", text, flags=re.DOTALL)
-    return [
-        match.group(1).strip() for match in re.finditer(rf"^{'#' * level} (.+)$", outside_code, re.MULTILINE)
-    ]
 
 
 def _slug(heading: str) -> str:
@@ -140,48 +108,34 @@ def _documentation_files() -> list[Path]:
 
 
 @pytest.mark.parametrize("path", _readmes(), ids=lambda path: str(path.relative_to(LIBRARY)))
-def test_readme_has_glossary_line_and_code_pointer(path: Path) -> None:
-    """Every library README links the glossary and points back to the code."""
-    text = path.read_text(encoding="utf-8")
-    assert "Glossary.md" in text and GLOSSARY_SENTENCE in text, (
+def test_readme_has_glossary_line(path: Path) -> None:
+    """Every library README links the glossary (conventions, §6.6)."""
+    assert GLOSSARY_LINE.search(path.read_text(encoding="utf-8")), (
         f"{path.relative_to(REPO_ROOT)} lacks the glossary line (documentation conventions §6.6)"
     )
-    last_line = text.rstrip().splitlines()[-1].strip()
-    assert last_line == CODE_POINTER, (
-        f"{path.relative_to(REPO_ROOT)} must end with {CODE_POINTER!r}, not {last_line!r}"
-    )
-
-
-@pytest.mark.parametrize("pipeline", PIPELINES)
-def test_pipeline_readme_has_required_sections_in_order(pipeline: str) -> None:
-    """A pipeline README follows the layout in the conventions, §3.1."""
-    path = LIBRARY / "pipelines" / pipeline / "README.md"
-    headings = _headings(path.read_text(encoding="utf-8"), 2)
-    positions = [headings.index(section) if section in headings else -1 for section in PIPELINE_SECTIONS]
-    missing = [
-        section for section, position in zip(PIPELINE_SECTIONS, positions, strict=True) if position < 0
-    ]
-    assert not missing, f"{path.relative_to(REPO_ROOT)} lacks the sections {missing}"
-    assert positions == sorted(positions), f"{path.relative_to(REPO_ROOT)} has its sections out of order"
 
 
 @pytest.mark.parametrize(
-    "path",
-    [
-        LIBRARY / "pipelines" / p / s / "README.md"
+    "folder",
+    [LIBRARY / "pipelines" / p for p in PIPELINES]
+    + [
+        LIBRARY / "pipelines" / p / s
         for p in PIPELINES
         for s in STAGES
         if (LIBRARY / "pipelines" / p / s).is_dir()
     ],
-    ids=lambda path: str(path.relative_to(LIBRARY / "pipelines").parent),
+    ids=lambda folder: str(folder.relative_to(LIBRARY / "pipelines")),
 )
-def test_stage_readme_has_required_sections_in_order(path: Path) -> None:
-    """A stage README follows the layout in the conventions, §3.2."""
-    headings = _headings(path.read_text(encoding="utf-8"), 2)
-    positions = [headings.index(section) if section in headings else -1 for section in STAGE_SECTIONS]
-    missing = [section for section, position in zip(STAGE_SECTIONS, positions, strict=True) if position < 0]
-    assert not missing, f"{path.relative_to(REPO_ROOT)} lacks the sections {missing}"
-    assert positions == sorted(positions), f"{path.relative_to(REPO_ROOT)} has its sections out of order"
+def test_pipeline_readme_has_a_table_of_files(folder: Path) -> None:
+    """A pipeline or stage README lists the files of its folder in a table."""
+    path = folder / "README.md"
+    _, found, section = path.read_text(encoding="utf-8").partition("\n## Files\n")
+    assert found, f"{path.relative_to(REPO_ROOT)} lacks the section 'Files'"
+    first_cells = re.findall(r"^\|([^|]*)\|", section.partition("\n## ")[0], re.MULTILINE)
+    names = [name for cell in first_cells for name in re.findall(r"`([^`]+)`", cell)]
+    assert names, f"{path.relative_to(REPO_ROOT)} has no table of files"
+    missing = [name for name in names if not (folder / name).exists()]
+    assert not missing, f"{path.relative_to(REPO_ROOT)} lists files that do not exist: {missing}"
 
 
 def test_only_the_three_status_labels_are_used() -> None:

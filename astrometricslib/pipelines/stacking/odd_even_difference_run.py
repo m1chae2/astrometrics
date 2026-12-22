@@ -22,13 +22,15 @@ stacks are subtracted, and the noise of the difference is measured in the same
 empty apertures as the library stack's noise. The difference cancels what the
 frames share (sky structure, faint stars, nebula) and keeps the random noise,
 so it is stored beside the empty-aperture noise and never replaces it. The
-rows sit on the library stack's own subject, with the reference flux the
-normalized value divides by and the shared frame's two weight shares. The same
-two half stacks also give what the halves share at the scale of a few pixels
-and how that differs along and across the pointing drift
-(`half_pattern.measure_half_pattern`, eight more rows): the other side of the
-difference, which keeps what the difference cancels. The two half stacks are
-deleted after the measurement. It costs two stacks of half the frames each.
+rows sit on the library stack's own subject. The same two half stacks also give
+what the halves share at the scale of a few pixels and how that differs along
+and across the pointing drift (`half_pattern.measure_half_pattern`, given in
+the job's result): the other side of the difference, which keeps what the
+difference cancels. The two half stacks are
+deleted after the measurement. It costs two stacks of half the frames each,
+about the time of the library stack (55 and 67 s in two runs on 61 frames of
+M 57, against 69 s for the library stack), and Siril's scratch space for each
+half (about 0.27 GB a frame, freed after each half).
 The growth job (`subset_noise_run.run_noise_growth`) can run it too, in the
 same lock; no job starts by itself after a stack.
 
@@ -70,21 +72,15 @@ from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
 )
 from astrometricslib.pipelines.shared.registration_record import build_registration_record
 from astrometricslib.pipelines.shared.stack_entries import stacking_summary_for_path
-from astrometricslib.pipelines.shared.target_position import parse_target_position
 from astrometricslib.pipelines.stacking.metrics import (
     STACKING_METRICS,
     STACKING_ODD_EVEN_DIFFERENCE_APERTURE_RECORD_COUNT,
     STACKING_ODD_EVEN_DIFFERENCE_APERTURE_SET_NUMBER,
     STACKING_ODD_EVEN_DIFFERENCE_COLUMN_AVERAGE_SCATTER_STACK_UNIT,
-    STACKING_ODD_EVEN_DIFFERENCE_EVEN_EFFECTIVE_FRAME_COUNT,
     STACKING_ODD_EVEN_DIFFERENCE_MODEL_VARIANCE_RATIO,
     STACKING_ODD_EVEN_DIFFERENCE_NOISE_NORMALIZED,
     STACKING_ODD_EVEN_DIFFERENCE_NOISE_STACK_UNIT,
-    STACKING_ODD_EVEN_DIFFERENCE_ODD_EFFECTIVE_FRAME_COUNT,
-    STACKING_ODD_EVEN_DIFFERENCE_REFERENCE_FLUX_STACK_UNIT,
     STACKING_ODD_EVEN_DIFFERENCE_ROW_AVERAGE_SCATTER_STACK_UNIT,
-    STACKING_ODD_EVEN_DIFFERENCE_SHARED_EVEN_WEIGHT_FRACTION,
-    STACKING_ODD_EVEN_DIFFERENCE_SHARED_ODD_WEIGHT_FRACTION,
     STACKING_ODD_EVEN_DIFFERENCE_VARIANCE_FACTOR,
     STACKING_ODD_EVEN_SUM_COLUMN_AVERAGE_SCATTER_STACK_UNIT,
     STACKING_ODD_EVEN_SUM_ROW_AVERAGE_SCATTER_STACK_UNIT,
@@ -96,9 +92,7 @@ from astrometricslib.pipelines.stacking.post_processing.aperture_storage import 
 from astrometricslib.pipelines.stacking.post_processing.difference_noise import measure_difference_noise
 from astrometricslib.pipelines.stacking.post_processing.expected_noise import ExpectedNoiseOutcome
 from astrometricslib.pipelines.stacking.post_processing.half_pattern import (
-    PATTERN_ROW_NAMES,
     HalfPatternOutcome,
-    half_pattern_measurements,
     measure_half_pattern,
 )
 from astrometricslib.pipelines.stacking.post_processing.odd_even_apertures import (
@@ -229,8 +223,8 @@ def split_into_halves(frames: Sequence[FrameRecord], shared_path: str) -> HalfSp
         If the shared frame is not among the dated frames.
     """
     dated = sorted(
-        (frame for frame in frames if frame.timestamp is not None),
-        key=lambda frame: (frame.timestamp or 0.0, frame.path),
+        (frame for frame in frames if frame.capture._started_unix is not None),
+        key=lambda frame: (frame.capture._started_unix or 0.0, frame.path),
     )
     shared = next((frame for frame in dated if frame.path == shared_path), None)
     if shared is None:
@@ -240,9 +234,9 @@ def split_into_halves(frames: Sequence[FrameRecord], shared_path: str) -> HalfSp
     odd = dated[0::2]
     even = dated[1::2]
     if shared not in odd:
-        odd = sorted([*odd, shared], key=lambda frame: (frame.timestamp or 0.0, frame.path))
+        odd = sorted([*odd, shared], key=lambda frame: (frame.capture._started_unix or 0.0, frame.path))
     if shared not in even:
-        even = sorted([*even, shared], key=lambda frame: (frame.timestamp or 0.0, frame.path))
+        even = sorted([*even, shared], key=lambda frame: (frame.capture._started_unix or 0.0, frame.path))
     return HalfSplit(
         odd=tuple(odd), even=tuple(even), shared_path=shared_path, left_out=len(frames) - len(dated)
     )
@@ -552,19 +546,13 @@ def _target_sky_degrees(target: Target) -> tuple[float, float] | None:
     Returns
     -------
     position : `tuple` [`float`, `float`] or `None`
-        (RA, Dec) in degrees, or `None` when the target has no usable
-        position. A position taken from the center of an image
-        (``position_unverified``) is still returned: it is where the camera
-        looked.
+        (RA, Dec) in degrees, or `None` when the target has no position.
+        A position taken from the center of an image (``sky_unverified``) is
+        still returned: it is where the camera looked.
     """
-    try:
-        coordinate = parse_target_position(target)
-    except Exception:  # a by-product: no position only drops one column of the record
-        logger.exception("The position of %s could not be read", target.id)
+    if target.sky is None:
         return None
-    if coordinate is None:
-        return None
-    return float(coordinate.ra.deg), float(coordinate.dec.deg)
+    return float(target.sky.ra.deg), float(target.sky.dec.deg)
 
 
 def _aperture_detail_safely(
@@ -720,24 +708,16 @@ class OddEvenResult:
         The noise of the difference, or `None` when no difference was made.
     note : `str`, optional
         What was done, kept on each measured row.
-    counts : `tuple` [`float` or `None`, `float` or `None`], optional
-        The odd and even halves' effective frame counts.
     counts_reason : `str`, optional
-        Why a count is missing, when one is.
+        Why an effective frame count of a half is missing, when one is.
     variance_factor : `float`, optional
         The difference's variance in units of one frame's variance (see
         `difference_variance_factor`).
-    shared_fractions : `tuple` [`float` or `None`, `float` or `None`], optional
-        The shared frame's share of the odd and of the even half's weight.
     model_ratio : `float`, optional
         The difference's variance in units of the library stack's variance,
         with each frame's own modeled noise (see `model_variance_ratio`).
     model_ratio_reason : `str`, optional
         Why there is no ``model_ratio``.
-    pattern : `HalfPatternOutcome`, optional
-        What the two halves share at a few pixels (see
-        `half_pattern.measure_half_pattern`). Left out, its eight rows are
-        not measured, with the reason of the difference.
     detail : `OddEvenDetail`, optional
         The per-aperture record and the line pattern.
     """
@@ -745,13 +725,10 @@ class OddEvenResult:
     reason: str = ""
     noise: StackNoiseOutcome | None = None
     note: str = ""
-    counts: tuple[float | None, float | None] = (None, None)
     counts_reason: str = ""
     variance_factor: float | None = None
-    shared_fractions: tuple[float | None, float | None] = (None, None)
     model_ratio: float | None = None
     model_ratio_reason: str = ""
-    pattern: HalfPatternOutcome | None = None
     detail: OddEvenDetail | None = None
 
 
@@ -774,11 +751,10 @@ def odd_even_difference_measurements(
     Returns
     -------
     rows : `list` [`QualityMeasurement`]
-        The noise in stack units, the normalized noise, the reference flux it
-        is divided by, the two halves' effective frame counts, the variance
-        factor, the model variance ratio and the shared frame's two weight
-        shares, then the eight pattern rows. Each is not measured, with the
-        reason, when its value is missing.
+        The noise in stack units, the normalized noise and the aperture set,
+        the variance factor, the model variance ratio, then the record-count
+        and line-pattern rows. Each is not measured, with the reason, when its
+        value is missing.
     """
     noise = outcome.noise
     reason = outcome.reason
@@ -791,7 +767,6 @@ def odd_even_difference_measurements(
             for name in (
                 STACKING_ODD_EVEN_DIFFERENCE_NOISE_STACK_UNIT,
                 STACKING_ODD_EVEN_DIFFERENCE_NOISE_NORMALIZED,
-                STACKING_ODD_EVEN_DIFFERENCE_REFERENCE_FLUX_STACK_UNIT,
             )
         ]
         noise_rows.append(
@@ -817,14 +792,6 @@ def odd_even_difference_measurements(
                 uncertainty=result.normalized_uncertainty,
                 sample_count=result.aperture_count,
             ),
-            build_measurement(
-                _SPEC_BY_NAME[STACKING_ODD_EVEN_DIFFERENCE_REFERENCE_FLUX_STACK_UNIT],
-                result.reference_flux_adu,
-                context,
-                subject,
-                uncertainty=result.reference_uncertainty_adu,
-                sample_count=result.reference_star_count,
-            ),
         ]
         kept_note = " ".join(
             part for part in (note, result.position_note, result.aperture_definition_note) if part
@@ -836,23 +803,6 @@ def odd_even_difference_measurements(
                 STACKING_ODD_EVEN_DIFFERENCE_APERTURE_SET_NUMBER, result.aperture_identity, context, subject
             )
         )
-    count_rows = [
-        build_measurement(
-            _SPEC_BY_NAME[name],
-            value,
-            context,
-            subject,
-            reason=outcome.counts_reason or missing or "the half's effective frame count is unknown",
-        )
-        for name, value in zip(
-            (
-                STACKING_ODD_EVEN_DIFFERENCE_ODD_EFFECTIVE_FRAME_COUNT,
-                STACKING_ODD_EVEN_DIFFERENCE_EVEN_EFFECTIVE_FRAME_COUNT,
-            ),
-            outcome.counts,
-            strict=True,
-        )
-    ]
     factor_row = build_measurement(
         _SPEC_BY_NAME[STACKING_ODD_EVEN_DIFFERENCE_VARIANCE_FACTOR],
         outcome.variance_factor,
@@ -867,73 +817,10 @@ def odd_even_difference_measurements(
         subject,
         reason=outcome.model_ratio_reason or missing or "the modeled noise of the frames is unknown",
     )
-    share_rows = [
-        build_measurement(
-            _SPEC_BY_NAME[name],
-            value,
-            context,
-            subject,
-            reason=outcome.counts_reason
-            or (reason if result is None else "the shared frame is not among the frames the half stacked"),
-        )
-        for name, value in zip(
-            (
-                STACKING_ODD_EVEN_DIFFERENCE_SHARED_ODD_WEIGHT_FRACTION,
-                STACKING_ODD_EVEN_DIFFERENCE_SHARED_EVEN_WEIGHT_FRACTION,
-            ),
-            outcome.shared_fractions,
-            strict=True,
-        )
-    ]
-    pattern_rows = _pattern_rows_safely(
-        context, subject, outcome.pattern, missing if result is None else "the pattern was not measured", note
-    )
     detail_rows = detail_measurements(
         outcome.detail, context, subject, missing if result is None else "the detail was not measured", note
     )
-    return [*noise_rows, *count_rows, factor_row, model_row, *share_rows, *pattern_rows, *detail_rows]
-
-
-def _pattern_rows_safely(
-    context: PipelineRunContext,
-    subject: QualitySubject,
-    pattern: HalfPatternOutcome | None,
-    reason: str,
-    note: str,
-) -> list[QualityMeasurement]:
-    """Build the half-stack pattern rows, never raising.
-
-    The pattern rows are a by-product of the half-stack difference: an error
-    in building them must not lose the nine rows of the difference itself.
-
-    Parameters
-    ----------
-    context : `PipelineRunContext`
-        The run's shared facts.
-    subject : `QualitySubject`
-        The library stack.
-    pattern : `HalfPatternOutcome` or `None`
-        What the pattern measurement gave, or `None` when it was not tried.
-    reason : `str`
-        Why there is no pattern, when there is none.
-    note : `str`
-        What was done, kept on each measured row.
-
-    Returns
-    -------
-    rows : `list` of `QualityMeasurement`
-        The pattern rows, or one not-measured row for each pattern metric with
-        the reason that the rows could not be built.
-    """
-    try:
-        return half_pattern_measurements(context, subject, pattern, reason, note)
-    except Exception as error:  # a by-product: its failure must not lose the noise rows
-        logger.exception("The shared fine-scale structure rows of the half stacks could not be built")
-        failed = f"the pattern rows could not be built ({type(error).__name__})"
-        return [
-            build_measurement(_SPEC_BY_NAME[name], None, context, subject, reason=failed)
-            for name in PATTERN_ROW_NAMES
-        ]
+    return [*noise_rows, factor_row, model_row, *detail_rows]
 
 
 def _half_pattern_safely(
@@ -976,7 +863,7 @@ def _half_pattern_safely(
             return HalfPatternOutcome(None, "a half stack file holds no pixels")
         drift = drift_of_runs(
             [build_registration_record(stack.diagnostics, (0, 0), None) for stack in (odd_stack, even_stack)],
-            {frame.path: frame.timestamp for frame in library.members},
+            {frame.path: frame.capture._started_unix for frame in library.members},
             (odd_plane.shape[1], odd_plane.shape[0]),
         )
         return measure_half_pattern(
@@ -1196,10 +1083,9 @@ def run_odd_even_difference_noise(
     the difference of the two stacks is measured in the target's stored empty
     apertures (`difference_noise.measure_difference_noise`), and the rows are
     stored on the library stack's own subject: the difference noise in stack
-    units and normalized, the reference flux the normalized value divides by,
-    each half's effective frame count, the variance factor, the variance
-    ratio with each frame's modeled noise, and the two shares the shared
-    frame has in the halves' weights (so the factor can be split back). The
+    units and normalized, the variance factor and the variance ratio with each
+    frame's modeled noise. The halves' effective frame counts, the reference
+    flux and the shared frame's weight shares are in the job's result. The
     registration reference is handed to the stacker for both halves, so a
     half cannot choose its own; a half that reports another reference is
     still refused. The halves are deleted afterwards unless ``keep_halves``
@@ -1661,13 +1547,10 @@ def _measure_halves(
         reason="",
         noise=noise,
         note=note,
-        counts=weights.counts,
         counts_reason=weights.counts_reason,
         variance_factor=variance_factor,
-        shared_fractions=shared_fractions,
         model_ratio=model_ratio,
         model_ratio_reason=model_ratio_reason,
-        pattern=pattern,
         detail=detail,
     )
 

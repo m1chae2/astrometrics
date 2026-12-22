@@ -12,16 +12,19 @@ from typing import TYPE_CHECKING, Any
 
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib.foundation.config import get_configuration
+from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.errors import AstrometricsError, ConflictError
+from astrometricslib.foundation.jobs.runner import current_job_id
 from astrometricslib.foundation.run_abandonment import raise_if_abandoned
 from astrometricslib.models.quality.gate_result import GateResult
-from astrometricslib.models.target import Target
+from astrometricslib.models.target import Stack, Target
 from astrometricslib.pipelines.shared.filter_selection import frame_filter_name
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
 from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path
 from astrometricslib.pipelines.stacking.calibration_health import measure_calibration_health
 from astrometricslib.pipelines.stacking.frame_screening import screen_frames
 from astrometricslib.pipelines.stacking.fwhm_sampling import measure_fwhm_degradation, stored_frame_widths
+from astrometricslib.pipelines.stacking.post_processing.stack_membership import stack_candidate_frames
 from astrometricslib.pipelines.stacking.registration_records import (
     check_spectral_registration_quality,
     update_frame_registration_results,
@@ -42,6 +45,8 @@ from astrometricslib.pipelines.stacking.stage_progress import (
     track_stages,
 )
 from astrometricslib.utilities.exceptions import DATA_ERRORS
+from astrometricslib.utilities.frame_identity import mid_exposure_timestamp
+from astrometricslib.utilities.target_object_category import target_category
 
 if TYPE_CHECKING:
     from astrometricslib.models.quality.quality_summary import StackQualitySummary
@@ -367,10 +372,7 @@ def _name_output_file(run: StackRun) -> None:
     if run.has_spectral:
         filter_tag = "SPEC"
     else:
-        filters = {getattr(f, "filter", None) for f in run.target_frames}
-        filter_names = {
-            f.name.upper() if hasattr(f, "name") else str(f).upper() for f in filters if f is not None
-        }
+        filter_names = {frame.capture.filter.name.upper() for frame in run.target_frames}
         if len(filter_names) == 1:
             filter_tag = next(iter(filter_names))
 
@@ -966,7 +968,17 @@ def _point_target_at_stack(run: StackRun, stacked_path: str, summary: StackQuali
     summary : `StackQualitySummary`
         The stack's quality summary, kept on its entry.
     """
-    _record_configuration_stack(run.target, run.target_frames, stacked_path, spectral=run.has_spectral)
+    stacked = stack_candidate_frames(run.target_frames, run.diagnostics)
+    _record_configuration_stack(
+        run.target,
+        run.target_frames,
+        stacked_path,
+        spectral=run.has_spectral,
+        job_id=run.job_id or current_job_id() or "",
+        mid_exposure_time=mid_exposure_timestamp(
+            (frame.capture._started_unix, frame.capture.exposure_s) for frame in stacked
+        ),
+    )
     entry = stack_entry_for_path(run.target, stacked_path)
     if entry is not None:
         entry.quality.stacking = summary
@@ -1127,7 +1139,6 @@ def _make_preview(run: StackRun, stacked_path: str) -> None:
     """
     from astrometricslib.pipelines.stacking.post_processing.background_gradient import (
         BackgroundGradientOutcome,
-        record_background_gradient,
     )
     from astrometricslib.pipelines.stacking.post_processing.color_from_other_stack import (
         make_color_preview_for_target,
@@ -1150,7 +1161,7 @@ def _make_preview(run: StackRun, stacked_path: str) -> None:
         skipped_steps=skipped_steps,
         background_outcomes=background_outcomes,
         # The masked stretch is for imaging stacks of a nebula or a galaxy.
-        object_category=None if run.has_spectral else run.target.object_category,
+        object_category=None if run.has_spectral else target_category(run.target),
         target_anchor=None if run.has_spectral else anchor_for_target(run.target),
     )
     if run.preview_path:
@@ -1166,15 +1177,6 @@ def _make_preview(run: StackRun, stacked_path: str) -> None:
         run.measured_at,
         None if run.quality_recording is None else run.quality_recording.configuration,
     )
-    if background_outcomes is not None:
-        record_background_gradient(
-            background_outcomes,
-            run.target.id,
-            os.path.basename(stacked_path),
-            run.job_id,
-            run.measured_at,
-            None if run.quality_recording is None else run.quality_recording.configuration,
-        )
 
 
 def _remake_preview_if_out_of_date(run: StackRun, forced_reason: str | None = None) -> None:
@@ -1324,9 +1326,9 @@ def _record_unchanged_stack(
 ) -> None:
     """Make sure the target points at a stack that was kept as it was.
 
-    A skipped stack keeps its quality summary and its picture from the run
-    that made it. Only the pointer to the file is set again, in case the
-    target's record of it was lost.
+    A skipped stack keeps its quality summary, picture, job id and time from
+    the run that made it. Only the pointer to the file is set again, in case
+    the target's record of it was lost.
 
     Parameters
     ----------
@@ -1482,7 +1484,13 @@ def _disambiguating_configuration_tag(target: Target, target_frames: list[Any]) 
 
 
 def _record_configuration_stack(
-    target: Target, target_frames: list[Any], stacked_path: str, *, spectral: bool = False
+    target: Target,
+    target_frames: list[Any],
+    stacked_path: str,
+    *,
+    spectral: bool = False,
+    job_id: str | None = None,
+    mid_exposure_time: float | None = None,
 ) -> None:
     """Record a stack for one setup and filter in the target's ``stacks``.
 
@@ -1500,56 +1508,98 @@ def _record_configuration_stack(
     spectral : `bool`, optional
         `True` for a spectral stack. It is recorded like the others, with its
         grating as its filter.
+    job_id : `str` or `None`, optional
+        The job that made the stack (empty when there is none). `None` means
+        the stack was kept as it was, so the earlier entry stays. Only a
+        setup or filter it did not know is filled in.
+    mid_exposure_time : `float` or `None`, optional
+        When the frames of a new stack were taken (Unix seconds, UTC), or
+        `None` when that is not known. Not used for a kept stack.
     """
-    from astrometricslib.models.target import StackConfigurationResult
     from astrometricslib.pipelines.shared.frame_grouping import frame_configuration_key
 
     keys = {frame_configuration_key(frame) for frame in target_frames}
     keys.discard(None)
-    camera = (target_frames[0].camera or "") if target_frames else ""
-    focal_length = next((frame.focal_length_mm for frame in target_frames if frame.focal_length_mm), None)
     if len(keys) == 1:
-        configuration_key = str(next(iter(keys)))
+        camera = target_frames[0].capture.camera or ""
+        focal_length = next(
+            (frame.capture.focal_length_mm for frame in target_frames if frame.capture.focal_length_mm), None
+        )
         configuration_id = _stack_configuration_id(target_frames, camera, focal_length)
     else:
         # Either no frame carried a focal length, or the stack blended
         # several optics. Naming one setup would assert something untrue, so
-        # the stack is recorded with no setup key and no configuration.
+        # the stack is recorded with no configuration.
         logger.debug(
             "Recording the stack of '%s' with no configuration: %d configurations present.",
             getattr(target, "id", "?"),
             len(keys),
         )
-        configuration_key = ""
         configuration_id = None
 
     filter_name = _stack_filter_name(target_frames)
     _check_stack_filter(target.id, configuration_id, filter_name)
-    new_stack = StackConfigurationResult(
-        configuration_key=configuration_key,
+    new_stack = Stack(
+        target_id=target.id,
         configuration_id=configuration_id,
-        camera=camera,
-        focal_length_mm=focal_length,
-        frames_stacked=len(target_frames),
-        filter=filter_name,
+        filter=FilterType(filter_name) if filter_name else None,
         stacked_image=stacked_path,
+        job_id=job_id or None,
     )
-    # A new stack of a setup and filter replaces its earlier entry in place.
+    new_stack._mid_exposure_timestamp = mid_exposure_time
+    # A new stack replaces the earlier entry of its setup and filter in place,
+    # or else the entry whose file it wrote over (a setup that was not known
+    # before, for example).
+    key = (new_stack.configuration_id, new_stack.filter)
     stacks = target.stacks
-    for index, earlier in enumerate(stacks):
-        if earlier.configuration_key == configuration_key and earlier.filter == filter_name:
-            if os.path.realpath(earlier.stacked_image or "") == os.path.realpath(stacked_path):
-                # The same file kept as it was: keep the summaries of the
-                # runs made on it.
-                new_stack.quality = earlier.quality
-            # The library keeps the setup and filter's stack row, and with it
-            # the stars astrometry detected on the stack, so the new entry
-            # reads them as the earlier one did (as a fresh read would).
-            new_stack._detection_reader = earlier._detection_reader
-            stacks[index] = new_stack
-            break
-    else:
+    file_path = os.path.realpath(stacked_path)
+    same_setup = [i for i, entry in enumerate(stacks) if (entry.configuration_id, entry.filter) == key]
+    same_file = [i for i, entry in enumerate(stacks) if os.path.realpath(entry.stacked_image) == file_path]
+    if job_id is None and same_file:
+        _fill_unknown_stack_key(stacks, stacks[same_file[0]], new_stack)
+        return
+    place = next(iter(same_setup + same_file), None)
+    if place is None:
         stacks.append(new_stack)
+        return
+    earlier = stacks[place]
+    if place in same_file:
+        # Keep the results of the runs made on the file until they run again.
+        new_stack.quality = earlier.quality
+        new_stack.asteroids = earlier.asteroids
+    if same_setup:
+        # The library keeps the setup and filter's stack row, and with it the
+        # stars astrometry detected on the stack, so the new entry reads them
+        # as the earlier one did (as a fresh read would).
+        new_stack._detection_reader = earlier._detection_reader
+    stacks[place] = new_stack
+
+
+def _fill_unknown_stack_key(stacks: list[Stack], kept: Stack, seen: Stack) -> None:
+    """Give a kept stack the setup or filter it did not know.
+
+    A setup or filter the entry already names stays. Nothing is filled in
+    when another stack of the target has that setup and filter, because a
+    target keeps one stack for each.
+
+    Parameters
+    ----------
+    stacks : `list` [`Stack`]
+        The target's stacks.
+    kept : `Stack`
+        The entry of the stack that was kept as it was. It is changed.
+    seen : `Stack`
+        What the stack's frames say now.
+    """
+    configuration_id = kept.configuration_id or seen.configuration_id
+    stack_filter = kept.filter or seen.filter
+    if any(
+        entry is not kept and (entry.configuration_id, entry.filter) == (configuration_id, stack_filter)
+        for entry in stacks
+    ):
+        return
+    kept.configuration_id = configuration_id
+    kept.filter = stack_filter
 
 
 def _stack_configuration_id(target_frames: list[Any], camera: str, focal_length: float | None) -> str | None:
@@ -1575,7 +1625,7 @@ def _stack_configuration_id(target_frames: list[Any], camera: str, focal_length:
     """
     from astrometricslib.pipelines.shared.equipment import find_stack_configuration_id
 
-    frame_ids = {getattr(frame, "configuration_id", None) for frame in target_frames}
+    frame_ids = {frame.configuration_id for frame in target_frames}
     frame_ids.discard(None)
     if len(frame_ids) == 1:
         return next(iter(frame_ids))
@@ -1606,10 +1656,9 @@ def _stack_filter_name(target_frames: list[Any]) -> str:
     filter_name : `str`
         The one filter name the frames' headers record (``Luminance``,
         ``Star Analyzer 200``, ``None``), or an empty string when the frames
-        have none or more than one.
+        have more than one.
     """
     names = {frame_filter_name(frame) for frame in target_frames}
-    names.discard("")
     return next(iter(names)) if len(names) == 1 else ""
 
 

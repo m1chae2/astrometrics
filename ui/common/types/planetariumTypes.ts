@@ -35,7 +35,6 @@ export interface PlanetariumSource {
   aboveHorizon?: boolean;
   /** Online catalog driver that produced this source. Undefined for local library sources. */
   catalogSource?: 'deep_stars' | 'hipparcos';
-  fieldOfView?: string;
   /** Associated alignment attempt metadata when type === 'alignment'. */
   alignmentAttempt?: import('./backendTypes').AlignmentAttempt;
   /** The library's per-target alignment session when type === 'alignment'. */
@@ -137,15 +136,14 @@ export interface PlanetariumTarget {
   commonName?: string;
   ra: number;
   dec: number;
-  fieldOfView?: string;
-  /** The object's catalog size (SIMBAD's major axis) in arcminutes; null or absent when unknown. */
+  /** The object's length in arcminutes, from the catalog of its shape, else SIMBAD's; null or absent when unknown. */
   majorAxisArcmin?: number | null;
   /**
-   * The object's catalog minor axis in arcminutes. The library does not record it yet, so the
-   * backend does not send it; with it and `positionAngleDeg` the map draws the object's ellipse.
+   * The object's width in arcminutes. It comes with `positionAngleDeg`, and with both the map
+   * draws the object's ellipse. Absent for an object to draw as a circle.
    */
   minorAxisArcmin?: number | null;
-  /** The direction of the major axis, in degrees east of north. Not sent yet (see `minorAxisArcmin`). */
+  /** The direction of the major axis, in degrees from north toward east (see `minorAxisArcmin`). */
   positionAngleDeg?: number | null;
 }
 

@@ -61,7 +61,6 @@ from astrometricslib.pipelines.shared.frame_grouping import (
     split_standard_and_spectral_frames,
 )
 from astrometricslib.pipelines.stacking.metrics import (
-    FRAME_SET_ASIDE_ROUNDNESS,
     FRAME_SET_ASIDE_SKY_MEDIAN,
     STACKING_APERTURE_SET_NUMBER,
     STACKING_EMPTY_APERTURE_NOISE_STACK_UNIT,
@@ -199,10 +198,10 @@ def _resolve_focal_lengths(astrometrics: Astrometrics, targets: list, arguments:
         return [None]
 
     present = sorted({
-        round(float(frame.focal_length_mm))
+        round(float(frame.capture.focal_length_mm))
         for target in targets
         for frame in (target.frames or [])
-        if getattr(frame, "focal_length_mm", None)
+        if frame.capture.focal_length_mm
     })
     if not present:
         print("No frame records a focal length yet; run a reindex, or backfill_focal_length.")
@@ -979,8 +978,7 @@ def build_review_row(astrometrics: Any, record: dict) -> dict[str, Any]:
     )
     moved_frames = sorted({
         os.path.basename(set_aside_row.subject.subject_id)
-        for metric in (FRAME_SET_ASIDE_ROUNDNESS, FRAME_SET_ASIDE_SKY_MEDIAN)
-        for set_aside_row in query(metric)
+        for set_aside_row in query(FRAME_SET_ASIDE_SKY_MEDIAN)
         if parse_set_aside_action(set_aside_row.action_taken) is not None
     })
     row["frames_moved_count"] = len(moved_frames)
@@ -1423,8 +1421,8 @@ def run_full_processing(argv: list[str] | None = None) -> None:
                     1
                     for t in targets
                     for f in (t.frames or [])
-                    if getattr(f, "focal_length_mm", None)
-                    and round(float(f.focal_length_mm)) == round(focal_length_mm)
+                    if f.capture.focal_length_mm
+                    and round(float(f.capture.focal_length_mm)) == round(focal_length_mm)
                 )
                 print(f"  optic {focal_length_mm:g}mm -> {matching} frame(s) in this selection")
         target_by_id = {target.id: target for target in targets}

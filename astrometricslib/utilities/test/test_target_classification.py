@@ -1,14 +1,14 @@
 """Purpose: Tests for reading a target's kind from its name.
 
-Description: `classify_target_name` (and the `Target.object_type` field
-built on it) replaced the name rules the app's target list used to apply
-itself. The cases are the ones that list's tests checked, plus Ceres,
-which the library counts as a solar-system body.
+Description: `classify_target_name` replaced the name rules the app's target
+list used to apply itself; the backend sends its answer as ``objectType``.
+The cases are the ones that list's tests checked, plus Ceres, which the
+library counts as a solar-system body.
 """
 
 import pytest
 
-from astrometricslib.models.target import Target, TargetObjectType
+from astrometricslib.models.target import TargetObjectType
 from astrometricslib.utilities.target_classification import classify_target_name
 
 
@@ -38,8 +38,3 @@ from astrometricslib.utilities.target_classification import classify_target_name
 def test_a_name_gives_its_kind(name: str | None, kind: TargetObjectType) -> None:
     """Solar system first, then catalog numbers, comets and calibration."""
     assert classify_target_name(name) is kind
-
-
-def test_the_kind_is_sent_with_the_target() -> None:
-    """The app reads `objectType` from the target's JSON."""
-    assert Target(id="NGC 7000").model_dump(by_alias=True)["objectType"] == "ngc"

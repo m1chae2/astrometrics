@@ -108,5 +108,4 @@ def drop_stale_sample_data_frames(target: Any) -> int:
     dropped_count = len(target.frames) - len(kept)
     if dropped_count:
         target.frames = kept
-        target.recalculate_total_exposure()
     return dropped_count

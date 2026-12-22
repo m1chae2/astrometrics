@@ -16,7 +16,7 @@ import pytest
 from astrometricslib.foundation.enums import FilterType
 from astrometricslib.models.quality.gate_result import GateResult, GateStatus
 from astrometricslib.models.quality.quality_summary import ExcludedFrame, StackingPipelineQualityMetrics
-from astrometricslib.models.target import FrameRecord
+from astrometricslib.models.target import FrameCapture, FrameRecord
 from astrometricslib.pipelines.shared.quality.clipped_frames import CLIPPED_FRAME_ZERO_FRACTION
 from astrometricslib.pipelines.stacking.post_processing import assess_output_quality as aoq
 from astrometricslib.pipelines.stacking.post_processing.exposure_group_report import (
@@ -67,13 +67,15 @@ def make_frame(index: int, gain: Any, background: float | None = None) -> FrameR
     """
     frame = FrameRecord(
         path=f"/fake/l_{index}.fits",
-        filter=FilterType.L,
-        camera="ZWO ASI 533MM Pro",
-        exposure_s=120.0,
-        timestamp=float(index) * 120.0,
-        gain=gain,
+        capture=FrameCapture(
+            filter=FilterType.L,
+            camera="ZWO ASI 533MM Pro",
+            exposure_s=120.0,
+            started_at=float(index) * 120.0,
+            gain=gain,
+        ),
     )
-    frame.measurements.background_level = background
+    frame.quality.sky_level_adu = background
     return frame
 
 

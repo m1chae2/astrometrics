@@ -5,6 +5,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from astrometricslib.exceptions import HardwareError
+
 
 def _imaging_status() -> SimpleNamespace:
     """Build a stand-in `ImagingStatus` with the readings the panel shows.
@@ -58,7 +60,7 @@ def test_infer_target_at_coordinates_returns_the_id_not_the_common_name() -> Non
 
     target_service_mock = MagicMock()
     target_service_mock.astrometrics.targets.query.return_value = Page.of([
-        Target(id="M 13", common_name="Test Target Name")
+        Target(id="M 13", name="Test Target Name")
     ])
     service = TelescopeService(target_service=target_service_mock)
 
@@ -105,3 +107,21 @@ def test_get_status_polls_external_guiding() -> None:
     guiding_service_mock.get_status.assert_called_once()
     assert len(status["guidingHistory"]) == 1
     assert status["guidingHistory"][0]["dra"] == pytest.approx(0.1)
+
+
+def test_only_the_background_poll_stores_what_other_programs_did() -> None:
+    """A status read stores no syncs or guide samples; `poll` does, once."""
+    from backend.services.observatory.telescope_service import TelescopeService
+
+    alignment = MagicMock()
+    alignment.get_attempts.return_value = {}
+    wayfinder = MagicMock()
+    wayfinder.control.mount.get_status.side_effect = HardwareError("The mount is off.")
+    service = TelescopeService(alignment_service=alignment, wayfinder=wayfinder)
+
+    service.get_status()
+    service.get_recent_status()
+    alignment.poll_external_syncs.assert_not_called()
+
+    service.poll()
+    alignment.poll_external_syncs.assert_called_once_with()

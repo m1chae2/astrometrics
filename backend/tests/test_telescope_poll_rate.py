@@ -152,7 +152,7 @@ def test_the_loop_polls_every_wake_up_while_online(monkeypatch: pytest.MonkeyPat
     """Online, the telescope and the jobs are both read every 2 s."""
     telescope_service = MagicMock(poll_interval_seconds=ONLINE_POLL_SECONDS)
     _run_loop(monkeypatch, telescope_service, iterations=6)
-    assert telescope_service.get_status.call_count == 6
+    assert telescope_service.poll.call_count == 6
     assert startup.publish_running_jobs.call_count == 6
 
 
@@ -161,4 +161,4 @@ def test_the_loop_polls_the_telescope_less_often_while_offline(monkeypatch: pyte
     telescope_service = MagicMock(poll_interval_seconds=OFFLINE_POLL_SECONDS)
     _run_loop(monkeypatch, telescope_service, iterations=11)
     assert startup.publish_running_jobs.call_count == 11
-    assert telescope_service.get_status.call_count == 3
+    assert telescope_service.poll.call_count == 3

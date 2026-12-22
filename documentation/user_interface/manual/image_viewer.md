@@ -16,12 +16,12 @@ Clicking the Filter Targets title hides the left column. Clicking the Informatio
 | --- | --- |
 | Image Viewer panel, center | Shows the processed image of the selected target. Drag to move the image. Scroll the mouse wheel to zoom |
 | Picture | Appears when the target has more than one picture. Each choice names the camera, the focal length and Color or Black and white |
-| Astrometry | Labels the identified stars and the galaxies and nebulae seen in the target's stack, and marks the stars that have photometry or a spectrum. Galaxies, nebulae and galaxy groups get a light-green outline with a name. A key after the viewer's title gives each color and how many are on the picture. It is off when the target has no stack. A No plate solution chip appears when the stack has not been plate solved |
+| Astrometry | Labels the identified stars and the galaxies and nebulae seen in the target's stack, and marks the stars that have photometry or a spectrum. Galaxies, nebulae and galaxy groups get a light-green outline with a name. The target itself is drawn with its true shape when the catalogs give one, even when the search did not find it. A key after the viewer's title gives each color and how many are on the picture. It is off when the target has no stack. A No plate solution chip appears when the stack has not been plate solved |
 | + and - | Zoom in and zoom out |
 | Fit | Fits the whole image in the panel |
 | 1:1 | Shows the image at actual size |
 | Image Processing button | Opens the same target in the [Image Processing](image_processing.md) view |
-| Information panel, right | Shows Catalog ID, Common Name, Coordinates, Exposure Time, the camera and telescope, and the frame count for each filter and exposure length. Catalog ID and Common Name can be edited |
+| Information panel, right | Shows Catalog ID, Common Name, the kind of object, Coordinates, Exposure Time, the camera and telescope of the newest stack, and the frame count for each filter and exposure length. Catalog ID and Common Name can be edited. The kind is a plain name such as Globular cluster. It is left out when it is not known. Learn more opens the section of the free textbook *Astronomy 2e* that explains the kind, in the web browser |
 | Target Controls: Send to Phone | Sends the target's JPEG image to a paired phone. It requires GSConnect, the KDE Connect add-on for the Linux desktop, with the phone paired and connected |
 | Target Controls: Save Target | Saves edits to the Catalog ID and Common Name |
 | Target Controls: Delete Target | Deletes the target after confirmation in the Delete Target dialog |

@@ -67,7 +67,8 @@ function isSameObject(galaxy: DetectedFieldObject, target: PlanetariumTarget): b
  * Gives the library targets that are detected galaxies the galaxy's real shape (its axes and
  * sky position angle), so the map draws each as the galaxy's ellipse instead of a round marker.
  * The target keeps its id and name, so it stays clickable and keeps its label. A target with no
- * matching galaxy, or whose galaxy has only an assumed shape, is returned as it is.
+ * matching galaxy, or whose galaxy has only an assumed shape, is returned as it is, and so is one
+ * that already has a full shape.
  *
  * @param {PlanetariumTarget[]} targets The targets to draw.
  * @param {DetectedFieldObject[]} objects What `planetarium:get_detected_field_objects` listed.
@@ -82,6 +83,8 @@ export function withDetectedGalaxyShapes(
   ));
   if (galaxies.length === 0) return targets;
   return targets.map((target) => {
+    // The library's own shape of the target is the same one the Image Processing overlay draws.
+    if (target.minorAxisArcmin && typeof target.positionAngleDeg === 'number') return target;
     const galaxy = galaxies.find((candidate) => isSameObject(candidate, target));
     if (!galaxy) return target;
     return {

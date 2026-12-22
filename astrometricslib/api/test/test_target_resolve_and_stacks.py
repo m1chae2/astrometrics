@@ -18,7 +18,7 @@ from astrometricslib.api.targets import TargetCatalog
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.models.observatory_configuration import Camera, ObservatoryConfiguration, Telescope
 from astrometricslib.models.stellar_source import StellarObject
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Target
 from astrometricslib.pipelines.shared import target_records
 from astrometricslib.pipelines.stacking import stage as stacking_stage
 
@@ -61,7 +61,9 @@ def _catalog(targets: list[Target], stars: list[StellarObject], simbad: _Simbad)
 
 def test_a_library_target_is_found_first(monkeypatch: pytest.MonkeyPatch) -> None:
     """A target with a position answers without asking SIMBAD."""
-    target = Target(id="M 13", common_name="Hercules Cluster", ra="16 41 41.2", dec="36 27 37")
+    target = Target(
+        id="M 13", name="Hercules Cluster", sky=SkyCoord("16 41 41.2", "36 27 37", unit=("hourangle", "deg"))
+    )
     simbad = _Simbad()
     catalog = _catalog([target], [], simbad)
     monkeypatch.setattr(target_records, "list_targets", lambda api: [target])
@@ -123,9 +125,9 @@ def test_a_new_stack_records_the_configuration_its_frames_share(monkeypatch: pyt
         "astrometricslib._internal.drivers.default_configuration.default_configuration", lambda config: None
     )
     target = Target(id="M 31")
-    frames = [FrameRecord(path=f"/f{index}.fits", camera="Mono") for index in range(2)]
+    frames = [FrameRecord(path=f"/f{index}.fits", capture=FrameCapture(camera="Mono")) for index in range(2)]
     for frame in frames:
-        frame.focal_length_mm = 400.0
+        frame.capture.focal_length_mm = 400.0
         frame.configuration_id = "c1"
 
     stacking_stage._record_configuration_stack(target, frames, "/stack.fits")
@@ -151,8 +153,8 @@ def test_a_new_stack_finds_its_configuration_by_camera_and_focal_length(
         lambda config: SimpleNamespace(all=lambda: [_configuration("c7", "Mono", 400.0)]),
     )
     target = Target(id="M 31")
-    frames = [FrameRecord(path="/f.fits", camera="Mono")]
-    frames[0].focal_length_mm = 400.0
+    frames = [FrameRecord(path="/f.fits", capture=FrameCapture(camera="Mono"))]
+    frames[0].capture.focal_length_mm = 400.0
 
     stacking_stage._record_configuration_stack(target, frames, "/stack.fits")
 

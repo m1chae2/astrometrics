@@ -12,6 +12,8 @@ export interface IndiPropertyItemProps {
     label?: string;
     elements?: Record<string, unknown>; // For vectors
     perm?: string; // ro, rw, wo
+    /** Whether the values can only be read. */
+    disabled?: boolean;
     onApply: (newValue: string, element?: string) => void;
 }
 
@@ -28,6 +30,7 @@ export const IndiPropertyItem: React.FC<IndiPropertyItemProps> = ({
     label,
     elements,
     perm,
+    disabled,
     onApply,
 }) => {
     const handleApply = (elName: string, val: string) => {
@@ -42,6 +45,7 @@ export const IndiPropertyItem: React.FC<IndiPropertyItemProps> = ({
                 label={label}
                 elements={elements}
                 perm={perm}
+                disabled={disabled}
                 onApply={handleApply}
             />
         );
@@ -54,6 +58,7 @@ export const IndiPropertyItem: React.FC<IndiPropertyItemProps> = ({
                 label={label}
                 elements={elements}
                 perm={perm}
+                disabled={disabled}
                 onApply={handleApply}
             />
         );

@@ -24,7 +24,6 @@ measuring or storing is logged and never fails the stack.
 """
 
 import logging
-import math
 import os
 import time
 from collections.abc import Callable, Sequence
@@ -32,7 +31,6 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
-from astrometricslib._internal.drivers.calibration_library import BIAS_FRAME_PATHS_KEY, FLAT_FRAME_PATHS_KEY
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib.models.quality.gate_result import GateResult
 from astrometricslib.models.quality.limit import LimitTier, QualityLimit
@@ -41,7 +39,6 @@ from astrometricslib.models.quality.measurement import (
     QualityMeasurement,
     QualitySubject,
 )
-from astrometricslib.models.quality.metric_spec import MetricSpec
 from astrometricslib.models.quality.quality_summary import ExposureGroupSummary, StackQualitySummary
 from astrometricslib.pipelines.shared.quality.frame_measurement import frame_subject
 from astrometricslib.pipelines.shared.quality.notices import (
@@ -61,34 +58,20 @@ from astrometricslib.pipelines.stacking.metrics import (
     GATE_METRIC_BY_NAME,
     STACKING_ABANDONED_AFTER_S,
     STACKING_APERTURE_SET_NUMBER,
-    STACKING_BIAS_UNIQUE_FRAME_COUNT,
-    STACKING_DARK_UNIQUE_FRAME_COUNT,
-    STACKING_DURATION_S,
+    STACKING_CHECKS,
     STACKING_EFFECTIVE_FRAME_COUNT,
-    STACKING_EFFECTIVE_TIME_READ_NOISE_S,
     STACKING_EFFECTIVE_TIME_S,
     STACKING_EMPTY_APERTURE_NOISE_NORMALIZED,
-    STACKING_EMPTY_APERTURE_NOISE_SIZE_EXPONENT,
     STACKING_EMPTY_APERTURE_NOISE_STACK_UNIT,
     STACKING_EXPECTED_STACK_FWHM_PX,
     STACKING_FLAT_FRAME_COUNT,
     STACKING_FLAT_NOISE_FRACTION,
-    STACKING_FLAT_SMOOTHING_SIGMA_PX,
     STACKING_FRAME_WEIGHT,
-    STACKING_FRAMES_ACCEPTED,
-    STACKING_FRAMES_EXCLUDED_FOR_BACKGROUND,
-    STACKING_FRAMES_EXCLUDED_FOR_GAIN,
     STACKING_FRAMES_SET_ASIDE,
     STACKING_FRAMES_STACKED,
-    STACKING_FRAMES_SUBMITTED,
-    STACKING_GROUP_ALIGNMENT_SHIFT_PX,
     STACKING_GROUP_EXPOSURE_S,
     STACKING_GROUP_FRAMES_STACKED,
-    STACKING_GROUP_FRAMES_SUBMITTED,
     STACKING_GROUP_GAIN_APPLIED,
-    STACKING_GROUP_GAIN_BRIGHT_END_RATIO,
-    STACKING_GROUP_GAIN_DISAGREEMENT,
-    STACKING_GROUP_GAIN_MID_RANGE,
     STACKING_MEDIAN_INPUT_FWHM_PX,
     STACKING_METRICS,
     STACKING_NEGATIVE_PIXEL_MAX_FRACTION,
@@ -103,9 +86,7 @@ from astrometricslib.pipelines.stacking.metrics import (
     STACKING_NOTICE_STACK_CROPPED,
     STACKING_NOTICE_STACK_TURNED,
     STACKING_POINT_SOURCE_DEPTH_5SIGMA_MAG,
-    STACKING_REGISTRATION_REFERENCE_STAR_COUNT,
     STACKING_REJECTED_PIXEL_FRACTION,
-    STACKING_SATURATED_PIXEL_FRACTION,
     STACKING_STACKED_FWHM_PX,
     STACKING_SURFACE_BRIGHTNESS_LIMIT_3SIGMA_10ARCSEC_MAG_PER_ARCSEC2,
     STACKING_ZERO_PIXEL_FRACTION,
@@ -122,7 +103,6 @@ from astrometricslib.pipelines.stacking.notice_reasons import (
     stack_turned_reason,
     uncovered_flat_calibration_issues,
 )
-from astrometricslib.pipelines.stacking.post_processing.aperture_size_noise import ApertureSizeNoiseOutcome
 from astrometricslib.pipelines.stacking.post_processing.aperture_storage import APERTURE_FILE_NAME
 from astrometricslib.pipelines.stacking.post_processing.calibration_record import (
     record_calibration_identities,
@@ -146,7 +126,6 @@ from astrometricslib.pipelines.stacking.post_processing.field_rotation import (
     UNMATCHED_REASON,
     field_rotation_measurements,
 )
-from astrometricslib.pipelines.stacking.post_processing.flat_match import flat_match_rows
 from astrometricslib.pipelines.stacking.post_processing.record_science import (
     StackScience,
     compute_stack_science,
@@ -158,7 +137,6 @@ from astrometricslib.pipelines.stacking.post_processing.stack_membership import 
     determine_stack_members,
     effective_exposure_seconds,
     effective_frame_count,
-    effective_read_noise_time_seconds,
     normalized_weights,
     reference_group_frame_paths,
     registration_reference_from_diagnostics,
@@ -185,14 +163,13 @@ __all__ = [
     "membership_count_measurements",
     "noise_measurements",
     "record_stacking_quality",
-    "size_exponent_measurements",
     "stack_depth_of",
     "stack_turned_measurement",
     "stacking_measurements",
     "stacking_notice_measurements",
 ]
 
-_SPEC_BY_NAME: dict[str, MetricSpec] = {spec.name: spec for spec in STACKING_METRICS}
+_SPEC_BY_NAME = {spec.name: spec for spec in (*STACKING_METRICS, *STACKING_CHECKS)}
 
 # How each gate's limit was obtained; `GATE_LIMIT_SOURCES` below joins it with
 # the metric that stores each gate. A limit that was measured on a validated
@@ -259,7 +236,6 @@ GATE_LIMIT_SOURCES: dict[str, GateLimitSource] = {
 # Summary fields on `StackingPipelineQualityMetrics`: the metric each fills and
 # the reason given when the field is empty.
 _METRICS_FIELDS: dict[str, tuple[str, str]] = {
-    "frames_submitted": (STACKING_FRAMES_SUBMITTED, "the stage reported no frame count"),
     "frames_stacked": (STACKING_FRAMES_STACKED, "the stage reported no frame count"),
     "rejected_pixel_fraction": (
         STACKING_REJECTED_PIXEL_FRACTION,
@@ -269,11 +245,6 @@ _METRICS_FIELDS: dict[str, tuple[str, str]] = {
     "flat_noise_fraction": (
         STACKING_FLAT_NOISE_FRACTION,
         "the stack used no flat frames, or their noise could not be estimated",
-    ),
-    "flat_smoothing_sigma_px": (STACKING_FLAT_SMOOTHING_SIGMA_PX, "the stack used no flat frames"),
-    "saturated_pixel_fraction": (
-        STACKING_SATURATED_PIXEL_FRACTION,
-        "the stack's saturated pixels could not be measured",
     ),
     "zero_pixel_fraction": (
         STACKING_ZERO_PIXEL_FRACTION,
@@ -295,46 +266,14 @@ _METRICS_FIELDS: dict[str, tuple[str, str]] = {
         STACKING_EXPECTED_STACK_FWHM_PX,
         "the star width does not apply to this stack or the input frames could not be measured",
     ),
-    "stacking_duration_s": (STACKING_DURATION_S, "the stacking program reported no duration"),
-    "registration_reference_star_count": (
-        STACKING_REGISTRATION_REFERENCE_STAR_COUNT,
-        "no single registration reference frame could be identified",
-    ),
-    "frames_accepted": (STACKING_FRAMES_ACCEPTED, "the input checks did not run"),
-    "frames_excluded_for_gain": (STACKING_FRAMES_EXCLUDED_FOR_GAIN, "the input checks did not run"),
-    "frames_excluded_for_background": (
-        STACKING_FRAMES_EXCLUDED_FOR_BACKGROUND,
-        "the input checks did not run",
-    ),
     "frames_set_aside": (STACKING_FRAMES_SET_ASIDE, "the input checks did not run"),
-    "dark_unique_frame_count": (
-        STACKING_DARK_UNIQUE_FRAME_COUNT,
-        "the stack used no dark, or the dark frames' numbers were not measured",
-    ),
-    "bias_unique_frame_count": (
-        STACKING_BIAS_UNIQUE_FRAME_COUNT,
-        "the stack used no bias, or the bias frames' numbers were not measured",
-    ),
 }
 
 # Fields on `ExposureGroupSummary` that are plain numbers, with the reason
 # given when the group has none.
 _GROUP_FIELDS: dict[str, tuple[str, str]] = {
     "exposure_s": (STACKING_GROUP_EXPOSURE_S, "the group reported no exposure"),
-    "frames_submitted": (STACKING_GROUP_FRAMES_SUBMITTED, "the group reported no frame count"),
     "frames_stacked": (STACKING_GROUP_FRAMES_STACKED, "the group reported no frame count"),
-    "gain_mid_range": (
-        STACKING_GROUP_GAIN_MID_RANGE,
-        "this is the reference group, or its brightness ratio could not be measured",
-    ),
-    "gain_bright_end_ratio": (
-        STACKING_GROUP_GAIN_BRIGHT_END_RATIO,
-        "this is the reference group, or its brightness ratio could not be measured",
-    ),
-    "gain_disagreement": (
-        STACKING_GROUP_GAIN_DISAGREEMENT,
-        "this is the reference group, or its brightness ratios could not be compared",
-    ),
     "gain_applied": (
         STACKING_GROUP_GAIN_APPLIED,
         "the stack is of one exposure group, or the group was left out of the combination, or the "
@@ -781,61 +720,9 @@ def noise_measurements(
         rows = [row.model_copy(update={"reason": note}) for row in rows]
     # The identity goes in its own row (no reason text), so a reader can tell
     # whether two stacks' noise came from the same apertures.
-    size_rows = size_exponent_measurements(result.size_noise, context, subject)
     return [
         *rows,
         aperture_set_measurement(STACKING_APERTURE_SET_NUMBER, result.aperture_identity, context, subject),
-        *size_rows,
-    ]
-
-
-def size_exponent_measurements(
-    size_noise: ApertureSizeNoiseOutcome | None, context: PipelineRunContext, subject: QualitySubject
-) -> list[QualityMeasurement]:
-    """Build the row of the noise-against-aperture-size exponent.
-
-    Parameters
-    ----------
-    size_noise : `ApertureSizeNoiseOutcome` or `None`
-        What the size measurement gave, or `None` when it was not tried (a
-        stack that may not choose apertures). Then no row is made.
-    context : `PipelineRunContext`
-        The run's shared facts.
-    subject : `QualitySubject`
-        The stack.
-
-    Returns
-    -------
-    rows : `list` of `QualityMeasurement`
-        Nothing when the measurement was not tried; otherwise one row: the
-        exponent with its uncertainty and the noise at each radius in the
-        reason, or not measured with the reason.
-    """
-    if size_noise is None:
-        return []
-    spec = _SPEC_BY_NAME[STACKING_EMPTY_APERTURE_NOISE_SIZE_EXPONENT]
-    result = size_noise.result
-    if result is None:
-        return [
-            build_measurement(
-                spec,
-                None,
-                context,
-                subject,
-                reason=size_noise.reason or "the noise against aperture size was not measured",
-            )
-        ]
-    error = result.exponent_error if math.isfinite(result.exponent_error) else None
-    return [
-        build_measurement(
-            spec,
-            result.exponent,
-            context,
-            subject,
-            uncertainty=error,
-            sample_count=result.aperture_count,
-            provenance=result.describe(),
-        )
     ]
 
 
@@ -928,28 +815,26 @@ def membership_count_measurements(
     Returns
     -------
     measurements : `list` of `QualityMeasurement`
-        The effective frame count, the effective time, then the effective
-        time for read noise. A stack with no members, or with weights that
-        are unknown, gets not-measured records
+        The effective frame count, then the effective time. A stack with no
+        members, or with weights that are unknown, gets not-measured records
         with the reason. A member list that may include frames Siril's
         filters dropped makes the records ``assumed``.
     """
     effective_count_spec = _SPEC_BY_NAME[STACKING_EFFECTIVE_FRAME_COUNT]
     effective_time_spec = _SPEC_BY_NAME[STACKING_EFFECTIVE_TIME_S]
-    read_noise_time_spec = _SPEC_BY_NAME[STACKING_EFFECTIVE_TIME_READ_NOISE_S]
     if membership is None or not membership.members:
         reason = unavailable_reason or "the stack has no member frames"
         return [
             build_measurement(spec, None, context, stack_subject, reason=reason)
-            for spec in (effective_count_spec, effective_time_spec, read_noise_time_spec)
+            for spec in (effective_count_spec, effective_time_spec)
         ]
     weights = normalized_weights(membership)
     exposures = [
-        float(member.frame.exposure_s) if member.frame.exposure_s else None for member in membership.members
+        float(member.frame.capture.exposure_s) if member.frame.capture.exposure_s else None
+        for member in membership.members
     ]
     count = effective_frame_count(weights)
     seconds = effective_exposure_seconds(weights, exposures)
-    read_noise_seconds = effective_read_noise_time_seconds(weights, exposures)
     unknown_reason = membership.weights_reason or "the frames' weights are unknown"
     status = MeasurementStatus.ASSUMED if membership.membership_reason else MeasurementStatus.MEASURED
     return [
@@ -965,7 +850,6 @@ def membership_count_measurements(
         for spec, value in (
             (effective_count_spec, count),
             (effective_time_spec, seconds),
-            (read_noise_time_spec, read_noise_seconds),
         )
     ]
 
@@ -1013,7 +897,7 @@ def frame_weight_measurements(
     for member, weight in zip(membership.members, weights, strict=True):
         frame = member.frame
         if subject_for_frame is None:
-            subject = frame_subject(frame.path, context.target_id, frame.timestamp)
+            subject = frame_subject(frame.path, context.target_id, frame.capture._started_unix)
         else:
             subject = subject_for_frame(frame)
         if weight is None:
@@ -1081,25 +965,13 @@ def group_summary_measurements(
     Returns
     -------
     measurements : `list` of `QualityMeasurement`
-        The group's exposure and frame counts, its brightness gain and the
-        gain applied, and how far it was moved to line up. A number the
-        group does not have is not measured, with a reason.
+        The group's exposure, frames stacked and the brightness gain applied.
+        A number the group does not have is not measured, with a reason.
     """
-    rows = [
+    return [
         _value_measurement(metric_name, getattr(group, field_name), reason, context, group_subject)
         for field_name, (metric_name, reason) in _GROUP_FIELDS.items()
     ]
-    shift = group.alignment_shift_pixels
-    rows.append(
-        _value_measurement(
-            STACKING_GROUP_ALIGNMENT_SHIFT_PX,
-            None if not shift else math.hypot(*shift),
-            "this is the reference group, or the group could not be lined up",
-            context,
-            group_subject,
-        )
-    )
-    return rows
 
 
 def stacking_measurements(
@@ -1200,7 +1072,7 @@ class FrameGeometryRows(NamedTuple):
     rotation : `list` of `QualityMeasurement`
         The rotation of each frame about the registration reference.
     pointing : `list` of `QualityMeasurement`
-        The eight step and drift rows of the stack.
+        The two step rows of the stack.
     """
 
     rotation: list[QualityMeasurement]
@@ -1237,7 +1109,7 @@ def frame_geometry_measurements(
     -------
     rows : `FrameGeometryRows`
         The rotation of each frame about the registration reference, and the
-        eight step and drift rows of the stack. A stack that joins several
+        two step rows of the stack. A stack that joins several
         exposure groups has no one registration, and its rows say so.
     """
     group_count = len(diagnostics.get("exposure_groups") or [])
@@ -1474,7 +1346,7 @@ def record_stacking_quality(
         )
         if noise.result is not None:
             # The library stack's sums, kept for the leave-one-night-out
-            # comparison (see `paired_noise_difference`).
+            # comparison (see `paired_noise_ratio`).
             save_noise_sums(stack_path, noise.result)
         else:
             # A failed measurement must not leave the sums of an older stack
@@ -1523,23 +1395,4 @@ def record_stacking_quality(
     # The calibration files the run applied, for the forecast's check that two
     # stacks were calibrated alike. Its own call, so a failure keeps the rows.
     record_calibration_identities(context, stack_path, target_frames, diagnostics, config=config)
-    # The flat-to-light match reads raw frames, so it too goes in its own call.
-    # It samples only the frames that went into the stack.
-    try:
-        match_rows = flat_match_rows(
-            os.path.basename(stack_path),
-            context,
-            diagnostics.get(FLAT_FRAME_PATHS_KEY),
-            target_frames,
-            is_spectral=summary.stacking_metrics.is_spectral,
-            bias_paths=diagnostics.get(BIAS_FRAME_PATHS_KEY),
-            member_paths=None
-            if membership is None
-            else [str(member.frame.path) for member in membership.members],
-            corrupt_paths=diagnostics.get("corrupt_frames_skipped", []),
-            configuration=config,
-        )
-        new_count += record_run_measurements(match_rows, config=config)
-    except Exception:  # a by-product of the stack: no failure here may fail it
-        logger.exception("The flat-to-light match rows of the stack %s were not stored", stack_path)
     return new_count

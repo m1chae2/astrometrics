@@ -151,7 +151,7 @@ def test_a_field_is_read_from_the_library_tables(
 ) -> None:
     """Read a target's stars with variability numbers and enough points."""
     catalog = make_catalog(tmp_path, ["M 13", "M 92"])
-    judged = Variability(configuration_id="setup-1", filter="L", point_count=30, q_value=0.5)
+    judged = Variability(configuration_id="setup-1", filter="Luminance", point_count=30, q_value=0.5)
     stars = [
         measured_star(make_light_curve, "S0", 299.9, 22.7, target_ids=("M 13",), points=30),
         measured_star(make_light_curve, "S1", 299.9, 22.8, target_ids=("M 13",), points=5),
@@ -170,4 +170,4 @@ def test_a_field_is_read_from_the_library_tables(
     assert [star.star_id for star in field] == ["S0"]
     assert len(field[0].curve) == 30
     assert known == set()
-    assert setup == "setup-1, L"
+    assert setup == "setup-1, Luminance"

@@ -13,6 +13,7 @@ import os
 from typing import Any
 
 from astrometricslib.foundation.jobs import JobStore, ProcessingJob
+from astrometricslib.foundation.jobs.store import has_open_job
 from astrometricslib.pipelines.stacking.post_processing.previous_stack import (
     rollback_archive,
     staging_folder_stack_path,
@@ -77,12 +78,7 @@ def restore_interrupted_stacks(
         return
     stacks_path = str(configuration.get_stacks_path())
     for target_id in stacking_targets:
-        still_open = [
-            other
-            for other in job_store.get_jobs_by_target(target_id, job_type="stacking")
-            if other.status in ("started", "running")
-        ]
-        if still_open:
+        if has_open_job(job_store.db_path, target_id, "stacking"):
             continue
         target_folder = os.path.join(stacks_path, "lights", target_id)
         for staging in restore_orphaned_stack_staging(target_folder):

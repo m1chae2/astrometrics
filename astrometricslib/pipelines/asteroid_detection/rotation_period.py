@@ -6,6 +6,9 @@ steady repeating cycle (the asteroid's rotation period, usually a few
 hours). This reuses the same repeating-pattern finder already used for
 variable stars: feed it "brightness over time" for the tracked object,
 and it looks for a cycle the same way either way.
+
+No step of the pipeline calls this module yet, so a detection run reports no
+rotation period.
 """
 
 import numpy as np

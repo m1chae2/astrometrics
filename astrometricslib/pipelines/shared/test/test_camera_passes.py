@@ -9,8 +9,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from astrometricslib._internal.drivers.observatory_configuration_store import ObservatoryConfigurationStore
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.observatory_setups import ObservatorySetups, OpticConfig, SetupConfig
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.shared.camera_passes import (
     assign_targets_to_cameras,
     camera_pass_order,
@@ -33,6 +35,27 @@ ASI = "ZWO ASI 533MM Pro"
 NIKON = "Nikon DSLR DSC D5300"
 
 
+@pytest.fixture(autouse=True)
+def equipment_named_by_its_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give each stack the camera and focal length its id names."""
+
+    def look_up(_store: ObservatoryConfigurationStore, configuration_id: str) -> SimpleNamespace:
+        """Read an id such as ``"Nikon D5300@300.0"``.
+
+        Returns
+        -------
+        configuration : `types.SimpleNamespace`
+            The equipment.
+        """
+        camera, focal_length_mm = configuration_id.split("@")
+        return SimpleNamespace(
+            camera=SimpleNamespace(name=camera),
+            telescope=SimpleNamespace(focal_length_mm=float(focal_length_mm)),
+        )
+
+    monkeypatch.setattr(ObservatoryConfigurationStore, "get", look_up)
+
+
 def make_target(target_id: str, *cameras: str) -> SimpleNamespace:
     """Build a stand-in target with one frame per camera given.
 
@@ -41,7 +64,7 @@ def make_target(target_id: str, *cameras: str) -> SimpleNamespace:
     target : `types.SimpleNamespace`
         A target with an id and frames.
     """
-    return SimpleNamespace(id=target_id, frames=[SimpleNamespace(camera=camera) for camera in cameras])
+    return SimpleNamespace(id=target_id, frames=[make_frame(camera=camera) for camera in cameras])
 
 
 def test_the_primary_camera_comes_first_and_each_camera_is_listed_once() -> None:
@@ -147,13 +170,13 @@ def _frame(camera: str, focal_length_mm: float | None, filter_name: str = "L") -
 
     Returns
     -------
-    frame : `types.SimpleNamespace`
+    frame : `FrameRecord`
         A frame with a path, camera, optic and filter.
     """
     from astrometricslib.foundation.enums import FilterType
 
     path = f"/{camera[:4]}_{focal_length_mm}_{filter_name}.fits"
-    return SimpleNamespace(
+    return make_frame(
         path=path,
         camera=camera,
         focal_length_mm=focal_length_mm,
@@ -195,14 +218,14 @@ def test_a_target_without_the_first_camera_goes_to_the_next_one() -> None:
     target = SimpleNamespace(id="NikonOnly", frames=[_frame(NIKON, 405.0), _frame(NIKON, 300.0)])
     selection = resolve_processing_frames(target, _Config())
     assert selection.camera_name == NIKON
-    assert [frame.focal_length_mm for frame in selection.frames] == [405.0]
+    assert [frame.capture.focal_length_mm for frame in selection.frames] == [405.0]
 
 
 def test_explicit_camera_and_optic_replace_the_defaults() -> None:
     """Check that the caller's camera and optic are used as given."""
     selection = resolve_processing_frames(_mixed_frames_target(), _Config(), "nikon", 300.0)
     assert selection.camera_name == "nikon"
-    assert [frame.focal_length_mm for frame in selection.frames] == [300.0]
+    assert [frame.capture.focal_length_mm for frame in selection.frames] == [300.0]
     assert selection.spectral_frames == []
 
 
@@ -236,7 +259,7 @@ def _target_with_stack(target_id: str, frames: list, camera: str, focal_length_m
         A target with frames and one recorded stack of the given optic.
     """
     stack_path = f"/no/such/{target_id}_{round(focal_length_mm)}mm_Stacked.fits"
-    recorded = SimpleNamespace(stacked_image=stack_path, camera=camera, focal_length_mm=focal_length_mm)
+    recorded = SimpleNamespace(stacked_image=stack_path, configuration_id=f"{camera}@{focal_length_mm}")
     return SimpleNamespace(id=target_id, frames=frames, stacks=[recorded])
 
 
@@ -256,7 +279,7 @@ def test_a_target_with_two_optics_uses_the_optic_of_its_stack() -> None:
         selection = resolve_processing_frames(
             _target_with_stack("N7023", frames, NIKON, focal_length), _Config()
         )
-        assert [frame.focal_length_mm for frame in selection.frames] == [focal_length]
+        assert [frame.capture.focal_length_mm for frame in selection.frames] == [focal_length]
 
 
 def test_an_explicit_optic_still_replaces_the_stack_optic() -> None:
@@ -264,7 +287,7 @@ def test_an_explicit_optic_still_replaces_the_stack_optic() -> None:
     frames = [_frame(NIKON, 405.0), _frame(NIKON, 300.0)]
     target = _target_with_stack("N7023", frames, NIKON, 300.0)
     selection = resolve_processing_frames(target, _Config(), focal_length_mm=405.0)
-    assert [frame.focal_length_mm for frame in selection.frames] == [405.0]
+    assert [frame.capture.focal_length_mm for frame in selection.frames] == [405.0]
 
 
 def test_a_named_stack_of_another_configuration_decides_the_frames() -> None:
@@ -276,7 +299,7 @@ def test_a_named_stack_of_another_configuration_decides_the_frames() -> None:
     frames = [_frame(ASI, 405.0), _frame(NIKON, 300.0), _frame(NIKON, 405.0)]
     target = _target_with_stack("M27", frames, ASI, 405.0)
     nikon_stack = "/no/such/M27_nikon_300mm_Stacked.fits"
-    target.stacks.append(SimpleNamespace(stacked_image=nikon_stack, camera=NIKON, focal_length_mm=300.0))
+    target.stacks.append(SimpleNamespace(stacked_image=nikon_stack, configuration_id=f"{NIKON}@300.0"))
     target.stacks[0].quality = SimpleNamespace(
         stacking=SimpleNamespace(created_at=datetime(2026, 12, 1, tzinfo=UTC))
     )
@@ -284,7 +307,9 @@ def test_a_named_stack_of_another_configuration_decides_the_frames() -> None:
     main = resolve_processing_frames(target, _Config())
     named = resolve_processing_frames(target, _Config(), stack_path=nikon_stack)
 
-    assert [(frame.camera, frame.focal_length_mm) for frame in main.frames] == [(ASI, 405.0)]
-    assert [(frame.camera, frame.focal_length_mm) for frame in named.frames] == [(NIKON, 300.0)]
+    assert [(frame.capture.camera, frame.capture.focal_length_mm) for frame in main.frames] == [(ASI, 405.0)]
+    assert [(frame.capture.camera, frame.capture.focal_length_mm) for frame in named.frames] == [
+        (NIKON, 300.0)
+    ]
     assert named.stack_path == nikon_stack
     assert main.stack_path is None

@@ -284,10 +284,10 @@ def _temperature_spread_gate(batches: Mapping[float, list[Any]], used_dark: bool
     spans: dict[float, float] = {}
     for exposure, frames in batches.items():
         temperatures = [
-            frame.sensor_temperature_c
+            frame.capture.sensor_temperature_c
             for frame in frames
-            if getattr(frame, "sensor_temperature_c", None) is not None
-            and math.isfinite(frame.sensor_temperature_c)
+            if frame.capture.sensor_temperature_c is not None
+            and math.isfinite(frame.capture.sensor_temperature_c)
         ]
         if len(temperatures) > 1:
             spans[exposure] = max(temperatures) - min(temperatures)

@@ -19,7 +19,7 @@ from astropy.io import fits
 from astrometricslib._internal.drivers.library_tables import TargetStore, open_library_database
 from astrometricslib.api.test.star_library_support import make_catalog, measured_star, save_stars
 from astrometricslib.models.light_curve import PhotometrySummary, Variability
-from astrometricslib.models.target import StackConfigurationResult, Target
+from astrometricslib.models.target import Stack, Target
 from astrometricslib.scripts import recompute_headline_numbers as recompute
 
 
@@ -153,9 +153,9 @@ def test_stack_numbers_are_read_from_the_library_tables(tmp_path: Path) -> None:
     image[:8, :] = 0.0
     path = tmp_path / "stack.fits"
     fits.PrimaryHDU(image).writeto(path)
-    stack = StackConfigurationResult.model_validate({
-        "configurationKey": "cam@405mm",
-        "filter": "L",
+    stack = Stack.model_validate({
+        "configurationId": "cam@405mm",
+        "filter": "Luminance",
         "stackedImage": str(path),
         "quality": {
             "stacking": {
@@ -193,7 +193,10 @@ def test_light_curves_are_read_from_the_library_tables(
             "photometry": PhotometrySummary(mean_flux=1.0 * u.dimensionless_unscaled, job_id="job-1"),
             "variability": [
                 Variability(
-                    configuration_id="setup-1", filter="L", point_count=4, coefficient_of_variation=0.5
+                    configuration_id="setup-1",
+                    filter="Luminance",
+                    point_count=4,
+                    coefficient_of_variation=0.5,
                 )
             ],
         }

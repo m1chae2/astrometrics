@@ -15,7 +15,7 @@ import type {
     PreviewRemakeResult,
     ProcessingJob,
     QualityMeasurement,
-    SetAsideFrameRecord,
+    SetAsideFrameTransfer,
     StackPrediction,
     StackReviewStart,
     StackSummary,
@@ -103,7 +103,7 @@ export async function fetchJob(jobId: string): Promise<ProcessingJob | null> {
  * @param targetId The target.
  * @return One record per frame in the target's `_excluded` folders.
  */
-export async function fetchSetAsideFrames(targetId: string): Promise<SetAsideFrameRecord[]> {
+export async function fetchSetAsideFrames(targetId: string): Promise<SetAsideFrameTransfer[]> {
     return callBackend('quality:set_aside_frames', { target: targetId }, { silent: true });
 }
 

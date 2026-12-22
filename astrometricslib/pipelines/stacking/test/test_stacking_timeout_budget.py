@@ -11,12 +11,12 @@ import threading
 import time
 from collections.abc import Generator
 from datetime import datetime
-from types import SimpleNamespace
 
 import pytest
 
 from astrometricslib._internal.drivers.siril.core import lock as siril_lock
 from astrometricslib.foundation.run_tally import RunTally
+from astrometricslib.models.target import Target
 from astrometricslib.pipelines import tasks
 from astrometricslib.pipelines.tasks import (
     STACKING_TIMEOUT_SECONDS,
@@ -202,10 +202,8 @@ def test_queue_time_does_not_consume_the_stacking_budget(monkeypatch: pytest.Mon
     # overrun is attributable to queueing, so it must still be allowed
     # to finish.
 
-    class _Target:
-        id = "NGC 1499"
-
-    result = tasks.stack_frames_with_timeout(_Target(), [], timeout_seconds=0)
+    target = Target(id="NGC 1499")
+    result = tasks.stack_frames_with_timeout(target, [], timeout_seconds=0)
 
     assert result == "/stacked/output.fits"
 
@@ -256,10 +254,8 @@ def test_a_stack_still_waiting_for_a_slot_is_not_abandoned(monkeypatch: pytest.M
     monkeypatch.setattr(tasks, "_stack_with_job_tracking", _stack_that_queues)
     monkeypatch.setattr(tasks, "_STACKING_TIMEOUT_POLL_SECONDS", 0.02)
 
-    class _Target:
-        id = "NGC 1499"
-
-    assert tasks.stack_frames_with_timeout(_Target(), [], timeout_seconds=0.1) == "/stacked/output.fits"
+    target = Target(id="NGC 1499")
+    assert tasks.stack_frames_with_timeout(target, [], timeout_seconds=0.1) == "/stacked/output.fits"
 
 
 def test_a_genuinely_hung_stack_is_still_abandoned(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -289,12 +285,9 @@ def test_a_genuinely_hung_stack_is_still_abandoned(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(tasks, "_STACKING_TIMEOUT_POLL_SECONDS", 0.1)
     monkeypatch.setattr(tasks, "_ABANDONED_THREAD_JOIN_SECONDS", 0.1)
 
-    class _Target:
-        id = "HungTarget"
-        stacking = SimpleNamespace(quality_summary=None)
-
+    target = Target(id="HungTarget")
     try:
-        result = tasks.stack_frames_with_timeout(_Target(), [], timeout_seconds=1)
+        result = tasks.stack_frames_with_timeout(target, [], timeout_seconds=1)
 
         assert result is None
     finally:

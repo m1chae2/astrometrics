@@ -24,6 +24,7 @@ import pytest
 from astrometricslib._internal.drivers.siril import stacking as siril_stacking
 from astrometricslib._internal.drivers.siril.core import session
 from astrometricslib._internal.drivers.siril.stacking import SirilStackRequest, imaging_stacker
+from astrometricslib.models.test.frame_support import make_frame
 
 
 class _NullContext:
@@ -89,7 +90,7 @@ def test_process_target_does_not_hang_when_siril_dies_at_launch(
 
     started_at = time.monotonic()
     result = driver.process_target(
-        SirilStackRequest(id="DeadSirilTarget", image_files=[{"path": "a.fits", "camera": "Cam"}])
+        SirilStackRequest(id="DeadSirilTarget", image_files=[make_frame(path="a.fits", camera="Cam")])
     )
     elapsed = time.monotonic() - started_at
     logging.getLogger("siril_DeadSirilTarget").handlers.clear()

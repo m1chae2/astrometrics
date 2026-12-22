@@ -40,6 +40,8 @@ import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from astrometricslib.models.target import FrameCapture
+
 os.environ.setdefault("ASTROMETRICS_TESTING", "1")
 
 import numpy as np
@@ -63,6 +65,7 @@ TARGETS = (
 )
 CAMERA = "ZWO ASI 533MM Pro"
 TELESCOPE = "Apertura 75Q"
+FOCAL_LENGTH_MM = 405.0
 
 
 def require_inside(path: Path, sandbox: Path, label: str) -> None:
@@ -197,7 +200,7 @@ def seed(sandbox: Path) -> dict[str, int]:
     from astrometricslib.foundation.config import AppConfiguration
     from astrometricslib.models.light_curve import build_light_curve
     from astrometricslib.models.stellar_spectrum import SpectrumClassification, build_stellar_spectrum
-    from astrometricslib.models.target import StackConfigurationResult
+    from astrometricslib.models.target import Stack
     from astrometricslib.utilities.stack_preview_path import preview_path_for, processed_fits_path_for
     from wayfindinglib.drivers.control_record_store import ControlRecordStore
 
@@ -250,6 +253,7 @@ def seed(sandbox: Path) -> dict[str, int]:
                 FILTER="L",
                 INSTRUME=CAMERA,
                 TELESCOP=TELESCOPE,
+                FOCALLEN=FOCAL_LENGTH_MM,
                 EXPTIME=30.0,
                 EXPOSURE=30.0,
                 GAIN=100,
@@ -259,13 +263,13 @@ def seed(sandbox: Path) -> dict[str, int]:
             records.append(
                 FrameRecord(
                     path=str(path),
-                    filter="Luminance",
-                    role="LIGHT",
-                    camera=CAMERA,
-                    telescope=TELESCOPE,
-                    date=when.strftime("%Y-%m-%d %H:%M:%S"),
-                    timestamp=when.timestamp(),
-                    exposure_s=30.0,
+                    capture=FrameCapture(
+                        filter="Luminance",
+                        camera=CAMERA,
+                        focal_length_mm=FOCAL_LENGTH_MM,
+                        started_at=when.timestamp(),
+                        exposure_s=30.0,
+                    ),
                 )
             )
             frame_total += 1
@@ -277,14 +281,12 @@ def seed(sandbox: Path) -> dict[str, int]:
         preview_path = preview_path_for(str(stack_path))
         preview = np.clip(make_image(rng, 90, 3.0) / 12.0, 0, 255).astype(np.uint8)
         Image.fromarray(preview).convert("RGB").save(preview_path, quality=85)
-        target = Target(id=target_id, ra=right_ascension, dec=declination, frames=records)
-        target.stacks = [
-            StackConfigurationResult(
-                configuration_key=CAMERA,
-                camera=CAMERA,
-                stacked_image=str(stack_path),
-            )
-        ]
+        target = Target(
+            id=target_id,
+            sky=SkyCoord(right_ascension, declination, unit=("hourangle", "deg")),
+            frames=records,
+        )
+        target.stacks = [Stack(configuration_id=CAMERA, stacked_image=str(stack_path))]
         astrometrics.targets.add(target)
         frames_by_target[target_id] = records
 

@@ -17,7 +17,7 @@ is positive (the transform does not mirror the image).
 
 The angle is in Siril's image coordinates: x counts along the columns and y
 counts up from the last row of the array (y = height - 1 - row; checked on real
-frames, see `pipelines/astrometry/post_processing/target_clipping.py`). A
+frames). A
 positive angle turns the frame's x axis toward +y, which is counterclockwise
 when the array is drawn with its first row at the top. It is the angle of the
 transform that moves the frame onto the reference, so the orientation of the
@@ -238,7 +238,7 @@ def field_rotation_measurements(
                     _SPEC,
                     angle,
                     context,
-                    frame_subject(frame.path, context.target_id, frame.timestamp),
+                    frame_subject(frame.path, context.target_id, frame.capture._started_unix),
                     provenance=provenance,
                     status=MeasurementStatus.MEASURED,
                 )
@@ -264,5 +264,9 @@ def _missing(frame: Any, context: PipelineRunContext, reason: str) -> QualityMea
         The row.
     """
     return build_measurement(
-        _SPEC, None, context, frame_subject(frame.path, context.target_id, frame.timestamp), reason=reason
+        _SPEC,
+        None,
+        context,
+        frame_subject(frame.path, context.target_id, frame.capture._started_unix),
+        reason=reason,
     )

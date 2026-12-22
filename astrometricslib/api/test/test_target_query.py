@@ -9,10 +9,11 @@ that looking never marks a target as changed.
 from types import SimpleNamespace
 
 import pytest
+from astropy.coordinates import SkyCoord
 
 from astrometricslib.api.targets import TargetCatalog
 from astrometricslib.foundation.errors import InvalidArgumentError
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Target
 
 NIGHT_ONE = 1_790_000_000.0
 NIGHT_TWO = NIGHT_ONE + 86_400.0
@@ -28,11 +29,7 @@ def make_frame(name: str, taken: float, filter_name: str = "Luminance", camera: 
     """
     return FrameRecord(
         path=f"/lights/{name}",
-        role="LIGHT",
-        filter=filter_name,
-        exposure_s=60,
-        timestamp=taken,
-        camera=camera,
+        capture=FrameCapture(filter=filter_name, exposure_s=60, started_at=taken, camera=camera),
     )
 
 
@@ -49,8 +46,7 @@ def catalog() -> TargetCatalog:
     targets = [
         Target(
             id="M 57",
-            ra="18 55 54.17",
-            dec="32 37 45.85",
+            sky=SkyCoord("18 55 54.17", "32 37 45.85", unit=("hourangle", "deg")),
             frames=[
                 make_frame("a1.fits", NIGHT_ONE),
                 make_frame("a2.fits", NIGHT_ONE + 60),
@@ -59,8 +55,7 @@ def catalog() -> TargetCatalog:
         ),
         Target(
             id="M 13",
-            ra="16 41 41.2",
-            dec="36 27 37",
+            sky=SkyCoord("16 41 41.2", "36 27 37", unit=("hourangle", "deg")),
             frames=[make_frame("b1.fits", NIGHT_TWO + 600, camera="Nikon")],
         ),
         Target(id="Bias"),
@@ -93,7 +88,7 @@ def test_filters_by_text_camera_and_region(catalog: TargetCatalog) -> None:
 
 def test_filters_by_object_type(catalog: TargetCatalog) -> None:
     """object_type keeps only that kind; an unknown kind is refused."""
-    assert [target.object_type.value for target in catalog.query()] == ["messier", "messier"]
+    assert [target._designation.value for target in catalog.query()] == ["messier", "messier"]
     assert catalog.query(object_type="ngc").total == 0
     answer = catalog.query(object_type="calibration", include_empty=True)
     assert [target.id for target in answer] == ["Bias"]

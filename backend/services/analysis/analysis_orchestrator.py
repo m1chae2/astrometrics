@@ -5,7 +5,6 @@ import logging
 import os
 import sqlite3
 import threading
-from collections.abc import Iterator
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -21,8 +20,10 @@ from backend.services.data.stack_kinds import (
     default_configuration_id,
     find_stack,
     is_spectrum,
+    known_configurations,
     newest_stack_path,
     stack_listing,
+    stack_setup,
 )
 from backend.services.infrastructure.base_service import BaseBackgroundService
 from backend.services.processing.equipment_choice import stack_for_equipment
@@ -356,7 +357,7 @@ def _label_payload(
         {
             "name": seen.name,
             "simbadId": seen.simbad_id,
-            "kind": seen.kind,
+            "kind": seen.category,
             "x": seen.x - offset_x,
             "y": seen.y - offset_y,
             "majorAxisPx": seen.major_axis_px,
@@ -441,9 +442,9 @@ class AnalysisOrchestrator(BaseBackgroundService):
     def _as_current_job(self, job_id: str, target_id: str) -> Any:
         """Make this service's job row the current job of the library.
 
-        A pipeline run records a job unless it runs inside one. Inside this
-        block the backend's own row is the current job, so the run joins
-        it: its stage progress moves this job's bar, and no second job is
+        Inside this block the backend's own row is the current job, so a
+        pipeline run records a child job of it: its stage progress moves this
+        job's bar, its lines reach this job's log, and no second job is
         listed.
 
         Parameters
@@ -506,7 +507,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
     def run_analysis(
         self,
         target_id: str,
-        image_files: Any = None,
+        image_files: list[str] | None = None,
         filter_name: str | None = None,
         type: str = "photometry",
         stages: list[str] | None = None,
@@ -521,9 +522,8 @@ class AnalysisOrchestrator(BaseBackgroundService):
         ----------
         target_id : `str`
             The target to analyze.
-        image_files : `Any`, optional
-            The image files the app sends: a list of paths or frame
-            records, or a nested dictionary of them. With ``stages`` they
+        image_files : `list` [`str`], optional
+            The paths of the image files the app sends. With ``stages`` they
             stand in for a stack the target does not have.
         filter_name : `str`, optional
             The filter of the frames to analyze.
@@ -584,7 +584,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         if stack_path:
             if target is None:
                 raise NotFoundError(f"No target {target_id!r} in the library.", details={"target": target_id})
-            configuration_record, spectral = self._stack_named(target, stack_path)
+            configuration_record, spectral = self._stack_named(self.astrometrics, target, stack_path)
             pinned = "spectral" if spectral else "imaging"
             configuration = {"stack_path": stack_path, **({"spectral": True} if spectral else {})}
         elif camera_id or focal_length_mm is not None:
@@ -622,7 +622,9 @@ class AnalysisOrchestrator(BaseBackgroundService):
         log_file = str(log_dir / f"analysis_{safe_target}_{timestamp}.log")
         extra: dict[str, Any] = {"stages": chosen_stages}
         if configuration_record is not None:
-            extra["configuration"] = configuration_record.configuration_key
+            extra["configuration"] = stack_setup(
+                configuration_record, known_configurations(self.astrometrics)
+            ).key
 
         with self._analyze_submit_lock:
             if self._job_service:
@@ -651,11 +653,13 @@ class AnalysisOrchestrator(BaseBackgroundService):
         return {"status": "started", "jobId": job_id, "logFile": log_file, **extra}
 
     @staticmethod
-    def _stack_named(target: Any, stack_path: str) -> tuple[Any, bool]:
+    def _stack_named(astrometrics: Any, target: Any, stack_path: str) -> tuple[Any, bool]:
         """Check that a stack belongs to the target, and say what kind it is.
 
         Parameters
         ----------
+        astrometrics : `Astrometrics`
+            The library, to name the stacks in an error message.
         target : `Target`
             The target.
         stack_path : `str`
@@ -663,7 +667,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
 
         Returns
         -------
-        record : `StackConfigurationResult`
+        record : `Stack`
             The stack's entry in ``target.stacks``.
         spectral : `bool`
             `True` when the stack is a spectrum.
@@ -676,7 +680,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         record = find_stack(target, stack_path)
         if record is not None:
             return record, is_spectrum(record)
-        listing = stack_listing(target)
+        listing = stack_listing(target, known_configurations(astrometrics))
         raise InvalidArgumentError(
             f"{stack_path!r} is not a stack of {target.id!r}. Its stacks: "
             + ("; ".join(listing) or "none")
@@ -1162,7 +1166,13 @@ class AnalysisOrchestrator(BaseBackgroundService):
                 if on_stack
                 else _picture_place(self.astrometrics, stack_path)
             )
-            payload = _label_payload(labels, place, index, entry.field_objects, spectra_index)
+            seen = entry.field_objects
+            # The target's own outline gets its true shape, the same one the
+            # Planetarium draws.
+            shape = None if is_spectrum(entry) else target._shape
+            if shape is not None:
+                seen = shape.draw_on(seen, entry.wcs)
+            payload = _label_payload(labels, place, index, seen, spectra_index)
             payload["noPlateSolution"] = False
             return payload
         reason = self._last_naming_reasons.get((target_id, os.path.realpath(stack_path)), "")
@@ -1250,7 +1260,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         self,
         job_id: str,
         target_id: str,
-        image_files: Any,
+        image_files: list[str],
         filter_name: str | None,
         type: str = "photometry",
         stages: list[str] | None = None,
@@ -1262,7 +1272,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
 
         Runs either spectroscopy extraction or photometry analysis (or
         both, if a single batch spans both frame types), classifying
-        each path via its real `FrameRecord.filter` where the path
+        each path via its frame record's filter where the path
         matches a frame already known to the target -- falling back to
         FITS-header/filename auto-detection (today's only mechanism)
         only for paths with no matching `FrameRecord` (e.g. an ad hoc
@@ -1333,7 +1343,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         self,
         job_id: str,
         target_id: str,
-        image_files: Any,
+        image_files: list[str],
         filter_name: str | None,
         type: str = "photometry",
         stages: list[str] | None = None,
@@ -1360,42 +1370,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         """
         logger.info("[%s] Background analysis worker started for %s (Job: %s)", target_id, target_id, job_id)
 
-        paths = []
-        if isinstance(image_files, list):
-            for item in image_files:
-                if isinstance(item, dict) and "path" in item:
-                    paths.append(item["path"])
-                elif hasattr(item, "path"):
-                    paths.append(item.path)
-                else:
-                    paths.append(str(item))
-        elif isinstance(image_files, dict):
-            # Flatten nested structure:
-            # Tele -> Cam -> ISO -> Exp -> Filter -> List
-            def flatten(d: dict[str, Any], current_filter: str | None = None) -> Iterator[Any]:
-                for k, v in d.items():
-                    if isinstance(v, dict):
-                        yield from flatten(
-                            v, k if current_filter is None or k in ["L", "SPEC", "NONE"] else current_filter
-                        )
-                    elif isinstance(v, list):
-                        if (
-                            not filter_name
-                            or k.upper() == filter_name.upper()
-                            or (filter_name.upper() == "L" and k.upper() in ["LUMINANCE", "NONE", "UNKNOWN"])
-                        ):
-                            yield from v
-                    else:
-                        yield v
-
-            for item in flatten(image_files):
-                if isinstance(item, dict) and "path" in item:
-                    paths.append(item["path"])
-                elif hasattr(item, "path"):
-                    paths.append(item.path)
-                else:
-                    paths.append(str(item))
-
+        paths = list(image_files)
         logger.info("[%s] Analysis task for %s found %s files", target_id, target_id, len(paths))
 
         if stages is not None:
@@ -1411,9 +1386,9 @@ class AnalysisOrchestrator(BaseBackgroundService):
 
         target = self._target_service.get_targets(target_id) if self._target_service else None
 
-        # Classify each path via its real FrameRecord.filter where the
+        # Classify each path via its frame record's filter where the
         # path matches a frame already known to the target -- this is
-        # the same normalized enum FrameRecord.normalize_filter already
+        # the same normalized enum FrameCapture.normalize_filter already
         # produces from raw header/UI filter strings, so it's a more
         # reliable signal than re-deriving spectroscopy-ness from a
         # FITS header/filename per call. Falls back to that FITS-
@@ -1428,7 +1403,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
             frame = path_to_frame.get(path)
             if frame is None:
                 unmatched_paths.append(path)
-            elif frame.filter == FilterType.SPEC:
+            elif frame.capture.filter == FilterType.SPEC:
                 matched_spec_paths.append(path)
             else:
                 matched_light_paths.append(path)
@@ -1559,7 +1534,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
 
         spectral_paths = set()
         for frame in target.frames:
-            if frame.filter == FilterType.SPEC:
+            if frame.capture.filter == FilterType.SPEC:
                 spectral_paths.add(frame.path)
         sent_light_paths = [path for path in paths if path not in spectral_paths]
         sent_spectral_paths = [path for path in paths if path in spectral_paths]
@@ -1685,26 +1660,23 @@ class AnalysisOrchestrator(BaseBackgroundService):
         """
         if not filter_name:
             return None
-        frames = list(self.astrometrics.targets.frames.query(target, filter_name=filter_name))
         analyzed = stack_path or self._newest_stack(target, spectral=False)
         record = next(
             (item for item in target.stacks if _same_file(item.stacked_image, analyzed)),
             None,
         )
-        if record is not None and record.camera:
-            frames = [
-                frame
-                for frame in frames
-                if frame.camera == record.camera
-                and (
-                    record.focal_length_mm is None
-                    or (
-                        frame.focal_length_mm is not None
-                        and round(frame.focal_length_mm) == round(record.focal_length_mm)
-                    )
-                )
-            ]
-        return frames
+        configuration = next(
+            (
+                known
+                for known in known_configurations(self.astrometrics)
+                if record is not None and known.id == record.configuration_id
+            ),
+            None,
+        )
+        frames = self.astrometrics.targets.frames.query(
+            target, filter_name=filter_name, configuration=configuration
+        )
+        return list(frames)
 
     def _record_steps(self, job_id: str, **steps: Any) -> None:
         """Save the steps of a chosen-stages run on the job record.
@@ -1804,7 +1776,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         try:
             # This orchestrator already created and is tracking its own job
             # (job_id) for this exact call; it is the current job, so the
-            # pipeline joins it instead of recording its own.
+            # pipeline records its job as a child of it, which is not listed.
             with self._as_current_job(job_id, target_id):
                 run = self.astrometrics.processing.photometry.run(
                     target, solve_path, self._photometry_frames(target, filter_name, solve_path)
@@ -1812,8 +1784,10 @@ class AnalysisOrchestrator(BaseBackgroundService):
             self._update_job_progress(job_id, target_id, 2, 2, filter_name=filter_name)
 
             if run.outcome == "skipped":
-                # Astrometry could not run, so photometry did not run.
-                log.warning("[%s] Photometry was skipped: %s", target_id, run.reason)
+                # A result that is already up to date is normal. Any other
+                # reason (astrometry could not run) is worth a warning.
+                level = logging.INFO if run.reason.endswith("already up to date") else logging.WARNING
+                log.log(level, "[%s] Photometry was skipped: %s", target_id, run.reason)
                 if self._job_service:
                     self._job_service.update_job(
                         job_id, status_message=skipped_stage_text("photometry", run.reason)

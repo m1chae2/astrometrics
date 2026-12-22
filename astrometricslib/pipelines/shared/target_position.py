@@ -9,7 +9,7 @@ arcminutes from the Ring Nebula.
 
 This module resolves the target's name in SIMBAD (through the SIMBAD driver)
 and writes that position. A frame center is used only when the name cannot be
-resolved, and then the target is marked `position_unverified` so the
+resolved, and then the target is marked `sky_unverified` so the
 position is not mistaken for a catalog value. The target record itself is the
 cache: the lookup runs only for a target whose position is empty or
 unverified.
@@ -17,17 +17,17 @@ unverified.
 
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
 from astropy import units as u
-from astropy.coordinates import SkyCoord
+from astropy.coordinates import Angle, SkyCoord
 
 from astrometricslib._internal.drivers.interfaces.simbad_driver import SimbadDriver
-from astrometricslib.foundation.errors import ExternalServiceError, InvalidArgumentError
+from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.parameters import resolve
-from astrometricslib.models.target import TargetObjectType
+from astrometricslib.models.target import TargetCatalogValues, TargetObjectType
 from astrometricslib.models.tuned_parameter import (
     EvidenceStatus,
     HardcodedKind,
@@ -41,9 +41,10 @@ from astrometricslib.pipelines.shared.simbad_object_types import (
     normalize_name,
     quote_adql,
 )
-from astrometricslib.utilities.coordinate_parsing import parse_coordinate_string
 from astrometricslib.utilities.exceptions import DATA_ERRORS, ONLINE_QUERY_ERRORS
 from astrometricslib.utilities.target_classification import classify_target_name
+from astrometricslib.utilities.target_object_category import catalog_major_axis_arcmin, catalog_object_type
+from astrometricslib.utilities.target_shape import fill_target_shape
 
 logger = logging.getLogger(__name__)
 
@@ -103,12 +104,9 @@ EXTENT_TOLERANCE_FACTOR = TunedParameter(
 # the audit already tolerates.
 FOOTPRINT_MARGIN_ARCMIN = resolve(POSITION_TOLERANCE_FLOOR_ARCMIN).value
 
-_EMPTY_RA_TEXTS = ("", "0", "0.0", "0h 0m 0s")
-_EMPTY_DEC_TEXTS = ("", "0", "0.0", "0° 0′ 0′′")
-
 
 def format_position(coordinate: SkyCoord) -> tuple[str, str]:
-    """Write a sky position as the RA and Dec text a target record keeps.
+    """Write a sky position as RA and Dec text, for messages and tables.
 
     Parameters
     ----------
@@ -128,52 +126,6 @@ def format_position(coordinate: SkyCoord) -> tuple[str, str]:
         ra_text = coordinate.ra.to_string(unit=u.hour, sep=" ", precision=2)
         dec_text = coordinate.dec.to_string(unit=u.deg, sep=" ", precision=2, alwayssign=True)
     return str(ra_text), str(dec_text)
-
-
-def parse_target_position(target: Any) -> SkyCoord | None:
-    """Read a target's stored RA/Dec as a sky position.
-
-    Parameters
-    ----------
-    target : `Target`
-        The target whose ``ra`` and ``dec`` text to read.
-
-    Returns
-    -------
-    coordinate : `astropy.coordinates.SkyCoord` or `None`
-        See `parse_position_text`.
-    """
-    return parse_position_text(target.ra, target.dec)
-
-
-def parse_position_text(ra: Any, dec: Any) -> SkyCoord | None:
-    """Read RA/Dec text as a sky position.
-
-    Parameters
-    ----------
-    ra, dec : `str`
-        The right ascension and declination text a target record keeps.
-
-    Returns
-    -------
-    coordinate : `astropy.coordinates.SkyCoord` or `None`
-        The position, or `None` when the text is empty, malformed, or the
-        all-zero placeholder a new target starts with.
-    """
-    ra_text = str(ra or "").strip()
-    dec_text = str(dec or "").strip()
-    if ra_text in _EMPTY_RA_TEXTS or dec_text in _EMPTY_DEC_TEXTS:
-        return None
-    try:
-        ra_degrees = parse_coordinate_string(ra_text, is_ra=True)
-        dec_degrees = parse_coordinate_string(dec_text, is_ra=False)
-    except InvalidArgumentError:
-        return None
-    # ruff: ignore[float-equality-comparison] -- exact check for the
-    # all-zero placeholder, not a measured value.
-    if ra_degrees == 0.0 and dec_degrees == 0.0:
-        return None
-    return SkyCoord(ra=ra_degrees * u.deg, dec=dec_degrees * u.deg, frame="icrs")
 
 
 def position_tolerance_arcmin(
@@ -221,6 +173,33 @@ class CatalogPosition:
     coordinate: SkyCoord
     major_axis_arcmin: float | None = None
     object_type: str | None = None
+
+
+def catalog_values(
+    position: CatalogPosition, known: TargetCatalogValues | None = None
+) -> TargetCatalogValues | None:
+    """Write a catalog answer as the values a target keeps.
+
+    Parameters
+    ----------
+    position : `CatalogPosition`
+        The catalog's answer.
+    known : `TargetCatalogValues` or `None`, optional
+        What the target keeps now. It stays where the answer says nothing.
+
+    Returns
+    -------
+    values : `TargetCatalogValues` or `None`
+        The values, or `None` when there are none at all.
+    """
+    changes: dict[str, Any] = {}
+    if position.object_type:
+        changes["object_type"] = position.object_type
+    if position.major_axis_arcmin:
+        changes["major_axis"] = Angle(position.major_axis_arcmin, u.arcmin)
+    if not changes:
+        return known
+    return (known or TargetCatalogValues()).model_copy(update=changes)
 
 
 @dataclass(frozen=True)
@@ -474,7 +453,7 @@ def resolve_target_catalog_position(target: Any, simbad: SimbadDriver) -> NameRe
     resolution : `NameResolution`
         See `resolve_names`.
     """
-    return resolve_names([target.id, target.common_name], simbad)
+    return resolve_names([target.id, target.name], simbad)
 
 
 def has_no_fixed_position(target_id: str | None) -> bool:
@@ -500,7 +479,7 @@ def fill_target_position(
     frame_center: SkyCoord | None = None,
     footprint_radius_arcmin: float | None = None,
 ) -> str:
-    """Set a target's RA/Dec from the catalog, else from a frame center.
+    """Set a target's position from the catalog, else from a frame center.
 
     Only an empty position, or one marked unverified, is changed. A
     position that is set and not marked unverified is never touched. When
@@ -510,7 +489,7 @@ def fill_target_position(
     not looked up again. A
     moving body or calibration target is never given a position. The
     catalog answer is tried first. The frame center is the fallback, and
-    it marks the target `position_unverified`. The frame center is also used
+    it marks the target `sky_unverified`. The frame center is also used
     when the catalog position lies outside the solved frame by more than
     `FOOTPRINT_MARGIN_ARCMIN`, or when the target's id and common name
     resolve to different places: the name has then probably found the
@@ -539,8 +518,8 @@ def fill_target_position(
     """
     if has_no_fixed_position(target.id):
         return FILL_NONE
-    had_position = parse_target_position(target) is not None
-    if had_position and not target.position_unverified:
+    had_position = target.sky is not None
+    if had_position and not target.sky_unverified:
         return _fill_missing_object_type(target, simbad, frame_center, footprint_radius_arcmin)
 
     resolution = resolve_target_catalog_position(target, simbad)
@@ -561,36 +540,33 @@ def fill_target_position(
             )
             catalog = None
     if catalog is not None:
-        old_ra, old_dec = target.ra, target.dec
-        target.ra, target.dec = format_position(catalog.coordinate)
-        target.position_unverified = False
-        if catalog.object_type:
-            target.simbad_object_type = catalog.object_type
-        if catalog.major_axis_arcmin:
-            target.major_axis_arcmin = catalog.major_axis_arcmin
-        if had_position:
+        old_position = target.sky
+        target.sky = catalog.coordinate
+        target.sky_unverified = False
+        target.catalog = catalog_values(catalog, target.catalog)
+        fill_target_shape(target)
+        if old_position is not None:
             logger.warning(
-                "Replaced the unverified position of target %s (%s, %s) with its catalog position (%s, %s).",
+                "Replaced the unverified position of target %s (%s) with its catalog position (%s).",
                 target.id,
-                old_ra,
-                old_dec,
-                target.ra,
-                target.dec,
+                ", ".join(format_position(old_position)),
+                ", ".join(format_position(target.sky)),
             )
         else:
-            logger.info("Set target %s to its catalog position: %s, %s", target.id, target.ra, target.dec)
+            logger.info(
+                "Set target %s to its catalog position: %s", target.id, ", ".join(format_position(target.sky))
+            )
         return FILL_CATALOG
 
     if had_position or frame_center is None:
         return FILL_NONE
-    target.ra, target.dec = format_position(frame_center)
-    target.position_unverified = True
+    target.sky = frame_center
+    target.sky_unverified = True
     logger.warning(
-        "Target %s has no trusted catalog position. Its position (%s, %s) is the center of a solved "
+        "Target %s has no trusted catalog position. Its position (%s) is the center of a solved "
         "frame, not the object, and is marked unverified.",
         target.id,
-        target.ra,
-        target.dec,
+        ", ".join(format_position(target.sky)),
     )
     return FILL_FRAME_CENTER
 
@@ -624,7 +600,7 @@ def _fill_missing_object_type(
     action : `str`
         `FILL_TYPE_ONLY` when a type was filled, else `FILL_NONE`.
     """
-    if (target.simbad_object_type or "").strip():
+    if catalog_object_type(target):
         return FILL_NONE
     try:
         catalog = resolve_target_catalog_position(target, simbad).position
@@ -647,8 +623,9 @@ def _fill_missing_object_type(
                 FOOTPRINT_MARGIN_ARCMIN,
             )
             return FILL_NONE
-    target.simbad_object_type = catalog.object_type
-    if not target.major_axis_arcmin and catalog.major_axis_arcmin:
-        target.major_axis_arcmin = catalog.major_axis_arcmin
+    if catalog_major_axis_arcmin(target):
+        catalog = replace(catalog, major_axis_arcmin=None)
+    target.catalog = catalog_values(catalog, target.catalog)
+    fill_target_shape(target)
     logger.info("Set the object type of target %s to %s from SIMBAD.", target.id, catalog.object_type)
     return FILL_TYPE_ONLY

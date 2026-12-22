@@ -30,6 +30,7 @@ import pytest
 
 from astrometricslib._internal.drivers.siril import stacking as siril_stacking
 from astrometricslib._internal.drivers.siril.stacking import SirilStackRequest, imaging_stacker
+from astrometricslib.models.test.frame_support import make_frame
 
 
 @pytest.fixture
@@ -127,7 +128,7 @@ def captured_siril_script(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Ca
         driver.process_target(
             SirilStackRequest(
                 id="FilterPlacement",
-                image_files=[{"path": "a.fits", "camera": "Cam"}],
+                image_files=[make_frame(path="a.fits", camera="Cam")],
                 is_spectral=is_spectral,
                 filter_wfwhm=filter_wfwhm,
                 filter_round=filter_round,

@@ -195,12 +195,7 @@ class SirilImagingStacker(SirilSpectralStacker):
         camera_filter = request.camera_filter
         image_files = request.image_files
         if not camera_filter and isinstance(image_files, list) and len(image_files) > 0:
-            first_frame = image_files[0]
-            camera_filter = (
-                first_frame.get("camera")
-                if isinstance(first_frame, dict)
-                else getattr(first_frame, "camera", None)
-            )
+            camera_filter = image_files[0].capture.camera
 
         return SirilStackRun(
             request=request,
@@ -716,8 +711,8 @@ class SirilImagingStacker(SirilSpectralStacker):
         stacked_path : `str`
             The stacked file.
         image_files : `Any`
-            The input frames; a list of records or dictionaries with an
-            ``exposure_s`` value. Anything else adds up to nothing.
+            The input frames, a list of records. Anything else adds up to
+            nothing.
         job_logger : `logging.Logger`
             Logger for the outcome.
         """
@@ -726,12 +721,7 @@ class SirilImagingStacker(SirilSpectralStacker):
 
             total_exp = 0.0
             if isinstance(image_files, list):
-                for f in image_files:
-                    exp = f.get("exposure_s") if isinstance(f, dict) else getattr(f, "exposure_s", 0.0)
-                    try:
-                        total_exp += float(exp)
-                    except (ValueError, TypeError) as exc:
-                        logger.debug("Skipping unparsable exposure value '%s': %s", exp, exc)
+                total_exp = sum(frame.capture.exposure_s or 0.0 for frame in image_files)
 
             if total_exp > 0:
 

@@ -52,7 +52,6 @@ from astrometricslib.pipelines.shared.stack_preview_path import (
 )
 from astrometricslib.pipelines.stacking.post_processing.background_gradient import (
     BackgroundGradientOutcome,
-    record_background_gradient,
 )
 from astrometricslib.pipelines.stacking.post_processing.color_from_other_stack import (
     make_color_preview_for_target,
@@ -66,6 +65,7 @@ from astrometricslib.pipelines.stacking.post_processing.preview_steps import Ski
 from astrometricslib.pipelines.stacking.post_processing.stack_preview import (
     write_stack_preview,
 )
+from astrometricslib.utilities.target_object_category import target_category
 
 logger = logging.getLogger(__name__)
 
@@ -236,7 +236,7 @@ def remake_stack_preview(
             skipped_steps,
             background_outcomes,
             # The masked stretch is for imaging stacks of a nebula or a galaxy.
-            object_category=None if spectral else target.object_category,
+            object_category=None if spectral else target_category(target),
             target_anchor=None if spectral else anchor_for_target(target),
         )
     except RunAbandonedError:
@@ -253,10 +253,6 @@ def remake_stack_preview(
     record_preview_step_notices(
         skipped_steps, target.id, os.path.basename(stacked_path), job_id, measured_at, configuration
     )
-    if background_outcomes is not None:
-        record_background_gradient(
-            background_outcomes, target.id, os.path.basename(stacked_path), job_id, measured_at, configuration
-        )
     if preview_path is None:
         if kept:
             _put_old_pictures_back(stacked_path, kept)
@@ -378,7 +374,7 @@ def enhance_target(
     ----------
     target : `Target`
         The target that owns the stack.
-    stack : `StackConfigurationResult` or `str`
+    stack : `Stack` or `str`
         The stack: one of the target's ``stacks``, or the path of its file.
     settings : `EnhancementSettings`, optional
         Picture choices for this run. Left out, the configured values.
@@ -454,6 +450,7 @@ def enhance_target(
         target,
         steps,
         job_type="preview",
+        pipeline="enhancement",
         save=lambda: save_run_target(catalog, target),
         slot=slot,
         working_message="Making the preview",

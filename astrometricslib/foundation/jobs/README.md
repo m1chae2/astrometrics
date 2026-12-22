@@ -1,14 +1,30 @@
 # Jobs
 
-This folder holds the job framework that every part of the repository shares. A job is a slow piece of work, such as stacking a target or running an analysis, that the app lists with its progress and its own log.
+This folder runs slow work as jobs. A job is a piece of work, such as stacking a target, that the app lists with its progress and its own log. Every program that uses the library records its jobs in the same place, so the app also shows work that a script started.
 
-Terms are defined in the [glossary](../../../documentation/Glossary.md). This document also defines each term the first time it appears.
+Terms are defined in the [glossary](../../../documentation/Glossary.md).
 
-## What each file is for
+## How it works
 
-- `models.py` — `ProcessingJob`, one row of the job list, and `ProcessStatus`, the short reply a caller gets when it starts a processing run.
-- `store.py` — `JobStore`, which keeps the job list and each job's log lines in the logs database, and `DbLogHandler`, which writes log records there. The first time a process opens a logs database, `JobStore` sets it up: it turns on WAL mode (a SQLite mode that lets readers and a writer work at once), creates the tables and migrates old columns. That setup runs once for each database in each process, one thread at a time, and it takes the write lock first. Two jobs that start together therefore wait for each other instead of one of them failing with "database is locked". A log line written inside a job is stored once, with the job's id. The backend's handler for lines outside any job skips it (`SkipJobStoredRecords`), so a line is not stored a second time with no job id. Deleting a job deletes its log lines too. `_prune_log_entries` deletes, in batches of 5,000, lines of jobs that no longer exist, INFO and DEBUG lines older than `[Logs] retention_days` (30) and WARNING and ERROR lines older than `[Logs] warning_retention_days` (180), where 0 keeps lines forever; the first store a process opens on a database, and each new job a store records, runs it in a background thread at most once a day, so the long-running backend cleans up daily too.
-- `runner.py` — runs a long piece of work as a recorded job and collects its log (`registered_job`, `capture_job_logs`). It also holds `get_current_job`, the `background_job` marker with `run_as_background_job`, and `close_interrupted_jobs`, which closes the jobs a program left open when it ended. A job claims the library before it writes anything, and raises `LibraryInUseError` if another process holds it. A job that must wait for a job slot records itself first and waits inside the job (`JobHandle.holding_slot`), so it shows in the job list as "Waiting for a free job slot" instead of being invisible. A job also collects the notices of parameters that used their default because no tuned or equipment value was set. At the end it writes one INFO line ("N parameters used their defaults") and stores the full list in the job's `output_metrics` under `parameter_defaults`. `Jobs.query(detail="result")` and `detail="warnings"` return it as `parameter_defaults`.
-- `process_identity.py` — tells whether the program that owns a job still runs. A program counts as the same one only when both its process ID and its start time match, because the operating system reuses process IDs.
+1. **Record.** A job is written to the job list before it starts, also when it must wait for a free place. So a waiting job can be seen and cancelled.
+2. **Claim.** The job claims the library before it writes, because only one program at a time may change it.
+3. **Log.** Every message written during the work goes to the job's own log. A pipeline run inside a larger job gets a record of its own, and its messages go to both logs.
+4. **Finish.** The job stores its result, and the tuned values that used their default. Cancelling or deleting a job does the same to the jobs inside it.
+5. **Clean up.** Old log lines are deleted once a day, and warnings are kept longer than ordinary lines. When a program ended without closing its jobs, the next start marks them as interrupted.
 
-For exact behavior, read the code.
+A program is recognized by its process number and its start time together, because the system uses old numbers again.
+
+## Files
+
+| File | Purpose |
+| --- | --- |
+| `runner.py` | Runs work as a job and collects its log |
+| `background.py` | Runs a slow call in the background and answers with its result, or with the job to follow |
+| `store.py` | Keeps the job list and the log lines |
+| `models.py` | What a job record holds |
+| `process_identity.py` | Tells whether the program that owns a job still runs |
+
+## Related pages
+
+- [Foundation](../README.md)
+- [Storage](../storage/README.md)

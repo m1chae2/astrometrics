@@ -21,10 +21,15 @@ from unittest.mock import MagicMock
 import pytest
 from astropy.io import fits
 
-from astrometricslib import Target
+from astrometricslib import FilterType, Target
 from astrometricslib.exceptions import InvalidArgumentError
 from astrometricslib.jobs import JobStore, get_current_job, raise_if_abandoned
-from astrometricslib.utilities.stack_labels import LABELS_FILE_VERSION, labels_path_for, stack_stamp
+from astrometricslib.utilities.stack_labels import (
+    LABELS_FILE_VERSION,
+    FieldObject,
+    labels_path_for,
+    stack_stamp,
+)
 from backend.services.analysis.analysis_orchestrator import AnalysisOrchestrator
 from backend.services.processing.job_service import JobService
 
@@ -360,6 +365,25 @@ def test_field_objects_move_by_the_crop_corner_and_keep_their_axes(tmp_path: Pat
     assert (seen["majorAxisArcmin"], seen["minorAxisArcmin"]) == (10.5, 3.7)
     assert seen["shapeAssumed"] is False
     assert seen["members"] == []
+
+
+def test_the_target_is_drawn_with_its_true_shape_on_images_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An image gets the target's outline; a spectrum keeps its own list."""
+    stack = _write_stack(tmp_path, STAR_NAMES)
+    target = _target(stack)
+    outline = FieldObject.model_validate({**FIELD_OBJECT, "category": "nebula", "name": "M 99"})
+    shape = MagicMock()
+    shape.draw_on.side_effect = lambda seen, wcs: [*seen, outline]
+    monkeypatch.setattr(Target, "_shape", shape)
+    orchestrator = _orchestrator(tmp_path, target=target)
+
+    (drawn,) = orchestrator.get_stack_identification("M 99", stack)["identification"]["objects"]
+    assert (drawn["name"], drawn["kind"], drawn["majorAxisPx"]) == ("M 99", "nebula", 30.0)
+
+    target.stacks[0].filter = FilterType.SPEC
+    assert orchestrator.get_stack_identification("M 99", stack)["identification"]["objects"] == []
 
 
 def test_a_star_the_crop_cut_off_gets_no_label(tmp_path: Path) -> None:

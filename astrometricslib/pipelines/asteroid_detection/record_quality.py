@@ -12,7 +12,7 @@ Each check is returned as a `GateResult`. A check that could not look (too
 few frames to form a track, no candidate to look up) is ``not_checked``; it
 is not a pass, and an empty result from it is not a clean null result.
 
-The same module turns the run's counts and gates into quality measurements
+The same module turns the run's gates into stored check rows
 (`asteroid_run_measurements`) and stores them (`record_asteroid_quality`).
 The gates and the summary stay as they are; the measurements are written next
 to them.
@@ -29,27 +29,13 @@ from astrometricslib.models.quality.gate_result import (
 )
 from astrometricslib.models.quality.limit import LimitTier
 from astrometricslib.models.quality.measurement import QualityMeasurement, QualitySubject
-from astrometricslib.models.quality.metric_spec import MetricSpec
 from astrometricslib.pipelines.asteroid_detection.metrics import (
-    ASTEROID_CANDIDATES_DETECTED,
-    ASTEROID_CANDIDATES_EPHEMERIS_MATCHED,
-    ASTEROID_CANDIDATES_PERSISTENCE_CONFIRMED,
-    ASTEROID_CANDIDATES_RATE_LINEARITY_CONFIRMED,
-    ASTEROID_DETECTION_METRICS,
-    ASTEROID_EPHEMERIS_QUERIES_ATTEMPTED,
-    ASTEROID_EPHEMERIS_QUERIES_FAILED,
-    ASTEROID_FRAMES_EXCLUDED_MISSING_POINTING,
-    ASTEROID_FRAMES_WITH_WCS_ESTIMATE,
+    ASTEROID_DETECTION_CHECKS,
     ASTEROID_GATE_EPHEMERIS_CROSS_MATCH,
     ASTEROID_GATE_POINTING_METADATA,
     ASTEROID_GATE_SEARCH_FRAMES,
     ASTEROID_GATE_TRACK_RESIDUALS,
     ASTEROID_GATE_UNMATCHED_MOVERS,
-    ASTEROID_RESIDUAL_ASSUMED_ERROR_DETECTIONS,
-    ASTEROID_RESIDUAL_CHAINS_NON_MONOTONIC,
-    ASTEROID_RESIDUAL_CHAINS_REJECTED,
-    ASTEROID_RESIDUAL_CHAINS_TESTED,
-    ASTEROID_RESIDUAL_WORST_ACCEPTED_RATIO,
     ephemeris_query_cap_notice_spec,
 )
 from astrometricslib.pipelines.shared.quality.notices import notice_measurement
@@ -57,7 +43,6 @@ from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
     GateLimitSource,
     PipelineRunContext,
     build_and_record_measurements,
-    build_measurement,
     gate_measurement,
 )
 
@@ -264,22 +249,6 @@ def _residual_gate(metrics: Mapping[str, float], residual_rms_max_multiple: floa
     )
 
 
-# The metric that holds each count, keyed by its name in ``last_run_metrics``.
-_COUNT_METRIC_BY_KEY: dict[str, str] = {
-    "frames_with_wcs_estimate": ASTEROID_FRAMES_WITH_WCS_ESTIMATE,
-    "frames_excluded_missing_pointing_metadata": ASTEROID_FRAMES_EXCLUDED_MISSING_POINTING,
-    "candidates_detected": ASTEROID_CANDIDATES_DETECTED,
-    "candidates_persistence_confirmed": ASTEROID_CANDIDATES_PERSISTENCE_CONFIRMED,
-    "candidates_rate_linearity_confirmed": ASTEROID_CANDIDATES_RATE_LINEARITY_CONFIRMED,
-    "candidates_ephemeris_matched": ASTEROID_CANDIDATES_EPHEMERIS_MATCHED,
-    "ephemeris_queries_attempted": ASTEROID_EPHEMERIS_QUERIES_ATTEMPTED,
-    "ephemeris_queries_failed": ASTEROID_EPHEMERIS_QUERIES_FAILED,
-    "residual_chains_tested": ASTEROID_RESIDUAL_CHAINS_TESTED,
-    "residual_chains_rejected": ASTEROID_RESIDUAL_CHAINS_REJECTED,
-    "residual_chains_non_monotonic": ASTEROID_RESIDUAL_CHAINS_NON_MONOTONIC,
-    "residual_assumed_error_detections": ASTEROID_RESIDUAL_ASSUMED_ERROR_DETECTIONS,
-}
-
 # The metric that stands for each gate, and how its limit was obtained, so a
 # limit is described in one place.
 #
@@ -304,7 +273,7 @@ GATE_LIMIT_SOURCES: dict[str, GateLimitSource] = {
     ),
 }
 
-_SPEC_BY_NAME: dict[str, MetricSpec] = {spec.name: spec for spec in ASTEROID_DETECTION_METRICS}
+_SPEC_BY_NAME = {spec.name: spec for spec in ASTEROID_DETECTION_CHECKS}
 
 
 def gate_for_measurement(
@@ -389,7 +358,7 @@ def asteroid_run_measurements(
     gates: Sequence[GateResult],
     context: PipelineRunContext,
 ) -> list[QualityMeasurement]:
-    """Build every measurement the asteroid pipeline declares for one run.
+    """Build the checks and notices of one run.
 
     Parameters
     ----------
@@ -403,41 +372,14 @@ def asteroid_run_measurements(
     Returns
     -------
     measurements : `list` [`QualityMeasurement`]
-        One measurement for each declared metric, all about the run. A count
-        missing from `metrics` is ``not_measured`` with a reason. The worst
-        accepted ratio is ``not_measured`` when no chain was tested or the
-        pipeline gave 0.0, its marker for "no accepted chain had a measured
-        error". The gate metrics carry the gate's outcome and limit.
+        A row for each gate, with its outcome and limit, and for each notice,
+        all about the run.
     """
     subject = context.run_subject()
     measurements: list[QualityMeasurement] = []
-    for key, metric_name in _COUNT_METRIC_BY_KEY.items():
-        value = metrics.get(key)
-        measurements.append(
-            build_measurement(
-                _SPEC_BY_NAME[metric_name],
-                None if value is None else float(value),
-                context,
-                subject,
-                reason=f"The pipeline did not report {key} for this run.",
-            )
-        )
-
     unchecked = int(metrics.get("ephemeris_candidates_unchecked", 0))
     if unchecked > 0:
         measurements.append(ephemeris_query_cap_notice_measurement(unchecked, context, subject))
-
-    ratio = float(metrics.get("residual_worst_accepted_ratio", 0.0))
-    ratio_missing = int(metrics.get("residual_chains_tested", 0)) == 0 or ratio <= 0.0
-    measurements.append(
-        build_measurement(
-            _SPEC_BY_NAME[ASTEROID_RESIDUAL_WORST_ACCEPTED_RATIO],
-            None if ratio_missing else ratio,
-            context,
-            subject,
-            reason="No accepted chain had a measured position error, so there is no ratio to report.",
-        )
-    )
 
     gates_by_name = {gate.name: gate for gate in gates}
     for gate_name, limit_source in GATE_LIMIT_SOURCES.items():

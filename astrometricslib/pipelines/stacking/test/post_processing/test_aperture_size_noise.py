@@ -7,16 +7,11 @@ import numpy as np
 import pytest
 from scipy.ndimage import gaussian_filter
 
-from astrometricslib.models.quality.measurement import MeasurementStatus
-from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
-from astrometricslib.pipelines.stacking.metrics import STACKING_EMPTY_APERTURE_NOISE_SIZE_EXPONENT
 from astrometricslib.pipelines.stacking.post_processing.aperture_size_noise import (
     SIZE_RADIUS_MULTIPLES,
-    ApertureSizeNoiseOutcome,
     measure_aperture_size_noise,
 )
 from astrometricslib.pipelines.stacking.post_processing.expected_noise import effective_aperture_area_px
-from astrometricslib.pipelines.stacking.post_processing.record_quality import size_exponent_measurements
 from astrometricslib.pipelines.stacking.post_processing.stack_image import APERTURE_RADIUS_PX
 
 SIZE = 900
@@ -107,30 +102,3 @@ def test_apertures_off_the_stack_or_not_finite_are_skipped() -> None:
 
     assert outcome.result is not None
     assert outcome.result.aperture_count == len(POSITIONS)
-
-
-def test_the_exponent_row_carries_its_error_and_the_noise_at_each_radius() -> None:
-    """The row holds the exponent, its error and the noise per radius."""
-    context = PipelineRunContext("M 99", "stacking", "1.3.0", "run-1", "run-1", RUN_TIME)
-    subject = context.stack_subject("M99_Stacked.fits")
-    outcome = measure_aperture_size_noise(_white(7), POSITIONS, EVERYWHERE_CLEAR)
-
-    (row,) = size_exponent_measurements(outcome, context, subject)
-
-    assert row.metric == STACKING_EMPTY_APERTURE_NOISE_SIZE_EXPONENT
-    assert row.status == MeasurementStatus.MEASURED
-    assert row.value == pytest.approx(outcome.result.exponent)
-    assert row.uncertainty == pytest.approx(outcome.result.exponent_error)
-    assert row.sample_count == outcome.result.aperture_count
-    assert "radius 2 px" in row.reason and "8 px" in row.reason
-
-
-def test_a_failed_or_untried_measurement_gives_a_reason_or_no_row() -> None:
-    """Not tried makes no row; a failure is stored as not measured."""
-    context = PipelineRunContext("M 99", "stacking", "1.3.0", "run-1", "run-1", RUN_TIME)
-    subject = context.stack_subject("M99_Stacked.fits")
-
-    assert size_exponent_measurements(None, context, subject) == []
-    (row,) = size_exponent_measurements(ApertureSizeNoiseOutcome(None, "only 3 apertures"), context, subject)
-    assert row.status == MeasurementStatus.NOT_MEASURED
-    assert row.reason == "only 3 apertures"

@@ -55,7 +55,7 @@ export interface HitTestParams {
  *
  * Alignment points take highest priority when within 16px radius.
  * Stars are matched within a fixed 18px radius. Targets use a radius from
- * their catalog size (else their fieldOfView metadata), with a minimum of 16px,
+ * their catalog size (else a default size), with a minimum of 16px,
  * plus an 8px hit-box margin. When both a star and a target are within range, the
  * star is preferred. Sources below the horizon are excluded whenever the ground
  * overlay is showing, since they are visually hidden beneath it.
@@ -137,8 +137,8 @@ export function findNearestSource(params: HitTestParams): PlanetariumSource | nu
     const distance = Math.sqrt(Math.pow(point.x - clickX, 2) + Math.pow(point.y - clickY, 2));
 
     if (source.type === 'target') {
-      // The hit area is the size the marker is drawn at: the catalog size, else the
-      // fieldOfView string, never smaller than the smallest selected marker.
+      // The hit area is the size the marker is drawn at: the catalog size, else a
+      // default size, never smaller than the smallest selected marker.
       const extentDeg = targetExtentDegrees(source as unknown as PlanetariumTarget);
       const scale = pixelsPerDegree(canvasWidth, canvasHeight, fov);
       const sizePx = extentDeg * scale;

@@ -6,6 +6,14 @@ removing each channel's background. `build_pcc_script` writes the script; an
 image with no plate solution is solved first, with the plate solve of
 `astrometry.plate_solve`. `reports_imprecise_solution` reads Siril's output
 for its warning that the calibration fitted the stars poorly.
+
+Why PCC and not SPCC. Siril's second method, spectrophotometric colour
+calibration (SPCC), also uses the camera's measured sensitivity curves and
+takes longer. On the stacks compared, both methods moved the colours in the
+same direction and differed by 10 to 20%, mostly because each assumes a
+different white reference (the kind of light it treats as white). Siril warns
+of an imprecise solution for both when the image still holds a sky gradient,
+so the calibration runs after the gradient is removed.
 """
 
 from astrometricslib._internal.drivers.siril.astrometry.plate_solve import (
@@ -41,7 +49,8 @@ def build_pcc_script(
         Path of Siril's Gaia catalog file on the disk. If given, Siril is
         told where it is and reads the stars from it. By default Siril asks
         a server over the network. The path is set in the script because the
-        path saved in Siril's settings may not point to the file.
+        path saved in Siril's settings may not point to the file, and Siril
+        then asks the server without saying so.
 
     Returns
     -------

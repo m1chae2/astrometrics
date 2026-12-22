@@ -30,7 +30,7 @@ import sqlite3
 import threading
 import uuid
 from collections.abc import Callable, Generator
-from contextlib import AbstractContextManager, ExitStack, contextmanager
+from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
 from datetime import datetime
 from typing import Any
@@ -38,7 +38,7 @@ from typing import Any
 from astrometricslib.foundation.errors import AstrometricsError
 from astrometricslib.foundation.jobs.models import ProcessingJob
 from astrometricslib.foundation.jobs.process_identity import current_process_identity, process_is_alive
-from astrometricslib.foundation.jobs.store import DbLogHandler, JobStore
+from astrometricslib.foundation.jobs.store import DbLogHandler, JobStore, recording_child_of
 from astrometricslib.foundation.logging import (
     active_job_ids,
     get_job_log_router,
@@ -124,10 +124,10 @@ def current_job_id() -> str | None:
     """Give the id of the job the calling work is running as, if any.
 
     Rows that a run stores carry this id, so `Jobs.query` can list the
-    warnings of the job. A run inside a larger job joins it and uses the
-    enclosing job's id. The backend's analysis jobs are created by the backend
-    and tracked with `capture_job_logs`, which names the job in the log
-    context, so the log context is read too.
+    warnings of the job. A pipeline run inside a larger job has a child job
+    of its own and gives that id. The backend's analysis jobs are created by
+    the backend and tracked with `capture_job_logs`, which names the job in
+    the log context, so the log context is read too.
 
     Returns
     -------
@@ -407,6 +407,52 @@ class _BorrowedJobHandle(JobHandle):
         )
 
 
+class _ChildJobHandle(JobHandle):
+    """The handle of a job made inside another job.
+
+    Every status the work reports is stored on this job and passed on to the
+    outer job, so the outer job's progress and message move as the work
+    does. The outer handle decides whether to keep a finished status.
+    """
+
+    def __init__(self, parent: JobHandle, **details: Any) -> None:
+        super().__init__(**details)
+        self._parent = parent
+
+    def mark(
+        self,
+        status: str,
+        progress_current: int = 100,
+        *,
+        progress_total: int | None = None,
+        message: str | None = None,
+        output_metrics: dict | None = None,
+    ) -> None:
+        """Record a status on this job and on the outer job.
+
+        Parameters
+        ----------
+        status : `str`
+            The status the work reports.
+        progress_current : `int`, optional
+            How far along the job is.
+        progress_total : `int`, optional
+            What "all the way along" means.
+        message : `str`, optional
+            A status line.
+        output_metrics : `dict`, optional
+            Structured results.
+        """
+        for record in (super().mark, self._parent.mark):
+            record(
+                status,
+                progress_current,
+                progress_total=progress_total,
+                message=message,
+                output_metrics=output_metrics,
+            )
+
+
 def _record_default_notices(job_id: str, job_store: JobStore | None, notices: list[str]) -> None:
     """Log one line about the defaults a job used and store the full list.
 
@@ -527,15 +573,18 @@ def capture_job_logs(
                 _open_log_files.discard(file_key)
 
 
-def _create_job_row(*, job_type: str, target_id: str, log_file: str | None) -> tuple[str, str, JobStore]:
+def _create_job_row(
+    *, job_type: str, target_id: str, log_file: str | None, parent_id: str | None = None
+) -> tuple[str, str | None, JobStore]:
     """Write a "started" row for a new job into the logs database.
 
     Returns
     -------
     job_id : `str`
         The new job's unique id.
-    log_file_path : `str`
-        Where this job's log file should be written.
+    log_file_path : `str` or `None`
+        Where this job's log file should be written. A child job has none
+        unless the caller names one: its lines are in the outer job's file.
     job_store : `JobStore`
         The logs database the row was written to.
     """
@@ -551,23 +600,27 @@ def _create_job_row(*, job_type: str, target_id: str, log_file: str | None) -> t
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     log_directory = configuration.get_logs_path()
     os.makedirs(log_directory, exist_ok=True)
-    log_file_path = log_file or str(log_directory / f"{job_type}_{safe_target}_{timestamp}.log")
+    log_file_path = log_file
+    if log_file_path is None and parent_id is None:
+        log_file_path = str(log_directory / f"{job_type}_{safe_target}_{timestamp}.log")
 
-    job_store.upsert_job(
-        ProcessingJob(
-            id=job_id,
-            target_id=target_id,
-            job_type=job_type,
-            status="started",
-            progress_current=0,
-            progress_total=100,
-            log_file_path=log_file_path,
-            created_at=datetime.now().isoformat(),
-            updated_at=datetime.now().isoformat(),
-            owner_pid=owner_pid,
-            owner_started_at=owner_started_at,
+    with recording_child_of(parent_id) if parent_id else nullcontext():
+        job_store.upsert_job(
+            ProcessingJob(
+                id=job_id,
+                target_id=target_id,
+                job_type=job_type,
+                status="started",
+                progress_current=0,
+                progress_total=100,
+                log_file_path=log_file_path,
+                created_at=datetime.now().isoformat(),
+                updated_at=datetime.now().isoformat(),
+                owner_pid=owner_pid,
+                owner_started_at=owner_started_at,
+            )
         )
-    )
+
     return job_id, log_file_path, job_store
 
 
@@ -694,7 +747,8 @@ def registered_job(
     runs inside a job that is already current (one recorded here, or a row
     the caller made and entered with `running_as_job`) is part of that job:
     it joins it instead of listing the same work twice, and the outer owner
-    decides how the job ends.
+    decides how the job ends. A whole pipeline run is the exception: it
+    records a child job (`registered_child_job`).
 
     Parameters
     ----------
@@ -733,6 +787,92 @@ def registered_job(
                 running_job.info(completed_message)
         return
 
+    with _new_job(
+        job_type=job_type,
+        target_id=target_id,
+        log_file=log_file,
+        completed_message=completed_message,
+        failed_message=failed_message,
+    ) as handle:
+        yield handle
+
+
+@contextmanager
+def registered_child_job(
+    *,
+    job_type: str,
+    target_id: str,
+    log_file: str | None = None,
+    completed_message: str | None = None,
+    failed_message: str | None = None,
+) -> Generator[JobHandle]:
+    """Record a job of its own for work made inside the current job.
+
+    Each pipeline run uses this, so two runs made in one job each have their
+    own record of what they used. The new job is a child of the current one.
+    It is not listed in the job list. Its log lines also reach the outer
+    job's log, its progress moves the outer job, and a cancel of the outer
+    job cancels it. With no current job, this is `registered_job`.
+
+    Parameters
+    ----------
+    job_type : `str`
+        What kind of job this is.
+    target_id : `str`
+        Which target the job is working on.
+    log_file : `str`, optional
+        Write the job's own log here. Left out, a child job has no file.
+    completed_message : `str`, optional
+        Line to write to the job log when the work finishes successfully.
+    failed_message : `str`, optional
+        Line to write to the job log when the work fails.
+
+    Yields
+    ------
+    handle : `JobHandle`
+        The new job's handle. It is the outer job's handle when the child
+        row could not be written.
+    """
+    parent = _current_job.get()
+    details: dict[str, Any] = {
+        "job_type": job_type,
+        "target_id": target_id,
+        "log_file": log_file,
+        "completed_message": completed_message,
+        "failed_message": failed_message,
+    }
+    if parent is None or parent.job_id is None:
+        recording = registered_job(**details)
+    else:
+        recording = _new_job(**details, parent=parent)
+    with recording as handle:
+        yield handle
+
+
+@contextmanager
+def _new_job(
+    *,
+    job_type: str,
+    target_id: str,
+    log_file: str | None,
+    completed_message: str | None,
+    failed_message: str | None,
+    parent: JobHandle | None = None,
+) -> Generator[JobHandle]:
+    """Write a new job row, run the work under it, and close it.
+
+    Parameters
+    ----------
+    job_type, target_id, log_file, completed_message, failed_message
+        As for `registered_job`.
+    parent : `JobHandle`, optional
+        The job the new one is a child of.
+
+    Yields
+    ------
+    handle : `JobHandle`
+        The new job's handle.
+    """
     # A job writes the library (its row, its log), so it needs the claim before
     # it touches anything. A refused job writes no file and does no work.
     claim_library()
@@ -742,19 +882,24 @@ def registered_job(
     with ExitStack() as log_capture:
         try:
             job_id, log_file_path, job_store = _create_job_row(
-                job_type=job_type, target_id=target_id, log_file=log_file
+                job_type=job_type,
+                target_id=target_id,
+                log_file=log_file,
+                parent_id=None if parent is None else parent.job_id,
             )
             log_capture.enter_context(
                 capture_job_logs(job_id=job_id, log_file_path=log_file_path, job_store=job_store)
             )
-            handle = JobHandle(
-                job_id=job_id,
-                log_file_path=log_file_path,
-                job_store=job_store,
-                job_type=job_type,
-                target_id=target_id,
-            )
-            listener = _job_started_listener.get()
+            details: dict[str, Any] = {
+                "job_id": job_id,
+                "log_file_path": log_file_path,
+                "job_store": job_store,
+                "job_type": job_type,
+                "target_id": target_id,
+            }
+            handle = JobHandle(**details) if parent is None else _ChildJobHandle(parent, **details)
+            # A child job is not one a caller follows: the outer job is.
+            listener = _job_started_listener.get() if parent is None else None
             if listener is not None:
                 listener(handle)
         except (sqlite3.Error, OSError, AstrometricsError) as registration_error:
@@ -762,17 +907,25 @@ def registered_job(
             logger.warning("Could not register %s job: %s", job_type, registration_error)
             handle = JobHandle()
 
+        # A child that could not be recorded joins the outer job, which its
+        # own owner closes.
+        joined = parent is not None and not handle.job_id
+        if joined:
+            handle = parent
         job_token = _current_job.set(handle if handle.job_id else _current_job.get())
+        # Closing a job marks only its own row: how the outer job ends is
+        # its owner's decision, so `_ChildJobHandle.mark` is not used here.
         try:
             yield handle
         except Exception:
-            handle.mark("failed", 0)
+            if not joined:
+                JobHandle.mark(handle, "failed", 0)
             if failed_message:
                 handle.error(failed_message)
             raise
         else:
-            if not handle.reached_terminal_status:
-                handle.mark("completed", 100)
+            if not joined and not handle.reached_terminal_status:
+                JobHandle.mark(handle, "completed", 100)
             if completed_message:
                 handle.info(completed_message)
         finally:

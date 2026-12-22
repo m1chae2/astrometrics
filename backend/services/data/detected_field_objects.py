@@ -116,7 +116,7 @@ class DetectedFieldObjects:
 
         Parameters
         ----------
-        stack : `StackConfigurationResult`
+        stack : `Stack`
             The stack entry.
 
         Returns
@@ -137,7 +137,7 @@ class DetectedFieldObjects:
             {
                 "name": entry.name,
                 "simbad_id": entry.simbad_id,
-                "kind": entry.kind,
+                "kind": entry.category,
                 "ra_deg": float(entry.ra_deg),
                 "dec_deg": float(entry.dec_deg),
                 "major_axis_arcmin": float(entry.major_axis_arcmin),

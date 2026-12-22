@@ -15,6 +15,8 @@ from typing import Any
 import pytest
 
 from astrometricslib import AppConfiguration, CaptureSetting, FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameExclusion
+from astrometricslib.models.test.frame_support import make_frame
 from wayfindinglib.analytics.result_quality import library_inputs
 from wayfindinglib.analytics.result_quality.efficiency import FrameObservation, baseline_key
 from wayfindinglib.analytics.result_quality.library_inputs import (
@@ -96,9 +98,9 @@ def _butler(stored: SiteProfile | None = None) -> Any:
 
 
 def test_frame_times_are_mid_exposure_of_light_frames() -> None:
-    """Each light frame's time is its start plus half its exposure."""
+    """A time is the middle of the exposure; an untimed frame has none."""
     target = make_target(STAR, 1, frames_per_night=2)
-    target.frames.append(FrameRecord(path="/lib/darks/x.fits", role="DARK", timestamp=1.0, exposure_s=60))
+    target.frames.append(FrameRecord(path="/lib/lights/x.fits", capture=FrameCapture(exposure_s=60)))
 
     times = frame_times(target)
 
@@ -106,13 +108,12 @@ def test_frame_times_are_mid_exposure_of_light_frames() -> None:
     assert min(times.values()) == pytest.approx(FIRST_NIGHT.timestamp() + 30.0)
 
 
-def test_the_target_direction_leaves_out_unverified_and_placeholder_positions() -> None:
+def test_the_target_direction_leaves_out_unverified_and_unknown_positions() -> None:
     """Only a verified, real position gives a direction."""
     target = make_target(STAR, 1)
     assert target_direction(target) is not None
-    assert target_direction(target.model_copy(update={"position_unverified": True})) is None
-    assert target_direction(Target(id="X", ra="0h 0m 0s", dec="0d 0m 0s")) is None
-    assert target_direction(Target(id="Y")) is None
+    assert target_direction(target.model_copy(update={"sky_unverified": True})) is None
+    assert target_direction(Target(id="X")) is None
 
 
 def test_only_a_row_that_says_excluded_marks_a_frame_set_aside() -> None:
@@ -120,8 +121,8 @@ def test_only_a_row_that_says_excluded_marks_a_frame_set_aside() -> None:
     target = make_target(STAR, 1, frames_per_night=2)
     moved, kept = target.frames
     rows = [
-        make_row("frame.set_aside_roundness", 1, 0.9, target, moved, "frame moved to _excluded/"),
-        make_row("frame.set_aside_roundness", 1, 0.9, target, kept),
+        make_row("frame.set_aside_sky_median_adu", 1, 0.9, target, moved, "frame moved to _excluded/"),
+        make_row("frame.set_aside_sky_median_adu", 1, 0.9, target, kept),
     ]
 
     reasons = set_aside_reasons(rows)
@@ -132,27 +133,24 @@ def test_only_a_row_that_says_excluded_marks_a_frame_set_aside() -> None:
 def test_frames_in_an_excluded_folder_are_counted_with_their_manifest_reason() -> None:
     """A listed frame with a manifest reason and no stored row is set aside."""
     listed = [
-        SimpleNamespace(
-            subject_id="M 81:a",
+        make_frame(
             path="/f/_excluded/a.fits",
-            kind="clouded",
-            reason="few stars",
-            action_taken=None,
+            exclusion=FrameExclusion(kind="clouded", reason="few stars", original_path="/f/a.fits"),
         ),
-        SimpleNamespace(subject_id=None, path="/f/_excluded/b.fits", kind=None, reason="", action_taken=None),
+        make_frame(path="/f/_excluded/b.fits", exclusion=FrameExclusion()),
     ]
 
-    reasons = set_aside_reasons([], listed)
+    reasons = set_aside_reasons([], listed, Target(id="M 81"))
 
     assert reasons == {
-        "M 81:a": "clouded",
+        "M 81/a.fits": "clouded",
         "/f/_excluded/b.fits": library_inputs.NO_REASON_RECORDED,
     }
 
 
 def test_the_inputs_read_the_listing_and_note_a_listing_that_fails() -> None:
     """The inputs use the library listing, and note one that fails."""
-    listed = [SimpleNamespace(subject_id="T:1", path="/p", kind="trailed", reason="", action_taken=None)]
+    listed = [make_frame(path="/_excluded/1", exclusion=FrameExclusion(kind="trailed", original_path="/1"))]
 
     def library(listing: Any) -> SimpleNamespace:
         """Make a library whose set-aside listing is ``listing``.
@@ -164,13 +162,13 @@ def test_the_inputs_read_the_listing_and_note_a_listing_that_fails() -> None:
         """
         return SimpleNamespace(
             targets=SimpleNamespace(
-                get=lambda target_id, required=False: SimpleNamespace(id=target_id),
+                get=lambda target_id, required=False: Target(id=target_id),
                 frames=SimpleNamespace(get_set_aside=listing),
             )
         )
 
     good = library(lambda target: listed)
-    assert LibraryInputs(good, None, None).set_aside_reasons("T", []) == {"T:1": "trailed"}
+    assert LibraryInputs(good, None, None).set_aside_reasons("T", []) == {"T/1": "trailed"}
 
     def fail(target: Any) -> list[Any]:
         """Raise like an unreadable folder.
@@ -203,7 +201,9 @@ def test_the_science_goal_follows_the_kind_of_target() -> None:
     assert science_goal_for_target(Target(id="M 81")) == ScienceGoal.EXTENDED_OBJECT
     assert science_goal_for_target(Target(id="NGC 7331")) == ScienceGoal.EXTENDED_OBJECT
     assert science_goal_for_target(Target(id="HD 1")) == ScienceGoal.FAINT_POINT_SOURCE
-    spectral = Target(id="Vega", frames=[FrameRecord(path="/a.fits", filter="Star Analyzer 200")])
+    spectral = Target(
+        id="Vega", frames=[FrameRecord(path="/a.fits", capture=FrameCapture(filter="Star Analyzer 200"))]
+    )
     assert science_goal_for_target(spectral) == ScienceGoal.SLITLESS_SPECTRAL_RESOLUTION
 
 
@@ -211,7 +211,7 @@ def test_the_science_goal_follows_the_capture_setting() -> None:
     """Decision U2: a grating setting is spectral; others follow the type."""
     grating = SETTING.model_copy(update={"filter_name": "Star Analyzer 200"})
     no_filter = SETTING.model_copy(update={"filter_name": None})
-    spectral_frames = [FrameRecord(path="/a.fits", filter="Star Analyzer 200")]
+    spectral_frames = [FrameRecord(path="/a.fits", capture=FrameCapture(filter="Star Analyzer 200"))]
 
     assert science_goal_for_setting(Target(id="M 81"), grating) == ScienceGoal.SLITLESS_SPECTRAL_RESOLUTION
     assert science_goal_for_setting(Target(id="M 81"), SETTING) == ScienceGoal.EXTENDED_OBJECT

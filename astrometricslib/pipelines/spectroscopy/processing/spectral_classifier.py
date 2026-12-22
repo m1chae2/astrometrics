@@ -72,11 +72,11 @@ contain counts against the star, or is absorbed by a wrong type:
   two neighboring spectral types are the same size and shape of effect, so
   nothing this module can fit or threshold tells them apart. Treat a
   self-determined O/B/A type as reading about one reference step cool of the
-  truth, rather than expecting it to be corrected here. The correction comes
-  from outside the spectrum instead: when a catalog gives the star's E(B-V),
-  the pipeline removes the reddening before it calls this module (see
-  `spectrum_analysis.analyze_spectrum` and `interstellar_extinction`), and a
-  star with no catalog E(B-V) still reads cool.
+  truth, rather than expecting it to be corrected here. The pipeline does not
+  correct it from outside either: the reported type always comes from the
+  spectrum as observed. When a catalog gives the star's E(B-V), a copy with
+  that reddening removed is classified afterward, for comparison only (see
+  `post_processing.compare_to_catalog`).
 * Airmass. The pipeline removes the atmosphere's dimming, which grows with
   airmass, before it calls this module (`apply_extinction_correction` in
   `pre_processing/atmospheric_extinction.py`). Airmass also could not explain
@@ -86,7 +86,9 @@ contain counts against the star, or is absorbed by a wrong type:
   `GIANT_REFERENCE_SPECTRAL_TYPES`). Deneb (catalog A2Ia) matches A2I best
   at rms 0.036, against 0.063 for its stored A5V, so the class does matter
   for a supergiant; ranking all the classes together mislabelled ordinary
-  stars as giants, and it is not done.
+  stars as giants, and it is not done. Against the dwarf ladder a G or K
+  giant reads about 3 to 8 subtypes late and an early F giant 2 to 5 early
+  (measured on the giant templates; stars only suggest the same).
 * Line depth. Observed Balmer lines are shallower than the references' (see
   the limits in `spectrum_extractor`), so a star with strong Balmer lines
   can look like a type with weaker ones.

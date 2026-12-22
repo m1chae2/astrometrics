@@ -241,7 +241,7 @@ def names_to_try(target: Target) -> list[str]:
         two objects ("M 52" for "M 52 - Bubble Nebula"). SIMBAD resolves that
         first designation.
     """
-    names = [target.id, target.common_name, target.id.split(" - ")[0]]
+    names = [target.id, target.name, target.id.split(" - ")[0]]
     return list(dict.fromkeys(name.strip() for name in names if name and name.strip()))
 
 

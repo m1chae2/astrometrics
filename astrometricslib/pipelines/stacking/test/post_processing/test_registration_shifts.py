@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 
 from astrometricslib.models.quality.measurement import MeasurementStatus, QualityMeasurement
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.shared.registration_record import RegistrationRecord, build_registration_record
 from astrometricslib.pipelines.stacking import metrics as stacking_metrics
@@ -25,7 +26,6 @@ from astrometricslib.pipelines.stacking.post_processing.registration_shifts impo
     ShiftSeries,
     drift_of_runs,
     drift_summary,
-    fit_nights,
     pointing_measurements,
     shifts_from_registration,
     step_summary,
@@ -173,14 +173,12 @@ def test_a_steady_drift_is_a_step_and_not_a_dither() -> None:
     """A pure drift is the step, and nothing is left after removing it."""
     summary = step_summary(_series(_drift_line(30, 0.3, 0.4)))
     assert summary.median_px == pytest.approx(0.5)
-    assert summary.jump_count == 0
     assert summary.mad_px == pytest.approx(0.0, abs=1e-9)
     assert summary.used_count == 29
     assert summary.degenerate_count == 0
-    assert summary.after_drift_median_px == pytest.approx(0.0, abs=1e-6)
 
 
-def test_a_dither_remains_after_the_drift_is_taken_out() -> None:
+def test_a_dither_shows_in_the_step() -> None:
     """Random offsets of a pixel or more stay after the drift line goes."""
     generator = np.random.default_rng(3)
     jitter = generator.normal(0.0, 1.5, size=(40, 2))
@@ -188,8 +186,6 @@ def test_a_dither_remains_after_the_drift_is_taken_out() -> None:
     summary = step_summary(_series(shifts))
     assert summary.median_px is not None
     assert summary.median_px > 1.5
-    assert summary.after_drift_median_px is not None
-    assert summary.after_drift_median_px > 1.5
 
 
 def test_a_step_longer_than_the_limit_is_counted_and_left_out() -> None:
@@ -229,48 +225,7 @@ def test_too_few_pairs_give_no_step() -> None:
     """Four pairs are not enough for a median."""
     summary = step_summary(_series(_drift_line(5, 0.2, 0.0)))
     assert summary.median_px is None
-    assert summary.jump_count is None
     assert "fewer than 5" in summary.unusable_reason
-    assert not summary.is_suspect
-
-
-def test_a_dither_every_few_frames_is_counted_as_jumps_not_seen_in_the_median() -> None:
-    """One step in five is a 6 px dither; the median stays at the drift."""
-    shifts: list[tuple[float, float]] = []
-    column = 0.0
-    for index in range(60):
-        column += 6.0 if index % 5 == 0 else 0.3
-        shifts.append((column, 0.0))
-    summary = step_summary(_series(shifts))
-    assert summary.median_px == pytest.approx(0.3)
-    assert summary.mad_px == pytest.approx(0.0, abs=1e-9)
-    assert summary.jump_count == 11
-    assert summary.jump_threshold_px == pytest.approx(0.3 + 5.0 * 0.1)
-
-
-def test_a_dither_every_ten_frames_is_counted_when_the_90th_percentile_misses_it() -> None:
-    """Five 6 px dithers in 60 frames (under 10% of steps) are counted."""
-    shifts: list[tuple[float, float]] = []
-    column = 0.0
-    for index in range(60):
-        column += 6.0 if index % 12 == 11 else 0.3
-        shifts.append((column, 0.0))
-    summary = step_summary(_series(shifts))
-    assert summary.jump_count == 5
-    assert summary.median_px == pytest.approx(0.3)
-    assert float(np.percentile(np.hypot(np.diff([c for c, _ in shifts]), 0.0), 90)) < 1.0
-
-
-def test_independent_jitter_and_a_pure_drift_have_no_jumps() -> None:
-    """The threshold sits far above the steps of jitter, drift and both."""
-    generator = np.random.default_rng(21)
-    total = 0
-    for _ in range(200):
-        jitter = generator.normal(0.0, 0.3, size=(60, 2))
-        shifts = [(0.2 * i + jitter[i, 0], jitter[i, 1]) for i in range(60)]
-        total += step_summary(_series(shifts)).jump_count or 0
-    assert total <= 5
-    assert step_summary(_series(_drift_line(40, 0.3, 0.4))).jump_count == 0
 
 
 def test_a_run_with_many_degenerate_pairs_is_refused_and_counted() -> None:
@@ -279,9 +234,7 @@ def test_a_run_with_many_degenerate_pairs_is_refused_and_counted() -> None:
     for index in range(2, 40, 5):
         shifts[index] = (4000.0 + index, 0.0)
     summary = step_summary(_series(shifts))
-    assert summary.is_suspect
     assert summary.median_px is None
-    assert summary.jump_count is None
     assert summary.degenerate_count > 0.1 * (summary.degenerate_count + summary.used_count)
     assert "longer than 50 px" in summary.unusable_reason
 
@@ -290,33 +243,8 @@ def test_a_run_of_mostly_identity_transforms_is_refused() -> None:
     """Most frames with the identity transform were not registered."""
     shifts = [(0.0, 0.0)] * 30 + _drift_line(10, 0.3, 0.0)
     summary = step_summary(_series(shifts))
-    assert summary.is_suspect
     assert summary.median_px is None
     assert "identity" in summary.unusable_reason
-
-
-def test_the_nights_are_fitted_once_when_the_fits_are_given(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Handing the fits to both summaries fits each night one time."""
-    series = _series(_drift_line(30, 0.3, 0.4))
-    calls: list[int] = []
-    real = registration_shifts._fit_night
-
-    def counting(frames: object) -> object:
-        """Fit a night and count the call.
-
-        Returns
-        -------
-        fit : `object`
-            What `_fit_night` gives.
-        """
-        calls.append(1)
-        return real(frames)
-
-    monkeypatch.setattr(registration_shifts, "_fit_night", counting)
-    fits = fit_nights(series)
-    step_summary(series, fits)
-    drift_summary(series, fits)
-    assert len(calls) == 1
 
 
 def test_a_long_night_uses_a_bounded_sample_of_pairs_and_the_same_line() -> None:
@@ -333,11 +261,10 @@ def test_a_long_night_uses_a_bounded_sample_of_pairs_and_the_same_line() -> None
     assert np.array_equal(residuals, again)
 
 
-def test_the_drift_axis_and_rate_follow_the_pointing() -> None:
+def test_the_drift_axis_follows_the_pointing() -> None:
     """A drift of (3, 4) px per exposure has axis atan2(4, 3), 5 px each."""
     summary = drift_summary(_series(_drift_line(30, 3.0, 4.0)))
     assert summary.direction_deg == pytest.approx(math.degrees(math.atan2(4.0, 3.0)))
-    assert summary.rate_px_per_hour == pytest.approx(5.0 * 3600.0 / EXPOSURE_GAP_S)
     assert summary.extent_px == pytest.approx(5.0 * 29)
     assert summary.direction_reason == ""
 
@@ -358,7 +285,6 @@ def test_a_drift_lost_in_the_noise_gives_no_axis() -> None:
     assert summary.direction_deg is None
     assert "noise" in summary.direction_reason
     assert summary.extent_px is None
-    assert summary.rate_px_per_hour is not None
 
 
 def test_nights_that_drift_along_different_axes_give_no_axis() -> None:
@@ -400,21 +326,9 @@ def test_a_bad_transform_does_not_tilt_the_drift_line() -> None:
     assert summary.nights[0].frame_count == 29
 
 
-def test_a_rate_lost_in_the_noise_says_it_is_biased_upward() -> None:
-    """A zero drift still has a positive length; the summary warns of it."""
-    generator = np.random.default_rng(8)
-    noise = generator.normal(0.0, 0.5, size=(40, 2))
-    summary = drift_summary(_series([(float(a), float(b)) for a, b in noise]))
-    assert summary.rate_px_per_hour is not None
-    assert "too large" in summary.rate_reason
-    clean = drift_summary(_series(_drift_line(30, 3.0, 4.0)))
-    assert clean.rate_reason == ""
-
-
 def test_a_night_with_four_frames_is_not_fitted() -> None:
     """Fewer than five frames leave no degrees of freedom to judge the line."""
     summary = drift_summary(_series(_drift_line(4, 1.0, 0.0)))
-    assert summary.rate_px_per_hour is None
     assert summary.direction_deg is None
     assert summary.nights == ()
 
@@ -444,7 +358,7 @@ def _frames(paths: list[str], timestamps: dict[str, float]) -> list[SimpleNamesp
     frames : `list` of `SimpleNamespace`
         Records with a path and a timestamp.
     """
-    return [SimpleNamespace(path=path, timestamp=timestamps[path]) for path in paths]
+    return [make_frame(path=path, started_at=timestamps[path]) for path in paths]
 
 
 def _record(
@@ -498,43 +412,20 @@ def _by_metric(rows: list[QualityMeasurement]) -> dict[str, QualityMeasurement]:
     return {row.metric: row for row in rows}
 
 
-def test_the_rows_cover_all_eight_metrics_on_the_stack_subject() -> None:
+def test_the_rows_are_the_step_median_and_its_spread() -> None:
     """A drifting, undithered run gives all eight values."""
     paths, homographies, timestamps = _run(_drift_line(30, 0.3, 0.4))
     rows = pointing_measurements(
         _frames(paths, timestamps), _record(paths, homographies), CONTEXT, "M99_Stacked.fits"
     )
     by_metric = _by_metric(rows)
-    assert len(rows) == 8
+    assert len(rows) == 2
     assert all(row.subject.subject_id == "M 99/M99_Stacked.fits" for row in rows)
     assert all(row.status == MeasurementStatus.MEASURED for row in rows)
     median = by_metric[stacking_metrics.STACKING_REGISTRATION_STEP_MEDIAN_PX]
     assert median.value == pytest.approx(0.5)
     assert median.sample_count == 29
-    assert by_metric[stacking_metrics.STACKING_REGISTRATION_STEP_JUMP_COUNT].value == 0
-    assert by_metric[stacking_metrics.STACKING_REGISTRATION_STEP_DEGENERATE_COUNT].value == 0
-    drift_rate = by_metric[stacking_metrics.STACKING_REGISTRATION_DRIFT_RATE_PX_PER_HOUR]
-    assert drift_rate.value == pytest.approx(0.5 * 3600.0 / EXPOSURE_GAP_S)
-    assert "corner" in (drift_rate.reason or "")
-    assert "too large" not in (drift_rate.reason or "")
-
-
-def test_a_drift_rate_below_its_error_says_the_noise_biases_it() -> None:
-    """The rate row warns of the upward bias, not of the axis."""
-    generator = np.random.default_rng(5)
-    noise = generator.normal(0.0, 0.5, size=(40, 2))
-    paths, homographies, timestamps = _run([(float(a), float(b)) for a, b in noise])
-    rows = pointing_measurements(
-        _frames(paths, timestamps), _record(paths, homographies), CONTEXT, "M99_Stacked.fits"
-    )
-    by_metric = _by_metric(rows)
-    rate = by_metric[stacking_metrics.STACKING_REGISTRATION_DRIFT_RATE_PX_PER_HOUR]
-    direction = by_metric[stacking_metrics.STACKING_REGISTRATION_DRIFT_DIRECTION_DEG]
-    assert rate.status == MeasurementStatus.MEASURED
-    assert "too large" in (rate.reason or "")
-    assert "axis would be set by noise" not in (rate.reason or "")
-    assert direction.status == MeasurementStatus.NOT_MEASURED
-    assert "axis would be set by noise" in (direction.reason or "")
+    assert "corner" in (median.reason or "")
 
 
 def test_a_run_already_registered_is_not_measured() -> None:
@@ -544,7 +435,7 @@ def test_a_run_already_registered_is_not_measured() -> None:
     rows = pointing_measurements(
         _frames(paths, timestamps), _record(paths, [identity] * 10), CONTEXT, "M99_Stacked.fits"
     )
-    assert len(rows) == 8
+    assert len(rows) == 2
     assert all(row.status == MeasurementStatus.NOT_MEASURED for row in rows)
     assert all("registered before" in (row.reason or "") for row in rows)
 
@@ -554,7 +445,7 @@ def test_registration_results_that_do_not_match_the_frames_are_not_measured() ->
     paths, homographies, timestamps = _run(_drift_line(10, 0.3, 0.0))
     assert _record(paths, homographies[:-1]) is None
     rows = pointing_measurements(_frames(paths, timestamps), None, CONTEXT, "M99_Stacked.fits")
-    assert len(rows) == 8
+    assert len(rows) == 2
     assert all(row.status == MeasurementStatus.NOT_MEASURED for row in rows)
     assert all("could not be matched" in (row.reason or "") for row in rows)
     rows = pointing_measurements(
@@ -575,7 +466,7 @@ def test_a_missing_transform_gives_no_record() -> None:
     assert build_registration_record(diagnostics, (0, 0), None) is None
 
 
-def test_too_few_steps_give_reasons_and_the_drift_rows_are_still_tried() -> None:
+def test_too_few_steps_give_reasons() -> None:
     """Four frames give no step and no fit; every row says so."""
     paths, homographies, timestamps = _run(_drift_line(4, 0.3, 0.0))
     rows = pointing_measurements(
@@ -585,14 +476,10 @@ def test_too_few_steps_give_reasons_and_the_drift_rows_are_still_tried() -> None
     median = by_metric[stacking_metrics.STACKING_REGISTRATION_STEP_MEDIAN_PX]
     assert median.status == MeasurementStatus.NOT_MEASURED
     assert "fewer than 5" in (median.reason or "")
-    assert (
-        by_metric[stacking_metrics.STACKING_REGISTRATION_DRIFT_RATE_PX_PER_HOUR].status
-        == MeasurementStatus.NOT_MEASURED
-    )
     assert all(row.reason for row in rows)
 
 
-def test_a_dithered_run_with_no_drift_has_a_step_but_no_axis() -> None:
+def test_a_dithered_run_has_a_step() -> None:
     """Random offsets give a step and a rate but no drift axis."""
     generator = np.random.default_rng(11)
     offsets = generator.normal(0.0, 2.0, size=(40, 2))
@@ -602,14 +489,9 @@ def test_a_dithered_run_with_no_drift_has_a_step_but_no_axis() -> None:
     )
     by_metric = _by_metric(rows)
     assert by_metric[stacking_metrics.STACKING_REGISTRATION_STEP_MEDIAN_PX].value > 1.5
-    assert (
-        by_metric[stacking_metrics.STACKING_REGISTRATION_DRIFT_DIRECTION_DEG].status
-        == MeasurementStatus.NOT_MEASURED
-    )
-    assert "noise" in (by_metric[stacking_metrics.STACKING_REGISTRATION_DRIFT_DIRECTION_DEG].reason or "")
 
 
-def test_a_suspect_run_has_no_step_rows_but_keeps_its_degenerate_count() -> None:
+def test_a_run_whose_transforms_are_not_pointings_has_no_step() -> None:
     """Many pairs above 50 px: step rows refused, count kept."""
     shifts = _drift_line(40, 0.2, 0.0)
     for index in range(2, 40, 5):
@@ -622,14 +504,9 @@ def test_a_suspect_run_has_no_step_rows_but_keeps_its_degenerate_count() -> None
     for name in (
         stacking_metrics.STACKING_REGISTRATION_STEP_MEDIAN_PX,
         stacking_metrics.STACKING_REGISTRATION_STEP_MAD_PX,
-        stacking_metrics.STACKING_REGISTRATION_STEP_JUMP_COUNT,
-        stacking_metrics.STACKING_REGISTRATION_STEP_AFTER_DRIFT_MEDIAN_PX,
     ):
         assert by_metric[name].status == MeasurementStatus.NOT_MEASURED
         assert "not pointings" in (by_metric[name].reason or "")
-    count = by_metric[stacking_metrics.STACKING_REGISTRATION_STEP_DEGENERATE_COUNT]
-    assert count.status == MeasurementStatus.MEASURED
-    assert count.value == pytest.approx(16.0)
 
 
 def test_a_spectral_stack_registered_by_shift_has_pointing_rows() -> None:
@@ -638,7 +515,7 @@ def test_a_spectral_stack_registered_by_shift_has_pointing_rows() -> None:
     record = _record(paths, homographies, is_spectral=True)
     assert record is not None and record.is_spectral
     rows = pointing_measurements(_frames(paths, timestamps), record, CONTEXT, "M99_Stacked.fits")
-    assert len(rows) == 8
+    assert len(rows) == 2
     assert all(row.status == MeasurementStatus.MEASURED for row in rows)
     median = _by_metric(rows)[stacking_metrics.STACKING_REGISTRATION_STEP_MEDIAN_PX]
     assert median.value == pytest.approx(0.5)

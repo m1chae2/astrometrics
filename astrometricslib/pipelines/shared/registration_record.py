@@ -3,20 +3,18 @@
 When Siril stacks a target it lines every frame up with one reference
 frame. For each frame it saves a transform (a 3 x 3 matrix) that moves the
 frame onto the reference. The stacking run holds those transforms, and the
-list of frame files they belong to, only while it runs. The astrometry run
-needs them later. It solves the finished stack. Once the stack has a plate
-solution, the target's sky position gives a pixel on the stack, and the
-inverse of each frame's transform gives the pixel on that frame (see
-`pipelines/astrometry/post_processing/target_clipping.py`).
+list of frame files they belong to, only while it runs. Later steps need
+them: a pixel on the finished stack is moved onto each frame with the inverse
+of the frame's transform (see `position_mapping.py`).
 
 The stacking run therefore writes this record next to the stack, with the
-stack's other companion files (``<stack name>_registration_frames.json``),
-and the astrometry run reads it. Siril's own ``_Registration.seq`` file holds
-the same transforms, but it names the frames only by position, so the list of
-frame paths in Siril's order has to be kept as well. The record also keeps the
-(columns, rows) trimmed from the stack's left and top edges, because the
-plate solution of a trimmed stack is on the trimmed grid and the transforms
-are on the registration reference frame's grid.
+stack's other companion files (``<stack name>_registration_frames.json``).
+Siril's own ``_Registration.seq`` file holds the same transforms, but it
+names the frames only by position, so the list of frame paths in Siril's
+order has to be kept as well. The record also keeps the (columns, rows)
+trimmed from the stack's left and top edges, because the plate solution of a
+trimmed stack is on the trimmed grid and the transforms are on the
+registration reference frame's grid.
 
 A stack made before this record existed has none. A reader then gets `None`,
 and the stack is stacked again to write one.

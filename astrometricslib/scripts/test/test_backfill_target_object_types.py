@@ -11,6 +11,7 @@ import re
 from typing import Any
 
 import pytest
+from astropy.coordinates import SkyCoord
 from astropy.table import Table
 
 from astrometricslib.foundation.errors import ExternalServiceError
@@ -80,10 +81,10 @@ class FakeCatalog:
         """Record a save, applying the merge rule to a stored copy."""
         assert dataset_type == "target_catalog"
         for updated in objects:
-            self.saved.append(merge(Target(id=updated.id, ra=updated.ra, dec=updated.dec), updated))
+            self.saved.append(merge(Target(id=updated.id, sky=updated.sky), updated))
 
 
-def make_target(target_id: str, ra: str = "16 41 41.24", dec: str = "+36 27 35.5", **fields: Any) -> Target:
+def make_target(target_id: str, ra: str | None = "16 41 41.24", dec: str = "+36 27 35.5", **fields: Any) -> Target:
     """Build a stored target.
 
     Returns
@@ -91,7 +92,8 @@ def make_target(target_id: str, ra: str = "16 41 41.24", dec: str = "+36 27 35.5
     target : `Target`
         A target with the given id and position.
     """
-    return Target(id=target_id, ra=ra, dec=dec, **fields)
+    sky = None if ra is None else SkyCoord(ra, dec, unit=("hourangle", "deg"))
+    return Target(id=target_id, sky=sky, **fields)
 
 
 def run(catalog: FakeCatalog, simbad: FakeSimbad, apply: bool = False, backups: list | None = None) -> Any:
@@ -130,7 +132,7 @@ def test_apply_backs_up_then_saves_only_the_type() -> None:
         catalog, FakeSimbad([("M 13", FIRST_ANSWER_RA, 36.4599, "GlC")]), apply=True, backups=backups
     )
     assert backups == ["backup"] and report.saved == 1
-    assert catalog.saved[0].simbad_object_type == "GlC"
+    assert catalog.saved[0].catalog.object_type == "GlC"
 
 
 def test_an_answer_from_another_place_is_rejected() -> None:
@@ -159,21 +161,21 @@ def test_the_nearest_of_two_objects_sharing_a_name_is_used() -> None:
 
 def test_a_target_without_a_position_is_filled_and_marked_unchecked() -> None:
     """An exact name match with nothing to check against is kept."""
-    catalog = FakeCatalog([make_target("Vega", "0h 0m 0s", "0° 0′ 0′′")])
+    catalog = FakeCatalog([make_target("Vega", ra=None)])
     report = run(catalog, FakeSimbad([("NAME Vega", 279.2, 38.8, "dS*")]))
     assert report.decisions == [("Vega", Outcome.FILLED_UNCHECKED, "dS*", "star")]
 
 
 def test_the_first_designation_of_a_two_object_id_is_tried() -> None:
     """The id M 52 - Bubble Nebula is looked up as M 52."""
-    catalog = FakeCatalog([make_target("M 52 - Bubble Nebula", "0h 0m 0s", "0° 0′ 0′′")])
+    catalog = FakeCatalog([make_target("M 52 - Bubble Nebula", ra=None)])
     report = run(catalog, FakeSimbad([("M 52", 351.2, 61.6, "OpC")]))
     assert report.decisions[0][2:] == ("OpC", "cluster")
 
 
 def test_moving_bodies_and_typed_targets_are_skipped() -> None:
     """The Moon, a comet and a target with a type are not looked up."""
-    catalog = FakeCatalog([make_target("Moon"), make_target("M 31", simbad_object_type="G")])
+    catalog = FakeCatalog([make_target("Moon"), make_target("M 31", catalog={"object_type": "G"})])
     simbad = FakeSimbad([])
     report = run(catalog, simbad)
     assert report.candidates == 0 and simbad.queries == []

@@ -13,22 +13,18 @@ import pytest
 
 from astrometricslib.api.targets import TargetCatalog
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Target
 
 _START = 1_760_000_000.0
 
 
-def _frame(
-    number: int, *, role: str = "LIGHT", filter_name: str = "Luminance", timestamp: float | None = None
-) -> FrameRecord:
+def _frame(number: int, *, filter_name: str = "Luminance", timestamp: float | None = None) -> FrameRecord:
     """Build a frame whose name ends in ``number``.
 
     Parameters
     ----------
     number : `int`
         The frame number used in the file name and to space the times.
-    role : `str`, optional
-        The frame role.
     filter_name : `str`, optional
         The filter text.
     timestamp : `float`, optional
@@ -41,9 +37,9 @@ def _frame(
     """
     return FrameRecord(
         path=f"/data/M13/Light_{number:03d}.fits",
-        role=role,
-        filter=filter_name,
-        timestamp=_START + 60.0 * number if timestamp is None else timestamp,
+        capture=FrameCapture(
+            filter=filter_name, started_at=_START + 60.0 * number if timestamp is None else timestamp
+        ),
     )
 
 
@@ -60,9 +56,8 @@ def _catalog() -> tuple[TargetCatalog, Target]:
         _frame(1),
         _frame(2, filter_name="R"),
         _frame(3),
-        _frame(4, role="DARK"),
         _frame(5),
-        FrameRecord(path="/data/M13/Light_006.fits", filter="Luminance"),
+        FrameRecord(path="/data/M13/Light_006.fits", capture=FrameCapture(filter="Luminance")),
         _frame(7),
     ]
     storage = MagicMock()
@@ -88,7 +83,7 @@ def _names(frames: list[FrameRecord]) -> list[str]:
 
 
 def test_frame_query_keeps_timed_lights_oldest_first() -> None:
-    """Darks and frames with no time are left out."""
+    """Frames with no time are left out."""
     catalog, target = _catalog()
     assert _names(catalog.frames.query(target)) == ["001", "002", "003", "005", "007"]
 

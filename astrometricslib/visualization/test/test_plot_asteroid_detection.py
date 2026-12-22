@@ -36,8 +36,15 @@ def _write_stack_fits(path) -> None:  # ruff: ignore[missing-type-function-argum
     fits.PrimaryHDU(np.zeros((64, 64), dtype=np.float32), header=header).writeto(path, overwrite=True)
 
 
-def _stack(path: Path) -> SimpleNamespace:
+def _stack(path: Path, asteroids: list[AsteroidDetectionCandidate] | None = None) -> SimpleNamespace:
     """Make a stand-in for a target's image stack at a path.
+
+    Parameters
+    ----------
+    path : `pathlib.Path`
+        The stacked image.
+    asteroids : `list` [`AsteroidDetectionCandidate`], optional
+        The candidates found on it.
 
     Returns
     -------
@@ -49,6 +56,7 @@ def _stack(path: Path) -> SimpleNamespace:
         configuration_id=None,
         stacked_image=str(path),
         quality=SimpleNamespace(stacking=None),
+        asteroids=asteroids or [],
     )
 
 
@@ -57,7 +65,6 @@ def test_plot_asteroid_detection_raises_on_missing_stacked_image() -> None:
     target = SimpleNamespace(
         id="M 13",
         stacks=[],
-        asteroid_detection=SimpleNamespace(candidates=[]),
     )
 
     with pytest.raises(InvalidArgumentError, match="has no stacked_image"):
@@ -94,8 +101,7 @@ def test_plot_asteroid_detection_draws_a_track_for_each_candidate(tmp_path: Path
     )
     target = SimpleNamespace(
         id="M 13",
-        stacks=[_stack(stack_path)],
-        asteroid_detection=SimpleNamespace(candidates=[candidate]),
+        stacks=[_stack(stack_path, [candidate])],
     )
 
     fig = plot_asteroid_detection(target)
@@ -112,7 +118,6 @@ def test_plot_asteroid_detection_with_no_candidates_still_renders_the_image(tmp_
     target = SimpleNamespace(
         id="M 13",
         stacks=[_stack(stack_path)],
-        asteroid_detection=SimpleNamespace(candidates=[]),
     )
 
     fig = plot_asteroid_detection(target)
@@ -129,7 +134,6 @@ def test_plot_asteroid_detection_draws_the_newest_image_stack(tmp_path: Path) ->
     target = SimpleNamespace(
         id="M 13",
         stacks=[_stack(stack_path)],
-        asteroid_detection=SimpleNamespace(candidates=[]),
     )
 
     fig = plot_asteroid_detection(target)

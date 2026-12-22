@@ -89,7 +89,7 @@ class AstrometryPipeline(_Pipeline):
         ----------
         target : `Target`
             The target.
-        stack : `StackConfigurationResult` or `str`
+        stack : `Stack` or `str`
             The stack to solve: one of ``target.stacks``, or the path of a
             stack or image.
         force : `bool`, optional
@@ -151,7 +151,9 @@ class AstrometryPipeline(_Pipeline):
 class PhotometryPipeline(_Pipeline):
     """Measure star brightness across a target's frames."""
 
-    def run(self, target: Target, stack: StackChoice, frames: FrameChoice | None = None) -> RunResult:
+    def run(
+        self, target: Target, stack: StackChoice, frames: FrameChoice | None = None, *, force: bool = False
+    ) -> RunResult:
         """Measure the brightness of a target's stars, night by night.
 
         Photometry takes its star list and the names from the stack's
@@ -173,7 +175,15 @@ class PhotometryPipeline(_Pipeline):
         signal-to-noise of 250 in an exposure group are saved. A run replaces
         the target's saved light curves. The result replaces the stack's saved
         photometry summary (``stack.quality.photometry``). The run saves its
-        own results.
+        own results. It replaces only the points of the frames it measures,
+        so a run of another camera keeps them.
+
+        Without ``force``, a run with nothing new to do is skipped: the
+        stack, its plate solution, the frames, the settings, the camera
+        profile and the pipeline version are the same as last time, the saved
+        light curves are still there, and nothing was missing that a new run
+        could get. The result then says ``"skipped"`` with the reason, and
+        nothing new is written.
 
         Owner: astrometricslib.pipelines.pipeline_runs.run_photometry
 
@@ -181,7 +191,7 @@ class PhotometryPipeline(_Pipeline):
         ----------
         target : `Target`
             The target.
-        stack : `StackConfigurationResult` or `str`
+        stack : `Stack` or `str`
             The stack to analyze: one of ``target.stacks``. Its astrometry
             result must already be there and current.
         frames : `FrameChoice`, optional
@@ -190,6 +200,8 @@ class PhotometryPipeline(_Pipeline):
             than one camera or optic are refused, with each group and its
             count. Left out, the frames of the analyzed stack's camera and
             optic.
+        force : `bool`, optional
+            Run even when the result is up to date. `False` by default.
 
         Returns
         -------
@@ -206,6 +218,7 @@ class PhotometryPipeline(_Pipeline):
             target,
             frames,
             stack=stack,
+            force=force,
             storage=pipelines._storage,
             save=pipelines._save_of(target),
             config=pipelines._config,
@@ -217,7 +230,9 @@ class PhotometryPipeline(_Pipeline):
 class SpectroscopyPipeline(_Pipeline):
     """Extract spectra from spectral stacks."""
 
-    def run(self, target: Target, stack: StackChoice, *, max_stars: int | None = None) -> RunResult:
+    def run(
+        self, target: Target, stack: StackChoice, *, max_stars: int | None = None, force: bool = False
+    ) -> RunResult:
         """Extract and classify the spectra of a target's spectral stack.
 
         Spectroscopy takes its field center and star names from a plate
@@ -237,18 +252,27 @@ class SpectroscopyPipeline(_Pipeline):
         spectral data is skipped, not an error. The run saves its own
         results.
 
+        Without ``force``, a run with nothing new to do is skipped: the
+        spectral stack, the plate solution it reads, the settings, the camera
+        profile, the equipment correction, ``max_stars`` and the pipeline
+        version are the same as last time, the saved spectra are still there,
+        and no catalog failed to answer. The result then says ``"skipped"``
+        with the reason, and nothing new is written.
+
         Owner: astrometricslib.pipelines.pipeline_runs.run_spectroscopy
 
         Parameters
         ----------
         target : `Target`
             The target.
-        stack : `StackConfigurationResult` or `str`
+        stack : `Stack` or `str`
             The spectral stack, one of ``target.stacks``, or its path (or a
             raw spectral frame).
         max_stars : `int`, optional
             The most stars to process, brightest first, at least 1. Left
             out, every usable identified star.
+        force : `bool`, optional
+            Run even when the result is up to date. `False` by default.
 
         Returns
         -------
@@ -265,6 +289,7 @@ class SpectroscopyPipeline(_Pipeline):
             target,
             stack,
             max_stars=max_stars,
+            force=force,
             storage=pipelines._storage,
             save=pipelines._save_of(target),
             config=pipelines._config,
@@ -276,12 +301,18 @@ class SpectroscopyPipeline(_Pipeline):
 class AsteroidPipeline(_Pipeline):
     """Search a target's frames for moving objects (experimental)."""
 
-    def run(self, target: Target, stack: StackChoice) -> RunResult:
+    def run(self, target: Target, stack: StackChoice, *, force: bool = False) -> RunResult:
         """Search a target's stack and frames for asteroids.
 
         The search is experimental: its false-positive rate is not measured
         on real data, so a person should check what it finds. It needs a
         stack.
+
+        Without ``force``, a run with nothing new to do is skipped: the
+        stack, the frames, the settings, the camera profile and the pipeline
+        version are the same as for the saved search, and the database of
+        known asteroids answered. The result then says ``"skipped"`` with the
+        reason, and nothing new is written.
 
         Owner: astrometricslib.pipelines.pipeline_runs.run_asteroid_search
 
@@ -289,15 +320,17 @@ class AsteroidPipeline(_Pipeline):
         ----------
         target : `Target`
             The target.
-        stack : `StackConfigurationResult` or `str`
+        stack : `Stack` or `str`
             The stack to search: one of ``target.stacks``, or the path of its
             stacked file.
+        force : `bool`, optional
+            Run even when the result is up to date. `False` by default.
 
         Returns
         -------
         result : `RunResult`
             The job, the outcome and the stack. Read what was found from
-            ``target.asteroid_detection``.
+            ``stack.asteroids``.
         """
         from astrometricslib.pipelines.pipeline_runs import run_asteroid_search
 
@@ -306,6 +339,7 @@ class AsteroidPipeline(_Pipeline):
         return run_asteroid_search(
             target,
             stack,
+            force=force,
             storage=pipelines._storage,
             save=pipelines._save_of(target),
             config=pipelines._config,

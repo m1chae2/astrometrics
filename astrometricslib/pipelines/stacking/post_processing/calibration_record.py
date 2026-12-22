@@ -34,6 +34,7 @@ from astrometricslib._internal.drivers.calibration_library import (
     FLAT_BIAS_FRAME_PATHS_KEY,
     FLAT_FRAME_PATHS_KEY,
 )
+from astrometricslib._internal.drivers.observatory_configuration_store import TelescopeNames
 from astrometricslib._internal.drivers.quality_store import QualityStore
 from astrometricslib._internal.drivers.siril.core.version import cached_siril_version
 from astrometricslib.foundation.config import get_configuration
@@ -130,13 +131,14 @@ def build_calibration_identities(
         """
         return [_file_identity(str(path)) for path in dict.fromkeys(diagnostics.get(key) or [])]
 
+    telescope_names = TelescopeNames()
     return CalibrationIdentities(
         runId=context.run_id,
         subjectId=context.stack_subject(stack_file_name).subject_id,
         targetId=context.target_id,
-        camera=_most_common([getattr(frame, "camera", None) for frame in target_frames]),
-        optic=_most_common([getattr(frame, "telescope", None) for frame in target_frames]),
-        focalLengthMm=_most_common([getattr(frame, "focal_length_mm", None) for frame in target_frames]),
+        camera=_most_common([frame.capture.camera for frame in target_frames]),
+        optic=_most_common([telescope_names.of(frame) for frame in target_frames]),
+        focalLengthMm=_most_common([frame.capture.focal_length_mm for frame in target_frames]),
         flatMasters=files(FLAT_FRAME_PATHS_KEY),
         biasMasters=files(BIAS_FRAME_PATHS_KEY),
         darkMasters=files(DARK_FRAME_PATHS_KEY),

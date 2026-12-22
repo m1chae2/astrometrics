@@ -21,8 +21,9 @@ Coordinate convention, chosen to match the extractor:
   ``slope = -tan(angle_deg)``. So a positive angle moves the trail
   toward smaller row numbers as x grows.
 * The offset ``d`` of a sample from the zero order is the column offset
-  ``x - x0``, the same offset the pipeline passes to the wavelength
-  calibration. It is not the distance along the tilted line.
+  ``x - x0``. It is not the distance along the tilted line. The extractor's
+  ``sample_distances_px`` is that distance, so for a tilted trail it is
+  larger by a factor of ``1 / cos(angle_deg)``.
 
 Wavelength model: this generator uses a straight line,
 ``wavelength = d * dispersion_a_per_px``. The real instrument follows the

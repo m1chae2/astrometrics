@@ -90,8 +90,7 @@ def test_a_catalog_name_creates_a_target_with_its_position(monkeypatch: pytest.M
     target = catalog.create("M_57", from_catalog=True)
 
     assert target.id == "M 57"
-    assert target.ra != "0h 0m 0s"
-    assert target.dec != "0° 0′ 0′′"
+    assert (target.sky.ra.deg, target.sky.dec.deg) == (283.396, 33.029)
     assert catalog._targets == [target]
 
 
@@ -133,5 +132,5 @@ def test_without_from_catalog_a_bare_target_is_made(monkeypatch: pytest.MonkeyPa
 
     target = catalog.create("M 57")
 
-    assert target.ra == "0h 0m 0s"
+    assert target.sky is None
     assert simbad.object_calls == []

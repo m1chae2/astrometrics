@@ -121,7 +121,7 @@ def build_frame_locations(context: ControlContext, target_id: str) -> dict[str, 
     if target is None:
         status["library_error"] = f"No target named {target_id!r} is in the library."
     else:
-        library_names = {os.path.basename(frame.path) for frame in target.frames if frame.role == "LIGHT"}
+        library_names = {os.path.basename(frame.path) for frame in target.frames}
 
     status["counts"] = {
         "telescope": None if remote_files is None else len(remote_files),

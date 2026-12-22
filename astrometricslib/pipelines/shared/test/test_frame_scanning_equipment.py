@@ -1,9 +1,8 @@
-"""Tests for how a frame's camera, ISO and optic are recorded when scanning.
+"""Tests for how a frame's camera and ISO are recorded when scanning.
 
 These replace the old rules that assumed this observatory's own equipment: the
-ISO forced to 800 for Nikon cameras, the "unknown camera means ZWO" default,
-and the telescope chosen by looking for "Nikkor 300mm" in the file path. They
-now come from the config file and the camera profiles.
+ISO forced to 800 for Nikon cameras and the "unknown camera means ZWO"
+default. They now come from the config file and the camera profiles.
 """
 
 import logging
@@ -15,9 +14,8 @@ from astropy.io import fits
 
 from astrometricslib.foundation.config import AppConfiguration, _TomlSectionedConfig
 from astrometricslib.foundation.warn_once import warn_once
-from astrometricslib.models.target import Target
+from astrometricslib.models.target import FrameRecord, Target
 from astrometricslib.pipelines.shared.frame_scanning import (
-    PLACEHOLDER_RECORD_ISO,
     classify_and_sort_fits_files,
     create_frame_record_from_fits,
     is_stacked_output,
@@ -78,12 +76,11 @@ def write_frame(path: Path, **header_cards: object) -> str:
 
 
 def test_an_asi533_frame_is_recorded_under_the_librarys_spelling_with_its_gain(tmp_path: Path) -> None:
-    """Check the camera spelling, gain and optic of an ASI533 frame."""
+    """Check the camera spelling and gain of an ASI533 frame."""
     path = write_frame(tmp_path / "a.fits", INSTRUME="ZWO CCD ASI533MM Pro", GAIN=0.0, FOCALLEN=405.0)
     record = create_frame_record_from_fits(path, config=make_config())
-    assert record.camera == "ZWO ASI 533MM Pro"
-    assert record.gain == 0
-    assert record.telescope == "Apertura 75Q"
+    assert record.capture.camera == "ZWO ASI 533MM Pro"
+    assert record.capture.gain == 0
 
 
 def test_a_d5300_frame_keeps_the_iso_in_its_header(tmp_path: Path) -> None:
@@ -94,64 +91,48 @@ def test_a_d5300_frame_keeps_the_iso_in_its_header(tmp_path: Path) -> None:
     """
     path = write_frame(tmp_path / "a.fits", INSTRUME="Nikon DSLR DSC D5300", ISOSPEED=100, FOCALLEN=300.0)
     record = create_frame_record_from_fits(path, config=make_config())
-    assert record.camera == "Nikon DSLR DSC D5300"
-    assert record.gain == 100
+    assert record.capture.camera == "Nikon DSLR DSC D5300"
+    assert record.capture.gain == 100
 
 
 def test_a_d5300_frame_with_no_iso_in_its_header_gets_the_configured_default(tmp_path: Path) -> None:
     """Check `default_iso`, found although the section name differs."""
     path = write_frame(tmp_path / "a.fits", INSTRUME="Nikon DSLR DSC D5300", FOCALLEN=300.0)
     record = create_frame_record_from_fits(path, config=make_config())
-    assert record.gain == 800
+    assert record.capture.gain == 800
 
 
-def test_a_camera_with_no_iso_and_no_default_gets_the_placeholder_and_a_warning(
+def test_a_camera_with_no_iso_and_no_default_gets_no_gain_and_a_warning(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Check that the old stand-in is kept, but is no longer silent."""
+    """Check that no gain is made up, and that a warning says so."""
     path = write_frame(tmp_path / "a.fits", INSTRUME="Acme Imager 9000")
     with caplog.at_level(logging.WARNING):
         record = create_frame_record_from_fits(path, config=make_config())
-    assert record.gain == int(PLACEHOLDER_RECORD_ISO)
+    assert record.capture.gain is None
     assert any("default_iso" in entry.getMessage() for entry in caplog.records)
 
 
-def test_the_focal_length_in_the_header_picks_the_optic_not_the_folder_name(tmp_path: Path) -> None:
-    """Check the recommended rule, on the case the real library contains."""
-    folder = tmp_path / "Apertura 75Q"
-    folder.mkdir()
-    path = write_frame(folder / "a.fits", INSTRUME="Nikon DSLR DSC D5300", ISOSPEED=800, FOCALLEN=300.0)
-    record = create_frame_record_from_fits(path, config=make_config())
-    assert record.telescope == "Nikkor 300mm"
+def test_a_setting_the_header_does_not_hold_is_not_made_up(tmp_path: Path) -> None:
+    """The offset, exposure, start time and binning stay unknown."""
+    path = write_frame(tmp_path / "a.fits", INSTRUME="ZWO CCD ASI533MM Pro", GAIN=0.0)
+    capture = create_frame_record_from_fits(path, config=make_config()).capture
+    assert (capture.offset, capture.exposure_s, capture.started_at, capture.binning) == (None,) * 4
 
 
-def test_a_d5300_frame_without_a_focal_length_uses_the_folder_name(tmp_path: Path) -> None:
-    """Check the older rule as a fallback; it never invents an optic."""
-    folder = tmp_path / "Nikkor 300mm"
-    folder.mkdir()
-    named = write_frame(folder / "a.fits", INSTRUME="Nikon DSLR DSC D5300", ISOSPEED=800)
-    unnamed = write_frame(tmp_path / "b.fits", INSTRUME="Nikon DSLR DSC D5300", ISOSPEED=800)
-    config = make_config()
-    assert create_frame_record_from_fits(named, config=config).telescope == "Nikkor 300mm"
-    assert create_frame_record_from_fits(unnamed, config=config).telescope == "Unknown"
-
-
-def test_a_config_without_setups_records_the_telescope_as_unknown(tmp_path: Path) -> None:
-    """Check what happens until an older config gets the new sections."""
-    parser = _TomlSectionedConfig()
-    parser.read_string('["Image Library"]\npath = "x"\n')
-    config = AppConfiguration()
-    config.app_config = parser
-    path = write_frame(tmp_path / "a.fits", INSTRUME="ZWO CCD ASI533MM Pro", GAIN=0.0, FOCALLEN=405.0)
-    assert create_frame_record_from_fits(path, config=config).telescope == "Unknown"
+def test_an_unreadable_file_gives_a_record_with_nothing_but_its_path(tmp_path: Path) -> None:
+    """No camera, gain or exposure is made up for it."""
+    path = tmp_path / "broken.fits"
+    path.write_bytes(b"not a FITS file")
+    record = create_frame_record_from_fits(str(path), config=make_config())
+    assert record == FrameRecord(path=str(path))
 
 
 def test_a_camera_forced_by_the_caller_is_used_as_given(tmp_path: Path) -> None:
     """Check that the `camera` argument is not renamed."""
     path = write_frame(tmp_path / "a.fits", INSTRUME="ZWO CCD ASI533MM Pro", GAIN=0.0, FOCALLEN=405.0)
     record = create_frame_record_from_fits(path, camera="ZWO ASI533MM Pro", config=make_config())
-    assert record.camera == "ZWO ASI533MM Pro"
-    assert record.telescope == "Apertura 75Q"
+    assert record.capture.camera == "ZWO ASI533MM Pro"
 
 
 def test_sorting_puts_a_light_under_the_optic_and_camera_folder_names(tmp_path: Path) -> None:
@@ -207,15 +188,15 @@ def test_a_frame_with_no_camera_in_its_header_goes_under_the_default_cameras_fol
 def test_an_iso_written_with_a_decimal_is_recorded_as_a_whole_number(tmp_path: Path) -> None:
     """Check that an ISOSPEED of 800.0 is stored as the number 800."""
     path = write_frame(tmp_path / "a.fits", INSTRUME="Nikon DSLR DSC D5300", ISOSPEED=800.0, FOCALLEN=300.0)
-    assert create_frame_record_from_fits(path, config=make_config()).gain == 800
+    assert create_frame_record_from_fits(path, config=make_config()).capture.gain == 800
 
 
 def test_a_gain_written_with_a_decimal_is_recorded_as_a_whole_number(tmp_path: Path) -> None:
     """Check that a GAIN of 0.0 is stored as the number 0, not as text."""
     path = write_frame(tmp_path / "a.fits", INSTRUME="ZWO CCD ASI533MM Pro", GAIN=0.0, FOCALLEN=405.0)
     record = create_frame_record_from_fits(path, config=make_config())
-    assert record.gain == 0
-    assert isinstance(record.gain, int)
+    assert record.capture.gain == 0
+    assert isinstance(record.capture.gain, int)
 
 
 def test_a_stacked_output_is_recognised_by_name_or_stack_count(tmp_path: Path) -> None:

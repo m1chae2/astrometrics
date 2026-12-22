@@ -554,18 +554,21 @@ def check_spectral_frames(
             )
         row: dict[str, Any] = {
             "file": os.path.basename(frame.path),
-            "exposure_s": float(frame.exposure_s),
-            "pier_side": frame.pier_side,
+            # 0 when it is not known: nothing is predicted from it then.
+            "exposure_s": frame.capture.exposure_s or 0.0,
+            "pier_side": frame.pointing.pier_side,
         }
         try:
-            if frame.camera not in geometry_by_camera:
-                geometry_by_camera[frame.camera] = load_dispersion_geometry(frame.camera, drivers)
+            if frame.capture.camera not in geometry_by_camera:
+                geometry_by_camera[frame.capture.camera] = load_dispersion_geometry(
+                    frame.capture.camera, drivers
+                )
             row.update(
                 measure_spectral_frame_file(
                     frame.path,
-                    frame.camera,
+                    frame.capture.camera,
                     row["exposure_s"],
-                    geometry_by_camera[frame.camera],
+                    geometry_by_camera[frame.capture.camera],
                     predict_exposure_seconds,
                     zero_order_row_column,
                     drivers,

@@ -79,6 +79,7 @@ EXPECTED_PUBLIC_NAMES = frozenset({
     "ProcessingPipelines",
     "QualityRecords",
     "SkyPosition",
+    "Stack",
     "StackingPipeline",
     "StellarCatalog",
     "StellarObject",
@@ -142,7 +143,6 @@ EXPECTED_MODULE_NAMES = {
         "QualityMeasurement",
         "RawFrameCheckReport",
         "SetAsideFrame",
-        "SetAsideFrameRecord",
         "SpectralFrameCheckReport",
         "StackQualityReport",
         "StackSummary",
@@ -163,6 +163,7 @@ EXPECTED_MODULE_NAMES = {
         "capture_job_logs",
         "close_interrupted_jobs",
         "current_process_identity",
+        "find_expired_jobs",
         "get_current_job",
         "log_context",
         "new_request_id",
@@ -440,23 +441,13 @@ def _public_members(instance: object) -> set[str]:
 # The public fields of `Target`: what is stored, dumped and sent to the user
 # interface. `number_of_stars` is not among them (issue 227): the star counts
 # come from each stack's `field_stars` and `stars.query(target=...)`.
-TARGET_FIELDS = {
-    "id",
-    "common_name",
-    "image_type",
-    "ra",
-    "dec",
-    "position_unverified",
-    "simbad_object_type",
-    "major_axis_arcmin",
-    "field_of_view",
-    "main_camera",
-    "main_scope",
-    "stacks",
-    "asteroid_detection",
-    "exposure_s",
-    "frames",
-}
+TARGET_FIELDS = {"id", "name", "sky", "sky_unverified", "catalog", "stacks", "frames"}
+
+
+TARGET_INTERNAL_MEMBERS = {"_category", "_designation", "_frame_subject_id", "_shape"}
+"""What only the app, the MCP servers and wayfindinglib use on a `Target`.
+
+These are not public. The list grows only by an approved change (#214)."""
 
 
 def test_target_pins_its_public_fields_and_has_no_results() -> None:
@@ -464,19 +455,61 @@ def test_target_pins_its_public_fields_and_has_no_results() -> None:
     from astrometricslib.models.target import Target
 
     assert set(Target.model_fields) == TARGET_FIELDS
+    own = {name for name in vars(Target) if not name.startswith(("__", "_abc", "model_"))}
+    validators = {"_keep_only_an_icrs_position", "_name_the_target_on_its_children"}
+    assert own - TARGET_FIELDS - validators == {"exposure_s", "kind"} | TARGET_INTERNAL_MEMBERS
     assert "number_of_stars" not in Target.model_fields
     assert not hasattr(Target, "results")
     assert "results" not in Target(id="Test").model_dump()
 
 
-def test_stack_wcs_field_stars_and_pictures_are_properties_not_fields() -> None:
-    """`StackConfigurationResult` reads these from files; none is stored."""
-    from astrometricslib.models.target import StackConfigurationResult
+FRAME_FIELDS = {
+    "": {"path", "target_id", "configuration_id", "capture", "pointing", "exclusion", "quality"},
+    "capture": {
+        "started_at",
+        "exposure_s",
+        "filter",
+        "gain",
+        "offset",
+        "binning",
+        "camera",
+        "focal_length_mm",
+        "pixel_scale_arcsec",
+        "sensor_temperature_c",
+        "focuser_position",
+        "focuser_temperature_c",
+    },
+    "pointing": {"altitude_deg", "azimuth_deg", "airmass", "pier_side"},
+    "quality": {"star_width_px", "star_roundness", "sky_level_adu", "saturated_fraction"},
+}
+"""The public fields of `FrameRecord`, and of each of its groups (#214)."""
 
-    result = StackConfigurationResult(configuration_key="Cam@300mm")
+
+def test_the_frame_pins_its_public_fields_and_members() -> None:
+    """`FrameRecord` and its groups have the approved fields, no more."""
+    from astrometricslib.models.target import FrameExclusion, FrameRecord
+
+    frame = FrameRecord(path="a.fits", exclusion=FrameExclusion())
+    assert set(FrameRecord.model_fields) == FRAME_FIELDS[""]
+    for group in ("capture", "pointing", "quality"):
+        assert set(type(getattr(frame, group)).model_fields) == FRAME_FIELDS[group]
+    assert set(FrameExclusion.model_fields) == {"kind", "reason", "original_path"}
+    members = {name for name in dir(FrameRecord) if not name.startswith("_")}
+    assert members - set(BaseModelMembers) - FRAME_FIELDS[""] == {"status", "is_spectral", "wcs"}
+    # The groups are read, not imported.
+    assert not {"FrameCapture", "FramePointing", "FrameExclusion", "FrameQuality"} & set(
+        astrometricslib.__all__
+    )
+
+
+def test_stack_wcs_field_stars_and_pictures_are_properties_not_fields() -> None:
+    """`Stack` reads these from files; none is stored."""
+    from astrometricslib.models.target import Stack
+
+    result = Stack(configuration_id="Cam@300mm")
     for name in ("wcs", "field_stars", "field_objects", "pictures", "detections"):
-        assert name not in StackConfigurationResult.model_fields
-        assert isinstance(StackConfigurationResult.__dict__[name], property)
+        assert name not in Stack.model_fields
+        assert isinstance(Stack.__dict__[name], property)
         assert name not in result.model_dump()
         assert name not in result.model_dump(by_alias=True)
         assert name not in result.__dict__
@@ -750,7 +783,7 @@ def test_a_target_has_no_main_stack() -> None:
     from astrometricslib.models import target as target_module
     from astrometricslib.models.quality import quality_summary
     from astrometricslib.models.target import (
-        StackConfigurationResult,
+        Stack,
         StackQualitySummaries,
         Target,
     )
@@ -761,8 +794,14 @@ def test_a_target_has_no_main_stack() -> None:
     assert not hasattr(Target(id="Test"), "stacking")
     assert not hasattr(Target(id="Test"), "spectral_stacking")
     assert "quality" not in Target.model_fields
-    assert "is_preferred" not in StackConfigurationResult.model_fields
-    assert set(StackQualitySummaries.model_fields) == {"stacking", "astrometry", "spectroscopy", "photometry"}
+    assert "is_preferred" not in Stack.model_fields
+    assert set(StackQualitySummaries.model_fields) == {
+        "stacking",
+        "astrometry",
+        "spectroscopy",
+        "photometry",
+        "asteroids",
+    }
     assert StackQualitySummaries.model_fields["photometry"].alias == "photometry"
     assert "stacks_used" not in quality_summary.PhotometryQualitySummary.model_fields
     assert "stacks_used" not in quality_summary.SpectroscopyQualitySummary.model_fields
@@ -798,12 +837,12 @@ def test_enhancement_run_needs_a_stack() -> None:
 def test_target_stacks_hold_every_stack_with_its_filter() -> None:
     """`Target.stacks` lists images and spectra; each stack has a `filter`."""
     from astrometricslib.models.observatory_configuration import Filter
-    from astrometricslib.models.target import StackConfigurationResult, Target
+    from astrometricslib.models.target import Stack, Target
 
     assert Target.model_fields["stacks"].alias == "stacks"
-    assert StackConfigurationResult.model_fields["filter"].alias == "filter"
-    assert StackConfigurationResult.model_fields["filter"].default == ""
-    assert "kind" not in StackConfigurationResult.model_fields
+    assert Stack.model_fields["filter"].alias == "filter"
+    assert Stack.model_fields["filter"].default is None
+    assert "kind" not in Stack.model_fields
     assert set(Filter.model_fields) == {"name", "grating"}
     assert Filter(name="Luminance").grating is False
 

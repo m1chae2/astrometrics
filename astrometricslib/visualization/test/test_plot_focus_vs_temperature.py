@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 from astrometricslib.foundation.errors import InvalidArgumentError
-from astrometricslib.models.target import FrameRecord
+from astrometricslib.models.target import FrameCapture, FrameRecord
 from astrometricslib.visualization.focus_plots import (
     MINIMUM_FRAMES_FOR_WIDTH_TREND,
     plot_focus_vs_temperature,
@@ -42,16 +42,16 @@ def make_frames(count: int, width_slope_px_per_c: float | None = None) -> list[F
     frames = []
     for index in range(count):
         temperature = 22.3 - 4.0 * index / (count - 1)
-        fields = {
-            "path": f"/fake/frame{index}.fits",
-            "timestamp": START_TIMESTAMP + 120.0 * index,
-            "focuserPosition": 29987,
-            "focuserTemperatureC": round(temperature, 2),
-        }
+        record = FrameRecord(
+            path=f"/fake/frame{index}.fits",
+            capture=FrameCapture(
+                started_at=START_TIMESTAMP + 120.0 * index,
+                focuser_position=29987,
+                focuser_temperature_c=round(temperature, 2),
+            ),
+        )
         if width_slope_px_per_c is not None:
-            width = 4.2 + width_slope_px_per_c * (22.3 - temperature)
-            fields["measurements"] = {"registrationFwhmXPx": width}
-        record = FrameRecord(**fields)
+            record.quality.star_width_px = 4.2 + width_slope_px_per_c * (22.3 - temperature)
         frames.append(record)
     return frames
 
@@ -90,14 +90,14 @@ def test_frames_are_drawn_in_time_order_even_if_given_out_of_order() -> None:
         plt.close(figure)
 
 
-def test_frames_without_a_focuser_temperature_and_dark_frames_are_left_out() -> None:
-    """Only light frames that have a focuser temperature are drawn."""
+def test_frames_without_a_focuser_temperature_are_left_out() -> None:
+    """Only frames that have a focuser temperature are drawn."""
     frames = make_frames(6)
-    frames.append(FrameRecord(path="/fake/no_temperature.fits", timestamp=START_TIMESTAMP + 5000.0))
-    dark = FrameRecord(
-        path="/fake/dark.fits", role="DARK", timestamp=START_TIMESTAMP + 6000.0, focuserTemperatureC=20.0
+    frames.append(
+        FrameRecord(
+            path="/fake/no_temperature.fits", capture=FrameCapture(started_at=START_TIMESTAMP + 5000.0)
+        )
     )
-    frames.append(dark)
     figure = plot_focus_vs_temperature(SimpleNamespace(id="Vega", frames=frames))
     try:
         assert len(figure.axes[0].get_lines()[0].get_xdata()) == 6

@@ -25,6 +25,8 @@ from astropy.io import fits
 from astropy.table import Table
 from astropy.wcs import WCS
 
+from astrometricslib.models.quality.quality_summary import StackingPipelineQualityMetrics, StackQualitySummary
+from astrometricslib.models.target import Stack
 from astrometricslib.pipelines.shared.stack_preview_path import (
     color_preview_fits_path_for,
     color_preview_path_for,
@@ -503,55 +505,68 @@ def test_chroma_of_a_white_star_is_zero() -> None:
     assert abs(a_value[0]) < 1e-3 and abs(b_value[0]) < 1e-3
 
 
+def _recorded_stack(path: Path, camera: str, focal_length_mm: float, frame_count: int, planes: int) -> Stack:
+    """Write a small stack whose header names its equipment, and record it.
+
+    Parameters
+    ----------
+    path : `pathlib.Path`
+        Where to write it.
+    camera : `str`
+        The camera.
+    focal_length_mm : `float`
+        The focal length.
+    frame_count : `int`
+        The frames its stacking summary counts.
+    planes : `int`
+        1 for a monochrome stack, 3 for a color one, which also gets a
+        finished picture.
+
+    Returns
+    -------
+    stack : `Stack`
+        The entry.
+    """
+    header = fits.Header({"INSTRUME": camera, "FOCALLEN": focal_length_mm})
+    pixels = np.zeros((10, 10) if planes == 1 else (planes, 10, 10), dtype=np.float32)
+    fits.PrimaryHDU(pixels, header=header).writeto(path)
+    if planes > 1:
+        fits.PrimaryHDU(pixels).writeto(processed_fits_path_for(str(path)))
+    stack = Stack(stacked_image=str(path))
+    stack.quality.stacking = StackQualitySummary(
+        target_id="M 27",
+        stacking_metrics=StackingPipelineQualityMetrics(
+            is_spectral=False, frames_submitted=100, frames_stacked=frame_count
+        ),
+    )
+    return stack
+
+
 def test_no_color_stack_is_a_skip_with_a_reason(tmp_path: Path) -> None:
     """A target with only a monochrome stack gets no color picture."""
-    mono = tmp_path / "M_27_L.fits"
-    fits.PrimaryHDU(np.zeros((10, 10), dtype=np.float32)).writeto(mono)
-    stacking = SimpleNamespace(
-        stacks=[
-            SimpleNamespace(
-                configuration_key="ZWO@405mm",
-                stacked_image=str(mono),
-                focal_length_mm=405.0,
-                camera="ZWO",
-                frames_stacked=10,
-            )
-        ]
-    )
-    choice, reason = choose_color_stack(stacking, str(mono))
+    mono = _recorded_stack(tmp_path / "M_27_L.fits", "ZWO", 405.0, 10, 1)
+    choice, reason = choose_color_stack(SimpleNamespace(stacks=[mono]), mono.stacked_image)
     assert choice is None
     assert "no color stack" in reason
 
 
 def test_nearest_focal_length_is_chosen(tmp_path: Path) -> None:
     """The color stack at the monochrome focal length is chosen."""
-    mono = tmp_path / "mono.fits"
-    fits.PrimaryHDU(np.zeros((10, 10), dtype=np.float32)).writeto(mono)
-    entries = [
-        SimpleNamespace(
-            configuration_key="ZWO@405mm",
-            stacked_image=str(mono),
-            focal_length_mm=405.0,
-            camera="ZWO",
-            frames_stacked=9,
-        )
-    ]
-    for focal_length in (300, 405):
-        path = tmp_path / f"nikon_{focal_length}.fits"
-        fits.PrimaryHDU(np.zeros((3, 10, 10), dtype=np.float32)).writeto(path)
-        fits.PrimaryHDU(np.zeros((3, 10, 10), dtype=np.float32)).writeto(processed_fits_path_for(str(path)))
-        entries.append(
-            SimpleNamespace(
-                configuration_key=f"Nikon@{focal_length}mm",
-                stacked_image=str(path),
-                focal_length_mm=float(focal_length),
-                camera="Nikon",
-                frames_stacked=5,
-            )
-        )
-    choice, reason = choose_color_stack(SimpleNamespace(stacks=entries), str(mono))
+    mono = _recorded_stack(tmp_path / "mono.fits", "ZWO", 405.0, 9, 1)
+    near = _recorded_stack(tmp_path / "nikon_405.fits", "Nikon", 405.0, 5, 3)
+    far = _recorded_stack(tmp_path / "nikon_300.fits", "Nikon", 300.0, 50, 3)
+    choice, reason = choose_color_stack(SimpleNamespace(stacks=[mono, far, near]), mono.stacked_image)
     assert reason == ""
     assert choice is not None and choice.configuration_key == "Nikon@405mm"
+
+
+def test_a_tie_goes_to_the_stack_that_holds_more_frames(tmp_path: Path) -> None:
+    """The count is the frames stacked, from the stacking summary."""
+    mono = _recorded_stack(tmp_path / "mono.fits", "ZWO", 405.0, 9, 1)
+    few = _recorded_stack(tmp_path / "few.fits", "Nikon", 405.0, 5, 3)
+    many = _recorded_stack(tmp_path / "many.fits", "Canon", 405.0, 50, 3)
+    choice, _reason = choose_color_stack(SimpleNamespace(stacks=[mono, few, many]), mono.stacked_image)
+    assert choice is not None and choice.stacked_path == many.stacked_image
 
 
 def test_poor_coverage_is_a_skip_and_writes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

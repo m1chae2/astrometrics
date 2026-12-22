@@ -25,7 +25,7 @@ from astrometricslib.models.quality.quality_summary import (
     SpectroscopyQualitySummary,
     StackQualitySummary,
 )
-from astrometricslib.models.target import StackConfigurationResult, Target, _detection_table
+from astrometricslib.models.target import Stack, Target, _detection_table
 from astrometricslib.pipelines import tasks
 from astrometricslib.pipelines.shared.stack_entries import (
     newest_stack_of,
@@ -47,7 +47,7 @@ def the_stacks_have_detections(monkeypatch: pytest.MonkeyPatch) -> None:
     These tests write stand-in stacks, so the table is replaced.
     """
     monkeypatch.setattr(
-        StackConfigurationResult,
+        Stack,
         "detections",
         property(lambda _stack: _detection_table(["HD 1"], [1.0], [2.0], [3.0], [4.0])),
     )
@@ -139,7 +139,7 @@ def _add_stack(
     """
     path = tmp_path / f"{name}.fits"
     path.write_bytes(b"stack")
-    entry = StackConfigurationResult(configuration_key=name, filter=filter_name, stacked_image=str(path))
+    entry = Stack(configuration_id=name, filter=filter_name, stacked_image=str(path))
     if made_at is not None:
         entry.quality.stacking = StackQualitySummary.model_construct(created_at=made_at)
     if astrometry_at is not None:
@@ -321,7 +321,7 @@ def test_the_newest_stack_is_the_one_made_last(tmp_path: Path) -> None:
     _add_stack(target, tmp_path, "S", filter_name=_GRATING, made_at=_STACKED + timedelta(hours=9))
 
     assert newest_stack_path(target, spectral=False) == newest
-    assert newest_stack_of(target, spectral=True).configuration_key == "S"
+    assert newest_stack_of(target, spectral=True).configuration_id == "S"
     assert tasks.imaging_stack_path(target) == newest
 
 

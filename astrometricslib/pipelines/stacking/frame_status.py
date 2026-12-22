@@ -31,14 +31,15 @@ the time a frame must be older than to be ``included``.
 
 import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from datetime import datetime
 from typing import Any
 
 from astrometricslib._internal.drivers.fits_access import frame_uses_color_filter_array
+from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.paths import existing_stack_path
-from astrometricslib.models.quality.excluded_frames import SetAsideFrameRecord
 from astrometricslib.models.quality.frame_status import FrameStatus, FrameStatusReport
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameExclusion, FrameRecord, Target
 from astrometricslib.pipelines.shared.frame_grouping import frame_is_spectral
 from astrometricslib.pipelines.stacking.pre_processing.frame_set_aside import (
     MINIMUM_FRAMES_TO_JUDGE,
@@ -75,6 +76,29 @@ def latest_stack_time(target: Target, stacks_path: str | None) -> float | None:
     return max(times) if times else None
 
 
+_CANNOT_RESTORE_NOTE = (
+    "No excluded_frames.json entry records where this frame came from, "
+    "so it cannot be restored automatically. Move it back by hand."
+)
+"""Said for a set-aside frame whose original place is not known."""
+
+
+def _local_time_text(moment: datetime | None) -> str:
+    """Write a start time as the observatory computer's local time.
+
+    Parameters
+    ----------
+    moment : `datetime.datetime` or `None`
+        The time in UTC.
+
+    Returns
+    -------
+    text : `str`
+        ``YYYY-MM-DD HH:MM:SS``, or an empty string when it is not known.
+    """
+    return "" if moment is None else moment.astimezone().strftime("%Y-%m-%d %H:%M:%S")
+
+
 def set_aside_limits_by_path(
     frames: Sequence[FrameRecord],
     elongations: Mapping[str, float],
@@ -101,9 +125,7 @@ def set_aside_limits_by_path(
         frame in a session with fewer than `MINIMUM_FRAMES_TO_JUDGE` frames,
         which the set-aside check does not judge, or with no stored elongation.
     """
-    lights = [
-        frame for frame in frames if str(frame.role).upper() == "LIGHT" and not frame_is_spectral(frame)
-    ]
+    lights = [frame for frame in frames if not frame_is_spectral(frame)]
     if not lights:
         return {}
     minimum_frames = resolve(MINIMUM_FRAMES_TO_JUDGE).value
@@ -149,7 +171,7 @@ def stretched_star_reason(elongation: float, warning: float, limit: float | None
 
 def build_frame_statuses(
     frames: Iterable[FrameRecord],
-    set_aside: Sequence[SetAsideFrameRecord],
+    set_aside: Sequence[FrameRecord],
     stacked_at: float | None,
     elongations: Mapping[str, float] | None = None,
     colour_camera: Callable[[str], bool | None] = frame_uses_color_filter_array,
@@ -159,9 +181,8 @@ def build_frame_statuses(
     Parameters
     ----------
     frames : `Iterable` [`FrameRecord`]
-        The target's frame records (each with ``path``, ``timestamp`` and the
-        capture setting the set-aside check groups by).
-    set_aside : `Sequence` [`SetAsideFrameRecord`]
+        The target's frame records.
+    set_aside : `Sequence` [`FrameRecord`]
         The frames in the target's `_excluded` folders.
     stacked_at : `float` or `None`
         When the latest stack was written, in seconds since the Unix epoch,
@@ -184,7 +205,8 @@ def build_frame_statuses(
     stacked = [
         frame
         for frame in frame_list
-        if stacked_at is not None and (frame.timestamp is None or float(frame.timestamp) <= stacked_at)
+        if stacked_at is not None
+        and (frame.capture._started_unix is None or frame.capture._started_unix <= stacked_at)
     ]
     stacked_paths = {frame.path for frame in stacked}
     stretched = any(elongations.get(frame.path, 0.0) >= warning for frame in stacked)
@@ -207,34 +229,36 @@ def build_frame_statuses(
             )
         )
     for record in set_aside:
-        exposure = record.exposure_s
+        exclusion = record.exclusion or FrameExclusion()
+        capture = record.capture
+        restorable = exclusion.original_path is not None
         statuses.append(
             FrameStatus(
                 path=record.path,
-                name=record.file,
+                name=os.path.basename(record.path),
                 state="set_aside",
-                kind=record.kind,
-                reason=record.reason or "",
-                camera=record.camera,
-                filter=record.filter,
-                date=record.date or "",
-                exposure_s=None if exposure is None else float(exposure),
-                original_path=record.original_path,
-                restorable=bool(record.restorable),
-                restore_note=record.restore_note or "",
+                kind=exclusion.kind,
+                reason=exclusion.reason,
+                camera=capture.camera or "",
+                filter="None" if capture.filter is FilterType.NONE else capture.filter.name,
+                date=_local_time_text(capture.started_at),
+                exposure_s=capture.exposure_s,
+                original_path=exclusion.original_path,
+                restorable=restorable,
+                restore_note="" if restorable else _CANNOT_RESTORE_NOTE,
             )
         )
     return FrameStatusReport(frames=statuses, stacked_at=stacked_at)
 
 
-def list_set_aside_frames_with_reasons(target: Target, config: Any) -> list[SetAsideFrameRecord]:
+def list_set_aside_frames_with_reasons(target: Target, config: Any) -> list[FrameRecord]:
     """List the frames in a target's `_excluded` folders, with reasons.
 
     The stacker moves frames with clouds or trailed stars into an `_excluded`
     folder and stores the move with the frame's quality rows. For each frame
     in those folders the reason comes from the stored rows if they carry the
     action taken, else from the folder's `excluded_frames.json` file, else it
-    is empty; ``reason_source`` says which. Nothing is moved, measured or
+    is empty. Nothing is moved, measured or
     written, and a library with no quality database gives the folder-based
     answer without creating one.
 
@@ -247,14 +271,11 @@ def list_set_aside_frames_with_reasons(target: Target, config: Any) -> list[SetA
 
     Returns
     -------
-    frames : `list` [`SetAsideFrameRecord`]
+    frames : `list` [`FrameRecord`]
         One entry per frame file in an `_excluded` folder. Empty when none.
     """
     from astrometricslib._internal.drivers.quality_store import QualityStore, quality_database_path
-    from astrometricslib.pipelines.stacking.metrics import (
-        FRAME_SET_ASIDE_ROUNDNESS,
-        FRAME_SET_ASIDE_SKY_MEDIAN,
-    )
+    from astrometricslib.pipelines.stacking.metrics import FRAME_SET_ASIDE_SKY_MEDIAN
     from astrometricslib.pipelines.stacking.pre_processing.frame_set_aside import target_folder_names
     from astrometricslib.pipelines.stacking.pre_processing.set_aside_listing import (
         build_set_aside_records,
@@ -265,11 +286,7 @@ def list_set_aside_frames_with_reasons(target: Target, config: Any) -> list[SetA
     if not folders:
         return []
     store = QualityStore(quality_database_path(config))
-    rows = [
-        row
-        for metric in (FRAME_SET_ASIDE_ROUNDNESS, FRAME_SET_ASIDE_SKY_MEDIAN)
-        for row in store.query(metric=metric, target_id=target.id, latest_only=True)
-    ]
+    rows = store.query(metric=FRAME_SET_ASIDE_SKY_MEDIAN, target_id=target.id, latest_only=True)
     setting_ids = sorted({
         row.subject.capture_setting_id for row in rows if row.subject.capture_setting_id is not None
     })

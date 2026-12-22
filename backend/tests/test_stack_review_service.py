@@ -19,13 +19,13 @@ import pytest
 from astrometricslib import EnhancementSettings, Target
 from astrometricslib.arguments import Page
 from astrometricslib.exceptions import InvalidArgumentError
-from astrometricslib.models.target import StackConfigurationResult
-from astrometricslib.reports import SetAsideFrameRecord
+from astrometricslib.models.target import FrameCapture, FrameExclusion, FrameRecord, Stack
 from backend.container import container
 from backend.public_interface import RPC_METHODS
 from backend.routers.rpc_router import rpc_registry
 from backend.services.processing.stack_review_service import StackReviewService
 from backend.services.rpc_protocol import serialize_rpc_result
+from backend.tests.equipment_stand_in import make_configuration
 
 
 def _result() -> SimpleNamespace:
@@ -66,12 +66,10 @@ def _library(run: Any, **processing: Any) -> SimpleNamespace:
             The target.
         """
         target = Target(id=target_id)
+        target.stacks.append(Stack(configuration_id="main", stacked_image="/s/M_81_Stacked.fits"))
         target.stacks.append(
-            StackConfigurationResult(configuration_key="main", stacked_image="/s/M_81_Stacked.fits")
-        )
-        target.stacks.append(
-            StackConfigurationResult(
-                configuration_key="spectral",
+            Stack(
+                configuration_id="spectral",
                 filter="Star Analyzer 200",
                 stacked_image="/s/M_81_SPEC_Stacked.fits",
             )
@@ -81,6 +79,11 @@ def _library(run: Any, **processing: Any) -> SimpleNamespace:
     return SimpleNamespace(
         processing=SimpleNamespace(enhancement=SimpleNamespace(run=run), **processing),
         targets=SimpleNamespace(get=get),
+        observatories=SimpleNamespace(
+            configurations=SimpleNamespace(
+                get_default=lambda: None, query=lambda: [make_configuration("nikon", "Nikon D5300", 300.0)]
+            )
+        ),
     )
 
 
@@ -168,7 +171,7 @@ def test_a_remake_by_camera_and_optic_asks_the_library_for_the_stack(monkeypatch
         calls.append({"target": target.id, "stack": stack, **options})
         return _result()
 
-    record = SimpleNamespace(stacked_image="/s/M_81_Nikon_300mm.fits", configuration_key="Nikon@300mm")
+    record = SimpleNamespace(stacked_image="/s/M_81_Nikon_300mm.fits", configuration_id="nikon")
     found: list[tuple] = []
 
     def stack_for_equipment(library: Any, target: Target, camera_id: Any, focal_length_mm: Any) -> Any:
@@ -189,7 +192,7 @@ def test_a_remake_by_camera_and_optic_asks_the_library_for_the_stack(monkeypatch
 
     assert found == [("M 81", "D5300", 300.0)]
     assert calls[0]["stack"] is record
-    assert reply.configuration == "Nikon@300mm"
+    assert reply.configuration == "Nikon D5300@300mm"
     with pytest.raises(InvalidArgumentError, match="spectral"):
         service.start_preview_remake("M 81", kind="spectral", camera_id="D5300")
 
@@ -245,23 +248,23 @@ def test_the_set_aside_reply_keeps_the_stored_kind_and_the_missing_reason(
 ) -> None:
     """The reply keeps the stored kind and invents no reason."""
     frames = [
-        SetAsideFrameRecord(
-            file="a.fits",
+        FrameRecord(
             path="/x/_excluded/a.fits",
-            kind="trailed",
-            reason="3 stars against a typical 40",
-            reason_source="stored_row",
+            capture=FrameCapture(exposure_s=30.0),
+            exclusion=FrameExclusion(
+                kind="trailed", reason="3 stars against a typical 40", original_path="/x/a.fits"
+            ),
         ),
-        SetAsideFrameRecord(file="b.fits", path="/x/_excluded/b.fits", reason_source="folder_only"),
+        FrameRecord(path="/x/_excluded/b.fits", exclusion=FrameExclusion()),
     ]
     calls: list[str] = []
 
-    def get_set_aside(target: Target) -> Page[SetAsideFrameRecord]:
+    def get_set_aside(target: Target) -> Page[FrameRecord]:
         """Record the call and give the frames.
 
         Returns
         -------
-        frames : `Page` [`SetAsideFrameRecord`]
+        frames : `Page` [`FrameRecord`]
             The two frames.
         """
         calls.append(target.id)
@@ -275,7 +278,9 @@ def test_the_set_aside_reply_keeps_the_stored_kind_and_the_missing_reason(
     plain = serialize_rpc_result(reply)
     assert calls == ["M 81"]
     assert plain[0]["kind"] == "trailed"
-    assert plain[0]["reasonSource"] == "stored_row"
+    assert (plain[0]["file"], plain[0]["exposureS"], plain[0]["restorable"]) == ("a.fits", 30.0, True)
+    assert plain[1]["restorable"] is False
+    assert "by hand" in plain[1]["restoreNote"]
     assert plain[1]["kind"] is None
     assert plain[1]["reason"] == ""
 
@@ -309,10 +314,8 @@ def test_the_comparison_asks_for_the_previous_stack_only() -> None:
 
     target = Target(id="M 81")
     target.stacks.append(
-        StackConfigurationResult(
-            configuration_key="spectral",
-            filter="Star Analyzer 200",
-            stacked_image="/s/M_81_SPEC_Stacked.fits",
+        Stack(
+            configuration_id="spectral", filter="Star Analyzer 200", stacked_image="/s/M_81_SPEC_Stacked.fits"
         )
     )
     service = StackReviewService(

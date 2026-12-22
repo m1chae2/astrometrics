@@ -13,12 +13,14 @@ import logging
 from typing import Any
 
 import pytest
+from astropy.coordinates import Angle, SkyCoord
 from astropy.io import fits
 from astropy.wcs import WCS
 
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib._internal.drivers.interfaces import SimbadDriver
 from astrometricslib.foundation.errors import ExternalServiceError
+from astrometricslib.models.target import Target
 from astrometricslib.pipelines.astrometry.pipeline import AstrometryPipeline
 from astrometricslib.pipelines.shared.analysis_context import KnownTarget
 from astrometricslib.pipelines.shared.target_center_hint import resolve_known_target
@@ -118,22 +120,25 @@ def test_no_plate_solution_is_not_a_failure(caplog: pytest.LogCaptureFixture) ->
     assert not [record for record in caplog.records if record.levelno >= logging.WARNING]
 
 
-class _Record:
-    """A stand-in for a target record."""
+def _record(**fields: Any) -> Target:
+    """Build a target with a verified position, a type and a size.
 
-    def __init__(self, **fields: Any) -> None:
-        """Set the fields."""
-        self.ra = "18h 53m 35s"
-        self.dec = "+33d 01m 45s"
-        self.simbad_object_type = "PN"
-        self.position_unverified = False
-        self.major_axis_arcmin = 1.4
-        self.__dict__.update(fields)
+    Returns
+    -------
+    target : `Target`
+        The target, with the given fields changed.
+    """
+    return Target(**{
+        "id": "M 57",
+        "sky": SkyCoord("18h53m35s", "+33d01m45s"),
+        "catalog": {"object_type": "PN", "major_axis": Angle(1.4, "arcmin")},
+        **fields,
+    })
 
 
 def test_a_record_with_a_verified_position_and_a_type_becomes_a_known_target() -> None:
     """The type, position and size are carried over."""
-    known = resolve_known_target(_Record())
+    known = resolve_known_target(_record())
     assert known is not None
     assert known.object_type == "PN"
     assert known.ra_deg == pytest.approx(283.396, abs=0.01)
@@ -143,11 +148,12 @@ def test_a_record_with_a_verified_position_and_a_type_becomes_a_known_target() -
 @pytest.mark.parametrize(
     "fields",
     [
-        {"simbad_object_type": None},
-        {"position_unverified": True},
-        {"ra": "0h 0m 0s", "dec": "0° 0′ 0′′"},
+        {"catalog": None},
+        {"catalog": {"major_axis": Angle(1.4, "arcmin")}},
+        {"sky_unverified": True},
+        {"sky": None},
     ],
 )
 def test_a_record_that_cannot_stand_in_for_simbad_gives_none(fields: dict[str, Any]) -> None:
-    """No type, an unverified or a placeholder position gives none."""
-    assert resolve_known_target(_Record(**fields)) is None
+    """No type, an unverified or an unknown position gives none."""
+    assert resolve_known_target(_record(**fields)) is None

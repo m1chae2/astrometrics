@@ -34,7 +34,7 @@ from astrometricslib.models.quality.measurement import (
     SubjectLevel,
 )
 from astrometricslib.models.quality.subset_stacks import EARLIER_NIGHTS_VARIANT
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Target
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
     PipelineRunContext,
     build_measurement,
@@ -53,11 +53,7 @@ from astrometricslib.pipelines.stacking.metrics import (
     STACKING_GROUP_GAIN_APPLIED,
     STACKING_GROUP_REFERENCE_EXPOSURE_S,
     STACKING_METRICS,
-    STACKING_NIGHT_WEIGHT_SHARE,
-    STACKING_NOISE_DIFFERENCE_WITHOUT_NIGHT,
-    STACKING_NOISE_WITHOUT_NIGHT,
     STACKING_NORMALIZATION_SCALE,
-    STACKING_SUBSET_EXPECTED_NOISE_RATIO,
 )
 from astrometricslib.pipelines.stacking.odd_even_difference_run import model_variance_ratio
 from astrometricslib.pipelines.stacking.post_processing import record_science
@@ -219,7 +215,7 @@ class FakeStacker(StackingDriver):
         result : `StackRunResult`
             The output path and empty diagnostics.
         """
-        self.calls.append([frame["path"] for frame in frames])
+        self.calls.append([frame.path for frame in frames])
         self.output_files.append(output_file)
         _write_stack(output_file, 6.0 / math.sqrt(len(frames)), seed=len(self.calls))
         return StackRunResult(stacked_path=output_file, diagnostics={}, engine_name=self.name)
@@ -265,9 +261,9 @@ def _frames(nights: int, per_night: int = 5) -> list[FrameRecord]:
     return [
         FrameRecord(
             path=f"/frames/lights/M 99/Scope/Cam/n{night}_{index:02d}.fits",
-            camera="Cam",
-            exposure_s=60,
-            timestamp=start + night * 86400.0 + index * 120.0,
+            capture=FrameCapture(
+                camera="Cam", exposure_s=60, started_at=start + night * 86400.0 + index * 120.0
+            ),
         )
         for night in range(nights)
         for index in range(per_night)
@@ -370,7 +366,7 @@ class _Library:
                 update={
                     "level": SubjectLevel.FRAME,
                     "subject_id": frame_subject_id(frame.path, "M 99"),
-                    "observing_night_id": observing_night_id(frame.timestamp or 0.0),
+                    "observing_night_id": observing_night_id(frame.capture._started_unix or 0.0),
                 }
             )
             weight = weight_by_night[night]
@@ -590,14 +586,11 @@ def test_night_contributions_store_shares_that_add_up_to_one(tmp_path: Path) -> 
     assert sum(value for value in shares.values() if value is not None) == pytest.approx(1.0)
     assert [entry.frame_count for entry in result.nights] == [5, 5, 5]
     assert all(entry.subset is not None and entry.subset.frames_submitted == 10 for entry in result.nights)
-    share_rows = _rows(library, STACKING_NIGHT_WEIGHT_SHARE)
-    assert sorted(row.subject.observing_night_id for row in share_rows) == sorted(shares)
+    noise_rows = _rows(library, STACKING_EMPTY_APERTURE_NOISE_NORMALIZED)
+    assert sorted(row.subject.observing_night_id for row in noise_rows) == sorted(shares)
     assert all(
-        "/_subsets/" in row.subject.subject_id and "without-" in row.subject.subject_id for row in share_rows
+        "/_subsets/" in row.subject.subject_id and "without-" in row.subject.subject_id for row in noise_rows
     )
-    assert sum(row.value for row in share_rows if row.value is not None) == pytest.approx(1.0)
-    noise_rows = _rows(library, STACKING_NOISE_WITHOUT_NIGHT)
-    assert len(noise_rows) == 3
     assert all(row.status == MeasurementStatus.MEASURED and row.value for row in noise_rows)
     assert all(row.subject.level == SubjectLevel.STACK for row in noise_rows)
     first_night_frames = library.stacker.calls[0]
@@ -612,10 +605,9 @@ def test_unknown_library_weights_give_not_measured_shares_but_measured_noise(tmp
     result = _nights(library)
     assert all(entry.weight_share is None for entry in result.nights)
     assert all("unknown" in entry.weight_reason for entry in result.nights)
-    share_rows = _rows(library, STACKING_NIGHT_WEIGHT_SHARE)
-    assert len(share_rows) == 3
-    assert all(row.status == MeasurementStatus.NOT_MEASURED and "unknown" in row.reason for row in share_rows)
-    assert all(row.value for row in _rows(library, STACKING_NOISE_WITHOUT_NIGHT))
+    noise_rows = _rows(library, STACKING_EMPTY_APERTURE_NOISE_NORMALIZED)
+    assert len(noise_rows) == 3
+    assert all(row.value for row in noise_rows)
 
 
 def test_a_stack_with_no_recorded_weights_says_so(tmp_path: Path) -> None:
@@ -650,10 +642,9 @@ def test_a_night_that_leaves_too_few_frames_is_recorded_not_stacked(tmp_path: Pa
     assert second.subset is not None
     assert second.subset.frames_submitted == 5
     assert any("only 2 frame(s)" in note for note in result.notes)
-    rows = {row.subject.observing_night_id: row for row in _rows(library, STACKING_NOISE_WITHOUT_NIGHT)}
-    assert rows[first.night_id].status == MeasurementStatus.NOT_MEASURED
-    assert "fewer than" in rows[first.night_id].reason
-    assert rows[second.night_id].status == MeasurementStatus.MEASURED
+    rows = _rows(library, STACKING_EMPTY_APERTURE_NOISE_NORMALIZED)
+    assert [row.subject.observing_night_id for row in rows] == [second.night_id]
+    assert rows[0].status == MeasurementStatus.MEASURED
     assert len(library.stacker.calls) == 1
 
 
@@ -661,7 +652,6 @@ def test_the_growth_job_can_include_the_night_contributions_only_when_asked(tmp_
     """The growth call never makes leave-out stacks by itself."""
     library = _Library(tmp_path, nights=3)
     _growth(library)
-    assert _rows(library, STACKING_NIGHT_WEIGHT_SHARE) == []
     assert not any("without-" in path for path in library.stacker.output_files)
 
 
@@ -763,7 +753,10 @@ def test_growth_steps_are_spread_and_skip_small_subsets() -> None:
 
 def test_frames_without_a_timestamp_belong_to_no_night() -> None:
     """They are returned apart from the nights."""
-    frames = [*_frames(2, per_night=2), FrameRecord(path="/x/lights/M 99/a/b/z.fits", camera="Cam")]
+    frames = [
+        *_frames(2, per_night=2),
+        FrameRecord(path="/x/lights/M 99/a/b/z.fits", capture=FrameCapture(camera="Cam")),
+    ]
     nights, undated = frames_by_night(frames)
     assert len(nights) == 2
     assert [frame.path for frame in undated] == ["/x/lights/M 99/a/b/z.fits"]
@@ -963,82 +956,6 @@ def test_the_expected_noise_ratio_uses_each_subsets_own_effective_count() -> Non
     assert expected_noise_ratio(16.0, 0.0) is None
 
 
-def test_each_subset_stores_its_expected_ratio_and_assumed_weights_make_it_assumed(tmp_path: Path) -> None:
-    """Every subset gets a ratio row."""
-    library = _Library(tmp_path, nights=3)
-    library.record_library_weights({0: 1.0, 1: 1.0, 2: 1.0})
-    result = _growth(library)
-    rows = _rows(library, STACKING_SUBSET_EXPECTED_NOISE_RATIO)
-    assert len(rows) == len(result.subsets)
-    assert all(row.status == MeasurementStatus.MEASURED and row.value >= 1.0 for row in rows)
-    assert all(subset.expected_noise_ratio is not None for subset in result.subsets)
-
-
-def test_the_night_difference_is_paired_with_the_library_stacks_sums(tmp_path: Path) -> None:
-    """With the library's sums saved, the difference has a paired error."""
-    from astrometricslib.pipelines.stacking.post_processing.difference_noise import save_noise_sums
-
-    library = _Library(tmp_path, nights=3)
-    library.record_library_weights({0: 1.0, 1: 1.0, 2: 1.0})
-    outcome = measure_stack_noise(
-        library.stack_path, None, str(Path(library.stack_path).parent / APERTURE_FILE_NAME)
-    )
-    assert outcome.result is not None
-    save_noise_sums(library.stack_path, outcome.result)
-    _nights(library)
-    rows = _rows(library, STACKING_NOISE_DIFFERENCE_WITHOUT_NIGHT)
-    assert len(rows) == 3
-    assert all(row.status == MeasurementStatus.MEASURED and row.uncertainty is not None for row in rows)
-    assert all(row.subject.observing_night_id and row.subject.variant for row in rows)
-
-
-def test_without_saved_library_sums_the_night_difference_says_so(tmp_path: Path) -> None:
-    """No saved sums means a not-measured difference with the reason."""
-    library = _Library(tmp_path, nights=3)
-    library.record_library_weights({0: 1.0, 1: 1.0, 2: 1.0})
-    _nights(library)
-    rows = _rows(library, STACKING_NOISE_DIFFERENCE_WITHOUT_NIGHT)
-    assert rows and all(row.status == MeasurementStatus.NOT_MEASURED for row in rows)
-    assert "per-aperture sums were not saved" in rows[0].reason
-
-
-def test_a_night_share_built_from_assumed_weights_is_assumed(tmp_path: Path) -> None:
-    """When the library stack's weight rows are assumed, so is the share."""
-    library = _Library(tmp_path, nights=3)
-    context = library.context("library-run")
-    from astrometricslib.pipelines.shared.quality.frame_measurement import frame_subject_id
-
-    rows = [
-        build_measurement(
-            SPEC_BY_NAME[STACKING_EFFECTIVE_FRAME_COUNT], 10.0, context, context.stack_subject(STACK_NAME)
-        )
-    ]
-    for frame in library.target.frames:
-        subject = context.stack_subject(STACK_NAME).model_copy(
-            update={
-                "level": SubjectLevel.FRAME,
-                "subject_id": frame_subject_id(frame.path, "M 99"),
-                "observing_night_id": observing_night_id(frame.timestamp or 0.0),
-            }
-        )
-        rows.append(
-            build_measurement(
-                SPEC_BY_NAME[STACKING_FRAME_WEIGHT],
-                1.0,
-                context,
-                subject,
-                status=MeasurementStatus.ASSUMED,
-                reason="Siril's filters may have dropped some frames",
-            )
-        )
-    record_measurements(library.store(), rows)
-    _nights(library)
-    shares = _rows(library, STACKING_NIGHT_WEIGHT_SHARE)
-    assert shares and all(
-        row.status == MeasurementStatus.ASSUMED and "filters" in row.reason for row in shares
-    )
-
-
 def test_a_version_two_aperture_file_is_refused_by_the_subsets_and_left_alone(tmp_path: Path) -> None:
     """A subset never chooses apertures; an old file is left alone."""
     library = _Library(tmp_path, nights=3)
@@ -1051,29 +968,6 @@ def test_a_version_two_aperture_file_is_refused_by_the_subsets_and_left_alone(tm
     assert apertures.read_text(encoding="utf-8") == body
     rows = _rows(library, STACKING_EMPTY_APERTURE_NOISE_NORMALIZED)
     assert rows and all("predate version 3" in row.reason for row in rows)
-
-
-def test_sums_saved_in_other_apertures_are_not_paired_with_a_subset(tmp_path: Path) -> None:
-    """The guard compares identities, not names."""
-    from astrometricslib.pipelines.stacking.post_processing.difference_noise import (
-        noise_sums_path,
-        save_noise_sums,
-    )
-
-    library = _Library(tmp_path, nights=3)
-    library.record_library_weights({0: 1.0, 1: 1.0, 2: 1.0})
-    outcome = measure_stack_noise(
-        library.stack_path, None, str(Path(library.stack_path).parent / APERTURE_FILE_NAME)
-    )
-    save_noise_sums(library.stack_path, outcome.result)
-    path = Path(noise_sums_path(library.stack_path))
-    data = json.loads(path.read_text(encoding="utf-8"))
-    data["aperture_identity"] = "v3-someotherset"
-    path.write_text(json.dumps(data), encoding="utf-8")
-    _nights(library)
-    rows = _rows(library, STACKING_NOISE_DIFFERENCE_WITHOUT_NIGHT)
-    assert rows and all(row.status == MeasurementStatus.NOT_MEASURED for row in rows)
-    assert all("other apertures" in row.reason and "v3-someotherset" in row.reason for row in rows)
 
 
 # -- The stack of the earlier nights ---------------------------
@@ -1094,8 +988,12 @@ def _earlier_nights(library: _Library, **keywords: Any) -> Any:
     result : `SubsetStackResult`
         The earlier-nights stack.
     """
-    last_night = max(observing_night_id(frame.timestamp) for frame in library.target.frames)
-    frames = [frame for frame in library.target.frames if observing_night_id(frame.timestamp) != last_night]
+    last_night = max(observing_night_id(frame.capture._started_unix) for frame in library.target.frames)
+    frames = [
+        frame
+        for frame in library.target.frames
+        if observing_night_id(frame.capture._started_unix) != last_night
+    ]
     arguments = {
         "context": library.context("earlier-run"),
         "configuration": library.configuration,
@@ -1220,7 +1118,9 @@ def _grouped_stack(
     """
     for frame in library.target.frames:
         night = int(Path(frame.path).name[1])
-        frame.exposure_s = 120.0 if night == 1 else (180.0 if frame.path.endswith("n0_04.fits") else 60.0)
+        frame.capture.exposure_s = (
+            120.0 if night == 1 else (180.0 if frame.path.endswith("n0_04.fits") else 60.0)
+        )
 
     def stack(
         target_id: str, frames: list[FrameRecord], output_path: str, **_keywords: Any
@@ -1416,7 +1316,8 @@ def test_the_odd_even_difference_model_ratio_uses_the_halves_exposure_scales() -
     from astrometricslib.pipelines.stacking.post_processing.expected_noise import FrameNoiseInput as Input
 
     members = [
-        FrameRecord(path=f"/frames/lights/M 99/Scope/Cam/f{index}.fits", camera="Cam") for index in range(4)
+        FrameRecord(path=f"/frames/lights/M 99/Scope/Cam/f{index}.fits", capture=FrameCapture(camera="Cam"))
+        for index in range(4)
     ]
     library = subset_noise_run.LibraryRun(
         members=members,

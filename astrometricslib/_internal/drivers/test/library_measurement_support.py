@@ -11,14 +11,14 @@ from collections.abc import Sequence
 
 import astropy.units as u
 import numpy as np
-from astropy.coordinates import SkyCoord
+from astropy.coordinates import Angle, SkyCoord
 from astropy.time import Time
 from astropy.timeseries import TimeSeries
 
 from astrometricslib._internal.drivers.library_tables import TargetStore
 from astrometricslib.models.light_curve import build_light_curve
 from astrometricslib.models.stellar_source import StellarObject
-from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Stack, Target
 
 FRAMES_PER_TARGET = 40
 """Frames of each seeded target: as many as the longest test light curve has
@@ -56,26 +56,19 @@ def seed_measurement_targets(database_path: str, target_ids: Sequence[str] = ("M
     targets = [
         Target(
             id=target_id,
-            common_name=target_id,
-            ra="16h 41m 41s",
-            dec="+36d 27m 36s",
-            major_axis_arcmin=1.0,
+            name=target_id,
+            sky=SkyCoord("16h 41m 41s", "+36d 27m 36s", unit=("hourangle", "deg")),
+            catalog={"major_axis": Angle(1.0, "arcmin")},
             frames=[
                 FrameRecord(
                     path=frame_path(target_id, index),
-                    exposure_s=60.0,
-                    timestamp=1_700_000_000.0 + index,
-                    camera="cam",
+                    capture=FrameCapture(exposure_s=60.0, started_at=1_700_000_000.0 + index, camera="cam"),
                 )
                 for index in range(FRAMES_PER_TARGET)
             ],
             stacks=[
-                StackConfigurationResult(
-                    configuration_key="cam@405mm", filter="L", stacked_image="/s/l.fits"
-                ),
-                StackConfigurationResult(
-                    configuration_key="cam@405mm", filter="Star Analyzer 200", stacked_image="/s/spec.fits"
-                ),
+                Stack(configuration_id="cam@405mm", filter="Luminance", stacked_image="/s/l.fits"),
+                Stack(configuration_id="cam@405mm", filter="Star Analyzer 200", stacked_image="/s/spec.fits"),
             ],
         )
         for target_id in target_ids

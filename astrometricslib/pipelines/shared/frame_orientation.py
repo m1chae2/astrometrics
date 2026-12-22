@@ -632,7 +632,9 @@ def orient_stack_wcs_to_frame(
     is. Without a transform, the frame is taken to point where the reference
     frame did: off by the frame's drift from the reference frame, and by the
     whole offset between the groups when the frame is in another exposure
-    group.
+    group. It also ignores the stack's trim, so it can be hundreds of pixels
+    off. It is good enough for the frame's turn, not for placing stars:
+    photometry matches the frame's stars instead (`frame_star_match.py`).
 
     Parameters
     ----------

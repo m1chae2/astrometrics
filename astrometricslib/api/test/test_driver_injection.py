@@ -33,6 +33,7 @@ from astrometricslib._internal.drivers.interfaces import PipelineSteps
 from astrometricslib._internal.testing import astrometrics_with_drivers
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.quality.quality_summary import StackingPipelineQualityMetrics, StackQualitySummary
+from astrometricslib.models.target import FrameCapture
 from astrometricslib.test.synthetic import SyntheticStar, make_photometry_fits
 from astrometricslib.test.synthetic.fake_simbad import FakeSimbad
 from astrometricslib.test.synthetic.sky_map import tan_sky_map
@@ -192,7 +193,7 @@ class FakeStacker(StackingDriver):
         result : `StackRunResult`
             The fixed output path and no diagnostics.
         """
-        self.stacked_frame_paths.append([frame["path"] for frame in frames])
+        self.stacked_frame_paths.append([frame.path for frame in frames])
         return StackRunResult(stacked_path=self.output_path, diagnostics={}, engine_name=self.name)
 
 
@@ -317,11 +318,12 @@ def test_the_photometry_stage_solves_nothing_and_asks_no_online_catalog(
     frames = [
         FrameRecord(
             path=frame_path,
-            filter=FilterType.L,
-            camera="ZWO ASI 533MM Pro",
-            role="LIGHT",
-            exposure_s=30.0,
-            timestamp=1_777_593_600.0 + 60.0 * index,
+            capture=FrameCapture(
+                filter=FilterType.L,
+                camera="ZWO ASI 533MM Pro",
+                exposure_s=30.0,
+                started_at=1_777_593_600.0 + 60.0 * index,
+            ),
         )
         for index, frame_path in enumerate(frame_paths)
     ]
@@ -385,11 +387,12 @@ def make_stacking_target(tmp_path: Path) -> Target:
     frames = [
         FrameRecord(
             path=str(tmp_path / f"frame_{index}.fits"),
-            filter=FilterType.L,
-            camera="ZWO ASI 533MM Pro",
-            role="LIGHT",
-            exposure_s=60.0,
-            timestamp=1000.0 + 60.0 * index,
+            capture=FrameCapture(
+                filter=FilterType.L,
+                camera="ZWO ASI 533MM Pro",
+                exposure_s=60.0,
+                started_at=1000.0 + 60.0 * index,
+            ),
         )
         for index in range(3)
     ]

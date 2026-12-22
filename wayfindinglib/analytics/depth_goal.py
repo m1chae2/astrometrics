@@ -19,7 +19,7 @@ magnitudes, and which depth applies depends on the kind of object:
 
 The kind comes from the target's stored SIMBAD object type, which the library
 records when it looks the target up in SIMBAD
-(`Target.object_category` groups the codes into galaxy, nebula,
+(`Target._category` groups the codes into galaxy, nebula,
 cluster and star; see `depth_kind_of_target`). A target id that names two
 objects ("M 52 - Bubble Nebula") is typed from its first designation.
 
@@ -137,7 +137,7 @@ def depth_kind_of_target(target: Target) -> tuple[DepthKind | None, str]:
     """Say which depth a target is judged by.
 
     The kind comes from the target's stored SIMBAD object type, grouped by
-    `Target.object_category`: a galaxy or nebula is judged by surface
+    `Target._category`: a galaxy or nebula is judged by surface
     brightness, a cluster by the point-source depth, and a star or a body of
     the solar system has no depth goal. A target whose type is not stored, or
     is a kind of object the grouping does not know, is judged by the
@@ -167,7 +167,7 @@ def depth_kind_of_target(target: Target) -> tuple[DepthKind | None, str]:
     typed by SIMBAD from its first designation (M 52, an open cluster). That is
     accepted, and the cluster type gives the point-source depth.
     """
-    category = target.object_category
+    category = target._category
     if category in ("galaxy", "nebula"):
         return DepthKind.SURFACE_BRIGHTNESS, ""
     if category == "cluster":

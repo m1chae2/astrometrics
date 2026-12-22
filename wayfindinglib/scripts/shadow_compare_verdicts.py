@@ -221,7 +221,6 @@ def _status_text(status: Any) -> str:
 STORED_SUMMARY_LOCATIONS = {
     "stacking": ("stacking", "qualitySummary"),
     "spectral_stacking": ("spectralStacking", "qualitySummary"),
-    "asteroid_detection": ("asteroidDetection", "qualitySummary"),
     "astrometry": ("quality", "astrometry"),
     "photometry": ("quality", "photometry"),
     "spectroscopy": ("quality", "spectroscopy"),
@@ -237,8 +236,8 @@ def stored_summaries_from_document(document: Mapping[str, Any]) -> StoredFlags:
     Parameters
     ----------
     document : `dict`
-        A target as stored: its ``asteroidDetection`` result and its
-        ``stacks`` (each with ``filter`` and ``quality``).
+        A target as stored: its ``stacks`` (each with ``filter`` and
+        ``quality``).
 
     Returns
     -------
@@ -253,19 +252,21 @@ def stored_summaries_from_document(document: Mapping[str, Any]) -> StoredFlags:
         if isinstance(node, dict):
             found[pipeline] = node
     # A record saved since the main stack was removed keeps the stacking,
-    # astrometry, photometry and spectroscopy summaries on each stack. The
+    # astrometry, photometry, spectroscopy and asteroid summaries on each
+    # stack. The
     # newest stack of each kind stands for the target, where the old record
     # had one.
     stacks = [stack for stack in document.get("stacks") or [] if isinstance(stack, dict)]
     for spectral, names in (
-        (False, ("stacking", "astrometry", "photometry")),
+        (False, ("stacking", "astrometry", "photometry", "asteroid_detection")),
         (True, ("spectral_stacking", "spectroscopy")),
     ):
         newest = _newest_stored_stack([
             stack for stack in stacks if _is_grating_filter(stack.get("filter")) == spectral
         ])
         for name in names:
-            summary = (newest or {}).get("quality", {}).get(name.removeprefix("spectral_"))
+            key = "asteroids" if name == "asteroid_detection" else name.removeprefix("spectral_")
+            summary = (newest or {}).get("quality", {}).get(key)
             if isinstance(summary, dict):
                 found.setdefault(name, summary)
     return found
@@ -336,9 +337,7 @@ def read_stored_summaries(
         raise FileNotFoundError(f"No catalog database at {database_path}.")
     connection = sqlite3.connect(f"file:{quote(database_path)}?mode=ro", uri=True)
     try:
-        targets = connection.execute(
-            "SELECT target_key, id, asteroid_detection_json FROM targets ORDER BY target_key"
-        ).fetchall()
+        targets = connection.execute("SELECT target_key, id FROM targets ORDER BY target_key").fetchall()
         stacks: dict[int, list[dict[str, Any]]] = {}
         for target_key, filter_name, quality_json in connection.execute(
             "SELECT target_key, filter, quality_json FROM stacks ORDER BY target_key, position, stack_key"
@@ -350,11 +349,8 @@ def read_stored_summaries(
     finally:
         connection.close()
     summaries: dict[str, StoredFlags] = {}
-    for target_key, target_id, asteroid_detection_json in targets:
-        document = {
-            "asteroidDetection": _parsed(asteroid_detection_json),
-            "stacks": stacks.get(target_key, []),
-        }
+    for target_key, target_id in targets:
+        document = {"stacks": stacks.get(target_key, [])}
         summaries[str(target_id)] = stored_summaries_from_document(document)
     return summaries
 
@@ -421,7 +417,7 @@ def _newest_stack(target: Any, *, spectral: bool) -> Any | None:
 
     Returns
     -------
-    stack : `StackConfigurationResult` or `None`
+    stack : `Stack` or `None`
         The stack whose stacking summary is the latest (a stack with no
         summary counts as oldest, and of two equal ones the later entry
         wins), or `None` when the target has none of that kind.
@@ -465,7 +461,7 @@ def old_states_from_target(
     summaries = {
         "stacking": image_stack.quality.stacking if image_stack else None,
         "spectral_stacking": spectral_stack.quality.stacking if spectral_stack else None,
-        "asteroid_detection": target.asteroid_detection.quality_summary,
+        "asteroid_detection": image_stack.quality.asteroids if image_stack else None,
         "astrometry": image_stack.quality.astrometry if image_stack else None,
         "photometry": image_stack.quality.photometry if image_stack else None,
         "spectroscopy": spectral_stack.quality.spectroscopy if spectral_stack else None,
@@ -769,12 +765,12 @@ def compare_flag_reasons_to_warnings(
 
 
 def gates_without_rule(gate_metric_names: Iterable[str], index: RuleIndex) -> list[str]:
-    """List the declared gate metrics that no rule reads.
+    """List the gate checks that no rule reads.
 
     Parameters
     ----------
     gate_metric_names : iterable of `str`
-        Registered metric names that hold a ``.gate_``.
+        Check names that hold a ``.gate_``.
     index : `RuleIndex`
         The rules by the metrics they read.
 
@@ -803,7 +799,7 @@ def build_report(
     targets_checked : `int`
         How many targets were compared.
     unruled_gates : `list` [`str`]
-        Registered gate metrics that no rule reads.
+        Stored gate checks that no rule reads.
     gate_counts : `dict` [`str`, `dict` [`str`, `int`]]
         For each gate metric seen in stored summaries, how many times it was
         ``passed``, ``failed`` and ``not_checked``.
@@ -883,7 +879,7 @@ def build_report(
                 f"{counts.get('not_checked', 0)} |"
             )
     else:
-        lines.append("Every registered gate is read by at least one rule.")
+        lines.append("Every stored gate is read by at least one rule.")
     lines += ["", "## Every difference, by target", ""]
     for target in sorted({difference.target for difference in differences}):
         lines.append(f"### {target}")
@@ -931,8 +927,6 @@ def run_comparison(
 
     index = build_rule_index(ALL_RULES)
     astrometrics = wayfinder.astrometrics
-    registered = [spec.name for spec in astrometrics.quality.records.get_metrics() if ".gate_" in spec.name]
-    unruled = gates_without_rule(registered, index)
     differences: list[Difference] = []
     gate_counts: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     targets_checked = 0
@@ -966,6 +960,7 @@ def run_comparison(
             differences.append(
                 Difference(target.id, UNATTRIBUTED, COULD_NOT_JUDGE, repr(error)[:120], "quality report")
             )
+    unruled = gates_without_rule(gate_counts, index)
     text = build_report(differences, targets_checked, unruled, gate_counts, warning_counts, new_rows_since)
     return text, differences
 

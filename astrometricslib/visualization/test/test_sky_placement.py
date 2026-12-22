@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 from astropy.io import fits
 
-from astrometricslib.models.target import StackConfigurationResult, Target
+from astrometricslib.models.target import Stack, Target
 from astrometricslib.visualization import sky_placement
 from astrometricslib.visualization.sky_placement import (
     GRID_POINTS_PER_SIDE,
@@ -182,9 +182,7 @@ def _target_with_pictures(folder: Path, name: str) -> tuple[Target, Path, Path]:
     picture = folder / f"{name}_Stacked_color_preview.jpg"
     picture.write_bytes(b"jpeg")
     (folder / f"{name}_Stacked_color_preview.fits").write_bytes(b"fits")
-    stack = StackConfigurationResult(
-        configuration_key="ZWO@405mm", stacked_image=str(folder / f"{name}_Stacked.fits")
-    )
+    stack = Stack(configuration_id="ZWO@405mm", stacked_image=str(folder / f"{name}_Stacked.fits"))
     return Target(id=name, stacks=[stack]), processed, picture
 
 
@@ -238,8 +236,8 @@ def test_the_sky_picture_is_the_newest_image_stacks(tmp_path: Path) -> None:
     _, _, picture = _target_with_pictures(tmp_path, "M_45")
     target = Target(id="M 45")
     target.stacks = [
-        StackConfigurationResult(
-            configuration_key="ZWO@405mm",
+        Stack(
+            configuration_id="ZWO@405mm",
             filter="Luminance",
             stacked_image=str(tmp_path / "M_45_Stacked.fits"),
         )

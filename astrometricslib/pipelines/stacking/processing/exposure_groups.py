@@ -362,7 +362,7 @@ def exposure_group_holds_folded_frames(frames: list[Any]) -> bool:
     Parameters
     ----------
     frames : `list`
-        The frame records (or dictionaries of them) of one group.
+        The frame records of one group.
 
     Returns
     -------
@@ -487,13 +487,10 @@ def _frame_night(frame: Any) -> date | None:
     -------
     night : `datetime.date` or `None`
         The night (noon to noon, see `compute_session_night`), or `None` when
-        the frame has no readable timestamp.
+        the frame has no start time.
     """
-    raw = frame.get("timestamp") if isinstance(frame, dict) else getattr(frame, "timestamp", None)
-    try:
-        return compute_session_night(float(raw))
-    except TypeError, ValueError, OverflowError, OSError:
-        return None
+    started = frame.capture._started_unix
+    return None if started is None else compute_session_night(started)
 
 
 def split_groups_by_night(
@@ -563,7 +560,7 @@ def exposure_group_iso(frames: list[Any]) -> float | None:
     Parameters
     ----------
     frames : `list`
-        Frame records (or dictionaries of them).
+        Frame records.
 
     Returns
     -------
@@ -598,7 +595,7 @@ def _frames_of_representative_exposure(frames: list[Any]) -> list[Any]:
     Parameters
     ----------
     frames : `list`
-        Frame records (or dictionaries of them).
+        Frame records.
 
     Returns
     -------
@@ -638,7 +635,7 @@ def representative_exposure_seconds(frames: list[Any]) -> float:
     Parameters
     ----------
     frames : `list`
-        Frame records (or dictionaries of them).
+        Frame records.
 
     Returns
     -------
@@ -659,7 +656,7 @@ def representative_exposure_frames(frames: list[Any]) -> list[Any]:
     Parameters
     ----------
     frames : `list`
-        Frame records (or dictionaries of them).
+        Frame records.
 
     Returns
     -------

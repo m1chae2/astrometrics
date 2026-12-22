@@ -16,6 +16,8 @@ import numpy as np
 import pytest
 
 from astrometricslib.models.quality.quality_summary import StackingPipelineQualityMetrics, StackQualitySummary
+from astrometricslib.models.target import FrameRecord
+from astrometricslib.models.test.frame_support import make_frame as make_record
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.shared.set_aside_path import SET_ASIDE_FOLDER_NAME, is_set_aside_path
 from astrometricslib.pipelines.stacking.post_processing.record_quality import stacking_notice_measurements
@@ -41,23 +43,20 @@ def make_frame(
     camera: str = "Camera A",
     filter_name: str = "Luminance",
     exposure: float = 120.0,
-    role: str = "LIGHT",
-) -> SimpleNamespace:
-    """Build a stand-in frame record with the fields the step reads.
+) -> FrameRecord:
+    """Build a frame record with the values the step reads.
 
     Returns
     -------
-    frame : `SimpleNamespace`
-        A frame with ``path``, ``timestamp``, ``camera``, ``filter``,
-        ``exposure_s``, ``role``, ``gain`` (100) and ``focal_length_mm``.
+    frame : `FrameRecord`
+        A frame at gain 100 and 405 mm.
     """
-    return SimpleNamespace(
+    return make_record(
         path=str(path),
-        timestamp=timestamp,
+        started_at=timestamp,
         camera=camera,
-        filter=SimpleNamespace(value=filter_name),
+        filter=filter_name,
         exposure_s=exposure,
-        role=role,
         gain=100,
         focal_length_mm=405.0,
     )
@@ -90,11 +89,11 @@ def clean_batch(count: int = 12) -> list[dict[str, Any]]:
 def test_split_into_batches_separates_setups_and_sessions() -> None:
     """Frames split by capture setting (gain too) and by gaps over 4 hours."""
     other_gain = make_frame("e1", 0.0)
-    other_gain.gain = 200
+    other_gain.capture.gain = 200
     same_gain_written_otherwise = make_frame("a4", 60.0)
-    same_gain_written_otherwise.gain = 100.0
+    same_gain_written_otherwise.capture.gain = 100.0
     other_optic = make_frame("f1", 0.0)
-    other_optic.focal_length_mm = 300.0
+    other_optic.capture.focal_length_mm = 300.0
     frames = [
         make_frame("a1", 0.0),
         make_frame("a2", 120.0),
@@ -270,11 +269,7 @@ def test_set_aside_moves_files_records_them_and_updates_the_target(tmp_path: Pat
         path = directory / f"M1_{index:03d}.fits"
         path.write_bytes(b"frame")
         frames.append(make_frame(path, float(index) * 120.0))
-    flat = make_frame(directory / "flat.fits", 5.0, role="FLAT")
-    recalculations: list[int] = []
-    target = SimpleNamespace(
-        id="M 1", frames=[*frames, flat], recalculate_total_exposure=lambda: recalculations.append(1)
-    )
+    target = SimpleNamespace(id="M 1", frames=list(frames))
     bad_path = frames[4].path
 
     def measure(path: str) -> dict[str, Any]:
@@ -286,8 +281,6 @@ def test_set_aside_moves_files_records_them_and_updates_the_target(tmp_path: Pat
     assert not os.path.exists(bad_path)
     assert os.path.exists(directory / SET_ASIDE_FOLDER_NAME / "M1_004.fits")
     assert bad_path not in [frame.path for frame in target.frames]
-    assert flat in target.frames
-    assert recalculations == [1]
     manifest = json.loads((directory / SET_ASIDE_FOLDER_NAME / MANIFEST_FILE_NAME).read_text())
     assert manifest[0]["original_path"] == bad_path
     assert manifest[0]["kind"] == "trailed"
@@ -306,17 +299,14 @@ def test_frames_set_aside_earlier_are_dropped_even_if_the_target_still_lists_the
         path.write_bytes(b"frame")
         frames.append(make_frame(path, float(index) * 120.0))
     bad_path = frames[4].path
-    first_run_target = SimpleNamespace(id="M 1", frames=list(frames), recalculate_total_exposure=lambda: None)
+    first_run_target = SimpleNamespace(id="M 1", frames=list(frames))
     set_aside_bad_frames(
         first_run_target,
         frames,
         measure=lambda path: make_measurement(path, elongation=2.5 if path == bad_path else 1.05),
     )
     # The first run's save of the target did not last: it still lists all ten.
-    recalculations: list[int] = []
-    stale_target = SimpleNamespace(
-        id="M 1", frames=list(frames), recalculate_total_exposure=lambda: recalculations.append(1)
-    )
+    stale_target = SimpleNamespace(id="M 1", frames=list(frames))
 
     kept, set_aside = drop_frames_already_set_aside(stale_target, frames, str(tmp_path))
 
@@ -324,7 +314,6 @@ def test_frames_set_aside_earlier_are_dropped_even_if_the_target_still_lists_the
     assert bad_path not in [frame.path for frame in kept]
     assert len(kept) == 9
     assert bad_path not in [frame.path for frame in stale_target.frames]
-    assert recalculations == [1]
 
 
 def test_a_restored_frame_is_not_dropped(tmp_path: Path) -> None:
@@ -337,7 +326,7 @@ def test_a_restored_frame_is_not_dropped(tmp_path: Path) -> None:
         path.write_bytes(b"frame")
         frames.append(make_frame(path, float(index) * 120.0))
     bad_path = frames[4].path
-    target = SimpleNamespace(id="M 1", frames=list(frames), recalculate_total_exposure=lambda: None)
+    target = SimpleNamespace(id="M 1", frames=list(frames))
     set_aside_bad_frames(
         target,
         frames,
@@ -352,24 +341,6 @@ def test_a_restored_frame_is_not_dropped(tmp_path: Path) -> None:
     assert len(kept) == 10
 
 
-def test_set_aside_ignores_calibration_frames(tmp_path: Path) -> None:
-    """Only light frames are measured; a flat is never judged or moved."""
-    flats = []
-    for index in range(10):
-        path = tmp_path / f"flat_{index}.fits"
-        path.write_bytes(b"x")
-        flats.append(make_frame(path, float(index), role="FLAT"))
-    target = SimpleNamespace(id="T", frames=list(flats), recalculate_total_exposure=lambda: None)
-
-    def measure(path: str) -> dict[str, Any]:
-        raise AssertionError("a flat frame was measured")
-
-    kept, report = set_aside_bad_frames(target, flats, measure=measure)
-
-    assert len(kept) == 10
-    assert report.moved == []
-
-
 def test_restore_moves_frames_back_and_cleans_up(tmp_path: Path) -> None:
     """Restoring returns the frames, then removes the manifest and folder."""
     directory = tmp_path / "Camera"
@@ -379,7 +350,7 @@ def test_restore_moves_frames_back_and_cleans_up(tmp_path: Path) -> None:
         path = directory / f"f{index}.fits"
         path.write_bytes(b"x")
         frames.append(make_frame(path, float(index)))
-    target = SimpleNamespace(id="T", frames=list(frames), recalculate_total_exposure=lambda: None)
+    target = SimpleNamespace(id="T", frames=list(frames))
 
     def measure(path: str) -> dict[str, Any]:
         return make_measurement(path, elongation=2.5 if path.endswith("f2.fits") else 1.05)
@@ -627,7 +598,7 @@ def test_the_manifest_records_the_rule_value_and_limit(tmp_path: Path) -> None:
         path = directory / f"f{index}.fits"
         path.write_bytes(b"x")
         frames.append(make_frame(path, float(index)))
-    target = SimpleNamespace(id="T", frames=list(frames), recalculate_total_exposure=lambda: None)
+    target = SimpleNamespace(id="T", frames=list(frames))
 
     set_aside_bad_frames(
         target,
@@ -650,7 +621,7 @@ def test_the_manifest_carries_the_warning_when_many_frames_are_set_aside(tmp_pat
         path = directory / f"f{index}.fits"
         path.write_bytes(b"x")
         frames.append(make_frame(path, float(index)))
-    target = SimpleNamespace(id="T", frames=list(frames), recalculate_total_exposure=lambda: None)
+    target = SimpleNamespace(id="T", frames=list(frames))
 
     kept, report = set_aside_bad_frames(
         target,

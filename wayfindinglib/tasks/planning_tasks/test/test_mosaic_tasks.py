@@ -8,6 +8,7 @@ library's target catalog.
 """
 
 import pytest
+from astropy.coordinates import SkyCoord
 
 from astrometricslib import Camera, ObservatoryConfiguration, Target, Telescope
 from astrometricslib.exceptions import InvalidArgumentError
@@ -68,12 +69,13 @@ def _parent() -> Target:
     Returns
     -------
     target : `Target`
-        NGC 7000 with a camera and telescope recorded.
+        NGC 7000.
     """
-    parent = Target(id="NGC 7000", commonName="North America", ra="20h 58m 47s", dec="+44° 19′ 48″")
-    parent.main_camera = "ASI2600"
-    parent.main_scope = "Apertura 75Q"
-    return parent
+    return Target(
+        id="NGC 7000",
+        name="North America",
+        sky=SkyCoord("20h 58m 47s", "+44° 19′ 48″", unit=("hourangle", "deg")),
+    )
 
 
 def test_panels_straddle_the_center_using_the_equipment_field_of_view() -> None:
@@ -108,8 +110,8 @@ def test_create_mosaic_adds_one_target_and_package_per_panel() -> None:
     assert [package.target_id for package in plan.packages] == plan.target_ids
     assert all(package.exposure_requests == exposure_requests for package in plan.packages)
     panel_target = astrometrics.targets.targets["NGC 7000_P1_1"]
-    assert panel_target.main_camera == "ASI2600"
-    assert panel_target.ra == panels[0].ra_str
+    assert panel_target.sky.ra.deg == pytest.approx(panels[0].ra_deg)
+    assert panel_target.sky.dec.deg == pytest.approx(panels[0].dec_deg)
 
 
 def test_create_mosaic_can_skip_the_packages() -> None:

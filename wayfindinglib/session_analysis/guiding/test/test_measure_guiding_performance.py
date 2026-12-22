@@ -230,3 +230,17 @@ def test_no_samples_gives_an_empty_measurement(make_run: Any, make_envelope: Any
 
     assert performance.rms_per_axis_arcsec is None
     assert performance.rms_including_excursions_arcsec is None
+
+
+def test_a_refused_calibration_gives_no_correction_rate(
+    make_samples: Any, make_run: Any, make_envelope: Any
+) -> None:
+    """Verify a refused run's pulses are not turned into a drift rate."""
+    samples = make_samples(count=300, pulse_dec_ms=40.0)
+    run = make_run(0, duration=1200.0)
+
+    performance = measure_guiding_performance(
+        samples, [run], make_envelope(), "exact", refused_run_ids={run.id}
+    )
+
+    assert performance.net_dec_correction_arcsec_per_min is None

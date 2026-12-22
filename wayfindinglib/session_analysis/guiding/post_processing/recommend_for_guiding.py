@@ -11,7 +11,8 @@ the evidence alone supports it.
 Rules applied, in order:
 
 1. Too few samples: say so and stop. Nothing else can be judged.
-2. Impossible calibrated mount speed: recalibrate the guider.
+2. Calibrated mount speed that is impossible or far from usual: recalibrate
+   the guider.
 3. Weak guide star, many lost frames or frequent excursions: check the
    guide signal.
 4. Guide optics in the log differ from the configuration: update the
@@ -30,6 +31,7 @@ proxy.
 
 from astrometricslib.parameters import resolve_parameter
 from astrometricslib.reports import QualityLimit
+from wayfindinglib.analytics.guider_calibration_check import DECLINATION_RATE_TOLERANCE
 from wayfindinglib.analytics.performance_envelope import MINIMUM_SAMPLES_PER_SESSION
 from wayfindinglib.models.equipment_and_site.performance_envelope import PerformanceEnvelope
 from wayfindinglib.models.quality.statements import Confidence, ProposedAction, TargetStatement
@@ -110,24 +112,32 @@ def _insufficient_data(input_quality: GuidingInputQuality) -> TargetStatement:
 def _recalibrate_guider(
     input_quality: GuidingInputQuality, envelope: PerformanceEnvelope | None
 ) -> TargetStatement | None:
-    """Warn when a calibrated mount speed is impossible.
+    """Warn when a calibrated mount speed is impossible or far from usual.
 
     Returns
     -------
     statement : `TargetStatement` or `None`
-        A warning, or `None` if every calibrated speed was possible.
+        A warning, or `None` if no calibration was refused.
     """
     if not input_quality.calibration_problems:
         return None
     return session_statement(
         "recalibrate_guider",
         message=(
-            "The guider's calibration measured a mount speed that cannot be right, so its "
+            "The guider's calibration measured a wrong mount speed, so its "
             "corrections were wrong. Recalibrate under a clear sky with a bright, "
             "well-focused guide star. " + " ".join(input_quality.calibration_problems)
         ),
         values={"problem_count": float(len(input_quality.calibration_problems))},
-        limits=_limits(envelope, input_quality, "max_credible_guide_speed"),
+        limits=[
+            *_limits(envelope, input_quality, "max_credible_guide_speed"),
+            design_limit(
+                resolve_parameter(DECLINATION_RATE_TOLERANCE).value,
+                "fraction",
+                "Largest share a calibrated Dec speed may differ from the usual one.",
+                "WAY-D150",
+            ),
+        ],
         confidence=rule_confidence("guiding"),
     )
 

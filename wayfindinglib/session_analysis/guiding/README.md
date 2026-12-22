@@ -1,25 +1,19 @@
 # Guiding analysis
 
-This folder judges one observing night of guiding. The autoguider measures how far the guide star has drifted from its target position and commands small mount corrections to put it back. The analysis asks whether that record is trustworthy, how well the mount tracked, and whether anything should change.
+This folder judges the guiding of one observing night. The guider watches a star, measures how far it drifts and moves the mount back. The analysis asks whether that record can be trusted, how well the mount tracked, and what should change.
 
-`pipeline.py` runs the three stages in order and builds the night's summary (`GuidingSessionAnalysis` in `wayfindinglib/models/session/session_quality.py`). The summary lists which limits it used (`resolvedParameters`) so any result can be traced to the numbers behind it. A warning is a recommendation whose kind is `warning`; the summary has no separate flag.
+Terms are defined in the [glossary](../../../documentation/Glossary.md).
 
-## Stages
+1. **[Pre-processing](pre_processing/README.md)** checks the guide data.
+2. **[Processing](processing/README.md)** measures the guiding error and what it does to the frames.
+3. **[Post-processing](post_processing/README.md)** says what should change.
 
-1. `pre_processing/` — is the data good? See its README.
-2. `processing/` — what does the data show? See its README.
-3. `post_processing/` — what should change? See its README.
+The limits belong to the equipment in use now. A past night that used other guide equipment gets measurements but no verdict. If only the imaging equipment differs or is unknown, the limits still apply, with less confidence.
 
-## How far the limits apply to a night
+The analysis makes no statement about polar alignment. Ekos does not keep that result, and the corrections of the guider did not prove to be a usable replacement.
 
-The limits are worked out for the equipment in use now. A past night may have used other equipment. Each night gets a match level, recorded as `limitsEquipmentMatch`:
+| File | Purpose |
+| --- | --- |
+| `pipeline.py` | Runs the three stages and builds the summary of the night |
 
-- `exact` — a session that night used the current setup. Every limit applies.
-- `guide_optics_only` — the guide scope and guide camera match, but the imaging equipment is unknown or different. The limits apply with lower confidence.
-- `none` — the guide optics differ. No limit applies. The night still gets its measurements, but no verdicts.
-
-## What this analysis does not do
-
-It does not estimate polar alignment. Ekos does not keep the result of its polar alignment routine. The net declination corrections were tested as a stand-in on this observatory's real nights, and they did not follow the pattern a polar misalignment must produce (the per-run values change sign between runs at nearly the same hour angle), so no polar alignment claim is made.
-
-For exact behavior, read the code. The code is the source of truth.
+Related pages: [Session analysis](../README.md) and [Monitoring, control and planning](../../../documentation/observatory/planning_control_review.md).

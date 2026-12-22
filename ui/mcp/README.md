@@ -1,22 +1,23 @@
 # UI MCP server
 
-This folder holds a small MCP (Model Context Protocol) server written in TypeScript. MCP is a standard way to give an AI program a list of tools it can call. This server's tools check the front end's own code: the tests, the type check, the build, and an accessibility scan.
+This folder holds the `astrometrics-ui` server. It lets an AI assistant check the code of the app's screens. MCP (Model Context Protocol) is a standard way to give an AI program a list of tools that it can call.
 
-## What each file is for
+The server has four tools: they run the tests, check the types, try the build, and look for accessibility problems. Each tool runs a fixed command, so the assistant cannot send a command of its own.
 
-- `src/index.ts` — starts the server and lists its tools.
-- `src/tools.ts` — runs the four checks. Each one runs a fixed command, so the AI cannot send its own command text.
-- `src/profile.ts` — decides which tools the server offers. See the next section.
-- `src/profileRules.ts` — the profile constants. A script writes this file, so do not edit it.
-- `tool_manifest.json` — the reviewed list of the four tools, with a class and a disposition for each. Do not edit it by hand: `python -m mcp_servers.inventory --write-runtime-manifests` writes it.
-- `tests/test_profile.ts` — tests for the profile rules.
+After changing a file in `src/`, run `npm run build` in this folder. The assistant's settings start the compiled copy in `dist/`.
 
-## Which tools the server offers
+## Files
 
-All four tools run the project's own code, so they belong to the `develop` class. There is one profile, `investigator`, and it offers all four. No setting chooses another profile. A tool that is missing from the manifest is not offered, and a missing manifest withholds every tool.
+| File | What it does |
+| --- | --- |
+| `src/index.ts` | Starts the server and lists its tools |
+| `src/tools.ts` | Runs the four checks |
+| `src/profile.ts` | Decides which tools are offered. A tool without a reviewed entry is not offered |
+| `src/profileRules.ts` | The rules, copied from the Python servers by a script. Do not edit it by hand |
+| `tool_manifest.json` | The reviewed list of tools, written by a script. Do not edit it by hand |
+| `tests/` | The tests |
 
-The rules come from `mcp_servers/common/profile.py`. `build/mcp/generate_client_configs.py` copies its constants into `src/profileRules.ts`. Run that script after you change the Python file. A backend test fails when the copy is out of date.
+## Links
 
-Run `npm run build` in this folder after you change a file in `src/`. The client config starts the compiled copy in `dist/`.
-
-For exact behavior, read the code.
+- [MCP servers](../../mcp_servers/README.md), which explain the rules and the scripts
+- [Tool inventory](../../mcp_servers/inventory/README.md)

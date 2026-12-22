@@ -359,6 +359,9 @@ class StackConfigurationResult(BaseModel):
     # is a grating, which makes the stack a spectrum.
     filter: str = Field(default="", alias="filter")
     stacked_image: str = Field(default="", alias="stackedImage")
+    # The job that made the stacked image, or empty when it is not known.
+    # Only stacking sets it; later runs on the stack leave it as it is.
+    job_id: str = Field(default="", alias="jobId")
     # The summaries of the runs made on this stack. Empty on a record saved
     # before they were kept.
     quality: StackQualitySummaries = Field(default_factory=StackQualitySummaries, alias="quality")
@@ -368,6 +371,10 @@ class StackConfigurationResult(BaseModel):
     _detection_reader: Callable[[], QTable] | None = PrivateAttr(default=None)
     # The table `_detection_reader` gave, kept after the first read.
     _detections: QTable | None = PrivateAttr(default=None)
+    # When the stacked frames were taken: the exposure-weighted middle of their
+    # exposures, in Unix seconds (UTC), or `None` when it is not known. It is
+    # not a public field yet; the library saves and reads it.
+    _mid_exposure_timestamp: float | None = PrivateAttr(default=None)
 
     # The columns of `detections`, for the reference pages.
     table_columns: ClassVar[dict[str, tuple[tuple[str, str, str], ...]]] = {

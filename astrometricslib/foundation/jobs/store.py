@@ -16,6 +16,13 @@ background thread, at most once a day, and so does each new job a store
 records, so a program that runs for days, such as the backend, still
 cleans up daily.
 
+A job row can be a child of another job: each pipeline run made inside a
+job has its own row (see `runner.registered_child_job`). The job lists here
+give only jobs without a parent. A child is deleted, and cancelled, with its
+parent. The row also keeps what the run used (`write_job_inputs`). Neither
+is part of `ProcessingJob`; the module functions at the end read and write
+them.
+
 `DbLogHandler` is a `logging.Handler` that writes each record it receives
 into ``log_entries``. The job runner (`astrometricslib.foundation.jobs.runner`)
 registers one for each job with the job log router.
@@ -25,9 +32,12 @@ import json
 import logging
 import sqlite3
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Generator, Iterable
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from astrometricslib.foundation.jobs.models import ProcessingJob
 from astrometricslib.foundation.storage.process_locks import claim_library, library_holder
@@ -76,6 +86,86 @@ _FIND_OLD_LINE = (
 _FIND_OLD_WARNING_LINE = (
     "SELECT 1 FROM log_entries WHERE created_at < ? AND level IN ('WARNING', 'ERROR', 'CRITICAL') LIMIT 1"
 )
+
+
+_new_job_parent: ContextVar[str | None] = ContextVar("new_job_parent", default=None)
+"""The parent of the job row being made, set by `recording_child_of`."""
+
+_ADDED_COLUMNS = (
+    "parent_id",
+    "pipeline_version",
+    "library_version",
+    "parameters",
+    "camera_profile",
+    "catalogs",
+)
+"""The text columns of ``processing_jobs`` that older databases lack."""
+
+_INPUT_COLUMNS = _ADDED_COLUMNS[1:]
+"""The columns that say what a job used."""
+
+_JSON_COLUMNS = frozenset({"parameters", "camera_profile", "catalogs"})
+"""The columns of `_INPUT_COLUMNS` stored as JSON text."""
+
+# A job and every job under it. The ``?`` is the top job's id.
+_FAMILY = (
+    "WITH RECURSIVE family(id) AS (SELECT ? UNION SELECT j.id FROM processing_jobs j "
+    "JOIN family f ON j.parent_id = f.id) "
+)
+
+
+@contextmanager
+def recording_child_of(parent_id: str) -> Generator[None]:
+    """Make the job rows added in this block children of another job.
+
+    Parameters
+    ----------
+    parent_id : `str`
+        The parent job's id.
+
+    Yields
+    ------
+    None
+        The block runs with the parent set.
+    """
+    token = _new_job_parent.set(parent_id)
+    try:
+        yield
+    finally:
+        _new_job_parent.reset(token)
+
+
+def _columns(conn: sqlite3.Connection) -> set[str]:
+    """Name the columns the job table has.
+
+    Parameters
+    ----------
+    conn : `sqlite3.Connection`
+        An open connection to the logs database.
+
+    Returns
+    -------
+    names : `set` [`str`]
+        The column names. Empty when there is no job table.
+    """
+    return {row[1] for row in conn.execute("PRAGMA table_info(processing_jobs)")}
+
+
+def _top_level_only(conn: sqlite3.Connection) -> str:
+    """Give the SQL condition that leaves child jobs out of a list.
+
+    Parameters
+    ----------
+    conn : `sqlite3.Connection`
+        An open connection to the logs database.
+
+    Returns
+    -------
+    condition : `str`
+        Text to add after a ``WHERE`` condition. Empty for an older database
+        opened read-only, which has no child jobs.
+    """
+    return " AND parent_id IS NULL" if "parent_id" in _columns(conn) else ""
 
 
 def _configured_retention_days() -> tuple[int, int]:
@@ -467,6 +557,11 @@ class JobStore:
                     owner_started_at TEXT
                 )
             """)
+            present = _columns(conn)
+            for column in _ADDED_COLUMNS:
+                if column not in present:
+                    cursor.execute(f"ALTER TABLE processing_jobs ADD COLUMN {column} TEXT")
+            cursor.execute("CREATE INDEX IF NOT EXISTS processing_jobs_parent ON processing_jobs(parent_id)")
 
             # Per-component / per-job log recording
             cursor.execute("""
@@ -567,8 +662,8 @@ class JobStore:
                     INSERT INTO processing_jobs (
                         id, target_id, job_type, status, progress_current,
                         progress_total, message, log_file_path, created_at, updated_at,
-                        input_metrics, output_metrics, owner_pid, owner_started_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        input_metrics, output_metrics, owner_pid, owner_started_at, parent_id
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                     (
                         job.id,
@@ -585,7 +680,17 @@ class JobStore:
                         output_metrics_json,
                         job.owner_pid,
                         job.owner_started_at,
+                        _new_job_parent.get(),
                     ),
+                )
+
+            if job.status == "cancelled":
+                # A cancelled job takes its unfinished child jobs with it.
+                cursor.execute(
+                    _FAMILY + "UPDATE processing_jobs SET status = 'cancelled', message = ?, "
+                    "updated_at = ?, completed_at = ? WHERE id IN (SELECT id FROM family) "
+                    "AND id != ? AND status IN ('started', 'running')",
+                    (job.id, job.message, now, now, job.id),
                 )
 
             conn.commit()
@@ -658,7 +763,7 @@ class JobStore:
             conn.row_factory = sqlite3.Row
             cursor = conn.cursor()
 
-            query = "SELECT * FROM processing_jobs WHERE target_id = ?"
+            query = "SELECT * FROM processing_jobs WHERE target_id = ?" + _top_level_only(conn)
             params = [target_id]
 
             if job_type:
@@ -684,6 +789,8 @@ class JobStore:
     def delete_job(self, job_id: str) -> bool:
         """Delete a job entry and its log lines from the database.
 
+        Its child jobs and their lines are deleted with it.
+
         The job row and its lines go in one transaction, so a job is never
         left without lines that it had or lines without their job.
 
@@ -705,9 +812,12 @@ class JobStore:
         try:
             conn = self._connect()
             cursor = conn.cursor()
+            family = [row[0] for row in cursor.execute(_FAMILY + "SELECT id FROM family", (job_id,))]
             cursor.execute("DELETE FROM processing_jobs WHERE id = ?", (job_id,))
             deleted = cursor.rowcount > 0
-            cursor.execute("DELETE FROM log_entries WHERE job_id = ?", (job_id,))
+            for member in family:
+                cursor.execute("DELETE FROM processing_jobs WHERE id = ?", (member,))
+                cursor.execute("DELETE FROM log_entries WHERE job_id = ?", (member,))
             conn.commit()
             conn.close()
             return deleted
@@ -774,11 +884,11 @@ class JobStore:
             conn.row_factory = sqlite3.Row
             cursor = conn.cursor()
 
-            query = "SELECT * FROM processing_jobs"
+            query = "SELECT * FROM processing_jobs WHERE 1" + _top_level_only(conn)
             params = []
 
             if job_type:
-                query += " WHERE job_type = ?"
+                query += " AND job_type = ?"
                 params.append(job_type)
 
             query += " ORDER BY created_at DESC LIMIT ?"
@@ -1022,7 +1132,7 @@ class JobStore:
                 "SELECT * FROM processing_jobs WHERE (? IS NULL OR target_id = ?) "
                 "AND (? IS NULL OR job_type = ?) AND (? IS NULL OR status = ?) "
                 "AND (? = 0 OR status IN ('started', 'running')) AND (? IS NULL OR created_at < ?) "
-                "ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                f"{_top_level_only(conn)} ORDER BY created_at DESC LIMIT ? OFFSET ?",
                 (
                     target_id,
                     target_id,
@@ -1076,7 +1186,8 @@ class JobStore:
             count = conn.execute(
                 "SELECT COUNT(*) FROM processing_jobs WHERE (? IS NULL OR target_id = ?) "
                 "AND (? IS NULL OR job_type = ?) AND (? IS NULL OR status = ?) "
-                "AND (? = 0 OR status IN ('started', 'running')) AND (? IS NULL OR created_at < ?)",
+                "AND (? = 0 OR status IN ('started', 'running')) AND (? IS NULL OR created_at < ?)"
+                + _top_level_only(conn),
                 (target_id, target_id, job_type, job_type, status, status, int(active_only), before, before),
             ).fetchone()[0]
             conn.close()
@@ -1114,6 +1225,199 @@ class JobStore:
         except sqlite3.Error:
             logger.exception("Error reading recent log entries for job %s", job_id)
             return [], 0
+
+
+def _read_rows(db_path: str, columns: tuple[str, ...], condition: str, values: tuple) -> list[sqlite3.Row]:
+    """Read some columns of some job rows, without changing the database.
+
+    Parameters
+    ----------
+    db_path : `str`
+        The logs database.
+    columns : `tuple` [`str`, ...]
+        The columns wanted. One the database lacks is left out of the rows.
+    condition : `str`
+        The ``WHERE`` condition.
+    values : `tuple`
+        The values of its ``?`` marks.
+
+    Returns
+    -------
+    rows : `list` [`sqlite3.Row`]
+        The rows. Empty when there is no database, or it lacks a column the
+        condition needs.
+
+    Notes
+    -----
+    A database that cannot be read raises `sqlite3.Error`.
+    """
+    if not Path(db_path).is_file():
+        return []
+    conn = sqlite3.connect(f"{Path(db_path).resolve().as_uri()}?mode=ro", uri=True, timeout=30.0)
+    try:
+        conn.row_factory = sqlite3.Row
+        present = _columns(conn)
+        if "parent_id" not in present:
+            return []
+        wanted = ", ".join(column for column in columns if column in present)
+        return conn.execute(f"SELECT {wanted} FROM processing_jobs WHERE {condition}", values).fetchall()
+    finally:
+        conn.close()
+
+
+def write_job_inputs(db_path: str, job_id: str, inputs: dict[str, Any]) -> None:
+    """Store what a job used on its row.
+
+    Parameters
+    ----------
+    db_path : `str`
+        The logs database, already set up by a `JobStore`.
+    job_id : `str`
+        The job.
+    inputs : `dict` [`str`, `Any`]
+        Values keyed by ``pipeline_version``, ``library_version``,
+        ``parameters``, ``camera_profile`` and ``catalogs``. Keys left out,
+        and `None` values, are not stored.
+
+    Notes
+    -----
+    A row that cannot be written raises `sqlite3.Error`.
+    """
+    names = [name for name in _INPUT_COLUMNS if inputs.get(name) is not None]
+    if not names:
+        return
+    stored = [json.dumps(inputs[name]) if name in _JSON_COLUMNS else str(inputs[name]) for name in names]
+    claim_library()
+    conn = sqlite3.connect(db_path, timeout=30.0)
+    try:
+        with conn:
+            assignments = ", ".join(f"{name} = ?" for name in names)
+            conn.execute(f"UPDATE processing_jobs SET {assignments} WHERE id = ?", (*stored, job_id))
+    finally:
+        conn.close()
+
+
+def read_job_inputs(db_path: str, job_ids: Iterable[str]) -> dict[str, dict[str, Any]]:
+    """Read what some jobs used.
+
+    Parameters
+    ----------
+    db_path : `str`
+        The logs database.
+    job_ids : `~collections.abc.Iterable` [`str`]
+        The jobs.
+
+    Returns
+    -------
+    inputs : `dict` [`str`, `dict`]
+        For each job that stored something, its values keyed as in
+        `write_job_inputs`.
+    """
+    ids = json.dumps(list(job_ids))
+    rows = _read_rows(db_path, ("id", *_INPUT_COLUMNS), "id IN (SELECT value FROM json_each(?))", (ids,))
+    found: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        values = {
+            name: json.loads(row[name]) if name in _JSON_COLUMNS else row[name]
+            for name in row.keys()
+            if name != "id" and row[name] is not None
+        }
+        if values:
+            found[row["id"]] = values
+    return found
+
+
+def child_job_ids(db_path: str, job_id: str) -> list[str]:
+    """List the jobs made inside a job, at any depth.
+
+    Parameters
+    ----------
+    db_path : `str`
+        The logs database.
+    job_id : `str`
+        The outer job.
+
+    Returns
+    -------
+    ids : `list` [`str`]
+        The child jobs' ids, oldest first.
+    """
+    parents = read_job_parents(db_path)
+    family = {job_id}
+    ids = []
+    for child, parent in parents.items():
+        if parent in family:
+            family.add(child)
+            ids.append(child)
+    return ids
+
+
+def read_job_parents(db_path: str) -> dict[str, str]:
+    """Read which job each child job was made in.
+
+    Parameters
+    ----------
+    db_path : `str`
+        The logs database.
+
+    Returns
+    -------
+    parents : `dict` [`str`, `str`]
+        Parent id keyed by child id, oldest child first.
+    """
+    rows = _read_rows(db_path, ("id", "parent_id"), "parent_id IS NOT NULL ORDER BY rowid", ())
+    return {row["id"]: row["parent_id"] for row in rows}
+
+
+def read_picture_jobs(db_path: str) -> dict[str, list[str]]:
+    """Read which jobs made the picture of each stacking run.
+
+    An outer job (the app's Stack button) stacks a target and then makes its
+    picture, as two child jobs. The picture's job belongs to the stacking job
+    before it: the same outer job and target, with no other stacking job
+    between them.
+
+    Parameters
+    ----------
+    db_path : `str`
+        The logs database.
+
+    Returns
+    -------
+    pictures : `dict` [`str`, `list` [`str`]]
+        The ids of the ``preview`` jobs, keyed by their stacking job.
+    """
+    condition = "parent_id IS NOT NULL AND job_type IN ('stacking', 'preview') ORDER BY rowid"
+    pictures: dict[str, list[str]] = {}
+    latest: dict[tuple[str, str], str] = {}
+    for row in _read_rows(db_path, ("id", "parent_id", "target_id", "job_type"), condition, ()):
+        run = (row["parent_id"], row["target_id"])
+        if row["job_type"] == "stacking":
+            latest[run] = row["id"]
+        elif run in latest:
+            pictures.setdefault(latest[run], []).append(row["id"])
+    return pictures
+
+
+def has_open_job(db_path: str, target_id: str, job_type: str) -> bool:
+    """Say whether an unfinished job of a kind exists, child jobs included.
+
+    Parameters
+    ----------
+    db_path : `str`
+        The logs database.
+    target_id : `str`
+        The target.
+    job_type : `str`
+        The kind of job.
+
+    Returns
+    -------
+    found : `bool`
+        `True` when such a job is ``started`` or ``running``.
+    """
+    condition = "target_id = ? AND job_type = ? AND status IN ('started', 'running')"
+    return bool(_read_rows(db_path, ("id",), condition, (target_id, job_type)))
 
 
 class DbLogHandler(logging.Handler):

@@ -198,3 +198,20 @@ def test_the_defaults_a_job_used_are_listed(tmp_path: Path) -> None:
     answer = interface.get_warnings(interface.get("job-d"))
     assert answer.parameter_defaults == ["a.value: no equipment profile value; using the default 1"]
     assert interface.get_warnings(interface.get("job-e")).parameter_defaults == []
+
+
+def test_a_jobs_rows_of_removed_metrics_are_read_and_counted(tmp_path: Path) -> None:
+    """Old rows of names no longer declared do not break the listing."""
+    QualityStore(str(tmp_path / "astrometrics.db")).write_measurements([
+        _row("stacking.background_tilt_fraction", "job-old", None),
+        _row("stacking.gate_no_longer_declared", "job-old", GateStatus.FAILED),
+    ])
+    configuration = SimpleNamespace(
+        get_logs_db_path=lambda: str(tmp_path / "log.db"), get_library_path=lambda: str(tmp_path)
+    )
+    from astrometricslib.pipelines.shared.job_history import get_job_warnings
+
+    answer = get_job_warnings(configuration, "job-old")
+
+    assert answer.measurement_count == 2
+    assert [warning.metric for warning in answer.warnings] == ["stacking.gate_no_longer_declared"]

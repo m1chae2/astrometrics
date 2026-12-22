@@ -27,9 +27,7 @@ to them.
 
 import logging
 from collections.abc import Sequence
-from typing import Any
 
-from astrometricslib.foundation.jobs.runner import get_current_job
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.quality.gate_result import (
     GateResult,
@@ -40,7 +38,6 @@ from astrometricslib.models.quality.gate_result import (
 )
 from astrometricslib.models.quality.limit import LimitTier
 from astrometricslib.models.quality.measurement import QualityMeasurement, QualitySubject
-from astrometricslib.models.quality.metric_spec import MetricSpec
 from astrometricslib.models.quality.quality_summary import AstrometryPipelineQualityMetrics
 from astrometricslib.models.tuned_parameter import (
     HardcodedKind,
@@ -49,8 +46,7 @@ from astrometricslib.models.tuned_parameter import (
     TunedParameter,
 )
 from astrometricslib.pipelines.astrometry.metrics import (
-    ASTROMETRY_CATALOG_MATCH_SEPARATION_RMS_ARCSEC,
-    ASTROMETRY_CATALOG_MATCHED_STAR_COUNT,
+    ASTROMETRY_CHECKS,
     ASTROMETRY_GAIA_MATCH_RMS_ARCSEC,
     ASTROMETRY_GAIA_MATCH_STAR_COUNT,
     ASTROMETRY_GATE_ASTROMETRIC_RESIDUAL,
@@ -62,19 +58,7 @@ from astrometricslib.pipelines.astrometry.metrics import (
     ASTROMETRY_NOTICE_EXTENDED_DETECTIONS_DROPPED,
     ASTROMETRY_NOTICE_GAIA_TILES_MISSING,
     ASTROMETRY_NOTICE_POINT_SOURCE_TEST_LIMITED,
-    ASTROMETRY_PLATE_SCALE_ARCSEC_PER_PIXEL,
-    ASTROMETRY_PLATE_SOLVE_ATTEMPTS,
-    ASTROMETRY_PLATE_SOLVE_FIT_RESIDUAL_RMS_ARCSEC,
-    ASTROMETRY_PLATE_SOLVE_MATCHED_STAR_COUNT,
-    ASTROMETRY_POSITION_ONLY_STAR_COUNT,
-    ASTROMETRY_REMOTE_CATALOG_QUERIES_ATTEMPTED,
-    ASTROMETRY_REMOTE_CATALOG_QUERIES_FAILED,
-    ASTROMETRY_SIMBAD_MATCHED_COUNT,
-    ASTROMETRY_SOURCES_DETECTED,
-    ASTROMETRY_STAR_WIDTH_GAUSSIAN_PX,
-    ASTROMETRY_UNRESOLVED_STAR_COUNT,
 )
-from astrometricslib.pipelines.astrometry.post_processing.target_clipping import target_clipping_measurements
 from astrometricslib.pipelines.shared.quality.notices import notice_measurement
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
     GateLimitSource,
@@ -329,47 +313,17 @@ def astrometry_run_gates(metrics: AstrometryPipelineQualityMetrics) -> list[Gate
     return gates
 
 
-# Each count or measured value, as the summary's field name, with the metric
-# that holds it. A field the run could not fill is `None` on the summary and
-# becomes a ``not_measured`` record with a reason.
+# Each stored value, as the summary's field name, with the metric that holds
+# it. These are read from the stack, so they are stored on the stack's subject.
+# A field the run could not fill is `None` on the summary and becomes a
+# ``not_measured`` record with a reason.
 _VALUE_METRIC_BY_FIELD: dict[str, str] = {
-    "sources_detected": ASTROMETRY_SOURCES_DETECTED,
-    "simbad_matched_count": ASTROMETRY_SIMBAD_MATCHED_COUNT,
-    "catalog_matched_star_count": ASTROMETRY_CATALOG_MATCHED_STAR_COUNT,
-    "position_only_star_count": ASTROMETRY_POSITION_ONLY_STAR_COUNT,
-    "unresolved_star_count": ASTROMETRY_UNRESOLVED_STAR_COUNT,
-    "plate_solve_attempts": ASTROMETRY_PLATE_SOLVE_ATTEMPTS,
-    "plate_solve_matched_star_count": ASTROMETRY_PLATE_SOLVE_MATCHED_STAR_COUNT,
     "gaia_match_star_count": ASTROMETRY_GAIA_MATCH_STAR_COUNT,
-    "remote_catalog_queries_attempted": ASTROMETRY_REMOTE_CATALOG_QUERIES_ATTEMPTED,
-    "remote_catalog_queries_failed": ASTROMETRY_REMOTE_CATALOG_QUERIES_FAILED,
-    "catalog_match_separation_rms_arcsec": ASTROMETRY_CATALOG_MATCH_SEPARATION_RMS_ARCSEC,
-    "plate_solve_fit_residual_rms_arcsec": ASTROMETRY_PLATE_SOLVE_FIT_RESIDUAL_RMS_ARCSEC,
     "gaia_match_rms_arcsec": ASTROMETRY_GAIA_MATCH_RMS_ARCSEC,
-    "plate_scale_arcsec_per_pixel": ASTROMETRY_PLATE_SCALE_ARCSEC_PER_PIXEL,
-    "star_fwhm_px": ASTROMETRY_STAR_WIDTH_GAUSSIAN_PX,
 }
-
-# The metrics that describe the run (what it did), not the stacked image.
-# Every other value in the table above is read from the stack, so it is stored
-# on the stack's subject. The gates flag the run and are stored on the run.
-_RUN_LEVEL_METRICS: frozenset[str] = frozenset({
-    ASTROMETRY_PLATE_SOLVE_ATTEMPTS,
-    ASTROMETRY_REMOTE_CATALOG_QUERIES_ATTEMPTED,
-    ASTROMETRY_REMOTE_CATALOG_QUERIES_FAILED,
-})
 
 # Why a value may be missing, shown on its ``not_measured`` record.
-_NO_SOLVER_TABLE_REASON = "The plate solver gave no match table (an online solve, or a missing table)."
-_MISSING_REASON_BY_FIELD: dict[str, str] = {
-    "plate_solve_matched_star_count": _NO_SOLVER_TABLE_REASON,
-    "gaia_match_star_count": "The Gaia match was not made or had too few stars.",
-    "catalog_match_separation_rms_arcsec": "No detected star was matched to a catalog star.",
-    "plate_solve_fit_residual_rms_arcsec": _NO_SOLVER_TABLE_REASON,
-    "gaia_match_rms_arcsec": "The Gaia match was not made or had too few stars.",
-    "plate_scale_arcsec_per_pixel": "The image was not solved, so it has no pixel scale.",
-    "star_fwhm_px": "No star in the image could be measured.",
-}
+_MISSING_GAIA_MATCH_REASON = "The Gaia match was not made or had too few stars."
 
 # The metric that stands for each gate, and how its limit was obtained. Each
 # gate this step records takes its limit from this table, so a limit is
@@ -398,7 +352,7 @@ GATE_LIMIT_SOURCES: dict[str, GateLimitSource] = {
     ),
 }
 
-_SPEC_BY_NAME: dict[str, MetricSpec] = {spec.name: spec for spec in ASTROMETRY_METRICS}
+_SPEC_BY_NAME = {spec.name: spec for spec in (*ASTROMETRY_METRICS, *ASTROMETRY_CHECKS)}
 
 
 def gate_for_measurement(
@@ -465,7 +419,7 @@ def astrometry_run_measurements(
     context: PipelineRunContext,
     stack_file_name: str | None,
 ) -> list[QualityMeasurement]:
-    """Build every measurement the astrometry pipeline declares for one run.
+    """Build the Gaia match values, checks and notices of one run.
 
     Parameters
     ----------
@@ -485,11 +439,10 @@ def astrometry_run_measurements(
     Returns
     -------
     measurements : `list` [`QualityMeasurement`]
-        One measurement for each declared metric. A value the run could not
-        fill is ``not_measured`` with a reason. The values read from the
-        stacked image are about the stack; the run's own counts and the gate
-        metrics are about the run, and the gates carry their outcome and
-        limit.
+        The Gaia match values, ``not_measured`` with a reason when the run
+        could not fill one, which are about the stacked image; then the
+        gates, with their outcome and limit, and the notices, which are about
+        the run.
     """
     subject = context.run_subject()
     stack_subject = None if stack_file_name is None else context.stack_subject(stack_file_name)
@@ -499,20 +452,18 @@ def astrometry_run_measurements(
             context.target_id,
         )
     measurements: list[QualityMeasurement] = []
-    for field_name, metric_name in _VALUE_METRIC_BY_FIELD.items():
-        value_subject = subject if metric_name in _RUN_LEVEL_METRICS else stack_subject
-        if value_subject is None:
-            continue
-        value = getattr(metrics, field_name)
-        measurements.append(
-            build_measurement(
-                _SPEC_BY_NAME[metric_name],
-                None if value is None else float(value),
-                context,
-                value_subject,
-                reason=_MISSING_REASON_BY_FIELD.get(field_name, f"The run did not report {field_name}."),
+    if stack_subject is not None:
+        for field_name, metric_name in _VALUE_METRIC_BY_FIELD.items():
+            value = getattr(metrics, field_name)
+            measurements.append(
+                build_measurement(
+                    _SPEC_BY_NAME[metric_name],
+                    None if value is None else float(value),
+                    context,
+                    stack_subject,
+                    reason=_MISSING_GAIA_MATCH_REASON,
+                )
             )
-        )
 
     if metrics.gaia_tiles_missing_count > 0:
         measurements.append(
@@ -681,62 +632,5 @@ def record_astrometry_quality(
     return build_and_record_measurements(
         lambda: astrometry_run_measurements(metrics, gates, context, stack_file_name),
         f"astrometry run on {context.target_id}",
-        config=config,
-    )
-
-
-def record_target_clipping_quality(
-    stack_path: str,
-    target_frames: Sequence[Any],
-    context: PipelineRunContext,
-    *,
-    solved_wcs: Any,
-    target_center_deg: tuple[float | None, float | None],
-    config: object = None,
-) -> int:
-    """Count the target's clipped pixels in the stack's frames and store them.
-
-    This is a separate call from `record_astrometry_quality`, so a failure
-    while reading frames cannot undo the run's other rows, and no failure here
-    ever fails the run. The rows need the stack's registration record (written
-    by the stacking run) and this run's plate solution of the stack.
-
-    Parameters
-    ----------
-    stack_path : `str`
-        The stack this run analyzed.
-    target_frames : `Sequence`
-        The target's frame records.
-    context : `PipelineRunContext`
-        The run's shared facts.
-    solved_wcs : `astropy.wcs.WCS` or `None`
-        The coordinate solution this run found for the stack. Pass `None` when
-        the run did not solve it (including when it fell back to the image
-        header's own coordinates): the rows are then not measured, with the
-        reason.
-    target_center_deg : `tuple` of `float` or `None`
-        The target's right ascension and declination in degrees as the target
-        record held them before the run, or `None` for the placeholder.
-    config : `AppConfiguration`, optional
-        Where the quality store and the camera profiles live.
-
-    Returns
-    -------
-    new_count : `int`
-        How many rows were new. It is 0 when anything went wrong or the stack
-        has no registration record.
-    """
-    job = get_current_job()
-    return build_and_record_measurements(
-        lambda: target_clipping_measurements(
-            stack_path,
-            target_frames,
-            context,
-            solved_wcs=solved_wcs,
-            target_center_deg=target_center_deg,
-            configuration=config,
-            report_progress=None if job is None else job.info,
-        ),
-        f"target clipping of the astrometry run on {context.target_id}",
         config=config,
     )

@@ -134,7 +134,7 @@ def test_set_aside_frames_recorded_by_rows_are_counted_apart() -> None:
         extra = FrameRecord(
             path=f"/lib/lights/HD 1/Scope/CamA/moved_{index}.fits", timestamp=stamp, exposure_s=60
         )
-        metric = STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC if index < 2 else "frame.set_aside_roundness"
+        metric = STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC if index < 2 else "frame.set_aside_sky_median_adu"
         rows.append(make_row(metric, 1, 0.5, target, extra, moved))
 
     (entry,) = _review(FakeLibrary([target], rows)).targets

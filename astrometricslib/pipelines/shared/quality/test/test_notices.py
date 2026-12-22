@@ -58,18 +58,18 @@ def test_the_notice_limit_is_zero_and_cites_the_register() -> None:
 
 @pytest.mark.parametrize("pipeline", PIPELINES)
 def test_every_pipeline_declares_its_camera_notice(pipeline: str) -> None:
-    """The metric of each pipeline is registered as a decision metric."""
-    spec = get_metric_registry().get(camera_without_profile_metric_name(pipeline))
-    assert spec.purpose.value == "decision"
-    assert spec.checkpoint.value == pipeline
+    """Each pipeline declares the notice as a job check."""
+    name = camera_without_profile_metric_name(pipeline)
+    assert name in get_metric_registry().check_names()
+    assert name.split(".")[0] == pipeline
 
 
 @pytest.mark.parametrize("pipeline", ["photometry", "spectroscopy"])
 def test_the_stages_that_read_astrometry_declare_the_needs_astrometry_notice(pipeline: str) -> None:
-    """Each reading stage registers its skip notice as a decision metric."""
-    spec = get_metric_registry().get(needs_astrometry_metric_name(pipeline))
-    assert spec.purpose.value == "decision"
-    assert spec.checkpoint.value == pipeline
+    """Each reading stage declares its skip notice as a job check."""
+    name = needs_astrometry_metric_name(pipeline)
+    assert name in get_metric_registry().check_names()
+    assert name.split(".")[0] == pipeline
 
 
 def test_the_needs_astrometry_notice_carries_the_skip_sentence() -> None:

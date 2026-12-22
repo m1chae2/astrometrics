@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 from specutils import Spectrum
 
+from astrometricslib.models.quality.product_quality import LightCurveQuality
 from astrometricslib.models.stellar_spectrum import (
     ReferenceSpectrum,
     SpectrumClassification,
@@ -167,3 +168,23 @@ def test_reference_spectra_default_to_none_and_survive_the_stored_json() -> None
     stored.pop("data_meta")
     restored = StellarSpectrum.model_validate({**stored, "data": record.data})
     assert restored.reference_spectra == [curve]
+
+
+def test_a_saved_star_with_removed_quality_entries_still_loads() -> None:
+    """Saved entries of metrics no longer registered are left out."""
+    record = _spectrum_with_lines()
+    stored = record.model_dump(mode="json")
+    entry = {"value": 0.9, "unit": "fraction", "status": "measured", "job_id": "job-0"}
+    stored["quality"] = {"signal_to_noise": entry, "valid_sample_fraction": entry}
+
+    restored = StellarSpectrum.model_validate(stored)
+
+    assert restored.quality.signal_to_noise.value == pytest.approx(0.9)
+    assert "valid_sample_fraction" not in restored.quality.model_dump()
+
+    light_curve = LightCurveQuality.model_validate({
+        "frame_coverage_fraction": entry,
+        "variability_significance": entry,
+        "headline": entry,
+    })
+    assert light_curve.headline == light_curve.frame_coverage_fraction

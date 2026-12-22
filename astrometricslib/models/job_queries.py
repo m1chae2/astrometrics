@@ -16,6 +16,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from astrometricslib.models.applied_camera_profile import AppliedCameraProfile
+
 __all__ = ["JobLog", "JobLogLine", "JobSummary", "JobWarning", "JobWarnings", "LineageRun"]
 
 
@@ -52,7 +54,25 @@ class JobSummary(BaseModel):
         JSON data. `None` in a job list read without ``include=["metrics"]``.
     log_file_path : `str` or `None`
         The job's log file, when it wrote one. `None` in a job list read
-        without ``include=["metrics"]``.
+        without ``include=["metrics"]``. A pipeline run made inside another
+        job has none: its lines are in that job's file.
+    pipeline_version : `str` or `None`
+        The version of the pipeline that ran.
+    library_version : `str` or `None`
+        The version of astrometricslib that ran it.
+    parameters : `dict` [`str`, `Any`]
+        The settings the run used, after filling in the defaults.
+    camera_profile : `AppliedCameraProfile` or `None`
+        The camera profile the run used.
+    catalogs : `dict` [`str`, `str` or `None`]
+        The catalogs the pipeline reads that were on the disk, each with the
+        date of its file, or its release for Gaia.
+
+    Notes
+    -----
+    The last five say what a pipeline run used. They are empty for a job that
+    is not one pipeline run, and for a run that was skipped, apart from
+    ``library_version``.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -73,6 +93,11 @@ class JobSummary(BaseModel):
     input_metrics: dict[str, Any] | None = None
     output_metrics: dict[str, Any] | None = None
     log_file_path: str | None = None
+    pipeline_version: str | None = None
+    library_version: str | None = None
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    camera_profile: AppliedCameraProfile | None = None
+    catalogs: dict[str, str | None] = Field(default_factory=dict)
 
 
 class JobLogLine(BaseModel):

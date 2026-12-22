@@ -19,11 +19,8 @@ from astrometricslib.models.quality.measurement import MeasurementStatus, Qualit
 from astrometricslib.models.target import Target
 from astrometricslib.pipelines.photometry import runner
 from astrometricslib.pipelines.photometry.metrics import (
-    PHOTOMETRY_CATALOG_ZERO_POINT_COLOR_SLOPE,
     PHOTOMETRY_CATALOG_ZERO_POINT_GAIA_G_MAG,
-    PHOTOMETRY_CATALOG_ZERO_POINT_SIMBAD_V_MAG,
-    PHOTOMETRY_CATALOG_ZERO_POINT_STAR_SAMPLE_ERROR_GAIA_G_MAG,
-    PHOTOMETRY_CATALOG_ZERO_POINT_STAR_SAMPLE_ERROR_SIMBAD_V_MAG,
+    PHOTOMETRY_CHECKS,
     PHOTOMETRY_METRICS,
     PHOTOMETRY_ZERO_POINT_METRIC_NAMES,
 )
@@ -69,36 +66,24 @@ def by_metric(measurements: list, metric: str) -> list:
     return [measurement for measurement in measurements if measurement.metric == metric]
 
 
-def test_a_gaia_session_fills_the_gaia_metrics_and_has_no_slope_row() -> None:
-    """Twelve frames give 12 zero points and 12 star errors, no slopes."""
+def test_a_gaia_session_gives_one_zero_point_for_each_frame() -> None:
+    """Twelve frames give 12 zero points."""
     session = _fixture_session_zero_points(CatalogBand.GAIA_G, "night-1")
     measurements = zero_point_measurements([session], CONTEXT)
     for measurement in measurements:
         check_measurement_against_registry(measurement)
     zero_points = by_metric(measurements, PHOTOMETRY_CATALOG_ZERO_POINT_GAIA_G_MAG)
-    assert len(zero_points) == 12
-    assert by_metric(measurements, PHOTOMETRY_CATALOG_ZERO_POINT_SIMBAD_V_MAG) == []
+    assert len(zero_points) == len(measurements) == 12
     assert all(row.subject.level is SubjectLevel.FRAME for row in zero_points)
     assert zero_points[0].subject.subject_id.startswith("M 99/")
     assert zero_points[0].uncertainty == pytest.approx(0.004)
     assert zero_points[0].sample_count == 60
-    errors = by_metric(measurements, PHOTOMETRY_CATALOG_ZERO_POINT_STAR_SAMPLE_ERROR_GAIA_G_MAG)
-    assert len(errors) == 12
-    assert errors[0].value == pytest.approx(0.02)
-    assert errors[0].sample_count == 80
-    assert by_metric(measurements, PHOTOMETRY_CATALOG_ZERO_POINT_COLOR_SLOPE) == []
-    assert len(measurements) == 24
 
 
-def test_a_v_session_fills_the_v_metrics_and_the_slope() -> None:
-    """A SIMBAD V session uses the V metrics and keeps its color slope."""
+def test_a_v_session_stores_no_zero_point() -> None:
+    """Only Gaia G zero points are stored."""
     session = _fixture_session_zero_points(CatalogBand.SIMBAD_V, "night-2")
-    measurements = zero_point_measurements([session], CONTEXT)
-    assert len(by_metric(measurements, PHOTOMETRY_CATALOG_ZERO_POINT_SIMBAD_V_MAG)) == 12
-    assert len(by_metric(measurements, PHOTOMETRY_CATALOG_ZERO_POINT_STAR_SAMPLE_ERROR_SIMBAD_V_MAG)) == 12
-    slopes = by_metric(measurements, PHOTOMETRY_CATALOG_ZERO_POINT_COLOR_SLOPE)
-    assert len(slopes) == 12
-    assert all(row.value == pytest.approx(0.08) for row in slopes)
+    assert zero_point_measurements([session], CONTEXT) == []
 
 
 def test_no_airmass_and_no_night_spread_metric_is_declared() -> None:
@@ -106,11 +91,11 @@ def test_no_airmass_and_no_night_spread_metric_is_declared() -> None:
     names = {spec.name for spec in PHOTOMETRY_METRICS}
     banned = ("airmass", "scatter_gaia", "scatter_simbad")
     assert not any(word in name for name in names for word in banned)
-    assert len(PHOTOMETRY_ZERO_POINT_METRIC_NAMES) == 5
+    assert len(PHOTOMETRY_ZERO_POINT_METRIC_NAMES) == 1
 
 
 def test_a_frame_without_a_zero_point_is_not_measured_with_the_reason() -> None:
-    """A missing value is a not-measured row; so is its star sample error."""
+    """A missing value is a not-measured row."""
     reason = "only 3 of 40 stars of the session's fixed set passed the cuts in this frame"
     frame = FrameZeroPoint(
         "/library/lights/M 99/Apertura 75Q/m99_001.fits",
@@ -123,13 +108,10 @@ def test_a_frame_without_a_zero_point_is_not_measured_with_the_reason() -> None:
     assert zero_point.status is MeasurementStatus.NOT_MEASURED
     assert zero_point.value is None
     assert reason in zero_point.reason
-    error = by_metric(measurements, PHOTOMETRY_CATALOG_ZERO_POINT_STAR_SAMPLE_ERROR_GAIA_G_MAG)[0]
-    assert error.status is MeasurementStatus.NOT_MEASURED
-    assert reason in error.reason
 
 
 def test_a_session_with_no_band_is_recorded_under_gaia_g_with_the_band_reason() -> None:
-    """With no band every frame says why, under Gaia G, with no slope row."""
+    """With no band every frame says why, under Gaia G."""
     reason = "no catalog band had enough stars: 3 Gaia G and 2 SIMBAD V"
     start = datetime(2026, 10, 3, 4, 0)
     frames = tuple(
@@ -199,10 +181,11 @@ def test_no_session_gives_no_measurement() -> None:
     assert zero_point_measurements([SessionZeroPoints("night-1", None, "x", ())], CONTEXT) == []
 
 
-def test_every_declared_zero_point_metric_is_emitted_by_the_fixture_run() -> None:
-    """The fixture run emits every declared metric, zero points included."""
+def test_every_declared_metric_and_check_is_emitted_by_the_fixture_run() -> None:
+    """The fixture run emits every declared metric and gate check."""
     emitted = {measurement.metric for measurement in photometry_emitted_measurements()}
-    assert emitted == {spec.name for spec in PHOTOMETRY_METRICS if ".notice_" not in spec.name}
+    declared = (*PHOTOMETRY_METRICS, *PHOTOMETRY_CHECKS)
+    assert emitted == {spec.name for spec in declared if ".notice_" not in spec.name}
 
 
 def _use_temporary_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> QualityStore:
@@ -247,11 +230,8 @@ def test_the_runner_stores_the_frames_of_two_sessions_once(
     stored = store.query(target_id="M 99", latest_only=False)
     rows = [row for row in stored if row.run_id == "job-9"]
     gaia = [row for row in rows if row.metric == PHOTOMETRY_CATALOG_ZERO_POINT_GAIA_G_MAG]
-    simbad = [row for row in rows if row.metric == PHOTOMETRY_CATALOG_ZERO_POINT_SIMBAD_V_MAG]
     assert len(gaia) == 12
-    assert len(simbad) == 12
-    assert len({row.subject.subject_id for row in gaia + simbad}) == 24
-    assert len([row for row in rows if row.metric == PHOTOMETRY_CATALOG_ZERO_POINT_COLOR_SLOPE]) == 12
+    assert len({row.subject.subject_id for row in gaia}) == 12
     again = rq.record_photometry_quality(
         summary.photometry_metrics,
         list(summary.gates),

@@ -169,7 +169,7 @@ def _stack(
         ("B7V", 60.0, False, True),
         ("F5V", 80.0, False, True),
         ("B9III", 80.0, False, True),
-        ("A0V", 30.0, False, False),
+        ("A0V", 20.0, False, False),
         ("A0V", None, False, False),
         ("A0V", 100.0, True, False),
         ("G8III", 100.0, False, False),
@@ -1180,7 +1180,7 @@ def _save_under(store: EquipmentCorrectionStore, setup_key: str, status: str) ->
 
 
 def test_the_store_counts_only_the_spectra_of_the_same_setup(store: EquipmentCorrectionStore) -> None:
-    """Stacks of another grating or focal length are not counted."""
+    """Other gratings, focal lengths and old error bars are not counted."""
     connection = open_library_database(store.database_path)
     connection.execute("PRAGMA foreign_keys = OFF")
     connection.execute("CREATE TABLE observatory_configurations (id TEXT PRIMARY KEY, data_json TEXT)")
@@ -1208,9 +1208,19 @@ def test_the_store_counts_only_the_spectra_of_the_same_setup(store: EquipmentCor
         )
         connection.execute(
             "INSERT INTO spectra (star_key, stack_key, file_path, point_count, signal_to_noise, result_json, "
-            "updated_at) VALUES (?, ?, 'a.fits', 10, 120.0, '{}', 'now')",
-            (stack_key, stack_key),
+            "updated_at) VALUES (?, ?, 'a.fits', 10, 120.0, ?, 'now')",
+            (stack_key, stack_key, '{"extraction": {"sample_correlation": [0.5]}}'),
         )
+    # A spectrum of the first stack from before the error bars were corrected
+    # (issue #297): its signal-to-noise is on the old scale, so it waits.
+    connection.execute(
+        "INSERT INTO stellar_objects (star_key, id, name, has_spectra, has_photometry, data_json) "
+        "VALUES (9, 'star-9', 'Star', 1, 0, '{\"catalog\": {\"spectral_type\": \"A0V\"}}')"
+    )
+    connection.execute(
+        "INSERT INTO spectra (star_key, stack_key, file_path, point_count, signal_to_noise, result_json, "
+        "updated_at) VALUES (9, 1, 'a.fits', 10, 120.0, '{\"extraction\": {}}', 'now')"
+    )
     connection.commit()
     connection.close()
     assert store.count_calibration_spectra(_SETUP) == 1

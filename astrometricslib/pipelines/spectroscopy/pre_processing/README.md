@@ -159,7 +159,7 @@ The checkpoint raises `wavelength_zero_point_unconstrained` when no offset was m
 
 ## Per-sample uncertainty
 
-Every sample of the spectrum carries a 1σ error (the size of the random scatter that sample would show from one exposure to the next, one standard deviation). The pipeline needs it to say how much a later measurement, such as a line strength, can be trusted. The error comes from a model of the camera, not from the finished spectrum.
+Every sample of the spectrum carries a 1σ error (the size of the random scatter that sample would show from one exposure to the next, one standard deviation). The pipeline needs it to say how much a later measurement, such as a line strength, can be trusted. The error comes from a model of the camera, plus the noise that model misses, measured on empty sky of the same image (`empty_sky_noise.py`).
 
 **Where the number comes from.** The extractor adds up the pixels in a box across the trail and subtracts the sky level. For that sum it computes a variance (the square of the error), in four terms:
 
@@ -186,13 +186,13 @@ A Siril (the stacking program) stack saved as fractions of full scale is convert
 - The quantum-efficiency correction multiplies by one over the sensitivity.
 - The instrument-response division multiplies by one over the response, and gives NaN ("not a number", a sample with no value) outside the response's range, like the brightness.
 - The extinction correction multiplies by its factor when it was applied.
-- The sub-pixel position of a sample blends two image columns (a linear interpolation) with weights `1 - u` and `u`. The two readings use different pixels, so the blend has the variance `(1 - u)^2 V1 + u^2 V2`.
+- The sub-pixel position of a sample blends two image columns (a linear interpolation) with weights `1 - u` and `u`. The blend has the variance `(1 - u)^2 V1 + u^2 V2`, plus the noise the two columns share.
 
 The pipeline stores the errors as the spectrum's `uncertainty` (same units and order as `flux`). The functions are in `intensity_variance.py`.
 
 **Limits of the model.**
 
-- Neighboring samples share an image column, so their errors are correlated. The stored array holds each sample's own error and not the covariance (how the errors of two samples move together). A sum over several samples that treats them as independent understates the error of the sum. `FLUX_ERR` is the error of one step and ignores the correlation along the trail, so a window test must not treat it as independent: the mean of 28 steps scatters 1.7 to 2.5 times what independent steps imply (measured; see the table in). The feature verdicts and the emission-line significance are calibrated on the spectrum's own scatter and are safe. The equivalent-width error, the classifier chi-square, the Gaia XP slope error and the noise summaries treat steps as independent, are report-only and read too small.
+- Neighboring samples share an image column, so their errors are correlated. The stored array holds each sample's own error and not the covariance (how the errors of two samples move together). The equivalent-width error and the noise summaries add the shared noise (`sample_correlation`, measured on empty sky). The classifier chi-square and the Gaia XP slope error still treat samples as independent. Verdicts on absorption lines do not read these errors; an emission bump does.
 - The model assumes bias-subtracted and dark-subtracted pixels with one gain (bias is the fixed offset the camera adds; dark is the signal the sensor makes from heat). Flat-fielding (correcting each pixel's sensitivity), stacking and registration change the noise a little, and the model does not follow that.
 - The model takes the quantum-efficiency curve and the instrument response to be exact. Their own errors are not in the stored errors.
 - The neighbor-wing correction subtracts light from the brightness, and the uncertainty of that subtraction is not added to the errors.

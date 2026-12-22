@@ -484,6 +484,7 @@ def recompute_spectrum(
             else None
         ),
         neighbor_share=spectrum.extraction.neighbor_share_estimate,
+        sample_correlation=spectrum.extraction.sample_correlation or (),
     )
     is_response_corrected = analysis.response_corrected_intensity is not None
     new_flux = np.asarray(

@@ -36,7 +36,6 @@ const bothStacks: AnalysisSelectionInput = {
         { stackedImage: '/t/SPEC_stack.fits', isSpectrum: true },
     ],
     checkedFiles: new Set<string>(),
-    selectedFile: null,
     filteredFilePaths: [],
 };
 

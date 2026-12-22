@@ -6,15 +6,13 @@ rejected the same way the other per-pipeline plot functions are.
 """
 
 from pathlib import Path
-from types import SimpleNamespace
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pytest
 from astropy.io import fits
 
-from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.models.moving_object import AsteroidDetectionCandidate, CascadeStage, FrameDetection
+from astrometricslib.models.target import Stack
 from astrometricslib.visualization.helpers import plot_asteroid_detection
 
 
@@ -36,8 +34,8 @@ def _write_stack_fits(path) -> None:  # ruff: ignore[missing-type-function-argum
     fits.PrimaryHDU(np.zeros((64, 64), dtype=np.float32), header=header).writeto(path, overwrite=True)
 
 
-def _stack(path: Path, asteroids: list[AsteroidDetectionCandidate] | None = None) -> SimpleNamespace:
-    """Make a stand-in for a target's image stack at a path.
+def _stack(path: Path, asteroids: list[AsteroidDetectionCandidate] | None = None) -> Stack:
+    """Make an image stack of M 13 at a path.
 
     Parameters
     ----------
@@ -48,27 +46,10 @@ def _stack(path: Path, asteroids: list[AsteroidDetectionCandidate] | None = None
 
     Returns
     -------
-    stack : `SimpleNamespace`
-        An entry with the fields `newest_stack_path` reads.
+    stack : `Stack`
+        The stack.
     """
-    return SimpleNamespace(
-        filter="Luminance",
-        configuration_id=None,
-        stacked_image=str(path),
-        quality=SimpleNamespace(stacking=None),
-        asteroids=asteroids or [],
-    )
-
-
-def test_plot_asteroid_detection_raises_on_missing_stacked_image() -> None:
-    """Verify a target with no stacked_image is rejected."""
-    target = SimpleNamespace(
-        id="M 13",
-        stacks=[],
-    )
-
-    with pytest.raises(InvalidArgumentError, match="has no stacked_image"):
-        plot_asteroid_detection(target)
+    return Stack(target_id="M 13", stacked_image=str(path), asteroids=asteroids or [])
 
 
 def test_plot_asteroid_detection_draws_a_track_for_each_candidate(tmp_path: Path) -> None:
@@ -99,12 +80,9 @@ def test_plot_asteroid_detection_draws_a_track_for_each_candidate(tmp_path: Path
         ],
         cascade_stage=CascadeStage.RATE_LINEARITY_CONFIRMED,
     )
-    target = SimpleNamespace(
-        id="M 13",
-        stacks=[_stack(stack_path, [candidate])],
-    )
+    stack = _stack(stack_path, [candidate])
 
-    fig = plot_asteroid_detection(target)
+    fig = plot_asteroid_detection(stack)
 
     (ax,) = fig.axes
     assert len(ax.lines) == 1
@@ -112,31 +90,13 @@ def test_plot_asteroid_detection_draws_a_track_for_each_candidate(tmp_path: Path
 
 
 def test_plot_asteroid_detection_with_no_candidates_still_renders_the_image(tmp_path: Path) -> None:
-    """Verify a target with no candidates still returns a usable figure."""
+    """Verify a stack with no candidates still returns a usable figure."""
     stack_path = tmp_path / "stack.fits"
     _write_stack_fits(stack_path)
-    target = SimpleNamespace(
-        id="M 13",
-        stacks=[_stack(stack_path)],
-    )
+    stack = _stack(stack_path)
 
-    fig = plot_asteroid_detection(target)
+    fig = plot_asteroid_detection(stack)
 
     (ax,) = fig.axes
     assert len(ax.lines) == 0
-    plt.close(fig)
-
-
-def test_plot_asteroid_detection_draws_the_newest_image_stack(tmp_path: Path) -> None:
-    """Verify the picture is the newest image stack, not the old main field."""
-    stack_path = tmp_path / "stack.fits"
-    _write_stack_fits(stack_path)
-    target = SimpleNamespace(
-        id="M 13",
-        stacks=[_stack(stack_path)],
-    )
-
-    fig = plot_asteroid_detection(target)
-
-    assert len(fig.axes) == 1
     plt.close(fig)

@@ -14,10 +14,11 @@ class ReindexReport(BaseModel):
     ----------
     added : `list` [`str`]
         What is new: the paths of the frames that ``targets.frames.reindex``
-        found, or the ids of the observatory configurations that
-        ``equipment.reindex`` created.
+        or ``calibration.frames.reindex`` found, or the ids of the
+        observatory configurations that ``equipment.reindex`` created.
     updated : `list` [`str`]
-        What was read again because it changed: frame paths.
+        What was read again because it changed: frame paths. For
+        ``calibration.frames.reindex``, the listed frames it measured.
         ``equipment.reindex`` never changes a stored configuration, so it
         leaves this empty.
     removed : `list` [`str`]

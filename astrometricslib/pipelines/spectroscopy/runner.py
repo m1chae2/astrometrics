@@ -755,14 +755,14 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
             raise ProcessingError(
                 "needs astrometry: no imaging stack of the same camera and optic has a plate solution, "
                 "and the spectral image has none of its own; "
-                "run processing.astrometry.run(target, stack) first"
+                "run processing.astrometry.run(stack) first"
             )
         stack = stack_entry_for_path(request.target, solution.stack_path)
         detections = None if stack is None else stack.detections
         if detections is None or len(detections) == 0:
             raise ProcessingError(
                 "needs astrometry on the current stack: the stack's detected stars are missing; "
-                "run processing.astrometry.run(target, stack) first"
+                "run processing.astrometry.run(stack) first"
             )
         return Result(payload={"solution": solution, "detections": detections})
 

@@ -13,6 +13,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from astrometricslib._internal.testing import stack_to_run
 from astrometricslib.api.processing import ProcessingPipelines
 from astrometricslib.foundation import config as config_loader
 from astrometricslib.foundation.config import AppConfiguration
@@ -187,11 +188,9 @@ def test_a_preview_remake_is_listed_while_it_waits_for_a_slot(
     monkeypatch.setattr(preview_remake, "remake_stack_preview", lambda *args, **kwargs: remade)
     pipelines = _pipelines()
     monkeypatch.setattr(process_locks, "acquire_resource_slot", lambda *_args, **_kwargs: busy_slot())
-    target = _target("PreviewWaitTarget")
+    stack = stack_to_run(pipelines, _target("PreviewWaitTarget"))
 
-    worker = threading.Thread(
-        target=lambda: pipelines.enhancement.run(target, target.stacks[0], force=True), daemon=True
-    )
+    worker = threading.Thread(target=lambda: pipelines.enhancement.run(stack, force=True), daemon=True)
     worker.start()
     # The job is registered before the grace period ends, but its waiting
     # message is written by the worker thread, which a slow runner may not
@@ -221,8 +220,8 @@ def test_a_finished_preview_remake_has_a_final_message_and_a_completion_time(
     remade = MagicMock(color_preview_note=None)
     monkeypatch.setattr(preview_remake, "remake_stack_preview", lambda *args, **kwargs: remade)
 
-    done_target = _target("PreviewDoneTarget")
-    _pipelines().enhancement.run(done_target, done_target.stacks[0], force=True)
+    pipelines = _pipelines()
+    pipelines.enhancement.run(stack_to_run(pipelines, _target("PreviewDoneTarget")), force=True)
 
     job = _read_jobs(isolated_job_logging, "PreviewDoneTarget")[0]
     assert job.status == "completed"

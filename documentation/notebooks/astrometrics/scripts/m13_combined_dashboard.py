@@ -20,7 +20,8 @@ target = astrometrics.targets.get("M 57")
 if not target:
     raise ValueError("Target 'M 57' not found in library.")
 
-# astrometrics.visualization.plot_target(target, limit=30)
-astrometrics.visualization.plot_spectroscopy(target)
+# astrometrics.visualization.plot_target(target)
+spectral_stack = next(stack for stack in target.stacks if stack.filter == "Star Analyzer 200")
+astrometrics.visualization.plot_spectroscopy(spectral_stack)
 
 plt.show()

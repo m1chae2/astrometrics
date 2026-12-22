@@ -57,7 +57,7 @@ The panel has two tabs, Analysis and Data.
 
 | Control | Action |
 | --- | --- |
-| Analyze Target | Measures the stars of the stack in use, or the spectra of a spectrum stack. The arrow opens a menu that runs one stage: Astrometry, Photometry or Spectroscopy. When the target has no stack of that kind, it uses the file shown in the FITS Viewer |
+| Analyze Target | Measures the stars of the stack in use, or the spectra of a spectrum stack. The arrow opens a menu that runs one stage: Astrometry, Photometry or Spectroscopy. A stage is skipped when the target has no stack of that kind |
 | Cancel | Replaces Analyze Target while an analysis runs |
 | Stack Frames | Calibrates, aligns and combines the ticked frames. With none ticked, it uses every listed frame. It is off when the frames come from more than one camera or optic. The label then states what to change. The arrow opens a menu. Check Frames shows which frames stacking would set aside and which calibration frames it would use, without stacking. Post Process Target makes the picture again from the existing stack |
 | Open Siril | Opens Siril for the target. Siril is the outside program that does the stacking |

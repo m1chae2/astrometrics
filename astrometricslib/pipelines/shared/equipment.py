@@ -509,6 +509,22 @@ class SeedResult:
     changed_targets: list[Target] = field(default_factory=list)
 
 
+def active_telescope_name(config: Any) -> str | None:
+    """Give the name of the telescope in use, from the settings.
+
+    Parameters
+    ----------
+    config : `AppConfiguration`
+        The settings.
+
+    Returns
+    -------
+    name : `str` or `None`
+        The name, or `None` when the settings name no telescope.
+    """
+    return config.get_value("Observatory.Telescope", "active_telescope")
+
+
 def _settings_configurations(config: Any) -> list[ObservatoryConfiguration]:
     """Describe the equipment pairings the settings file lists.
 
@@ -569,7 +585,7 @@ def _settings_configurations(config: Any) -> list[ObservatoryConfiguration]:
                 )
             )
         return pairings
-    active_name = config.get_value("Observatory.Telescope", "active_telescope")
+    active_name = active_telescope_name(config)
     telescope = telescopes.get(active_name or "") or next(iter(telescopes.values()), None)
     if telescope is not None:
         pairings.extend(ObservatoryConfiguration(telescope=telescope, camera=camera) for camera in cameras)

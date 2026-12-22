@@ -18,13 +18,15 @@ from unittest.mock import MagicMock
 import pytest
 
 from astrometricslib._internal.drivers.observatory_configuration_store import ObservatoryConfigurationStore
+from astrometricslib._internal.testing import stack_to_run
 from astrometricslib.api.processing import ProcessingPipelines
 from astrometricslib.foundation.config import AppConfiguration
-from astrometricslib.foundation.errors import InvalidArgumentError
+from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
 from astrometricslib.foundation.observatory_setups import ObservatorySetups, OpticConfig, SetupConfig
 from astrometricslib.models.observatory_configuration import Camera, ObservatoryConfiguration, Telescope
 from astrometricslib.models.target import FrameCapture, FrameRecord, Stack, Target
 from astrometricslib.pipelines import pipeline_runs, tasks
+from astrometricslib.pipelines.shared import target_records
 
 
 class _RecordingPipelineMatch:
@@ -100,20 +102,17 @@ def recording_pipelines(
     return ProcessingPipelines(AppConfiguration(), MagicMock()), recorder
 
 
-def test_astrometry_solves_the_stack_or_the_image_given(
+def test_astrometry_solves_the_stack_given(
     recording_pipelines: tuple[ProcessingPipelines, _RecordingPipelineMatch],
 ) -> None:
-    """Verify the stack to solve reaches the dispatch call, entry or path."""
+    """Verify the stack to solve reaches the dispatch call."""
     pipelines, recorder = recording_pipelines
     target = Target(id="AstrometryParamsTarget")
-    entry = Stack(configuration_id="cam@400mm", stacked_image="/fake/stack.fits")
 
-    pipelines.astrometry.run(target, entry)
-    pipelines.astrometry.run(target, stack="/override.fits")
+    pipelines.astrometry.run(stack_to_run(pipelines, target, "/fake/stack.fits"))
 
-    assert [call["pipeline_type"] for call in recorder.calls] == ["astrometry", "astrometry"]
+    assert [call["pipeline_type"] for call in recorder.calls] == ["astrometry"]
     assert recorder.calls[0]["path"] == "/fake/stack.fits"
-    assert recorder.calls[1]["path"] == "/override.fits"
 
 
 def test_photometry_measures_the_frames_given(
@@ -124,7 +123,7 @@ def test_photometry_measures_the_frames_given(
     frame = FrameRecord(path="/frame1.fits", capture=FrameCapture(filter="Luminance", camera="Cam"))
     target = Target(id="PhotometryParamsTarget", frames=[frame])
 
-    result = pipelines.photometry.run(target, frames=[frame], stack="/fake/stack.fits")
+    result = pipelines.photometry.run(stack_to_run(pipelines, target, "/fake/stack.fits"), [frame])
 
     assert len(recorder.calls) == 1
     call = recorder.calls[0]
@@ -134,62 +133,44 @@ def test_photometry_measures_the_frames_given(
     assert result.job.job_type == "analysis"
 
 
-def test_spectroscopy_takes_a_star_limit(
+def test_spectroscopy_analyzes_the_stack_given(
     recording_pipelines: tuple[ProcessingPipelines, _RecordingPipelineMatch],
 ) -> None:
-    """Verify ``max_stars`` reaches the spectroscopy dispatch as its limit."""
+    """Verify the spectral stack reaches the dispatch, with no star limit."""
     pipelines, recorder = recording_pipelines
     target = Target(id="SpectroscopyParamsTarget")
 
-    pipelines.spectroscopy.run(target, "/fake/spec.fits", max_stars=5)
+    pipelines.spectroscopy.run(stack_to_run(pipelines, target, "/fake/spec.fits"))
 
-    assert len(recorder.calls) == 1
-    call = recorder.calls[0]
-    assert call["pipeline_type"] == "spectroscopy"
-    assert call["limit"] == 5
-    assert call["path"] == "/fake/spec.fits"
+    (call,) = recorder.calls
+    assert (call["pipeline_type"], call["path"]) == ("spectroscopy", "/fake/spec.fits")
+    assert call.get("limit") is None
 
 
-def test_a_star_limit_below_one_is_refused(
+@pytest.mark.parametrize("pipeline", ["enhancement", "astrometry", "photometry", "spectroscopy", "asteroids"])
+def test_a_run_takes_only_a_stack_of_the_library(
     recording_pipelines: tuple[ProcessingPipelines, _RecordingPipelineMatch],
+    monkeypatch: pytest.MonkeyPatch,
+    pipeline: str,
 ) -> None:
-    """Verify a bad limit raises before any work."""
+    """A path, a target or a stack with no file is refused before any work."""
     pipelines, recorder = recording_pipelines
-    with pytest.raises(InvalidArgumentError, match="max_stars"):
-        pipelines.spectroscopy.run(Target(id="T"), "/fake/spec.fits", max_stars=0)
-    assert recorder.calls == []
-
-
-def test_every_analysis_run_needs_its_stack(
-    recording_pipelines: tuple[ProcessingPipelines, _RecordingPipelineMatch],
-) -> None:
-    """Verify a run without a stack raises `TypeError` before any work."""
-    pipelines, recorder = recording_pipelines
-    target = Target(id="NoStackNamed")
+    run = getattr(pipelines, pipeline).run
+    held = Target(id="Held", stacks=[Stack(stacked_image="/fake/stack.fits")])
+    monkeypatch.setattr(
+        target_records, "find_target", lambda _catalog, target_id: held if target_id == "Held" else None
+    )
 
     with pytest.raises(TypeError, match="stack"):
-        pipelines.astrometry.run(target)  # ty: ignore[missing-argument]
-    with pytest.raises(TypeError, match="stack"):
-        pipelines.photometry.run(target)  # ty: ignore[missing-argument]
-    with pytest.raises(TypeError, match="stack"):
-        pipelines.spectroscopy.run(target)  # ty: ignore[missing-argument]
-    with pytest.raises(TypeError, match="stack"):
-        pipelines.asteroids.run(target)  # ty: ignore[missing-argument]
-    assert recorder.calls == []
-
-
-def test_a_run_with_no_stack_file_is_refused(
-    recording_pipelines: tuple[ProcessingPipelines, _RecordingPipelineMatch],
-) -> None:
-    """Verify an empty stack record or `None` is refused, not guessed."""
-    pipelines, recorder = recording_pipelines
-    target = Target(id="EmptyStack")
-    empty = Stack(configuration_id="cam@400mm")
-
-    with pytest.raises(InvalidArgumentError, match="needs a stack"):
-        pipelines.astrometry.run(target, empty)
-    with pytest.raises(InvalidArgumentError, match="needs a stack"):
-        pipelines.asteroids.run(target, None)  # ty: ignore[invalid-argument-type]
+        run()
+    for wrong in ("/fake/stack.fits", held, None):
+        with pytest.raises(InvalidArgumentError, match="Pass the stack itself"):
+            run(wrong)
+    with pytest.raises(InvalidArgumentError, match="no stacked file"):
+        run(Stack(target_id="Held"))
+    for unknown in (Stack(target_id="Held", stacked_image="/other.fits"), Stack(stacked_image="/a.fits")):
+        with pytest.raises(NotFoundError, match="not a stack of the library"):
+            run(unknown)
     assert recorder.calls == []
 
 
@@ -198,18 +179,9 @@ def test_the_asteroid_search_dispatches_its_pipeline(
 ) -> None:
     """Verify ``asteroids.run`` runs the asteroid detection pipeline."""
     pipelines, recorder = recording_pipelines
-    pipelines.asteroids.run(Target(id="AsteroidTarget"), "/fake/stack.fits")
+    pipelines.asteroids.run(stack_to_run(pipelines, Target(id="AsteroidTarget"), "/fake/stack.fits"))
     assert [call["pipeline_type"] for call in recorder.calls] == ["asteroid_detection"]
     assert recorder.calls[0]["path"] == "/fake/stack.fits"
-
-
-def test_a_pipeline_refuses_a_target_name(
-    recording_pipelines: tuple[ProcessingPipelines, _RecordingPipelineMatch],
-) -> None:
-    """Verify the subject is a `Target`, not its id."""
-    pipelines, _ = recording_pipelines
-    with pytest.raises(InvalidArgumentError, match="Target itself"):
-        pipelines.photometry.run("M 13", stack="/fake/stack.fits")
 
 
 def test_the_stacking_pipeline_has_no_summary_or_stack_lookup() -> None:
@@ -326,7 +298,7 @@ def test_photometry_defaults_to_the_batch_camera_and_primary_optic(
     """Verify photometry gets the batch's camera and the primary optic."""
     pipelines, recorder = setups_pipelines
 
-    pipelines.photometry.run(_mixed_target(), stack="/no/such/asi405_Stacked.fits")
+    pipelines.photometry.run(stack_to_run(pipelines, _mixed_target(), "/no/such/asi405_Stacked.fits"))
 
     assert _photometry_paths(recorder) == ["/asi405.fits", "/asi_spec.fits"]
 
@@ -368,8 +340,8 @@ def test_a_run_analyzes_the_stack_of_the_configuration_given(
     target = _two_stack_target()
     nikon_stack = next(stack for stack in target.stacks if stack.configuration_id == "nikon@300mm")
 
-    pipelines.astrometry.run(target, nikon_stack)
-    pipelines.photometry.run(target, stack=nikon_stack)
+    pipelines.astrometry.run(stack_to_run(pipelines, target, nikon_stack.stacked_image))
+    pipelines.photometry.run(nikon_stack)
 
     astrometry_call = next(call for call in recorder.calls if call["pipeline_type"] == "astrometry")
     assert astrometry_call["path"] == "/no/such/nikon300_Stacked.fits"
@@ -384,7 +356,9 @@ def test_photometry_refuses_frames_of_two_cameras_with_their_counts(
     target = _mixed_target()
 
     with pytest.raises(InvalidArgumentError, match="more than one camera") as raised:
-        pipelines.photometry.run(target, frames=target.frames[:3], stack="/no/such/asi405_Stacked.fits")
+        pipelines.photometry.run(
+            stack_to_run(pipelines, target, "/no/such/asi405_Stacked.fits"), target.frames[:3]
+        )
     assert _NIKON in str(raised.value)
     assert _ASI in str(raised.value)
     assert recorder.calls == []
@@ -396,7 +370,9 @@ def test_spectroscopy_runs_on_the_spectra_of_the_analyzed_camera(
     """Verify spectroscopy runs for the ASI533 spectra."""
     pipelines, _ = setups_pipelines
 
-    ran = pipelines.spectroscopy.run(_mixed_target(), "/no/such/asi405_SPEC_Stacked.fits")
+    ran = pipelines.spectroscopy.run(
+        stack_to_run(pipelines, _mixed_target(), "/no/such/asi405_SPEC_Stacked.fits")
+    )
 
     assert ran.outcome == "ran"
     assert [call["pipeline_type"] for call in setups_pipelines[1].calls] == ["spectroscopy"]

@@ -58,7 +58,7 @@ A table with the columns Camera and setting, Gain (e‚Åª/ADU) and Read noise (e‚Å
 | --- | --- |
 | Camera picker and refresh button | The picker selects the camera whose calibration sets are listed. The refresh button reads the library again |
 | Darks, Biases and Flats tabs | Each tab shows its count for that camera and a table of sets. Darks show Exposure, Offset, Temp, Count and Health. Biases show Gain, Offset, Count and Health. Flats show Filter, Gain, Offset, Count and Health |
-| Health | Reads OK, Warning or Not checked. Not checked means nothing could be judged, and does not indicate a good set. New dark and bias sets read Not checked until a background measurement finishes |
+| Health | Reads OK, Warning or Not checked. Not checked means nothing could be judged, and does not indicate a good set. New sets read Not checked until a background measurement finishes |
 | Download Frames | In the panel header. Opens the [Download Frames dialog](window.md#download-frames-dialog) |
 
 ## Devices

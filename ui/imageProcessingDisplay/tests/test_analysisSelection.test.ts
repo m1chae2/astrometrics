@@ -28,7 +28,6 @@ const spectrumOnly: AnalysisSelectionInput = {
     stackIsSpectrum: true,
     stacks: [{ stackedImage: SPECTRUM_STACK, isSpectrum: true }],
     checkedFiles: new Set<string>(),
-    selectedFile: null,
     filteredFilePaths: ['/lights/Vega/raw_001.fits', '/lights/Vega/raw_002.fits'],
 };
 
@@ -55,12 +54,10 @@ const noStacks: AnalysisSelectionInput = {
 };
 
 describe('chooseAnalysisSelection', () => {
-    it('analyzes the chosen image stack and names it, whatever is ticked or previewed', () => {
+    it('analyzes the chosen image stack and names it, whatever is ticked', () => {
         const selection = chooseAnalysisSelection({
             ...imageChosen,
             checkedFiles: new Set(['/lights/Vega/raw_001.fits']),
-            selectedFile: '/lights/Vega/raw_002.fits',
-            selectedFileFilter: 'L',
         });
         expect(selection).toEqual({ paths: [IMAGE_STACK], stackPath: IMAGE_STACK, filterType: 'L' });
     });
@@ -71,29 +68,16 @@ describe('chooseAnalysisSelection', () => {
         expect(second?.paths).toEqual([SECOND_IMAGE_STACK]);
     });
 
-    it('analyzes the chosen spectrum stack alone, even when raw frames are ticked or previewed', () => {
+    it('analyzes the chosen spectrum stack alone, even when raw frames are ticked', () => {
         const selection = chooseAnalysisSelection({
             ...spectrumOnly,
             checkedFiles: new Set(['/lights/Vega/raw_001.fits']),
-            selectedFile: '/lights/Vega/raw_002.fits',
-            selectedFileFilter: 'SPEC',
         });
         expect(selection).toEqual({ paths: [SPECTRUM_STACK], stackPath: SPECTRUM_STACK, filterType: 'SPEC' });
     });
 
-    it('uses the selected file, not the ticked files, when there is no stack', () => {
-        const selection = chooseAnalysisSelection({
-            ...noStacks,
-            checkedFiles: new Set(['/lights/Vega/raw_001.fits']),
-            selectedFile: '/lights/Vega/raw_002.fits',
-            selectedFileFilter: 'L',
-        });
-        expect(selection?.paths).toEqual(['/lights/Vega/raw_002.fits']);
-        expect(selection?.stackPath).toBeUndefined();
-    });
-
-    it('is off with no stack and no selected file, even when files are in view', () => {
-        expect(chooseAnalysisSelection(noStacks)).toBeNull();
+    it('is off with no stack, even when files are ticked or in view', () => {
+        expect(chooseAnalysisSelection({ ...noStacks, checkedFiles: new Set(['/lights/Vega/raw_001.fits']) })).toBeNull();
     });
 });
 
@@ -131,27 +115,6 @@ describe('describeStageAvailability', () => {
         const availability = describeStageAvailability(noStacks);
         expect(availability.astrometry).toEqual({ enabled: false, reason: NO_IMAGING_SOURCE_REASON });
         expect(availability.spectroscopy).toEqual({ enabled: false, reason: NO_SPECTRAL_SOURCE_REASON });
-    });
-
-    it('accepts a selected frame when the target has no stack of that kind', () => {
-        const availability = describeStageAvailability({
-            ...noStacks,
-            selectedFile: '/lights/Vega/raw_001.fits',
-            selectedFileFilter: 'L',
-        });
-        expect(availability.astrometry.enabled).toBe(true);
-        expect(availability.spectroscopy.enabled).toBe(false);
-    });
-
-    it('does not use a selected frame when a stack of that kind exists but is not chosen', () => {
-        const availability = describeStageAvailability({
-            ...imageChosen,
-            stackPath: SPECTRUM_STACK,
-            stackIsSpectrum: true,
-            selectedFile: '/lights/Vega/raw_001.fits',
-            selectedFileFilter: 'L',
-        });
-        expect(availability.astrometry.enabled).toBe(false);
     });
 });
 

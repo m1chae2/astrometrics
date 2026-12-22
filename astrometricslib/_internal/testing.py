@@ -6,6 +6,7 @@ clients over the database its settings name. A test that needs a fake one, or
 a stand-in database, builds the root with `astrometrics_with_drivers`.
 `add_target` stores a target that a test made, and `read_saved_target` reads
 one target's stored record straight from storage, to check what a save wrote.
+`stack_to_run` gives a stack to pipelines that hold no library.
 `data_version_calls` gives the public
 data-version calls of a library folder without building an `Astrometrics`,
 so a stand-in library in a test can answer them as the real one does. Only
@@ -17,7 +18,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
-from astrometricslib import Astrometrics
+from astrometricslib import Astrometrics, Stack
 from astrometricslib._internal.drivers.driver_set import Drivers
 
 if TYPE_CHECKING:
@@ -29,8 +30,15 @@ if TYPE_CHECKING:
         StackingDriver,
     )
     from astrometricslib.api import AbstractCatalogAccess
+    from astrometricslib.api.processing import ProcessingPipelines
 
-__all__ = ["add_target", "astrometrics_with_drivers", "data_version_calls", "read_saved_target"]
+__all__ = [
+    "add_target",
+    "astrometrics_with_drivers",
+    "data_version_calls",
+    "read_saved_target",
+    "stack_to_run",
+]
 
 
 def astrometrics_with_drivers(
@@ -162,3 +170,45 @@ def data_version_calls(config: AppConfiguration) -> SimpleNamespace:
         ),
         stacks=SimpleNamespace(get_data_version=lambda: data_version_texts.get_stack_data_version(config)),
     )
+
+
+def stack_to_run(pipelines: ProcessingPipelines, target: Target, path: str | None = None) -> Stack:
+    """Give a stack to run on pipelines that hold no real library.
+
+    The pipelines then find ``target`` as the owner of its stacks, without
+    asking a target catalog.
+
+    Parameters
+    ----------
+    pipelines : `ProcessingPipelines`
+        The pipelines under test.
+    target : `Target`
+        The target.
+    path : `str`, optional
+        The stack's file. A stack is added when the target has none with this
+        file. Left out, the target's first stack.
+
+    Returns
+    -------
+    stack : `Stack`
+        The target's stack.
+    """
+    from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path
+
+    stack = target.stacks[0] if path is None else stack_entry_for_path(target, path)
+    if stack is None:
+        stack = Stack(target_id=target.id, stacked_image=str(path))
+        target.stacks.append(stack)
+
+    def owner_of(given: Stack) -> tuple[Target, Stack]:
+        """Find the target's own entry of a stack.
+
+        Returns
+        -------
+        owner : `tuple` [`Target`, `Stack`]
+            The target and the entry.
+        """
+        return target, stack_entry_for_path(target, given.stacked_image) or given
+
+    setattr(pipelines, "_owner_of", owner_of)  # ruff: ignore[set-attr-with-constant]
+    return stack

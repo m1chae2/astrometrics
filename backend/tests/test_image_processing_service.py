@@ -114,7 +114,7 @@ def test_worker_runs_the_full_stacking_stage_on_the_chosen_frames() -> None:
     put.assert_called_once_with(target, "target_record", {})
     assert notification_service.notify.call_args.kwargs["status"] == "success"
     # The stack's picture is made after the stack, by the enhancement pipeline.
-    target_service.astrometrics.processing.enhancement.run.assert_called_once_with(target, stacked_path, None)
+    target_service.astrometrics.processing.enhancement.run.assert_called_once_with(target.stacks[0], None)
 
 
 def test_worker_sends_the_picture_settings_and_keeps_a_stack_whose_picture_failed() -> None:
@@ -141,7 +141,7 @@ def test_worker_sends_the_picture_settings_and_keeps_a_stack_whose_picture_faile
     assert result == stacked_path
     assert stage.call_args.kwargs["force"] is True
     target_service.astrometrics.processing.enhancement.run.assert_called_once_with(
-        target, stacked_path, EnhancementSettings(denoise=False, star_toning=True)
+        target.stacks[0], EnhancementSettings(denoise=False, star_toning=True)
     )
     assert notification_service.notify.call_args.kwargs["status"] == "success"
 

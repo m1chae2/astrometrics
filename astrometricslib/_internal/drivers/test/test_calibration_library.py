@@ -275,15 +275,15 @@ def test_a_library_saved_before_offset_existed_still_works(tmp_path: Path) -> No
     assert library.get_dark_frames(camera=CAMERA, exposure=0.5, iso="0.0", offset="0") == [old]
 
 
-def test_stats_report_the_offset(tmp_path: Path) -> None:
-    """The summary lists gain and offset separately."""
+def test_a_set_reports_the_offset(tmp_path: Path) -> None:
+    """A set lists gain and offset separately."""
     library = _library(tmp_path)
     library.add_dark_frame(_write_frame(tmp_path / "new.fits", offset=30))
 
-    dark = library.get_stats()["darks"][0]
+    (dark,) = library.list_calibration_sets("dark")
 
-    assert dark["gain"] == "0.0"
-    assert dark["offset"] == pytest.approx(30.0)
+    assert dark.gain == "0.0"
+    assert dark.offset == pytest.approx(30.0)
 
 
 @pytest.mark.parametrize(

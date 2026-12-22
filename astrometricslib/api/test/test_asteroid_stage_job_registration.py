@@ -1,6 +1,6 @@
 """Purpose: Unit tests for job registration in the asteroid stage.
 
-Description: `processing.asteroids.run(target, stack)` runs the asteroid search
+Description: `processing.asteroids.run(stack)` runs the asteroid search
 through the same stage runner as the other pipelines. The run must show up in
 the job list, closed out correctly on both success and failure, so a search
 started from a script appears in the app. A script that wants other search
@@ -12,9 +12,11 @@ from pathlib import Path
 
 import pytest
 
+from astrometricslib._internal.testing import stack_to_run
 from astrometricslib.api.processing import ProcessingPipelines
 from astrometricslib.foundation import config as config_loader
 from astrometricslib.foundation.config import AppConfiguration
+from astrometricslib.models.processing_results import RunResult
 from astrometricslib.models.target import Target
 from astrometricslib.pipelines.asteroid_detection.pipeline import AsteroidDetectionPipeline
 
@@ -94,6 +96,18 @@ def _pipelines(config: AppConfiguration) -> ProcessingPipelines:
     return ProcessingPipelines(config, MagicMock())
 
 
+def _run(config: AppConfiguration, target_id: str) -> RunResult:
+    """Search one made-up stack of a target for asteroids.
+
+    Returns
+    -------
+    result : `RunResult`
+        The run.
+    """
+    pipelines = _pipelines(config)
+    return pipelines.asteroids.run(stack_to_run(pipelines, Target(id=target_id), "/fake/stack.fits"))
+
+
 def test_a_successful_run_records_a_completed_job(
     isolated_job_logging: tuple[str, AppConfiguration], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -101,7 +115,7 @@ def test_a_successful_run_records_a_completed_job(
     logs_database_path, config = isolated_job_logging
     monkeypatch.setattr(AsteroidDetectionPipeline, "process", _fake_process_with_zero_candidates)
 
-    result = _pipelines(config).asteroids.run(Target(id="AsteroidJobTarget"), "/fake/stack.fits")
+    result = _run(config, "AsteroidJobTarget")
 
     assert result.outcome == "ran"
     jobs = _read_jobs(logs_database_path, "AsteroidJobTarget")
@@ -132,7 +146,7 @@ def test_a_failing_run_records_a_failed_job_and_still_raises(
     monkeypatch.setattr(AsteroidDetectionPipeline, "process", _explode)
 
     with pytest.raises(RuntimeError, match="pipeline blew up"):
-        _pipelines(config).asteroids.run(Target(id="AsteroidJobFailureTarget"), "/fake/stack.fits")
+        _run(config, "AsteroidJobFailureTarget")
 
     jobs = _read_jobs(logs_database_path, "AsteroidJobFailureTarget")
     assert len(jobs) == 1
@@ -159,7 +173,7 @@ def test_the_api_supplies_the_time_so_the_analysis_run_stores_quality_rows(
     monkeypatch.setattr(quality_store, "get_configuration", lambda: config)
     monkeypatch.setattr(AsteroidDetectionPipeline, "process", _fake_process_with_zero_candidates)
 
-    _pipelines(config).asteroids.run(Target(id="AsteroidQualityTarget"), "/fake/stack.fits")
+    _run(config, "AsteroidQualityTarget")
 
     store = QualityStore(str(library_path / "astrometrics.db"))
     rows = store.query(target_id="AsteroidQualityTarget", latest_only=False)

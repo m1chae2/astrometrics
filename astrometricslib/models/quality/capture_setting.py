@@ -9,7 +9,7 @@ Only the camera is required. A frame from an older session may lack some
 header cards, and a partial record is still worth storing.
 
 A caller also passes a `CaptureSetting` to say which calibration frames it
-means (`calibration.query`, `assess` and `measure_sensor_noise`). The fields
+means (`calibration.measure_sensor_noise`). The fields
 it leaves empty are not compared.
 
 The field names carry their units (``exposure_s``), and the JSON names

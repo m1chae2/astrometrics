@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from astrometricslib import FrameRecord, ObservatoryConfiguration, Target
-from astrometricslib.arguments import check_frames
+from astrometricslib.arguments import check_frame_choice
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from backend.services.data.stack_kinds import imaging_stacks, known_configurations, stack_setup
 from backend.services.subject_resolver import find_camera
@@ -183,7 +183,7 @@ def frames_for_selection(
     Notes
     -----
     Frames from more than one camera or optic raise `InvalidArgumentError`
-    (from ``check_frames``); the message names each group and its count.
+    (from ``check_frame_choice``); the message names each group and its count.
     """
     spectral = kind == "spectral"
     query = {
@@ -213,7 +213,7 @@ def frames_for_selection(
             f"No {'spectral' if spectral else 'imaging'} light frames of {target.id!r} match that selection.",
             details={"target": target.id},
         )
-    return check_frames(frames, target)
+    return check_frame_choice(frames, target)
 
 
 def _stack_of_configuration(target: Target, configuration: ObservatoryConfiguration) -> Any | None:

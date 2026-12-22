@@ -76,8 +76,8 @@ class EquipmentService:
         ----------
         observatory_api : `ObservatoryControl`
             The Wayfinder's `control`.
-        configurations : `ObservatoryConfigurations`
-            ``astrometrics.observatories.configurations``, every stored set
+        configurations : `Equipment`
+            ``astrometrics.equipment``, every stored set
             of equipment.
         """
         self._observatory = observatory_api
@@ -105,7 +105,7 @@ class EquipmentService:
         active = self._observatory.equipment.get_active()
         candidates = [
             configuration
-            for configuration in self._configurations.query(time=date.today())
+            for configuration in self._configurations.query(night=date.today())
             if (camera_name is not None and _has_camera(configuration, camera_name))
             or (telescope_id is not None and configuration.telescope.id == telescope_id)
         ]

@@ -256,7 +256,7 @@ class Container:
 
         self.settings_service = SettingsService(
             self.config_service,
-            configurations=self.astrometrics.observatories.configurations,
+            configurations=self.astrometrics.equipment,
         )
 
         # 4. Initialize Infrastructure Services
@@ -310,7 +310,7 @@ class Container:
 
         self.equipment_service = EquipmentService(
             observatory_api=self.wayfinder.control,
-            configurations=self.astrometrics.observatories.configurations,
+            configurations=self.astrometrics.equipment,
         )
 
         self.image_processing_service = ImageProcessingService(

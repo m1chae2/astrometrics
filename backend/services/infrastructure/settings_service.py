@@ -12,12 +12,15 @@ itself. A save that sends the same value back is not a change, because the
 settings page sends the whole configuration.
 """
 
+import logging
 from collections.abc import Callable
 from typing import Any
 
 from astrometricslib.drivers import LaunchIdentity, launch_identity_from_settings
-from astrometricslib.exceptions import ConfigurationError
+from astrometricslib.exceptions import ConfigurationError, LibraryInUseError
 from backend.services.infrastructure.static_mounts import static_mounts
+
+logger = logging.getLogger(__name__)
 
 
 def _comparable(value: object) -> str:
@@ -55,8 +58,8 @@ class SettingsService:
         launch_reader : `~collections.abc.Callable`, optional
             Gives the launch identity. Default: the configuration's own
             ``get_launch_identity``, or no identity if it has none.
-        configurations : `ObservatoryConfigurations`, optional
-            ``astrometrics.observatories.configurations``. A save scans it,
+        configurations : `Equipment`, optional
+            ``astrometrics.equipment``. A save reindexes it,
             so new equipment in the settings gets a stored configuration.
         """
         reader = launch_reader or getattr(config, "get_launch_identity", None)
@@ -82,7 +85,12 @@ class SettingsService:
         if self._configurations is not None:
             # New equipment in the settings gets its stored configuration
             # now, so the screens can choose it at once.
-            self._configurations.scan()
+            try:
+                self._configurations.reindex()
+            except LibraryInUseError as in_use:
+                # A setting is a file, so it is saved all the same. The program
+                # that holds the library adds the equipment when it starts.
+                logger.info("New equipment was not stored: %s", in_use)
         return True
 
     def _refuse_locked_changes(self, update: dict[str, Any]) -> None:

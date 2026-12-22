@@ -74,7 +74,7 @@ class EquipmentControl(ControlChild):
         """Read the observatory configuration that is active now.
 
         One configuration is active at a time. It is the core library's
-        default configuration (``astrometrics.observatories.configurations``
+        default configuration (``astrometrics.equipment``
         ``.get_default``), so the equipment on the telescope and the default
         for processing are one choice. When none is the default yet, the
         stored configuration of the equipment the settings make active (or
@@ -110,7 +110,7 @@ class EquipmentControl(ControlChild):
         ----------
         configuration : `ObservatoryConfiguration`
             A stored configuration, from
-            ``astrometrics.observatories.configurations``.
+            ``astrometrics.equipment``.
 
         Notes
         -----

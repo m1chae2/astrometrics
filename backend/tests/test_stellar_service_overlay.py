@@ -99,7 +99,7 @@ def _service_with_counting_overlay(library_path: Path) -> tuple[StellarService, 
         ),
         quality=SimpleNamespace(records=versions.records),
         stars=versions.stars,
-        observatories=SimpleNamespace(configurations=SimpleNamespace(get_default=lambda: None)),
+        equipment=SimpleNamespace(get_default=lambda: None),
     )
     calls: list[str] = []
 

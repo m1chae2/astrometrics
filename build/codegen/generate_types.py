@@ -27,7 +27,7 @@ from astrometricslib.models.astropy_fields import ASTROPY_JSON_SHAPES, json_shap
 from astrometricslib.models.calibration_ingest import CalibrationMeasurementReport, CalibrationSetHealth
 from astrometricslib.models.calibration_inventory import CalibrationEntry, CalibrationStats
 from astrometricslib.models.catalog_queries import OverlayStar, TargetStarCount
-from astrometricslib.models.job_queries import JobLogLine, JobSummary, JobWarning, LineageRun
+from astrometricslib.models.job_queries import JobCheck, JobLogLine, JobSummary
 from astrometricslib.models.measured_line_spread import MeasuredLineSpread
 from astrometricslib.models.moving_object import (
     AsteroidDetectionCandidate,
@@ -387,8 +387,7 @@ FIELD_TYPE_OVERRIDES: dict[str, dict[str, Any]] = {
         "jobs": list[JobSummary] | None,
         "job": JobSummary | None,
         "log_lines": list[JobLogLine] | None,
-        "runs": list[LineageRun] | None,
-        "warnings": list[JobWarning] | None,
+        "warnings": list[JobCheck] | None,
     },
 }
 """Fields whose TypeScript type is richer than the backend model's annotation.
@@ -396,7 +395,7 @@ FIELD_TYPE_OVERRIDES: dict[str, dict[str, Any]] = {
 The backend may only use the libraries' public names, so its reply models hold
 library records as plain dictionaries: `TelescopePulse` the grouped alignment
 sessions, the viewer's picture (`ViewerImage`, sent as ``RenderedImage``) its
-header cards and stretch, and `JobQueryResult` its jobs, log lines, runs and
+header cards and stretch, and `JobQueryResult` its jobs, log lines and
 warnings. The replies carry those records, and the UI wants their types.
 """
 
@@ -805,8 +804,7 @@ def render_types() -> str:
                 JobQueryResult,
                 JobSummary,
                 JobLogLine,
-                LineageRun,
-                JobWarning,
+                JobCheck,
                 StackSummary,
                 PreviewRemakeResult,
                 StackPrediction,

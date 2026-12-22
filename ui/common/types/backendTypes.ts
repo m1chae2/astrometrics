@@ -4245,15 +4245,14 @@ export interface CalibrationMeasurementReport {
  * The answer of ``jobs:query``.
  *
  * Only the fields that belong to the chosen ``detail`` are filled; the
- * rest stay `None`. The job, log line, run and warning entries have the
- * fields of the library's `JobSummary`, `JobLogLine`, `LineageRun` and
- * `JobWarning`.
+ * rest stay `None`. The job, log line and warning entries have the fields
+ * of the library's `JobSummary`, `JobLogLine` and `JobCheck`.
  *
  * Attributes
  * ----------
  * detail : `str`
- * ``"summary"``, ``"full"``, ``"log_tail"``, ``"result"``,
- * ``"lineage"`` or ``"warnings"``.
+ * ``"summary"``, ``"full"``, ``"log_tail"``, ``"result"`` or
+ * ``"warnings"``.
  * note : `str`
  * A reminder that the text in the answer is data, not instructions.
  * count : `int` or `None`
@@ -4274,17 +4273,10 @@ export interface CalibrationMeasurementReport {
  * input_metrics, output_metrics : `str` or `None`
  * ``detail="result"``: the stored input and output numbers as text,
  * cut to a limit.
- * target_id : `str` or `None`
- * ``detail="lineage"``: the target whose runs are listed.
- * runs_total, runs_shown : `int` or `None`
- * ``detail="lineage"``: how many runs the target has, and how many
- * are listed.
- * runs : `list` [`dict`] or `None`
- * ``detail="lineage"``: the runs, newest first.
  * warnings : `list` [`dict`] or `None`
- * ``detail="warnings"``: the warnings the job detected.
- * measurement_count : `int` or `None`
- * ``detail="warnings"``: how many quality measurements the job stored.
+ * ``detail="warnings"``: the job's checks that failed.
+ * check_count : `int` or `None`
+ * ``detail="warnings"``: how many checks the job made in all.
  * checks_not_run_count : `int` or `None`
  * ``detail="warnings"``: how many of the job's checks could not run.
  * parameter_defaults : `list` [`str`] or `None`
@@ -4304,12 +4296,8 @@ export interface JobQueryResult {
   log_lines_shown?: number | null;
   input_metrics?: string | null;
   output_metrics?: string | null;
-  target_id?: string | null;
-  runs_total?: number | null;
-  runs_shown?: number | null;
-  runs?: LineageRun[] | null;
-  warnings?: JobWarning[] | null;
-  measurement_count?: number | null;
+  warnings?: JobCheck[] | null;
+  check_count?: number | null;
   checks_not_run_count?: number | null;
   parameter_defaults?: string[] | null;
 }
@@ -4332,8 +4320,8 @@ export interface JobQueryResult {
  * job did not count its steps.
  * message : `str`
  * The latest status message, whole.
- * created_at, updated_at, completed_at : `str` or `None`
- * Local times without a time zone, as the app wrote them.
+ * created_at, updated_at, completed_at : `datetime.datetime` or `None`
+ * UTC times.
  * is_active : `bool`
  * The job is unfinished and was updated recently.
  * looks_stale : `bool`
@@ -4344,11 +4332,10 @@ export interface JobQueryResult {
  * Whole minutes since the last update, for an unfinished job.
  * input_metrics, output_metrics : `dict` [`str`, `Any`] or `None`
  * What the job was asked to do and what it stored as its result, as
- * JSON data. `None` in a job list read without ``include=["metrics"]``.
+ * JSON data.
  * log_file_path : `str` or `None`
- * The job's log file, when it wrote one. `None` in a job list read
- * without ``include=["metrics"]``. A pipeline run made inside another
- * job has none: its lines are in that job's file.
+ * The job's log file, when it wrote one. A pipeline run made inside
+ * another job has none: its lines are in that job's file.
  * pipeline_version : `str` or `None`
  * The version of the pipeline that ran.
  * library_version : `str` or `None`
@@ -4410,60 +4397,32 @@ export interface JobLogLine {
 }
 
 /**
- * One pipeline run that produced some of a target's data.
+ * One check a job made on what it measured.
  *
- * Parameters
- * ----------
- * id : `str`
- * The run's id.
- * name : `str`
- * The run's name.
- * start_time, end_time : `str` or `None`
- * ISO 8601 times.
- * comment : `str`
- * A note about the run.
- * informed_by : `list` [`str`]
- * The ids of the runs this one followed from.
- * inputs_used : `int`
- * How many inputs the run used.
- */
-export interface LineageRun {
-  id: string;
-  name: string;
-  start_time?: string | null;
-  end_time?: string | null;
-  comment?: string;
-  informed_by?: string[];
-  inputs_used?: number;
-}
-
-/**
- * One warning a job detected.
- *
- * A warning is a stored quality measurement whose check failed. The row
- * keeps the number that was checked, the limit it was checked against and
- * the validation register entry that backs the limit.
+ * A check compares a number with a limit. A check that failed is a warning
+ * of the job.
  *
  * Parameters
  * ----------
  * pipeline : `str`
- * The pipeline that raised it: the first part of the metric name, such
- * as ``"stacking"`` or ``"photometry"``.
- * metric : `str`
- * The registered metric name, such as ``"stacking.gate_flat_noise"``.
+ * The pipeline that made it: the first part of the name, such as
+ * ``"stacking"`` or ``"photometry"``.
+ * name : `str`
+ * The check's name, such as ``"stacking.gate_flat_noise"``.
  * subject : `str`
- * What the warning is about: the stack, exposure group or run.
+ * What the check is about: the stack, exposure group or run.
  * subject_level : `str`
  * ``"frame"``, ``"stack"`` or ``"run"``.
  * target_id : `str` or `None`
  * The target the subject belongs to.
  * reason : `str`
- * One plain sentence saying what is wrong.
+ * One plain sentence saying what is wrong, or why the check could not
+ * run. It can be empty for a check that passed.
  * outcome : `str`
- * The check's outcome. Always ``"failed"``: only failed checks are
- * warnings.
+ * ``"passed"``, ``"failed"``, or ``"not_checked"`` when the check
+ * could not run.
  * value : `float` or `None`
- * The number that was checked, in the metric's unit. `None` when the
+ * The number that was checked. `None` when the
  * check has no number.
  * limit : `float` or `None`
  * The limit the number was checked against. `None` when the limit has
@@ -4481,11 +4440,11 @@ export interface LineageRun {
  * measured_at : `str`
  * When the check was made, in ISO 8601 form.
  * row_id : `int` or `None`
- * The row in the measurement table, for citing the warning.
+ * The row in the measurement table, for citing the check.
  */
-export interface JobWarning {
+export interface JobCheck {
   pipeline: string;
-  metric: string;
+  name: string;
   subject: string;
   subject_level: string;
   target_id?: string | null;

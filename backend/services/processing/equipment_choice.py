@@ -76,7 +76,7 @@ def matching_configurations(
     NotFoundError
         If no configuration matches. The message names the configurations.
     """
-    every = list(astrometrics.observatories.configurations.query())
+    every = list(astrometrics.equipment.query())
     exact = find_camera(astrometrics, camera_id) if camera_id else None
     chosen = [
         configuration

@@ -13,7 +13,6 @@ work on the library's index of calibration frames (`CalibrationLibrary`):
   the calibration folders, rescan the index and save it.
 * `record_calibration_frame_measurements`: measures the dark and bias frames
   that are new or changed and stores their numbers.
-* `get_camera_profile`: the stored noise profile of a camera.
 
 A `CaptureSetting` says which sets a call means. A field left empty is not
 compared. The camera is compared ignoring case, gains as numbers, binning in
@@ -54,8 +53,6 @@ from astrometricslib.models.calibration_ingest import (
     CalibrationSetHealth,
 )
 from astrometricslib.models.calibration_inventory import CalibrationMatch, CalibrationSetCount
-from astrometricslib.models.camera_profile import CameraProfile
-from astrometricslib.models.observatory_configuration import Camera
 from astrometricslib.models.page import Page
 from astrometricslib.models.quality.capture_setting import CaptureSetting
 from astrometricslib.models.quality.measurement import SubjectLevel
@@ -87,7 +84,6 @@ __all__ = [
     "EXPOSURE_MATCH_TOLERANCE_SECONDS",
     "add_calibration_frames",
     "assess_calibration_sets",
-    "get_camera_profile",
     "match_calibration",
     "query_calibration_sets",
     "record_calibration_frame_measurements",
@@ -1004,33 +1000,3 @@ def record_calibration_frame_measurements(
         rowsStored=summary.rows_stored,
         notes=[*summary.notes, *defect_notes],
     )
-
-
-def get_camera_profile(camera: Camera | None, config: AppConfiguration) -> CameraProfile:
-    """Give the stored noise profile of a camera.
-
-    The camera's name is matched first, then each of its other spellings
-    (`Camera.aliases`). The match ignores case, spaces and punctuation, and
-    a profile's own aliases count.
-
-    Parameters
-    ----------
-    camera : `Camera` or `None`
-        The camera. `None` gives the generic fallback profile.
-    config : `AppConfiguration`
-        The settings that hold the profiles.
-
-    Returns
-    -------
-    profile : `CameraProfile`
-        The matching profile, or the generic fallback profile
-        (``is_generic_fallback`` is `True`) when none matches.
-    """
-    if camera is None:
-        return resolve_camera_profile(None, config)
-    profile = resolve_camera_profile(camera.name, config)
-    for alias in camera.aliases:
-        if not profile.is_generic_fallback:
-            break
-        profile = resolve_camera_profile(alias, config)
-    return profile

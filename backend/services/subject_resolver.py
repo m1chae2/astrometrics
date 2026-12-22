@@ -19,7 +19,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from astrometricslib import Camera, StellarObject, Target
+from astrometricslib import Camera, JobSummary, StellarObject, Target
 from astrometricslib.exceptions import NotFoundError
 
 
@@ -57,13 +57,13 @@ def find_camera(astrometrics: Any, name: str) -> Camera | None:
     """
     wanted = _spelling(name)
     cameras = list(astrometrics.config.get_cameras())
-    for configuration in astrometrics.observatories.configurations.query():
+    for configuration in astrometrics.equipment.query():
         cameras.extend(camera for camera in (configuration.camera, configuration.guide_camera) if camera)
     for camera in cameras:
         if wanted in {_spelling(spelling) for spelling in (camera.name, *camera.aliases)}:
             return camera
     for camera in cameras:
-        profile = astrometrics.calibration.get_profile(camera)
+        profile = camera.profile
         if not profile.is_generic_fallback and wanted in {
             _spelling(spelling)
             for spelling in (profile.camera_name, profile.record_name, *profile.name_aliases)
@@ -88,6 +88,7 @@ class SubjectResolver:
             Target: ("target", lambda target_id: astrometrics.targets.get(target_id)),
             StellarObject: ("star", lambda star_id: astrometrics.stars.get(star_id)),
             Camera: ("camera", lambda name: find_camera(astrometrics, name)),
+            JobSummary: ("job", lambda job_id: astrometrics.jobs.get(job_id)),
         }
 
     def resolve(self, kind: type, object_id: Any) -> Any:

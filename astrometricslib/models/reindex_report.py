@@ -1,0 +1,33 @@
+"""What a ``reindex`` call returns: what it added, updated and removed."""
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from astrometricslib.models.job_queries import JobSummary
+
+__all__ = ["ReindexReport"]
+
+
+class ReindexReport(BaseModel):
+    """What one ``reindex`` changed.
+
+    Parameters
+    ----------
+    added : `list` [`str`]
+        What is new: the ids of the observatory configurations that
+        ``equipment.reindex`` created.
+    updated : `list` [`str`]
+        What was read again because it changed. ``equipment.reindex`` never
+        changes a stored configuration, so it leaves this empty.
+    removed : `list` [`str`]
+        What is no longer there. ``equipment.reindex`` never removes a
+        configuration, so it leaves this empty.
+    job : `JobSummary`
+        The job that recorded the work.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    added: list[str] = Field(default_factory=list)
+    updated: list[str] = Field(default_factory=list)
+    removed: list[str] = Field(default_factory=list)
+    job: JobSummary

@@ -89,8 +89,8 @@ class _FakeTargets:
         return self.held if target == "M 31" else None
 
 
-class _FakeConfigurations:
-    """A stand-in for ``Astrometrics.observatories.configurations``."""
+class _FakeEquipment:
+    """A stand-in for ``Astrometrics.equipment``."""
 
     def get(self, configuration_id: str) -> object | None:
         """Find a configuration by id.
@@ -109,7 +109,7 @@ class _FakeApi:
     def __init__(self) -> None:
         """Build the stand-in target catalog."""
         self.targets = _FakeTargets()
-        self.observatories = type("Observatories", (), {"configurations": _FakeConfigurations()})()
+        self.equipment = _FakeEquipment()
 
     def predict(self, target: str | Target, frames: FrameChoice | None = None) -> dict:
         """Report what the method received.

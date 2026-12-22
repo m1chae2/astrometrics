@@ -103,12 +103,10 @@ DECISIONS = {
     "observatory_equipment_set_pointing_limits": ToolDecision(
         "withhold", "Writes the telescope's safety limits into the configuration file."
     ),
-    "observatory_configuration_create": ToolDecision("withhold", "Writes the database. The AI is read-only."),
-    "observatory_configuration_update": ToolDecision("withhold", "Writes the database. The AI is read-only."),
-    "observatory_configuration_set_default": ToolDecision(
-        "withhold", "Changes a setting. The AI is read-only."
-    ),
-    "observatory_configuration_scan": ToolDecision(
+    "equipment_create": ToolDecision("withhold", "Writes the database. The AI is read-only."),
+    "equipment_update": ToolDecision("withhold", "Writes the database. The AI is read-only."),
+    "equipment_set_default": ToolDecision("withhold", "Changes a setting. The AI is read-only."),
+    "equipment_reindex": ToolDecision(
         "withhold", "Writes the database and the frame records. The AI is read-only."
     ),
     "observatory_safety_update": ToolDecision(
@@ -140,7 +138,6 @@ DECISIONS = {
     "visualization_get_sky_picture": ToolDecision(
         "drop", "Places a target's picture on the Planetarium sky, which is of no use to an AI client."
     ),
-    "visualization_render_newest": ToolDecision("keep"),
     "visualization_plot_image": ToolDecision("keep"),
     "review_alignment_get_polar_alignment": ToolDecision(
         "drop",
@@ -171,7 +168,6 @@ DECISIONS = {
     "processing_stacking_run": ToolDecision("keep", "", "process"),
     "target_measure_field_centers": ToolDecision("keep"),
     "target_resolve": ToolDecision("keep", tool_class="observe"),
-    "target_count_by_camera": ToolDecision("keep", tool_class="observe"),
     "target_count_by_night": ToolDecision("keep", tool_class="observe"),
     "target_frames_get_newest": ToolDecision("keep", tool_class="observe"),
     "target_query": ToolDecision("keep"),
@@ -260,8 +256,7 @@ DECISIONS = {
     "jobs_query": ToolDecision("keep"),
     "jobs_get": ToolDecision("keep"),
     "jobs_get_log": ToolDecision("keep"),
-    "jobs_get_warnings": ToolDecision("keep"),
-    "jobs_get_lineage": ToolDecision("keep"),
+    "jobs_get_checks": ToolDecision("keep"),
     "quality_records_query": ToolDecision("keep"),
     "quality_records_get_capture_settings": ToolDecision("keep", tool_class="observe"),
     "quality_records_get_calibration_identities": ToolDecision("keep", tool_class="observe"),
@@ -323,9 +318,9 @@ DECISIONS = {
     "observatory_imaging_query_focus_models": ToolDecision("keep", "", "observe"),
     "observatory_safety_get_status": ToolDecision("keep", "", "observe"),
     "observatory_equipment_get_active": ToolDecision("keep", "", "observe"),
-    "observatory_configuration_get": ToolDecision("keep", "", "observe"),
-    "observatory_configuration_get_default": ToolDecision("keep", "", "observe"),
-    "observatory_configuration_query": ToolDecision("keep", "", "observe"),
+    "equipment_get": ToolDecision("keep", "", "observe"),
+    "equipment_get_default": ToolDecision("keep", "", "observe"),
+    "equipment_query": ToolDecision("keep", "", "observe"),
     "observatory_equipment_get_status": ToolDecision("keep", "", "observe"),
     "observatory_remote_query_folders": ToolDecision("keep", "", "observe"),
     "observatory_remote_query_files": ToolDecision("keep", "", "observe"),
@@ -348,16 +343,12 @@ DECISIONS = {
         "The AI is read-only.",
         tool_class="compute",
     ),
-    "target_frames_get_rotation": ToolDecision(
-        "drop", "Turns a raw frame for display only, which is of no use to an AI client."
-    ),
     "target_frames_get_header": ToolDecision("keep", tool_class="observe"),
     "target_frames_query": ToolDecision(
         "drop",
         "Returns whole frame records, which can overflow the reply. Scripts and wayfindinglib use it. "
         "review_targets_get_frame_guiding already serves an AI client.",
     ),
-    "calibration_get_profile": ToolDecision("keep", tool_class="observe"),
     "target_frames_add": ToolDecision(
         "withhold", "Moves files into the library from any path. The AI is read-only; wayfindinglib calls it."
     ),
@@ -518,6 +509,8 @@ CATEGORY_RULES = (
     (re.compile(r"^star_"), "stars"),
     (re.compile(r"^(processing_|diagnostics_|quality_|visualization_)"), "image-processing"),
     (re.compile(r"^jobs_"), "jobs-history"),
+    (re.compile(r"^equipment_(get|query)"), "observatory-status"),
+    (re.compile(r"^equipment_"), "observatory-config"),
     (re.compile(r"^(planning_|execution_)"), "planning-sessions"),
     (re.compile(r"^review_save_"), "observatory-config"),
     (re.compile(r"^review_"), "observatory-status"),

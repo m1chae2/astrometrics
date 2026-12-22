@@ -30,13 +30,6 @@
       "interim_block": "",
       "note": "The AI is read-only, so a tool that writes is not offered."
     },
-    "calibration_get_profile": {
-      "tool_class": "observe",
-      "category": "calibration",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
     "calibration_match": {
       "tool_class": "observe",
       "category": "calibration",
@@ -65,6 +58,55 @@
       "interim_block": "",
       "note": "It writes a measured gain and read noise into the camera profile in the configuration file. The AI is read-only."
     },
+    "equipment_create": {
+      "tool_class": "change-data",
+      "category": "observatory-config",
+      "disposition": "withhold",
+      "interim_block": "",
+      "note": "Writes the database. The AI is read-only."
+    },
+    "equipment_get": {
+      "tool_class": "observe",
+      "category": "observatory-status",
+      "disposition": "keep",
+      "interim_block": "",
+      "note": ""
+    },
+    "equipment_get_default": {
+      "tool_class": "observe",
+      "category": "observatory-status",
+      "disposition": "keep",
+      "interim_block": "",
+      "note": ""
+    },
+    "equipment_query": {
+      "tool_class": "observe",
+      "category": "observatory-status",
+      "disposition": "keep",
+      "interim_block": "",
+      "note": ""
+    },
+    "equipment_reindex": {
+      "tool_class": "change-data",
+      "category": "observatory-config",
+      "disposition": "withhold",
+      "interim_block": "",
+      "note": "Writes the database and the frame records. The AI is read-only."
+    },
+    "equipment_set_default": {
+      "tool_class": "change-data",
+      "category": "observatory-config",
+      "disposition": "withhold",
+      "interim_block": "",
+      "note": "Changes a setting. The AI is read-only."
+    },
+    "equipment_update": {
+      "tool_class": "change-data",
+      "category": "observatory-config",
+      "disposition": "withhold",
+      "interim_block": "",
+      "note": "Writes the database. The AI is read-only."
+    },
     "jobs_get": {
       "tool_class": "observe",
       "category": "jobs-history",
@@ -72,7 +114,7 @@
       "interim_block": "",
       "note": ""
     },
-    "jobs_get_lineage": {
+    "jobs_get_checks": {
       "tool_class": "observe",
       "category": "jobs-history",
       "disposition": "keep",
@@ -86,68 +128,12 @@
       "interim_block": "",
       "note": ""
     },
-    "jobs_get_warnings": {
-      "tool_class": "observe",
-      "category": "jobs-history",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
     "jobs_query": {
       "tool_class": "observe",
       "category": "jobs-history",
       "disposition": "keep",
       "interim_block": "",
       "note": ""
-    },
-    "observatory_configuration_create": {
-      "tool_class": "unclassified",
-      "category": "observatory-status",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "Writes the database. The AI is read-only."
-    },
-    "observatory_configuration_get": {
-      "tool_class": "observe",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "observatory_configuration_get_default": {
-      "tool_class": "observe",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "observatory_configuration_query": {
-      "tool_class": "observe",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "observatory_configuration_scan": {
-      "tool_class": "unclassified",
-      "category": "observatory-status",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "Writes the database and the frame records. The AI is read-only."
-    },
-    "observatory_configuration_set_default": {
-      "tool_class": "unclassified",
-      "category": "observatory-status",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "Changes a setting. The AI is read-only."
-    },
-    "observatory_configuration_update": {
-      "tool_class": "unclassified",
-      "category": "observatory-status",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "Writes the database. The AI is read-only."
     },
     "processing_asteroids_run": {
       "tool_class": "change-data",
@@ -443,13 +429,6 @@
       "interim_block": "",
       "note": "The AI is read-only, so a tool that writes is not offered."
     },
-    "target_count_by_camera": {
-      "tool_class": "observe",
-      "category": "targets",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
     "target_count_by_night": {
       "tool_class": "observe",
       "category": "targets",
@@ -491,13 +470,6 @@
       "disposition": "keep",
       "interim_block": "",
       "note": ""
-    },
-    "target_frames_get_rotation": {
-      "tool_class": "unclassified",
-      "category": "targets",
-      "disposition": "drop",
-      "interim_block": "",
-      "note": "Turns a raw frame for display only, which is of no use to an AI client."
     },
     "target_frames_get_set_aside": {
       "tool_class": "observe",
@@ -661,13 +633,6 @@
       "note": ""
     },
     "visualization_render": {
-      "tool_class": "observe",
-      "category": "image-processing",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "visualization_render_newest": {
       "tool_class": "observe",
       "category": "image-processing",
       "disposition": "keep",

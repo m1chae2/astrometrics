@@ -16,6 +16,7 @@ from astrometricslib.drivers import existing_stack_path
 from astrometricslib.exceptions import AstrometricsError, InvalidArgumentError, NotFoundError
 from backend.services.coordinate_text import parse_position
 from backend.services.data.deletion_archive import archive_record_before_delete
+from backend.services.data.display_turn import frame_display_turn
 from backend.services.data.image_paths import (
     COLOR_PICTURE_FILE_ENDING,
     PROCESSED_PICTURE_ENDING,
@@ -30,6 +31,7 @@ from backend.services.data.stack_kinds import (
     stack_created_at,
     stack_setup,
 )
+from backend.services.data.target_camera_index import build_target_camera_index, camera_identity
 from backend.services.data.target_transfer import (
     SetAsideFrameTransfer,
     TargetTransfer,
@@ -249,7 +251,7 @@ class TargetService:
 
         Returns
         -------
-        report : `ReindexReport`
+        report : `TargetReindexReport`
             Each target's frame count before and after.
         """
         return self.astrometrics.targets.frames.scan(prune_missing=prune_missing)
@@ -283,7 +285,11 @@ class TargetService:
             per target the newest light-frame time and per-camera frame
             counts. See `build_target_camera_index`.
         """
-        return self.astrometrics.targets.count_by_camera().camera_index
+        return build_target_camera_index(
+            self.astrometrics.targets.query(include_empty=True),
+            list(self.astrometrics.config.get_available_cameras()),
+            camera_identity,
+        )
 
     def create_target(
         self,
@@ -794,13 +800,11 @@ class TargetService:
             ``key``, ``value`` and ``comment``), and ``displayTurn``, the
             quarter turn (0, 90, 180 or 270 degrees, clockwise) the viewer
             shows the frame with so it looks the same way round as the
-            target's stack (the library decides it,
-            `targets.frames.get_rotation`;
-            0 without a target). Empty entries and no turn when the file is
-            no longer on disk: a stack that was moved or deleted is a normal
-            state for a target record, not a server error (a server error
-            would be logged and shown as a failed request every time the
-            target is opened).
+            target's stack (`frame_display_turn`; 0 without a target). Empty
+            entries and no turn when the file is no longer on disk: a stack
+            that was moved or deleted is a normal state for a target record,
+            not a server error (a server error would be logged and shown as
+            a failed request every time the target is opened).
 
         Notes
         -----
@@ -824,7 +828,7 @@ class TargetService:
             for key in header.keys()
             if key
         ]
-        turn = 0 if target is None else self.astrometrics.targets.frames.get_rotation(target, frame_path)
+        turn = 0 if target is None else frame_display_turn(target, frame_path)
         return {"entries": entries, "displayTurn": turn}
 
     def refresh_target_images_by_id(self, target_id: str, prune_missing: bool = False) -> None:

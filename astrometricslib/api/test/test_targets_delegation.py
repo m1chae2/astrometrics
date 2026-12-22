@@ -20,11 +20,9 @@ from astropy.io import fits
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS
 from astrometricslib.api.targets import TargetCatalog
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
-from astrometricslib.models.catalog_queries import TargetCameraCounts
 from astrometricslib.models.page import Page
 from astrometricslib.models.target import FrameCapture, FrameRecord, Target
 from astrometricslib.pipelines.shared import target_overview, target_records
-from astrometricslib.pipelines.shared.quality import frame_statistics
 from astrometricslib.pipelines.stacking import frame_queries
 
 
@@ -203,22 +201,6 @@ def test_delete_removes_the_target_and_refuses_an_unknown_one() -> None:
         catalog.delete(Target(id="M99"))
 
 
-def test_count_by_camera_delegates_with_the_full_target_list(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``count_by_camera`` counts this catalog's own targets."""
-    catalog = _make_catalog()
-    catalog._config.get_available_cameras.return_value = []
-    targets = [Target(id="M13")]
-    monkeypatch.setattr(target_records, "list_targets", lambda _catalog: targets)
-    mock = MagicMock(return_value={"ASI294": 3})
-    monkeypatch.setattr(frame_statistics, "list_camera_names", mock)
-
-    result = catalog.count_by_camera()
-
-    assert isinstance(result, TargetCameraCounts)
-    assert result.frames_by_camera == {"ASI294": 3}
-    mock.assert_called_once_with(targets)
-
-
 def test_count_by_night_counts_targets_per_night(monkeypatch: pytest.MonkeyPatch) -> None:
     """``count_by_night`` counts each target once per night."""
     catalog = _make_catalog()
@@ -283,19 +265,6 @@ def test_get_newest_gives_the_last_timed_light_frame() -> None:
 
     assert _make_catalog().frames.get_newest(target).path == "/b.fits"
     assert _make_catalog().frames.get_newest(Target(id="M1")) is None
-
-
-def test_get_rotation_refuses_a_file_of_another_target() -> None:
-    """``get_rotation`` reads only the target's own frames and stacks."""
-    with pytest.raises(InvalidArgumentError, match="does not belong to target"):
-        _make_catalog().frames.get_rotation(Target(id="M13"), "/unrelated.fits")
-
-
-def test_get_rotation_is_zero_without_a_stack() -> None:
-    """A target with no stack shows its frames unturned."""
-    target = Target(id="M13", frames=[FrameRecord(path="/a.fits")])
-
-    assert _make_catalog().frames.get_rotation(target, target.frames[0]) == 0
 
 
 def test_get_nights_groups_frames_by_night() -> None:

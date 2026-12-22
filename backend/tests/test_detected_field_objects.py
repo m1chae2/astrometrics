@@ -91,7 +91,7 @@ def _reader(tmp_path: Any, targets: dict[str, list[tuple[str, list[Any], str]]])
         The reader over a mock library.
     """
     astrometrics = MagicMock()
-    astrometrics.observatories.configurations.query.return_value = []
+    astrometrics.equipment.query.return_value = []
     entries = []
     for target_id, stacks in targets.items():
         built = []

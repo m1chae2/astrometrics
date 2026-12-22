@@ -83,9 +83,7 @@ def _service(target: Target, default_configuration_id: str | None = None) -> Ima
     subjects = SimpleNamespace(target=lambda _id: target)
     default = None if default_configuration_id is None else SimpleNamespace(id=default_configuration_id)
     astrometrics = SimpleNamespace(
-        observatories=SimpleNamespace(
-            configurations=SimpleNamespace(get_default=lambda: default, query=lambda: _EQUIPMENT)
-        )
+        equipment=SimpleNamespace(get_default=lambda: default, query=lambda: _EQUIPMENT)
     )
     return ImageService(SimpleNamespace(subjects=subjects, config=None, astrometrics=astrometrics))
 

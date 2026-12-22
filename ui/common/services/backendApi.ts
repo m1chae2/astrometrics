@@ -390,7 +390,7 @@ export interface ActionRegistry {
     // The job history, read-only, the app's one job read. detail 'full' adds each job's stored input and
     // output numbers; 'warnings' lists the warnings one job detected (job_id required). `limit` is 1 to 500,
     // `lines` 1 to 100000; `before` pages back by creation time; `max_line_chars: null` keeps log lines whole.
-    "jobs:query": { payload: { job_id?: string; target_id?: string; job_type?: string; status?: string; active_only?: boolean; detail?: 'summary' | 'full' | 'log_tail' | 'result' | 'lineage' | 'warnings'; lines?: number; limit?: number; offset?: number; before?: string; max_line_chars?: number | null }; response: import('../types/backendTypes').JobQueryResult };
+    "jobs:query": { payload: { job_id?: string; target_id?: string; job_type?: string; status?: string; active_only?: boolean; detail?: 'summary' | 'full' | 'log_tail' | 'result' | 'warnings'; lines?: number; limit?: number; offset?: number; before?: string; max_line_chars?: number | null }; response: import('../types/backendTypes').JobQueryResult };
     "quality:resolve_rows": { payload: { row_ids: number[] }; response: import('../types/backendTypes').QualityRowResolution };
     "quality:metrics": { payload: { name?: string; checkpoint?: import('../types/backendTypes').Checkpoint; detail?: 'summary' | 'full' }; response: import('../types/backendTypes').MetricSummary[] | import('../types/backendTypes').MetricSpec[] };
 

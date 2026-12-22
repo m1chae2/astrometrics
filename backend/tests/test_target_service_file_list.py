@@ -43,11 +43,11 @@ def _service(
     service = TargetService.__new__(TargetService)
     service.astrometrics = MagicMock()
     service.astrometrics.targets.get.return_value = target
-    service.astrometrics.observatories.configurations.query.return_value = configurations or [
+    service.astrometrics.equipment.query.return_value = configurations or [
         make_configuration("zwo", "ZWO ASI 533MM Pro", 405.0)
     ]
     default = None if default_id is None else SimpleNamespace(id=default_id)
-    service.astrometrics.observatories.configurations.get_default.return_value = default
+    service.astrometrics.equipment.get_default.return_value = default
     service._existing_stack_path = lambda recorded: recorded or None  # type: ignore[method-assign]
     return service
 

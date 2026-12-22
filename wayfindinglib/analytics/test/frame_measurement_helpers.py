@@ -17,10 +17,8 @@ from astrometricslib.models.quality.measurement import MeasurementOrigin, Qualit
 from astrometricslib.reports import MeasurementStatus, QualityMeasurement
 from wayfindinglib.test.camera_profile_support import (
     NO_CAMERAS,
-    camera_profile_calibration,
-    no_camera_profiles_calibration,
 )
-from wayfindinglib.test.observatory_support import observatories_of
+from wayfindinglib.test.observatory_support import equipment_of
 
 
 def stored_measurement(
@@ -92,14 +90,9 @@ class FakeAstrometrics:
         self.quality = SimpleNamespace(
             records=SimpleNamespace(query=self._query, get_data_version=self._data_version)
         )
-        self.calibration = (
-            camera_profile_calibration(camera_config)
-            if camera_config is not None
-            else no_camera_profiles_calibration()
-        )
         self.config = camera_config if camera_config is not None else NO_CAMERAS
         # A frame's configuration has the id of its telescope's name here.
-        self.observatories = observatories_of(*{frame.configuration_id for frame in frames})
+        self.equipment = equipment_of(*{frame.configuration_id for frame in frames})
 
     def _query(self, metric: str | None = None, level: str | None = None, **_: Any) -> Page:
         """Answer `astrometrics.quality.records.query` from the made-up rows.

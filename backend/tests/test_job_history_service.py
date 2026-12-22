@@ -14,8 +14,11 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from astrometricslib import JobSummary
+from astrometricslib._internal.jobs import JobCheck
 from astrometricslib.api.jobs import Jobs
-from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
+from astrometricslib.arguments import Page
+from astrometricslib.exceptions import ConflictError, InvalidArgumentError, NotFoundError
 from astrometricslib.foundation.jobs.models import ProcessingJob
 from astrometricslib.foundation.jobs.store import JobStore
 from backend.services.processing.job_history_service import JobHistoryService
@@ -31,7 +34,8 @@ def _job(
     job : `ProcessingJob`
         The record.
     """
-    created = (datetime(2026, 10, 1, tzinfo=UTC) + timedelta(minutes=minute)).isoformat()
+    # The app stores local times without a time zone.
+    created = (datetime(2026, 10, 1) + timedelta(minutes=minute)).isoformat()
     return ProcessingJob(
         id=job_id,
         target_id=target_id,
@@ -65,9 +69,7 @@ def service(tmp_path: Path) -> JobHistoryService:
         store.add_log_entry("astrometricslib", "test", "INFO", f"line {number}", job_id="job-a")
     store.add_log_entry("astrometricslib", "test", "ERROR", "x" * 2000, job_id="job-b")
     jobs = Jobs(SimpleNamespace(get_logs_db_path=lambda: str(path)), None)
-    targets = MagicMock()
-    targets.get.return_value = None
-    return JobHistoryService(SimpleNamespace(jobs=jobs, targets=targets))
+    return JobHistoryService(SimpleNamespace(jobs=jobs))
 
 
 def test_a_summary_list_is_short_and_capped(service: JobHistoryService) -> None:
@@ -92,7 +94,7 @@ def test_a_summary_list_marks_a_stack_naming_job(tmp_path: Path) -> None:
     for job in (naming, analysis, stacking):
         store.upsert_job(job)
     jobs = Jobs(SimpleNamespace(get_logs_db_path=lambda: str(tmp_path / "log.db")), None)
-    answer = JobHistoryService(SimpleNamespace(jobs=jobs, targets=MagicMock())).query()
+    answer = JobHistoryService(SimpleNamespace(jobs=jobs)).query()
     kinds = {job["id"]: job["kind"] for job in answer.jobs}
     assert kinds == {"naming": "stack_naming", "analysis": None, "stacking": None}
     assert all(job["log_file_path"] is None for job in answer.jobs)
@@ -127,10 +129,48 @@ def test_the_result_gives_the_stored_numbers_and_defaults(service: JobHistorySer
     assert answer.parameter_defaults == ["a.value: using the default 1"]
 
 
-def test_lineage_of_a_target_the_library_does_not_hold_is_empty(service: JobHistoryService) -> None:
-    """A target id that names no target has no runs."""
-    answer = service.query(job_id="job-a", detail="lineage")
-    assert (answer.target_id, answer.runs_total, answer.runs) == ("M 13", 0, [])
+def test_times_are_sent_in_utc_and_page_back(service: JobHistoryService) -> None:
+    """A time names its zone, and as ``before`` it gives the older jobs."""
+    newest = service.query(limit=1).jobs[0]
+    assert datetime.fromisoformat(newest["created_at"]) == datetime(2026, 10, 1, 0, 4).astimezone(UTC)
+    assert newest["created_at"].endswith("Z")
+    older = service.query(before=newest["created_at"])
+    assert [job["id"] for job in older.jobs] == ["job-c", "job-b", "job-a"]
+
+
+def test_the_warnings_are_the_checks_that_failed() -> None:
+    """Only failed checks are listed; the others are counted."""
+    checks = [
+        JobCheck(
+            pipeline="stacking",
+            name=name,
+            subject="s",
+            subject_level="stack",
+            outcome=outcome,
+            measured_at="",
+        )
+        for name, outcome in (("a", "passed"), ("b", "failed"), ("c", "not_checked"))
+    ]
+    job = JobSummary(id="job-a", job_type="stacking", status="completed", output_metrics={})
+    jobs = SimpleNamespace(get=lambda _id: job, get_checks=lambda _job: Page.of(checks))
+    answer = JobHistoryService(SimpleNamespace(jobs=jobs)).query(job_id="job-a", detail="warnings")
+    assert [warning["name"] for warning in answer.warnings] == ["b"]
+    assert (answer.check_count, answer.checks_not_run_count, answer.truncated) == (3, 1, False)
+    assert answer.parameter_defaults == []
+
+
+def test_a_job_is_deleted_through_the_library() -> None:
+    """An unknown job gives `False`; the library's refusal is passed on."""
+    job = JobSummary(id="job-a", job_type="stacking", status="completed")
+    jobs = MagicMock()
+    jobs.get.side_effect = lambda job_id: job if job_id == "job-a" else None
+    service = JobHistoryService(SimpleNamespace(jobs=jobs))
+    assert service.delete_job("missing") is False
+    assert service.delete_job("job-a") is True
+    jobs.delete.assert_called_once_with(job)
+    jobs.delete.side_effect = ConflictError("still running")
+    with pytest.raises(ConflictError):
+        service.delete_job("job-a")
 
 
 @pytest.mark.parametrize(
@@ -140,8 +180,7 @@ def test_lineage_of_a_target_the_library_does_not_hold_is_empty(service: JobHist
         ({"detail": "everything"}, InvalidArgumentError, "detail must be one of"),
         ({"detail": "log_tail"}, InvalidArgumentError, "needs a job_id"),
         ({"detail": "warnings"}, InvalidArgumentError, "needs a job_id"),
-        ({"detail": "lineage"}, InvalidArgumentError, "needs a target_id"),
-        ({"detail": "lineage", "job_id": "missing"}, InvalidArgumentError, "needs a target_id"),
+        ({"detail": "lineage"}, InvalidArgumentError, "detail must be one of"),
         ({"limit": 501}, InvalidArgumentError, "limit"),
         ({"lines": 0}, InvalidArgumentError, "lines"),
     ],

@@ -18,7 +18,7 @@ from astropy.io import fits
 
 from astrometricslib.foundation.arguments import TimeInput
 from astrometricslib.foundation.errors import InvalidArgumentError
-from astrometricslib.models.catalog_queries import ReindexReport
+from astrometricslib.models.catalog_queries import TargetReindexReport
 from astrometricslib.models.image_deletion import ImageDeletionResult
 from astrometricslib.models.observatory_configuration import ObservatoryConfiguration
 from astrometricslib.models.page import Page
@@ -112,7 +112,7 @@ class TargetFrames:
             the frame number at the end of the name.
         configuration : `ObservatoryConfiguration`, optional
             Only frames taken with this equipment (from
-            ``astrometrics.observatories.configurations``).
+            ``astrometrics.equipment``).
         gain : `float`, optional
             Only frames with this gain (or ISO) setting.
         exposure_s : `float`, optional
@@ -231,7 +231,7 @@ class TargetFrames:
             self._catalog, _check_target(target), paths, camera=camera, configuration=configuration
         )
 
-    def scan(self, target: Target | None = None, prune_missing: bool = False) -> ReindexReport:
+    def scan(self, target: Target | None = None, prune_missing: bool = False) -> TargetReindexReport:
         """Read the frames folder again and index what changed, then save.
 
         With a target, its folders are read: new frames are added, the
@@ -254,7 +254,7 @@ class TargetFrames:
 
         Returns
         -------
-        report : `ReindexReport`
+        report : `TargetReindexReport`
             Each target's frame count before and after.
         """
         from astrometricslib.pipelines.shared.target_frames import scan_frames
@@ -292,39 +292,6 @@ class TargetFrames:
         from astrometricslib.pipelines.shared.target_frames import read_frame_header
 
         return read_frame_header(path)
-
-    def get_rotation(self, target: Target, frame: FrameRecord | str) -> int:
-        """Say how far to turn a frame on screen to match the target's stack.
-
-        Frames taken on the two sides of a meridian flip are upside down from
-        each other. A viewer turns each raw frame clockwise by this many
-        degrees so it looks the same way round as the target's imaging
-        stack. The turn is for display only; it is 0 when the stack has no
-        plate solution or the file cannot be read.
-
-        Owner:
-            astrometricslib.pipelines.stacking.post_processing.display_turn.frame_rotation
-
-        Parameters
-        ----------
-        target : `Target`
-            The target.
-        frame : `FrameRecord` or `str`
-            The frame, or the path of one of the target's frames or stacks.
-
-        Returns
-        -------
-        turn_deg : `int`
-            0, 90, 180 or 270 degrees, clockwise.
-
-        Notes
-        -----
-        Raises `InvalidArgumentError` if the file is not one of the target's
-        frames or stacks.
-        """
-        from astrometricslib.pipelines.stacking.post_processing.display_turn import frame_rotation
-
-        return frame_rotation(_check_target(target), frame)
 
     def get_nights(self, target: Target, night: str | date | None = None) -> Page[TargetSession]:
         """Group a target's frames into sessions, by night, gain and offset.

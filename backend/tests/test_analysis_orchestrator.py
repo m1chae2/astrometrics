@@ -236,9 +236,7 @@ class TestChosenStages:
         astrometrics = SimpleNamespace(
             processing=pipelines,
             targets=SimpleNamespace(frames=frames),
-            observatories=SimpleNamespace(
-                configurations=SimpleNamespace(get_default=lambda: None, query=list)
-            ),
+            equipment=SimpleNamespace(get_default=lambda: None, query=list),
         )
         orchestrator = _make_orchestrator(astrometrics=astrometrics)
         orchestrator._job_service = MagicMock()
@@ -305,7 +303,7 @@ class TestChosenStages:
         orchestrator._submit_job = MagicMock(return_value="job1")
         orchestrator._config_service.get_logs_path.return_value = Path("/tmp")
         orchestrator._target_service.get_targets.return_value = target
-        orchestrator.astrometrics.observatories.configurations.query.return_value = [
+        orchestrator.astrometrics.equipment.query.return_value = [
             make_configuration("zwo", "ZWO", 405.0),
             make_configuration("nikon", "Nikon D5300", 300.0),
         ]
@@ -632,9 +630,7 @@ class TestRecordedSteps:
 
         astrometrics = SimpleNamespace(
             processing=SimpleNamespace(photometry=SimpleNamespace(run=run)),
-            observatories=SimpleNamespace(
-                configurations=SimpleNamespace(get_default=lambda: None, query=list)
-            ),
+            equipment=SimpleNamespace(get_default=lambda: None, query=list),
         )
         orchestrator = _make_orchestrator(astrometrics=astrometrics)
         orchestrator._job_service = job_service
@@ -661,9 +657,7 @@ class TestRecordedSteps:
         )
         astrometrics = SimpleNamespace(
             processing=SimpleNamespace(photometry=SimpleNamespace(run=MagicMock(return_value=outcome))),
-            observatories=SimpleNamespace(
-                configurations=SimpleNamespace(get_default=lambda: None, query=list)
-            ),
+            equipment=SimpleNamespace(get_default=lambda: None, query=list),
         )
         orchestrator = _make_orchestrator(astrometrics=astrometrics)
         orchestrator._job_service = job_service

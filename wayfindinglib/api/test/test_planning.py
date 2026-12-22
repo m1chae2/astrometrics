@@ -40,8 +40,8 @@ from wayfindinglib.models.session.observation_session import (
     QueueRequest,
     StartTimeMode,
 )
-from wayfindinglib.test.camera_profile_support import NO_CAMERAS, no_camera_profiles_calibration
-from wayfindinglib.test.observatory_support import observatories_of
+from wayfindinglib.test.camera_profile_support import NO_CAMERAS, use_camera_profile
+from wayfindinglib.test.observatory_support import equipment_of
 
 
 class _FakeTargetCatalog:
@@ -165,7 +165,7 @@ class _FakeAstrometrics:
             )
         )
         self.stars = SimpleNamespace(get=lambda object_id, **_: None)
-        self.observatories = observatories_of("Test Scope")
+        self.equipment = equipment_of("Test Scope")
         self.processing = SimpleNamespace(
             restore_excluded_frames=lambda target, apply=False: RestoreReport(
                 targetId=getattr(target, "id", target), applied=False
@@ -173,7 +173,6 @@ class _FakeAstrometrics:
         )
         self.calibration = SimpleNamespace(
             query=lambda kind=None, **_arguments: [],
-            get_profile=no_camera_profiles_calibration().get_profile,
         )
         self.config = NO_CAMERAS
 
@@ -827,9 +826,7 @@ def test_a_measured_camera_refuses_an_unmeasured_setting(
 ) -> None:
     """A gain setting the profile never measured is refused."""
     planning = _planning(isolated_butler, _target("M 81"))
-    monkeypatch.setattr(
-        planning._context.astrometrics.calibration, "get_profile", lambda camera=None: _measured_profile()
-    )
+    use_camera_profile(monkeypatch, _measured_profile())
     session = _session(planning)
     package = _package(planning)
     good = _rows(gain=100, offset=10)

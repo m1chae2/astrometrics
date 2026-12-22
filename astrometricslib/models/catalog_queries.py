@@ -4,53 +4,27 @@ The target and star catalogs each have one general lookup, `query`, that
 reads and never changes anything. These structures are what those lookups
 return:
 
-- `TargetCameraCounts` from `TargetCatalog.count_by_camera`: the frames each
-  camera took, and each target's frames per configured camera.
 - `TargetNightCounts` from `TargetCatalog.count_by_night`: how many targets
   have frames from each observing night.
 - `TargetStarCount` from `StellarCatalog.count_by_target`: one target's
   star count and data flags. `OverlayStar` is one star drawn over a
   target's image (`Visualization.get_star_overlay`).
-- `ReindexReport` from `TargetFrames.scan`, which does change data: how many
-  frames each target gained or lost.
+- `TargetReindexReport` from `TargetFrames.scan`, which does change data:
+  how many frames each target gained or lost.
 - `TargetRecordVersions` from `TargetCatalog.get_record_versions`: an opaque
   text for each target's stored record, which changes when the record does.
 """
-
-from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
 __all__ = [
     "OverlayStar",
-    "ReindexReport",
-    "TargetCameraCounts",
     "TargetNightCounts",
     "TargetRecordVersions",
     "TargetReindexChange",
+    "TargetReindexReport",
     "TargetStarCount",
 ]
-
-
-class TargetCameraCounts(BaseModel):
-    """The answer of `TargetCatalog.count_by_camera`.
-
-    Parameters
-    ----------
-    frames_by_camera : `dict` [`str`, `int`]
-        Each camera name, as the frame headers spell it, and how many light
-        frames it took.
-    camera_index : `dict` [`str`, `Any`]
-        Each configured camera with how many targets it imaged, and per
-        target the newest light-frame time and the light frames of each
-        configured camera (see
-        `astrometricslib.pipelines.shared.target_camera_index`).
-    """
-
-    model_config = ConfigDict(frozen=True)
-
-    frames_by_camera: dict[str, int] = Field(default_factory=dict)
-    camera_index: dict[str, Any] = Field(default_factory=dict)
 
 
 class TargetNightCounts(BaseModel):
@@ -121,7 +95,7 @@ class TargetReindexChange(BaseModel):
     created: bool = False
 
 
-class ReindexReport(BaseModel):
+class TargetReindexReport(BaseModel):
     """What `TargetFrames.scan` changed."""
 
     model_config = ConfigDict(frozen=True)

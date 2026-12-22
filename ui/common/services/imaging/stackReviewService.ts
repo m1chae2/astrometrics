@@ -11,7 +11,7 @@ import { BackendError } from '../backendError';
 import { toProcessingJob } from './jobRecords';
 import { GateStatus, SubjectLevel } from '../../types/backendTypes';
 import type {
-    JobWarning,
+    JobCheck,
     PreviewRemakeResult,
     ProcessingJob,
     QualityMeasurement,
@@ -127,11 +127,11 @@ export interface StackWarning {
 
 /**
  * Turns a warning of a job into the fields the panel shows.
- * @param warning The warning, as `jobs:query` sends it.
+ * @param warning The failed check, as `jobs:query` sends it.
  * @return The same warning in panel form.
  */
-const stackWarningFromJob = (warning: JobWarning): StackWarning => ({
-    metric: warning.metric,
+const stackWarningFromJob = (warning: JobCheck): StackWarning => ({
+    metric: warning.name,
     value: warning.value ?? null,
     limit: warning.limit ?? null,
     unit: warning.unit ?? '',

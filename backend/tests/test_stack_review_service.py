@@ -79,10 +79,8 @@ def _library(run: Any, **processing: Any) -> SimpleNamespace:
     return SimpleNamespace(
         processing=SimpleNamespace(enhancement=SimpleNamespace(run=run), **processing),
         targets=SimpleNamespace(get=get),
-        observatories=SimpleNamespace(
-            configurations=SimpleNamespace(
-                get_default=lambda: None, query=lambda: [make_configuration("nikon", "Nikon D5300", 300.0)]
-            )
+        equipment=SimpleNamespace(
+            get_default=lambda: None, query=lambda: [make_configuration("nikon", "Nikon D5300", 300.0)]
         ),
     )
 

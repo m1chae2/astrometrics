@@ -114,6 +114,9 @@ class OpenNgcObject:
         Other catalog names of the object.
     separation_arcsec : `float`
         Distance from the search center, in arcseconds (0 outside a search).
+    catalog_type : `str`
+        The type as the file writes it, such as ``Cl+N`` (a cluster with its
+        nebula).
     """
 
     main_id: str
@@ -128,6 +131,7 @@ class OpenNgcObject:
     common_names: tuple[str, ...] = ()
     identifiers: tuple[str, ...] = ()
     separation_arcsec: float = 0.0
+    catalog_type: str = ""
 
 
 def _number(text: str | None) -> float | None:
@@ -277,6 +281,22 @@ def _main_id(
     return tidy
 
 
+def _name_key(name: str) -> str:
+    """Write a name so that spelling differences do not matter.
+
+    Parameters
+    ----------
+    name : `str`
+        The name.
+
+    Returns
+    -------
+    key : `str`
+        The name in capital letters, without spaces and underscores.
+    """
+    return "".join(name.replace("_", " ").split()).upper()
+
+
 def parse_openngc(text: str) -> list[OpenNgcObject]:
     """Read the rows of an OpenNGC file.
 
@@ -293,7 +313,8 @@ def parse_openngc(text: str) -> list[OpenNgcObject]:
     """
     objects = []
     for row in csv.DictReader(io.StringIO(text), delimiter=";", quotechar='"'):
-        object_type = OBJECT_TYPE_CODES.get((row.get("Type") or "").strip())
+        catalog_type = (row.get("Type") or "").strip()
+        object_type = OBJECT_TYPE_CODES.get(catalog_type)
         ra_deg = _sexagesimal(row.get("RA"), hours=True)
         dec_deg = _sexagesimal(row.get("Dec"), hours=False)
         if object_type is None or ra_deg is None or dec_deg is None:
@@ -316,13 +337,14 @@ def parse_openngc(text: str) -> list[OpenNgcObject]:
                 size_band=_size_band(row.get("Sources")),
                 common_names=common_names,
                 identifiers=identifiers,
+                catalog_type=catalog_type,
             )
         )
     return objects
 
 
 class OpenNgcCatalog:
-    """The OpenNGC objects, searched by position.
+    """The OpenNGC objects, searched by position or by name.
 
     Parameters
     ----------
@@ -337,6 +359,24 @@ class OpenNgcCatalog:
             np.array([item.ra_deg for item in objects], dtype=np.float64),
             np.array([item.dec_deg for item in objects], dtype=np.float64),
         )
+        self._by_name = {_name_key(item.main_id): item for item in reversed(objects)}
+
+    def find(self, name: str) -> OpenNgcObject | None:
+        """Find an object by its name.
+
+        Parameters
+        ----------
+        name : `str`
+            A Messier, NGC or IC name, such as ``M 16``. Capital letters,
+            spaces and underscores do not matter. An object with a Messier
+            number is known by that number only.
+
+        Returns
+        -------
+        found : `OpenNgcObject` or `None`
+            The object, or `None` when the name is not in the list.
+        """
+        return self._by_name.get(_name_key(name))
 
     def cone(self, ra_deg: float, dec_deg: float, radius_deg: float) -> list[OpenNgcObject]:
         """Find the objects within a radius of a position.

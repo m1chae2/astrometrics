@@ -14,7 +14,7 @@ from typing import Any
 import astropy.units as u
 import numpy as np
 import pytest
-from astropy.coordinates import SkyCoord
+from astropy.coordinates import Angle, SkyCoord
 from astropy.table import QTable
 from astropy.time import Time
 
@@ -49,10 +49,9 @@ def library(tmp_path: Path) -> str:
     database = str(tmp_path / "library" / "astrometrics.db")
     target = Target(
         id="M 27",
-        common_name="M 27",
-        ra="19h 59m 36s",
-        dec="22° 43′ 16′′",
-        major_axis_arcmin=8.0,
+        name="M 27",
+        sky=SkyCoord("19h 59m 36s", "22° 43′ 16″", unit=("hourangle", "deg")),
+        catalog={"major_axis": Angle(8.0, "arcmin")},
         frames=[
             FrameRecord(
                 path=path,

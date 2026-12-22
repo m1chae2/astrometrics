@@ -1952,7 +1952,6 @@ def set_aside_bad_frames(
             getattr(target, "id", "?"),
         )
         target.frames = [frame for frame in target.frames if frame.path not in moved_paths]
-        target.recalculate_total_exposure()
     kept_frames = [frame for frame in frames if frame.path not in moved_paths]
     return kept_frames, report
 
@@ -1992,7 +1991,6 @@ def drop_frames_already_set_aside(
         return list(frames), []
     dropped_paths = {frame.path for frame in set_aside_frames}
     target.frames = [frame for frame in target.frames if frame.path not in dropped_paths]
-    target.recalculate_total_exposure()
     kept_frames = [frame for frame in frames if frame.path not in dropped_paths]
     return kept_frames, set_aside_frames
 

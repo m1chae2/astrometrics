@@ -26,6 +26,13 @@ What changes (issue #214):
 - The asteroid results move from the target to the stack that was searched,
   which the result's summary names. Candidates whose stack is not known are
   dropped (they stay in the backup).
+- ``targets`` loses the columns that nothing fills or reads
+  (`DROPPED_TARGET_COLUMNS`): the position as text (``ra_deg`` and
+  ``dec_deg`` hold it), the total exposure (it is added up from the frames),
+  the image type, the field of view, and the main camera and scope. It gets
+  ``minor_axis_arcmin`` and ``position_angle_deg``, which stay empty.
+- A target whose position was never set sits at exactly 0, 0. Its position is
+  emptied.
 - The stored rows of the metrics that issue #214 removed (`CUT_METRICS`) are
   deleted.
 
@@ -354,6 +361,19 @@ CUT_METRICS = (
 """The metrics that issue #214 removed. Their stored rows are deleted."""
 
 
+DROPPED_TARGET_COLUMNS = (
+    "image_type",
+    "ra",
+    "dec",
+    "field_of_view",
+    "main_camera",
+    "main_scope",
+    "exposure_s",
+    "asteroid_detection_json",
+)
+"""The columns of ``targets`` that version 5 does not have."""
+
+
 @dataclass
 class MigrationPlan:
     """What the move would do, worked out from the version 4 database.
@@ -388,6 +408,8 @@ class MigrationPlan:
         searched stack gets, by the stack's row key.
     dropped_candidates : `dict` [`str`, `int`]
         The asteroid candidates that are dropped, by target id.
+    placeholder_targets : `list` [`str`]
+        The targets whose position was never set, so it is emptied.
     cut_row_count : `int`
         The stored rows of the removed metrics.
     kept_counts : `dict` [`str`, `int`]
@@ -406,6 +428,7 @@ class MigrationPlan:
     no_configuration_count: int = 0
     asteroid_results: dict[int, dict[str, Any]] = field(default_factory=dict)
     dropped_candidates: dict[str, int] = field(default_factory=dict)
+    placeholder_targets: list[str] = field(default_factory=list)
     cut_row_count: int = 0
     kept_counts: dict[str, int] = field(default_factory=dict)
 
@@ -713,6 +736,37 @@ def _plan_asteroids(connection: sqlite3.Connection, plan: MigrationPlan, stacks:
             plan.dropped_candidates[target_id] = len(candidates)
 
 
+def _plan_positions(connection: sqlite3.Connection) -> list[str]:
+    """Find the targets whose position was never set.
+
+    Parameters
+    ----------
+    connection : `sqlite3.Connection`
+        A connection to the version 4 database.
+
+    Returns
+    -------
+    target_ids : `list` [`str`]
+        The targets at exactly 0, 0, where a new target used to start.
+
+    Raises
+    ------
+    StorageError
+        If a target's position is only stored as text, because that text goes.
+    """
+    rows = connection.execute(
+        "SELECT id, ra, dec, ra_deg, dec_deg FROM targets ORDER BY target_key"
+    ).fetchall()
+    unread = [f"{row[0]}: {row[1]}, {row[2]}" for row in rows if row[3] is None or row[4] is None]
+    if unread:
+        raise StorageError(
+            "The position of these targets cannot be read. Correct or delete it first: " + "; ".join(unread),
+            details={"problems": unread},
+        )
+    # ruff: ignore[float-equality-comparison] -- the placeholder is exactly 0, 0
+    return [str(row[0]) for row in rows if row[3] == 0.0 and row[4] == 0.0]
+
+
 def plan_migration(connection: sqlite3.Connection, log_database_path: str) -> MigrationPlan:
     """Work out what every stack gets, and which rows go.
 
@@ -731,7 +785,8 @@ def plan_migration(connection: sqlite3.Connection, log_database_path: str) -> Mi
     Notes
     -----
     Raises `StorageError` if a stack cannot be moved (see
-    `_plan_stack_keys`).
+    `_plan_stack_keys`), or a target's position cannot be read (see
+    `_plan_positions`).
     """
     known_jobs = _known_job_ids(log_database_path)
     plan = MigrationPlan(kept_counts=table_row_counts(connection), job_list_found=known_jobs is not None)
@@ -743,6 +798,7 @@ def plan_migration(connection: sqlite3.Connection, log_database_path: str) -> Mi
     plan.stack_count = len(rows)
     _plan_stack_keys(connection, plan, rows)
     _plan_asteroids(connection, plan, rows)
+    plan.placeholder_targets = _plan_positions(connection)
     if _has_table(connection, "quality_measurements"):
         plan.cut_row_count = connection.execute(
             "SELECT COUNT(*) FROM quality_measurements WHERE metric IN (SELECT value FROM json_each(?))",
@@ -812,7 +868,14 @@ def _apply_changes(connection: sqlite3.Connection, plan: MigrationPlan) -> None:
             "UPDATE stacks SET asteroids_json = ?, quality_json = ? WHERE stack_key = ?",
             (json.dumps(result.get("candidates") or []), json.dumps(quality), stack_key),
         )
-    connection.execute("ALTER TABLE targets DROP COLUMN asteroid_detection_json")
+    connection.executemany(
+        "UPDATE targets SET ra_deg = NULL, dec_deg = NULL WHERE id = ?",
+        [(target_id,) for target_id in plan.placeholder_targets],
+    )
+    for column in DROPPED_TARGET_COLUMNS:
+        connection.execute(f"ALTER TABLE targets DROP COLUMN {column}")
+    for column in ("minor_axis_arcmin", "position_angle_deg"):
+        connection.execute(f"ALTER TABLE targets ADD COLUMN {column} REAL")
     if plan.cut_row_count:
         connection.execute(
             "DELETE FROM quality_measurements WHERE metric IN (SELECT value FROM json_each(?))",

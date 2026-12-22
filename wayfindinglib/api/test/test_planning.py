@@ -13,6 +13,7 @@ hardware driver and no Control module, so planning stays free of hardware.
 from types import SimpleNamespace
 
 import pytest
+from astropy.coordinates import SkyCoord
 
 from astrometricslib import AppConfiguration, ObservatoryConfiguration, StellarObject, Target, Telescope
 from astrometricslib._internal.results import RestoreReport
@@ -134,7 +135,7 @@ class _FakeTargetCatalog:
         self.created.append(target_id)
         if target_id not in self.catalog_names:
             raise NotFoundError(f"The catalog does not know {target_id!r}.")
-        target = Target(id=target_id, ra="01h 02m 03s", dec="+10° 20′ 30″")
+        target = Target(id=target_id, sky=SkyCoord("01h 02m 03s", "+10° 20′ 30″", unit=("hourangle", "deg")))
         self._targets[target.id] = target
         return target
 
@@ -190,7 +191,7 @@ def _target(target_id: str, ra: str = "09:55:33", dec: str = "+69:03:55") -> Tar
     target : `Target`
         The target.
     """
-    return Target(id=target_id, ra=ra, dec=dec)
+    return Target(id=target_id, sky=SkyCoord(ra, dec, unit=("hourangle", "deg")))
 
 
 @pytest.fixture

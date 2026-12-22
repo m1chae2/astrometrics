@@ -85,7 +85,7 @@ class FakeAstrometrics:
         target = SimpleNamespace(
             id=target_id,
             frames=frames,
-            frame_subject_id=lambda frame: frame_subject_id(frame.path, target_id),
+            _frame_subject_id=lambda frame: frame_subject_id(frame.path, target_id),
         )
         self.targets = SimpleNamespace(query=lambda **_k: SimpleNamespace(items=(target,)))
         self.quality = SimpleNamespace(

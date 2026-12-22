@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from astrometricslib.foundation.enums import FilterType
 from astrometricslib.models.quality.quality_summary import (
     StackingPipelineQualityMetrics,
     StackQualitySummary,
@@ -267,3 +268,39 @@ def test_the_stage_stamps_when_the_stacked_frames_were_taken() -> None:
 
     stacking_tasks._record_unchanged_stack(target, frames, "/primary.fits", False)
     assert target.stacks[0]._mid_exposure_timestamp == pytest.approx(87.5)
+
+
+def test_a_kept_stack_learns_an_unknown_setup_and_filter() -> None:
+    """The entry keeps its job, results and time and gets the new names."""
+    target = _Target()
+    _record_configuration_stack(target, [_Frame(focal_length_mm=None)], "/stack.fits", job_id="job-1")
+    entry = target.stacks[0]
+    entry.quality.stacking = _summary(target.id)
+    entry._mid_exposure_timestamp = 87.5
+    frame = _Frame()
+    frame.filter = FilterType.L
+
+    stacking_tasks._record_unchanged_stack(target, [frame], "/stack.fits", False)
+
+    assert target.stacks == [entry]
+    assert (entry.configuration_id, entry.filter) == (frame.configuration_id, FilterType.L)
+    assert (entry.job_id, entry._mid_exposure_timestamp) == ("job-1", 87.5)
+    assert entry.quality.stacking is not None
+
+    # What the entry knows is not changed by frames that say something else.
+    stacking_tasks._record_unchanged_stack(target, [_Frame(focal_length_mm=300.0)], "/stack.fits", False)
+    assert (entry.configuration_id, entry.filter) == (frame.configuration_id, FilterType.L)
+
+
+def test_a_kept_stack_does_not_take_another_stacks_setup() -> None:
+    """A target never gets two entries with one setup and filter."""
+    target = _Target()
+    _record_configuration_stack(target, [_Frame(focal_length_mm=None)], "/kept.fits", job_id="job-1")
+    _record_configuration_stack(target, [_Frame()], "/other.fits", job_id="job-2")
+
+    stacking_tasks._record_unchanged_stack(target, [_Frame()], "/kept.fits", False)
+
+    assert [(stack.stacked_image, stack.configuration_id, stack.job_id) for stack in target.stacks] == [
+        ("/kept.fits", None, "job-1"),
+        ("/other.fits", _Frame().configuration_id, "job-2"),
+    ]

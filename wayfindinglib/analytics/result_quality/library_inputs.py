@@ -182,7 +182,7 @@ def frame_times(target: Target) -> dict[str, float]:
         if not str(frame.role).upper().endswith("LIGHT") or frame.timestamp is None:
             continue
         half = (frame_exposure_s(frame.exposure_s) or 0.0) / 2.0
-        times[target.frame_subject_id(frame)] = float(frame.timestamp) + half
+        times[target._frame_subject_id(frame)] = float(frame.timestamp) + half
     return times
 
 
@@ -198,20 +198,11 @@ def target_direction(target: Target) -> tuple[float, float] | None:
     -------
     direction : `tuple` [`float`, `float`] or `None`
         Right ascension and declination, or ``None`` when the target's
-        position is unverified, is the library's placeholder (0h 0m 0s), or
-        cannot be read.
+        position is not known or is unverified.
     """
-    if target.position_unverified or not target.ra or not target.dec:
+    if target.sky is None or target.sky_unverified:
         return None
-    if target.ra == "0h 0m 0s" and target.dec.startswith("0"):
-        return None
-    try:
-        return (
-            float(target.ra_deg),
-            float(target.dec_deg),
-        )
-    except ValueError, TypeError:
-        return None
+    return float(target.sky.ra.deg), float(target.sky.dec.deg)
 
 
 def times_and_directions(

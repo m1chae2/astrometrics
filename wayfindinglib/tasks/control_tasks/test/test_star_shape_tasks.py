@@ -170,12 +170,12 @@ def _target() -> SimpleNamespace:
     Returns
     -------
     target : `types.SimpleNamespace`
-        Has ``id``, ``frames`` and ``frame_subject_id``.
+        Has ``id``, ``frames`` and ``_frame_subject_id``.
     """
     return SimpleNamespace(
         id=TARGET_ID,
         frames=[SimpleNamespace(path="a.fits", role="LIGHT", timestamp=FRAME_TIMESTAMP)],
-        frame_subject_id=lambda frame: f"{TARGET_ID}/{frame.path}",
+        _frame_subject_id=lambda frame: f"{TARGET_ID}/{frame.path}",
     )
 
 

@@ -8,7 +8,8 @@ module reads that from the stack's filter: the library's spectroscopy filter
 leave the spectra out.
 
 A stack names its equipment only by the id of an observatory configuration.
-`stack_setup` looks up the camera and the focal length the screens show.
+`stack_setup` looks up the camera, the telescope and the focal length the
+screens show.
 """
 
 import os
@@ -62,11 +63,14 @@ class StackSetup:
         The camera's name, or an empty string when it is not known.
     focal_length_mm : `float` or `None`
         The telescope's focal length, or `None` when it is not known.
+    telescope : `str`
+        The telescope's name, or an empty string when it is not known.
     """
 
     key: str
     camera: str
     focal_length_mm: float | None
+    telescope: str = ""
 
 
 def stack_setup(stack: Any, configurations: Iterable[ObservatoryConfiguration]) -> StackSetup:
@@ -91,6 +95,7 @@ def stack_setup(stack: Any, configurations: Iterable[ObservatoryConfiguration]) 
                 configuration.configuration_key,
                 configuration.camera.name,
                 configuration.telescope.focal_length_mm,
+                configuration.telescope.name,
             )
     return StackSetup("unknown setup", "", None)
 

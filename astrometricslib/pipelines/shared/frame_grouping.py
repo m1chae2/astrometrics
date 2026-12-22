@@ -250,11 +250,9 @@ def add_frame(
             f.role = role
             if filter_type is not None:
                 f.filter = record.filter
-            target.recalculate_total_exposure()
             return f
 
     target.frames.append(record)
-    target.recalculate_total_exposure()
     return record
 
 

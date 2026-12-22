@@ -170,13 +170,13 @@ export const TargetDetails: React.FC<TargetDetailsProps> = ({
         <div className="target-details__tree-row">
           <span className="tree-branch">└─</span>
           <span className="tree-label">Camera:</span>
-          <span className="tree-value">{camera || 'ZWO ASI 533MM Pro'}</span>
+          <span className="tree-value">{camera || '—'}</span>
         </div>
 
         <div className="target-details__tree-row">
           <span className="tree-branch">└─</span>
           <span className="tree-label">Telescope:</span>
-          <span className="tree-value">{telescope || 'Apertura 75Q'}</span>
+          <span className="tree-value">{telescope || '—'}</span>
         </div>
       </div>
 

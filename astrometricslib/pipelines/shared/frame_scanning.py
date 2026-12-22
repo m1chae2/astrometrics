@@ -635,8 +635,6 @@ def scan_target_directory(target: Target, frames_root_path: str, refresh_headers
         frames_read,
     )
 
-    target.recalculate_total_exposure()
-
 
 def _read_header_or_none(file_path: str) -> Any:
     """Read a FITS header, or give `None` if the file cannot be read.

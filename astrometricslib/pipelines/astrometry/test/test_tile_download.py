@@ -5,6 +5,7 @@ import math
 from types import SimpleNamespace
 
 import pytest
+from astropy.coordinates import SkyCoord
 
 from astrometricslib import AppConfiguration
 from astrometricslib._internal.drivers import default_configuration
@@ -87,26 +88,26 @@ def test_nothing_is_downloaded_without_default_equipment(
     assert asked == []
 
 
-@pytest.mark.parametrize("target", [Target(id="No position"), Target(id="Bad", ra="?", dec="?")])
-def test_a_target_without_a_position_starts_nothing(target: Target, real_tile_download: None) -> None:
-    """A target that has no usable position yet has no tiles to fetch."""
-    assert tile_download.start_tile_download(None, target) is False
+def test_a_target_without_a_position_starts_nothing(real_tile_download: None) -> None:
+    """A target that has no position yet has no tiles to fetch."""
+    assert tile_download.start_tile_download(None, Target(id="No position")) is False
 
 
 def test_an_offline_launch_starts_nothing(monkeypatch: pytest.MonkeyPatch, real_tile_download: None) -> None:
     """An offline launch sends nothing off the computer."""
     monkeypatch.setattr(tile_download, "network_is_offline", lambda: True)
-    target = Target(id="M 57", ra="18h 53m 35s", dec="+33° 01′ 45″")
+    target = Target(id="M 57", sky=SkyCoord("18h 53m 35s", "+33° 01′ 45″", unit=("hourangle", "deg")))
     assert tile_download.start_tile_download(None, target) is False
 
 
 def test_a_download_starts_when_a_target_gets_its_position(started: list[str]) -> None:
     """Making, adding and moving a target each start one; renaming does not."""
     catalog = astrometrics_with_drivers(AppConfiguration()).targets
-    made = target_records.create_target(catalog, "Tile made", ra="18h 53m 35s", dec="+33° 01′ 45″")
-    catalog.add(Target(id="Tile added", ra="18h 53m 35s", dec="+33° 01′ 45″"))
+    place = SkyCoord(283.396, 33.029, unit="deg")
+    made = target_records.create_target(catalog, "Tile made", sky=place)
+    catalog.add(Target(id="Tile added", sky=place))
     assert started == ["Tile made", "Tile added"]
-    catalog.update(made, common_name="Ring")
+    catalog.update(made, name="Ring")
     assert started == ["Tile made", "Tile added"]
-    catalog.update(made, ra="18h 54m 00s")
+    catalog.update(made, sky=SkyCoord(283.5, 33.03, unit="deg"))
     assert started == ["Tile made", "Tile added", "Tile made"]

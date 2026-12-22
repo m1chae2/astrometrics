@@ -106,13 +106,12 @@ def test_frame_times_are_mid_exposure_of_light_frames() -> None:
     assert min(times.values()) == pytest.approx(FIRST_NIGHT.timestamp() + 30.0)
 
 
-def test_the_target_direction_leaves_out_unverified_and_placeholder_positions() -> None:
+def test_the_target_direction_leaves_out_unverified_and_unknown_positions() -> None:
     """Only a verified, real position gives a direction."""
     target = make_target(STAR, 1)
     assert target_direction(target) is not None
-    assert target_direction(target.model_copy(update={"position_unverified": True})) is None
-    assert target_direction(Target(id="X", ra="0h 0m 0s", dec="0d 0m 0s")) is None
-    assert target_direction(Target(id="Y")) is None
+    assert target_direction(target.model_copy(update={"sky_unverified": True})) is None
+    assert target_direction(Target(id="X")) is None
 
 
 def test_only_a_row_that_says_excluded_marks_a_frame_set_aside() -> None:

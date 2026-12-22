@@ -692,14 +692,9 @@ class ControlRecordStore:
             ]
             if not frame_times:
                 continue
-            try:
-                target_ra_deg = target.ra_deg if target.ra else 0.0
-                target_dec_deg = target.dec_deg if target.dec else 0.0
-            except InvalidArgumentError:
+            if target.sky is None:
                 continue
-            # Coordinates that could not be read are stored as (0, 0).
-            if not (target_ra_deg or target_dec_deg):
-                continue
+            target_ra_deg, target_dec_deg = float(target.sky.ra.deg), float(target.sky.dec.deg)
             first, last = min(frame_times), max(frame_times)
             matched = [
                 sample

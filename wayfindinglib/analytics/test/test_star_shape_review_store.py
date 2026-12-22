@@ -242,7 +242,7 @@ def _library(tmp_path: Path) -> tuple[Any, Any, Any]:
     ]
     frames.append(SimpleNamespace(path="dark.fits", role="DARK", timestamp=START.timestamp()))
     target = SimpleNamespace(
-        id=TARGET_ID, frames=frames, frame_subject_id=lambda frame: f"{TARGET_ID}/{frame.path}"
+        id=TARGET_ID, frames=frames, _frame_subject_id=lambda frame: f"{TARGET_ID}/{frame.path}"
     )
     return astrometrics, target, config
 

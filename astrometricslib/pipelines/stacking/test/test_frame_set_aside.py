@@ -271,10 +271,7 @@ def test_set_aside_moves_files_records_them_and_updates_the_target(tmp_path: Pat
         path.write_bytes(b"frame")
         frames.append(make_frame(path, float(index) * 120.0))
     flat = make_frame(directory / "flat.fits", 5.0, role="FLAT")
-    recalculations: list[int] = []
-    target = SimpleNamespace(
-        id="M 1", frames=[*frames, flat], recalculate_total_exposure=lambda: recalculations.append(1)
-    )
+    target = SimpleNamespace(id="M 1", frames=[*frames, flat])
     bad_path = frames[4].path
 
     def measure(path: str) -> dict[str, Any]:
@@ -287,7 +284,6 @@ def test_set_aside_moves_files_records_them_and_updates_the_target(tmp_path: Pat
     assert os.path.exists(directory / SET_ASIDE_FOLDER_NAME / "M1_004.fits")
     assert bad_path not in [frame.path for frame in target.frames]
     assert flat in target.frames
-    assert recalculations == [1]
     manifest = json.loads((directory / SET_ASIDE_FOLDER_NAME / MANIFEST_FILE_NAME).read_text())
     assert manifest[0]["original_path"] == bad_path
     assert manifest[0]["kind"] == "trailed"
@@ -306,17 +302,14 @@ def test_frames_set_aside_earlier_are_dropped_even_if_the_target_still_lists_the
         path.write_bytes(b"frame")
         frames.append(make_frame(path, float(index) * 120.0))
     bad_path = frames[4].path
-    first_run_target = SimpleNamespace(id="M 1", frames=list(frames), recalculate_total_exposure=lambda: None)
+    first_run_target = SimpleNamespace(id="M 1", frames=list(frames))
     set_aside_bad_frames(
         first_run_target,
         frames,
         measure=lambda path: make_measurement(path, elongation=2.5 if path == bad_path else 1.05),
     )
     # The first run's save of the target did not last: it still lists all ten.
-    recalculations: list[int] = []
-    stale_target = SimpleNamespace(
-        id="M 1", frames=list(frames), recalculate_total_exposure=lambda: recalculations.append(1)
-    )
+    stale_target = SimpleNamespace(id="M 1", frames=list(frames))
 
     kept, set_aside = drop_frames_already_set_aside(stale_target, frames, str(tmp_path))
 
@@ -324,7 +317,6 @@ def test_frames_set_aside_earlier_are_dropped_even_if_the_target_still_lists_the
     assert bad_path not in [frame.path for frame in kept]
     assert len(kept) == 9
     assert bad_path not in [frame.path for frame in stale_target.frames]
-    assert recalculations == [1]
 
 
 def test_a_restored_frame_is_not_dropped(tmp_path: Path) -> None:
@@ -337,7 +329,7 @@ def test_a_restored_frame_is_not_dropped(tmp_path: Path) -> None:
         path.write_bytes(b"frame")
         frames.append(make_frame(path, float(index) * 120.0))
     bad_path = frames[4].path
-    target = SimpleNamespace(id="M 1", frames=list(frames), recalculate_total_exposure=lambda: None)
+    target = SimpleNamespace(id="M 1", frames=list(frames))
     set_aside_bad_frames(
         target,
         frames,
@@ -359,7 +351,7 @@ def test_set_aside_ignores_calibration_frames(tmp_path: Path) -> None:
         path = tmp_path / f"flat_{index}.fits"
         path.write_bytes(b"x")
         flats.append(make_frame(path, float(index), role="FLAT"))
-    target = SimpleNamespace(id="T", frames=list(flats), recalculate_total_exposure=lambda: None)
+    target = SimpleNamespace(id="T", frames=list(flats))
 
     def measure(path: str) -> dict[str, Any]:
         raise AssertionError("a flat frame was measured")
@@ -379,7 +371,7 @@ def test_restore_moves_frames_back_and_cleans_up(tmp_path: Path) -> None:
         path = directory / f"f{index}.fits"
         path.write_bytes(b"x")
         frames.append(make_frame(path, float(index)))
-    target = SimpleNamespace(id="T", frames=list(frames), recalculate_total_exposure=lambda: None)
+    target = SimpleNamespace(id="T", frames=list(frames))
 
     def measure(path: str) -> dict[str, Any]:
         return make_measurement(path, elongation=2.5 if path.endswith("f2.fits") else 1.05)
@@ -627,7 +619,7 @@ def test_the_manifest_records_the_rule_value_and_limit(tmp_path: Path) -> None:
         path = directory / f"f{index}.fits"
         path.write_bytes(b"x")
         frames.append(make_frame(path, float(index)))
-    target = SimpleNamespace(id="T", frames=list(frames), recalculate_total_exposure=lambda: None)
+    target = SimpleNamespace(id="T", frames=list(frames))
 
     set_aside_bad_frames(
         target,
@@ -650,7 +642,7 @@ def test_the_manifest_carries_the_warning_when_many_frames_are_set_aside(tmp_pat
         path = directory / f"f{index}.fits"
         path.write_bytes(b"x")
         frames.append(make_frame(path, float(index)))
-    target = SimpleNamespace(id="T", frames=list(frames), recalculate_total_exposure=lambda: None)
+    target = SimpleNamespace(id="T", frames=list(frames))
 
     kept, report = set_aside_bad_frames(
         target,

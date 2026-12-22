@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from astrometricslib import FilterType, Target
 from astrometricslib.drivers import existing_stack_path
 from astrometricslib.exceptions import AstrometricsError, InvalidArgumentError, NotFoundError
+from backend.services.coordinate_text import parse_position
 from backend.services.data.deletion_archive import archive_record_before_delete
 from backend.services.data.image_paths import (
     COLOR_PICTURE_FILE_ENDING,
@@ -29,7 +30,12 @@ from backend.services.data.stack_kinds import (
     stack_created_at,
     stack_setup,
 )
-from backend.services.data.target_transfer import TargetTransfer, frame_to_transfer, target_to_transfer
+from backend.services.data.target_transfer import (
+    TargetTransfer,
+    changes_from_app,
+    frame_to_transfer,
+    target_to_transfer,
+)
 from backend.services.error_logging import log_failure
 from backend.services.infrastructure.phone_share import send_file_to_phone
 from backend.services.processing.calibration_service import CalibrationService, light_frame_counts
@@ -162,25 +168,6 @@ def _check_belongs(path: str, target: Target) -> None:
         )
 
 
-def _without_frames(target: Target) -> Target:
-    """Copy a target with an empty frame list, leaving the original alone.
-
-    The copy is shallow: every other field is shared with the original, so
-    the copy is for reading and sending only, never for saving.
-
-    Parameters
-    ----------
-    target : `Target`
-        The target to copy.
-
-    Returns
-    -------
-    summary : `Target`
-        The copy, with ``frames`` empty.
-    """
-    return target.model_copy(update={"frames": []})
-
-
 class TargetService:
     """Thin service layer orchestrating Target CRUD and catalog queries.
 
@@ -264,7 +251,7 @@ class TargetService:
         """
         return self.astrometrics.targets.frames.scan(prune_missing=prune_missing)
 
-    def get_targets(self, target_id: str | None = None, detail: str = "full") -> Any:
+    def get_targets(self, target_id: str | None = None) -> Any:
         """Unified targets getter.
 
         Delegates directly to the high-level interface.
@@ -273,31 +260,15 @@ class TargetService:
         ----------
         target_id : `str`, optional
             The target to return. All targets when omitted.
-        detail : `str`, optional
-            ``"full"`` (default) returns each target with all its frame
-            records. ``"summary"`` returns each target with an empty frame
-            list: everything else (id, name, object type, positions, stack
-            image paths, exposure totals) is the same. A list that shows
-            targets by name and picture needs only the summary, which is
-            about a fifth of the size on a library of thousands of frames.
 
         Returns
         -------
         result : `Any`
             Target(s) matching ``target_id``, or all targets if `None`.
-
-        Raises
-        ------
-        InvalidArgumentError
-            If ``detail`` is neither ``"full"`` nor ``"summary"``.
         """
-        if detail not in ("full", "summary"):
-            raise InvalidArgumentError('detail must be "full" or "summary".', details={"detail": detail})
         if target_id:
-            found = self.astrometrics.targets.get(target_id)
-            return _without_frames(found) if detail == "summary" and found is not None else found
-        everything = list(self.astrometrics.targets.query(include_empty=True))
-        return [_without_frames(target) for target in everything] if detail == "summary" else everything
+            return self.astrometrics.targets.get(target_id)
+        return list(self.astrometrics.targets.query(include_empty=True))
 
     def get_camera_index(self) -> dict[str, Any]:
         """Summarize which camera took each target's frames, and when.
@@ -331,15 +302,17 @@ class TargetService:
         Raises
         ------
         InvalidArgumentError
-            If neither ``target_or_id`` nor ``target_id`` is provided.
+            If neither ``target_or_id`` nor ``target_id`` is provided, or the
+            position cannot be read.
         """
         val = target_or_id if target_or_id is not None else target_id
         if val is None:
             raise InvalidArgumentError("Required parameter 'target_or_id' or 'target_id' is missing")
         if isinstance(val, str):
+            # Read first: a bad position must not leave a target behind.
+            sky = parse_position(ra or "", dec or "") if ra or dec else None
             target = self.astrometrics.targets.create(val)
-            position = {key: value for key, value in (("ra", ra), ("dec", dec)) if value is not None}
-            return self.astrometrics.targets.update(target, **position) if position else target
+            return target if sky is None else self.astrometrics.targets.update(target, sky=sky)
         return self.astrometrics.targets.add(target_or_id)
 
     def _transfer(self, target: Target) -> TargetTransfer:
@@ -362,21 +335,33 @@ class TargetService:
         target_id : `str`, optional
             The target to send. All targets when omitted.
         detail : `str`, optional
-            ``"full"`` or ``"summary"`` (see `get_targets`).
+            ``"full"`` (default) sends each target with all its frame
+            records. ``"summary"`` sends each target with an empty frame
+            list; everything else, the total exposure included, is the same.
+            A list that shows targets by name and picture needs only the
+            summary, which is about a fifth of the size on a library of
+            thousands of frames.
 
         Returns
         -------
         transfer : `TargetTransfer`, `list` or `None`
             The target, `None` when there is none with that id, or every
             target.
+
+        Raises
+        ------
+        InvalidArgumentError
+            If ``detail`` is neither ``"full"`` nor ``"summary"``.
         """
-        found = self.get_targets(target_id, detail)
+        if detail not in ("full", "summary"):
+            raise InvalidArgumentError('detail must be "full" or "summary".', details={"detail": detail})
+        found = self.get_targets(target_id)
         if found is None:
             return None
         configurations = known_configurations(self.astrometrics)
         if target_id:
-            return target_to_transfer(found, configurations)
-        return [target_to_transfer(target, configurations) for target in found]
+            return target_to_transfer(found, configurations, with_frames=detail == "full")
+        return [target_to_transfer(target, configurations, with_frames=detail == "full") for target in found]
 
     def send_new_target(
         self, target_id: str, ra: str | None = None, dec: str | None = None
@@ -509,11 +494,9 @@ class TargetService:
         target = self.astrometrics.targets.get(target_id)
         if not target:
             return None
-        # The app may send fields a target does not have; they were always
-        # left alone. The library trusts a typed position (it clears
-        # ``position_unverified``).
-        known = {key: value for key, value in updates.items() if hasattr(target, key)}
-        return self._transfer(self.astrometrics.targets.update(target, **known))
+        # The library trusts a typed position (it clears ``sky_unverified``).
+        changes = changes_from_app(target, updates)
+        return self._transfer(self.astrometrics.targets.update(target, **changes))
 
     def delete_target(self, target_id: str) -> bool:
         """Purges a target record completely.
@@ -528,7 +511,9 @@ class TargetService:
         target = self.astrometrics.targets.get(target_id)
         if target is None:
             return False
-        archive_record_before_delete(self.config.get_library_path(), "target", target.id, target.serialize())
+        archive_record_before_delete(
+            self.config.get_library_path(), "target", target.id, target.model_dump(by_alias=True)
+        )
         self.astrometrics.targets.delete(target)
         return True
 

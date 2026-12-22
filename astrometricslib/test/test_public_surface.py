@@ -442,22 +442,13 @@ def _public_members(instance: object) -> set[str]:
 # The public fields of `Target`: what is stored, dumped and sent to the user
 # interface. `number_of_stars` is not among them (issue 227): the star counts
 # come from each stack's `field_stars` and `stars.query(target=...)`.
-TARGET_FIELDS = {
-    "id",
-    "common_name",
-    "image_type",
-    "ra",
-    "dec",
-    "position_unverified",
-    "simbad_object_type",
-    "major_axis_arcmin",
-    "field_of_view",
-    "main_camera",
-    "main_scope",
-    "stacks",
-    "exposure_s",
-    "frames",
-}
+TARGET_FIELDS = {"id", "name", "sky", "sky_unverified", "catalog", "stacks", "frames"}
+
+
+TARGET_INTERNAL_MEMBERS = {"_category", "_designation", "_frame_subject_id"}
+"""What only the app, the MCP servers and wayfindinglib use on a `Target`.
+
+These are not public. The list grows only by an approved change (#214)."""
 
 
 def test_target_pins_its_public_fields_and_has_no_results() -> None:
@@ -465,6 +456,9 @@ def test_target_pins_its_public_fields_and_has_no_results() -> None:
     from astrometricslib.models.target import Target
 
     assert set(Target.model_fields) == TARGET_FIELDS
+    own = {name for name in vars(Target) if not name.startswith(("__", "_abc", "model_"))}
+    validators = {"_keep_only_an_icrs_position", "_name_the_target_on_its_stacks"}
+    assert own - TARGET_FIELDS - validators == {"exposure_s", "kind"} | TARGET_INTERNAL_MEMBERS
     assert "number_of_stars" not in Target.model_fields
     assert not hasattr(Target, "results")
     assert "results" not in Target(id="Test").model_dump()

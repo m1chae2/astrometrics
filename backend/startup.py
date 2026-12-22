@@ -340,7 +340,7 @@ def _depth_goal_warmup_targets(count: int) -> list[str]:
     pointed_at = telescope_state.get("targetName")
     if pointed_at:
         # The telescope reports a name; the library may spell the id otherwise.
-        pointed_target = container.target_service.get_targets(str(pointed_at), detail="summary")
+        pointed_target = container.target_service.get_targets(str(pointed_at))
         if pointed_target is not None:
             chosen.append(str(pointed_target.id))
         else:
@@ -349,7 +349,7 @@ def _depth_goal_warmup_targets(count: int) -> list[str]:
     imaged_at = container.target_service.get_camera_index()["targets"]
     with_picture = {
         str(target.id)
-        for target in container.target_service.get_targets(detail="summary")
+        for target in container.target_service.get_targets()
         if newest_stack_path(target, spectral=False)
     }
     newest_first = sorted(

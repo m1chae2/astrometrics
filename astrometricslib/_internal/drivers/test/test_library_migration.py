@@ -2,7 +2,8 @@
 
 Description: Version 5 records the job that made each stack and when its
 frames were taken, names a stack's equipment by its configuration, keeps
-asteroid results on the searched stack and drops the rows of removed metrics.
+asteroid results on the searched stack, and drops target columns nothing reads
+and the rows of removed metrics.
 The tests build a small library with the current code, turn it back into layout
 version 4, and then check that a dry run changes nothing, that an apply fills
 what the library knows and leaves the rest empty, that no star result is lost,
@@ -17,6 +18,7 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
+from astropy.coordinates import Angle, SkyCoord
 
 from astrometricslib._internal.drivers import library_migration
 from astrometricslib._internal.drivers.library_migration import CUT_METRICS, migrate_library
@@ -69,6 +71,19 @@ _VERSION_4_STACKS = """CREATE TABLE stacks (
   UNIQUE (target_key, configuration_key, filter)
 ) STRICT"""
 """The stacks table of layout version 4."""
+
+
+_VERSION_4_TARGET_COLUMNS = {
+    "image_type": "TEXT NOT NULL DEFAULT 'target_image'",
+    "ra": "TEXT NOT NULL DEFAULT '19 59 36.36'",
+    "dec": "TEXT NOT NULL DEFAULT '22 43 16.31'",
+    "field_of_view": "TEXT NOT NULL DEFAULT '0′'",
+    "main_camera": "TEXT NOT NULL DEFAULT 'cam'",
+    "main_scope": "TEXT NOT NULL DEFAULT 'scope'",
+    "exposure_s": "REAL NOT NULL DEFAULT 90.0",
+    "asteroid_detection_json": "TEXT NOT NULL DEFAULT '{}'",
+}
+"""The columns of the targets table that only layout version 4 has."""
 
 
 def _stack(name: str, job_id: str | None = None) -> Stack:
@@ -165,7 +180,7 @@ def _add_quality_rows(connection: sqlite3.Connection) -> None:
 
 
 def _turn_stacks_back(connection: sqlite3.Connection) -> None:
-    """Give the library the stacks table and asteroid column of version 4.
+    """Give the library the stacks and target columns of version 4.
 
     Each stack has a camera and a frame count, and only the ``R`` stack names
     its configuration. A star was detected on the ``R`` stack, and has a
@@ -187,7 +202,12 @@ def _turn_stacks_back(connection: sqlite3.Connection) -> None:
         "VALUES (?, ?, ?, ?, ?, ?, 'cam@405mm', 'cam', 405.0, 3, CASE WHEN ?4 = 'R' THEN 'setup-1' END)",
         rows,
     )
-    connection.execute("ALTER TABLE targets ADD COLUMN asteroid_detection_json TEXT NOT NULL DEFAULT '{}'")
+    for column in ("minor_axis_arcmin", "position_angle_deg"):
+        connection.execute(f"ALTER TABLE targets DROP COLUMN {column}")
+    for column, kind in _VERSION_4_TARGET_COLUMNS.items():
+        connection.execute(f"ALTER TABLE targets ADD COLUMN {column} {kind}")
+    # A target whose position was never set sat at 0, 0.
+    connection.execute("UPDATE targets SET ra_deg = 0.0, dec_deg = 0.0 WHERE ra_deg IS NULL")
     connection.execute("CREATE TABLE observatory_configurations (id TEXT, configuration_key TEXT)")
     connection.execute("INSERT INTO observatory_configurations VALUES ('setup-1', 'cam@405mm')")
     connection.execute(
@@ -234,7 +254,9 @@ def _name_searched_stack(database: str, stacked_image: str) -> None:
         "qualitySummary": summary.model_dump(mode="json", by_alias=True),
     }
     with closing(sqlite3.connect(database)) as connection, connection:
-        connection.execute("UPDATE targets SET asteroid_detection_json = ?", (json.dumps(result),))
+        connection.execute(
+            "UPDATE targets SET asteroid_detection_json = ? WHERE id = 'M 27'", (json.dumps(result),)
+        )
 
 
 @pytest.fixture
@@ -260,7 +282,15 @@ def library(tmp_path: Path) -> tuple[str, str]:
         _stack("B"),
     ]
     frames = [frame for stack in stacks for frame in _frames(stack.filter)]
-    TargetStore(database).save([Target(id="M 27", frames=frames, stacks=stacks)])
+    target = Target(
+        id="M 27",
+        name="Dumbbell Nebula",
+        sky=SkyCoord(299.9015, 22.72119722222222, unit="deg"),
+        catalog={"object_type": "PN", "major_axis": Angle(6.7, "arcmin")},
+        frames=frames,
+        stacks=stacks,
+    )
+    TargetStore(database).save([target, Target(id="Dark")])
     with closing(sqlite3.connect(database)) as connection, connection:
         _turn_stacks_back(connection)
         connection.execute("UPDATE library_schema SET version = 4")
@@ -317,7 +347,7 @@ def test_apply_fills_the_known_jobs_and_backs_up(library: tuple[str, str], tmp_p
 
     report = migrate_library(database, logs, apply=True, backup_root=str(tmp_path / "backup"))
 
-    (target,) = TargetStore(database).load()
+    (target,) = TargetStore(database).load(["M 27"])
     assert {stack.filter: stack.job_id for stack in target.stacks} == _EXPECTED_JOBS
     # (5 s x 10 + 115 s x 30) / 40; the third frame was never stacked.
     assert {stack.filter: stack._mid_exposure_timestamp for stack in target.stacks} == {
@@ -336,6 +366,41 @@ def test_apply_fills_the_known_jobs_and_backs_up(library: tuple[str, str], tmp_p
     assert _contents(os.path.join(report.backup_folder, "astrometrics.db"))[0] == 4
 
 
+def test_the_targets_keep_what_the_library_still_reads(library: tuple[str, str], tmp_path: Path) -> None:
+    """Dropped columns go, a position never set is emptied, the rest stays."""
+    database, logs = library
+
+    plan = migrate_library(database, logs, apply=True, backup_root=str(tmp_path / "backup")).plan
+
+    assert plan.placeholder_targets == ["Dark"]
+    target, dark = TargetStore(database).load()
+    assert (target.name, target.sky.ra.deg, target.sky.dec.deg) == (
+        "Dumbbell Nebula",
+        299.9015,
+        22.72119722222222,
+    )
+    assert (target.catalog.object_type, target.catalog.major_axis.arcmin) == ("PN", 6.7)
+    assert (target.catalog.minor_axis, target.catalog.position_angle) == (None, None)
+    assert target.exposure_s == sum(frame.exposure_s for frame in target.frames) > 0
+    assert (dark.sky, dark.catalog) == (None, None)
+    with closing(sqlite3.connect(database)) as connection:
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(targets)")}
+    assert not columns & set(_VERSION_4_TARGET_COLUMNS)
+
+
+def test_a_position_kept_only_as_text_is_refused(library: tuple[str, str], tmp_path: Path) -> None:
+    """The text would be lost, so the move stops before it changes anything."""
+    database, logs = library
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("UPDATE targets SET ra = 'nowhere', ra_deg = NULL WHERE id = 'M 27'")
+    before = _contents(database)
+
+    with pytest.raises(StorageError, match="M 27: nowhere"):
+        migrate_library(database, logs, apply=True, backup_root=str(tmp_path / "backup"))
+
+    assert _contents(database) == before
+
+
 def test_the_stacks_are_named_by_their_configuration(library: tuple[str, str], tmp_path: Path) -> None:
     """A stack with no configuration gets the one with its camera and optic.
 
@@ -347,7 +412,7 @@ def test_the_stacks_are_named_by_their_configuration(library: tuple[str, str], t
     report = migrate_library(database, logs, apply=True, backup_root=str(tmp_path / "backup"))
 
     assert (len(report.plan.found_configurations), report.plan.no_configuration_count) == (3, 0)
-    (target,) = TargetStore(database).load()
+    (target,) = TargetStore(database).load(["M 27"])
     assert [(stack.target_id, stack.configuration_id) for stack in target.stacks] == [("M 27", "setup-1")] * 4
     counts = {stack.filter: len(stack.detections) for stack in target.stacks}
     assert counts == {"Luminance": 0, "R": 1, "G": 0, "B": 0}
@@ -387,7 +452,7 @@ def test_asteroid_results_move_to_the_searched_stack(library: tuple[str, str], t
     report = migrate_library(database, logs, apply=True, backup_root=str(tmp_path / "backup"))
 
     assert report.plan.dropped_candidates == {}
-    (target,) = TargetStore(database).load()
+    (target,) = TargetStore(database).load(["M 27"])
     found = {stack.filter: [candidate.id for candidate in stack.asteroids] for stack in target.stacks}
     assert found == {"Luminance": [], "R": ["mover"], "G": [], "B": []}
     summaries = [stack.quality.asteroids for stack in target.stacks if stack.quality.asteroids]
@@ -402,7 +467,7 @@ def test_asteroid_candidates_of_no_stack_are_dropped(library: tuple[str, str], t
     report = migrate_library(database, logs, apply=True, backup_root=str(tmp_path / "backup"))
 
     assert report.plan.dropped_candidates == {"M 27": 1}
-    (target,) = TargetStore(database).load()
+    (target,) = TargetStore(database).load(["M 27"])
     assert not any(stack.asteroids for stack in target.stacks)
 
 

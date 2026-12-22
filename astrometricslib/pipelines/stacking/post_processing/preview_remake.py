@@ -65,6 +65,7 @@ from astrometricslib.pipelines.stacking.post_processing.preview_steps import Ski
 from astrometricslib.pipelines.stacking.post_processing.stack_preview import (
     write_stack_preview,
 )
+from astrometricslib.utilities.target_object_category import target_category
 
 logger = logging.getLogger(__name__)
 
@@ -235,7 +236,7 @@ def remake_stack_preview(
             skipped_steps,
             background_outcomes,
             # The masked stretch is for imaging stacks of a nebula or a galaxy.
-            object_category=None if spectral else target.object_category,
+            object_category=None if spectral else target_category(target),
             target_anchor=None if spectral else anchor_for_target(target),
         )
     except RunAbandonedError:

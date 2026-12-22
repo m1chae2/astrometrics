@@ -163,7 +163,7 @@ def _depth_goal_container(
         for name in imaged
     ]
 
-    def get_targets(target_id: str | None = None, detail: str = "full") -> object:
+    def get_targets(target_id: str | None = None) -> object:
         """Answer like the target service.
 
         Returns

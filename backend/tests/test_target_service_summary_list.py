@@ -1,4 +1,4 @@
-"""Unit tests for the light target list (`TargetService.get_targets`).
+"""Unit tests for the light target list (`TargetService.send_targets`).
 
 The target list of the app shows each target by name and picture, so it does
 not need the thousands of frame records. ``detail="summary"`` returns every
@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from astropy.coordinates import SkyCoord
 
 from astrometricslib import FrameRecord, Target
 from astrometricslib.exceptions import InvalidArgumentError
@@ -49,44 +50,30 @@ def _target(target_id: str) -> Target:
     """
     target = Target(
         id=target_id,
-        ra="01 33 50.9",
-        dec="+30 39 37",
-        frames=[FrameRecord(path="/a.fits"), FrameRecord(path="/b.fits")],
+        sky=SkyCoord("01 33 50.9", "+30 39 37", unit=("hourangle", "deg")),
+        frames=[FrameRecord(path="/a.fits", exposure_s=60.0), FrameRecord(path="/b.fits", exposure_s=60.0)],
     )
-    target.exposure_s = 120.0
     target.stacks.append(Stack(configuration_id="main", stacked_image=f"/stacks/{target_id}.fits"))
     return target
 
 
 def test_the_full_list_is_the_default() -> None:
-    """With no detail the targets come back as they are, frames and all."""
-    first = _target("M 33")
-    result = _service_with(first).get_targets()
+    """With no detail the targets are sent with all their frames."""
+    (sent,) = _service_with(_target("M 33")).send_targets()
 
-    assert result == [first]
-    assert len(result[0].frames) == 2
+    assert (sent.id, len(sent.frames)) == ("M 33", 2)
 
 
 def test_the_summary_list_has_no_frames_and_the_same_everything_else() -> None:
     """The summary keeps id, position, exposure and stack paths."""
     original = _target("M 33")
-    summary = _service_with(original, _target("M 31")).get_targets(detail="summary")
+    service = _service_with(original, _target("M 31"))
+    summary = service.send_targets(detail="summary")
 
     assert [target.id for target in summary] == ["M 33", "M 31"]
     assert summary[0].frames == []
-    assert summary[0].ra == original.ra
     assert summary[0].exposure_s == pytest.approx(120.0)
-    assert [stack.stacked_image for stack in summary[0].stacks] == ["/stacks/M 33.fits"]
-    dumped = summary[0].model_dump(mode="json", by_alias=True)
-    expected = original.model_dump(mode="json", by_alias=True)
-    assert dumped == {**expected, "frames": []}
-
-
-def test_the_summary_leaves_the_held_target_alone() -> None:
-    """The copy has no frames; the held target keeps its frames."""
-    original = _target("M 33")
-    _service_with(original).get_targets(detail="summary")
-
+    assert summary[0].model_dump() == {**service.send_targets()[0].model_dump(), "frames": []}
     assert len(original.frames) == 2
 
 
@@ -94,15 +81,14 @@ def test_one_target_can_be_asked_for_as_a_summary() -> None:
     """A single target by id, or `None` for an unknown one."""
     service = _service_with(_target("M 33"))
 
-    assert service.get_targets("M 33", detail="summary").frames == []
-    assert len(service.get_targets("M 33").frames) == 2
-    assert service.get_targets("M 99", detail="summary") is None
+    assert service.send_targets("M 33", detail="summary").frames == []
+    assert service.send_targets("M 99", detail="summary") is None
 
 
 def test_an_unknown_detail_is_refused() -> None:
     """Only ``full`` and ``summary`` are offered."""
     with pytest.raises(InvalidArgumentError, match="detail"):
-        _service_with(_target("M 33")).get_targets(detail="frames")
+        _service_with(_target("M 33")).send_targets(detail="frames")
 
 
 def test_the_file_list_sends_each_frames_focal_length() -> None:

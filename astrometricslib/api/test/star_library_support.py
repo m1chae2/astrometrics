@@ -85,10 +85,9 @@ def seed_targets(
     targets = [
         Target(
             id=target_id,
-            common_name=target_id,
-            ra="16h 41m 41s",
-            dec="+36d 27m 36s",
-            major_axis_arcmin=1.0,
+            name=target_id,
+            sky=SkyCoord("16h 41m 41s", "+36d 27m 36s", unit=("hourangle", "deg")),
+            catalog={"major_axis": Angle(1.0, "arcmin")},
             frames=[
                 FrameRecord(
                     path=path,

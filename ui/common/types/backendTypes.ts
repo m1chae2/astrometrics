@@ -27,14 +27,6 @@ export enum FilterType {
 }
 
 /**
- * Lists the different categories of images that can be processed.
- */
-export enum ImageType {
-  STAR_FIELD = "star_field",
-  TARGET_IMAGE = "target_image"
-}
-
-/**
  * The kind of sky object a target is, read from its name.
  *
  * See `astrometricslib.utilities.target_classification` for the
@@ -200,15 +192,13 @@ export interface StackQualitySummaries {
 export interface TargetObject {
   id?: string;
   commonName?: string;
-  imageType?: string;
+  /** Hours, such as 18 53 35.08. Empty when it is not known. */
   ra?: string;
+  /** Degrees, such as +33 01 45.03. Empty when it is not known. */
   dec?: string;
   positionUnverified?: boolean;
   simbadObjectType?: string | null;
   majorAxisArcmin?: number | null;
-  fieldOfView?: string;
-  mainCamera?: string;
-  mainScope?: string;
   stacks?: StackTransfer[];
   exposureS?: number;
   frames?: FrameTransfer[];
@@ -1711,8 +1701,6 @@ export interface SkySource {
   catalogSource?: string | null;
   /** A target's stacked image, or its longest light frame when it has no stack. */
   stackedImage?: string | null;
-  /** A target's field of view, as saved on the target. */
-  fieldOfView?: string | null;
   /** A target's catalog size: SIMBAD's major axis of the object, in arcminutes. None for a star, a planet, or an object the catalog gives no size for. */
   majorAxisArcmin?: number | null;
   /** Check if the magnitude is a real catalog magnitude. */
@@ -4835,6 +4823,7 @@ export interface StackTransfer {
   configurationKey: string;
   configurationId?: string | null;
   camera?: string;
+  telescope?: string;
   focalLengthMm?: number | null;
   /** The frames in the stack, or `None` for a stack with no summary. */
   framesStacked?: number | null;

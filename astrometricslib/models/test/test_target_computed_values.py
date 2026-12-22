@@ -1,21 +1,19 @@
 """Purpose: Test the values that `FrameRecord` and `Target` work out.
 
-Description: Callers read `FrameRecord.is_spectral`, `Target.object_category`,
-`Target.ra_deg` and `Target.dec_deg` so that they need not import helper
-functions. They are properties, not stored fields, so they must agree with
-the helpers they replace and must not change what a record saves.
+Description: Callers read `FrameRecord.is_spectral` and `Target.exposure_s` so
+that they need not work them out. They are not stored, so they must follow the
+record. A target's position is always plain ICRS, the form the library stores.
 """
 
 from pathlib import Path
 
 import pytest
+from astropy import units as u
+from astropy.coordinates import Angle, SkyCoord
 
 from astrometricslib.foundation.enums import FilterType
-from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.models.target import FrameRecord, Stack, Target
 from astrometricslib.pipelines.shared.frame_grouping import frame_is_spectral
-from astrometricslib.utilities.coordinate_parsing import parse_coordinate_string
-from astrometricslib.utilities.target_object_category import target_object_category
 
 
 @pytest.mark.parametrize("filter_type", list(FilterType))
@@ -26,32 +24,34 @@ def test_is_spectral_agrees_with_the_helper_for_every_filter(filter_type: Filter
     assert frame.is_spectral is (filter_type == FilterType.SPEC)
 
 
-def test_object_category_follows_the_simbad_type_and_the_id() -> None:
+def test_the_category_follows_the_simbad_type_and_the_id() -> None:
     """A SIMBAD code gives its category; a planet's id gives solar_system."""
-    assert Target(id="NGC_7331", simbad_object_type="G").object_category == "galaxy"
-    assert Target(id="M_13", simbad_object_type="GlC").object_category == "cluster"
-    assert Target(id="Jupiter").object_category == "solar_system"
-    assert Target(id="Mystery").object_category is None
-    target = Target(id="M_57", simbad_object_type="PN")
-    assert target.object_category == target_object_category("PN", "M_57")
+    assert Target(id="NGC_7331", catalog={"object_type": "G"})._category == "galaxy"
+    assert Target(id="M_13", catalog={"object_type": "GlC"})._category == "cluster"
+    assert Target(id="Jupiter")._category == "solar_system"
+    assert Target(id="Mystery")._category is None
+    assert Target(id="Mystery", catalog={"major_axis": Angle(3, "arcmin")})._category is None
 
 
-def test_coordinates_in_degrees_match_the_parser() -> None:
-    """RA and Dec text become decimal degrees; the placeholder gives zero."""
-    target = Target(id="M13", ra="16h 41m 41.2s", dec="+36° 27′ 37″")
-    assert target.ra_deg == pytest.approx(parse_coordinate_string(target.ra, is_ra=True))
-    assert target.ra_deg == pytest.approx(250.42, abs=0.01)
-    assert target.dec_deg == pytest.approx(36.46, abs=0.01)
-    unsolved = Target(id="Unsolved")
-    assert unsolved.ra_deg == pytest.approx(0.0)
-    assert unsolved.dec_deg == pytest.approx(0.0)
+def test_a_position_is_kept_as_plain_icrs() -> None:
+    """A position in another frame is turned; its extra parts are left out."""
+    place = SkyCoord("16h 41m 41.2s", "+36d 27m 37s")
+    target = Target(id="M13", sky=place.galactic)
+    assert target.sky.frame.name == "icrs"
+    assert target.sky.separation(place).arcsec < 1e-6
+    moving = SkyCoord(ra=1 * u.deg, dec=2 * u.deg, pm_ra_cosdec=5 * u.mas / u.yr, pm_dec=5 * u.mas / u.yr)
+    target.sky = moving
+    assert not target.sky.data.differentials
+    assert Target(id="Unsolved").sky is None
 
 
-def test_bad_coordinates_raise_invalid_argument() -> None:
-    """Text that is not an angle raises when the property is read."""
-    target = Target(id="Broken", ra="not an angle")
-    with pytest.raises(InvalidArgumentError):
-        _ = target.ra_deg
+def test_the_exposure_is_the_total_of_the_frames() -> None:
+    """The total follows the frame list; nothing has to recalculate it."""
+    target = Target(id="M13", frames=[FrameRecord(path="a", exposure_s=30.0)])
+    target.frames.append(FrameRecord(path="b", exposure_s=12.5))
+    assert target.exposure_s == pytest.approx(42.5)
+    assert target.model_dump(by_alias=True)["exposureS"] == pytest.approx(42.5)
+    assert Target(id="Empty").exposure_s == 0
 
 
 def test_stack_pictures_list_the_existing_fits_pictures_processed_first(tmp_path: Path) -> None:
@@ -68,27 +68,26 @@ def test_stack_pictures_list_the_existing_fits_pictures_processed_first(tmp_path
     assert Stack(configuration_id="none").pictures == []
 
 
-def test_the_values_are_not_saved() -> None:
-    """Serializing a target and a frame does not gain any of the new names."""
-    target = Target(id="M13", frames=[FrameRecord(path="/frames/lights/M13/S/C/a.fits")])
-    saved = target.serialize()
-    for name in ("ra_deg", "dec_deg", "raDeg", "decDeg", "object_category", "objectCategory"):
-        assert name not in saved
-    assert "isSpectral" not in saved["frames"][0]
-    assert "is_spectral" not in saved["frames"][0]
-    assert "stacking" not in saved and "spectralStacking" not in saved
-    assert "isSpectral" not in FrameRecord.model_json_schema(by_alias=True)["properties"]
+def test_a_target_survives_a_dump_and_a_read() -> None:
+    """A target read from its own JSON is equal to the first one."""
+    target = Target(
+        id="M57",
+        name="Ring Nebula",
+        sky=SkyCoord(283.396, 33.029, unit="deg"),
+        catalog={"object_type": "PN", "major_axis": Angle(1.153, "arcmin")},
+        frames=[FrameRecord(path="/frames/lights/M57/S/C/a.fits")],
+    )
+    text = target.model_dump_json(by_alias=True)
+    assert Target.model_validate_json(text) == target
+    assert "isSpectral" not in text
 
 
-def test_frame_subject_id_names_a_frame_by_target_and_lights_path() -> None:
-    """The method takes a path or a frame and matches the library's naming."""
-    from astrometricslib._internal.frames import frame_subject_id
-
+def test_the_internal_frame_name_follows_the_target_and_the_lights_path() -> None:
+    """The method takes a path or a frame."""
     path = "/data/lights/M13/Scope/Cam/frame_001.fits"
     target = Target(id="M13")
-    assert target.frame_subject_id(path) == frame_subject_id(path, "M13")
-    assert target.frame_subject_id(path) == "M13/Scope/Cam/frame_001.fits"
-    assert target.frame_subject_id(FrameRecord(path=path)) == target.frame_subject_id(path)
+    assert target._frame_subject_id(path) == "M13/Scope/Cam/frame_001.fits"
+    assert target._frame_subject_id(FrameRecord(path=path)) == target._frame_subject_id(path)
 
 
 def test_a_record_in_the_new_form_keeps_its_stacks_and_filters() -> None:

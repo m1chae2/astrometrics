@@ -366,8 +366,7 @@ def resolve_destination(
     NotFoundError
         If a target id names no library target.
     InvalidArgumentError
-        If the target or star has no coordinates yet, or they cannot be
-        read.
+        If the target or star has no coordinates yet.
     """
     from astrometricslib import StellarObject
 
@@ -386,21 +385,12 @@ def resolve_destination(
         if target is None:
             raise NotFoundError(f"Target '{destination}' not found in library")
 
-    is_placeholder_ra = target.ra in (None, "", "None", "0h 0m 0s")
-    is_placeholder_dec = target.dec in (None, "", "None", "0° 0′ 0′′", "0d 0m 0s", "0° 0′ 0″")
-    if is_placeholder_ra and is_placeholder_dec:
+    if target.sky is None:
         raise InvalidArgumentError(
             f"Target '{target.id}' has no coordinates yet — it hasn't been plate-solved."
         )
 
-    try:
-        ra_deg = target.ra_deg
-        dec_deg = target.dec_deg
-    except InvalidArgumentError as error:
-        raise InvalidArgumentError(
-            f"Target '{target.id}' has invalid coordinate format: {error!s}"
-        ) from error
-    return SkyPosition(ra_deg=ra_deg % 360.0, dec_deg=dec_deg)
+    return SkyPosition(ra_deg=float(target.sky.ra.deg) % 360.0, dec_deg=float(target.sky.dec.deg))
 
 
 def slew(context: ControlContext, position: SkyPosition) -> None:

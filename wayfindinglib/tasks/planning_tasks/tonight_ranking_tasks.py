@@ -218,7 +218,7 @@ def classify_use(target: Target) -> RankedUse | None:
     use : `RankedUse` or `None`
         The list, or ``None`` for a target that is never ranked.
     """
-    if target.object_type.value in _NEVER_RANKED_TYPES:
+    if target._designation.value in _NEVER_RANKED_TYPES:
         return None
     if any(stack.asteroids or stack.quality.asteroids is not None for stack in target.stacks):
         return None
@@ -860,7 +860,7 @@ def rank_tonight(
         if wanted is not None and target.id not in wanted:
             continue
         if classify_use(target) is None:
-            skipped[_NEVER_RANKED_TYPES.get(target.object_type.value, "asteroid searches")] += 1
+            skipped[_NEVER_RANKED_TYPES.get(target._designation.value, "asteroid searches")] += 1
             continue
         direction = target_direction(target)
         if direction is None:

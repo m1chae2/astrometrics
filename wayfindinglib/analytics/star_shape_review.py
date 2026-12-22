@@ -171,7 +171,7 @@ class StoredShapeRows:
     Attributes
     ----------
     frames : `~collections.abc.Mapping` [`str`, `~collections.abc.Mapping`]
-        By frame subject id (see ``Target.frame_subject_id``), then by frame
+        By frame subject id (see ``Target._frame_subject_id``), then by frame
         metric: the value and row id of the newest usable row at the pinned
         definition version (`PINNED_FRAME_SHAPE_METRICS`). Holds every frame
         subject of the target that has a row, including frames that are no
@@ -264,7 +264,7 @@ def read_star_shape_rows(
             continue
         if night is not None and observing_night_id(frame.timestamp) != night:
             continue
-        subjects[target.frame_subject_id(frame)] = frame
+        subjects[target._frame_subject_id(frame)] = frame
     frames = []
     for subject, frame in subjects.items():
         values = stored.frames.get(subject, {})

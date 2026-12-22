@@ -75,7 +75,7 @@ def science_goal_for_target(target: Target) -> ScienceGoal:
         return ScienceGoal.SLITLESS_SPECTRAL_RESOLUTION
     if _has_photometry(target):
         return ScienceGoal.BRIGHT_STAR_PHOTOMETRY
-    if target.object_type.value in EXTENDED_OBJECT_TYPES:
+    if target._designation.value in EXTENDED_OBJECT_TYPES:
         return ScienceGoal.EXTENDED_OBJECT
     return ScienceGoal.FAINT_POINT_SOURCE
 
@@ -175,7 +175,7 @@ def science_goal_for_setting(
         return ScienceGoal.SLITLESS_SPECTRAL_RESOLUTION
     if _has_photometry(target):
         return ScienceGoal.BRIGHT_STAR_PHOTOMETRY
-    if target.object_type.value in EXTENDED_OBJECT_TYPES:
+    if target._designation.value in EXTENDED_OBJECT_TYPES:
         return ScienceGoal.EXTENDED_OBJECT
     return ScienceGoal.FAINT_POINT_SOURCE
 

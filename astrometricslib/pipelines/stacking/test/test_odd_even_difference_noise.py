@@ -26,6 +26,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from astropy.coordinates import SkyCoord
 from astropy.io import fits
 from scipy.ndimage import gaussian_filter
 
@@ -1071,8 +1072,7 @@ def test_the_per_aperture_record_and_the_line_pattern_are_stored(tmp_path: Path)
     library = _Library(tmp_path)
     library.record_library_count(float(FRAME_COUNT))
     # The test header puts (RA, Dec) = (150, 2) degrees at the image center.
-    library.target.ra = "10 00 00.00"
-    library.target.dec = "+02 00 00.0"
+    library.target.sky = SkyCoord(150.0, 2.0, unit="deg")
     result = library.run()
 
     assert result.reason == ""

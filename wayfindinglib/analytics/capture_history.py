@@ -209,9 +209,9 @@ def read_frame_measurements(
     Returns
     -------
     measurements : `dict`
-        Keyed by frame key (see `Target.frame_subject_id`), then by metric: the
-        `tuple` of each metric's value (`float`) and row id (`int` or `None`)
-        of the stored measurement it came from.
+        Keyed by frame key (see `Target._frame_subject_id`), then by metric:
+        the `tuple` of each metric's value (`float`) and row id (`int` or
+        `None`) of the stored measurement it came from.
     """
     pinned = PINNED_FRAME_METRICS if metrics is None else metrics
     values: dict[str, dict[str, StoredValue]] = {}
@@ -330,7 +330,7 @@ def collect_capture_frames(
         stored = read_frame_measurements(astrometrics)
     frames = []
     for target, frame in equipment_light_frames(astrometrics, telescope_name, camera_name, targets):
-        values = stored.get(target.frame_subject_id(frame), {})
+        values = stored.get(target._frame_subject_id(frame), {})
         pixel_scale = _positive(frame.pixel_scale_arcsec)
         elongation = values.get(STAR_ELONGATION_METRIC)
         frames.append(

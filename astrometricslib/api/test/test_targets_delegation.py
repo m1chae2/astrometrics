@@ -14,6 +14,7 @@ from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
+from astropy.coordinates import SkyCoord
 from astropy.io import fits
 
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS
@@ -161,17 +162,13 @@ def test_update_changes_fields_saves_and_returns_the_target(monkeypatch: pytest.
     catalog = _make_catalog()
     save = MagicMock()
     monkeypatch.setattr(target_records, "save_targets", save)
-    target = Target(id="M13", position_unverified=True)
+    target = Target(id="M13", sky_unverified=True)
     catalog._targets.append(target)
 
-    changed = catalog.update(target, common_name="Hercules Cluster", ra="16h 41m 41s")
+    changed = catalog.update(target, name="Hercules Cluster", sky=SkyCoord(250.42, 36.46, unit="deg"))
 
     assert changed is target
-    assert (target.common_name, target.ra, target.position_unverified) == (
-        "Hercules Cluster",
-        "16h 41m 41s",
-        False,
-    )
+    assert (target.name, target.sky.ra.deg, target.sky_unverified) == ("Hercules Cluster", 250.42, False)
     save.assert_called_once_with(catalog)
 
 
@@ -185,7 +182,7 @@ def test_update_refuses_an_unknown_field_or_target(monkeypatch: pytest.MonkeyPat
     with pytest.raises(InvalidArgumentError, match="no field"):
         catalog.update(target, colour="red")
     with pytest.raises(NotFoundError):
-        catalog.update(Target(id="M99"), common_name="x")
+        catalog.update(Target(id="M99"), name="x")
 
 
 def test_delete_removes_the_target_and_refuses_an_unknown_one() -> None:

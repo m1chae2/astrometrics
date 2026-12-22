@@ -92,7 +92,7 @@ class _Library:
                 SimpleNamespace(timestamp=stamp, name=f"{stamp}", exposure_s=60.0, is_spectral=False)
                 for stamp in self.frames[target_id]
             ],
-            frame_subject_id=lambda frame: f"{target_id}/{frame.name}",
+            _frame_subject_id=lambda frame: f"{target_id}/{frame.name}",
         )
 
     def _list(self) -> list[SimpleNamespace]:

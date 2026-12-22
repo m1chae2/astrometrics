@@ -5,8 +5,10 @@ are laid out in the library database, and how they are read and saved.
 
 Layout (``library_schema`` version 5):
 
-- ``targets``: one row per target. Each scalar field of `Target` has its own
-  column. A library made before the preview's protected-object choice was
+- ``targets``: one row per target. ``ra_deg`` and ``dec_deg`` hold its
+  position (ICRS), and are NULL when it is not known. The catalog values have
+  a column each. The total exposure is not stored: it is added up from the
+  frames. A library made before the preview's protected-object choice was
   removed has a ``preview_bright_object_json`` column too; opening it drops
   that column
   (`_drop_removed_columns`), which keeps the layout version. A library made
@@ -98,6 +100,7 @@ from typing import Any
 
 import astropy.units as u
 import numpy as np
+from astropy.coordinates import Angle, SkyCoord
 from astropy.time import Time
 from pydantic import Field
 
@@ -147,16 +150,14 @@ _SCHEMA_STATEMENTS = (
   target_key INTEGER PRIMARY KEY,
   id TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL DEFAULT '',
-  image_type TEXT NOT NULL,
-  ra TEXT NOT NULL, dec TEXT NOT NULL,
   ra_deg REAL, dec_deg REAL,
   position_unverified INTEGER NOT NULL,
   simbad_object_type TEXT, major_axis_arcmin REAL,
-  field_of_view TEXT NOT NULL, main_camera TEXT NOT NULL, main_scope TEXT NOT NULL,
-  exposure_s REAL NOT NULL,
   extra_json TEXT,
   revision INTEGER NOT NULL DEFAULT 0,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  minor_axis_arcmin REAL,
+  position_angle_deg REAL
 ) STRICT""",
     """CREATE TABLE IF NOT EXISTS frames (
   frame_key INTEGER PRIMARY KEY,
@@ -872,22 +873,32 @@ class _ColumnMap:
 
 _TARGET_COLUMNS = _ColumnMap((
     ("id", "id", _TEXT),
-    ("name", "common_name", _TEXT),
-    ("image_type", "image_type", _ENUM),
-    ("ra", "ra", _TEXT),
-    ("dec", "dec", _TEXT),
-    ("position_unverified", "position_unverified", _BOOL),
-    ("simbad_object_type", "simbad_object_type", _TEXT),
-    ("major_axis_arcmin", "major_axis_arcmin", _REAL),
-    ("field_of_view", "field_of_view", _TEXT),
-    ("main_camera", "main_camera", _TEXT),
-    ("main_scope", "main_scope", _TEXT),
-    ("exposure_s", "exposure_s", _REAL),
+    ("name", "name", _TEXT),
+    ("position_unverified", "sky_unverified", _BOOL),
 ))
-"""The target's own columns. ``frames`` and ``stacks`` have tables."""
+"""The target's own columns. ``frames`` and ``stacks`` have tables, and
+``sky`` and ``catalog`` are spread over the columns named below."""
 
-_TARGET_CHILD_FIELDS = frozenset({"frames", "stacks"})
-"""Target fields kept in tables of their own."""
+_TARGET_SKY_COLUMNS = ("ra_deg", "dec_deg")
+"""The columns of ``Target.sky``."""
+
+_TARGET_CATALOG_ANGLES = (
+    ("major_axis_arcmin", "major_axis", u.arcmin),
+    ("minor_axis_arcmin", "minor_axis", u.arcmin),
+    ("position_angle_deg", "position_angle", u.deg),
+)
+"""The angles of ``Target.catalog``: column, field and the column's unit."""
+
+_TARGET_WRITE_COLUMNS = (
+    *_TARGET_COLUMNS.column_names,
+    *_TARGET_SKY_COLUMNS,
+    "simbad_object_type",
+    *(column for column, _, _ in _TARGET_CATALOG_ANGLES),
+)
+"""The target columns a save writes (besides revision and update time)."""
+
+_TARGET_CHILD_FIELDS = frozenset({"frames", "stacks", "sky", "catalog"})
+"""Target fields kept in tables of their own, or in several columns."""
 
 _FRAME_COLUMNS = _ColumnMap((
     ("path", "path", _TEXT),
@@ -1249,20 +1260,51 @@ def _unique_stacks(target: Any) -> list[Any]:
 
 
 def _target_values(target: Any) -> dict[str, Any]:
-    """Give a target's own column values, the numeric position included.
+    """Give a target's own column values.
 
     Returns
     -------
     values : `dict` [`str`, `Any`]
-        The value of each target column.
+        The value of each column of `_TARGET_WRITE_COLUMNS`.
     """
     values = _row_values(target, _TARGET_COLUMNS, skip=_TARGET_CHILD_FIELDS)
-    for column, attribute in (("ra_deg", "ra_deg"), ("dec_deg", "dec_deg")):
-        try:
-            values[column] = float(getattr(target, attribute))
-        except InvalidArgumentError, ValueError, TypeError:  # an unreadable position stays text only
-            values[column] = None
+    sky, catalog = target.sky, target.catalog
+    values["ra_deg"] = None if sky is None else float(sky.ra.deg)
+    values["dec_deg"] = None if sky is None else float(sky.dec.deg)
+    values["simbad_object_type"] = None if catalog is None else catalog.object_type
+    for column, name, unit in _TARGET_CATALOG_ANGLES:
+        angle = None if catalog is None else getattr(catalog, name)
+        values[column] = None if angle is None else float(angle.to_value(unit))
     return values
+
+
+def _target_payload(row: Any) -> dict[str, Any]:
+    """Build the dictionary a `Target` validates from, without its children.
+
+    Parameters
+    ----------
+    row : `sqlite3.Row`
+        The stored row.
+
+    Returns
+    -------
+    payload : `dict` [`str`, `Any`]
+        The field values. ``catalog`` is `None` when no catalog value is
+        stored.
+    """
+    from astrometricslib.models.target import Target
+
+    payload = _payload(row, _TARGET_COLUMNS, Target)
+    if row["ra_deg"] is not None and row["dec_deg"] is not None:
+        payload["sky"] = SkyCoord(row["ra_deg"], row["dec_deg"], unit=u.deg, frame="icrs")
+    catalog = {
+        name: None if row[column] is None else Angle(row[column], unit)
+        for column, name, unit in _TARGET_CATALOG_ANGLES
+    }
+    catalog["object_type"] = row["simbad_object_type"]
+    if any(value is not None for value in catalog.values()):
+        payload["catalog"] = catalog
+    return payload
 
 
 def _baseline_of(target: Any, target_key: int, revision: int) -> TargetBaseline:
@@ -1293,10 +1335,6 @@ def _baseline_of(target: Any, target_key: int, revision: int) -> TargetBaseline:
         stacks={_stack_key(stack): _stack_values(stack) for stack in stacks},
         stack_order=[_stack_key(stack) for stack in stacks],
     )
-
-
-_TARGET_WRITE_COLUMNS = (*_TARGET_COLUMNS.column_names, "ra_deg", "dec_deg")
-"""The target columns a save writes (besides revision and update time)."""
 
 
 @dataclass(frozen=True)
@@ -1535,7 +1573,7 @@ class TargetStore:
         database_file = _database_file(connection)
         for row in target_rows:
             key = row["target_key"]
-            payload = _payload(row, _TARGET_COLUMNS, Target)
+            payload = _target_payload(row)
             payload["frames"] = [
                 _payload(frame_row, _FRAME_COLUMNS, FrameRecord) for frame_row in frames_by_target[key]
             ]
@@ -1857,17 +1895,75 @@ class TargetStore:
             stored_order=baseline.frame_order,
             column_names=_FRAME_COLUMNS.column_names,
         )
+        stored_stacks, stored_stack_order = cls._rename_kept_stacks(connection, target, baseline)
         cls._write_child_changes(
             connection,
             table="stacks",
             key_columns=("configuration_id", "filter"),
             target_key=target_key,
             items=[(_stack_key(stack), _stack_values(stack)) for stack in _unique_stacks(target)],
-            stored=baseline.stacks,
-            stored_order=baseline.stack_order,
+            stored=stored_stacks,
+            stored_order=stored_stack_order,
             column_names=_STACK_COLUMN_NAMES,
         )
         return target_key, stored_revision + 1
+
+    @staticmethod
+    def _rename_kept_stacks(
+        connection: sqlite3.Connection, target: Any, baseline: TargetBaseline
+    ) -> tuple[dict[tuple[str, str], dict[str, Any]], list[tuple[str, str]]]:
+        """Give a stack that learned its setup or filter its new key.
+
+        The key of a stack is its setup and filter, so without this step the
+        save would delete the stack's row, and with it the spectra and the
+        detections made on it, and add a new one. A stack is the same one
+        when its file and the job that made it are the same.
+
+        Parameters
+        ----------
+        connection : `sqlite3.Connection`
+            The connection whose transaction holds the write.
+        target : `Target`
+            The target.
+        baseline : `TargetBaseline`
+            What the target held when it was read or last saved.
+
+        Returns
+        -------
+        stacks, order : `dict`, `list`
+            The baseline's stacks and their order, under the new keys. The
+            baseline itself is not changed, since the save may be undone.
+        """
+        stacks, order = dict(baseline.stacks), list(baseline.stack_order)
+        current = {_stack_key(stack): stack for stack in _unique_stacks(target)}
+        for new_key, stack in current.items():
+            if new_key in stacks:
+                continue
+            old_key = next(
+                (
+                    key
+                    for key, values in stacks.items()
+                    if key not in current
+                    and values["stacked_image"] == stack.stacked_image
+                    and values["job_id"] == (stack.job_id or "")
+                ),
+                None,
+            )
+            if old_key is None:
+                continue
+            renamed = connection.execute(
+                "UPDATE OR IGNORE stacks SET configuration_id = ?, filter = ? "
+                "WHERE target_key = ? AND configuration_id = ? AND filter = ?",
+                (*new_key, baseline.target_key, *old_key),
+            )
+            if renamed.rowcount == 1:
+                stacks[new_key] = {
+                    **stacks.pop(old_key),
+                    "configuration_id": new_key[0],
+                    "filter": new_key[1],
+                }
+                order[order.index(old_key)] = new_key
+        return stacks, order
 
     @staticmethod
     def _write_child_changes(

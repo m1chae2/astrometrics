@@ -7,7 +7,9 @@ whose screens show the camera or the focal length needs one with that id.
 from types import SimpleNamespace
 
 
-def make_configuration(configuration_id: str, camera: str, focal_length_mm: float) -> SimpleNamespace:
+def make_configuration(
+    configuration_id: str, camera: str, focal_length_mm: float, telescope: str = ""
+) -> SimpleNamespace:
     """Build a stand-in for a stored observatory configuration.
 
     Parameters
@@ -18,6 +20,8 @@ def make_configuration(configuration_id: str, camera: str, focal_length_mm: floa
         The camera's name.
     focal_length_mm : `float`
         The telescope's focal length.
+    telescope : `str`, optional
+        The telescope's name.
 
     Returns
     -------
@@ -29,6 +33,6 @@ def make_configuration(configuration_id: str, camera: str, focal_length_mm: floa
         id=configuration_id,
         configuration_key=f"{camera}@{round(focal_length_mm)}mm",
         camera=SimpleNamespace(name=camera, aliases=[]),
-        telescope=SimpleNamespace(focal_length_mm=focal_length_mm),
+        telescope=SimpleNamespace(name=telescope, focal_length_mm=focal_length_mm),
         filters=[],
     )

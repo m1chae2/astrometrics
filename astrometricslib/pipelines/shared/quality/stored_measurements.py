@@ -224,7 +224,7 @@ def get_data_version(
         Only this target.
     subject_ids : `~collections.abc.Collection` [`str`], optional
         Only the frame-level rows of the metric about these frames (their
-        subject ids, see `Target.frame_subject_id`). It needs ``metric``,
+        subject ids, see `frame_subject_id`). It needs ``metric``,
         and cannot be combined with ``target`` or a level other than
         ``"frame"``.
 

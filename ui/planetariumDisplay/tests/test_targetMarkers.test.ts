@@ -109,10 +109,9 @@ describe('target marker choice', () => {
     expect(brackets).toMatchObject({ kind: 'brackets', halfSizePx: TARGET_MARKER_MIN_PX / 2 });
   });
 
-  /** A target without a catalog size falls back to its fieldOfView string. */
-  it('sizes a target without a catalog size from its field of view', () => {
-    expect(targetExtentDegrees({ id: 'A', ra: 1, dec: 1, fieldOfView: '42′' })).toBeCloseTo(0.7);
-    expect(targetExtentDegrees({ id: 'A', ra: 1, dec: 1, fieldOfView: '42′', majorAxisArcmin: 12 })).toBeCloseTo(0.2);
+  /** A target without a catalog size is drawn at the default size. */
+  it('sizes a target without a catalog size at 18 arcminutes', () => {
+    expect(targetExtentDegrees({ id: 'A', ra: 1, dec: 1, majorAxisArcmin: 12 })).toBeCloseTo(0.2);
     expect(targetExtentDegrees({ id: 'A', ra: 1, dec: 1, majorAxisArcmin: null })).toBeCloseTo(18 / 60);
   });
 

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import astropy.units as u
 import numpy as np
+from astropy.coordinates import SkyCoord
 from astropy.table import QTable
 from pydantic import (
     AliasChoices,
@@ -26,6 +27,7 @@ from pydantic import (
 )
 
 from astrometricslib.foundation.enums import FilterType
+from astrometricslib.models.astropy_fields import AngleField, AstropyRecord, SkyCoordField
 from astrometricslib.models.moving_object import AsteroidDetectionCandidate
 from astrometricslib.models.quality.quality_summary import (
     AsteroidDetectionQualitySummary,
@@ -46,19 +48,12 @@ __all__ = [
     "FrameMeasurements",
     "FrameRecord",
     "ImageCrop",
-    "ImageType",
     "RenderedImage",
     "StretchParameters",
     "Target",
+    "TargetCatalogValues",
     "TargetObjectType",
 ]
-
-
-class ImageType(StrEnum):
-    """Lists the different categories of images that can be processed."""
-
-    STAR_FIELD = "star_field"
-    TARGET_IMAGE = "target_image"
 
 
 class FrameMeasurements(BaseModel):
@@ -510,6 +505,32 @@ class TargetObjectType(StrEnum):
     STAR = "star"
 
 
+class TargetCatalogValues(AstropyRecord):
+    """What the catalogs say about a target. Nothing here is measured by us.
+
+    Each value is `None` when no catalog gives it.
+    """
+
+    model_config = ConfigDict(arbitrary_types_allowed=True, populate_by_name=True, validate_assignment=True)
+
+    # SIMBAD's main object type code ("G" galaxy, "GlC" globular cluster, "PN"
+    # planetary nebula, "*" star, ...). It is filled in when the position is
+    # looked up in SIMBAD, and by
+    # `astrometricslib.scripts.backfill_target_object_types` for targets saved
+    # before it was recorded. `target_object_category` groups the codes.
+    object_type: str | None = Field(default=None, alias="objectType")
+    # The object's full length on the sky: SIMBAD's ``galdim_majaxis``. `None`
+    # for a point source (`astrometricslib.scripts.backfill_target_sizes` fills
+    # in targets saved before it was recorded). A run records it as the
+    # target-size basis (issue #175), so the values sized to the target follow
+    # it.
+    major_axis: AngleField | None = Field(default=None, alias="majorAxis")
+    # The object's full width on the sky.
+    minor_axis: AngleField | None = Field(default=None, alias="minorAxis")
+    # The direction of the major axis, measured from north toward east.
+    position_angle: AngleField | None = Field(default=None, alias="positionAngle")
+
+
 class Target(BaseModel):
     """The main record for an astronomical target (like a galaxy or nebula).
 
@@ -517,44 +538,44 @@ class Target(BaseModel):
     the target, use the tools in the `TargetCatalog`.
     """
 
-    model_config = ConfigDict(populate_by_name=True, validate_assignment=True)
+    model_config = ConfigDict(arbitrary_types_allowed=True, populate_by_name=True, validate_assignment=True)
 
     id: str = Field(default="", alias="id")
-    common_name: str = Field(default="", alias="commonName")
-    image_type: ImageType = Field(default=ImageType.TARGET_IMAGE, alias="imageType")
-    # The object's position as ICRS coordinates at epoch J2000 (what SIMBAD
-    # gives). A double star holds its primary; a companion needs a target id
-    # of its own. Setting `ra` or `dec` by hand clears `position_unverified`.
-    ra: str = Field(default="0h 0m 0s", alias="ra")
-    dec: str = Field(default="0° 0′ 0′′", alias="dec")
-    # True when `ra`/`dec` came from the center of a solved image because
-    # the target's name could not be trusted in a catalog (not found, found
+    # The common name, such as "Ring Nebula", or "" when there is none.
+    name: str = Field(default="", alias="name")
+    # The object's position (ICRS, J2000), or `None` when it is not known. A
+    # double star holds its primary; a companion needs a target id of its own.
+    # Changing it with `TargetCatalog.update` clears `sky_unverified`.
+    sky: SkyCoordField | None = Field(default=None, alias="sky")
+    # True when `sky` came from the center of a solved image because the
+    # target's name could not be trusted in a catalog (not found, found
     # outside the image, or its id and common name disagreed). That point is
     # where the camera looked, not necessarily where the object is.
-    position_unverified: bool = Field(default=False, alias="positionUnverified")
-    # SIMBAD's main object type code for the object ("G" galaxy, "GlC"
-    # globular cluster, "PN" planetary nebula, "*" star, ...), or None when it
-    # is not known. It is filled in when the position is looked up in SIMBAD,
-    # and by `astrometricslib.scripts.backfill_target_object_types` for targets
-    # saved before it was recorded. `target_object_category` groups the codes.
-    simbad_object_type: str | None = Field(default=None, alias="simbadObjectType")
-    # SIMBAD's major axis of the object (``galdim_majaxis``), in arcminutes,
-    # or None for a point source, an object SIMBAD gives no size for, or a
-    # target saved before it was recorded
-    # (`astrometricslib.scripts.backfill_target_sizes` fills those in). A run
-    # records it as the target-size basis (issue #175), so the values sized to
-    # the target follow it.
-    major_axis_arcmin: float | None = Field(default=None, alias="majorAxisArcmin")
-    field_of_view: str = Field(default="0′", alias="fieldOfView")
-    main_camera: str = Field(default="", alias="mainCamera")
-    main_scope: str = Field(default="", alias="mainScope")
+    sky_unverified: bool = Field(default=False, alias="skyUnverified")
+    # What the catalogs say about the object, or `None` when none knows it.
+    catalog: TargetCatalogValues | None = Field(default=None, alias="catalog")
     # Every stack of the target, images and spectra, in the order they were
     # recorded. Each entry names its setup (``configuration_id``) and the
     # filter it was shot through.
     stacks: list[Stack] = Field(default_factory=list, alias="stacks")
-    # The total exposure time of all the frames, in seconds.
-    exposure_s: float = Field(default=0, alias="exposureS")
     frames: list[FrameRecord] = Field(default_factory=list, alias="frames")
+
+    @field_validator("sky")
+    @classmethod
+    def _keep_only_an_icrs_position(cls, sky: SkyCoord | None) -> SkyCoord | None:
+        """Turn a position into plain ICRS, the form the library stores.
+
+        Parameters
+        ----------
+        sky : `astropy.coordinates.SkyCoord` or `None`
+            The position, in any frame.
+
+        Returns
+        -------
+        sky : `astropy.coordinates.SkyCoord` or `None`
+            The same direction in ICRS, without a proper motion or a date.
+        """
+        return None if sky is None else SkyCoord(sky.icrs.ra, sky.icrs.dec, frame="icrs")
 
     @model_validator(mode="after")
     def _name_the_target_on_its_stacks(self) -> Target:
@@ -572,10 +593,38 @@ class Target(BaseModel):
             stack.target_id = self.id
         return self
 
-    @computed_field(alias="objectType")
+    @computed_field(alias="exposureS")
     @property
-    def object_type(self) -> TargetObjectType:
-        """The kind of sky object this is, read from the target's id.
+    def exposure_s(self) -> float:
+        """The total exposure time of the frames, in seconds.
+
+        It is added up every time and is not saved.
+        """
+        return float(sum(frame.exposure_s for frame in self.frames))
+
+    @property
+    def kind(self) -> str | None:
+        """What the object is, in plain words, such as ``"Planetary nebula"``.
+
+        The name comes from SIMBAD's type code. When SIMBAD calls the object
+        a star cluster and the offline OpenNGC catalog calls it a nebula, the
+        name is OpenNGC's. This is worked out every time and is not saved.
+
+        Returns
+        -------
+        kind : `str` or `None`
+            The plain name, or `None` when the type is not known.
+        """
+        from astrometricslib.utilities.target_kind import target_kind
+
+        return target_kind(self)
+
+    # The members below are internal: only the app, the MCP servers and
+    # wayfindinglib use them. `test_public_surface.py` pins the list.
+
+    @property
+    def _designation(self) -> TargetObjectType:
+        """Which list of objects the target's id comes from.
 
         A planet, the Sun or the Moon; a Messier, NGC or IC number; a comet
         or asteroid; a calibration folder; or otherwise a star.
@@ -585,10 +634,8 @@ class Target(BaseModel):
         return classify_target_name(self.id)
 
     @property
-    def object_category(self) -> str | None:
+    def _category(self) -> str | None:
         """The broad kind of sky object, from SIMBAD's type code and the id.
-
-        This is worked out every time and is not saved.
 
         Returns
         -------
@@ -596,56 +643,16 @@ class Target(BaseModel):
             ``"galaxy"``, ``"nebula"``, ``"cluster"``, ``"star"``,
             ``"solar_system"``, or `None` when the type is not known.
         """
-        from astrometricslib.utilities.target_object_category import target_object_category
+        from astrometricslib.utilities.target_object_category import target_category
 
-        return target_object_category(self.simbad_object_type, self.id)
+        return target_category(self)
 
-    @property
-    def ra_deg(self) -> float:
-        """The right ascension (the east-west sky coordinate) in degrees.
-
-        This is read from the text in `ra` every time and is not saved.
-
-        Returns
-        -------
-        ra_degrees : `float`
-            The right ascension, in decimal degrees.
-
-        Notes
-        -----
-        Raises `InvalidArgumentError` if `ra` cannot be read as an angle.
-        """
-        from astrometricslib.utilities.coordinate_parsing import parse_coordinate_string
-
-        return parse_coordinate_string(self.ra, is_ra=True)
-
-    @property
-    def dec_deg(self) -> float:
-        """The declination (the north-south sky coordinate) in degrees.
-
-        This is read from the text in `dec` every time and is not saved.
-
-        Returns
-        -------
-        dec_degrees : `float`
-            The declination, in decimal degrees.
-
-        Notes
-        -----
-        Raises `InvalidArgumentError` if `dec` cannot be read as an angle
-        or lies outside -90 to 90 degrees.
-        """
-        from astrometricslib.utilities.coordinate_parsing import parse_coordinate_string
-
-        return parse_coordinate_string(self.dec, is_ra=False)
-
-    def frame_subject_id(self, frame: FrameRecord | str) -> str:
+    def _frame_subject_id(self, frame: FrameRecord | str) -> str:
         """Name one of this target's frames the way quality rows name it.
 
         The id is the target's id followed by the part of the frame's path
         below the target's lights folder, so it does not change when the
-        frames root moves to another mount. It is the ``subject_id`` of the
-        frame's quality rows.
+        frames root moves to another mount.
 
         Parameters
         ----------
@@ -660,28 +667,6 @@ class Target(BaseModel):
         from astrometricslib.utilities.frame_identity import frame_subject_id
 
         return frame_subject_id(frame if isinstance(frame, str) else frame.path, self.id)
-
-    def serialize(self) -> dict[str, Any]:
-        """Package the target's data into a basic dictionary format.
-
-        Returns
-        -------
-        data : `dict[str, Any]`
-            The target's fields, using their JSON-friendly names.
-        """
-        return self.model_dump(mode="python", by_alias=True)
-
-    def recalculate_total_exposure(self) -> float:
-        """Add up the exposure times of all the individual frames.
-
-        Returns
-        -------
-        total : `float`
-            The total exposure time in seconds.
-        """
-        total = float(sum(frame.exposure_s for frame in self.frames))
-        self.exposure_s = total
-        return total
 
 
 class FitsHeaderEntry(BaseModel):

@@ -196,8 +196,7 @@ class TargetCatalog:
 
         With no changes, it saves the
         target as it is, for example after a pipeline run changed it. A new
-        ``ra`` or ``dec`` typed in by a person is trusted, so it clears
-        ``position_unverified``.
+        ``sky`` given by a person is trusted, so it clears ``sky_unverified``.
 
         Owner: astrometricslib.pipelines.shared.target_records.update_target
 
@@ -206,7 +205,7 @@ class TargetCatalog:
         target : `Target`
             The target to change.
         **changes : `Any`
-            Field name -> new value, such as ``common_name="Ring Nebula"``.
+            Field name -> new value, such as ``name="Ring Nebula"``.
 
         Returns
         -------
@@ -310,8 +309,8 @@ class TargetCatalog:
             Only targets inside this circle on the sky (ICRS, degrees). The
             three go together.
         object_type : `str`, optional
-            Only targets of this kind, read from their names (see
-            `Target.object_type`).
+            Only targets of this kind, read from their ids: ``"messier"`` for
+            "M 57", ``"star"`` for an id that fits no other kind.
         order_by : `str`, optional
             ``"newest"`` (by the last light frame taken), ``"name"`` or
             ``"separation"`` (nearest the circle's center first). Left out,

@@ -292,7 +292,7 @@ def _picture_script(
         the numbers, or the reason there are none (a bright object, a stack
         that could not be read, too few sky bins).
     object_category : `str` or `None`, optional
-        The target's kind (`Target.object_category`). Only a nebula or a
+        The target's kind (`target_category`). Only a nebula or a
         galaxy can get the masked stretch (see `masked_stretch`). `None`,
         the default, means unknown and never gets it.
     target_anchor : `TargetAnchor` or `None`, optional
@@ -765,7 +765,7 @@ def write_stack_preview(
         beside the picture (`background_sky_map_path_for`). Left out, the sky
         is not measured. A preview that was not made adds nothing.
     object_category : `str` or `None`, optional
-        The target's kind (`Target.object_category`), for the masked stretch
+        The target's kind (`target_category`), for the masked stretch
         (see `masked_stretch`). Left out, the stack is of an unknown kind and
         the step is not used. Pass `None` for a spectral stack.
     target_anchor : `TargetAnchor` or `None`, optional

@@ -222,7 +222,7 @@ class FakeLibrary:
         return Target(
             id=target_id,
             frames=list(self.frames_by_target[target_id]),
-            simbad_object_type=self.object_types.get(target_id),
+            catalog={"object_type": self.object_types.get(target_id)},
         )
 
     def _list_targets(self) -> list[Target]:

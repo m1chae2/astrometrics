@@ -61,7 +61,9 @@ def _catalog(targets: list[Target], stars: list[StellarObject], simbad: _Simbad)
 
 def test_a_library_target_is_found_first(monkeypatch: pytest.MonkeyPatch) -> None:
     """A target with a position answers without asking SIMBAD."""
-    target = Target(id="M 13", common_name="Hercules Cluster", ra="16 41 41.2", dec="36 27 37")
+    target = Target(
+        id="M 13", name="Hercules Cluster", sky=SkyCoord("16 41 41.2", "36 27 37", unit=("hourangle", "deg"))
+    )
     simbad = _Simbad()
     catalog = _catalog([target], [], simbad)
     monkeypatch.setattr(target_records, "list_targets", lambda api: [target])

@@ -13,8 +13,10 @@ import sqlite3
 import threading
 from typing import Any
 
+from astropy.coordinates import SkyCoord
+
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
-from astrometricslib.models.target import Target
+from astrometricslib.models.target import Target, TargetCatalogValues
 
 logger = logging.getLogger(__name__)
 
@@ -830,8 +832,8 @@ def reindex_frames(
 ) -> None:
     """Update the saved list of images from the actual files on disk.
 
-    This function adds any new image files it finds and updates the
-    total exposure time. If `refresh_headers` is True, it will also
+    This function adds any new image files it finds and updates
+    the frame list. If `refresh_headers` is True, it will also
     re-read the FITS header data for files already known.
     """
     from astrometricslib.pipelines.shared import frame_scanning
@@ -854,7 +856,9 @@ def reindex_frames(
     )
 
 
-def create_target(api: Any, target_id: str, ra: str | None = None, dec: str | None = None) -> Any:
+def create_target(
+    api: Any, target_id: str, sky: SkyCoord | None = None, catalog: TargetCatalogValues | None = None
+) -> Any:
     """Create a new target and look for its image files on the hard drive.
 
     Parameters
@@ -863,28 +867,22 @@ def create_target(api: Any, target_id: str, ra: str | None = None, dec: str | No
         The system that manages the targets.
     target_id : `str`
         The name for the new target.
-    ra : `str`, optional
-        The right ascension (horizontal coordinate) in the sky.
-    dec : `str`, optional
-        The declination (vertical coordinate) in the sky.
+    sky : `astropy.coordinates.SkyCoord`, optional
+        The new target's position.
+    catalog : `TargetCatalogValues`, optional
+        What the catalogs say about it.
 
     Returns
     -------
     target : `Any`
         The newly created target (or the existing one if it already was there).
     """
-    from astrometricslib.models.target import Target
-
     normalized_id = target_id.replace("_", " ")
     existing = get_target(api, normalized_id)
     if existing:
         return existing
 
-    new_target = Target(id=normalized_id)
-    if ra:
-        new_target.ra = ra
-    if dec:
-        new_target.dec = dec
+    new_target = Target(id=normalized_id, sky=sky, catalog=catalog)
 
     # Scan filesystem for frames matching the new target ID
     reindex_frames(new_target)
@@ -923,7 +921,7 @@ def create_target_from_catalog(api: Any, target_id: str, simbad: Any) -> Any:
     """
     from astrometricslib.foundation.errors import NotFoundError
     from astrometricslib.pipelines.shared.target_position import (
-        format_position,
+        catalog_values,
         has_no_fixed_position,
         resolve_catalog_position,
     )
@@ -937,24 +935,15 @@ def create_target_from_catalog(api: Any, target_id: str, simbad: Any) -> Any:
     position = resolve_catalog_position(normalized_id, simbad)
     if position is None:
         raise NotFoundError(f"The catalog does not know {target_id!r}.", details={"target_id": target_id})
-    ra_text, dec_text = format_position(position.coordinate)
-    new_target = create_target(api, normalized_id, ra=ra_text, dec=dec_text)
-    if position.object_type:
-        new_target.simbad_object_type = position.object_type
-    if position.major_axis_arcmin:
-        new_target.major_axis_arcmin = position.major_axis_arcmin
-    if position.object_type or position.major_axis_arcmin:
-        mark_touched(api, new_target.id)
-        save_targets(api)
-    return new_target
+    return create_target(api, normalized_id, sky=position.coordinate, catalog=catalog_values(position))
 
 
 def update_target(api: Any, target: Target, changes: dict[str, Any]) -> Target:
     """Change fields of a target, save it, and give it back.
 
     A new id has its underscores turned into spaces. A position typed in by
-    a person is trusted: changing ``ra`` or ``dec`` clears
-    ``position_unverified`` unless it is given too.
+    a person is trusted: changing ``sky`` clears ``sky_unverified`` unless
+    it is given too.
 
     Parameters
     ----------
@@ -997,11 +986,11 @@ def update_target(api: Any, target: Target, changes: dict[str, Any]) -> Target:
             raise InvalidArgumentError(
                 f"Cannot update {target.id!r}: {error}", details={"target": target.id}
             ) from error
-        if ("ra" in changes or "dec" in changes) and "position_unverified" not in changes:
-            held.position_unverified = False
+        if "sky" in changes and "sky_unverified" not in changes:
+            held.sky_unverified = False
         mark_touched(api, held.id)
         save_targets(api)
-    if "ra" in changes or "dec" in changes:
+    if "sky" in changes:
         api._download_star_tiles(held)
     return held
 

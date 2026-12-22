@@ -13,7 +13,7 @@ from typing import Any
 
 import astropy.units as u
 import pytest
-from astropy.coordinates import SkyCoord
+from astropy.coordinates import Angle, SkyCoord
 from astropy.time import Time
 
 from astrometricslib import AppConfiguration, FrameRecord, StellarCatalog, StellarObject, Target
@@ -213,7 +213,7 @@ def test_a_brightest_magnitude_drops_brighter_stars_and_uncataloged_ones(
 
 def test_targets_can_be_left_out_of_a_region_search(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """include_targets=False lists the stars only."""
-    target = Target(id="M 57", ra="18 55 54", dec="32 37 45")
+    target = Target(id="M 57", sky=SkyCoord("18 55 54", "32 37 45", unit=("hourangle", "deg")))
     sky = _sky(
         tmp_path,
         [_library_star("Vega", 279.2, 38.8, magnitude=0.03)],
@@ -253,7 +253,6 @@ def test_a_star_source_uses_the_planetarium_keys(tmp_path: Path, monkeypatch: py
         "global": False,
         "catalogSource": None,
         "stackedImage": None,
-        "fieldOfView": None,
         "majorAxisArcmin": None,
         "hasCatalogMagnitude": True,
     }
@@ -265,9 +264,8 @@ def test_a_target_without_a_stack_shows_its_longest_light_frame(
     """The longest LIGHT frame stands in for a missing stack, not a dark."""
     target = Target(
         id="M 57",
-        common_name="Ring Nebula",
-        ra="18h 53m 35s",
-        dec="33° 1′ 45″",
+        name="Ring Nebula",
+        sky=SkyCoord("18h 53m 35s", "33° 1′ 45″", unit=("hourangle", "deg")),
         frames=[
             FrameRecord(path="/short.fits", exposure_s=30, role="LIGHT"),
             FrameRecord(path="/long.fits", exposure_s=120, role="LIGHT"),
@@ -289,8 +287,12 @@ def test_a_target_without_a_stack_shows_its_longest_light_frame(
 
 def test_a_target_carries_its_catalog_size(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A target's SIMBAD major axis reaches the map; a star has none."""
-    galaxy = Target(id="M 81", ra="09 55 33", dec="69 03 55", major_axis_arcmin=21.38)
-    star = Target(id="Vega", ra="18 36 56", dec="38 47 01")
+    galaxy = Target(
+        id="M 81",
+        sky=SkyCoord("09 55 33", "69 03 55", unit=("hourangle", "deg")),
+        catalog={"major_axis": Angle(21.38, "arcmin")},
+    )
+    star = Target(id="Vega", sky=SkyCoord("18 36 56", "38 47 01", unit=("hourangle", "deg")))
     sky = _sky(tmp_path, [], [galaxy, star])
     _found(monkeypatch, [galaxy, star])
 

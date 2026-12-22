@@ -7,6 +7,7 @@ import { FrameFilterGroup, TargetDetails } from './targetDetails/TargetDetails';
 import { SectionPanel } from '../../common/components/SectionPanel';
 import { CollapsibleColumn } from '../../common/components/CollapsibleColumn';
 import { ListActions } from '../../common/components/ListActions';
+import type { StackTransfer } from '../../common/types/backendTypes';
 import '../../common/styles/panels.css';
 import { Button } from '../../common/components/Button';
 
@@ -66,8 +67,10 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
   const cacheVersionRef = useRef<number>(getTargetsUpdatedVersion());
 
   const updateTargetState = React.useCallback(async (obj: any) => {
-    setCamera(obj.mainCamera ?? '');
-    setTelescope(obj.mainScope ?? '');
+    // The equipment shown is the one the newest stack was made with.
+    const stack = newestStack<StackTransfer>(obj.stacks);
+    setCamera(stack?.camera ?? '');
+    setTelescope(stack?.telescope ?? '');
     setRa(obj.ra ?? '');
     setDec(obj.dec ?? '');
 
@@ -132,7 +135,7 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
 
     setFilterGroups(parsedFilterGroups);
 
-    const processedPath = newestStack(obj.stacks)?.stackedImage;
+    const processedPath = stack?.stackedImage;
 
     let exptimeSec: number | null = null;
     const isFits = typeof processedPath === 'string' && (processedPath.toLowerCase().endsWith('.fits') || processedPath.toLowerCase().endsWith('.fit'));

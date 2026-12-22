@@ -62,7 +62,7 @@
       "tool_class": "observe",
       "category": "observatory-status",
       "disposition": "keep",
-      "interim_block": "Connects every INDI device that is off; app_status reports the mount.",
+      "interim_block": "",
       "note": ""
     },
     "observatory_remote_sync_frames": {
@@ -83,7 +83,7 @@
       "tool_class": "observe",
       "category": "observatory-status",
       "disposition": "keep",
-      "interim_block": "Connects every INDI device that is off and cannot read the enclosure.",
+      "interim_block": "",
       "note": ""
     },
     "processing_astrometry_run": {

@@ -54,7 +54,7 @@ class GuidingControl(ControlChild):
             three when omitted; they need no device. ``live`` first reads
             what the guider measured since the last read, through the
             guiding driver the active telescope's ``guiding_protocol``
-            names, and records those samples in the log database.
+            names. It stores nothing.
 
         Returns
         -------

@@ -717,6 +717,8 @@ wayfindinglib/drivers/indi/pyindi_compatibility.py,PyIndiStub.IPS_IDLE,INDI prot
 wayfindinglib/drivers/indi/pyindi_compatibility.py,PyIndiStub.IPS_OK,INDI protocol value
 wayfindinglib/drivers/indi/pyindi_compatibility.py,PyIndiStub.ISS_OFF,INDI protocol value
 wayfindinglib/drivers/indi/pyindi_compatibility.py,PyIndiStub.ISS_ON,INDI protocol value
+wayfindinglib/drivers/indi_interface.py,_DEVICES_SETTLED_SECONDS,Wait until the list of announced devices stops changing after a new connection
+wayfindinglib/drivers/indi_interface.py,_DEVICE_ANNOUNCEMENT_SECONDS,Longest wait for a server to announce its devices after a new connection
 wayfindinglib/drivers/indi_worker.py,DEFAULT_CALL_TIMEOUT_SECONDS,Wedged-worker timeout; failure reporting
 wayfindinglib/drivers/indi_worker.py,_PARENT_LIVENESS_CHECK_SECONDS,Parent liveness poll
 wayfindinglib/drivers/phd2/guide_log_parser.py,_PERCENT_THRESHOLD,Percent versus fraction format detection
@@ -804,6 +806,7 @@ wayfindinglib/tasks/control_tasks/imaging_capture.py,check_capture.delay_s,Delay
 wayfindinglib/tasks/control_tasks/live_guiding.py,HISTORY_LIMIT,History buffer size
 wayfindinglib/tasks/control_tasks/live_guiding.py,RETRY_SECONDS,Retry pause between cycles
 wayfindinglib/tasks/control_tasks/live_guiding.py,stop_loop.timeout_s,Wait for a thread to end; plumbing
+wayfindinglib/tasks/control_tasks/live_guiding.py,UNRECORDED_LIMIT,Memory limit for guide samples that wait to be stored
 wayfindinglib/tasks/control_tasks/live_session_status_task.py,LIVE_SECTION_ITEMS,Reply count cap per section; size only
 wayfindinglib/tasks/control_tasks/live_session_status_task.py,MAXIMUM_STATUS_CHARACTERS,Reply size cap; plumbing
 wayfindinglib/tasks/control_tasks/live_session_status_task.py,get_live_session_status.limit,Row or item cap that callers pass; plumbing

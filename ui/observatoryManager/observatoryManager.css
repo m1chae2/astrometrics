@@ -175,6 +175,8 @@
 .telescope-control-panel > .panel__content > [role='tabpanel'] { flex: 1 1 0; min-height: 0; }
 /* Manual-slew pad (the Manual tab): it fills the tab; the slew-speed slider sits beside it (below it when the box is narrow). */
 .command-gate:has(> .manual-tab) { height: 100%; }
+/* The property list scrolls inside its panel, gated or not. */
+.command-gate:has(> .indi-properties) { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 /* Two compact, top-aligned columns: the pad with its slew-speed row under it, and the Focuser group. */
 .manual-tab { display: grid; grid-template-columns: max-content minmax(0, 240px); gap: var(--space-2) var(--space-5); align-items: start; align-content: start; justify-content: start; }
 .manual-tab__section { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; min-height: 0; }

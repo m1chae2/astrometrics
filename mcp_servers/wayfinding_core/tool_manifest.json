@@ -35,7 +35,7 @@
       "category": "observatory-control",
       "disposition": "drop",
       "interim_block": "",
-      "note": "Opens the INDI session, which the status tools already open on demand."
+      "note": "Switches the devices on, which is a command. The AI is read-only."
     },
     "observatory_equipment_get_active": {
       "tool_class": "observe",

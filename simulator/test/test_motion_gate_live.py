@@ -587,20 +587,30 @@ def test_a_sync_near_the_pole_is_refused_and_a_slew_away_from_it_is_not(ready: W
     mount._sync(sky_position(-3.0, 40.0))
 
 
-def test_in_monitor_mode_nothing_is_sent_even_at_the_floor(ready: World) -> None:
-    """The mode is switched on while a hand move runs toward the horizon."""
+def test_monitor_mode_ends_a_hand_move_and_then_sends_nothing(ready: World) -> None:
+    """The mode is switched on while a hand move and tracking run.
+
+    The hand move ends, because its release would be refused. Tracking goes
+    on, and what happens to the mount afterwards is not the app's business.
+    """
     control = ready.wayfinder.control
     ready.slew(-0.1, 0.0)
+    ready.raw("TELESCOPE_TRACK_STATE", "TRACK_ON")
     ready.raw("TELESCOPE_SLEW_RATE", "3x")
     time.sleep(0.3)
     control.mount.move("south")
+    wait_until(lambda: ready.switch("TELESCOPE_MOTION_NS")["MOTION_SOUTH"], 5.0)
     try:
         control.safety.set_mode("monitor")
-        # Without the mode the watch would end the move well before this.
+        wait_until(lambda: not any(ready.switch("TELESCOPE_MOTION_NS").values()), 5.0)
+        assert ready.switch("TELESCOPE_TRACK_STATE")["TRACK_ON"]
+        for refused in (control.mount.stop, lambda: control.mount.move("south")):
+            with pytest.raises(PermissionDeniedError):
+                refused()
+        # Another program moves the mount below the floor; the app lets it.
+        support.set_property(ready.port, f"{support.MOUNT_DEVICE}.TELESCOPE_MOTION_NS.MOTION_SOUTH=On")
         wait_until(lambda: ready.altitude() < FLOOR - 0.5, 60.0)
         assert ready.switch("TELESCOPE_MOTION_NS")["MOTION_SOUTH"]
-        with pytest.raises(PermissionDeniedError):
-            control.mount.stop()
     finally:
         # The test ends the move, not the app.
         support.set_property(ready.port, f"{support.MOUNT_DEVICE}.TELESCOPE_ABORT_MOTION.ABORT=On")

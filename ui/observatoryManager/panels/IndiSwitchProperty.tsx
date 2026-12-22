@@ -1,6 +1,5 @@
 import React from 'react';
 import { Button } from '../../common/components/Button';
-import { useObservatoryNight } from '../ObservatoryNightContext';
 import './IndiPropertyItem.css';
 
 export interface IndiSwitchPropertyProps {
@@ -8,6 +7,8 @@ export interface IndiSwitchPropertyProps {
     label?: string;
     elements?: Record<string, unknown>;
     perm?: string;
+    /** True while the app may not command the equipment, or while a past night is shown. */
+    disabled?: boolean;
     onApply: (elName: string, val: string) => void;
 }
 
@@ -15,17 +16,16 @@ export interface IndiSwitchPropertyProps {
  * IndiSwitchProperty Component
  *
  * Handles rendering and toggling of INDI Switch properties.
- * While the Observatory Manager shows a past night, the switches are greyed with the reason,
- * because a toggle would change the live device.
+ * The switches are greyed while `disabled`, because a toggle would change the live device.
  */
 export const IndiSwitchProperty: React.FC<IndiSwitchPropertyProps> = ({
     name,
     label,
     elements,
     perm,
+    disabled = false,
     onApply,
 }) => {
-    const { isLive } = useObservatoryNight();
     const canEdit = perm !== 'ro';
     const safeName = name.replace(/\s+/g, '-');
     const elKeys = elements ? Object.keys(elements) : [];
@@ -43,8 +43,8 @@ export const IndiSwitchProperty: React.FC<IndiSwitchPropertyProps> = ({
                             id={`btn-switch-${safeName}-${safeEl}`}
                             variant={isOn ? 'primary' : 'secondary'}
                             size="small"
-                            onClick={() => canEdit && isLive && onApply(el, 'On')}
-                            disabled={!isLive}
+                            onClick={() => canEdit && !disabled && onApply(el, 'On')}
+                            disabled={disabled}
                         >
                             {el}
                         </Button>

@@ -14,6 +14,8 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
+from backend.container import container
+
 
 def _unwrap(result: Any) -> Any:
     """Unwrap a `{"status": ..., "data": ...}` RPC envelope if present.
@@ -59,13 +61,13 @@ def test_telescope_indi_properties_returns_data_through_the_full_chain(client: T
     assert isinstance(_unwrap(resp.json().get("result")), dict)
 
 
-def test_telescope_set_indi_property_reaches_the_full_chain(client: TestClient) -> None:
-    """Verify `telescope:set_indi_property` reaches the real simulator session.
+def _set_connection(client: TestClient) -> dict[str, Any]:
+    """Ask to switch the simulated mount on, as Device Properties does.
 
-    Asserts only that the call completes through the whole chain and
-    returns a boolean -- an unknown device/property correctly reports
-    `False` rather than raising, which is itself proof the request
-    reached `IndiDiagnostics.set_property` rather than 404ing earlier.
+    Returns
+    -------
+    reply : `dict` [`str`, `Any`]
+        The JSON-RPC reply.
     """
     resp = client.post(
         "/api/rpc",
@@ -82,4 +84,20 @@ def test_telescope_set_indi_property_reaches_the_full_chain(client: TestClient) 
         },
     )
     assert resp.status_code == 200
-    assert isinstance(_unwrap(resp.json().get("result")), bool)
+    return resp.json()
+
+
+def test_telescope_set_indi_property_reaches_the_full_chain(client: TestClient) -> None:
+    """Verify `telescope:set_indi_property` reaches the simulator session.
+
+    An unknown device or property gives `False`, not an error, so a boolean
+    proves that the request reached `IndiDiagnostics.set_property`. In monitor
+    mode the same request is refused.
+    """
+    safety = container.wayfinder.control.safety
+    safety.set_mode("controller", note="test", shadow_first=True)
+    try:
+        assert isinstance(_unwrap(_set_connection(client).get("result")), bool)
+    finally:
+        safety.set_mode("monitor", note="test")
+    assert _set_connection(client)["error"]["data"]["code"] == "permission_denied"

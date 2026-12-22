@@ -80,9 +80,9 @@ class _DummySession:
         self.calls.append(("slew", ra))
         return True
 
-    def set_mount_commands_allowed(self, allowed: bool) -> None:
+    def set_commands_allowed(self, mount: bool, any_device: bool) -> None:
         """Note the mode."""
-        self.calls.append(("allowed", allowed))
+        self.calls.append(("allowed", (mount, any_device)))
 
     def resume_motion_watch(self, names: list[str]) -> None:
         """Note the mounts to go on with."""
@@ -505,7 +505,7 @@ def test_in_monitor_mode_a_new_worker_is_told_so_and_gets_nothing_else(
     """No mount to go on with, and no stop from before."""
     worker_client.call_sync("echo_after_delay", "ready", 0.0, timeout=20.0)
     worker_client._followed_mounts = ("Mount",)
-    worker_client.set_mount_commands_allowed(False)
+    worker_client.set_commands_allowed(False, False)
     open_stop: Future = Future()
     worker_client._pending["stop"] = open_stop
     worker_client._pending_stops["stop"] = ("stop", "abort_motion", (), {}, 99)
@@ -514,7 +514,29 @@ def test_in_monitor_mode_a_new_worker_is_told_so_and_gets_nothing_else(
     with pytest.raises(HardwareError, match="restarted"):
         open_stop.result(timeout=5.0)
     worker_client.call_sync("echo_after_delay", "ready", 0.5, timeout=20.0)
-    assert worker_client.call_sync("get_calls", timeout=20.0) == [("allowed", False)]
+    assert worker_client.call_sync("get_calls", timeout=20.0) == [("allowed", (False, False))]
+
+
+def test_a_new_client_keeps_the_mode() -> None:
+    """A client that is swapped in after an outage stays in monitor mode."""
+    session = RebuildingSession(lambda: MagicMock(stale_client=False, in_monitor_mode=False, has_mount=True))
+    first = session._client
+    first.in_monitor_mode = first.stale_client = True
+    first.has_mount = False
+    session._replace_client_if_stale()
+    assert session._client is not first
+    assert session._client.in_monitor_mode is True
+    assert session._client.has_mount is False
+
+
+def test_a_dead_worker_cannot_end_a_hand_move_and_the_log_says_so(caplog: pytest.LogCaptureFixture) -> None:
+    """The mode changes all the same, and no worker is started for it."""
+    client = IndiWorkerClient()
+    client._followed_mounts = ("Mount",)
+    client.set_commands_allowed(False, False)
+    assert client._commands_allowed == (False, False)
+    assert client._process is None
+    assert ["Mount" in record.getMessage() for record in caplog.records] == [True]
 
 
 @pytest.mark.parametrize(

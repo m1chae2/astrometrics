@@ -314,6 +314,7 @@ def _worker_main(
     parent_pid: int,
     lifeline: Connection | None = None,
     stop_queue: Queue | None = None,
+    commands_allowed: tuple[bool, bool] = (True, True),
 ) -> None:
     """Build the real INDI session and serve requests for it, in-process.
 
@@ -349,6 +350,8 @@ def _worker_main(
         `serve_requests`.
     stop_queue : `multiprocessing.Queue`, optional
         Receives the requests that stop something. See `serve_requests`.
+    commands_allowed : `tuple` [`bool`, `bool`], optional
+        What the app may command at the start. See `serve_requests`.
     """
     session = None
     logging.getLogger().addHandler(_ForwardingHandler(result_queue))
@@ -377,7 +380,9 @@ def _worker_main(
         logger.exception("INDI worker failed to build its session")
 
     try:
-        serve_requests(session, command_queue, result_queue, parent_pid, lifeline, stop_queue)
+        serve_requests(
+            session, command_queue, result_queue, parent_pid, lifeline, stop_queue, commands_allowed
+        )
     finally:
         _close_session_callbacks(session)
 
@@ -623,6 +628,7 @@ def serve_requests(
     parent_pid: int,
     lifeline: Connection | None = None,
     stop_queue: Queue | None = None,
+    commands_allowed: tuple[bool, bool] = (True, True),
 ) -> None:
     """Read requests and call them on `session` until told to stop.
 
@@ -649,7 +655,15 @@ def serve_requests(
     stop_queue : `multiprocessing.Queue`, optional
         A lane of its own for the requests that stop something. Each of them
         runs on its own thread, so none waits for another call.
+    commands_allowed : `tuple` [`bool`, `bool`], optional
+        Whether the app has the mount, and whether it has any device. The
+        session is told before the first request is read, so no command runs
+        in the wrong mode. It does not come through a queue: a change of the
+        mode uses the faster one and could overtake it, and the old mode
+        would then win.
     """
+    if not all(commands_allowed) and hasattr(session, "set_commands_allowed"):
+        session.set_commands_allowed(*commands_allowed)
     stops = _StopRecord()
     if stop_queue is not None:
         threading.Thread(
@@ -885,6 +899,7 @@ class IndiWorkerClient:
                 os.getpid(),
                 lifeline_reader,
                 self._stop_queue,
+                self._commands_allowed,
             ),
             name="IndiWorker",
             daemon=True,
@@ -904,7 +919,7 @@ class IndiWorkerClient:
             self._process.kill()
             self._process.join(timeout=2.0)
         with self._pending_lock:
-            mount_is_ours, any_is_ours = self._commands_allowed
+            mount_is_ours, _ = self._commands_allowed
             again = dict(self._pending_stops) if mount_is_ours else {}
             lost = [self._pending.pop(key) for key in list(self._pending) if key not in again]
             self._pending_stops = dict(again)
@@ -913,9 +928,6 @@ class IndiWorkerClient:
             self._worker_is_ready = False
             self._busy_until = 0.0
         self._start_process()
-        if not (mount_is_ours and any_is_ours):
-            # On the queue of the calls that come next, so it runs before them.
-            self._command_queue.put(("", "set_commands_allowed", self._commands_allowed, {}, 0, ()))
         if mount_is_ours and self._followed_mounts:
             logger.warning("The new INDI worker goes on watching %s.", ", ".join(self._followed_mounts))
             self._stop_queue.put(("", "resume_motion_watch", (list(self._followed_mounts),), {}, 0, ()))

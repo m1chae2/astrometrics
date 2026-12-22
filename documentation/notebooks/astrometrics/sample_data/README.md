@@ -24,3 +24,7 @@ The two stacks hold more frames than this folder does, so a stack made from the 
 ## Using the files
 
 Use the notebooks [Targets and images](../user_guide/01_targets_and_images.ipynb) and [Full run on M 13](../user_guide/06_full_run_m13.ipynb). They copy the files to a working folder first. Do not add a file from this folder to a library directly, because adding a file moves it into the library.
+
+## License
+
+The frames and stacks in this folder were taken by Michael Coelho. They are shared under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): anyone may use, change and share them, with credit to Michael Coelho and Astrometrics.

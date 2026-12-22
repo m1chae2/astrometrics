@@ -41,7 +41,7 @@ from astrometricslib.models.quality.measurement import (
     QualitySubject,
     SubjectLevel,
 )
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Target
 from astrometricslib.pipelines.shared.quality.frame_measurement import frame_metric_set_fingerprint
 from astrometricslib.pipelines.shared.quality.frame_measurement import measure_frame as real_measure_frame
 from astrometricslib.pipelines.shared.quality.metrics import (
@@ -171,7 +171,7 @@ def biases(tmp_path: Path) -> list[str]:
 
 @pytest.fixture
 def target(tmp_path: Path) -> Target:
-    """Build a target with three light frames and one dark.
+    """Build a target with three light frames.
 
     Returns
     -------
@@ -187,20 +187,18 @@ def target(tmp_path: Path) -> Target:
         frames.append(
             FrameRecord(
                 path=str(path),
-                camera="Test Camera",
-                telescope="Scope",
-                gain=GAIN_SETTING,
-                offset=0,
-                binning=1,
-                exposure_s=10.0,
-                timestamp=1_792_000_000.0 + 60.0 * index,
-                pixelScaleArcsec=2.0,
-                sensorTemperatureC=-10.0,
+                capture=FrameCapture(
+                    camera="Test Camera",
+                    gain=GAIN_SETTING,
+                    offset=0,
+                    binning=1,
+                    exposure_s=10.0,
+                    started_at=1_792_000_000.0 + 60.0 * index,
+                    pixel_scale_arcsec=2.0,
+                    sensor_temperature_c=-10.0,
+                ),
             )
         )
-    dark = folder / "dark_0.fits"
-    _write_fits(dark)
-    frames.append(FrameRecord(path=str(dark), role="DARK", camera="Test Camera"))
     return Target(id="M 99", frames=frames)
 
 
@@ -255,9 +253,7 @@ def test_every_light_frame_is_measured_once_and_a_second_run_measures_nothing(
     rows = store.query(target_id="M 99", latest_only=False)
     assert len(rows) == first.rows_written
     assert len({row.subject.subject_id for row in rows}) == 3
-    assert all(frame.quality_measured_file_size is not None for frame in target.frames[:3])
-    # The dark frame is not a light frame and is not touched.
-    assert target.frames[3].quality_measured_file_size is None
+    assert all(frame._quality_measured_file_size is not None for frame in target.frames)
 
     saved.reset_mock()
     second = record_frame_measurements_for_target(target, _session(store, biases), save_target=saved)
@@ -289,8 +285,8 @@ def test_a_frame_measured_with_an_older_metric_set_is_measured_again(
     record_frame_measurements_for_target(target, _session(store, biases))
     unchanged = target.frames[0]
     older = target.frames[1]
-    assert unchanged.quality_measured_metric_set == frame_metric_set_fingerprint()
-    older.quality_measured_metric_set = "000000000000"
+    assert unchanged._quality_measured_metric_set == frame_metric_set_fingerprint()
+    older._quality_measured_metric_set = "000000000000"
 
     assert frame_needs_measuring(unchanged, os.stat(unchanged.path)) is False
     assert frame_needs_measuring(older, os.stat(older.path)) is True
@@ -298,7 +294,7 @@ def test_a_frame_measured_with_an_older_metric_set_is_measured_again(
 
     assert summary.frames_measured == 1
     assert summary.frames_skipped_unchanged == 2
-    assert older.quality_measured_metric_set == frame_metric_set_fingerprint()
+    assert older._quality_measured_metric_set == frame_metric_set_fingerprint()
 
 
 def test_a_frame_measured_before_the_metric_set_was_recorded_is_measured_again(
@@ -307,7 +303,7 @@ def test_a_frame_measured_before_the_metric_set_was_recorded_is_measured_again(
     """A stamp with no metric set counts as older."""
     record_frame_measurements_for_target(target, _session(store, biases))
     legacy = target.frames[0]
-    legacy.quality_measured_metric_set = None
+    legacy._quality_measured_metric_set = None
 
     assert frame_needs_measuring(legacy, os.stat(legacy.path)) is True
 
@@ -345,9 +341,9 @@ def test_the_newest_frames_come_first_under_a_limit(
 
     assert summary.frames_measured == 1
     assert any("2 frame(s) over the limit" in note for note in summary.notes)
-    newest = max(target.frames[:3], key=lambda frame: frame.timestamp)
-    assert newest.quality_measured_file_size is not None
-    assert sum(frame.quality_measured_file_size is not None for frame in target.frames) == 1
+    newest = max(target.frames, key=lambda frame: frame.capture._started_unix)
+    assert newest._quality_measured_file_size is not None
+    assert sum(frame._quality_measured_file_size is not None for frame in target.frames) == 1
 
 
 def test_a_write_failure_on_one_frame_does_not_stop_the_others(
@@ -380,7 +376,7 @@ def test_a_write_failure_on_one_frame_does_not_stop_the_others(
     assert first.frames_measured == 2
     assert first.frames_failed == 1
     assert "database is locked" in first.notes[0]
-    assert target.frames[1].quality_measured_file_size is None
+    assert target.frames[1]._quality_measured_file_size is None
 
     monkeypatch.setattr(store, "write_measurements", real_write)
     second = record_frame_measurements_for_target(target, _session(store, biases))
@@ -399,8 +395,8 @@ def test_an_unreadable_or_missing_frame_is_counted_and_retried(
 
     assert summary.frames_measured == 1
     assert summary.frames_failed == 2
-    assert target.frames[0].quality_measured_file_size is None
-    assert target.frames[2].quality_measured_file_size is None
+    assert target.frames[0]._quality_measured_file_size is None
+    assert target.frames[2]._quality_measured_file_size is None
     assert not [
         row
         for row in store.query(target_id="M 99", latest_only=False)
@@ -452,7 +448,7 @@ def test_the_bias_level_is_found_once_per_setting(biases: list[str], target: Tar
     library = _Library(biases)
     finder = BiasLevelFinder(library)
 
-    levels = [finder.find(frame)[0] for frame in target.frames[:3]]
+    levels = [finder.find(frame)[0] for frame in target.frames]
 
     assert levels == [pytest.approx(BIAS_LEVEL_ADU, abs=1.0)] * 3
     assert library.calls == 1
@@ -471,7 +467,7 @@ def test_a_failure_to_read_every_bias_frame_gives_no_level(tmp_path: Path, targe
 
 def test_the_capture_setting_describes_the_frame(target: Target) -> None:
     """The setting row takes its fields from the frame."""
-    setting = build_capture_setting(target.frames[0])
+    setting = build_capture_setting(target.frames[0], "Scope")
 
     assert setting.camera == "Test Camera"
     assert setting.telescope == "Scope"
@@ -520,7 +516,7 @@ def test_the_stage_records_set_aside_rows_for_kept_frames(
     """Every measured frame gets set-aside rows; new frames are measured."""
     config = SimpleNamespace(get_library_path=lambda: tmp_path)
     recording = FrameQualityRecording(configuration=config, calibration_library=_Library(biases))
-    lights = target.frames[:3]
+    lights = target.frames
     measurements = [
         {
             "path": frame.path,
@@ -541,7 +537,7 @@ def test_the_stage_records_set_aside_rows_for_kept_frames(
     assert summary.frames_measured == 2
     assert summary.rows_written > 6
     assert len(store.query(metric=FRAME_BACKGROUND_LEVEL)) == 2
-    assert lights[2].quality_measured_file_size is None
+    assert lights[2]._quality_measured_file_size is None
 
 
 def _pipelines(tmp_path: Path, biases: list[str]) -> tuple[QualityRecords, MagicMock]:
@@ -620,7 +616,7 @@ def test_the_stamps_are_saved_every_few_frames_and_at_the_end(
     def save() -> None:
         """Count how many frames carry a stamp when the save is called."""
         stamps_seen_at_save.append(
-            sum(frame.quality_measured_file_size is not None for frame in target.frames)
+            sum(frame._quality_measured_file_size is not None for frame in target.frames)
         )
 
     record_frame_measurements_for_target(target, _session(store, biases), save_target=save)
@@ -663,7 +659,7 @@ def test_an_unexpected_error_on_one_frame_does_not_stop_the_run(
     assert summary.frames_measured == 2
     assert summary.frames_failed == 1
     assert "RuntimeError: photutils broke" in summary.notes[0]
-    assert target.frames[1].quality_measured_file_size is None
+    assert target.frames[1]._quality_measured_file_size is None
     assert saved.call_count == 1
 
 
@@ -805,8 +801,8 @@ def test_an_uncooled_camera_gets_an_assumed_sky(
     target: Target, store: QualityStore, biases: list[str]
 ) -> None:
     """A frame with no CCD-TEMP is taken as uncooled and its sky is assumed."""
-    for frame in target.frames[:3]:
-        frame.sensor_temperature_c = None
+    for frame in target.frames:
+        frame.capture.sensor_temperature_c = None
 
     record_frame_measurements_for_target(target, _session(store, biases))
 
@@ -873,7 +869,7 @@ def test_a_frame_cut_short_by_the_cpu_budget_is_not_stamped_and_the_next_run_mea
     assert first.frames_measured == 2
     assert first.frames_cut_short == 1
     assert first.frames_failed == 0
-    assert slow.quality_measured_file_size is None
+    assert slow._quality_measured_file_size is None
     assert any("ran out of CPU time" in note for note in first.notes)
     slow_rows = [
         row
@@ -891,7 +887,7 @@ def test_a_frame_cut_short_by_the_cpu_budget_is_not_stamped_and_the_next_run_mea
     assert second.frames_measured == 1
     assert second.frames_skipped_unchanged == 2
     assert second.frames_cut_short == 0
-    assert slow.quality_measured_file_size is not None
+    assert slow._quality_measured_file_size is not None
 
 
 def test_a_retry_adds_a_second_row_for_each_quick_metric_under_a_new_run_id(
@@ -934,7 +930,7 @@ def test_a_frame_not_measured_for_a_permanent_reason_is_stamped(target: Target, 
 
     assert summary.frames_measured == 3
     assert summary.frames_cut_short == 0
-    assert all(frame.quality_measured_file_size is not None for frame in target.frames[:3])
+    assert all(frame._quality_measured_file_size is not None for frame in target.frames)
     sky = store.query(metric=FRAME_SKY_RATE_E_PER_S_PER_PX)
     assert sky
     assert all(row.status == MeasurementStatus.NOT_MEASURED for row in sky)
@@ -977,7 +973,7 @@ def test_worker_processes_give_the_same_rows_as_worker_threads(
 
     assert summary.frames_measured == 3
     assert summary.frames_failed == 0
-    assert all(frame.quality_measured_file_size is not None for frame in target.frames[:3])
+    assert all(frame._quality_measured_file_size is not None for frame in target.frames)
     thread_store = QualityStore(str(tmp_path / "threads.db"))
     record_frame_measurements_for_target(
         thread_target,
@@ -1050,7 +1046,7 @@ def test_the_profile_gap_check_selects_a_frame_only_when_the_profile_resolves(
 ) -> None:
     """The check selects a frame only when the current profile resolves."""
     empty_profile = _profile().model_copy(update={"sensor_noise": ()})
-    frames = target.frames[:3]
+    frames = target.frames
     monkeypatch.setattr(frame_measurement_run, "resolve_camera_profile", lambda name: empty_profile)
     record_frame_measurements_for_target(target, _session(store, biases))
 
@@ -1067,9 +1063,7 @@ def test_a_frame_without_a_profile_gap_row_is_never_selected(
     """A frame measured with a gain is never selected."""
     record_frame_measurements_for_target(target, _session(store, biases))
 
-    closed = frames_whose_camera_profile_gap_closed(
-        store, "M 99", target.frames[:3], lambda frame: _profile()
-    )
+    closed = frames_whose_camera_profile_gap_closed(store, "M 99", target.frames, lambda frame: _profile())
     assert closed == set()
 
 
@@ -1082,7 +1076,7 @@ def test_the_stage_uses_the_saver_the_recording_carries(
     recording = FrameQualityRecording(
         configuration=config, calibration_library=_Library(biases), save_target=saved
     )
-    lights = target.frames[:3]
+    lights = target.frames
 
     measured_at = datetime(2026, 10, 22, 6, 0, tzinfo=UTC)
     record_stage_frame_quality(target, lights, [], lights, recording, measured_at)
@@ -1107,15 +1101,16 @@ def test_stamps_reach_storage_when_the_targets_are_listed_during_measurement(
         frames.append(
             FrameRecord(
                 path=str(path),
-                camera="Test Camera",
-                telescope="Scope",
-                gain=GAIN_SETTING,
-                offset=0,
-                binning=1,
-                exposure_s=10.0,
-                timestamp=1_792_000_000.0 + 60.0 * index,
-                pixelScaleArcsec=2.0,
-                sensorTemperatureC=-10.0,
+                capture=FrameCapture(
+                    camera="Test Camera",
+                    gain=GAIN_SETTING,
+                    offset=0,
+                    binning=1,
+                    exposure_s=10.0,
+                    started_at=1_792_000_000.0 + 60.0 * index,
+                    pixel_scale_arcsec=2.0,
+                    sensor_temperature_c=-10.0,
+                ),
             )
         )
     local_database.save_target(app_config=config, target=Target(id="M 98", frames=frames))
@@ -1147,4 +1142,4 @@ def test_stamps_reach_storage_when_the_targets_are_listed_during_measurement(
     )
 
     stored = Astrometrics(config=config).targets.get("M 98")
-    assert all(frame.quality_measured_file_size is not None for frame in stored.frames)
+    assert all(frame._quality_measured_file_size is not None for frame in stored.frames)

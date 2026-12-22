@@ -596,10 +596,10 @@ def measure_odd_even_bias(
         if apertures is None:
             raise NotFoundError(apertures_reason)
         sigmas = _noise_sigmas(library.members, target.id, configuration, library.store)
-        dated_members = [frame for frame in library.members if frame.timestamp is not None]
+        dated_members = [frame for frame in library.members if frame.capture._started_unix is not None]
         measurement = BiasMeasurement(
             target_id=target.id,
-            camera=library.members[0].camera if library.members else "Unknown",
+            camera=(library.members[0].capture.camera if library.members else None) or "Unknown",
             frame_count=len(dated_members),
             odd_half_frames=len(split.odd),
             even_half_frames=len(split.even),

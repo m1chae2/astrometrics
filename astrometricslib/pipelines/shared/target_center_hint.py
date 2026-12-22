@@ -1,16 +1,10 @@
-"""Turning a target's RA/Dec into a plate-solve center hint.
+"""Turning a target's position into a plate-solve center hint.
 
-`astrometricslib.utilities.coordinate_parsing.parse_coordinate_string` raises
-on an empty string or a malformed value, but parses the "0h 0m 0s" / "0d 0m
-0s" placeholder a target starts with before it has ever been plate solved
-just fine, as a literal (0.0, 0.0) -- so that case has to be checked for
-explicitly. Astrometry (resolving its own plate-solve center hint),
-photometry (twice: seeding a session with an astrometry lookup, and solving
-a session's WCS for cross-session star matching), and spectroscopy (seeding
-session star identification) all want the same fallback for either case:
-pass no hint and let plate solving fall back to a blind solve, rather than
-fail outright, or silently center on RA=0/Dec=0. This keeps that fallback in
-one place instead of four.
+Photometry (twice: seeding a session with an astrometry lookup, and solving
+a session's WCS for cross-session star matching) and spectroscopy (seeding
+session star identification) want the same answer for a target with no known
+position: pass no hint and let plate solving fall back to a blind solve. This
+keeps that answer in one place.
 
 Photometry borrows the same solved stack's plate solution for a raw frame
 that has none, put on the frame through its registration transform
@@ -32,7 +26,6 @@ from typing import Any
 from astropy.wcs import WCS
 
 from astrometricslib._internal.drivers.fits_access import header_is_plate_solved, read_header
-from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.pipelines.shared.analysis_context import KnownTarget
 from astrometricslib.pipelines.shared.frame_orientation import (
     orient_stack_wcs_to_frame,
@@ -41,63 +34,31 @@ from astrometricslib.pipelines.shared.frame_orientation import (
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
 from astrometricslib.pipelines.shared.quarter_turn_wcs import registration_grid_header
 from astrometricslib.pipelines.shared.stack_entries import imaging_stacks_of, newest_stack_path
-from astrometricslib.utilities.coordinate_parsing import parse_coordinate_string
+from astrometricslib.utilities.target_object_category import catalog_major_axis_arcmin, catalog_object_type
 
 logger = logging.getLogger(__name__)
 
 
-def resolve_center_hint(ra: str, dec: str) -> tuple[float | None, float | None]:
-    """Parse an RA/Dec string pair into a plate-solve center hint.
-
-    Parameters
-    ----------
-    ra : `str`
-        Right ascension, in any format `parse_coordinate_string` accepts.
-    dec : `str`
-        Declination, in any format `parse_coordinate_string` accepts.
-
-    Returns
-    -------
-    center_ra : `float` or `None`
-        The right ascension in decimal degrees, or `None` if it could not
-        be parsed, or was the never-plate-solved placeholder -- the caller
-        should blind solve instead.
-    center_dec : `float` or `None`
-        The declination in decimal degrees, or `None` under the same
-        condition as `center_ra`.
-    """
-    try:
-        center_ra = parse_coordinate_string(str(ra), is_ra=True)
-        center_dec = parse_coordinate_string(str(dec), is_ra=False)
-    except InvalidArgumentError as exc:
-        logger.debug("Falling back to blind solve, could not parse RA/Dec: %s", exc)
-        return None, None
-    # 0h0m0s/0d0m0s parses without error as a literal (0.0, 0.0); it is
-    # almost certainly the placeholder, not an actual pointing at that
-    # coordinate.
-    if center_ra == 0.0 and center_dec == 0.0:  # ruff: ignore[float-equality-comparison] -- 0.0 placeholder sentinel, not measured
-        return None, None
-    return center_ra, center_dec
-
-
 def resolve_target_center_hint(target: Any) -> tuple[float | None, float | None]:
-    """Parse a target's RA/Dec into a plate-solve center hint.
+    """Read a target's position as a plate-solve center hint.
 
     Parameters
     ----------
     target : `astrometricslib.models.target.Target`
-        The target to read `ra`/`dec` from.
+        The target to read ``sky`` from.
 
     Returns
     -------
     center_ra : `float` or `None`
-        The target's right ascension in decimal degrees, or `None` if it
-        could not be parsed -- the caller should blind solve instead.
+        The target's right ascension in decimal degrees, or `None` when its
+        position is not known -- the caller should blind solve instead.
     center_dec : `float` or `None`
         The target's declination in decimal degrees, or `None` under the
         same condition as `center_ra`.
     """
-    return resolve_center_hint(target.ra, target.dec)
+    if target.sky is None:
+        return None, None
+    return float(target.sky.ra.deg), float(target.sky.dec.deg)
 
 
 def resolve_known_target(target: Any) -> KnownTarget | None:
@@ -105,7 +66,7 @@ def resolve_known_target(target: Any) -> KnownTarget | None:
 
     The record helps only when it has a SIMBAD type and a position that is
     the object's own. A position taken from a solved image's centre
-    (`position_unverified`) is where the camera looked, not where the object
+    (`sky_unverified`) is where the camera looked, not where the object
     is, so it is not used.
 
     Parameters
@@ -119,16 +80,17 @@ def resolve_known_target(target: Any) -> KnownTarget | None:
         The record's type, position and size, or `None` when the record
         cannot stand in for SIMBAD.
     """
-    if not target.simbad_object_type or target.position_unverified:
+    object_type = catalog_object_type(target)
+    if object_type is None or target.sky_unverified:
         return None
     center_ra, center_dec = resolve_target_center_hint(target)
     if center_ra is None or center_dec is None:
         return None
     return KnownTarget(
-        object_type=str(target.simbad_object_type).strip(),
+        object_type=object_type,
         ra_deg=center_ra,
         dec_deg=center_dec,
-        major_axis_arcmin=target.major_axis_arcmin,
+        major_axis_arcmin=catalog_major_axis_arcmin(target),
     )
 
 

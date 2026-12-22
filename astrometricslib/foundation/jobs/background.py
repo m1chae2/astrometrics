@@ -74,8 +74,8 @@ def run_as_background_job(
         How long to wait for the work to end before answering with the job
         id instead. Defaults to 5.
     job_type : `str`, optional
-        Record the call as a job of this type; a pipeline it runs joins that
-        job. Without it, the work records its own job, or none.
+        Record the call as a job of this type; a pipeline it runs records a
+        child job of it. Without it, the work records its own job, or none.
     target_id : `str`, optional
         The target the job works on, with ``job_type``. Defaults to the job
         type.

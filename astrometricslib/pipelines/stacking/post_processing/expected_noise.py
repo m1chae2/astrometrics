@@ -739,10 +739,7 @@ def gather_frame_noise_inputs(
             return ExpectedNoiseOutcome(None, NO_FRAME_ROWS_REASON)
         if row.value is None:
             return ExpectedNoiseOutcome(None, f"a frame's sky rate was not measured: {row.reason}")
-        try:
-            exposure_s = float(member.exposure_s)
-        except TypeError, ValueError:
-            exposure_s = 0.0
+        exposure_s = member.capture.exposure_s or 0.0
         if not exposure_s > 0:
             return ExpectedNoiseOutcome(None, "a member frame has no usable exposure time")
         gain, read_noise, gap = noise_setting_of(member)

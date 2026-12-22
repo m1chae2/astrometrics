@@ -27,6 +27,7 @@ import numpy as np
 
 from astrometricslib._internal.drivers.fits_access import read_header
 from astrometricslib.foundation.config import get_configuration
+from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.errors import AstrometricsError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_abandonment import RunAbandonedError
@@ -54,14 +55,6 @@ from astrometricslib.pipelines.photometry.post_processing.missing_star_reasons i
     collect_missing_star_reasons,
     count_by_code,
 )
-from astrometricslib.pipelines.photometry.post_processing.record_noise_budget import (
-    aperture_diameter_mm,
-    noise_budget_inputs,
-    record_noise_budget_quality,
-)
-from astrometricslib.pipelines.photometry.post_processing.record_period_sensitivity import (
-    record_period_sensitivity_quality,
-)
 from astrometricslib.pipelines.photometry.post_processing.record_quality import (
     PhotometryRunInputs,
     photometry_run_gates,
@@ -80,7 +73,7 @@ from astrometricslib.pipelines.photometry.pre_processing.run_frame_measurement i
     configured_worker_count,
 )
 from astrometricslib.pipelines.photometry.pre_processing.skip_set_aside_frames import skip_set_aside_frames
-from astrometricslib.pipelines.photometry.processing.noise_budget import SessionNoiseInputs
+from astrometricslib.pipelines.photometry.processing.scintillation_term import aperture_diameter_mm
 from astrometricslib.pipelines.photometry.processing.variability_analyzer import (
     MINIMUM_LIGHT_CURVE_SIGNAL_TO_NOISE,
 )
@@ -92,6 +85,7 @@ from astrometricslib.pipelines.photometry.run_warnings import (
 )
 from astrometricslib.pipelines.photometry.working_light_curve import StarRunState
 from astrometricslib.pipelines.pipeline_base import (
+    RERUN_REASON_KEY,
     AnalysisPipeline,
     PipelineRequest,
     Result,
@@ -283,7 +277,6 @@ def _empty_photometry_result(no_work_reason: str) -> Result:
             "all_comparison_sets": [],
             "all_centroid_shift_summaries": [],
             "all_session_zero_points": [],
-            "all_session_noise_inputs": [],
             "all_session_scintillation": [],
             "session_empty_reasons": [],
             "sessions_missing_wcs": [],
@@ -359,15 +352,9 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
             if not filter_type:
                 image_paths.append(frame.path)
                 photometry_frames.append(frame)
-            elif frame.filter and (
-                frame.filter.name == filter_type.upper()
-                or (
-                    filter_type.upper() in ["L", "LUMINANCE"]
-                    and (
-                        frame.filter.name in ["L", "LUMINANCE", "NONE", "UNKNOWN"]
-                        or getattr(frame.filter, "value", "").upper() in ["L", "LUMINANCE", "NONE", "UNKNOWN"]
-                    )
-                )
+            elif frame.capture.filter.name == filter_type.upper() or (
+                filter_type.upper() in ["L", "LUMINANCE"]
+                and frame.capture.filter in (FilterType.L, FilterType.NONE)
             ):
                 image_paths.append(frame.path)
                 photometry_frames.append(frame)
@@ -398,8 +385,11 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
         # VariabilityAnalyzer run rather than one run spanning the
         # target's entire frame history (which corrupts tracking for
         # most stars once sessions mix).
-        photometry_frames_with_timestamp = [f for f in photometry_frames if f.timestamp is not None]
-        photometry_frames_without_timestamp = [f for f in photometry_frames if f.timestamp is None]
+        photometry_frames_with_timestamp = [f for f in photometry_frames if f.capture.started_at is not None]
+        photometry_frames_without_timestamp = [f for f in photometry_frames if f.capture.started_at is None]
+        # What this run replaces the light-curve points of: every frame it was
+        # given, the set-aside ones too.
+        run_frame_paths = [f.path for f in photometry_frames]
         # Leave out the frames the stack's own set-aside check already moved
         # into an `_excluded` folder (stacking's frame quality is the source
         # of truth; no frame is measured again here), before any session or
@@ -437,6 +427,7 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                 "image_paths": image_paths,
                 "photometry_frames_without_timestamp": photometry_frames_without_timestamp,
                 "set_aside_skipped_frames": set_aside_skipped_frames,
+                "run_frame_paths": run_frame_paths,
                 "input_logged_warnings": input_logged_warnings,
                 "photometry_sessions": photometry_sessions,
                 "stack_path": stack_path,
@@ -527,10 +518,6 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
         # One catalog zero point record per session that has frames (see
         # `SessionZeroPoints`), stored as measurements next to the summary.
         all_session_zero_points = []
-        # What each session's saved flux errors say about its own noise, for
-        # the noise model stored next to the summary (see
-        # `SessionNoiseInputs`).
-        all_session_noise_inputs = []
         # What scintillation term each session's flux errors carry (see
         # `SessionScintillationRecord`).
         all_session_scintillation = []
@@ -651,28 +638,6 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                 all_session_scintillation.append(
                     analyzer.scintillation.model_copy(update={"session_id": session.id})
                 )
-            try:
-                all_session_noise_inputs.append(
-                    SessionNoiseInputs.from_analyzer_results(
-                        session.id,
-                        analyzer.states,
-                        analyzer.frame_table.start_utc,
-                        analyzer.frame_exposure_s,
-                        analyzer.detector_noise,
-                        analyzer.scintillation_fraction_by_frame,
-                    )
-                )
-            except (AstrometricsError, AttributeError, *DATA_ERRORS):
-                # A session's noise inputs are context only; a failure here
-                # (an analyzer that lacks a field, as well as unusable data)
-                # is logged and never fails the run.
-                logger.warning(
-                    "[%s] The noise inputs of session %s could not be gathered.",
-                    target.id,
-                    session.id,
-                    exc_info=True,
-                )
-
         # Captured before cross-session merging/re-flagging below so
         # each candidate reflects its own session's local adaptive
         # cutoff -- VariableCandidate copies plain float values, so
@@ -848,6 +813,10 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
             id(star): state for star, state in zip(stored_objects, stars_with_state, strict=True)
         }
         saved_states: list[StarRunState] = []
+        # Why a new run could give more than this one, when it could.
+        rerun_reason = (
+            "a Gaia star tile under the frames was missing" if star_list.missing_gaia_tile_count else None
+        )
         if every_solution_wrong:
             # No session has a sky map to trust, so no star is saved.
             _, star_id_breakdown = drop_unresolved_stars(
@@ -871,9 +840,15 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                 meta=light_curve_meta,
                 target_id=target.id,
             )
-            # A rerun replaces the target's light curves: the earlier ones of
-            # stars that were not measured again, or fell below the floor, go.
-            clear_stale_light_curves(catalog_access, target.id, {star.id for star in stored_objects})
+            # A rerun replaces what it measured: stars that were not saved
+            # again, or fell below the floor, lose their points of these
+            # frames. Points of other cameras, optics and filters stay.
+            clear_stale_light_curves(
+                catalog_access,
+                target.id,
+                {star.id for star in stored_objects},
+                result.payload["run_frame_paths"],
+            )
             saved_ids = {star.id for star in stored_objects}
             saved_states = [state for state in states_to_store if state.star_id in saved_ids]
 
@@ -887,6 +862,7 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                 raise
             except (AstrometricsError, sqlite3.Error, *DATA_ERRORS) as search_error:
                 logger.warning("[%s] Period search step failed: %s", target.id, search_error)
+                rerun_reason = "the period search failed"
 
         # Why each star of the target in the stack's field has no light curve.
         # A report only: it changes no measurement, and one line per cause
@@ -931,7 +907,6 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                 "all_comparison_sets": all_comparison_sets,
                 "all_centroid_shift_summaries": all_centroid_shift_summaries,
                 "all_session_zero_points": all_session_zero_points,
-                "all_session_noise_inputs": all_session_noise_inputs,
                 "all_session_scintillation": all_session_scintillation,
                 "session_empty_reasons": session_empty_reasons,
                 "sessions_without_comparison_stars": sessions_without_comparison_stars,
@@ -943,6 +918,7 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                 "sessions_with_reused_header_wcs": sessions_with_reused_header_wcs,
                 "sessions_with_replaced_header_wcs": [],
                 "frames_processed": frames_processed,
+                "rerun_reason": rerun_reason,
                 "candidates_formatted": candidates_formatted,
                 "long_term_candidates_formatted": long_term_candidates_formatted,
                 "image_paths": image_paths,
@@ -1074,8 +1050,6 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
         centroid_shift_summaries = payload.get("all_centroid_shift_summaries", [])
         stars_with_scatter = sum(1 for state in states if state.coefficient_of_variation is not None)
         noise_model_star_count = len(_noise_model_inputs(states)[0])
-        saturated_points_removed = sum(state.saturated_removed for state in states)
-        stars_with_saturated_points = sum(1 for state in states if state.saturated_removed > 0)
         flux_error_mag = median_flux_error_mag(states)
         errors_assume_unit_gain = any(state.errors_assume_unit_gain for state in states)
         gates = photometry_run_gates(
@@ -1106,6 +1080,8 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
         )
         for gate in gates:
             summary.record_gate(gate)
+        if payload.get("rerun_reason"):
+            summary.resolved_parameters[RERUN_REASON_KEY] = payload["rerun_reason"]
 
         # The same counts, measurements and gates, stored as measurements
         # next to the summary. The context is None when the caller gave no
@@ -1124,18 +1100,11 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                 gates,
                 PhotometryRunInputs(
                     comparison_sets=comparison_sets,
-                    registration_drifts_px=registration_drifts_px,
                     centroid_shift_summaries=centroid_shift_summaries,
-                    stars_with_scatter=stars_with_scatter,
-                    noise_model_star_count=noise_model_star_count,
-                    saturated_points_removed=saturated_points_removed,
-                    stars_with_saturated_points=stars_with_saturated_points,
                     median_flux_error_mag=flux_error_mag,
                     errors_assume_unit_gain=errors_assume_unit_gain,
                     session_zero_points=payload.get("all_session_zero_points", []),
                     sessions_without_comparison_stars=payload.get("sessions_without_comparison_stars", []),
-                    session_ties=payload.get("session_ties", []),
-                    session_scintillation=payload.get("all_session_scintillation", []),
                     logged_warnings=input_and_run_warnings,
                     dropped_logged_warning_count=payload.get("dropped_logged_warning_count", 0),
                     missing_star_reasons=payload.get("missing_star_reasons", []),
@@ -1163,10 +1132,7 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
     def _record_science_context_measurements(
         self, request: PipelineRequest, result: Result, measurement_context: PipelineRunContext
     ) -> None:
-        """Store the noise model, the alias peaks and the target amplitude.
-
-        Each is stored in a step of its own, so a failure in one never drops
-        another's rows or fails the run (each step logs its own failure).
+        """Store the target's catalog amplitude.
 
         Parameters
         ----------
@@ -1180,21 +1146,14 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
         from astrometricslib.pipelines.shared.target_center_hint import resolve_target_center_hint
 
         target = request.target
-        payload = result.payload
-        run_paths = set(payload.get("image_paths") or [])
-        record_noise_budget_quality(
-            lambda: noise_budget_inputs(
-                payload.get("all_session_noise_inputs", []),
-                payload.get("all_session_zero_points", []),
-                [frame for frame in target.frames if frame.path in run_paths],
-                get_configuration(),
-            ),
-            measurement_context,
-        )
-        record_period_sensitivity_quality(payload["states"], measurement_context)
         center_ra, center_dec = resolve_target_center_hint(target)
         record_target_amplitude_quality(
-            payload["states"], target, center_ra, center_dec, request.catalog_access, measurement_context
+            result.payload["states"],
+            target,
+            center_ra,
+            center_dec,
+            request.catalog_access,
+            measurement_context,
         )
 
     def to_result_dict(self, request: PipelineRequest, result: Result, summary: Any) -> dict[str, Any]:

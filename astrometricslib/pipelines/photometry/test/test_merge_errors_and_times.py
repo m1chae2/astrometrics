@@ -14,7 +14,9 @@ reasons.
 
 import numpy as np
 import pytest
+from astropy.coordinates import SkyCoord
 
+from astrometricslib.models.target import Target
 from astrometricslib.pipelines.photometry.batch import _field_position_deg, _merge_light_curves
 from astrometricslib.pipelines.photometry.pre_processing.observation_times import (
     TIME_BASIS_BJD_TDB,
@@ -172,40 +174,25 @@ def test_nights_with_different_time_bases_merge_to_the_less_exact_one() -> None:
     )
 
 
-class _FakeTarget:
-    """A stand-in target with a right ascension and declination."""
-
-    def __init__(self, ra: str, dec: str) -> None:
-        """Store the coordinates.
-
-        Parameters
-        ----------
-        ra, dec : `str`
-            The target's right ascension and declination.
-        """
-        self.ra = ra
-        self.dec = dec
-
-
 def test_the_field_position_is_the_targets_own_position_when_it_has_one() -> None:
     """A target at 16h41m +36d28m gives about (250.25, 36.47) degrees."""
-    position = _field_position_deg(_FakeTarget("16h 41m 00s", "+36d 28m 00s"), None)
+    position = _field_position_deg(Target(id="M 13", sky=SkyCoord("16h41m00s", "+36d28m00s")), None)
 
     assert position == pytest.approx((250.25, 36.4667), abs=1e-3)
 
 
 def test_the_field_position_falls_back_to_the_reference_sky_map_then_to_none() -> None:
-    """With the placeholder position, the reference sky map gives it."""
+    """When the target has no position, the reference sky map gives it."""
     from astropy.wcs import WCS
 
     wcs = WCS(naxis=2)
     wcs.wcs.crval = [83.8, -5.4]
     wcs.wcs.ctype = ["RA---TAN", "DEC--TAN"]
 
-    placeholder = _FakeTarget("0h 0m 0s", "0d 0m 0s")
+    unknown = Target(id="M 42")
 
-    assert _field_position_deg(placeholder, wcs) == pytest.approx((83.8, -5.4))
-    assert _field_position_deg(placeholder, None) is None
+    assert _field_position_deg(unknown, wcs) == pytest.approx((83.8, -5.4))
+    assert _field_position_deg(unknown, None) is None
     assert _field_position_deg(None, None) is None
 
 

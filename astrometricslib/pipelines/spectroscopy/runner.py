@@ -59,11 +59,13 @@ from astrometricslib.models.tuned_parameter import (
 )
 from astrometricslib.pipelines.photometry.processing.target_amplitude import MAXIMUM_TARGET_DISTANCE_ARCSEC
 from astrometricslib.pipelines.pipeline_base import (
+    RERUN_REASON_KEY,
     AnalysisPipeline,
     PipelineRequest,
     Result,
     run_pipeline,
 )
+from astrometricslib.pipelines.shared.analysis_configuration import stack_equipment
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.shared.simbad_object_types import separation_arcsec
 from astrometricslib.pipelines.shared.stack_entries import (
@@ -115,6 +117,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_placement im
 from astrometricslib.pipelines.spectroscopy.record_and_flag_spectroscopy_stars import (
     record_and_flag_spectroscopy_stars,
 )
+from astrometricslib.utilities.target_object_category import catalog_object_type
 
 logger = logging.getLogger(__name__)
 
@@ -575,13 +578,14 @@ def _target_record(placement: SpectralPlacement, target: Target, job_id: str) ->
         type, the catalog values hold it as ``object_types``. Nothing in the
         analysis reads it.
     """
-    star = StellarObject(id=placement.star_id, name=target.common_name or target.id)
-    if target.simbad_object_type and placement.right_ascension is not None:
+    star = StellarObject(id=placement.star_id, name=target.name or target.id)
+    object_type = catalog_object_type(target)
+    if object_type is not None and placement.right_ascension is not None:
         star.catalog = CatalogValues(
             source="SIMBAD",
             job_id=job_id,
             sky=SkyCoord(placement.right_ascension * u.deg, placement.declination * u.deg, frame="icrs"),
-            object_types=[str(target.simbad_object_type).strip()],
+            object_types=[object_type],
         )
     return star
 
@@ -595,8 +599,8 @@ def _equipment_setup(spectroscopy: Any, target: Any, path: str | None) -> Equipm
     """Name the equipment of the run: its camera, grating and focal length.
 
     The grating and the focal length are the ones the stack records (its
-    filter and its focal length), so a spectrum is judged with the equipment
-    that made it.
+    filter and its observatory configuration), so a spectrum is judged with
+    the equipment that made it.
 
     Parameters
     ----------
@@ -616,14 +620,15 @@ def _equipment_setup(spectroscopy: Any, target: Any, path: str | None) -> Equipm
     if camera is None:
         return None
     stack = stack_entry_for_path(target, path)
+    equipment = None if stack is None else stack_equipment(stack)
     return EquipmentSetup(
         camera_name=camera.name,
         grating="" if stack is None else str(stack.filter or ""),
-        focal_length_mm=None if stack is None else stack.focal_length_mm,
+        focal_length_mm=None if equipment is None else equipment.focal_length_mm,
     )
 
 
-def _choose_equipment_response(spectroscopy: Any, catalog_access: Any, setup: EquipmentSetup | None) -> None:
+def _choose_equipment_response(spectroscopy: Any, catalog_access: Any, setup: EquipmentSetup | None) -> bool:
     """Pick the instrument response of the run, rebuilding the shape when due.
 
     The fixed equipment shape of the setup is read from the library, and
@@ -641,9 +646,14 @@ def _choose_equipment_response(spectroscopy: Any, catalog_access: Any, setup: Eq
         The library access of the run.
     setup : `EquipmentSetup` or `None`
         The run's camera, grating and focal length, or `None` for none.
+
+    Returns
+    -------
+    chosen : `bool`
+        `False` when the library's correction could not be read or built.
     """
     if setup is None:
-        return
+        return True
     try:
         choice = prepare_equipment_response(
             store_for_catalog_access(catalog_access),
@@ -655,7 +665,7 @@ def _choose_equipment_response(spectroscopy: Any, catalog_access: Any, setup: Eq
         logger.warning(
             "The equipment correction could not be chosen; the stored response is used.", exc_info=True
         )
-        return
+        return False
     spectroscopy.instrument_response = choice.response
     spectroscopy.detection_limits = choice.detection_limits
     spectroscopy.last_run_equipment_rejection_reasons.extend(choice.rejections)
@@ -669,6 +679,7 @@ def _choose_equipment_response(spectroscopy: Any, catalog_access: Any, setup: Eq
             if choice.response.version is None
             else f"library version {choice.response.version}",
         )
+    return True
 
 
 def _store_a_star_checks(spectroscopy: Any, catalog_access: Any, setup: EquipmentSetup | None) -> None:
@@ -821,7 +832,7 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
         # The fixed equipment shape is chosen (and rebuilt when due) before any
         # star is read; the worker pool below then carries it to the workers.
         equipment_setup = _equipment_setup(spectroscopy, target, request.path)
-        _choose_equipment_response(spectroscopy, catalog_access, equipment_setup)
+        equipment_chosen = _choose_equipment_response(spectroscopy, catalog_access, equipment_setup)
         # The worker processes that read and analyze the stars start now, so
         # they are ready when the placement below (single-process work)
         # ends; they are stopped when the stars are done.
@@ -967,6 +978,7 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
             context=AnalysisContext(image=image, stellar_objects=stellar_objects),
             stellar_objects=stellar_objects,
             payload={
+                "equipment_correction_failed": not equipment_chosen,
                 "star_id_breakdown": star_id_breakdown,
                 "spectroscopy": spectroscopy,
                 "flagged_spectral_classifications": flagged_spectral_classifications,
@@ -1075,6 +1087,8 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
         from astrometricslib.pipelines.shared.applied_camera_profile import record_camera_profile
 
         record_camera_profile(summary, spectroscopy.config.camera.name, measurement_context)
+        if result.payload.get("equipment_correction_failed"):
+            summary.resolved_parameters[RERUN_REASON_KEY] = "the equipment correction could not be read"
         return summary
 
     def to_result_dict(
@@ -1106,16 +1120,16 @@ def spectrum_source_for_path(target: Target, path: str | None, job_id: str) -> S
     -------
     source : `SpectrumSource` or `None`
         The target, setup, filter and job of the stack, or `None` when the
-        path is no stack of the target. Nothing is guessed. A stack recorded
-        without a setup id is named by its configuration key.
+        path is no stack of the target. Nothing is guessed: a stack with no
+        setup or filter leaves that name empty.
     """
     stack = stack_entry_for_path(target, path)
     if stack is None:
         return None
     return SpectrumSource(
         target_id=target.id,
-        configuration_id=stack.configuration_id or stack.configuration_key,
-        filter=stack.filter,
+        configuration_id=stack.configuration_id or "",
+        filter=str(stack.filter or ""),
         job_id=job_id,
     )
 

@@ -77,11 +77,6 @@ class AnalysisContext:
     # against Gaia stars), or `None`. Typed `Any` because this shared module
     # does not import from one pipeline.
     gaia_match: Any = None
-    # The peak over the background noise of each star the Gaia match used, in
-    # the order the match listed them, from which the expected position error
-    # is found. Empty when there is none; `gaia_match_signal_reason` says why.
-    gaia_match_peak_over_noise: tuple[float, ...] = ()
-    gaia_match_signal_reason: str = "no Gaia match was made"
     astrometry_flags: list[str] = field(default_factory=list)
     # How many detections the point-source test dropped as extended, and the
     # sentences about a limited or failed test, for the run's job warnings.

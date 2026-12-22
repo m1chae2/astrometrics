@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from astrometricslib.models.test.frame_support import make_frame
 from wayfindinglib.scripts import check_centering_exposure as script
 
 
@@ -48,9 +49,9 @@ def test_frames_with_no_prediction_are_left_out_of_the_ratios() -> None:
 
 def test_spread_picks_across_the_exposures() -> None:
     """Five frames from ten are spread from shortest to longest."""
-    frames = [SimpleNamespace(exposure_s=str(seconds)) for seconds in range(10, 0, -1)]
+    frames = [make_frame(exposure_s=float(seconds)) for seconds in range(10, 0, -1)]
     picked = script._spread(frames, 5)
-    exposures = [float(frame.exposure_s) for frame in picked]
+    exposures = [frame.capture.exposure_s for frame in picked]
     assert exposures[0] == pytest.approx(1.0)
     assert exposures[-1] == pytest.approx(10.0)
     assert len(picked) == 5

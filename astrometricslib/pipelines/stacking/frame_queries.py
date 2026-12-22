@@ -28,34 +28,6 @@ FRAME_ORDERS = ("time", "newest", "name")
 """The orders `query_frames` sorts by: oldest first, newest first, or name."""
 
 
-def _set_aside_records(target: Target, config: Any) -> list[FrameRecord]:
-    """Give the frames in a target's `_excluded` folders as frame records.
-
-    Parameters
-    ----------
-    target : `Target`
-        The target.
-    config : `AppConfiguration`
-        The settings, for the frames folder.
-
-    Returns
-    -------
-    frames : `list` [`FrameRecord`]
-        One record per set-aside file, with the camera, filter, time and
-        exposure its header gives.
-    """
-    from astrometricslib.pipelines.shared.frame_scanning import create_frame_record_from_fits
-    from astrometricslib.pipelines.stacking.frame_status import list_set_aside_frames_with_reasons
-
-    records = []
-    for entry in list_set_aside_frames_with_reasons(target, config):
-        record = create_frame_record_from_fits(entry.path, config=config)
-        if entry.exposure_s is not None:
-            record.exposure_s = entry.exposure_s
-        records.append(record)
-    return records
-
-
 def query_frames(
     target: Target,
     config: Any,
@@ -134,7 +106,12 @@ def query_frames(
     check_limit(limit, 1, None)
     check_limit(offset, 0, None, name="offset", allow_none=False)
 
-    source = _set_aside_records(target, config) if status == "set_aside" else list(target.frames)
+    if status == "set_aside":
+        from astrometricslib.pipelines.stacking.frame_status import list_set_aside_frames_with_reasons
+
+        source = list_set_aside_frames_with_reasons(target, config)
+    else:
+        source = list(target.frames)
     frames = frame_selection.select_target_light_frames(
         source, filter_name=filter_name, first_file=first_file, last_file=last_file, since=since, until=until
     )
@@ -143,7 +120,8 @@ def query_frames(
         frames = [
             frame
             for frame in frames
-            if frame.timestamp is not None and observing_night_id(frame.timestamp) == wanted_night
+            if frame.capture._started_unix is not None
+            and observing_night_id(frame.capture._started_unix) == wanted_night
         ]
     if configuration is not None:
         frames = [frame for frame in frames if frame_matches(frame, configuration, config)]
@@ -151,13 +129,13 @@ def query_frames(
         frames = [
             frame
             for frame in frames
-            if (value := stored_number(frame.gain)) is not None and abs(value - float(gain)) < 0.1
+            if (value := stored_number(frame.capture.gain)) is not None and abs(value - float(gain)) < 0.1
         ]
     if exposure_s is not None:
         frames = [
             frame
             for frame in frames
-            if (value := stored_number(frame.exposure_s)) is not None
+            if (value := stored_number(frame.capture.exposure_s)) is not None
             and abs(value - float(exposure_s)) < 0.001
         ]
     if status in ("included", "flagged", "not_stacked"):
@@ -166,7 +144,7 @@ def query_frames(
         states = {entry.path: entry.state for entry in report_frame_statuses(target, config).frames}
         frames = [frame for frame in frames if states.get(frame.path) == status]
     if order_by == "newest":
-        frames = sorted(frames, key=lambda frame: frame.timestamp or 0.0, reverse=True)
+        frames = sorted(frames, key=lambda frame: frame.capture._started_unix or 0.0, reverse=True)
     elif order_by == "name":
         frames = sorted(frames, key=lambda frame: os.path.basename(frame.path).lower())
     return Page.of(frames, offset=offset, limit=limit)

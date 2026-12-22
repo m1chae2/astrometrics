@@ -158,7 +158,9 @@ The scatter of a light curve (``cv_percent``, the coefficient of variation
 in percent) may move by 5 percent of its value, because it is a small number
 built from noise. Counts must match exactly. Sky levels may move by 0.5 ADU
 (analog-to-digital units, the camera's counts). Positions and the tilt may
-move by 0.05 pixel or degree. FWHM values, fluxes and the other measured sizes
+move by 0.05 pixel or degree, but the zero order's row and column by 0.5
+pixel, because the extended-target search that finds this cluster places it
+only to within a few pixels. FWHM values, fluxes and the other measured sizes
 may move by 1 percent.
 """
 

@@ -27,14 +27,6 @@ export enum FilterType {
 }
 
 /**
- * Lists the different categories of images that can be processed.
- */
-export enum ImageType {
-  STAR_FIELD = "star_field",
-  TARGET_IMAGE = "target_image"
-}
-
-/**
  * The kind of sky object a target is, read from its name.
  *
  * See `astrometricslib.utilities.target_classification` for the
@@ -95,68 +87,6 @@ export interface ErrorInfo {
   report?: string;
   logLevel?: string;
   requestId?: string | null;
-}
-
-/**
- * Per-frame statistics our own code computed from the pixels.
- *
- * Unlike `FrameRecord`'s other fields, which are recorded straight
- * from the camera at capture time with zero analysis, every field
- * here is the output of some pipeline stage (frame scanning,
- * registration) running our own code against the pixels. Split out so
- * "what the instrument wrote down" and "what we calculated" are two
- * distinct, separately named things rather than fields interleaved in
- * one flat model.
- */
-export interface FrameMeasurements {
-  backgroundLevel?: number | null;
-  backgroundLevelMethod?: number | null;
-  saturatedPixelFraction?: number | null;
-  saturatedPixelFractionLimitAdu?: number | null;
-  measuredFwhmPx?: number | null;
-  registrationFwhmXPx?: number | null;
-  registrationWeightedFwhmPx?: number | null;
-  registrationRoundness?: number | null;
-  registrationQuality?: number | null;
-  registrationBackgroundLevel?: number | null;
-  registrationRotationDeg?: number | null;
-  registrationStarCount?: number | null;
-  registrationDxPx?: number | null;
-  registrationDyPx?: number | null;
-}
-
-/**
- * A single raw photograph and its settings (like gain and exposure).
- */
-export interface FrameRecord {
-  path: string;
-  filter?: FilterType;
-  role?: string;
-  gain?: number | null;
-  offset?: number;
-  exposureS?: number;
-  timestamp?: number | null;
-  camera?: string;
-  telescope?: string;
-  date?: string;
-  pierSide?: string | null;
-  airmass?: number | null;
-  altitudeDeg?: number | null;
-  azimuthDeg?: number | null;
-  pixelScaleArcsec?: number | null;
-  focalLengthMm?: number | null;
-  configurationId?: string | null;
-  binning?: number | null;
-  sensorTemperatureC?: number | null;
-  focuserPosition?: number | null;
-  focuserTemperatureC?: number | null;
-  fileSize?: number | null;
-  fileModifiedNs?: number | null;
-  headerFieldsVersion?: number | null;
-  qualityMeasuredFileSize?: number | null;
-  qualityMeasuredFileModifiedNs?: number | null;
-  qualityMeasuredMetricSet?: string | null;
-  measurements?: FrameMeasurements;
 }
 
 /**
@@ -236,7 +166,7 @@ export interface ListedStack {
   camera?: string;
   focalLengthMm?: number | null;
   filter?: string;
-  framesStacked?: number;
+  framesStacked?: number | null;
   stackedImage: string;
   isSpectrum?: boolean;
   createdAt?: string | null;
@@ -253,57 +183,36 @@ export interface StackQualitySummaries {
   astrometry?: AstrometryQualitySummary | null;
   spectroscopy?: SpectroscopyQualitySummary | null;
   photometry?: PhotometryQualitySummary | null;
-}
-
-/**
- * The final stacked image for a specific telescope/camera setup.
- *
- * If a target was shot with two different telescopes, it will produce
- * two different stacked images. This structure tracks one of them.
- */
-export interface StackConfigurationResult {
-  configurationKey: string;
-  configurationId?: string | null;
-  camera?: string;
-  focalLengthMm?: number | null;
-  framesStacked?: number;
-  filter?: string;
-  stackedImage?: string;
-  quality?: StackQualitySummaries;
-}
-
-/**
- * One asteroid-detection run's candidates and quality assessment.
- */
-export interface AsteroidDetectionResult {
-  candidates?: AsteroidDetectionCandidate[];
-  qualitySummary?: AsteroidDetectionQualitySummary | null;
+  asteroids?: AsteroidDetectionQualitySummary | null;
 }
 
 /**
  * The main record for an astronomical target (like a galaxy or nebula).
- *
- * This class only stores data. If stacking images or analyzing
- * the target, use the tools in the `TargetCatalog`.
  */
 export interface TargetObject {
   id?: string;
   commonName?: string;
-  imageType?: ImageType;
+  /** Hours, such as 18 53 35.08. Empty when it is not known. */
   ra?: string;
+  /** Degrees, such as +33 01 45.03. Empty when it is not known. */
   dec?: string;
   positionUnverified?: boolean;
   simbadObjectType?: string | null;
+  /** The length on the sky. Without a width and an angle, the object is drawn as a circle. */
   majorAxisArcmin?: number | null;
-  fieldOfView?: string;
-  mainCamera?: string;
-  mainScope?: string;
-  stacks?: StackConfigurationResult[];
-  asteroidDetection?: AsteroidDetectionResult;
+  /** The width. Sent only with the angle, and from the same catalog as the length. */
+  minorAxisArcmin?: number | null;
+  /** The direction of the length, from north toward east. */
+  positionAngleDeg?: number | null;
+  /** What the object is, in plain words. Absent when it is not known. */
+  kind?: string | null;
+  /** The textbook section that explains the kind, when there is one. */
+  kindLink?: KindLink | null;
+  stacks?: StackTransfer[];
   exposureS?: number;
-  frames?: FrameRecord[];
+  frames?: FrameTransfer[];
   /** The kind of sky object this is, read from the target's id. */
-  objectType?: TargetObjectType;
+  objectType?: string;
   /** Flexible index to accommodate additional data from the backend. */
   [key: string]: any;
 }
@@ -1801,8 +1710,6 @@ export interface SkySource {
   catalogSource?: string | null;
   /** A target's stacked image, or its longest light frame when it has no stack. */
   stackedImage?: string | null;
-  /** A target's field of view, as saved on the target. */
-  fieldOfView?: string | null;
   /** A target's catalog size: SIMBAD's major axis of the object, in arcminutes. None for a star, a planet, or an object the catalog gives no size for. */
   majorAxisArcmin?: number | null;
   /** Check if the magnitude is a real catalog magnitude. */
@@ -4440,7 +4347,25 @@ export interface JobQueryResult {
  * JSON data. `None` in a job list read without ``include=["metrics"]``.
  * log_file_path : `str` or `None`
  * The job's log file, when it wrote one. `None` in a job list read
- * without ``include=["metrics"]``.
+ * without ``include=["metrics"]``. A pipeline run made inside another
+ * job has none: its lines are in that job's file.
+ * pipeline_version : `str` or `None`
+ * The version of the pipeline that ran.
+ * library_version : `str` or `None`
+ * The version of astrometricslib that ran it.
+ * parameters : `dict` [`str`, `Any`]
+ * The settings the run used, after filling in the defaults.
+ * camera_profile : `AppliedCameraProfile` or `None`
+ * The camera profile the run used.
+ * catalogs : `dict` [`str`, `str` or `None`]
+ * The catalogs the pipeline reads that were on the disk, each with the
+ * date of its file, or its release for Gaia.
+ *
+ * Notes
+ * -----
+ * The last five say what a pipeline run used. They are empty for a job that
+ * is not one pipeline run, and for a run that was skipped, apart from
+ * ``library_version``.
  */
 export interface JobSummary {
   id: string;
@@ -4459,6 +4384,11 @@ export interface JobSummary {
   input_metrics?: Record<string, any> | null;
   output_metrics?: Record<string, any> | null;
   log_file_path?: string | null;
+  pipeline_version?: string | null;
+  library_version?: string | null;
+  parameters?: Record<string, any>;
+  camera_profile?: AppliedCameraProfile | null;
+  catalogs?: Record<string, string | null>;
 }
 
 /**
@@ -4676,28 +4606,18 @@ export interface PredictedFrame {
 }
 
 /**
- * One frame that lies in a target's `_excluded` folder.
- *
- * The listing is read-only. Where the reason is known, it comes from the
- * first source that has it: the stored quality rows of the frame (which
- * carry the action taken), then the folder's `excluded_frames.json` file.
+ * One frame the stacker moved into an `_excluded` folder, and why.
  */
-export interface SetAsideFrameRecord {
+export interface SetAsideFrameTransfer {
   file: string;
   path: string;
-  subjectId?: string | null;
   originalPath?: string | null;
+  /** clouded, trailed, out_of_focus or off_field, or `None` when not recorded. */
   kind?: string | null;
   reason?: string;
-  reasonSource: any;
-  actionTaken?: string | null;
   exposureS?: number | null;
-  captureSettingId?: number | null;
-  movedAt?: string | null;
-  camera?: string;
-  filter?: string;
-  date?: string;
   restorable?: boolean;
+  /** Why the app cannot put the frame back. */
   restoreNote?: string;
 }
 
@@ -4892,6 +4812,44 @@ export interface StarSpectroscopyTransfer {
   differentialRefraction?: Record<string, any> | null;
   gaiaXpComparison?: Record<string, any> | null;
   generatedByJobId?: string | null;
+}
+
+/**
+ * The textbook section that explains a kind of object.
+ */
+export interface KindLink {
+  title: string;
+  url: string;
+}
+
+/**
+ * One stacked image of a target, with the equipment it was made with.
+ */
+export interface StackTransfer {
+  /** The setup's short name, such as ASI533MM@405mm. */
+  configurationKey: string;
+  configurationId?: string | null;
+  camera?: string;
+  telescope?: string;
+  focalLengthMm?: number | null;
+  /** The frames in the stack, or `None` for a stack with no summary. */
+  framesStacked?: number | null;
+  filter?: string;
+  stackedImage?: string;
+  jobId?: string;
+  /** The moving objects found with this stack. */
+  asteroids?: Record<string, any>[];
+  /** The saved summary of each run made on the stack, by pipeline, or `None` where none was. */
+  quality?: Record<string, any>;
+}
+
+/**
+ * One raw photograph of a target: what the Image Viewer counts.
+ */
+export interface FrameTransfer {
+  path: string;
+  filter?: string;
+  exposureS?: number | null;
 }
 
 /**

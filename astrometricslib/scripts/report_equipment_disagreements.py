@@ -1,10 +1,7 @@
-r"""Report stored telescope and ISO values that a re-scan would change.
+r"""Report stored ISO values that a re-scan would change.
 
-Frame records keep a telescope name and an ISO. Older records were made with
-rules that assumed this observatory's own equipment: the telescope was chosen
-by looking for "Nikkor 300mm" in the file path, and every Nikon frame was
-recorded at ISO 800. Records are now made from the config file (its optics and
-setups) and from the image header, so a re-scan can give different answers.
+Older frame records of a Nikon were all made at ISO 800. Records are now made
+from the image header, so a re-scan can give a different ISO.
 
 This script only reports. It changes no record and no file. It shows, for every
 combination, how many stored records would change, so the effect of a re-scan
@@ -24,8 +21,6 @@ from typing import Any
 from astrometricslib import Astrometrics, configure_logging
 from astrometricslib._internal.drivers.fits_access import read_header
 from astrometricslib.exceptions import FITS_READ_ERRORS
-from astrometricslib.foundation.observatory_setups import ObservatorySetups
-from astrometricslib.pipelines.shared.frame_optics import resolve_frame_telescope
 from astrometricslib.utilities.iso_text import iso_or_gain_text, iso_or_gain_values_match
 
 logger = logging.getLogger(__name__)
@@ -41,7 +36,7 @@ def _build_argument_parser() -> argparse.ArgumentParser:
     """
     parser = argparse.ArgumentParser(
         prog="report_equipment_disagreements",
-        description="Report stored telescope and ISO values that a re-scan would change. Changes nothing.",
+        description="Report stored ISO values that a re-scan would change. Changes nothing.",
     )
     parser.add_argument(
         "--target",
@@ -51,37 +46,6 @@ def _build_argument_parser() -> argparse.ArgumentParser:
         help="Restrict to this target; repeatable. Defaults to every target.",
     )
     return parser
-
-
-def find_telescope_disagreements(
-    targets: list[Any], observatory_setups: ObservatorySetups
-) -> collections.Counter[tuple[str, str, str]]:
-    """Count frames whose stored telescope differs from the config's answer.
-
-    Parameters
-    ----------
-    targets : `list`
-        The targets whose frames are checked. Only light frames are used.
-    observatory_setups : `ObservatorySetups`
-        The optics and setups from the config.
-
-    Returns
-    -------
-    disagreements : `collections.Counter`
-        For each (camera, stored telescope, telescope the config gives), how
-        many light frames differ. Frames that already agree are not counted.
-    """
-    disagreements: collections.Counter[tuple[str, str, str]] = collections.Counter()
-    for target in targets:
-        for frame in target.frames or []:
-            if (frame.role or "LIGHT") != "LIGHT":
-                continue
-            resolved = resolve_frame_telescope(
-                frame.camera, frame.focal_length_mm, frame.path, observatory_setups
-            ).telescope_name
-            if resolved != frame.telescope:
-                disagreements[str(frame.camera), str(frame.telescope), resolved] += 1
-    return disagreements
 
 
 def find_iso_disagreements(targets: list[Any]) -> collections.Counter[tuple[str, str, str]]:
@@ -106,8 +70,6 @@ def find_iso_disagreements(targets: list[Any]) -> collections.Counter[tuple[str,
     disagreements: collections.Counter[tuple[str, str, str]] = collections.Counter()
     for target in targets:
         for frame in target.frames or []:
-            if (frame.role or "LIGHT") != "LIGHT":
-                continue
             try:
                 header = read_header(frame.path)
             except FITS_READ_ERRORS as header_error:
@@ -116,8 +78,8 @@ def find_iso_disagreements(targets: list[Any]) -> collections.Counter[tuple[str,
             header_value = iso_or_gain_text(header)
             if header_value is None:
                 continue
-            if not iso_or_gain_values_match(header_value, frame.gain):
-                disagreements[str(frame.camera), str(frame.gain), header_value] += 1
+            if not iso_or_gain_values_match(header_value, frame.capture.gain):
+                disagreements[str(frame.capture.camera), str(frame.capture.gain), header_value] += 1
     return disagreements
 
 
@@ -165,15 +127,6 @@ def run_report(argv: list[str] | None = None) -> int:
         wanted = {target_id.strip().casefold() for target_id in arguments.target_ids}
         targets = [target for target in targets if target.id.strip().casefold() in wanted]
 
-    observatory_setups = astrometrics.config.get_observatory_setups()
-    if not observatory_setups.setups:
-        print("The config lists no [Observatory.Setups], so every telescope below would become Unknown.")
-
-    _print_counter(
-        "Telescope: stored -> what the config's optics and setups give",
-        "camera | stored telescope -> new telescope",
-        find_telescope_disagreements(targets, observatory_setups),
-    )
     _print_counter(
         "ISO: stored -> the value in the image header",
         "camera | stored ISO -> header ISO",

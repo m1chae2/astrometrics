@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from astrometricslib.models.quality.quality_summary import ASTROMETRY_PIPELINE_VERSION
-from astrometricslib.models.target import StackConfigurationResult, Target
+from astrometricslib.models.target import Stack, Target
 from astrometricslib.pipelines import tasks
 from astrometricslib.pipelines.astrometry.processing import stack_identification
 from astrometricslib.pipelines.astrometry.test.test_runner_stack_naming import _summary
@@ -96,9 +96,7 @@ def _target(tmp_path: Path, *, with_summary: bool = True) -> tuple[Target, str]:
     stack = tmp_path / "main_stacked.fits"
     stack.write_bytes(b"stack")
     target = Target(id="Test Target")
-    entry = StackConfigurationResult(
-        configuration_key="Cam@400mm", filter="Luminance", stacked_image=str(stack)
-    )
+    entry = Stack(configuration_id="Cam@400mm", filter="Luminance", stacked_image=str(stack))
     if with_summary:
         entry.quality.astrometry = _summary()
     target.stacks.append(entry)

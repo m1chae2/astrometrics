@@ -15,6 +15,7 @@ from typing import Any
 from unittest.mock import create_autospec
 
 import pytest
+from astropy.coordinates import SkyCoord
 
 from astrometricslib import AppConfiguration, Target, Telescope
 from astrometricslib.arguments import Page
@@ -53,7 +54,7 @@ def executor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TargetImagingEx
     monkeypatch.setattr(AppConfiguration, "_find_config_file", lambda self: tmp_path / "config.toml")
     config = AppConfiguration()
     config.update_config({"Wayfinding Library": {"path": str(tmp_path / "wayfinding_library")}})
-    targets = {"M 81": Target(id="M 81", ra="09:55:33", dec="+69:03:55")}
+    targets = {"M 81": Target(id="M 81", sky=SkyCoord("09:55:33", "+69:03:55", unit=("hourangle", "deg")))}
     astrometrics = SimpleNamespace(
         targets=SimpleNamespace(
             get=lambda target, refresh=False, required=False: (
@@ -72,6 +73,7 @@ def executor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TargetImagingEx
         # No camera has a profile here, so no setting is checked.
         config=SimpleNamespace(get_cameras=lambda: []),
         calibration=SimpleNamespace(get_profile=_no_camera_profile),
+        observatories=SimpleNamespace(configurations=SimpleNamespace(query=lambda: [])),
     )
     telescope = Telescope(id="t1", name="Scope", focal_length_mm=450.0, focal_ratio=6.0)
     catalog = SimpleNamespace(

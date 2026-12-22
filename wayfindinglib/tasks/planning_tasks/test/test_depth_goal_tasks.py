@@ -574,7 +574,7 @@ def test_a_change_to_the_target_builds_again(cached: SimpleNamespace, forecast_s
     cached.ask()
     assert len(cached.recorder.ratios) == 2
 
-    save_target(cached.config, Target(id="NGC 7331", common_name="Fireworks"))
+    save_target(cached.config, Target(id="NGC 7331", name="Fireworks"))
     cached.ask()
     assert len(cached.recorder.ratios) == 3
 

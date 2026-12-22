@@ -16,7 +16,7 @@ import pytest
 
 from astrometricslib import EnhancementSettings, ProcessingPipelines, Target
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError, ProcessingError
-from astrometricslib.models.target import StackConfigurationResult
+from astrometricslib.models.target import Stack
 from astrometricslib.pipelines.shared.stack_preview_path import (
     preview_path_for,
     preview_settings_path_for,
@@ -63,8 +63,8 @@ def make_target(stack: Path, spectral: bool = False) -> Target:
     """
     target = Target(id="NGC 7331")
     target.stacks.append(
-        StackConfigurationResult(
-            configuration_key="Cam@400mm",
+        Stack(
+            configuration_id="Cam@400mm",
             filter="Star Analyzer 200" if spectral else "Luminance",
             stacked_image=str(stack),
         )
@@ -169,9 +169,7 @@ def test_a_target_without_a_stack_is_an_error(tmp_path: Path) -> None:
     with pytest.raises(NotFoundError, match="has no stack"):
         remake_stack_preview(Target(id="T"), False, PreviewSettings())
     target = Target(id="T")
-    target.stacks.append(
-        StackConfigurationResult(configuration_key="main", stacked_image=str(tmp_path / "gone.fits"))
-    )
+    target.stacks.append(Stack(configuration_id="main", stacked_image=str(tmp_path / "gone.fits")))
     with pytest.raises(NotFoundError, match="is missing"):
         remake_stack_preview(target, False, PreviewSettings())
     with pytest.raises(NotFoundError, match="has no spectral stack"):
@@ -198,20 +196,8 @@ def add_configuration_stack(target: Target, folder: Path) -> Path:
     Path(preview_path_for(str(other))).write_bytes(b"other old jpeg")
     main = target.stacks[0].stacked_image
     target.stacks = [
-        StackConfigurationResult(
-            configuration_key="ASI533@405mm",
-            camera="ZWO ASI533MM Pro",
-            focal_length_mm=405.0,
-            filter="Luminance",
-            stacked_image=main,
-        ),
-        StackConfigurationResult(
-            configuration_key="Nikon@300mm",
-            camera="Nikon DSLR DSC D5300",
-            focal_length_mm=300.0,
-            filter="Luminance",
-            stacked_image=str(other),
-        ),
+        Stack(configuration_id="ASI533@405mm", filter="Luminance", stacked_image=main),
+        Stack(configuration_id="Nikon@300mm", filter="Luminance", stacked_image=str(other)),
     ]
     return other
 

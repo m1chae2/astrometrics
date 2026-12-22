@@ -215,7 +215,7 @@ def test_each_text_changes_exactly_when_its_storage_version_does(config: AppConf
         elif action == "setting":
             store.get_or_create_capture_setting(CaptureSetting(camera=camera, exposure_s=float(step)))
         elif action == "record":
-            save_target(config, Target(id=target, common_name=f"name {step}"))
+            save_target(config, Target(id=target, name=f"name {step}"))
         elif action == "delete":
             subject = str(generator.choice(frames))
             frames.remove(subject)

@@ -22,7 +22,7 @@ def summarize_stack(target_id: str, stack: Any, *, spectral: bool) -> StackSumma
     ----------
     target_id : `str`
         The target the stack belongs to.
-    stack : `StackConfigurationResult`
+    stack : `Stack`
         The stack's entry in ``target.stacks``.
     spectral : `bool`
         `True` when the stack is a spectrum.

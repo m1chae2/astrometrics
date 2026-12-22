@@ -21,11 +21,10 @@ from astrometricslib.models.quality.measurement import MeasurementOrigin, Measur
 from astrometricslib.models.quality.quality_summary import AsteroidDetectionPipelineQualityMetrics
 from astrometricslib.pipelines.asteroid_detection import record_quality as rg
 from astrometricslib.pipelines.asteroid_detection.metrics import (
-    ASTEROID_DETECTION_METRICS,
+    ASTEROID_DETECTION_CHECKS,
     ASTEROID_GATE_EPHEMERIS_CROSS_MATCH,
     ASTEROID_GATE_SEARCH_FRAMES,
     ASTEROID_GATE_TRACK_RESIDUALS,
-    ASTEROID_RESIDUAL_WORST_ACCEPTED_RATIO,
 )
 from astrometricslib.pipelines.asteroid_detection.pipeline import AsteroidDetectionPipeline
 from astrometricslib.pipelines.asteroid_detection.runner import AsteroidDetectionPipelineAdapter
@@ -252,33 +251,19 @@ def _context(job_id: str | None = "job-1") -> PipelineRunContext:
 
 
 def _declared_names() -> set[str]:
-    """Name every metric the asteroid pipeline declares.
+    """Name every check the asteroid pipeline declares.
 
     Returns
     -------
     names : `set` [`str`]
-        The declared metric names, less the notice metric, whose row is
+        The declared check names, less the notice, whose row is
         stored only when the condition occurs (see `test_notices.py`).
     """
-    return {spec.name for spec in ASTEROID_DETECTION_METRICS if ".notice_" not in spec.name}
+    return {spec.name for spec in ASTEROID_DETECTION_CHECKS if ".notice_" not in spec.name}
 
 
-def test_every_numeric_summary_field_and_gate_is_declared() -> None:
-    """The residual fields exist on the model and every field has a metric."""
-    fields = set(AsteroidDetectionPipelineQualityMetrics.model_fields)
-    assert {
-        "residual_chains_tested",
-        "residual_chains_rejected",
-        "residual_chains_non_monotonic",
-        "residual_assumed_error_detections",
-        "residual_worst_accepted_ratio",
-    } <= fields
-    declared = _declared_names()
-    # A count's registered name ends with its unit; the ratio has no unit.
-    assert {
-        f"asteroid_detection.{field}" if field.endswith("_ratio") else f"asteroid_detection.{field}_count"
-        for field in fields
-    } <= declared
+def test_every_gate_is_declared_as_a_check() -> None:
+    """Each gate of a run has its check."""
     assert {
         f"asteroid_detection.gate_{name}"
         for name in (
@@ -288,7 +273,7 @@ def test_every_numeric_summary_field_and_gate_is_declared() -> None:
             rg.UNMATCHED_MOVERS_GATE_NAME,
             rg.RESIDUAL_CRITERION_GATE_NAME,
         )
-    } <= declared
+    } <= _declared_names()
 
 
 def test_the_residual_fields_survive_the_summary_model() -> None:
@@ -302,7 +287,7 @@ def test_the_residual_fields_survive_the_summary_model() -> None:
 
 
 def test_a_healthy_run_emits_one_measurement_per_declared_metric() -> None:
-    """Counts, the ratio and five gates make every declared metric once."""
+    """The five gates make every declared check once."""
     metrics = {**HEALTHY_METRICS, "candidates_detected": 3, "candidates_persistence_confirmed": 3}
     gates = rg.asteroid_run_gates(metrics, 3, 0, 2.0)
     measurements = rg.asteroid_run_measurements(metrics, gates, _context())
@@ -317,13 +302,12 @@ def test_a_healthy_run_emits_one_measurement_per_declared_metric() -> None:
     assert residual.check_limit is not None
     assert residual.check_limit.value == pytest.approx(2.0)
     assert residual.check_limit.tier is not LimitTier.VALIDATED_DATASET
-    assert by_metric[ASTEROID_RESIDUAL_WORST_ACCEPTED_RATIO].value == pytest.approx(1.4)
     assert all(m.run_id == "job-1" and m.origin is MeasurementOrigin.MEASURED for m in measurements)
     assert all(m.subject.level is SubjectLevel.RUN for m in measurements)
 
 
 def test_unreliable_numbers_are_stored_as_not_measured() -> None:
-    """A missing ratio, failed residual gate or unchecked gate has no value."""
+    """A failed residual gate or an unchecked gate has no value."""
     metrics = {
         **HEALTHY_METRICS,
         "candidates_detected": 0,
@@ -335,9 +319,6 @@ def test_unreliable_numbers_are_stored_as_not_measured() -> None:
     gates = rg.asteroid_run_gates(metrics, 3, 0, 2.0)
     by_metric = {m.metric: m for m in rg.asteroid_run_measurements(metrics, gates, _context())}
 
-    ratio = by_metric[ASTEROID_RESIDUAL_WORST_ACCEPTED_RATIO]
-    assert ratio.status is MeasurementStatus.NOT_MEASURED
-    assert ratio.value is None
     search = by_metric[ASTEROID_GATE_SEARCH_FRAMES]
     assert search.status is MeasurementStatus.NOT_MEASURED
     assert search.check_outcome is GateStatus.NOT_CHECKED

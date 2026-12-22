@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.stacking import stage, stage_progress
 from astrometricslib.pipelines.stacking.post_processing import preview_settings
 from astrometricslib.pipelines.stacking.pre_processing.frame_set_aside import find_frames_to_set_aside
@@ -286,7 +287,7 @@ def test_the_set_aside_measuring_loop_reports_progress(
     """The cloud and trailing check writes progress lines as it measures."""
     from astrometricslib.pipelines.stacking.pre_processing import frame_set_aside
 
-    frames = [SimpleNamespace(path=f"/f{i}.fits", camera="Test camera", filter="L") for i in range(40)]
+    frames = [make_frame(path=f"/f{i}.fits", camera="Test camera", filter="Luminance") for i in range(40)]
     monkeypatch.setattr(frame_set_aside, "split_into_batches", lambda frames_: [list(frames_)])
     monkeypatch.setattr(
         frame_set_aside, "judge_batch_in_full", lambda measurements, typical_width_px=None: ([], [], [])

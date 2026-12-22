@@ -16,6 +16,8 @@ import pytest
 
 from astrometricslib.arguments import observing_night_id
 from astrometricslib.exceptions import InvalidArgumentError
+from astrometricslib.models.target import FrameExclusion
+from astrometricslib.models.test.frame_support import make_frame
 from wayfindinglib.analytics.star_shape_review import (
     PINNED_FRAME_SHAPE_METRICS,
     STACK_ELONGATION_METRIC,
@@ -301,7 +303,7 @@ class _Quality:
 
 
 class _Target:
-    """A stand-in target with two light frames and one dark."""
+    """A stand-in target with two light frames."""
 
     id = "Target"
 
@@ -310,12 +312,11 @@ class _Target:
         night_one = datetime(2026, 11, 1, 6, tzinfo=UTC).timestamp()
         night_two = datetime(2026, 11, 3, 6, tzinfo=UTC).timestamp()
         self.frames = [
-            SimpleNamespace(path="a.fits", role="LIGHT", timestamp=night_one),
-            SimpleNamespace(path="b.fits", role="LIGHT", timestamp=night_two),
-            SimpleNamespace(path="dark.fits", role="DARK", timestamp=night_one),
+            make_frame(path="a.fits", started_at=night_one),
+            make_frame(path="b.fits", started_at=night_two),
         ]
 
-    def frame_subject_id(self, frame: Any) -> str:
+    def _frame_subject_id(self, frame: Any) -> str:
         """Name a frame the way the stored rows do.
 
         Returns
@@ -323,7 +324,7 @@ class _Target:
         subject_id : `str`
             The target id and the file name.
         """
-        return f"Target/{frame.path}"
+        return f"Target/{getattr(frame, 'path', frame)}"
 
 
 def _library() -> SimpleNamespace:
@@ -342,21 +343,15 @@ def _library() -> SimpleNamespace:
         _row("frame.star_elongation", "Target/c.fits", 2.1),
     ]
     set_aside = [
-        SimpleNamespace(
-            kind="trailed",
+        make_frame(
             path="_excluded/c.fits",
-            original_path="c.fits",
-            subject_id="Target/c.fits",
-            date="2026-11-03 06:30:00",
-            reason="stars stretched 2.10",
+            started_at="2026-11-03T06:30:00Z",
+            exclusion=FrameExclusion(kind="trailed", reason="stars stretched 2.10", original_path="c.fits"),
         ),
-        SimpleNamespace(
-            kind="clouded",
+        make_frame(
             path="_excluded/d.fits",
-            original_path="d.fits",
-            subject_id="Target/d.fits",
-            date="2026-11-03 06:40:00",
-            reason="few stars",
+            started_at="2026-11-03T06:40:00Z",
+            exclusion=FrameExclusion(kind="clouded", reason="few stars", original_path="d.fits"),
         ),
     ]
     quality = _Quality(rows, set_aside)
@@ -380,10 +375,10 @@ def test_the_reader_gives_frames_oldest_first_with_the_stored_coherence() -> Non
 def test_the_reader_can_limit_to_a_night_or_a_list_of_frames() -> None:
     """A night or a frame list narrows the frames and leaves the stack out."""
     night_frames, night_stack, night_set_aside = read_star_shape_rows(
-        _library(), _Target(), night=observing_night_id(_Target().frames[1].timestamp)
+        _library(), _Target(), night=observing_night_id(_Target().frames[1].capture.started_at.timestamp())
     )
     listed_frames, _, listed_set_aside = read_star_shape_rows(_library(), _Target(), frame_paths=["a.fits"])
-    first_night = observing_night_id(_Target().frames[0].timestamp)
+    first_night = observing_night_id(_Target().frames[0].capture.started_at.timestamp())
     _, _, other_night_set_aside = read_star_shape_rows(_library(), _Target(), night=first_night)
 
     assert len(night_frames) == 1

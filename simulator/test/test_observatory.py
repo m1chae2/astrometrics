@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 import pytest
+from astropy.coordinates import SkyCoord
 
 from simulator import observatory as observatory_module
 from simulator import observatory_guard
@@ -261,7 +262,6 @@ def _write_library_targets(
     common_names : `dict` [`str`, `str`], optional
         Common name of each target id that has one.
     """
-    import json
     import sqlite3
 
     from astrometricslib import Target
@@ -273,11 +273,13 @@ def _write_library_targets(
         "CREATE TABLE targets (id TEXT PRIMARY KEY, name TEXT, ra TEXT, dec TEXT, data_json TEXT)"
     )
     for target_id, right_ascension, declination in targets:
-        extra = {"common_name": common_names[target_id]} if common_names and target_id in common_names else {}
-        target = Target(id=target_id, ra=right_ascension, dec=declination, **extra)
+        extra = {"name": common_names[target_id]} if common_names and target_id in common_names else {}
+        target = Target(
+            id=target_id, sky=SkyCoord(right_ascension, declination, unit=("hourangle", "deg")), **extra
+        )
         connection.execute(
             "INSERT INTO targets VALUES (?, ?, ?, ?, ?)",
-            (target_id, "", right_ascension, declination, json.dumps(target.serialize())),
+            (target_id, "", right_ascension, declination, target.model_dump_json()),
         )
     connection.commit()
     connection.close()

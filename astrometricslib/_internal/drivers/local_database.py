@@ -3,16 +3,14 @@
 Short entry points to the library database (astrometrics.db): load and save
 targets (the tables themselves are owned by
 `astrometricslib._internal.drivers.library_tables`), and copy the database
-safely before a script writes to it. Two more helpers back up the database
-and the files a change of storage layout would leave behind.
+safely before a script writes to it. One more helper backs up the database
+before a change of storage layout.
 """
 
 import logging
 import os
-import shutil
 import sqlite3
 import time
-from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
 from astrometricslib.foundation.errors import StorageError
@@ -21,7 +19,6 @@ from astrometricslib.foundation.storage.process_locks import claim_library
 __all__ = [
     "backup_catalog_database",
     "backup_database_into_folder",
-    "copy_files_into_backup",
     "load_targets",
     "save_target",
     "snapshot_sqlite_database",
@@ -229,33 +226,3 @@ def backup_database_into_folder(database_path: str, backup_root: str | None, lab
             details={"database": database_path, "folder": folder},
         )
     return folder
-
-
-def copy_files_into_backup(files: Iterable[tuple[str, str]], backup_folder: str) -> list[str]:
-    """Copy files into a backup, keeping their relative names.
-
-    The files go to the ``files`` folder of the backup. A file that is not
-    on disk is skipped (it was already missing).
-
-    Parameters
-    ----------
-    files : `Iterable` [`tuple` [`str`, `str`]]
-        (full path, relative name) of each file. The relative name is the
-        path inside the backup, such as ``lights/M 27/spectra/star.fits``.
-    backup_folder : `str`
-        A folder made by `backup_database_into_folder`.
-
-    Returns
-    -------
-    copied : `list` [`str`]
-        The relative names of the files that were copied.
-    """
-    copied: list[str] = []
-    for full_path, relative_name in files:
-        if not os.path.isfile(full_path):
-            continue
-        destination = os.path.join(backup_folder, "files", *relative_name.split("/"))
-        os.makedirs(os.path.dirname(destination), exist_ok=True)
-        shutil.copy2(full_path, destination)
-        copied.append(relative_name)
-    return copied

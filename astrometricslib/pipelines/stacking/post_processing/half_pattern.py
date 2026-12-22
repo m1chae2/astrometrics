@@ -29,12 +29,14 @@ mask (`aperture_placement.analyze_faint_sources`) are masked, but faint ones
 below its threshold stay. So the covariance is the part of any fixed pattern
 that stays coherent in both halves, plus faint sky; it is not a measurement of
 the sensor pattern. Sky structure does not move with the pointing; a sensor
-pattern is smeared along it. The walking-noise rows tell the two apart: they
+pattern is smeared along it. The walking-noise numbers tell the two apart: they
 compare the correlation of the halves at one lag along the drift with the
 correlation at the same lag across it. A smeared sensor pattern is correlated
 along the drift and not across it. Sky structure is correlated the same way in
 both directions, except that stars elongated along the drift (a trail) are also
-correlated more along it and add a positive excess.
+correlated more along it and add a positive excess. The grain that a flat is
+expected to leave is about 25 times below what this test can see, so a result
+near zero says little about the flat.
 
 Steps. Both halves are put through a Gaussian high-pass filter of
 `FINE_SCALE_SIGMA_PX`. Pixels near a faint source, near the empty edge, or
@@ -71,7 +73,6 @@ from scipy.ndimage import binary_erosion, gaussian_filter, shift
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
-from astrometricslib.models.quality.measurement import QualityMeasurement, QualitySubject
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
     HardcodedKind,
@@ -79,21 +80,6 @@ from astrometricslib.models.tuned_parameter import (
     ParameterSource,
     RunBasis,
     TunedParameter,
-)
-from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
-    PipelineRunContext,
-    build_measurement,
-)
-from astrometricslib.pipelines.stacking.metrics import (
-    STACKING_HALF_FINE_SCALE_DIFFERENCE_VARIANCE_STACK_UNIT_SQUARED,
-    STACKING_HALF_SHARED_FINE_SCALE_COVARIANCE_STACK_UNIT_SQUARED,
-    STACKING_HALF_SHARED_FINE_SCALE_REFERENCE_CORRECTION_STACK_UNIT_SQUARED,
-    STACKING_HALF_SHARED_FINE_SCALE_RMS_STACK_UNIT,
-    STACKING_HALF_SHARED_FINE_SCALE_VARIANCE_RATIO,
-    STACKING_METRICS,
-    STACKING_WALKING_NOISE_ACROSS_CORRELATION,
-    STACKING_WALKING_NOISE_ALONG_CORRELATION,
-    STACKING_WALKING_NOISE_CORRELATION_EXCESS,
 )
 from astrometricslib.pipelines.stacking.post_processing.aperture_placement import analyze_faint_sources
 
@@ -104,17 +90,14 @@ __all__ = [
     "FINE_SCALE_SIGMA_PX",
     "MINIMUM_PIXELS",
     "MINIMUM_TILES",
-    "PATTERN_ROW_NAMES",
     "TILE_PX",
     "WALKING_LAG_PX",
     "HalfPatternOutcome",
     "HalfPatternResult",
-    "half_pattern_measurements",
     "measure_half_pattern",
     "source_clearance_px",
 ]
 
-_SPEC_BY_NAME = {spec.name: spec for spec in STACKING_METRICS}
 
 # The width of the Gaussian whose smooth image is taken away. Sensor patterns
 # of interest (hot pixels, column offsets, flat-field grain) are 1 to 3 pixels
@@ -242,24 +225,6 @@ MINIMUM_EXTENT_IN_LAGS = TunedParameter(
 # in the mask. The mask is shifted as numbers 0 to 1 and a pixel needs this
 # value.
 SHIFTED_MASK_LEVEL = 0.999
-
-# What a measured ratio row says about its error: the bootstrap covers the
-# scatter of the pixels, not the two numbers the denominator and the
-# correction are scaled by.
-RATIO_ERROR_NOTE = (
-    "Ratio = (covariance - reference-frame correction) / (difference variance / (variance factor F x "
-    "effective frame count N)); its error is the bootstrap over tiles and leaves out the uncertainty of F "
-    "and N."
-)
-# What a measured correction row says about its model.
-CORRECTION_NOTE = (
-    "Model: every frame has the average frame's noise (sigma_f^2 = difference variance / F); the "
-    "reference frame has the heaviest weight, so this is the weakest for it."
-)
-
-PATTERN_NOT_POSITIVE_REASON = (
-    "the covariance of the halves is not above zero, so no pattern shows above the scatter of the estimate"
-)
 
 
 class LagZeroTerms(NamedTuple):
@@ -731,86 +696,3 @@ def measure_half_pattern(
             excess_error=float(np.nanstd(excess_draws, ddof=1)),
         )
     )
-
-
-PATTERN_ROW_NAMES = (
-    STACKING_HALF_SHARED_FINE_SCALE_RMS_STACK_UNIT,
-    STACKING_HALF_SHARED_FINE_SCALE_VARIANCE_RATIO,
-    STACKING_HALF_SHARED_FINE_SCALE_COVARIANCE_STACK_UNIT_SQUARED,
-    STACKING_HALF_FINE_SCALE_DIFFERENCE_VARIANCE_STACK_UNIT_SQUARED,
-    STACKING_HALF_SHARED_FINE_SCALE_REFERENCE_CORRECTION_STACK_UNIT_SQUARED,
-    STACKING_WALKING_NOISE_ALONG_CORRELATION,
-    STACKING_WALKING_NOISE_ACROSS_CORRELATION,
-    STACKING_WALKING_NOISE_CORRELATION_EXCESS,
-)
-
-
-def half_pattern_measurements(
-    context: PipelineRunContext,
-    subject: QualitySubject,
-    outcome: HalfPatternOutcome | None,
-    reason: str,
-    note: str = "",
-) -> list[QualityMeasurement]:
-    """Build the eight rows of the half-stack pattern measurement.
-
-    Parameters
-    ----------
-    context : `PipelineRunContext`
-        The run's shared facts.
-    subject : `QualitySubject`
-        The library stack.
-    outcome : `HalfPatternOutcome` or `None`
-        What the measurement gave, or `None` when it was not tried.
-    reason : `str`
-        Why it was not tried or gave nothing. Used when ``outcome`` has no
-        reason of its own.
-    note : `str`, optional
-        What was done, kept on each measured row.
-
-    Returns
-    -------
-    rows : `list` of `QualityMeasurement`
-        The root-mean-square size and the variance ratio of what the halves
-        share, the three parts of the ratio (the covariance, the difference's
-        variance and the reference-frame correction), then the along-drift and
-        across-drift correlations and their difference. Each is not measured,
-        with the reason, when it is missing. The bootstrap error of the ratio
-        leaves out the uncertainty of the variance factor and of the
-        effective frame count, and its row says so.
-    """
-    result = outcome.result if outcome is not None else None
-    missing = (outcome.reason if outcome is not None else "") or reason or "the pattern was not measured"
-    if result is None:
-        return [
-            build_measurement(_SPEC_BY_NAME[name], None, context, subject, reason=missing)
-            for name in PATTERN_ROW_NAMES
-        ]
-    walking = result.walking_reason or "the lagged correlation was not measured"
-    values = (
-        (result.rms, result.rms_error, PATTERN_NOT_POSITIVE_REASON, ""),
-        (result.variance_ratio, result.variance_ratio_error, missing, RATIO_ERROR_NOTE),
-        (result.covariance, result.covariance_error, missing, ""),
-        (result.difference_variance, result.difference_variance_error, missing, ""),
-        (result.reference_correction, result.reference_correction_error, missing, CORRECTION_NOTE),
-        (result.along_correlation, result.along_error, walking, ""),
-        (result.across_correlation, result.across_error, walking, ""),
-        (result.excess, result.excess_error, walking, ""),
-    )
-    detail = (
-        f"{note} {result.pixel_count} pixels in {result.tile_count} tiles of {resolve(TILE_PX).value} px, "
-        f"Gaussian high-pass sigma {resolve(FINE_SCALE_SIGMA_PX).value:.0f} px, lag {result.lag_px:.0f} px."
-    ).strip()
-    return [
-        build_measurement(
-            _SPEC_BY_NAME[name],
-            value,
-            context,
-            subject,
-            uncertainty=error,
-            sample_count=result.pixel_count,
-            reason=value_reason,
-            provenance=f"{detail} {extra}".strip(),
-        )
-        for name, (value, error, value_reason, extra) in zip(PATTERN_ROW_NAMES, values, strict=True)
-    ]

@@ -21,6 +21,7 @@ import pytest
 from astrometricslib import FrameRecord, Target
 from astrometricslib.exceptions import InvalidArgumentError
 from astrometricslib.jobs import JobStore, ProcessingJob
+from astrometricslib.models.target import FrameCapture
 from backend import startup
 from backend.services.infrastructure import thread_management
 from backend.services.infrastructure.astrometrics_service import AstrometricsService
@@ -84,7 +85,7 @@ def test_a_stack_chosen_by_frame_choice_is_the_stack_buttons_job(
 
     monkeypatch.setattr(image_processing_service, "frames_for_selection", frames_for_selection)
 
-    def fake_task(job_id: str, target_id: str, image_files: Any, **kwargs: Any) -> str:
+    def fake_task(job_id: str, target_id: str, frames: list[FrameRecord], **kwargs: Any) -> str:
         """Record what the worker was given and wait to be released.
 
         Returns
@@ -92,7 +93,7 @@ def test_a_stack_chosen_by_frame_choice_is_the_stack_buttons_job(
         final_path : `str`
             A stack path, so the job counts as completed.
         """
-        seen.update(kwargs, image_files=image_files)
+        seen.update(kwargs, frames=frames)
         release.wait(timeout=5.0)
         return "/stacks/M_13.fits"
 
@@ -109,7 +110,7 @@ def test_a_stack_chosen_by_frame_choice_is_the_stack_buttons_job(
     release.set()
     service._jobs[reply["jobId"]]["future"].result(timeout=5.0)
     assert seen["stack_options"] == {"force": True}
-    assert seen["image_files"] == ["/lights/L_013.fits", "/lights/L_014.fits"]
+    assert [frame.path for frame in seen["frames"]] == ["/lights/L_013.fits", "/lights/L_014.fits"]
     assert "selection" not in seen
     assert job_service.get_job(reply["jobId"]).status == "completed"
 
@@ -128,8 +129,8 @@ def test_a_mixed_frame_list_is_refused_and_starts_no_job(tmp_path: Path) -> None
     """A refused mix of imaging and spectral frames makes no job."""
     service, _processing, job_service = _stacking_service(tmp_path)
     frames = [
-        FrameRecord(path="/lights/a.fits", filter="Luminance", camera="Cam"),
-        FrameRecord(path="/lights/b.fits", filter="SPEC", camera="Cam"),
+        FrameRecord(path="/lights/a.fits", capture=FrameCapture(filter="Luminance", camera="Cam")),
+        FrameRecord(path="/lights/b.fits", capture=FrameCapture(filter="SPEC", camera="Cam")),
     ]
     service._target_service.get_targets.return_value = Target(id="M 57", frames=frames)
     with pytest.raises(InvalidArgumentError, match="mix imaging and spectral"):
@@ -151,7 +152,9 @@ def test_the_apps_cancel_reaches_a_stack_the_ai_started(
     monkeypatch.setattr(
         image_processing_service,
         "frames_for_selection",
-        lambda *_arguments, **_choice: [FrameRecord(path="/lights/spec_1.fits", filter="SPEC")],
+        lambda *_arguments, **_choice: [
+            FrameRecord(path="/lights/spec_1.fits", capture=FrameCapture(filter="SPEC"))
+        ],
     )
 
     reply = service.stack_target("M 13", kind="spectral")

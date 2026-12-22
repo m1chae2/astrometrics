@@ -52,14 +52,12 @@ def build_target_camera_index(
         newest_time: float | None = None
         per_camera: dict[str, dict[str, Any]] = {}
         for frame in target.frames:
-            if str(frame.role).upper() != "LIGHT":
-                continue
-            frame_time = frame.timestamp
+            frame_time = frame.capture._started_unix
             if frame_time is not None and (newest_time is None or frame_time > newest_time):
                 newest_time = frame_time
-            if not frame.camera or frame.camera == "Unknown":
+            if not frame.capture.camera or frame.capture.camera == "Unknown":
                 continue
-            configured_name = configured_name_by_identity.get(camera_identity(frame.camera))
+            configured_name = configured_name_by_identity.get(camera_identity(frame.capture.camera))
             if configured_name is None:
                 continue
             camera_entry = per_camera.setdefault(configured_name, {"frameCount": 0, "lastFrameTime": None})

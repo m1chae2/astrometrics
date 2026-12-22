@@ -113,13 +113,11 @@ def find_frames_missing_focal_length(targets: list, cutoff_date: datetime.date) 
     candidates: list[dict[str, Any]] = []
     for target in targets:
         for frame in target.frames or []:
-            if (frame.role or "LIGHT") != "LIGHT":
-                continue
-            if not frame.timestamp:
+            if not frame.capture._started_unix:
                 # Without a capture time the rule cannot be applied, and
                 # guessing is exactly what this script exists to avoid.
                 continue
-            captured = datetime.datetime.fromtimestamp(frame.timestamp).date()
+            captured = datetime.datetime.fromtimestamp(frame.capture._started_unix).date()
             if captured >= cutoff_date:
                 continue
             try:

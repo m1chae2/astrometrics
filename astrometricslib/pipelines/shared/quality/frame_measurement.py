@@ -92,7 +92,7 @@ from astrometricslib.models.tuned_parameter import (
     TunedParameter,
 )
 from astrometricslib.pipelines.shared.frame_grouping import frame_exposure_s
-from astrometricslib.pipelines.shared.quality.frame_notices import FRAME_NOTICE_METRICS
+from astrometricslib.pipelines.shared.quality.frame_notices import FRAME_NOTICE_CHECKS
 from astrometricslib.pipelines.shared.quality.metrics import (
     FRAME_BACKGROUND_LEVEL,
     FRAME_DETECTED_REGION_COUNT,
@@ -107,7 +107,6 @@ from astrometricslib.pipelines.shared.quality.metrics import (
     FRAME_STAR_ELONGATION_ANGLE_DEG,
     FRAME_STAR_ELONGATION_COHERENCE,
     FRAME_STAR_WIDTH_EFFECTIVE_ARCSEC,
-    FRAME_STAR_WIDTH_EFFECTIVE_PX,
     FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX,
     FRAME_STAR_WIDTH_MOFFAT_ARCSEC,
     FRAME_STAR_WIDTH_MOFFAT_PX,
@@ -170,6 +169,12 @@ _COLOR_PLANE_NAMES = {3: ("R", "G", "B")}
 _DEFINITION_VERSIONS = {spec.name: spec.definition_version for spec in FRAME_METRICS}
 
 
+# The pixel form of the effective star width is no longer measured. Its line
+# stays in the fingerprint, so that frames measured before are not all
+# measured again only because a number went away.
+_DROPPED_FINGERPRINT_LINE = "frame.star_width_effective_px:1"
+
+
 @cache
 def frame_metric_set_fingerprint() -> str:
     """Summarize which frame metrics a measurement covers, and how defined.
@@ -185,10 +190,14 @@ def frame_metric_set_fingerprint() -> str:
     -------
     fingerprint : `str`
         The first 12 hexadecimal digits of the SHA-256 hash of the sorted
-        ``name:definition_version`` lines of `FRAME_METRICS`. It does not
+        ``name:definition_version`` lines of `FRAME_METRICS` (and of one
+        dropped metric, see `_DROPPED_FINGERPRINT_LINE`). It does not
         change when the order of the declarations changes.
     """
-    lines = sorted(f"{spec.name}:{spec.definition_version}" for spec in FRAME_METRICS)
+    lines = sorted([
+        *(f"{spec.name}:{spec.definition_version}" for spec in FRAME_METRICS),
+        _DROPPED_FINGERPRINT_LINE,
+    ])
     return hashlib.sha256("\n".join(lines).encode()).hexdigest()[:12]
 
 
@@ -250,7 +259,7 @@ class _Context:
                 subject=frame_subject(
                     self.path,
                     self.target_id,
-                    self.frame.timestamp,
+                    self.frame.capture._started_unix,
                     capture_setting_id=self.capture_setting_id,
                     channel=channel,
                 ),
@@ -384,8 +393,8 @@ def _pixel_scale_note(frame: FrameRecord) -> str:
         A sentence fragment for the measurement's reason.
     """
     return (
-        f"pixel scale {frame.pixel_scale_arcsec:g} arcsec/px from the frame "
-        "record (FrameRecord.pixel_scale_arcsec)"
+        f"pixel scale {frame.capture.pixel_scale_arcsec:g} arcsec/px from the frame "
+        "record (FrameRecord.capture.pixel_scale_arcsec)"
     )
 
 
@@ -411,7 +420,6 @@ def _emit_star_profile_measurements(
         FRAME_STAR_ELONGATION,
         FRAME_STAR_ELONGATION_ANGLE_DEG,
         FRAME_STAR_ELONGATION_COHERENCE,
-        FRAME_STAR_WIDTH_EFFECTIVE_PX,
         FRAME_STAR_WIDTH_EFFECTIVE_ARCSEC,
         *FRAME_STAR_WIDTH_REGION_PX.values(),
     )
@@ -433,7 +441,7 @@ def _emit_star_profile_measurements(
         reason=fit_note,
         channel=channel,
     )
-    pixel_scale = context.frame.pixel_scale_arcsec
+    pixel_scale = context.frame.capture.pixel_scale_arcsec
     if pixel_scale is None or not math.isfinite(pixel_scale) or pixel_scale <= 0.0:
         context.add(
             FRAME_STAR_WIDTH_MOFFAT_ARCSEC,
@@ -479,7 +487,7 @@ def _emit_star_profile_measurements(
 def _emit_effective_width_measurements(
     context: _Context, result: StarProfileResult, channel: str | None, fit_note: str
 ) -> None:
-    """Add the pixel's blur to the frame's star width and store it twice.
+    """Add the pixel's blur to the frame's star width, in arcseconds.
 
     Parameters
     ----------
@@ -504,15 +512,7 @@ def _emit_effective_width_measurements(
         "(theory for a Gaussian core and a square pixel, not fitted) and p one original pixel; "
         "the error carries the width's bootstrap error only"
     )
-    context.add(
-        FRAME_STAR_WIDTH_EFFECTIVE_PX,
-        value=effective,
-        uncertainty=uncertainty,
-        sample_count=result.star_count,
-        reason=f"{fit_note}; {model_note}",
-        channel=channel,
-    )
-    pixel_scale = context.frame.pixel_scale_arcsec
+    pixel_scale = context.frame.capture.pixel_scale_arcsec
     if pixel_scale is None or not math.isfinite(pixel_scale) or pixel_scale <= 0.0:
         context.add(
             FRAME_STAR_WIDTH_EFFECTIVE_ARCSEC,
@@ -723,7 +723,6 @@ def measure_frame(
         FRAME_STAR_ELONGATION,
         FRAME_STAR_ELONGATION_ANGLE_DEG,
         FRAME_STAR_ELONGATION_COHERENCE,
-        FRAME_STAR_WIDTH_EFFECTIVE_PX,
         FRAME_STAR_WIDTH_EFFECTIVE_ARCSEC,
         *FRAME_STAR_WIDTH_REGION_PX.values(),
         FRAME_SKY_RATE_E_PER_S_PER_PX,
@@ -760,7 +759,7 @@ def measure_frame(
     )
     uncooled_note = (
         ""
-        if frame.sensor_temperature_c is not None
+        if frame.capture.sensor_temperature_c is not None
         else (
             "the frame records no sensor temperature (no CCD-TEMP card), so the camera is taken as "
             "uncooled, and the dark current and amp glow in the sky are unknown"
@@ -936,13 +935,13 @@ def _emit_synthetic_notice(context: _Context, header: fits.Header) -> None:
     )
     context.measurements.append(
         notice_measurement(
-            FRAME_NOTICE_METRICS[0],
+            FRAME_NOTICE_CHECKS[0],
             1.0,
             pipeline_context,
             frame_subject(
                 context.path,
                 context.target_id,
-                context.frame.timestamp,
+                context.frame.capture._started_unix,
                 capture_setting_id=context.capture_setting_id,
             ),
             SYNTHETIC_FRAME_REASON,
@@ -1005,10 +1004,14 @@ def _emit_header_measurements(context: _Context) -> None:
     """
     frame = context.frame
     for metric, value, card in (
-        (FRAME_SENSOR_TEMPERATURE, frame.sensor_temperature_c, "sensor temperature (header card CCD-TEMP)"),
+        (
+            FRAME_SENSOR_TEMPERATURE,
+            frame.capture.sensor_temperature_c,
+            "sensor temperature (header card CCD-TEMP)",
+        ),
         (
             FRAME_FOCUSER_TEMPERATURE,
-            frame.focuser_temperature_c,
+            frame.capture.focuser_temperature_c,
             "focuser temperature (header card FOCUSTEM)",
         ),
     ):

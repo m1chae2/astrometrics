@@ -9,7 +9,6 @@ never a default.
 
 import math
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -22,6 +21,8 @@ from astrometricslib.models.quality.measurement import (
     QualitySubject,
     SubjectLevel,
 )
+from astrometricslib.models.target import FrameRecord
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.stacking.post_processing.expected_noise import (
     NO_FRAME_ROWS_REASON,
     STACK_UNITS_PER_ADU,
@@ -215,15 +216,15 @@ def _sky_row(
     )
 
 
-def _members() -> list[SimpleNamespace]:
+def _members() -> list[FrameRecord]:
     """Build two member frames of 60 s each.
 
     Returns
     -------
-    members : `list` [`SimpleNamespace`]
+    members : `list` [`FrameRecord`]
         Frames with a path and an exposure.
     """
-    return [SimpleNamespace(path=f"f{index}", exposure_s=60.0) for index in range(2)]
+    return [make_frame(path=f"f{index}", exposure_s=60.0) for index in range(2)]
 
 
 def _setting(_frame: object) -> tuple[ProvenancedValue, ProvenancedValue, str]:
@@ -287,7 +288,7 @@ def test_gathering_reports_every_missing_input_without_a_default() -> None:
     )
     assert "not measured" in no_rate.reason
     no_exposure = gather_frame_noise_inputs(
-        [SimpleNamespace(path="f0", exposure_s="")], [1.0], {"f0": rows["f0"]}, lambda f: f.path, _setting
+        [make_frame(path="f0")], [1.0], {"f0": rows["f0"]}, lambda f: f.path, _setting
     )
     assert "exposure" in no_exposure.reason
     no_gain = gather_frame_noise_inputs(

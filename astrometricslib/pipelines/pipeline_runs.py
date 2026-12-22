@@ -23,16 +23,20 @@ and build the `RunResult`.
 
 Each analysis run records one ``analysis`` job and holds one of the shared
 job slots while it works (stacking and analysis share the pool). A run inside
-a job that is already current (a backend job, a batch) joins it.
+a job that is already current (a backend job, a batch) records its own job as
+a child of it (`runner.registered_child_job`). After the steps, the job keeps
+what the run used: the pipeline and library versions, the parameters, the
+camera profile and the catalogs.
 
 A run works on one stack, and the caller always names it. ``stack`` is a
-stack of ``target.stacks`` (a `StackConfigurationResult`) or the path of its
+stack of ``target.stacks`` (a `Stack`) or the path of its
 stacked file; there is no default. The frames come from the camera and optic
 of the stack analyzed, unless the caller passes ``frames``; a frame list from
 more than one camera or optic is refused with the groups and their counts.
 Photometry keeps one summary on the target, which lists the stack it used.
 """
 
+import logging
 import os
 import sqlite3
 from collections.abc import Callable
@@ -41,17 +45,31 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from pydantic_core import to_jsonable_python
+
 from astrometricslib.foundation.config import AppConfiguration, get_configuration
-from astrometricslib.foundation.errors import InvalidArgumentError
-from astrometricslib.foundation.jobs.runner import JobHandle, registered_job
+from astrometricslib.foundation.errors import AstrometricsError, InvalidArgumentError
+from astrometricslib.foundation.jobs.runner import JobHandle, registered_child_job
+from astrometricslib.foundation.jobs.store import write_job_inputs
 from astrometricslib.foundation.storage.process_locks import acquire_resource_slot
+from astrometricslib.foundation.version import __version__ as library_version
 from astrometricslib.models.job_queries import JobSummary
 from astrometricslib.models.processing_results import RunResult
-from astrometricslib.models.target import StackConfigurationResult, Target
+from astrometricslib.models.target import Stack, Target
+from astrometricslib.pipelines.pipeline_base import RERUN_REASON_KEY
 from astrometricslib.pipelines.shared.camera_passes import ProcessingFrameSelection, resolve_processing_frames
+from astrometricslib.pipelines.shared.catalog_status import get_status
 from astrometricslib.pipelines.shared.frame_choice import FrameChoice, check_frame_list, frames_from_choice
 from astrometricslib.pipelines.shared.job_history import get_job
 from astrometricslib.pipelines.shared.stack_entries import imaging_stacks_of, stack_entry_for_path
+from astrometricslib.pipelines.unchanged_input import (
+    INPUTS_KEY,
+    OUTPUTS_KEY,
+    AsteroidCheck,
+    PhotometryCheck,
+    SpectroscopyCheck,
+    StageCheck,
+)
 
 __all__ = [
     "RunSteps",
@@ -64,7 +82,36 @@ __all__ = [
     "stack_choice_path",
 ]
 
-StackChoice = StackConfigurationResult | str | os.PathLike[str]
+logger = logging.getLogger(__name__)
+
+_CATALOGS_READ = {
+    "stacking": ("gaia_tiles", "siril_gaia", "openngc", "openngc_addendum"),
+    "enhancement": ("gaia_tiles", "siril_gaia", "openngc", "openngc_addendum"),
+    "astrometry": (
+        "gaia_tiles",
+        "siril_gaia",
+        "openngc",
+        "openngc_addendum",
+        "iau",
+        "hipparcos",
+        "bsc",
+        "skiff",
+        "vsx",
+    ),
+    "photometry": ("gaia_tiles", "vsx"),
+    "spectroscopy": ("skiff",),
+    "asteroids": (),
+}
+"""The offline catalogs each pipeline reads, by their `catalog_status` keys."""
+
+_BOOKKEEPING_PARAMETERS = (INPUTS_KEY, OUTPUTS_KEY, RERUN_REASON_KEY)
+"""Keys of a summary's ``resolved_parameters`` that are the library's own
+records for skipping unchanged input, not settings of the run."""
+
+_GAIA_RELEASE = "Gaia DR3"
+"""The Gaia release the star tile cache holds."""
+
+StackChoice = Stack | str | os.PathLike[str]
 """The stack a run works on: an entry of ``target.stacks``, or the path of a
 stack or image."""
 
@@ -122,11 +169,102 @@ def _job_summary(job: JobHandle, job_type: str, target_id: str) -> JobSummary:
     )
 
 
+def _summaries(target: Target, pipeline: str) -> list[Any]:
+    """Give the saved summaries one pipeline has left on a target.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target.
+    pipeline : `str`
+        The pipeline.
+
+    Returns
+    -------
+    summaries : `list`
+        Each stack's summary of the pipeline. Empty for enhancement,
+        which keeps none.
+    """
+    found = (getattr(stack.quality, pipeline, None) for stack in target.stacks)
+    return [summary for summary in found if summary is not None]
+
+
+def _catalogs_used(pipeline: str, config: AppConfiguration) -> dict[str, str | None]:
+    """Say which catalogs a pipeline had to read, and how old they are.
+
+    Parameters
+    ----------
+    pipeline : `str`
+        The pipeline.
+    config : `AppConfiguration`
+        The settings.
+
+    Returns
+    -------
+    catalogs : `dict` [`str`, `str` or `None`]
+        The file date of each catalog on the disk, and the release for the
+        Gaia star cache, keyed by catalog.
+    """
+    wanted = _CATALOGS_READ[pipeline]
+    if not wanted:
+        return {}
+    return {
+        status.key: _GAIA_RELEASE if status.key == "gaia_tiles" else status.file_date
+        for status in get_status(config)
+        if status.present and status.key in wanted
+    }
+
+
+def _record_inputs(job: JobHandle, target: Target, pipeline: str, done: RunSteps, earlier: list[Any]) -> None:
+    """Keep on the job what the run used.
+
+    A run that did nothing used nothing but the library. A failure to record
+    is logged and does not fail the run.
+
+    Parameters
+    ----------
+    job : `JobHandle`
+        The run's job.
+    target : `Target`
+        The target.
+    pipeline : `str`
+        The pipeline.
+    done : `RunSteps`
+        What the steps did.
+    earlier : `list`
+        The pipeline's summaries from before the steps, so an older run's
+        summary is never taken for this one's.
+    """
+    if not job.job_id:
+        return
+    try:
+        config = get_configuration()
+        used: dict[str, Any] = {"library_version": library_version}
+        if not done.skip_reason:
+            used["catalogs"] = _catalogs_used(pipeline, config)
+            entry = stack_entry_for_path(target, done.stack_path) if done.stack_path else None
+            summary = None if entry is None else getattr(entry.quality, pipeline, None)
+            if summary is not None and all(summary is not old for old in earlier):
+                profile = summary.camera_profile
+                used["pipeline_version"] = summary.pipeline_version
+                settings = {
+                    name: value
+                    for name, value in summary.resolved_parameters.items()
+                    if name not in _BOOKKEEPING_PARAMETERS
+                }
+                used["parameters"] = to_jsonable_python(settings, fallback=str)
+                used["camera_profile"] = None if profile is None else profile.model_dump(mode="json")
+        write_job_inputs(str(config.get_logs_db_path()), job.job_id, used)
+    except (sqlite3.Error, OSError, AstrometricsError) as error:
+        logger.warning("Could not record what job %s used: %s", job.job_id, error)
+
+
 def run_as_job(
     target: Target,
     steps: Callable[[JobHandle], RunSteps],
     *,
     job_type: str,
+    pipeline: str,
     save: Callable[[], None],
     slot: AbstractContextManager | None,
     working_message: str = "Starting",
@@ -136,9 +274,9 @@ def run_as_job(
 ) -> RunResult:
     """Do one pipeline run: the part all six pipelines share.
 
-    The caller checks its input first. This records the job (or joins the
-    current one), holds the slot, runs the steps, saves the target and builds
-    the result.
+    The caller checks its input first. This records the job (a child of the
+    current one, if there is one), holds the slot, runs the steps, saves the
+    target, records what the run used and builds the result.
 
     Parameters
     ----------
@@ -148,6 +286,8 @@ def run_as_job(
         The pipeline's own work.
     job_type : `str`
         The kind of job to record.
+    pipeline : `str`
+        The pipeline, such as ``"astrometry"``.
     save : `Callable`
         Saves the target record.
     slot : `AbstractContextManager` or `None`
@@ -168,7 +308,8 @@ def run_as_job(
     """
     # The job is recorded first, so a run waiting for a slot shows in the job
     # list and has its job id. The stages it runs join this job.
-    with registered_job(
+    earlier = _summaries(target, pipeline)
+    with registered_child_job(
         job_type=job_type,
         target_id=target.id,
         log_file=log_file,
@@ -179,6 +320,7 @@ def run_as_job(
         with holding:
             done = steps(job)
             save()
+            _record_inputs(job, target, pipeline, done, earlier)
     return RunResult(
         job=_job_summary(job, job_type, target.id),
         outcome="skipped" if done.skip_reason else "ran",
@@ -193,7 +335,7 @@ def stack_choice_path(stack: StackChoice | None) -> str | None:
 
     Parameters
     ----------
-    stack : `StackConfigurationResult`, `str`, `os.PathLike` or `None`
+    stack : `Stack`, `str`, `os.PathLike` or `None`
         The stack record or path.
 
     Returns
@@ -203,7 +345,7 @@ def stack_choice_path(stack: StackChoice | None) -> str | None:
     """
     if stack is None:
         return None
-    if isinstance(stack, StackConfigurationResult):
+    if isinstance(stack, Stack):
         return stack.stacked_image or None
     return os.fspath(stack)
 
@@ -213,7 +355,7 @@ def _named_stack_path(stack: StackChoice) -> str:
 
     Parameters
     ----------
-    stack : `StackConfigurationResult`, `str` or `os.PathLike`
+    stack : `Stack`, `str` or `os.PathLike`
         The stack record or the path of its file.
 
     Returns
@@ -313,6 +455,8 @@ def _run_stage(
     drivers: Any = None,
     frame_selection: ProcessingFrameSelection | None = None,
     measured_at: datetime | None = None,
+    check: StageCheck | None = None,
+    force: bool = False,
 ) -> RunResult:
     """Run one analysis stage as one job with a slot.
 
@@ -338,6 +482,11 @@ def _run_stage(
         The frames of the camera and optic analyzed.
     measured_at : `datetime`, optional
         The time stamped on the quality rows the stage stores.
+    check : `StageCheck`, optional
+        The stage's up-to-date rule. Without ``force``, a run it finds
+        nothing new in is skipped and saves nothing.
+    force : `bool`, optional
+        Run even when the saved result is up to date.
 
     Returns
     -------
@@ -345,6 +494,8 @@ def _run_stage(
         The job, the outcome and the stack.
     """
     from astrometricslib.pipelines.tasks import run_target_stages
+
+    up_to_date: list[str] = []
 
     def steps(job: JobHandle) -> RunSteps:
         """Run the stage and say what it did.
@@ -354,6 +505,13 @@ def _run_stage(
         done : `RunSteps`
             The stack, the reason if the stage was skipped, and the notes.
         """
+        if check is not None:
+            # Also reads what the result depends on, before the stage runs.
+            unchanged = check.skip_reason()
+            if unchanged is not None and not force:
+                up_to_date.append(unchanged)
+                logger.info("[%s] Skipping %s: %s", target.id, stage, unchanged)
+                return RunSteps(stack_path, unchanged)
         outcome = run_target_stages(
             target,
             (stage,),
@@ -368,13 +526,17 @@ def _run_stage(
         if not reason and values.get("status") == "skipped":
             reason = str(values.get("reason") or "")
         notes = _astrometry_notes(values) if stage == "astrometry" else []
+        if check is not None and not reason:
+            check.record(job.job_id)
         return RunSteps(stack_path, reason, tuple(notes))
 
     return run_as_job(
         target,
         steps,
         job_type="analysis",
-        save=save,
+        pipeline=stage,
+        # A run that is already up to date saves nothing.
+        save=lambda: None if up_to_date else save(),
         slot=acquire_resource_slot(
             config, "job", config.get_max_concurrent_jobs(), work_name=f"{stage} {target.id}"
         ),
@@ -446,6 +608,7 @@ def run_photometry(
     frames: FrameChoice | None = None,
     *,
     stack: StackChoice,
+    force: bool = False,
     storage: Any,
     config: AppConfiguration,
     save: Callable[[], None],
@@ -473,6 +636,9 @@ def run_photometry(
         camera and optic.
     stack : `StackChoice`
         The solved stack whose solution names the stars.
+    force : `bool`, optional
+        Run even when the stack's photometry is already up to date (see
+        `unchanged_input.PhotometryCheck`). `False` by default.
     storage : `AbstractCatalogAccess`
         The star catalog.
     config : `AppConfiguration`
@@ -498,6 +664,15 @@ def run_photometry(
     if chosen is not None:
         options["photometry"] = {"frames": chosen}
     selection = resolve_processing_frames(target, config, stack_path=recorded_stack)
+    check = None
+    if recorded_stack is not None:
+        check = PhotometryCheck(
+            target,
+            recorded_stack,
+            selection.frames if chosen is None else chosen,
+            config=config,
+            storage=storage,
+        )
     return _run_stage(
         "photometry",
         target,
@@ -509,6 +684,8 @@ def run_photometry(
         drivers=drivers,
         frame_selection=selection,
         measured_at=measured_at,
+        check=check,
+        force=force,
     )
 
 
@@ -517,6 +694,7 @@ def run_spectroscopy(
     stack: StackChoice,
     *,
     max_stars: int | None = None,
+    force: bool = False,
     storage: Any,
     config: AppConfiguration,
     save: Callable[[], None],
@@ -541,6 +719,9 @@ def run_spectroscopy(
     max_stars : `int`, optional
         The most stars to process, brightest first. Left out, every usable
         identified star.
+    force : `bool`, optional
+        Run even when the stack's spectra are already up to date (see
+        `unchanged_input.SpectroscopyCheck`). `False` by default.
     storage : `AbstractCatalogAccess`
         The star catalog.
     config : `AppConfiguration`
@@ -567,6 +748,9 @@ def run_spectroscopy(
     selection = resolve_processing_frames(
         target, config, stack_path=path if stack_entry_for_path(target, path) is not None else None
     )
+    check = None
+    if stack_entry_for_path(target, path) is not None:
+        check = SpectroscopyCheck(target, path, max_stars, config=config, storage=storage)
     return _run_stage(
         "spectroscopy",
         target,
@@ -578,6 +762,8 @@ def run_spectroscopy(
         drivers=drivers,
         frame_selection=selection,
         measured_at=measured_at,
+        check=check,
+        force=force,
     )
 
 
@@ -585,6 +771,7 @@ def run_asteroid_search(
     target: Target,
     stack: StackChoice,
     *,
+    force: bool = False,
     storage: Any,
     config: AppConfiguration,
     save: Callable[[], None],
@@ -601,6 +788,9 @@ def run_asteroid_search(
         The target.
     stack : `StackChoice`
         The stack to search.
+    force : `bool`, optional
+        Run even when the search of this stack is already up to date (see
+        `unchanged_input.AsteroidCheck`). `False` by default.
     storage : `AbstractCatalogAccess`
         The star catalog.
     config : `AppConfiguration`
@@ -613,7 +803,7 @@ def run_asteroid_search(
     Returns
     -------
     result : `RunResult`
-        The run. ``target.asteroid_detection`` holds what was found.
+        The run. Its stack's ``asteroids`` holds what was found.
     """
     path = _named_stack_path(stack)
     return _run_stage(
@@ -625,4 +815,6 @@ def run_asteroid_search(
         storage=storage,
         config=config,
         measured_at=measured_at,
+        check=AsteroidCheck(target, path, config=config, storage=storage),
+        force=force,
     )

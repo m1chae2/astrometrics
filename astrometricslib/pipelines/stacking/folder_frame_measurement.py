@@ -25,7 +25,7 @@ from astrometricslib.foundation.errors import AstrometricsError
 from astrometricslib.models.quality.folder_measurement import FolderFrameMeasurement, FolderMeasurementReport
 from astrometricslib.models.quality.measurement import MeasurementStatus, QualityMeasurement
 from astrometricslib.models.target import FrameRecord
-from astrometricslib.pipelines.shared.quality.frame_notices import FRAME_NOTICE_METRICS
+from astrometricslib.pipelines.shared.quality.frame_notices import FRAME_NOTICE_CHECKS
 from astrometricslib.pipelines.shared.quality.star_width_labels import (
     width_metric_estimator,
     width_metric_not_on_scale_reason,
@@ -42,7 +42,7 @@ logger = logging.getLogger(__name__)
 
 __all__ = ["measure_frame_metrics"]
 
-_NOTICE_METRIC_NAMES = frozenset(spec.name for spec in FRAME_NOTICE_METRICS)
+_NOTICE_METRIC_NAMES = frozenset(spec.name for spec in FRAME_NOTICE_CHECKS)
 """The names of the metrics that carry a warning, not a measurement."""
 
 _UNSTORED_RUN_ID_PREFIX = "folder-measurement"
@@ -81,12 +81,10 @@ def _frame_result(
     result, notices : `tuple`
         The frame's values, and the reasons of any notice rows.
     """
-    try:
-        exposure = float(frame.exposure_s)
-    except ValueError:
-        exposure = None
     result = FolderFrameMeasurement(
-        file_name=os.path.basename(frame.path), exposure_s=exposure, timestamp=frame.timestamp
+        file_name=os.path.basename(frame.path),
+        exposure_s=frame.capture.exposure_s,
+        timestamp=frame.capture._started_unix,
     )
     notices: set[str] = set()
     for row in rows:
@@ -185,7 +183,7 @@ def measure_frame_metrics(
                 FrameMeasurementTask(
                     frame=frame,
                     target_id=os.path.basename(os.path.dirname(os.path.abspath(path))),
-                    camera_profile=resolve_camera_profile(frame.camera),
+                    camera_profile=resolve_camera_profile(frame.capture.camera),
                     run_id=run_id,
                     job_id=None,
                     measured_at=measured_at,

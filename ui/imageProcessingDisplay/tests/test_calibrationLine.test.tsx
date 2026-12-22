@@ -158,6 +158,13 @@ describe('calibration scope (M 31-like target with two cameras)', () => {
         expect(filterGroupsByScope(groups, scope).map((g) => g.camera)).toEqual(['Nikon D5300', 'Nikon D5300']);
     });
 
+    it('finds the frames of a stack whose camera is spelled another way', () => {
+        const scope = chooseCalibrationScope('All', '', { camera: 'D5300', focalLengthMm: 300 });
+        expect(filterGroupsByScope(groups, scope).map((g) => g.camera)).toEqual(['Nikon D5300', 'Nikon D5300']);
+        const unknown = chooseCalibrationScope('All', '', { camera: 'Canon', focalLengthMm: 300 });
+        expect(filterGroupsByScope(groups, unknown)).toEqual([]);
+    });
+
     it('shows every group when nothing narrows the scope', () => {
         expect(chooseCalibrationScope('All', '', null)).toBeNull();
         expect(filterGroupsByScope(groups, null)).toHaveLength(4);

@@ -16,6 +16,7 @@ from astropy.io import fits
 
 from astrometricslib._internal.drivers.quality_store import QualityStore
 from astrometricslib.models.quality.measurement import MeasurementStatus, QualityMeasurement
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.shared.quality.frame_measurement import frame_subject, frame_subject_id
 from astrometricslib.pipelines.shared.quality.metric_registry import get_metric_registry
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
@@ -44,12 +45,6 @@ from astrometricslib.test.synthetic.sky_map import tan_sky_map
 POINTING_METRICS = (
     stacking_metrics.STACKING_REGISTRATION_STEP_MEDIAN_PX,
     stacking_metrics.STACKING_REGISTRATION_STEP_MAD_PX,
-    stacking_metrics.STACKING_REGISTRATION_STEP_JUMP_COUNT,
-    stacking_metrics.STACKING_REGISTRATION_STEP_DEGENERATE_COUNT,
-    stacking_metrics.STACKING_REGISTRATION_STEP_AFTER_DRIFT_MEDIAN_PX,
-    stacking_metrics.STACKING_REGISTRATION_DRIFT_RATE_PX_PER_HOUR,
-    stacking_metrics.STACKING_REGISTRATION_DRIFT_DIRECTION_DEG,
-    stacking_metrics.STACKING_REGISTRATION_DRIFT_EXTENT_PX,
 )
 CONTEXT = PipelineRunContext(
     "M 99", "stacking", "1.3.0", "job-1", "job-1", datetime(2026, 10, 23, tzinfo=UTC)
@@ -71,10 +66,10 @@ def _frames(count: int) -> list[SimpleNamespace]:
         Records with a path, camera and timestamp.
     """
     return [
-        SimpleNamespace(
+        make_frame(
             path=f"/frames/lights/M 99/Scope/Cam/f{index:03d}.fits",
             camera="Cam",
-            timestamp=1_792_000_000.0 + 60.0 * index,
+            started_at=1_792_000_000.0 + 60.0 * index,
         )
         for index in range(count)
     ]
@@ -364,8 +359,6 @@ def _record(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[int, list[
     monkeypatch.setattr(record_quality, "determine_stack_members", lambda *_: None)
     monkeypatch.setattr(record_quality, "compute_stack_science", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(record_quality, "stacking_measurements", lambda *_, **__: [_stack_row()])
-    # The flat-to-light match has its own tests (test_flat_match.py).
-    monkeypatch.setattr(record_quality, "flat_match_rows", lambda *_args, **_kwargs: [])
     frames = _frames(3)
     diagnostics = _diagnostics(frames, [_turned(0.004), IDENTITY, _turned(-0.006)])
     new_count = record_quality.record_stacking_quality(
@@ -383,9 +376,9 @@ def test_the_record_step_stores_the_stack_rows_and_the_rotation_of_every_frame(
     rows = store.query(target_id="M 99", latest_only=False)
     rotation_rows = [row for row in rows if row.metric == STACKING_FRAME_REGISTRATION_ROTATION_DEG]
 
-    # One stack row, one rotation row for each of three frames, and the eight
+    # One stack row, one rotation row for each of three frames, and the two
     # pointing rows of the stack (three frames give no step, so they say why).
-    assert new_count == 12
+    assert new_count == 6
     assert {row.metric for row in rows} == {
         "stacking.zero_pixel_fraction",
         STACKING_FRAME_REGISTRATION_ROTATION_DEG,
@@ -485,7 +478,7 @@ def test_rotation_rows_that_cannot_be_built_leave_the_pointing_rows_stored(
     new_count, _ = _record(tmp_path, monkeypatch)
     metrics = {row.metric for row in store.query(target_id="M 99", latest_only=False)}
 
-    assert new_count == 9
+    assert new_count == 3
     assert metrics == {"stacking.zero_pixel_fraction", *POINTING_METRICS}
 
 
@@ -499,7 +492,7 @@ def test_a_stack_of_several_exposure_groups_gets_its_own_reason() -> None:
     )
 
     assert len(rows.rotation) == 3
-    assert len(rows.pointing) == 8
+    assert len(rows.pointing) == 2
     assert all(row.status == MeasurementStatus.NOT_MEASURED for row in [*rows.rotation, *rows.pointing])
     assert all("several exposure groups" in row.reason for row in [*rows.rotation, *rows.pointing])
     assert not any("could not be matched" in row.reason for row in [*rows.rotation, *rows.pointing])
@@ -567,4 +560,4 @@ def test_the_rotation_row_uses_the_one_frame_subject_builder() -> None:
     rows = field_rotation_measurements(
         [frame], _record_of(_diagnostics([frame], [_turned(0.004)])), CONTEXT, is_spectral=False
     )
-    assert rows[0].subject == frame_subject(frame.path, "M 99", frame.timestamp)
+    assert rows[0].subject == frame_subject(frame.path, "M 99", frame.capture._started_unix)

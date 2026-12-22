@@ -124,7 +124,7 @@ def camera_is_colour(astrometrics: Any, camera_name: str, configuration: Any) ->
     identity = camera_identity(camera_name, configuration)
     for target in astrometrics.targets.query(include_empty=True).items:
         for frame in target.frames:
-            if str(frame.role).upper() != "LIGHT" or camera_identity(frame.camera, configuration) != identity:
+            if camera_identity(frame.capture.camera, configuration) != identity:
                 continue
             uses_filter_array = frame_uses_color_filter_array(frame.path)
             if uses_filter_array is not None:

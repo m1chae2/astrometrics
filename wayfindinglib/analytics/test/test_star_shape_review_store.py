@@ -28,6 +28,8 @@ from astrometricslib._internal.drivers import quality_store
 from astrometricslib._internal.drivers.quality_store import QualityStore
 from astrometricslib._internal.quality import MeasurementOrigin, QualitySubject
 from astrometricslib.api.quality import QualityMeasurements
+from astrometricslib.models.target import FrameExclusion
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.reports import MeasurementStatus, QualityMeasurement, SubjectLevel
 from wayfindinglib.analytics.star_shape_review import (
     StoredShapeRows,
@@ -213,21 +215,15 @@ def _library(tmp_path: Path) -> tuple[Any, Any, Any]:
     store.write_measurements([*_frame_rows(setting_id), *_stack_rows()])
     config = SimpleNamespace(get_library_path=lambda: str(library))
     set_aside = [
-        SimpleNamespace(
-            kind="trailed",
+        make_frame(
             path="_excluded/c.fits",
-            original_path="c.fits",
-            subject_id=f"{TARGET_ID}/c.fits",
-            date="2026-11-01 06:04:00",
-            reason="stars stretched 2.10",
+            started_at="2026-11-01T06:04:00Z",
+            exclusion=FrameExclusion(kind="trailed", reason="stars stretched 2.10", original_path="c.fits"),
         ),
-        SimpleNamespace(
-            kind="clouded",
+        make_frame(
             path="_excluded/e.fits",
-            original_path="e.fits",
-            subject_id=f"{TARGET_ID}/e.fits",
-            date="2026-11-01 06:05:00",
-            reason="few stars",
+            started_at="2026-11-01T06:05:00Z",
+            exclusion=FrameExclusion(kind="clouded", reason="few stars", original_path="e.fits"),
         ),
     ]
     astrometrics = SimpleNamespace(
@@ -235,14 +231,13 @@ def _library(tmp_path: Path) -> tuple[Any, Any, Any]:
         targets=SimpleNamespace(frames=SimpleNamespace(get_set_aside=lambda _target: list(set_aside))),
     )
     frames = [
-        SimpleNamespace(
-            path=f"{name}.fits", role="LIGHT", timestamp=(START + timedelta(minutes=minutes)).timestamp()
-        )
+        make_frame(path=f"{name}.fits", started_at=START + timedelta(minutes=minutes))
         for name, minutes in (("b", 3), ("a", 1), ("d", 5))
     ]
-    frames.append(SimpleNamespace(path="dark.fits", role="DARK", timestamp=START.timestamp()))
     target = SimpleNamespace(
-        id=TARGET_ID, frames=frames, frame_subject_id=lambda frame: f"{TARGET_ID}/{frame.path}"
+        id=TARGET_ID,
+        frames=frames,
+        _frame_subject_id=lambda frame: f"{TARGET_ID}/{getattr(frame, 'path', frame)}",
     )
     return astrometrics, target, config
 
@@ -438,9 +433,7 @@ def test_a_read_after_added_rows_equals_a_fresh_read(tmp_path: Path) -> None:
     for row in added:
         row.subject.capture_setting_id = setting_id
     store.write_measurements(added)
-    target.frames.append(
-        SimpleNamespace(path="e.fits", role="LIGHT", timestamp=(START + timedelta(minutes=60)).timestamp())
-    )
+    target.frames.append(make_frame(path="e.fits", started_at=START + timedelta(minutes=60)))
 
     assert _target_version(astrometrics) != version
     updated = read_stored_shape_rows(astrometrics, TARGET_ID)

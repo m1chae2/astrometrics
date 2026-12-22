@@ -36,11 +36,8 @@ from astrometricslib.models.quality.gate_result import (
 )
 from astrometricslib.models.quality.limit import LimitTier
 from astrometricslib.models.quality.measurement import MeasurementStatus, QualityMeasurement
-from astrometricslib.models.quality.metric_spec import MetricSpec
 from astrometricslib.models.quality.quality_summary import (
     PhotometryPipelineQualityMetrics,
-    SessionScintillationRecord,
-    SessionTieRecord,
 )
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
@@ -52,12 +49,7 @@ from astrometricslib.models.tuned_parameter import (
     TunedParameter,
 )
 from astrometricslib.pipelines.photometry.metrics import (
-    PHOTOMETRY_CATALOG_MATCHED_STAR_COUNT,
-    PHOTOMETRY_CENTROID_FALLBACK_FRACTION,
-    PHOTOMETRY_COMPARISON_SCATTER_OVER_PREDICTED,
-    PHOTOMETRY_CORNER_DISPLACEMENT_P95_PX,
-    PHOTOMETRY_CROSS_SESSION_MATCH_COUNT,
-    PHOTOMETRY_FRAMES_PROCESSED,
+    PHOTOMETRY_CHECKS,
     PHOTOMETRY_GATE_CAPTURE_TIMESTAMPS,
     PHOTOMETRY_GATE_COMPARISON_ENSEMBLE,
     PHOTOMETRY_GATE_DETECTABLE_AMPLITUDE,
@@ -70,27 +62,10 @@ from astrometricslib.pipelines.photometry.metrics import (
     PHOTOMETRY_GATE_SESSION_PLATE_SOLVE,
     PHOTOMETRY_GATE_TARGET_CROWDING,
     PHOTOMETRY_GATE_VARIABILITY_DISCRIMINATION,
-    PHOTOMETRY_LIGHT_CURVE_SCATTER_RMS_MEDIAN_MAG,
-    PHOTOMETRY_LONG_TERM_VARIABLE_CANDIDATE_COUNT,
     PHOTOMETRY_METRICS,
-    PHOTOMETRY_NOISE_MODEL_STAR_COUNT,
     PHOTOMETRY_NOTICE_LOGGED_WARNINGS,
     PHOTOMETRY_NOTICE_SESSION_WITHOUT_COMPARISON_STARS,
     PHOTOMETRY_NOTICE_STARS_WITHOUT_LIGHT_CURVE,
-    PHOTOMETRY_POSITION_ONLY_STAR_COUNT,
-    PHOTOMETRY_SATURATED_POINTS_REMOVED_COUNT,
-    PHOTOMETRY_SCINTILLATION_COEFFICIENT,
-    PHOTOMETRY_SCINTILLATION_NOT_MEASURED_COUNT,
-    PHOTOMETRY_SCINTILLATION_TERM_MEDIAN_MAG,
-    PHOTOMETRY_SESSION_TIE_SPREAD_FRACTION,
-    PHOTOMETRY_SESSIONS_TIED_COUNT,
-    PHOTOMETRY_SESSIONS_UNTIED_COUNT,
-    PHOTOMETRY_SIMBAD_NAMED_STAR_COUNT,
-    PHOTOMETRY_STARS_FOUND,
-    PHOTOMETRY_STARS_PROCESSED,
-    PHOTOMETRY_STARS_WITH_SATURATED_POINTS_COUNT,
-    PHOTOMETRY_STARS_WITH_SCATTER,
-    PHOTOMETRY_UNRESOLVED_STAR_COUNT,
     PHOTOMETRY_VARIABLE_CANDIDATE_COUNT,
 )
 from astrometricslib.pipelines.photometry.post_processing.missing_star_reasons import (
@@ -115,16 +90,10 @@ from astrometricslib.pipelines.photometry.processing.comparison_ensemble import 
     MINIMUM_COMPARISON_STARS,
     ComparisonSetResult,
 )
-from astrometricslib.pipelines.photometry.processing.scintillation_term import SOURCE_MEASURED
 from astrometricslib.pipelines.photometry.processing.variability_indices import (
     MINIMUM_STARS_FOR_NOISE_MODEL,
 )
 from astrometricslib.pipelines.photometry.run_warnings import LoggedWarning, SessionWithoutComparisonStars
-from astrometricslib.pipelines.photometry.session_tie import (
-    TIE_STATUS_REFERENCE,
-    TIE_STATUS_TIED,
-    TIE_STATUS_UNTIED,
-)
 from astrometricslib.pipelines.shared.quality.notices import notice_measurement
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
     GateLimitSource,
@@ -133,7 +102,6 @@ from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
     build_measurement,
     gate_measurement,
 )
-from astrometricslib.utilities.robust_statistics import median_or_none
 
 # The percentage of rejected frames needed to trigger a quality warning flag.
 # Normal processing naturally rejects a small number of frames (around 7.2%
@@ -993,29 +961,6 @@ def _flux_uncertainty_gate(
     return passed_gate(FLUX_UNCERTAINTY_GATE_NAME, median_error_mag, None, source, detail)
 
 
-def worst_comparison_scatter_ratio(comparison_sets: Sequence[ComparisonSetResult]) -> float | None:
-    """Find how far above its predicted error the comparison scatter is.
-
-    Parameters
-    ----------
-    comparison_sets : `Sequence` [`ComparisonSetResult`]
-        One record for each session that had stars to normalize.
-
-    Returns
-    -------
-    ratio : `float` or `None`
-        The largest, over the sessions, of the comparison stars' scatter
-        divided by the error their uncertainties predict. `None` when no
-        session has both numbers.
-    """
-    ratios = [
-        record.scatter_mag / record.expected_error_mag
-        for record in comparison_sets
-        if record.scatter_mag is not None and record.expected_error_mag
-    ]
-    return float(max(ratios)) if ratios else None
-
-
 @dataclass(frozen=True)
 class PhotometryRunInputs:
     """The run facts the measurements need besides the summary and the gates.
@@ -1024,21 +969,8 @@ class PhotometryRunInputs:
     ----------
     comparison_sets : `Sequence` [`ComparisonSetResult`]
         One record for each session that had stars to normalize.
-    registration_drifts_px : `Sequence` [`float` or `None`]
-        Each star's largest frame-to-frame alignment offset, or `None`.
     centroid_shift_summaries : `Sequence` [`CentroidShiftSummary`]
         One per session.
-    stars_with_scatter : `int` or `None`
-        Stars with a measured scatter, or `None` when it was not counted.
-    noise_model_star_count : `int` or `None`
-        Stars the noise model could be fitted from, or `None` when it was
-        not counted.
-    saturated_points_removed : `int` or `None`
-        Saturated points removed from the stars' light curves, or `None`
-        when they were not counted.
-    stars_with_saturated_points : `int` or `None`
-        Stars that lost at least one saturated point, or `None` when they
-        were not counted.
     median_flux_error_mag : `float` or `None`
         The median per-point error of the run's light curves, in magnitudes.
     errors_assume_unit_gain : `bool`
@@ -1050,13 +982,6 @@ class PhotometryRunInputs:
     sessions_without_comparison_stars : `Sequence`
         The sessions whose light curves kept raw flux, as
         `SessionWithoutComparisonStars` records.
-    session_ties : `Sequence` [`SessionTieRecord`]
-        One record per session of a run that joined several sessions: the
-        factor that tied it to the reference session, or why it was left
-        untied. Empty for a run with one session.
-    session_scintillation : `Sequence` [`SessionScintillationRecord`]
-        One record per session: the scintillation term its flux errors
-        carry, and whether the coefficient was measured.
     logged_warnings : `Sequence` [`LoggedWarning`]
         The other warnings the run logged, grouped.
     dropped_logged_warning_count : `int`
@@ -1067,18 +992,11 @@ class PhotometryRunInputs:
     """
 
     comparison_sets: Sequence[ComparisonSetResult] = field(default_factory=tuple)
-    registration_drifts_px: Sequence[float | None] = field(default_factory=tuple)
     centroid_shift_summaries: Sequence[CentroidShiftSummary] = field(default_factory=tuple)
-    stars_with_scatter: int | None = None
-    noise_model_star_count: int | None = None
-    saturated_points_removed: int | None = None
-    stars_with_saturated_points: int | None = None
     median_flux_error_mag: float | None = None
     errors_assume_unit_gain: bool = False
     session_zero_points: Sequence[SessionZeroPoints] = field(default_factory=tuple)
     sessions_without_comparison_stars: Sequence[SessionWithoutComparisonStars] = field(default_factory=tuple)
-    session_ties: Sequence[SessionTieRecord] = field(default_factory=tuple)
-    session_scintillation: Sequence[SessionScintillationRecord] = field(default_factory=tuple)
     logged_warnings: Sequence[LoggedWarning] = field(default_factory=tuple)
     dropped_logged_warning_count: int = 0
     missing_star_reasons: Sequence[MissingStarReason] = field(default_factory=tuple)
@@ -1125,7 +1043,7 @@ GATE_LIMIT_SOURCES: dict[str, GateLimitSource] = {
     ),
 }
 
-_SPEC_BY_NAME: dict[str, MetricSpec] = {spec.name: spec for spec in PHOTOMETRY_METRICS}
+_SPEC_BY_NAME = {spec.name: spec for spec in (*PHOTOMETRY_METRICS, *PHOTOMETRY_CHECKS)}
 
 
 def gate_for_measurement(gate: GateResult, inputs: PhotometryRunInputs) -> GateResult:
@@ -1136,7 +1054,7 @@ def gate_for_measurement(gate: GateResult, inputs: PhotometryRunInputs) -> GateR
     when that test fails; the registration gate gives the corner displacement
     in pixels or the fallback share. A stored
     metric has one unit and one meaning, so the measurement uses a steady
-    number (the other numbers have metrics of their own). The gate itself is
+    number The gate itself is
     not changed.
 
     The run's record step calls this function, and so does the history fill
@@ -1176,7 +1094,7 @@ def gate_for_measurement(gate: GateResult, inputs: PhotometryRunInputs) -> GateR
             }
         )
     if gate.name == REGISTRATION_CORNER_DISPLACEMENT_GATE_NAME and gate.status is not GateStatus.NOT_CHECKED:
-        corner_px, _ = _worst_centroid_values(inputs.centroid_shift_summaries)
+        corner_px = _worst_corner_px(inputs.centroid_shift_summaries)
         return gate.model_copy(
             update={"measured_value": corner_px, "limit": float(maximum_corner_displacement_px)}
         )
@@ -1215,10 +1133,8 @@ def steady_number_needs_run_data(gate: GateResult) -> bool:
     )
 
 
-def _worst_centroid_values(
-    summaries: Sequence[CentroidShiftSummary],
-) -> tuple[float | None, float | None]:
-    """Find the worst corner displacement and fallback share of the sessions.
+def _worst_corner_px(summaries: Sequence[CentroidShiftSummary]) -> float | None:
+    """Find the worst corner displacement of the sessions.
 
     Parameters
     ----------
@@ -1230,39 +1146,13 @@ def _worst_centroid_values(
     corner_px : `float` or `None`
         The largest 95th-percentile corner displacement, or `None` when no
         session fitted a rotation and scale.
-    fallback_fraction : `float` or `None`
-        The largest share of star measurements that kept the aligned
-        position, or `None` when there was no session summary.
     """
     corners = [
         summary.corner_displacement_p95_px
         for summary in summaries
         if summary.corner_displacement_p95_px is not None
     ]
-    fallbacks = [summary.fallback_fraction for summary in summaries]
-    return (
-        float(max(corners)) if corners else None,
-        float(max(fallbacks)) if fallbacks else None,
-    )
-
-
-# The summary's count fields, as the field name on
-# `PhotometryPipelineQualityMetrics` and the metric that holds each one. The
-# run's other numbers come from `PhotometryRunInputs` or are made from lists.
-# A test checks that every summary field is here, is the light-curve scatter,
-# or is named there as not a measurement.
-SUMMARY_COUNT_METRICS: dict[str, str] = {
-    "stars_processed": PHOTOMETRY_STARS_PROCESSED,
-    "stars_found": PHOTOMETRY_STARS_FOUND,
-    "frames_processed": PHOTOMETRY_FRAMES_PROCESSED,
-    "variable_candidate_count": PHOTOMETRY_VARIABLE_CANDIDATE_COUNT,
-    "cross_session_match_count": PHOTOMETRY_CROSS_SESSION_MATCH_COUNT,
-    "long_term_variable_candidate_count": PHOTOMETRY_LONG_TERM_VARIABLE_CANDIDATE_COUNT,
-    "simbad_named_star_count": PHOTOMETRY_SIMBAD_NAMED_STAR_COUNT,
-    "catalog_matched_star_count": PHOTOMETRY_CATALOG_MATCHED_STAR_COUNT,
-    "position_only_star_count": PHOTOMETRY_POSITION_ONLY_STAR_COUNT,
-    "unresolved_star_count": PHOTOMETRY_UNRESOLVED_STAR_COUNT,
-}
+    return float(max(corners)) if corners else None
 
 
 def photometry_run_measurements(
@@ -1271,7 +1161,7 @@ def photometry_run_measurements(
     inputs: PhotometryRunInputs,
     context: PipelineRunContext,
 ) -> list[QualityMeasurement]:
-    """Build every measurement the photometry pipeline declares for one run.
+    """Build the candidate count, checks and notices of one run.
 
     Parameters
     ----------
@@ -1287,11 +1177,9 @@ def photometry_run_measurements(
     Returns
     -------
     measurements : `list` [`QualityMeasurement`]
-        One measurement for each declared metric, all about the run. A value
-        the run could not find (no light-curve scatter, no comparison error,
-        no fitted rotation, a count that was not made) is ``not_measured``
-        with a reason. The gate metrics carry the gate's outcome and limit.
-        The flux-uncertainty value is ``assumed`` when the errors assumed a
+        The variable-candidate count, one row for each gate with its outcome
+        and limit, and a row for each notice, all about the run. The
+        flux-uncertainty value is ``assumed`` when the errors assumed a
         gain of 1 e-/ADU. The catalog zero points of the frames are not here;
         `record_photometry_quality` stores them in a call of their own (see
         `zero_point_measurements`).
@@ -1299,96 +1187,16 @@ def photometry_run_measurements(
     subject = context.run_subject()
     measurements: list[QualityMeasurement] = []
 
-    counts: dict[str, int | None] = {
-        metric_name: getattr(metrics, field_name) for field_name, metric_name in SUMMARY_COUNT_METRICS.items()
-    }
-    counts[PHOTOMETRY_STARS_WITH_SCATTER] = inputs.stars_with_scatter
-    counts[PHOTOMETRY_NOISE_MODEL_STAR_COUNT] = inputs.noise_model_star_count
-    counts[PHOTOMETRY_SATURATED_POINTS_REMOVED_COUNT] = inputs.saturated_points_removed
-    counts[PHOTOMETRY_STARS_WITH_SATURATED_POINTS_COUNT] = inputs.stars_with_saturated_points
-    # The reference session is neither tied nor untied: in neither count.
-    scaled_ties = [tie for tie in inputs.session_ties if tie.status != TIE_STATUS_REFERENCE]
-    counts[PHOTOMETRY_SESSIONS_TIED_COUNT] = (
-        sum(tie.status == TIE_STATUS_TIED for tie in scaled_ties) if inputs.session_ties else None
-    )
-    counts[PHOTOMETRY_SESSIONS_UNTIED_COUNT] = (
-        sum(tie.status == TIE_STATUS_UNTIED for tie in scaled_ties) if inputs.session_ties else None
-    )
-    counts[PHOTOMETRY_SCINTILLATION_NOT_MEASURED_COUNT] = (
-        sum(record.source != SOURCE_MEASURED for record in inputs.session_scintillation)
-        if inputs.session_scintillation
-        else None
-    )
-    for metric_name, count in counts.items():
-        measurements.append(
-            build_measurement(
-                _SPEC_BY_NAME[metric_name],
-                None if count is None else float(count),
-                context,
-                subject,
-                reason="The run did not count this for the summary.",
-            )
+    count = metrics.variable_candidate_count
+    measurements.append(
+        build_measurement(
+            _SPEC_BY_NAME[PHOTOMETRY_VARIABLE_CANDIDATE_COUNT],
+            None if count is None else float(count),
+            context,
+            subject,
+            reason="The run did not count this for the summary.",
         )
-
-    corner_px, fallback_fraction = _worst_centroid_values(inputs.centroid_shift_summaries)
-    values: list[tuple[str, float | None, str]] = [
-        (
-            PHOTOMETRY_LIGHT_CURVE_SCATTER_RMS_MEDIAN_MAG,
-            metrics.light_curve_scatter_rms_mag,
-            "No star had three or more usable points, so no scatter could be measured.",
-        ),
-        (
-            PHOTOMETRY_COMPARISON_SCATTER_OVER_PREDICTED,
-            worst_comparison_scatter_ratio(inputs.comparison_sets),
-            "No session had both a comparison-star scatter and a predicted error.",
-        ),
-        (
-            PHOTOMETRY_SESSION_TIE_SPREAD_FRACTION,
-            max(
-                (
-                    tie.spread
-                    for tie in inputs.session_ties
-                    if tie.status == TIE_STATUS_TIED and tie.spread is not None
-                ),
-                default=None,
-            ),
-            "The run had no session tied to the reference session.",
-        ),
-        (
-            PHOTOMETRY_SCINTILLATION_COEFFICIENT,
-            median_or_none(record.coefficient for record in inputs.session_scintillation),
-            "No session had a scintillation term added.",
-        ),
-        (
-            PHOTOMETRY_SCINTILLATION_TERM_MEDIAN_MAG,
-            median_or_none([
-                record.used_mmag / 1000.0
-                for record in inputs.session_scintillation
-                if record.used_mmag is not None
-            ]),
-            "No session had a scintillation term added.",
-        ),
-        (
-            PHOTOMETRY_CORNER_DISPLACEMENT_P95_PX,
-            corner_px,
-            "No session had a rotation and scale change fitted to its frames.",
-        ),
-        (
-            PHOTOMETRY_CENTROID_FALLBACK_FRACTION,
-            fallback_fraction,
-            "No session recorded a per-star centroid summary.",
-        ),
-    ]
-    for metric_name, value, missing_reason in values:
-        measurements.append(
-            build_measurement(
-                _SPEC_BY_NAME[metric_name],
-                None if value is None else float(value),
-                context,
-                subject,
-                reason=missing_reason,
-            )
-        )
+    )
 
     gates_by_name = {gate.name: gate for gate in gates}
     for gate_name, limit_source in GATE_LIMIT_SOURCES.items():

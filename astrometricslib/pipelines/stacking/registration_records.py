@@ -76,60 +76,21 @@ def update_frame_registration_results(
             # through. A genuine reference frame also has
             # dx=dy=0, but this run offers 0 for it too, so it is
             # never rewritten.
-            has_existing_facts = frame.measurements.registration_fwhm_x_px is not None
+            has_existing_facts = frame.quality.star_width_px is not None
             stored_shift_is_degenerate = (
-                not frame.measurements.registration_dx_px and not frame.measurements.registration_dy_px
+                not frame.quality._registration_dx_px and not frame.quality._registration_dy_px
             )
             run_offers_real_shift = bool(registration_facts["dx"] or registration_facts["dy"])
             if has_existing_facts and not (stored_shift_is_degenerate and run_offers_real_shift):
-                # A frame stacked before these fields existed keeps its
-                # first-run facts. Its empty fields are filled, so a restack
-                # records them.
-                _fill_empty_registration_fields(frame.measurements, registration_facts)
+                # A frame stacked before the roundness was kept gets it now:
+                # only a restack measures it again.
+                if frame.quality.star_roundness is None:
+                    frame.quality.star_roundness = registration_facts.get("roundness")
                 continue
-            # The field named `..._fwhm_x_px` holds Siril's plain FWHM.
-            frame.measurements.registration_fwhm_x_px = registration_facts["fwhm_px"]
-            frame.measurements.registration_weighted_fwhm_px = registration_facts["weighted_fwhm_px"]
-            frame.measurements.registration_roundness = registration_facts["roundness"]
-            frame.measurements.registration_quality = registration_facts["quality"]
-            frame.measurements.registration_background_level = registration_facts["background_level"]
-            frame.measurements.registration_rotation_deg = registration_facts["rotation_deg"]
-            frame.measurements.registration_star_count = registration_facts["star_count"]
-            frame.measurements.registration_dx_px = registration_facts["dx"]
-            frame.measurements.registration_dy_px = registration_facts["dy"]
-
-
-# The registration fields that later versions added to a frame's record, and
-# the key of Siril's per-frame facts that fills each. The first-run fields
-# (`registration_fwhm_x_px`, `registration_dx_px` and `registration_dy_px`) are
-# not in this list because a restack never overwrites them.
-_LATER_REGISTRATION_FIELDS: dict[str, str] = {
-    "registration_weighted_fwhm_px": "weighted_fwhm_px",
-    "registration_roundness": "roundness",
-    "registration_quality": "quality",
-    "registration_background_level": "background_level",
-    "registration_rotation_deg": "rotation_deg",
-    "registration_star_count": "star_count",
-}
-
-
-def _fill_empty_registration_fields(measurements: Any, registration_facts: dict[str, Any]) -> None:
-    """Fill a frame's empty later registration fields, and no others.
-
-    Frames stacked before the later fields existed keep their first-run
-    shift and width. A restack gives them the new fields, because it is the
-    only time Siril measures them again.
-
-    Parameters
-    ----------
-    measurements : `FrameMeasurements`
-        The frame's measurements. Only fields that are `None` change.
-    registration_facts : `dict`
-        Siril's facts for the frame in this run, as `parse_seq_file` returns.
-    """
-    for field_name, fact_key in _LATER_REGISTRATION_FIELDS.items():
-        if getattr(measurements, field_name) is None and registration_facts.get(fact_key) is not None:
-            setattr(measurements, field_name, registration_facts[fact_key])
+            frame.quality.star_width_px = registration_facts["fwhm_px"]
+            frame.quality.star_roundness = registration_facts["roundness"]
+            frame.quality._registration_dx_px = registration_facts["dx"]
+            frame.quality._registration_dy_px = registration_facts["dy"]
 
 
 def check_spectral_registration_quality(

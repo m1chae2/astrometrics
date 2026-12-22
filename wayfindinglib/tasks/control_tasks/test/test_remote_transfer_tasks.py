@@ -42,10 +42,6 @@ class _FakeTarget:
     def __init__(self, target_id: str, frame_paths: list[str]) -> None:
         self.id = target_id
         self.frames = [_FakeFrame(p) for p in frame_paths]
-        self.recalculate_total_exposure_calls = 0
-
-    def recalculate_total_exposure(self) -> None:
-        self.recalculate_total_exposure_calls += 1
 
 
 class _FakeConfig:
@@ -135,11 +131,9 @@ def test_download_remote_frames_returns_false_without_indexing_on_failure() -> N
 
 @dataclass
 class _FakeTargetRecord:
-    """A stand-in target record with an id, a position and frame records."""
+    """A stand-in target record with an id and frame records."""
 
     id: str
-    ra: str = "0h 0m 0s"
-    dec: str = "0° 0′ 0″"
     frames: list[FrameRecord] = field(
         default_factory=lambda: [
             FrameRecord(path="/library/lights/M 81/frame_001.fits"),

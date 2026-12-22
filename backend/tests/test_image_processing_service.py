@@ -16,7 +16,7 @@ import pytest
 
 from astrometricslib import AppConfiguration, FrameRecord, ProcessingPipelines, Target
 from astrometricslib.exceptions import NotFoundError, ProcessingError
-from astrometricslib.models.target import StackConfigurationResult
+from astrometricslib.models.target import Stack
 from backend.services.processing.image_processing_service import (
     ImageProcessingService,
     start_siril_processing_task,
@@ -34,7 +34,7 @@ def _target_with_frames(target_id: str, paths: list[str]) -> Target:
         The target with its frames set.
     """
     target = Target(id=target_id)
-    target.frames = [FrameRecord(path=path, role="LIGHT") for path in paths]
+    target.frames = [FrameRecord(path=path) for path in paths]
     return target
 
 
@@ -60,7 +60,7 @@ def _fake_stack(path: str) -> Any:
         stacked_path : `str`
             The path of the stack.
         """
-        target.stacks.append(StackConfigurationResult(configuration_key="main", stacked_image=path))
+        target.stacks.append(Stack(configuration_id="main", stacked_image=path))
         return path
 
     return stage
@@ -99,7 +99,7 @@ def test_worker_runs_the_full_stacking_stage_on_the_chosen_frames() -> None:
         result = start_siril_processing_task(
             job_id="job-1",
             target_id="M 42",
-            image_files=[{"path": paths[0]}, {"path": paths[1]}],
+            frames=target.frames[:2],
             target_service=target_service,
             notification_service=notification_service,
         )
@@ -108,7 +108,8 @@ def test_worker_runs_the_full_stacking_stage_on_the_chosen_frames() -> None:
     stage.assert_called_once()
     assert stage.call_args.args == (target,)
     assert stage.call_args.kwargs["frames_to_stack"] == target.frames[:2]
-    assert stage.call_args.kwargs["job_id"] == "job-1"
+    # The stacking run records a job of its own inside the app's job.
+    assert stage.call_args.kwargs["job_id"] not in (None, "job-1")
     put = target_service.astrometrics.processing._targets._catalog_access.put
     put.assert_called_once_with(target, "target_record", {})
     assert notification_service.notify.call_args.kwargs["status"] == "success"
@@ -131,7 +132,7 @@ def test_worker_sends_the_picture_settings_and_keeps_a_stack_whose_picture_faile
         result = start_siril_processing_task(
             job_id="job-1",
             target_id="M 42",
-            image_files=paths,
+            frames=target.frames,
             target_service=target_service,
             notification_service=notification_service,
             stack_options={"force": True, "denoise": False, "star_toning": True},
@@ -155,7 +156,7 @@ def test_worker_accepts_frame_paths_as_well_as_frame_dicts() -> None:
         start_siril_processing_task(
             job_id="job-2",
             target_id="Arcturus",
-            image_files=paths,
+            frames=target.frames,
             target_service=target_service,
         )
 
@@ -172,7 +173,7 @@ def test_worker_reports_failure_and_does_not_save_when_nothing_was_stacked() -> 
         result = start_siril_processing_task(
             job_id="job-3",
             target_id="M 42",
-            image_files=[{"path": "/lights/M_42/lum_001.fits"}],
+            frames=target.frames,
             target_service=target_service,
             notification_service=notification_service,
         )
@@ -190,7 +191,7 @@ def test_worker_refuses_a_target_that_is_not_in_the_library() -> None:
         start_siril_processing_task(
             job_id="job-4",
             target_id="Nowhere",
-            image_files=[],
+            frames=[],
             target_service=target_service,
         )
 
@@ -221,7 +222,7 @@ def test_worker_job_log_holds_what_the_stacking_stage_logs(tmp_path: Path) -> No
         start_siril_processing_task(
             job_id="job-log",
             target_id="M 42",
-            image_files=paths,
+            frames=target.frames,
             log_file_path=str(log_file),
             target_service=target_service,
         )
@@ -243,7 +244,7 @@ def _run_worker_with_saved_record(tmp_path: Path, saved_stack: str) -> str:
     paths = ["/lights/M_42/lum_001.fits"]
     target = _target_with_frames("M 42", paths)
     saved = _target_with_frames("M 42", paths)
-    saved.stacks.append(StackConfigurationResult(configuration_key="main", stacked_image=saved_stack))
+    saved.stacks.append(Stack(configuration_id="main", stacked_image=saved_stack))
     target_service = _target_service(target)
     target_service.read_saved_target.return_value = saved
     log_file = tmp_path / "job.log"
@@ -252,7 +253,7 @@ def _run_worker_with_saved_record(tmp_path: Path, saved_stack: str) -> str:
         start_siril_processing_task(
             job_id="job-readback",
             target_id="M 42",
-            image_files=paths,
+            frames=target.frames,
             log_file_path=str(log_file),
             target_service=target_service,
         )
@@ -304,7 +305,7 @@ def test_open_siril_opens_the_stacked_image_through_the_stacking_driver(
     stack = tmp_path / "stack.fits"
     stack.write_bytes(b"")
     target = Target(id="M 42")
-    target.stacks.append(StackConfigurationResult(configuration_key="main", stacked_image=str(stack)))
+    target.stacks.append(Stack(configuration_id="main", stacked_image=str(stack)))
 
     assert _service(MagicMock(), target).open_siril("M 42") is True
     engine.open_in_viewer.assert_called_once_with(str(stack))
@@ -336,7 +337,7 @@ def test_worker_writes_job_log_lines_to_the_given_job_repository() -> None:
         start_siril_processing_task(
             job_id="job-repo",
             target_id="M 42",
-            image_files=["/lights/M_42/lum_001.fits"],
+            frames=[FrameRecord(path="/lights/M_42/lum_001.fits")],
             target_service=target_service,
             job_repository=repository,
         )
@@ -370,7 +371,7 @@ def test_worker_stage_progress_reaches_the_backend_job() -> None:
         start_siril_processing_task(
             job_id="job-progress",
             target_id="M 42",
-            image_files=["/lights/M_42/lum_001.fits"],
+            frames=[FrameRecord(path="/lights/M_42/lum_001.fits")],
             target_service=target_service,
             job_repository=repository,
         )
@@ -424,7 +425,7 @@ def test_a_stacking_job_cancelled_while_waiting_for_a_slot_never_runs_and_stays_
             start_siril_processing_task(
                 "job-1",
                 "M 42",
-                ["/lights/M_42/lum_001.fits"],
+                target.frames,
                 target_service=target_service,
                 job_repository=job_store,
                 notification_service=notification_service,

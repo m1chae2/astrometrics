@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from astrometricslib._internal.drivers.library_tables import open_library_database
 from astrometricslib.jobs import JobStore, ProcessingJob
 from backend.services.processing.job_service import JobService
 
@@ -19,6 +20,9 @@ def _service_with_job(tmp_path: Path, log_file: Path) -> tuple[JobService, JobSt
     """
     logs_folder = tmp_path / "own_logs"
     logs_folder.mkdir()
+    # An old job is pruned only when the library beside the job list can be
+    # read and no result in it names the job.
+    open_library_database(str(tmp_path / "astrometrics.db")).close()
     store = JobStore(db_path=str(tmp_path / "jobs.db"))
     store.upsert_job(
         ProcessingJob(

@@ -19,13 +19,12 @@ This module decides, before GraXpert runs, which of the two the stack gets.
    medians and the clipped fit are `pipelines/shared/binned_sky_plane.py`,
    which the exposure-group sky matching also uses (with clipping on both
    sides).
-3. The sky bins are measured with `measure_sky_background`. The same
-   numbers (level, spread, tilt, round term, residuals) are stored as the
-   stack's background measurements, whichever method is chosen
-   (`BackgroundDecision.sky_background`; a color stack's stored numbers are
-   those of its planes' mean). The tilt (the change of the fitted plane
-   across the frame, as a fraction of the sky level) is the gradient of the
-   stack. A color stack takes the largest tilt of its planes.
+3. The sky bins are measured with `measure_sky_background`, which gives the
+   sky level and the tilt (the change of the fitted plane across the frame, as
+   a fraction of the sky level). The tilt is the gradient of the stack. A
+   color stack takes the largest tilt of its planes. The level and the map of
+   the planes' mean are kept for the sky map file
+   (`BackgroundDecision.sky_background`).
 4. A gradient below `SKY_PLANE_GRADIENT_LIMIT` takes the plane path: a plane
    is fitted to the sky bins of each color plane and subtracted. The level of
    the sky is kept, so the picture's black point does not move. A gradient at
@@ -632,9 +631,7 @@ def choose_background_method(data: np.ndarray, header: fits.Header | None = None
     if not np.isfinite(luminance).any():
         return graxpert("the stack has no pixel above zero")
     sky = select_sky_bins(luminance)
-    measured_sky = measure_sky_background(
-        np.where(sky, luminance, np.nan), header, picture_shape=(planes[0].shape[0], planes[0].shape[1])
-    )
+    measured_sky = measure_sky_background(np.where(sky, luminance, np.nan))
     sky_background = BackgroundGradientOutcome(
         gradient=measured_sky.gradient,
         reason=measured_sky.reason,

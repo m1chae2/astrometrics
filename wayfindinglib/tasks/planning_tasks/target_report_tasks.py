@@ -358,7 +358,7 @@ def _science_outcomes(target: Target, rows: Sequence[QualityMeasurement]) -> Sci
         variable star candidates from the stored photometry count (0 when the
         photometry run stored none).
     """
-    candidates = target.asteroid_detection.candidates
+    candidates = [candidate for stack in target.stacks for candidate in stack.asteroids]
     variable_row = _newest(rows, VARIABLE_CANDIDATE_METRIC)
     return ScienceOutcomeSummary(
         variable_star_candidate_count=(
@@ -2341,7 +2341,7 @@ def _build_target_dataset_report(
     target_rows = read_target_rows(astrometrics, target.id)
     rows = target_rows.rows
     # The goal is chosen for each capture setting (user decision, issue #95).
-    lights = [frame for frame in target.frames if str(frame.role).upper().endswith("LIGHT")]
+    lights = list(target.frames)
 
     def goal_for_setting(setting: CaptureSetting) -> ScienceGoal:
         """Give the science goal of one capture setting of this target.
@@ -2532,9 +2532,11 @@ def _build_target_dataset_report(
     metric_summaries = {spec.name: spec for spec in astrometrics.quality.records.get_metrics()}
     # Each statement lists its most extreme evidence first, so a shortened
     # reply (the MCP tools shorten it) keeps the references that matter most.
-    statements = order_statements_evidence(
-        statements, [*rows, *stack_rows], {name: summary.unit for name, summary in metric_summaries.items()}
-    )
+    # Rows of job checks are not registered metrics, so their unit comes from
+    # the row itself.
+    units = {row.metric: row.unit for row in [*rows, *stack_rows] if row.unit is not None}
+    units.update({name: summary.unit for name, summary in metric_summaries.items()})
+    statements = order_statements_evidence(statements, [*rows, *stack_rows], units)
     ordered = order_statements(statements)
     report = TargetDatasetReport(
         targetId=target.id,

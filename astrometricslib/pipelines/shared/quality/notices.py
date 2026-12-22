@@ -22,16 +22,10 @@ and spectroscopy, which read astrometry's plate solution and never run
 astrometry themselves).
 """
 
+from astrometricslib.models.quality.check_spec import CheckSpec
 from astrometricslib.models.quality.gate_result import GateStatus
 from astrometricslib.models.quality.limit import LimitTier, QualityLimit
 from astrometricslib.models.quality.measurement import QualityMeasurement, QualitySubject, SubjectLevel
-from astrometricslib.models.quality.metric_spec import (
-    Checkpoint,
-    Direction,
-    MetricPurpose,
-    MetricSpec,
-    UncertaintyKind,
-)
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
     PipelineRunContext,
     build_measurement,
@@ -60,12 +54,6 @@ _NOTICE_LIMIT_DERIVATION = (
 )
 """How a notice's limit is explained to a reader."""
 
-_NO_UNCERTAINTY = "No uncertainty is reported: the value counts what was noticed."
-"""The uncertainty note shared by every notice."""
-
-_NOTICE_BAND = "Not tied to a filter or color channel."
-"""The band text shared by every notice."""
-
 
 def notice_limit(unit: str = "count", derivation: str = _NOTICE_LIMIT_DERIVATION) -> QualityLimit:
     """Build the limit of a notice: any occurrence is reported.
@@ -92,70 +80,31 @@ def notice_limit(unit: str = "count", derivation: str = _NOTICE_LIMIT_DERIVATION
     )
 
 
-def notice_spec(
-    name: str,
-    checkpoint: Checkpoint,
-    level: SubjectLevel,
-    unit: str,
-    meaning: str,
-    value_description: str,
-    computed_by: str,
-    purpose_reason: str,
-) -> MetricSpec:
-    """Declare one notice metric.
+def notice_spec(name: str, level: SubjectLevel, unit: str, meaning: str) -> CheckSpec:
+    """Declare one notice check.
 
     Parameters
     ----------
     name : `str`
-        The metric name, ``<pipeline>.notice_<what was noticed>``.
-    checkpoint : `Checkpoint`
-        Where in processing the notice is raised.
+        The check name, ``<pipeline>.notice_<what was noticed>``.
     level : `SubjectLevel`
         The level of the subject the notice is about.
     unit : `str`
         The unit of the value.
     meaning : `str`
         One line in plain words.
-    value_description : `str`
-        What the stored number is.
-    computed_by : `str`
-        Dotted path of the function that builds the row, relative to
-        ``astrometricslib``.
-    purpose_reason : `str`
-        Why the notice exists.
 
     Returns
     -------
-    spec : `MetricSpec`
-        A decision-purpose declaration whose rows carry the outcome
-        ``failed`` and a limit of zero.
+    spec : `CheckSpec`
+        A declaration whose rows carry the outcome ``failed`` and a limit of
+        zero.
     """
-    return MetricSpec(
-        name=name,
-        definition_version=1,
-        unit=unit,
-        checkpoint=checkpoint,
-        levels=(level,),
-        better=Direction.LOWER,
-        meaning=meaning,
-        decisions=("warn that a condition was noticed",),
-        estimator=(
-            f"{value_description} It is stored only when the condition occurred, with the check outcome "
-            "failed and a limit of zero. It is a notice, not a measurement of the sky."
-        ),
-        sample_definition="The one stack or run the notice is about.",
-        band=_NOTICE_BAND,
-        computed_by=computed_by,
-        uncertainty_kind=UncertaintyKind.NONE,
-        uncertainty_method=_NO_UNCERTAINTY,
-        register_entry=NOTICE_REGISTER_ENTRY,
-        purpose=MetricPurpose.DECISION,
-        purpose_reason=purpose_reason,
-    )
+    return CheckSpec(name, unit, meaning, (level,))
 
 
 def notice_measurement(
-    spec: MetricSpec,
+    spec: CheckSpec,
     value: float,
     context: PipelineRunContext,
     subject: QualitySubject,
@@ -168,7 +117,7 @@ def notice_measurement(
 
     Parameters
     ----------
-    spec : `MetricSpec`
+    spec : `CheckSpec`
         The notice's declaration.
     value : `float`
         What was noticed, such as a number of frames.
@@ -216,34 +165,25 @@ def camera_without_profile_metric_name(pipeline: str) -> str:
     return f"{pipeline}.notice_camera_without_profile"
 
 
-def camera_without_profile_spec(pipeline: str) -> MetricSpec:
+def camera_without_profile_spec(pipeline: str) -> CheckSpec:
     """Declare a pipeline's "camera has no profile" notice.
 
     Parameters
     ----------
     pipeline : `str`
-        The pipeline, such as ``"photometry"``. It must also be the name of
-        a `Checkpoint`.
+        The pipeline, such as ``"photometry"``.
 
     Returns
     -------
-    spec : `MetricSpec`
+    spec : `CheckSpec`
         The declaration. A stack's notice is about the stack; any other
         pipeline's is about the run.
     """
-    is_stack = pipeline == "stacking"
     return notice_spec(
         camera_without_profile_metric_name(pipeline),
-        Checkpoint(pipeline),
-        SubjectLevel.STACK if is_stack else SubjectLevel.RUN,
+        SubjectLevel.STACK if pipeline == "stacking" else SubjectLevel.RUN,
         "count",
         "Whether the frames came from a camera that has no camera profile.",
-        "The number of cameras without a profile: 1 when the frames' camera has none.",
-        "pipelines.shared.quality.notices.camera_without_profile_measurement",
-        (
-            "Without a profile, the saturation level and the other sensor facts are guesses about a "
-            "made-up camera, so a person should add the camera's profile before trusting them."
-        ),
     )
 
 
@@ -307,7 +247,7 @@ def needs_astrometry_metric_name(pipeline: str) -> str:
     return f"{pipeline}.notice_needs_astrometry"
 
 
-def needs_astrometry_spec(pipeline: str) -> MetricSpec:
+def needs_astrometry_spec(pipeline: str) -> CheckSpec:
     """Declare a stage's "skipped: needs astrometry" notice.
 
     Parameters
@@ -318,22 +258,14 @@ def needs_astrometry_spec(pipeline: str) -> MetricSpec:
 
     Returns
     -------
-    spec : `MetricSpec`
+    spec : `CheckSpec`
         A run-level declaration. Its value is 1 when the stage was skipped.
     """
     return notice_spec(
         needs_astrometry_metric_name(pipeline),
-        Checkpoint(pipeline),
         SubjectLevel.RUN,
         "count",
         "Whether the stage was skipped because astrometry's plate solution was missing or out of date.",
-        "The number of skipped runs: 1 when the stage did not run. The reason says what was missing and "
-        "which astrometry run to start first.",
-        "pipelines.shared.quality.notices.needs_astrometry_measurement",
-        (
-            "Astrometry is the core layer: this stage only reads its plate solution and never runs it, so "
-            "a person must run astrometry before the stage can give a result."
-        ),
     )
 
 

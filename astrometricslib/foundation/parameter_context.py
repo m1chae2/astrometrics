@@ -458,18 +458,20 @@ def frames_parameter_context(frames: Sequence[Any]) -> Generator[ParameterContex
     Parameters
     ----------
     frames : `Sequence`
-        Frame records with ``camera``, ``telescope`` and ``filter``.
+        Frame records.
 
     Yields
     ------
     context : `ParameterContext`
         The context; its ``notices`` list the defaults that stood in.
     """
+    from astrometricslib._internal.drivers.observatory_configuration_store import frame_telescope_name
+
     first = frames[0] if frames else None
     with _equipment_parameter_context(
-        None if first is None else str(getattr(first, "camera", "")),
-        None if first is None else str(getattr(first, "telescope", "")),
-        None if first is None else getattr(first, "focal_length_mm", None),
+        None if first is None else first.capture.camera,
+        None if first is None else frame_telescope_name(first),
+        None if first is None else first.capture.focal_length_mm,
         None if first is None else _filter_section_name(first),
     ) as context:
         yield context
@@ -627,7 +629,7 @@ def _filter_section_name(frame: Any) -> str | None:
     Parameters
     ----------
     frame : `Any`
-        A frame record with a ``filter`` field.
+        A frame record.
 
     Returns
     -------
@@ -637,10 +639,7 @@ def _filter_section_name(frame: Any) -> str | None:
     """
     from astrometricslib.foundation.enums import FilterType
 
-    try:
-        filter_type = FilterType(getattr(frame, "filter", FilterType.NONE))
-    except ValueError:
-        return None
+    filter_type = frame.capture.filter
     return None if filter_type is FilterType.NONE else filter_type.name
 
 

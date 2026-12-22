@@ -7,6 +7,10 @@ is [Processing.Parallelism] max_concurrent_jobs -- the same pool
 photometry/spectroscopy analysis jobs draw from, so a setting picked
 here also caps how many analysis sessions can run at once.
 
+It stacks through the normal pipeline, so it replaces the stacks of the
+targets it is given. Run it on a copy of the library
+(``build/agent_tools/realrun.sh``).
+
 Usage::
 
     python -m astrometricslib.scripts.benchmark_siril_concurrency \\
@@ -227,8 +231,8 @@ def run_benchmark(argv: list[str] | None = None) -> int:
         cameras: Counter = Counter()
         for target in targets:
             for frame in target.frames or []:
-                if frame.camera:
-                    cameras[frame.camera] += 1
+                if frame.capture.camera:
+                    cameras[frame.capture.camera] += 1
         if not cameras:
             print("The requested targets have no frames with a camera recorded.", flush=True)
             return 2

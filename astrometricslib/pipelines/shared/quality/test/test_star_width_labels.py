@@ -17,7 +17,7 @@ from astrometricslib.pipelines.shared.quality import star_width_labels as labels
 from astrometricslib.pipelines.shared.quality.metrics import (
     FRAME_SKY_NOISE_E,
     FRAME_STAR_WIDTH_CENTER_PX,
-    FRAME_STAR_WIDTH_EFFECTIVE_PX,
+    FRAME_STAR_WIDTH_EFFECTIVE_ARCSEC,
     FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX,
     FRAME_STAR_WIDTH_MOFFAT_ARCSEC,
     FRAME_STAR_WIDTH_MOFFAT_PX,
@@ -44,11 +44,11 @@ def test_the_brightest_star_gaussian_is_the_scale_itself() -> None:
 
 def test_the_effective_width_has_no_ratio_and_says_so() -> None:
     """The effective width names its estimator but has no scale value."""
-    key = FRAME_STAR_WIDTH_EFFECTIVE_PX
+    key = FRAME_STAR_WIDTH_EFFECTIVE_ARCSEC
     assert labels.width_metric_estimator(key) == labels.EFFECTIVE_WIDTH_ESTIMATOR
     assert labels.width_metric_on_scale_px(key, 2.0) is None
     reason = labels.width_metric_not_on_scale_reason(key)
-    assert reason is not None and "AST-17" in reason
+    assert reason is not None and "pixel" in reason
 
 
 def test_a_width_in_arcseconds_points_at_the_pixel_metric() -> None:

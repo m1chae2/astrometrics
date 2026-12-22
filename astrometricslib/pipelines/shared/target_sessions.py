@@ -78,10 +78,12 @@ def derive_target_sessions(target_id: str, frames: list[FrameRecord]) -> list[Ta
     bucket_order: list[tuple[date, int | None, int]] = []
 
     for frame in frames:
-        if frame.timestamp is None:
+        if frame.capture._started_unix is None:
             continue
-        night_date = compute_session_night(frame.timestamp)
-        bucket_key = (night_date, frame.gain, frame.offset)
+        night_date = compute_session_night(frame.capture._started_unix)
+        # An offset that is not known counts as 0, as the calibration library
+        # counts it, so a session keeps its id.
+        bucket_key = (night_date, frame.capture.gain, frame.capture.offset or 0)
         if bucket_key not in frame_paths_by_bucket:
             frame_paths_by_bucket[bucket_key] = []
             bucket_order.append(bucket_key)

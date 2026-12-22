@@ -30,7 +30,7 @@ from astrometricslib._internal.drivers.siril import stacking as siril_stacking
 from astrometricslib.api.calibration import CalibrationCatalog
 from astrometricslib.exceptions import InvalidArgumentError
 from astrometricslib.foundation.config import AppConfiguration, get_configuration
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Target
 from astrometricslib.pipelines.stacking import stack_prediction
 from astrometricslib.pipelines.stacking.frame_screening import screen_frames
 from astrometricslib.pipelines.stacking.pre_processing import frame_set_aside
@@ -88,14 +88,14 @@ def make_target(folder: Path, bad_names: tuple[str, ...] = ("cloud_03", "trail_0
     frames = [
         FrameRecord(
             path=write_fits(folder / f"{stem}.fits", exposure=30.0),
-            role="LIGHT",
-            filter="Luminance",
-            exposure_s=30.0,
-            timestamp=1000.0 + 30.0 * index,
-            camera=CAMERA,
-            telescope="T",
-            gain=100,
-            offset=0,
+            capture=FrameCapture(
+                filter="Luminance",
+                exposure_s=30.0,
+                started_at=1000.0 + 30.0 * index,
+                camera=CAMERA,
+                gain=100,
+                offset=0,
+            ),
         )
         for index, stem in enumerate(stems)
     ]
@@ -185,7 +185,7 @@ def test_prediction_moves_nothing_and_writes_nothing(tmp_path: Path) -> None:
     assert not list(tmp_path.rglob("_excluded"))
     assert [frame.path for frame in target.frames] == paths_before
     assert target.exposure_s == total_before
-    assert all(frame.measurements.background_level is None for frame in target.frames)
+    assert all(frame.quality.sky_level_adu is None for frame in target.frames)
     assert prediction.frames_selected == FRAME_COUNT
     assert prediction.frames_kept == FRAME_COUNT - 2
     assert prediction.note.startswith("Nothing was stacked")
@@ -306,14 +306,9 @@ def test_calibration_choice_is_the_one_siril_staging_makes(tmp_path: Path, bias_
     light = write_fits(tmp_path / "light_001.fits", 0, exposure=30.0)
     record = FrameRecord(
         path=light,
-        role="LIGHT",
-        filter="Luminance",
-        exposure_s=30.0,
-        timestamp=1000.0,
-        camera=CAMERA,
-        telescope="T",
-        gain=100,
-        offset=0,
+        capture=FrameCapture(
+            filter="Luminance", exposure_s=30.0, started_at=1000.0, camera=CAMERA, gain=100, offset=0
+        ),
     )
     target = Target(id="T 1", frames=[record])
     processor = object.__new__(siril_stacking.ImageProcessing)
@@ -325,7 +320,7 @@ def test_calibration_choice_is_the_one_siril_staging_makes(tmp_path: Path, bias_
         "calibration_blocking_flags": [],
         CALIBRATION_MATCH_BLOCKING_FLAGS_KEY: [],
     }
-    processor.build_directories("target", [record.model_dump()])
+    processor.build_directories("target", [record])
     staged = processor.last_run_diagnostics
 
     group = predict_stack(target, [record], "imaging", library).groups[0]
@@ -367,14 +362,9 @@ def test_a_frame_with_no_exposure_group_to_join_is_set_aside_and_recorded(tmp_pa
     target.frames.append(
         FrameRecord(
             path=short_path,
-            role="LIGHT",
-            filter="Luminance",
-            exposure_s=5.0,
-            timestamp=2000.0,
-            camera=CAMERA,
-            telescope="T",
-            gain=100,
-            offset=0,
+            capture=FrameCapture(
+                filter="Luminance", exposure_s=5.0, started_at=2000.0, camera=CAMERA, gain=100, offset=0
+            ),
         )
     )
 

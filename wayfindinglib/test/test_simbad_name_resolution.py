@@ -14,7 +14,6 @@ from astropy.table import Table
 
 from astrometricslib import Target
 from wayfindinglib.drivers.catalog.simbad_catalog_driver import (
-    format_target_coordinates,
     read_simbad_field,
 )
 from wayfindinglib.models.planning.sky_source import SkySource
@@ -156,13 +155,12 @@ def test_a_star_resolves_with_its_spectral_type_and_magnitude(fake_simbad: None)
     assert resolved.magnitude == pytest.approx(0.03)
 
 
-def test_a_target_from_simbad_stores_coordinates_as_text_not_bare_degrees(fake_simbad: None) -> None:
-    """A bare ``351.2`` would read as hours, so the text form is used."""
+def test_a_target_from_simbad_has_its_position_in_degrees(fake_simbad: None) -> None:
+    """SIMBAD's bare ``351.2`` is degrees, not hours."""
     resolved = resolution_operations.resolve_target_coordinates(_sky_with_empty_library(), "M 52")
 
-    assert resolved.ra.endswith("s")
-    assert "h" in resolved.ra
-    assert resolved.dec.startswith("+61")
+    assert resolved.sky.ra.deg == pytest.approx(351.2, abs=0.1)
+    assert resolved.sky.dec.deg == pytest.approx(61.6, abs=0.1)
 
 
 def test_read_simbad_field_ignores_letter_case_and_masked_values() -> None:
@@ -176,9 +174,3 @@ def test_read_simbad_field_ignores_letter_case_and_masked_values() -> None:
     assert read_simbad_field(lower, "MAIN_ID") == "x"
     assert read_simbad_field(masked[0], "V", default=None) is None
     assert read_simbad_field(lower, "absent", default="d") == "d"
-
-
-def test_format_target_coordinates_writes_hours_and_signed_degrees() -> None:
-    """Degrees convert to the text form a `Target` stores."""
-    assert format_target_coordinates(351.2024, 61.594) == ("23h 24m 48.58s", "+61° 35′ 38.4′′")
-    assert format_target_coordinates(10.68, -25.29)[1].startswith("-25")

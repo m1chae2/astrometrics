@@ -163,7 +163,7 @@ def _depth_goal_container(
         for name in imaged
     ]
 
-    def get_targets(target_id: str | None = None, detail: str = "full") -> object:
+    def get_targets(target_id: str | None = None) -> object:
         """Answer like the target service.
 
         Returns
@@ -305,6 +305,18 @@ def test_start_up_warm_up_loads_the_quality_metric_list(monkeypatch: pytest.Monk
     startup.warm_start_up_caches()
 
     fake_container.astrometrics.quality.records.get_metrics.assert_called_once_with()
+    assert startup.sky_catalog_warmup_finished.is_set()
+
+
+def test_start_up_warm_up_builds_the_target_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The first target list is built early; a failure is not a warning."""
+    fake_container = MagicMock()
+    fake_container.target_service.send_targets.side_effect = RuntimeError("no library")
+    monkeypatch.setattr(startup, "container", fake_container)
+
+    startup.warm_start_up_caches()
+
+    fake_container.target_service.send_targets.assert_called_once_with(detail="summary")
     assert startup.sky_catalog_warmup_finished.is_set()
 
 

@@ -20,6 +20,7 @@ from astropy.io import fits
 
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.quality.gate_result import GateStatus
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.stacking import stack_runner
 from astrometricslib.pipelines.stacking.post_processing.exposure_group_report import (
     EXPOSURE_GROUP_LINEARITY_GATE_NAME,
@@ -413,8 +414,8 @@ def run_two_groups(tmp_path: Path, group_b_image: np.ndarray) -> tuple[str | Non
     """
     group_a_image = make_group_a()
     groups = [
-        ExposureGroup(1.0, [SimpleNamespace(path="a", camera=None)] * 20),
-        ExposureGroup(0.9, [SimpleNamespace(path="b", camera=None)] * 10),
+        ExposureGroup(1.0, [make_frame(path="a", camera=None)] * 20),
+        ExposureGroup(0.9, [make_frame(path="b", camera=None)] * 10),
     ]
     stack_paths = {
         1.0: write_fits(tmp_path / "stack_a.fits", group_a_image * 1.0),

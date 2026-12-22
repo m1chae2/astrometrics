@@ -21,7 +21,6 @@ import logging
 import os
 from collections import defaultdict
 from collections.abc import Sequence
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -49,16 +48,11 @@ def _night_of(frame: Any) -> str:
     Returns
     -------
     night : `str`
-        ``YYYY-MM-DD``, or ``"unknown date"`` when the frame has no usable
-        timestamp.
+        ``YYYY-MM-DD``, or ``"unknown date"`` when the frame has no start
+        time.
     """
-    timestamp = getattr(frame, "timestamp", None)
-    if isinstance(timestamp, datetime):
-        return timestamp.astimezone(UTC).strftime("%Y-%m-%d")
-    try:
-        return datetime.fromtimestamp(float(timestamp), UTC).strftime("%Y-%m-%d")
-    except TypeError, ValueError, OverflowError, OSError:
-        return "unknown date"
+    started_at = frame.capture.started_at
+    return "unknown date" if started_at is None else started_at.strftime("%Y-%m-%d")
 
 
 def skip_set_aside_frames(

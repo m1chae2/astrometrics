@@ -39,7 +39,7 @@ def test_adapter_pipeline_name_matches_its_quality_summary(adapter_class: type, 
     """Verify an adapter's `pipeline_name` matches its summary's literal.
 
     `run_pipeline` routes the summary onto `stack.quality.<pipeline_name>`
-    (or `target.asteroid_detection.quality_summary`) using
+    (or `stack.quality.asteroids`) using
     `adapter.pipeline_name`, but the summary object itself carries its own
     `pipeline_name` field,
     set independently in `models/quality/quality_summary.py`. Nothing forces

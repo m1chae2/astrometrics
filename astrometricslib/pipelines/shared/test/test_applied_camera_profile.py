@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from astrometricslib.models.quality.quality_summary import PipelineQualitySummaryBase
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.shared.applied_camera_profile import (
     build_applied_camera_profile,
     camera_name_for_paths,
@@ -37,14 +38,14 @@ def frame(camera: str | None, path: str = "/x.fits") -> SimpleNamespace:
     frame : `types.SimpleNamespace`
         A frame with a camera and a path.
     """
-    return SimpleNamespace(camera=camera, path=path)
+    return make_frame(camera=camera, path=path)
 
 
 def test_the_most_common_camera_is_found_and_empty_names_are_ignored() -> None:
     """Check the vote, and that frames with no camera do not count."""
     frames = [frame("A"), frame("B"), frame("B"), frame(None), frame("")]
     assert most_common_camera_name(frames) == "B"
-    assert most_common_camera_name([frame(None)]) is None
+    assert most_common_camera_name([frame(None)]) == "Unknown"
     assert most_common_camera_name([]) is None
 
 

@@ -31,6 +31,7 @@ from astrometricslib.foundation.run_abandonment import (
 )
 from astrometricslib.foundation.storage.process_locks import acquire_resource_slot
 from astrometricslib.models.quality.measurement import SubjectLevel
+from astrometricslib.models.target import Target
 from astrometricslib.pipelines import tasks
 from astrometricslib.pipelines.stacking import stage
 from astrometricslib.pipelines.stacking.frame_measurement_run import FrameQualityRecording
@@ -38,13 +39,6 @@ from astrometricslib.pipelines.stacking.frame_measurement_run import FrameQualit
 # A Siril stand-in: Python ignores the extra Siril options that follow its
 # `-c` code, and sleeps far longer than any test waits.
 FAKE_SIRIL_COMMAND = f'{sys.executable} -c "import time; time.sleep(60)"'
-
-
-class _Target:
-    """A target with only the fields the timeout code reads."""
-
-    id = "NGC 1499"
-    stacking = SimpleNamespace(quality_summary=None)
 
 
 def make_fake_siril_session() -> siril_session.SirilSession:
@@ -106,7 +100,7 @@ def test_giving_up_on_a_stack_stops_its_siril_and_frees_the_slot(
     monkeypatch.setattr(tasks, "_stack_with_job_tracking", stack_with_fake_siril)
     monkeypatch.setattr(tasks, "_STACKING_TIMEOUT_POLL_SECONDS", 0.05)
 
-    result = tasks.stack_frames_with_timeout(_Target(), [], timeout_seconds=0.5)
+    result = tasks.stack_frames_with_timeout(Target(id="NGC 1499"), [], timeout_seconds=0.5)
 
     assert result is None
     assert len(session.subprocesses) == 1
@@ -257,8 +251,7 @@ def test_an_abandoned_stack_is_recorded_as_a_processing_decision(
 
     monkeypatch.setattr(tasks, "_stack_with_job_tracking", hung_stack)
     monkeypatch.setattr(tasks, "_STACKING_TIMEOUT_POLL_SECONDS", 0.05)
-    summary = SimpleNamespace(gates=[], stacking_metrics=SimpleNamespace())
-    target = SimpleNamespace(id="NGC 1499", stacking=SimpleNamespace(quality_summary=summary))
+    target = Target(id="NGC 1499")
     configuration = SimpleNamespace(get_library_path=lambda: tmp_path)
     recording = FrameQualityRecording(configuration=configuration, calibration_library=object())
 
@@ -274,7 +267,6 @@ def test_an_abandoned_stack_is_recorded_as_a_processing_decision(
         release.set()
 
     assert result is None
-    assert summary.gates == []
     rows = QualityStore(str(tmp_path / "astrometrics.db")).query(metric="stacking.abandoned_after_s")
     assert len(rows) == 1
     assert rows[0].subject.level is SubjectLevel.RUN

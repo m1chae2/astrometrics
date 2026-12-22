@@ -5,11 +5,10 @@ those records directly: a measured peak, an estimated one, a frame with no
 peak, and a group with no frames.
 """
 
-from types import SimpleNamespace
-
 import pytest
 
 from astrometricslib.foundation.parameter_context import parameter_context
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.models.tuned_parameter import TunedParameter
 from astrometricslib.pipelines.stacking.post_processing.exposure_group_report import (
     group_peak_fields,
@@ -103,7 +102,7 @@ def test_a_clipped_frame_with_no_believed_peak_is_still_counted_as_clipped() -> 
 
 def test_the_fields_carry_the_camera_profiles_limit_and_where_it_came_from() -> None:
     """The ASI533MM Pro profile states a photometric linearity limit."""
-    frames = [SimpleNamespace(camera="ZWO ASI 533MM Pro")]
+    frames = [make_frame(camera="ZWO ASI 533MM Pro")]
     fields = group_peak_fields(frames, [_frame(20000.0)])
     assert fields["peak_linearity_limit_adu"] == pytest.approx(60000.0, rel=0.1)
     assert fields["brightest_star_peak_fraction"] == pytest.approx(20000.0 / 64500.0)
@@ -130,7 +129,7 @@ def test_a_profile_error_gives_no_limit_and_does_not_stop_the_stack(
         "astrometricslib.pipelines.stacking.post_processing.exposure_group_report.resolve_camera_profile",
         broken,
     )
-    fields = group_peak_fields([SimpleNamespace(camera="Any")], [_frame(20000.0)])
+    fields = group_peak_fields([make_frame(camera="Any")], [_frame(20000.0)])
     assert fields["peak_linearity_limit_adu"] is None
     assert fields["peak_linearity_limit_provenance"] is None
     assert fields["peak_clip_ceiling_provenance"] is None
@@ -169,7 +168,7 @@ class _CameraRange:
 
 def test_only_the_camera_with_checked_evidence_has_a_range() -> None:
     """A camera whose section states a range has it; one with none has 0."""
-    frames = [SimpleNamespace(camera="ZWO ASI 533MM Pro")]
+    frames = [make_frame(camera="ZWO ASI 533MM Pro")]
     with parameter_context(equipment=_CameraRange("80.0")):
         checked = group_peak_fields(frames, [_frame(20000.0)])
         assert checked_estimate_range() == pytest.approx(80.0)

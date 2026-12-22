@@ -11,7 +11,12 @@ printed 40 times in that run and never reached the quality summary.
 import pytest
 
 from astrometricslib._internal.drivers.siril.core.output_parsing import parse_negative_pixel_percentage
-from astrometricslib._internal.drivers.siril.stacking import light_calibration_flags
+from astrometricslib._internal.drivers.siril.stacking import (
+    dominant_exposure,
+    light_calibration_flags,
+    representative_light_temperature_c,
+)
+from astrometricslib.models.test.frame_support import make_frame
 
 
 def test_bias_is_left_off_the_lights_when_a_dark_is_applied() -> None:
@@ -63,85 +68,36 @@ def test_negative_pixel_warning_is_read_from_siril_lines(line: str, expected: in
 
 def test_the_dark_exposure_is_the_most_common_one_not_the_first_frames() -> None:
     """A batch led by one odd frame gets the dark of the majority length."""
-    from types import SimpleNamespace
-
-    from astrometricslib._internal.drivers.siril.stacking import dominant_exposure
-
-    frames = [SimpleNamespace(exposure_s=60.0)] + [SimpleNamespace(exposure_s=300.0) for _ in range(5)]
+    frames = [make_frame(exposure_s=60.0)] + [make_frame(exposure_s=300.0) for _ in range(5)]
 
     assert dominant_exposure(frames) == pytest.approx(300.0)
-    assert dominant_exposure([
-        {"exposure_s": 30.0},
-        {"exposure_s": 30.0},
-        {"exposure_s": 10.0},
-    ]) == pytest.approx(30.0)
 
 
 def test_the_dominant_exposure_of_frames_without_one_is_zero() -> None:
-    """With no readable exposure the lookup falls back to 0."""
-    from types import SimpleNamespace
-
-    from astrometricslib._internal.drivers.siril.stacking import dominant_exposure
-
+    """With no known exposure the lookup falls back to 0."""
     assert dominant_exposure([]) == pytest.approx(0.0)
-    assert dominant_exposure([SimpleNamespace(exposure_s=None)]) == pytest.approx(0.0)
+    assert dominant_exposure([make_frame()]) == pytest.approx(0.0)
 
 
-def test_representative_light_temperature_averages_dict_frames() -> None:
-    """A batch of model_dump()-style dict frames yields their mean temperature.
+def test_representative_light_temperature_is_the_mean_of_the_frames() -> None:
+    """The dark is matched to the batch's mean temperature.
 
-    Regression test for the Arcturus dark-calibration incident: the
-    first version of this check read a camelCase key
-    (``sensorTemperatureC``) on dict frames, but `_stack_one_batch`
-    passes plain `model_dump()` dicts, which use the Python field name
-    (``sensor_temperature_c``). That mismatch silently found no
-    temperature on every dict frame, so the mismatch between Arcturus's
-    ~0C dark master and its -2.9C to -10.7C light frames went
-    undetected even after the check existed.
+    Arcturus was once calibrated with a dark at about 0 C while its light
+    frames drifted from -2.9 C to -10.7 C, because no temperature was found.
     """
-    from astrometricslib._internal.drivers.siril.stacking import representative_light_temperature_c
-
-    frames = [{"sensor_temperature_c": -2.9}, {"sensor_temperature_c": -10.7}]
-
-    assert representative_light_temperature_c(frames) == pytest.approx(-6.8)
-
-
-def test_representative_light_temperature_averages_frame_objects() -> None:
-    """The same averaging works for real frame objects, not just dicts."""
-    from types import SimpleNamespace
-
-    from astrometricslib._internal.drivers.siril.stacking import representative_light_temperature_c
-
-    frames = [SimpleNamespace(sensor_temperature_c=-2.9), SimpleNamespace(sensor_temperature_c=-10.7)]
+    frames = [make_frame(sensor_temperature_c=-2.9), make_frame(sensor_temperature_c=-10.7)]
 
     assert representative_light_temperature_c(frames) == pytest.approx(-6.8)
 
 
 def test_representative_light_temperature_skips_frames_missing_it() -> None:
     """A frame that never recorded a temperature doesn't skew the mean."""
-    from astrometricslib._internal.drivers.siril.stacking import representative_light_temperature_c
-
-    frames = [{"sensor_temperature_c": -5.0}, {"sensor_temperature_c": None}, {}]
+    frames = [make_frame(sensor_temperature_c=-5.0), make_frame()]
 
     assert representative_light_temperature_c(frames) == pytest.approx(-5.0)
 
 
 def test_representative_light_temperature_of_frames_without_one_is_none() -> None:
-    """With no readable temperature at all, there is nothing to average."""
-    from astrometricslib._internal.drivers.siril.stacking import representative_light_temperature_c
-
+    """With no known temperature at all, there is nothing to average."""
     assert representative_light_temperature_c([]) is None
-    assert representative_light_temperature_c([{}, {"sensor_temperature_c": None}]) is None
-
-
-def test_each_output_file_gets_its_own_work_folder() -> None:
-    """Stacks of one target that run together must not share a work folder."""
-    from astrometricslib._internal.drivers.siril.stacking import work_directory_name
-
-    luminance = work_directory_name("M 13", "M_13_L_Stacked.fits")
-    spectral = work_directory_name("M 13", "M_13_SPEC_Stacked.fits")
-
-    assert luminance == "M_13__M_13_L_Stacked"
-    assert spectral == "M_13__M_13_SPEC_Stacked"
-    assert luminance != spectral
-    assert work_directory_name("M 13", None) == "M_13"
+    assert representative_light_temperature_c([make_frame()]) is None

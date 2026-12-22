@@ -414,8 +414,8 @@ def test_deleting_a_targets_frames_forgets_their_measurements(tmp_path: Path) ->
     catalog = TargetCatalog(configuration, storage)
     store = QualityStore(str(tmp_path / "astrometrics.db"))
     store.write_measurements([
-        _frame_measurement(target.frame_subject_id(str(gone))),
-        _frame_measurement(target.frame_subject_id(str(kept))),
+        _frame_measurement(target._frame_subject_id(str(gone))),
+        _frame_measurement(target._frame_subject_id(str(kept))),
     ])
 
     result = catalog.frames.delete(target, [str(gone)])
@@ -481,3 +481,20 @@ def test_the_data_version_refuses_unknown_names(quality: QualityMeasurements) ->
         quality.get_data_version(level="galaxy")
     with pytest.raises(InvalidArgumentError):
         quality.get_data_version(target="M31")  # type: ignore[arg-type]
+
+
+def test_a_stored_row_of_a_removed_metric_reads_back_as_unregistered(
+    quality: QualityMeasurements, tmp_path: Path
+) -> None:
+    """A library's old rows stay readable; the metric is not listed."""
+    removed = "stacking.background_tilt_fraction"
+    QualityStore(quality_database_path(quality._config)).write_measurements([
+        _measurement("run", BASE_TIME, metric=removed)
+    ])
+
+    [row] = quality.query()
+
+    assert (row.metric, row.unit) == (removed, None)
+    assert removed not in {spec.name for spec in quality.get_metrics()}
+    with pytest.raises(NotFoundError):
+        quality.get_metric(removed)

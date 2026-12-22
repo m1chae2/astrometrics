@@ -18,7 +18,7 @@ from astrometricslib.api._quality_frames import QualityFrames
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
 from astrometricslib.models.page import Page
 from astrometricslib.models.quality.folder_measurement import FolderMeasurementReport
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Target
 
 RAW_CHECK = "astrometricslib.pipelines.shared.quality.raw_frame_check.check_raw_frames"
 SPECTRAL_CHECK = (
@@ -47,11 +47,9 @@ def _frames(count: int = 4, filter_name: str = "Luminance", exposure: str = "60"
     return [
         FrameRecord(
             path=f"/lights/f{number}.fits",
-            role="LIGHT",
-            camera="ZWO ASI533",
-            filter=filter_name,
-            exposure_s=exposure,
-            timestamp=float(number),
+            capture=FrameCapture(
+                camera="ZWO ASI533", filter=filter_name, exposure_s=exposure, started_at=float(number)
+            ),
         )
         for number in range(count)
     ]

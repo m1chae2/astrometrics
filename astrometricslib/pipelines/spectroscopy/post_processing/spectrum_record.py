@@ -547,34 +547,13 @@ def build_features_table(
 
 # The registered quality fields of a spectrum, with the quality checkpoint and
 # the metric name inside it that makes each one. The headline
-# (`signal_to_noise`) is made from the propagated uncertainty instead, and
-# `luminosity_class_uncertain` from the catalog comparison.
+# (`signal_to_noise`) is made from the propagated uncertainty instead.
 _CHECKPOINT_FIELDS: tuple[tuple[str, str, str], ...] = (
-    ("raw_frame_dar_along_dispersion_angstrom", "raw_frame", "dar_along_dispersion_angstrom"),
-    ("raw_frame_target_altitude_deg", "raw_frame", "target_altitude_degrees"),
-    ("raw_frame_zero_order_saturated_fraction", "raw_frame", "zero_order_saturated_fraction"),
-    ("valid_sample_fraction", "pre_processing", "valid_fraction"),
     ("sky_contamination_fraction", "raw_frame", "contaminated_sky_fraction"),
     ("zero_order_saturated_fraction", "pre_processing", "zero_order_saturated_fraction"),
-    ("resolution_measured", "pre_processing", "resolution_measured"),
     ("classification_rms", "processing", "classification_rms"),
     ("rms_gap_to_next_class", "processing", "rms_gap_to_next_class"),
-    ("synthetic_colour_measured", "processing", "synthetic_colour_measured"),
-    ("second_order_risky_fraction", "processing", "second_order_risky_fraction"),
-    ("catalog_type_steps_apart", "post_processing", "catalog_type_steps_apart"),
     ("rms_gap_to_second_best", "post_processing", "rms_gap_to_second_best"),
-    ("colour_difference_mag", "post_processing", "colour_difference_mag"),
-    ("gaia_xp_residual_rms_fraction", "post_processing", "gaia_xp_residual_rms_fraction"),
-    (
-        "gaia_xp_slope_percent_per_kiloangstrom",
-        "post_processing",
-        "gaia_xp_slope_percent_per_1000_angstrom",
-    ),
-    ("gaia_xp_wavelength_shift_angstrom", "post_processing", "gaia_xp_wavelength_shift_angstrom"),
-    # The post-hoc estimate (from the finished spectrum's own scatter). The
-    # low-signal flag and the cuts of the run read this number, so its
-    # entry carries the check they ran.
-    ("signal_to_noise_post_hoc", "pre_processing", "signal_to_noise"),
 )
 
 _NOT_MEASURED_REASON = "The check could not measure it for this spectrum."
@@ -659,8 +638,8 @@ def build_spectrum_quality(
     describes the headline value. The pipeline's
     gates (no classification below the limit, no feature analysis below the
     feature cut) and the ``low_signal_to_noise`` flag read the other number,
-    the post-hoc estimate from the spectrum's own scatter; it is recorded as
-    the separate ``signal_to_noise_post_hoc`` entry with its own check. The
+    the post-hoc estimate from the spectrum's own scatter, which stays in
+    the checkpoints. The
     headline is ``assumed`` when the gain or the read noise behind the error
     bars was assumed.
 
@@ -671,8 +650,7 @@ def build_spectrum_quality(
     job_id : `str`
         The job that made the spectrum.
     signal_to_noise : `float` or `None`
-        The headline value, from the propagated uncertainty. The post-hoc
-        estimate comes from the checkpoints.
+        The headline value, from the propagated uncertainty.
     signal_to_noise_assumptions : `str`, optional
         The assumptions behind the error bars (an assumed gain or read
         noise), in words. A non-empty text makes the entry ``assumed``.
@@ -719,13 +697,6 @@ def build_spectrum_quality(
             reason=signal_to_noise_assumptions,
             check_outcome=outcome,
             limit=limit,
-            job_id=job_id,
-        )
-    if catalog_comparison is not None:
-        fields["luminosity_class_uncertain"] = QualityEntry(
-            value=1.0 if catalog_comparison.is_luminosity_class_uncertain else 0.0,
-            status=MeasurementStatus.MEASURED,
-            reason=catalog_comparison.luminosity_class_note,
             job_id=job_id,
         )
     return StellarSpectrumQuality(

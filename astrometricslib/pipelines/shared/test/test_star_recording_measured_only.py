@@ -226,9 +226,11 @@ def test_spectroscopy_saves_a_star_with_only_a_spectrum(catalog_access: CatalogA
     assert _saved_ids(catalog_access) == ["Gaia DR3 1"]
     (row,) = catalog_access.get_by_ids("stellar_catalog", ["Gaia DR3 1"])
     assert row._holds_part("spectra")
+    assert catalog_access.count_spectra_of_job("job-spec") == 1
+    assert catalog_access.count_spectra_of_job("another job") == 0
 
 
-# -- A photometry rerun replaces the target's light curves -------------------
+# -- A photometry rerun replaces what it measured ----------------------------
 
 
 def test_a_rerun_clears_the_light_curves_the_run_did_not_save_again(catalog_access: CatalogAccess) -> None:
@@ -252,7 +254,8 @@ def test_a_rerun_clears_the_light_curves_the_run_did_not_save_again(catalog_acce
         merge_photometry_stellar_object,
     )
 
-    cleared = clear_stale_light_curves(catalog_access, "M 13", {"Kept"})
+    run_frames = [str(path) for path in _light_curve()["frame_path"]]
+    cleared = clear_stale_light_curves(catalog_access, "M 13", {"Kept"}, run_frames)
 
     assert cleared == 2
     saved = {star.id: star for star in catalog_access.get("stellar_catalog", {})}
@@ -419,14 +422,14 @@ def test_an_astrometry_rerun_replaces_the_detection_rows_of_its_own_stack_only(
         merge_function=merge_astrometry_stellar_object,
         already_dropped=True,
     )
-    for filter_name, x_centroid, flux in (("L", 10.0, 100.0), ("Star Analyzer 200", 50.0, 500.0)):
+    for filter_name, x_centroid, flux in (("Luminance", 10.0, 100.0), ("Star Analyzer 200", 50.0, 500.0)):
         count = catalog_access.write_stack_detections(
             StackReference("M 13", "cam@405mm", filter_name),
             _detection_table(["Gaia DR3 1"], x_centroid, flux),
         )
         assert count == 1
     assert _stored_detections(catalog_access) == {
-        "L": (10.0, 100.0, 1.0),
+        "Luminance": (10.0, 100.0, 1.0),
         "Star Analyzer 200": (50.0, 500.0, 5.0),
     }
 
@@ -438,13 +441,13 @@ def test_an_astrometry_rerun_replaces_the_detection_rows_of_its_own_stack_only(
         already_dropped=True,
     )
     catalog_access.write_stack_detections(
-        StackReference("M 13", "cam@405mm", "L"),
+        StackReference("M 13", "cam@405mm", "Luminance"),
         _detection_table(["Gaia DR3 1", "Gaia DR3 2"], 12.0, 120.0),
     )
 
     assert _saved_ids(catalog_access) == ["Gaia DR3 1", "Gaia DR3 2"]
     stored = _stored_detections(catalog_access)
-    assert stored["L"] == (12.0, 120.0, pytest.approx(1.2))
+    assert stored["Luminance"] == (12.0, 120.0, pytest.approx(1.2))
     assert stored["Star Analyzer 200"] == (50.0, 500.0, 5.0)
 
 

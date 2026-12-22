@@ -12,31 +12,17 @@ saturation is unchanged.
 """
 
 import logging
-from datetime import UTC, datetime
 
 import numpy as np
 import pytest
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.stellar_source import MINIMUM_POINTS_FOR_PERIOD_SEARCH
-from astrometricslib.pipelines.photometry.metrics import (
-    PHOTOMETRY_SATURATED_POINTS_REMOVED_COUNT,
-    PHOTOMETRY_STARS_WITH_SATURATED_POINTS_COUNT,
-)
-from astrometricslib.pipelines.photometry.post_processing.record_quality import (
-    PhotometryRunInputs,
-    photometry_run_measurements,
-)
 from astrometricslib.pipelines.photometry.processing.variability_analyzer import (
     VariabilityAnalyzer,
     median_light_curve_scatter_mag,
 )
 from astrometricslib.pipelines.photometry.run_warnings import collect_logged_warnings
-from astrometricslib.pipelines.photometry.test.conformance_fixture import (
-    photometry_fixture_gates,
-    photometry_fixture_inputs,
-    photometry_fixture_metrics,
-)
 from astrometricslib.pipelines.photometry.test.state_helpers import (
     analyzer_around_states,
     make_curve,
@@ -48,7 +34,6 @@ from astrometricslib.pipelines.photometry.working_light_curve import (
     build_time_series,
     utc_seconds,
 )
-from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 
 _STAR_COUNT = 40
 _FRAME_COUNT = 30
@@ -239,23 +224,6 @@ def test_each_star_records_how_many_points_were_removed() -> None:
     assert target.input_quality.saturated_fraction == pytest.approx(len(_SATURATED_FRAMES) / _FRAME_COUNT)
     assert all(state.saturated_removed == 0 for state in states if state is not target)
     assert all(state.saturated_points is None for state in states if state is not target)
-
-
-def test_the_run_counts_are_emitted_as_measurements() -> None:
-    """Verify the run-level counts reach the stored measurements."""
-    inputs = photometry_fixture_inputs()
-    context = PipelineRunContext(
-        "M 99", "photometry", "1.3.0", "job-1", "job-1", datetime(2026, 10, 22, tzinfo=UTC)
-    )
-
-    measurements = photometry_run_measurements(
-        photometry_fixture_metrics(), photometry_fixture_gates(), inputs, context
-    )
-
-    values = {measurement.metric: measurement.value for measurement in measurements}
-    assert values[PHOTOMETRY_SATURATED_POINTS_REMOVED_COUNT] == pytest.approx(12.0)
-    assert values[PHOTOMETRY_STARS_WITH_SATURATED_POINTS_COUNT] == pytest.approx(3.0)
-    assert PhotometryRunInputs().saturated_points_removed is None
 
 
 def test_a_star_saturated_in_every_frame_has_no_light_curve_but_says_why() -> None:

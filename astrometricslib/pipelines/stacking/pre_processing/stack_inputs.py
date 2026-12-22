@@ -38,7 +38,9 @@ import os
 from dataclasses import dataclass, field
 from typing import Any
 
+from astrometricslib._internal.drivers.batch_calibration import UNKNOWN_GAIN, UNKNOWN_NAME
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS
+from astrometricslib._internal.drivers.observatory_configuration_store import TelescopeNames
 from astrometricslib.foundation.errors import AstrometricsError
 from astrometricslib.foundation.storage import library_files
 
@@ -216,7 +218,7 @@ def _file_state(path: str) -> list[Any]:
     return [path, status.st_size, status.st_mtime_ns]
 
 
-def _calibration_files(frames: list[Any], library: Any) -> dict[str, list[list[Any]]]:
+def _calibration_files(frames: list[Any], library: Any, configuration: Any) -> dict[str, list[list[Any]]]:
     """List the calibration frames the library picks for these frames.
 
     The stacker picks a batch's calibration from its first frame's camera,
@@ -236,6 +238,8 @@ def _calibration_files(frames: list[Any], library: Any) -> dict[str, list[list[A
         The frames to stack.
     library : `CalibrationLibrary`
         The library that picks the calibration frames.
+    configuration : `AppConfiguration`
+        The settings, to name the frames' telescopes.
 
     Returns
     -------
@@ -243,14 +247,17 @@ def _calibration_files(frames: list[Any], library: Any) -> dict[str, list[list[A
         ``{"darks": ..., "biases": ..., "flats": ...}``, each a sorted list of
         file states (see `_file_state`).
     """
+    # A setting that is not known is asked for the way
+    # `batch_calibration.choose_batch_calibration` asks for it.
+    telescope_names = TelescopeNames(configuration)
     combinations = {
         (
-            getattr(frame, "telescope", "Unknown"),
-            getattr(frame, "camera", "Unknown"),
-            getattr(frame, "gain", 800),
-            getattr(frame, "offset", 0),
-            getattr(frame, "filter", None),
-            getattr(frame, "exposure_s", 1.0),
+            telescope_names.of(frame) or UNKNOWN_NAME,
+            frame.capture.camera or UNKNOWN_NAME,
+            UNKNOWN_GAIN if frame.capture.gain is None else frame.capture.gain,
+            frame.capture.offset or 0,
+            frame.capture.filter,
+            frame.capture.exposure_s or 0.0,
         )
         for frame in frames
     }
@@ -349,8 +356,8 @@ def build_stack_inputs_record(
         return {
             "algorithm_version": STACKING_ALGORITHM_VERSION,
             "settings": _stacking_settings(configuration, options),
-            "frames": sorted(_file_state(getattr(frame, "path", "")) for frame in frames),
-            "calibration": _calibration_files(frames, library),
+            "frames": sorted(_file_state(frame.path) for frame in frames),
+            "calibration": _calibration_files(frames, library, configuration),
             "master_recipes": _master_recipes(),
         }
     except (AstrometricsError, *FITS_READ_ERRORS) as error:

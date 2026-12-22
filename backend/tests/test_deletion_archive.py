@@ -8,6 +8,9 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+from astropy.coordinates import SkyCoord
+
+from astrometricslib import Target
 from backend.services.data.deletion_archive import ARCHIVE_FOLDER_NAME, archive_record_before_delete
 from backend.services.data.target_service import TargetService
 
@@ -40,7 +43,7 @@ def test_an_unwritable_folder_does_not_stop_the_delete(tmp_path: Path) -> None:
 
 def test_deleting_a_target_archives_it_first(tmp_path: Path) -> None:
     """`TargetService.delete_target` leaves an archive file behind."""
-    target = SimpleNamespace(id="T 1", serialize=lambda: {"id": "T 1"})
+    target = Target(id="T 1", sky=SkyCoord(1.5, 2.5, unit="deg"))
     targets = SimpleNamespace(get=lambda target_id: target, delete=lambda target_id: True)
     service = TargetService.__new__(TargetService)
     service.config = SimpleNamespace(get_library_path=lambda: tmp_path)
@@ -50,3 +53,5 @@ def test_deleting_a_target_archives_it_first(tmp_path: Path) -> None:
 
     archived = list((tmp_path / ARCHIVE_FOLDER_NAME).glob("*_target_T_1.json"))
     assert len(archived) == 1
+    record = json.loads(archived[0].read_text())["record"]
+    assert (record["id"], record["sky"]["ra_deg"], record["sky"]["dec_deg"]) == ("T 1", 1.5, 2.5)

@@ -4,6 +4,12 @@ Combines the star's own coefficient of variation (CV) with the
 population's adaptive cutoff into a continuous margin, so a near-boundary
 call is distinguishable from a confident one instead of surviving only
 as a single pass/fail boolean.
+
+The margin describes the actual decision only in a field too small for a
+noise model, where the CV cutoff picks the candidates. In any other field the
+candidate rule of `variability_indices` decides, and a candidate can sit on
+either side of this cutoff. Rank candidates by their variability score and
+q-value there.
 """
 
 from astrometricslib.models.quality.photometry_quality import OutputQualityAssessment

@@ -34,7 +34,6 @@ import astropy.units as u
 from astropy.coordinates import AltAz, SkyCoord
 from astropy.time import Time
 
-from astrometricslib.exceptions import InvalidArgumentError
 from astrometricslib.parameters import (
     EquipmentKind,
     ParameterRole,
@@ -106,10 +105,6 @@ SLEW_STATE = "Slewing"
 TRACKING_STATE = "Tracking"
 """The Ekos mount state that means the mount follows the sky."""
 
-_UNSOLVED_PLACEHOLDER = (0.0, 0.0)
-"""Where a target sits before it is plate-solved (RA 0, Dec 0). Such a
-target has no real position to match."""
-
 
 def library_target_positions(context: ControlContext) -> list[tuple[str, float, float]]:
     """List the library targets that have a real position.
@@ -123,21 +118,13 @@ def library_target_positions(context: ControlContext) -> list[tuple[str, float, 
     -------
     positions : `list` [`tuple` [`str`, `float`, `float`]]
         Target id, right ascension and declination in degrees. A target
-        that is still at the unsolved placeholder position, or whose
-        coordinates cannot be read, is left out.
+        whose position is not known is left out.
     """
-    positions = []
-    for target in context.astrometrics.targets.query(include_empty=True).items:
-        try:
-            ra_deg = target.ra_deg
-            dec_deg = target.dec_deg
-        except InvalidArgumentError:
-            logger.info("Target %s has unreadable coordinates; not used to match pointings.", target.id)
-            continue
-        if (ra_deg, dec_deg) == _UNSOLVED_PLACEHOLDER:
-            continue
-        positions.append((target.id, ra_deg % 360.0, dec_deg))
-    return positions
+    return [
+        (target.id, float(target.sky.ra.deg) % 360.0, float(target.sky.dec.deg))
+        for target in context.astrometrics.targets.query(include_empty=True).items
+        if target.sky is not None
+    ]
 
 
 def match_library_target(

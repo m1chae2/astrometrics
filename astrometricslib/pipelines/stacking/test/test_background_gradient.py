@@ -16,24 +16,19 @@ import numpy as np
 import pytest
 from astropy.io import fits
 
-from astrometricslib.models.quality.measurement import MeasurementStatus
-from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.shared.stack_preview_path import (
     background_sky_map_path_for,
     preview_path_for,
 )
 from astrometricslib.pipelines.stacking.post_processing import (
-    background_gradient,
     preview_graxpert,
     stack_preview,
 )
 from astrometricslib.pipelines.stacking.post_processing.background_gradient import (
     BACKGROUND_BIN_COUNT,
     BackgroundGradientOutcome,
-    background_gradient_measurements,
     measure_sky_background,
     not_measured_outcome,
-    record_background_gradient,
     write_binned_sky,
 )
 from astrometricslib.pipelines.stacking.post_processing.previous_stack import STACK_COMPANION_SUFFIXES
@@ -85,24 +80,19 @@ def _sky_header(angle_deg: float = 0.0) -> fits.Header:
 
 
 def test_a_flat_model_has_no_gradient() -> None:
-    """A model with one value everywhere has no spread, tilt or round term."""
+    """A model with one value everywhere has no tilt."""
     outcome = measure_sky_background(np.full((ROWS, COLUMNS), LEVEL))
 
     gradient = outcome.gradient
     assert gradient is not None
     assert gradient.level == pytest.approx(LEVEL)
-    assert gradient.spread_fraction == pytest.approx(0.0, abs=1e-9)
-    assert gradient.range_fraction == pytest.approx(0.0, abs=1e-9)
     assert gradient.tilt_fraction == pytest.approx(0.0, abs=1e-9)
-    assert gradient.radial_fraction == pytest.approx(0.0, abs=1e-9)
-    assert gradient.plane_fit_rms_fraction == pytest.approx(0.0, abs=1e-9)
-    assert gradient.bin_count == BACKGROUND_BIN_COUNT**2
     assert outcome.binned_sky is not None
     assert outcome.binned_sky.shape == (BACKGROUND_BIN_COUNT, BACKGROUND_BIN_COUNT)
 
 
-def test_a_pure_plane_gives_its_tilt_and_direction() -> None:
-    """A plane rising 1% across the columns gives that tilt and angle 0."""
+def test_a_pure_plane_gives_its_tilt() -> None:
+    """A plane rising 1% across the columns gives that tilt."""
     x, _ = _coordinates()
     model = LEVEL * (1.0 + 0.005 * x)  # plus and minus 0.5% at the edges: 1% across
 
@@ -110,100 +100,6 @@ def test_a_pure_plane_gives_its_tilt_and_direction() -> None:
 
     assert gradient is not None
     assert gradient.tilt_fraction == pytest.approx(0.01, rel=0.02)
-    assert math.remainder(gradient.tilt_angle_deg, 360.0) == pytest.approx(0.0, abs=0.5)
-    assert gradient.radial_fraction == pytest.approx(0.0, abs=1e-4)
-    assert gradient.plane_fit_rms_fraction == pytest.approx(0.0, abs=1e-4)
-
-
-def test_the_tilt_angle_runs_from_the_column_axis_toward_the_row_axis() -> None:
-    """A plane that rises toward larger rows has the angle 90 degrees."""
-    _, y = _coordinates()
-
-    gradient = measure_sky_background(LEVEL * (1.0 + 0.004 * y)).gradient
-
-    assert gradient is not None
-    assert gradient.tilt_angle_deg == pytest.approx(90.0, abs=0.5)
-    assert gradient.tilt_fraction == pytest.approx(0.008, rel=0.02)
-
-
-def test_a_pure_round_term_gives_the_corner_to_center_difference() -> None:
-    """A bowl 1% brighter at the corner gives that round term, no tilt."""
-    x, y = _coordinates()
-    model = LEVEL * (1.0 + 0.01 * (x**2 + y**2) / 2.0)
-
-    gradient = measure_sky_background(model).gradient
-
-    assert gradient is not None
-    assert gradient.radial_fraction == pytest.approx(0.01, rel=0.03)
-    assert gradient.tilt_fraction == pytest.approx(0.0, abs=3e-4)
-    # The plane cannot describe a bowl, but the plane plus round term can.
-    assert gradient.plane_fit_rms_fraction > 5 * gradient.radial_fit_rms_fraction
-    assert gradient.radial_fit_rms_fraction == pytest.approx(0.0, abs=2e-4)
-
-
-def test_a_dim_corner_gives_a_negative_round_term() -> None:
-    """Vignetting (darker corners) gives a negative round term."""
-    x, y = _coordinates()
-
-    gradient = measure_sky_background(LEVEL * (1.0 - 0.02 * (x**2 + y**2) / 2.0)).gradient
-
-    assert gradient is not None
-    assert gradient.radial_fraction == pytest.approx(-0.02, rel=0.03)
-
-
-def test_the_spread_and_the_range_are_fractions_of_the_level() -> None:
-    """The range is the full extent and the spread leaves out the extremes."""
-    x, _ = _coordinates()
-
-    gradient = measure_sky_background(LEVEL * (1.0 + 0.005 * x)).gradient
-
-    assert gradient is not None
-    assert gradient.range_fraction == pytest.approx(0.01, rel=0.02)
-    assert gradient.spread_fraction == pytest.approx(0.009, rel=0.03)
-    assert gradient.spread_fraction < gradient.range_fraction
-
-
-def test_a_header_with_sky_coordinates_gives_a_position_angle() -> None:
-    """A tilt rising toward larger columns points west on a north-up frame."""
-    x, _ = _coordinates()
-
-    gradient = measure_sky_background(LEVEL * (1.0 + 0.005 * x), _sky_header()).gradient
-
-    assert gradient is not None
-    # East is to the left, so rising toward larger columns is west: 270.
-    assert gradient.tilt_position_angle_deg == pytest.approx(270.0, abs=0.5)
-    assert gradient.position_angle_reason == ""
-
-
-def test_the_position_angle_follows_a_turned_picture() -> None:
-    """Turning the picture 30 degrees turns the position angle with it."""
-    x, _ = _coordinates()
-
-    gradient = measure_sky_background(LEVEL * (1.0 + 0.005 * x), _sky_header(30.0)).gradient
-
-    assert gradient is not None
-    assert gradient.tilt_position_angle_deg == pytest.approx(300.0, abs=0.5)
-
-
-def test_a_header_without_sky_coordinates_leaves_the_position_angle_empty() -> None:
-    """Without a WCS the position angle is None and says why."""
-    x, _ = _coordinates()
-
-    gradient = measure_sky_background(LEVEL * (1.0 + 0.005 * x), fits.Header()).gradient
-
-    assert gradient is not None
-    assert gradient.tilt_position_angle_deg is None
-    assert "sky coordinates" in gradient.position_angle_reason
-    assert gradient.tilt_fraction == pytest.approx(0.01, rel=0.02)
-
-
-def test_no_header_leaves_the_position_angle_empty() -> None:
-    """A call without a header gives no position angle."""
-    gradient = measure_sky_background(np.full((ROWS, COLUMNS), LEVEL)).gradient
-
-    assert gradient is not None
-    assert gradient.tilt_position_angle_deg is None
-    assert gradient.position_angle_reason
 
 
 def test_color_planes_are_averaged() -> None:
@@ -247,7 +143,7 @@ def test_a_model_of_the_wrong_shape_is_not_measured() -> None:
 def test_the_binned_map_is_saved_with_its_crop_cards_and_the_sky_level(tmp_path: Path) -> None:
     """The side file holds the map, the crop cards and the sky level."""
     x, _ = _coordinates()
-    outcome = measure_sky_background(LEVEL * (1.0 + 0.005 * x), _sky_header())
+    outcome = measure_sky_background(LEVEL * (1.0 + 0.005 * x))
     outcome = BackgroundGradientOutcome(
         outcome.gradient, outcome.reason, outcome.binned_sky, {"CROPX0": 10, "CROPY0": 8}
     )
@@ -260,7 +156,6 @@ def test_the_binned_map_is_saved_with_its_crop_cards_and_the_sky_level(tmp_path:
         assert hdul[0].header["BINCOUNT"] == BACKGROUND_BIN_COUNT
         assert hdul[0].header["BGLEVEL"] == pytest.approx(LEVEL, rel=0.01)
     assert outcome.gradient is not None
-    assert outcome.gradient.tilt_position_angle_deg is not None
 
 
 def test_the_level_is_the_sky_level_not_a_fraction_of_a_near_zero_model() -> None:
@@ -275,8 +170,8 @@ def test_the_level_is_the_sky_level_not_a_fraction_of_a_near_zero_model() -> Non
     assert gradient.tilt_fraction == pytest.approx(0.008, rel=0.02)
 
 
-def test_empty_bins_are_left_out_and_a_binned_sky_takes_the_shape() -> None:
-    """A binned sky with empty bins and the picture shape gives its tilt."""
+def test_empty_bins_are_left_out() -> None:
+    """A binned sky with empty bins still gives its tilt."""
     x, y = _coordinates()
     sky = LEVEL * (1.0 + 0.004 * x + 0.004 * y)
     binned = measure_sky_background(sky).binned_sky
@@ -285,11 +180,10 @@ def test_empty_bins_are_left_out_and_a_binned_sky_takes_the_shape() -> None:
     binned[:8, :8] = np.nan
 
     from_picture = measure_sky_background(sky).gradient
-    from_bins = measure_sky_background(binned, picture_shape=(ROWS, COLUMNS)).gradient
+    from_bins = measure_sky_background(binned).gradient
 
     assert from_bins is not None and from_picture is not None
-    assert from_bins.bin_count == BACKGROUND_BIN_COUNT**2 - 64
-    assert from_bins.tilt_angle_deg == pytest.approx(from_picture.tilt_angle_deg, abs=1.0)
+    assert from_bins.tilt_fraction == pytest.approx(from_picture.tilt_fraction, rel=0.02)
 
 
 def test_nothing_is_saved_for_a_stack_that_was_not_measured(tmp_path: Path) -> None:
@@ -305,124 +199,6 @@ def test_the_side_file_is_named_after_the_stack_and_moves_with_it() -> None:
         == "/lib/M 52/M_52_L_Stacked_background_sky_map.fits"
     )
     assert "_background_sky_map.fits" in STACK_COMPANION_SUFFIXES
-
-
-def _context() -> PipelineRunContext:
-    """Build the shared facts of a stacking run in job ``job-9``.
-
-    Returns
-    -------
-    context : `PipelineRunContext`
-        The context for target M 52.
-    """
-    return PipelineRunContext.from_options(
-        "M 52", "stacking", "1", {"job_id": "job-9", "measured_at": MEASURED_AT}
-    )
-
-
-def test_a_measured_stack_gives_nine_measured_rows() -> None:
-    """Every metric gets a measured row, with the bin count as sample count."""
-    x, _ = _coordinates()
-    outcome = measure_sky_background(LEVEL * (1.0 + 0.005 * x), _sky_header())
-    context = _context()
-
-    rows = background_gradient_measurements(outcome, context, context.stack_subject("M52_Stacked.fits"))
-
-    assert len(rows) == 9
-    assert {row.status for row in rows} == {MeasurementStatus.MEASURED}
-    by_name = {row.metric: row for row in rows}
-    assert by_name["stacking.background_tilt_fraction"].value == pytest.approx(0.01, rel=0.02)
-    assert by_name["stacking.background_tilt_fraction"].sample_count == BACKGROUND_BIN_COUNT**2
-    assert by_name["stacking.background_tilt_position_angle_deg"].value == pytest.approx(270.0, abs=0.5)
-
-
-def test_a_missing_sky_solution_leaves_only_the_position_angle_not_measured() -> None:
-    """Without a WCS, only the position angle row is not measured."""
-    x, _ = _coordinates()
-    outcome = measure_sky_background(LEVEL * (1.0 + 0.005 * x), fits.Header())
-    context = _context()
-
-    rows = background_gradient_measurements(outcome, context, context.stack_subject("M52_Stacked.fits"))
-
-    not_measured = [row for row in rows if row.status == MeasurementStatus.NOT_MEASURED]
-    assert [row.metric for row in not_measured] == ["stacking.background_tilt_position_angle_deg"]
-    assert "sky coordinates" in not_measured[0].reason
-
-
-def test_a_stack_that_was_not_measured_gives_a_reason_on_every_row() -> None:
-    """No row is silent: each carries the reason GraXpert gave no model."""
-    context = _context()
-
-    rows = background_gradient_measurements(
-        not_measured_outcome("GraXpert is not configured, so there is no model"),
-        context,
-        context.stack_subject("M52_Stacked.fits"),
-    )
-
-    assert len(rows) == 9
-    assert {row.status for row in rows} == {MeasurementStatus.NOT_MEASURED}
-    assert all("not configured" in row.reason for row in rows)
-
-
-def test_the_rows_are_stored_with_the_jobs_id(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The recorder hands the rows, carrying the job id, to the store."""
-    stored: list = []
-    monkeypatch.setattr(
-        background_gradient, "record_run_measurements", lambda rows, config=None: stored.extend(rows)
-    )
-
-    record_background_gradient(
-        [not_measured_outcome("GraXpert failed")], "M 52", "M52_Stacked.fits", "job-9", MEASURED_AT, None
-    )
-
-    assert len(stored) == 9
-    assert {row.job_id for row in stored} == {"job-9"}
-    assert {row.subject.subject_id for row in stored} == {"M 52/M52_Stacked.fits"}
-
-
-def test_a_preview_that_never_reached_graxpert_stores_that_reason(monkeypatch: pytest.MonkeyPatch) -> None:
-    """With no outcome at all, the rows say no preview was made."""
-    stored: list = []
-    monkeypatch.setattr(
-        background_gradient, "record_run_measurements", lambda rows, config=None: stored.extend(rows)
-    )
-
-    record_background_gradient([], "M 52", "M52_Stacked.fits", "job-9", MEASURED_AT, None)
-
-    assert len(stored) == 9
-    assert all("no preview was made" in row.reason for row in stored)
-
-
-def test_nothing_is_stored_without_a_measurement_time(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Pipeline code does not read the clock, so no time means no rows."""
-    stored: list = []
-    monkeypatch.setattr(
-        background_gradient, "record_run_measurements", lambda rows, config=None: stored.extend(rows)
-    )
-
-    record_background_gradient([not_measured_outcome("x")], "M 52", "M52_Stacked.fits", "j", None, None)
-
-    assert stored == []
-
-
-def test_a_failure_to_store_never_stops_the_stack(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A store that raises is logged and swallowed."""
-
-    def broken(rows: list, config: object = None) -> int:
-        """Act like a store that cannot be written.
-
-        Raises
-        ------
-        OSError
-            Always.
-        """
-        raise OSError("disk full")
-
-    monkeypatch.setattr(background_gradient, "record_run_measurements", broken)
-
-    record_background_gradient(
-        [not_measured_outcome("x")], "M 52", "M52_Stacked.fits", "j", MEASURED_AT, None
-    )
 
 
 # The preview tests below use stand-ins for GraXpert and Siril.
@@ -549,7 +325,6 @@ def test_the_plane_path_measures_the_stacks_own_sky_in_its_units(
     assert outcomes[0].gradient is not None
     assert outcomes[0].gradient.level == pytest.approx(0.05, rel=0.02)
     assert outcomes[0].gradient.tilt_fraction == pytest.approx(0.01, rel=0.1)
-    assert outcomes[0].gradient.tilt_position_angle_deg == pytest.approx(270.0, abs=2.0)
     with fits.open(background_sky_map_path_for(str(stack)), memmap=False) as hdul:
         assert hdul[0].data.shape == (BACKGROUND_BIN_COUNT, BACKGROUND_BIN_COUNT)
         assert hdul[0].header["BGLEVEL"] == pytest.approx(0.05, rel=0.02)

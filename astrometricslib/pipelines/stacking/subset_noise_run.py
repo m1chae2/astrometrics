@@ -15,25 +15,22 @@ nights, and so on, up to one night fewer than the library stack. A target with
 one night uses a quarter, a half and three quarters of its frames, taken
 evenly through the night (every fourth frame, and so on) so that a slow change
 in the sky or the seeing does not fall on one subset only. Each subset stores
-the stack noise (three rows) and the weighted frame count and times (three
-rows) at level ``stack``, with the subset's label in the subject id and in the
+the stack noise, the weighted frame count and the effective time at level
+``stack``, with the subset's label in the subject id and in the
 subject's ``variant`` field. At most `DEFAULT_GROWTH_STEPS` subsets are made
 unless the caller asks for more, spaced evenly through the possible ones. The
 library stack is the last point of the curve and is not stacked again. If one
 subset cannot be stacked, its rows say why and the series goes on.
 
-Each subset also gets the noise ratio its own weighted frame count predicts
-against the library stack (`expected_noise_ratio`). Siril works out the
-star-width weights again for every set of frames, so a subset's prediction
+Each subset's result also gives the noise ratio its own weighted frame count
+predicts against the library stack (`expected_noise_ratio`). Siril works out
+the star-width weights again for every set of frames, so a subset's prediction
 uses its own weights, never the library stack's.
 
 Each night's contribution (`run_night_contributions`). For each night, the
-library stack's frames without that night are stacked and measured. Each night
-gets four rows on the leave-out stack's subject: the night's share of the
-weights (``stacking.night_weight_fraction``), the noise without the night
-(``stacking.noise_without_night``), the difference from the library stack's
-noise with its paired error (``stacking.noise_difference_without_night``) and
-the expected ratio. The night's id is in the subject's observing night. It
+library stack's frames without that night are stacked and measured. The stack
+stores the same rows as a subset above, with the night's id in the subject's
+observing night, and the result gives the night's share of the weights. It
 costs one stack per night, so it runs only when asked.
 
 Where the frames and weights come from. The library stack's members are the
@@ -42,9 +39,8 @@ each frame it really used. Only a stack made before those rows existed falls
 back to ``_inputs.json``, which lists the frames given to the stacker and so
 may include frames Siril dropped; a note says so. A night's weight share comes
 from the weight rows; when the stack's weights are unknown (Siril weighted the
-frames itself), the share is stored as not measured with that reason. Equal
-weights are never assumed. A share built from assumed weights is stored as
-assumed.
+frames itself), there is no share, and the result says why. Equal weights are
+never assumed.
 
 The noise of the difference of two halves has its own module,
 `odd_even_difference_run.py`. It runs in the same lock, and the growth job
@@ -78,15 +74,12 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import Any
 
-import numpy as np
-
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib._internal.drivers.quality_store import QualityStore
 from astrometricslib.foundation.errors import AstrometricsError, InvalidArgumentError, NotFoundError
 from astrometricslib.foundation.jobs.runner import get_current_job
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.quality.measurement import (
-    MeasurementStatus,
     QualityMeasurement,
     QualitySubject,
     SubjectLevel,
@@ -108,17 +101,12 @@ from astrometricslib.models.tuned_parameter import (
 from astrometricslib.pipelines.shared.quality.frame_measurement import frame_subject
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
     PipelineRunContext,
-    build_measurement,
     record_run_measurements,
 )
 from astrometricslib.pipelines.stacking.metrics import (
     STACKING_EFFECTIVE_FRAME_COUNT,
     STACKING_FRAME_WEIGHT,
     STACKING_METRICS,
-    STACKING_NIGHT_WEIGHT_SHARE,
-    STACKING_NOISE_DIFFERENCE_WITHOUT_NIGHT,
-    STACKING_NOISE_WITHOUT_NIGHT,
-    STACKING_SUBSET_EXPECTED_NOISE_RATIO,
 )
 from astrometricslib.pipelines.stacking.post_processing.aperture_storage import (
     APERTURE_FILE_NAME,
@@ -130,7 +118,6 @@ from astrometricslib.pipelines.stacking.post_processing.calibration_record impor
 from astrometricslib.pipelines.stacking.post_processing.difference_noise import (
     NoiseSums,
     load_noise_sums,
-    paired_noise_difference,
 )
 from astrometricslib.pipelines.stacking.post_processing.record_quality import (
     frame_weight_measurements,
@@ -143,7 +130,6 @@ from astrometricslib.pipelines.stacking.post_processing.record_science import (
     compute_expected_noise,
     expected_noise_row_sequence,
     group_reference_exposure_measurements,
-    resolve_stack_sky_level,
     scale_expected_noise,
 )
 from astrometricslib.pipelines.stacking.post_processing.stack_membership import (
@@ -173,10 +159,8 @@ __all__ = [
     "GrowthStep",
     "LibraryRun",
     "expected_noise_ratio",
-    "expected_ratio_measurement",
     "frames_by_night",
     "library_member_frames",
-    "night_measurements",
     "night_weight_shares",
     "plan_growth_steps",
     "read_library_run",
@@ -309,13 +293,13 @@ def frames_by_night(frames: Sequence[FrameRecord]) -> tuple[dict[str, list[Frame
     grouped: dict[str, list[FrameRecord]] = defaultdict(list)
     undated = []
     for frame in frames:
-        if frame.timestamp is None:
+        if frame.capture._started_unix is None:
             undated.append(frame)
         else:
-            grouped[observing_night_id(frame.timestamp)].append(frame)
+            grouped[observing_night_id(frame.capture._started_unix)].append(frame)
     return (
         {
-            night: sorted(grouped[night], key=lambda frame: (frame.timestamp or 0.0, frame.path))
+            night: sorted(grouped[night], key=lambda frame: (frame.capture._started_unix or 0.0, frame.path))
             for night in sorted(grouped)
         },
         undated,
@@ -454,9 +438,6 @@ class LibraryRun:
         when the stack did not report it).
     weights_reason : `str`
         Why there are no weights. Empty when there are.
-    assumed_reason : `str`
-        Why the weights or the effective count are assumed, when they are.
-        Empty otherwise.
     effective_count : `float` or `None`
         The library stack's effective frame count.
     noise_sums : `NoiseSums` or `None`
@@ -477,7 +458,6 @@ class LibraryRun:
     notes: list[str] = field(default_factory=list)
     weights: list[tuple[str | None, float | None]] = field(default_factory=list)
     weights_reason: str = ""
-    assumed_reason: str = ""
     effective_count: float | None = None
     noise_sums: NoiseSums | None = None
     store: QualityStore | None = None
@@ -530,11 +510,6 @@ def read_library_run(target: Target, library_stack_path: str, configuration: Any
                 f"{gone} frame(s) of the library stack are no longer on the target and were left out."
             )
         weights = [(row.subject.observing_night_id, row.value) for row in weight_rows]
-        assumed = [
-            row.reason for row in weight_rows if row.status == MeasurementStatus.ASSUMED and row.reason
-        ]
-        if count_row.status == MeasurementStatus.ASSUMED and count_row.reason:
-            assumed.append(count_row.reason)
         known = {
             by_subject[row.subject.subject_id].path: row.value
             for row in weight_rows
@@ -545,7 +520,6 @@ def read_library_run(target: Target, library_stack_path: str, configuration: Any
             members=members,
             notes=notes,
             weights=weights,
-            assumed_reason=assumed[0] if assumed else "",
             effective_count=count_row.value,
             noise_sums=sums,
             store=store,
@@ -564,7 +538,6 @@ def read_library_run(target: Target, library_stack_path: str, configuration: Any
         members=members,
         notes=notes,
         weights_reason=store_reason,
-        assumed_reason="the member list is the frames given to the stacker, not the frames Siril kept",
         noise_sums=sums,
         store=store,
     )
@@ -713,7 +686,7 @@ def _subset_frame_subject(context: PipelineRunContext, label: str, frame: FrameR
         Level ``frame``, in the frame's observing night, with the id from
         `subset_frame_subject_id` and the subset's label as its variant.
     """
-    subject = frame_subject(frame.path, context.target_id, frame.timestamp)
+    subject = frame_subject(frame.path, context.target_id, frame.capture._started_unix)
     return subject.model_copy(
         update={"subject_id": subset_frame_subject_id(subject.subject_id, label), "variant": label}
     )
@@ -810,58 +783,6 @@ def _forecast_record_measurements(
     return rows
 
 
-def expected_ratio_measurement(
-    context: PipelineRunContext,
-    subject: QualitySubject,
-    library: LibraryRun | None,
-    result: SubsetStackResult,
-    subset_assumed_reason: str,
-) -> QualityMeasurement:
-    """Build the expected-noise-ratio row of one subset stack.
-
-    Parameters
-    ----------
-    context : `PipelineRunContext`
-        The run's shared facts.
-    subject : `QualitySubject`
-        The subset stack.
-    library : `LibraryRun` or `None`
-        What the library stack stored, or `None` when it is not known.
-    result : `SubsetStackResult`
-        The subset's result, holding its own effective frame count.
-    subset_assumed_reason : `str`
-        Why the subset's member list is assumed. Empty when it is not.
-
-    Returns
-    -------
-    measurement : `QualityMeasurement`
-        The ratio, assumed when either member list is; or not measured with
-        the reason.
-    """
-    spec = _SPEC_BY_NAME[STACKING_SUBSET_EXPECTED_NOISE_RATIO]
-    ratio = expected_noise_ratio(
-        None if library is None else library.effective_count, result.effective_frame_count
-    )
-    if ratio is None:
-        reason = (
-            "the library stack's effective frame count is not stored"
-            if library is None or library.effective_count is None
-            else "the subset's effective frame count is unknown"
-        )
-        return build_measurement(spec, None, context, subject, reason=reason)
-    assumed = " ".join(
-        part for part in (library.assumed_reason if library else "", subset_assumed_reason) if part
-    )
-    return build_measurement(
-        spec,
-        ratio,
-        context,
-        subject,
-        status=MeasurementStatus.ASSUMED if assumed else MeasurementStatus.MEASURED,
-        reason=assumed,
-    )
-
-
 def _stack_and_measure(
     target: Target,
     frames: Sequence[FrameRecord],
@@ -876,8 +797,6 @@ def _stack_and_measure(
     output_folder: str | None = None,
     library: LibraryRun | None = None,
     keep_going: bool = False,
-    extra_measurements: Callable[[SubsetStackResult, StackNoiseOutcome | None], list[QualityMeasurement]]
-    | None = None,
     record_forecast_rows: bool = False,
 ) -> SubsetStackResult:
     """Stack one subset, measure its noise and members, and store the rows.
@@ -907,14 +826,12 @@ def _stack_and_measure(
         ``_subsets`` beside the library stack (see `subset_output_path`).
         Left out, it is ``_subsets/<label>``.
     library : `LibraryRun`, optional
-        What the library stack stored, for the expected noise ratio.
+        What the library stack stored, for the expected noise ratio of the
+        result.
     keep_going : `bool`, optional
         When `True` (a series of subsets), a stacker that fails is reported
         in the result, with its rows stored as not measured, and the series
         goes on. When `False`, the error is raised.
-    extra_measurements : `Callable`, optional
-        Builds more rows from the finished subset result and its noise outcome
-        (the night metrics). They are stored with the others.
     record_forecast_rows : `bool`, optional
         When `True`, also store what the forecast check reads from a library
         stack: one weight for each member frame, the exposure-group rows and
@@ -937,7 +854,11 @@ def _stack_and_measure(
     output_path = subset_output_path(library_folder, label, output_folder)
     if os.path.abspath(output_path) == os.path.abspath(library_stack_path):
         raise InvalidArgumentError("A subset stack may never be written to the library stack's path.")
-    nights = sorted({observing_night_id(frame.timestamp) for frame in frames if frame.timestamp is not None})
+    nights = sorted({
+        observing_night_id(frame.capture._started_unix)
+        for frame in frames
+        if frame.capture._started_unix is not None
+    })
     result = SubsetStackResult(
         targetId=target.id, label=label, framesSubmitted=len(frames), observingNightIds=nights
     )
@@ -1002,7 +923,7 @@ def _stack_and_measure(
     if membership is not None and membership.members:
         weights = normalized_weights(membership)
         exposures = [
-            float(member.frame.exposure_s) if member.frame.exposure_s else None
+            float(member.frame.capture.exposure_s) if member.frame.capture.exposure_s else None
             for member in membership.members
         ]
         result.frames_stacked = len(membership.members)
@@ -1016,8 +937,7 @@ def _stack_and_measure(
         measurements = noise_measurements(noise, context, subject)
         measurements.extend(membership_count_measurements(membership, membership_reason, context, subject))
         # The noise the subset's own frames predict, stored beside the noise
-        # that was measured, so the two can be read side by side, and the
-        # stack's sky level for the unit check.
+        # that was measured, so the two can be read side by side.
         expected, scale = scale_expected_noise(
             compute_expected_noise(
                 membership,
@@ -1031,25 +951,7 @@ def _stack_and_measure(
             noise,
             None if outcome is None else outcome.diagnostics,
         )
-        has_stack_file = outcome is not None and outcome.stack_path is not None
-        measurements.extend(
-            expected_noise_row_sequence(
-                expected,
-                noise,
-                scale,
-                resolve_stack_sky_level(noise, outcome.stack_path) if has_stack_file else None,
-                context,
-                subject,
-                write_sky_level=has_stack_file,
-            )
-        )
-        measurements.append(
-            expected_ratio_measurement(
-                context, subject, library, result, membership.membership_reason if membership else ""
-            )
-        )
-        if extra_measurements is not None:
-            measurements.extend(extra_measurements(result, noise))
+        measurements.extend(expected_noise_row_sequence(expected, noise, scale, context, subject))
         if record_forecast_rows:
             measurements.extend(
                 _forecast_record_measurements(context, label, library_folder, membership, outcome)
@@ -1245,64 +1147,12 @@ def _run_night_contributions(
             int(100 * index / len(nights)), f"Stacking without the night {night} ({len(remaining)} frames)"
         )
 
-        def night_rows(
-            result: SubsetStackResult,
-            noise: StackNoiseOutcome | None,
-            night: str = night,
-            label: str = label,
-        ) -> list[QualityMeasurement]:
-            """Build the night rows of one leave-out stack.
-
-            Parameters
-            ----------
-            result : `SubsetStackResult`
-                The leave-out stack's result.
-            noise : `StackNoiseOutcome` or `None`
-                Its noise or the reason there is none.
-            night : `str`, optional
-                The night left out (bound at definition time).
-            label : `str`, optional
-                The leave-out stack's label (bound at definition time).
-
-            Returns
-            -------
-            measurements : `list` [`QualityMeasurement`]
-                The night's share, the noise without the night and its
-                difference from the library stack's.
-            """
-            return night_measurements(
-                context,
-                label,
-                night,
-                shares.get(night),
-                share_reason,
-                result,
-                noise,
-                share_assumed_reason=library.assumed_reason,
-                library_noise_sums=library.noise_sums,
-            )
-
         if len(remaining) < minimum_subset_frames:
             subset = None
             notes.append(
                 f"Without the night {night} only {len(remaining)} frame(s) would be left, "
                 f"fewer than the {minimum_subset_frames} a stack needs."
             )
-            if context is not None:
-                reason = f"fewer than {minimum_subset_frames} frames would be left without this night"
-                skipped = SubsetStackResult(targetId=target.id, label=label)
-                rows = night_measurements(
-                    context,
-                    label,
-                    night,
-                    shares.get(night),
-                    share_reason,
-                    skipped,
-                    StackNoiseOutcome(None, reason),
-                    share_assumed_reason=library.assumed_reason,
-                    library_noise_sums=library.noise_sums,
-                )
-                record_run_measurements(rows, config=configuration)
         else:
             subset = _stack_and_measure(
                 target,
@@ -1316,7 +1166,6 @@ def _run_night_contributions(
                 night_id=night,
                 library=library,
                 keep_going=True,
-                extra_measurements=night_rows,
             )
             if subset.stack_error:
                 notes.append(
@@ -1338,138 +1187,6 @@ def _run_night_contributions(
         notes=notes,
         rowsWritten=sum(entry.subset.rows_written for entry in contributions if entry.subset is not None),
     )
-
-
-def night_measurements(
-    context: PipelineRunContext | None,
-    label: str,
-    night_id: str,
-    share: float | None,
-    share_reason: str,
-    result: SubsetStackResult,
-    noise: StackNoiseOutcome | None,
-    *,
-    share_assumed_reason: str = "",
-    library_noise_sums: NoiseSums | None = None,
-) -> list[QualityMeasurement]:
-    """Build the night's weight share and the noise without the night.
-
-    Parameters
-    ----------
-    context : `PipelineRunContext` or `None`
-        The run's shared facts. Nothing is built without it.
-    label : `str`
-        The leave-out stack's label.
-    night_id : `str`
-        The night left out.
-    share : `float` or `None`
-        The night's share of the library stack's total weight.
-    share_reason : `str`
-        Why there is no share.
-    result : `SubsetStackResult`
-        The leave-out stack's result.
-    noise : `StackNoiseOutcome` or `None`
-        The leave-out stack's noise or the reason there is none.
-    share_assumed_reason : `str`, optional
-        Why the weights behind the share are assumed. When it is not empty
-        the share is stored as assumed.
-    library_noise_sums : `NoiseSums`, optional
-        The library stack's per-aperture sums, its reference flux and the
-        identity of the apertures they were measured in. Without it the
-        difference from the library stack's noise is not measured.
-
-    Returns
-    -------
-    measurements : `list` [`QualityMeasurement`]
-        Three rows on the leave-out stack's subject: the share, the noise
-        without the night, and its paired difference from the library stack's.
-    """
-    if context is None:
-        return []
-    subject = _subset_subject(context, label, night_id)
-    share_known = share is not None
-    rows = [
-        build_measurement(
-            _SPEC_BY_NAME[STACKING_NIGHT_WEIGHT_SHARE],
-            share,
-            context,
-            subject,
-            reason=(share_assumed_reason if share_known else share_reason)
-            or "the night's share is not known",
-            status=MeasurementStatus.ASSUMED
-            if share_known and share_assumed_reason
-            else MeasurementStatus.MEASURED,
-        )
-    ]
-    outcome = noise.result if noise is not None else None
-    missing_reason = (
-        (noise.reason if noise is not None else "") or result.noise_reason or "the noise was not measured"
-    )
-    if outcome is None:
-        rows.append(
-            build_measurement(
-                _SPEC_BY_NAME[STACKING_NOISE_WITHOUT_NIGHT], None, context, subject, reason=missing_reason
-            )
-        )
-        rows.append(
-            build_measurement(
-                _SPEC_BY_NAME[STACKING_NOISE_DIFFERENCE_WITHOUT_NIGHT],
-                None,
-                context,
-                subject,
-                reason=missing_reason,
-            )
-        )
-        return rows
-    rows.append(
-        build_measurement(
-            _SPEC_BY_NAME[STACKING_NOISE_WITHOUT_NIGHT],
-            outcome.normalized_noise,
-            context,
-            subject,
-            uncertainty=outcome.normalized_uncertainty,
-            sample_count=outcome.aperture_count,
-        )
-    )
-    difference = None
-    difference_reason = ""
-    if library_noise_sums is None:
-        difference_reason = (
-            "the library stack's per-aperture sums were not saved; stack the target again to save them"
-        )
-    elif (
-        not library_noise_sums.aperture_identity
-        or library_noise_sums.aperture_identity != outcome.aperture_identity
-    ):
-        difference_reason = (
-            "the library stack was measured in other apertures than this stack "
-            f"(identities {library_noise_sums.aperture_identity or 'unknown'} "
-            f"and {outcome.aperture_identity}); "
-            "stack the target again so the library stack is measured in the current apertures"
-        )
-    else:
-        difference = paired_noise_difference(
-            library_noise_sums.sums,
-            library_noise_sums.reference_flux,
-            library_noise_sums.aperture_identity,
-            np.asarray(outcome.aperture_sums, dtype=float),
-            outcome.reference_flux_adu,
-            outcome.aperture_identity,
-        )
-        if difference is None:
-            difference_reason = "too few apertures are usable on both stacks"
-    rows.append(
-        build_measurement(
-            _SPEC_BY_NAME[STACKING_NOISE_DIFFERENCE_WITHOUT_NIGHT],
-            None if difference is None else difference[0],
-            context,
-            subject,
-            reason=difference_reason,
-            uncertainty=None if difference is None else difference[1],
-            sample_count=None if difference is None else difference[2],
-        )
-    )
-    return rows
 
 
 def stack_chosen_subset(

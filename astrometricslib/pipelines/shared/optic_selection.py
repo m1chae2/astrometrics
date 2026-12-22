@@ -41,7 +41,7 @@ def _focal_length_key(frame: Any) -> int | None:
     focal_length_mm : `int` or `None`
         The rounded focal length, or `None` when none is recorded.
     """
-    focal_length = getattr(frame, "focal_length_mm", None)
+    focal_length = frame.capture.focal_length_mm
     if not focal_length or focal_length <= 0:
         return None
     return round(float(focal_length))

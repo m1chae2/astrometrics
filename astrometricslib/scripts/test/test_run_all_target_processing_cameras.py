@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.foundation.config import _TomlSectionedConfig
 from astrometricslib.foundation.observatory_setups import ObservatorySetups, OpticConfig, SetupConfig
 from astrometricslib.pipelines.stacking.metrics import (
@@ -63,7 +64,7 @@ def make_target(target_id: str, *cameras: str) -> SimpleNamespace:
     return SimpleNamespace(
         id=target_id,
         frames=[
-            SimpleNamespace(camera=camera, path=f"{target_id}/light_{index}.fit", filter="L")
+            make_frame(camera=camera, path=f"{target_id}/light_{index}.fit", filter="Luminance")
             for index, camera in enumerate(cameras)
         ],
     )
@@ -639,7 +640,7 @@ def test_the_review_list_has_one_row_per_target_with_what_was_recorded(
 ) -> None:
     """Check the CSV rows hold what the run recorded."""
     from astrometricslib.pipelines.stacking.metrics import (
-        FRAME_SET_ASIDE_ROUNDNESS,
+        FRAME_SET_ASIDE_SKY_MEDIAN,
         STACKING_APERTURE_SET_NUMBER,
         STACKING_EXPECTED_EMPTY_APERTURE_NOISE_STACK_UNIT,
         STACKING_FRAME_WEIGHT,
@@ -661,7 +662,7 @@ def test_the_review_list_has_one_row_per_target_with_what_was_recorded(
         f"Both|{STACKING_FRAME_WEIGHT}": rows_for(1.0, 0.8),
         f"Both|{STACKING_EXPECTED_EMPTY_APERTURE_NOISE_STACK_UNIT}": rows_for(2.0e-3),
         f"Both|{STACKING_APERTURE_SET_NUMBER}": rows_for(3.0),
-        f"Both|{FRAME_SET_ASIDE_ROUNDNESS}": [moved, kept],
+        f"Both|{FRAME_SET_ASIDE_SKY_MEDIAN}": [moved, kept],
         f"AsiOnly|{STACKING_FRAME_WEIGHT}": rows_for(1.0, status="assumed"),
     }
     progress_path = tmp_path / "progress.jsonl"
@@ -781,7 +782,7 @@ def give_many_frames(fake: FakeAstrometrics, *target_ids: str, count: int = 9) -
         SimpleNamespace(
             id=target.id,
             frames=[
-                SimpleNamespace(camera=ASI, path=f"{target.id}/light_{index}.fit", filter="L")
+                make_frame(camera=ASI, path=f"{target.id}/light_{index}.fit", filter="Luminance")
                 for index in range(count)
             ]
             if target.id in target_ids

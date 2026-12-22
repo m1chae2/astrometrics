@@ -240,7 +240,6 @@ def test_the_science_rows_include_the_ratio_and_the_master_dark() -> None:
     science = StackScience(
         expected_noise=expected,
         flat_noise=SimpleNamespace(result=None, reason="none"),
-        stack_sky_level=0.01,
         measured_noise=_measured(2.0 * expected.result.total_noise),
         master_dark_noise=expected_master_dark_noise(expected.result, 10, False),
     )

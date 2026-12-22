@@ -13,7 +13,7 @@ from unittest.mock import MagicMock
 from astrometricslib import Target
 from astrometricslib.exceptions import AstrometricsError
 from astrometricslib.models.quality.quality_summary import StackQualitySummary
-from astrometricslib.models.target import StackConfigurationResult
+from astrometricslib.models.target import Stack
 from backend.services.data.stack_kinds import (
     default_configuration_id,
     find_stack,
@@ -22,11 +22,12 @@ from backend.services.data.stack_kinds import (
     stack_created_at,
     stack_listing,
 )
+from backend.tests.equipment_stand_in import make_configuration
 
 _MADE = datetime(2026, 12, 1, 22, 0, tzinfo=UTC)
 
 
-def _stack(path: str, filter_name: str, made_at: datetime | None) -> StackConfigurationResult:
+def _stack(path: str, filter_name: str, made_at: datetime | None) -> Stack:
     """Build a stack entry with a stacking time.
 
     Parameters
@@ -40,10 +41,10 @@ def _stack(path: str, filter_name: str, made_at: datetime | None) -> StackConfig
 
     Returns
     -------
-    stack : `StackConfigurationResult`
+    stack : `Stack`
         The entry.
     """
-    stack = StackConfigurationResult(configuration_key=path, filter=filter_name, stacked_image=path)
+    stack = Stack(configuration_id=path, filter=filter_name, stacked_image=path)
     if made_at is not None:
         stack.quality.stacking = StackQualitySummary.model_construct(created_at=made_at)
     return stack
@@ -83,7 +84,11 @@ def test_a_stack_is_found_by_its_file_and_listed_by_name() -> None:
 
     assert find_stack(target, "/lib/b.fits") is target.stacks[1]
     assert find_stack(target, "/lib/none.fits") is None
-    assert stack_listing(target) == ["/lib/a.fits Luminance: /lib/a.fits", "/lib/b.fits Red: /lib/b.fits"]
+    equipment = [make_configuration("/lib/a.fits", "ASI533", 405.0)]
+    assert stack_listing(target, equipment) == [
+        "ASI533@405mm Luminance: /lib/a.fits",
+        "unknown setup Red: /lib/b.fits",
+    ]
 
 
 def test_the_default_configurations_newest_stack_comes_first() -> None:

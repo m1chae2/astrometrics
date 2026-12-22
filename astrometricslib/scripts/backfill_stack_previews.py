@@ -32,6 +32,7 @@ from astrometricslib.pipelines.shared.stack_entries import newest_stack_path
 from astrometricslib.pipelines.shared.stack_preview_path import preview_path_for, processed_fits_path_for
 from astrometricslib.pipelines.stacking.post_processing.masked_stretch import anchor_for_target
 from astrometricslib.pipelines.stacking.post_processing.stack_preview import write_stack_preview
+from astrometricslib.utilities.target_object_category import target_category
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +88,7 @@ def select_targets(targets: list[Any], names: list[str] | None, camera: str | No
         if names is not None and target.id not in names:
             continue
         if camera is not None and not any(
-            camera.lower() in (frame.camera or "").lower() for frame in target.frames
+            camera.lower() in (frame.capture.camera or "").lower() for frame in target.frames
         ):
             continue
         selected.append(target)
@@ -172,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
                 if current
                 else write_stack_preview(
                     stacked_path,
-                    object_category=None if is_spectral else target.object_category,
+                    object_category=None if is_spectral else target_category(target),
                     target_anchor=None if is_spectral else anchor_for_target(target),
                 )
             )

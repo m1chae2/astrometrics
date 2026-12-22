@@ -8,8 +8,10 @@ from a catalog, and removes them in two layers (issue #269):
    median of many typed stars' spectra, divided by the matching blurred
    reference spectra, from every stack of one equipment setup. It changes only
    when the setup changes or when typed spectra have grown by about 20%.
-2. The stack tilt: a straight-line correction from at least five other typed
-   stars of the same stack (the night's air and focus).
+2. The stack tilt: a straight-line correction from the other typed stars of
+   the same stack (the night's air and focus). At least five others are
+   needed (`MINIMUM_STARS_FOR_SCREEN`), because with three or four an odd star
+   cannot be told from the rest, and at least three of them must agree.
 
 The oxygen and water bands of the air stay in the spectrum. The fits here skip
 them (`_TELLURIC_BANDS`).

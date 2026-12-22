@@ -61,10 +61,10 @@ def split_frames_by_camera(frames: Sequence[Any]) -> dict[str, list[Any]]:
     groups: dict[str, list[Any]] = {}
     name_by_identity: dict[str, str] = {}
     for frame in frames:
-        if not _is_known_camera(frame.camera):
+        if not _is_known_camera(frame.capture.camera):
             continue
-        identity = camera_identity(frame.camera)
-        display_name = name_by_identity.setdefault(identity, str(frame.camera))
+        identity = camera_identity(frame.capture.camera)
+        display_name = name_by_identity.setdefault(identity, str(frame.capture.camera))
         groups.setdefault(display_name, []).append(frame)
     return groups
 

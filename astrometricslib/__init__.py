@@ -40,13 +40,13 @@ settings by itself::
 - `catalogs`: say which offline catalogs are on the disk, with
   `catalogs.get_status()`.
 
-The sub-APIs work on three core records: a `Target` (a place on the sky,
-with its frames and stacks), the `FrameRecord`s that are part of it, and a
-`StellarObject` for each identified star.
+The sub-APIs work on four core records: a `Target` (a place on the sky,
+with its frames and stacks), the `FrameRecord`s and `Stack`s that are part
+of it, and a `StellarObject` for each identified star.
 
 What to import from where
 -------------------------
-The package root holds 29 names:
+The package root holds 30 names:
 
 - the entry point and setup: `Astrometrics`, `AppConfiguration`,
   `get_configuration` and `configure_logging`;
@@ -55,7 +55,7 @@ The package root holds 29 names:
   `StellarCatalog`, `ProcessingPipelines`, with its `StackingPipeline`,
   `CalibrationCatalog`, `QualityRecords`, `Visualization` and
   `Observatories`);
-- the core records: `Target`, `FrameRecord`, `StellarObject` and
+- the core records: `Target`, `FrameRecord`, `Stack`, `StellarObject` and
   `FilterType`;
 - the input models: `CaptureSetting`, which says which calibration sets a
   call means, `EnhancementSettings`, the picture choices of one
@@ -86,18 +86,7 @@ page, and do not import the classes.
 """
 
 import logging
-from importlib.metadata import PackageNotFoundError
-from importlib.metadata import version as _distribution_version
 from typing import TYPE_CHECKING, Any
-
-try:
-    # The version number is only written down once, in pyproject.toml.
-    # astrometricslib and wayfindinglib are installed together as one
-    # package named "astrometrics", so both read that same version number
-    # here instead of each hard-coding their own copy of it.
-    __version__ = _distribution_version("astrometrics")
-except PackageNotFoundError:  # running from a source tree without an install
-    __version__ = "0.0.0+unknown"
 
 from astrometricslib.api import AbstractCatalogAccess, CatalogAccess
 from astrometricslib.foundation import astropy_setup as _astropy_setup
@@ -105,6 +94,7 @@ from astrometricslib.foundation.config import AppConfiguration, get_configuratio
 from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.jobs import register_interrupted_job_cleanup
 from astrometricslib.foundation.logging import configure_logging
+from astrometricslib.foundation.version import __version__
 from astrometricslib.models.job_queries import JobSummary
 from astrometricslib.models.observatory_configuration import (
     Camera,
@@ -120,7 +110,7 @@ from astrometricslib.models.processing_results import EnhancementSettings
 from astrometricslib.models.quality.capture_setting import CaptureSetting
 from astrometricslib.models.sky_position import SkyPosition
 from astrometricslib.models.stellar_source import StellarObject
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameRecord, Stack, Target
 from astrometricslib.pipelines.stacking.post_processing.interrupted_jobs import restore_interrupted_stacks
 
 if TYPE_CHECKING:
@@ -330,6 +320,7 @@ __all__ = [
     "ProcessingPipelines",
     "QualityRecords",
     "SkyPosition",
+    "Stack",
     "StackingPipeline",
     "StellarCatalog",
     "StellarObject",

@@ -60,7 +60,7 @@ def test_infer_target_at_coordinates_returns_the_id_not_the_common_name() -> Non
 
     target_service_mock = MagicMock()
     target_service_mock.astrometrics.targets.query.return_value = Page.of([
-        Target(id="M 13", common_name="Test Target Name")
+        Target(id="M 13", name="Test Target Name")
     ])
     service = TelescopeService(target_service=target_service_mock)
 

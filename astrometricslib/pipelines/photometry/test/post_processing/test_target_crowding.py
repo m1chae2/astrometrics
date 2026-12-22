@@ -2,8 +2,7 @@
 
 `record_target_amplitude.target_crowding` finds the target's star by its
 catalog name among the run's `StarRunState` objects and copies the crowding
-the reference frame measured. The frame times and the amplitude inputs on
-states are tested in `test_record_science_outcomes.py`.
+the reference frame measured.
 """
 
 import pytest

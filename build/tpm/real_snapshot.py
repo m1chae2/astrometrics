@@ -95,7 +95,10 @@ def repoint_outside_paths(sandbox: Path) -> int:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent_tools"))
     import copy_path_guard
 
-    return copy_path_guard.repoint(sandbox / "astrometrics.config.toml", str(sandbox), mirror_outside=True)
+    config = sandbox / "astrometrics.config.toml"
+    # The settings' frames folder is the overlay; writes there are safe.
+    overlay = copy_path_guard.read_config_value(config, "frames_path")
+    return copy_path_guard.repoint(config, str(sandbox), mirror_outside=True, writable_folders=(overlay,))
 
 
 def prepare(sandbox: Path, mountpoint: Path | None = None) -> int:
@@ -270,11 +273,13 @@ def guard(sandbox: Path) -> int:
     import copy_path_guard
 
     config = sandbox / "astrometrics.config.toml"
-    offenders = copy_path_guard.check(config, str(sandbox))
-    # The settings: the frames folder is the overlay, never the real folder.
     frames = copy_path_guard.read_config_value(config, "frames_path")
-    stacks = copy_path_guard.read_config_value(config, "stacks_path")
     real_library = json.loads((sandbox / "real_snapshot.json").read_text())["real_library"]
+    # The overlay takes writes safely; the real frames folder never does.
+    overlay = (frames,) if frames and not copy_path_guard.is_under(frames, real_library) else ()
+    offenders = copy_path_guard.check(config, str(sandbox), writable_folders=overlay)
+    # The settings: the frames folder is the overlay, never the real folder.
+    stacks = copy_path_guard.read_config_value(config, "stacks_path")
     if not frames or copy_path_guard.is_under(frames, real_library):
         offenders.append((config.name, "settings", "frames_path", "frames_path", frames))
     if not copy_path_guard.is_under(stacks, frames):

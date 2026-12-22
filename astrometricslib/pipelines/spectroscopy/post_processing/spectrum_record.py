@@ -218,6 +218,13 @@ EMISSION_LINE_STAR_NOTE = (
     "makes it look cooler; the range reaches one class hotter and no class probability is given"
 )
 
+# Said for a star typed M whose titanium oxide band is clearly missing. The
+# index does not say what the star is instead, so no other type is named.
+MISSING_TITANIUM_OXIDE_NOTE = (
+    "type M doubtful: the titanium oxide band of M stars is clearly missing from this spectrum; "
+    "no class probability is given"
+)
+
 
 def build_classification(
     classification: Mapping[str, Any],
@@ -241,6 +248,11 @@ def build_classification(
     and the gas around an emission-line star breaks that. The reason starts
     with `EMISSION_LINE_STAR_NOTE`. Every typed star's reason ends with
     `OBSERVED_SPECTRUM_NOTE`.
+
+    A type M whose titanium oxide band is clearly missing
+    (``classification["is_titanium_oxide_band_missing"]``) is doubtful. It is
+    marked the way an emission-line star's type is: no class probability, and
+    `MISSING_TITANIUM_OXIDE_NOTE` in the reason. The type and its range stay.
 
     A spectrum whose class gap is too small (`is_rms_gap_ambiguous` on
     ``"rms_gap_to_next_class"``) and whose type range holds more than
@@ -349,6 +361,9 @@ def build_classification(
             type_range = emission_line_star_type_range(type_range) if type_range is not None else None
             class_probability = None
         notes = [EMISSION_LINE_STAR_NOTE] if is_emission_line_star else []
+        if classification.get("is_titanium_oxide_band_missing"):
+            class_probability = None
+            notes.append(MISSING_TITANIUM_OXIDE_NOTE)
         reason = "; ".join([*notes, *([reason] if reason else []), OBSERVED_SPECTRUM_NOTE])
     return SpectrumClassification(
         spectral_type=spectral_type if has_type else None,

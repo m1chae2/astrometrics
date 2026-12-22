@@ -15,23 +15,11 @@ const analysis = (steps: object, status = 'completed') => ({
 });
 
 describe('jobStepsSubtitle', () => {
-    /** A prerequisite shows before the stage that needed it. */
-    it('puts an added prerequisite before the chosen stage', () => {
+    /** Stages that ran together join with a plus sign. */
+    it('joins the stages that ran', () => {
         expect(jobStepsSubtitle(analysis({
-            requested: ['photometry'], prerequisites: ['astrometry'],
-            run: ['astrometry', 'photometry'], finished: true,
-        }))).toBe('Astrometry → Photometry');
-    });
-
-    /** Both stacks clicked at once join with a plus sign, after the prerequisite. */
-    it('joins stages chosen together, with astrometry first', () => {
-        expect(jobStepsSubtitle(analysis({
-            requested: ['photometry', 'spectroscopy'], prerequisites: ['astrometry'],
-            run: ['astrometry', 'photometry', 'spectroscopy'], finished: true,
-        }))).toBe('Astrometry → Photometry + Spectroscopy');
-        expect(jobStepsSubtitle(analysis({
-            requested: ['photometry', 'spectroscopy'], run: ['photometry', 'spectroscopy'], finished: true,
-        }))).toBe('Photometry + Spectroscopy');
+            requested: ['astrometry', 'photometry'], run: ['astrometry', 'photometry'], finished: true,
+        }))).toBe('Astrometry + Photometry');
     });
 
     /** A single stage. */
@@ -40,11 +28,10 @@ describe('jobStepsSubtitle', () => {
             .toBe('Spectroscopy');
     });
 
-    /** While the job runs, the requested steps and any added prerequisite show. */
-    it('shows the requested steps and added prerequisites while running', () => {
-        expect(jobStepsSubtitle(analysis({ requested: ['photometry'] }, 'running'))).toBe('Photometry');
-        expect(jobStepsSubtitle(analysis({ requested: ['photometry'], prerequisites: ['astrometry'] }, 'running')))
-            .toBe('Astrometry → Photometry');
+    /** While the job runs, the requested steps show. */
+    it('shows the requested steps while running', () => {
+        expect(jobStepsSubtitle(analysis({ requested: ['photometry', 'spectroscopy'] }, 'running')))
+            .toBe('Photometry + Spectroscopy');
     });
 
     /** A skipped stage gets a short note only when the reason is short. */
@@ -87,14 +74,14 @@ describe('JobHistoryList subtitle', () => {
     /** A running job shows its requested steps; a finished one shows the steps run. */
     it('draws the steps while running and after, and the message for old jobs', () => {
         const running = { ...base, id: 'r', jobType: 'analysis', status: 'running',
-            message: 'Working', inputMetrics: { steps: { requested: ['photometry'], prerequisites: ['astrometry'] } } };
+            message: 'Working', inputMetrics: { steps: { requested: ['astrometry', 'photometry'] } } };
         const done = { ...base, id: 'd', jobType: 'analysis', status: 'completed', message: 'Ran spectroscopy.',
             inputMetrics: { steps: { requested: ['spectroscopy'], run: ['spectroscopy'], finished: true } } };
         const old = { ...base, id: 'o', jobType: 'analysis', status: 'completed', message: 'Ran photometry.' };
         const failed = { ...base, id: 'f', jobType: 'analysis', status: 'failed', message: 'Boom',
             inputMetrics: { steps: { requested: ['photometry'] } } };
         render(<JobHistoryList targetId="M 31" now={now} jobs={[running, done, old, failed] as never} />);
-        expect(screen.getByText('Astrometry → Photometry')).toBeTruthy();
+        expect(screen.getByText('Astrometry + Photometry')).toBeTruthy();
         expect(screen.getByText('Spectroscopy')).toBeTruthy();
         expect(screen.getByText('Ran photometry')).toBeTruthy();
         expect(screen.getByText('Boom')).toBeTruthy();

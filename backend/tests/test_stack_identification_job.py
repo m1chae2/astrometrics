@@ -220,16 +220,20 @@ def _orchestrator(
     )
 
 
-def _outcome(identification: dict[str, Any] | None = None) -> SimpleNamespace:
+def _outcome(notes: list[str] | None = None) -> SimpleNamespace:
     """Build a stand-in run result like the library's.
+
+    Parameters
+    ----------
+    notes : `list` [`str`], optional
+        The run's notes.
 
     Returns
     -------
     outcome : `SimpleNamespace`
-        ``results`` with the astrometry entry.
+        A run that did its work.
     """
-    named = identification or {"status": "named", "matched_count": 2, "complete": True, "notes": []}
-    return SimpleNamespace(results={"astrometry": {"status": "finished", "identification": named}})
+    return SimpleNamespace(outcome="ran", reason="", stack=None, notes=notes or [])
 
 
 def _wait_until(condition: Any, seconds: float = 5.0) -> None:
@@ -282,7 +286,8 @@ def test_the_job_is_an_analysis_job_with_progress_and_a_result(tmp_path: Path) -
     release.set()
     _wait_until(lambda: orchestrator._job_service.get_job(job_id).status == "completed")
     assert calls == [("M 99", stack, False)]
-    orchestrator._target_service.save_target.assert_called_once()
+    # The library run saves the target itself.
+    orchestrator._target_service.save_target.assert_not_called()
     answer = orchestrator.get_stack_identification("M 99", stack)
     assert not answer["running"]
     identification = answer["identification"]
@@ -315,11 +320,7 @@ def test_force_reaches_the_library_run(tmp_path: Path) -> None:
 def test_force_reaches_the_analysis_astrometry_stage(tmp_path: Path) -> None:
     """``analysis:analyze_image`` passes ``force`` to the astrometry stage."""
     stack = _write_stack(tmp_path, STAR_NAMES)
-    run = MagicMock(
-        return_value=SimpleNamespace(
-            stages_run=["astrometry"], prerequisites_run=[], stages_skipped={}, results={}
-        )
-    )
+    run = MagicMock(return_value=_outcome())
     orchestrator = _orchestrator(tmp_path, run, target=_target(stack))
 
     orchestrator._run_chosen_stages("job-1", "M 99", [stack], None, ["astrometry"], None, True)
@@ -516,10 +517,10 @@ def test_a_stack_with_no_plate_solution_says_so(tmp_path: Path) -> None:
 
 
 def test_the_last_runs_no_plate_solution_reason_is_reported(tmp_path: Path) -> None:
-    """A run whose naming says ``no plate solution`` sets the flag."""
+    """A run whose note says ``no plate solution`` sets the flag."""
     stack = _write_stack(tmp_path)
-    skipped = {"status": "skipped", "reason": "no plate solution"}
-    orchestrator = _orchestrator(tmp_path, MagicMock(return_value=_outcome(skipped)), target=_target(stack))
+    notes = ["The stars were not named: no plate solution"]
+    orchestrator = _orchestrator(tmp_path, MagicMock(return_value=_outcome(notes)), target=_target(stack))
     job_id = orchestrator.identify_stack("M 99", stack)["jobId"]
     _wait_until(lambda: orchestrator._job_service.get_job(job_id).status == "completed")
 

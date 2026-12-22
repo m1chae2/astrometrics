@@ -52,9 +52,8 @@ Stacking combines many frames into one image with less noise. The Stack Frames b
 
 ```python
 result = astrometrics.processing.stacking.run(target)
-stack = target.stacks[-1]
-astrometrics.processing.enhancement.run(target, stack)
-print(result.stacked_path, result.frames_selected)
+astrometrics.processing.enhancement.run(target, result.stack)
+print(result.stack.stacked_image, result.stack.frames_stacked)
 ```
 
 Pass a page from `frames.query` as the `frames` argument to stack only some frames.
@@ -64,12 +63,12 @@ Pass a page from `frames.query` as the `frames` argument to stack only some fram
 Plate solving finds where on the sky an image points by matching its stars against a star catalog.
 
 ```python
-solution = astrometrics.processing.astrometry.solve(result.stacked_path)
+solution = astrometrics.processing.astrometry.solve(result.stack.stacked_image)
 if solution is not None:
     print(solution.ra_deg, solution.dec_deg, solution.pixel_scale_arcsec)
 ```
 
-The call returns `None` when the image has too few stars to try a solve. It raises `PlateSolveFailedError` when the star pattern does not match. To solve a whole stack and name its stars, call `astrometrics.processing.astrometry.run(target, stack)`, where `stack` is an entry of `target.stacks`. The analysis calls change the target only in memory, so `astrometrics.targets.update(target)` saves it afterwards. Stacking saves the target itself.
+The call returns `None` when the image has too few stars to try a solve. It raises `PlateSolveFailedError` when the star pattern does not match. To solve a whole stack and name its stars, call `astrometrics.processing.astrometry.run(target, stack)`, where `stack` is an entry of `target.stacks`. Every pipeline run saves its own results.
 
 ## Galaxies and nebulae in a stack
 
@@ -95,7 +94,6 @@ A light curve is the brightness of one star over time. Photometry needs a stack 
 stack = target.stacks[-1]
 astrometrics.processing.astrometry.run(target, stack)
 astrometrics.processing.photometry.run(target, stack)
-astrometrics.targets.update(target)
 
 summary = astrometrics.stars.query(target=target).items[0]
 star = astrometrics.stars.get(summary.id)
@@ -141,7 +139,6 @@ astrometrics.processing.stacking.run(target, frames=spectral_frames)
 stack = target.stacks[-1]
 astrometrics.processing.astrometry.run(target, stack)
 astrometrics.processing.spectroscopy.run(target, stack)
-astrometrics.targets.update(target)
 
 star = astrometrics.stars.get("Vega", required=True)  # use a star in your library
 spectrum = star.spectrum
@@ -175,12 +172,15 @@ Without `until`, the report covers one moment, and each object gets its altitude
 
 ## Results
 
-A call that builds an answer returns a result object with named fields. The result classes are private, so they are not imported. A pipeline run returns a result whose `results` field is a dictionary with one entry for each stage. Read it with `get`, which gives `None` when the stage did not run, instead of an index, which raises an error.
+A call that builds an answer returns a result object with named fields. The result classes are private, so they are not imported. Every pipeline run returns the same kind of result. `outcome` is `"ran"` or `"skipped"`, and `reason` says why a run was skipped. `stack` is the entry of `target.stacks` the run made or worked on, `notes` holds short remarks and `job` is the record of the run. A run that fails raises an error instead.
+
+Read what a run made from the place that keeps it. The stack holds its file (`stacked_image`), its quality summaries (`quality`), its pictures (`pictures`) and its named stars (`field_stars`). Stars are in `astrometrics.stars`, and the asteroid search is in `target.asteroid_detection`.
 
 ```python
 print(solution.rotation_deg, solution.width, solution.height)
-outcome = astrometrics.processing.spectroscopy.run(target, stack)
-print(outcome.results.get("spectroscopy"))
+result = astrometrics.processing.spectroscopy.run(target, stack)
+print(result.outcome, result.reason)
+print(result.stack.quality.spectroscopy)
 ```
 
 A pipeline call records a job and returns when the run ends. The function `run_as_background_job` in `astrometricslib.jobs` runs a slow call in a thread instead. The part `astrometrics.jobs` lists past runs and reads the log of one. Errors come from `astrometricslib.exceptions` and `wayfindinglib.exceptions`. A call such as `stars.get` returns `None` when there is no such star. Pass `required=True` to raise `NotFoundError` instead.

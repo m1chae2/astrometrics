@@ -19,7 +19,6 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from astrometricslib.models.processing_results import ProcessTargetResult
 from astrometricslib.models.quality.quality_summary import (
     AstrometryPipelineQualityMetrics,
     AstrometryQualitySummary,
@@ -217,12 +216,12 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> _Recorder:
     return recording
 
 
-def _run(target: Target, stages: tuple[str, ...], **options: dict[str, Any]) -> ProcessTargetResult:
+def _run(target: Target, stages: tuple[str, ...], **options: dict[str, Any]) -> tasks.StageOutcome:
     """Run stages through `tasks.run_target_stages`.
 
     Returns
     -------
-    result : `ProcessTargetResult`
+    result : `StageOutcome`
         The run's result.
     """
     return tasks.run_target_stages(target, stages, options, MagicMock())

@@ -3,8 +3,7 @@
 Description: Executes empirical pipeline validation across ZWO ASI 533MM
 Pro target datasets for all five processing pipelines (Spectroscopy,
 Photometry, Moving Object Recovery, Astrometry, and Stacking). Applies
-fault-tolerant execution and incremental state saving
-(astrometrics.targets._save()) after each target/pipeline step.
+fault-tolerant execution. Each pipeline run saves its own results.
 """
 
 import argparse
@@ -81,16 +80,12 @@ def run_spectroscopy_validation(astrometrics: Astrometrics, camera_name: str) ->
             print(f"Running spectroscopy analysis on target: {t.id}")
             try:
                 spectral_stack = newest_stack_of(t, spectral=True)
-                res = astrometrics.processing.spectroscopy.run(t, spectral_stack, max_stars=10).results[
-                    "spectroscopy"
-                ]
-                if res and "context" in res:
-                    summary = spectral_stack.quality.spectroscopy
+                run = astrometrics.processing.spectroscopy.run(t, spectral_stack, max_stars=10)
+                if run.outcome == "ran":
+                    summary = run.stack.quality.spectroscopy
                     failed_gates = failed_gate_names(summary)
                     print(f"  Target {t.id} Spectroscopy Completed. Failed gates: {failed_gates or 'none'}")
                     results[t.id] = {"status": "success", "failed_gates": failed_gates}
-                astrometrics.targets._save()
-                print(f"  Incremental save completed for target: {t.id}")
             except (AstrometricsError, OSError, *DATA_ERRORS) as err:
                 print(f"  Spectroscopy analysis error for {t.id}: {err}")
                 results[t.id] = {"status": "error", "message": str(err)}
@@ -128,20 +123,19 @@ def run_photometry_validation(astrometrics: Astrometrics, camera_name: str) -> d
             ]
             print(f"Running Photometry Analysis on target: {target.id} ({len(zwo_frames)} matching frames)")
             try:
-                res = astrometrics.processing.photometry.run(
+                run = astrometrics.processing.photometry.run(
                     target, frames=zwo_frames or None, stack=newest_stack_of(target, spectral=False)
-                ).results["photometry"]
-                status = res.get("status", "completed")
-                stars_found = res.get("starsFound", 0)
-                stars_proc = res.get("starsProcessed", 0)
-                cand_count = len(res.get("variableCandidates", []))
-                print(f"  Target {target.id} Photometry Status: {status}")
-                print(f"  Stars Found: {stars_found}, Saturated/Processed: {stars_proc}")
-                print(f"  Variable Star Candidates: {cand_count}")
+                )
+                summary = run.stack.quality.photometry
+                metrics = summary.photometry_metrics if summary is not None else None
+                res = metrics.model_dump() if metrics is not None else {}
+                print(f"  Target {target.id} Photometry: {run.outcome} {run.reason}")
+                print(
+                    f"  Stars Found: {res.get('stars_found', 0)}, "
+                    f"Saturated/Processed: {res.get('stars_processed', 0)}"
+                )
+                print(f"  Variable Star Candidates: {res.get('variable_candidate_count', 0)}")
                 results[target.id] = res
-
-                astrometrics.targets._save()
-                print(f"  Incremental save completed for target: {target.id}")
             except (AstrometricsError, OSError, *DATA_ERRORS) as err:
                 print(f"  Photometry error on {target.id}: {err}")
                 results[target.id] = {"status": "error", "message": str(err)}
@@ -196,9 +190,6 @@ def run_asteroid_detection_validation(astrometrics: Astrometrics, camera_name: s
                 print(f"  Confirmed Linear Movers: {lin}")
                 print(f"  SkyBoT Ephemeris Matched: {eph}")
                 results[target.id] = res
-
-                astrometrics.targets._save()
-                print(f"  Incremental save completed for target: {target.id}")
             except (AstrometricsError, OSError, *DATA_ERRORS) as err:
                 print(f"  Asteroid detection notice for {target.id}: {err}")
                 results[target.id] = {"status": "notice", "message": str(err)}
@@ -231,21 +222,13 @@ def run_astrometry_validation(astrometrics: Astrometrics, camera_name: str) -> d
         if target and newest_stack_path(target, spectral=False):
             print(f"Running Astrometry WCS Plate-Solve on target: {target.id}")
             try:
-                answer = astrometrics.processing.astrometry.run(
+                run = astrometrics.processing.astrometry.run(
                     target, newest_stack_of(target, spectral=False)
                 )
-                res = answer.results["astrometry"]
-                if res:
-                    wcs_found = res.get("wcs") is not None
-                    stars_count = len(res.get("stellar_objects", []))
-                    print(f"  Target {target.id} Solve Succeeded: {wcs_found}, Detected Stars: {stars_count}")
-                    results[target.id] = {
-                        "wcs_resolved": wcs_found,
-                        "stars_detected": stars_count,
-                    }
-
-                astrometrics.targets._save()
-                print(f"  Incremental save completed for target: {target.id}")
+                wcs_found = run.stack.wcs is not None
+                stars_count = len(run.stack.field_stars)
+                print(f"  Target {target.id} Solve Succeeded: {wcs_found}, Named Stars: {stars_count}")
+                results[target.id] = {"wcs_resolved": wcs_found, "stars_named": stars_count}
             except (AstrometricsError, OSError, *DATA_ERRORS) as err:
                 print(f"  Astrometry error for {target.id}: {err}")
                 results[target.id] = {"status": "error", "message": str(err)}
@@ -326,8 +309,6 @@ def main() -> None:
         # Pipeline 5: Stacking Quality Summary
         _ = run_stacking_validation(astrometrics, args.camera)
 
-        # Final save
-        astrometrics.targets._save()
         print("\n==================================================")
         print("EMPIRICAL PIPELINE VALIDATION COMPLETED")
         print("==================================================")

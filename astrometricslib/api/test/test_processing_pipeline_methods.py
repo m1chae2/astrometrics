@@ -128,7 +128,8 @@ def test_photometry_measures_the_frames_given(
     call = recorder.calls[0]
     assert call["pipeline_type"] == "photometry"
     assert call["frames"] == [frame]
-    assert result.stages_run == ["photometry"]
+    assert result.outcome == "ran"
+    assert result.job.job_type == "analysis"
 
 
 def test_spectroscopy_takes_a_star_limit(
@@ -387,7 +388,8 @@ def test_spectroscopy_runs_on_the_spectra_of_the_analyzed_camera(
 
     ran = pipelines.spectroscopy.run(_mixed_target(), "/no/such/asi405_SPEC_Stacked.fits")
 
-    assert ran.results["spectroscopy"]["pipeline_type"] == "spectroscopy"
+    assert ran.outcome == "ran"
+    assert [call["pipeline_type"] for call in setups_pipelines[1].calls] == ["spectroscopy"]
 
 
 def test_solve_returns_the_center_scale_and_rotation(monkeypatch: pytest.MonkeyPatch) -> None:

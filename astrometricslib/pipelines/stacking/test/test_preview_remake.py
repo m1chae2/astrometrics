@@ -49,19 +49,8 @@ def stacked(tmp_path: Path) -> Path:
     return path
 
 
-RECORD = {
-    "made_at": "2026-10-31T01:02:03+00:00",
-    "settings_used": {
-        "denoise": True,
-        "denoise_strength": 0.5,
-        "star_toning": False,
-        "starnet": False,
-        "bright_object": False,
-    },
-    "steps_run": ["GraXpert done"],
-    "custom": True,
-}
-"""A record as the preview step writes it."""
+RECORD = {"made_at": "2026-10-31T01:02:03+00:00", "custom": True}
+"""A settings record as the preview step writes it (cut short)."""
 
 
 def make_target(stack: Path, spectral: bool = False) -> Target:
@@ -151,26 +140,6 @@ def test_a_remake_replaces_the_pictures_and_leaves_the_stack_alone(
         "NGC_7331_L_Stacked_preview_settings.json": b"old record",
     }
     assert (stacked.parent / PREVIOUS_PICTURES_FOLDER).is_dir()
-
-
-def test_the_result_carries_what_made_the_picture(stacked: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The settings come from the record the preview step saved."""
-    fake_preview(monkeypatch)
-
-    result = remake_stack_preview(make_target(stacked), False, PreviewSettings())
-
-    assert result.preview_settings is not None
-    assert result.preview_settings.settings_used.denoise_strength == pytest.approx(0.5)
-    assert result.preview_settings.custom is True
-
-
-def test_a_missing_record_means_unknown(stacked: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """With no record the settings are None, never a default."""
-    fake_preview(monkeypatch, write_record=False)
-
-    result = remake_stack_preview(make_target(stacked), False, PreviewSettings())
-
-    assert result.preview_settings is None
 
 
 def test_keep_previous_off_copies_nothing(stacked: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -281,10 +250,10 @@ def test_a_stack_that_is_not_the_targets_is_refused(stacked: Path, monkeypatch: 
     assert seen == []
 
 
-def test_the_method_passes_the_stack_and_saves_nothing(
+def test_the_method_passes_the_stack_and_saves_the_target(
     stacked: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``enhancement.run`` hands the stack on and saves nothing."""
+    """``enhancement.run`` hands the stack on and saves the target."""
     saved: list[int] = []
     pipelines = make_pipelines(saved, monkeypatch)
     fake_preview(monkeypatch)
@@ -293,8 +262,9 @@ def test_the_method_passes_the_stack_and_saves_nothing(
 
     result = pipelines.enhancement.run(target, str(other), force=True)
 
-    assert result.stack_path == str(other)
-    assert saved == []
+    assert result.stack is target.stacks[1]
+    assert result.job.job_type == "preview"
+    assert saved == [1]
 
 
 def make_pipelines(saved: list[int], monkeypatch: pytest.MonkeyPatch) -> ProcessingPipelines:
@@ -303,7 +273,7 @@ def make_pipelines(saved: list[int], monkeypatch: pytest.MonkeyPatch) -> Process
     Parameters
     ----------
     saved : `list` [`int`]
-        Gets one entry each time the catalog is saved.
+        Gets one entry each time the target is saved.
     monkeypatch : `pytest.MonkeyPatch`
         The test's patcher, which replaces the job slot.
 
@@ -316,15 +286,18 @@ def make_pipelines(saved: list[int], monkeypatch: pytest.MonkeyPatch) -> Process
 
     monkeypatch.setattr(process_locks, "acquire_resource_slot", lambda *_args, **_kwargs: nullcontext())
     config = SimpleNamespace(get_max_concurrent_jobs=lambda: 1)
-    return ProcessingPipelines(
-        config, SimpleNamespace(), targets=SimpleNamespace(_save=lambda: saved.append(1), _config=config)
+    catalog = SimpleNamespace(
+        _catalog_access=SimpleNamespace(put=lambda *_arguments: saved.append(1)),
+        _targets=[],
+        _config=config,
     )
+    return ProcessingPipelines(config, SimpleNamespace(), targets=catalog)
 
 
 def test_the_method_checks_its_inputs_and_saves_the_target(
     stacked: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Bad inputs are refused, and the target is not saved."""
+    """Bad inputs are refused, and then the target is not saved."""
     saved: list[int] = []
     pipelines = make_pipelines(saved, monkeypatch)
     target = make_target(stacked)
@@ -340,8 +313,8 @@ def test_the_method_checks_its_inputs_and_saves_the_target(
     )
 
     assert seen == [PreviewSettings(denoise=False, denoise_strength=0.4, star_toning=True)]
-    assert result.kept_unchanged is False
-    assert saved == []
+    assert result.outcome == "ran"
+    assert saved == [1]
 
 
 def test_an_up_to_date_picture_is_kept_unless_forced(stacked: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -356,13 +329,15 @@ def test_an_up_to_date_picture_is_kept_unless_forced(stacked: Path, monkeypatch:
 
     kept = pipelines.enhancement.run(target, str(stacked))
 
-    assert kept.kept_unchanged is True
-    assert kept.preview_path == str(picture)
+    assert kept.outcome == "skipped"
+    assert kept.reason == "the picture is already up to date"
+    assert kept.stack is target.stacks[0]
+    assert picture.read_bytes() == b"old jpeg"
     assert seen == []
 
     remade = pipelines.enhancement.run(target, str(stacked), force=True)
 
-    assert remade.kept_unchanged is False
+    assert remade.outcome == "ran"
     assert seen == [PreviewSettings()]
 
 
@@ -376,7 +351,7 @@ def test_a_picture_older_than_its_stack_is_made_again(stacked: Path, monkeypatch
 
     result = pipelines.enhancement.run(make_target(stacked), str(stacked))
 
-    assert result.kept_unchanged is False
+    assert result.outcome == "ran"
     assert seen == [PreviewSettings()]
 
 

@@ -5,16 +5,14 @@ read its plate solution and never run astrometry; without a usable solution
 they are skipped, with the reason ``needs astrometry: ...`` (photometry:
 ``needs astrometry on the current stack: ...``, or ``needs a stack with
 current astrometry: ...`` when there is no stack to read), one job warning
-(a notice row) and one INFO log line. These tests check the
-`STAGE_PREREQUISITES` table,
-the rule `stage_result_is_current` uses to tell whether a saved astrometry
-result still matches the imaging stack, the solution each reading stage
-needs (`missing_astrometry_reason`), and how `run_target_stages` (the stage
-runner behind every pipeline's public ``run``) skips a stage that lacks
-one. Two tests run `processing.photometry.run` and
-`processing.spectroscopy.run` themselves. The stage runners are replaced by
-a recorder, so no image is solved; the few FITS files written hold only a
-header.
+(a notice row) and one INFO log line. These tests check the rule
+`stage_result_is_current` uses to tell whether a saved astrometry result
+still matches the imaging stack, the solution each reading stage needs
+(`missing_astrometry_reason`), and how `run_target_stages` (the stage runner
+behind every pipeline's public ``run``) skips a stage that lacks one. Two
+tests run `processing.photometry.run` and `processing.spectroscopy.run`
+themselves. The stage runners are replaced by a recorder, so no image is
+solved; the few FITS files written hold only a header.
 """
 
 import logging
@@ -32,7 +30,6 @@ from astrometricslib.api.processing import ProcessingPipelines
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.foundation.run_abandonment import RunAbandonedError, RunAbandonment, bind_abandonment
-from astrometricslib.models.processing_results import ProcessTargetResult
 from astrometricslib.models.quality.gate_result import GateStatus
 from astrometricslib.models.quality.quality_summary import (
     AstrometryPipelineQualityMetrics,
@@ -181,10 +178,9 @@ class _StageRunner:
         self,
         target: Target,
         stages: list[str],
-        run_prerequisites: bool = True,
         measured_at: datetime | None = None,
         **options: dict,
-    ) -> ProcessTargetResult:
+    ) -> tasks.StageOutcome:
         """Run the stages, each with its options dictionary.
 
         Parameters
@@ -193,8 +189,6 @@ class _StageRunner:
             The target.
         stages : `list` [`str`]
             The stages asked for.
-        run_prerequisites : `bool`, optional
-            Whether to add the missing or old prerequisites.
         measured_at : `datetime`, optional
             The time stamped on stored rows; `None` stores none.
         **options : `dict`
@@ -202,7 +196,7 @@ class _StageRunner:
 
         Returns
         -------
-        result : `ProcessTargetResult`
+        result : `StageOutcome`
             The run's result.
         """
         return tasks.run_target_stages(
@@ -210,7 +204,6 @@ class _StageRunner:
             tuple(stages),
             options,
             MagicMock(),
-            run_prerequisites=run_prerequisites,
             measured_at=measured_at,
         )
 
@@ -394,14 +387,8 @@ def _skip_lines(caplog: pytest.LogCaptureFixture, stage: str) -> list[logging.Lo
 # -- The tables -------------------------------------------------------------
 
 
-def test_photometry_and_spectroscopy_read_astrometry_and_add_no_stage() -> None:
-    """Verify the table has every stage and no stage adds astrometry."""
-    assert set(tasks.STAGE_PREREQUISITES) == set(tasks.ANALYSIS_STAGES)
-    assert tasks.STAGE_PREREQUISITES["photometry"] == ()
-    assert tasks.STAGE_PREREQUISITES["spectroscopy"] == ()
-    assert tasks.STAGE_PREREQUISITES["astrometry"] == ()
-    assert tasks.STAGE_PREREQUISITES["asteroids"] == ()
-    assert all("astrometry" not in needed for needed in tasks.STAGE_PREREQUISITES.values())
+def test_photometry_and_spectroscopy_are_the_stages_that_read_astrometry() -> None:
+    """Verify which stages read astrometry's solution."""
     assert frozenset({"photometry", "spectroscopy"}) == tasks.STAGES_THAT_READ_ASTROMETRY
 
 
@@ -501,7 +488,6 @@ def test_a_current_solved_result_lets_photometry_run_alone(
     result = runner.run(target, ["photometry"])
 
     assert recorder.stages == ["photometry"]
-    assert result.prerequisites_run == []
     assert result.stages_skipped == {}
 
 
@@ -532,7 +518,6 @@ def test_photometry_without_a_usable_solution_is_skipped_once_with_a_warning(
 
     assert recorder.calls == []
     assert result.stages_run == []
-    assert result.prerequisites_run == []
     assert result.stages_skipped == {"photometry": expected}
     assert result.results["photometry"] == {"status": "skipped", "reason": expected}
     assert len(_skip_lines(caplog, "photometry")) == 1
@@ -568,7 +553,6 @@ def test_a_requested_astrometry_runs_first_and_photometry_reads_its_result(
     result = runner.run(target, ["astrometry", "photometry"])
 
     assert recorder.stages == ["astrometry", "photometry"]
-    assert result.prerequisites_run == []
     assert result.stages_skipped == {}
 
 
@@ -639,18 +623,6 @@ def test_a_lone_solved_image_of_a_target_with_no_stack_skips_photometry(
     assert result.stages_skipped["photometry"].startswith("needs a stack with current astrometry: ")
 
 
-def test_run_prerequisites_false_still_never_runs_astrometry(
-    runner: _StageRunner, recorder: _RecordingPipelineMatch, tmp_path: Path
-) -> None:
-    """Verify prerequisites off does not let photometry run unsolved."""
-    target = _target_with_astrometry(_stack_file(tmp_path), None)
-
-    result = runner.run(target, ["photometry"], run_prerequisites=False)
-
-    assert recorder.calls == []
-    assert "photometry" in result.stages_skipped
-
-
 def test_the_public_photometry_run_skips_without_running_astrometry(
     recorder: _RecordingPipelineMatch,
     quality_store: QualityStore,
@@ -672,11 +644,10 @@ def test_the_public_photometry_run_skips_without_running_astrometry(
         )
 
     assert recorder.calls == []
-    assert result.prerequisites_run == []
-    assert result.stages_skipped["photometry"].startswith(
+    assert result.reason.startswith(
         "needs astrometry on the current stack: its result is older than the stack"
     )
-    assert result.results["photometry"]["status"] == "skipped"
+    assert result.outcome == "skipped"
     assert len(_skip_lines(caplog, "photometry")) == 1
     assert len(_notice_rows(quality_store, "photometry")) == 1
 
@@ -1018,7 +989,7 @@ def test_the_public_spectroscopy_run_skips_without_running_astrometry(
     result = ProcessingPipelines(AppConfiguration(), MagicMock()).spectroscopy.run(target, target.stacks[-1])
 
     assert recorder.calls == []
-    assert result.stages_skipped["spectroscopy"].startswith("needs astrometry: ")
+    assert result.reason.startswith("needs astrometry: ")
 
 
 # -- When a saved spectroscopy result is current -----------------------------

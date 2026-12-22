@@ -68,6 +68,8 @@ The Observatory Manager and the Observation Manager open this dialog from their 
 | RA (Optional) | Right ascension, for example 05h 35m 17s |
 | DEC (Optional) | Declination, for example -05d 23m 28s |
 
+When a target has a position, the app downloads the star catalog around it in the background.
+
 ## FITS Header dialog
 
 The Header Info buttons in Image Processing open this dialog. It lists the header of the chosen file. The table has the columns Keyword, Value and Comment. The Filter... box narrows the rows.

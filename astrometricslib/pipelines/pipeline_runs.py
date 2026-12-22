@@ -17,9 +17,13 @@ other caller:
   when there is no stack) or ``needs astrometry: ...`` (spectroscopy), one job
   warning and one INFO log line.
 
-Each run records one ``analysis`` job and holds one of the shared job slots
-while it works (stacking and analysis share the pool). A run inside a job
-that is already current (a backend job, a batch) joins it.
+`run_as_job` is the outer run all six pipelines share, stacking and
+enhancement too: record or join the job, hold the slot, run the steps, save
+and build the `RunResult`.
+
+Each analysis run records one ``analysis`` job and holds one of the shared
+job slots while it works (stacking and analysis share the pool). A run inside
+a job that is already current (a backend job, a batch) joins it.
 
 A run works on one stack, and the caller always names it. ``stack`` is a
 stack of ``target.stacks`` (a `StackConfigurationResult`) or the path of its
@@ -30,21 +34,29 @@ Photometry keeps one summary on the target, which lists the stack it used.
 """
 
 import os
+import sqlite3
+from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from astrometricslib.foundation.config import AppConfiguration
+from astrometricslib.foundation.config import AppConfiguration, get_configuration
 from astrometricslib.foundation.errors import InvalidArgumentError
-from astrometricslib.foundation.jobs.runner import registered_job
+from astrometricslib.foundation.jobs.runner import JobHandle, registered_job
 from astrometricslib.foundation.storage.process_locks import acquire_resource_slot
-from astrometricslib.models.processing_results import ProcessTargetResult
+from astrometricslib.models.job_queries import JobSummary
+from astrometricslib.models.processing_results import RunResult
 from astrometricslib.models.target import StackConfigurationResult, Target
 from astrometricslib.pipelines.shared.camera_passes import ProcessingFrameSelection, resolve_processing_frames
 from astrometricslib.pipelines.shared.frame_choice import FrameChoice, check_frame_list, frames_from_choice
+from astrometricslib.pipelines.shared.job_history import get_job
 from astrometricslib.pipelines.shared.stack_entries import imaging_stacks_of, stack_entry_for_path
 
 __all__ = [
+    "RunSteps",
     "StackChoice",
+    "run_as_job",
     "run_asteroid_search",
     "run_astrometry",
     "run_photometry",
@@ -55,6 +67,125 @@ __all__ = [
 StackChoice = StackConfigurationResult | str | os.PathLike[str]
 """The stack a run works on: an entry of ``target.stacks``, or the path of a
 stack or image."""
+
+
+@dataclass(frozen=True)
+class RunSteps:
+    """What the steps of one run did.
+
+    Parameters
+    ----------
+    stack_path : `str` or `None`
+        The stack the steps made or worked on.
+    skip_reason : `str`, optional
+        Why the steps did nothing. Empty when they ran.
+    notes : `tuple` [`str`, ...], optional
+        Short remarks for the user.
+    """
+
+    stack_path: str | None
+    skip_reason: str = ""
+    notes: tuple[str, ...] = ()
+
+
+def _job_summary(job: JobHandle, job_type: str, target_id: str) -> JobSummary:
+    """Read the record of the job a run was made in.
+
+    Parameters
+    ----------
+    job : `JobHandle`
+        The run's job.
+    job_type : `str`
+        The kind of job the run records.
+    target_id : `str`
+        The target.
+
+    Returns
+    -------
+    summary : `JobSummary`
+        The stored job. When the job could not be recorded (see
+        `registered_job`), a summary made from the handle, with no record
+        behind it.
+    """
+    if job.job_id:
+        try:
+            stored = get_job(get_configuration(), job.job_id)
+        except sqlite3.Error, OSError:
+            stored = None
+        if stored is not None:
+            return stored
+    return JobSummary(
+        id=job.job_id or "",
+        job_type=job.job_type or job_type,
+        target_id=target_id,
+        status=job.terminal_status or "completed",
+    )
+
+
+def run_as_job(
+    target: Target,
+    steps: Callable[[JobHandle], RunSteps],
+    *,
+    job_type: str,
+    save: Callable[[], None],
+    slot: AbstractContextManager | None,
+    working_message: str = "Starting",
+    log_file: str | None = None,
+    completed_message: str | None = None,
+    failed_message: str | None = None,
+) -> RunResult:
+    """Do one pipeline run: the part all six pipelines share.
+
+    The caller checks its input first. This records the job (or joins the
+    current one), holds the slot, runs the steps, saves the target and builds
+    the result.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target.
+    steps : `Callable` [[`JobHandle`], `RunSteps`]
+        The pipeline's own work.
+    job_type : `str`
+        The kind of job to record.
+    save : `Callable`
+        Saves the target record.
+    slot : `AbstractContextManager` or `None`
+        The job slot to hold. `None` when the steps do no heavy work.
+    working_message : `str`, optional
+        The job's message once the slot is won.
+    log_file : `str`, optional
+        Write the job's log here.
+    completed_message : `str`, optional
+        Line for the job log when the run finishes.
+    failed_message : `str`, optional
+        Line for the job log when the run fails.
+
+    Returns
+    -------
+    result : `RunResult`
+        The job, the outcome and the stack.
+    """
+    # The job is recorded first, so a run waiting for a slot shows in the job
+    # list and has its job id. The stages it runs join this job.
+    with registered_job(
+        job_type=job_type,
+        target_id=target.id,
+        log_file=log_file,
+        completed_message=completed_message,
+        failed_message=failed_message,
+    ) as job:
+        holding = nullcontext() if slot is None else job.holding_slot(slot, working_message=working_message)
+        with holding:
+            done = steps(job)
+            save()
+    return RunResult(
+        job=_job_summary(job, job_type, target.id),
+        outcome="skipped" if done.skip_reason else "ran",
+        stack=stack_entry_for_path(target, done.stack_path) if done.stack_path else None,
+        reason=done.skip_reason,
+        notes=list(done.notes),
+    )
 
 
 def stack_choice_path(stack: StackChoice | None) -> str | None:
@@ -147,18 +278,43 @@ def _chosen_frames(frames: FrameChoice | None, target: Target) -> list[Any] | No
     return records
 
 
+def _astrometry_notes(values: dict[str, Any]) -> list[str]:
+    """Give the remarks on the naming of a stack's stars.
+
+    Parameters
+    ----------
+    values : `dict`
+        The astrometry stage's result.
+
+    Returns
+    -------
+    notes : `list` [`str`]
+        The naming's own remarks, and why the stars were not named.
+    """
+    naming = values.get("identification")
+    if not naming:
+        # The stage was skipped, so no naming was tried.
+        return []
+    notes = [str(note) for note in naming.get("notes") or []]
+    if naming.get("status") != "named":
+        notes.append(f"The stars were not named: {naming.get('reason') or 'no reason was given'}")
+    return notes
+
+
 def _run_stage(
     stage: str,
     target: Target,
     stage_options: dict[str, dict[str, Any]],
     *,
+    stack_path: str,
     storage: Any,
     config: AppConfiguration,
+    save: Callable[[], None],
     drivers: Any = None,
     frame_selection: ProcessingFrameSelection | None = None,
     measured_at: datetime | None = None,
-) -> ProcessTargetResult:
-    """Run one stage, and any prerequisite it adds, as one job with a slot.
+) -> RunResult:
+    """Run one analysis stage as one job with a slot.
 
     Parameters
     ----------
@@ -168,10 +324,14 @@ def _run_stage(
         The target. The stage records its results on it.
     stage_options : `dict` [`str`, `dict`]
         Each stage's options (see `tasks.STAGE_OPTIONS`).
+    stack_path : `str`
+        The stack the run works on.
     storage : `AbstractCatalogAccess`
         The star catalog the stages read and write.
     config : `AppConfiguration`
         The settings, for the job slot count.
+    save : `Callable`
+        Saves the target record.
     drivers : `Drivers`, optional
         The plate solver and SIMBAD driver.
     frame_selection : `ProcessingFrameSelection`, optional
@@ -181,21 +341,20 @@ def _run_stage(
 
     Returns
     -------
-    result : `ProcessTargetResult`
-        The stage's result, the prerequisites run and the stages skipped.
+    result : `RunResult`
+        The job, the outcome and the stack.
     """
     from astrometricslib.pipelines.tasks import run_target_stages
 
-    slot = acquire_resource_slot(
-        config, "job", config.get_max_concurrent_jobs(), work_name=f"{stage} {target.id}"
-    )
-    # The job is recorded first, so a run waiting for a slot shows in the job
-    # list. The stages it runs join this job.
-    with (
-        registered_job(job_type="analysis", target_id=target.id) as job,
-        job.holding_slot(slot, working_message=f"Running {stage.replace('_', ' ')}"),
-    ):
-        return run_target_stages(
+    def steps(job: JobHandle) -> RunSteps:
+        """Run the stage and say what it did.
+
+        Returns
+        -------
+        done : `RunSteps`
+            The stack, the reason if the stage was skipped, and the notes.
+        """
+        outcome = run_target_stages(
             target,
             (stage,),
             stage_options,
@@ -203,8 +362,24 @@ def _run_stage(
             drivers=drivers,
             frame_selection=frame_selection,
             measured_at=measured_at,
-            run_prerequisites=True,
         )
+        values = outcome.results.get(stage) or {}
+        reason = outcome.stages_skipped.get(stage, "")
+        if not reason and values.get("status") == "skipped":
+            reason = str(values.get("reason") or "")
+        notes = _astrometry_notes(values) if stage == "astrometry" else []
+        return RunSteps(stack_path, reason, tuple(notes))
+
+    return run_as_job(
+        target,
+        steps,
+        job_type="analysis",
+        save=save,
+        slot=acquire_resource_slot(
+            config, "job", config.get_max_concurrent_jobs(), work_name=f"{stage} {target.id}"
+        ),
+        working_message=f"Running {stage.replace('_', ' ')}",
+    )
 
 
 def run_astrometry(
@@ -214,9 +389,10 @@ def run_astrometry(
     *,
     storage: Any,
     config: AppConfiguration,
+    save: Callable[[], None],
     drivers: Any = None,
     measured_at: datetime | None = None,
-) -> ProcessTargetResult:
+) -> RunResult:
     """Plate solve a target's stack and name its stars.
 
     The run's last step names the stack's stars from the stack's own plate
@@ -238,6 +414,8 @@ def run_astrometry(
         The star catalog.
     config : `AppConfiguration`
         The settings.
+    save : `Callable`
+        Saves the target record.
     drivers : `Drivers`, optional
         The plate solver and SIMBAD driver.
     measured_at : `datetime`, optional
@@ -245,9 +423,8 @@ def run_astrometry(
 
     Returns
     -------
-    result : `ProcessTargetResult`
-        The astrometry result under ``results["astrometry"]``, or a
-        ``"skipped"`` entry and the reason in ``stages_skipped``.
+    result : `RunResult`
+        The run. ``result.stack`` holds the solution and the named stars.
     """
     path = _named_stack_path(stack)
     options = {"astrometry": {"skip_if_unchanged": not force, "path": path}}
@@ -255,6 +432,8 @@ def run_astrometry(
         "astrometry",
         target,
         options,
+        stack_path=path,
+        save=save,
         storage=storage,
         config=config,
         drivers=drivers,
@@ -269,9 +448,10 @@ def run_photometry(
     stack: StackChoice,
     storage: Any,
     config: AppConfiguration,
+    save: Callable[[], None],
     drivers: Any = None,
     measured_at: datetime | None = None,
-) -> ProcessTargetResult:
+) -> RunResult:
     """Measure the brightness of a target's stars across its frames.
 
     Photometry reads astrometry's result (the stack's star identification and
@@ -297,6 +477,8 @@ def run_photometry(
         The star catalog.
     config : `AppConfiguration`
         The settings.
+    save : `Callable`
+        Saves the target record.
     drivers : `Drivers`, optional
         The plate solver and SIMBAD driver.
     measured_at : `datetime`, optional
@@ -304,9 +486,8 @@ def run_photometry(
 
     Returns
     -------
-    result : `ProcessTargetResult`
-        The photometry result under ``results["photometry"]``, or a
-        ``"skipped"`` entry and the reason in ``stages_skipped``.
+    result : `RunResult`
+        The run. ``result.stack.quality.photometry`` holds its summary.
     """
     path = _named_stack_path(stack)
     recorded_stack = _recorded_imaging_stack(target, path)
@@ -321,6 +502,8 @@ def run_photometry(
         "photometry",
         target,
         options,
+        stack_path=path,
+        save=save,
         storage=storage,
         config=config,
         drivers=drivers,
@@ -336,9 +519,10 @@ def run_spectroscopy(
     max_stars: int | None = None,
     storage: Any,
     config: AppConfiguration,
+    save: Callable[[], None],
     drivers: Any = None,
     measured_at: datetime | None = None,
-) -> ProcessTargetResult:
+) -> RunResult:
     """Extract and classify the spectra of a target's spectral stack.
 
     Spectroscopy reads a plate solution and never runs astrometry: the
@@ -361,6 +545,8 @@ def run_spectroscopy(
         The star catalog.
     config : `AppConfiguration`
         The settings.
+    save : `Callable`
+        Saves the target record.
     drivers : `Drivers`, optional
         The plate solver and SIMBAD driver.
     measured_at : `datetime`, optional
@@ -368,9 +554,8 @@ def run_spectroscopy(
 
     Returns
     -------
-    result : `ProcessTargetResult`
-        The spectroscopy result under ``results["spectroscopy"]``, or a
-        ``"skipped"`` entry and the reason in ``stages_skipped``.
+    result : `RunResult`
+        The run. ``result.stack.quality.spectroscopy`` holds its summary.
     """
     from astrometricslib.foundation.arguments import check_limit
 
@@ -386,6 +571,8 @@ def run_spectroscopy(
         "spectroscopy",
         target,
         {"spectroscopy": spectroscopy},
+        stack_path=path,
+        save=save,
         storage=storage,
         config=config,
         drivers=drivers,
@@ -400,8 +587,9 @@ def run_asteroid_search(
     *,
     storage: Any,
     config: AppConfiguration,
+    save: Callable[[], None],
     measured_at: datetime | None = None,
-) -> ProcessTargetResult:
+) -> RunResult:
     """Search a target's stack and frames for moving objects.
 
     The search is experimental: its false-positive rate is not measured on
@@ -417,13 +605,24 @@ def run_asteroid_search(
         The star catalog.
     config : `AppConfiguration`
         The settings.
+    save : `Callable`
+        Saves the target record.
     measured_at : `datetime`, optional
         The time stamped on the quality rows.
 
     Returns
     -------
-    result : `ProcessTargetResult`
-        The search's result under ``results["asteroids"]``.
+    result : `RunResult`
+        The run. ``target.asteroid_detection`` holds what was found.
     """
-    options = {"asteroids": {"path": _named_stack_path(stack)}}
-    return _run_stage("asteroids", target, options, storage=storage, config=config, measured_at=measured_at)
+    path = _named_stack_path(stack)
+    return _run_stage(
+        "asteroids",
+        target,
+        {"asteroids": {"path": path}},
+        stack_path=path,
+        save=save,
+        storage=storage,
+        config=config,
+        measured_at=measured_at,
+    )

@@ -18,6 +18,7 @@ import pytest
 from astropy.io import fits
 from astropy.wcs import WCS
 
+from astrometricslib.foundation.parameter_context import parameter_context
 from astrometricslib.models.camera_profile import ProvenanceKind
 from astrometricslib.pipelines.stacking.post_processing import aperture_placement
 from astrometricslib.pipelines.stacking.post_processing.aperture_placement import (
@@ -807,6 +808,24 @@ def test_an_aperture_file_of_version_two_is_replaced(tmp_path: Path) -> None:
     result = measure_stack_noise(stack, None, str(apertures)).result
     assert result is not None and result.apertures_created
     assert json.loads(apertures.read_text())["version"] == APERTURE_FILE_VERSION
+
+
+@pytest.mark.parametrize("fwhm", [2.0, 3.5, 5.0])
+def test_the_reference_circle_grows_once_with_the_star_width(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fwhm: float
+) -> None:
+    """Inside a run, the radius is 3 star widths, and never below 8 pixels."""
+    monkeypatch.setattr(aperture_placement, "measure_fwhm_from_data", lambda plane: fwhm)
+    apertures = tmp_path / APERTURE_FILE_NAME
+    stack = _write(tmp_path / "stack.fits", _sky_image(2.0, seed=1), _sky_header())
+
+    # A run scales some parameters by the star width it measured. The radius
+    # must not be scaled a second time.
+    with parameter_context():
+        assert measure_stack_noise(stack, None, str(apertures)).result is not None
+
+    (stored,) = json.loads(apertures.read_text())["sets"].values()
+    assert stored["reference_radius_px"] == pytest.approx(max(3.0 * fwhm, 8.0))
 
 
 def _identity_stack(tmp_path: Path, name: str, seed: int, center_ra: float = 150.0) -> str:

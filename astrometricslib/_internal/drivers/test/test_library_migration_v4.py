@@ -34,6 +34,14 @@ from astrometricslib.scripts.migrate_library_v4 import run_migration
 _STAR_TABLES = ("stellar_objects", "photometry_measurements", "spectra", "stack_detections")
 """The tables the move drops."""
 
+# The move keeps the old database open while it puts the new file in its place,
+# so that no other program can write to it in between. Windows refuses to
+# replace an open file. The move is a one-time step for libraries of layout
+# version 2 or 3, which exist on Linux only.
+REPLACES_AN_OPEN_FILE = pytest.mark.linux_only(
+    reason="the move to version 4 replaces a file it holds open, which Windows refuses"
+)
+
 
 @pytest.fixture(params=[2, 3], ids=["version2", "version3"])
 def library(request: pytest.FixtureRequest, tmp_path: Path) -> tuple[str, str, int]:
@@ -98,6 +106,7 @@ def test_a_dry_run_lists_what_is_kept_and_dropped_and_changes_nothing(
     assert os.path.exists(os.path.join(stacks, SPECTRUM_FILE))
 
 
+@REPLACES_AN_OPEN_FILE
 def test_apply_backs_up_drops_the_star_tables_and_keeps_the_rest(
     library: tuple[str, str, int], tmp_path: Path
 ) -> None:
@@ -160,6 +169,7 @@ def _add_quality_rows(database: str) -> None:
         connection.commit()
 
 
+@REPLACES_AN_OPEN_FILE
 def test_quality_rows_of_a_renamed_metric_take_the_new_name(
     library: tuple[str, str, int], tmp_path: Path
 ) -> None:
@@ -181,6 +191,7 @@ def test_quality_rows_of_a_renamed_metric_take_the_new_name(
     assert rows == [("photometry.simbad_named_star_count", 12.0), ("photometry.stars_found", 40.0)]
 
 
+@REPLACES_AN_OPEN_FILE
 def test_a_repeat_run_refuses_on_version_4(library: tuple[str, str, int], tmp_path: Path) -> None:
     """A library already moved is refused, in a dry run and in an apply."""
     database, stacks, _version = library
@@ -219,6 +230,7 @@ def test_a_failed_check_leaves_the_library_as_it_was(
         assert library_schema_version(connection) == version
 
 
+@REPLACES_AN_OPEN_FILE
 def test_the_script_reports_a_dry_run_then_applies_and_then_says_nothing_to_do(
     library: tuple[str, str, int], tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

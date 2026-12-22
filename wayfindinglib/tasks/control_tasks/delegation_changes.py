@@ -66,7 +66,7 @@ def set_mode(
     """
     if mode not in MODES:
         raise InvalidArgumentError('mode must be "monitor" or "controller".')
-    return set_all_capabilities(
+    outcome = set_all_capabilities(
         context.butler,
         MODES[mode],
         evidence_note=note,
@@ -74,6 +74,8 @@ def set_mode(
         has_focus_model=context.active_focus_model() is not None,
         shadow_first=shadow_first and mode == "controller",
     )
+    context.hand_down_mount_authority()
+    return outcome
 
 
 def update_policy(
@@ -117,13 +119,17 @@ def update_policy(
         raise InvalidArgumentError(f"{policy.id!r} is not the saved delegation policy.")
     if not changes:
         raise InvalidArgumentError("changes names no capability.")
-    for capability, state in changes.items():
-        policy = apply_promotion_decision(
-            context.butler,
-            capability,
-            state,
-            evidence_note=note,
-            has_guider_calibration=context.active_guider_calibration() is not None,
-            has_focus_model=context.active_focus_model() is not None,
-        )
+    try:
+        for capability, state in changes.items():
+            policy = apply_promotion_decision(
+                context.butler,
+                capability,
+                state,
+                evidence_note=note,
+                has_guider_calibration=context.active_guider_calibration() is not None,
+                has_focus_model=context.active_focus_model() is not None,
+            )
+    finally:
+        # A change that breaks a rule leaves the ones before it in place.
+        context.hand_down_mount_authority()
     return policy

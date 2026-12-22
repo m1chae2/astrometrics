@@ -22,19 +22,19 @@ The Controls panel in the left column holds three buttons.
 | --- | --- |
 | Add Target | Opens the [Add New Target dialog](window.md#add-new-target-dialog) |
 | Download Frames | Opens the [Download Frames dialog](window.md#download-frames-dialog) for the selected target |
-| Slew to Target | Moves the mount to the coordinates of the selected target |
+| Slew to Target | Moves the mount to the coordinates of the selected target. A target that is too low, or that the mount could only reach by dipping below the horizon, is refused with a message |
 
 Telescope Control has three tabs: Mount, Manual and Limits.
 
 | Control | Action |
 | --- | --- |
 | Mount tab: Start Alignment and Stop Alignment | Start and stop centering on the selected target by plate solving. Plate solving matches the stars in an image to a star catalog |
-| Mount tab: Tracking ON, Tracking OFF, PARK and UNPARK | Turn star tracking on or off, send the mount to its parked position, or release it |
+| Mount tab: Tracking ON, Tracking OFF, PARK and UNPARK | Turn star tracking on or off, send the mount to its parked position, or release it. PARK works only when the app can tell that the parked position is above the horizon. If it cannot, it stops the mount and says what to do instead |
 | Mount tab: Start Capture and Stop Capture | Start Capture takes light frames of the target the telescope points at until Stop Capture is pressed. Frames already taken are kept. A capture started in Ekos is never stopped from here |
 | Manual tab: Telescope | Eight arrow buttons move the mount while held. STOP halts all mount motion. The Slew speed slider runs from Min to Max in four steps |
 | Manual tab: Focuser | Position shows the focuser position. In and Out move the focuser by the number of steps chosen in Step size |
 | Limits tab: Alignment and Guiding | Accuracy and Settle for centering, and Exposure (s) and Gain for the guide camera |
-| Limits tab: Altitude and Hour angle | The safety limits of the active telescope: Minimum altitude and Maximum altitude, Maximum hour angle and Meridian flip after transit. The hour angle is the time since an object crossed the north-south line of the sky. A check box turns each kind of limit on. Apply safety limits saves them. The tab reads No active telescope until a telescope is chosen in the Equipment tab of Settings |
+| Limits tab: Altitude and Hour angle | The safety limits of the active telescope: Minimum altitude and Maximum altitude, Maximum hour angle and Meridian flip after transit. The hour angle is the time since an object crossed the north-south line of the sky. A check box turns each kind of limit on. Whatever the limits say, the app keeps a telescope that it moves at least 2 degrees above the horizon. In Safe Mode it sends no commands, not even a stop. Apply safety limits saves them. The tab reads No active telescope until a telescope is chosen in the Equipment tab of Settings |
 
 ## Camera Profiles
 

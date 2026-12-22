@@ -157,7 +157,7 @@ def test_the_two_stops_are_refused_in_monitor_mode_and_change_nothing(wayfinder:
 
     with pytest.raises(PermissionDeniedError):
         wayfinder.control.mount.stop()
-    assert not wayfinder.control._context.motion_stop.is_set()
+    assert wayfinder.control._context.motion_stop.count == 0
     assert wayfinder.recording.commands_sent() == []
 
 

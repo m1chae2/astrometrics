@@ -67,7 +67,7 @@ class _SimulatedMountController:
 
     Delegates to the owning SimulatorIndiInterface's own simulated state
     rather than a real INDI device, since IndiInterface's non-overridden
-    methods (sync_coordinates, validate_altitude_limits, etc.) expect a
+    methods (sync_coordinates and others) expect a
     mount_controller to exist even when SimulatorIndiInterface overrides
     the higher-level slew/park/unpark/set_tracking/move methods directly.
     """
@@ -75,16 +75,6 @@ class _SimulatedMountController:
     def __init__(self, simulator: SimulatorIndiInterface) -> None:
         """Initialize the stand-in with a reference to the owning simulator."""
         self._simulator = simulator
-
-    def validate_altitude_limits(self, telescope: object, ra: float, dec: float) -> bool:
-        """Permit the move: the simulator has no altitude-limit config.
-
-        Returns
-        -------
-        allowed : `bool`
-            Always `True`.
-        """
-        return True
 
     def slew(self, telescope: object, ra: float, dec: float) -> bool:
         """Delegate to the simulator's own slew() implementation.
@@ -129,11 +119,14 @@ class _SimulatedMountController:
     def sync_coordinates(self, telescope: object, ra: float, dec: float) -> bool:
         """Report success: the simulator has no real sync state.
 
+        A position below the horizon limit is refused, as for a real mount.
+
         Returns
         -------
         success : `bool`
             Always `True`.
         """
+        self._simulator.motion_gate.check_target_altitude(ra, dec)
         return True
 
     def move(self, device: object, direction: str, start: bool = True) -> bool:
@@ -556,14 +549,19 @@ class SimulatorIndiInterface(IndiInterface):
         """
         return False
 
-    def slew(self, ra: float, dec: float) -> bool:
+    def slew(self, ra: float, dec: float, asked: int | None = None) -> bool:
         """Simulate slewing to the given coordinates.
+
+        A target below the horizon limit is refused, as for a real mount.
+        Without a configured site there is no horizon, and as nothing real
+        moves here the slew goes ahead.
 
         Returns
         -------
         success : `bool`
             Always `True`.
         """
+        self.motion_gate.check_target_altitude(ra, dec)
         self.telescope_coords["ra"] = str(
             # Stored as a string here to match self.status's string fields,
             # even though IndiInterface passes a float for the ra argument.
@@ -577,7 +575,7 @@ class SimulatorIndiInterface(IndiInterface):
         self.status["TRACKING_STATUS"] = "Tracking"
         return True
 
-    def park(self) -> bool:
+    def park(self, asked: int | None = None) -> bool:
         """Simulate parking the telescope.
 
         Returns
@@ -588,7 +586,7 @@ class SimulatorIndiInterface(IndiInterface):
         self.status["TRACKING_STATUS"] = "Parked"
         return True
 
-    def abort_motion(self) -> bool:
+    def abort_motion(self, asked: int | None = None) -> bool:
         """Simulate aborting telescope motion.
 
         Returns
@@ -599,7 +597,7 @@ class SimulatorIndiInterface(IndiInterface):
         self.status["TRACKING_STATUS"] = "Idle"
         return True
 
-    def unpark(self) -> bool:
+    def unpark(self, asked: int | None = None) -> bool:
         """Simulate unparking the telescope.
 
         Returns
@@ -610,7 +608,7 @@ class SimulatorIndiInterface(IndiInterface):
         self.status["TRACKING_STATUS"] = "Idle"
         return True
 
-    def set_tracking(self, enabled: bool) -> bool:
+    def set_tracking(self, enabled: bool, asked: int | None = None) -> bool:
         """Simulate toggling tracking on or off.
 
         Returns
@@ -621,7 +619,7 @@ class SimulatorIndiInterface(IndiInterface):
         self.status["TRACKING_STATUS"] = "Tracking" if enabled else "Idle"
         return True
 
-    def move(self, direction: str, start: bool = True) -> bool:
+    def move(self, direction: str, start: bool = True, asked: int | None = None) -> bool:
         """Simulate a directional move command, always reporting success.
 
         Returns

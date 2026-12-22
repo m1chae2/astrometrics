@@ -1,7 +1,7 @@
 /**
  * @file jobSubtitle.ts
  * @description Builds the subtitle of a Recent Jobs card from what the backend recorded on the job.
- * An analysis job names its steps ("Astrometry → Photometry"). A stacking job names the kind of
+ * An analysis job names its steps ("Astrometry + Photometry"). A stacking job names the kind of
  * stack ("Luminance" or "Spectral"). A job with nothing recorded gets no subtitle from here, so the
  * card keeps showing its message.
  */
@@ -27,7 +27,6 @@ const MAX_SKIP_REASON_LENGTH = 24;
 /** The steps the backend records on an analysis job (`inputMetrics.steps`). */
 interface RecordedSteps {
     requested?: string[];
-    prerequisites?: string[];
     run?: string[];
     skipped?: Record<string, string>;
     finished?: boolean;
@@ -58,21 +57,6 @@ const skippedLabel = (stage: string, reason: string): string => {
 };
 
 /**
- * Joins prerequisite stages and chosen stages: prerequisites first, an arrow, then the stages
- * the user chose, joined by plus signs.
- *
- * @param {string[]} prerequisites - Display names of the stages added first.
- * @param {string[]} chosen - Display names of the stages the user chose.
- * @returns {string} For example `Astrometry → Photometry + Spectroscopy`.
- */
-const joinSteps = (prerequisites: string[], chosen: string[]): string => {
-    const chosenText = chosen.join(' + ');
-    if (prerequisites.length === 0) return chosenText;
-    const prerequisiteText = prerequisites.join(' + ');
-    return chosenText ? `${prerequisiteText} → ${chosenText}` : prerequisiteText;
-};
-
-/**
  * Builds the subtitle for an analysis job from its recorded steps.
  *
  * @param {RecordedSteps} steps - The steps recorded on the job.
@@ -82,19 +66,14 @@ const analysisSubtitle = (steps: RecordedSteps): string | null => {
     const requested = steps.requested ?? [];
     const skipped = steps.skipped ?? {};
     if (!steps.finished) {
-        const added = (steps.prerequisites ?? []).map(stageLabel);
-        const chosen = requested.map(stageLabel);
-        return chosen.length > 0 ? joinSteps(added, chosen) : null;
+        return requested.length > 0 ? requested.map(stageLabel).join(' + ') : null;
     }
     const run = steps.run ?? [];
-    const prerequisitesRun = (steps.prerequisites ?? []).filter((stage) => run.includes(stage));
-    const chosenRun = run.filter((stage) => !prerequisitesRun.includes(stage));
     const skippedChosen = Object.keys(skipped).filter((stage) => requested.includes(stage));
-    const chosen = [
-        ...chosenRun.map(stageLabel),
+    const text = [
+        ...run.map(stageLabel),
         ...skippedChosen.map((stage) => skippedLabel(stage, skipped[stage])),
-    ];
-    const text = joinSteps(prerequisitesRun.map(stageLabel), chosen);
+    ].join(' + ');
     return text || null;
 };
 

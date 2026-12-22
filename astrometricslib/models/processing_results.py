@@ -2,16 +2,13 @@
 
 `ProcessingPipelines` holds one object per pipeline: stacking, enhancement
 (the preview picture), astrometry, photometry, spectroscopy and the asteroid
-search. Each run returns one of these structures, so a caller reads named
-fields instead of guessing at the keys of a dictionary.
+search. A caller reads named fields of these structures instead of guessing
+at the keys of a dictionary.
 
+- `RunResult` is what every pipeline's ``run`` returns: the job that did the
+  run, whether it ran or was skipped and why, and the stack it worked on.
+  The products are read from their owners, such as ``result.stack.quality``.
 - `EnhancementSettings` holds the picture choices for one enhancement run.
-- `StackResult` says which frames were chosen, where the stack went and its
-  quality summary.
-- `PreviewRemakeResult` says where the new preview picture went and which
-  steps made it.
-- `ProcessTargetResult` holds one target's result from each analysis stage
-  that ran, and the target's quality summaries afterwards.
 - `StackWeightPrediction` says how the stacker would weight a set of frames:
   the mode, each frame's exposure group and each frame's weight.
 - `StackPrediction` says what a stack would do with its frames: which it
@@ -19,13 +16,13 @@ fields instead of guessing at the keys of a dictionary.
   group would use. It is made without stacking anything.
 """
 
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from astrometricslib.models.job_queries import JobSummary
 from astrometricslib.models.quality.gate_result import GateResult
-from astrometricslib.models.quality.quality_summary import StackQualitySummary
-from astrometricslib.models.target import StackQualitySummaries
+from astrometricslib.models.target import StackConfigurationResult
 
 __all__ = [
     "BrightObjectChoice",
@@ -34,51 +31,39 @@ __all__ = [
     "PredictedCalibration",
     "PredictedFrame",
     "PredictedGroup",
-    "PreviewRemakeResult",
-    "PreviewSettingsRecord",
-    "PreviewSettingsUsed",
-    "ProcessTargetResult",
+    "RunResult",
     "StackPrediction",
-    "StackResult",
     "StackWeightPrediction",
 ]
 
 
-class StackResult(BaseModel):
-    """What one stacking run (`processing.stacking.run`) chose and made."""
+class RunResult(BaseModel):
+    """What one pipeline ``run`` did. Every run has saved its own results.
 
-    target_id: str
-    # "imaging" or "spectral": the two are never stacked together.
-    kind: Literal["imaging", "spectral"]
-    # The camera every chosen frame came from, or None if it is not recorded.
-    camera: str | None = None
-    frames_selected: int
-    first_file: str
-    last_file: str
-    # Where the stack is. None when stacking made no image.
-    stacked_path: str | None = None
-    # The new stack's quality summary (rejected fraction, star sharpness
-    # against the inputs, gates). Its warnings are listed by
-    # `Jobs.query(job_id=..., detail="warnings")`.
-    quality_summary: StackQualitySummary | None = None
-    note: str = ""
+    Attributes
+    ----------
+    job : `JobSummary`
+        The job that did the run. A run made inside a larger job gives that
+        job.
+    outcome : {"ran", "skipped"}
+        Whether the run did its work. A run that fails raises an error
+        instead.
+    stack : `StackConfigurationResult` or `None`
+        The entry of ``target.stacks`` the run made or worked on. `None`
+        when the image named is not a stack in the library.
+    reason : `str`
+        Why the run was skipped. Empty when it ran.
+    notes : `list` [`str`]
+        Short remarks for the user.
+    """
 
-    @property
-    def provenance_activity_id(self) -> str | None:
-        """The id of the provenance record of the run that made this stack.
+    model_config = ConfigDict(frozen=True)
 
-        It is read from the quality summary, where the run stamped it, so
-        nothing extra is stored. Pass it to `Jobs.query` with
-        ``detail="lineage"`` and the target to see the chain of runs.
-
-        Returns
-        -------
-        activity_id : `str` or `None`
-            The run's id, or `None` for a run with no provenance.
-        """
-        if self.quality_summary is None:
-            return None
-        return self.quality_summary.provenance_activity_id
+    job: JobSummary
+    outcome: Literal["ran", "skipped"]
+    stack: StackConfigurationResult | None = None
+    reason: str = ""
+    notes: list[str] = Field(default_factory=list)
 
 
 class BrightObjectChoice(BaseModel):
@@ -114,34 +99,6 @@ class BrightObjectChoices(BaseModel):
     # reached), or None when the list was made.
     message: str | None = None
     from_cache: bool = False
-
-
-class PreviewSettingsUsed(BaseModel):
-    """The choices a preview run really used, as recorded beside the stack."""
-
-    # Whether Cosmic Clarity's denoise ran (or was due to run).
-    denoise: bool
-    # The denoise strength, from 0 to 1. None when the denoise did not run.
-    denoise_strength: float | None = None
-    # Whether the star toning was on.
-    star_toning: bool
-    # Whether the stars were stretched on their own with StarNet.
-    starnet: bool = False
-    # True when the stack is a bright extended object, which takes its own
-    # stretch and skips GraXpert, the denoise and the star toning.
-    bright_object: bool = False
-
-
-class PreviewSettingsRecord(BaseModel):
-    """What made a stack's preview picture (its settings record file)."""
-
-    # When the picture was made, as an ISO 8601 time in UTC.
-    made_at: str
-    settings_used: PreviewSettingsUsed
-    # The sentence for each step and whether it ran.
-    steps_run: list[str] = Field(default_factory=list)
-    # True when the run overrode the saved settings.
-    custom: bool = False
 
 
 class EnhancementSettings(BaseModel):
@@ -180,89 +137,6 @@ class EnhancementSettings(BaseModel):
     starnet: bool = False
     star_strength: float | None = None
     star_stretch: float | None = None
-
-
-class PreviewRemakeResult(BaseModel):
-    """What one enhancement run (`processing.enhancement.run`) made."""
-
-    target_id: str
-    stack_path: str
-    preview_path: str
-    # The stretched FITS file the preview was drawn from, if one was written.
-    processed_fits_path: str | None = None
-    # The preview steps that ran, in order (GraXpert, stretch, denoise, ...).
-    steps_run: list[str] = Field(default_factory=list)
-    # Copies of the old pictures, kept so the two can be compared.
-    previous_pictures: list[str] = Field(default_factory=list)
-    # True when the stack file itself was not touched, as it never should be.
-    stack_file_unchanged: bool = True
-    # What made the new picture, read from the record saved beside the stack.
-    # None when the record could not be read, which means unknown.
-    preview_settings: PreviewSettingsRecord | None = None
-    # The color picture of a monochrome stack, with its color taken from a
-    # color stack of another setup, when one was made.
-    color_preview_path: str | None = None
-    # One sentence on the color picture: what it was made from, or why it
-    # was not made. None for a spectral stack's remake.
-    color_preview_note: str | None = None
-    # True when the picture was already up to date for this stack and its
-    # settings, so it was kept and nothing was made (``force`` remakes it).
-    kept_unchanged: bool = False
-
-
-class ProcessTargetResult(BaseModel):
-    """One target's results from the analysis stages that ran.
-
-    Each stage's entry is the result its pipeline returned. A stage that had
-    nothing to work on, such as spectroscopy for a target with no spectra,
-    has ``{"status": "skipped", "reason": ...}`` instead.
-    """
-
-    target_id: str
-    # The stages that ran, in the order they ran.
-    stages_run: list[str] = Field(default_factory=list)
-    # The stages that ran only because a stage the caller asked for needs
-    # them and their saved result was missing or out of date (they are also
-    # in `stages_run`). Only spectroscopy is ever added, before spectral
-    # variation: astrometry is never run for another stage.
-    prerequisites_run: list[str] = Field(default_factory=list)
-    # The stages that did not run because the astrometry result they read
-    # was missing or out of date, or a prerequisite could not run, with the
-    # reason (such as "needs astrometry: its result is missing; run
-    # processing.astrometry.run(target, stack) first"). Each also has a
-    # "skipped" entry in `results`, and the job lists the astrometry skips as
-    # warnings.
-    stages_skipped: dict[str, str] = Field(default_factory=dict)
-    results: dict[str, Any] = Field(default_factory=dict)
-    # The quality summaries of the image stack photometry ran on, after the
-    # stages ran (``stack.quality`` of that stack). `None` when photometry
-    # did not run on one of the target's stacks.
-    quality: StackQualitySummaries | None = None
-
-    @property
-    def provenance_activity_ids(self) -> dict[str, str]:
-        """The provenance record ids of the analysis runs, by stage.
-
-        They are read from the photometry summary of the stack photometry
-        ran on (`quality`), where the run stamped its id, so nothing extra
-        is stored. Pass an id to `Jobs.query` with ``detail="lineage"`` and
-        the target to see the chain of runs. The astrometry and spectroscopy
-        runs keep their ids on their own stack's ``stack.quality``.
-
-        Returns
-        -------
-        activity_ids : `dict` [`str`, `str`]
-            The id of each stage that has one, keyed by stage name
-            (``"photometry"``).
-        """
-        if self.quality is None:
-            return {}
-        summaries = {"photometry": self.quality.photometry}
-        return {
-            stage: summary.provenance_activity_id
-            for stage, summary in summaries.items()
-            if summary is not None and summary.provenance_activity_id
-        }
 
 
 class StackWeightPrediction(BaseModel):

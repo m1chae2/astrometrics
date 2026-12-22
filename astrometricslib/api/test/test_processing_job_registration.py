@@ -6,7 +6,7 @@ the job is recorded and closed out correctly on the success, no-output and
 error paths, and that a picture run is listed while it waits for a slot.
 """
 
-from collections.abc import Generator, Iterator
+from collections.abc import Callable, Generator, Iterator
 from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -84,14 +84,44 @@ def _pipelines() -> ProcessingPipelines:
     return ProcessingPipelines(AppConfiguration(), MagicMock(), targets=MagicMock())
 
 
+def _stack_to(path: str | None) -> Callable[..., str | None]:
+    """Make a stand-in stacking stage that gives ``path``.
+
+    Parameters
+    ----------
+    path : `str` or `None`
+        The stack it says it made, or `None` for none.
+
+    Returns
+    -------
+    stage : `Callable`
+        The stand-in, which records the stack entry as the real stage does.
+    """
+
+    def stage(target: Target, **_options: object) -> str | None:
+        """Record the stack and give its path.
+
+        Returns
+        -------
+        stacked_path : `str` or `None`
+            The path.
+        """
+        if path:
+            target.stacks.append(StackConfigurationResult(configuration_key="new", stacked_image=path))
+        return path
+
+    return stage
+
+
 def test_a_successful_stack_records_a_completed_job(
     isolated_job_logging: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Verify a successful stack is recorded as a completed job."""
-    monkeypatch.setattr(stacking_tasks, "stack_frames", lambda *args, **kwargs: "/fake/stack.fits")
+    monkeypatch.setattr(stacking_tasks, "stack_frames", _stack_to("/fake/stack.fits"))
     result = _pipelines().stacking.run(_target("StackJobTarget"))
 
-    assert result.stacked_path == "/fake/stack.fits"
+    assert result.stack.stacked_image == "/fake/stack.fits"
+    assert result.job.status == "completed"
     jobs = _read_jobs(isolated_job_logging, "StackJobTarget")
     assert len(jobs) == 1
     assert jobs[0].job_type == "stacking"
@@ -108,7 +138,7 @@ def test_a_stack_with_no_output_records_a_failed_job(
     decided explicitly rather than left to the context manager's
     "no exception means success" default.
     """
-    monkeypatch.setattr(stacking_tasks, "stack_frames", lambda *args, **kwargs: None)
+    monkeypatch.setattr(stacking_tasks, "stack_frames", _stack_to(None))
     with pytest.raises(ProcessingError, match="without making a stack"):
         _pipelines().stacking.run(_target("StackNoOutputTarget"))
 
@@ -153,7 +183,7 @@ def test_a_preview_remake_is_listed_while_it_waits_for_a_slot(
         assert slot_is_free.wait(timeout=20.0)
         yield
 
-    remade = MagicMock()
+    remade = MagicMock(color_preview_note=None)
     monkeypatch.setattr(preview_remake, "remake_stack_preview", lambda *args, **kwargs: remade)
     pipelines = _pipelines()
     monkeypatch.setattr(process_locks, "acquire_resource_slot", lambda *_args, **_kwargs: busy_slot())
@@ -188,7 +218,7 @@ def test_a_finished_preview_remake_has_a_final_message_and_a_completion_time(
     """A finished picture run has a final message and a completion time."""
     from astrometricslib.pipelines.stacking.post_processing import preview_remake
 
-    remade = MagicMock()
+    remade = MagicMock(color_preview_note=None)
     monkeypatch.setattr(preview_remake, "remake_stack_preview", lambda *args, **kwargs: remade)
 
     done_target = _target("PreviewDoneTarget")

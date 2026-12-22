@@ -6,6 +6,7 @@ and checking the quality of the final stacked images.
 
 import logging
 import os
+from collections.abc import Callable
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -66,6 +67,7 @@ def stack_frames(
     measured_at: datetime | None = None,
     quality_recording: FrameQualityRecording | None = None,
     make_preview: bool = True,
+    on_unchanged: Callable[[], None] | None = None,
 ) -> str | None:
     """Run the main stacking process using the ImageProcessing driver.
 
@@ -124,6 +126,8 @@ def stack_frames(
         Make the stack's preview picture too (on by default, as the batch
         does). The public stacking run turns it off, because the
         enhancement pipeline makes the picture.
+    on_unchanged : `Callable`, optional
+        Called when the stack was skipped as unchanged.
 
     Returns
     -------
@@ -161,6 +165,7 @@ def stack_frames(
             measured_at,
             quality_recording,
             make_preview=make_preview,
+            on_unchanged=on_unchanged,
         )
 
 
@@ -182,6 +187,7 @@ def _stack_frames_guarded(
     quality_recording: FrameQualityRecording | None = None,
     *,
     make_preview: bool = True,
+    on_unchanged: Callable[[], None] | None = None,
 ) -> str | None:
     """Do the work of `stack_frames` while the target's guard is held.
 
@@ -238,6 +244,8 @@ def _stack_frames_guarded(
         )
         _prepare_stack(run)  # run.engine, stack_weight, expected_path, inputs_record
         if _stack_is_unchanged(run):
+            if on_unchanged is not None:
+                on_unchanged()
             # An up-to-date stack made before the solution was saved still
             # needs one for the viewer's star names.
             _save_stack_plate_solution(run, run.stacked_path)

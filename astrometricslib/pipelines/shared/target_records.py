@@ -773,12 +773,15 @@ def add_target(api: Any, target: Target) -> Target:
     """
     with _catalog_lock(api):
         held = _find_target(api._targets, target.id)
-        if held is None or held.id != target.id:
+        is_new = held is None or held.id != target.id
+        if is_new:
             api._targets.append(target)
             held = target
         mark_touched(api, held.id)
         save_targets(api)
-        return held
+    if is_new:
+        api._download_star_tiles(held)
+    return held
 
 
 def create_named_target(api: Any, name: str, simbad: Any = None) -> Target:
@@ -888,6 +891,7 @@ def create_target(api: Any, target_id: str, ra: str | None = None, dec: str | No
     api._targets.append(new_target)
     mark_touched(api, new_target.id)
     save_targets(api)
+    api._download_star_tiles(new_target)
     return new_target
 
 
@@ -997,7 +1001,9 @@ def update_target(api: Any, target: Target, changes: dict[str, Any]) -> Target:
             held.position_unverified = False
         mark_touched(api, held.id)
         save_targets(api)
-        return held
+    if "ra" in changes or "dec" in changes:
+        api._download_star_tiles(held)
+    return held
 
 
 def delete_target(api: Any, target: Target) -> None:
@@ -1067,6 +1073,25 @@ def save_targets(api: Any) -> None:
             "target_catalog", changed_targets, lambda existing_target, updated_target: updated_target
         )
         remember_stored_state(api, changed_targets)
+
+
+def save_run_target(api: Any, target: Target) -> None:
+    """Save the one target a pipeline run changed.
+
+    Only what changed since the target was read is written, so an older copy
+    does not undo what another program saved. No other target is written.
+
+    Parameters
+    ----------
+    api : `Any`
+        The system that manages the targets.
+    target : `Target`
+        The target the run worked on.
+    """
+    with _catalog_lock(api):
+        api._catalog_access.put(target, "target_record", {})
+        if _find_target(api._targets, target.id) is target:
+            remember_stored_state(api, [target])
 
 
 def merge_quality_stamps(existing_target: Target | None, updated_target: Target) -> Target:

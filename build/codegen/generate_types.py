@@ -623,6 +623,8 @@ def render_types() -> str:
 """
 
     USED_ASTROPY_SHAPES.clear()
+    # A new model that the user interface reads must be added to this list.
+    # Without it the types are not written and `npm run type-check` fails.
     interfaces = [
         generate_enum(FilterType, "FilterType"),
         generate_enum(TargetObjectType, "TargetObjectType"),

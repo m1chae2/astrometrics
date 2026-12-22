@@ -9,6 +9,8 @@ group), the background steps. A single sky number for the whole group
 cannot remove the step on a color image, because the sky differs from one
 color channel to the next and from one side of the frame to the other (a
 gradient from the moon or from city light that changed between the nights).
+On NGC 6992 (Nikon D5300, two groups lined up with a half turn and a shift of
+527 pixels) the green channel stepped by 5% where one group's coverage began.
 
 This module measures the difference between a group and the reference group
 over the pixels both hold. It fits one flat tilted surface (a plane) to that

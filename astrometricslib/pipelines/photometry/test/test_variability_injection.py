@@ -18,8 +18,7 @@ that:
 * a field with 5 percent of points at five times the noise still flags
   at most 2 percent of its constants.
 
-Run this file as a script to print the AUC table that the photometry README
-quotes::
+Run this file as a script to print the AUC table of the indices::
 
     .venv/bin/python -m \
         astrometricslib.pipelines.photometry.test.test_variability_injection

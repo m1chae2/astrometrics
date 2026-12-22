@@ -4,6 +4,10 @@ This ties all the steps together: figuring out where the photos are pointing,
 finding all the dots (stars/asteroids) in them, running the tests to filter
 out the noise, and finally checking if any survivors match known asteroids
 in our databases.
+
+The position error of a picture is several arcseconds, far more than that of a
+plate-solved stack. A single picture is not plate-solved: its sky map is the
+mount's pointing, corrected by one shift for the whole picture.
 """
 
 import logging

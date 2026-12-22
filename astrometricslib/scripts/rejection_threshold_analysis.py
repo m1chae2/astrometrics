@@ -6,6 +6,10 @@ and rejection-map fraction for each combination. Results inform the
 Chauvenet-based adaptive rejection defaults and the
 minimum-surviving-frames floor in the stacking quality-validation
 plan.
+
+It stacks through the normal pipeline, so it replaces the target's stack in
+the library. Run it on a copy of the library
+(``build/agent_tools/realrun.sh``).
 """
 
 import argparse

@@ -12,7 +12,9 @@ from pathlib import Path
 import pytest
 
 
-def run_script_as_subprocess(module_name: str, extra_env: dict[str, str] | None = None) -> None:
+def run_script_as_subprocess(
+    module_name: str, extra_env: dict[str, str] | None = None, arguments: tuple[str, ...] = ()
+) -> None:
     """Run a script module as a subprocess.
 
     Executes the module against the real config and database by
@@ -32,6 +34,8 @@ def run_script_as_subprocess(module_name: str, extra_env: dict[str, str] | None 
         this suite otherwise runs under; without this override, a
         script that mutates the catalog (deletes rows, prunes frame
         records, etc.) does so against the real, on-disk database.
+    arguments : `tuple` [`str`, ...], optional
+        The script's own arguments.
     """
     env = dict(os.environ)
     env["ASTROMETRICS_TESTING"] = "1"
@@ -47,7 +51,7 @@ def run_script_as_subprocess(module_name: str, extra_env: dict[str, str] | None 
     help_result = subprocess.run(
         [sys.executable, "-m", module_name, "--help"], capture_output=True, text=True, env=env
     )
-    args = []
+    args = list(arguments)
     if "--headless" in help_result.stdout or "--headless" in help_result.stderr:
         args.append("--headless")
 
@@ -126,26 +130,39 @@ def test_script_reindex_all_targets(tmp_path: Path) -> None:
         f"Seeding the throwaway catalog failed:\nSTDOUT:\n{seed_result.stdout}\nSTDERR:\n{seed_result.stderr}"
     )
 
-    run_script_as_subprocess("astrometricslib.scripts.reindex_all_targets", extra_env=env)
-
     import sqlite3
 
-    conn = sqlite3.connect(library_path / "astrometrics.db")
-    try:
-        target_row = conn.execute(
-            "SELECT target_key FROM targets WHERE id = ?", ("ReindexScriptTestTarget",)
-        ).fetchone()
-        frame_paths = (
-            [row[0] for row in conn.execute("SELECT path FROM frames WHERE target_key = ?", target_row)]
-            if target_row is not None
-            else []
-        )
-    finally:
-        conn.close()
-    assert target_row is not None, "Reindexing should not have removed the target itself."
-    assert str(frame_path) in frame_paths, (
+    def stored_frames() -> list[str]:
+        """Read the paths of the target's frames from the database.
+
+        Returns
+        -------
+        paths : `list` [`str`]
+            The path of each stored frame.
+        """
+        conn = sqlite3.connect(library_path / "astrometrics.db")
+        try:
+            return [
+                row[0]
+                for row in conn.execute(
+                    "SELECT path FROM frames JOIN targets USING (target_key) WHERE id = ?",
+                    ("ReindexScriptTestTarget",),
+                )
+            ]
+        finally:
+            conn.close()
+
+    script = "astrometricslib.scripts.reindex_all_targets"
+    run_script_as_subprocess(script, extra_env=env, arguments=("--apply",))
+    assert str(frame_path) in stored_frames(), (
         "prune_missing=True should not have removed a frame whose file still exists on disk."
     )
+
+    # A missing file is the case that loses records: nothing may change
+    # until the user asks for it.
+    frame_path.unlink()
+    run_script_as_subprocess(script, extra_env=env)
+    assert str(frame_path) in stored_frames(), "Without --apply the script must change nothing."
 
 
 @pytest.mark.slow

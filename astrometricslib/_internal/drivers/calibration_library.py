@@ -276,6 +276,11 @@ def calibration_setting_key(
     and, for a dark, for the sensor temperature (dark current roughly doubles
     every few degrees).
 
+    Two settings are not in the key. A dark's exposure is filed separately,
+    inside its key. The readout mode (how some cameras read out the sensor) is
+    not tracked, because the ZWO ASI533MM Pro frames name none in their header;
+    a camera that does record one would need it here.
+
     Parameters
     ----------
     gain : `Any`

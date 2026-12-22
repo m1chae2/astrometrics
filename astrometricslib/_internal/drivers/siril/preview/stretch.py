@@ -95,7 +95,8 @@ def build_preview_script(
     """Write the Siril commands that stretch one stack and save it.
 
     The picture is saved twice: as FITS (``processed.fits``, numbers between
-    0 and 1) and as JPEG.
+    0 and 1) and as JPEG. The FITS holds 32-bit numbers, so the image viewer
+    can zoom into it without the bands of a JPEG's 256 levels.
 
     Names are put in quotes so a file name with a space still works.
 

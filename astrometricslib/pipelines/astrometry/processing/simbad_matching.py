@@ -2,7 +2,9 @@
 
 This layer of `StarIdentifier` (see `star_identifier`) names each detected
 star. `identify_stars_with_wcs` runs the whole naming and needs a plate
-solution: a frame with none gets no names here. The order is:
+solution: a frame with none gets no names here. The position the mount
+reported is never used in its place. It can be minutes of arc off, and the
+nearest catalog entry is then often the wrong star. The order is:
 
 1. **The local catalogs** (Skiff and the IAU list, on the disk, see
    `pipelines/shared/local_star_names.py`) are searched first for every star.
@@ -17,7 +19,8 @@ solution: a frame with none gets no names here. The order is:
    entry (`brightest_unresolved_entry_index`). SIMBAD still supplies object
    types and names for the stars the local catalogs lack, but the local
    values win for the name, magnitude and spectral type.
-3. **Gaia DR3** names the stars SIMBAD did not.
+3. **Gaia DR3** names the stars SIMBAD did not. SIMBAD comes first because it
+   knows a star's common names, which tell a reader more than a number.
 4. **The position** names the rest (``FIELD_J...``).
 
 SIMBAD is not asked at all (`_simbad_can_be_skipped`) when the local

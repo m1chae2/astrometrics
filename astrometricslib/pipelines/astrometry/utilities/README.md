@@ -1,11 +1,17 @@
 # Astrometry utilities
 
-This folder holds standalone astrometry tools used outside the per-run pipeline. Nothing here runs as part of solving and identifying the stars in a single image.
+This folder downloads parts of the Gaia star catalog ahead of time, so that a run has the stars it needs on this computer. Without this, many runs at once would ask the online catalog for the same stars and could be blocked. A run never waits for these tools, and it downloads for itself what is still missing.
 
-Terms are defined in the [glossary](../../../../documentation/Glossary.md). This document also defines each term the first time it appears.
+Terms are defined in the [glossary](../../../../documentation/Glossary.md).
 
-## What each file is for
+## Files
 
-- `catalog_seeding.py` — a batch tool that pre-fills the local Gaia cache for every target before parallel processing starts. It reads where each frame points and downloads the stars for those areas one at a time. This keeps the worker processes from all querying the online catalog at once and being blocked.
+| File | Purpose |
+| --- | --- |
+| `tile_download.py` | Downloads the stars around a target in the background when the target gets a position |
+| `catalog_seeding.py` | Downloads the stars for many targets, one after the other, before a large batch |
 
-For exact behavior, read the code.
+## Related pages
+
+- [Astrometry](../../../../documentation/pipelines/astrometry.md)
+- [Astrometry pipeline](../README.md)

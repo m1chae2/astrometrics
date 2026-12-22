@@ -18,6 +18,12 @@ unsolved exactly when Siril could not match its stars to the Gaia catalog. The
 result then carries Siril's reason, the number of stars Siril found, and
 nothing else, so the manifest and the job warnings can say what happened.
 
+Why Siril does this and not code of ours. On the NGC 2244, NGC 7023 and
+sparse-field groups tested, the offset Siril left was as small as that of an
+earlier star-pattern matcher or smaller, in a third to a twelfth of the time,
+and it lined up the 10, 20 and 30 s groups of M 31, which that matcher left
+out.
+
 Siril writes zeros where the move brought in no data, and its Lanczos
 resampling blends a few pixels at the border with those zeros. A stack can
 also hold true zeros inside its data (a spectral stack clipped at zero holds

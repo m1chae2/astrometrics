@@ -5,9 +5,12 @@ Astrometry.net, file downloads and the server Siril asks for Gaia stars are
 asked only through this package. It applies one rate limit per host across
 processes, backs a host off after 429, 503, a timeout or repeated
 refusals, picks and falls back between a service's servers, and counts what
-happened for the run. A run may also give a service a total time budget. See
-``drivers/README.md`` ("Talking to outside services"). No module outside
-this package may import a network client.
+happened for the run. A run may also give a service a total time budget. The
+rules are in ``gateway.py``. No module outside this package may import a
+network client: an import-linter contract and a test check it.
+
+To add a service, add its row to ``services.py`` and build its client in
+``clients.py``.
 """
 
 from astrometricslib._internal.drivers.outside_services.clients import (

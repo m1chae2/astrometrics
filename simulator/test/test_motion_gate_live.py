@@ -537,7 +537,7 @@ def test_tracking_is_turned_off_when_the_target_sets(ready: World, worker_dies: 
         time.sleep(4.0)
         ready.wayfinder.observatory._context._worker_client._process.kill()
         time.sleep(0.5)
-        mount.get_status()
+        ready.wayfinder.observatory.get_status(parts=["mount"])
     wait_until(lambda: ready.switch("TELESCOPE_TRACK_STATE")["TRACK_OFF"], 150.0)
     assert ready.altitude() == pytest.approx(FLOOR, abs=0.05)
     assert min(altitudes(ready.listener.positions[start:])) > FLOOR - 0.05

@@ -345,7 +345,7 @@ def test_class_probability_comes_from_the_best_spectrum(
         make_spectrum(target_id="M 13", spectral_type="K1", signal_to_noise=5.0, job_id="job-weak"), 0.2
     )
     strong = _with_probability(
-        make_spectrum(target_id="M 13", filter_name="L", spectral_type="G2", signal_to_noise=80.0),
+        make_spectrum(target_id="M 13", filter_name="Luminance", spectral_type="G2", signal_to_noise=80.0),
         0.9,
     )
     catalog.update(star, spectra=[weak, strong])

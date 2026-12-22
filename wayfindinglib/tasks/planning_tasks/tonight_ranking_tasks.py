@@ -220,8 +220,7 @@ def classify_use(target: Target) -> RankedUse | None:
     """
     if target.object_type.value in _NEVER_RANKED_TYPES:
         return None
-    detection = target.asteroid_detection
-    if detection.candidates or detection.quality_summary is not None:
+    if any(stack.asteroids or stack.quality.asteroids is not None for stack in target.stacks):
         return None
     goal = science_goal_for_target(target)
     if goal == ScienceGoal.SLITLESS_SPECTRAL_RESOLUTION:

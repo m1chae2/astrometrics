@@ -23,10 +23,13 @@ from backend.services.data.image_paths import (
 from backend.services.data.image_service import ImageService
 from backend.services.data.stack_kinds import (
     default_configuration_id,
+    frames_in_stack,
     is_spectrum,
     known_configurations,
     stack_created_at,
+    stack_setup,
 )
+from backend.services.data.target_transfer import TargetTransfer, frame_to_transfer, target_to_transfer
 from backend.services.error_logging import log_failure
 from backend.services.infrastructure.phone_share import send_file_to_phone
 from backend.services.processing.calibration_service import CalibrationService, light_frame_counts
@@ -75,7 +78,7 @@ class ListedStack(BaseModel):
     camera: str = Field(default="", alias="camera")
     focal_length_mm: int | None = Field(default=None, alias="focalLengthMm")
     filter: str = Field(default="None", alias="filter")
-    frames_stacked: int = Field(default=0, alias="framesStacked")
+    frames_stacked: int | None = Field(default=None, alias="framesStacked")
     stacked_image: str = Field(alias="stackedImage")
     is_spectrum: bool = Field(default=False, alias="isSpectrum")
     created_at: str | None = Field(default=None, alias="createdAt")
@@ -339,6 +342,61 @@ class TargetService:
             return self.astrometrics.targets.update(target, **position) if position else target
         return self.astrometrics.targets.add(target_or_id)
 
+    def _transfer(self, target: Target) -> TargetTransfer:
+        """Build the record the app reads for a target.
+
+        Returns
+        -------
+        transfer : `TargetTransfer`
+            The record to send.
+        """
+        return target_to_transfer(target, known_configurations(self.astrometrics))
+
+    def send_targets(
+        self, target_id: str | None = None, detail: str = "full"
+    ) -> TargetTransfer | list[TargetTransfer] | None:
+        """Answer ``target:get``: one target, or all, as the app reads them.
+
+        Parameters
+        ----------
+        target_id : `str`, optional
+            The target to send. All targets when omitted.
+        detail : `str`, optional
+            ``"full"`` or ``"summary"`` (see `get_targets`).
+
+        Returns
+        -------
+        transfer : `TargetTransfer`, `list` or `None`
+            The target, `None` when there is none with that id, or every
+            target.
+        """
+        found = self.get_targets(target_id, detail)
+        if found is None:
+            return None
+        configurations = known_configurations(self.astrometrics)
+        if target_id:
+            return target_to_transfer(found, configurations)
+        return [target_to_transfer(target, configurations) for target in found]
+
+    def send_new_target(
+        self, target_id: str, ra: str | None = None, dec: str | None = None
+    ) -> TargetTransfer:
+        """Answer ``target:create``: make a target and send it.
+
+        Parameters
+        ----------
+        target_id : `str`
+            The new target's name.
+        ra, dec : `str`, optional
+            Its position. Looked up when omitted.
+
+        Returns
+        -------
+        transfer : `TargetTransfer`
+            The new target.
+        """
+        return self._transfer(self.create_target(target_id, ra, dec))
+
     def add_target_data(self, target_id: str, image_file: Any, camera: str | None = None) -> dict[str, Any]:
         """Link a captured frame file to a target.
 
@@ -350,8 +408,8 @@ class TargetService:
         Returns
         -------
         result : `dict`
-            ``{"status": "success"}``, plus ``frame`` when a FITS file
-            was added.
+            ``{"status": "success"}``, plus ``frame`` (a `FrameTransfer`)
+            when a FITS file was added.
 
         Raises
         ------
@@ -373,7 +431,7 @@ class TargetService:
         frame = next((frame for frame in target.frames if frame.path == path), None)
         if frame is None and len(added):
             frame = added[0]
-        return {"status": "success", "frame": frame}
+        return {"status": "success", "frame": None if frame is None else frame_to_transfer(frame)}
 
     def send_to_phone(self, target_id: str, picture_path: str | None = None) -> dict[str, str]:
         """Send the JPEG that goes with a chosen picture to the user's phone.
@@ -440,13 +498,13 @@ class TargetService:
         except (AstrometricsError, sqlite3.Error, OSError) as e:
             logger.warning("Failed to refresh images for %s: %s", target.id, e)
 
-    def update_target(self, target_id: str, updates: dict) -> Target | None:
+    def update_target(self, target_id: str, updates: dict) -> TargetTransfer | None:
         """Update specific attributes on a target by ID.
 
         Returns
         -------
-        result : `Target` or `None`
-            The updated target, or `None` if not found.
+        result : `TargetTransfer` or `None`
+            The updated target as the app reads it, or `None` if not found.
         """
         target = self.astrometrics.targets.get(target_id)
         if not target:
@@ -455,7 +513,7 @@ class TargetService:
         # left alone. The library trusts a typed position (it clears
         # ``position_unverified``).
         known = {key: value for key, value in updates.items() if hasattr(target, key)}
-        return self.astrometrics.targets.update(target, **known)
+        return self._transfer(self.astrometrics.targets.update(target, **known))
 
     def delete_target(self, target_id: str) -> bool:
         """Purges a target record completely.
@@ -551,15 +609,16 @@ class TargetService:
             path = self._existing_stack_path(stack.stacked_image)
             if not path:
                 continue
-            focal_length = stack.focal_length_mm
+            setup = stack_setup(stack, configurations)
+            focal_length = setup.focal_length_mm
             created_at = stack_created_at(stack)
             entry = ListedStack(
-                configuration_key=stack.configuration_key,
+                configuration_key=setup.key,
                 configuration_id=stack.configuration_id,
-                camera=stack.camera,
+                camera=setup.camera,
                 focal_length_mm=None if focal_length is None else round(float(focal_length)),
-                filter=stack.filter,
-                frames_stacked=int(stack.frames_stacked),
+                filter=stack.filter or "",
+                frames_stacked=frames_in_stack(stack),
                 stacked_image=path,
                 is_spectrum=is_spectrum(stack, configurations),
                 created_at=None if created_at is None else created_at.isoformat(),

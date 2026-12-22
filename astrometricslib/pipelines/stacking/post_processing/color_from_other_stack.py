@@ -100,6 +100,7 @@ from astrometricslib.models.tuned_parameter import (
     ParameterSource,
     TunedParameter,
 )
+from astrometricslib.pipelines.shared.analysis_configuration import stack_equipment
 from astrometricslib.pipelines.shared.gaia_star_colors import (
     GAIA_COLOUR_MAGNITUDE_RANGE,
     gaia_star_colors_in_footprint,
@@ -550,36 +551,36 @@ def choose_color_stack(target: Any, mono_stacked_path: str) -> tuple[ColorStackC
     reason : `str`
         Why none was chosen, or an empty string.
     """
-    configurations = imaging_stacks_of(target)
-    mono_focal_length = next(
-        (
-            entry.focal_length_mm
-            for entry in configurations
-            if entry.stacked_image == mono_stacked_path and entry.focal_length_mm
-        ),
-        None,
+    stacks = imaging_stacks_of(target)
+    mono_equipment = next(
+        (stack_equipment(entry) for entry in stacks if entry.stacked_image == mono_stacked_path), None
+    )
+    mono_focal_length = (
+        mono_equipment.focal_length_mm if mono_equipment else None
     ) or _focal_length_from_header(mono_stacked_path)
     candidates = []
     without_picture = []
-    for entry in configurations:
-        key = entry.configuration_key
+    for entry in stacks:
         path = entry.stacked_image
         if not path or path == mono_stacked_path or not os.path.isfile(path) or not is_colour_image(path):
             continue
+        equipment = stack_equipment(entry)
+        key = equipment.label if equipment else "unknown setup"
         picture = processed_fits_path_for(path)
         if not os.path.isfile(picture):
             without_picture.append(key)
             continue
-        focal_length = entry.focal_length_mm or _focal_length_from_header(path)
+        focal_length = (equipment.focal_length_mm if equipment else None) or _focal_length_from_header(path)
         distance = (
             abs(float(focal_length) - float(mono_focal_length))
             if focal_length and mono_focal_length
             else float("inf")
         )
+        summary = entry.quality.stacking
         candidates.append((
             distance,
-            -int(entry.frames_stacked or 0),
-            ColorStackChoice(path, picture, key, entry.camera or "", focal_length),
+            -summary.stacking_metrics.frames_stacked if summary else 0,
+            ColorStackChoice(path, picture, key, equipment.camera if equipment else "", focal_length),
         ))
     if not candidates:
         if without_picture:

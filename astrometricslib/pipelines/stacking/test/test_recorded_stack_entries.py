@@ -43,22 +43,22 @@ class _Target:
         self.stacks = []
 
 
-def _stack_for(target: _Target, configuration_key: str) -> object:
-    """Find the recorded stack entry of a setup key.
+def _stack_for(target: _Target, configuration_id: str) -> object:
+    """Find the recorded stack entry of a setup.
 
     Parameters
     ----------
     target : `_Target`
         The stand-in target.
-    configuration_key : `str`
-        The setup key.
+    configuration_id : `str`
+        The setup's id.
 
     Returns
     -------
     stack : `object`
-        The entry with that ``configuration_key``.
+        The entry with that ``configuration_id``.
     """
-    return next(stack for stack in target.stacks if stack.configuration_key == configuration_key)
+    return next(stack for stack in target.stacks if stack.configuration_id == configuration_id)
 
 
 def _summary(target_id: str) -> StackQualitySummary:
@@ -118,7 +118,6 @@ def test_a_blended_stack_is_recorded_with_no_setup_key() -> None:
 
     (stack,) = target.stacks
     assert stack.stacked_image == "/blended.fits"
-    assert stack.configuration_key == ""
     assert stack.configuration_id is None
 
 
@@ -131,12 +130,29 @@ def test_frames_without_a_focal_length_still_record_the_stack() -> None:
     assert [stack.stacked_image for stack in target.stacks] == ["/unknown.fits"]
 
 
-def test_the_recorded_entry_carries_its_frame_count() -> None:
-    """Frame count is how a reader judges which stack is worth using."""
+def test_a_target_keeps_one_stack_with_no_setup_for_each_filter() -> None:
+    """A second stack of mixed setups takes the first one's place."""
     target = _Target()
-    _record_configuration_stack(target, [_Frame() for _ in range(21)], "/primary.fits")
+    frames = [_Frame(focal_length_mm=405.0), _Frame(focal_length_mm=300.0)]
+    _record_configuration_stack(target, frames, "/first.fits", job_id="job-1")
 
-    assert _stack_for(target, "ZWO ASI533MM Pro@405mm").frames_stacked == 21
+    _record_configuration_stack(target, frames, "/second.fits", job_id="job-2")
+
+    assert [(stack.stacked_image, stack.job_id) for stack in target.stacks] == [("/second.fits", "job-2")]
+
+
+def test_a_stack_written_over_another_setups_file_replaces_its_entry() -> None:
+    """Two entries never name one file, even when the setup changed."""
+    target = _Target()
+    _record_configuration_stack(target, [_Frame(focal_length_mm=None)], "/stack.fits", job_id="job-1")
+    target.stacks[0]._detection_reader = object
+
+    _record_configuration_stack(target, [_Frame()], "/stack.fits", job_id="job-2")
+
+    (stack,) = target.stacks
+    assert (stack.configuration_id, stack.job_id) == (_Frame().configuration_id, "job-2")
+    # The library makes a new row for the new setup, so the old reader goes.
+    assert stack._detection_reader is None
 
 
 def test_an_entry_has_no_preferred_flag() -> None:
@@ -191,7 +207,7 @@ def test_a_new_stack_records_its_job_and_a_restack_replaces_it() -> None:
 
     # A new image made outside any job does not take the old image's job.
     _record_configuration_stack(target, [_Frame()], "/primary.fits", job_id="")
-    assert [stack.job_id for stack in target.stacks] == [""]
+    assert [stack.job_id for stack in target.stacks] == [None]
 
 
 def test_an_unchanged_stack_keeps_its_job() -> None:

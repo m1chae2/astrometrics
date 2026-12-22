@@ -16,7 +16,18 @@ What changes (issue #214):
   unless those rows name exactly as many frames as that run stacked and each
   frame's start time is in the library. It is never worked out from all of
   the target's frames.
-- Nothing else changes.
+- ``stacks`` is keyed by target, observatory configuration and filter. It
+  loses ``configuration_key``, ``camera`` and ``focal_length_mm`` (they are
+  read from the configuration) and ``frames_stacked`` (the stacking summary
+  has the true count). A stack that names no configuration gets the one with
+  its configuration key, when there is exactly one. The others keep an empty
+  configuration, and a target can have only one such stack for each filter:
+  a library with two is refused.
+- The asteroid results move from the target to the stack that was searched,
+  which the result's summary names. Candidates whose stack is not known are
+  dropped (they stay in the backup).
+- The stored rows of the metrics that issue #214 removed (`CUT_METRICS`) are
+  deleted.
 
 The move is never made when the library opens. `migrate_library` is called by
 `astrometricslib/scripts/migrate_library.py`, which only reports what it
@@ -29,8 +40,10 @@ How an apply is made safe:
    A write lock is taken.
 2. The database is copied to the local backup folder
    (``~/.cache/astrometrics/backup`` on Linux; never uploaded).
-3. Every change, and the new layout version, is made in one transaction. Row
-   counts and SQLite's own check are read before it is committed.
+3. Every change, and the new layout version, is made in one transaction, with
+   foreign keys off: ``stacks`` is built again, and its spectra and detections
+   must not be deleted with the old table. Row counts, the links to the stacks
+   and SQLite's own check are read before it is committed.
 
 Any failure before the commit rolls everything back. A database that is not
 in layout version 4 is refused, so running the move twice does nothing the
@@ -40,23 +53,27 @@ A later layout change edits this module: `SOURCE_LAYOUT_VERSION`,
 `plan_migration` and `_apply_changes`.
 """
 
+import hashlib
 import json
 import logging
 import os
 import sqlite3
 from dataclasses import dataclass, field
+from typing import Any
 from urllib.parse import quote
 
 from astrometricslib._internal.drivers.library_tables import (
     LIBRARY_SCHEMA_VERSION,
     LibrarySchemaError,
+    create_stacks_table,
     forget_checked_databases,
     library_schema_version,
     table_row_counts,
 )
 from astrometricslib._internal.drivers.local_database import backup_database_into_folder
+from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.errors import StorageError
-from astrometricslib.foundation.storage.data_versions import TARGETS_KIND, bump_data_version
+from astrometricslib.foundation.storage.data_versions import QUALITY_KIND, TARGETS_KIND, bump_data_version
 from astrometricslib.foundation.storage.process_locks import claim_library
 from astrometricslib.utilities.frame_identity import frame_subject_id, mid_exposure_timestamp
 
@@ -72,6 +89,9 @@ logger = logging.getLogger(__name__)
 SOURCE_LAYOUT_VERSION = 4
 """The layout version this move starts from."""
 
+LOCK_WAIT_SECONDS = 10.0
+"""How long the move waits for another program's write to end."""
+
 _STACK_MADE_METRIC = "stacking.frames_stacked_count"
 """A quality row that only the run which made a stack writes on that stack.
 Later measurements of a stack (its noise, its preview) have their own jobs
@@ -79,6 +99,259 @@ and must not be taken for the job that made it."""
 
 _MEMBER_METRIC = "stacking.frame_weight"
 """The quality row a stacking run writes for each frame it put in a stack."""
+
+CUT_METRICS = (
+    "asteroid_detection.candidates_detected_count",
+    "asteroid_detection.candidates_ephemeris_matched_count",
+    "asteroid_detection.candidates_persistence_confirmed_count",
+    "asteroid_detection.candidates_rate_linearity_confirmed_count",
+    "asteroid_detection.ephemeris_queries_attempted_count",
+    "asteroid_detection.ephemeris_queries_failed_count",
+    "asteroid_detection.frames_excluded_missing_pointing_metadata_count",
+    "asteroid_detection.frames_with_wcs_estimate_count",
+    "asteroid_detection.residual_assumed_error_detections_count",
+    "asteroid_detection.residual_chains_non_monotonic_count",
+    "asteroid_detection.residual_chains_rejected_count",
+    "asteroid_detection.residual_chains_tested_count",
+    "asteroid_detection.residual_worst_accepted_ratio",
+    "astrometry.catalog_match_separation_rms_arcsec",
+    "astrometry.catalog_matched_star_count",
+    "astrometry.expected_centroid_noise_rms_arcsec",
+    "astrometry.expected_gaia_epoch_error_rms_arcsec",
+    "astrometry.expected_pixel_phase_rms_arcsec",
+    "astrometry.expected_residual_star_count",
+    "astrometry.frame_target_clipped_fraction",
+    "astrometry.frame_target_nonlinear_fraction",
+    "astrometry.plate_scale_arcsec_per_pixel",
+    "astrometry.plate_solve_attempts_count",
+    "astrometry.plate_solve_fit_residual_rms_arcsec",
+    "astrometry.plate_solve_matched_star_count",
+    "astrometry.position_only_star_count",
+    "astrometry.remote_catalog_queries_attempted_count",
+    "astrometry.remote_catalog_queries_failed_count",
+    "astrometry.simbad_matched_count",
+    "astrometry.sources_detected_count",
+    "astrometry.star_width_gaussian_px",
+    "astrometry.unresolved_star_count",
+    "frame.set_aside_roundness",
+    "frame.star_width_effective_px",
+    "photometry.catalog_matched_star_count",
+    "photometry.catalog_zero_point_color_slope",
+    "photometry.catalog_zero_point_simbad_v_mag",
+    "photometry.catalog_zero_point_star_sample_error_gaia_g_mag",
+    "photometry.catalog_zero_point_star_sample_error_simbad_v_mag",
+    "photometry.centroid_fallback_worst_fraction",
+    "photometry.comparison_scatter_over_predicted_worst",
+    "photometry.corner_displacement_p95_worst_px",
+    "photometry.cross_session_match_count",
+    "photometry.frames_processed_count",
+    "photometry.light_curve_scatter_rms_median_mag",
+    "photometry.long_term_variable_candidate_count",
+    "photometry.model_noise_photon_at_mag10_mag",
+    "photometry.model_noise_photon_at_mag12_mag",
+    "photometry.model_noise_photon_at_mag14_mag",
+    "photometry.model_noise_read_at_mag10_mag",
+    "photometry.model_noise_read_at_mag12_mag",
+    "photometry.model_noise_read_at_mag14_mag",
+    "photometry.model_noise_scintillation_mag",
+    "photometry.model_noise_sky_at_mag10_mag",
+    "photometry.model_noise_sky_at_mag12_mag",
+    "photometry.model_noise_sky_at_mag14_mag",
+    "photometry.noise_model_star_count",
+    "photometry.position_only_star_count",
+    "photometry.saturated_points_removed_count",
+    "photometry.scintillation_coefficient",
+    "photometry.scintillation_not_measured_sessions_count",
+    "photometry.scintillation_term_median_mag",
+    "photometry.session_tie_spread_worst_fraction",
+    "photometry.sessions_tied_count",
+    "photometry.sessions_untied_count",
+    "photometry.simbad_named_star_count",
+    "photometry.stars_found_count",
+    "photometry.stars_processed_count",
+    "photometry.stars_with_light_curve_scatter_count",
+    "photometry.stars_with_saturated_points_removed_count",
+    "photometry.target_light_curve_amplitude_mag",
+    "photometry.target_phase_coverage_fraction",
+    "photometry.unresolved_star_count",
+    "photometry.variability_call_margin",
+    "photometry.window_alias_1_frequency_per_day",
+    "photometry.window_alias_1_power_fraction",
+    "photometry.window_alias_2_frequency_per_day",
+    "photometry.window_alias_2_power_fraction",
+    "photometry.window_alias_3_frequency_per_day",
+    "photometry.window_alias_3_power_fraction",
+    "spectroscopy.ambiguous_classification_count",
+    "spectroscopy.catalog_matched_star_count",
+    "spectroscopy.catalog_type_steps_apart",
+    "spectroscopy.colour_difference_mag",
+    "spectroscopy.dispersion_angle_first_star_deg",
+    "spectroscopy.gaia_xp_band_4200_5000_median_ratio",
+    "spectroscopy.gaia_xp_band_4200_5000_scatter",
+    "spectroscopy.gaia_xp_band_4200_5000_star_count",
+    "spectroscopy.gaia_xp_band_5000_6000_median_ratio",
+    "spectroscopy.gaia_xp_band_5000_6000_scatter",
+    "spectroscopy.gaia_xp_band_5000_6000_star_count",
+    "spectroscopy.gaia_xp_band_6000_7000_median_ratio",
+    "spectroscopy.gaia_xp_band_6000_7000_scatter",
+    "spectroscopy.gaia_xp_band_6000_7000_star_count",
+    "spectroscopy.gaia_xp_band_7000_8000_median_ratio",
+    "spectroscopy.gaia_xp_band_7000_8000_scatter",
+    "spectroscopy.gaia_xp_band_7000_8000_star_count",
+    "spectroscopy.gaia_xp_compared_star_count",
+    "spectroscopy.gaia_xp_median_absolute_slope_percent_per_1000_angstrom",
+    "spectroscopy.gaia_xp_median_slope_percent_per_1000_angstrom",
+    "spectroscopy.gaia_xp_residual_rms_fraction",
+    "spectroscopy.gaia_xp_slope_percent_per_kiloangstrom",
+    "spectroscopy.gaia_xp_wavelength_shift_angstrom",
+    "spectroscopy.luminosity_class_uncertain",
+    "spectroscopy.poor_match_classification_count",
+    "spectroscopy.position_only_star_count",
+    "spectroscopy.raw_frame_dar_along_dispersion_angstrom",
+    "spectroscopy.raw_frame_target_altitude_deg",
+    "spectroscopy.raw_frame_zero_order_saturated_fraction",
+    "spectroscopy.resolution_measured",
+    "spectroscopy.second_order_risky_fraction",
+    "spectroscopy.signal_to_noise_post_hoc",
+    "spectroscopy.skipped_no_trail_star_count",
+    "spectroscopy.skipped_unidentified_star_count",
+    "spectroscopy.stage_post_processing_catalog_type_steps_apart",
+    "spectroscopy.stage_post_processing_colour_difference_mag",
+    "spectroscopy.stage_post_processing_gaia_xp_residual_rms_fraction",
+    "spectroscopy.stage_post_processing_gaia_xp_slope_percent_per_1000_angstrom",
+    "spectroscopy.stage_post_processing_gaia_xp_wavelength_shift_angstrom",
+    "spectroscopy.stage_post_processing_rms_gap_to_second_best",
+    "spectroscopy.stage_post_processing_spectrum_count",
+    "spectroscopy.stage_pre_processing_chromatic_defocus_ratio",
+    "spectroscopy.stage_pre_processing_measured_vs_stored_line_spread_ratio_halpha",
+    "spectroscopy.stage_pre_processing_median_snr_per_resolution_element",
+    "spectroscopy.stage_pre_processing_resolution_element_angstrom",
+    "spectroscopy.stage_pre_processing_signal_to_noise",
+    "spectroscopy.stage_pre_processing_snr_at_classifying_lines",
+    "spectroscopy.stage_pre_processing_snr_below_5_fraction",
+    "spectroscopy.stage_pre_processing_snr_estimate_ratio",
+    "spectroscopy.stage_pre_processing_spectrum_count",
+    "spectroscopy.stage_pre_processing_trail_fwhm_blue_px",
+    "spectroscopy.stage_pre_processing_trail_fwhm_red_px",
+    "spectroscopy.stage_pre_processing_valid_fraction",
+    "spectroscopy.stage_pre_processing_wavelength_zero_point_line_count",
+    "spectroscopy.stage_pre_processing_wavelength_zero_point_offset_angstrom",
+    "spectroscopy.stage_pre_processing_wavelength_zero_point_signed_offset_angstrom",
+    "spectroscopy.stage_pre_processing_wavelength_zero_point_uncertainty_angstrom",
+    "spectroscopy.stage_pre_processing_zero_order_saturated_fraction",
+    "spectroscopy.stage_processing_best_feature_p_value",
+    "spectroscopy.stage_processing_best_template_reduced_chi_square",
+    "spectroscopy.stage_processing_classification_rms",
+    "spectroscopy.stage_processing_dereddening_type_shift_steps",
+    "spectroscopy.stage_processing_ebv_used_mag",
+    "spectroscopy.stage_processing_emission_lines_detected_count",
+    "spectroscopy.stage_processing_halpha_equivalent_width_angstrom",
+    "spectroscopy.stage_processing_hbeta_equivalent_width_angstrom",
+    "spectroscopy.stage_processing_inconclusive_feature_count",
+    "spectroscopy.stage_processing_median_equivalent_width_relative_error_fraction",
+    "spectroscopy.stage_processing_rms_gap_to_next_class",
+    "spectroscopy.stage_processing_rms_gap_to_second_best",
+    "spectroscopy.stage_processing_second_order_max_blue_to_red_ratio",
+    "spectroscopy.stage_processing_second_order_risky_fraction",
+    "spectroscopy.stage_processing_significant_feature_count",
+    "spectroscopy.stage_processing_spectrum_count",
+    "spectroscopy.stage_processing_synthetic_b_minus_v_mag",
+    "spectroscopy.stage_raw_frame_contaminated_sky_fraction",
+    "spectroscopy.stage_raw_frame_dar_across_dispersion_px",
+    "spectroscopy.stage_raw_frame_dar_along_dispersion_angstrom",
+    "spectroscopy.stage_raw_frame_median_trail_width_px",
+    "spectroscopy.stage_raw_frame_parallactic_to_dispersion_angle_deg",
+    "spectroscopy.stage_raw_frame_peak_above_sky_adu",
+    "spectroscopy.stage_raw_frame_spectrum_count",
+    "spectroscopy.stage_raw_frame_streak_tilt_deg",
+    "spectroscopy.stage_raw_frame_target_altitude_deg",
+    "spectroscopy.stage_raw_frame_valid_fraction",
+    "spectroscopy.stage_raw_frame_zero_order_saturated_fraction",
+    "spectroscopy.synthetic_colour_measured",
+    "spectroscopy.trail_width_median_px",
+    "spectroscopy.unresolved_star_count",
+    "spectroscopy.valid_sample_fraction",
+    "spectroscopy.wavelength_scale_applied_count",
+    "spectroscopy.wavelength_scale_correlation_spectrum_count",
+    "spectroscopy.wavelength_scale_rms_after_correction_angstrom",
+    "spectroscopy.wavelength_scale_rms_before_correction_angstrom",
+    "spectroscopy.wavelength_scale_saturation_correlation",
+    "spectroscopy.wavelength_scale_spectrum_count",
+    "spectroscopy.zero_order_saturated_max_fraction",
+    "stacking.background_plane_fit_rms_fraction",
+    "stacking.background_radial_fit_rms_fraction",
+    "stacking.background_radial_fraction",
+    "stacking.background_range_fraction",
+    "stacking.background_sky_level_stack_unit",
+    "stacking.background_spread_fraction",
+    "stacking.background_tilt_angle_deg",
+    "stacking.background_tilt_fraction",
+    "stacking.background_tilt_position_angle_deg",
+    "stacking.bias_unique_frame_count",
+    "stacking.dark_unique_frame_count",
+    "stacking.duration_s",
+    "stacking.effective_time_read_noise_s",
+    "stacking.empty_aperture_noise_size_exponent",
+    "stacking.expected_noise_aperture_area_px",
+    "stacking.expected_noise_scale_stack_unit_per_adu",
+    "stacking.expected_read_noise_stack_unit",
+    "stacking.expected_sky_level_stack_unit",
+    "stacking.expected_sky_noise_stack_unit",
+    "stacking.flat_dust_shadow_count",
+    "stacking.flat_light_best_correlation",
+    "stacking.flat_light_best_rotation_deg",
+    "stacking.flat_light_best_shift_x_px",
+    "stacking.flat_light_best_shift_y_px",
+    "stacking.flat_light_correlation_outside_shadows",
+    "stacking.flat_light_displaced_correlation_std",
+    "stacking.flat_light_dust_correlation_at_zero_offset",
+    "stacking.flat_light_search_excess_sigmas",
+    "stacking.flat_noise_after_smoothing_fraction",
+    "stacking.flat_smoothing_sigma_px",
+    "stacking.frames_accepted_count",
+    "stacking.frames_excluded_for_background_count",
+    "stacking.frames_excluded_for_gain_count",
+    "stacking.frames_submitted_count",
+    "stacking.group_alignment_shift_px",
+    "stacking.group_brightest_star_peak_above_sky_adu",
+    "stacking.group_clip_ceiling_adu",
+    "stacking.group_clipped_frame_count",
+    "stacking.group_frames_submitted_count",
+    "stacking.group_gain_bright_end_ratio",
+    "stacking.group_gain_disagreement_fraction",
+    "stacking.group_gain_mid_range",
+    "stacking.group_linearity_limit_adu",
+    "stacking.group_peak_estimated_frame_count",
+    "stacking.group_raw_sky_level_adu",
+    "stacking.half_fine_scale_difference_variance_stack_unit_squared",
+    "stacking.half_shared_fine_scale_covariance_stack_unit_squared",
+    "stacking.half_shared_fine_scale_reference_correction_stack_unit_squared",
+    "stacking.half_shared_fine_scale_rms_stack_unit",
+    "stacking.half_shared_fine_scale_variance_ratio",
+    "stacking.light_dust_split_half_correlation",
+    "stacking.night_weight_fraction",
+    "stacking.noise_difference_without_night",
+    "stacking.noise_without_night",
+    "stacking.odd_even_difference_even_effective_frame_count",
+    "stacking.odd_even_difference_odd_effective_frame_count",
+    "stacking.odd_even_difference_reference_flux_stack_unit",
+    "stacking.odd_even_difference_shared_frame_even_weight_fraction",
+    "stacking.odd_even_difference_shared_frame_odd_weight_fraction",
+    "stacking.registration_drift_direction_deg",
+    "stacking.registration_drift_extent_px",
+    "stacking.registration_drift_rate_px_per_hour",
+    "stacking.registration_reference_star_count",
+    "stacking.registration_step_after_drift_median_px",
+    "stacking.registration_step_degenerate_count",
+    "stacking.registration_step_jump_count",
+    "stacking.saturated_pixel_fraction",
+    "stacking.stack_sky_level_stack_unit",
+    "stacking.subset_expected_noise_ratio",
+    "stacking.walking_noise_across_drift_correlation",
+    "stacking.walking_noise_along_drift_correlation",
+    "stacking.walking_noise_correlation_excess",
+)
+"""The metrics that issue #214 removed. Their stored rows are deleted."""
 
 
 @dataclass
@@ -105,8 +378,20 @@ class MigrationPlan:
         Stacks for which the library records no job.
     job_list_found : `bool`
         `False` when there is no job database, so every job counts as gone.
+    found_configurations : `dict` [`int`, `str`]
+        The configuration id found for each stack that named none, by the
+        stack's row key.
+    no_configuration_count : `int`
+        Stacks that keep an empty configuration.
+    asteroid_results : `dict` [`int`, `dict`]
+        The asteroid result (``candidates`` and ``qualitySummary``) each
+        searched stack gets, by the stack's row key.
+    dropped_candidates : `dict` [`str`, `int`]
+        The asteroid candidates that are dropped, by target id.
+    cut_row_count : `int`
+        The stored rows of the removed metrics.
     kept_counts : `dict` [`str`, `int`]
-        The row count of each table, which the move does not change.
+        The row count each table has after the move.
     """
 
     stack_job_ids: dict[int, str] = field(default_factory=dict)
@@ -117,6 +402,11 @@ class MigrationPlan:
     job_gone_count: int = 0
     unknown_count: int = 0
     job_list_found: bool = True
+    found_configurations: dict[int, str] = field(default_factory=dict)
+    no_configuration_count: int = 0
+    asteroid_results: dict[int, dict[str, Any]] = field(default_factory=dict)
+    dropped_candidates: dict[str, int] = field(default_factory=dict)
+    cut_row_count: int = 0
     kept_counts: dict[str, int] = field(default_factory=dict)
 
 
@@ -345,8 +635,86 @@ def _stack_time(
     return mid_exposure_timestamp(frames)
 
 
+def _plan_stack_keys(connection: sqlite3.Connection, plan: MigrationPlan, stacks: list[sqlite3.Row]) -> None:
+    """Find a configuration for the stacks that name none, and check the keys.
+
+    Parameters
+    ----------
+    connection : `sqlite3.Connection`
+        A connection to the version 4 database.
+    plan : `MigrationPlan`
+        The plan to fill in.
+    stacks : `list` [`sqlite3.Row`]
+        Every stack, with its target's id.
+
+    Raises
+    ------
+    StorageError
+        If a stack has a filter the library does not know, or two stacks of a
+        target would have the same configuration and filter.
+    """
+    ids_by_key: dict[str, list[str]] = {}
+    if _has_table(connection, "observatory_configurations"):
+        for row in connection.execute("SELECT configuration_key, id FROM observatory_configurations"):
+            ids_by_key.setdefault(row[0], []).append(row[1])
+    known_filters = {"", *(str(known) for known in FilterType)}
+    seen: set[tuple[str, str, str]] = set()
+    problems = []
+    for stack in stacks:
+        configuration_id = stack["configuration_id"] or ""
+        found = ids_by_key.get(stack["configuration_key"], [])
+        if not configuration_id and len(found) == 1:
+            configuration_id = plan.found_configurations[int(stack["stack_key"])] = found[0]
+        if not configuration_id:
+            plan.no_configuration_count += 1
+        name = f"{stack['target_id']}, {stack['configuration_key'] or 'no setup'}, {stack['filter']!r}"
+        if stack["filter"] not in known_filters:
+            problems.append(f"unknown filter: {name}")
+        key = (stack["target_id"], configuration_id, stack["filter"])
+        if key in seen:
+            problems.append(f"a second stack with the same configuration and filter: {name}")
+        seen.add(key)
+    if problems:
+        raise StorageError(
+            "These stacks cannot be moved: " + "; ".join(problems), details={"problems": problems}
+        )
+
+
+def _plan_asteroids(connection: sqlite3.Connection, plan: MigrationPlan, stacks: list[sqlite3.Row]) -> None:
+    """Find the stack each target's asteroid result belongs to.
+
+    The result's summary names the searched image by the id
+    `astrometricslib.pipelines.shared.provenance_recording` gives it: the
+    target's id and a hash of the image's path.
+
+    Parameters
+    ----------
+    connection : `sqlite3.Connection`
+        A connection to the version 4 database.
+    plan : `MigrationPlan`
+        The plan to fill in.
+    stacks : `list` [`sqlite3.Row`]
+        Every stack, with its target's id.
+    """
+    stack_keys = {
+        f"entity:stack-image:{stack['target_id']}:"
+        f"{hashlib.sha256(stack['stacked_image'].encode()).hexdigest()[:12]}": int(stack["stack_key"])
+        for stack in stacks
+        if stack["stacked_image"]
+    }
+    for target_id, text in connection.execute("SELECT id, asteroid_detection_json FROM targets"):
+        result = json.loads(text)
+        candidates = result.get("candidates") or []
+        summary = result.get("qualitySummary")
+        stack_key = stack_keys.get((summary or {}).get("upstreamEntityId") or "")
+        if stack_key is not None:
+            plan.asteroid_results[stack_key] = result
+        elif candidates:
+            plan.dropped_candidates[target_id] = len(candidates)
+
+
 def plan_migration(connection: sqlite3.Connection, log_database_path: str) -> MigrationPlan:
-    """Work out the job id and time of every stack.
+    """Work out what every stack gets, and which rows go.
 
     Parameters
     ----------
@@ -358,7 +726,12 @@ def plan_migration(connection: sqlite3.Connection, log_database_path: str) -> Mi
     Returns
     -------
     plan : `MigrationPlan`
-        The job ids, the times and the counts.
+        The changes and the counts.
+
+    Notes
+    -----
+    Raises `StorageError` if a stack cannot be moved (see
+    `_plan_stack_keys`).
     """
     known_jobs = _known_job_ids(log_database_path)
     plan = MigrationPlan(kept_counts=table_row_counts(connection), job_list_found=known_jobs is not None)
@@ -368,6 +741,14 @@ def plan_migration(connection: sqlite3.Connection, log_database_path: str) -> Mi
         "SELECT s.*, t.id AS target_id FROM stacks s JOIN targets t USING (target_key) ORDER BY s.stack_key"
     ).fetchall()
     plan.stack_count = len(rows)
+    _plan_stack_keys(connection, plan, rows)
+    _plan_asteroids(connection, plan, rows)
+    if _has_table(connection, "quality_measurements"):
+        plan.cut_row_count = connection.execute(
+            "SELECT COUNT(*) FROM quality_measurements WHERE metric IN (SELECT value FROM json_each(?))",
+            (json.dumps(CUT_METRICS),),
+        ).fetchone()[0]
+        plan.kept_counts["quality_measurements"] -= plan.cut_row_count
     for stack in rows:
         stack_key = int(stack["stack_key"])
         summary_job_id = _summary_job_id(stack["quality_json"])
@@ -405,9 +786,39 @@ def _apply_changes(connection: sqlite3.Connection, plan: MigrationPlan) -> None:
     plan : `MigrationPlan`
         The plan read from this database.
     """
-    connection.execute("ALTER TABLE stacks ADD COLUMN job_id TEXT NOT NULL DEFAULT ''")
-    connection.execute("CREATE INDEX stacks_job_id ON stacks(job_id)")
-    connection.execute("ALTER TABLE stacks ADD COLUMN mid_exposure_timestamp REAL")
+    # A table's key can be changed only by building the table again. The rows
+    # keep their row keys, so the spectra and detections still point at them.
+    connection.execute("CREATE TABLE stacks_version_4 AS SELECT * FROM stacks")
+    connection.execute("DROP TABLE stacks")
+    create_stacks_table(connection)
+    connection.execute(
+        "INSERT INTO stacks (stack_key, target_key, position, configuration_id, filter, stacked_image, "
+        "quality_json, extra_json) SELECT stack_key, target_key, position, COALESCE(configuration_id, ''), "
+        "filter, stacked_image, quality_json, extra_json FROM stacks_version_4"
+    )
+    connection.execute("DROP TABLE stacks_version_4")
+    connection.executemany(
+        "UPDATE stacks SET configuration_id = ? WHERE stack_key = ?",
+        [(configuration_id, stack_key) for stack_key, configuration_id in plan.found_configurations.items()],
+    )
+    for stack_key, result in plan.asteroid_results.items():
+        quality = json.loads(
+            connection.execute(
+                "SELECT quality_json FROM stacks WHERE stack_key = ?", (stack_key,)
+            ).fetchone()[0]
+        )
+        quality["asteroids"] = result.get("qualitySummary")
+        connection.execute(
+            "UPDATE stacks SET asteroids_json = ?, quality_json = ? WHERE stack_key = ?",
+            (json.dumps(result.get("candidates") or []), json.dumps(quality), stack_key),
+        )
+    connection.execute("ALTER TABLE targets DROP COLUMN asteroid_detection_json")
+    if plan.cut_row_count:
+        connection.execute(
+            "DELETE FROM quality_measurements WHERE metric IN (SELECT value FROM json_each(?))",
+            (json.dumps(CUT_METRICS),),
+        )
+        bump_data_version(connection, QUALITY_KIND)
     connection.executemany(
         "UPDATE stacks SET mid_exposure_timestamp = ? WHERE stack_key = ?",
         [(time, stack_key) for stack_key, time in plan.stack_times.items()],
@@ -434,7 +845,8 @@ def _check_result(connection: sqlite3.Connection, plan: MigrationPlan) -> None:
     Raises
     ------
     StorageError
-        If a table's row count changed, or SQLite's own check fails.
+        If a table's row count is not the planned one, a spectrum or a
+        detection lost its stack, or SQLite's own check fails.
     """
     after = table_row_counts(connection)
     problems = [
@@ -442,6 +854,12 @@ def _check_result(connection: sqlite3.Connection, plan: MigrationPlan) -> None:
         for name, count in plan.kept_counts.items()
         if name not in ("data_versions", "library_schema") and after.get(name) != count
     ]
+    lost = connection.execute(
+        "SELECT (SELECT COUNT(*) FROM spectra WHERE stack_key NOT IN (SELECT stack_key FROM stacks)) "
+        "+ (SELECT COUNT(*) FROM stack_detections WHERE stack_key NOT IN (SELECT stack_key FROM stacks))"
+    ).fetchone()[0]
+    if lost:
+        problems.append(f"{lost} spectra or detections have no stack")
     result = [row[0] for row in connection.execute("PRAGMA quick_check").fetchall()]
     if result != ["ok"]:
         problems.append(f"SQLite's check failed: {result[:3]}")
@@ -496,7 +914,7 @@ def migrate_library(
 
     # Claim before the first change, so a refused move leaves all as it was.
     claim_library()
-    connection = sqlite3.connect(database_path, timeout=10.0)
+    connection = sqlite3.connect(database_path, timeout=LOCK_WAIT_SECONDS)
     connection.isolation_level = None
     try:
         try:
@@ -509,6 +927,7 @@ def migrate_library(
                 "scripts that use it, then try again.",
                 details={"database": database_path, "journal_mode": mode},
             )
+        connection.execute("PRAGMA foreign_keys=OFF")
         try:
             connection.execute("BEGIN IMMEDIATE")
         except sqlite3.OperationalError as error:

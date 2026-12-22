@@ -21,8 +21,10 @@ from backend.services.data.stack_kinds import (
     default_configuration_id,
     find_stack,
     is_spectrum,
+    known_configurations,
     newest_stack_path,
     stack_listing,
+    stack_setup,
 )
 from backend.services.infrastructure.base_service import BaseBackgroundService
 from backend.services.processing.equipment_choice import stack_for_equipment
@@ -356,7 +358,7 @@ def _label_payload(
         {
             "name": seen.name,
             "simbadId": seen.simbad_id,
-            "kind": seen.kind,
+            "kind": seen.category,
             "x": seen.x - offset_x,
             "y": seen.y - offset_y,
             "majorAxisPx": seen.major_axis_px,
@@ -584,7 +586,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         if stack_path:
             if target is None:
                 raise NotFoundError(f"No target {target_id!r} in the library.", details={"target": target_id})
-            configuration_record, spectral = self._stack_named(target, stack_path)
+            configuration_record, spectral = self._stack_named(self.astrometrics, target, stack_path)
             pinned = "spectral" if spectral else "imaging"
             configuration = {"stack_path": stack_path, **({"spectral": True} if spectral else {})}
         elif camera_id or focal_length_mm is not None:
@@ -622,7 +624,9 @@ class AnalysisOrchestrator(BaseBackgroundService):
         log_file = str(log_dir / f"analysis_{safe_target}_{timestamp}.log")
         extra: dict[str, Any] = {"stages": chosen_stages}
         if configuration_record is not None:
-            extra["configuration"] = configuration_record.configuration_key
+            extra["configuration"] = stack_setup(
+                configuration_record, known_configurations(self.astrometrics)
+            ).key
 
         with self._analyze_submit_lock:
             if self._job_service:
@@ -651,11 +655,13 @@ class AnalysisOrchestrator(BaseBackgroundService):
         return {"status": "started", "jobId": job_id, "logFile": log_file, **extra}
 
     @staticmethod
-    def _stack_named(target: Any, stack_path: str) -> tuple[Any, bool]:
+    def _stack_named(astrometrics: Any, target: Any, stack_path: str) -> tuple[Any, bool]:
         """Check that a stack belongs to the target, and say what kind it is.
 
         Parameters
         ----------
+        astrometrics : `Astrometrics`
+            The library, to name the stacks in an error message.
         target : `Target`
             The target.
         stack_path : `str`
@@ -663,7 +669,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
 
         Returns
         -------
-        record : `StackConfigurationResult`
+        record : `Stack`
             The stack's entry in ``target.stacks``.
         spectral : `bool`
             `True` when the stack is a spectrum.
@@ -676,7 +682,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         record = find_stack(target, stack_path)
         if record is not None:
             return record, is_spectrum(record)
-        listing = stack_listing(target)
+        listing = stack_listing(target, known_configurations(astrometrics))
         raise InvalidArgumentError(
             f"{stack_path!r} is not a stack of {target.id!r}. Its stacks: "
             + ("; ".join(listing) or "none")
@@ -1685,26 +1691,23 @@ class AnalysisOrchestrator(BaseBackgroundService):
         """
         if not filter_name:
             return None
-        frames = list(self.astrometrics.targets.frames.query(target, filter_name=filter_name))
         analyzed = stack_path or self._newest_stack(target, spectral=False)
         record = next(
             (item for item in target.stacks if _same_file(item.stacked_image, analyzed)),
             None,
         )
-        if record is not None and record.camera:
-            frames = [
-                frame
-                for frame in frames
-                if frame.camera == record.camera
-                and (
-                    record.focal_length_mm is None
-                    or (
-                        frame.focal_length_mm is not None
-                        and round(frame.focal_length_mm) == round(record.focal_length_mm)
-                    )
-                )
-            ]
-        return frames
+        configuration = next(
+            (
+                known
+                for known in known_configurations(self.astrometrics)
+                if record is not None and known.id == record.configuration_id
+            ),
+            None,
+        )
+        frames = self.astrometrics.targets.frames.query(
+            target, filter_name=filter_name, configuration=configuration
+        )
+        return list(frames)
 
     def _record_steps(self, job_id: str, **steps: Any) -> None:
         """Save the steps of a chosen-stages run on the job record.

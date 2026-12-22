@@ -43,6 +43,7 @@ from backend.services.data.stack_kinds import (
     known_configurations,
     newest_stack_path,
     stack_listing,
+    stack_setup,
 )
 from backend.services.processing.equipment_choice import frames_for_selection, stack_for_equipment
 from backend.services.processing.stack_summary import summarize_stack
@@ -183,16 +184,17 @@ class _QuickReads:
             If the file is no stack of the target. The message lists them.
         """
         subject = self._subjects.target(target)
+        configurations = known_configurations(self._astrometrics)
         stack = find_stack(subject, stack_path)
         if stack is None:
-            listing = stack_listing(subject)
+            listing = stack_listing(subject, configurations)
             raise InvalidArgumentError(
                 f"{stack_path!r} is not a stack of {subject.id!r}. Its stacks: "
                 + ("; ".join(listing) or "none")
                 + ".",
                 details={"target_id": subject.id, "stacks": listing},
             )
-        spectral = is_spectrum(stack, known_configurations(self._astrometrics))
+        spectral = is_spectrum(stack, configurations)
         return summarize_stack(subject.id, stack, spectral=spectral)
 
 
@@ -312,7 +314,7 @@ class StackReviewService(_QuickReads):
                     details={"target_id": target_id, "kind": kind},
                 )
             stack = stack_for_equipment(self._astrometrics, target, camera_id, focal_length_mm)
-            configuration_key = stack.configuration_key
+            configuration_key = stack_setup(stack, known_configurations(self._astrometrics)).key
         elif not stack_path:
             stack = newest_stack_path(target, spectral=kind == "spectral")
             if not stack:

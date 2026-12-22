@@ -61,10 +61,7 @@ _SOURCES = {
     ),
     "photometry": ("stacks", {"quality_json": {"photometry": {"provenanceActivityId": "?"}}}),
     "spectroscopy": ("stacks", {"quality_json": {"spectroscopy": {"provenanceActivityId": "?"}}}),
-    "asteroids": (
-        "targets",
-        {"asteroid_detection_json": {"qualitySummary": {"provenanceActivityId": "?"}}},
-    ),
+    "asteroids": ("stacks", {"quality_json": {"asteroids": {"provenanceActivityId": "?"}}}),
 }
 """For each job id: the table and the columns of a row that names it."""
 

@@ -15,7 +15,7 @@ from astropy.io import fits
 
 from astrometricslib._internal.drivers.library_tables import TargetStore
 from astrometricslib.models.moving_object import AsteroidDetectionCandidate, CascadeStage, FrameDetection
-from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
+from astrometricslib.models.target import FrameRecord, Stack, Target
 from astrometricslib.scripts import validate_asteroid_detection as validation
 
 
@@ -152,8 +152,8 @@ def test_real_field_reads_light_frames_and_the_last_stack(
                 FrameRecord(path=str(tmp_path / "missing.fits"), timestamp=1.0),
             ],
             stacks=[
-                StackConfigurationResult(configuration_key="a", filter="L", stacked_image="/s/old.fits"),
-                StackConfigurationResult(configuration_key="b", filter="L", stacked_image="/s/new.fits"),
+                Stack(configuration_id="a", filter="Luminance", stacked_image="/s/old.fits"),
+                Stack(configuration_id="b", filter="Luminance", stacked_image="/s/new.fits"),
             ],
         )
     ])

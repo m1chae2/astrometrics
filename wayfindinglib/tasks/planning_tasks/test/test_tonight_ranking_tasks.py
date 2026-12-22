@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from astrometricslib import CaptureSetting, FrameRecord, Target
+from astrometricslib import CaptureSetting, FilterType, FrameRecord, Stack, Target
 from astrometricslib._internal.frames import frame_is_spectral, frame_subject_id
 from astrometricslib._internal.quality import MeasurementOrigin, QualitySubject, StoredCaptureSetting
 from astrometricslib.arguments import Page
@@ -479,7 +479,8 @@ def test_asteroid_searches_are_never_ranked() -> None:
     """A target with asteroid-search results is left out."""
     target = _target(M81, 5)
     candidates: list[Any] = [SimpleNamespace(cascade_stage=SimpleNamespace(value="x"))]
-    target.asteroid_detection.candidates = candidates
+    target.stacks.append(Stack(filter=FilterType.L))
+    target.stacks[0].asteroids = candidates
 
     assert tr.classify_use(target) is None
 

@@ -77,7 +77,7 @@ def _newest_stack(target: Target, *, spectral: bool) -> Any | None:
 
     Returns
     -------
-    stack : `StackConfigurationResult` or `None`
+    stack : `Stack` or `None`
         The stack whose stacking summary is the latest (a stack with no
         summary counts as oldest, and of two equal ones the later entry
         wins), or `None` when there is none.

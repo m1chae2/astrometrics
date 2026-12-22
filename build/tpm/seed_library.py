@@ -197,7 +197,7 @@ def seed(sandbox: Path) -> dict[str, int]:
     from astrometricslib.foundation.config import AppConfiguration
     from astrometricslib.models.light_curve import build_light_curve
     from astrometricslib.models.stellar_spectrum import SpectrumClassification, build_stellar_spectrum
-    from astrometricslib.models.target import StackConfigurationResult
+    from astrometricslib.models.target import Stack
     from astrometricslib.utilities.stack_preview_path import preview_path_for, processed_fits_path_for
     from wayfindinglib.drivers.control_record_store import ControlRecordStore
 
@@ -278,13 +278,7 @@ def seed(sandbox: Path) -> dict[str, int]:
         preview = np.clip(make_image(rng, 90, 3.0) / 12.0, 0, 255).astype(np.uint8)
         Image.fromarray(preview).convert("RGB").save(preview_path, quality=85)
         target = Target(id=target_id, ra=right_ascension, dec=declination, frames=records)
-        target.stacks = [
-            StackConfigurationResult(
-                configuration_key=CAMERA,
-                camera=CAMERA,
-                stacked_image=str(stack_path),
-            )
-        ]
+        target.stacks = [Stack(configuration_id=CAMERA, stacked_image=str(stack_path))]
         astrometrics.targets.add(target)
         frames_by_target[target_id] = records
 

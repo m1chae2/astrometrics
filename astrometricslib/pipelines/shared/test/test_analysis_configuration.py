@@ -14,14 +14,15 @@ import numpy as np
 import pytest
 from astropy.io import fits
 
+from astrometricslib._internal.drivers.observatory_configuration_store import ObservatoryConfigurationStore
 from astrometricslib.foundation.camera_names import normalize_camera_name
 from astrometricslib.foundation.config import _TomlSectionedConfig
 from astrometricslib.foundation.enums import FilterType
-from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.foundation.observatory_setups import load_observatory_setups
 from astrometricslib.foundation.parameter_context import equipment_parameter_context
 from astrometricslib.foundation.parameters import resolve
-from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
+from astrometricslib.models.observatory_configuration import Camera, ObservatoryConfiguration, Telescope
+from astrometricslib.models.target import FrameRecord, Stack, Target
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
     ParameterRole,
@@ -31,8 +32,6 @@ from astrometricslib.models.tuned_parameter import (
 from astrometricslib.pipelines.shared.analysis_configuration import (
     AnalysisConfiguration,
     analysis_frames_and_configuration,
-    choose_stack_configuration,
-    configuration_stack_path,
     context_filter_name,
     left_out_summary,
     stack_configuration,
@@ -227,13 +226,11 @@ def make_target(tmp_path: Path) -> Target:
         make_frame("s2", FRAME_CAMERA, 405.0, FilterType.SPEC),
     ]
     target.stacks.append(
-        StackConfigurationResult(
-            configuration_key="main", stacked_image=write_stack(tmp_path / "L.fits", STACK_CAMERA, 405.0)
-        )
+        Stack(configuration_id="main", stacked_image=write_stack(tmp_path / "L.fits", STACK_CAMERA, 405.0))
     )
     target.stacks.append(
-        StackConfigurationResult(
-            configuration_key="spectral",
+        Stack(
+            configuration_id="spectral",
             filter="Star Analyzer 200",
             stacked_image=write_stack(tmp_path / "SPEC.fits", STACK_CAMERA, 405.0),
         )
@@ -251,15 +248,21 @@ def test_the_stack_header_names_the_camera_and_optic(tmp_path: Path) -> None:
     assert configuration.label == f"{STACK_CAMERA}@405mm"
 
 
-def test_a_stack_that_cannot_be_read_falls_back_to_the_recorded_configuration(tmp_path: Path) -> None:
+def test_a_stack_that_cannot_be_read_falls_back_to_the_recorded_configuration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Use the target's recorded stack for the path when the file is gone."""
+    equipment = ObservatoryConfiguration(
+        id="x",
+        camera=Camera(
+            id="camera", name=FRAME_CAMERA, pixel_size_um=3.76, sensor_width_px=3008, sensor_height_px=3008
+        ),
+        telescope=Telescope(id="telescope", name="Refractor", focal_length_mm=405.0),
+    )
+    monkeypatch.setattr(ObservatoryConfigurationStore, "get", lambda self, _id: equipment)
     target = make_target(tmp_path)
     missing = str(tmp_path / "gone.fits")
-    target.stacks.append(
-        StackConfigurationResult(
-            configuration_key="x", stacked_image=missing, camera=FRAME_CAMERA, focal_length_mm=405.0
-        )
-    )
+    target.stacks.append(Stack(configuration_id="x", stacked_image=missing))
 
     assert stack_configuration(missing, target) == AnalysisConfiguration(FRAME_CAMERA, 405.0)
 
@@ -364,48 +367,14 @@ def add_configuration_stacks(target: Target, tmp_path: Path) -> str:
     nikon_stack : `str`
         The Nikon stack's path.
     """
-    from astrometricslib.models.target import StackConfigurationResult
+    from astrometricslib.models.target import Stack
 
     nikon_stack = write_stack(tmp_path / "nikon300.fits", NIKON, 300.0)
     target.stacks = [
-        StackConfigurationResult(
-            configuration_key="asi@405",
-            camera=FRAME_CAMERA,
-            focal_length_mm=405.0,
-            stacked_image=target.stacks[0].stacked_image,
-        ),
-        StackConfigurationResult(
-            configuration_key="nikon@300", camera=NIKON, focal_length_mm=300.0, stacked_image=nikon_stack
-        ),
+        Stack(configuration_id="asi@405", stacked_image=target.stacks[0].stacked_image),
+        Stack(configuration_id="nikon@300", stacked_image=nikon_stack),
     ]
     return nikon_stack
-
-
-def test_a_camera_and_optic_find_the_stack_of_that_configuration(tmp_path: Path) -> None:
-    """Pick the recorded stack of one camera and optic, or none."""
-    target = make_target(tmp_path)
-    nikon_stack = add_configuration_stacks(target, tmp_path)
-
-    assert configuration_stack_path(target, "D5300", 300.0) == nikon_stack
-    assert configuration_stack_path(target, NIKON, None) == nikon_stack
-    assert configuration_stack_path(target, None, 405.0) == target.stacks[0].stacked_image
-    assert configuration_stack_path(target, NIKON, 405.0) is None
-    assert configuration_stack_path(target, None, None) is None
-
-
-def test_choosing_a_configuration_names_the_stack_or_lists_the_choices(tmp_path: Path) -> None:
-    """One match gives its record; none or several raise with every key."""
-    target = make_target(tmp_path)
-    nikon_stack = add_configuration_stacks(target, tmp_path)
-
-    assert choose_stack_configuration(target, "d5300", None).stacked_image == nikon_stack
-    assert choose_stack_configuration(target, None, 404.6).configuration_key == "asi@405"
-    with pytest.raises(InvalidArgumentError, match=r"no stack for camera 'Canon'.*asi@405, nikon@300"):
-        choose_stack_configuration(target, "Canon", None)
-    with pytest.raises(InvalidArgumentError, match="more than one stack"):
-        choose_stack_configuration(target, "o", None)
-    with pytest.raises(InvalidArgumentError, match="Give a camera"):
-        choose_stack_configuration(target, None, None)
 
 
 def test_photometry_of_another_configuration_keeps_that_configurations_frames(tmp_path: Path) -> None:

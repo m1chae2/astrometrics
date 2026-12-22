@@ -358,7 +358,7 @@ def _science_outcomes(target: Target, rows: Sequence[QualityMeasurement]) -> Sci
         variable star candidates from the stored photometry count (0 when the
         photometry run stored none).
     """
-    candidates = target.asteroid_detection.candidates
+    candidates = [candidate for stack in target.stacks for candidate in stack.asteroids]
     variable_row = _newest(rows, VARIABLE_CANDIDATE_METRIC)
     return ScienceOutcomeSummary(
         variable_star_candidate_count=(

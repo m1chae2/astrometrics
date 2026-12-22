@@ -89,7 +89,7 @@ class AstrometryPipeline(_Pipeline):
         ----------
         target : `Target`
             The target.
-        stack : `StackConfigurationResult` or `str`
+        stack : `Stack` or `str`
             The stack to solve: one of ``target.stacks``, or the path of a
             stack or image.
         force : `bool`, optional
@@ -191,7 +191,7 @@ class PhotometryPipeline(_Pipeline):
         ----------
         target : `Target`
             The target.
-        stack : `StackConfigurationResult` or `str`
+        stack : `Stack` or `str`
             The stack to analyze: one of ``target.stacks``. Its astrometry
             result must already be there and current.
         frames : `FrameChoice`, optional
@@ -265,7 +265,7 @@ class SpectroscopyPipeline(_Pipeline):
         ----------
         target : `Target`
             The target.
-        stack : `StackConfigurationResult` or `str`
+        stack : `Stack` or `str`
             The spectral stack, one of ``target.stacks``, or its path (or a
             raw spectral frame).
         max_stars : `int`, optional
@@ -320,7 +320,7 @@ class AsteroidPipeline(_Pipeline):
         ----------
         target : `Target`
             The target.
-        stack : `StackConfigurationResult` or `str`
+        stack : `Stack` or `str`
             The stack to search: one of ``target.stacks``, or the path of its
             stacked file.
         force : `bool`, optional
@@ -330,7 +330,7 @@ class AsteroidPipeline(_Pipeline):
         -------
         result : `RunResult`
             The job, the outcome and the stack. Read what was found from
-            ``target.asteroid_detection``.
+            ``stack.asteroids``.
         """
         from astrometricslib.pipelines.pipeline_runs import run_asteroid_search
 

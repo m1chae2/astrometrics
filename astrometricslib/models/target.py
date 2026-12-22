@@ -22,6 +22,7 @@ from pydantic import (
     PrivateAttr,
     computed_field,
     field_validator,
+    model_validator,
 )
 
 from astrometricslib.foundation.enums import FilterType
@@ -41,7 +42,6 @@ if TYPE_CHECKING:
 # documents every imported name too, which is what produced the
 # "stub file not found" warnings for re-exports and typing helpers.
 __all__ = [
-    "AsteroidDetectionResult",
     "FitsHeaderEntry",
     "FrameMeasurements",
     "FrameRecord",
@@ -271,6 +271,7 @@ class StackQualitySummaries(BaseModel):
     astrometry: AstrometryQualitySummary | None = Field(default=None, alias="astrometry")
     spectroscopy: SpectroscopyQualitySummary | None = Field(default=None, alias="spectroscopy")
     photometry: PhotometryQualitySummary | None = Field(default=None, alias="photometry")
+    asteroids: AsteroidDetectionQualitySummary | None = Field(default=None, alias="asteroids")
 
 
 STACK_DETECTION_COLUMNS: tuple[tuple[str, str, str], ...] = (
@@ -335,33 +336,34 @@ def _detection_table(
     })
 
 
-class StackConfigurationResult(BaseModel):
-    """The final stacked image for a specific telescope/camera setup.
+class Stack(BaseModel):
+    """One stacked image of a target, with the results of the runs made on it.
 
-    If a target was shot with two different telescopes, it will produce
-    two different stacked images. This structure tracks one of them.
+    A target has one stack for each equipment setup and filter it was shot
+    with. A stack of frames that mix setups, or whose setup is not known,
+    names no setup; a target keeps one such stack for each filter.
     """
 
     model_config = ConfigDict(populate_by_name=True)
 
-    configuration_key: str = Field(alias="configurationKey")
-    # The observatory configuration the stacked frames point at (their
-    # ``configuration_id``), or `None` for a stack recorded before frames
-    # had one, or made from frames of several configurations. Such a stack
-    # is matched to a configuration by ``configuration_key`` instead.
+    # The target the stack belongs to. A `Target` fills it in for its stacks,
+    # so the library does not store it with the stack.
+    target_id: str = Field(default="", alias="targetId")
+    # The observatory configuration (the equipment) the stacked frames share.
+    # `None` when the frames mix setups, or no stored configuration fits them.
+    # The camera, telescope and focal length are read from the configuration.
     configuration_id: str | None = Field(default=None, alias="configurationId")
-    camera: str = Field(default="", alias="camera")
-    focal_length_mm: float | None = Field(default=None, alias="focalLengthMm")
-    frames_stacked: int = Field(default=0, alias="framesStacked")
-    # The filter the stacked frames were shot through, as their FITS headers
-    # record it ("Luminance", "Star Analyzer 200", "None"). Empty on a stack
-    # recorded before stacks kept it. The setup's `filters` say whether it
-    # is a grating, which makes the stack a spectrum.
-    filter: str = Field(default="", alias="filter")
-    stacked_image: str = Field(default="", alias="stackedImage")
-    # The job that made the stacked image, or empty when it is not known.
+    # The filter the stacked frames were shot through, or `None` when the
+    # frames mix filters. The setup's `filters` say whether it is a grating,
+    # which makes the stack a spectrum.
+    filter: FilterType | None = Field(default=None, alias="filter")
+    # The job that made the stacked image, or `None` when it is not known.
     # Only stacking sets it; later runs on the stack leave it as it is.
-    job_id: str = Field(default="", alias="jobId")
+    job_id: str | None = Field(default=None, alias="jobId")
+    # The path of the stacked FITS file.
+    stacked_image: str = Field(default="", alias="stackedImage")
+    # The moving objects the asteroid search found with this stack.
+    asteroids: list[AsteroidDetectionCandidate] = Field(default_factory=list, alias="asteroids")
     # The summaries of the runs made on this stack. Empty on a record saved
     # before they were kept.
     quality: StackQualitySummaries = Field(default_factory=StackQualitySummaries, alias="quality")
@@ -480,8 +482,8 @@ class StackConfigurationResult(BaseModel):
         Returns
         -------
         field_objects : `list` [`FieldObject`]
-            Each object has ``name``, ``simbad_id``, ``kind``, ``x``, ``y``
-            (1-based pixels), ``major_axis_px``, ``minor_axis_px``,
+            Each object has ``name``, ``simbad_id``, ``category``, ``x``,
+            ``y`` (1-based pixels), ``major_axis_px``, ``minor_axis_px``,
             ``angle_deg``, ``ra_deg``, ``dec_deg``, ``major_axis_arcmin``,
             ``minor_axis_arcmin``, ``shape_assumed`` and ``members``. Empty
             when no run has looked for objects on the stack, none was seen,
@@ -490,15 +492,6 @@ class StackConfigurationResult(BaseModel):
         from astrometricslib.utilities.stack_labels import read_field_objects
 
         return read_field_objects(self.stacked_image) if self.stacked_image else []
-
-
-class AsteroidDetectionResult(BaseModel):
-    """One asteroid-detection run's candidates and quality assessment."""
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    candidates: list[AsteroidDetectionCandidate] = Field(default_factory=list, alias="candidates")
-    quality_summary: AsteroidDetectionQualitySummary | None = Field(default=None, alias="qualitySummary")
 
 
 class TargetObjectType(StrEnum):
@@ -558,13 +551,26 @@ class Target(BaseModel):
     # Every stack of the target, images and spectra, in the order they were
     # recorded. Each entry names its setup (``configuration_id``) and the
     # filter it was shot through.
-    stacks: list[StackConfigurationResult] = Field(default_factory=list, alias="stacks")
-    asteroid_detection: AsteroidDetectionResult = Field(
-        default_factory=AsteroidDetectionResult, alias="asteroidDetection"
-    )
+    stacks: list[Stack] = Field(default_factory=list, alias="stacks")
     # The total exposure time of all the frames, in seconds.
     exposure_s: float = Field(default=0, alias="exposureS")
     frames: list[FrameRecord] = Field(default_factory=list, alias="frames")
+
+    @model_validator(mode="after")
+    def _name_the_target_on_its_stacks(self) -> Target:
+        """Give each stack this target's id.
+
+        This runs when the target is made or read, and when one of its fields
+        is set, so a renamed target renames its stacks too.
+
+        Returns
+        -------
+        target : `Target`
+            This target.
+        """
+        for stack in self.stacks:
+            stack.target_id = self.id
+        return self
 
     @computed_field(alias="objectType")
     @property

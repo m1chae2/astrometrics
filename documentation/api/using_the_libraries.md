@@ -53,7 +53,8 @@ Stacking combines many frames into one image with less noise. The Stack Frames b
 ```python
 result = astrometrics.processing.stacking.run(target)
 astrometrics.processing.enhancement.run(target, result.stack)
-print(result.stack.stacked_image, result.stack.frames_stacked)
+print(result.stack.stacked_image)
+print(result.stack.quality.stacking.stacking_metrics.frames_stacked)
 ```
 
 Pass a page from `frames.query` as the `frames` argument to stack only some frames.
@@ -72,7 +73,7 @@ The call returns `None` when the image has too few stars to try a solve. It rais
 
 ## Galaxies and nebulae in a stack
 
-After astrometry has run, a stack lists the galaxies, nebulae and galaxy groups that its picture shows. Each entry has a name, a kind, its sky and pixel position, its size and angle, the catalog it came from and, for a group, its members. It also says whether the shape was assumed.
+After astrometry has run, a stack lists the galaxies, nebulae and galaxy groups that its picture shows. Each entry has a name, a category, its sky and pixel position, its size and angle, the catalog it came from and, for a group, its members. It also says whether the shape was assumed.
 
 ```python
 from astrometricslib import Astrometrics
@@ -81,7 +82,7 @@ astro = Astrometrics()
 target = astro.targets.get("NGC 7331")
 for stack in target.stacks:
     for field_object in stack.field_objects:
-        print(field_object.kind, field_object.name, field_object.major_axis_arcmin)
+        print(field_object.category, field_object.name, field_object.major_axis_arcmin)
 ```
 
 The same object can appear in the stacks of two targets. To match the Planetarium's galaxy count, count each name once across stacks and add the members of each group.
@@ -174,7 +175,7 @@ Without `until`, the report covers one moment, and each object gets its altitude
 
 A call that builds an answer returns a result object with named fields. The result classes are private, so they are not imported. Every pipeline run returns the same kind of result. `outcome` is `"ran"` or `"skipped"`, and `reason` says why a run was skipped. A run that has nothing new to do is skipped, and `force=True` runs it anyway. `stack` is the entry of `target.stacks` the run made or worked on, `notes` holds short remarks and `job` is the record of the run. A run that fails raises an error instead.
 
-Read what a run made from the place that keeps it. The stack holds its file (`stacked_image`), its quality summaries (`quality`), its pictures (`pictures`) and its named stars (`field_stars`). Stars are in `astrometrics.stars`, and the asteroid search is in `target.asteroid_detection`.
+Read what a run made from the place that keeps it. The stack holds its file (`stacked_image`), its quality summaries (`quality`), its pictures (`pictures`), its named stars (`field_stars`) and the moving objects found with it (`asteroids`). It names its equipment by an id (`configuration_id`); `astrometrics.observatories.configurations.get(stack.configuration_id)` gives the camera and the telescope. Stars are in `astrometrics.stars`.
 
 ```python
 print(solution.rotation_deg, solution.width, solution.height)

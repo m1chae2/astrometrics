@@ -19,7 +19,7 @@ so there is only ever one copy to update on a deliberate change.
 import pytest
 
 from astrometricslib.foundation.errors import InvalidArgumentError
-from astrometricslib.models.target import StackConfigurationResult, Target
+from astrometricslib.models.target import Stack, Target
 from astrometricslib.pipelines import tasks
 
 # The exact keys each analysis mode returns. A deliberate change here
@@ -84,7 +84,7 @@ def test_photometry_with_no_frames_for_the_filter_returns_completed_with_zero_co
     """
     target = Target(
         id="NoMatchingFramesTarget",
-        stacks=[StackConfigurationResult(configuration_key="Cam@400mm", stacked_image="/library/stack.fits")],
+        stacks=[Stack(configuration_id="Cam@400mm", stacked_image="/library/stack.fits")],
     )
 
     result = tasks.analyze_target(target, pipeline_type="photometry", filter_type="LUMINANCE")

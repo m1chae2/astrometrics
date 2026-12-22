@@ -39,7 +39,7 @@ from astrometricslib._internal.drivers.quality_store import QualityStore
 from astrometricslib._internal.stacking import aperture_identity_from_number
 from astrometricslib.foundation.errors import ConflictError, InvalidArgumentError
 from astrometricslib.models.quality.measurement import MeasurementStatus, SubjectLevel
-from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
+from astrometricslib.models.target import FrameRecord, Stack, Target
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.stacking import odd_even_difference_run
 from astrometricslib.pipelines.stacking.metrics import (
@@ -394,7 +394,7 @@ class _Library:
                 frames[reference_index].path
             )
             metrics = SimpleNamespace(registration_reference_frame=frames[reference_index].path)
-            entry = StackConfigurationResult(configuration_key="Cam@400mm", stacked_image=self.stack_path)
+            entry = Stack(configuration_id="Cam@400mm", stacked_image=self.stack_path)
             entry.quality.stacking = SimpleNamespace(stacking_metrics=metrics)
             self.target.stacks.append(entry)
         self.reference = None if reference_index is None else frames[reference_index].path

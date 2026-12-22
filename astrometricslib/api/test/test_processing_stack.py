@@ -17,7 +17,7 @@ from astrometricslib.arguments import Page, check_frames
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.storage import process_locks
-from astrometricslib.models.target import StackConfigurationResult
+from astrometricslib.models.target import Stack
 from astrometricslib.pipelines.stacking import stack_prediction
 from astrometricslib.pipelines.stacking import stage as stacking_stage
 
@@ -70,8 +70,8 @@ def library(monkeypatch: pytest.MonkeyPatch) -> tuple[ProcessingPipelines, Simpl
         record.made_preview = make_preview
         spectral = all(frame.is_spectral for frame in frames_to_stack)
         target.stacks.append(
-            StackConfigurationResult(
-                configuration_key="main",
+            Stack(
+                configuration_id="main",
                 filter="Star Analyzer 200" if spectral else "Luminance",
                 stacked_image="/stacks/T.fits",
             )

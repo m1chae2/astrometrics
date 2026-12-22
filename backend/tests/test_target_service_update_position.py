@@ -29,6 +29,10 @@ def _service_with(target: Target | None) -> TargetService:
     service = TargetService.__new__(TargetService)
     service.astrometrics = MagicMock()
     service.astrometrics.targets.get.return_value = target
+    service.astrometrics.targets.update.side_effect = lambda record, **changes: record.model_copy(
+        update=changes
+    )
+    service.astrometrics.observatories.configurations.query.return_value = []
     return service
 
 
@@ -40,7 +44,7 @@ def test_the_update_goes_to_the_library() -> None:
     result = service.update_target("M 57", {"ra": "18 53 35.08"})
 
     service.astrometrics.targets.update.assert_called_once_with(target, ra="18 53 35.08")
-    assert result is service.astrometrics.targets.update.return_value
+    assert result is not None and result.ra == "18 53 35.08"
 
 
 def test_fields_a_target_lacks_are_left_out() -> None:

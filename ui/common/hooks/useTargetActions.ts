@@ -43,15 +43,6 @@ export function useTargetActions() {
                 (existingObj['commonName'] as string) ||
                 '';
 
-            // Preserve equipment and exposure settings
-            if (existingObj['main_camera']) objectInfo['main_camera'] = existingObj['main_camera'];
-            if (existingObj['main_scope']) objectInfo['main_scope'] = existingObj['main_scope'];
-
-            const expVal = existingObj['exposureS'] ?? existingObj['exposure_s'];
-            if (expVal !== undefined) {
-                objectInfo['exposure_s'] = expVal;
-            }
-
             await updateTargetById(activeTarget, objectInfo);
 
             // Notify other components that targets have been updated.

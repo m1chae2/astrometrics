@@ -13,7 +13,7 @@ A target is one object in the sky, such as a galaxy or a star cluster. It is mad
 | Equipment | The main camera, telescope and field of view used for the target. |
 | Frames | One record per frame: file, type (light, dark, bias or flat), filter, exposure, gain, offset, time, camera, telescope, pointing, sensor temperature and the frame's quality measurements. |
 | Stacks | One record per equipment setup and filter: the stack file, the number of frames stacked, the quality of the stack and its detections (the stars found in it, with pixel position and flux). The plate solution is written into the header of the stack file. |
-| Asteroid detection | The moving objects found in the frames. |
+| Asteroid detection | The moving objects found in the frames, kept with the stack that was searched. |
 
 ## Star
 

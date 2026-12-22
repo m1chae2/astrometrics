@@ -26,9 +26,9 @@ from typing import Any
 from astrometricslib._internal.drivers.camera_profile_store import camera_identity
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.enums import FilterType
-from astrometricslib.foundation.errors import AstrometricsError, InvalidArgumentError
+from astrometricslib.foundation.errors import AstrometricsError
 from astrometricslib.models.observatory_configuration import configuration_key_for
-from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
+from astrometricslib.models.target import FrameRecord, Stack, Target
 from astrometricslib.pipelines.shared.stack_entries import imaging_stacks_of, newest_stack_path
 from astrometricslib.utilities.frame_identity import frame_is_spectral
 
@@ -73,6 +73,68 @@ class AnalysisConfiguration:
         return configuration_key_for(self.camera, self.focal_length_mm)
 
 
+def stack_equipment(stack: Stack, config: AppConfiguration | None = None) -> AnalysisConfiguration | None:
+    """Read the camera and optic of a recorded stack.
+
+    The stack's observatory configuration gives them. A stack that names no
+    stored configuration is read from its own header.
+
+    Parameters
+    ----------
+    stack : `Stack`
+        The stack.
+    config : `AppConfiguration`, optional
+        The settings, to read the configuration. Left out, the loaded
+        settings are used.
+
+    Returns
+    -------
+    configuration : `AnalysisConfiguration` or `None`
+        The camera and optic, or `None` when neither source names a camera.
+    """
+    if stack.configuration_id:
+        from astrometricslib._internal.drivers.observatory_configuration_store import (
+            ObservatoryConfigurationStore,
+        )
+        from astrometricslib.foundation.config import get_configuration
+
+        configuration = ObservatoryConfigurationStore(config or get_configuration()).get(
+            stack.configuration_id
+        )
+        if configuration is not None:
+            return AnalysisConfiguration(configuration.camera.name, configuration.telescope.focal_length_mm)
+    return _header_equipment(stack.stacked_image)
+
+
+def _header_equipment(image_path: str) -> AnalysisConfiguration | None:
+    """Read the camera and optic an image's header names.
+
+    Parameters
+    ----------
+    image_path : `str`
+        The image.
+
+    Returns
+    -------
+    configuration : `AnalysisConfiguration` or `None`
+        ``INSTRUME`` and ``FOCALLEN``, or `None` when the file cannot be read
+        or names no camera.
+    """
+    if not os.path.exists(image_path):
+        return None
+    from astrometricslib._internal.drivers.fits_access import read_header
+
+    try:
+        header = read_header(image_path)
+    except OSError, ValueError:
+        return None
+    camera = str(header.get("INSTRUME") or "").strip()
+    if not camera:
+        return None
+    focal_length = header.get("FOCALLEN")
+    return AnalysisConfiguration(camera, float(focal_length) if focal_length else None)
+
+
 def stack_configuration(stack_path: str | None, target: Target | None = None) -> AnalysisConfiguration | None:
     """Read the camera and optic a stack was made with.
 
@@ -94,21 +156,13 @@ def stack_configuration(stack_path: str | None, target: Target | None = None) ->
     """
     if not stack_path:
         return None
-    if os.path.exists(stack_path):
-        from astrometricslib._internal.drivers.fits_access import read_header
-
-        try:
-            header = read_header(stack_path)
-        except OSError, ValueError:
-            header = None
-        camera = str(header.get("INSTRUME") or "").strip() if header is not None else ""
-        if camera:
-            focal_length = header.get("FOCALLEN")
-            return AnalysisConfiguration(camera, float(focal_length) if focal_length else None)
+    named = _header_equipment(stack_path)
+    if named is not None:
+        return named
     if target is not None:
         for recorded in imaging_stacks_of(target):
-            if recorded.stacked_image == stack_path and recorded.camera:
-                return AnalysisConfiguration(recorded.camera, recorded.focal_length_mm)
+            if recorded.stacked_image == stack_path:
+                return stack_equipment(recorded)
     return None
 
 
@@ -118,10 +172,9 @@ def analyzed_camera_name(
     """Name the camera of the stack or frame an analysis reads.
 
     The image decides, never the default observatory configuration. The
-    target's stack entry for the path is read first: the camera of its
-    observatory configuration, else the camera it recorded. Then the
-    image's own header (``INSTRUME``). A spectral stack is found the same
-    way as an imaging one.
+    target's stack entry for the path is read first, for the camera of its
+    observatory configuration. Then the image's own header (``INSTRUME``). A
+    spectral stack is found the same way as an imaging one.
 
     Parameters
     ----------
@@ -147,23 +200,8 @@ def analyzed_camera_name(
     entry = (
         stack_entry_for_path(target, image_path) if target is not None and hasattr(target, "stacks") else None
     )
-    camera_name = ""
-    if entry is not None and entry.configuration_id:
-        from astrometricslib._internal.drivers.observatory_configuration_store import (
-            ObservatoryConfigurationStore,
-        )
-        from astrometricslib.foundation.config import get_configuration
-
-        configuration = ObservatoryConfigurationStore(config or get_configuration()).get(
-            entry.configuration_id
-        )
-        if configuration is not None:
-            camera_name = configuration.camera.name
-    if not camera_name and entry is not None:
-        camera_name = entry.camera
-    if not camera_name:
-        configuration_of_image = stack_configuration(image_path, target)
-        camera_name = configuration_of_image.camera if configuration_of_image is not None else ""
+    equipment = stack_equipment(entry, config) if entry is not None else stack_configuration(image_path)
+    camera_name = equipment.camera if equipment is not None else ""
     return configured_camera_name(camera_name, config)
 
 
@@ -195,176 +233,6 @@ def configured_camera_name(camera_name: str | None, config: AppConfiguration | N
 
     profile = resolve_camera_profile(camera_name, config)
     return camera_name if profile.is_generic_fallback else profile.camera_name
-
-
-def _matching_stack_configurations(
-    target: Target,
-    camera: str | None,
-    focal_length_mm: float | None,
-    config: AppConfiguration | None,
-) -> list[StackConfigurationResult]:
-    """List the target's recorded imaging stacks of one camera and optic.
-
-    Parameters
-    ----------
-    target : `Target`
-        The target.
-    camera : `str` or `None`
-        The camera: its full name, an alias, or part of its name. `None`
-        matches any camera.
-    focal_length_mm : `float` or `None`
-        The optic's focal length in millimeters, compared after rounding.
-        `None` matches any optic.
-    config : `AppConfiguration` or `None`
-        The config whose camera profiles give the aliases.
-
-    Returns
-    -------
-    records : `list` [`StackConfigurationResult`]
-        The records with a stack file that match, in recorded order.
-    """
-    return [
-        recorded
-        for recorded in imaging_stacks_of(target)
-        if recorded.stacked_image
-        and _camera_is(recorded.camera, camera, config)
-        and (
-            focal_length_mm is None
-            or (
-                recorded.focal_length_mm is not None
-                and round(float(recorded.focal_length_mm)) == round(float(focal_length_mm))
-            )
-        )
-    ]
-
-
-def configuration_stack_path(
-    target: Target,
-    camera: str | None,
-    focal_length_mm: float | None,
-    config: AppConfiguration | None = None,
-) -> str | None:
-    """Find the target's recorded imaging stack of one camera and optic.
-
-    A target keeps one imaging stack for each camera and optic it was
-    stacked with (the imaging entries of ``target.stacks``). This picks
-    the one that matches.
-
-    Parameters
-    ----------
-    target : `Target`
-        The target.
-    camera : `str` or `None`
-        The camera: its full name, an alias, or part of its name. `None`
-        matches any camera.
-    focal_length_mm : `float` or `None`
-        The optic's focal length in millimeters, compared after rounding.
-        `None` matches any optic.
-    config : `AppConfiguration`, optional
-        The config whose camera profiles give the aliases.
-
-    Returns
-    -------
-    stack_path : `str` or `None`
-        The stack of the one matching record. `None` when no record or more
-        than one record matches, or when neither a camera nor an optic is
-        given.
-    """
-    if not camera and focal_length_mm is None:
-        return None
-    matches = _matching_stack_configurations(target, camera, focal_length_mm, config)
-    return matches[0].stacked_image if len(matches) == 1 else None
-
-
-def choose_stack_configuration(
-    target: Target,
-    camera: str | None,
-    focal_length_mm: float | None,
-    config: AppConfiguration | None = None,
-) -> StackConfigurationResult:
-    """Find the one recorded imaging stack of a camera and optic, or say why.
-
-    This is `configuration_stack_path` for a caller that must tell the
-    person what went wrong: no match, or more than one, is an error whose
-    message lists the target's configurations by their keys (such as
-    ``ZWO ASI 533MM Pro@405mm``).
-
-    Parameters
-    ----------
-    target : `Target`
-        The target.
-    camera : `str` or `None`
-        The camera: its full name, an alias, or part of its name.
-    focal_length_mm : `float` or `None`
-        The optic's focal length in millimeters, compared after rounding.
-    config : `AppConfiguration`, optional
-        The config whose camera profiles give the aliases.
-
-    Returns
-    -------
-    record : `StackConfigurationResult`
-        The matching record.
-
-    Raises
-    ------
-    InvalidArgumentError
-        If neither a camera nor an optic is given, or no record or more than
-        one matches. ``details["configurations"]`` lists every key.
-    """
-    keys = sorted(
-        recorded.configuration_key for recorded in imaging_stacks_of(target) if recorded.stacked_image
-    )
-    details = {"target": target.id, "configurations": keys}
-    if not camera and focal_length_mm is None:
-        raise InvalidArgumentError(
-            "Give a camera, a focal length or both to choose a stack.", details=details
-        )
-    matches = _matching_stack_configurations(target, camera, focal_length_mm, config)
-    if len(matches) == 1:
-        return matches[0]
-    asked = f"camera {camera!r}" if camera else "any camera"
-    if focal_length_mm is not None:
-        asked += f" at {focal_length_mm:g} mm"
-    if matches:
-        raise InvalidArgumentError(
-            f"Target {target.id!r} has more than one stack for {asked}: "
-            f"{', '.join(sorted(record.configuration_key for record in matches))}. "
-            "Give both the camera and the focal length.",
-            details=details,
-        )
-    raise InvalidArgumentError(
-        f"Target {target.id!r} has no stack for {asked}. Its configurations are: "
-        f"{', '.join(keys) or 'none recorded (stack the target first)'}.",
-        details=details,
-    )
-
-
-def _camera_is(recorded_camera: str, wanted: str | None, config: AppConfiguration | None) -> bool:
-    """Say whether a recorded camera is the camera a caller asked for.
-
-    Parameters
-    ----------
-    recorded_camera : `str`
-        The camera a stack record names.
-    wanted : `str` or `None`
-        The camera asked for: a full name, an alias or part of a name.
-        `None` or empty matches any camera.
-    config : `AppConfiguration`, optional
-        The config whose camera profiles give the aliases.
-
-    Returns
-    -------
-    same : `bool`
-        `True` when the names are aliases of one camera, or the wanted name
-        is part of the recorded one (case ignored).
-    """
-    if not wanted:
-        return True
-    if not recorded_camera:
-        return False
-    if camera_identity(recorded_camera, config) == camera_identity(wanted, config):
-        return True
-    return wanted.lower() in recorded_camera.lower()
 
 
 def frames_configuration(frames: Sequence[FrameRecord]) -> AnalysisConfiguration | None:

@@ -44,7 +44,7 @@ from astrometricslib.models.quality.quality_summary import (
 )
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.stellar_spectrum import SpectrumClassification
-from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
+from astrometricslib.models.target import FrameRecord, Stack, Target
 
 
 @pytest.fixture
@@ -96,9 +96,7 @@ def library(database: str) -> str:
     """
     target = _target("M 27", frames=4)
     target.stacks.append(
-        StackConfigurationResult(
-            configuration_key="cam@405mm", filter="Star Analyzer 200", stacked_image="/s/spec.fits"
-        )
+        Stack(configuration_id="cam@405mm", filter="Star Analyzer 200", stacked_image="/s/spec.fits")
     )
     TargetStore(database).save([target])
     return database
@@ -148,15 +146,15 @@ def _target(target_id: str = "M 27", frames: int = 3) -> Target:
             for index in range(frames)
         ],
         stacks=[
-            StackConfigurationResult(configuration_key="cam@405mm", filter="L", stacked_image="/s/a.fits"),
-            StackConfigurationResult(configuration_key="cam@405mm", filter="R", stacked_image="/s/b.fits"),
+            Stack(configuration_id="cam@405mm", filter="Luminance", stacked_image="/s/a.fits"),
+            Stack(configuration_id="cam@405mm", filter="R", stacked_image="/s/b.fits"),
         ],
     )
 
 
 def test_every_model_field_has_a_column_or_json() -> None:
     """Every field of the target, frame and stack models has a column."""
-    assert unmapped_model_fields() == {"Target": [], "FrameRecord": [], "StackConfigurationResult": []}
+    assert unmapped_model_fields() == {"Target": [], "FrameRecord": [], "Stack": []}
 
 
 def test_target_round_trip_is_exact(database: str) -> None:
@@ -181,7 +179,7 @@ def test_a_stacks_job_and_time_are_saved_and_left_alone(database: str) -> None:
     store.save([target])
 
     (loaded,) = store.load()
-    assert [stack.job_id for stack in loaded.stacks] == ["job-1", ""]
+    assert [stack.job_id for stack in loaded.stacks] == ["job-1", None]
 
     # Another pipeline writes its summary on the stack.
     loaded.stacks[0].quality.astrometry = AstrometryQualitySummary(
@@ -191,13 +189,13 @@ def test_a_stacks_job_and_time_are_saved_and_left_alone(database: str) -> None:
         ),
     )
     store.save([loaded])
-    assert [stack.job_id for stack in store.load()[0].stacks] == ["job-1", ""]
+    assert [stack.job_id for stack in store.load()[0].stacks] == ["job-1", None]
 
     assert [stack._mid_exposure_timestamp for stack in store.load()[0].stacks] == [1_700_000_100.5, None]
 
     loaded.stacks[0].job_id = "job-2"
     store.save([loaded])
-    assert [stack.job_id for stack in store.load()[0].stacks] == ["job-2", ""]
+    assert [stack.job_id for stack in store.load()[0].stacks] == ["job-2", None]
 
 
 def test_target_with_unreadable_position_saves(database: str) -> None:
@@ -412,7 +410,7 @@ def test_spectrum_fits_round_trip_is_bit_exact(tmp_path: Path) -> None:
         [],
         star_id="Vega",
         target_id="Vega",
-        configuration_key=None,
+        configuration_id=None,
         job_id="job-1",
     )
     _, columns = read_table_file(path, "SPECTRUM")

@@ -12,8 +12,9 @@ import pytest
 
 from astrometricslib import FrameRecord, Target
 from astrometricslib.exceptions import InvalidArgumentError
-from astrometricslib.models.target import StackConfigurationResult
+from astrometricslib.models.target import Stack
 from backend.services.data.target_service import TargetService
+from backend.tests.equipment_stand_in import make_configuration
 
 
 def _service_with(*targets: Target) -> TargetService:
@@ -53,9 +54,7 @@ def _target(target_id: str) -> Target:
         frames=[FrameRecord(path="/a.fits"), FrameRecord(path="/b.fits")],
     )
     target.exposure_s = 120.0
-    target.stacks.append(
-        StackConfigurationResult(configuration_key="main", stacked_image=f"/stacks/{target_id}.fits")
-    )
+    target.stacks.append(Stack(configuration_id="main", stacked_image=f"/stacks/{target_id}.fits"))
     return target
 
 
@@ -129,12 +128,10 @@ def test_file_list_reports_only_stacks_that_exist(tmp_path: Path) -> None:
     target.stacks = target.model_validate({
         "stacks": [
             {
-                "configurationKey": "ZWO@405mm",
                 "filter": "Star Analyzer 200",
                 "stackedImage": str(tmp_path / "lights" / "Mars" / "Mars_SPEC_Stacked.fits"),
             },
             {
-                "configurationKey": "ZWO@405mm",
                 "filter": "Luminance",
                 "stackedImage": str(tmp_path / "lights" / "Mars" / "Mars_L_Stacked.fits"),
             },
@@ -163,41 +160,38 @@ def test_file_list_lists_each_stack_on_disk_newest_first(tmp_path: Path) -> None
     target.stacks = target.model_validate({
         "stacks": [
             {
-                "configurationKey": "Nikon@300mm",
-                "camera": "Nikon D5300",
-                "focalLengthMm": 300.0,
-                "framesStacked": 40,
+                "configurationId": "nikon-300",
                 "stackedImage": str(nikon_stack),
             },
             {
-                "configurationKey": "Nikon@405mm",
-                "camera": "Nikon D5300",
-                "focalLengthMm": 405.0,
+                "configurationId": "nikon-405",
                 "stackedImage": str(tmp_path / "missing.fits"),
             },
             {
-                "configurationKey": "ZWO@405mm",
                 "configurationId": "zwo-405",
-                "camera": "ZWO ASI 533MM Pro",
-                "focalLengthMm": 405.2,
-                "framesStacked": 90,
                 "filter": "Luminance",
                 "stackedImage": str(asi_stack),
             },
         ],
     }).stacks
 
-    stacks = _service_with(target).get_file_list("M 27")["stacks"]
+    service = _service_with(target)
+    service.astrometrics.observatories.configurations.query.return_value = [
+        make_configuration("zwo-405", "ZWO ASI 533MM Pro", 405.2),
+        make_configuration("nikon-300", "Nikon D5300", 300.0),
+    ]
+
+    stacks = service.get_file_list("M 27")["stacks"]
 
     # Neither has a stacking time, so the one recorded later comes first.
-    assert [stack["configurationKey"] for stack in stacks] == ["ZWO@405mm", "Nikon@300mm"]
+    assert [stack["configurationKey"] for stack in stacks] == ["ZWO ASI 533MM Pro@405mm", "Nikon D5300@300mm"]
     assert stacks[0] == {
-        "configurationKey": "ZWO@405mm",
+        "configurationKey": "ZWO ASI 533MM Pro@405mm",
         "configurationId": "zwo-405",
         "camera": "ZWO ASI 533MM Pro",
         "focalLengthMm": 405,
         "filter": "Luminance",
-        "framesStacked": 90,
+        "framesStacked": None,
         "stackedImage": str(asi_stack),
         "isSpectrum": False,
         "createdAt": None,
@@ -216,8 +210,8 @@ def test_file_list_includes_the_spectral_stacks_and_says_which_they_are(tmp_path
     target = _target("M 27")
     target.stacks = target.model_validate({
         "stacks": [
-            {"configurationKey": "ZWO@405mm", "filter": "Luminance", "stackedImage": str(image)},
-            {"configurationKey": "ZWO@405mm", "filter": "Star Analyzer 200", "stackedImage": str(spectrum)},
+            {"filter": "Luminance", "stackedImage": str(image)},
+            {"filter": "Star Analyzer 200", "stackedImage": str(spectrum)},
         ],
     }).stacks
 

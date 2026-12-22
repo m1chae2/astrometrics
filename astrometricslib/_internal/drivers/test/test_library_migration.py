@@ -1,13 +1,16 @@
 """Purpose: Test the one-time move of the library database to layout version 5.
 
 Description: Version 5 records the job that made each stack and when its
-frames were taken. The tests build a small library with the current code, turn
-it back into layout version 4, and then check that a dry run changes nothing,
-that an apply fills what the library knows and leaves the rest empty, that a
-second run does nothing, that a failure leaves the library as it was, and that
-the library claim is respected.
+frames were taken, names a stack's equipment by its configuration, keeps
+asteroid results on the searched stack and drops the rows of removed metrics.
+The tests build a small library with the current code, turn it back into layout
+version 4, and then check that a dry run changes nothing, that an apply fills
+what the library knows and leaves the rest empty, that no star result is lost,
+that a second run does nothing, that a failure leaves the library as it was,
+and that a library another program holds, has open or writes to is refused.
 """
 
+import json
 import os
 import sqlite3
 from contextlib import closing
@@ -16,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from astrometricslib._internal.drivers import library_migration
-from astrometricslib._internal.drivers.library_migration import migrate_library
+from astrometricslib._internal.drivers.library_migration import CUT_METRICS, migrate_library
 from astrometricslib._internal.drivers.library_tables import (
     LibrarySchemaError,
     TargetStore,
@@ -26,16 +29,21 @@ from astrometricslib._internal.drivers.library_tables import (
 )
 from astrometricslib.foundation.errors import StorageError
 from astrometricslib.foundation.storage.process_locks import LibraryInUseError
+from astrometricslib.models.moving_object import AsteroidDetectionCandidate, CascadeStage
 from astrometricslib.models.quality.quality_summary import (
+    AsteroidDetectionPipelineQualityMetrics,
+    AsteroidDetectionQualitySummary,
     StackingPipelineQualityMetrics,
     StackQualitySummary,
 )
 from astrometricslib.models.target import (
     FrameRecord,
-    StackConfigurationResult,
+    Stack,
     StackQualitySummaries,
     Target,
 )
+from astrometricslib.pipelines.shared.provenance_recording import stacked_image_entity_id
+from astrometricslib.pipelines.shared.quality.metric_registry import metrics
 from astrometricslib.scripts.migrate_library import run_migration
 
 _KNOWN_JOBS = ("job-summary", "job-rows")
@@ -44,13 +52,26 @@ _KNOWN_JOBS = ("job-summary", "job-rows")
 _EXPECTED_JOBS = {
     "Luminance": "job-summary",
     "R": "job-rows",
-    "G": "",
-    "B": "",
+    "G": None,
+    "B": None,
 }
 """The job each stack of the old library gets, by its filter."""
 
+_VERSION_4_STACKS = """CREATE TABLE stacks (
+  stack_key INTEGER PRIMARY KEY,
+  target_key INTEGER NOT NULL REFERENCES targets(target_key) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  configuration_key TEXT NOT NULL, filter TEXT NOT NULL,
+  configuration_id TEXT, camera TEXT NOT NULL, focal_length_mm REAL,
+  frames_stacked INTEGER NOT NULL, stacked_image TEXT NOT NULL,
+  quality_json TEXT NOT NULL,
+  extra_json TEXT,
+  UNIQUE (target_key, configuration_key, filter)
+) STRICT"""
+"""The stacks table of layout version 4."""
 
-def _stack(name: str, job_id: str | None = None) -> StackConfigurationResult:
+
+def _stack(name: str, job_id: str | None = None) -> Stack:
     """Make one stack, whose summary names a job when one is given.
 
     Parameters
@@ -62,7 +83,7 @@ def _stack(name: str, job_id: str | None = None) -> StackConfigurationResult:
 
     Returns
     -------
-    stack : `StackConfigurationResult`
+    stack : `Stack`
         The stack.
     """
     quality = StackQualitySummaries()
@@ -74,15 +95,7 @@ def _stack(name: str, job_id: str | None = None) -> StackConfigurationResult:
                 is_spectral=False, frames_submitted=2, frames_stacked=2
             ),
         )
-    return StackConfigurationResult(
-        configuration_key="cam@405mm",
-        filter=name,
-        camera="cam",
-        # Three frames were given to the stacker and two were stacked.
-        frames_stacked=3,
-        stacked_image=f"/s/{name}.fits",
-        quality=quality,
-    )
+    return Stack(configuration_id="cam@405mm", filter=name, stacked_image=f"/s/{name}.fits", quality=quality)
 
 
 def _frames(name: str) -> list[FrameRecord]:
@@ -151,6 +164,79 @@ def _add_quality_rows(connection: sqlite3.Connection) -> None:
     )
 
 
+def _turn_stacks_back(connection: sqlite3.Connection) -> None:
+    """Give the library the stacks table and asteroid column of version 4.
+
+    Each stack has a camera and a frame count, and only the ``R`` stack names
+    its configuration. A star was detected on the ``R`` stack, and has a
+    spectrum from it.
+
+    Parameters
+    ----------
+    connection : `sqlite3.Connection`
+        The library database.
+    """
+    rows = connection.execute(
+        "SELECT stack_key, target_key, position, filter, stacked_image, quality_json FROM stacks"
+    ).fetchall()
+    connection.execute("DROP TABLE stacks")
+    connection.execute(_VERSION_4_STACKS)
+    connection.executemany(
+        "INSERT INTO stacks (stack_key, target_key, position, filter, stacked_image, quality_json, "
+        "configuration_key, camera, focal_length_mm, frames_stacked, configuration_id) "
+        "VALUES (?, ?, ?, ?, ?, ?, 'cam@405mm', 'cam', 405.0, 3, CASE WHEN ?4 = 'R' THEN 'setup-1' END)",
+        rows,
+    )
+    connection.execute("ALTER TABLE targets ADD COLUMN asteroid_detection_json TEXT NOT NULL DEFAULT '{}'")
+    connection.execute("CREATE TABLE observatory_configurations (id TEXT, configuration_key TEXT)")
+    connection.execute("INSERT INTO observatory_configurations VALUES ('setup-1', 'cam@405mm')")
+    connection.execute(
+        "INSERT INTO stellar_objects (star_key, id, has_spectra, has_photometry, data_json) "
+        "VALUES (1, 'star', 1, 0, '{}')"
+    )
+    connection.execute(
+        "INSERT INTO stack_detections (star_key, stack_key, flux) "
+        "SELECT 1, stack_key, 9.0 FROM stacks WHERE filter = 'R'"
+    )
+    connection.execute(
+        "INSERT INTO spectra (star_key, stack_key, point_count, result_json, updated_at) "
+        "SELECT 1, stack_key, 10, '{}', 'now' FROM stacks WHERE filter = 'R'"
+    )
+
+
+def _name_searched_stack(database: str, stacked_image: str) -> None:
+    """Give the target an asteroid result that names the image it searched.
+
+    Parameters
+    ----------
+    database : `str`
+        The version 4 library.
+    stacked_image : `str`
+        The searched image.
+    """
+    candidate = AsteroidDetectionCandidate(
+        id="mover", target_id="M 27", cascade_stage=CascadeStage.RATE_LINEARITY_CONFIRMED
+    )
+    summary = AsteroidDetectionQualitySummary(
+        target_id="M 27",
+        upstream_entity_id=stacked_image_entity_id("M 27", stacked_image),
+        asteroid_detection_metrics=AsteroidDetectionPipelineQualityMetrics(
+            frames_with_wcs_estimate=3,
+            frames_excluded_missing_pointing_metadata=0,
+            candidates_detected=1,
+            candidates_persistence_confirmed=1,
+            candidates_rate_linearity_confirmed=1,
+            candidates_ephemeris_matched=0,
+        ),
+    )
+    result = {
+        "candidates": [candidate.model_dump(mode="json", by_alias=True)],
+        "qualitySummary": summary.model_dump(mode="json", by_alias=True),
+    }
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("UPDATE targets SET asteroid_detection_json = ?", (json.dumps(result),))
+
+
 @pytest.fixture
 def library(tmp_path: Path) -> tuple[str, str]:
     """Build a small library in layout version 4, with its job list.
@@ -176,9 +262,7 @@ def library(tmp_path: Path) -> tuple[str, str]:
     frames = [frame for stack in stacks for frame in _frames(stack.filter)]
     TargetStore(database).save([Target(id="M 27", frames=frames, stacks=stacks)])
     with closing(sqlite3.connect(database)) as connection, connection:
-        connection.execute("DROP INDEX stacks_job_id")
-        connection.execute("ALTER TABLE stacks DROP COLUMN job_id")
-        connection.execute("ALTER TABLE stacks DROP COLUMN mid_exposure_timestamp")
+        _turn_stacks_back(connection)
         connection.execute("UPDATE library_schema SET version = 4")
         _add_quality_rows(connection)
     logs = str(tmp_path / "library" / "astrometrics_log.db")
@@ -252,6 +336,94 @@ def test_apply_fills_the_known_jobs_and_backs_up(library: tuple[str, str], tmp_p
     assert _contents(os.path.join(report.backup_folder, "astrometrics.db"))[0] == 4
 
 
+def test_the_stacks_are_named_by_their_configuration(library: tuple[str, str], tmp_path: Path) -> None:
+    """A stack with no configuration gets the one with its camera and optic.
+
+    The star's detection and spectrum stay with their stack, and the tables
+    are those of a new library.
+    """
+    database, logs = library
+
+    report = migrate_library(database, logs, apply=True, backup_root=str(tmp_path / "backup"))
+
+    assert (len(report.plan.found_configurations), report.plan.no_configuration_count) == (3, 0)
+    (target,) = TargetStore(database).load()
+    assert [(stack.target_id, stack.configuration_id) for stack in target.stacks] == [("M 27", "setup-1")] * 4
+    counts = {stack.filter: len(stack.detections) for stack in target.stacks}
+    assert counts == {"Luminance": 0, "R": 1, "G": 0, "B": 0}
+    new_library = str(tmp_path / "new" / "astrometrics.db")
+    TargetStore(new_library).save([Target(id="M 1")])
+    for table in ("stacks", "targets"):
+        found = []
+        for path in (database, new_library):
+            with closing(sqlite3.connect(path)) as connection:
+                rows = connection.execute("SELECT * FROM pragma_table_info(?)", (table,)).fetchall()
+                found.append({row[1:] for row in rows})
+        assert found[0] == found[1]
+
+
+def test_a_stack_with_no_known_setup_keeps_an_empty_one(library: tuple[str, str], tmp_path: Path) -> None:
+    """One such stack for each filter is moved; a second one is refused."""
+    database, logs = library
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("UPDATE stacks SET configuration_key = '' WHERE filter = 'G'")
+
+    report = migrate_library(database, logs)
+    assert report.plan.no_configuration_count == 1
+
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute(
+            "UPDATE stacks SET configuration_key = 'other', filter = 'G' WHERE filter = 'Luminance'"
+        )
+    with pytest.raises(StorageError, match="a second stack with the same configuration and filter: M 27"):
+        migrate_library(database, logs, apply=True, backup_root=str(tmp_path / "backup"))
+
+
+def test_asteroid_results_move_to_the_searched_stack(library: tuple[str, str], tmp_path: Path) -> None:
+    """The result goes to the stack its summary names."""
+    database, logs = library
+    _name_searched_stack(database, "/s/R.fits")
+
+    report = migrate_library(database, logs, apply=True, backup_root=str(tmp_path / "backup"))
+
+    assert report.plan.dropped_candidates == {}
+    (target,) = TargetStore(database).load()
+    found = {stack.filter: [candidate.id for candidate in stack.asteroids] for stack in target.stacks}
+    assert found == {"Luminance": [], "R": ["mover"], "G": [], "B": []}
+    summaries = [stack.quality.asteroids for stack in target.stacks if stack.quality.asteroids]
+    assert [summary.asteroid_detection_metrics.candidates_detected for summary in summaries] == [1]
+
+
+def test_asteroid_candidates_of_no_stack_are_dropped(library: tuple[str, str], tmp_path: Path) -> None:
+    """Candidates whose image is no stack are counted and dropped."""
+    database, logs = library
+    _name_searched_stack(database, "/s/gone.fits")
+
+    report = migrate_library(database, logs, apply=True, backup_root=str(tmp_path / "backup"))
+
+    assert report.plan.dropped_candidates == {"M 27": 1}
+    (target,) = TargetStore(database).load()
+    assert not any(stack.asteroids for stack in target.stacks)
+
+
+def test_rows_of_removed_metrics_are_deleted(library: tuple[str, str], tmp_path: Path) -> None:
+    """Only the removed metrics lose their rows, and none is still in use."""
+    assert not {spec.name for spec in metrics()} & set(CUT_METRICS)
+    database, logs = library
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.executemany(
+            "INSERT INTO quality_measurements (subject_level, subject_id, metric) "
+            "VALUES ('stack', 'M 27/x', ?)",
+            [(metric,) for metric in CUT_METRICS],
+        )
+    kept = _contents(database)[1]["quality_measurements"] - len(CUT_METRICS)
+
+    report = migrate_library(database, logs, apply=True, backup_root=str(tmp_path / "backup"))
+
+    assert report.plan.cut_row_count == len(CUT_METRICS) == 249
+    assert _contents(database)[1]["quality_measurements"] == kept
+
+
 def test_a_second_run_does_nothing(library: tuple[str, str], tmp_path: Path) -> None:
     """A library already moved is refused, and the script says it is done."""
     database, logs = library
@@ -315,5 +487,39 @@ def test_a_claimed_library_is_left_alone(
 
     with pytest.raises(LibraryInUseError):
         migrate_library(database, logs, apply=True, backup_root=str(tmp_path / "backup"))
+    assert _contents(database) == before
+    assert not (tmp_path / "backup").exists()
+
+
+def test_a_library_another_program_has_open_is_refused(library: tuple[str, str], tmp_path: Path) -> None:
+    """A reader that takes no claim still stops the move."""
+    database, logs = library
+    with closing(sqlite3.connect(database)) as other:
+        other.execute("PRAGMA journal_mode=WAL")
+        other.execute("SELECT COUNT(*) FROM targets").fetchone()
+        before = _contents(database)
+
+        with pytest.raises(StorageError, match="Another program has the library database"):
+            migrate_library(database, logs, apply=True, backup_root=str(tmp_path / "backup"))
+
+        assert _contents(database) == before
+    assert not (tmp_path / "backup").exists()
+
+
+def test_a_library_another_program_writes_to_is_refused(
+    library: tuple[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A write that does not end in time stops the move."""
+    monkeypatch.setattr(library_migration, "LOCK_WAIT_SECONDS", 0.1)
+    database, logs = library
+    with closing(sqlite3.connect(database, isolation_level=None)) as other:
+        other.execute("PRAGMA journal_mode=DELETE")
+        before = _contents(database)
+        other.execute("BEGIN IMMEDIATE")
+
+        with pytest.raises(StorageError, match="is writing to the library database"):
+            migrate_library(database, logs, apply=True, backup_root=str(tmp_path / "backup"))
+
+        other.execute("ROLLBACK")
     assert _contents(database) == before
     assert not (tmp_path / "backup").exists()

@@ -25,7 +25,7 @@ import pytest
 from astropy.io import fits
 
 from astrometricslib.foundation.errors import ProcessingError
-from astrometricslib.models.target import StackConfigurationResult, Target
+from astrometricslib.models.target import Stack, Target
 from astrometricslib.pipelines.pipeline_base import PipelineRequest
 from astrometricslib.pipelines.spectroscopy import runner
 from astrometricslib.pipelines.spectroscopy.pre_processing import (
@@ -193,7 +193,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
             An entry with one detection.
         """
         return SimpleNamespace(
-            detections=_Detections(path), configuration_id="main", configuration_key="main", filter=""
+            detections=_Detections(path), configuration_id="main", stacked_image="", filter=""
         )
 
     monkeypatch.setattr(
@@ -241,10 +241,8 @@ def test_the_solved_imaging_stack_names_the_stars_first(tmp_path: Path, calls: _
     target = Target(
         id="Vega",
         stacks=[
-            StackConfigurationResult(configuration_key="main", stacked_image=imaging),
-            StackConfigurationResult(
-                configuration_key="main", filter="Star Analyzer 200", stacked_image=spectral
-            ),
+            Stack(configuration_id="main", stacked_image=imaging),
+            Stack(configuration_id="main", filter="Star Analyzer 200", stacked_image=spectral),
         ],
     )
 
@@ -264,10 +262,8 @@ def test_the_spectral_stacks_own_solution_names_the_stars_next(tmp_path: Path, c
     target = Target(
         id="Vega",
         stacks=[
-            StackConfigurationResult(configuration_key="main", stacked_image=imaging),
-            StackConfigurationResult(
-                configuration_key="main", filter="Star Analyzer 200", stacked_image=spectral
-            ),
+            Stack(configuration_id="main", stacked_image=imaging),
+            Stack(configuration_id="main", filter="Star Analyzer 200", stacked_image=spectral),
         ],
     )
 
@@ -286,11 +282,7 @@ def test_a_mount_sky_map_is_not_taken_for_a_solution(tmp_path: Path, calls: _Cal
     spectral = _write_stack(tmp_path / "spectral.fits", SPECTRAL_CENTER, plate_solved_card=False)
     target = Target(
         id="Vega",
-        stacks=[
-            StackConfigurationResult(
-                configuration_key="main", filter="Star Analyzer 200", stacked_image=spectral
-            )
-        ],
+        stacks=[Stack(configuration_id="main", filter="Star Analyzer 200", stacked_image=spectral)],
     )
 
     with pytest.raises(ProcessingError, match="needs astrometry"):
@@ -305,11 +297,7 @@ def test_with_no_solution_a_direct_call_is_refused(tmp_path: Path, calls: _Calls
     spectral = _write_stack(tmp_path / "spectral.fits", None)
     target = Target(
         id="Vega",
-        stacks=[
-            StackConfigurationResult(
-                configuration_key="main", filter="Star Analyzer 200", stacked_image=spectral
-            )
-        ],
+        stacks=[Stack(configuration_id="main", filter="Star Analyzer 200", stacked_image=spectral)],
     )
 
     with pytest.raises(ProcessingError, match="needs astrometry"):
@@ -360,10 +348,8 @@ def test_a_borrowed_solution_has_the_north_up_turn_taken_back(tmp_path: Path) ->
     target = Target(
         id="Vega",
         stacks=[
-            StackConfigurationResult(configuration_key="main", stacked_image=str(imaging)),
-            StackConfigurationResult(
-                configuration_key="main", filter="Star Analyzer 200", stacked_image=spectral
-            ),
+            Stack(configuration_id="main", stacked_image=str(imaging)),
+            Stack(configuration_id="main", filter="Star Analyzer 200", stacked_image=spectral),
         ],
     )
     seeds = np.array([[10.0, 12.0], [85.0, 20.0], [30.0, 90.0], [70.0, 75.0]])
@@ -392,11 +378,7 @@ def test_the_run_names_its_job_on_the_spectra_it_makes(
     spectral = _write_stack(tmp_path / "spectral.fits", SPECTRAL_CENTER)
     target = Target(
         id="Vega",
-        stacks=[
-            StackConfigurationResult(
-                configuration_key="main", filter="Star Analyzer 200", stacked_image=spectral
-            )
-        ],
+        stacks=[Stack(configuration_id="main", filter="Star Analyzer 200", stacked_image=spectral)],
     )
     seen: list[Any] = []
 
@@ -428,10 +410,8 @@ def test_the_spectral_stacks_own_solution_is_given_to_the_extraction(tmp_path: P
     target = Target(
         id="Vega",
         stacks=[
-            StackConfigurationResult(configuration_key="main", stacked_image=imaging),
-            StackConfigurationResult(
-                configuration_key="main", filter="Star Analyzer 200", stacked_image=spectral
-            ),
+            Stack(configuration_id="main", stacked_image=imaging),
+            Stack(configuration_id="main", filter="Star Analyzer 200", stacked_image=spectral),
         ],
     )
 
@@ -455,10 +435,8 @@ def test_the_direct_stacks_solution_moved_onto_the_spectral_stack_is_given_to_th
     target = Target(
         id="Vega",
         stacks=[
-            StackConfigurationResult(configuration_key="main", stacked_image=imaging),
-            StackConfigurationResult(
-                configuration_key="main", filter="Star Analyzer 200", stacked_image=spectral
-            ),
+            Stack(configuration_id="main", stacked_image=imaging),
+            Stack(configuration_id="main", filter="Star Analyzer 200", stacked_image=spectral),
         ],
     )
 
@@ -475,11 +453,7 @@ def test_extraction_keeps_the_dots_angle_only_when_the_dots_gave_one(
     spectral = _write_stack(tmp_path / "spectral.fits", SPECTRAL_CENTER)
     target = Target(
         id="Vega",
-        stacks=[
-            StackConfigurationResult(
-                configuration_key="main", filter="Star Analyzer 200", stacked_image=spectral
-            )
-        ],
+        stacks=[Stack(configuration_id="main", filter="Star Analyzer 200", stacked_image=spectral)],
     )
     monkeypatch.setattr(zero_order_placement, "find_zero_order_seeds", lambda *_args: ["seed"])
     calls.dots_give_angle = dots_give_angle

@@ -214,7 +214,7 @@ def test_field_objects_are_plain_json_and_the_core_server_allows_them() -> None:
     from mcp_servers.astrometrics_core.definition import TARGET_READABLE_PROPERTIES
 
     seen = SimpleNamespace(
-        name="NGC 7331", simbad_id="NGC  7331", kind="galaxy", x=np.float64(50.0), y=np.float64(40.0),
+        name="NGC 7331", simbad_id="NGC  7331", category="galaxy", x=np.float64(50.0), y=np.float64(40.0),
         major_axis_px=np.float64(30.0), minor_axis_px=np.float64(12.0), angle_deg=np.float64(25.0),
         ra_deg=339.27, dec_deg=34.41, major_axis_arcmin=10.5, minor_axis_arcmin=3.7,
         shape_assumed=np.bool_(False), members=["NGC 1", "NGC 2"],
@@ -226,5 +226,5 @@ def test_field_objects_are_plain_json_and_the_core_server_allows_them() -> None:
     assert type(plain["x"]) is float
     assert plain["shape_assumed"] is False
     assert plain["members"] == ["NGC 1", "NGC 2"]
-    assert plain["simbad_id"] == "NGC  7331"
+    assert (plain["simbad_id"], plain["category"]) == ("NGC  7331", "galaxy")
     assert TARGET_READABLE_PROPERTIES["stacks.*.field_objects"] is serialize_field_objects

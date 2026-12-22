@@ -22,7 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib.models.job_queries import JobSummary
 from astrometricslib.models.quality.gate_result import GateResult
-from astrometricslib.models.target import StackConfigurationResult
+from astrometricslib.models.target import Stack
 
 __all__ = [
     "BrightObjectChoice",
@@ -48,7 +48,7 @@ class RunResult(BaseModel):
     outcome : {"ran", "skipped"}
         Whether the run did its work. A run that fails raises an error
         instead.
-    stack : `StackConfigurationResult` or `None`
+    stack : `Stack` or `None`
         The entry of ``target.stacks`` the run made or worked on. `None`
         when the image named is not a stack in the library.
     reason : `str`
@@ -61,7 +61,7 @@ class RunResult(BaseModel):
 
     job: JobSummary
     outcome: Literal["ran", "skipped"]
-    stack: StackConfigurationResult | None = None
+    stack: Stack | None = None
     reason: str = ""
     notes: list[str] = Field(default_factory=list)
 

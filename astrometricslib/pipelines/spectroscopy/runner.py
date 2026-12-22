@@ -65,6 +65,7 @@ from astrometricslib.pipelines.pipeline_base import (
     Result,
     run_pipeline,
 )
+from astrometricslib.pipelines.shared.analysis_configuration import stack_equipment
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.shared.simbad_object_types import separation_arcsec
 from astrometricslib.pipelines.shared.stack_entries import (
@@ -596,8 +597,8 @@ def _equipment_setup(spectroscopy: Any, target: Any, path: str | None) -> Equipm
     """Name the equipment of the run: its camera, grating and focal length.
 
     The grating and the focal length are the ones the stack records (its
-    filter and its focal length), so a spectrum is judged with the equipment
-    that made it.
+    filter and its observatory configuration), so a spectrum is judged with
+    the equipment that made it.
 
     Parameters
     ----------
@@ -617,10 +618,11 @@ def _equipment_setup(spectroscopy: Any, target: Any, path: str | None) -> Equipm
     if camera is None:
         return None
     stack = stack_entry_for_path(target, path)
+    equipment = None if stack is None else stack_equipment(stack)
     return EquipmentSetup(
         camera_name=camera.name,
         grating="" if stack is None else str(stack.filter or ""),
-        focal_length_mm=None if stack is None else stack.focal_length_mm,
+        focal_length_mm=None if equipment is None else equipment.focal_length_mm,
     )
 
 
@@ -1116,16 +1118,16 @@ def spectrum_source_for_path(target: Target, path: str | None, job_id: str) -> S
     -------
     source : `SpectrumSource` or `None`
         The target, setup, filter and job of the stack, or `None` when the
-        path is no stack of the target. Nothing is guessed. A stack recorded
-        without a setup id is named by its configuration key.
+        path is no stack of the target. Nothing is guessed: a stack with no
+        setup or filter leaves that name empty.
     """
     stack = stack_entry_for_path(target, path)
     if stack is None:
         return None
     return SpectrumSource(
         target_id=target.id,
-        configuration_id=stack.configuration_id or stack.configuration_key,
-        filter=stack.filter,
+        configuration_id=stack.configuration_id or "",
+        filter=str(stack.filter or ""),
         job_id=job_id,
     )
 

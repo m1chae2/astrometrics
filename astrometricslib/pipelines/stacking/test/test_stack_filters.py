@@ -68,9 +68,9 @@ def test_each_filter_of_a_setup_gets_its_own_entry(monkeypatch: pytest.MonkeyPat
     stacking_stage._record_configuration_stack(target, [_Frame("R")] * 2, "/r.fits")
     stacking_stage._record_configuration_stack(target, [_Frame("R")] * 4, "/r2.fits")
 
-    assert [(stack.filter, stack.stacked_image, stack.frames_stacked) for stack in target.stacks] == [
-        ("Luminance", "/l.fits", 3),
-        ("R", "/r2.fits", 4),
+    assert [(stack.filter, stack.stacked_image) for stack in target.stacks] == [
+        ("Luminance", "/l.fits"),
+        ("R", "/r2.fits"),
     ]
 
 
@@ -86,8 +86,7 @@ def test_a_spectral_stack_gets_an_entry_with_its_grating_filter(monkeypatch: pyt
 
     image, spectrum = target.stacks
     assert (image.filter, spectrum.filter) == ("Luminance", "Star Analyzer 200")
-    assert spectrum.configuration_key == image.configuration_key
-    assert spectrum.frames_stacked == 5
+    assert spectrum.configuration_id == image.configuration_id
     assert imaging_stacks_of(target) == [image]
     assert spectral_stacks_of(target) == [spectrum]
 

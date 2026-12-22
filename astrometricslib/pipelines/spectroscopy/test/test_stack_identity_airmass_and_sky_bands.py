@@ -20,7 +20,9 @@ from astrometricslib.pipelines.spectroscopy.pipeline import (
 from astrometricslib.pipelines.spectroscopy.test.spectrum_helpers import apply_result
 from astrometricslib.pipelines.spectroscopy.test.test_extinction_correction import _build_pipeline
 
-STACK = SpectrumSource(target_id="Vega", configuration_id="asi533-grating", filter="L", job_id="job-1")
+STACK = SpectrumSource(
+    target_id="Vega", configuration_id="asi533-grating", filter="Luminance", job_id="job-1"
+)
 
 
 def test_image_airmass_weights_the_frames_by_their_stacking_weights() -> None:
@@ -65,7 +67,7 @@ def test_the_pipeline_marks_each_spectrum_with_its_stack() -> None:
     assert (spectrum.target_id, spectrum.configuration_id, spectrum.filter, spectrum.job_id) == (
         "Vega",
         "asi533-grating",
-        "L",
+        "Luminance",
         "job-1",
     )
 
@@ -121,14 +123,14 @@ def test_the_pipeline_class_offers_the_stack_attributes() -> None:
 
 def test_a_stack_path_names_its_stack_and_a_stranger_names_none() -> None:
     """The source holds the target, configuration, filter and job."""
-    from astrometricslib.models.target import StackConfigurationResult, Target
+    from astrometricslib.models.target import Stack, Target
     from astrometricslib.pipelines.spectroscopy.runner import spectrum_source_for_path
 
     target = Target(
         id="Vega",
         stacks=[
-            StackConfigurationResult(
-                configuration_key="asi533-grating", filter="L", stacked_image="/library/vega_spec.fits"
+            Stack(
+                configuration_id="asi533-grating", filter="Luminance", stacked_image="/library/vega_spec.fits"
             )
         ],
     )

@@ -17,7 +17,7 @@ from pytest_mock import MockerFixture
 from astrometricslib.foundation.errors import ConflictError
 from astrometricslib.models.moving_object import CascadeStage
 from astrometricslib.models.moving_object_config import MovingObjectConfig
-from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
+from astrometricslib.models.target import FrameRecord, Stack, Target
 from astrometricslib.pipelines.asteroid_detection.pipeline import (
     AsteroidDetectionPipeline,
 )
@@ -84,7 +84,7 @@ def _build_moving_target(tmp_path: Path, include_radec=True) -> Target:  # ruff:
     _write_stack_fits(stack_path)
 
     target = Target(id="TestAsteroidTarget", frames=frames)
-    target.stacks.append(StackConfigurationResult(configuration_key="main", stacked_image=str(stack_path)))
+    target.stacks.append(Stack(configuration_id="main", stacked_image=str(stack_path)))
     return target
 
 

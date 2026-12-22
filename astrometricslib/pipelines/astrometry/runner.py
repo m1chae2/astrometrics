@@ -399,7 +399,7 @@ def _write_stack_detections(
         entry = imaging_stacks[0] if len(imaging_stacks) == 1 else None
     if entry is None or star_identifier is None or request.catalog_access is None:
         return None
-    stack = StackReference(target.id, entry.configuration_key, entry.filter)
+    stack = StackReference(target.id, entry.configuration_id, entry.filter)
     return request.catalog_access.write_stack_detections(
         stack, star_identifier.detection_table(stellar_objects)
     )

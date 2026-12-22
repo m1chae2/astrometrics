@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target, _detection_table
+from astrometricslib.models.target import FrameRecord, Stack, Target, _detection_table
 from astrometricslib.pipelines import tasks
 from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path
 from astrometricslib.pipelines.stacking import stage as stacking_stage
@@ -72,9 +72,7 @@ def _record_stack(target: Target, stacked_path: str) -> None:
         The stack file.
     """
     target.stacks.append(
-        StackConfigurationResult(
-            configuration_key="TestCam@0mm", filter="Luminance", stacked_image=stacked_path
-        )
+        Stack(configuration_id="TestCam@0mm", filter="Luminance", stacked_image=stacked_path)
     )
 
 
@@ -121,7 +119,7 @@ def the_stacks_have_detections(monkeypatch: pytest.MonkeyPatch) -> None:
     These tests write stand-in stacks, so the table is replaced.
     """
     monkeypatch.setattr(
-        StackConfigurationResult,
+        Stack,
         "detections",
         property(lambda _stack: _detection_table(["HD 1"], [1.0], [2.0], [3.0], [4.0])),
     )

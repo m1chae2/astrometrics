@@ -347,17 +347,13 @@ def test_a_run_without_notices_stores_no_notice_rows(tmp_path: Path, monkeypatch
 def test_the_summary_is_kept_on_the_stack_the_run_analyzed() -> None:
     """The photometry summary goes onto the analyzed stack, else the newest."""
     from astrometricslib.models.quality.quality_summary import PhotometryQualitySummary
-    from astrometricslib.models.target import StackConfigurationResult, Target
+    from astrometricslib.models.target import Stack, Target
     from astrometricslib.pipelines.pipeline_base import _record_summary_on_stack
 
     target = Target(id="M 27")
     target.stacks = [
-        StackConfigurationResult(
-            configuration_key="Cam@405mm", configuration_id="c1", stacked_image="/a.fits"
-        ),
-        StackConfigurationResult(
-            configuration_key="Cam@405mm", configuration_id="c1", stacked_image="/b.fits"
-        ),
+        Stack(configuration_id="c1", stacked_image="/a.fits"),
+        Stack(configuration_id="c1", stacked_image="/b.fits"),
     ]
     named = PhotometryQualitySummary.model_construct(target_id="M 27")
     _record_summary_on_stack(

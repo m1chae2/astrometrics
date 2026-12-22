@@ -454,6 +454,7 @@ def enhance_target(
         target,
         steps,
         job_type="preview",
+        pipeline="enhancement",
         save=lambda: save_run_target(catalog, target),
         slot=slot,
         working_message="Making the preview",

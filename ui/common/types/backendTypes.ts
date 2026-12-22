@@ -4440,7 +4440,25 @@ export interface JobQueryResult {
  * JSON data. `None` in a job list read without ``include=["metrics"]``.
  * log_file_path : `str` or `None`
  * The job's log file, when it wrote one. `None` in a job list read
- * without ``include=["metrics"]``.
+ * without ``include=["metrics"]``. A pipeline run made inside another
+ * job has none: its lines are in that job's file.
+ * pipeline_version : `str` or `None`
+ * The version of the pipeline that ran.
+ * library_version : `str` or `None`
+ * The version of astrometricslib that ran it.
+ * parameters : `dict` [`str`, `Any`]
+ * The settings the run used, after filling in the defaults.
+ * camera_profile : `AppliedCameraProfile` or `None`
+ * The camera profile the run used.
+ * catalogs : `dict` [`str`, `str` or `None`]
+ * The catalogs the pipeline reads that were on the disk, each with the
+ * date of its file, or its release for Gaia.
+ *
+ * Notes
+ * -----
+ * The last five say what a pipeline run used. They are empty for a job that
+ * is not one pipeline run, and for a run that was skipped, apart from
+ * ``library_version``.
  */
 export interface JobSummary {
   id: string;
@@ -4459,6 +4477,11 @@ export interface JobSummary {
   input_metrics?: Record<string, any> | null;
   output_metrics?: Record<string, any> | null;
   log_file_path?: string | null;
+  pipeline_version?: string | null;
+  library_version?: string | null;
+  parameters?: Record<string, any>;
+  camera_profile?: AppliedCameraProfile | null;
+  catalogs?: Record<string, string | null>;
 }
 
 /**

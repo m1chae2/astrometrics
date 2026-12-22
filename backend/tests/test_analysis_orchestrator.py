@@ -250,9 +250,10 @@ class TestChosenStages:
         Returns
         -------
         outcome : `SimpleNamespace`
-            An answer with nothing run unless the fields say otherwise.
+            A run that did its work and reported nothing, unless the fields
+            say otherwise.
         """
-        values = {"stages_run": [], "prerequisites_run": [], "stages_skipped": {}, "results": {}}
+        values = {"outcome": "ran", "reason": "", "stack": None, "notes": []}
         values.update(fields)
         return SimpleNamespace(**values)
 
@@ -547,9 +548,7 @@ class TestChosenStages:
             ],
             frames=[FrameRecord(path="/lib/spec.fits", role="LIGHT", filter="SPEC")],
         )
-        orchestrator, pipelines = self._make_setup(
-            target, self._outcome(stages_run=["astrometry", "spectroscopy"], prerequisites_run=["astrometry"])
-        )
+        orchestrator, pipelines = self._make_setup(target, self._outcome())
 
         result = orchestrator._run_chosen_stages(
             "job1", "HasStacksTarget", ["/lib/light.fits", "/lib/spec.fits"], "L", ["spectroscopy"]
@@ -557,8 +556,8 @@ class TestChosenStages:
 
         pipelines.spectroscopy.run.assert_called_once_with(target, str(spectral_stack))
         pipelines.astrometry.run.assert_not_called()
-        assert result["prerequisitesRun"] == ["astrometry"]
-        assert result["message"] == ("Astrometry \u2192 Spectroscopy")
+        assert result["stagesRun"] == ["spectroscopy"]
+        assert result["message"] == "Spectroscopy"
         orchestrator._job_service.update_job.assert_any_call("job1", status_message=result["message"])
 
     def test_a_target_without_stacks_uses_the_sent_files(self) -> None:
@@ -593,22 +592,19 @@ class TestChosenStages:
         target = Target(id="SkippedTarget")
         orchestrator, _pipelines = self._make_setup(
             target,
-            self._outcome(
-                stages_skipped={"photometry": reason},
-                results={"photometry": {"status": "skipped", "reason": reason}},
-            ),
+            self._outcome(outcome="skipped", reason=reason),
         )
 
         result = orchestrator._run_chosen_stages("job1", "SkippedTarget", [], "L", ["photometry"])
 
         assert result["stagesSkipped"] == {"photometry": reason}
         assert result["message"] == "Photometry (skipped: needs astrometry)"
-        assert result["results"] == {"photometry": "skipped"}
+        assert result["stagesRun"] == []
 
     def test_the_worker_routes_chosen_stages_to_the_library_call(self) -> None:
         """Verify `_start_analysis_task` takes the `stages` path when given."""
         target = Target(id="RoutedTarget")
-        orchestrator, pipelines = self._make_setup(target, self._outcome(stages_run=["astrometry"]))
+        orchestrator, pipelines = self._make_setup(target, self._outcome())
         orchestrator._run_photometry_analysis = MagicMock()
 
         orchestrator._start_analysis_task("job1", "RoutedTarget", [], "L", "photometry", ["astrometry"])
@@ -620,8 +616,8 @@ class TestChosenStages:
 class TestRecordedSteps:
     """Verify a chosen-stages run records its steps on the job."""
 
-    def test_an_added_prerequisite_is_recorded_while_running_and_after(self, tmp_path: Path) -> None:
-        """Save the request first, then the prerequisites and the outcome."""
+    def test_the_steps_are_recorded_while_running_and_after(self, tmp_path: Path) -> None:
+        """Save the request first, then the outcome."""
         job_service = JobService(JobStore(str(tmp_path / "jobs.db")))
         job = job_service.create_job(target_id="M 31", job_type="analysis", log_file=None)
         seen_while_running: list[dict] = []
@@ -632,15 +628,10 @@ class TestRecordedSteps:
             Returns
             -------
             outcome : `SimpleNamespace`
-                An answer where astrometry was added and both stages ran.
+                A run that did its work.
             """
             seen_while_running.append(job_service.get_job(job.id).input_metrics["steps"])
-            return SimpleNamespace(
-                stages_run=["astrometry", "photometry"],
-                prerequisites_run=["astrometry"],
-                stages_skipped={},
-                results={},
-            )
+            return SimpleNamespace(outcome="ran", reason="", stack=None, notes=[])
 
         astrometrics = SimpleNamespace(
             processing=SimpleNamespace(photometry=SimpleNamespace(run=run)),
@@ -655,8 +646,7 @@ class TestRecordedSteps:
         assert seen_while_running[0]["requested"] == ["photometry"]
         assert "finished" not in seen_while_running[0]
         final = job_service.get_job(job.id).input_metrics["steps"]
-        assert final["run"] == ["astrometry", "photometry"]
-        assert final["prerequisites"] == ["astrometry"]
+        assert final["run"] == ["photometry"]
         assert final["skipped"] == {}
         assert final["finished"] is True
 
@@ -665,10 +655,10 @@ class TestRecordedSteps:
         job_service = JobService(JobStore(str(tmp_path / "jobs.db")))
         job = job_service.create_job(target_id="M 31", job_type="analysis", log_file=None)
         outcome = SimpleNamespace(
-            stages_run=[],
-            prerequisites_run=[],
-            stages_skipped={"photometry": "needs astrometry: no stack"},
-            results={"photometry": {"status": "skipped", "reason": "needs astrometry: no stack"}},
+            outcome="skipped",
+            reason="needs astrometry: no stack",
+            stack=None,
+            notes=[],
         )
         astrometrics = SimpleNamespace(
             processing=SimpleNamespace(photometry=SimpleNamespace(run=MagicMock(return_value=outcome))),
@@ -683,6 +673,31 @@ class TestRecordedSteps:
         final = job_service.get_job(job.id).input_metrics["steps"]
         assert final["run"] == []
         assert final["skipped"] == {"photometry": "needs astrometry: no stack"}
+
+
+class TestPhotometryReply:
+    """Verify what a photometry job answers with."""
+
+    def test_the_reply_is_read_from_the_stack_quality(self) -> None:
+        """Count the frames and list only the brightness outliers."""
+        metrics = SimpleNamespace(
+            frames_processed=4,
+            rejected_frames=[
+                SimpleNamespace(path="/lib/a.fits", reason="global frame outlier (ensemble median)"),
+                SimpleNamespace(path="/lib/b.fits", reason="no capture timestamp available"),
+            ],
+        )
+        photometry = SimpleNamespace(photometry_metrics=metrics)
+        stack = SimpleNamespace(quality=SimpleNamespace(photometry=photometry))
+        run = MagicMock(return_value=SimpleNamespace(outcome="ran", reason="", stack=stack, notes=[]))
+        astrometrics = MagicMock()
+        astrometrics.processing.photometry.run = run
+        orchestrator = _make_orchestrator(astrometrics=astrometrics)
+        orchestrator._target_service.get_targets.return_value = Target(id="M 31")
+
+        reply = orchestrator._run_photometry_analysis("job-1", "M 31", [])
+
+        assert reply == {"status": "finished", "framesProcessed": 4, "rejectedFiles": ["/lib/a.fits"]}
 
 
 class TestCancelAnalysis:

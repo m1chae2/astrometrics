@@ -40,7 +40,6 @@ from astrometricslib.models.processing_results import (
     PredictedCalibration,
     PredictedFrame,
     PredictedGroup,
-    PreviewRemakeResult,
     StackPrediction,
 )
 from astrometricslib.models.quality.astrometry_quality import CatalogMatchQuality
@@ -162,7 +161,7 @@ from backend.services.infrastructure.system_status_service import (
 )
 from backend.services.processing.calibration_service import CalibrationQueryResult
 from backend.services.processing.job_history_service import JobQueryResult
-from backend.services.processing.stack_review_service import StackReviewStart
+from backend.services.processing.stack_review_service import PreviewRemakeResult, StackReviewStart
 from wayfindinglib.drivers.indi_interface import TelescopeStatus
 from wayfindinglib.models.control_status import SafetyStatus
 from wayfindinglib.models.equipment_and_site.camera_noise import CameraNoiseSetting

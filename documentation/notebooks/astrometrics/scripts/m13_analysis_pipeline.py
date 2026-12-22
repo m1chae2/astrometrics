@@ -66,24 +66,22 @@ def run_pipeline(target_id: str = "M 13") -> None:
     logger.info("%s Luminance frames for photometry.", len(l_frames))
 
     logger.info("Running astrometry analysis...")
-    astrometry_result = astrometrics.processing.astrometry.run(target, image_stack).results["astrometry"]
+    astrometry = astrometrics.processing.astrometry.run(target, image_stack)
     logger.info(
-        "Astrometry solved: %s; %s stars identified.",
-        astrometry_result.get("wcs") is not None,
-        len(astrometry_result.get("stellar_objects", [])),
+        "Astrometry %s: solved %s; %s stars named.",
+        astrometry.outcome,
+        astrometry.stack.wcs is not None,
+        len(astrometry.stack.field_stars),
     )
 
     logger.info("Running photometry analysis...")
-    photometry_result = astrometrics.processing.photometry.run(target, image_stack, frames=l_frames).results[
-        "photometry"
-    ]
-    logger.info("Photometry status: %s", photometry_result.get("status"))
+    photometry = astrometrics.processing.photometry.run(target, image_stack, frames=l_frames)
+    logger.info("Photometry %s %s", photometry.outcome, photometry.reason)
 
     logger.info("Running spectroscopy analysis...")
-    spectroscopy_result = astrometrics.processing.spectroscopy.run(target, spectral_stack).results[
-        "spectroscopy"
-    ]
-    spectral_stars = spectroscopy_result.get("stellar_objects", [])
+    spectroscopy = astrometrics.processing.spectroscopy.run(target, spectral_stack)
+    logger.info("Spectroscopy %s %s", spectroscopy.outcome, spectroscopy.reason)
+    spectral_stars = list(astrometrics.stars.query(target=target, has_spectra=True))
     # A star counts as registered when the star database holds a spectrum for it.
     matched = 0
     for star in spectral_stars:
@@ -91,7 +89,7 @@ def run_pipeline(target_id: str = "M 13") -> None:
         if stored_star is not None and stored_star.spectrum is not None:
             matched += 1
     logger.info(
-        "Spectroscopy: %s stars extracted, %s registered against astrometry.", len(spectral_stars), matched
+        "Spectroscopy: %s stars with a spectrum, %s read from the star database.", len(spectral_stars), matched
     )
     logger.info("Done.")
 

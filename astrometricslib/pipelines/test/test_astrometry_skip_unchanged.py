@@ -202,7 +202,7 @@ def test_run_astrometry_passes_force_through(tmp_path: Path, monkeypatch: pytest
 
     monkeypatch.setattr(pipeline_runs, "_run_stage", fake_run_stage)
 
-    run_astrometry(target, target.stacks[0], storage=None, config=None)
-    run_astrometry(target, target.stacks[0], force=True, storage=None, config=None)
+    run_astrometry(target, target.stacks[0], storage=None, config=None, save=lambda: None)
+    run_astrometry(target, target.stacks[0], force=True, storage=None, config=None, save=lambda: None)
 
     assert [options["skip_if_unchanged"] for options in seen] == [True, False]

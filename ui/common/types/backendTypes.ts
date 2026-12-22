@@ -4599,20 +4599,11 @@ export interface StackSummary {
 }
 
 /**
- * What one enhancement run (`processing.enhancement.run`) made.
+ * What the app reads from a finished picture remake.
  */
 export interface PreviewRemakeResult {
   target_id: string;
   stack_path: string;
-  preview_path: string;
-  processed_fits_path?: string | null;
-  steps_run?: string[];
-  previous_pictures?: string[];
-  stack_file_unchanged?: boolean;
-  preview_settings?: PreviewSettingsRecord | null;
-  color_preview_path?: string | null;
-  color_preview_note?: string | null;
-  kept_unchanged?: boolean;
 }
 
 /**
@@ -6054,16 +6045,6 @@ export interface FrameConcern {
 }
 
 /**
- * What made a stack's preview picture (its settings record file).
- */
-export interface PreviewSettingsRecord {
-  made_at: string;
-  settings_used: PreviewSettingsUsed;
-  steps_run?: string[];
-  custom?: boolean;
-}
-
-/**
  * What Siril's registration found for one frame of a stack.
  *
  * The fields match the keys that `parse_seq_file` returns for each
@@ -6730,17 +6711,6 @@ export interface CapabilityDelegation {
   state: DelegationState;
   effective_since?: string;
   promotion_evidence_note?: string;
-}
-
-/**
- * The choices a preview run really used, as recorded beside the stack.
- */
-export interface PreviewSettingsUsed {
-  denoise: boolean;
-  denoise_strength?: number | null;
-  star_toning: boolean;
-  starnet?: boolean;
-  bright_object?: boolean;
 }
 
 /**

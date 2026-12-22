@@ -24,7 +24,6 @@ from backend.services.data.stack_kinds import (
     newest_stack_path,
     stack_listing,
 )
-from backend.services.error_logging import log_failure
 from backend.services.infrastructure.base_service import BaseBackgroundService
 from backend.services.processing.equipment_choice import stack_for_equipment
 from backend.services.processing.job_kinds import STACK_IDENTIFICATION_LOG_PREFIX, is_identification_job
@@ -37,9 +36,13 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# What the library's naming step gives as the reason when the stack has no
-# real plate solution (``results["astrometry"]["identification"]``).
+# The words in an astrometry run's note when its stars were not named because
+# the stack has no real plate solution.
 NO_PLATE_SOLUTION = "no plate solution"
+
+# How photometry's reason starts for a frame whose brightness was far from
+# the other frames'.
+_FRAME_OUTLIER_REASON = "global frame outlier"
 
 SELECTABLE_STAGES = ("astrometry", "photometry", "spectroscopy")
 """The stages a client may ask for with the `stages` argument of
@@ -77,39 +80,27 @@ def _json_default(value: Any) -> Any:
 
 
 class _CombinedOutcome:
-    """The results of several pipeline runs of one analysis job, merged.
-
-    It has the fields of the library's run result that the job's closing
-    message reads: ``stages_run``, ``prerequisites_run``, ``stages_skipped``
-    and ``results``.
-    """
+    """The results of several pipeline runs of one analysis job, merged."""
 
     def __init__(self) -> None:
         """Start with no stage run."""
         self.stages_run: list[str] = []
-        self.prerequisites_run: list[str] = []
         self.stages_skipped: dict[str, str] = {}
-        self.results: dict[str, Any] = {}
 
-    def add(self, outcome: Any) -> None:
+    def add(self, stage: str, run: Any) -> None:
         """Add one pipeline run's result.
-
-        A stage that an earlier run of this job already ran (an added
-        astrometry) is listed once.
 
         Parameters
         ----------
-        outcome : `ProcessTargetResult`
-            The library's answer for one pipeline run.
+        stage : `str`
+            The stage that was run.
+        run : `RunResult`
+            The library's answer for the run.
         """
-        for stage in outcome.stages_run:
-            if stage not in self.stages_run:
-                self.stages_run.append(stage)
-        for stage in outcome.prerequisites_run:
-            if stage not in self.prerequisites_run:
-                self.prerequisites_run.append(stage)
-        self.stages_skipped.update(outcome.stages_skipped)
-        self.results.update(outcome.results)
+        if run.outcome == "skipped":
+            self.stages_skipped[stage] = run.reason
+        else:
+            self.stages_run.append(stage)
 
 
 def _existing_file(path: str | None) -> bool:
@@ -1007,7 +998,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
                 if is_identification_job(job):
                     continue
                 steps = (job.input_metrics or {}).get("steps") or {}
-                if "astrometry" in [*steps.get("requested", []), *steps.get("prerequisites", [])]:
+                if "astrometry" in steps.get("requested", []):
                     return True
         return False
 
@@ -1211,14 +1202,12 @@ class AnalysisOrchestrator(BaseBackgroundService):
 
         The job row is the library's current job (`_as_current_job`), so the
         library reports its progress to it; ``stop`` is the run's
-        abandonment, which the Cancel button sets. The target is saved after
-        the run, as an analysis does.
+        abandonment, which the Cancel button sets.
 
         Returns
         -------
         result : `dict`
-            A short summary: the status, the run's naming outcome
-            (``identification``) and the notes.
+            The status and the kind of job.
 
         Raises
         ------
@@ -1244,28 +1233,14 @@ class AnalysisOrchestrator(BaseBackgroundService):
                     raise NotFoundError(
                         f"No target {target_id!r} in the library.", details={"target": target_id}
                     )
-                outcome = self.astrometrics.processing.astrometry.run(target, stack=stack_path, force=force)
-                try:
-                    self._target_service.save_target(target)
-                except (AstrometricsError, sqlite3.Error, OSError) as error:
-                    log_failure(logger, error, "[%s] Failed to record target after astrometry", target_id)
-                astrometry = (outcome.results or {}).get("astrometry") or {}
-                naming = astrometry.get("identification") if isinstance(astrometry, dict) else None
-                naming = naming if isinstance(naming, dict) else {}
-                if naming:
-                    # A skipped run (unchanged stack) says nothing new.
-                    reason = str(naming.get("reason") or "") if naming.get("status") != "named" else ""
-                    self._last_naming_reasons[target_id, os.path.realpath(stack_path)] = reason
-                result = {
-                    "status": "finished",
-                    "kind": "stack_identification",
-                    "astrometry": astrometry.get("status", "finished")
-                    if isinstance(astrometry, dict)
-                    else "finished",
-                    "identification": naming,
-                    "matched": naming.get("matched_count"),
-                    "notes": list(naming.get("notes") or []),
-                }
+                run = self.astrometrics.processing.astrometry.run(target, stack=stack_path, force=force)
+                # A skipped run (unchanged stack) says nothing new.
+                if run.outcome == "ran":
+                    unsolved = any(NO_PLATE_SOLUTION in note for note in run.notes)
+                    self._last_naming_reasons[target_id, os.path.realpath(stack_path)] = (
+                        NO_PLATE_SOLUTION if unsolved else ""
+                    )
+                result = {"status": "finished", "kind": "stack_identification"}
                 self._store_job_result(job_id, result)
                 return result
         finally:
@@ -1576,8 +1551,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         -------
         result : `dict`
             ``status``, ``message`` (also saved as the job's message),
-            ``stagesRun``, ``prerequisitesRun``, ``stagesSkipped`` (stage to
-            reason) and ``results`` (stage to its status).
+            ``stagesRun`` and ``stagesSkipped`` (stage to reason).
         """
         target = self._target_service.get_targets(target_id)
         if not target:
@@ -1629,21 +1603,13 @@ class AnalysisOrchestrator(BaseBackgroundService):
             for stage in SELECTABLE_STAGES:
                 if stage not in stages:
                     continue
-                outcome.add(calls[stage]())
-                self._record_steps(
-                    job_id, requested=list(stages), prerequisites=list(outcome.prerequisites_run)
-                )
+                outcome.add(stage, calls[stage]())
         self._update_job_progress(job_id, target_id, 2, 2, filter_name=filter_name)
-        skipped = dict(outcome.stages_skipped)
-        for stage, stage_result in outcome.results.items():
-            if isinstance(stage_result, dict) and stage_result.get("status") == "skipped":
-                skipped.setdefault(stage, str(stage_result.get("reason") or ""))
         self._record_steps(
             job_id,
             requested=list(stages),
-            prerequisites=list(outcome.prerequisites_run),
-            run=[stage for stage in outcome.stages_run if stage not in skipped],
-            skipped=skipped,
+            run=list(outcome.stages_run),
+            skipped=dict(outcome.stages_skipped),
             finished=True,
         )
 
@@ -1651,10 +1617,6 @@ class AnalysisOrchestrator(BaseBackgroundService):
         if self._job_service:
             self._job_service.update_job(job_id, status_message=message)
         logger.info("[%s] %s", target_id, message)
-        try:
-            self._target_service.save_target(target)
-        except (AstrometricsError, sqlite3.Error, OSError) as error:
-            log_failure(logger, error, "[%s] Failed to record target after the analysis", target_id)
         if self._notification_service and outcome.stages_run:
             self._notification_service.notify(target_id, message, status="success")
 
@@ -1663,14 +1625,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
             "targetId": target_id,
             "message": message,
             "stagesRun": list(outcome.stages_run),
-            "prerequisitesRun": list(outcome.prerequisites_run),
             "stagesSkipped": dict(outcome.stages_skipped),
-            "results": {
-                stage: (
-                    stage_result.get("status", "finished") if isinstance(stage_result, dict) else "finished"
-                )
-                for stage, stage_result in outcome.results.items()
-            },
         }
 
     def _default_configuration_id(self) -> str | None:
@@ -1756,8 +1711,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
 
         The Recent Jobs list names a job's steps from this record. Each call
         adds to the record already saved: ``requested`` (the stages asked
-        for), ``prerequisites`` (stages added because a result was missing or
-        old), ``run`` (stages that ran), ``skipped`` (stage to reason) and
+        for), ``run`` (stages that ran), ``skipped`` (stage to reason) and
         ``finished`` (`True` once the run is over). Failing to save is logged,
         not raised: the analysis itself does not depend on it.
 
@@ -1785,28 +1739,21 @@ class AnalysisOrchestrator(BaseBackgroundService):
         ----------
         stages : `list` [`str`]
             The stages the client asked for.
-        outcome : `ProcessTargetResult`
-            The library's answer.
+        outcome : `_CombinedOutcome`
+            The merged answers of the runs.
 
         Returns
         -------
         message : `str`
             The same short step text as the Recent Jobs subtitle, with no
-            closing punctuation: the stages added first, an arrow, then the
-            stages that ran, for example ``Astrometry → Photometry``.
+            closing punctuation, for example ``Astrometry + Photometry``.
             A skipped stage is written ``Photometry (skipped: needs
             astrometry)``, and a run with no stage ``No stage run``.
         """
-        ran = list(outcome.stages_run)
-        added = [stage for stage in outcome.prerequisites_run if stage in ran]
-        chosen = [stage_display_name(stage) for stage in ran if stage not in added]
+        chosen = [stage_display_name(stage) for stage in outcome.stages_run]
         for stage, reason in outcome.stages_skipped.items():
             chosen.append(skipped_stage_text(stage, reason))
-        chosen_text = " + ".join(chosen)
-        added_text = " + ".join(stage_display_name(stage) for stage in added)
-        if added_text and chosen_text:
-            return f"{added_text} \u2192 {chosen_text}"
-        return added_text or chosen_text or "No stage run"
+        return " + ".join(chosen) or "No stage run"
 
     def _update_job_progress(
         self, job_id: str, target_id: str, current: int, total: int, filter_name: str | None = None
@@ -1835,7 +1782,8 @@ class AnalysisOrchestrator(BaseBackgroundService):
         Returns
         -------
         result : `dict`
-            The photometry result from ``processing.photometry.run``.
+            ``status`` (``"finished"`` or ``"skipped"``), with ``reason``
+            when skipped, else ``framesProcessed`` and ``rejectedFiles``.
         """
         log = logger or logging
         log.info("[%s] Running processing.photometry.run", target_id)
@@ -1858,39 +1806,40 @@ class AnalysisOrchestrator(BaseBackgroundService):
             # (job_id) for this exact call; it is the current job, so the
             # pipeline joins it instead of recording its own.
             with self._as_current_job(job_id, target_id):
-                res = self.astrometrics.processing.photometry.run(
+                run = self.astrometrics.processing.photometry.run(
                     target, solve_path, self._photometry_frames(target, filter_name, solve_path)
-                ).results["photometry"]
+                )
             self._update_job_progress(job_id, target_id, 2, 2, filter_name=filter_name)
 
-            if res.get("status") == "skipped":
+            if run.outcome == "skipped":
                 # Astrometry could not run, so photometry did not run.
-                log.warning("[%s] Photometry was skipped: %s", target_id, res.get("reason"))
+                log.warning("[%s] Photometry was skipped: %s", target_id, run.reason)
                 if self._job_service:
                     self._job_service.update_job(
-                        job_id, status_message=skipped_stage_text("photometry", str(res.get("reason") or ""))
+                        job_id, status_message=skipped_stage_text("photometry", run.reason)
                     )
-                return res
+                return {"status": "skipped", "reason": run.reason}
 
-            log.info(
-                "[%s] Photometry analysis complete. %s frames processed.",
-                target_id,
-                res.get("framesProcessed", 0),
-            )
-
-            try:
-                self._target_service.save_target(target)
-            except AstrometricsError, sqlite3.Error, OSError:
-                log.exception("[%s] Failed to record target after photometry analysis", target_id)
+            summary = run.stack.quality.photometry if run.stack else None
+            metrics = summary.photometry_metrics if summary else None
+            frames_processed = metrics.frames_processed if metrics else 0
+            log.info("[%s] Photometry analysis complete. %s frames processed.", target_id, frames_processed)
 
             if self._notification_service:
-                msg = (
-                    f"Photometry analysis complete for {target_id}. "
-                    f"{res.get('framesProcessed', 0)} frames processed."
-                )
+                msg = f"Photometry analysis complete for {target_id}. {frames_processed} frames processed."
                 self._notification_service.notify(target_id, msg, status="success")
 
-            return res
+            return {
+                "status": "finished",
+                "framesProcessed": frames_processed,
+                # The file list marks these frames. Frames left out for other
+                # reasons are not marked.
+                "rejectedFiles": [
+                    frame.path
+                    for frame in (metrics.rejected_frames if metrics else [])
+                    if frame.reason.startswith(_FRAME_OUTLIER_REASON)
+                ],
+            }
         except Exception:
             log.exception("[%s] Failed to process photometry", target_id)
             raise

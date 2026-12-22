@@ -799,8 +799,9 @@ def start_siril_processing_task(
             ):
                 processing = target_service.astrometrics.processing
                 stack_result = processing.stacking.run(target, frames_to_stack, force=force)
-                _make_stack_picture(processing, target, settings, stack_result.stacked_path)
-            final_path = stack_result.stacked_path
+                stack_path = stack_result.stack.stacked_image if stack_result.stack else None
+                _make_stack_picture(processing, target, settings, stack_path)
+            final_path = stack_path
         except RunAbandonedError:
             # The user cancelled the job. It never ran its stages if it was
             # still waiting for a slot, and its status stays "cancelled".

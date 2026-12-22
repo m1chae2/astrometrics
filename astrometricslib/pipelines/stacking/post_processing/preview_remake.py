@@ -27,15 +27,15 @@ the picture with `remake_stack_preview`.
 
 import logging
 import os
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from pydantic import ValidationError
-
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError, ProcessingError
+from astrometricslib.foundation.jobs.runner import JobHandle
 from astrometricslib.foundation.run_abandonment import RunAbandonedError
 from astrometricslib.foundation.storage import library_files
-from astrometricslib.models.processing_results import PreviewRemakeResult, PreviewSettingsRecord
+from astrometricslib.models.processing_results import RunResult
 from astrometricslib.pipelines.shared.stack_entries import (
     newest_stack_path,
     stack_entry_for_path,
@@ -61,7 +61,6 @@ from astrometricslib.pipelines.stacking.post_processing.masked_stretch import an
 from astrometricslib.pipelines.stacking.post_processing.preview_notices import record_preview_step_notices
 from astrometricslib.pipelines.stacking.post_processing.preview_settings import (
     PreviewSettings,
-    read_preview_settings,
 )
 from astrometricslib.pipelines.stacking.post_processing.preview_steps import SkippedPreviewStep
 from astrometricslib.pipelines.stacking.post_processing.stack_preview import (
@@ -122,28 +121,36 @@ def _put_old_pictures_back(stacked_path: str, kept: list[str]) -> None:
         library_files.copy_file_with_metadata(copy, os.path.join(folder, os.path.basename(copy)))
 
 
-def _read_settings_record(stacked_path: str) -> PreviewSettingsRecord | None:
-    """Read the record of what made the new picture.
+@dataclass(frozen=True)
+class _MadePicture:
+    """What `remake_stack_preview` made.
 
     Parameters
     ----------
-    stacked_path : `str`
-        Path of the stack.
-
-    Returns
-    -------
-    record : `PreviewSettingsRecord` or `None`
-        The record, or `None` if it is missing or does not have the expected
-        fields. `None` means unknown.
+    stack_path, preview_path : `str`
+        The stack and its new picture.
+    processed_fits_path : `str` or `None`
+        The stretched FITS file the picture was drawn from, if written.
+    steps_run : `list` [`str`]
+        The preview steps that ran, in order.
+    previous_pictures : `list` [`str`]
+        Copies of the old pictures.
+    stack_file_unchanged : `bool`
+        Whether the stack file was left as it was.
+    color_preview_path : `str` or `None`
+        The color picture of a monochrome stack, when one was made.
+    color_preview_note : `str` or `None`
+        One sentence on the color picture.
     """
-    record = read_preview_settings(stacked_path)
-    if record is None:
-        return None
-    try:
-        return PreviewSettingsRecord.model_validate(record)
-    except ValidationError:
-        logger.warning("The preview settings record of '%s' is not readable.", stacked_path)
-        return None
+
+    stack_path: str
+    preview_path: str
+    processed_fits_path: str | None
+    steps_run: list[str]
+    previous_pictures: list[str]
+    stack_file_unchanged: bool
+    color_preview_path: str | None
+    color_preview_note: str | None
 
 
 def remake_stack_preview(
@@ -155,7 +162,7 @@ def remake_stack_preview(
     measured_at: datetime | None = None,
     configuration: Any | None = None,
     stack_path: str | None = None,
-) -> PreviewRemakeResult:
+) -> _MadePicture:
     """Make the preview of one of a target's stacks again.
 
     Parameters
@@ -183,10 +190,9 @@ def remake_stack_preview(
 
     Returns
     -------
-    result : `PreviewRemakeResult`
-        Where the picture went, the steps that ran, whether the viewer shows
-        it, where the old pictures went, and whether the stack file was left
-        unchanged.
+    result : `_MadePicture`
+        Where the picture went, the steps that ran, where the old pictures
+        went, and whether the stack file was left unchanged.
 
     Raises
     ------
@@ -260,15 +266,13 @@ def remake_stack_preview(
             details={"target": target.id, "steps_run": steps},
         )
     processed_path = processed_fits_path_for(stacked_path)
-    return PreviewRemakeResult(
-        target_id=target.id,
+    return _MadePicture(
         stack_path=stacked_path,
         preview_path=preview_path,
         processed_fits_path=processed_path if os.path.isfile(processed_path) else None,
         steps_run=steps,
         previous_pictures=kept,
         stack_file_unchanged=os.path.getmtime(stacked_path) == modified_before,
-        preview_settings=_read_settings_record(stacked_path),
         color_preview_path=color_outcome.path if color_outcome is not None and color_outcome.made else None,
         color_preview_note=color_outcome.summary() if color_outcome is not None else None,
     )
@@ -367,7 +371,7 @@ def enhance_target(
     force: bool = False,
     catalog: Any,
     measured_at: datetime | None = None,
-) -> PreviewRemakeResult:
+) -> RunResult:
     """Make a target's preview picture from its stack, as one recorded job.
 
     Parameters
@@ -383,7 +387,7 @@ def enhance_target(
     force : `bool`, optional
         Make the picture even when it is up to date. Without it, and with no
         ``settings``, a picture newer than the stack and made with the
-        settings now in force is kept (``kept_unchanged`` in the result).
+        settings now in force is kept, and the run is ``"skipped"``.
     catalog : `TargetCatalog`
         The target catalog: its settings, and the save of the target.
     measured_at : `datetime`, optional
@@ -391,17 +395,19 @@ def enhance_target(
 
     Returns
     -------
-    result : `PreviewRemakeResult`
-        Where the picture went and the steps that made it.
+    result : `RunResult`
+        The job, the outcome and the stack. ``result.stack.pictures`` lists
+        its pictures.
 
     Raises
     ------
     InvalidArgumentError
         If no stack is named, or it is not one of the target's stacks.
     """
-    from astrometricslib.foundation.jobs.runner import current_job_id, registered_job
+    from astrometricslib.foundation.jobs.runner import current_job_id
     from astrometricslib.foundation.storage.process_locks import acquire_resource_slot
-    from astrometricslib.pipelines.pipeline_runs import stack_choice_path
+    from astrometricslib.pipelines.pipeline_runs import RunSteps, run_as_job, stack_choice_path
+    from astrometricslib.pipelines.shared.target_records import save_run_target
 
     preview_settings = _check_enhancement_settings(settings)
     stack_path = stack_choice_path(stack)
@@ -410,27 +416,21 @@ def enhance_target(
             "A run needs a stack: pass an entry of target.stacks or the path of its stacked file."
         )
     stacked_path, spectral = _stack_to_enhance(target, stack_path)
-    if not force and settings is None and _picture_is_current(stacked_path):
-        processed_path = processed_fits_path_for(stacked_path)
-        return PreviewRemakeResult(
-            target_id=target.id,
-            stack_path=stacked_path,
-            preview_path=preview_path_for(stacked_path),
-            processed_fits_path=processed_path if os.path.isfile(processed_path) else None,
-            preview_settings=_read_settings_record(stacked_path),
-            kept_unchanged=True,
-        )
+    keep_picture = not force and settings is None and _picture_is_current(stacked_path)
     config = catalog._config
-    slot = acquire_resource_slot(
-        config, "job", config.get_max_concurrent_jobs(), work_name=f"preview {target.id}"
-    )
-    # The job is recorded first, so a run waiting for a slot shows in the
-    # job list and returns its job id.
-    with (
-        registered_job(job_type="preview", target_id=target.id) as job,
-        job.holding_slot(slot, working_message="Making the preview"),
-    ):
-        result = remake_stack_preview(
+
+    def steps(job: JobHandle) -> RunSteps:
+        """Make the picture, unless the one there is up to date.
+
+        Returns
+        -------
+        done : `RunSteps`
+            The stack, why nothing was made, and the note on the color
+            picture.
+        """
+        if keep_picture:
+            return RunSteps(stacked_path, "the picture is already up to date")
+        made = remake_stack_preview(
             target,
             spectral,
             preview_settings,
@@ -443,4 +443,18 @@ def enhance_target(
         # Not a final status: `registered_job` completes the job on the way
         # out and keeps this message.
         job.mark("running", 100, message="Preview made")
-    return result
+        return RunSteps(stacked_path, notes=(made.color_preview_note,) if made.color_preview_note else ())
+
+    slot = None
+    if not keep_picture:
+        slot = acquire_resource_slot(
+            config, "job", config.get_max_concurrent_jobs(), work_name=f"preview {target.id}"
+        )
+    return run_as_job(
+        target,
+        steps,
+        job_type="preview",
+        save=lambda: save_run_target(catalog, target),
+        slot=slot,
+        working_message="Making the preview",
+    )

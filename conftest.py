@@ -564,3 +564,26 @@ def isolated_cache_folder(tmp_path_factory: pytest.TempPathFactory, monkeypatch:
     """
     cache_folder = tmp_path_factory.mktemp("xdg_cache")
     monkeypatch.setenv("XDG_CACHE_HOME", str(cache_folder))
+
+
+@pytest.fixture(autouse=True)
+def no_tile_download(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stop a test that makes a target from starting a star tile download."""
+    from astrometricslib.pipelines.astrometry.utilities import tile_download
+
+    # The real function stays reachable for its own tests.
+    if not hasattr(tile_download, "real_start_tile_download"):
+        tile_download.real_start_tile_download = tile_download.start_tile_download  # type: ignore[attr-defined]
+    monkeypatch.setattr(tile_download, "start_tile_download", lambda config, target: False)
+
+
+@pytest.fixture
+def real_tile_download(no_tile_download: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Put the real function back, for the tests of its own checks."""
+    from astrometricslib.pipelines.astrometry.utilities import tile_download
+
+    monkeypatch.setattr(
+        tile_download,
+        "start_tile_download",
+        tile_download.real_start_tile_download,  # type: ignore[attr-defined]
+    )

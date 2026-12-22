@@ -283,6 +283,7 @@ def run_stack(
         target,
         steps,
         job_type="stacking",
+        pipeline="stacking",
         save=save,
         slot=stacking_slot(),
         log_file=siril.log_file,

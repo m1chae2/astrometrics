@@ -760,7 +760,7 @@ def start_siril_processing_task(
         # a time), trims the noisy edges, records the quality summary and
         # provenance, and saves the target. `processing.enhancement.run` then
         # makes the picture the viewer shows. This job is already in the job
-        # list, so both record their work against it instead of a new job.
+        # list, so each records a child job of it, which is not listed.
         from astrometricslib import EnhancementSettings
         from astrometricslib.exceptions import ProcessingError
         from astrometricslib.jobs import log_context, running_as_job

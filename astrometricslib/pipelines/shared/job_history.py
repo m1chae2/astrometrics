@@ -25,7 +25,12 @@ from astrometricslib.foundation.arguments import check_include, check_limit
 from astrometricslib.foundation.errors import NotFoundError
 from astrometricslib.foundation.jobs.models import ProcessingJob
 from astrometricslib.foundation.jobs.runner import PARAMETER_DEFAULTS_KEY
-from astrometricslib.foundation.jobs.store import JobStore
+from astrometricslib.foundation.jobs.store import (
+    JobStore,
+    child_job_ids,
+    read_job_inputs,
+    read_picture_jobs,
+)
 from astrometricslib.models.job_queries import (
     JobLog,
     JobLogLine,
@@ -127,7 +132,7 @@ def _parameter_defaults(job: ProcessingJob | None) -> list[str]:
     return [str(notice) for notice in stored]
 
 
-def _summarize(job: ProcessingJob, with_metrics: bool) -> JobSummary:
+def _summarize(job: ProcessingJob, with_metrics: bool, used: dict[str, Any] | None = None) -> JobSummary:
     """Describe one job.
 
     Parameters
@@ -136,6 +141,8 @@ def _summarize(job: ProcessingJob, with_metrics: bool) -> JobSummary:
         The job record.
     with_metrics : `bool`
         Also give the stored input and output numbers and the log file path.
+    used : `dict` [`str`, `Any`], optional
+        What the job used, from `read_job_inputs`.
 
     Returns
     -------
@@ -166,6 +173,7 @@ def _summarize(job: ProcessingJob, with_metrics: bool) -> JobSummary:
         input_metrics=dict(job.input_metrics or {}) if with_metrics else None,
         output_metrics=dict(job.output_metrics or {}) if with_metrics else None,
         log_file_path=job.log_file_path if with_metrics else None,
+        **(used or {}),
     )
 
 
@@ -218,7 +226,8 @@ def get_job(config: Any, job_id: str, *, required: bool = False) -> JobSummary |
         if required:
             raise NotFoundError(f"No job with id {job_id!r}.", details={"job_id": job_id})
         return None
-    return _summarize(job, with_metrics=True)
+    used = read_job_inputs(str(_logs_database(config)), [job_id])
+    return _summarize(job, with_metrics=True, used=used.get(job_id))
 
 
 def query_jobs(
@@ -279,8 +288,9 @@ def query_jobs(
     rows = store.query_jobs(target_id, job_type, status, active, sql_limit, offset, until)
     total = store.count_jobs(target_id, job_type, status, active, until)
     end = offset + len(rows)
+    used = read_job_inputs(str(database), [job.id for job in rows])
     return Page[JobSummary](
-        items=tuple(_summarize(job, "metrics" in parts) for job in rows),
+        items=tuple(_summarize(job, "metrics" in parts, used.get(job.id)) for job in rows),
         total=total,
         next_offset=end if end < total else None,
     )
@@ -364,7 +374,10 @@ def get_job_warnings(config: Any, job_id: str) -> JobWarnings:
     """List the warnings one job detected.
 
     A job's measurements are found by its id, so the rows of a job that the
-    logs database no longer knows are still listed.
+    logs database no longer knows are still listed. The measurements of the
+    jobs made inside it (its pipeline runs) are listed with its own. A
+    stacking run made inside a job also lists those of the run that made its
+    stack's picture.
 
     Parameters
     ----------
@@ -386,7 +399,13 @@ def get_job_warnings(config: Any, job_id: str) -> JobWarnings:
         If neither the logs database nor the measurement table knows the id.
     """
     job = _stored_job(config, job_id)
-    rows = QualityStore(quality_database_path(config)).query(job_id=job_id, latest_only=False)
+    store = QualityStore(quality_database_path(config))
+    logs = str(_logs_database(config))
+    rows = [
+        row
+        for one_job in (job_id, *child_job_ids(logs, job_id), *read_picture_jobs(logs).get(job_id, []))
+        for row in store.query(job_id=one_job, latest_only=False)
+    ]
     if job is None and not rows:
         raise NotFoundError(f"No job with id {job_id!r}.", details={"job_id": job_id})
     return JobWarnings(

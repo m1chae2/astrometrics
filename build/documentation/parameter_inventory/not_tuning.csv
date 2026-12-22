@@ -916,3 +916,14 @@ astrometricslib/_internal/drivers/local_catalogs/hipparcos_stars.py,MILLIARCSECO
 astrometricslib/_internal/drivers/local_catalogs/hipparcos_stars.py,_COLUMN_SPECS,Catalog format fact: fixed column positions of the fields read from the Hipparcos file
 astrometricslib/_internal/drivers/local_catalogs/hipparcos_stars.py,HipparcosCatalog.cone.epoch,Default epoch of a query (J2000); a convention not a tuning value
 astrometricslib/pipelines/shared/local_star_names.py,_QUERY_EPOCH,Default epoch of a name lookup (J2000); a convention not a tuning value
+astrometricslib/pipelines/spectroscopy/pre_processing/empty_sky_noise.py,_CANDIDATE_COUNT,Empty-sky noise measurement: how many random places are looked at
+astrometricslib/pipelines/spectroscopy/pre_processing/empty_sky_noise.py,_INDEPENDENT_ROWS,Empty-sky noise measurement: the length of the correlation sequence
+astrometricslib/pipelines/spectroscopy/pre_processing/empty_sky_noise.py,_LIT_SIGMA,Empty-sky noise measurement: a usual outlier limit used only to find empty sky
+astrometricslib/pipelines/spectroscopy/pre_processing/empty_sky_noise.py,_MAXIMUM_LIT_FRACTION,Empty-sky noise measurement: used only to find empty sky
+astrometricslib/pipelines/spectroscopy/pre_processing/empty_sky_noise.py,_MINIMUM_STRIP_COUNT,Empty-sky noise measurement: the fewest samples for a median
+astrometricslib/pipelines/spectroscopy/pre_processing/empty_sky_noise.py,_SMOOTHING_PX,Empty-sky noise measurement: smoothing used only to find empty sky
+astrometricslib/pipelines/spectroscopy/pre_processing/empty_sky_noise.py,_STRIP_COUNT,Empty-sky noise measurement: sample size of a noise measurement
+astrometricslib/pipelines/spectroscopy/pre_processing/empty_sky_noise.py,_STRIP_HALF_WIDTH_PX,Empty-sky noise measurement: the size of the sampled patch; the noise ratio hardly depends on it
+astrometricslib/pipelines/spectroscopy/pre_processing/empty_sky_noise.py,_STRIP_LENGTH_PX,Empty-sky noise measurement: the size of the sampled patch
+astrometricslib/pipelines/spectroscopy/pre_processing/empty_sky_noise.py,_STRIP_REACH_PX,"Empty-sky noise measurement: geometry: box, gap and sky band of the extractor rounded up"
+astrometricslib/pipelines/spectroscopy/pre_processing/intensity_variance.py,combine_neighbour_variances.correlation,Default for two readings that share no noise; the caller passes the measured value

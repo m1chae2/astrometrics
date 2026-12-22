@@ -521,7 +521,12 @@ class EquipmentCorrectionStore:
             type, a signal-to-noise and no emission that pass
             `is_calibration_star`. A stack's camera and focal length are its
             observatory configuration's; a stack that names no stored one is
-            left out. No spectrum file is opened.
+            left out. A spectrum with no `sample_correlation`
+            in its extraction record is left out: it was read before the
+            error bars held the noise of the empty sky (issue #297), so its
+            signal-to-noise is on another scale, about twice as high. It
+            counts again once spectroscopy has run on its stack. No spectrum
+            file is opened.
         """
         connection = self._connect()
         try:
@@ -543,6 +548,9 @@ class EquipmentCorrectionStore:
         selected = []
         for row in rows:
             if not setup.matches(row["camera"], row["stack_filter"], row["focal_length_mm"]):
+                continue
+            extraction = json.loads(row["result_json"] or "{}").get("extraction") or {}
+            if not extraction.get("sample_correlation"):
                 continue
             catalog = json.loads(row["data_json"]).get("catalog") or {}
             if is_calibration_star(

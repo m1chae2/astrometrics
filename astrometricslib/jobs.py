@@ -6,13 +6,15 @@ job store and its records, the job context tools (`registered_job`,
 `background_job` marker that tells a client a method is slow), the switch that
 gives up on a running job (`RunAbandonment`, `raise_if_abandoned`), the program
 identity that a job records as its owner (`current_process_identity`,
-`process_is_alive`), and the logging context, including the marker for
+`process_is_alive`), the old jobs that may be deleted (`find_expired_jobs`:
+those that own no results), and the logging context, including the marker for
 background work. A pipeline run records a job whoever starts it; a client that
 wants a slow call to answer with a job id runs it in a thread of its own
 around these tools. Each name is imported from the module where its code lives
 today.
 """
 
+from astrometricslib._internal.drivers.job_ownership import find_expired_jobs
 from astrometricslib.api.jobs import Jobs
 from astrometricslib.foundation.jobs.background import run_as_background_job
 from astrometricslib.foundation.jobs.models import ProcessingJob
@@ -54,6 +56,7 @@ __all__ = [
     "capture_job_logs",
     "close_interrupted_jobs",
     "current_process_identity",
+    "find_expired_jobs",
     "get_current_job",
     "log_context",
     "new_request_id",

@@ -30,6 +30,7 @@ astrometricslib/_internal/drivers/gaia_xp_driver.py,BATCH_SIZE,"Request size of 
 astrometricslib/_internal/drivers/gaia_xp_driver.py,_MINIMUM_SOURCE_ID_DIGITS,"Shortest run of digits read as a Gaia source id in a file name; parsing, not tuning"
 astrometricslib/_internal/drivers/interfaces/plate_solve_driver.py,PlateSolveDriver.solve.image_height,Fallback image size used only when the caller gives none
 astrometricslib/_internal/drivers/interfaces/plate_solve_driver.py,PlateSolveDriver.solve.image_width,Fallback image size used only when the caller gives none
+astrometricslib/_internal/drivers/job_ownership.py,find_expired_jobs.days,How long the job list keeps a job that owns no results; housekeeping
 astrometricslib/_internal/drivers/library_tables.py,LIBRARY_SCHEMA_VERSION,Storage format version of the library database
 astrometricslib/_internal/drivers/library_tables.py,ORPHAN_SPECTRUM_FILE_AGE_SECONDS,"Plumbing: timeout, cache size, retention or query size"
 astrometricslib/_internal/drivers/library_tables.py,SPECTRUM_FILE_SCHEMA,Storage format version written into each spectrum file
@@ -118,6 +119,7 @@ astrometricslib/foundation/jobs/background.py,JOB_RECORD_WAIT_SECONDS,Extra wait
 astrometricslib/foundation/jobs/background.py,run_as_background_job.grace_period_seconds,How long a caller waits before answering with the job id; plumbing
 astrometricslib/foundation/jobs/runner.py,JobHandle.mark.progress_current,Progress value of a finished job; plumbing
 astrometricslib/foundation/jobs/runner.py,_BorrowedJobHandle.mark.progress_current,Progress value of a finished job; plumbing
+astrometricslib/foundation/jobs/runner.py,_ChildJobHandle.mark.progress_current,Progress value of a finished job; plumbing
 astrometricslib/foundation/jobs/runner.py,background_job.grace_period_seconds,Job wait before returning a handle; plumbing
 astrometricslib/foundation/jobs/store.py,JobStore._connect.timeout,Timeout or wait; affects only failure handling
 astrometricslib/foundation/jobs/store.py,JobStore.get_jobs_by_target.limit,Row or item cap that callers pass; plumbing

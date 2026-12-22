@@ -337,7 +337,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
             <ConfirmDialog
                 open={putBackPath !== null}
                 title="Put frame back"
-                message="Move this frame out of the set-aside folder and back into the target? The next stack may set it aside again."
+                message="Move this frame out of the set-aside folder and back into the target? The next stack uses it, even if it fails a check."
                 confirmLabel="Put back"
                 onConfirm={() => {
                     if (putBackPath !== null) onPutBackFrame?.(putBackPath);

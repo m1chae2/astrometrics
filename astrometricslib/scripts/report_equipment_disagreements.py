@@ -122,7 +122,7 @@ def run_report(argv: list[str] | None = None) -> int:
     configure_logging("report_equipment_disagreements", level=logging.INFO, log_dir="")
 
     astrometrics = Astrometrics()
-    targets = astrometrics.targets.query(include_empty=True).items
+    targets = astrometrics.targets.query().items
     if arguments.target_ids:
         wanted = {target_id.strip().casefold() for target_id in arguments.target_ids}
         targets = [target for target in targets if target.id.strip().casefold() in wanted]

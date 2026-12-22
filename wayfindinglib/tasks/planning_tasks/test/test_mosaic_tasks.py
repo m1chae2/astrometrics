@@ -17,28 +17,32 @@ from wayfindinglib.tasks.planning_tasks.mosaic_tasks import calculate_panels, cr
 
 
 class _FakeTargetCatalog:
-    """Keeps added targets in a dictionary and remembers a save."""
+    """Makes targets and keeps them in a dictionary, as the library does."""
 
     def __init__(self) -> None:
-        """Start with no targets and nothing saved."""
+        """Start with no targets."""
         self.targets: dict[str, Target] = {}
-        self.saved = False
 
-    def add(self, target: Target) -> Target:
-        """Keep and save one target, as the library's ``add`` does.
+    def get(self, target_id: str) -> Target | None:
+        """Find a target it made.
 
-        Parameters
-        ----------
-        target : `Target`
-            The target to keep.
+        Returns
+        -------
+        target : `Target` or `None`
+            The target, or `None`.
+        """
+        return self.targets.get(target_id.replace("_", " "))
+
+    def create(self, name: str, *, sky: SkyCoord) -> Target:
+        """Make a target. Its id has spaces for underscores.
 
         Returns
         -------
         target : `Target`
-            The same target.
+            The new target.
         """
+        target = Target(id=name.replace("_", " "), sky=sky)
         self.targets[target.id] = target
-        self.saved = True
         return target
 
 
@@ -105,11 +109,10 @@ def test_create_mosaic_adds_one_target_and_package_per_panel() -> None:
     plan = create_mosaic(astrometrics, _parent(), panels, exposure_requests, None, packages=True)
 
     assert len(set(plan.target_ids)) == 4
-    assert plan.target_ids[0] == "NGC 7000_P1_1"
-    assert astrometrics.targets.saved is True
+    assert plan.target_ids[0] == "NGC 7000 P1 1"
     assert [package.target_id for package in plan.packages] == plan.target_ids
     assert all(package.exposure_requests == exposure_requests for package in plan.packages)
-    panel_target = astrometrics.targets.targets["NGC 7000_P1_1"]
+    panel_target = astrometrics.targets.targets["NGC 7000 P1 1"]
     assert panel_target.sky.ra.deg == pytest.approx(panels[0].ra_deg)
     assert panel_target.sky.dec.deg == pytest.approx(panels[0].dec_deg)
 
@@ -121,6 +124,8 @@ def test_create_mosaic_can_skip_the_packages() -> None:
     plan = create_mosaic(astrometrics, _parent(), panels, None, None, packages=False)
     assert plan.packages == []
     assert len(plan.target_ids) == 2
+    again = create_mosaic(astrometrics, _parent(), panels, None, None, packages=False)
+    assert again.target_ids == plan.target_ids
 
 
 def _grid_offsets_deg(

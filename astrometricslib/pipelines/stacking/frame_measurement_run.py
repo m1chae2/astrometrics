@@ -1485,13 +1485,14 @@ def record_target_frame_measurements(
 
     with registered_job(job_type="quality", target_id=target.id) as job:
         # The run gets its own run id and reports progress only when it
-        # registered (or joined) a job of its own. Called from inside
+        # registered (or joined) a job of its own, or the one that added the
+        # frames. Called from inside
         # another job (stacking, ingestion), it leaves that job's progress
         # and id alone.
         session = FrameMeasurementSession(
             QualityStore.from_configuration(configuration),
             calibration_library,
-            progress_job=job if job.job_id is not None and job.job_type == "quality" else None,
+            progress_job=job if job.job_id is not None and job.job_type in ("quality", "frames") else None,
             measured_at=measured_at,
         )
         return record_frame_measurements_for_target(target, session, frames=frames, save_target=save_target)

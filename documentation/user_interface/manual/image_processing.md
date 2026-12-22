@@ -32,10 +32,10 @@ Drag the image to move it. Scroll to zoom. Click a star label to open that star 
 | Optic picker | Appears when the target was imaged through more than one optic (a telescope or lens). Each choice shows the focal length in millimeters and its frame count. All optics shows everything |
 | Search box | Filters frames. The ? button explains the syntax. |
 | Header Info | Opens the [FITS Header dialog](window.md#fits-header-dialog) for the selected file |
-| Trash button with a count | Appears when frames are ticked. It deletes the ticked files after confirmation. Deleting cannot be undone |
+| Trash button with a count | Appears when frames are ticked. A dialog lists the ticked files before it deletes them. Deleting cannot be undone |
 | Check boxes | The header box ticks or clears every listed frame. A row box ticks one frame. Shift-click ticks a range |
 | Column headings | Click Filename, Date, Camera, Filter or Exp (s) to sort |
-| Status column | Included, Flagged, Not stacked yet or Set aside with the reason. A set-aside frame has a Put back button. An Outlier chip marks a frame flagged by hand, and an Unusual brightness chip marks a frame with odd brightness |
+| Status column | Included, Flagged, Not stacked yet or Set aside with the reason. A set-aside frame has a Put back button. A frame put back stays in the next stacks. An Outlier chip marks a frame flagged by hand, and an Unusual brightness chip marks a frame with odd brightness |
 | Row click | Shows that frame in the FITS Viewer |
 | Row right-click | Turns the Outlier flag on or off. Use it for a frame with a satellite streak or cosmic ray hits |
 

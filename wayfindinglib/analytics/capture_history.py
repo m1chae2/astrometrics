@@ -307,7 +307,7 @@ def equipment_light_frames(
         for configuration_id, name in telescope_names(astrometrics).items()
         if normalize_name(name) == telescope_spelling
     }
-    for target in astrometrics.targets.query(include_empty=True).items if targets is None else targets:
+    for target in astrometrics.targets.query().items if targets is None else targets:
         for frame in target.frames:
             if frame.capture.started_at is None:
                 continue

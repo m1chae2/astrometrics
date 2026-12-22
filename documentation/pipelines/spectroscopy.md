@@ -15,7 +15,7 @@ The steps of spectroscopy, in order. A dashed box holds the spectra a step sets 
 :class: python-call
 
 - {py:attr}`astrometrics.processing.spectroscopy.run(target, stack) <astrometricslib.ProcessingPipelines.spectroscopy>` runs every step below. The stack is a spectral stack, an entry of `target.stacks`.
-- {py:meth}`astrometrics.targets.frames.query(target, filter_name="SPEC") <astrometricslib.TargetFrames.query>` returns the frames to pass to {py:meth}`astrometrics.processing.stacking.run <astrometricslib.StackingPipeline.run>`, which builds the spectral stack.
+- {py:meth}`astrometrics.targets.frames.query(target, filter="SPEC") <astrometricslib.TargetFrames.query>` returns the frames to pass to {py:meth}`astrometrics.processing.stacking.run <astrometricslib.StackingPipeline.run>`, which builds the spectral stack.
 :::
 
 1. **Prepare inputs.** The pipeline needs a stack of frames taken through the grating and a normal stack of the same field, taken without the grating and solved by the [astrometry](astrometry.md) pipeline. Without that solution the pipeline is skipped and reports the reason. Learn more: [*Astronomy 2e*, 5.3 Spectroscopy in Astronomy](https://openstax.org/books/astronomy-2e/pages/5-3-spectroscopy-in-astronomy).

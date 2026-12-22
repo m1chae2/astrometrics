@@ -39,6 +39,7 @@ VERBS = frozenset({
     "delete",
     "add",
     "remove",
+    "exclude",
     "restore",
     "scan",
     "reindex",

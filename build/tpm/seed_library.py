@@ -197,6 +197,7 @@ def seed(sandbox: Path) -> dict[str, int]:
     from astropy.time import Time
 
     from astrometricslib import Astrometrics, FrameRecord, StellarObject, Target
+    from astrometricslib._internal.testing import add_target
     from astrometricslib.foundation.config import AppConfiguration
     from astrometricslib.models.light_curve import build_light_curve
     from astrometricslib.models.stellar_spectrum import SpectrumClassification, build_stellar_spectrum
@@ -287,7 +288,7 @@ def seed(sandbox: Path) -> dict[str, int]:
             frames=records,
         )
         target.stacks = [Stack(configuration_id=CAMERA, stacked_image=str(stack_path))]
-        astrometrics.targets.add(target)
+        add_target(astrometrics, target)
         frames_by_target[target_id] = records
 
     first_target_records = next(iter(frames_by_target.values()))

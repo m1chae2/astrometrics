@@ -32,17 +32,9 @@ tools:
   - mcp__astrometricslib-core__quality_records_get_paths
   - mcp__astrometricslib-core__quality_records_query
   - mcp__astrometricslib-core__quality_stacks_measure
-  - mcp__astrometricslib-core__star_count_by_class
-  - mcp__astrometricslib-core__star_count_by_target
   - mcp__astrometricslib-core__star_get
-  - mcp__astrometricslib-core__star_get_statistics
-  - mcp__astrometricslib-core__star_measure_periodicity
   - mcp__astrometricslib-core__star_query
-  - mcp__astrometricslib-core__target_count_by_night
-  - mcp__astrometricslib-core__target_frames_get_header
-  - mcp__astrometricslib-core__target_frames_get_newest
-  - mcp__astrometricslib-core__target_frames_get_nights
-  - mcp__astrometricslib-core__target_frames_get_set_aside
+  - mcp__astrometricslib-core__target_frames_query
   - mcp__astrometricslib-core__target_measure_field_centers
   - mcp__astrometricslib-core__target_query
   - mcp__astrometricslib-core__target_resolve

@@ -12,7 +12,8 @@ from unittest.mock import MagicMock
 import pytest
 
 from astrometricslib.api.targets import TargetCatalog
-from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
+from astrometricslib.foundation.enums import FilterType
+from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.models.target import FrameCapture, FrameRecord, Target
 
 _START = 1_760_000_000.0
@@ -82,17 +83,23 @@ def _names(frames: list[FrameRecord]) -> list[str]:
     return [frame.path[-8:-5] for frame in frames]
 
 
-def test_frame_query_keeps_timed_lights_oldest_first() -> None:
-    """Frames with no time are left out."""
+def test_frame_query_hides_nothing_and_lists_the_oldest_first() -> None:
+    """A spectral frame is listed, and a frame with no time comes last."""
     catalog, target = _catalog()
-    assert _names(catalog.frames.query(target)) == ["001", "002", "003", "005", "007"]
+    target.frames = [*target.frames, _frame(4, filter_name="Star Analyzer 200")]
+    page = catalog.frames.query(target)
+    assert _names(page) == ["001", "002", "003", "004", "005", "007", "006"]
+    assert page.total == len(target.frames)
+    assert _names(catalog.frames.query(target, order_by="newest"))[0] == "007"
 
 
-def test_frame_query_filter_and_file_range() -> None:
-    """The filter and the file range both narrow the choice."""
+def test_frame_query_filter_takes_a_name_or_a_filter_type() -> None:
+    """Text ignores case; the short name of the grating gives spectra."""
     catalog, target = _catalog()
-    assert _names(catalog.frames.query(target, filter_name="r")) == ["002"]
-    assert _names(catalog.frames.query(target, first_file="003", last_file="005")) == ["003", "005"]
+    target.frames = [*target.frames, _frame(4, filter_name="Star Analyzer 200")]
+    assert _names(catalog.frames.query(target, filter="r")) == ["002"]
+    assert _names(catalog.frames.query(target, filter=FilterType.R)) == ["002"]
+    assert _names(catalog.frames.query(target, filter="SPEC")) == ["004"]
 
 
 def test_frame_query_time_range_with_offset_and_utc() -> None:
@@ -121,29 +128,28 @@ def test_frame_query_limit_pages_the_frames_in_order() -> None:
     catalog, target = _catalog()
     assert _names(catalog.frames.query(target, limit=2)) == ["001", "002"]
     assert _names(catalog.frames.query(target, order_by="newest", limit=2)) == ["007", "005"]
-    assert _names(catalog.frames.query(target, first_file="002", limit=2)) == ["002", "003"]
     assert catalog.frames.query(target, limit=2).next_offset == 2
 
 
 def test_frame_query_checks_arguments() -> None:
     """Bad times, bad limits and an id in place of a `Target` raise."""
     catalog, target = _catalog()
-    assert len(catalog.frames.query(target)) == 5
+    assert (len(catalog.frames.query(target, limit=0)), catalog.frames.query(target, limit=0).total) == (0, 6)
     with pytest.raises(InvalidArgumentError):
         catalog.frames.query(target, since="yesterday-ish")
     with pytest.raises(InvalidArgumentError):
-        catalog.frames.query(target, limit=0)
+        catalog.frames.query(target, limit=-1)
+    with pytest.raises(InvalidArgumentError):
+        catalog.frames.query(target, status="flagged")  # type: ignore[arg-type]
     with pytest.raises(InvalidArgumentError):
         catalog.frames.query("M13")  # type: ignore[arg-type]
 
 
-def test_get_returns_target_for_id_and_can_require_one() -> None:
-    """An id is found; ``required`` refuses an unknown id."""
+def test_get_returns_the_target_or_none() -> None:
+    """An id is found in any spelling; an unknown one gives `None`."""
     catalog, target = _catalog()
-    assert catalog.get("M13", required=True) is target
+    assert catalog.get("M13") is target
     assert catalog.get("m13") is target
     assert catalog.get("M99") is None
-    with pytest.raises(NotFoundError):
-        catalog.get("M99", required=True)
     with pytest.raises(InvalidArgumentError):
         catalog.get("  ")

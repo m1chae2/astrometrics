@@ -147,7 +147,7 @@ async def tool_processing_stacking_run(
     kind : `str`, optional
         ``"imaging"`` (default) or ``"spectral"``.
     filter_name, first_file, last_file : `str`, optional
-        The filter and file range, as in ``targets.frames.query``.
+        The filter, and a range of file names or frame numbers.
     since, until, camera_id : `str`, optional
         The time range, and the camera (a full name or part of one).
     focal_length_mm : `float`, optional

@@ -7,21 +7,17 @@ reads the per-aperture noise file beside a stack.
 """
 
 import json
-from datetime import date
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import numpy as np
-import pytest
 from astropy.io import fits
 
 from astrometricslib.api.calibration import CalibrationCatalog
 from astrometricslib.api.quality import QualityRecords
 from astrometricslib.api.targets import TargetCatalog
 from astrometricslib.foundation.config import AppConfiguration, _TomlSectionedConfig
-from astrometricslib.models.target import FrameCapture, FrameRecord, Target
-from astrometricslib.pipelines.shared.target_sessions import compute_session_night
+from astrometricslib.models.target import Target
 
 _EXAMPLE_CONFIG = Path(__file__).resolve().parents[2] / "astrometrics.config.example.toml"
 
@@ -110,32 +106,6 @@ def test_calibration_frames_add_leaves_lights_and_moves_and_indexes_darks(tmp_pa
     assert Path(light).exists()
 
 
-def test_sessions_groups_by_night_and_can_pick_one() -> None:
-    """Frames on two nights give two sessions, and `night` picks one."""
-    first_night = 1_760_000_000.0
-    second_night = first_night + 2 * 86_400.0
-    target = Target(
-        id="M13",
-        frames=[
-            FrameRecord(path="/a.fits", capture=FrameCapture(started_at=first_night)),
-            FrameRecord(path="/b.fits", capture=FrameCapture(started_at=first_night + 60.0)),
-            FrameRecord(path="/c.fits", capture=FrameCapture(started_at=second_night)),
-            FrameRecord(path="/d.fits"),
-        ],
-    )
-    storage = MagicMock()
-    storage.get.return_value = [target]
-    catalog = TargetCatalog(AppConfiguration(), storage)
-
-    sessions = catalog.frames.get_nights(target)
-
-    assert [len(session.frame_paths) for session in sessions] == [2, 1]
-    assert sessions[0].night_date == compute_session_night(first_night)
-    only_second = catalog.frames.get_nights(target, night=compute_session_night(second_night))
-    assert [session.id for session in only_second] == [sessions[1].id]
-    assert len(catalog.frames.get_nights(target, night=date(2000, 1, 1))) == 0
-
-
 def test_get_aperture_record_reads_the_file_or_gives_none(tmp_path: Path) -> None:
     """A good file gives a record model; a bad or missing one gives None."""
     from astrometricslib.pipelines.stacking.post_processing.odd_even_apertures import APERTURE_RECORD_VERSION
@@ -171,24 +141,3 @@ def test_target_frames_add_indexes_a_sorted_frame_where_it_is(tmp_path: Path) ->
 
     assert [frame.path for frame in added] == [light]
     assert Path(light).exists()
-
-
-def test_target_frames_scan_counts_folders_as_the_jobs_progress(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A library scan inside a job reports each target folder as progress."""
-    from astrometricslib.pipelines.shared import target_frames, target_records
-
-    lights = tmp_path / "frames" / "lights"
-    (lights / "M31").mkdir(parents=True)
-    (lights / "M33").mkdir()
-    job = MagicMock()
-    monkeypatch.setattr("astrometricslib.foundation.jobs.runner.get_current_job", lambda: job)
-    monkeypatch.setattr(target_frames, "_scan_one", lambda catalog, target, prune: None)
-    monkeypatch.setattr(target_records, "get_target", lambda api, target_id: Target(id=target_id))
-    catalog = SimpleNamespace(_config=SimpleNamespace(get_frames_path=lambda: tmp_path / "frames"))
-
-    report = target_frames.scan_frames(catalog)
-
-    assert [change.target_id for change in report.targets] == ["M31", "M33"]
-    assert [call.args[:2] for call in job.report_count.call_args_list] == [(0, 2), (1, 2)]

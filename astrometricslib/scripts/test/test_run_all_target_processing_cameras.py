@@ -788,7 +788,7 @@ def give_many_frames(fake: FakeAstrometrics, *target_ids: str, count: int = 9) -
             if target.id in target_ids
             else target.frames,
         )
-        for target in fake.targets.query(include_empty=True).items
+        for target in fake.targets.query().items
     ]
     fake.targets.query = lambda **_k: SimpleNamespace(items=tuple(copies))
 

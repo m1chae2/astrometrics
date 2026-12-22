@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from astrometricslib import AppConfiguration
+from astrometricslib.arguments import observing_night_id
 from astrometricslib.exceptions import (
     FITS_READ_ERRORS,
     AstrometricsError,
@@ -396,10 +397,15 @@ class IngestionService(BaseBackgroundService):
                 report = self._target_service.reindex_library(prune_missing=True)
         else:
             report = self._target_service.reindex_library(prune_missing=True)
-        for change in report.targets:
-            if change.frames_after > change.frames_before:
-                self._start_measurement(job_id, change.target_id)
-        self._log(job_id, f"Light frames of {len(report.targets)} target folders indexed and saved.")
+        new_paths = set(report.added)
+        for target in self._target_service.get_targets() if new_paths else []:
+            if any(frame.path in new_paths for frame in target.frames):
+                self._start_measurement(job_id, target.id)
+        self._log(
+            job_id,
+            f"Light frames indexed and saved: {len(report.added)} new, {len(report.updated)} read again, "
+            f"{len(report.removed)} no longer there.",
+        )
 
         # 3. Refresh calibration frames
         self._log(job_id, "Scanning dark, bias and flat frames...")
@@ -668,7 +674,8 @@ class IngestionService(BaseBackgroundService):
                     # Run as this job: the library writes its progress
                     # messages (one "Downloading: <file>" line per file) to
                     # this job's log.
-                    library_target = self._wayfinder.astrometrics.targets.create(target_name)
+                    targets = self._wayfinder.astrometrics.targets
+                    library_target = targets.get(target_name) or targets.create(target_name)
                     with self._as_job(job_id, "ingestion", target_name):
                         sync_result = self._wayfinder.control.remote.sync_frames(
                             library_target, files=selected_files, force=False
@@ -690,16 +697,23 @@ class IngestionService(BaseBackgroundService):
         # --- 2. Ingestion Logic ---
         if ingest_type != "remote":
             # Local frames are added through the core library: it moves the
-            # files into the target's folder, indexes them and saves; the
-            # new frames are then measured like a copy's.
+            # files into the target's folder, indexes, saves and measures them.
             astrometrics = self._wayfinder.astrometrics
-            library_target = astrometrics.targets.create(target_name)
+            library_target = astrometrics.targets.get(target_name) or astrometrics.targets.create(target_name)
             added = astrometrics.targets.frames.add(library_target, [source_dir])
             if added:
-                summary = astrometrics.quality.frames.record(
-                    astrometrics.targets.get(target_name, required=True), frames=list(added)
-                )
-                measurement_results = [summary.model_dump(mode="json")]
+                nights = {
+                    observing_night_id(frame.capture.started_at.timestamp())
+                    for frame in added
+                    if frame.capture.started_at is not None
+                }
+                measurement_results = [
+                    {
+                        "target_id": library_target.id,
+                        "frames_measured": len(added),
+                        "observing_night_ids": sorted(nights),
+                    }
+                ]
             self._log(job_id, "Local frames added to the library.")
 
         # The sync already measured the frames it added. Announce that run's

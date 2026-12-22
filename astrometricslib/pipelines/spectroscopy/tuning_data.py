@@ -117,7 +117,7 @@ def spectral_target_stars(
     """
     wanted_camera = camera_identity(camera_name, configuration)
     found: list[SpectralTargetStars] = []
-    for target in astrometrics.targets.query(include_empty=True).items:
+    for target in astrometrics.targets.query().items:
         stack_path = newest_stack_path(target, spectral=True)
         if not stack_path:
             continue

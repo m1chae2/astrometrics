@@ -1,8 +1,7 @@
 """Tests for the star lookup, `StellarCatalog.query`, over a plain library.
 
 A real library of 30 stars checks the paging, a sky circle with a magnitude
-limit, the data filters and the errors, and the class counts of
-`StellarCatalog.count_by_class`. The filters that answer the four user
+limit, the data filters and the errors. The filters that answer the four user
 questions (a target, a class, variable, emission) are in
 `test_star_query_summaries`.
 """
@@ -130,14 +129,12 @@ def test_bad_requests_are_errors(catalog: StellarCatalog) -> None:
             catalog.query(**arguments)
 
 
-def test_spectral_class_filter_and_counts(catalog: StellarCatalog) -> None:
+def test_spectral_class_filter(catalog: StellarCatalog) -> None:
     """Only the six stars with a class G spectrum of their own match G."""
     assert catalog.query(spectral_class="G2V").total == 6
     assert catalog.query(spectral_class="K").total == 0
     with pytest.raises(InvalidArgumentError, match="spectral_class must"):
         catalog.query(spectral_class="Z")
-    counts = [entry.model_dump(by_alias=True) for entry in catalog.count_by_class()]
-    assert counts == [{"spectralClass": "G", "label": "Yellow dwarfs", "count": 6}]
 
 
 def test_analysis_detail_returns_short_records_not_raw_arrays() -> None:

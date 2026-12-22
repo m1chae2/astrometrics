@@ -118,7 +118,7 @@ def run_photometry_validation(astrometrics: Astrometrics, camera_name: str) -> d
         if target:
             zwo_frames = [
                 f
-                for f in astrometrics.targets.frames.query(target, filter_name="Luminance")
+                for f in astrometrics.targets.frames.query(target, filter="Luminance")
                 if not camera_name or not f.capture.camera or f.capture.camera.upper() == camera_name.upper()
             ]
             print(f"Running Photometry Analysis on target: {target.id} ({len(zwo_frames)} matching frames)")

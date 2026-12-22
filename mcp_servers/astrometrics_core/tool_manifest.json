@@ -154,7 +154,7 @@
       "category": "image-processing",
       "disposition": "drop",
       "interim_block": "",
-      "note": "Reads every frame of the target and takes minutes, so the app runs it as a background job; an AI lists set-aside frames with quality_set_aside_frames."
+      "note": "Reads every frame of the target and takes minutes, so the app runs it as a background job; an AI lists set-aside frames with target_frames_query."
     },
     "processing_stacking_predict_weights": {
       "tool_class": "unclassified",
@@ -359,43 +359,8 @@
       "interim_block": "",
       "note": "Stacks two halves of the frames and writes noise into the quality database, and the AI is read-only; it reads the stored numbers with quality_records_query."
     },
-    "star_count_by_class": {
-      "tool_class": "observe",
-      "category": "stars",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "star_count_by_target": {
-      "tool_class": "observe",
-      "category": "stars",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
     "star_get": {
       "tool_class": "observe",
-      "category": "stars",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "star_get_data_version": {
-      "tool_class": "observe",
-      "category": "stars",
-      "disposition": "drop",
-      "interim_block": "",
-      "note": "Gives an opaque cache token for the star catalog, which is of no use to an AI client."
-    },
-    "star_get_statistics": {
-      "tool_class": "observe",
-      "category": "stars",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "star_measure_periodicity": {
-      "tool_class": "compute",
       "category": "stars",
       "disposition": "keep",
       "interim_block": "",
@@ -413,7 +378,7 @@
       "category": "stars",
       "disposition": "withhold",
       "interim_block": "",
-      "note": "Writes the period and transit results into the live star catalog, and the AI is read-only; it runs the same searches with star_measure_periodicity."
+      "note": "Writes the period and transit results into the live star catalog, and the AI is read-only. The stored results are in the variability of star_get."
     },
     "star_update": {
       "tool_class": "change-data",
@@ -421,20 +386,6 @@
       "disposition": "withhold",
       "interim_block": "",
       "note": "The AI is read-only, so a tool that writes is not offered."
-    },
-    "target_add": {
-      "tool_class": "change-data",
-      "category": "targets",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "The AI is read-only, so a tool that writes is not offered."
-    },
-    "target_count_by_night": {
-      "tool_class": "observe",
-      "category": "targets",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
     },
     "target_create": {
       "tool_class": "change-data",
@@ -450,61 +401,40 @@
       "interim_block": "",
       "note": "Moves files into the library from any path. The AI is read-only; wayfindinglib calls it."
     },
-    "target_frames_get_header": {
-      "tool_class": "observe",
+    "target_frames_exclude": {
+      "tool_class": "change-data",
       "category": "targets",
-      "disposition": "keep",
+      "disposition": "withhold",
       "interim_block": "",
-      "note": ""
-    },
-    "target_frames_get_newest": {
-      "tool_class": "observe",
-      "category": "targets",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "target_frames_get_nights": {
-      "tool_class": "observe",
-      "category": "targets",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "target_frames_get_set_aside": {
-      "tool_class": "observe",
-      "category": "targets",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
+      "note": "Moves frames into a target's _excluded folder, and the AI is read-only."
     },
     "target_frames_get_statuses": {
       "tool_class": "unclassified",
       "category": "targets",
       "disposition": "drop",
       "interim_block": "",
-      "note": "Fills the File Browser's Status column, and quality_set_aside_frames serves an AI client."
+      "note": "Fills the File Browser's Status column. target_frames_query serves an AI client."
     },
     "target_frames_query": {
+      "tool_class": "observe",
+      "category": "targets",
+      "disposition": "keep",
+      "interim_block": "",
+      "note": ""
+    },
+    "target_frames_reindex": {
       "tool_class": "unclassified",
       "category": "targets",
-      "disposition": "drop",
+      "disposition": "withhold",
       "interim_block": "",
-      "note": "Returns whole frame records, which can overflow the reply. Scripts and wayfindinglib use it. review_targets_get_frame_guiding already serves an AI client."
+      "note": "Writes the frame records, and a dry run that only reports would let an AI use it."
     },
     "target_frames_restore": {
       "tool_class": "change-data",
       "category": "targets",
       "disposition": "withhold",
       "interim_block": "",
-      "note": "Moves frames out of a target's _excluded folder, and the AI is read-only; it lists them with quality_set_aside_frames."
-    },
-    "target_frames_scan": {
-      "tool_class": "unclassified",
-      "category": "targets",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "Writes the frame records, and a dry run that only reports would let an AI use it."
+      "note": "Moves frames out of a target's _excluded folder, and the AI is read-only; it lists them with target_frames_query and status excluded."
     },
     "target_get": {
       "tool_class": "observe",

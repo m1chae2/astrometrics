@@ -325,13 +325,12 @@ def create_mosaic(
     """
     plan = MosaicPlan(parent_target_id=parent.id, panels=list(panels))
     for panel in panels:
-        panel_target_id = f"{parent.id}_{panel.panel_id}"
-        panel_target = Target(
-            id=panel_target_id,
-            name=panel_target_id,
-            sky=SkyCoord(panel.ra_deg, panel.dec_deg, unit="deg"),
+        panel_name = f"{parent.id}_{panel.panel_id}"
+        # A mosaic planned again keeps the panel targets it made before.
+        panel_target = astrometrics.targets.get(panel_name) or astrometrics.targets.create(
+            panel_name, sky=SkyCoord(panel.ra_deg, panel.dec_deg, unit="deg")
         )
-        astrometrics.targets.add(panel_target)
+        panel_target_id = panel_target.id
         plan.target_ids.append(panel_target_id)
         if packages:
             plan.packages.append(

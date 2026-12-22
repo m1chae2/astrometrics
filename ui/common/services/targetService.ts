@@ -8,6 +8,7 @@ import { callBackend, FrameHeaderAnswer, TargetCameraIndex } from './backendApi'
 import { reportError } from '../utils/reportError';
 import { emitToast } from '../utils/emitToast';
 import {
+    DeleteAnswer,
     TargetObject,
     TargetFileList,
     GroupedFrameStat,
@@ -182,41 +183,24 @@ export async function createTarget(
 }
 
 /**
- * Deletes a target or stellar object from the backend.
- * @param objectId The unique identifier of the target or stellar object.
- * @return The result of the deletion.
+ * Deletes a target or a star, or lists what would go with it.
+ *
+ * The first call has no token. A target or star that has results is then only
+ * listed, and the answer holds the token that goes on with the delete.
+ * @param objectId The id of the target or star.
+ * @param token The token of the list the person agreed to.
+ * @returns What was deleted, or what would be.
  */
-export async function deleteTarget(objectId: string): Promise<unknown | null> {
+export async function deleteTarget(objectId: string, token?: string): Promise<DeleteAnswer> {
     try {
-        // Try Delete Target
-        try {
-            const deletedTarget = await callBackend("target:delete", { target_id: objectId });
-            if (deletedTarget) {
-                emitToast(`Deleted target ${objectId}`, 'success', 'backend');
-                return { deleted: true };
-            }
-        } catch (err: any) {
-            // If it's a method/not found error or 404 behavior, proceed to try stellar object
-            if (err.message && !err.message.includes("not found")) {
-                throw err;
-            }
-        }
-
-        // Try Delete Stellar Object from Library
-        const deletedStellar = await callBackend("astronomy:delete", { star_id: objectId });
-        if (deletedStellar) {
-            emitToast(`Deleted stellar object ${objectId}`, 'success', 'backend');
-            return { deleted: true };
-        } else {
-            throw new Error(`Failed to delete ${objectId}: not found or execution failed.`);
-        }
+        const answer = await callBackend("target:delete", { target_id: objectId, token })
+            ?? await callBackend("astronomy:delete", { star_id: objectId, token });
+        if (!answer) throw new Error(`Failed to delete ${objectId}: it is not in the library.`);
+        return answer;
     } catch (err: unknown) {
-        const message =
-            err instanceof Error
-                ? err.message
-                : `Error deleting ${objectId}: ${String(err)}`;
-        reportError(new Error(message), 'backend');
-        throw new Error(message, { cause: err });
+        const error = err instanceof Error ? err : new Error(`Error deleting ${objectId}: ${String(err)}`);
+        reportError(error, 'backend');
+        throw error;
     }
 }
 

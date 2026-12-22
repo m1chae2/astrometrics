@@ -27,12 +27,13 @@ The steps of stacking, in order. A dashed box holds the frames a step sets aside
    :class: tip
    - Calibration and master frames: [Siril](https://siril.readthedocs.io/en/stable/preprocessing/calibration.html), and its [stacking command](https://siril.readthedocs.io/en/stable/preprocessing/stacking.html).
    :::
-4. **Screen the frames.** The pipeline compares each frame with the others from the same session. Frames with clouds, trailed stars, a sudden change in sky brightness or a pointing off the field are set aside with a recorded reason, not deleted.
+4. **Screen the frames.** The pipeline compares each frame with the others from the same session. Frames with clouds, trailed stars, a sudden change in sky brightness or a pointing off the field are set aside with a recorded reason, not deleted. A frame you exclude or put back by hand keeps your choice in the next stack.
 
    :::{admonition} In Python
    :class: python-call
 
    - {py:meth}`astrometrics.processing.stacking.predict(target) <astrometricslib.StackingPipeline.predict>` reports which frames a stack would set aside, without stacking.
+   - {py:meth}`astrometrics.targets.frames.exclude(frames, "a satellite trail") <astrometricslib.TargetFrames.exclude>` sets frames aside by hand, and {py:meth}`astrometrics.targets.frames.restore(frames) <astrometricslib.TargetFrames.restore>` puts frames back.
    :::
 5. **Align and combine.** Frames of different exposure lengths form separate groups, because each length needs dark frames of the same length. Each group is aligned and combined in one of two ways. Learn more: [*Introductory Statistics 2e*, 7.1 The Central Limit Theorem for Sample Means (Averages)](https://openstax.org/books/introductory-statistics-2e/pages/7-1-the-central-limit-theorem-for-sample-means-averages) and [*Introductory Statistics 2e*, 12.6 Outliers](https://openstax.org/books/introductory-statistics-2e/pages/12-6-outliers).
 

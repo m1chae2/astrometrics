@@ -185,29 +185,6 @@ def test_single_frame_detections_are_never_listed(catalog: StellarCatalog) -> No
     assert catalog.query(limit=0).total == 5
 
 
-def test_class_counts_skip_single_frame_detections(catalog: StellarCatalog) -> None:
-    """The class counts follow our own spectra and skip detections."""
-    counts = {row.spectral_class: row.count for row in catalog.count_by_class()}
-    with_detections = catalog.count_by_class(include_unresolved=True)
-
-    assert counts == {"G": 2, "K": 1}
-    assert {row.spectral_class: row.count for row in with_detections}["G"] == 3
-
-
-def test_target_counts_report_stars_and_data_per_target(catalog: StellarCatalog) -> None:
-    """Each target gets its star count and spectra and photometry marks."""
-    counts = {entry.target_id: entry for entry in catalog.count_by_target()}
-
-    assert counts["M 13"].star_count == 4
-    assert counts["M 13"].has_spectra and counts["M 13"].has_photometry
-    assert counts["NGC 1"].model_dump(by_alias=True) == {
-        "targetId": "NGC 1",
-        "starCount": 1,
-        "hasSpectra": True,
-        "hasPhotometry": False,
-    }
-
-
 def test_search_and_photometry_filters(catalog: StellarCatalog) -> None:
     """Search matches id or name text; has_photometry keeps light curves."""
     assert _ids(catalog.query(text="gam")) == ["HD 3"]

@@ -177,7 +177,7 @@ class PlanningPackages:
         ----------
         target : `Target`
             The library target. A catalog name not in the library yet is added
-            with ``astrometrics.targets.create(name, from_catalog=True)``.
+            with ``astrometrics.targets.create(name)``.
         exposures : `list` [`ExposureRequest`], optional
             The exposure rows. A package may start with none.
         dither_config : `DitherConfig`, optional
@@ -388,7 +388,7 @@ class PlanningPackages:
         """Add one library target per mosaic panel, and one package each.
 
         Each panel target is named after the parent and the panel, such as
-        ``"NGC 7000_P1_2"``, and copies the parent's camera, telescope and
+        ``"NGC 7000 P1 2"``, and copies the parent's camera, telescope and
         field of view. With ``exposures`` one package per panel is recorded
         too, all sharing the rows; with none, only the panel targets are
         added.

@@ -26,7 +26,7 @@ from astrometricslib.models.applied_camera_profile import AppliedCameraProfile
 from astrometricslib.models.astropy_fields import ASTROPY_JSON_SHAPES, json_shape_name
 from astrometricslib.models.calibration_ingest import CalibrationMeasurementReport, CalibrationSetHealth
 from astrometricslib.models.calibration_inventory import CalibrationEntry, CalibrationStats
-from astrometricslib.models.catalog_queries import OverlayStar, TargetStarCount
+from astrometricslib.models.catalog_queries import OverlayStar
 from astrometricslib.models.job_queries import JobLogLine, JobMeasurement, JobSummary
 from astrometricslib.models.measured_line_spread import MeasuredLineSpread
 from astrometricslib.models.moving_object import (
@@ -140,6 +140,7 @@ from astrometricslib.models.wavelength_scale import (
     WavelengthZeroPointRecord,
 )
 from backend.public_interface import DISPLAYS, ROUTES, RPC_METHODS, UI_EVENTS
+from backend.services.data.delete_answer import DeleteAnswer, DeleteCount, DeleteFailure
 from backend.services.data.image_service import TargetPicture, ViewerImage
 from backend.services.data.offline_catalog_status import OfflineCatalogEntry, OfflineCatalogReport
 from backend.services.data.star_transfer import StarTransfer
@@ -644,7 +645,9 @@ def render_types() -> str:
         generate_interface(StarTransfer, "Spectrum"),
         generate_interface(CatalogMatchQuality, "CatalogMatchQuality"),
         generate_interface(OverlayStar, "OverlayStar"),
-        generate_interface(TargetStarCount, "TargetStarCount"),
+        generate_interface(DeleteCount, "DeleteCount"),
+        generate_interface(DeleteFailure, "DeleteFailure"),
+        generate_interface(DeleteAnswer, "DeleteAnswer"),
         generate_interface(SpectralExtractionDiagnostics, "SpectralExtractionDiagnostics"),
         generate_interface(DifferentialRefractionRecord, "DifferentialRefractionRecord"),
         generate_interface(MeasuredLineSpread, "MeasuredLineSpread"),

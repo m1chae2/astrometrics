@@ -180,7 +180,7 @@ class FakeLibrary:
         self.targets = SimpleNamespace(
             get=self._get_target,
             query=lambda **_k: SimpleNamespace(items=tuple(self._list_targets())),
-            frames=SimpleNamespace(get_set_aside=lambda _target: ()),
+            frames=SimpleNamespace(query=lambda _target, **_filters: ()),
         )
         self.config = NO_CAMERAS
         self.equipment = equipment_of("Test Scope", "scope1", "Other Scope", "t1")

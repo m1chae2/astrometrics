@@ -2,8 +2,8 @@
 
 Description: Checks every public method of `Astrometrics.stars` against a
 real temporary database: reading stars with and without their light curves,
-the query filters and paging, the counts, creating, updating and deleting
-stars, the period searches, and the old names that are gone.
+the query filters and paging, updating and deleting stars, the period
+search, and the old names that are gone.
 """
 
 from collections.abc import Callable
@@ -24,7 +24,7 @@ from astrometricslib.api.test.star_library_support import (
     measured_star,
     save_stars,
 )
-from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
+from astrometricslib.foundation.errors import ConflictError, InvalidArgumentError, NotFoundError
 from astrometricslib.models.known_variability import KnownVariability
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.target import Target
@@ -138,12 +138,11 @@ class TestGet:
         assert listed.has_spectra
         assert not hasattr(listed, "light_curve")
 
-    def test_required_raises_and_bad_arguments_are_refused(self, three_star_catalog: StellarCatalog) -> None:
-        """required=True raises; an unknown part or empty id is refused."""
-        with pytest.raises(NotFoundError):
-            three_star_catalog.get("Sirius", required=True)
-        with pytest.raises(InvalidArgumentError):
-            three_star_catalog.get("* alf Lyr", include=["spectra"])
+    def test_an_unknown_id_gives_none_and_an_empty_one_is_refused(
+        self, three_star_catalog: StellarCatalog
+    ) -> None:
+        """A star the library lacks is `None`; an empty id is an error."""
+        assert three_star_catalog.get("Sirius") is None
         with pytest.raises(InvalidArgumentError):
             three_star_catalog.get("  ")
 
@@ -218,38 +217,6 @@ class TestQuery:
             three_star_catalog.query(order_by="brightness")
 
 
-class TestCounts:
-    """The counts read only the indexed columns."""
-
-    def test_counts_by_class_and_by_target(self, three_star_catalog: StellarCatalog) -> None:
-        """Each class and each target is counted once per star."""
-        catalog = three_star_catalog
-
-        classes = {entry.spectral_class: entry.count for entry in catalog.count_by_class()}
-        vega = {
-            entry.spectral_class: entry.count for entry in catalog.count_by_class(target=Target(id="Vega"))
-        }
-        m13 = {
-            entry.spectral_class: entry.count for entry in catalog.count_by_class(target=Target(id="M 13"))
-        }
-        targets = {entry.target_id: entry.star_count for entry in catalog.count_by_target()}
-
-        # Only our own classified spectrum gives a class.
-        assert classes == {"B": 1}
-        assert vega == {"B": 1}
-        assert m13 == {}
-        assert targets == {"M 1": 1, "M 13": 2, "Vega": 1}
-
-    def test_statistics_count_the_whole_catalog(self, three_star_catalog: StellarCatalog) -> None:
-        """The statistics count every star and the share with each fact."""
-        statistics = three_star_catalog.get_statistics()
-
-        assert statistics.total_objects == 3
-        assert statistics.with_spectral_type == 1
-        assert statistics.with_magnitude == 2
-        assert statistics.spectral_coverage_pct == pytest.approx(33.33)
-
-
 class TestEdits:
     """`create`, `update` and `delete` change the catalog."""
 
@@ -284,46 +251,32 @@ class TestEdits:
             catalog.update(StellarObject(id="Nowhere"), name="x")
         assert catalog.get("HD 172167").name == "HD 172167"
 
-    def test_delete_removes_the_star_and_a_second_delete_raises(
-        self, three_star_catalog: StellarCatalog
-    ) -> None:
-        """A deleted star is gone; deleting it again is a NotFoundError."""
+    def test_a_star_with_results_is_listed_first(self, three_star_catalog: StellarCatalog) -> None:
+        """The first call lists the results; its token deletes them."""
         catalog = three_star_catalog
-        star = catalog.get("Far Away")
+        vega = catalog.get("* alf Lyr")
 
-        assert catalog.delete(star) is None
-        assert catalog.get("Far Away") is None
+        listed = catalog.delete(vega)
+
+        assert listed.outcome == "needs_token"
+        assert [item.kind for item in listed.items] == ["star", "light curve", "spectrum"]
+        spectrum_file = Path(listed.items[2].name)
+        assert spectrum_file.is_file()
+        with pytest.raises(ConflictError):
+            catalog.delete(vega, token="another list")  # ruff: ignore[hardcoded-password-func-arg]
+        assert catalog.get("* alf Lyr") is not None
+
+        result = catalog.delete(vega, token=listed.token)
+        assert (result.outcome, result.items) == ("deleted", listed.items)
+        assert (result.job.job_type, result.job.target_id) == ("star", "* alf Lyr")
+        assert catalog.get("* alf Lyr") is None
+        assert not spectrum_file.exists()
         with pytest.raises(NotFoundError):
-            catalog.delete(star)
+            catalog.delete(vega)
 
 
 class TestPeriodicity:
-    """`measure_periodicity` saves nothing; `record_periodicity` saves."""
-
-    def test_measure_reads_the_light_curve_and_saves_nothing(
-        self, tmp_path: Path, make_light_curve: Callable[..., Any]
-    ) -> None:
-        """A light star is searched through its stored light curve."""
-        catalog = _one_star_catalog(tmp_path, make_light_curve, 20)
-
-        search = catalog.measure_periodicity(catalog.get("Gaia DR3 1"))
-
-        assert search.star_id == "Gaia DR3 1"
-        assert search.periodogram is not None
-        assert search.transit_candidate is not None
-        assert all(record.periodogram is None for record in catalog.get("Gaia DR3 1").variability)
-
-    def test_measure_warns_when_there_are_too_few_points(
-        self, tmp_path: Path, make_light_curve: Callable[..., Any]
-    ) -> None:
-        """Three points run neither search, and the warnings say why."""
-        catalog = _one_star_catalog(tmp_path, make_light_curve, 3)
-
-        search = catalog.measure_periodicity(catalog.get("Gaia DR3 1"))
-
-        assert search.periodogram is None
-        assert search.transit_candidate is None
-        assert len(search.warnings) == 2
+    """`record_periodicity` searches one star and saves what it finds."""
 
     def test_record_saves_the_periodogram(self, tmp_path: Path, make_light_curve: Callable[..., Any]) -> None:
         """The saved star has the period result and keeps its light curve."""

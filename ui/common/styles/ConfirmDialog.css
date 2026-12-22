@@ -32,3 +32,4 @@
 .confirm-dialog h3 { margin: 0 0 0.5rem 0; font-size: var(--base-font-size); }
 .confirm-body { margin-bottom: 1rem; white-space: pre-wrap; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
+.confirm-items { margin: 0 0 1rem 0; padding-left: 1.25rem; max-height: 40vh; overflow: auto; overflow-wrap: anywhere; }

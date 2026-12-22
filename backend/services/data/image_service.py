@@ -12,6 +12,7 @@ frame's header alone is read through ``target:get_frame_header``
 
 import base64
 import logging
+import math
 import os
 import threading
 from collections import OrderedDict
@@ -19,10 +20,12 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
+from astropy.io import fits
 from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib.drivers import resolve_mounted_path
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError, ProcessingError
+from backend.services.data.delete_answer import DeleteAnswer, delete_answer
 from backend.services.data.image_paths import (
     COLOR_PICTURE_FILE_ENDING,
     PROCESSED_PICTURE_ENDING,
@@ -219,9 +222,7 @@ class TargetPicture(BaseModel):
     made_time: float = Field(alias="madeTime")
 
 
-def _viewer_payload(
-    picture: Any | None, image_id: str, read_header: Callable[[str], Any]
-) -> dict[str, Any] | None:
+def _viewer_payload(picture: Any | None, image_id: str) -> dict[str, Any] | None:
     """Shape a rendered picture the way the app's viewer reads it.
 
     The viewer reads the picture as ``imageData``; the last-image panel
@@ -233,9 +234,6 @@ def _viewer_payload(
         The picture the library drew.
     image_id : `str`
         What the picture shows, copied into the reply.
-    read_header : `Callable` [[`str`], `astropy.io.fits.Header`]
-        Reads a file's FITS header (the library's
-        ``targets.frames.get_header``).
 
     Returns
     -------
@@ -248,7 +246,7 @@ def _viewer_payload(
     headers: list[dict[str, str]] = []
     if picture.path:
         try:
-            header = read_header(picture.path)
+            header = fits.getheader(picture.path, memmap=False)
             headers = [
                 {"key": key, "value": str(header[key]), "comment": str(header.comments[key] or "")}
                 for key in header.keys()
@@ -332,7 +330,7 @@ class ImageService:
         picture = self._astrometrics.visualization.render(path, stretch=stretch)
         # The reply uses the stored target id, whatever spelling the app sent.
         shown_id = self.target_service.subjects.target(target_id).id
-        return _viewer_payload(picture, shown_id, self._astrometrics.targets.frames.get_header)
+        return _viewer_payload(picture, shown_id)
 
     def get_target_frame_by_id(
         self, target_id: str, gain: float | None, exposure_s: float, index: int = 0
@@ -372,9 +370,15 @@ class ImageService:
             raise InvalidArgumentError(
                 "The gain and exposure must be numbers.", details={"gain": gain, "exposure_s": exposure_s}
             ) from error
-        matches = self._astrometrics.targets.frames.query(
-            target, gain=gain_number, exposure_s=exposure_number
-        )
+        matches = [
+            frame
+            for frame in self._astrometrics.targets.frames.query(target)
+            if not frame.is_spectral
+            and frame.capture.started_at is not None
+            and (gain_number is None or frame.capture.gain == gain_number)
+            and frame.capture.exposure_s is not None
+            and math.isclose(frame.capture.exposure_s, exposure_number, abs_tol=0.001)
+        ]
         if not len(matches):
             raise NotFoundError(
                 f"No frame found for gain {gain}, exposure {exposure_s} s, index {index}",
@@ -630,26 +634,31 @@ class ImageService:
                     cache.popitem(last=False)
         return result
 
-    def delete_images(self, paths: list[str], target_id: str | None = None) -> dict[str, Any]:
-        """Delete files from disk and remove them from the target's frames.
+    def delete_images(self, paths: list[str], target_id: str, token: str | None = None) -> DeleteAnswer:
+        """Delete frame files of a target, or list what would go.
 
         Parameters
         ----------
         paths : `list`
-            Filesystem paths of the images to delete.
-        target_id : `str`, optional
-            If provided, matching frame entries are also removed from
-            this target's frame list.
+            The frames, used or set aside, by their paths.
+        target_id : `str`
+            The target the frames belong to.
+        token : `str`, optional
+            The token of the list the app showed. Without one, the frames are
+            only listed.
 
         Returns
         -------
-        result : `dict`
-            ``deleted`` (the paths removed) and ``failed`` (each path that
-            could not be removed, with the reason).
+        answer : `DeleteAnswer`
+            What was deleted, or what would be. A path that names no frame of
+            the target is left out: it was deleted before.
         """
-        resolved_paths = [resolve_mounted_path(path) for path in paths]
-        target = None if target_id is None else self._astrometrics.targets.get(target_id)
-        return self._astrometrics.targets.frames.delete(target, resolved_paths).model_dump()
+        wanted = {os.path.normpath(resolve_mounted_path(path)) for path in paths}
+        target = self.target_service.subjects.target(target_id)
+        frames_api = self._astrometrics.targets.frames
+        every = [*frames_api.query(target), *frames_api.query(target, status="excluded")]
+        frames = [frame for frame in every if os.path.normpath(frame.path) in wanted]
+        return delete_answer(frames_api.delete(frames, token=token))
 
     def get_last_image(self, stretch: bool = True) -> dict[str, Any] | None:
         """Find the most recently created FITS file and draw it.
@@ -676,7 +685,7 @@ class ImageService:
             return None
         # The panel names the picture after the folder the frame is in.
         folder = os.path.basename(os.path.dirname(path))
-        return _viewer_payload(picture, folder, self._astrometrics.targets.frames.get_header)
+        return _viewer_payload(picture, folder)
 
     def convert_fits(self, path: str, maxdim: int = 2000, stretch: bool = True) -> dict[str, Any] | None:
         """Draw a FITS file, named by its path, for the viewer.
@@ -705,4 +714,4 @@ class ImageService:
         picture = self._astrometrics.visualization.render(
             self._resolve(path), max_dimensions=maxdim, stretch=stretch
         )
-        return _viewer_payload(picture, "", self._astrometrics.targets.frames.get_header)
+        return _viewer_payload(picture, "")

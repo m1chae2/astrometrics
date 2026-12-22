@@ -31,6 +31,7 @@ from astrometricslib.utilities.stack_labels import (
     stack_stamp,
 )
 from backend.services.analysis.analysis_orchestrator import AnalysisOrchestrator
+from backend.services.data import stellar_service
 from backend.services.processing.job_service import JobService
 
 STAR_NAMES = [("Vega", "HD 172167"), ("Deneb", "HD 197345")]
@@ -88,7 +89,8 @@ def _write_stack(
     import numpy as np
 
     stack = tmp_path / "M99_Stacked.fits"
-    fits.PrimaryHDU(np.zeros((80, 100), dtype="float32")).writeto(stack)
+    header = fits.Header({"STACKCNT": 30})
+    fits.PrimaryHDU(np.zeros((80, 100), dtype="float32"), header).writeto(stack)
     if processed:
         picture = fits.PrimaryHDU(np.zeros((60, 70), dtype="float32"))
         for key, value in processed.items():
@@ -152,7 +154,6 @@ def _record(star_id: str, name: str = "", aliases: list[str] | None = None, gaia
 def _orchestrator(
     tmp_path: Path,
     run: Any = None,
-    frames: int = 30,
     target: Target | None = None,
     records: Any = (),
     spectra_records: Any = (),
@@ -165,8 +166,6 @@ def _orchestrator(
         The test folder.
     run : `Callable`, optional
         Stands in for ``processing.astrometry.run``.
-    frames : `int`, optional
-        The ``STACKCNT`` the stand-in header gives a stack.
     target : `Target`, optional
         The target the target service gives.
     records : `Iterable`, optional
@@ -179,8 +178,8 @@ def _orchestrator(
     Returns
     -------
     orchestrator : `AnalysisOrchestrator`
-        The orchestrator. ``orchestrator.astrometrics.stars.query`` is a mock
-        and its ``get_data_version`` gives a fixed version.
+        The orchestrator. ``orchestrator.astrometrics.stars.query`` is a mock,
+        and the library folder is empty, so its data version never changes.
     """
     config = MagicMock()
     config.get_logs_path.return_value = tmp_path
@@ -189,22 +188,10 @@ def _orchestrator(
     target_service = MagicMock()
     target_service.get_targets.return_value = target
 
-    def get_header(path: str) -> Any:
-        """Read a real header, with ``STACKCNT`` added for a stack.
-
-        Returns
-        -------
-        header : `fits.Header`
-            The header.
-        """
-        header = fits.getheader(path)
-        header["STACKCNT"] = frames
-        return header
-
     astrometrics = SimpleNamespace(
+        config=SimpleNamespace(get_library_path=lambda: tmp_path),
         equipment=SimpleNamespace(get_default=lambda: None),
         processing=SimpleNamespace(astrometry=SimpleNamespace(run=run or MagicMock())),
-        targets=SimpleNamespace(frames=SimpleNamespace(get_header=get_header)),
         stars=SimpleNamespace(
             query=MagicMock(
                 side_effect=lambda **asked: [
@@ -213,7 +200,6 @@ def _orchestrator(
                 ]
             ),
             get=MagicMock(side_effect={record.id: record for record in (*records, *spectra_records)}.get),
-            get_data_version=MagicMock(return_value="v1"),
         ),
     )
     return AnalysisOrchestrator(
@@ -494,7 +480,9 @@ def test_a_label_is_marked_by_alias_or_gaia_number_and_takes_the_records_name(tm
     assert identification["photometryCount"] == 3
 
 
-def test_the_photometry_set_is_not_rebuilt_while_a_job_runs(tmp_path: Path) -> None:
+def test_the_photometry_set_is_not_rebuilt_while_a_job_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A changed catalog version rebuilds the set, except while a job runs."""
     release = threading.Event()
     stack = _write_stack(tmp_path, STAR_NAMES)
@@ -517,7 +505,7 @@ def test_the_photometry_set_is_not_rebuilt_while_a_job_runs(tmp_path: Path) -> N
     orchestrator.get_stack_identification("M 99", stack)
     assert query.call_count == 2  # the same catalog version: read once (photometry and spectra)
 
-    orchestrator.astrometrics.stars.get_data_version.return_value = "v2"
+    monkeypatch.setattr(stellar_service, "star_catalog_version", lambda _astrometrics: "v2")
     job_id = orchestrator.identify_stack("M 99", stack)["jobId"]
     _wait_until(lambda: orchestrator.get_stack_identification("M 99", stack)["progress"])
     orchestrator.get_stack_identification("M 99", stack)
@@ -607,7 +595,8 @@ def test_the_analysis_cancel_stops_the_identification(tmp_path: Path) -> None:
 def test_a_single_frame_is_refused(tmp_path: Path) -> None:
     """A raw frame never starts a job."""
     stack = _write_stack(tmp_path)
-    orchestrator = _orchestrator(tmp_path, MagicMock(), frames=1)
+    fits.setval(stack, "STACKCNT", value=1)
+    orchestrator = _orchestrator(tmp_path, MagicMock())
 
     with pytest.raises(InvalidArgumentError, match="stacks only"):
         orchestrator.identify_stack("M 99", stack)

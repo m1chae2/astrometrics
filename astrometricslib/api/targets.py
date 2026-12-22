@@ -1,30 +1,33 @@
 """Main interface for the targets in the catalog.
 
 `TargetCatalog` is `Astrometrics.targets`. It creates, reads, changes and
-deletes targets, turns a name into a sky position, and counts frames by
-camera and by night. Its `frames` child (`TargetFrames`) works on a target's
-frame records. The catalog keeps the targets in memory and works out which
-ones changed, so a save writes only those. Each method is a thin wrapper of
+deletes targets and turns a name into a sky position. Its `frames` child
+(`TargetFrames`) works on a target's frame records. The catalog keeps the
+targets in memory and works out which ones changed, so a save writes only
+those. Each method is a thin wrapper of
 one owner function in `astrometricslib.pipelines.shared`, which it names.
 """
 
 import logging
-from typing import Any, Literal, overload
+from collections.abc import Callable
+from typing import Any, Literal
+
+import astropy.units as u
+from astropy.coordinates import SkyCoord
 
 from astrometricslib._internal.drivers.catalog_access import AbstractCatalogAccess
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib.api._target_frames import TargetFrames
 from astrometricslib.foundation.config import AppConfiguration
-from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.foundation.jobs.runner import background_job
-from astrometricslib.models.catalog_queries import (
-    TargetNightCounts,
-    TargetRecordVersions,
-)
+from astrometricslib.models.catalog_queries import TargetRecordVersions
+from astrometricslib.models.delete_result import DeleteResult
 from astrometricslib.models.field_centers import ImagedFieldCenters
 from astrometricslib.models.observatory_configuration import ObservatoryConfiguration
 from astrometricslib.models.page import Page
 from astrometricslib.models.resolution import Resolution
+from astrometricslib.models.star_catalog import StarSummary
+from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.target import Target
 from astrometricslib.pipelines.shared.frame_grouping import frame_is_spectral
 from astrometricslib.pipelines.shared.frame_scanning import classify_and_sort_fits_files
@@ -58,8 +61,8 @@ class TargetCatalog:
     storage : `AbstractCatalogAccess`
         The database the target catalog is read from and saved to.
     drivers : `Drivers`, optional
-        The outside services to use. `create` with ``from_catalog`` and
-        `resolve` ask the SIMBAD driver for a position. The built-in driver
+        The outside services to use. `create` and `resolve` ask the SIMBAD
+        driver for a position. The built-in driver
         is used when omitted.
     """
 
@@ -83,18 +86,15 @@ class TargetCatalog:
         self._saved_fingerprints: dict[str, str] = {}
         target_records.remember_stored_state(self, self._targets)
         target_records.record_listed_state(self, version)
+        self._calibration_library: Callable[[], Any] = lambda: None
+        """Gives the calibration library, whose bias frames a measurement of
+        new frames needs. `Astrometrics` sets it."""
         self.frames = TargetFrames(self)
         """A target's frame records (`TargetFrames`)."""
 
     # -- Create, read, change, delete ---------------------------------------
 
-    @overload
-    def get(self, target_id: str, required: Literal[True]) -> Target: ...
-
-    @overload
-    def get(self, target_id: str, required: bool = False) -> Target | None: ...
-
-    def get(self, target_id: str, required: bool = False) -> Target | None:
+    def get(self, target_id: str) -> Target | None:
         """Find one target by its id, allowing small differences in spelling.
 
         The target is brought up to date with storage first, so a target
@@ -109,86 +109,56 @@ class TargetCatalog:
         target_id : `str`
             The target's id. Underscores, spaces and capital letters may
             differ from the stored id.
-        required : `bool`, optional
-            Raise `NotFoundError` instead of returning `None` when no target
-            matches. Defaults to `False`.
 
         Returns
         -------
         target : `Target` or `None`
-            The matching target, or `None` if no target matches and
-            ``required`` is `False`.
+            The matching target, or `None` if there is none.
 
         Notes
         -----
-        Raises `NotFoundError` if ``required`` is `True` and no target matches.
         Raises `InvalidArgumentError` if ``target_id`` is not a non-empty
         string.
         """
         from astrometricslib.pipelines.shared.target_records import find_target
 
-        return find_target(self, target_id, required=required)
+        return find_target(self, target_id)
 
-    def create(self, name: str, from_catalog: bool = False) -> Target:
-        """Create a target, find its frames on disk, and save it.
+    def create(self, name: str, *, sky: SkyCoord | None = None) -> Target:
+        """Create a target with its position, find its frames, and save it.
 
-        The frames folders are scanned for folders named after the target,
-        so frames that are already on disk are listed straight away. A target
-        that already has the id is returned as it is.
+        The position is looked up in the offline catalogs first, and then in
+        SIMBAD, so the call can use the network. A name nobody knows still
+        makes a target, with no position; so do planets, the Moon, the Sun,
+        comets and asteroids, which move across the sky. The frames folders
+        are scanned for folders named after the target, so frames that are
+        already on disk are listed straight away.
 
         Owner:
-            astrometricslib.pipelines.shared.target_records.create_named_target
+            astrometricslib.pipelines.shared.target_records.create_new_target
 
         Parameters
         ----------
         name : `str`
-            The id of the target to create. With ``from_catalog``, a catalog
-            name such as ``"M 57"`` or ``"Vega"``.
-        from_catalog : `bool`, optional
-            Look the name up in the SIMBAD catalog and store the position it
-            gives (ICRS, J2000) on the new target, without a lookup when the
-            id is taken. Defaults to `False`, which makes a bare target with
-            no position. Planets, the Moon, the Sun, comets and asteroids
-            have no fixed position, so they are refused. A name the catalog
-            does not know (or cannot reach, which logs a warning) raises
-            `NotFoundError`.
+            The new target's id, such as ``"M 57"`` or ``"Vega"``.
+        sky : `~astropy.coordinates.SkyCoord`, optional
+            The position. It skips the lookup.
 
         Returns
         -------
         target : `Target`
-            The new target, or the existing one if the id is taken.
+            The new target. ``target.sky`` is `None` when no position was
+            found.
+
+        Notes
+        -----
+        Raises `ConflictError` if the library has a target of that name (read
+        it with `get`), and `InvalidArgumentError` if ``name`` is empty or
+        ``sky`` is not one position.
         """
-        from astrometricslib.pipelines.shared.target_records import create_named_target
+        from astrometricslib.pipelines.shared.target_records import create_new_target
 
-        simbad = self._drivers.simbad_or_default(user_request=True) if from_catalog else None
-        return create_named_target(self, name, simbad)
-
-    def add(self, target: Target) -> Target:
-        """Add a `Target` object to the catalog and save it.
-
-        Owner: astrometricslib.pipelines.shared.target_records.add_target
-
-        Parameters
-        ----------
-        target : `Target`
-            The target to add. When the catalog already holds a target with
-            its id, that one is kept and saved.
-
-        Returns
-        -------
-        target : `Target`
-            The target the catalog holds under the id.
-
-        Raises
-        ------
-        InvalidArgumentError
-            If ``target`` is not a `Target`.
-        """
-        from astrometricslib.pipelines.shared.target_records import add_target
-
-        if not isinstance(target, Target):
-            raise InvalidArgumentError("add takes a Target; use create for a name.")
-        return add_target(self, target)
+        return create_new_target(self, name, sky, lambda: self._drivers.simbad_or_default(user_request=True))
 
     def update(self, target: Target, **changes: Any) -> Target:
         """Change fields of a target, save it, and return it.
@@ -221,25 +191,43 @@ class TargetCatalog:
 
         return update_target(self, target, changes)
 
-    def delete(self, target: Target) -> None:
-        """Remove a target from the catalog.
+    def delete(self, target: Target, *, token: str | None = None) -> DeleteResult:
+        """Delete a target with its stacks, pictures and analysis results.
 
-        The frame files on disk are left alone.
+        Its frames are never deleted: they stay on disk, and reading the
+        folders again (``frames.reindex``) brings the target back without its
+        results. A target that has a stack, a picture or a star result is not
+        deleted at once: the first call lists what would go and gives a
+        token, and the call with that token deletes it. A star that belongs
+        to another target too stays, without what was measured on this one.
 
-        Owner: astrometricslib.pipelines.shared.target_records.delete_target
+        Owner: astrometricslib.pipelines.shared.target_deletion.delete_target
 
         Parameters
         ----------
         target : `Target`
-            The target to remove.
+            The target to delete.
+        token : `str`, optional
+            The token of the list the first call gave.
+
+        Returns
+        -------
+        result : `DeleteResult`
+            ``outcome`` (``"needs_token"`` or ``"deleted"``), ``items`` (what
+            would go, or went), ``token``, ``failed`` (the files that could
+            not be deleted; the target then stays, and the same call finishes
+            the work) and ``job``.
 
         Notes
         -----
-        Raises `NotFoundError` if the catalog does not hold the target.
+        Raises `NotFoundError` if the library does not hold the target.
+        Raises `ConflictError`, and deletes nothing, if the list changed since
+        the token was given, a job of the target is running, or a file on the
+        list turns out to be a frame.
         """
-        from astrometricslib.pipelines.shared.target_records import delete_target
+        from astrometricslib.pipelines.shared.target_deletion import delete_target
 
-        delete_target(self, target)
+        return delete_target(self, target, token=token)
 
     def resolve(self, name: str) -> Resolution | None:
         """Find where a named object is: a target, a star, or SIMBAD.
@@ -268,21 +256,17 @@ class TargetCatalog:
         simbad = self._drivers.simbad_or_default(user_request=True)
         return resolve_name(self, self._catalog_access, name, simbad)
 
-    # -- Lists and counts -------------------------------------------------
+    # -- Lists --------------------------------------------------------------
 
     def query(
         self,
         *,
         text: str | None = None,
-        camera: str | None = None,
         configuration: ObservatoryConfiguration | None = None,
-        ra_deg: float | None = None,
-        dec_deg: float | None = None,
-        radius_deg: float | None = None,
-        object_type: Literal["solar_system", "messier", "ngc", "ic", "comet", "calibration", "star"]
-        | None = None,
+        near: SkyCoord | Target | StellarObject | StarSummary | None = None,
+        radius: u.Quantity | None = None,
+        has_frames: bool | None = None,
         order_by: Literal["newest", "name", "separation"] | None = None,
-        include_empty: bool = False,
         limit: int | None = None,
         offset: int = 0,
     ) -> Page[Target]:
@@ -299,27 +283,25 @@ class TargetCatalog:
         text : `str`, optional
             Only targets whose id or common name contains this text,
             ignoring case.
-        camera : `str`, optional
-            Only targets with light frames from this camera (part of the
-            name, ignoring case).
         configuration : `ObservatoryConfiguration`, optional
             Only targets with light frames taken with this equipment.
-        ra_deg, dec_deg, radius_deg : `float`, optional
-            Only targets inside this circle on the sky (ICRS, degrees). The
-            three go together.
-        object_type : `str`, optional
-            Only targets of this kind, read from their ids: ``"messier"`` for
-            "M 57", ``"star"`` for an id that fits no other kind.
+        near : `SkyCoord`, `Target` or star, optional
+            The center of a circle on the sky: a position, or a target or
+            star that has one. Give ``radius`` too. Targets with no position
+            are left out.
+        radius : `~astropy.units.Quantity`, optional
+            The circle's radius, an angle such as ``2 * u.deg``. Give
+            ``near`` too.
+        has_frames : `bool`, optional
+            Only targets that do (or do not) have frames. Left out, every
+            target counts, also one with no frames yet.
         order_by : `str`, optional
             ``"newest"`` (by the last light frame taken), ``"name"`` or
             ``"separation"`` (nearest the circle's center first). Left out,
             the stored order.
-        include_empty : `bool`, optional
-            Also list targets with no frames, such as the placeholders the
-            calibration folders create. Off by default.
         limit : `int` or `None`, optional
             The most targets to return. `None` (the default) returns every
-            match.
+            match, and 0 only counts them.
         offset : `int`, optional
             How many matches to skip first. Defaults to 0.
 
@@ -330,9 +312,9 @@ class TargetCatalog:
 
         Notes
         -----
-        Raises `InvalidArgumentError` if a circle is incomplete,
-        ``order_by="separation"`` has no circle, a choice is unknown, or
-        ``limit`` or ``offset`` is out of range.
+        Raises `InvalidArgumentError` if only one of ``near`` and ``radius``
+        is given, ``order_by="separation"`` has no circle, a choice is
+        unknown, or ``limit`` or ``offset`` is out of range.
         """
         from astrometricslib.pipelines.shared.target_overview import query_targets
 
@@ -340,14 +322,11 @@ class TargetCatalog:
             self._look_at_every_target(),
             self._config,
             text=text,
-            camera=camera,
             configuration=configuration,
-            ra_deg=ra_deg,
-            dec_deg=dec_deg,
-            radius_deg=radius_deg,
-            object_type=object_type,
+            near=near,
+            radius=radius,
+            has_frames=has_frames,
             order_by=order_by,
-            include_empty=include_empty,
             limit=limit,
             offset=offset,
         )
@@ -367,7 +346,7 @@ class TargetCatalog:
 
         tile_download.start_tile_download(self._config, target)
 
-    def get_data_version(self, target: Target | None = None) -> str:
+    def get_data_version(self, target: Target) -> str:
         """Give a short text that changes when one target's own data change.
 
         Owner:
@@ -376,27 +355,22 @@ class TargetCatalog:
         The target's own data are its stored record (frames and stacks), its
         stored quality measurements and its calibration records. A result
         about the target can keep its answer while this text stays the same.
-        Data of other targets do not change it. With no target, the text
-        changes whenever any target record is written. The text is opaque:
-        compare it with an earlier one.
+        Data of other targets do not change it. The text is opaque: compare it
+        with an earlier one. For the whole library, see
+        `astrometricslib.drivers.read_data_versions`.
 
         Parameters
         ----------
-        target : `Target`, optional
-            The target. Every target record when omitted.
+        target : `Target`
+            The target.
 
         Returns
         -------
         version : `str`
             The text.
         """
-        from astrometricslib.pipelines.shared.data_version_texts import (
-            get_kind_data_version,
-            get_target_data_version,
-        )
+        from astrometricslib.pipelines.shared.data_version_texts import get_target_data_version
 
-        if target is None:
-            return get_kind_data_version(self._config, "targets")
         return get_target_data_version(self._config, target)
 
     def get_record_versions(self) -> TargetRecordVersions:
@@ -419,21 +393,6 @@ class TargetCatalog:
         from astrometricslib.pipelines.shared.data_version_texts import get_target_record_versions
 
         return get_target_record_versions(self._config)
-
-    def count_by_night(self) -> TargetNightCounts:
-        """Count how many targets have frames from each observing night.
-
-        Owner: astrometricslib.pipelines.shared.target_overview.count_nights
-
-        Returns
-        -------
-        counts : `TargetNightCounts`
-            ``targets_by_night``: night (``YYYY-MM-DD``) to target count, in
-            date order.
-        """
-        from astrometricslib.pipelines.shared.target_overview import count_nights
-
-        return count_nights(self._look_at_every_target())
 
     @background_job("diagnostics", grace_period_seconds=20.0)
     def measure_field_centers(self, max_frames_per_target: int = 12) -> ImagedFieldCenters:

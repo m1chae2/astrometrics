@@ -408,13 +408,30 @@ export interface OverlayStar {
 }
 
 /**
- * How many stars belong to one target, and what data they have.
+ * How many things of one kind a delete removed, or would remove.
  */
-export interface TargetStarCount {
-  targetId?: string;
-  starCount?: number;
-  hasSpectra?: boolean;
-  hasPhotometry?: boolean;
+export interface DeleteCount {
+  kind: string;
+  count: number;
+}
+
+/**
+ * A file that could not be deleted, and why.
+ */
+export interface DeleteFailure {
+  path: string;
+  reason: string;
+}
+
+/**
+ * What a delete removed, or would remove.
+ */
+export interface DeleteAnswer {
+  deleted: boolean;
+  token?: string | null;
+  counts: DeleteCount[];
+  files: string[];
+  failed: DeleteFailure[];
 }
 
 /**
@@ -834,7 +851,7 @@ export interface FrameCopyPulse {
  * One of `FRAME_STATES`.
  * kind : `str` or `None`
  * The kind the stacker recorded for a set-aside frame, such as
- * ``clouded``, ``trailed``, ``out_of_focus`` or ``off_field``. `None`
+ * ``clouded``, ``trailed``, ``off_field`` or ``by_hand``. `None`
  * when none is recorded.
  * reason : `str`
  * The stacker's own words for a set-aside frame, or why a flagged
@@ -4571,7 +4588,7 @@ export interface SetAsideFrameTransfer {
   file: string;
   path: string;
   originalPath?: string | null;
-  /** clouded, trailed, out_of_focus or off_field, or `None` when not recorded. */
+  /** clouded, trailed, out_of_focus, off_field, by_hand, or `None` when unknown. */
   kind?: string | null;
   reason?: string;
   exposureS?: number | null;

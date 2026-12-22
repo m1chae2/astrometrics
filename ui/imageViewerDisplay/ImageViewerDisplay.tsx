@@ -47,9 +47,7 @@ export const ImageViewerDisplay: React.FC = () => {
     isLoading: isTargetListLoading,
   } = useTargetListLogic(reloadKey, pendingTarget, selectedTarget, setPendingTarget, setSelectedTarget, remoteTargets, false);
 
-  const { saveTarget, confirmDeleteTarget } = useTargetActions();
-
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const { saveTarget, requestDeleteTarget, deleteDialog } = useTargetActions();
 
   /** Callback to clear pending state once an image is successfully loaded. */
   const handleImageLoaded = useCallback((target: string) => {
@@ -77,15 +75,6 @@ export const ImageViewerDisplay: React.FC = () => {
   // The stack behind the picture: the Astrometry switch labels its named stars. A stack's black and
   // white and color pictures are drawn on the same pixel grid, so the labels fit both.
   const stackPath = activeTarget === selectedTarget ? picture?.stackPath ?? null : null;
-
-  const handleDeleteTarget = () => {
-    if (activeTarget) setShowDeleteConfirm(true);
-  };
-
-  const confirmDelete = async () => {
-    await confirmDeleteTarget();
-    setShowDeleteConfirm(false);
-  };
 
   /** Handles immediate target selection from the list. */
   const handleTargetSelect = useCallback((id: string) => {
@@ -143,7 +132,7 @@ export const ImageViewerDisplay: React.FC = () => {
       onCatalogIdChange={setCatalogId}
       onCommonNameChange={setCommonName}
       onSaveTarget={saveTarget}
-      onDeleteTarget={handleDeleteTarget}
+      onDeleteTarget={requestDeleteTarget}
       picturePath={picture?.path ?? null}
       collapsed={detailsCollapsed}
       onCollapsedChange={setDetailsCollapsed}
@@ -158,13 +147,7 @@ export const ImageViewerDisplay: React.FC = () => {
         centerPanel={centerPanel}
         rightPanel={rightPanel}
       />
-      <ConfirmDialog
-        open={showDeleteConfirm}
-        title="Delete Target"
-        message={`Are you sure you want to delete ${activeTarget}?`}
-        onConfirm={confirmDelete}
-        onCancel={() => setShowDeleteConfirm(false)}
-      />
+      <ConfirmDialog {...deleteDialog} />
     </>
   );
 };

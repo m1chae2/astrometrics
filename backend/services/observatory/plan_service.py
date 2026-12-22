@@ -209,10 +209,12 @@ class PlanService:
             return found
         if not from_catalog:
             return SubjectResolver(astrometrics).target(target)
-        try:
-            return astrometrics.targets.create(target, from_catalog=True)
-        except NotFoundError as error:
-            raise NotFoundError(f"No target '{target}' in the library or the catalog: {error}") from error
+        created = astrometrics.targets.create(target)
+        if created.sky is None:
+            # A name nobody knows cannot be planned and must not stay behind.
+            astrometrics.targets.delete(created)
+            raise NotFoundError(f"No target '{target}' in the library or the catalog.")
+        return created
 
     def _filter_target(self, target: str | None) -> Target | None:
         """Turn a target filter into a target, known to the library or not.

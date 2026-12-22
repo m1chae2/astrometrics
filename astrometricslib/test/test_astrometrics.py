@@ -10,8 +10,9 @@ import pytest
 
 from astrometricslib import Astrometrics
 from astrometricslib._internal.drivers.catalog_access import CatalogAccess
+from astrometricslib._internal.testing import add_target
 from astrometricslib.foundation.config import AppConfiguration
-from astrometricslib.models.target import Stack
+from astrometricslib.models.target import Stack, Target
 from astrometricslib.pipelines.tasks import analyze_target
 
 
@@ -33,13 +34,13 @@ def test_astrometrics_target_access(tmp_path: Path) -> None:
         astrometrics = Astrometrics(config=config)
 
         # Verify initial state
-        assert len(astrometrics.targets.query(include_empty=True).items) == 0
+        assert len(astrometrics.targets.query().items) == 0
 
-        astrometrics.targets.create("Vega")
+        astrometrics.targets.create("Jupiter")  # a planet is not looked up
 
-        targets = astrometrics.targets.query(include_empty=True).items
+        targets = astrometrics.targets.query().items
         assert len(targets) == 1
-        assert targets[0].id == "Vega"
+        assert targets[0].id == "Jupiter"
     finally:
         config.update_config({"Image Library": {"path": original_path}})
 
@@ -99,7 +100,7 @@ def test_astrometry_pulls_solved_coordinates_when_unpopulated(tmp_path: Path) ->
 
     try:
         astrometrics = Astrometrics(config=config)
-        target = astrometrics.targets.create("TestTarget")
+        target = add_target(astrometrics, Target(id="TestTarget"))
         assert target.sky is None
         target.stacks.append(Stack(configuration_id="main", stacked_image="dummy.fits"))
         # The stack's detections are written against a stack of the library.

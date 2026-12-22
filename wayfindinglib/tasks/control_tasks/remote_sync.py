@@ -199,7 +199,7 @@ def _sync_folder(
         return {
             "success": bool(success),
             "target": folder,
-            "measurements": [summary.model_dump(mode="json") for summary in summaries],
+            "measurements": list(summaries),
         }
     if tasks.is_calibration_folder(folder):
         if dry_run:

@@ -202,7 +202,7 @@ def _library(tmp_path: Path) -> tuple[Any, Any, Any]:
     -------
     astrometrics : `types.SimpleNamespace`
         Has ``quality.records`` (the real reader over the made-up store) and
-        ``targets.frames.get_set_aside``.
+        ``targets.frames.query``.
     target : `types.SimpleNamespace`
         The made-up target with its frames.
     config : `types.SimpleNamespace`
@@ -228,7 +228,7 @@ def _library(tmp_path: Path) -> tuple[Any, Any, Any]:
     ]
     astrometrics = SimpleNamespace(
         quality=SimpleNamespace(records=QualityMeasurements(config)),
-        targets=SimpleNamespace(frames=SimpleNamespace(get_set_aside=lambda _target: list(set_aside))),
+        targets=SimpleNamespace(frames=SimpleNamespace(query=lambda _target, status: list(set_aside))),
     )
     frames = [
         make_frame(path=f"{name}.fits", started_at=START + timedelta(minutes=minutes))

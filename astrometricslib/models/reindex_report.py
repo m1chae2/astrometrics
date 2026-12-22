@@ -13,13 +13,16 @@ class ReindexReport(BaseModel):
     Parameters
     ----------
     added : `list` [`str`]
-        What is new: the ids of the observatory configurations that
+        What is new: the paths of the frames that ``targets.frames.reindex``
+        found, or the ids of the observatory configurations that
         ``equipment.reindex`` created.
     updated : `list` [`str`]
-        What was read again because it changed. ``equipment.reindex`` never
-        changes a stored configuration, so it leaves this empty.
+        What was read again because it changed: frame paths.
+        ``equipment.reindex`` never changes a stored configuration, so it
+        leaves this empty.
     removed : `list` [`str`]
-        What is no longer there. ``equipment.reindex`` never removes a
+        What is no longer there: with ``prune_missing``, the paths of the
+        frames whose file is gone. ``equipment.reindex`` never removes a
         configuration, so it leaves this empty.
     job : `JobSummary`
         The job that recorded the work.

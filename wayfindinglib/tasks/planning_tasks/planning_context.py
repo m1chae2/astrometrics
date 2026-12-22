@@ -30,6 +30,7 @@ __all__ = [
     "PlanningContext",
     "equipment_names",
     "fold_target_id",
+    "library_target",
     "load_package",
     "load_session",
     "log_suggestion_event",
@@ -308,6 +309,32 @@ def log_suggestion_event(
     context.butler.put(entry, "package_suggestion_event", {"id": entry.id})
 
 
+def library_target(astrometrics: Any, target_id: str) -> Target:
+    """Read a library target that must be there.
+
+    Parameters
+    ----------
+    astrometrics : `Astrometrics`
+        The science library handle.
+    target_id : `str`
+        The target id.
+
+    Returns
+    -------
+    target : `Target`
+        The library target.
+
+    Raises
+    ------
+    NotFoundError
+        If the library has no such target.
+    """
+    target = astrometrics.targets.get(target_id)
+    if target is None:
+        raise NotFoundError(f"No target with id {target_id!r} in the library.", details={"target": target_id})
+    return target
+
+
 def target_of(context: PlanningContext, target_id: str) -> Target:
     """Read the library target a stored package or entry names.
 
@@ -327,4 +354,4 @@ def target_of(context: PlanningContext, target_id: str) -> Target:
     -----
     Raises `NotFoundError` if the library has no such target.
     """
-    return context.astrometrics.targets.get(target_id, required=True)
+    return library_target(context.astrometrics, target_id)

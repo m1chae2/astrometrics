@@ -11,39 +11,46 @@ against the catalog storage (`AbstractCatalogAccess`):
   a measured class, our variable and emission findings, the data they hold,
   a magnitude limit) as a `Page` of `StarSummary` rows, read from indexed
   columns without decoding any star record.
-* `count_stars_by_class`, `count_stars_by_target` and
-  `get_star_catalog_statistics` count stars without reading their records.
 * `update_star` and `delete_star` change the catalog, and
   `find_or_create_star` finds the star at a sky position or gives a new,
   unsaved one there.
 
-A star's light curve is the bulk of its record, so it is read only when the
-caller asks for it (``include=["light_curves"]``). The filters run on the
+A star's light curve is the bulk of its record, so it is read on first use.
+The filters run on the
 indexed summary columns, and no star record is read for a listing. Library
 code that needs whole stars lists their ids with `query_star_summaries` and
 reads them with `read_stars`.
 """
 
+import os
 import threading
 import weakref
-from collections.abc import Collection, Iterable
+from collections.abc import Collection
 from typing import Any
 
 import astropy.units as u
 from astropy.coordinates import SkyCoord
 
 from astrometricslib._internal.drivers.catalog_access import UNRESOLVED_DETECTION_ID
-from astrometricslib._internal.drivers.library_tables import STAR_FEATURE_FILTER_NAMES, split_target_ids
-from astrometricslib.foundation.arguments import check_choice, check_include, check_limit
+from astrometricslib._internal.drivers.library_tables import (
+    STAR_FEATURE_FILTER_NAMES,
+    resolve_spectrum_path,
+    split_target_ids,
+)
+from astrometricslib.foundation.arguments import check_choice, check_limit
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
-from astrometricslib.models.catalog_queries import TargetStarCount
+from astrometricslib.foundation.jobs.runner import registered_job
+from astrometricslib.foundation.storage.mount import require_mounted_storage
+from astrometricslib.models.delete_result import DeleteItem, DeleteResult
+from astrometricslib.models.image_deletion import FailedDeletion
 from astrometricslib.models.page import Page
-from astrometricslib.models.star_catalog import SpectralClassCount, StarCatalogStatistics, StarSummary
+from astrometricslib.models.star_catalog import StarSummary
 from astrometricslib.models.stellar_source import (
     StellarObject,
     has_catalog_magnitude,
 )
 from astrometricslib.models.target import Target
+from astrometricslib.pipelines.shared.confirmed_delete import ask_or_continue, items_removed
 from astrometricslib.pipelines.shared.star_analysis import (
     SPECTRAL_CLASS_ALIASES,
     SPECTRAL_CLASS_LABELS,
@@ -51,23 +58,17 @@ from astrometricslib.pipelines.shared.star_analysis import (
 )
 
 __all__ = [
-    "STAR_INCLUDE_PARTS",
-    "count_stars_by_class",
-    "count_stars_by_target",
     "delete_star",
     "find_or_create_star",
     "find_star",
     "get_star",
-    "get_star_catalog_statistics",
     "is_unresolved_detection",
     "query_star_summaries",
     "read_stars",
+    "sky_circle",
     "target_filter_id",
     "update_star",
 ]
-
-STAR_INCLUDE_PARTS = ("light_curves",)
-"""The heavy parts a star read can add with ``include=``."""
 
 
 def is_unresolved_detection(star_id: str) -> bool:
@@ -222,9 +223,7 @@ def find_star(storage: Any, star_id: str) -> StellarObject | None:
     return matches[0] if matches else None
 
 
-def get_star(
-    storage: Any, star_id: str, *, include: Iterable[str] | None = None, required: bool = False
-) -> StellarObject | None:
+def get_star(storage: Any, star_id: str) -> StellarObject | None:
     """Find one star by its id, allowing small differences in spelling.
 
     Parameters
@@ -234,32 +233,22 @@ def get_star(
     star_id : `str`
         The star's id. Spaces, underscores and capital letters may differ
         from the stored id.
-    include : `Iterable` [`str`] or `None`, optional
-        Heavy parts to read too: ``"light_curves"``.
-    required : `bool`, optional
-        Raise instead of returning `None` when no star has the id.
 
     Returns
     -------
     star : `StellarObject` or `None`
-        The star, or `None` when none has the id and ``required`` is
-        `False`.
+        The star, or `None` when none has the id.
 
     Raises
     ------
     InvalidArgumentError
-        If ``star_id`` is empty or an include part is unknown.
-    NotFoundError
-        If ``required`` is `True` and no star has the id.
+        If ``star_id`` is empty.
     """
-    check_include(include, STAR_INCLUDE_PARTS)
     if not isinstance(star_id, str) or not star_id.strip():
         raise InvalidArgumentError("star_id must be a non-empty star id.", details={"star_id": star_id})
     stored_id = _stored_star_id(storage, star_id)
     found = read_stars(storage, [stored_id]) if stored_id else []
     if not found:
-        if required:
-            raise NotFoundError(f"No star with id {star_id!r} in the library.", details={"star_id": star_id})
         return None
     star = found[0]
     # `get` fills every part of the record (a query leaves the light curve
@@ -302,6 +291,43 @@ def _near_position(near: Any) -> tuple[float, float]:
     raise InvalidArgumentError(
         "near must be a SkyCoord, or a target or star that has a position.", details={"near": repr(near)[:80]}
     )
+
+
+def sky_circle(near: Any, radius: Any) -> tuple[float, float, float] | None:
+    """Read a query's ``near`` and ``radius`` as a circle on the sky.
+
+    Parameters
+    ----------
+    near : `~astropy.coordinates.SkyCoord` or `object` or `None`
+        The center (see `_near_position`).
+    radius : `~astropy.units.Quantity` or `None`
+        The radius, an angle.
+
+    Returns
+    -------
+    circle : `tuple` [`float`, `float`, `float`] or `None`
+        The center and the radius in degrees (ICRS), or `None` when neither
+        is given.
+
+    Raises
+    ------
+    InvalidArgumentError
+        If only one of the two is given, or the radius is not an angle above
+        0.
+    """
+    if (near is None) != (radius is None):
+        raise InvalidArgumentError("A sky circle needs near and radius together.")
+    if near is None:
+        return None
+    try:
+        radius_deg = float(u.Quantity(radius).to_value(u.deg))
+    except (TypeError, ValueError, u.UnitConversionError) as error:
+        raise InvalidArgumentError(
+            "radius must be an angle such as 2 * u.deg.", details={"radius": repr(radius)[:80]}
+        ) from error
+    if not radius_deg > 0:
+        raise InvalidArgumentError("radius must be above 0.", details={"radius": repr(radius)[:80]})
+    return (*_near_position(near), radius_deg)
 
 
 def _class_letters(spectral_class: str) -> list[str]:
@@ -460,19 +486,7 @@ def query_star_summaries(
         an angle above 0, the class, line or order is unknown, or ``limit``
         or ``offset`` is out of range.
     """
-    if (near is None) != (radius is None):
-        raise InvalidArgumentError("A sky circle needs near and radius together.")
-    circle = None
-    if near is not None:
-        try:
-            radius_deg = float(u.Quantity(radius).to_value(u.deg))
-        except (TypeError, ValueError, u.UnitConversionError) as error:
-            raise InvalidArgumentError(
-                "radius must be an angle such as 2 * u.deg.", details={"radius": repr(radius)[:80]}
-            ) from error
-        if not radius_deg > 0:
-            raise InvalidArgumentError("radius must be above 0.", details={"radius": repr(radius)[:80]})
-        circle = (*_near_position(near), radius_deg)
+    circle = sky_circle(near, radius)
     order = order_by or "id"
     check_choice("order_by", order, SUMMARY_ORDERS)
     check_limit(limit, 0, None)
@@ -500,108 +514,6 @@ def query_star_summaries(
     end = offset + len(rows)
     return Page[StarSummary](
         items=tuple(_star_summary(row) for row in rows), total=total, next_offset=end if end < total else None
-    )
-
-
-def count_stars_by_class(
-    storage: Any, *, target_id: str | None = None, include_unresolved: bool = False
-) -> Page[SpectralClassCount]:
-    """Count the library's stars by the spectral class our own spectra gave.
-
-    One grouped count over the stars' indexed columns; no star record is
-    read.
-
-    Parameters
-    ----------
-    storage : `AbstractCatalogAccess`
-        The catalog storage.
-    target_id : `str`, optional
-        Count only the stars of this target.
-    include_unresolved : `bool`, optional
-        Also count single-frame detections. Defaults to `False`.
-
-    Returns
-    -------
-    classes : `Page` [`SpectralClassCount`]
-        One entry per class present, in class order (O, B, A, F, G, K, M, C,
-        W). Stars with no classified spectrum are not counted.
-    """
-    counts: dict[str, int] = {}
-    for group in storage.count_star_groups(include_unresolved):
-        if target_id is not None and target_id not in group.target_ids:
-            continue
-        letter = spectral_class_letter(group.spectral_type)
-        if letter:
-            counts[letter] = counts.get(letter, 0) + group.count
-    return Page[SpectralClassCount].of([
-        SpectralClassCount(spectral_class=letter, label=SPECTRAL_CLASS_LABELS[letter], count=counts[letter])
-        for letter in SPECTRAL_CLASS_LABELS
-        if letter in counts
-    ])
-
-
-def count_stars_by_target(storage: Any, *, include_unresolved: bool = False) -> Page[TargetStarCount]:
-    """Count each target's stars and say what data they have.
-
-    One grouped count over the stars' indexed columns, so a target list can
-    show a star count and spectra and photometry marks for every target
-    at once.
-
-    Parameters
-    ----------
-    storage : `AbstractCatalogAccess`
-        The catalog storage.
-    include_unresolved : `bool`, optional
-        Also count single-frame detections. Defaults to `False`.
-
-    Returns
-    -------
-    counts : `Page` [`TargetStarCount`]
-        One entry per target id that at least one star belongs to, in
-        target id order.
-    """
-    tallies: dict[str, list[Any]] = {}
-    for group in storage.count_star_groups(include_unresolved):
-        for target_id in group.target_ids:
-            tally = tallies.setdefault(target_id, [0, False, False])
-            tally[0] += group.count
-            tally[1] = tally[1] or group.has_spectra
-            tally[2] = tally[2] or group.has_photometry
-    return Page[TargetStarCount].of([
-        TargetStarCount(target_id=target_id, star_count=count, has_spectra=spectra, has_photometry=photometry)
-        for target_id, (count, spectra, photometry) in sorted(tallies.items())
-    ])
-
-
-def get_star_catalog_statistics(storage: Any) -> StarCatalogStatistics:
-    """Count how much data the star catalog holds.
-
-    The counts come from the indexed summary columns, so no full star record
-    is loaded. Every record is counted, single-frame detections included.
-
-    Parameters
-    ----------
-    storage : `AbstractCatalogAccess`
-        The catalog storage.
-
-    Returns
-    -------
-    statistics : `StarCatalogStatistics`
-        The counts and the coverage percentages.
-    """
-    summaries = storage.list_star_summaries()
-    total = len(summaries)
-    with_names = len([s for s in summaries if s.name and "Star_" not in s.id])
-    with_spectral = len([s for s in summaries if s.spectral_type and s.spectral_type != "Unknown"])
-    # None means "not known yet"; 0.0 is a real measured magnitude.
-    with_magnitude = len([s for s in summaries if s.magnitude is not None])
-    return StarCatalogStatistics(
-        total_objects=total,
-        identified_objects=with_names,
-        with_spectral_type=with_spectral,
-        with_magnitude=with_magnitude,
-        spectral_coverage_pct=round((with_spectral / total * 100), 2) if total > 0 else 0.0,
-        photometric_coverage_pct=round((with_magnitude / total * 100), 2) if total > 0 else 0.0,
     )
 
 
@@ -681,29 +593,73 @@ def update_star(storage: Any, star: StellarObject, **changes: Any) -> StellarObj
             setattr(target_obj, key, value)
         return target_obj
 
-    storage.merge_and_record("stellar_catalog", [changed], _apply_changes)
+    with registered_job(job_type="star", target_id=star.id):
+        storage.merge_and_record("stellar_catalog", [changed], _apply_changes)
     saved = read_stars(storage, [star.id])
     return saved[0] if saved else changed
 
 
-def delete_star(storage: Any, star: StellarObject) -> None:
-    """Delete a star from the catalog.
+def delete_star(config: Any, storage: Any, star: StellarObject, *, token: str | None = None) -> DeleteResult:
+    """Delete a star with its light curve and its spectra.
 
     Parameters
     ----------
+    config : `AppConfiguration`
+        The settings. They give the stacks folder and the job list.
     storage : `AbstractCatalogAccess`
         The catalog storage.
     star : `StellarObject`
         The star to delete.
+    token : `str`, optional
+        The token of the list this function gave before.
+
+    Returns
+    -------
+    result : `DeleteResult`
+        What was removed, or, for a star with a light curve or a spectrum
+        and no token, what would be.
 
     Raises
     ------
     NotFoundError
         If the star is not in the catalog.
+
+    Notes
+    -----
+    A ``token`` that is not the one of the star's list raises
+    `ConflictError`.
     """
+    from astrometricslib.pipelines.shared.job_history import summarize_handle
+
     if not storage.existing_star_ids([star.id]):
         raise NotFoundError(f"No star with id {star.id!r} in the catalog.", details={"star_id": star.id})
-    storage.delete_by_ids("stellar_catalog", [star.id])
+    has_light_curve, spectrum_files = storage.list_star_results(star.id)
+    items = [DeleteItem(kind="star", name=star.id)]
+    if has_light_curve:
+        items.append(DeleteItem(kind="light curve", name=star.id))
+    stacks_path = str(config.get_stacks_path())
+    files = [resolve_spectrum_path(path, stacks_path) for path in spectrum_files if path]
+    items.extend(DeleteItem(kind="spectrum", name=path) for path in files)
+    items.extend(DeleteItem(kind="spectrum", name=star.id) for path in spectrum_files if not path)
+    answer = ask_or_continue(items, files, token, ask=len(items) > 1)
+    if answer is not None:
+        return answer
+    if files:
+        require_mounted_storage(stacks_path, config)
+    with registered_job(job_type="star", target_id=star.id) as job:
+        # The storage removes the spectrum files that no other row names.
+        storage.delete_by_ids("stellar_catalog", [star.id])
+    failed = [
+        FailedDeletion(path=path, reason="The file could not be deleted.")
+        for path in files
+        if os.path.exists(path)
+    ]
+    return DeleteResult(
+        outcome="deleted",
+        items=items_removed(items, failed),
+        failed=failed,
+        job=summarize_handle(config, job, "star", star.id),
+    )
 
 
 def _find_nearest(

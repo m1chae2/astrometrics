@@ -223,14 +223,14 @@ def test_a_stale_given_token_is_replaced_after_a_401(app: AstrometricsApp) -> No
 
 def test_a_library_call_sends_the_library_path_and_arguments(app: AstrometricsApp) -> None:
     """A proxy call posts ``library:call`` with the path and JSON arguments."""
-    assert app.astrometrics.targets.get("M 13", required=True) == {"x": 1}
+    assert app.astrometrics.stars.query(limit=3) == {"x": 1}
     sent = _FakeBackend.received[0]
     assert sent["method"] == "library:call"
     assert sent["params"] == {
         "library": "astrometrics",
-        "path": "targets.get",
-        "args": ["M 13"],
-        "kwargs": {"required": True},
+        "path": "stars.query",
+        "args": [],
+        "kwargs": {"limit": 3},
     }
 
 
@@ -299,7 +299,7 @@ def test_the_proxy_shows_the_real_library_names_and_help(app: AstrometricsApp) -
     assert "close" not in dir(app.wayfinder.control)
     assert app.astrometrics.targets.get.__doc__ == inspect.getdoc(app.astrometrics.targets.get)
     assert "stand-in" not in (app.astrometrics.targets.get.__doc__ or "")
-    assert list(inspect.signature(app.astrometrics.targets.get).parameters) == ["target_id", "required"]
+    assert list(inspect.signature(app.astrometrics.targets.get).parameters) == ["target_id"]
     assert "Stack" in inspect.getdoc(app.astrometrics.processing.stacking.run)
     assert dir(app.astrometrics.targets.get) == []
     assert _FakeBackend.received == []

@@ -11,6 +11,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from astrometricslib import FrameRecord, Target
 from astrometricslib.exceptions import ConfigurationError, NotFoundError
 from backend.services.processing.ingestion_service import IngestionService
 
@@ -117,15 +118,16 @@ def test_an_ingestion_that_measured_nothing_announces_nothing() -> None:
 
 
 def test_a_library_reindex_starts_a_measurement_for_each_target_that_gained_frames() -> None:
-    """Only targets whose frame count rose are measured."""
+    """Only targets with a new frame are measured."""
     measurement = _Measurement()
     target_service = MagicMock()
     target_service.reindex_library.return_value = SimpleNamespace(
-        targets=[
-            SimpleNamespace(target_id="M 13", frames_before=10, frames_after=14),
-            SimpleNamespace(target_id="M 57", frames_before=5, frames_after=5),
-        ]
+        added=["/m13/new.fits"], updated=["/m57/a.fits"], removed=[]
     )
+    target_service.get_targets.return_value = [
+        Target(id="M 13", frames=[FrameRecord(path="/m13/old.fits"), FrameRecord(path="/m13/new.fits")]),
+        Target(id="M 57", frames=[FrameRecord(path="/m57/a.fits")]),
+    ]
     calibration = MagicMock()
     service = IngestionService(
         target_service=target_service,

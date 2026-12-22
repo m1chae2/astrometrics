@@ -18,6 +18,7 @@ from backend.services.data.stellar_service import StellarService
 from backend.services.data.target_service import TargetService
 from backend.services.infrastructure.documentation_service import DocumentationService
 from backend.services.processing.job_service import JobService
+from backend.services.subject_resolver import SubjectResolver
 
 
 def test_a_missing_required_rpc_parameter_is_an_invalid_argument(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -74,13 +75,14 @@ def test_target_service_refuses_a_missing_name_and_an_unknown_target() -> None:
     """Creating a target needs a name; a header needs a known target."""
     service = TargetService.__new__(TargetService)
     service.astrometrics = MagicMock()
-    with pytest.raises(InvalidArgumentError, match="target_or_id"):
+    with pytest.raises(InvalidArgumentError, match="target_id"):
         service.create_target()
 
-    service.astrometrics.targets.get.side_effect = NotFoundError("No target named 'M 99'.")
+    service.astrometrics.targets.get.return_value = None
+    service.subjects = SubjectResolver(service.astrometrics)
     with pytest.raises(NotFoundError, match="M 99"):
         service.get_frame_header("/frames/a.fits", target_id="M 99")
-    service.astrometrics.targets.get.assert_called_once_with("M 99", required=True)
+    service.astrometrics.targets.get.assert_called_once_with("M 99")
 
 
 def test_a_fuzzy_lookup_needs_something_to_search_for() -> None:

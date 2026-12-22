@@ -16,6 +16,8 @@ those objects through the public API:
   optic in ``target.stacks``.
 """
 
+import re
+from pathlib import Path
 from typing import Any
 
 from astrometricslib import FrameRecord, ObservatoryConfiguration, Target
@@ -99,6 +101,40 @@ def matching_configurations(
     return chosen
 
 
+def _file_in_range(path: str, first_file: str | None, last_file: str | None) -> bool:
+    """Check a frame's file name against an inclusive range.
+
+    Parameters
+    ----------
+    path : `str`
+        The frame.
+    first_file, last_file : `str` or `None`
+        The bounds. One that is only digits, such as ``"013"``, is compared
+        with the number at the end of the name, and any other as text.
+
+    Returns
+    -------
+    in_range : `bool`
+        Whether the name is inside the range.
+    """
+    name = Path(path).name
+    number = re.search(r"\d*$", Path(path).stem).group()
+
+    def place(bound: str) -> int:
+        """Say on which side of a bound the name lies.
+
+        Returns
+        -------
+        place : `int`
+            Below, at or above 0 for a name before, at or after the bound.
+        """
+        if bound.isdigit() and number:
+            return int(number) - int(bound)
+        return (name > bound) - (name < bound)
+
+    return (not first_file or place(first_file) >= 0) and (not last_file or place(last_file) <= 0)
+
+
 def frames_for_selection(
     astrometrics: Any,
     target: Target,
@@ -151,9 +187,7 @@ def frames_for_selection(
     """
     spectral = kind == "spectral"
     query = {
-        "filter_name": filter_name or ("SPEC" if spectral else None),
-        "first_file": first_file,
-        "last_file": last_file,
+        "filter": filter_name or ("SPEC" if spectral else None),
         "since": since,
         "until": until,
     }
@@ -163,11 +197,17 @@ def frames_for_selection(
         for configuration in matching_configurations(astrometrics, camera_id, focal_length_mm):
             for frame in frames_api.query(target, configuration=configuration, **query):
                 chosen.setdefault(frame.path, frame)
-        # The query gives only frames with a start time.
-        frames = sorted(chosen.values(), key=lambda frame: frame.capture.started_at)
+        frames = list(chosen.values())
     else:
         frames = list(frames_api.query(target, **query))
-    frames = [frame for frame in frames if frame.is_spectral == spectral]
+    frames = [
+        frame
+        for frame in frames
+        if frame.is_spectral == spectral
+        and frame.capture.started_at is not None
+        and _file_in_range(frame.path, first_file, last_file)
+    ]
+    frames.sort(key=lambda frame: frame.capture.started_at)
     if not frames:
         raise NotFoundError(
             f"No {'spectral' if spectral else 'imaging'} light frames of {target.id!r} match that selection.",

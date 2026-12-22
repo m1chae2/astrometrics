@@ -39,14 +39,14 @@ def anyio_backend() -> str:
 
 
 class _FakeFrames:
-    """A stand-in for ``targets.frames`` that filters by night and gain."""
+    """A stand-in for ``targets.frames`` that filters by night and filter."""
 
     def __init__(self) -> None:
         """Start with no recorded queries."""
         self.queries: list[dict[str, Any]] = []
 
     def query(self, target: Target, **filters: Any) -> list[FrameRecord]:
-        """Keep the frames of the night and gain asked; log the filters.
+        """Keep the frames of the night and filter asked; log the filters.
 
         Returns
         -------
@@ -54,12 +54,12 @@ class _FakeFrames:
             The matching frames of the target.
         """
         self.queries.append(filters)
-        night, gain = filters.get("night"), filters.get("gain")
+        night, wanted = filters.get("night"), filters.get("filter")
         return [
             frame
             for frame in target.frames
             if (night is None or observing_night_id(frame.capture.started_at.timestamp()) == night)
-            and (gain is None or frame.capture.gain == gain)
+            and (wanted is None or frame.capture.filter.name == wanted)
         ]
 
 
@@ -67,13 +67,13 @@ class _FakeTargets:
     """A stand-in for ``Astrometrics.targets`` with three frames."""
 
     def __init__(self) -> None:
-        """Hold one target with frames from two nights and two gains."""
+        """Hold one target with frames from two nights and two filters."""
         self.held = Target(
             id="M 31",
             frames=[
-                FrameRecord(path="/f/a.fits", capture=FrameCapture(started_at=_FIRST, gain=100)),
-                FrameRecord(path="/f/b.fits", capture=FrameCapture(started_at=_FIRST, gain=200)),
-                FrameRecord(path="/f/c.fits", capture=FrameCapture(started_at=_SECOND, gain=100)),
+                FrameRecord(path="/f/a.fits", capture=FrameCapture(started_at=_FIRST, filter="Ha")),
+                FrameRecord(path="/f/b.fits", capture=FrameCapture(started_at=_FIRST, filter="R")),
+                FrameRecord(path="/f/c.fits", capture=FrameCapture(started_at=_SECOND, filter="Ha")),
             ],
         )
         self.frames = _FakeFrames()
@@ -140,11 +140,9 @@ def test_a_filter_goes_to_the_frame_query() -> None:
     """Every filter reaches ``targets.frames.query`` with the target."""
     api = _FakeApi()
     night = observing_night_id(_FIRST)
-    chosen = build_frame_choice(
-        api, "frames", {"night": night, "gain": 100, "filter_name": "L"}, {"target": "M 31"}
-    )
+    chosen = build_frame_choice(api, "frames", {"night": night, "filter": "Ha"}, {"target": "M 31"})
     assert [frame.path for frame in chosen] == ["/f/a.fits"]
-    assert api.targets.frames.queries == [{"night": night, "gain": 100, "filter_name": "L"}]
+    assert api.targets.frames.queries == [{"night": night, "filter": "Ha"}]
 
 
 def test_a_configuration_id_becomes_the_configuration() -> None:
@@ -172,11 +170,11 @@ async def test_a_reflected_tool_offers_the_filter_and_calls_with_frames() -> Non
     register_reflected_tools(registry, _FakeApi(), {"": "fake"})
     schema = registry.tools["fake_predict"]["tool_def"].input_schema["properties"]["frames"]
     assert schema["type"] == "object"
-    assert {"night", "since", "until", "configuration", "gain", "paths", "target"} <= set(
+    assert {"night", "since", "until", "configuration", "filter", "paths", "target"} <= set(
         schema["properties"]
     )
 
-    reply = await registry.execute("fake_predict", {"target": "M 31", "frames": {"gain": 200}})
+    reply = await registry.execute("fake_predict", {"target": "M 31", "frames": {"filter": "R"}})
     assert json.loads(reply[0].text) == {"frames": ["/f/b.fits"]}
 
     refusal = await registry.execute("fake_predict", {"target": "M 31", "frames": {"telescope": "x"}})

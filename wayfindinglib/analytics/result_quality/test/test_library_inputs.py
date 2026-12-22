@@ -163,7 +163,7 @@ def test_the_inputs_read_the_listing_and_note_a_listing_that_fails() -> None:
         return SimpleNamespace(
             targets=SimpleNamespace(
                 get=lambda target_id, required=False: Target(id=target_id),
-                frames=SimpleNamespace(get_set_aside=listing),
+                frames=SimpleNamespace(query=lambda target, status: listing(target)),
             )
         )
 

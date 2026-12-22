@@ -24,13 +24,13 @@ def test_add_target_data_rejects_a_non_path() -> None:
 
 
 def test_add_target_data_adds_a_fits_file_as_a_frame() -> None:
-    """A FITS file goes to the library's frame add, with the camera."""
+    """A FITS file goes to the library's frame add."""
     service = TargetService.__new__(TargetService)
     service.astrometrics = MagicMock()
     target = service.astrometrics.targets.get.return_value
     target.frames = []
 
-    result = service.add_target_data("M31", image_file="/m31.fits", camera="ZWO")
+    result = service.add_target_data("M31", image_file="/m31.fits")
 
-    service.astrometrics.targets.frames.add.assert_called_once_with(target, ["/m31.fits"], camera="ZWO")
+    service.astrometrics.targets.frames.add.assert_called_once_with(target, ["/m31.fits"])
     assert result["status"] == "success"

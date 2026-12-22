@@ -1,13 +1,13 @@
-"""Purpose: Tests for listing and counting targets.
+"""Purpose: Tests for listing targets.
 
 Description: `TargetCatalog.query` returns a page of targets that pass every
-filter, and `count_by_night` counts targets per observing night. These tests
-use a small fake store and check the filters, the orders, the night counts and
-that looking never marks a target as changed.
+filter. These tests use a small fake store and check the filters, the orders
+and that looking never marks a target as changed.
 """
 
 from types import SimpleNamespace
 
+import astropy.units as u
 import pytest
 from astropy.coordinates import SkyCoord
 
@@ -64,62 +64,54 @@ def catalog() -> TargetCatalog:
     return TargetCatalog(None, access)
 
 
-def test_the_list_leaves_out_placeholders_and_can_sort_newest_first(catalog: TargetCatalog) -> None:
-    """The empty target is dropped and the newest target leads."""
+def test_every_target_is_listed_and_the_newest_can_lead(catalog: TargetCatalog) -> None:
+    """No filter hides nothing; the target with the newest frame leads."""
     answer = catalog.query(order_by="newest")
-    assert [target.id for target in answer] == ["M 13", "M 57"]
-    assert answer.total == 2
+    assert [target.id for target in answer] == ["M 13", "M 57", "Bias"]
+    assert answer.total == 3
     assert len(answer[1].frames) == 3
+    assert [target.id for target in catalog.query(order_by="name")] == ["Bias", "M 13", "M 57"]
 
 
-def test_placeholders_can_be_asked_for(catalog: TargetCatalog) -> None:
-    """include_empty brings the empty target back."""
-    ids = [target.id for target in catalog.query(include_empty=True, order_by="name")]
-    assert ids == ["Bias", "M 13", "M 57"]
+def test_has_frames_keeps_the_targets_with_or_without_frames(catalog: TargetCatalog) -> None:
+    """Each value of ``has_frames`` keeps its own targets."""
+    assert [target.id for target in catalog.query(has_frames=True)] == ["M 57", "M 13"]
+    assert [target.id for target in catalog.query(has_frames=False)] == ["Bias"]
 
 
-def test_filters_by_text_camera_and_region(catalog: TargetCatalog) -> None:
-    """Each filter narrows the list; the region measures the angle."""
+def test_a_limit_of_zero_only_counts(catalog: TargetCatalog) -> None:
+    """``limit=0`` gives the total and no target."""
+    page = catalog.query(has_frames=True, limit=0)
+    assert (len(page), page.total) == (0, 2)
+
+
+def test_filters_by_text_and_by_a_circle_on_the_sky(catalog: TargetCatalog) -> None:
+    """The circle takes a position or a target, and measures the angle."""
+    place = SkyCoord(283.9, 32.6, unit="deg")
     assert [target.id for target in catalog.query(text="57")] == ["M 57"]
-    assert [target.id for target in catalog.query(camera="nikon")] == ["M 13"]
-    near = catalog.query(ra_deg=283.9, dec_deg=32.6, radius_deg=2.0)
-    assert [target.id for target in near] == ["M 57"]
+    assert [target.id for target in catalog.query(near=place, radius=2.0 * u.deg)] == ["M 57"]
+    m13 = catalog.query(text="M 13")[0]
+    assert [target.id for target in catalog.query(near=m13, radius=1.0 * u.arcmin)] == ["M 13"]
 
 
-def test_filters_by_object_type(catalog: TargetCatalog) -> None:
-    """object_type keeps only that kind; an unknown kind is refused."""
-    assert [target._designation.value for target in catalog.query()] == ["messier", "messier"]
-    assert catalog.query(object_type="ngc").total == 0
-    answer = catalog.query(object_type="calibration", include_empty=True)
-    assert [target.id for target in answer] == ["Bias"]
-    with pytest.raises(InvalidArgumentError):
-        catalog.query(object_type="galaxy")
+def test_a_circle_can_put_the_nearest_target_first(catalog: TargetCatalog) -> None:
+    """Ordering by separation lists the target nearest the center first."""
+    place = SkyCoord(283.9, 32.6, unit="deg")
+    near = catalog.query(near=place, radius=180.0 * u.deg, order_by="separation")
+    assert [target.id for target in near] == ["M 57", "M 13"]
 
 
-def test_a_region_search_can_put_the_nearest_target_first(catalog: TargetCatalog) -> None:
-    """Ordering by separation lists the target nearest the centre first."""
-    near = catalog.query(ra_deg=283.9, dec_deg=32.6, radius_deg=180.0, order_by="separation")
-    assert near[0].id == "M 57"
-
-
-def test_ordering_by_separation_needs_a_region(catalog: TargetCatalog) -> None:
-    """Ordering by separation without a region says what is missing."""
-    with pytest.raises(InvalidArgumentError, match="region search"):
+def test_an_incomplete_circle_is_refused(catalog: TargetCatalog) -> None:
+    """The order by separation and each half of a circle need the rest."""
+    with pytest.raises(InvalidArgumentError, match="near and radius"):
         catalog.query(order_by="separation")
-    with pytest.raises(InvalidArgumentError, match="ra_deg, dec_deg and radius_deg"):
-        catalog.query(ra_deg=1.0)
-
-
-def test_the_night_counts_count_targets_per_observing_night(catalog: TargetCatalog) -> None:
-    """Each observing night lists how many targets have frames from it."""
-    nights = catalog.count_by_night().targets_by_night
-    assert nights
-    assert all(count >= 1 for count in nights.values())
-    assert list(nights) == sorted(nights)
+    with pytest.raises(InvalidArgumentError, match="near and radius"):
+        catalog.query(radius=1.0 * u.deg)
+    with pytest.raises(InvalidArgumentError, match="position"):
+        catalog.query(near=catalog.query(text="Bias")[0], radius=1.0 * u.deg)
 
 
 def test_looking_does_not_mark_targets_as_touched(catalog: TargetCatalog) -> None:
-    """A later save has nothing to write because of a query or a count."""
+    """A later save has nothing to write because of a query."""
     catalog.query()
-    catalog.count_by_night()
     assert not getattr(catalog, "_touched_target_ids", set())

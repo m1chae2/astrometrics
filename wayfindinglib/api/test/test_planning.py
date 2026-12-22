@@ -16,7 +16,6 @@ import pytest
 from astropy.coordinates import SkyCoord
 
 from astrometricslib import AppConfiguration, ObservatoryConfiguration, StellarObject, Target, Telescope
-from astrometricslib._internal.results import RestoreReport
 from astrometricslib.arguments import Page
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from astrometricslib.models.observatory_configuration import Camera
@@ -56,9 +55,8 @@ class _FakeTargetCatalog:
             The library's targets.
         """
         self._targets = {target.id: target for target in targets}
-        self.catalog_names = {"NGC 7331"}
         self.created: list[str] = []
-        self.frames = SimpleNamespace(get_set_aside=lambda _target: ())
+        self.frames = SimpleNamespace(query=lambda _target, **_filters: ())
 
     def get(
         self, target_id: str | Target, refresh: bool | str = False, *, required: bool = False
@@ -92,7 +90,7 @@ class _FakeTargetCatalog:
         return found
 
     def query(self, **_kwargs: object) -> SimpleNamespace:
-        """Give every target, as ``query(include_empty=True)`` does.
+        """Give every target, as ``query()`` does.
 
         Returns
         -------
@@ -101,42 +99,23 @@ class _FakeTargetCatalog:
         """
         return SimpleNamespace(items=tuple(self._targets.values()))
 
-    def add(self, target: Target) -> None:
-        """Keep one more target.
+    def create(self, name: str, *, sky: SkyCoord | None = None) -> Target:
+        """Make a target, as the library does.
 
         Parameters
         ----------
-        target : `Target`
-            The target.
-        """
-        self._targets[target.id] = target
-
-    def create(self, target_id: str, from_catalog: bool = False) -> Target:
-        """Stand in for catalog-based creation.
-
-        Parameters
-        ----------
-        target_id : `str`
-            The catalog name.
-        from_catalog : `bool`, optional
-            Must be `True`.
+        name : `str`
+            The new target's name.
+        sky : `astropy.coordinates.SkyCoord`, optional
+            Its position.
 
         Returns
         -------
         target : `Target`
-            The new target, with a position, when `catalog_names` lists
-            the name.
-
-        Raises
-        ------
-        NotFoundError
-            If the name is not in `catalog_names`.
+            The new target.
         """
-        assert from_catalog
-        self.created.append(target_id)
-        if target_id not in self.catalog_names:
-            raise NotFoundError(f"The catalog does not know {target_id!r}.")
-        target = Target(id=target_id, sky=SkyCoord("01h 02m 03s", "+10° 20′ 30″", unit=("hourangle", "deg")))
+        self.created.append(name)
+        target = Target(id=name.replace("_", " "), sky=sky)
         self._targets[target.id] = target
         return target
 
@@ -166,11 +145,6 @@ class _FakeAstrometrics:
         )
         self.stars = SimpleNamespace(get=lambda object_id, **_: None)
         self.equipment = equipment_of("Test Scope")
-        self.processing = SimpleNamespace(
-            restore_excluded_frames=lambda target, apply=False: RestoreReport(
-                targetId=getattr(target, "id", target), applied=False
-            ),
-        )
         self.calibration = SimpleNamespace(
             query=lambda kind=None, **_arguments: [],
         )
@@ -309,7 +283,7 @@ def _package(planning: ObservationPlanning, target_id: str = "M 81") -> Observat
     package : `ObservationPackage`
         The recorded package.
     """
-    target = planning._context.astrometrics.targets.get(target_id, required=True)
+    target = planning._context.astrometrics.targets.get(target_id)
     return planning.packages.create(target, _rows())
 
 
@@ -477,7 +451,7 @@ def test_create_mosaic_records_one_package_per_panel(isolated_butler: DiskButler
     planning = _planning(isolated_butler, parent)
     panels = planning.sky.get_panels(parent, 1, 2, overlap_pct=10.0)
     plan = planning.packages.create_mosaic(parent, panels, _rows())
-    assert plan.target_ids == ["NGC 7000_P1_1", "NGC 7000_P1_2"]
+    assert plan.target_ids == ["NGC 7000 P1 1", "NGC 7000 P1 2"]
     for package in plan.packages:
         assert planning.packages.get(package.id) is not None
     assert planning.packages.create_mosaic(parent, panels).packages == []

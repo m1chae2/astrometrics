@@ -8,6 +8,8 @@ import threading
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from astropy.io import fits
+
 from astrometricslib import AppConfiguration, Astrometrics, FilterType
 from astrometricslib.exceptions import (
     FITS_READ_ERRORS,
@@ -211,7 +213,7 @@ def _read_header(astrometrics: Any, path: str) -> Any:
         The header, or `None` when the file is missing or cannot be read.
     """
     try:
-        return astrometrics.targets.frames.get_header(path)
+        return fits.getheader(path, memmap=False)
     except (NotFoundError, *FITS_READ_ERRORS):
         return None
 
@@ -947,7 +949,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         """
         checked = self._checked_stack_path(stack_path)
         try:
-            frame_count = int(self.astrometrics.targets.frames.get_header(checked).get("STACKCNT", 0) or 0)
+            frame_count = int(fits.getheader(checked, memmap=False).get("STACKCNT", 0) or 0)
         except (NotFoundError, *FITS_READ_ERRORS) as error:
             raise InvalidArgumentError(f"The stack could not be read: {error}") from error
         if frame_count <= 1:
@@ -1422,7 +1424,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
             and (not filter_name or filter_name.upper() in ["NONE", "UNKNOWN", "LUMINANCE", "L", "ALL"])
         ):
             try:
-                header = self.astrometrics.targets.frames.get_header(unmatched_paths[0])
+                header = fits.getheader(unmatched_paths[0], memmap=False)
                 fit_filter = header.get("FILTER")
                 if fit_filter and str(fit_filter).upper() in [
                     "SPEC",
@@ -1674,9 +1676,9 @@ class AnalysisOrchestrator(BaseBackgroundService):
             None,
         )
         frames = self.astrometrics.targets.frames.query(
-            target, filter_name=filter_name, configuration=configuration
+            target, filter=filter_name, configuration=configuration
         )
-        return list(frames)
+        return [frame for frame in frames if frame.capture.started_at is not None]
 
     def _record_steps(self, job_id: str, **steps: Any) -> None:
         """Save the steps of a chosen-stages run on the job record.

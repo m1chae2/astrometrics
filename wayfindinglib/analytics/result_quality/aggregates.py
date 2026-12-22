@@ -18,14 +18,12 @@ Otherwise it is "not measured".
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 from astrometricslib import CaptureSetting
-from astrometricslib.parameters import resolve_parameter
 from wayfindinglib.analytics.result_quality.efficiency import (
     CAUSE_UNKNOWN,
     TRANSPARENCY_NOT_INCLUDED_REASON,
@@ -35,17 +33,7 @@ from wayfindinglib.analytics.result_quality.efficiency import (
     assess_efficiency,
     split_kept_frame_deficit,
 )
-from wayfindinglib.analytics.result_quality.fixed_pattern_location import FixedPatternAccount
-from wayfindinglib.analytics.result_quality.noise_growth import (
-    EXPECTED_NOISE_MODEL_RELATIVE_ERROR,
-    FIXED_PATTERN_BASIS_MODEL,
-    FIXED_PATTERN_BASIS_ODD_EVEN_DIFFERENCE,
-    MODEL_AGREEMENT_SIGMAS,
-    NOISE_MODEL_ERROR_STAND_IN_TEXT,
-    POSSIBLE_FIXED_PATTERN_SIGMAS,
-    compare_stack_noise_with_odd_even_difference,
-    total_variance_ratio_error,
-)
+from wayfindinglib.analytics.result_quality.noise_forecast import CHECK_CALIBRATION_TEXT
 from wayfindinglib.models.quality.capture_summary import CaptureSettingSummary
 from wayfindinglib.models.quality.efficiency import (
     EfficiencyReference,
@@ -59,175 +47,6 @@ _MODEL_CONFIG = ConfigDict(populate_by_name=True, alias_generator=to_camel)
 ReferenceProvider = Callable[[CaptureSetting], EfficiencyReference | None]
 """A function that gives the reference for a capture setting, or ``None`` when
 there is none."""
-
-
-class MeasuredNoiseCheck(BaseModel):
-    """A stack's measured noise against the noise it should have.
-
-    With a usable odd–even difference, the stack is compared with the random
-    noise measured from its odd and even half stacks (`basis` is
-    ``odd_even_difference``, built by `from_odd_even_difference`). Otherwise it
-    is compared with the noise its frames are expected to have, below.
-
-    This is the independent measure of efficiency (issue #95): the
-    expected noise comes from the frames' sky and read noise
-    (``stacking.expected_empty_aperture_noise_stack_unit``), and the
-    measured noise from empty apertures
-    (``stacking.empty_aperture_noise_stack_unit``).
-
-    Parameters
-    ----------
-    variance_ratio : `float`
-        (measured noise / expected noise) squared. Above 1 means the stack is
-        noisier than its frames explain.
-    variance_ratio_error : `float`
-        One standard error of that ratio from the apertures alone. For
-        unpaired apertures it is ``2 * 1.17 / sqrt(n)`` times the ratio.
-    expected_noise_relative_error : `float`
-        The expected-noise model's own relative error, as noise. It is added
-        in quadrature (doubled for the variance) to `variance_ratio_error`.
-        Not used on the odd–even difference basis, where no model is compared.
-    model_error_basis : `str`
-        Where `expected_noise_relative_error` came from
-        (`NoiseModelError.basis_text`): measured from other targets'
-        odd–even differences, or the stand-in value.
-    basis : `str`
-        What the stack was compared with: ``model`` (the expected noise) or
-        ``odd_even_difference`` (the random noise measured from the half
-        stacks).
-    log_ratio_error : `float` or `None`
-        The standard error of ``ln(variance_ratio)`` on the odd–even difference
-        basis; ``None`` on the model basis.
-    fixed_pattern_account : `FixedPatternAccount` or `None`
-        Where the stack's fixed pattern is (the four shape tests) and how much
-        of it the master flat and master dark explain (issue #134).
-        The loss account names these in place of "no listed cause accounts
-        for it". ``None`` when the stack has no per-aperture record or no
-        master noise.
-    """
-
-    model_config = _MODEL_CONFIG
-
-    variance_ratio: float = Field(gt=0.0)
-    variance_ratio_error: float = Field(ge=0.0)
-    expected_noise_relative_error: float = Field(
-        default=resolve_parameter(EXPECTED_NOISE_MODEL_RELATIVE_ERROR).value, ge=0.0
-    )
-    model_error_basis: str = NOISE_MODEL_ERROR_STAND_IN_TEXT
-    basis: str = FIXED_PATTERN_BASIS_MODEL
-    log_ratio_error: float | None = None
-    fixed_pattern_account: FixedPatternAccount | None = None
-
-    @classmethod
-    def from_odd_even_difference(
-        cls,
-        measured_noise: float,
-        measured_apertures: int,
-        random_noise: float,
-        random_apertures: int,
-    ) -> MeasuredNoiseCheck:
-        """Compare a stack with the random noise its half stacks measured.
-
-        Uses the same test as the fixed-pattern noise
-        (`noise_growth.compare_stack_noise_with_odd_even_difference`), so the
-        two agree.
-
-        Parameters
-        ----------
-        measured_noise : `float`
-            The full stack's measured noise.
-        measured_apertures : `int`
-            The apertures behind it.
-        random_noise : `float`
-            The full-stack equivalent of the odd–even difference noise, in the
-            same unit.
-        random_apertures : `int`
-            The apertures behind the difference noise.
-
-        Returns
-        -------
-        check : `MeasuredNoiseCheck`
-            The check, on the ``odd_even_difference`` basis.
-        """
-        test = compare_stack_noise_with_odd_even_difference(
-            measured_noise, measured_apertures, random_noise, random_apertures
-        )
-        return cls(
-            variance_ratio=test.variance_ratio,
-            variance_ratio_error=test.variance_ratio * test.log_error,
-            basis=FIXED_PATTERN_BASIS_ODD_EVEN_DIFFERENCE,
-            log_ratio_error=test.log_error,
-        )
-
-    @property
-    def is_significant(self) -> bool:
-        """Say whether the stack is noisier than its comparison, beyond error.
-
-        Returns
-        -------
-        significant : `bool`
-            On the odd–even difference basis, ``ln F`` above
-            `MODEL_AGREEMENT_SIGMAS` times its error. On the model basis,
-            ``F - 1`` above that many times the total error (the model's own
-            error included).
-        """
-        if self.basis == FIXED_PATTERN_BASIS_ODD_EVEN_DIFFERENCE and self.log_ratio_error is not None:
-            return (
-                math.log(self.variance_ratio)
-                > resolve_parameter(MODEL_AGREEMENT_SIGMAS).value * self.log_ratio_error
-            )
-        return (
-            self.variance_ratio - 1.0
-            > resolve_parameter(MODEL_AGREEMENT_SIGMAS).value * self.total_variance_ratio_error
-        )
-
-    @property
-    def sigmas(self) -> float:
-        """Say how many standard errors the stack is above its comparison.
-
-        Returns
-        -------
-        sigmas : `float`
-            ``ln F`` over its error on the odd–even difference basis;
-            ``F - 1`` over the total error (the model's own error included) on
-            the model basis. Negative when the stack is quieter.
-        """
-        if self.basis == FIXED_PATTERN_BASIS_ODD_EVEN_DIFFERENCE and self.log_ratio_error:
-            return math.log(self.variance_ratio) / self.log_ratio_error
-        error = self.total_variance_ratio_error
-        return (self.variance_ratio - 1.0) / error if error > 0.0 else 0.0
-
-    @property
-    def is_possible(self) -> bool:
-        """Say whether the excess is possible fixed-pattern noise, not proven.
-
-        Returns
-        -------
-        possible : `bool`
-            True when the stack is not significantly noisier
-            (`is_significant` false) but is above its comparison by at least
-            `POSSIBLE_FIXED_PATTERN_SIGMAS` standard errors, the same band
-            `noise_growth` uses for a possible fixed-pattern noise.
-        """
-        return (
-            not self.is_significant and self.sigmas >= resolve_parameter(POSSIBLE_FIXED_PATTERN_SIGMAS).value
-        )
-
-    @property
-    def total_variance_ratio_error(self) -> float:
-        """Give the error of the ratio with the model's own error included.
-
-        Returns
-        -------
-        error : `float`
-            The aperture error and ``2 * expected_noise_relative_error *
-            variance_ratio`` added in quadrature
-            (`noise_growth.total_variance_ratio_error`, the same error the
-            fixed-pattern noise test uses).
-        """
-        return total_variance_ratio_error(
-            self.variance_ratio, self.variance_ratio_error, self.expected_noise_relative_error
-        )
 
 
 class SetAsideInput(BaseModel):
@@ -322,23 +141,21 @@ class DataSummary(BaseModel):
     notes: list[str] = Field(default_factory=list)
 
 
-def _unknown_part(effective_by_factors: float, check: MeasuredNoiseCheck | None) -> tuple[float | None, str]:
+def _unknown_part(
+    effective_by_factors: float, noise_over_predicted: float | None
+) -> tuple[float | None, str]:
     """Find the part of the efficiency that no listed cause explains.
 
-    Effective time scales as 1 / variance. If the stack's variance is `r`
-    times the variance its frames explain, its effective time is the
-    factors' effective time divided by `r`, so the unexplained part is
-    ``E (1 - 1 / r)``. It is reported only when ``r - 1`` exceeds
-    `MODEL_AGREEMENT_SIGMAS` standard errors, one-sided. The standard error
-    includes the expected-noise model's own error, added in
-    quadrature to the aperture error.
+    Effective time scales as 1 / variance. If the stack's noise is `r` times
+    the noise its frames explain, its effective time is the factors' effective
+    time divided by ``r^2``, so the unexplained part is ``E (1 - 1 / r^2)``.
 
     Parameters
     ----------
     effective_by_factors : `float`
         Effective time from the factors, in seconds.
-    check : `MeasuredNoiseCheck` or `None`
-        The measured noise check, if a stack was measured.
+    noise_over_predicted : `float` or `None`
+        The stack's measured noise over the noise its frames explain.
 
     Returns
     -------
@@ -346,48 +163,16 @@ def _unknown_part(effective_by_factors: float, check: MeasuredNoiseCheck | None)
         The unexplained seconds (``None`` means "not measured") and the
         reason.
     """
-    if check is None:
+    if noise_over_predicted is None:
         return None, "Not measured: no stack noise was measured against the noise its frames explain."
-    half = check.basis == FIXED_PATTERN_BASIS_ODD_EVEN_DIFFERENCE
-    if check.is_possible:
-        against = (
-            "the random noise measured from the odd and even half stacks"
-            if half
-            else "the noise its frames explain (the model's own error "
-            f"{check.expected_noise_relative_error:.0%}, "
-            f"{check.model_error_basis})"
-        )
-        return 0.0, (
-            f"Possible fixed-pattern noise: the stack's measured noise is {check.sigmas:.1f} standard errors "
-            f"above {against}, below the "
-            f"{resolve_parameter(MODEL_AGREEMENT_SIGMAS).value:g} needed to call it found. It is not "
-            "counted as a loss."
-        )
-    if not check.is_significant:
-        if half:
-            return 0.0, (
-                "The stack's measured noise agrees with the random noise measured from the odd and even "
-                "half stacks, within error."
-            )
-        return 0.0, (
-            "The stack's measured noise agrees with the noise its frames explain, within error "
-            f"(the model's own error is {check.expected_noise_relative_error:.0%}, "
-            f"{check.model_error_basis})."
-        )
-    unexplained = effective_by_factors * (1.0 - 1.0 / check.variance_ratio)
-    account = check.fixed_pattern_account
-    named = account.text if account is not None else ""
-    if half:
-        return unexplained, (
-            "The stack is noisier than the random noise measured from the odd and even half stacks. The "
-            "excess is a pattern fixed on the sky (the odd–even difference cancels it), not random noise the "
-            "frames fail to explain. " + (named if named else "No listed cause accounts for it.")
-        )
+    if noise_over_predicted <= 1.0:
+        return 0.0, "The stack is no noisier than its frames' sky and read noise explain."
+    if effective_by_factors <= 0.0:
+        return None, "Not measured: no frame has the values its efficiency needs."
     return (
-        unexplained,
-        "The stack is noisier than its frames' sky and read noise explain (the model's own error is "
-        f"{check.expected_noise_relative_error:.0%}, {check.model_error_basis}). "
-        + (named if named else "No listed cause accounts for it."),
+        effective_by_factors * (1.0 - 1.0 / noise_over_predicted**2),
+        f"The stack is {noise_over_predicted:.2f} times as noisy as its frames' sky and read noise explain. "
+        f"{CHECK_CALIBRATION_TEXT}",
     )
 
 
@@ -421,7 +206,7 @@ def loss_account(
     goal: ScienceGoal,
     reference_for: ReferenceProvider,
     *,
-    measured_noise_check: MeasuredNoiseCheck | None = None,
+    noise_over_predicted: float | None = None,
     moonless_sky_rate_by_frame: Mapping[str, float] | None = None,
 ) -> LossAccountResult | None:
     """Build the loss account of a set of frames.
@@ -440,8 +225,8 @@ def loss_account(
     reference_for : `ReferenceProvider`
         Gives the reference for a frame's capture setting. A setting with no
         reference (``None``) is skipped and named in the notes.
-    measured_noise_check : `MeasuredNoiseCheck`, optional
-        The stack's measured noise against the expected noise. Without it
+    noise_over_predicted : `float`, optional
+        The stack's measured noise over the predicted noise. Without it
         the "cause unknown" part is "not measured".
     moonless_sky_rate_by_frame : `Mapping` [`str`, `float`], optional
         The sky model's no-Moon sky rate for each frame. With it the sky
@@ -499,7 +284,7 @@ def loss_account(
         sky_rate_by_frame=sky_rates,
     )
     effective = sum(item.exposure_s * (item.eta or 0.0) for item in frame_results)
-    unknown_seconds, unknown_reason = _unknown_part(effective, measured_noise_check)
+    unknown_seconds, unknown_reason = _unknown_part(effective, noise_over_predicted)
     account = LossAccount(
         goal=goal,
         referenceName="; ".join(reference_names),
@@ -521,7 +306,7 @@ def capture_setting_summaries(
     *,
     weight_effective_seconds_by_setting: Mapping[CaptureSetting, float] | None = None,
     set_aside: Sequence[SetAsideInput] = (),
-    measured_noise_check_by_setting: Mapping[CaptureSetting, MeasuredNoiseCheck] | None = None,
+    noise_over_predicted_by_setting: Mapping[CaptureSetting, float] | None = None,
 ) -> list[CaptureSettingSummary]:
     """Summarize what was taken with each capture setting.
 
@@ -542,8 +327,8 @@ def capture_setting_summaries(
         setting without one gets ``None``.
     set_aside : `Sequence` [`SetAsideInput`], optional
         Frames set aside that are not in `observations`.
-    measured_noise_check_by_setting : `Mapping`, optional
-        The measured noise check of each setting's stack.
+    noise_over_predicted_by_setting : `Mapping`, optional
+        The measured noise over the predicted noise of each setting's stack.
 
     Returns
     -------
@@ -577,7 +362,7 @@ def capture_setting_summaries(
                 extra,
                 goal,
                 lambda _setting, reference=reference: reference,
-                measured_noise_check=(measured_noise_check_by_setting or {}).get(setting),
+                noise_over_predicted=(noise_over_predicted_by_setting or {}).get(setting),
             )
             account = result.account if result else None
         summaries.append(
@@ -603,7 +388,7 @@ def _summary(
     goal: ScienceGoal,
     reference_for: ReferenceProvider,
     weight_effective_seconds_by_setting: Mapping[CaptureSetting, float] | None,
-    measured_noise_check_by_setting: Mapping[CaptureSetting, MeasuredNoiseCheck] | None,
+    noise_over_predicted_by_setting: Mapping[CaptureSetting, float] | None,
     moonless_sky_rate_by_frame: Mapping[str, float] | None,
 ) -> DataSummary:
     """Build a `DataSummary` for already-filtered frames.
@@ -620,7 +405,7 @@ def _summary(
         The science goal.
     reference_for : `ReferenceProvider`
         Gives the reference for a setting.
-    weight_effective_seconds_by_setting, measured_noise_check_by_setting :
+    weight_effective_seconds_by_setting, noise_over_predicted_by_setting :
     `Mapping`
         Per-setting stack facts, or ``None``.
     moonless_sky_rate_by_frame : `Mapping`
@@ -637,7 +422,7 @@ def _summary(
         reference_for,
         weight_effective_seconds_by_setting=weight_effective_seconds_by_setting,
         set_aside=set_aside,
-        measured_noise_check_by_setting=measured_noise_check_by_setting,
+        noise_over_predicted_by_setting=noise_over_predicted_by_setting,
     )
     overall = loss_account(
         observations,
@@ -725,7 +510,7 @@ def target_summary(
     *,
     set_aside: Sequence[SetAsideInput] = (),
     weight_effective_seconds_by_setting: Mapping[CaptureSetting, float] | None = None,
-    measured_noise_check_by_setting: Mapping[CaptureSetting, MeasuredNoiseCheck] | None = None,
+    noise_over_predicted_by_setting: Mapping[CaptureSetting, float] | None = None,
     moonless_sky_rate_by_frame: Mapping[str, float] | None = None,
 ) -> DataSummary:
     """Summarize all the frames of a target.
@@ -745,9 +530,9 @@ def target_summary(
         Frames the stacker set aside.
     weight_effective_seconds_by_setting : `Mapping`, optional
         The stacker's weighted time of each setting's stack.
-    measured_noise_check_by_setting : `Mapping`, optional
-        The measured-noise check of each setting's stack, for the "cause
-        unknown" part.
+    noise_over_predicted_by_setting : `Mapping`, optional
+        The measured noise over the predicted noise of each setting's stack,
+        for the "cause unknown" part.
     moonless_sky_rate_by_frame : `Mapping`, optional
         The sky model's no-Moon rates.
 
@@ -764,7 +549,7 @@ def target_summary(
         goal,
         reference_for,
         weight_effective_seconds_by_setting,
-        measured_noise_check_by_setting,
+        noise_over_predicted_by_setting,
         moonless_sky_rate_by_frame,
     )
 
@@ -773,7 +558,6 @@ __all__ = [
     "CAUSE_UNKNOWN",
     "DataSummary",
     "LossAccountResult",
-    "MeasuredNoiseCheck",
     "ReferenceProvider",
     "SetAsideInput",
     "capture_setting_summaries",

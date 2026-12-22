@@ -9,7 +9,7 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 1. **Read the inputs.** The stored measurements, the capture settings and the observing conditions are collected in one place.
 2. **Apply the rules.** Each rule has one row in a table. The row names the measurements it reads, its limits, its wording and the kind of change it asks for. Missing data gives a statement that names what is missing.
 3. **Account for lost time.** Each frame is compared with a good reference frame. The lost time is split among causes such as a wide star, a bright sky or low altitude. A cause that cannot be measured is listed as such.
-4. **Forecast the noise.** The forecast says how much more frames would reduce the noise of a stack. Noise that stays the same in every frame sets a floor that more frames cannot pass. Earlier forecasts are checked against the stacks that followed.
+4. **Forecast the noise.** The forecast says how much more frames would reduce the noise of a stack. Noise that stays the same in every frame sets a floor that more frames cannot pass. When the floor is not known, the forecast is marked as the best case.
 5. **Write the statement.** Each statement gives its evidence, its limits and how well its rule is supported. It has a technical text and a plain text; the app shows the plain one. The advice never asks for new equipment.
 
 ## Files
@@ -24,8 +24,7 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 | `exposure_request.py` | Turns "take more frames" into a row of an observation package |
 | `efficiency.py`, `aggregates.py` | Find what each frame is worth and add up the lost time |
 | `science_goal.py` | Chooses what the data is judged for, such as a faint object or a spectrum |
-| `noise_growth.py`, `forecast.py` | Forecast the noise of a stack and check earlier forecasts |
-| `fixed_pattern_location.py` | Finds where noise that does not average out comes from |
+| `noise_forecast.py` | Forecasts the noise of a stack after more exposure |
 | `sky_model.py`, `moon_extinction_tuning.py` | Model the brightness of the sky from the user's own frames |
 | `focus_drift.py`, `guiding_exposure.py` | Find how temperature and guiding limit sharpness |
 | `capture_overheads.py` | Measures the time spent between exposures |

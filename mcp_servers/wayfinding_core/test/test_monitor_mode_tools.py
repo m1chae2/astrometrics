@@ -1,9 +1,8 @@
 """Purpose: Prove that monitor mode sends no command through the MCP tools.
 
-Description: The user decided on 2026-10-24 (issue #95, settled decision
-S10) that, in monitor mode, every motion and capture command stays
-refused, while device settings and the app's own INDI connect stay
-allowed.
+Description: In monitor mode another program, such as Ekos, runs the
+telescope and the app sends nothing: no command, no stop and no device
+setting (owner's decision of 2026-12-22, issue #185).
 The library test (`wayfindinglib/test/test_monitor_mode_sends_no_commands.py`)
 proves it through the library facade. This file proves it through the
 wayfindinglib-core server's tools, which call the same facade.
@@ -37,14 +36,9 @@ pytestmark = pytest.mark.anyio
 COMMAND_TOOL_CLASSES = frozenset({"actuate", "safe-stop"})
 """Manifest classes of hardware commands (``safe-stop``: the stops)."""
 
-ALLOWED_IN_MONITOR_MODE = frozenset({
-    "observatory_equipment_connect",
-    "observatory_equipment_set_device_property",
-})
-"""Commands that stay allowed in monitor mode: the user's decision of
-2026-10-24 (issue #95, settled decision S10). Device settings and the app's
-own INDI connect move nothing and take no picture. Decision
-U4 of the same day: nothing else is allowed, not even stopping a run."""
+ALLOWED_IN_MONITOR_MODE = frozenset({"observatory_equipment_connect"})
+"""Commands that are not refused in monitor mode. Connect only opens the
+connection to listen and switches no device on (issue #185)."""
 
 CALLER_SUPPLIED_STEP_TOOLS: frozenset[str] = frozenset()
 """Commands that run steps the caller hands in. They are private methods
@@ -60,6 +54,12 @@ QUIET_BUT_NOT_REFUSED_TOOLS = frozenset({"execution_run"})
 """Commands that record instead of refusing; they must still send nothing."""
 
 SAMPLE_ARGUMENTS = {
+    "observatory_equipment_set_device_property": {
+        "device_name": "Telescope Simulator",
+        "property_name": "TELESCOPE_TRACK_MODE",
+        "value": "On",
+        "element": "TRACK_SIDEREAL",
+    },
     "observatory_guiding_capture": {"exposure_s": 1.0},
     "observatory_guiding_start": {},
     "observatory_guiding_stop": {},
@@ -268,31 +268,20 @@ async def test_every_command_tool_is_refused_or_quiet_in_monitor_mode(server: tu
         assert isinstance(content, ToolErrorContent), _text(content)
         assert _text(content).startswith("permission_denied"), _text(content)
     assert recorder.commands_sent() == []
+    recorder.indi_session.set_property.assert_not_called()
 
 
-async def test_connect_and_device_settings_stay_allowed_in_monitor_mode(server: tuple) -> None:
-    """Connect and a device setting still work as tools (S10).
+async def test_connect_is_not_refused_in_monitor_mode(server: tuple) -> None:
+    """Connect still answers as a tool, and no command goes out.
 
-    The recording drivers see the allowed calls, so the "no command"
-    results above are not a broken test rig.
+    The recording drivers see the call, so the "no command" results above are
+    not a broken test rig.
     """
     registry, _wayfinder, recorder = server
-
-    connect = await registry.execute("observatory_equipment_connect", {})
-    setting = await registry.execute(
-        "observatory_equipment_set_device_property",
-        {
-            "device_name": "Telescope Simulator",
-            "property_name": "TELESCOPE_TRACK_MODE",
-            "value": "On",
-            "element": "TRACK_SIDEREAL",
-        },
-    )
-
-    for content in (connect, setting):
-        assert not isinstance(content, ToolErrorContent), _text(content)
+    content = await registry.execute("observatory_equipment_connect", {})
+    assert not isinstance(content, ToolErrorContent), _text(content)
     assert recorder.calls_to("connect") > 0
-    assert recorder.indi_session.set_property.call_count == 1
+    recorder.indi_session.set_property.assert_not_called()
     assert recorder.commands_sent() == []
 
 

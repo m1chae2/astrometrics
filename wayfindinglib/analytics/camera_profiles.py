@@ -11,7 +11,7 @@ gives that camera's profile. A name the settings list no camera for (an old
 camera that has a profile section but no sensor size, or a header spelling)
 is looked up as a camera known only by that name, so its profile is still
 found by any spelling the profile lists; an unknown name gives the generic
-fallback profile.
+fallback profile. `camera_gain_for_setting` reads the camera's gain from it.
 
 Names are compared without case, spaces or punctuation.
 """
@@ -19,9 +19,9 @@ Names are compared without case, spaces or punctuation.
 import re
 from typing import Any
 
-from astrometricslib import Camera
+from astrometricslib import Camera, CaptureSetting
 
-__all__ = ["find_camera", "profile_for_name"]
+__all__ = ["camera_gain_for_setting", "find_camera", "profile_for_name"]
 
 
 def _spelling(name: str | None) -> str:
@@ -106,3 +106,37 @@ def profile_for_name(astrometrics: Any, name: str | None) -> Any:
         known_name = (name or "").strip()
         camera = Camera.model_construct(id=known_name, name=known_name, aliases=())
     return camera.profile
+
+
+def camera_gain_for_setting(astrometrics: Any, setting: CaptureSetting) -> float | None:
+    """Look up a camera's gain, in electrons per ADU, at a capture setting.
+
+    The camera profile holds it for each gain setting, offset and binning. The
+    offset does not change the gain unless the frame is cut off at zero, which
+    a sky-dominated planned frame is not, so the profile's offset fallback is
+    allowed.
+
+    Parameters
+    ----------
+    astrometrics : `Any`
+        The science library's high-level interface (``Astrometrics``); it
+        holds the camera profiles.
+    setting : `CaptureSetting`
+        The capture setting of the planned frames.
+
+    Returns
+    -------
+    gain : `float` or `None`
+        Electrons per ADU, or ``None`` when the camera has no profile or no
+        entry for the setting.
+    """
+    profile = profile_for_name(astrometrics, setting.camera)
+    if profile.is_generic_fallback:
+        return None
+    entry = profile.sensor_noise_for(
+        setting.gain, setting.offset or 0, setting.binning or 1, clipped_at_zero=False
+    )
+    if entry is None or entry.gain_e_per_adu is None:
+        return None
+    value = float(entry.gain_e_per_adu.value)
+    return value if value > 0.0 else None

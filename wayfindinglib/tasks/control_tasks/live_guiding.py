@@ -10,9 +10,12 @@ Two tasks feed the monitor, both through the active guiding driver
 (`ControlContext.guiding_driver`):
 
 - `poll` reads what another guider (PHD2, or KStars/Ekos through the
-  mount's pulses) measured since the last call, adds it to the monitor
-  and records it in the log database, labelled with where it came from.
-  `control.guiding.get_status(include=["live"])` calls it.
+  mount's pulses) measured since the last call and adds it to the monitor.
+  It writes nothing to the database, so a status read may call it:
+  `control.guiding.get_status(include=["live"])` does.
+  `record_new_samples` stores the samples, labelled with where they came
+  from. The backend's background loop calls it, through
+  `review.alignment.record_external`.
 - `run_loop` runs this app's own guide loop until asked to stop or until
   the mount stops tracking: one `run_cycle` of the driver after another.
   Every pulse goes through `hardware_operations.pulse`, so it needs
@@ -53,12 +56,16 @@ from wayfindinglib.tasks.control_tasks import hardware_operations
 if TYPE_CHECKING:
     from wayfindinglib.api.control.context import ControlContext
 
-__all__ = ["LiveGuidingMonitor", "poll", "run_loop", "start_loop", "stop_loop"]
+__all__ = ["LiveGuidingMonitor", "poll", "record_new_samples", "run_loop", "start_loop", "stop_loop"]
 
 logger = logging.getLogger(__name__)
 
 HISTORY_LIMIT = 100
 """How many of the newest samples the monitor keeps."""
+
+UNRECORDED_LIMIT = 1000
+"""How many samples may wait to be recorded. The backend records them at least
+every 10 s. A program that never records them keeps only the newest."""
 
 ACTIVE_WINDOW_SECONDS = TunedParameter(
     name="wayfinding.active_window_seconds",
@@ -125,6 +132,7 @@ class LiveGuidingMonitor:
         """Start with no samples, no loop, a 1 second exposure and gain 0."""
         self._lock = threading.Lock()
         self._history: deque[GuidingSample] = deque(maxlen=HISTORY_LIMIT)
+        self._unrecorded: deque[tuple[GuidingSample, str | None]] = deque(maxlen=UNRECORDED_LIMIT)
         self._stats = GuidingStats()
         self.running = False
         self.exposure_s = 1.0
@@ -155,6 +163,33 @@ class LiveGuidingMonitor:
                     self._stats.snr = sample.snr
                 if sample.star_mass is not None:
                     self._stats.star_mass = sample.star_mass
+
+    def add_external(self, samples: list[GuidingSample], source: str | None) -> None:
+        """Add another guider's samples, and keep them to be recorded.
+
+        Parameters
+        ----------
+        samples : `list` [`GuidingSample`]
+            New samples, oldest first.
+        source : `str` or `None`
+            Where they came from.
+        """
+        self.add(samples)
+        with self._lock:
+            self._unrecorded.extend((sample, source) for sample in samples)
+
+    def take_unrecorded(self) -> list[tuple[GuidingSample, str | None]]:
+        """Return and clear the samples that were not recorded yet.
+
+        Returns
+        -------
+        samples : `list` [`tuple` [`GuidingSample`, `str` or `None`]]
+            Each sample with its source, oldest first.
+        """
+        with self._lock:
+            samples = list(self._unrecorded)
+            self._unrecorded.clear()
+        return samples
 
     def start(self, exposure_s: float | None, gain: float | None) -> None:
         """Mark the loop as running, keep its settings and clear the samples.
@@ -208,31 +243,42 @@ class LiveGuidingMonitor:
 
 
 def poll(context: ControlContext) -> None:
-    """Read another guider's new samples into the monitor and the log database.
+    """Read another guider's new samples into the monitor. A read.
 
-    Does nothing while this app's own loop runs: its samples would mix
-    with the loop's.
+    Nothing is stored; see `record_new_samples`. Does nothing while this
+    app's own loop runs: its samples would mix with the loop's.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the guiding driver and the monitor.
+    """
+    monitor = context.live_guiding
+    if monitor.running:
+        return
+    reading = hardware_operations._run_sync(context.guiding_driver.read_samples())
+    if reading.samples:
+        monitor.add_external(reading.samples, reading.source.value if reading.source else None)
+
+
+def record_new_samples(context: ControlContext) -> None:
+    """Store what another guider measured since the last call.
+
+    Takes in the newest samples first, then stores every one that a status
+    read or this call took in and that was not stored yet.
 
     Parameters
     ----------
     context : `ControlContext`
         Supplies the guiding driver, the monitor and the log database.
     """
-    monitor = context.live_guiding
-    if monitor.running:
+    poll(context)
+    samples = context.live_guiding.take_unrecorded()
+    if not samples:
         return
-    reading = hardware_operations._run_sync(context.guiding_driver.read_samples())
-    if not reading.samples:
-        return
-    monitor.add(reading.samples)
     target_name = hardware_operations.mount_status(context).target_name
     context.records.record_guiding_samples([
-        {
-            **sample.model_dump(),
-            "target_name": target_name,
-            "source": reading.source.value if reading.source else None,
-        }
-        for sample in reading.samples
+        {**sample.model_dump(), "target_name": target_name, "source": source} for sample, source in samples
     ])
 
 

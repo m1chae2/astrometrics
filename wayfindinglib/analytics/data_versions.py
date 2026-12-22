@@ -38,17 +38,7 @@ also writes a guiding run, which is counted exactly.
 
 A depth goal (`depth_goal_data_version`) reads the same wayfinding records,
 equipment and configuration as a report. For the library it watches only the
-one target's own data and the data of the cameras that target used, not the
-counters that any target's new frame changes. A frame of M 13 taken with
-another camera does not make the depth goal of M 31 build again; a frame of
-M 13 taken with the same camera does, because the forecast compares the
-target with the camera's other frames (the efficiency baseline, the sky
-model and the noise model pooled over targets). Only once the night is over:
-the camera-wide part counts the frames of finished nights only, because it
-describes what the camera usually does and a night in progress is not
-representative. A new frame tonight changes the target's own part and leaves
-the camera part as it is; the camera part changes once, when the night
-rolls over.
+one target's own data, not the counters that any target's new frame changes.
 
 The list of nights (`nights_data_versions`) is kept in two parts, so a new
 frame tonight does not rebuild the entries of finished nights. The version of
@@ -75,11 +65,9 @@ import hashlib
 import json
 import logging
 import os
-import time
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from astrometricslib import Target
-from astrometricslib.arguments import observing_night_id
 from astrometricslib.drivers import read_data_versions
 from astrometricslib.exceptions import AstrometricsError
 from wayfindinglib.analytics.capture_history import BACKGROUND_METRIC
@@ -330,27 +318,14 @@ def report_data_version(config: Any, butler: Any, astrometrics: Any) -> Hashable
     return (context, library)
 
 
-def depth_goal_data_version(
-    config: Any, butler: Any, astrometrics: Any, target_id: str, now: float | None = None
-) -> Hashable | None:
+def depth_goal_data_version(config: Any, butler: Any, astrometrics: Any, target_id: str) -> Hashable | None:
     """Work out the version of the inputs of one target's depth goal.
 
     The depth goal reads the target's frames, stacks and measurements, the
     chosen level, and the same context as a target report. Unlike
     `report_data_version` it does not watch the whole library, which a
     new frame of any target changes. It watches the one target's own data
-    (``targets.get_data_version``). The forecast also reads the frames,
-    stacks and calibration records of the same camera from other targets
-    (the efficiency baseline, the sky model and the noise model), so it
-    watches the data of each camera the target used
-    (``quality.records.get_camera_data_version`` with the target). A new
-    frame from another camera leaves the version as it is.
-
-    The camera part counts only the measurements of finished nights (the
-    camera-wide estimate describes the camera's usual performance, and a
-    night in progress is not representative). A frame of the same
-    camera taken tonight leaves it as it is, and it changes once when the
-    night rolls over. The target's own part still sees tonight's frames.
+    (``targets.get_data_version``).
 
     Parameters
     ----------
@@ -362,9 +337,6 @@ def depth_goal_data_version(
         The science library's high-level interface (``Astrometrics``).
     target_id : `str`
         The target's id.
-    now : `float`, optional
-        The moment that decides which night is not finished, as seconds since
-        the Unix epoch. Defaults to the present.
 
     Returns
     -------
@@ -378,14 +350,7 @@ def depth_goal_data_version(
     own = library_data_version(lambda: astrometrics.targets.get_data_version(target), target_id)
     if context is None or own is None:
         return None
-    night = observing_night_id(time.time() if now is None else now)
-    cameras = library_data_version(
-        lambda: astrometrics.quality.records.get_camera_data_version(target=target, before_night=night),
-        f"the cameras of {target_id}",
-    )
-    if cameras is None:
-        return None
-    return (context, own, cameras)
+    return (context, own)
 
 
 def nights_index_version(context: Any, tonight: str, signs: Hashable) -> Hashable | None:

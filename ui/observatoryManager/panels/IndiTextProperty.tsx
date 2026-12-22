@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { useObservatoryNight } from '../ObservatoryNightContext';
 import './IndiPropertyItem.css';
 import { TextInput } from '../../common/components/TextInput';
 import { Button } from '../../common/components/Button';
@@ -10,6 +9,8 @@ export interface IndiTextPropertyProps {
     label?: string;
     elements?: Record<string, unknown>;
     perm?: string;
+    /** True while the app may not command the equipment, or while a past night is shown. */
+    disabled?: boolean;
     onApply: (elName: string, val: string) => void;
 }
 
@@ -17,8 +18,7 @@ export interface IndiTextPropertyProps {
  * IndiTextProperty Component
  *
  * Handles rendering and editing of INDI Text and Number properties.
- * While the Observatory Manager shows a past night, the input and Apply button are greyed
- * with the reason, because an edit would change the live device.
+ * The input and Apply button are greyed while `disabled`, because an edit would change the live device.
  */
 export const IndiTextProperty: React.FC<IndiTextPropertyProps> = ({
     name,
@@ -26,9 +26,9 @@ export const IndiTextProperty: React.FC<IndiTextPropertyProps> = ({
     label,
     elements,
     perm,
+    disabled = false,
     onApply,
 }) => {
-    const { isLive } = useObservatoryNight();
     // Local state for input
     const [inputs, setInputs] = useState<Record<string, string>>({});
 
@@ -56,14 +56,14 @@ export const IndiTextProperty: React.FC<IndiTextPropertyProps> = ({
                                     width="fill"
                                     value={inputVal}
                                     placeholder="New Value"
-                                    disabled={!isLive}
+                                    disabled={disabled}
                                     onChange={(e) => setInputs(prev => ({ ...prev, [el]: e.target.value }))}
                                 />
                                 <Button
                                     control
                                     id={`btn-apply-indi-${safeName}-${safeEl}`}
-                                    onClick={() => isLive && onApply(el === 'value' ? name : el, inputVal)}
-                                    disabled={!isLive}
+                                    onClick={() => !disabled && onApply(el === 'value' ? name : el, inputVal)}
+                                    disabled={disabled}
                                 >
                                     Apply
                                 </Button>

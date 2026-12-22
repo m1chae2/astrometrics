@@ -105,8 +105,8 @@ class GuidingService:
     def get_status(self) -> dict[str, Any]:
         """Report the guiding going on now.
 
-        Reading it also takes in what PHD2 or KStars/Ekos measured since
-        the last read.
+        It includes what PHD2 or KStars/Ekos measured since the last read.
+        Nothing is stored here; `TelescopeService.poll` does that.
 
         Returns
         -------

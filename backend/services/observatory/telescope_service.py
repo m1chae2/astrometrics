@@ -215,11 +215,35 @@ class TelescopeService:
             return copy.deepcopy(last_status)
         return self.get_status()
 
+    def poll(self) -> dict[str, Any]:
+        """Do one round of the background loop: store, then read the status.
+
+        Only the background loop calls this. It stores what other programs
+        did since the last round (their guide samples, plate-solve syncs and
+        polar alignment), and it tells the automatic download about the
+        camera, which may start a copy of new frames.
+
+        Returns
+        -------
+        result : `dict`
+            The telescope status, as from `get_status`.
+        """
+        if self._alignment_service:
+            try:
+                self._alignment_service.poll_external_syncs()
+            except AstrometricsError as e:
+                logger.debug("Failed to poll external syncs: %s", e)
+        data = self.get_status()
+        if self._auto_download_service:
+            self._auto_download_service.on_camera_status(data.get("cameraStatus"), data.get("targetName"))
+        return data
+
     def get_status(self) -> dict[str, Any]:
-        """Retrieve current telescope status.
+        """Retrieve current telescope status. A read.
 
         Includes RA/DEC, connection state, environmental sensors (if
-        available), and Guiding History.
+        available), and Guiding History. It switches no device on, sends no
+        command and stores nothing; `poll` does the storing.
 
         Returns
         -------
@@ -274,8 +298,6 @@ class TelescopeService:
                 "focuserPosition": 0,
             }
 
-        # Reading the guiding status also takes in what PHD2 or KStars/Ekos
-        # measured since the last read.
         if self._guiding_service:
             try:
                 data["guidingHistory"] = self._guiding_service.get_status().get("history", [])
@@ -285,10 +307,6 @@ class TelescopeService:
 
         # Inject real alignment attempt history if service is available
         if self._alignment_service:
-            try:
-                self._alignment_service.poll_external_syncs()
-            except AstrometricsError as e:
-                logger.debug("Failed to poll external syncs: %s", e)
             data.update(self._alignment_service.get_attempts())
             data["alignmentActive"] = self._alignment_service.is_active()
             if hasattr(self._alignment_service, "get_polar_alignment"):
@@ -302,9 +320,6 @@ class TelescopeService:
             target_name = self._infer_target_at_coordinates(data.get("ra"), data.get("dec"))
         if target_name:
             data["targetName"] = target_name
-
-        if self._auto_download_service:
-            self._auto_download_service.on_camera_status(data.get("cameraStatus"), target_name)
 
         data["frameCopy"] = self.get_frame_copy_status(target_name)
 

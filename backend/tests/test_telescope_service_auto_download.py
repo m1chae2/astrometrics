@@ -1,7 +1,8 @@
 """Purpose: Check the telescope poll feeds the automatic download service.
 
-Description: `TelescopeService.get_status` passes the camera status and the
-target name on, and works the same with no service attached.
+Description: `TelescopeService.poll`, which only the background loop calls,
+passes the camera status and the target name on, and works the same with no
+service attached. A plain status read starts no download.
 """
 
 from types import SimpleNamespace
@@ -33,10 +34,13 @@ def _service(auto_download: object | None) -> TelescopeService:
 def test_status_is_passed_to_the_auto_download_service() -> None:
     """The camera status and the target reach the service."""
     auto_download = MagicMock()
-    _service(auto_download).get_status()
+    service = _service(auto_download)
+    service.get_status()
+    auto_download.on_camera_status.assert_not_called()
+    service.poll()
     auto_download.on_camera_status.assert_called_once_with("Idle", "M 31")
 
 
 def test_status_works_without_the_service() -> None:
     """No service means the feature is off and the status is still built."""
-    assert _service(None).get_status()["cameraStatus"] == "Idle"
+    assert _service(None).poll()["cameraStatus"] == "Idle"

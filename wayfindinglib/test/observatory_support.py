@@ -22,9 +22,9 @@ def equipment_of(*telescope_names: str) -> SimpleNamespace:
     Returns
     -------
     equipment : `types.SimpleNamespace`
-        Answers ``query()``.
+        Answers ``query()``; no configuration is the default.
     """
     configurations = [
         SimpleNamespace(id=name, telescope=SimpleNamespace(name=name)) for name in telescope_names
     ]
-    return SimpleNamespace(query=lambda **_filters: configurations)
+    return SimpleNamespace(query=lambda **_filters: configurations, get_default=lambda: None)

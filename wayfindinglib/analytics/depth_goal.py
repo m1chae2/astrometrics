@@ -24,8 +24,8 @@ cluster and star; see `depth_kind_of_target`). A target id that names two
 objects ("M 52 - Bubble Nebula") is typed from its first designation.
 
 The depth of a stack never gets worse as frames are added, so a higher number
-is deeper for both depths. The time to reach a level comes from the existing
-"take N more" forecast, aimed at the noise ratio that gives the missing depth
+is deeper for both depths. The time to reach a level comes from the noise
+forecast, aimed at the noise ratio that gives the missing depth
 (`noise_ratio_for_depth_gain`).
 """
 
@@ -34,7 +34,7 @@ from collections.abc import Mapping
 
 from astrometricslib import Target
 from astrometricslib.parameters import HardcodedKind, ParameterRole, ParameterSource, TunedParameter
-from wayfindinglib.analytics.result_quality.forecast import (
+from wayfindinglib.analytics.result_quality.noise_forecast import (
     POINT_SOURCE_DEPTH_METRIC,
     SURFACE_BRIGHTNESS_LIMIT_METRIC,
 )

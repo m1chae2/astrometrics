@@ -29,7 +29,10 @@ from astrometricslib.parameters import (
     TunedParameter,
 )
 from astrometricslib.reports import SubjectLevel
-from wayfindinglib.analytics.result_quality.forecast import NORMALIZED_NOISE_METRIC, PINNED_STACK_METRICS
+from wayfindinglib.analytics.result_quality.noise_forecast import (
+    NORMALIZED_NOISE_METRIC,
+    PINNED_STACK_METRICS,
+)
 from wayfindinglib.models.quality.rule import QualityRule
 from wayfindinglib.models.quality.statements import ProposedAction
 
@@ -50,7 +53,7 @@ The noise is the library stack's empty-aperture noise as a fraction of the
 reference stars' brightness (`stacking.empty_aperture_noise_normalized`; it
 has no unit). The one stack measured so far, M 57 with 61 frames, gave
 2.65e-4. The goal is that value divided by sqrt(2) (1.9e-4): one
-more doubling of the effective time, the same step the "take N more" rule
+more doubling of the exposure, the same step the ``more_frames`` rule
 uses. A target below the goal gets no "more frames" suggestion.
 Design estimate.
 """

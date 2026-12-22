@@ -41,7 +41,7 @@ class IndiMountDriver(MountDriver):
         return "INDI"
 
     async def connect(self) -> bool:
-        """Establish the shared INDI session's server connection.
+        """Connect the shared INDI session and switch its devices on.
 
         Returns
         -------

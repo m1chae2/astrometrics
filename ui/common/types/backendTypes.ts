@@ -3690,8 +3690,6 @@ export interface NeedsAttention {
  * Remarks on how the report was made: which efficiency reference each
  * setting uses (and the other one), where the observing site came from,
  * and whether the set-aside frames are recorded.
- * forecast_checks : `list` [`ForecastCheck`]
- * How earlier forecasts compare with what was measured.
  * science_outcomes : `ScienceOutcomeSummary`
  * Science results already made from the target's data.
  * context : `list` [`ContextReading`]
@@ -3710,7 +3708,6 @@ export interface TargetDatasetReport {
   needsAttention: NeedsAttention;
   startingPoint?: StartingPoint | null;
   notes?: string[];
-  forecastChecks?: ForecastCheck[];
   scienceOutcomes?: ScienceOutcomeSummary;
   context?: ContextReading[];
   contextOmittedReason?: string | null;
@@ -3772,17 +3769,15 @@ export interface TonightRanking {
  * reached_level_label : `str` or `None`
  * That level in words.
  * time_to_goal_s : `float` or `None`
- * Clock time to reach the chosen level, with downloads, when below it
+ * Clock time to reach the chosen level, with overheads, when below it
  * and a forecast could be made.
  * frames_to_goal : `int` or `None`
  * The frames behind that time.
  * exposure_s : `float` or `None`
  * The exposure of each of those frames.
- * forecast_status : `RecommendedAdditionalFramesStatus`
- * Whether the forecast behind the time was checked. ``not_checked``
- * hides the time.
- * provisional : `bool`
- * True when the time rests on a provisional forecast.
+ * best_case : `bool`
+ * True when the time is the shortest it could be, because it is not
+ * known whether the noise still falls.
  * message : `str`
  * The sentence for a novice.
  * reason : `str`
@@ -3803,8 +3798,7 @@ export interface DepthGoalStatus {
   timeToGoalS?: number | null;
   framesToGoal?: number | null;
   exposureS?: number | null;
-  forecastStatus?: RecommendedAdditionalFramesStatus;
-  provisional?: boolean;
+  bestCase?: boolean;
   message: string;
   reason?: string;
 }
@@ -5269,49 +5263,6 @@ export interface StartingPoint {
 }
 
 /**
- * One check of a forecast against the stack that followed it.
- *
- * Parameters
- * ----------
- * stack_run_id : `str` or `None`
- * The stack run the measured change comes from.
- * forecast_when_planned : `ForecastedChange`
- * The forecast made when the session was planned.
- * forecast_given_frames_taken : `ForecastedChange`
- * The forecast again, using the frames actually taken.
- * measured : `ForecastedChange`
- * The change that was measured.
- * weighting_mode : `str`
- * The frame weighting the stack run used, such as ``"equal"``.
- * paired : `bool`
- * Whether the tolerance is paired (the two stacks measured in the same
- * apertures) or unpaired.
- * outcome : `ForecastOutcome`
- * Whether the gain arrived as forecast.
- * reason : `str`
- * Why it fell short or could not be checked. Required unless the gain
- * arrived as forecast.
- * evidence : `list` [`MeasurementReference`]
- * The measurements the check used.
- * basis : `ForecastBasis`
- * Whether the check compared two library stacks (``later_stack``) or an
- * earlier-nights subset with the library stack
- * (``earlier_nights_subset``).
- */
-export interface ForecastCheck {
-  stackRunId?: string | null;
-  forecastWhenPlanned: ForecastedChange;
-  forecastGivenFramesTaken: ForecastedChange;
-  measured: ForecastedChange;
-  weightingMode: string;
-  paired: boolean;
-  outcome: ForecastOutcome;
-  reason?: string;
-  evidence?: MeasurementReference[];
-  basis?: ForecastBasis;
-}
-
-/**
  * Notable science results already made from a target's data.
  *
  * Planning uses these to raise the priority of a target whose data has
@@ -5462,20 +5413,6 @@ export enum DepthGoalState {
 export enum DepthKind {
   POINT_SOURCE = "point_source",
   SURFACE_BRIGHTNESS = "surface_brightness"
-}
-
-/**
- * Whether "take N more" may be shown for a target, and on what footing.
- *
- * ``not_checked`` hides the count. ``provisional`` shows it after a check
- * made from frames already taken agreed; the next real stack confirms or
- * withdraws it. ``confirmed`` shows it after a check of two library stacks
- * agreed.
- */
-export enum RecommendedAdditionalFramesStatus {
-  NOT_CHECKED = "not_checked",
-  PROVISIONAL = "provisional",
-  CONFIRMED = "confirmed"
 }
 
 /**
@@ -6407,46 +6344,6 @@ export enum ScienceGoal {
 }
 
 /**
- * One predicted or measured change in stack noise, with its tolerance.
- *
- * Parameters
- * ----------
- * noise_change_fraction : `float` or `None`
- * The change in noise as a fraction. A fall of 29% is -0.29.
- * ``None`` when it could not be found.
- * tolerance : `float` or `None`
- * How far the number may be off and still agree, as a fraction. It
- * comes from the uncertainty of the aperture noise.
- */
-export interface ForecastedChange {
-  noiseChangeFraction?: number | null;
-  tolerance?: number | null;
-}
-
-/**
- * How a forecast compares with what happened.
- */
-export enum ForecastOutcome {
-  AS_FORECAST = "as_forecast",
-  SHORT_KNOWN_REASON = "short_known_reason",
-  SHORT_UNKNOWN_REASON = "short_unknown_reason",
-  NOT_CHECKABLE = "not_checkable"
-}
-
-/**
- * What the later stack of a forecast check is compared with.
- *
- * ``later_stack`` is a check of two library stacks, the later one holding
- * new frames. ``earlier_nights_subset`` is a check made from frames already
- * taken: the stack of all observing nights but the last against the library
- * stack of all nights.
- */
-export enum ForecastBasis {
-  LATER_STACK = "later_stack",
-  EARLIER_NIGHTS_SUBSET = "earlier_nights_subset"
-}
-
-/**
  * What a target is observed for. Each use has its own ranked list.
  */
 export enum RankedUse {
@@ -6485,7 +6382,7 @@ export enum RankedUse {
  * Downloads, dithers and autofocus over exposure time (0.2 means the
  * hour holds 20% less exposure than the clock says).
  * effective_hours_so_far : `float` or `None`
- * Exposure time of the frames already taken, in hours.
+ * Exposure time the stack already holds, in hours.
  * sky_rate_e_per_s_per_px : `float` or `None`
  * The sky rate the forecast assumed for tonight.
  * sky_source : `str`
@@ -6499,11 +6396,10 @@ export enum RankedUse {
  * ranked one. Empty when there is nothing to add.
  * confidence : `Confidence`
  * Always ``design_estimate`` today.
- * recommended_additional_frames_status : `RecommendedAdditionalFramesStatus`
- * Whether the target's "take N more" count is confirmed by a check of two
- * library stacks, provisional (only a check made from frames already
- * taken agreed), or not checked (no check agreed). A provisional target
- * ranks below a confirmed or unchecked one of about the same gain.
+ * best_case : `bool`
+ * True when the gain is the most it could be, because it is not known
+ * whether the noise still falls. Such a target ranks below every target
+ * whose gain is known.
  * register_entry : `str`
  * The validation register entry behind the ranking.
  * evidence : `list` [`MeasurementReference`]
@@ -6526,7 +6422,7 @@ export interface RankedCandidate {
   thinDataset?: boolean;
   reason?: string;
   confidence?: Confidence;
-  recommendedAdditionalFramesStatus?: RecommendedAdditionalFramesStatus;
+  bestCase?: boolean;
   registerEntry?: string;
   evidence?: MeasurementReference[];
 }
@@ -6731,7 +6627,7 @@ export interface LossShare {
  * What the ranking could do with a target.
  *
  * `RANKED` has a gain and a rank. `STOPPED` is ranked at zero because its
- * noise has stopped falling. `NEW` has no data yet and is not ranked.
+ * noise barely falls with more time. `NEW` has no data yet and is not ranked.
  * `NO_FORECAST` has data, but something needed for the forecast is missing,
  * and the reason says what.
  */

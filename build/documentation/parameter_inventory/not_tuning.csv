@@ -615,12 +615,8 @@ wayfindinglib/analytics/result_quality/efficiency.py,ARCSEC_PER_RADIAN,unit or p
 wayfindinglib/analytics/result_quality/efficiency.py,BASELINE_REFERENCE_VERSION,software plumbing
 wayfindinglib/analytics/result_quality/efficiency.py,PHYSICAL_REFERENCE_VERSION,software plumbing
 wayfindinglib/analytics/result_quality/efficiency.py,PINNED_METRIC_VERSIONS,software plumbing
-wayfindinglib/analytics/result_quality/fixed_pattern_location.py,MAXIMUM_REPORTED_SIGMAS,Numerical cap on reported sigma
 wayfindinglib/analytics/result_quality/focus_drift.py,BOOTSTRAP_SEED,software plumbing
 wayfindinglib/analytics/result_quality/focus_drift.py,_insufficient.dropped,Count of dropped items; 0 means none
-wayfindinglib/analytics/result_quality/forecast.py,PINNED_STACK_METRICS,Metric definition versions
-wayfindinglib/analytics/result_quality/forecast.py,_IDENTITY_HASH_BITS,software plumbing
-wayfindinglib/analytics/result_quality/forecast.py,_IDENTITY_HASH_DIGITS,software plumbing
 wayfindinglib/analytics/result_quality/judge_results.py,_KIND_ORDER,Display order of statements
 wayfindinglib/analytics/result_quality/judge_results.py,_SEVERITY_ORDER,Display order by severity
 wayfindinglib/analytics/result_quality/library_inputs.py,CAMERA_OBSERVATIONS_CACHE_MAXIMUM_ENTRIES,software plumbing
@@ -628,6 +624,8 @@ wayfindinglib/analytics/result_quality/library_inputs.py,SKY_MODEL_CACHE_MAXIMUM
 wayfindinglib/analytics/result_quality/observing_values.py,KASTEN_YOUNG_OFFSET_DEG,Literature airmass constant
 wayfindinglib/analytics/result_quality/observing_values.py,KASTEN_YOUNG_POWER,Literature airmass constant
 wayfindinglib/analytics/result_quality/observing_values.py,KASTEN_YOUNG_SCALE,Literature airmass constant
+wayfindinglib/analytics/result_quality/noise_forecast.py,PINNED_STACK_METRICS,Metric definition versions
+wayfindinglib/analytics/result_quality/noise_forecast.py,noise_ratio_after.usual_over_planned_sky,Neutral default: the new sky is the same as the old one
 wayfindinglib/analytics/result_quality/sky_model.py,MIE_ANGLE_SCALE_DEG,Literature scattering constant
 wayfindinglib/analytics/result_quality/sky_model.py,MIE_EXPONENT_OFFSET,Literature scattering constant
 wayfindinglib/analytics/result_quality/sky_model.py,MOON_PHASE_LINEAR_COEFFICIENT,Krisciunas and Schaefer literature constant
@@ -717,6 +715,8 @@ wayfindinglib/drivers/indi/pyindi_compatibility.py,PyIndiStub.IPS_IDLE,INDI prot
 wayfindinglib/drivers/indi/pyindi_compatibility.py,PyIndiStub.IPS_OK,INDI protocol value
 wayfindinglib/drivers/indi/pyindi_compatibility.py,PyIndiStub.ISS_OFF,INDI protocol value
 wayfindinglib/drivers/indi/pyindi_compatibility.py,PyIndiStub.ISS_ON,INDI protocol value
+wayfindinglib/drivers/indi_interface.py,_DEVICES_SETTLED_SECONDS,Wait until the list of announced devices stops changing after a new connection
+wayfindinglib/drivers/indi_interface.py,_DEVICE_ANNOUNCEMENT_SECONDS,Longest wait for a server to announce its devices after a new connection
 wayfindinglib/drivers/indi_worker.py,DEFAULT_CALL_TIMEOUT_SECONDS,Wedged-worker timeout; failure reporting
 wayfindinglib/drivers/indi_worker.py,_PARENT_LIVENESS_CHECK_SECONDS,Parent liveness poll
 wayfindinglib/drivers/phd2/guide_log_parser.py,_PERCENT_THRESHOLD,Percent versus fraction format detection
@@ -804,6 +804,7 @@ wayfindinglib/tasks/control_tasks/imaging_capture.py,check_capture.delay_s,Delay
 wayfindinglib/tasks/control_tasks/live_guiding.py,HISTORY_LIMIT,History buffer size
 wayfindinglib/tasks/control_tasks/live_guiding.py,RETRY_SECONDS,Retry pause between cycles
 wayfindinglib/tasks/control_tasks/live_guiding.py,stop_loop.timeout_s,Wait for a thread to end; plumbing
+wayfindinglib/tasks/control_tasks/live_guiding.py,UNRECORDED_LIMIT,Memory limit for guide samples that wait to be stored
 wayfindinglib/tasks/control_tasks/live_session_status_task.py,LIVE_SECTION_ITEMS,Reply count cap per section; size only
 wayfindinglib/tasks/control_tasks/live_session_status_task.py,MAXIMUM_STATUS_CHARACTERS,Reply size cap; plumbing
 wayfindinglib/tasks/control_tasks/live_session_status_task.py,get_live_session_status.limit,Row or item cap that callers pass; plumbing
@@ -837,7 +838,6 @@ wayfindinglib/tasks/planning_tasks/sky_answers.py,get_panels.overlap_pct,0 means
 wayfindinglib/tasks/planning_tasks/sky_answers.py,get_panels.rotation_deg,0 means no rotation; the caller passes the angle
 wayfindinglib/tasks/planning_tasks/sky_answers.py,get_panels.rows,Grid size the caller chooses; 1 is a single panel
 wayfindinglib/tasks/planning_tasks/sky_answers.py,get_visibility.minimum_altitude_deg,0 is the horizon; callers pass the site limit
-wayfindinglib/tasks/planning_tasks/target_report_inputs.py,NOISE_HISTORY_CACHE_MAXIMUM_ENTRIES,software plumbing
 wayfindinglib/tasks/planning_tasks/target_report_tasks.py,EKOS_CONTEXT_CACHE_MAXIMUM_ENTRIES,software plumbing
 wayfindinglib/tasks/planning_tasks/target_report_tasks.py,GUIDE_SAMPLE_READ_LIMIT,Read limit; plumbing
 wayfindinglib/tasks/planning_tasks/target_report_tasks.py,STARTING_POINT_SAMPLE_STEP_HOURS,Sampling step for starting-point sky; resolution only

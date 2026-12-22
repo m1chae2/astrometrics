@@ -156,6 +156,8 @@ export const ObservatoryManager: React.FC = () => {
     // Equipment commands also stay off while a past night is shown.
     const commandsDisabled = !availability.canCommand || !isLive;
     const commandsDisabledReason = !isLive ? liveOnlyReason : availability.reason;
+    // A raw device property belongs to no capability. The library takes it unless the app has none at all.
+    const canCommandAnything = Object.values(ObservatoryCapability).some(availability.canCommandCapability);
     // Each group of controls follows its own capability, so a delegated focuser does not grey the mount.
     const gateFor = (capability: ObservatoryCapability): CapabilityGate => ({
         disabled: !availability.canCommandCapability(capability) || !isLive,
@@ -326,7 +328,10 @@ export const ObservatoryManager: React.FC = () => {
     );
 
     const statusPanel = (
-        <IndiStatusPanel />
+        <IndiStatusPanel
+            commandsDisabled={!canCommandAnything || !isLive}
+            commandsDisabledReason={commandsDisabledReason}
+        />
     );
 
     return (

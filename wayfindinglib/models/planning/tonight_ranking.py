@@ -5,9 +5,10 @@ could image at a chosen time by how much one hour of real clock time would
 help each one.
 The ranking is recomputed on each request and never stored.
 
-A target with no data yet is marked "new" and is not ranked, because it has no
-noise history to rank from. A target whose noise has stopped falling is ranked
-at zero, with the reason. Photometry and spectroscopy targets are ranked in
+Only the setup in use is ranked, and stars are left out. A target with no data
+yet is marked "new" and is not ranked, because it has no stack to rank from. A
+target whose noise barely falls with more time is ranked at zero, with the
+reason. Photometry and spectroscopy targets are ranked in
 lists of their own, because their gains are not comparable with imaging.
 
 The sky the ranking assumes (the Moon and the target's altitude) comes from a
@@ -22,7 +23,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib import CaptureSetting
 from astrometricslib.reports import MeasurementReference
-from wayfindinglib.models.planning.target_report import RecommendedAdditionalFramesStatus
 from wayfindinglib.models.quality.statements import Confidence
 
 
@@ -38,7 +38,7 @@ class CandidateStatus(StrEnum):
     """What the ranking could do with a target.
 
     `RANKED` has a gain and a rank. `STOPPED` is ranked at zero because its
-    noise has stopped falling. `NEW` has no data yet and is not ranked.
+    noise barely falls with more time. `NEW` has no data yet and is not ranked.
     `NO_FORECAST` has data, but something needed for the forecast is missing,
     and the reason says what.
     """
@@ -153,7 +153,7 @@ class RankedCandidate(BaseModel):
         Downloads, dithers and autofocus over exposure time (0.2 means the
         hour holds 20% less exposure than the clock says).
     effective_hours_so_far : `float` or `None`
-        Exposure time of the frames already taken, in hours.
+        Exposure time the stack already holds, in hours.
     sky_rate_e_per_s_per_px : `float` or `None`
         The sky rate the forecast assumed for tonight.
     sky_source : `str`
@@ -167,11 +167,10 @@ class RankedCandidate(BaseModel):
         ranked one. Empty when there is nothing to add.
     confidence : `Confidence`
         Always ``design_estimate`` today.
-    recommended_additional_frames_status : `RecommendedAdditionalFramesStatus`
-        Whether the target's "take N more" count is confirmed by a check of two
-        library stacks, provisional (only a check made from frames already
-        taken agreed), or not checked (no check agreed). A provisional target
-        ranks below a confirmed or unchecked one of about the same gain.
+    best_case : `bool`
+        True when the gain is the most it could be, because it is not known
+        whether the noise still falls. Such a target ranks below every target
+        whose gain is known.
     register_entry : `str`
         The validation register entry behind the ranking.
     evidence : `list` [`MeasurementReference`]
@@ -196,9 +195,7 @@ class RankedCandidate(BaseModel):
     thin_dataset: bool = Field(default=False, alias="thinDataset")
     reason: str = ""
     confidence: Confidence = Confidence.DESIGN_ESTIMATE
-    recommended_additional_frames_status: RecommendedAdditionalFramesStatus = Field(
-        default=RecommendedAdditionalFramesStatus.NOT_CHECKED, alias="recommendedAdditionalFramesStatus"
-    )
+    best_case: bool = Field(default=False, alias="bestCase")
     register_entry: str = Field(default="WAY-72", alias="registerEntry")
     evidence: list[MeasurementReference] = Field(default_factory=list)
 

@@ -4,20 +4,29 @@ import { useWindowVisible } from '../common/hooks/useWindowVisible';
 import { IndiDevicePanel } from './panels/IndiDevicePanel';
 import { IndiPropertyInspector } from './panels/IndiPropertyInspector';
 import { fetchIndiDevices, fetchIndiProperties, setIndiProperty } from '../common/services/telescope/deviceService';
+import { CommandGate, WhyUnavailableButton } from './CommandGate';
 import { SectionPanel } from '../common/components/SectionPanel';
 import '../common/styles/manager.css';
 import '../common/styles/panels.css';
 
 import { IndiPropertyData } from '../common/types/indiTypes';
 
+/** Properties of {@link IndiStatusPanel}. */
+export interface IndiStatusPanelProps {
+    /** Whether the properties can only be read, because the app may not command the equipment. */
+    commandsDisabled: boolean;
+    /** The reason, shown by the "Why unavailable?" button. */
+    commandsDisabledReason: string;
+}
+
 /**
  * IndiStatusPanel Component
  *
  * Manages the INDI device selection and property inspection interface.
- * Manages the INDI device selection and property inspection interface.
- * Consists of a device list and a dynamic property inspector.
+ * Consists of a device list and a dynamic property inspector. In Safe Mode the app sends
+ * nothing to the equipment, so the properties can only be read then.
  */
-export const IndiStatusPanel: React.FC = () => {
+export const IndiStatusPanel: React.FC<IndiStatusPanelProps> = ({ commandsDisabled, commandsDisabledReason }) => {
     const [devices, setDevices] = useState<string[]>([]);
     const [devicesLoading, setDevicesLoading] = useState(true);
     const [selectedDevice, setSelectedDevice] = useState<string>('');
@@ -79,13 +88,20 @@ export const IndiStatusPanel: React.FC = () => {
             </SectionPanel>
 
             {/* Property Inspector Panel */}
-            <SectionPanel title="Device Properties" className="flex-fill">
+            <SectionPanel
+                title="Device Properties"
+                className="flex-fill"
+                headerContent={<WhyUnavailableButton disabled={commandsDisabled} reason={commandsDisabledReason} />}
+            >
                 {selectedDevice ? (
-                    <IndiPropertyInspector
-                        properties={properties}
-                        onApply={handleApply}
-                        selectedDevice={selectedDevice}
-                    />
+                    <CommandGate disabled={commandsDisabled} reason={commandsDisabledReason}>
+                        <IndiPropertyInspector
+                            properties={properties}
+                            onApply={handleApply}
+                            selectedDevice={selectedDevice}
+                            disabled={commandsDisabled}
+                        />
+                    </CommandGate>
                 ) : (
                     <div className="indi-status__no-selection">
                         Select a device to view properties

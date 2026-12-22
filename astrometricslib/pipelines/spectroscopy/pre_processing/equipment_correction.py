@@ -1,8 +1,8 @@
-"""Purpose: Build and apply the three-layer equipment correction of a spectrum.
+"""Purpose: Build and apply the two-layer equipment correction of a spectrum.
 
-Description: A slitless spectrum carries the tilt, ripple and air bands of the
-instrument and the night. This module measures them on stars whose true type
-is known from a catalog, and removes them in three layers (issue #269):
+Description: A slitless spectrum carries the tilt and ripple of the instrument
+and the night. This module measures them on stars whose true type is known
+from a catalog, and removes them in two layers (issue #269):
 
 1. The fixed shape: the colors the grating, optics and sensor favor. It is the
    median of many typed stars' spectra, divided by the matching blurred
@@ -12,8 +12,9 @@ is known from a catalog, and removes them in three layers (issue #269):
    the same stack (the night's air and focus). At least five others are
    needed (`MINIMUM_STARS_FOR_SCREEN`), because with three or four an odd star
    cannot be told from the rest, and at least three of them must agree.
-3. The stack air bands: the oxygen and water bands, from at least three other
-   A and B stars of the same stack.
+
+The oxygen and water bands of the air stay in the spectrum. The fits here skip
+them (`_TELLURIC_BANDS`).
 
 A star never calibrates its own spectrum: each star's correction is built
 from the other stars only (leave-one-out). The functions here are plain
@@ -159,14 +160,13 @@ MINIMUM_CALIBRATION_SIGNAL_TO_NOISE = TunedParameter(
     measured_on=("1,295 stored spectra", "15 stacks", "2026-12-21"),
 )
 
-# The fewest other typed stars a stack needs before its tilt or air bands are
-# corrected. With one or two stars the median followed single stars' own
-# ripple and the A band came out wrong (2026-12-18).
+# The fewest other typed stars a stack needs before its tilt is corrected. With
+# one or two stars the median followed single stars' own ripple (2026-12-18).
 MINIMUM_STACK_STARS = TunedParameter(
     name="spectroscopy.equipment_minimum_stack_stars",
     default=3,
     unit="count",
-    description="The fewest other typed stars a stack needs for its own tilt or air-band correction.",
+    description="The fewest other typed stars a stack needs for its own tilt correction.",
     role=ParameterRole.EXCLUSION_CRITERIA,
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
@@ -329,62 +329,6 @@ MINIMUM_STARS_FOR_SCREEN = TunedParameter(
     register_entry="SPE-D55",
 )
 
-# The strongest air band, whose depth tells whether a star's spectrum shows
-# the air at all. A star whose depth is under 0.4 or over 2.5 times the median
-# of the stars' depths is not taken for the air-band profile: a blended or
-# misidentified spectrum shows none, and a very faint one shows noise.
-_DEPTH_WINDOW_ANGSTROM = (7540.0, 7700.0)
-DEPTH_RATIO_RANGE = TunedParameter(
-    name="spectroscopy.equipment_air_band_depth_ratio_range",
-    default=(0.4, 2.5),
-    unit="× median depth",
-    description="The oxygen A band depth, against the median star's, a star needs to shape the air bands.",
-    role=ParameterRole.EXCLUSION_CRITERIA,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.STATISTICS,
-    register_entry="SPE-D55",
-    status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("Mirfak stack", "2026-12-18"),
-)
-
-# The farthest the air bands of one star may sit from another's, in Angstroms.
-# Each star's wavelength scale is set from its own lines and is good to about
-# 15 to 25 A, and the bands are fixed in the air.
-MAXIMUM_BAND_SHIFT_ANGSTROM = TunedParameter(
-    name="spectroscopy.equipment_maximum_band_shift_angstrom",
-    default=48.0,
-    unit="Å",
-    description="The farthest the air bands of one star may sit from another's.",
-    role=ParameterRole.MEASUREMENT,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.STATISTICS,
-    register_entry="SPE-D55",
-    status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("Mirfak stack", "2026-12-18"),
-)
-
-# The most scatter a star's flux may have about a straight line through the
-# flanks of the oxygen A band (7400 to 7480 A and 7730 to 7800 A) and still
-# shape the air-band correction. The A band is about 0.25 deep in log flux, so
-# at a scatter of 0.15 or less the band stands out from the noise. Measured on
-# the other hot stars of one stack, the bright ones scatter 0.02 to 0.13 and
-# the faint ones 0.11 to 0.47, and a faint star's noise looks like a deep fake
-# band (log -1.0 to -2.7). With this limit Navi's profile came out times 1.26
-# at 7588 A instead of times 1.92 at 7632 A.
-MAXIMUM_BAND_NOISE = TunedParameter(
-    name="spectroscopy.equipment_maximum_band_noise",
-    default=0.15,
-    unit="log flux",
-    description="The most scatter about the A band's flanks a star may have and still shape the air bands.",
-    role=ParameterRole.EXCLUSION_CRITERIA,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.STATISTICS,
-    register_entry="SPE-D68",
-    status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("Navi stack", "Mirfak stack", "2026-12-19"),
-)
-_A_BAND_ANGSTROM = (7490.0, 7720.0)
-
 # The wavelength grid the shape is stored and compared on, in Angstroms. The
 # range is the response's own (4200 to 8000 A).
 GRID_STEP_ANGSTROM = 4.0
@@ -396,14 +340,13 @@ _GRID_HIGH_ANGSTROM = 8000.0
 _METRIC_LOW_ANGSTROM = 4200.0
 _METRIC_HIGH_ANGSTROM = 7800.0
 
-# The air bands the third layer corrects. Each is the band's own wavelengths
-# and two flanks either side, from which the continuum under the band is read.
-# The extents come from the Vega and Alcor measurements recorded in
-# `atmospheric_mask`, widened for the water band that the mask leaves out.
-_TELLURIC_BANDS: tuple[tuple[str, float, float, tuple[float, float], tuple[float, float]], ...] = (
-    ("oxygen B band", 6860.0, 6960.0, (6760.0, 6850.0), (6970.0, 7050.0)),
-    ("water band", 7160.0, 7340.0, (7060.0, 7150.0), (7350.0, 7390.0)),
-    ("oxygen A band", 7490.0, 7720.0, (7400.0, 7480.0), (7730.0, 7800.0)),
+# The air bands that the fits and the metrics leave out. The extents come from
+# the Vega and Alcor measurements recorded in `atmospheric_mask`, widened for
+# the water band that the mask leaves out.
+_TELLURIC_BANDS: tuple[tuple[str, float, float], ...] = (
+    ("oxygen B band", 6860.0, 6960.0),
+    ("water band", 7160.0, 7340.0),
+    ("oxygen A band", 7490.0, 7720.0),
 )
 
 # A gap in a spectrum wider than this is not interpolated across, in Angstroms.
@@ -624,7 +567,7 @@ class StackSpectrum:
 
 @dataclass(frozen=True)
 class StackCorrection:
-    """What layers 2 and 3 do to one star's spectrum.
+    """What layer 2 does to one star's spectrum.
 
     Attributes
     ----------
@@ -634,14 +577,11 @@ class StackCorrection:
         The natural log of what the spectrum is divided by.
     is_tilt_applied : `bool`
         Whether layer 2 was applied.
-    is_telluric_applied : `bool`
-        Whether layer 3 was applied.
     """
 
     wavelength_angstrom: np.ndarray
     log_divisor: np.ndarray
     is_tilt_applied: bool
-    is_telluric_applied: bool
 
     def factor_at(self, wavelength_angstrom: np.ndarray) -> np.ndarray:
         """Give what the spectrum is multiplied by.
@@ -945,7 +885,7 @@ def _air_band_mask(wavelength_angstrom: np.ndarray) -> np.ndarray:
         `True` inside a band.
     """
     inside = np.zeros(np.shape(wavelength_angstrom), dtype=bool)
-    for _name, low, high, _flank_low, _flank_high in _TELLURIC_BANDS:
+    for _name, low, high in _TELLURIC_BANDS:
         inside |= (wavelength_angstrom >= low) & (wavelength_angstrom <= high)
     return inside
 
@@ -1023,34 +963,6 @@ def _agreeing(rows: np.ndarray, masked: np.ndarray) -> np.ndarray:
     spread = 1.4826 * np.median(np.abs(mismatch[np.isfinite(mismatch)] - centre))
     limit = centre + float(resolve(OUTLIER_SIGMA).value) * max(spread, 1e-6)
     return mismatch <= limit
-
-
-def _depth_consistent(depths: np.ndarray) -> np.ndarray:
-    """Pick the stars whose strongest air band has a typical depth.
-
-    Parameters
-    ----------
-    depths : `numpy.ndarray`
-        One row per star: the log depth of the air bands on the grid, as
-        `_band_profile` gives it.
-
-    Returns
-    -------
-    keep : `numpy.ndarray`
-        `True` for a star whose oxygen A band depth is within
-        `DEPTH_RATIO_RANGE` times the median depth. All stars are kept when
-        the median star shows no band.
-    """
-    grid = _grid()
-    window = (grid >= _DEPTH_WINDOW_ANGSTROM[0]) & (grid <= _DEPTH_WINDOW_ANGSTROM[1])
-    deepest = np.array([
-        -np.nanmin(row[window]) if np.isfinite(row[window]).any() else np.nan for row in depths
-    ])
-    median = np.nanmedian(deepest) if np.isfinite(deepest).any() else np.nan
-    if not np.isfinite(median) or median <= 0.0:
-        return np.ones(len(depths), dtype=bool)
-    low, high = resolve(DEPTH_RATIO_RANGE).value
-    return np.isfinite(deepest) & (deepest >= low * median) & (deepest <= high * median)
 
 
 def build_shape(
@@ -1547,239 +1459,17 @@ def _tilt_curve(others: np.ndarray, masked: np.ndarray) -> np.ndarray:
     return curve - np.median(curve)
 
 
-def _band_profile(log_ratio: np.ndarray, tilt: np.ndarray) -> np.ndarray:
-    """Read the log depth of the air bands in one log ratio.
-
-    Parameters
-    ----------
-    log_ratio : `numpy.ndarray`
-        A star's log ratio on the grid.
-    tilt : `numpy.ndarray`
-        The tilt already removed by layer 2, on the grid.
-
-    Returns
-    -------
-    depth : `numpy.ndarray`
-        The log of the star's brightness against a straight line through the
-        band's flanks, inside each band (zero elsewhere, NaN when the flanks
-        have no data).
-    """
-    grid = _grid()
-    ratio = log_ratio - tilt
-    depth = np.zeros(grid.size)
-    for _name, low, high, flank_low, flank_high in _TELLURIC_BANDS:
-        flanks = ((grid >= flank_low[0]) & (grid <= flank_low[1])) | (
-            (grid >= flank_high[0]) & (grid <= flank_high[1])
-        )
-        inside = (grid >= low) & (grid <= high)
-        usable = flanks & np.isfinite(ratio)
-        if usable.sum() < 6 or not np.isfinite(ratio[inside]).any():
-            depth[inside] = np.nan
-            continue
-        line = np.polynomial.polynomial.polyfit(grid[usable], ratio[usable], 1)
-        depth[inside] = ratio[inside] - np.polynomial.polynomial.polyval(grid[inside], line)
-    return depth
-
-
-def _band_noise(
-    log_ratio: np.ndarray, flank_low: tuple[float, float], flank_high: tuple[float, float]
-) -> float:
-    """Measure how noisy a star is around one air band.
-
-    Parameters
-    ----------
-    log_ratio : `numpy.ndarray`
-        A star's log ratio on the grid.
-    flank_low, flank_high : `tuple` [`float`, `float`]
-        The wavelength ranges, in Angstroms, on either side of the band.
-
-    Returns
-    -------
-    noise : `float`
-        The standard deviation of the log flux about a straight line through
-        the band's two flanks, or infinity when fewer than six flank points
-        have data.
-    """
-    grid = _grid()
-    flanks = ((grid >= flank_low[0]) & (grid <= flank_low[1])) | (
-        (grid >= flank_high[0]) & (grid <= flank_high[1])
-    )
-    usable = flanks & np.isfinite(log_ratio)
-    if usable.sum() < 6:
-        return float("inf")
-    line = np.polynomial.polynomial.polyfit(grid[usable], log_ratio[usable], 1)
-    residual = log_ratio[usable] - np.polynomial.polynomial.polyval(grid[usable], line)
-    return float(np.std(residual))
-
-
-def _all_band_noises(log_ratio: np.ndarray) -> np.ndarray:
-    """Measure a star's noise at each of the three air bands.
-
-    Parameters
-    ----------
-    log_ratio : `numpy.ndarray`
-        A star's log ratio on the grid.
-
-    Returns
-    -------
-    noises : `numpy.ndarray`
-        One noise per entry of `_TELLURIC_BANDS`, in the same order.
-    """
-    return np.array([_band_noise(log_ratio, band[3], band[4]) for band in _TELLURIC_BANDS])
-
-
-def _shift_profile(profile: np.ndarray, steps: int) -> np.ndarray:
-    """Move a band profile along the grid, filling with zero.
-
-    Parameters
-    ----------
-    profile : `numpy.ndarray`
-        The profile on the grid.
-    steps : `int`
-        How many grid steps to move it to the red (negative to the blue).
-
-    Returns
-    -------
-    shifted : `numpy.ndarray`
-        The moved profile.
-    """
-    moved = np.zeros_like(profile)
-    if steps >= 0:
-        moved[steps:] = profile[: profile.size - steps] if steps else profile
-    else:
-        moved[:steps] = profile[-steps:]
-    return np.nan_to_num(moved)
-
-
-def _strongest_band_dips(profile: np.ndarray) -> np.ndarray:
-    """Keep only the dips of the strongest air band (the oxygen A band).
-
-    Parameters
-    ----------
-    profile : `numpy.ndarray`
-        A band profile on the grid.
-
-    Returns
-    -------
-    dips : `numpy.ndarray`
-        The profile inside the oxygen A band with every rise set to zero, and
-        zero elsewhere. Lining up on this part alone keeps the noise of the
-        weaker bands from moving the fit.
-    """
-    grid = _grid()
-    inside = (grid >= _A_BAND_ANGSTROM[0]) & (grid <= _A_BAND_ANGSTROM[1])
-    return np.where(inside, np.minimum(np.nan_to_num(profile), 0.0), 0.0)
-
-
-def _best_shift(profile: np.ndarray, reference: np.ndarray) -> int:
-    """Find how far a band profile must move to line up with a reference.
-
-    Parameters
-    ----------
-    profile : `numpy.ndarray`
-        A star's band profile on the grid.
-    reference : `numpy.ndarray`
-        The profile to line up with.
-
-    Returns
-    -------
-    steps : `int`
-        The shift, in grid steps and within `MAXIMUM_BAND_SHIFT_ANGSTROM`,
-        that makes the two A-band dips overlap most.
-    """
-    limit = round(resolve(MAXIMUM_BAND_SHIFT_ANGSTROM).value / GRID_STEP_ANGSTROM)
-    own = _strongest_band_dips(profile)
-    target = _strongest_band_dips(reference)
-    scores = [float(np.dot(_shift_profile(own, steps), target)) for steps in range(-limit, limit + 1)]
-    return np.argmax(scores).item() - limit
-
-
-def _weighted_median(values: np.ndarray, weights: np.ndarray) -> float:
-    """Find the weighted median of some values.
-
-    Parameters
-    ----------
-    values : `numpy.ndarray`
-        The values (all finite).
-    weights : `numpy.ndarray`
-        One weight above zero for each value.
-
-    Returns
-    -------
-    median : `float`
-        The first value, in order, where the running weight reaches half the
-        total weight.
-    """
-    order = np.argsort(values)
-    cumulative = np.cumsum(weights[order])
-    return float(values[order][np.searchsorted(cumulative, 0.5 * cumulative[-1])])
-
-
-def _weighted_band_profile(
-    profiles: np.ndarray, noises: np.ndarray, own_profile: np.ndarray | None, own_noise: float
-) -> np.ndarray:
-    """Combine the quiet stars' air-band profiles with a weighted median.
-
-    Each band is combined on its own. At each sample inside the band, the
-    result is the weighted median of the stars' profiles, where a star's
-    weight is one over its noise in that band squared, so a star twice as
-    noisy counts a quarter as much. A star with no data at a sample, or no
-    finite noise in that band, is left out of that sample. A median, unlike a
-    mean, cannot be pulled by one star's fake dip in one band. Outside the
-    bands the profile is zero. The result is then moved to where the star's
-    own bands are (each star's wavelength scale is set from its own lines and
-    is good to about 15 to 25 A, and the bands are fixed in the air), but only
-    when the star's own band noise is within `MAXIMUM_BAND_NOISE`.
-
-    Parameters
-    ----------
-    profiles : `numpy.ndarray`
-        The quiet stars' profiles, one row each.
-    noises : `numpy.ndarray`
-        Each star's noise at each band, one row per star and one column per
-        entry of `_TELLURIC_BANDS`.
-    own_profile : `numpy.ndarray` or `None`
-        The star's own band profile, or `None` when it has none.
-    own_noise : `float`
-        The star's own noise at the oxygen A band.
-
-    Returns
-    -------
-    profile : `numpy.ndarray`
-        The weighted median profile, zero outside the bands and where nobody
-        has data.
-    """
-    grid = _grid()
-    combined = np.zeros(grid.size)
-    for column, (_name, low, high, _flank_low, _flank_high) in enumerate(_TELLURIC_BANDS):
-        weights = 1.0 / np.maximum(noises[:, column], 1e-3) ** 2
-        usable = np.isfinite(noises[:, column])
-        for sample in np.flatnonzero((grid >= low) & (grid <= high)):
-            present = usable & np.isfinite(profiles[:, sample])
-            if present.any():
-                combined[sample] = _weighted_median(profiles[present, sample], weights[present])
-    if (
-        own_profile is not None
-        and own_noise <= resolve(MAXIMUM_BAND_NOISE).value
-        and np.isfinite(own_profile).any()
-    ):
-        combined = _shift_profile(combined, _best_shift(combined, own_profile))
-    return combined
-
-
 def plan_stack_corrections(
     stars: Sequence[StackSpectrum],
     profile: ResolutionProfile | None,
 ) -> tuple[dict[int, StackCorrection], list[str]]:
-    """Work out layers 2 and 3 for every star of one stack.
+    """Work out layer 2 for every star of one stack.
 
     Each star's correction uses only the other stars, so a star never
     calibrates its own spectrum. A star gets no tilt when its other
     typed stars number fewer than `MINIMUM_STARS_FOR_SCREEN` (a calibrator in a
     stack of exactly that many gets none), nor when its agreeing calibrators
     give a tilt within its noise (`_tilt_decision`).
-    Fewer than that many other A and B stars quiet enough at the oxygen A band
-    (`MAXIMUM_BAND_NOISE`) gets no air-band correction.
 
     Parameters
     ----------
@@ -1791,49 +1481,33 @@ def plan_stack_corrections(
     Returns
     -------
     corrections, notes : `tuple`
-        A correction for each star index that got at least one layer, and
-        a log line saying why a layer was skipped when it was.
+        A correction for each star index that got a tilt, and a log line
+        saying why the tilt was skipped when it was.
     """
     grid = _grid()
     masked = _line_and_air_mask(profile)
-    minimum = int(resolve(MINIMUM_STACK_STARS).value)
     screen_minimum = int(resolve(MINIMUM_STARS_FOR_SCREEN).value)
-    flat = np.zeros(grid.size)
-    own_profiles: dict[int, np.ndarray] = {}
-    band_noises: dict[int, np.ndarray] = {}
-    for star in stars:
-        values = _on_grid(star.wavelength_angstrom, star.flux)
-        if np.isfinite(values).sum() >= 0.5 * values.size:
-            own_profiles[star.index] = _band_profile(np.log(values), flat)
-            band_noises[star.index] = _all_band_noises(np.log(values))
-    noise_limit = resolve(MAXIMUM_BAND_NOISE).value
-    # Each calibrator: star index, log ratio and whether it is O, B or A.
-    calibrators: list[tuple[int, np.ndarray, bool]] = []
+    # Each calibrator: star index and log ratio.
+    calibrators: list[tuple[int, np.ndarray]] = []
     for star in stars:
         if not is_calibration_star(star.catalog_type, star.signal_to_noise, False, star.name):
             continue
         row = _spectrum_ratio(star, profile)
         if row is not None:
-            letter = (_parse_type(star.catalog_type) or ("", ""))[0]
-            calibrators.append((star.index, row, letter in "OBA"))
+            calibrators.append((star.index, row))
     stars_by_index = {star.index: star for star in stars}
     notes: list[str] = []
     typed_total = len(calibrators)
-    hot_total = sum(
-        1
-        for index, _, is_hot in calibrators
-        if is_hot and index in band_noises and band_noises[index][-1] <= noise_limit
-    )
     if typed_total < screen_minimum:
         notes.append(
             f"stack tilt not applied: {typed_total} calibrator(s), {screen_minimum} needed to screen them "
             "against each other"
         )
     else:
-        _, everyone, reason = _tilt_decision(np.array([row for _, row, _ in calibrators]), masked)
+        _, everyone, reason = _tilt_decision(np.array([row for _, row in calibrators]), masked)
         left_out = [
             stars_by_index[index].name or str(index)
-            for (index, _, _), kept in zip(calibrators, everyone, strict=True)
+            for (index, _), kept in zip(calibrators, everyone, strict=True)
             if not kept
         ]
         if left_out:
@@ -1842,45 +1516,12 @@ def plan_stack_corrections(
             )
         if reason is not None:
             notes.append(f"stack tilt not applied: {reason}")
-    if hot_total < minimum:
-        notes.append(
-            f"stack air-band correction skipped: {hot_total} A or B star(s) quiet enough at the A band, "
-            f"{minimum} needed"
-        )
     corrections: dict[int, StackCorrection] = {}
     for star in stars:
-        others = [item for item in calibrators if item[0] != star.index]
-        divisor = np.zeros(grid.size)
-        has_tilt = False
-        if others:
-            tilt, keep, _reason = _tilt_decision(np.array([row for _, row, _ in others]), masked)
-            others = [item for item, kept in zip(others, keep, strict=True) if kept]
-            if tilt is not None:
-                divisor += tilt
-                has_tilt = True
-        hot_others = [
-            index
-            for index, _, hot in others
-            if hot and index in own_profiles and band_noises[index][-1] <= noise_limit
-        ]
-        has_bands = len(hot_others) >= minimum
-        if has_bands:
-            depths = np.array([own_profiles[index] for index in hot_others])
-            noises = np.array([band_noises[index] for index in hot_others])
-            consistent = _depth_consistent(depths)
-            depths, noises = depths[consistent], noises[consistent]
-            if len(depths) >= minimum:
-                band = _weighted_band_profile(
-                    depths,
-                    noises,
-                    own_profiles.get(star.index),
-                    float(band_noises[star.index][-1]) if star.index in band_noises else float("inf"),
-                )
-                divisor += np.minimum(band, 0.0)
-            else:
-                has_bands = False
-        if has_tilt or has_bands:
-            corrections[star.index] = StackCorrection(grid, divisor, has_tilt, has_bands)
+        others = np.array([row for index, row in calibrators if index != star.index])
+        tilt, _keep, _reason = _tilt_decision(others, masked)
+        if tilt is not None:
+            corrections[star.index] = StackCorrection(grid, tilt, True)
     return corrections, notes
 
 

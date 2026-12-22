@@ -899,8 +899,6 @@ astrometricslib/_internal/drivers/siril/stacking/spectral_stacker.py,MINIMUM_ALI
 astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_FOCAL_LENGTH_STEP_MM,"Rounding step of a stored focal length so a rounding difference is not a new setup; identity, not tuning"
 astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,GRID_STEP_ANGSTROM,Layout of the stored shape grid; not a tuning value
 astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,REFERENCE_AIRMASS,Physical reference airmass (straight overhead) the library shape is stated at
-astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_A_BAND_ANGSTROM,Physical position of the oxygen A band
-astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_DEPTH_WINDOW_ANGSTROM,Physical position of the oxygen A band
 astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_GRID_HIGH_ANGSTROM,The response's own wavelength range (see DEFAULT_RESPONSE_WAVELENGTH_RANGE_ANGSTROM)
 astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_GRID_LOW_ANGSTROM,The response's own wavelength range (see DEFAULT_RESPONSE_WAVELENGTH_RANGE_ANGSTROM)
 astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_MAXIMUM_GAP_ANGSTROM,A gap in a spectrum wider than this is not interpolated across
@@ -908,6 +906,9 @@ astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_M
 astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_METRIC_LOW_ANGSTROM,Range the A-star check measures over; the response range
 astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_BOOTSTRAP_SEED,Fixed seed of the resampling so a verdict is repeatable; plumbing not tuning
 astrometricslib/pipelines/spectroscopy/pre_processing/error_jump_samples.py,_MINIMUM_WINDOW_SAMPLES,Method choice: fewest samples that give a steady median of the neighbors' errors
+astrometricslib/pipelines/spectroscopy/pre_processing/other_dot_samples.py,_BUMP_MINIMUM_SIGNIFICANCE,Statistics: a usual 3 sigma limit for calling a bump real light
+astrometricslib/pipelines/spectroscopy/pre_processing/other_dot_samples.py,_MINIMUM_DOT_BOX_SHARE,Method choice: a measured dot profile must hold most of the light in its own box
+astrometricslib/pipelines/spectroscopy/pre_processing/other_dot_samples.py,_UNLISTED_DOT_POSITION_ERROR_PX,Measured median distance between the sky map and the placed stars (Navi)
 astrometricslib/pipelines/spectroscopy/pre_processing/other_dot_samples.py,_PROFILE_STRIP_HALF_WIDTH_PX,Method choice: pixels each side of the line through the dot that its profile is averaged over
 astrometricslib/_internal/drivers/local_catalogs/bright_star_names.py,BRIGHT_STAR_EPOCH,Catalog format fact: the epoch the bright-star catalog positions are given at
 astrometricslib/_internal/drivers/local_catalogs/hipparcos_stars.py,HIPPARCOS_EPOCH,Catalog format fact: the epoch the Hipparcos positions are given at

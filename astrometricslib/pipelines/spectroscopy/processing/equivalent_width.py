@@ -34,9 +34,9 @@ How the error is found, from two independent parts:
   sample's 1-sigma error from the extractor (see `intensity_variance`).
 * The error of the continuum. The polynomial's coefficients come from noisy
   samples, so they carry a covariance matrix. For an unweighted fit with
-  independent sample errors, that matrix is ``(A^T A)^-1 A^T V A (A^T A)^-1``
-  with `A` the matrix of powers of the wavelength and `V` the diagonal matrix
-  of sample variances. The EW changes with coefficient `k` by
+  sample errors, that matrix is ``(A^T A)^-1 A^T V A (A^T A)^-1`` with `A`
+  the matrix of powers of the wavelength and `V` the covariance matrix of the
+  samples. The EW changes with coefficient `k` by
   ``g_k = sum(d(lambda_i) * F_i / C_i**2 * x_i**k)``, so the continuum part
   of the variance is ``g^T Cov g``.
 
@@ -51,13 +51,12 @@ Three limits to keep in mind:
   synthetic check with a Gaussian line of EW 9.6 Angstroms and an error of
   1.4 Angstroms gave a mean of 9.9 Angstroms (3 percent high) with the center
   chosen this way, and 9.4 Angstroms with the center fixed at the true line.
-* The samples are treated as independent. The extractor blends two columns
-  for most samples (see `intensity_variance`), and the noise along the trail
-  is correlated, so the window part of the error is too small. The scatter
-  factor described next corrects it when the bands show the excess.
+* Neighboring samples share noise (see `intensity_variance`). Both parts count
+  it when the caller gives the correlation of the samples. Without it the
+  samples count as independent and the error is too small.
 * If the band samples scatter about the fitted curve by clearly more than their
   errors say (structure the model does not know, such as the response of the
-  instrument, or noise correlated along the spectrum), both parts of the error
+  instrument), both parts of the error
   are multiplied by the square root of the reduced chi-square of the fit.
   The window's samples carry the same excess noise as the band's. "Clearly
   more" means more than 3 standard deviations above 1, so that ordinary noise
@@ -65,6 +64,7 @@ Three limits to keep in mind:
 """
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -77,6 +77,7 @@ from astrometricslib.models.tuned_parameter import (
     ParameterSource,
     TunedParameter,
 )
+from astrometricslib.pipelines.spectroscopy.pre_processing.intensity_variance import noise_covariance
 from astrometricslib.pipelines.spectroscopy.processing.side_band_continuum import (
     evaluate_continuum,
     fit_continuums,
@@ -190,6 +191,7 @@ def measure_equivalent_width(
     inner_band_edge_angstrom: float,
     band_width_angstrom: float,
     polynomial_degree: int,
+    sample_correlation: Sequence[float] = (),
 ) -> EquivalentWidthMeasurement | None:
     """Measure the equivalent width of one feature and its error.
 
@@ -217,6 +219,10 @@ def measure_equivalent_width(
         The degree of the continuum polynomial. The feature detector passes
         `CONTINUUM_POLYNOMIAL_DEGREE`, so the continuum is fitted the same
         way for the window and for the detector's own dip search.
+    sample_correlation : `Sequence` [`float`], optional
+        The correlation of the noise of samples 1, 2, ... apart (see
+        `intensity_variance.noise_covariance`). Left out, the samples count
+        as independent.
 
     Returns
     -------
@@ -270,14 +276,25 @@ def measure_equivalent_width(
     ratio = window_values / continuum
     equivalent_width = float(np.sum(spacing * (1.0 - ratio)))
 
-    # Part 1: the noise of the samples inside the window, as if independent.
-    # The excess-scatter factor below corrects it for correlated noise.
-    window_variance = float(np.sum((spacing * sigma[in_window] / continuum) ** 2))
+    # Part 1: the noise of the samples inside the window. The place of each
+    # sample is counted from its wavelength, so a blank sample leaves a gap.
+    steps = np.diff(wavelength)
+    positions = np.concatenate([[0.0], np.cumsum(np.maximum(np.rint(steps / np.median(steps)), 1.0))])
+    window_weights = spacing / continuum
+    window_variance = float(
+        window_weights
+        @ noise_covariance(sigma[in_window], positions[in_window], sample_correlation)
+        @ window_weights
+    )
 
     # Part 2: the covariance of the continuum coefficients.
     normal_inverse = np.linalg.pinv(band_design.T @ band_design)
     coefficient_covariance = (
-        normal_inverse @ (band_design.T * sigma[in_band] ** 2) @ band_design @ normal_inverse
+        normal_inverse
+        @ band_design.T
+        @ noise_covariance(sigma[in_band], positions[in_band], sample_correlation)
+        @ band_design
+        @ normal_inverse
     )
     sensitivity = window_design.T @ (spacing * window_values / continuum**2)
     continuum_variance = float(sensitivity @ coefficient_covariance @ sensitivity)

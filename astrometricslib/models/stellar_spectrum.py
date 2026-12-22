@@ -338,6 +338,10 @@ class SpectrumExtraction(BaseModel):
         ``"neighbor_contamination_window"`` has ``"windows_angstrom"``. `None`
         when no sample was marked. In those samples every brightness and error
         column of the spectrum's file is blank (NaN).
+    sample_correlation : `list` [`float`] or `None`
+        How much noise samples 1, 2, ... apart share, as a correlation from 0
+        to 1, measured on the image's empty sky. An average over several
+        samples needs it. `None` when it was not measured.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -359,6 +363,7 @@ class SpectrumExtraction(BaseModel):
     requested_wavelength_range_angstrom: list[float] | None = None
     counts_per_second_factor: float | None = None
     masked_samples: list[dict[str, Any]] | None = None
+    sample_correlation: list[float] | None = None
 
 
 class StellarSpectrumQuality(SpectrumQuality):

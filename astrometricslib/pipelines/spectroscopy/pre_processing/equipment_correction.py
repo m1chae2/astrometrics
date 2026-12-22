@@ -141,10 +141,14 @@ REBUILD_BOOTSTRAP_DRAWS = TunedParameter(
 _BOOTSTRAP_SEED = 269
 
 # A typed star needs this signal-to-noise per resolution element to calibrate.
-# Fainter stars add noise to the median faster than they add stars.
+# Fainter stars add noise to the median faster than they add stars. The limit
+# was 50 while the error bars were about half the real noise. When they were
+# corrected (issue #297) it became 25, the value that keeps about the same
+# number of calibration stars: 105 of 1,295 stored spectra passed 50 on the old
+# error bars, and the 105th star reads 24.8 on the new ones (2026-12-21).
 MINIMUM_CALIBRATION_SIGNAL_TO_NOISE = TunedParameter(
     name="spectroscopy.equipment_minimum_signal_to_noise",
-    default=50.0,
+    default=25.0,
     unit="ratio",
     description="The least signal-to-noise per resolution element of a star that calibrates the instrument.",
     role=ParameterRole.EXCLUSION_CRITERIA,
@@ -152,7 +156,7 @@ MINIMUM_CALIBRATION_SIGNAL_TO_NOISE = TunedParameter(
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-D55",
     status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=_MEASURED_ON,
+    measured_on=("1,295 stored spectra", "15 stacks", "2026-12-21"),
 )
 
 # The fewest other typed stars a stack needs before its tilt or air bands are

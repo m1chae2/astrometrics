@@ -32,15 +32,22 @@ scaled by `f` has its error scaled by `abs(f)`, so its variance scales by
 `f**2`. `propagate_calibration_errors` applies the same factors the
 brightness received.
 
+A stack is noisier than those terms say, and its neighboring lines share
+noise. Both are measured on the empty sky of the same image and kept in the
+model (`PixelNoiseModel.excess_variance` and `row_correlation`; see
+`empty_sky_noise`).
+
 Two limits of this model, which a reader should keep in mind:
 
 * The extractor reads each sample at a position that is usually between two
   columns, and it combines the two columns with linear weights ``1 - u`` and
-  ``u``. The variance of that combination is ``(1 - u)**2 * V1 + u**2 * V2``.
-  Neighbouring samples share a column, so their errors are correlated (not
-  independent). The error array holds each sample's own 1-sigma error. It
-  does not hold the covariance between samples, so a sum over several
-  samples that treats them as independent understates the error of the sum.
+  ``u``. The variance of that combination is ``(1 - u)**2 * V1 + u**2 * V2``
+  plus the noise the two columns share. Neighbouring samples share a column,
+  and lining up the frames of a stack blends columns too, so their errors are
+  correlated (not independent). The error array holds each sample's own
+  1-sigma error. An average or a sum over several samples needs the
+  correlation as well: pass `PixelNoiseModel.sample_correlation` to the
+  functions here, or build the covariance with `noise_covariance`.
 * The model assumes the image is a bias-subtracted, dark-subtracted frame in
   which one stored unit is a fixed number of ADU. A flat-fielded frame has a
   gain that varies a little from pixel to pixel, and this model ignores that.
@@ -48,6 +55,7 @@ Two limits of this model, which a reader should keep in mind:
 
 import math
 import os
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -293,6 +301,14 @@ class PixelNoiseModel:
         A sentence saying the profile's entry was measured at another offset
         and used for this frame, or `None` when the entry matched (see
         `DetectorNoise.offset_fallback_note`).
+    excess_variance : `float`
+        The variance of one pixel that the photon and read noise do not
+        explain, measured on the image's empty sky, in stored units squared
+        (see `empty_sky_noise`). Zero when it was not measured.
+    row_correlation : `tuple` [`float`]
+        How much noise the readings of lines 1, 2, ... apart along the
+        spectrum share, as a correlation from 0 to 1. Empty when it was not
+        measured.
     """
 
     gain_e_per_adu: float = 1.0
@@ -306,6 +322,33 @@ class PixelNoiseModel:
     variance_scale: np.ndarray | None = field(default=None, compare=False, repr=False)
     profile_gap_reason: str | None = None
     offset_fallback_note: str | None = None
+    excess_variance: float = 0.0
+    row_correlation: tuple[float, ...] = ()
+
+    @property
+    def sample_correlation(self) -> tuple[float, ...]:
+        """Give the correlation of the samples of a spectrum.
+
+        A sample blends two lines with the weights ``1 - u`` and ``u``, and
+        `u` drifts along a tilted trail. This is the correlation averaged
+        over every `u`: with `c_k` the correlation of lines `k` apart, two
+        samples `k` apart share ``2/3 * c_k + 1/6 * (c_(k-1) + c_(k+1))`` and
+        one sample has ``2/3 + 1/3 * c_1``.
+
+        Returns
+        -------
+        correlation : `tuple` [`float`]
+            The correlation of samples 1, 2, ... apart, or an empty tuple
+            when the lines' was not measured.
+        """
+        if not self.row_correlation:
+            return ()
+        lines = (1.0, *self.row_correlation, 0.0, 0.0)
+        own = 2.0 / 3.0 + lines[1] / 3.0
+        return tuple(
+            (2.0 / 3.0 * lines[lag] + (lines[lag - 1] + lines[lag + 1]) / 6.0) / own
+            for lag in range(1, len(lines) - 1)
+        )
 
     @property
     def poisson_coefficient(self) -> float:
@@ -357,15 +400,15 @@ class PixelNoiseModel:
         Returns
         -------
         variance : `float`
-            ``a * sum(w**2 * s * p)`` (not below zero) plus ``b * sum(w**2 *
-            s)``, in stored units squared, with ``s`` the pixel's factor (1
-            without a map).
+            ``a * sum(w**2 * s * p)`` (not below zero) plus ``(b + e) *
+            sum(w**2 * s)``, in stored units squared, with ``s`` the pixel's
+            factor (1 without a map) and ``e`` the `excess_variance`.
         """
         squared_weights = np.asarray(weights, dtype=float) ** 2
         if pixel_scale is not None:
             squared_weights = squared_weights * np.asarray(pixel_scale, dtype=float)
         poisson = max(self.poisson_coefficient * float(np.sum(squared_weights * pixels)), 0.0)
-        return poisson + self.read_variance * float(np.sum(squared_weights))
+        return poisson + (self.read_variance + self.excess_variance) * float(np.sum(squared_weights))
 
     def as_record(self) -> dict[str, object]:
         """Give the model's numbers as plain Python values.
@@ -376,8 +419,9 @@ class PixelNoiseModel:
             ``gain_e_per_adu``, ``read_noise_e``, ``gain_is_assumed``,
             ``read_noise_is_assumed``, ``adu_per_stored_unit``,
             ``frames_averaged``, ``frames_are_assumed``,
-            ``rejection_map_used``, ``profile_gap_reason`` and
-            ``offset_fallback_note``.
+            ``rejection_map_used``, ``profile_gap_reason``,
+            ``offset_fallback_note``, ``excess_variance`` and
+            ``row_correlation``.
         """
         return {
             "gain_e_per_adu": float(self.gain_e_per_adu),
@@ -390,6 +434,8 @@ class PixelNoiseModel:
             "rejection_map_used": bool(self.rejection_map_used),
             "profile_gap_reason": self.profile_gap_reason,
             "offset_fallback_note": self.offset_fallback_note,
+            "excess_variance": float(self.excess_variance),
+            "row_correlation": tuple(self.row_correlation),
         }
 
 
@@ -494,8 +540,10 @@ def find_rejection_map(image_path: str | None) -> str | None:
     return None
 
 
-def combine_neighbour_variances(lower_variance: float, upper_variance: float, upper_weight: float) -> float:
-    """Give the variance of a linear blend of two independent readings.
+def combine_neighbour_variances(
+    lower_variance: float, upper_variance: float, upper_weight: float, correlation: float = 0.0
+) -> float:
+    """Give the variance of a linear blend of two readings.
 
     Parameters
     ----------
@@ -506,13 +554,49 @@ def combine_neighbour_variances(lower_variance: float, upper_variance: float, up
     upper_weight : `float`
         The weight `u` of the upper reading, 0 to 1. The lower reading has
         weight ``1 - u``.
+    correlation : `float`, optional
+        How much noise the two readings share, 0 to 1. Default 0
+        (independent).
 
     Returns
     -------
     variance : `float`
-        ``(1 - u)**2 * lower_variance + u**2 * upper_variance``.
+        ``(1 - u)**2 * lower_variance + u**2 * upper_variance`` plus the
+        shared part ``2 * u * (1 - u) * correlation *
+        sqrt(lower_variance * upper_variance)``.
     """
-    return (1.0 - upper_weight) ** 2 * lower_variance + upper_weight**2 * upper_variance
+    variance = (1.0 - upper_weight) ** 2 * lower_variance + upper_weight**2 * upper_variance
+    shared = correlation * math.sqrt(lower_variance * upper_variance)
+    return variance + 2.0 * upper_weight * (1.0 - upper_weight) * shared
+
+
+def noise_covariance(
+    errors: np.ndarray, positions: np.ndarray, sample_correlation: Sequence[float] = ()
+) -> np.ndarray:
+    """Give the covariance matrix of some samples of a spectrum.
+
+    Parameters
+    ----------
+    errors : `numpy.ndarray`
+        The 1-sigma error of each sample.
+    positions : `numpy.ndarray`
+        Each sample's place in the spectrum, a whole number counted in
+        samples, so a gap between samples counts.
+    sample_correlation : `Sequence` [`float`], optional
+        The correlation of samples 1, 2, ... apart
+        (`PixelNoiseModel.sample_correlation`). Left out, the samples count as
+        independent and the matrix is diagonal.
+
+    Returns
+    -------
+    covariance : `numpy.ndarray`
+        The square matrix ``rho(|i - j|) * sigma_i * sigma_j``. A weighted sum
+        of the samples with weights `g` has the variance ``g @ C @ g``.
+    """
+    by_distance = np.array([1.0, *sample_correlation, 0.0])
+    distance = np.abs(np.subtract.outer(positions, positions)).astype(int)
+    correlation = by_distance[np.minimum(distance, by_distance.size - 1)]
+    return correlation * np.multiply.outer(errors, errors)
 
 
 def scale_errors(errors: np.ndarray, factor: np.ndarray | float) -> np.ndarray:
@@ -654,14 +738,14 @@ def resolution_element_signal_to_noise(
     errors: np.ndarray,
     resolution_element_angstrom: float,
     resolution_profile: ResolutionProfile | None = None,
+    sample_correlation: Sequence[float] = (),
 ) -> np.ndarray:
     """Give each sample's signal-to-noise over one resolution element.
 
     For every sample, the samples within half a resolution element on each
     side are summed. The signal is the sum of the brightness, and the noise
-    is the square root of the sum of the variances. The sum treats the
-    samples as independent, which understates the noise a little where the
-    extractor blended two columns (see the module description). The width of
+    is the square root of the sum of the variances and of the noise that
+    neighboring samples share. The width of
     one resolution element comes from the line-spread profile at the
     sample's wavelength when a profile is given, and from
     `resolution_element_angstrom` otherwise.
@@ -679,6 +763,10 @@ def resolution_element_signal_to_noise(
         is no profile.
     resolution_profile : `ResolutionProfile`, optional
         How the width changes along the spectrum.
+    sample_correlation : `Sequence` [`float`], optional
+        The correlation of samples 1, 2, ... apart
+        (`PixelNoiseModel.sample_correlation`). Left out, the samples count as
+        independent.
 
     Returns
     -------
@@ -711,6 +799,13 @@ def resolution_element_signal_to_noise(
     window_usable = count_cumulative[last] - count_cumulative[first]
     signal = signal_cumulative[last] - signal_cumulative[first]
     variance = variance_cumulative[last] - variance_cumulative[first]
+    clean_sigma = np.where(usable, sigma, 0.0)
+    for lag, correlation in enumerate(sample_correlation, start=1):
+        # The pairs of samples `lag` apart that lie inside the window.
+        pair_cumulative = np.concatenate([[0.0], np.cumsum(clean_sigma[:-lag] * clean_sigma[lag:])])
+        pairs = pair_cumulative[np.maximum(last - lag, first).clip(0, pair_cumulative.size - 1)]
+        pairs = pairs - pair_cumulative[first.clip(0, pair_cumulative.size - 1)]
+        variance = variance + 2.0 * correlation * np.maximum(pairs, 0.0)
     enough = (window_size > 0) & (
         window_usable >= held_value(_MINIMUM_WINDOW_VALID_FRACTION) * np.maximum(window_size, 1)
     )
@@ -727,6 +822,7 @@ def variance_based_signal_to_noise(
     intensity: np.ndarray,
     errors: np.ndarray,
     resolution_element_angstrom: float,
+    sample_correlation: Sequence[float] = (),
 ) -> float | None:
     """Predict what `estimate_spectrum_signal_to_noise` should read.
 
@@ -735,7 +831,8 @@ def variance_based_signal_to_noise(
     the noise as the scatter between neighbouring elements. This function cuts
     the spectrum the same way. It takes the same signal and replaces the
     measured scatter with the noise the variance predicts for the mean of each
-    element, ``sqrt(sum(variance)) / n``, using the median over the elements.
+    element, ``sqrt(sum(variance)) / n`` with the noise shared by neighboring
+    samples in the sum, using the median over the elements.
     The two numbers then estimate the same quantity, so their ratio tests the
     variance against the spectrum's own scatter.
 
@@ -750,6 +847,9 @@ def variance_based_signal_to_noise(
     resolution_element_angstrom : `float`
         The width of one resolution element, in Angstroms (one number for the
         whole spectrum, as the post-hoc estimator uses).
+    sample_correlation : `Sequence` [`float`], optional
+        The correlation of samples 1, 2, ... apart (see
+        `resolution_element_signal_to_noise`).
 
     Returns
     -------
@@ -771,7 +871,13 @@ def variance_based_signal_to_noise(
     element_index = np.floor((wavelength - wavelength[0]) / resolution_element_angstrom).astype(int)
     _, inverse, counts = np.unique(element_index, return_inverse=True, return_counts=True)
     element_means = np.bincount(inverse, weights=values) / counts
-    element_noise = np.sqrt(np.bincount(inverse, weights=sigma**2)) / counts
+    element_variance = np.bincount(inverse, weights=sigma**2)
+    for lag, correlation in enumerate(sample_correlation, start=1):
+        shared = sigma[:-lag] * sigma[lag:] * (inverse[:-lag] == inverse[lag:])
+        element_variance += (
+            2.0 * correlation * np.bincount(inverse[lag:], weights=shared, minlength=counts.size)
+        )
+    element_noise = np.sqrt(element_variance) / counts
     if element_means.size < held_value(_MINIMUM_ELEMENTS):
         return None
     signal = float(np.median(element_means))
@@ -788,6 +894,7 @@ def summarize_spectrum_noise(
     resolution_element_angstrom: float,
     post_hoc_signal_to_noise: float | None,
     resolution_profile: ResolutionProfile | None = None,
+    sample_correlation: Sequence[float] = (),
 ) -> SpectrumNoiseSummary:
     """Work out the signal-to-noise numbers for checkpoint 1.
 
@@ -806,6 +913,9 @@ def summarize_spectrum_noise(
         The estimate from `estimate_spectrum_signal_to_noise`, for the ratio.
     resolution_profile : `ResolutionProfile`, optional
         How the resolution element changes along the spectrum.
+    sample_correlation : `Sequence` [`float`], optional
+        The correlation of samples 1, 2, ... apart (see
+        `resolution_element_signal_to_noise`).
 
     Returns
     -------
@@ -822,7 +932,7 @@ def summarize_spectrum_noise(
     )
 
     element_snr = resolution_element_signal_to_noise(
-        wavelength, values, sigma, resolution_element_angstrom, resolution_profile
+        wavelength, values, sigma, resolution_element_angstrom, resolution_profile, sample_correlation
     )[in_range]
     element_snr = element_snr[np.isfinite(element_snr)]
     median_snr = float(np.median(element_snr)) if element_snr.size else None
@@ -834,7 +944,15 @@ def summarize_spectrum_noise(
     )
 
     ratio = None
-    comparable = variance_based_signal_to_noise(wavelength, values, sigma, resolution_element_angstrom)
+    # Over the same range as the post-hoc estimate, which leaves out the faint
+    # ends of the spectrum.
+    comparable = variance_based_signal_to_noise(
+        wavelength[in_range],
+        values[in_range],
+        sigma[in_range],
+        resolution_element_angstrom,
+        sample_correlation,
+    )
     if (
         comparable is not None
         and post_hoc_signal_to_noise is not None

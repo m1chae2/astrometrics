@@ -24,7 +24,7 @@ from wayfindinglib.tasks.control_tasks.ekos_log_ingestion import (
     fetch_and_ingest_ekos_session_logs,
     ingest_ekos_session_logs_from_directory,
 )
-from wayfindinglib.test.observatory_support import observatories_of
+from wayfindinglib.test.observatory_support import equipment_of
 
 _GUIDE_LOG = """\
 KStars version 3.8.3. PHD2 log version 2.5. Log enabled at 2026-09-23 20:43:05
@@ -396,7 +396,7 @@ def test_frame_lookup_returns_the_frames_in_the_time_span() -> None:
     class _Astrometrics:
         """A minimal science-library interface."""
 
-        observatories = observatories_of("T1", "T2", "T8")
+        equipment = equipment_of("T1", "T2", "T8")
 
         class targets:  # ruff: ignore[invalid-class-name]
             """Stand-in for the target catalog."""

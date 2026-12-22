@@ -3,7 +3,7 @@
 Description: The method finds the camera the app names, builds a
 `CaptureSetting` and hands both to the library's calibration catalog, which
 measures the gain and read noise from the flat and bias frames. With
-``save`` it calls the writing form, ``record_sensor_noise``. The tests
+``save`` it calls ``processing.stacking.record_sensor_noise``. The tests
 replace the catalog's methods with recording stand-ins, call the method
 through the RPC registry, and check the arguments that reach the library and
 that the reply is plain JSON.
@@ -14,13 +14,14 @@ import json
 
 import pytest
 
-from astrometricslib import Camera, CaptureSetting
+from astrometricslib import Camera, CaptureSetting, ObservatoryConfiguration, Telescope
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from astrometricslib.reports import MeasurementStatus
 from backend.container import container
 from backend.public_interface import RPC_METHODS
 from backend.routers.rpc_router import rpc_registry
 from backend.services import subject_resolver
+from backend.services.processing import calibration_service
 from backend.services.rpc_protocol import serialize_rpc_result
 
 METHOD = "calibration:measure_sensor_noise"
@@ -38,14 +39,20 @@ CAMERA = Camera(
 """The camera the stand-in lookup finds."""
 
 
-@pytest.mark.parametrize(("save", "method"), [(False, "measure_sensor_noise"), (True, "record_sensor_noise")])
+EQUIPMENT = ObservatoryConfiguration(
+    name="test", telescope=Telescope(id="scope", name="Scope", focal_length_mm=400), camera=CAMERA
+)
+"""The equipment the camera is used in."""
+
+
+@pytest.mark.parametrize("save", [False, True])
 def test_the_arguments_reach_the_library_and_the_reply_is_json(
-    monkeypatch: pytest.MonkeyPatch, save: bool, method: str
+    monkeypatch: pytest.MonkeyPatch, save: bool
 ) -> None:
     """The camera and setting reach the library; the reply is JSON."""
-    asked: list[tuple[object, ...]] = []
+    asked: list[object] = []
 
-    def fake_measure(*arguments: object) -> dict[str, object]:
+    def fake_measure(*arguments: object, **setting: object) -> dict[str, object]:
         """Record the arguments and give a result that measured nothing.
 
         Returns
@@ -53,20 +60,47 @@ def test_the_arguments_reach_the_library_and_the_reply_is_json(
         result : `dict` [`str`, `object`]
             A ``not_measured`` result, shaped like `SensorNoiseMeasurement`.
         """
-        asked.append(arguments)
+        asked.extend([*arguments, *([setting] if setting else [])])
         return {"status": MeasurementStatus.NOT_MEASURED.value, "reason": "no flats", "gainEPerAdu": None}
 
     monkeypatch.setattr(subject_resolver, "find_camera", lambda astrometrics, name: CAMERA)
-    monkeypatch.setattr(container.astrometrics.calibration, method, fake_measure)
+    monkeypatch.setattr(calibration_service, "known_configurations", lambda astrometrics: [EQUIPMENT])
+    if save:
+        monkeypatch.setattr(container.astrometrics.processing.stacking, "record_sensor_noise", fake_measure)
+    else:
+        monkeypatch.setattr(container.astrometrics.calibration, "measure_sensor_noise", fake_measure)
 
     parameters = {"camera_id": "test camera", "gain": "0", "offset": 10, "binning": "1x1", "save": save}
     result = serialize_rpc_result(asyncio.run(rpc_registry.execute(METHOD, parameters)))
 
-    assert asked == [(CAMERA, CaptureSetting(camera="Test Camera", gain=0, offset=10, binning=1))]
+    if save:
+        assert asked == [EQUIPMENT, {"gain": 0, "offset": 10, "binning": 1}]
+    else:
+        assert asked == [CAMERA, CaptureSetting(camera="Test Camera", gain=0, offset=10, binning=1)]
     assert result["status"] == "not_measured"
     assert result["reason"] == "no flats"
     assert result["gainEPerAdu"] is None
     json.dumps(result)
+
+
+def test_a_camera_in_no_equipment_is_still_saved_and_narrowing_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Saving reads only the camera; a temperature is for the preview."""
+    saved: list[ObservatoryConfiguration] = []
+    other = CAMERA.model_copy(update={"id": "Other", "name": "Other"})
+    monkeypatch.setattr(subject_resolver, "find_camera", lambda astrometrics, name: other)
+    monkeypatch.setattr(calibration_service, "known_configurations", lambda astrometrics: [EQUIPMENT])
+    monkeypatch.setattr(
+        container.astrometrics.processing.stacking,
+        "record_sensor_noise",
+        lambda configuration, **_: saved.append(configuration),
+    )
+    parameters = {"camera_id": "Other", "gain": 0, "offset": 10, "save": True}
+    asyncio.run(rpc_registry.execute(METHOD, parameters))
+    assert [item.camera.name for item in saved] == ["Other"]
+    with pytest.raises(InvalidArgumentError, match="with save"):
+        asyncio.run(rpc_registry.execute(METHOD, {**parameters, "temperature_c": -10.0}))
 
 
 def test_an_unknown_camera_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:

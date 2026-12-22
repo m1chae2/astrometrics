@@ -260,6 +260,7 @@ def measure_exposure_group_gains(
     tolerance: float | None = None,
     clip_ceiling_adu: float | None = None,
     use_star_fluxes: bool = True,
+    reference_index: int | None = None,
 ) -> tuple[int, list[GroupGainMeasurement]]:
     """Measure the gain of every group exactly as the combination will.
 
@@ -302,6 +303,9 @@ def measure_exposure_group_gains(
         the sky is not compared. A slitless spectrum has no field of stars to
         measure, and its short groups are clipped at zero, so their sky per
         second is not a sky brightness.
+    reference_index : `int`, optional
+        The group to compare the others with. The one with the most weight
+        when left out.
 
     Returns
     -------
@@ -326,7 +330,8 @@ def measure_exposure_group_gains(
         covered_masks,
         clip_ceiling_adu,
     )
-    reference_index = int(np.argmax(weights))
+    if reference_index is None:
+        reference_index = int(np.argmax(weights))
     near_clip_masks = _near_clip_masks(images, clip_ceiling_adu)
     sky_levels = _usable_sky_levels(per_second, usable_masks)
     if not use_star_fluxes:
@@ -404,6 +409,8 @@ def combine_exposure_group_images(
     covered_masks: list[np.ndarray] | None = None,
     clip_ceiling_adu: float | None = None,
     use_star_fluxes: bool = True,
+    reference_index: int | None = None,
+    always_combined: list[bool] | None = None,
 ) -> ExposureGroupCombination:
     """Combine one stacked image per exposure group into a single image.
 
@@ -467,6 +474,16 @@ def combine_exposure_group_images(
         the sky is not compared. A slitless spectrum has no field of stars to
         measure, and its short groups are clipped at zero, so their sky per
         second is not a sky brightness.
+    reference_index : `int`, optional
+        The group whose brightness scale the others are put on. The one with
+        the most weight when left out.
+    always_combined : `list` [`bool`], optional
+        `True` for a group that is combined whatever its gain, because a
+        person put back a frame of it. When its measured gain is outside
+        `PLAUSIBLE_GAIN_RANGE`, that gain is used all the same, and its weight
+        is multiplied by the square of the gain. That is the weight of its
+        noise on the reference's scale, so a group that was scaled up a great
+        deal, noise and all, counts for little.
 
     Returns
     -------
@@ -494,7 +511,8 @@ def combine_exposure_group_images(
     # weight. The weights are left as they are: Siril's rescaling multiplies a
     # stack's signal and its noise alike, so a gain removes the same factor
     # from both and the signal-to-noise of each group is unchanged.
-    reference_index = int(np.argmax(weights))
+    if reference_index is None:
+        reference_index = int(np.argmax(weights))
     near_clip_masks = _near_clip_masks(images, clip_ceiling_adu)
     sky_levels = _usable_sky_levels(per_second, usable_masks)
     if use_star_fluxes:
@@ -514,6 +532,15 @@ def combine_exposure_group_images(
             sky_levels=sky_levels,
             near_clip_masks=near_clip_masks,
         )
+    rescued = set()
+    for index, measurement in enumerate(measurements):
+        measured_gain = measurement.measured_gain
+        if always_combined is None or not always_combined[index] or not measurement.gain_rejected:
+            continue
+        if measured_gain is not None and np.isfinite(measured_gain) and measured_gain > 0:
+            measurement.gain, measurement.measured = measured_gain, True
+            weights[index] *= measured_gain**2
+            rescued.add(index)
     gains = [measurement.gain for measurement in measurements]
     logger.info(
         "Exposure groups combined with brightness gains %s (bright-star or bright-end ratios %s; "
@@ -574,8 +601,9 @@ def combine_exposure_group_images(
     all_saturated = denominator == 0
     if all_saturated.any():
         # Every group is saturated (or not covered) here: use the shortest
-        # exposure that has data at the pixel.
-        for index in np.argsort(exposures_seconds):
+        # exposure that has data at the pixel. A group whose gain was not
+        # believed is asked last.
+        for index in sorted(np.argsort(exposures_seconds), key=lambda position: int(position) in rescued):
             covered = (
                 np.ones(all_saturated.shape[-2:], dtype=bool)
                 if covered_masks is None

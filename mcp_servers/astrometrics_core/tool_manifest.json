@@ -2,13 +2,6 @@
   "server": "astrometricslib-core",
   "generated_by": "python -m mcp_servers.inventory --write-runtime-manifests",
   "tools": {
-    "calibration_assess": {
-      "tool_class": "compute",
-      "category": "calibration",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
     "calibration_frames_add": {
       "tool_class": "unclassified",
       "category": "calibration",
@@ -16,26 +9,26 @@
       "interim_block": "",
       "note": "Moves files into the calibration library from any path. The AI is read-only."
     },
-    "calibration_frames_record": {
-      "tool_class": "compute",
+    "calibration_frames_query": {
+      "tool_class": "observe",
       "category": "calibration",
-      "disposition": "withhold",
+      "disposition": "drop",
       "interim_block": "",
-      "note": "Writes the measured numbers of dark and bias frames to the quality store and their stamps to the calibration index. The AI is read-only."
+      "note": "Lists calibration files one by one. calibration_query gives an AI client each set with its health and the files a check found fault with."
     },
-    "calibration_frames_scan": {
+    "calibration_frames_reindex": {
       "tool_class": "change-data",
       "category": "calibration",
       "disposition": "withhold",
       "interim_block": "",
-      "note": "The AI is read-only, so a tool that writes is not offered."
+      "note": "Writes the calibration index and the measured numbers. The AI is read-only."
     },
-    "calibration_get_profile": {
-      "tool_class": "observe",
+    "calibration_frames_restore": {
+      "tool_class": "change-data",
       "category": "calibration",
-      "disposition": "keep",
+      "disposition": "withhold",
       "interim_block": "",
-      "note": ""
+      "note": "Changes which darks a stack uses, and the AI is read-only."
     },
     "calibration_match": {
       "tool_class": "observe",
@@ -58,12 +51,54 @@
       "interim_block": "",
       "note": ""
     },
-    "calibration_record_sensor_noise": {
-      "tool_class": "compute",
-      "category": "calibration",
+    "equipment_create": {
+      "tool_class": "change-data",
+      "category": "observatory-config",
       "disposition": "withhold",
       "interim_block": "",
-      "note": "It writes a measured gain and read noise into the camera profile in the configuration file. The AI is read-only."
+      "note": "Writes the database. The AI is read-only."
+    },
+    "equipment_get": {
+      "tool_class": "observe",
+      "category": "observatory-status",
+      "disposition": "keep",
+      "interim_block": "",
+      "note": ""
+    },
+    "equipment_get_default": {
+      "tool_class": "observe",
+      "category": "observatory-status",
+      "disposition": "keep",
+      "interim_block": "",
+      "note": ""
+    },
+    "equipment_query": {
+      "tool_class": "observe",
+      "category": "observatory-status",
+      "disposition": "keep",
+      "interim_block": "",
+      "note": ""
+    },
+    "equipment_reindex": {
+      "tool_class": "change-data",
+      "category": "observatory-config",
+      "disposition": "withhold",
+      "interim_block": "",
+      "note": "Writes the database and the frame records. The AI is read-only."
+    },
+    "equipment_set_default": {
+      "tool_class": "change-data",
+      "category": "observatory-config",
+      "disposition": "withhold",
+      "interim_block": "",
+      "note": "Changes a setting. The AI is read-only."
+    },
+    "equipment_update": {
+      "tool_class": "change-data",
+      "category": "observatory-config",
+      "disposition": "withhold",
+      "interim_block": "",
+      "note": "Writes the database. The AI is read-only."
     },
     "jobs_get": {
       "tool_class": "observe",
@@ -72,7 +107,7 @@
       "interim_block": "",
       "note": ""
     },
-    "jobs_get_lineage": {
+    "jobs_get_checks": {
       "tool_class": "observe",
       "category": "jobs-history",
       "disposition": "keep",
@@ -86,68 +121,12 @@
       "interim_block": "",
       "note": ""
     },
-    "jobs_get_warnings": {
-      "tool_class": "observe",
-      "category": "jobs-history",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
     "jobs_query": {
       "tool_class": "observe",
       "category": "jobs-history",
       "disposition": "keep",
       "interim_block": "",
       "note": ""
-    },
-    "observatory_configuration_create": {
-      "tool_class": "unclassified",
-      "category": "observatory-status",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "Writes the database. The AI is read-only."
-    },
-    "observatory_configuration_get": {
-      "tool_class": "observe",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "observatory_configuration_get_default": {
-      "tool_class": "observe",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "observatory_configuration_query": {
-      "tool_class": "observe",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "observatory_configuration_scan": {
-      "tool_class": "unclassified",
-      "category": "observatory-status",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "Writes the database and the frame records. The AI is read-only."
-    },
-    "observatory_configuration_set_default": {
-      "tool_class": "unclassified",
-      "category": "observatory-status",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "Changes a setting. The AI is read-only."
-    },
-    "observatory_configuration_update": {
-      "tool_class": "unclassified",
-      "category": "observatory-status",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "Writes the database. The AI is read-only."
     },
     "processing_asteroids_run": {
       "tool_class": "change-data",
@@ -163,19 +142,19 @@
       "interim_block": "",
       "note": ""
     },
-    "processing_stacking_predict": {
+    "processing_stacking_check_frames": {
       "tool_class": "unclassified",
       "category": "image-processing",
       "disposition": "drop",
       "interim_block": "",
-      "note": "Reads every frame of the target and takes minutes, so the app runs it as a background job; an AI lists set-aside frames with quality_set_aside_frames."
+      "note": "Reads every frame of the target and takes minutes, so the app runs it as a background job; an AI lists set-aside frames with target_frames_query."
     },
-    "processing_stacking_predict_weights": {
-      "tool_class": "unclassified",
+    "processing_stacking_record_sensor_noise": {
+      "tool_class": "compute",
       "category": "image-processing",
-      "disposition": "drop",
+      "disposition": "withhold",
       "interim_block": "",
-      "note": "Takes per-frame lists that only forecast code holds. An AI client has no way to supply them."
+      "note": "It writes a measured gain and read noise into the camera profile in the configuration file. The AI is read-only."
     },
     "quality_blocks_measure_aperture": {
       "tool_class": "compute",
@@ -373,43 +352,8 @@
       "interim_block": "",
       "note": "Stacks two halves of the frames and writes noise into the quality database, and the AI is read-only; it reads the stored numbers with quality_records_query."
     },
-    "star_count_by_class": {
-      "tool_class": "observe",
-      "category": "stars",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "star_count_by_target": {
-      "tool_class": "observe",
-      "category": "stars",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
     "star_get": {
       "tool_class": "observe",
-      "category": "stars",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "star_get_data_version": {
-      "tool_class": "observe",
-      "category": "stars",
-      "disposition": "drop",
-      "interim_block": "",
-      "note": "Gives an opaque cache token for the star catalog, which is of no use to an AI client."
-    },
-    "star_get_statistics": {
-      "tool_class": "observe",
-      "category": "stars",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "star_measure_periodicity": {
-      "tool_class": "compute",
       "category": "stars",
       "disposition": "keep",
       "interim_block": "",
@@ -427,7 +371,7 @@
       "category": "stars",
       "disposition": "withhold",
       "interim_block": "",
-      "note": "Writes the period and transit results into the live star catalog, and the AI is read-only; it runs the same searches with star_measure_periodicity."
+      "note": "Writes the period and transit results into the live star catalog, and the AI is read-only. The stored results are in the variability of star_get."
     },
     "star_update": {
       "tool_class": "change-data",
@@ -435,27 +379,6 @@
       "disposition": "withhold",
       "interim_block": "",
       "note": "The AI is read-only, so a tool that writes is not offered."
-    },
-    "target_add": {
-      "tool_class": "change-data",
-      "category": "targets",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "The AI is read-only, so a tool that writes is not offered."
-    },
-    "target_count_by_camera": {
-      "tool_class": "observe",
-      "category": "targets",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "target_count_by_night": {
-      "tool_class": "observe",
-      "category": "targets",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
     },
     "target_create": {
       "tool_class": "change-data",
@@ -471,68 +394,33 @@
       "interim_block": "",
       "note": "Moves files into the library from any path. The AI is read-only; wayfindinglib calls it."
     },
-    "target_frames_get_header": {
-      "tool_class": "observe",
-      "category": "targets",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "target_frames_get_newest": {
-      "tool_class": "observe",
-      "category": "targets",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "target_frames_get_nights": {
-      "tool_class": "observe",
-      "category": "targets",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "target_frames_get_rotation": {
-      "tool_class": "unclassified",
-      "category": "targets",
-      "disposition": "drop",
-      "interim_block": "",
-      "note": "Turns a raw frame for display only, which is of no use to an AI client."
-    },
-    "target_frames_get_set_aside": {
-      "tool_class": "observe",
-      "category": "targets",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
     "target_frames_get_statuses": {
       "tool_class": "unclassified",
       "category": "targets",
       "disposition": "drop",
       "interim_block": "",
-      "note": "Fills the File Browser's Status column, and quality_set_aside_frames serves an AI client."
+      "note": "Fills the File Browser's Status column. target_frames_query serves an AI client."
     },
     "target_frames_query": {
+      "tool_class": "observe",
+      "category": "targets",
+      "disposition": "keep",
+      "interim_block": "",
+      "note": ""
+    },
+    "target_frames_reindex": {
       "tool_class": "unclassified",
       "category": "targets",
-      "disposition": "drop",
+      "disposition": "withhold",
       "interim_block": "",
-      "note": "Returns whole frame records, which can overflow the reply. Scripts and wayfindinglib use it. review_targets_get_frame_guiding already serves an AI client."
+      "note": "Writes the frame records, and a dry run that only reports would let an AI use it."
     },
     "target_frames_restore": {
       "tool_class": "change-data",
       "category": "targets",
       "disposition": "withhold",
       "interim_block": "",
-      "note": "Moves frames out of a target's _excluded folder, and the AI is read-only; it lists them with quality_set_aside_frames."
-    },
-    "target_frames_scan": {
-      "tool_class": "unclassified",
-      "category": "targets",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "Writes the frame records, and a dry run that only reports would let an AI use it."
+      "note": "Moves frames out of a target's _excluded folder, and the AI is read-only; it lists them with target_frames_query and status excluded."
     },
     "target_get": {
       "tool_class": "observe",
@@ -632,6 +520,13 @@
       "interim_block": "",
       "note": ""
     },
+    "visualization_plot_light_curve": {
+      "tool_class": "compute",
+      "category": "image-processing",
+      "disposition": "drop",
+      "interim_block": "",
+      "note": "visualization_plot_star draws it."
+    },
     "visualization_plot_photometry": {
       "tool_class": "compute",
       "category": "image-processing",
@@ -645,6 +540,13 @@
       "disposition": "keep",
       "interim_block": "",
       "note": ""
+    },
+    "visualization_plot_spectrum": {
+      "tool_class": "compute",
+      "category": "image-processing",
+      "disposition": "drop",
+      "interim_block": "",
+      "note": "visualization_plot_star draws it."
     },
     "visualization_plot_star": {
       "tool_class": "compute",
@@ -661,13 +563,6 @@
       "note": ""
     },
     "visualization_render": {
-      "tool_class": "observe",
-      "category": "image-processing",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "visualization_render_newest": {
       "tool_class": "observe",
       "category": "image-processing",
       "disposition": "keep",

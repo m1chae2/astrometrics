@@ -5,6 +5,7 @@ the basic information saved inside them (like camera temperature or exposure
 time).
 """
 
+import filecmp
 import logging
 import os
 import re
@@ -477,7 +478,7 @@ def _is_unchanged(frame: Any, file_state: os.stat_result | None) -> bool:
     return file_state_matches(file_state, frame._file_size, frame._file_modified_ns)
 
 
-def scan_target_directory(target: Target, frames_root_path: str, refresh_headers: bool = False) -> None:
+def scan_target_directory(target: Target, frames_root_path: str, refresh_headers: bool = False) -> list[str]:
     """Look through folders to find new images for a specific target.
 
     This function searches the hard drive for any image folders that match
@@ -494,6 +495,11 @@ def scan_target_directory(target: Target, frames_root_path: str, refresh_headers
         If True, it will also re-read the settings of images already known
         about. A known image whose size and modification time still match
         its record is not opened; the stored values are kept.
+
+    Returns
+    -------
+    updated : `list` [`str`]
+        The known images whose settings were read again.
     """
     variants = [
         target.id,
@@ -522,7 +528,7 @@ def scan_target_directory(target: Target, frames_root_path: str, refresh_headers
                     break
 
     if not found_directory:
-        return
+        return []
 
     known_paths = {frame.path for frame in target.frames}
     new_paths: set[str] = set()
@@ -550,6 +556,7 @@ def scan_target_directory(target: Target, frames_root_path: str, refresh_headers
 
     frames_reused = 0
     frames_read = len(new_paths)
+    updated: list[str] = []
     if refresh_headers:
         for frame in target.frames:
             if frame.path in new_paths:
@@ -561,12 +568,14 @@ def scan_target_directory(target: Target, frames_root_path: str, refresh_headers
             frames_read += 1
             if refresh_acquisition_conditions(frame):
                 _stamp_file_state(frame, file_state)
+                updated.append(frame.path)
     logger.info(
         "Re-indexed %s: %d frames reused without opening the file, %d read.",
         target.id,
         frames_reused,
         frames_read,
     )
+    return updated
 
 
 def _read_header_or_none(file_path: str) -> Any:
@@ -596,7 +605,8 @@ def classify_and_sort_fits_files(
 
     This reads new images, figures out what kind they are (like a dark frame,
     flat frame, or regular light frame), and moves them into the organized
-    folder structure based on the camera and telescope used.
+    folder structure based on the camera and telescope used. A dark, bias or
+    flat never replaces another frame of the same name: it stays where it is.
 
     Parameters
     ----------
@@ -682,6 +692,17 @@ def classify_and_sort_fits_files(
                 library_files.make_folder(dest_path, exist_ok=True)
                 destination_file = os.path.join(dest_path, file)
                 is_new_file = not os.path.exists(destination_file)
+                if (
+                    not is_new_file
+                    and any(kind in frame_type for kind in ("dark", "bias", "flat"))
+                    and not filecmp.cmp(file_path, destination_file, shallow=False)
+                ):
+                    logger.warning(
+                        "%s was not moved: the library already holds another frame at %s.",
+                        file_path,
+                        destination_file,
+                    )
+                    continue
                 library_files.move(file_path, destination_file)
                 processed_count += 1
                 if added_paths is not None and is_new_file:

@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from astrometricslib._internal.drivers.driver_set import Drivers
+from astrometricslib._internal.drivers.interfaces.stacking_driver import PUT_BACK_NOTES_KEY
 from astrometricslib.foundation.config import get_configuration
 from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.errors import AstrometricsError, ConflictError
@@ -421,6 +422,9 @@ def _screen_frames(run: StackRun) -> None:
     run.excluded_frames = screening.excluded_frames
     run.gate_results = screening.gate_results
     run.background_split = screening.background_split
+    run.put_back_notes = [
+        f"{os.path.basename(failure.path)}: {failure.reason}" for failure in screening.put_back_failures
+    ]
     logger.info("Frame checks done: %d of %d frames kept.", len(run.target_frames), run.frames_submitted)
 
 
@@ -650,6 +654,10 @@ def _summarize_stack(run: StackRun) -> StackQualitySummary:
         stack_weight=run.stack_weight,
         configuration=None if run.quality_recording is None else run.quality_recording.configuration,
     )
+    summary.stacking_metrics.put_back_notes = [
+        *run.put_back_notes,
+        *run.diagnostics.get(PUT_BACK_NOTES_KEY, []),
+    ]
     return summary
 
 

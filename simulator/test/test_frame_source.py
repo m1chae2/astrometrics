@@ -115,12 +115,15 @@ class FakeLibrary:
                 ]
             return {"entries": entries, "displayTurn": 0}
         if method == "images:delete":
+            if "token" not in params:
+                return {"deleted": False, "token": "t1", "files": list(params["paths"]), "failed": []}
             if self.fail_delete:
-                return {"deleted": [], "failed": [{"path": params["paths"][0], "reason": "busy"}]}
+                failed = [{"path": params["paths"][0], "reason": "busy"}]
+                return {"deleted": True, "token": None, "files": [], "failed": failed}
             for text in params["paths"]:
                 Path(text).unlink()
                 self.files = [path for path in self.files if str(path) != text]
-            return {"deleted": list(params["paths"]), "failed": []}
+            return {"deleted": True, "token": None, "files": list(params["paths"]), "failed": []}
         raise AssertionError(method)
 
 

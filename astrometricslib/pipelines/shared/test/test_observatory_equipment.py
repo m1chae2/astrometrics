@@ -210,23 +210,19 @@ def test_query_filters_and_pages(config: AppConfiguration) -> None:
     """The filters narrow the list; limit and offset page it."""
     store = ObservatoryConfigurationStore(config)
     seed_configurations(store, config, [])
-    everything = query_configurations(store, config=config)
+    everything = query_configurations(store)
     assert everything.total == 2 and everything.next_offset is None and len(everything) == 2
-    color_camera = next(item.camera for item in everything if item.name == "Color on Lens")
-    assert [item.name for item in query_configurations(store, camera=color_camera, config=config)] == [
-        "Color on Lens"
-    ]
-    refractor = next(item.telescope for item in everything if item.name == "Mono on Refractor")
-    assert [item.name for item in query_configurations(store, telescope=refractor)] == ["Mono on Refractor"]
     assert query_configurations(store, text="lens").total == 1
-    assert query_configurations(store, time="2026-10-03").total == 2
+    assert query_configurations(store, night="2026-10-03").total == 2
     first_page = query_configurations(store, limit=1)
     assert len(first_page) == 1 and first_page.total == 2 and first_page.next_offset == 1
     assert query_configurations(store, limit=1, offset=1)[0].id != first_page[0].id
+    counted = query_configurations(store, limit=0)
+    assert len(counted) == 0 and counted.total == 2
     with pytest.raises(InvalidArgumentError):
-        query_configurations(store, limit=0)
+        query_configurations(store, limit=-1)
     with pytest.raises(InvalidArgumentError):
-        query_configurations(store, time="soon")
+        query_configurations(store, night="soon")
 
 
 def test_update_changes_names_and_dates_and_checks_the_revision(config: AppConfiguration) -> None:

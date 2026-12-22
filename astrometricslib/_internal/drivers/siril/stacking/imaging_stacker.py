@@ -20,7 +20,7 @@ import time
 from typing import Any
 
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS, update_first_header
-from astrometricslib._internal.drivers.interfaces.stacking_driver import PipelineSteps
+from astrometricslib._internal.drivers.interfaces.stacking_driver import PUT_BACK_NOTES_KEY, PipelineSteps
 from astrometricslib._internal.drivers.siril.core.lock import siril_process_lock
 from astrometricslib._internal.drivers.siril.core.progress import (
     SirilProgressReporter,
@@ -152,6 +152,15 @@ class SirilImagingStacker(SirilSpectralStacker):
             filter_wfwhm = self.config.get_stack_filter_wfwhm_percentile()
         if filter_round is None:
             filter_round = self.config.get_stack_filter_round_percentile()
+        if (filter_wfwhm or filter_round) and any(
+            getattr(frame, "_kept_by_hand", False) is True for frame in request.image_files or []
+        ):
+            # Siril's filters drop the worst share of the frames and cannot
+            # spare one of them, and a frame a person put back is always used.
+            filter_wfwhm = filter_round = None
+            self.last_run_diagnostics[PUT_BACK_NOTES_KEY] = [
+                "the filter on star width and roundness was turned off, because it cannot spare one frame"
+            ]
         if stack_weight is None:
             stack_weight = self.config.get_stack_weight()
         if generate_rejmap is None:

@@ -2,7 +2,7 @@
 
 An observatory configuration is one set of equipment used together over a
 range of dates (see `astrometricslib.models.observatory_configuration`). This
-module owns the work behind `astrometrics.observatories.configurations`:
+module owns the work behind `astrometrics.equipment`:
 reading, listing, creating and renaming configurations, and two rules.
 
 Seeding. Libraries made before configurations existed have none. The
@@ -60,12 +60,14 @@ from astrometricslib._internal.drivers.default_configuration import (
     set_default_configuration as set_default_configuration,
 )
 from astrometricslib._internal.drivers.observatory_configuration_store import ObservatoryConfigurationStore
+from astrometricslib.foundation.arguments import check_limit
 from astrometricslib.foundation.errors import (
     ConfigurationError,
     ConflictError,
     InvalidArgumentError,
     NotFoundError,
 )
+from astrometricslib.foundation.jobs.runner import registered_job
 from astrometricslib.foundation.run_bases import PLATE_SCALE_CONSTANT
 from astrometricslib.models.observatory_configuration import (
     Camera,
@@ -76,6 +78,7 @@ from astrometricslib.models.observatory_configuration import (
     configuration_key_for,
 )
 from astrometricslib.models.page import Page
+from astrometricslib.models.reindex_report import ReindexReport
 from astrometricslib.models.target import FrameRecord, Target
 from astrometricslib.pipelines.shared.frame_optics import UNKNOWN_TELESCOPE_NAME, resolve_frame_telescope
 from astrometricslib.utilities.observing_night import observing_night_id
@@ -316,12 +319,12 @@ def get_configuration(
     return store.get(configuration_id)
 
 
-def _as_date(value: date | datetime | str | None) -> date | None:
+def _as_date(value: date | str | None) -> date | None:
     """Turn a time into a date.
 
     Parameters
     ----------
-    value : `date`, `datetime`, `str` or `None`
+    value : `date`, `str` or `None`
         A date, a time, or an ISO 8601 text such as ``"2026-10-03"``.
 
     Returns
@@ -347,13 +350,10 @@ def _as_date(value: date | datetime | str | None) -> date | None:
 def query_configurations(
     store: ObservatoryConfigurationStore,
     *,
-    camera: Camera | None = None,
-    telescope: Telescope | None = None,
-    time: date | datetime | str | None = None,
     text: str | None = None,
+    night: str | date | None = None,
     limit: int | None = None,
     offset: int = 0,
-    config: Any = None,
 ) -> Page[ObservatoryConfiguration]:
     """List stored configurations.
 
@@ -361,50 +361,33 @@ def query_configurations(
     ----------
     store : `ObservatoryConfigurationStore`
         The store.
-    camera : `Camera`, optional
-        Only configurations whose main camera is this one (any spelling the
-        camera profiles know).
-    telescope : `Telescope`, optional
-        Only configurations with a telescope of this name.
-    time : `date`, `datetime` or `str`, optional
-        Only configurations in use on this date.
     text : `str`, optional
         Only configurations whose name, key or notes contain this text,
         ignoring case.
+    night : `str` or `date`, optional
+        Only configurations in use on this night.
     limit : `int` or `None`, optional
         Most configurations to return. `None` (the default) returns every
-        match.
+        match, and 0 none, only the ``total``.
     offset : `int`, optional
         How many matches to skip first. Defaults to 0.
-    config : `AppConfiguration`, optional
-        The settings that hold the camera profiles.
 
     Returns
     -------
     page : `Page` [`ObservatoryConfiguration`]
         The matches, oldest start date first.
 
-    Raises
-    ------
-    InvalidArgumentError
-        If `limit` is below 1, `offset` is below 0 or `time` is not a date.
+    Notes
+    -----
+    Raises `InvalidArgumentError` if `limit` or `offset` is below 0 or
+    `night` is not a date.
     """
-    if limit is not None and limit < 1:
-        raise InvalidArgumentError("limit must be at least 1, or None for every match.")
-    if offset < 0:
-        raise InvalidArgumentError("offset must be 0 or more.")
-    day = _as_date(time)
-    identity = _memoized_identity(config)
-    wanted_camera = (
-        {identity(name) for name in (camera.name, *camera.aliases)} if camera is not None else None
-    )
+    check_limit(limit, 0, None)
+    check_limit(offset, 0, None, name="offset", allow_none=False)
+    day = _as_date(night)
     needle = text.lower() if text else None
     matches = []
     for configuration in store.all():
-        if wanted_camera is not None and not wanted_camera & _camera_identities(configuration, identity):
-            continue
-        if telescope is not None and configuration.telescope.name != telescope.name:
-            continue
         if day is not None and not configuration.is_valid_on(day):
             continue
         if needle is not None:
@@ -526,6 +509,22 @@ class SeedResult:
     changed_targets: list[Target] = field(default_factory=list)
 
 
+def active_telescope_name(config: Any) -> str | None:
+    """Give the name of the telescope in use, from the settings.
+
+    Parameters
+    ----------
+    config : `AppConfiguration`
+        The settings.
+
+    Returns
+    -------
+    name : `str` or `None`
+        The name, or `None` when the settings name no telescope.
+    """
+    return config.get_value("Observatory.Telescope", "active_telescope")
+
+
 def _settings_configurations(config: Any) -> list[ObservatoryConfiguration]:
     """Describe the equipment pairings the settings file lists.
 
@@ -586,7 +585,7 @@ def _settings_configurations(config: Any) -> list[ObservatoryConfiguration]:
                 )
             )
         return pairings
-    active_name = config.get_value("Observatory.Telescope", "active_telescope")
+    active_name = active_telescope_name(config)
     telescope = telescopes.get(active_name or "") or next(iter(telescopes.values()), None)
     if telescope is not None:
         pairings.extend(ObservatoryConfiguration(telescope=telescope, camera=camera) for camera in cameras)
@@ -750,7 +749,7 @@ def seed_configurations(
     return result
 
 
-def scan_configurations(
+def seed_from_library(
     store: ObservatoryConfigurationStore, config: Any, catalog: Any
 ) -> Page[ObservatoryConfiguration]:
     """Seed the configurations of every target's frames, and save the frames.
@@ -780,3 +779,32 @@ def scan_configurations(
         catalog._touched_target_ids.update(target.id for target in result.changed_targets)
         target_records.save_targets(catalog)
     return Page.of(result.created)
+
+
+def reindex_configurations(store: ObservatoryConfigurationStore, config: Any, catalog: Any) -> ReindexReport:
+    """Seed the configurations of every target's frames, as a recorded job.
+
+    Parameters
+    ----------
+    store : `ObservatoryConfigurationStore`
+        The store.
+    config : `AppConfiguration`
+        The settings.
+    catalog : `TargetCatalog`
+        The target catalog whose targets are matched and saved.
+
+    Returns
+    -------
+    report : `ReindexReport`
+        The ids of the configurations it created, and its job.
+    """
+    # `get_configuration` of this module reads one stored configuration.
+    from astrometricslib.foundation.config import get_configuration as process_settings
+    from astrometricslib.pipelines.shared.job_history import summarize_handle
+
+    with registered_job(job_type="equipment", target_id="equipment") as job:
+        created = seed_from_library(store, config, catalog)
+    return ReindexReport(
+        added=[configuration.id for configuration in created],
+        job=summarize_handle(process_settings(), job, "equipment", "equipment"),
+    )

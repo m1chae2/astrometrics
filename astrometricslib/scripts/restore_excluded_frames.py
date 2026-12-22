@@ -4,14 +4,11 @@ Before each stack, the pipeline moves frames with clouds or trailed stars
 into a folder named `_excluded` next to them (see
 `stacking/pre_processing/frame_set_aside.py`). Each such folder holds
 `excluded_frames.json`, which says where every frame came from and what was
-measured. This script lists those frames and, with ``--apply``, moves them
-back and re-scans the target so it lists them again. It calls
-`restore_excluded_frames` from
-`astrometricslib._internal.processing_scripts`.
+measured. This script lists those frames and, with ``--apply``, puts them
+back with ``targets.frames.restore``.
 
-A restored frame joins the next stack, and the next stack may move it aside
-again. To keep frames in the stack for good, set
-``set_aside_bad_frames_enabled = "false"`` in the configuration first.
+A restored frame is used in every later stack, even when it fails a quality
+check of the stacker.
 
 Check first, then apply::
 
@@ -24,9 +21,9 @@ Check first, then apply::
 import argparse
 import logging
 import sys
+from pathlib import Path
 
 from astrometricslib import Astrometrics, configure_logging
-from astrometricslib._internal.processing_scripts import restore_excluded_frames
 
 logger = logging.getLogger(__name__)
 
@@ -71,31 +68,28 @@ def main(argv: list[str] | None = None) -> int:
     configure_logging("restore_excluded_frames", level=logging.INFO, log_dir="")
 
     astrometrics = Astrometrics()
-    target_ids = arguments.targets or [
-        target.id for target in astrometrics.targets.query(include_empty=True).items
-    ]
+    target_ids = arguments.targets or [target.id for target in astrometrics.targets.query().items]
 
     total = 0
-    touched = []
+    touched = 0
     for target_id in target_ids:
         target = astrometrics.targets.get(target_id)
         if target is None:
             logger.info("%s: no such target.", target_id)
             continue
-        report = restore_excluded_frames(astrometrics.processing, target, apply=arguments.apply)
-        total += len(report.frames)
-        if report.frames:
-            logger.info("%s: %d frame(s) set aside", target_id, len(report.frames))
-        for frame in report.frames:
-            logger.info("    %s  %s: %s", frame.file, frame.kind, frame.reason)
-        if arguments.apply and report.restored_count:
-            logger.info("    restored %d frame(s)", report.restored_count)
-            touched.append(target_id)
+        excluded = astrometrics.targets.frames.query(target, status="excluded")
+        total += len(excluded)
+        if excluded:
+            logger.info("%s: %d frame(s) set aside", target_id, len(excluded))
+        for frame in excluded:
+            logger.info("    %s  %s: %s", Path(frame.path).name, frame.exclusion.kind, frame.exclusion.reason)
+        if arguments.apply and excluded:
+            restored = astrometrics.targets.frames.restore(excluded)
+            logger.info("    restored %d frame(s)", len(restored))
+            touched += bool(restored)
 
     if arguments.apply:
-        if touched:
-            astrometrics.targets._save()
-        logger.info("Restored frames for %d target(s).", len(touched))
+        logger.info("Restored frames for %d target(s).", touched)
     else:
         logger.info("%d frame(s) set aside in all. Nothing moved (use --apply to restore).", total)
     return 0

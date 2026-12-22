@@ -34,8 +34,7 @@ export function getNightStart(moment: Date): Date {
 }
 
 /**
- * Formats a moment as a local ISO time without a time zone, for the backend's `before` cutoff.
- * The backend stores job times the same way, so the two compare correctly as text.
+ * Formats a moment as a local ISO time without a time zone. Its date part names a night.
  *
  * @param {Date} moment - The moment to format.
  * @returns {string} Text such as `2026-11-05T12:00:00`.

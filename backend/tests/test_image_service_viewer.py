@@ -63,17 +63,22 @@ def test_a_drawn_file_has_the_viewers_reply_shape(tmp_path: Path, monkeypatch: p
 
 def test_the_newest_frame_is_named_after_its_folder(tmp_path: Path) -> None:
     """The last-image panel names the picture after the frame's folder."""
-    astrometrics = MagicMock()
-    astrometrics.visualization.render_newest.return_value = None
+    real = Astrometrics()
+    astrometrics = SimpleNamespace(
+        config=SimpleNamespace(get_frames_path=lambda: str(tmp_path)),
+        visualization=real.visualization,
+        targets=real.targets,
+    )
     service = ImageService(SimpleNamespace(astrometrics=astrometrics, config=MagicMock()))
     assert service.get_last_image() is None
 
-    real = Astrometrics()
     frame = tmp_path / "M_13" / "light_001.fits"
     frame.parent.mkdir()
     fits.PrimaryHDU(np.ones((20, 30), dtype=np.float32) * np.arange(30)).writeto(frame)
-    astrometrics.visualization.render_newest.return_value = real.visualization.render(str(frame))
-    astrometrics.targets.frames.get_header = real.targets.frames.get_header
     reply = service.get_last_image()
     assert reply["id"] == "M_13"
     assert reply["image_data"].startswith("data:image/png;base64,")
+
+    # A frame the camera is still writing is a status, not a failed request.
+    frame.write_bytes(b"SIMPLE")
+    assert service.get_last_image() is None

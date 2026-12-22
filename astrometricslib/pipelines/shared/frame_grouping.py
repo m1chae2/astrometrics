@@ -20,6 +20,25 @@ from astrometricslib.utilities.frame_identity import frame_is_spectral
 logger = logging.getLogger(__name__)
 
 
+def is_put_back(frame: Any) -> bool:
+    """Say whether a person put this frame back after it was set aside.
+
+    Such a frame is used in every stack: no quality check leaves it out (see
+    `TargetFrames.restore`).
+
+    Parameters
+    ----------
+    frame : `Any`
+        The frame record.
+
+    Returns
+    -------
+    put_back : `bool`
+        `True` when the record carries the mark.
+    """
+    return getattr(frame, "_kept_by_hand", False) is True
+
+
 def select_frames_for_camera(target: Any, camera_name: str) -> list:
     """Find all images taken with a specific camera.
 

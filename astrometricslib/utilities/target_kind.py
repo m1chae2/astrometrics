@@ -8,7 +8,8 @@ SIMBAD's main type is a star cluster or a star for some objects that most
 people know as a nebula, such as NGC 7000 (the North America Nebula), M 16 and
 NGC 6888 (the Crescent Nebula, where SIMBAD names the star that lights it).
 When the offline OpenNGC catalog calls such an object a nebula, its name is
-used. An object that OpenNGC lists as a cluster with its nebula is named so.
+used. An object that OpenNGC lists as a cluster with its nebula is named so. A
+target with no SIMBAD type yet is named by OpenNGC too.
 Only the name changes: the category, which chooses how a picture is stretched,
 stays with SIMBAD.
 """
@@ -214,13 +215,12 @@ def target_kind(target: Any) -> str | None:
     Returns
     -------
     kind : `str` or `None`
-        The name, or `None` when the target has no type, or one that is not
-        in `KIND_NAMES`. Without the OpenNGC file, SIMBAD's type is used.
+        The name, or `None` when neither SIMBAD nor OpenNGC gave a type, or
+        the type is not in `KIND_NAMES`. Without the OpenNGC file, SIMBAD's
+        type is used.
     """
     code = catalog_object_type(target)
-    if code is None:
-        return None
-    if target_object_category(code) in ("cluster", "star"):
+    if code is None or target_object_category(code) in ("cluster", "star"):
         from astrometricslib._internal.drivers.local_catalogs.openngc_objects import get_openngc_catalog
 
         openngc = get_openngc_catalog()
@@ -229,4 +229,6 @@ def target_kind(target: Any) -> str | None:
             code = CLUSTER_WITH_NEBULA_TYPE
         elif listed is not None and listed.object_type in NEBULA_CODES:
             code = listed.object_type
-    return _kind_name(code)
+        elif listed is not None and code is None:
+            code = listed.object_type
+    return None if code is None else _kind_name(code)

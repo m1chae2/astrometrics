@@ -30,7 +30,7 @@ from astrometricslib._internal.drivers import (
 )
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib._internal.drivers.interfaces import PipelineSteps
-from astrometricslib._internal.testing import astrometrics_with_drivers
+from astrometricslib._internal.testing import astrometrics_with_drivers, stack_to_run
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.quality.quality_summary import StackingPipelineQualityMetrics, StackQualitySummary
 from astrometricslib.models.target import FrameCapture
@@ -273,7 +273,7 @@ def test_the_astrometry_stage_uses_the_injected_solver_and_simbad(
     )
     target = Target(id="Injection Field")
 
-    astrometrics.processing.astrometry.run(target, stack=field_image)
+    astrometrics.processing.astrometry.run(stack_to_run(astrometrics.processing, target, field_image))
 
     assert len(solver.calls) == 1
     assert solver.calls[0]["image_path"] == field_image
@@ -353,7 +353,9 @@ def test_the_photometry_stage_solves_nothing_and_asks_no_online_catalog(
     # Photometry alone, as if astrometry had just solved the stack.
     monkeypatch.setattr("astrometricslib.pipelines.tasks.missing_astrometry_reason", lambda *_a, **_k: None)
 
-    result = astrometrics.processing.photometry.run(target, frames=frames, stack=frame_paths[0])
+    result = astrometrics.processing.photometry.run(
+        stack_to_run(astrometrics.processing, target, frame_paths[0]), frames
+    )
 
     assert result.outcome == "ran"
     assert len(saved_stars) == len(STAR_PIXELS)

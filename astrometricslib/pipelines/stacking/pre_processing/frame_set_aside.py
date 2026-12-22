@@ -25,7 +25,9 @@ The step is built to be undone:
   each frame came from and why it was moved (the rule, the frame's value and
   the limit, in plain words).
 - `restore_set_aside_frames` moves the frames back.
-- `processing.stacking.predict` shows which frames the step would
+- A frame a person put back (``FrameRecord._kept_by_hand``) is judged like the
+  others, but it is never moved again.
+- `processing.stacking.check_frames` shows which frames the step would
   move, without moving any.
 - It judges each frame against the other frames of its own session, camera,
   filter and exposure, so a poor night is not mistaken for a few bad frames.
@@ -56,7 +58,7 @@ import statistics
 from collections import defaultdict
 from collections.abc import Callable, Collection, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -86,6 +88,7 @@ from astrometricslib.models.tuned_parameter import (
     ParameterSource,
     TunedParameter,
 )
+from astrometricslib.pipelines.shared.frame_grouping import is_put_back
 from astrometricslib.pipelines.shared.quality import raw_frame_check
 from astrometricslib.pipelines.shared.quality.frame_measurement import measure_image_star_profiles
 from astrometricslib.pipelines.shared.quality.metrics import FRAME_STAR_ELONGATION, FRAME_STAR_WIDTH_MOFFAT_PX
@@ -512,6 +515,9 @@ MEASUREMENT_THREADS = 4
 """Frames measured at once. A frame takes about a second to measure."""
 
 
+PUT_BACK_REASON_PREFIX = "Put back by hand, so it stays: "
+"""Start of the reason of a frame that fails the check but is kept."""
+
 SET_ASIDE_ACTION_PREFIX = "frame moved to _excluded/"
 """Start of the ``action_taken`` text of a set-aside frame's rows.
 
@@ -661,7 +667,10 @@ class SetAsideReport:
         stage stores these as quality measurements.
     flagged : `list` [`SetAsideDecision`]
         Frames kept with a warning: an uneven sky with normal stars (a
-        gradient or an obstruction such as a tree), not cloud.
+        gradient or an obstruction such as a tree), not cloud, and frames
+        that fail a check but were put back by hand.
+    put_back_paths : `set` [`str`]
+        Which of `flagged` were put back by hand.
     """
 
     moved: list[SetAsideDecision] = field(default_factory=list)
@@ -677,6 +686,7 @@ class SetAsideReport:
     warning_by_path: dict[str, str] = field(default_factory=dict)
     measurements: list[dict[str, Any]] = field(default_factory=list)
     flagged: list[SetAsideDecision] = field(default_factory=list)
+    put_back_paths: set[str] = field(default_factory=set)
 
     def actions_by_path(self) -> dict[str, str]:
         """Return the action text of each moved frame, for its stored rows.
@@ -1706,6 +1716,7 @@ def find_frames_to_set_aside(
     minimum_frames_to_judge = resolve(MINIMUM_FRAMES_TO_JUDGE).value
     if measure is None:
         measure = make_set_aside_measurer(target_id)
+    kept_by_hand = {frame.path for frame in frames if is_put_back(frame)}
     report = SetAsideReport()
     batches = split_into_batches(frames)
     # Only batches big enough to judge are measured, so only they are counted.
@@ -1742,6 +1753,14 @@ def find_frames_to_set_aside(
         decisions, flagged, judging_notes = judge_batch_in_full(
             measurements, typical_star_width(widths_by_key[key])
         )
+        by_hand = [decision for decision in decisions if decision.path in kept_by_hand]
+        if by_hand:
+            decisions = [decision for decision in decisions if decision.path not in kept_by_hand]
+            report.flagged.extend(
+                replace(decision, reason=f"{PUT_BACK_REASON_PREFIX}{decision.reason}") for decision in by_hand
+            )
+            report.put_back_paths.update(decision.path for decision in by_hand)
+            report.notes.append(f"{len(by_hand)} frame(s) fail a check but stay: they were put back by hand.")
         report.notes.extend(judging_notes)
         report.flagged.extend(flagged)
         if flagged:

@@ -1,7 +1,7 @@
 """Demo script demonstrating stellar catalog quality auditing.
 
-Queries the star catalog's counts and how much of it has a name, a catalog
-spectral type and a catalog magnitude, to audit overall database health.
+Counts the stars of the library and how many have a name, a spectral type we
+measured and a catalog magnitude, to audit overall database health.
 """
 
 import argparse
@@ -36,25 +36,31 @@ def run_catalog_audit() -> None:
 
     print("Running Stellar Catalog Quality Auditing (Use Case 8.2)...")
     try:
-        audit_results = astrometrics.stars.get_statistics()
+        stars = astrometrics.stars.query()
+        total = stars.total
+        named = len([star for star in stars if star.name and "Star_" not in star.id])
+        typed = len([star for star in stars if star.spectral_class])
+        with_magnitude = astrometrics.stars.query(magnitude_max=99.0, limit=0).total
+        spectral_coverage = round(typed / total * 100, 2) if total else 0.0
+        magnitude_coverage = round(with_magnitude / total * 100, 2) if total else 0.0
 
         print("\n==========================================")
         print("STELLAR CATALOG AUDIT REPORT")
         print("==========================================")
-        print(f"Total Discovered Stellar Objects:   {audit_results.total_objects}")
-        print(f"Identified (Named) Star Profiles:   {audit_results.identified_objects}")
-        print(f"Catalog Spectral Type Coverage:     {audit_results.spectral_coverage_pct}%")
-        print(f"Catalog Magnitude Coverage:         {audit_results.photometric_coverage_pct}%")
+        print(f"Total Discovered Stellar Objects:   {total}")
+        print(f"Identified (Named) Star Profiles:   {named}")
+        print(f"Measured Spectral Type Coverage:    {spectral_coverage}%")
+        print(f"Catalog Magnitude Coverage:         {magnitude_coverage}%")
 
         print("\nBreakdown Statistics:")
-        print(f"  Named Stars:                      {audit_results.identified_objects}")
-        print(f"  Stars with Catalog Spectral Type: {audit_results.with_spectral_type}")
-        print(f"  Stars with Catalog Magnitude:     {audit_results.with_magnitude}")
+        print(f"  Named Stars:                      {named}")
+        print(f"  Stars with Measured Spectral Type: {typed}")
+        print(f"  Stars with Catalog Magnitude:     {with_magnitude}")
         print("==========================================")
 
         # Basic verification check
         min_expected = getattr(args, "min_spectral_coverage", 0.0)
-        actual_cov = audit_results.spectral_coverage_pct
+        actual_cov = spectral_coverage
         if actual_cov < min_expected:
             print(
                 f"WARNING: Spectral coverage ({actual_cov}%) is below expected threshold ({min_expected}%)."

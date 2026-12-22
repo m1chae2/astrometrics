@@ -16,10 +16,12 @@ those objects through the public API:
   optic in ``target.stacks``.
 """
 
+import re
+from pathlib import Path
 from typing import Any
 
 from astrometricslib import FrameRecord, ObservatoryConfiguration, Target
-from astrometricslib.arguments import check_frames
+from astrometricslib.arguments import check_frame_choice
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from backend.services.data.stack_kinds import imaging_stacks, known_configurations, stack_setup
 from backend.services.subject_resolver import find_camera
@@ -76,7 +78,7 @@ def matching_configurations(
     NotFoundError
         If no configuration matches. The message names the configurations.
     """
-    every = list(astrometrics.observatories.configurations.query())
+    every = list(astrometrics.equipment.query())
     exact = find_camera(astrometrics, camera_id) if camera_id else None
     chosen = [
         configuration
@@ -97,6 +99,40 @@ def matching_configurations(
             details={"camera_id": camera_id, "focal_length_mm": focal_length_mm},
         )
     return chosen
+
+
+def _file_in_range(path: str, first_file: str | None, last_file: str | None) -> bool:
+    """Check a frame's file name against an inclusive range.
+
+    Parameters
+    ----------
+    path : `str`
+        The frame.
+    first_file, last_file : `str` or `None`
+        The bounds. One that is only digits, such as ``"013"``, is compared
+        with the number at the end of the name, and any other as text.
+
+    Returns
+    -------
+    in_range : `bool`
+        Whether the name is inside the range.
+    """
+    name = Path(path).name
+    number = re.search(r"\d*$", Path(path).stem).group()
+
+    def place(bound: str) -> int:
+        """Say on which side of a bound the name lies.
+
+        Returns
+        -------
+        place : `int`
+            Below, at or above 0 for a name before, at or after the bound.
+        """
+        if bound.isdigit() and number:
+            return int(number) - int(bound)
+        return (name > bound) - (name < bound)
+
+    return (not first_file or place(first_file) >= 0) and (not last_file or place(last_file) <= 0)
 
 
 def frames_for_selection(
@@ -147,13 +183,11 @@ def frames_for_selection(
     Notes
     -----
     Frames from more than one camera or optic raise `InvalidArgumentError`
-    (from ``check_frames``); the message names each group and its count.
+    (from ``check_frame_choice``); the message names each group and its count.
     """
     spectral = kind == "spectral"
     query = {
-        "filter_name": filter_name or ("SPEC" if spectral else None),
-        "first_file": first_file,
-        "last_file": last_file,
+        "filter": filter_name or ("SPEC" if spectral else None),
         "since": since,
         "until": until,
     }
@@ -163,17 +197,23 @@ def frames_for_selection(
         for configuration in matching_configurations(astrometrics, camera_id, focal_length_mm):
             for frame in frames_api.query(target, configuration=configuration, **query):
                 chosen.setdefault(frame.path, frame)
-        # The query gives only frames with a start time.
-        frames = sorted(chosen.values(), key=lambda frame: frame.capture.started_at)
+        frames = list(chosen.values())
     else:
         frames = list(frames_api.query(target, **query))
-    frames = [frame for frame in frames if frame.is_spectral == spectral]
+    frames = [
+        frame
+        for frame in frames
+        if frame.is_spectral == spectral
+        and frame.capture.started_at is not None
+        and _file_in_range(frame.path, first_file, last_file)
+    ]
+    frames.sort(key=lambda frame: frame.capture.started_at)
     if not frames:
         raise NotFoundError(
             f"No {'spectral' if spectral else 'imaging'} light frames of {target.id!r} match that selection.",
             details={"target": target.id},
         )
-    return check_frames(frames, target)
+    return check_frame_choice(frames, target)
 
 
 def _stack_of_configuration(target: Target, configuration: ObservatoryConfiguration) -> Any | None:

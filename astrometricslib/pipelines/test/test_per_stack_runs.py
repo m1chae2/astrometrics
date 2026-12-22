@@ -19,6 +19,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from astrometricslib._internal.testing import stack_to_run
 from astrometricslib.models.quality.quality_summary import (
     AstrometryPipelineQualityMetrics,
     AstrometryQualitySummary,
@@ -510,6 +511,7 @@ def test_a_public_photometry_run_hands_its_stack_to_the_stage(
     _add_stack(target, tmp_path, "A", astrometry_at=_STACKED + timedelta(hours=1))
     second = _add_stack(target, tmp_path, "B", astrometry_at=_STACKED + timedelta(hours=1))
 
-    ProcessingPipelines(AppConfiguration(), MagicMock()).photometry.run(target, stack=second)
+    pipelines = ProcessingPipelines(AppConfiguration(), MagicMock())
+    pipelines.photometry.run(stack_to_run(pipelines, target, second))
 
     assert recorder.calls[-1]["analyzed_stack"] == second

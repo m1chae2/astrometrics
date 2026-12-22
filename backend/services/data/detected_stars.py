@@ -305,7 +305,7 @@ class DetectedStars:
             targets = [] if target is None else [target]
         else:
             scope = None
-            targets = list(astrometrics.targets.query(include_empty=True))
+            targets = list(astrometrics.targets.query())
         seen: set[str] = set()
         found: list[_StackStars] = []
         keys: list[Any] = []

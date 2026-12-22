@@ -205,7 +205,7 @@ def _record_suggestions(context: PlanningContext, targets: Sequence[Target] | No
     target_ids = (
         list(dict.fromkeys(target.id for target in targets))
         if targets is not None
-        else [target.id for target in astrometrics.targets.query(include_empty=True).items]
+        else [target.id for target in astrometrics.targets.query().items]
     )
     reader = TargetFrameReader(astrometrics)
     noise_by_target: dict[str, Any] = {}

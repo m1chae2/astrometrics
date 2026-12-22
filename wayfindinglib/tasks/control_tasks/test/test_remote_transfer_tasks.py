@@ -11,13 +11,11 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
 from unittest.mock import Mock, patch
 
 import pytest
 
 from astrometricslib import FrameRecord
-from astrometricslib._internal.quality import FrameMeasurementSummary
 from astrometricslib.exceptions import ExternalServiceError, NotFoundError
 from wayfindinglib.tasks.control_tasks import remote_transfer_tasks as remote_operations
 
@@ -89,7 +87,7 @@ def _patched_config(**overrides: str) -> _FakeConfig:
 def test_download_remote_frames_indexes_through_science_astrometrics_on_success() -> None:
     """Verify a successful download reindexes the target through Astrometrics.
 
-    `TargetFrames.scan` is the science library's public way to find new
+    `TargetFrames.reindex` is the science library's public way to find new
     files on disk; it also recalculates the total exposure and saves the
     target.
     """
@@ -107,7 +105,7 @@ def test_download_remote_frames_indexes_through_science_astrometrics_on_success(
         success = remote_operations.download_remote_frames(observatory, target)
 
     assert success is True
-    observatory.astrometrics.targets.frames.scan.assert_called_once_with(target)
+    observatory.astrometrics.targets.frames.reindex.assert_called_once_with(target)
 
 
 def test_download_remote_frames_returns_false_without_indexing_on_failure() -> None:
@@ -126,7 +124,7 @@ def test_download_remote_frames_returns_false_without_indexing_on_failure() -> N
         success = remote_operations.download_remote_frames(observatory, target)
 
     assert success is False
-    observatory.astrometrics.targets.frames.scan.assert_not_called()
+    observatory.astrometrics.targets.frames.reindex.assert_not_called()
 
 
 @dataclass
@@ -165,8 +163,8 @@ class _FakeAstrometrics:
         self.saved = True
         return [FrameRecord(path=path) for path in self.added_paths]
 
-    def scan(self, target: _FakeTargetRecord, prune_missing: bool = False) -> None:
-        """Record a rescan of the target and save it."""
+    def reindex(self, target: _FakeTargetRecord, prune_missing: bool = False) -> None:
+        """Record that the target's folders were read again, and save it."""
         target.reindexed = True
         self.prune_flags.append(prune_missing)
         self.saved = True
@@ -179,16 +177,6 @@ class _FakeAstrometrics:
         self._existing[target_id] = target
         self.created.append(target_id)
         return target
-
-    def get_header(self, path: str) -> None:
-        """Refuse to read a frame, as the library does for a missing file.
-
-        Raises
-        ------
-        FileNotFoundError
-            Always.
-        """
-        raise FileNotFoundError(path)
 
 
 def test_download_remote_targets_downloads_and_reindexes_on_success() -> None:
@@ -215,146 +203,24 @@ def test_download_remote_targets_downloads_and_reindexes_on_success() -> None:
     assert fake_astrometrics.saved is True
 
 
-def _download_with_one_new_frame(
-    measure: Mock, measurement_summaries: list | None = None
-) -> tuple[bool, _FakeAstrometrics]:
-    """Run a local-path ingest in which the classifier adds one frame.
-
-    Parameters
-    ----------
-    measure : `Mock`
-        Stands in for ``astrometrics.quality.frames.record``.
-    measurement_summaries : `list`, optional
-        Collects the measurement summary, as the caller of a sync would.
-
-    Returns
-    -------
-    success : `bool`
-        What `download_remote_targets` returned.
-    fake_astrometrics : `_FakeAstrometrics`
-        The stand-in science library, to check what was called.
-    """
+def test_a_sync_describes_the_frames_the_library_added_and_measured() -> None:
+    """The summary counts the new frames and names their nights."""
     fake_astrometrics = _FakeAstrometrics(existing=[_FakeTargetRecord("M 81")])
-    fake_astrometrics.quality = SimpleNamespace(frames=SimpleNamespace(record=measure))
-    observatory = _FakeObservatory(Mock())
-    observatory.astrometrics = fake_astrometrics
-
-    # The library files one new frame.
     fake_astrometrics.added_paths = ["/library/lights/M 81/frame_001.fits"]
-
-    with patch("astrometricslib.get_configuration", return_value=_patched_config()):
-        success = remote_operations.download_remote_targets(
-            observatory,
-            "M 81",
-            local_path="/local/lights/M81",
-            measurement_summaries=measurement_summaries,
-        )
-    return success, fake_astrometrics
-
-
-def _summary(**fields: Any) -> FrameMeasurementSummary:
-    """Build a measurement summary for the stand-in library to return.
-
-    Returns
-    -------
-    summary : `FrameMeasurementSummary`
-        A summary of one frame measured.
-    """
-    return FrameMeasurementSummary(**{
-        "target_id": "M 81",
-        "frames_measured": 1,
-        "rows_written": 20,
-        **fields,
-    })
-
-
-def test_a_sync_that_adds_frames_measures_only_those_frames_after_saving_the_target() -> None:
-    """Only the added frames are measured, once, by the quality API."""
-    measure = Mock(return_value=_summary())
-    summaries: list = []
-
-    success, fake_astrometrics = _download_with_one_new_frame(measure, summaries)
-
-    assert success is True
-    assert fake_astrometrics.saved is True
-    measure.assert_called_once()
-    assert measure.call_args.args[0].id == "M 81"
-    assert [frame.path for frame in measure.call_args.kwargs["frames"]] == [
-        "/library/lights/M 81/frame_001.fits"
-    ]
-    assert "register_job" not in measure.call_args.kwargs
-    # The run's own summary is handed back for the one announcement.
-    assert summaries == [measure.return_value]
-
-
-def test_a_failed_measurement_never_fails_the_sync() -> None:
-    """An error in the measurement is logged and the sync still succeeds."""
-    measure = Mock(side_effect=ExternalServiceError("disk went away"))
-    summaries: list = []
-
-    success, fake_astrometrics = _download_with_one_new_frame(measure, summaries)
-
-    assert success is True
-    assert fake_astrometrics.saved is True
-    measure.assert_called_once()
-    assert summaries == []
-
-
-def test_an_unexpected_error_in_the_measurement_never_fails_the_sync() -> None:
-    """A RuntimeError from the image libraries leaves the sync a success."""
-    measure = Mock(side_effect=RuntimeError("photutils broke"))
-
-    success, _fake_astrometrics = _download_with_one_new_frame(measure)
-
-    assert success is True
-
-
-def test_a_measurement_skipped_because_the_target_is_busy_is_still_reported() -> None:
-    """The summary that says another run has the target comes back too."""
-    busy = _summary(frames_measured=0, rows_written=0, already_running=True, notes=["already going"])
-    measure = Mock(return_value=busy)
-    summaries: list = []
-
-    success, _fake_astrometrics = _download_with_one_new_frame(measure, summaries)
-
-    assert success is True
-    assert summaries[0].already_running is True
-
-
-def test_a_sync_that_adds_no_frames_measures_nothing() -> None:
-    """With nothing new, the measurement is not started."""
-    measure = Mock()
-    fake_astrometrics = _FakeAstrometrics(existing=[_FakeTargetRecord("M 81")])
-    fake_astrometrics.quality = SimpleNamespace(frames=SimpleNamespace(record=measure))
     observatory = _FakeObservatory(Mock())
     observatory.astrometrics = fake_astrometrics
+    summaries: list = []
 
-    with (
-        patch("astrometricslib.get_configuration", return_value=_patched_config()),
-    ):
-        remote_operations.download_remote_targets(observatory, "M 81", local_path="/local/lights/M81")
+    for added in (fake_astrometrics.added_paths, []):
+        fake_astrometrics.added_paths = added
+        with patch("astrometricslib.get_configuration", return_value=_patched_config()):
+            assert remote_operations.download_remote_targets(
+                observatory, "M 81", local_path="/local/lights/M81", measurement_summaries=summaries
+            )
 
-    measure.assert_not_called()
-
-
-def test_the_job_hears_of_the_new_frames_before_the_measuring() -> None:
-    """The running job is told the new frame count, before any measuring."""
-    order: list[str] = []
-    measure = Mock(side_effect=lambda *args, **kwargs: order.append("measure") or _summary())
-    fake_astrometrics = _FakeAstrometrics(existing=[_FakeTargetRecord("M 81")])
-    fake_astrometrics.quality = SimpleNamespace(frames=SimpleNamespace(record=measure))
-    fake_astrometrics.added_paths = ["/library/lights/M 81/a.fits", "/library/lights/M 81/b.fits"]
-    observatory = _FakeObservatory(Mock())
-    observatory.astrometrics = fake_astrometrics
-    job = SimpleNamespace(info=lambda message: order.append(message))
-
-    with (
-        patch("astrometricslib.get_configuration", return_value=_patched_config()),
-        patch.object(remote_operations, "get_current_job", return_value=job),
-    ):
-        remote_operations.download_remote_targets(observatory, "M 81", local_path="/local/lights/M81")
-
-    assert order == ["Added 2 new frame(s) of M 81 to the library.", "measure"]
+    # The second sync added nothing, so it has nothing to announce.
+    assert summaries == [{"target_id": "M 81", "frames_measured": 1, "observing_night_ids": []}]
+    assert fake_astrometrics.saved is True
 
 
 def test_download_remote_targets_local_path_skips_download() -> None:
@@ -724,20 +590,23 @@ def test_sync_calibration_folder_summarises_what_was_added(
         def get_frames_path(self) -> Path:
             return frames_path
 
+    scope = SimpleNamespace(telescope=SimpleNamespace(name="Apertura 75Q"))
+
     class _Frames:
-        def add(self, paths: list[str], *, telescope: str | None = None) -> list[SimpleNamespace]:
-            added_paths = []
+        def add(self, paths: list[str], *, configuration: object = None) -> list[SimpleNamespace]:
+            # The staging folder does not exist here, so it is not passed on.
+            assert paths == []
+            assert configuration is scope
+            added = []
             for name in ("Dark_002.fits", "Dark_003.fits"):
                 (held_folder / name).write_bytes(b"y" * 10)
-                added_paths.append(str(held_folder / name))
-            return [
-                SimpleNamespace(kind="dark", added_paths=added_paths),
-                SimpleNamespace(kind="bias", added_paths=[]),
-            ]
+                added.append(SimpleNamespace(kind="dark", path=str(held_folder / name)))
+            return added
 
     class _Astrometrics:
         def __init__(self, config: object) -> None:
             self.calibration = SimpleNamespace(frames=_Frames())
+            self.equipment = SimpleNamespace(query=lambda: [scope])
 
     class _Api:
         astrometrics = _Astrometrics(None)

@@ -9,18 +9,26 @@ the name up in three places, in order, and stops at the first that knows it:
 3. the SIMBAD catalog, which gives an ICRS position at epoch J2000.
 
 The answer is one `Resolution` that says which place knew the name.
+
+`look_up_new_target` finds the position of a target that is about to be made.
+It asks the offline catalogs first (OpenNGC, then the IAU star names) and
+SIMBAD only for a name they do not hold.
 """
 
 import logging
+from collections.abc import Callable
 from typing import Any
+
+from astropy.coordinates import SkyCoord
 
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.models.resolution import Resolution
+from astrometricslib.models.target import TargetCatalogValues
 from astrometricslib.pipelines.shared import target_records
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["resolve_name"]
+__all__ = ["look_up_new_target", "resolve_name"]
 
 
 def _target_resolution(catalog: Any, name: str) -> Resolution | None:
@@ -148,3 +156,70 @@ def resolve_name(catalog: Any, storage: Any, name: str, simbad: Any) -> Resoluti
         source="simbad",
         object_type=position.object_type,
     )
+
+
+def _offline_position(name: str) -> SkyCoord | None:
+    """Look a name up in the catalogs on the disk.
+
+    Parameters
+    ----------
+    name : `str`
+        The name.
+
+    Returns
+    -------
+    sky : `astropy.coordinates.SkyCoord` or `None`
+        The J2000 position, or `None` when no catalog on the disk has the
+        name.
+    """
+    from astrometricslib._internal.drivers.local_catalogs.iau_star_names import get_iau_star_names
+    from astrometricslib._internal.drivers.local_catalogs.openngc_objects import get_openngc_catalog
+
+    for catalog in (get_openngc_catalog(), get_iau_star_names()):
+        found = catalog.find(name) if catalog is not None else None
+        if found is not None:
+            return SkyCoord(found.ra_deg, found.dec_deg, unit="deg")
+    return None
+
+
+def look_up_new_target(
+    name: str, simbad: Callable[[], Any]
+) -> tuple[SkyCoord | None, TargetCatalogValues | None]:
+    """Find the position of a target that is about to be made.
+
+    Only the position is taken from the offline catalogs. The object type and
+    the size come from SIMBAD, which the pipelines rely on; astrometry fills
+    them in when they are missing.
+
+    Parameters
+    ----------
+    name : `str`
+        The target's name.
+    simbad : `Callable`
+        Gives the SIMBAD driver. It is called only when the offline catalogs
+        do not know the name.
+
+    Returns
+    -------
+    sky : `astropy.coordinates.SkyCoord` or `None`
+        The position. `None` when nobody knows the name, SIMBAD cannot be
+        reached (which logs a warning), or the object moves across the sky,
+        like a planet.
+    values : `TargetCatalogValues` or `None`
+        What SIMBAD says about the object, when it was asked.
+    """
+    from astrometricslib.pipelines.shared.target_position import (
+        catalog_values,
+        has_no_fixed_position,
+        resolve_catalog_position,
+    )
+
+    if has_no_fixed_position(name):
+        return None, None
+    sky = _offline_position(name)
+    if sky is not None:
+        return sky, None
+    position = resolve_catalog_position(name, simbad())
+    if position is None:
+        return None, None
+    return position.coordinate, catalog_values(position)

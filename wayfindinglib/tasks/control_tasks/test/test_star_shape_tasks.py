@@ -130,7 +130,7 @@ def _context(counts: _Counts) -> SimpleNamespace:
         Has ``astrometrics``, ``config`` and ``star_shape_cache``.
     """
 
-    def get_set_aside(_target: Any) -> list[Any]:
+    def query_frames(_target: Any, status: str) -> list[Any]:
         """Count a read of the set-aside listing and give none.
 
         Returns
@@ -159,7 +159,7 @@ def _context(counts: _Counts) -> SimpleNamespace:
         return str(counts.target_version)
 
     astrometrics = SimpleNamespace(
-        targets=SimpleNamespace(frames=SimpleNamespace(get_set_aside=get_set_aside)),
+        targets=SimpleNamespace(frames=SimpleNamespace(query=query_frames)),
         quality=SimpleNamespace(records=SimpleNamespace(get_data_version=get_data_version)),
     )
     return SimpleNamespace(astrometrics=astrometrics, config=object(), star_shape_cache=VersionedCache())

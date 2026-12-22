@@ -1,12 +1,8 @@
-"""What `TargetFrames.delete` returns: files removed and not.
+"""One file that a delete could not remove."""
 
-- `FailedDeletion` is one file that could not be removed, with the reason.
-- `ImageDeletionResult` is the whole answer.
-"""
+from pydantic import BaseModel, ConfigDict
 
-from pydantic import BaseModel, ConfigDict, Field
-
-__all__ = ["FailedDeletion", "ImageDeletionResult"]
+__all__ = ["FailedDeletion"]
 
 
 class FailedDeletion(BaseModel):
@@ -24,20 +20,3 @@ class FailedDeletion(BaseModel):
 
     path: str
     reason: str
-
-
-class ImageDeletionResult(BaseModel):
-    """The outcome of deleting some image files.
-
-    Parameters
-    ----------
-    deleted : `list` [`str`]
-        The paths removed. A path that was already gone counts as removed.
-    failed : `list` [`FailedDeletion`]
-        Each path that could not be removed, with the reason.
-    """
-
-    model_config = ConfigDict(frozen=True)
-
-    deleted: list[str] = Field(default_factory=list)
-    failed: list[FailedDeletion] = Field(default_factory=list)

@@ -22,6 +22,7 @@ from astrometricslib._internal.drivers.library_tables import (
     STAR_RECORD_COLUMNS,
     StackReference,
     StarStore,
+    TargetStarResults,
     TargetStore,
     open_library_database,
 )
@@ -50,7 +51,6 @@ __all__ = [
     "AbstractCatalogAccess",
     "CatalogAccess",
     "FrameSelector",
-    "StarGroupCount",
     "StarPosition",
     "StarSummary",
     "holds_measurements",
@@ -143,21 +143,6 @@ class StarSummary(BaseModel):
     # with no known brightness or spectral type keeps the defaults.
     magnitude: float | None = None
     spectral_type: str = ""
-
-
-class StarGroupCount(BaseModel):
-    """How many stars share one target list, spectral type and data flags.
-
-    Counting stars by target or by spectral class only needs these four
-    facts, so the database can group stars by them and count each group.
-    That avoids building one object per star.
-    """
-
-    target_ids: list[str] = Field(default_factory=list)
-    spectral_type: str = ""
-    has_spectra: bool = False
-    has_photometry: bool = False
-    count: int = 0
 
 
 class StarPosition(BaseModel):
@@ -433,44 +418,6 @@ class AbstractCatalogAccess(ABC):
             The full file path.
         """
         pass
-
-    def count_star_groups(self, include_unresolved: bool = False) -> list[StarGroupCount]:
-        """Count stars by target list, spectral type and data flags.
-
-        This default builds the counts from `list_star_summaries`.
-        `CatalogAccess` overrides it to let the database do the counting.
-
-        Parameters
-        ----------
-        include_unresolved : `bool`, optional
-            Also count single-frame detections. Defaults to `False`.
-
-        Returns
-        -------
-        groups : `list` [`StarGroupCount`]
-            One entry per distinct combination, with how many stars have it.
-        """
-        grouped: dict[tuple[tuple[str, ...], str, bool, bool], int] = {}
-        for summary in self.list_star_summaries():
-            if not include_unresolved and UNRESOLVED_DETECTION_ID.search(summary.id):
-                continue
-            key = (
-                tuple(summary.target_ids),
-                summary.spectral_type or "",
-                bool(summary.has_spectra),
-                bool(summary.has_photometry),
-            )
-            grouped[key] = grouped.get(key, 0) + 1
-        return [
-            StarGroupCount(
-                target_ids=list(target_ids),
-                spectral_type=spectral_type,
-                has_spectra=has_spectra,
-                has_photometry=has_photometry,
-                count=count,
-            )
-            for (target_ids, spectral_type, has_spectra, has_photometry), count in grouped.items()
-        ]
 
     def query_star_rows(
         self,
@@ -1313,6 +1260,48 @@ class CatalogAccess(AbstractCatalogAccess):
         """
         return self._stars().rename(old_id, new_id, new_name)
 
+    def list_star_results(self, star_id: str) -> tuple[bool, list[str | None]]:
+        """List what is stored for one star, for its delete.
+
+        Parameters
+        ----------
+        star_id : `str`
+            The star's id.
+
+        Returns
+        -------
+        has_light_curve : `bool`
+            `True` when the star has light-curve points.
+        spectrum_files : `list` [`str` or `None`]
+            The file of each spectrum. See `StarStore.list_results`.
+        """
+        return self._stars().list_results(star_id)
+
+    def list_target_star_results(self, target_id: str) -> TargetStarResults:
+        """List what deleting a target with its results takes from the stars.
+
+        Parameters
+        ----------
+        target_id : `str`
+            The target's id.
+
+        Returns
+        -------
+        results : `TargetStarResults`
+            See `TargetStore.list_star_results`.
+        """
+        return self._targets().list_star_results(target_id)
+
+    def delete_target_with_results(self, target_id: str) -> None:
+        """Delete a target's rows with everything measured on it.
+
+        Parameters
+        ----------
+        target_id : `str`
+            The target's id. See `TargetStore.delete_with_results`.
+        """
+        self._targets().delete_with_results(target_id)
+
     def delete_by_ids(self, dataset_type: str, ids: list[str]) -> None:
         """Delete specific records from the database using their IDs.
 
@@ -1494,39 +1483,6 @@ class CatalogAccess(AbstractCatalogAccess):
             if any(str(alias).lower() == wanted_name for alias in aliases):
                 matching_ids.append(row["id"])
         return matching_ids
-
-    def count_star_groups(self, include_unresolved: bool = False) -> list[StarGroupCount]:
-        """Count stars by target list, spectral type and data flags.
-
-        The database groups and counts the rows, so no star is turned into
-        a Python object. A real 270,000-star catalog gives a few thousand
-        groups.
-
-        Parameters
-        ----------
-        include_unresolved : `bool`, optional
-            Also count single-frame detections. Defaults to `False`.
-
-        Returns
-        -------
-        groups : `list` [`StarGroupCount`]
-            One entry per distinct combination, with how many stars have it.
-        """
-        grouped_rows = self._star_rows().count_grouped(
-            "stellar_catalog",
-            ["target_id", "spectral_type", "has_spectra", "has_photometry"],
-            skip_id_pattern=None if include_unresolved else UNRESOLVED_DETECTION_ID,
-        )
-        return [
-            StarGroupCount(
-                target_ids=_split_target_ids(row["target_id"]),
-                spectral_type=row["spectral_type"] or "",
-                has_spectra=bool(row["has_spectra"]),
-                has_photometry=bool(row["has_photometry"]),
-                count=count,
-            )
-            for row, count in grouped_rows
-        ]
 
     def list_star_summaries(
         self, target_id: str | None = None, limit: int | None = None

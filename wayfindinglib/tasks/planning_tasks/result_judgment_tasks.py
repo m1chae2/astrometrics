@@ -84,7 +84,7 @@ def judge_star_result(
         If the star is not in the catalog, or is recorded for other targets
         only.
     """
-    record = astrometrics.stars.get(star.id, include=["light_curves"]) if star.id else star
+    record = astrometrics.stars.get(star.id) if star.id else star
     if record is None:
         raise NotFoundError(f"No star {star.id!r} in the catalog.", details={"object_id": star.id})
     if target is not None and record.target_ids and target.id not in record.target_ids:

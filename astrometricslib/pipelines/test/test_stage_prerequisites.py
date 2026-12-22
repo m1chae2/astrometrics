@@ -26,6 +26,7 @@ import pytest
 from astropy.io import fits
 
 from astrometricslib._internal.drivers.quality_store import QualityStore
+from astrometricslib._internal.testing import stack_to_run
 from astrometricslib.api.processing import ProcessingPipelines
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import InvalidArgumentError
@@ -44,8 +45,8 @@ from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path
 from astrometricslib.pipelines.shared.target_center_hint import resolve_spectral_stack_solution
 
 _NOW = datetime(2026, 11, 22, 12, 0, tzinfo=UTC)
-_RUN_ASTROMETRY = "run processing.astrometry.run(target, stack) first"
-_RUN_ASTROMETRY_ON_A_STACK = "run processing.astrometry.run(target, stack) on a stack first"
+_RUN_ASTROMETRY = "run processing.astrometry.run(stack) first"
+_RUN_ASTROMETRY_ON_A_STACK = "run processing.astrometry.run(stack) on a stack first"
 
 
 def _astrometry_summary(
@@ -637,9 +638,8 @@ def test_the_public_photometry_run_skips_without_running_astrometry(
     target = _target_with_astrometry(_stack_file(tmp_path), _NOW - timedelta(hours=1))
 
     with caplog.at_level(logging.INFO, logger=tasks.logger.name):
-        result = ProcessingPipelines(AppConfiguration(), MagicMock()).photometry.run(
-            target, stack=target.stacks[0]
-        )
+        pipelines = ProcessingPipelines(AppConfiguration(), MagicMock())
+        result = pipelines.photometry.run(stack_to_run(pipelines, target))
 
     assert recorder.calls == []
     assert result.reason.startswith(
@@ -795,7 +795,7 @@ def test_a_spectral_stack_solved_on_its_own_needs_its_own_astrometry_result(
     assert recorder.calls == []
     assert result.stages_skipped["spectroscopy"].startswith(
         "needs astrometry on the current stack: its result is missing; "
-        "run processing.astrometry.run(target, '"
+        "run processing.astrometry.run(stack) on '"
     )
 
 
@@ -858,7 +858,7 @@ def test_a_spectral_only_target_is_told_to_solve_its_spectral_stack(
 
     assert recorder.calls == []
     assert result.stages_skipped["spectroscopy"].endswith(
-        f"run processing.astrometry.run(target, {spectral!r}) first"
+        f"run processing.astrometry.run(stack) on {spectral!r} first"
     )
 
 
@@ -974,7 +974,8 @@ def test_the_public_spectroscopy_run_skips_without_running_astrometry(
     monkeypatch.setattr(pipeline_runs, "acquire_resource_slot", lambda *_args, **_kwargs: nullcontext())
     target = _spectral_target(tmp_path, imaging_solved=False, spectral_solved=False)
 
-    result = ProcessingPipelines(AppConfiguration(), MagicMock()).spectroscopy.run(target, target.stacks[-1])
+    pipelines = ProcessingPipelines(AppConfiguration(), MagicMock())
+    result = pipelines.spectroscopy.run(stack_to_run(pipelines, target, target.stacks[-1].stacked_image))
 
     assert recorder.calls == []
     assert result.reason.startswith("needs astrometry: ")

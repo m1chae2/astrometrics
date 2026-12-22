@@ -165,6 +165,33 @@ def test_read_output_publishes_status_lines_to_the_queue(
     assert status_queue.empty()
 
 
+def test_a_single_saved_light_is_the_stack(
+    tmp_path: pathlib.Path, processor: siril_stacking.ImageProcessing
+) -> None:
+    """A script for one light ends with a save, not a stack command."""
+    output_pipe = str(tmp_path / "siril_command.out")
+    os.mkfifo(output_pipe)
+    work = tmp_path / "work" / "process"
+    work.mkdir(parents=True)
+
+    def write_output() -> None:
+        """Save a master dark, then the light."""
+        with open(output_pipe, "w") as pipe:
+            pipe.write("status: success save\n")
+            pipe.flush()
+            (work / "result_stacked.fits").write_bytes(b"stack")
+            pipe.write("status: success save\n")
+
+    writer = threading.Thread(target=write_output, daemon=True)
+    writer.start()
+    processor.gui_launched = True
+    result = processor.read_output(output_pipe, str(work.parent), "M 13", output_file="one.fits")
+    writer.join(timeout=5)
+
+    assert result == str(work.parent / "one.fits")
+    assert pathlib.Path(result).read_bytes() == b"stack"
+
+
 def test_open_pipe_or_die_returns_once_a_peer_connects(tmp_path: pathlib.Path) -> None:
     """The common case: a peer opens the pipe before the deadline."""
     pipe_path = str(tmp_path / "command.in")

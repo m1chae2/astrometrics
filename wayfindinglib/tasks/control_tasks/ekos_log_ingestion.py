@@ -292,7 +292,7 @@ def build_frame_lookup(astrometrics: Any) -> FrameLookup:
             telescopes.get(frame.configuration_id or "", ""),
             frame.capture.camera or "",
         )
-        for target in astrometrics.targets.query(include_empty=True).items
+        for target in astrometrics.targets.query().items
         for frame in target.frames
         if frame.capture.started_at is not None
     )

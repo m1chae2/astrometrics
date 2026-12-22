@@ -1,30 +1,28 @@
 """Purpose: `TargetFrames`, the frame records of the library's targets.
 
-Description: `TargetFrames` is ``Astrometrics.targets.frames``. It chooses a
-target's frames, adds new files and rescans the folders, reads a frame's
-header and its display rotation, groups frames into nights, deletes frames,
-and reports and restores the frames the stacker set aside. Each method is a
-thin wrapper of one owner function, which it names: most are in
-`astrometricslib.pipelines.shared.target_frames`, and the ones that read the
-stacks (the query, the rotation and the stack status) in
-`astrometricslib.pipelines.stacking`.
+Description: `TargetFrames` is ``Astrometrics.targets.frames``. It lists a
+target's frames, adds and measures new files, reads the folders again,
+restores frames, deletes frame files and reports the frames'
+place in the stack. Each method is a thin wrapper of one owner function, which
+it names: the ones that only keep the records in
+`astrometricslib.pipelines.shared.target_frames`, and the ones that measure
+frames or read the set-aside folders in `astrometricslib.pipelines.stacking`.
 """
 
 from collections.abc import Sequence
-from datetime import date
+from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from astropy.io import fits
-
 from astrometricslib.foundation.arguments import TimeInput
+from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.errors import InvalidArgumentError
-from astrometricslib.models.catalog_queries import ReindexReport
-from astrometricslib.models.image_deletion import ImageDeletionResult
+from astrometricslib.models.delete_result import DeleteResult
 from astrometricslib.models.observatory_configuration import ObservatoryConfiguration
 from astrometricslib.models.page import Page
 from astrometricslib.models.quality.frame_status import FrameStatusReport
+from astrometricslib.models.reindex_report import ReindexReport
 from astrometricslib.models.target import FrameRecord, Target
-from astrometricslib.pipelines.shared.target_sessions import TargetSession
 
 if TYPE_CHECKING:
     from astrometricslib.api.targets import TargetCatalog
@@ -57,7 +55,7 @@ def _check_target(target: Target) -> Target:
 
 
 class TargetFrames:
-    """Choose, add, scan, delete and restore a target's frames.
+    """List, add, reindex, delete and restore a target's frames.
 
     Parameters
     ----------
@@ -75,22 +73,21 @@ class TargetFrames:
         night: str | date | None = None,
         since: TimeInput | None = None,
         until: TimeInput | None = None,
-        filter_name: str | None = None,
-        first_file: str | None = None,
-        last_file: str | None = None,
+        filter: FilterType | str | None = None,
         configuration: ObservatoryConfiguration | None = None,
-        gain: float | None = None,
-        exposure_s: float | None = None,
-        status: Literal["included", "flagged", "not_stacked", "set_aside"] | None = None,
-        order_by: Literal["time", "newest", "name"] | None = None,
+        status: Literal["included", "excluded"] = "included",
+        order_by: Literal["newest", "name"] | None = None,
         limit: int | None = None,
         offset: int = 0,
     ) -> Page[FrameRecord]:
-        """Choose a target's light frames.
+        """List a target's frames, oldest first.
 
-        Only light frames that have a start time are kept. Spectroscopy
-        frames are left out unless ``filter_name`` asks for one. The page is
-        what a pipeline's ``frames=`` argument takes.
+        A filter that is left out hides nothing, so spectral frames are listed
+        too, and the ``total`` is the number of ``target.frames``. The page is
+        what a pipeline's ``frames=`` argument takes; a stack takes frames of
+        one kind, so give it a page of one filter. To pick by another setting,
+        choose from the page, as in
+        ``[frame for frame in page if frame.capture.gain == 100]``.
 
         Owner: astrometricslib.pipelines.stacking.frame_queries.query_frames
 
@@ -104,36 +101,31 @@ class TargetFrames:
         since, until : `str`, `datetime` or `Time`, optional
             Only frames that began from ``since`` to ``until``; ISO 8601 text
             with no offset means UTC.
-        filter_name : `str`, optional
-            Only frames whose filter matches this text, ignoring case.
-        first_file, last_file : `str`, optional
-            Only frames whose file name sorts from ``first_file`` to
-            ``last_file``. A short bound such as ``"013"`` is matched against
-            the frame number at the end of the name.
+        filter : `FilterType` or `str`, optional
+            Only frames taken through this filter, such as ``"L"`` or
+            ``"SPEC"`` (the spectroscopy grating), ignoring case.
         configuration : `ObservatoryConfiguration`, optional
             Only frames taken with this equipment (from
-            ``astrometrics.observatories.configurations``).
-        gain : `float`, optional
-            Only frames with this gain (or ISO) setting.
-        exposure_s : `float`, optional
-            Only frames of this exposure length, in seconds.
+            ``astrometrics.equipment``).
         status : `str`, optional
-            Only frames in this state of the newest stack: ``"included"``,
-            ``"flagged"`` (stacked, with stretched stars), ``"not_stacked"``
-            or ``"set_aside"`` (moved into an `_excluded` folder).
+            ``"included"`` (the default), the frames the target uses, or
+            ``"excluded"``, the frames the stacker set aside. An
+            excluded frame says why in its ``exclusion``: the ``kind``, the
+            ``reason`` and the ``original_path``, which is `None` for a frame
+            that cannot be put back.
         order_by : `str`, optional
-            ``"time"`` (oldest first, the default), ``"newest"`` or
-            ``"name"``.
+            ``"newest"`` or ``"name"``. Left out, oldest first.
         limit : `int` or `None`, optional
             The most frames to return. `None` (the default) returns every
-            match.
+            match, and 0 only counts them.
         offset : `int`, optional
             How many matches to skip first. Defaults to 0.
 
         Returns
         -------
         frames : `Page` [`FrameRecord`]
-            The matching frames.
+            The matching frames. A frame with no start time comes last, and a
+            night or a time range leaves it out.
 
         Notes
         -----
@@ -148,67 +140,47 @@ class TargetFrames:
             night=night,
             since=since,
             until=until,
-            filter_name=filter_name,
-            first_file=first_file,
-            last_file=last_file,
+            filter=filter,
             configuration=configuration,
-            gain=gain,
-            exposure_s=exposure_s,
             status=status,
             order_by=order_by,
             limit=limit,
             offset=offset,
         )
 
-    def get_newest(self, target: Target) -> FrameRecord | None:
-        """Give the target's light frame taken last.
-
-        Owner: astrometricslib.pipelines.shared.target_frames.newest_frame
-
-        Parameters
-        ----------
-        target : `Target`
-            The target.
-
-        Returns
-        -------
-        frame : `FrameRecord` or `None`
-            The light frame with the latest start time, or `None` when the
-            target has none.
-        """
-        from astrometricslib.pipelines.shared.target_frames import newest_frame
-
-        return newest_frame(_check_target(target))
-
     def add(
         self,
         target: Target,
-        paths: Sequence[str],
+        paths: Sequence[str | Path],
         *,
-        camera: str | None = None,
         configuration: ObservatoryConfiguration | None = None,
     ) -> Page[FrameRecord]:
-        """Bring files into the library as frames of a target, and save it.
+        """Bring files into the library as frames of a target and measure them.
 
         A file or folder that is not yet where the library keeps light
         frames (``lights/<target>/<telescope>/<camera>``) is sorted into
         place: a light frame goes under the target, a dark, bias or flat
         frame to the calibration folders, and frames set aside by the
         stacker are skipped. A file already in place stays where it is.
-        Each light frame is then indexed from its header and matched to its
-        observatory configuration. A finished picture (``.jpg``, ``.png``)
-        is not a frame and is refused.
+        Each light frame is then indexed from its header, matched to its
+        observatory configuration and measured (the width and shape of its
+        stars, the sky and the saturation). A finished picture (``.jpg``,
+        ``.png``) is not a frame and is refused.
 
-        Owner: astrometricslib.pipelines.shared.target_frames.add_frame_files
+        Measuring takes about 12 seconds of one processor core for each frame.
+        It runs in four worker processes, so a script that calls this must
+        keep its top-level code under ``if __name__ == "__main__":``. A frame
+        that cannot be measured is in the library all the same.
+
+        Owner:
+            astrometricslib.pipelines.stacking.frame_changes.add_and_measure_frames
 
         Parameters
         ----------
         target : `Target`
             The target the light frames belong to.
-        paths : `Sequence` [`str`]
+        paths : `Sequence` [`str` or `Path`]
             FITS files, or folders to search.
-        camera : `str`, optional
-            The camera name, instead of the one in each header.
         configuration : `ObservatoryConfiguration`, optional
             The equipment the frames were taken with; its telescope names the
             library folder light frames are moved into. Left out, the
@@ -225,24 +197,29 @@ class TargetFrames:
         picture.
         Raises `NotFoundError` if a path does not exist.
         """
-        from astrometricslib.pipelines.shared.target_frames import add_frame_files
+        from astrometricslib.pipelines.stacking.frame_changes import add_and_measure_frames
 
-        return add_frame_files(
-            self._catalog, _check_target(target), paths, camera=camera, configuration=configuration
+        return add_and_measure_frames(
+            self._catalog,
+            _check_target(target),
+            paths,
+            configuration=configuration,
+            calibration_library=self._catalog._calibration_library,
+            measured_at=datetime.now(UTC),
         )
 
-    def scan(self, target: Target | None = None, prune_missing: bool = False) -> ReindexReport:
+    def reindex(self, target: Target | None = None, *, prune_missing: bool = False) -> ReindexReport:
         """Read the frames folder again and index what changed, then save.
 
-        With a target, its folders are read: new frames are added, the
-        header of each listed frame whose file changed is read again, and
-        the total exposure is recomputed. Without one, every target folder
-        under the frames folder's ``lights`` folder is read, and a target is
-        created for each folder that has none; run inside a job (see
-        ``astrometricslib.jobs.running_as_job``), the job's progress counts
-        the folders.
+        With a target, its folders are read: new frames are added, and the
+        header of each listed frame whose file changed is read again. Without
+        one, every target folder under the frames folder's ``lights`` folder
+        is read, and a target is created for each folder that has none. The
+        new frames are not measured (``quality.frames.record`` does that);
+        `add` measures what it brings in.
 
-        Owner: astrometricslib.pipelines.shared.target_frames.scan_frames
+        Owner:
+            astrometricslib.pipelines.shared.target_frames.reindex_frame_records
 
         Parameters
         ----------
@@ -250,182 +227,87 @@ class TargetFrames:
             The target. `None` (the default) means every target folder.
         prune_missing : `bool`, optional
             Also remove the records of files that no longer exist. Defaults
-            to `False`.
+            to `False`. No file is ever removed.
 
         Returns
         -------
         report : `ReindexReport`
-            Each target's frame count before and after.
+            ``added``, ``updated`` and ``removed`` hold frame paths, and
+            ``job`` the job that recorded the work.
         """
-        from astrometricslib.pipelines.shared.target_frames import scan_frames
+        from astrometricslib.pipelines.shared.target_frames import reindex_frame_records
 
-        return scan_frames(
+        return reindex_frame_records(
             self._catalog, None if target is None else _check_target(target), prune_missing=prune_missing
         )
 
-    def get_header(self, path: str) -> fits.Header:
-        """Read the first header of a FITS file.
-
-        This reads the first block (HDU 0) of the file, where cameras and
-        capture software write their notes. It does not read the pixels.
-
-        Owner: astrometricslib.pipelines.shared.target_frames.read_frame_header
-
-        Parameters
-        ----------
-        path : `str`
-            The FITS file.
-
-        Returns
-        -------
-        header : `astropy.io.fits.Header`
-            A copy of the file's first header, used like a dictionary, for
-            example ``header.get("FILTER")``.
-
-        Notes
-        -----
-        Raises `NotFoundError` if the file does not exist.
-
-        A file that is cut off or damaged raises one of
-        `astrometricslib.exceptions.FITS_READ_ERRORS`.
-        """
-        from astrometricslib.pipelines.shared.target_frames import read_frame_header
-
-        return read_frame_header(path)
-
-    def get_rotation(self, target: Target, frame: FrameRecord | str) -> int:
-        """Say how far to turn a frame on screen to match the target's stack.
-
-        Frames taken on the two sides of a meridian flip are upside down from
-        each other. A viewer turns each raw frame clockwise by this many
-        degrees so it looks the same way round as the target's imaging
-        stack. The turn is for display only; it is 0 when the stack has no
-        plate solution or the file cannot be read.
-
-        Owner:
-            astrometricslib.pipelines.stacking.post_processing.display_turn.frame_rotation
-
-        Parameters
-        ----------
-        target : `Target`
-            The target.
-        frame : `FrameRecord` or `str`
-            The frame, or the path of one of the target's frames or stacks.
-
-        Returns
-        -------
-        turn_deg : `int`
-            0, 90, 180 or 270 degrees, clockwise.
-
-        Notes
-        -----
-        Raises `InvalidArgumentError` if the file is not one of the target's
-        frames or stacks.
-        """
-        from astrometricslib.pipelines.stacking.post_processing.display_turn import frame_rotation
-
-        return frame_rotation(_check_target(target), frame)
-
-    def get_nights(self, target: Target, night: str | date | None = None) -> Page[TargetSession]:
-        """Group a target's frames into sessions, by night, gain and offset.
-
-        Frames go in the same session when they were taken on the same night
-        (noon to noon, local time) with the same gain and offset. A change of
-        filter or exposure length does not start a new session. Frames with
-        no start time are ignored.
-
-        Owner: astrometricslib.pipelines.shared.target_frames.target_nights
-
-        Parameters
-        ----------
-        target : `Target`
-            The target.
-        night : `str` or `date`, optional
-            Only the sessions of this night, ``YYYY-MM-DD``.
-
-        Returns
-        -------
-        sessions : `Page` [`TargetSession`]
-            The sessions, ordered by night.
-        """
-        from astrometricslib.pipelines.shared.target_frames import target_nights
-
-        return target_nights(_check_target(target), night)
-
-    def delete(
-        self, target: Target | None, frames: Page[FrameRecord] | Sequence[FrameRecord] | Sequence[str]
-    ) -> ImageDeletionResult:
+    def delete(self, frames: Sequence[FrameRecord], *, token: str | None = None) -> DeleteResult:
         """Delete frame files, their records and their stored measurements.
 
-        Each file is removed from disk (one already gone counts as removed),
-        its record is removed from its target, which is saved, and the
-        quality measurements stored for it are removed, so its numbers do
-        not stay behind. Stacks and runs are never touched.
+        It always asks first: the first call deletes nothing, lists the files
+        and gives a token, and the call with that token deletes them. This is
+        the only call that removes a frame file, and it cannot be undone.
+        Stacks and results are never touched.
 
         Owner: astrometricslib.pipelines.shared.target_frames.delete_frames
 
         Parameters
         ----------
-        target : `Target` or `None`
-            The target the frames belong to. `None` finds each frame's
-            target from its ``lights/<target>`` folder.
-        frames : `Page` or `Sequence` [`FrameRecord` or `str`]
-            The frames, or their paths.
+        frames : `Sequence` [`FrameRecord`]
+            The frames, included or excluded, as `query` gives them.
+        token : `str`, optional
+            The token of the list the first call gave.
 
         Returns
         -------
-        result : `ImageDeletionResult`
-            ``deleted`` (the paths removed) and ``failed`` (each path that
-            could not be removed, with the reason).
+        result : `DeleteResult`
+            ``outcome`` (``"needs_token"`` or ``"deleted"``), ``items`` (the
+            files), ``token``, ``failed`` (each file that could not be
+            removed, with the reason) and ``job``. A file that was already
+            gone counts as deleted.
 
-
-        Raises
-        ------
-        InvalidArgumentError
-            If ``frames`` is one string, or ``target`` is not a `Target`.
+        Notes
+        -----
+        Raises `InvalidArgumentError` if ``frames`` holds something other
+        than frame records, `NotFoundError` if a frame belongs to no target
+        of the library, and `ConflictError` if a file changed since the token
+        was given. Nothing is deleted then.
         """
         from astrometricslib.pipelines.shared.target_frames import delete_frames
 
-        if isinstance(frames, str):
-            raise InvalidArgumentError("frames must be a list of frames or paths, not one string.")
-        return delete_frames(self._catalog, None if target is None else _check_target(target), list(frames))
+        return delete_frames(self._catalog, frames, token=token)
 
-    def restore(
-        self, target: Target, frames: Page[FrameRecord] | Sequence[FrameRecord] | Sequence[str]
-    ) -> Page[FrameRecord]:
-        """Move set-aside frames back into their target.
+    def restore(self, frames: Sequence[FrameRecord]) -> Page[FrameRecord]:
+        """Put excluded frames back, for good.
 
-        Each frame must lie in one of the target's `_excluded` folders, as
-        ``query(target, status="set_aside")`` lists them. A frame whose
-        original place is taken, or that has no record of where it came
-        from, stays where it is. The target is scanned again afterwards, and
-        the next stack may set the frames aside again.
+        Every later stack uses the frames, even if they fail a quality check
+        such as the one for clouds and trailed stars. That can make the stack
+        worse. The stack's warnings name the checks they failed. A frame that
+        cannot be read or lined up with the others is still left out. A frame
+        whose original place is taken, or that has no record of where it came
+        from, stays where it is.
 
-        Owner:
-            astrometricslib.pipelines.stacking.frame_status.restore_set_aside_frames
+        Owner: astrometricslib.pipelines.stacking.frame_changes.restore_frames
 
         Parameters
         ----------
-        target : `Target`
-            The target.
-        frames : `Page` or `Sequence` [`FrameRecord` or `str`]
-            The set-aside frames, or their paths.
+        frames : `Sequence` [`FrameRecord`]
+            Excluded frames, as ``query(target, status="excluded")`` gives
+            them.
 
         Returns
         -------
         restored : `Page` [`FrameRecord`]
             The target's records of the frames that went back.
 
-        Raises
-        ------
-        InvalidArgumentError
-            If a frame is not in one of the target's `_excluded` folders.
+        Notes
+        -----
+        Raises `NotFoundError` if a frame is not one of its target's excluded
+        frames. No frame is moved then.
         """
-        from astrometricslib.pipelines.stacking.frame_status import restore_set_aside_frames
+        from astrometricslib.pipelines.stacking.frame_changes import restore_frames
 
-        if isinstance(frames, str):
-            raise InvalidArgumentError("frames must be a list of frames or paths, not one string.")
-        return restore_set_aside_frames(self._catalog, _check_target(target), list(frames))
+        return restore_frames(self._catalog, frames)
 
     def get_statuses(self, target: Target) -> FrameStatusReport:
         """Say what state each frame of a target is in, for a status column.
@@ -456,31 +338,3 @@ class TargetFrames:
         from astrometricslib.pipelines.stacking.frame_status import report_frame_statuses
 
         return report_frame_statuses(_check_target(target), self._catalog._config)
-
-    def get_set_aside(self, target: Target) -> Page[FrameRecord]:
-        """List the frames the stacker set aside, and why.
-
-        The reason comes from the frame's stored quality rows when they
-        record the action taken, else from the folder's
-        `excluded_frames.json` file, else it is empty. Nothing is moved,
-        measured or written.
-
-        Owner:
-            astrometricslib.pipelines.stacking.frame_status.list_set_aside_frames_with_reasons
-
-        Parameters
-        ----------
-        target : `Target`
-            The target.
-
-        Returns
-        -------
-        frames : `Page` [`FrameRecord`]
-            One record per frame file in an `_excluded` folder. Its
-            ``exclusion`` has the ``kind``, the ``reason`` and the
-            ``original_path``, which is `None` for a frame that cannot be put
-            back automatically.
-        """
-        from astrometricslib.pipelines.stacking.frame_status import list_set_aside_frames_with_reasons
-
-        return Page.of(list_set_aside_frames_with_reasons(_check_target(target), self._catalog._config))

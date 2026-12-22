@@ -16,6 +16,7 @@ import pytest
 from astropy.io import fits
 
 from astrometricslib import Astrometrics, FrameRecord, Target
+from astrometricslib._internal.testing import add_target
 from astrometricslib.foundation.storage import process_locks
 from astrometricslib.models.target import FrameCapture, Stack
 from astrometricslib.pipelines import pipeline_runs, tasks
@@ -72,7 +73,7 @@ def _saved_target(tmp_path: Path, name: str, filter_name: str = "Luminance") -> 
         The saved target.
     """
     astrometrics = Astrometrics()
-    target = astrometrics.targets.create(name)
+    target = add_target(astrometrics, Target(id=name))
     for key in ("first", "second"):
         path = tmp_path / f"{name}_{key}.fits"
         fits.PrimaryHDU().writeto(path)
@@ -107,7 +108,7 @@ def test_an_analysis_run_returns_its_job_and_saves(tmp_path: Path, faked_stages:
     filter_name = "Star Analyzer 200" if pipeline == "spectroscopy" else "Luminance"
     astrometrics, target = _saved_target(tmp_path, f"Run Result {pipeline}", filter_name)
 
-    result = getattr(astrometrics.processing, pipeline).run(target, target.stacks[0])
+    result = getattr(astrometrics.processing, pipeline).run(target.stacks[0])
 
     assert result.outcome == "ran"
     assert result.reason == ""
@@ -167,7 +168,7 @@ def test_an_enhancement_run_returns_its_job_and_saves(
 
     monkeypatch.setattr(preview_remake, "remake_stack_preview", remake)
 
-    result = astrometrics.processing.enhancement.run(target, target.stacks[1], force=True)
+    result = astrometrics.processing.enhancement.run(target.stacks[1], force=True)
 
     assert result.outcome == "ran"
     assert result.stack is target.stacks[1]
@@ -181,7 +182,7 @@ def test_a_skipped_run_says_why_and_saves_nothing_new(tmp_path: Path) -> None:
     astrometrics, target = _saved_target(tmp_path, "Run Result skipped")
     before = Astrometrics().targets.get(target.id).model_dump(mode="json")
 
-    result = astrometrics.processing.photometry.run(target, target.stacks[0])
+    result = astrometrics.processing.photometry.run(target.stacks[0])
 
     assert result.outcome == "skipped"
     assert result.reason.startswith("needs ")

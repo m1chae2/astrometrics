@@ -34,7 +34,7 @@ STACK_KINDS = ["imaging", "spectral"]
 """The two kinds of stack. Imaging and spectrum frames are never mixed."""
 
 FOLLOW_A_JOB = (
-    "Follow the job with jobs_get (job id), or list jobs with jobs_query (target_id and job_type). "
+    "Follow the job with jobs_get (job id), or list jobs with jobs_query (target and job_type). "
     "It shows in the app's job list, where the person can see its log."
 )
 """The hint every job reply carries, so the AI knows how to follow it."""
@@ -147,7 +147,7 @@ async def tool_processing_stacking_run(
     kind : `str`, optional
         ``"imaging"`` (default) or ``"spectral"``.
     filter_name, first_file, last_file : `str`, optional
-        The filter and file range, as in ``targets.frames.query``.
+        The filter, and a range of file names or frame numbers.
     since, until, camera_id : `str`, optional
         The time range, and the camera (a full name or part of one).
     focal_length_mm : `float`, optional
@@ -768,7 +768,7 @@ async def tool_observatory_remote_sync_frames(target: str, dry_run: bool = False
         return reply
     return _with_hint(
         reply,
-        f"Follow it with jobs_query (target_id {target!r}, job_type remote_sync), and count the frames with "
+        "Follow it with jobs_query (job_type remote_sync), and count the frames with "
         "observatory_remote_frame_locations.",
     )
 

@@ -1,37 +1,33 @@
-"""Main interface for the observatory's equipment and its configurations.
+"""Main interface for the observatory's equipment.
 
-`Observatories` is `Astrometrics.observatories`. Its `configurations` child
-(`ObservatoryConfigurations`) keeps every set of equipment the observatory
-used together: a telescope, a main camera, and optionally a guide scope,
-guide camera, focuser, filter wheel and mount, over a range of dates. Each
-method is a thin wrapper of one function in
-`astrometricslib.pipelines.shared.equipment`.
+`Equipment` is `Astrometrics.equipment`. It keeps every observatory
+configuration: one set of equipment the observatory used together (a
+telescope, a main camera, and optionally a guide scope, guide camera,
+focuser, filter wheel and mount) over a range of dates. Each method is a
+thin wrapper of one function in `astrometricslib.pipelines.shared.equipment`.
 
 The first call seeds the configurations that the settings and the frames
 already imply (see that module), once per program.
 """
 
 import threading
-from datetime import date, datetime
+from datetime import date
 from typing import TYPE_CHECKING
 
 from astrometricslib._internal.drivers.observatory_configuration_store import ObservatoryConfigurationStore
 from astrometricslib.foundation.config import AppConfiguration
-from astrometricslib.models.observatory_configuration import (
-    Camera,
-    Filter,
-    ObservatoryConfiguration,
-    Telescope,
-)
+from astrometricslib.foundation.jobs.runner import registered_job
+from astrometricslib.models.observatory_configuration import Filter, ObservatoryConfiguration
 from astrometricslib.models.page import Page
+from astrometricslib.models.reindex_report import ReindexReport
 
 if TYPE_CHECKING:
     from astrometricslib.api.targets import TargetCatalog
 
-__all__ = ["Observatories", "ObservatoryConfigurations"]
+__all__ = ["Equipment"]
 
 
-class ObservatoryConfigurations:
+class Equipment:
     """Every set of equipment the observatory used, past and present.
 
     Any change of equipment is a new configuration (`create`); only the
@@ -62,35 +58,10 @@ class ObservatoryConfigurations:
         with self._seed_lock:
             if self._seeded:
                 return
-            from astrometricslib.pipelines.shared.equipment import scan_configurations
+            from astrometricslib.pipelines.shared.equipment import seed_from_library
 
-            scan_configurations(self._store, self._config, self._targets)
+            seed_from_library(self._store, self._config, self._targets)
             self._seeded = True
-
-    def scan(self) -> Page[ObservatoryConfiguration]:
-        """Create the configurations the settings and frames imply.
-
-        Adds a configuration for each camera-and-optic pairing in the
-        settings, and for each group of frames with one camera and focal
-        length, that no stored configuration covers; then points every frame
-        at its configuration. Nothing stored is changed, so a second scan
-        finds nothing new. The first call of any method of this object scans
-        once by itself; call this again after the settings or the frames
-        changed.
-
-        Owner: astrometricslib.pipelines.shared.equipment.scan_configurations
-
-        Returns
-        -------
-        created : `Page` [`ObservatoryConfiguration`]
-            The configurations this scan created.
-        """
-        from astrometricslib.pipelines.shared.equipment import scan_configurations
-
-        with self._seed_lock:
-            created = scan_configurations(self._store, self._config, self._targets)
-            self._seeded = True
-        return created
 
     def get(self, configuration_id: str) -> ObservatoryConfiguration | None:
         """Read one stored configuration.
@@ -115,10 +86,8 @@ class ObservatoryConfigurations:
     def query(
         self,
         *,
-        camera: Camera | None = None,
-        telescope: Telescope | None = None,
-        time: date | datetime | str | None = None,
         text: str | None = None,
+        night: str | date | None = None,
         limit: int | None = None,
         offset: int = 0,
     ) -> Page[ObservatoryConfiguration]:
@@ -128,20 +97,15 @@ class ObservatoryConfigurations:
 
         Parameters
         ----------
-        camera : `Camera`, optional
-            Only configurations with this main camera (any spelling the
-            camera profiles know).
-        telescope : `Telescope`, optional
-            Only configurations with a telescope of this name.
-        time : `date`, `datetime` or `str`, optional
-            Only configurations in use on this date, such as
-            ``"2026-10-03"``.
         text : `str`, optional
             Only configurations whose name, camera-and-focal-length key or
             notes contain this text, ignoring case.
+        night : `str` or `date`, optional
+            Only configurations in use on this night, such as
+            ``"2026-10-03"``.
         limit : `int` or `None`, optional
             Most configurations to return. `None` (the default) returns
-            every match.
+            every match, and 0 only counts them.
         offset : `int`, optional
             How many matches to skip first. Defaults to 0.
 
@@ -153,22 +117,13 @@ class ObservatoryConfigurations:
 
         Notes
         -----
-        Raises `InvalidArgumentError` if `limit` is below 1, `offset` is
-        below 0 or `time` is not a date.
+        Raises `InvalidArgumentError` if `limit` or `offset` is below 0 or
+        `night` is not a date.
         """
         from astrometricslib.pipelines.shared.equipment import query_configurations
 
         self._seed_once()
-        return query_configurations(
-            self._store,
-            camera=camera,
-            telescope=telescope,
-            time=time,
-            text=text,
-            limit=limit,
-            offset=offset,
-            config=self._config,
-        )
+        return query_configurations(self._store, text=text, night=night, limit=limit, offset=offset)
 
     def create(self, configuration: ObservatoryConfiguration) -> ObservatoryConfiguration:
         """Store a new configuration: the equipment changed.
@@ -194,7 +149,8 @@ class ObservatoryConfigurations:
         from astrometricslib.pipelines.shared.equipment import create_configuration
 
         self._seed_once()
-        return create_configuration(self._store, configuration)
+        with registered_job(job_type="equipment", target_id="equipment"):
+            return create_configuration(self._store, configuration)
 
     def update(
         self, configuration: ObservatoryConfiguration, **changes: str | date | tuple[Filter, ...] | None
@@ -226,7 +182,35 @@ class ObservatoryConfigurations:
         """
         from astrometricslib.pipelines.shared.equipment import update_configuration
 
-        return update_configuration(self._store, configuration, **changes)
+        with registered_job(job_type="equipment", target_id="equipment"):
+            return update_configuration(self._store, configuration, **changes)
+
+    def reindex(self) -> ReindexReport:
+        """Create the configurations the settings and frames imply.
+
+        Adds a configuration for each camera-and-optic pairing in the
+        settings, and for each group of frames with one camera and focal
+        length, that no stored configuration covers; then points every frame
+        at its configuration. No stored configuration is changed, so a second
+        reindex finds nothing new. The first call of any method of this
+        object does the same work once by itself; call this again after the
+        settings or the frames changed.
+
+        Owner:
+            astrometricslib.pipelines.shared.equipment.reindex_configurations
+
+        Returns
+        -------
+        report : `ReindexReport`
+            ``added`` holds the ids of the configurations it created, and
+            ``job`` the job that recorded the work.
+        """
+        from astrometricslib.pipelines.shared.equipment import reindex_configurations
+
+        with self._seed_lock:
+            report = reindex_configurations(self._store, self._config, self._targets)
+            self._seeded = True
+        return report
 
     def get_default(self) -> ObservatoryConfiguration | None:
         """Read the default configuration, the equipment to use by default.
@@ -276,23 +260,3 @@ class ObservatoryConfigurations:
 
         self._seed_once()
         set_default_configuration(self._store, self._config, configuration)
-
-
-class Observatories:
-    """The observatory's equipment.
-
-    Parameters
-    ----------
-    config : `AppConfiguration`
-        The settings.
-    targets : `TargetCatalog`
-        The targets, whose frames are matched to their configurations.
-
-    Attributes
-    ----------
-    configurations : `ObservatoryConfigurations`
-        Every set of equipment used together, past and present.
-    """
-
-    def __init__(self, config: AppConfiguration, *, targets: TargetCatalog) -> None:
-        self.configurations = ObservatoryConfigurations(config, targets=targets)

@@ -11,12 +11,12 @@ import { BackendError } from '../backendError';
 import { toProcessingJob } from './jobRecords';
 import { GateStatus, SubjectLevel } from '../../types/backendTypes';
 import type {
-    JobWarning,
+    JobMeasurement,
     PreviewRemakeResult,
     ProcessingJob,
     QualityMeasurement,
     SetAsideFrameTransfer,
-    StackPrediction,
+    FrameCheck,
     StackReviewStart,
     StackSummary,
 } from '../../types/backendTypes';
@@ -127,11 +127,11 @@ export interface StackWarning {
 
 /**
  * Turns a warning of a job into the fields the panel shows.
- * @param warning The warning, as `jobs:query` sends it.
+ * @param warning The failed check, as `jobs:query` sends it.
  * @return The same warning in panel form.
  */
-const stackWarningFromJob = (warning: JobWarning): StackWarning => ({
-    metric: warning.metric,
+const stackWarningFromJob = (warning: JobMeasurement): StackWarning => ({
+    metric: warning.name,
     value: warning.value ?? null,
     limit: warning.limit ?? null,
     unit: warning.unit ?? '',
@@ -267,7 +267,7 @@ export async function startStackCheck(targetId: string, imageFiles: string[]): P
  * @param job The job.
  * @return The prediction the job stored, or `null` if it has none.
  */
-export function stackPredictionOf(job: ProcessingJob): StackPrediction | null {
+export function stackPredictionOf(job: ProcessingJob): FrameCheck | null {
     const stored = job.outputMetrics?.result;
-    return stored ? (stored as StackPrediction) : null;
+    return stored ? (stored as FrameCheck) : null;
 }

@@ -26,6 +26,10 @@ from typing import Any
 
 from astrometricslib.foundation.errors import ProcessingError
 
+PUT_BACK_NOTES_KEY = "put_back_notes"
+"""The key in a run's diagnostics that lists what a check found on frames a
+person put back, or what was changed so that they are used."""
+
 
 @dataclass(frozen=True)
 class StackSettings:

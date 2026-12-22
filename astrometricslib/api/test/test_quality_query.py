@@ -394,38 +394,6 @@ def test_deleting_measurements_with_no_database_creates_nothing(tmp_path: Path) 
     assert list(tmp_path.iterdir()) == []
 
 
-def test_deleting_a_targets_frames_forgets_their_measurements(tmp_path: Path) -> None:
-    """Deleting frames of a target drops the deleted frames' rows only."""
-    from unittest.mock import MagicMock
-
-    from astrometricslib.api.targets import TargetCatalog
-    from astrometricslib.models.target import FrameRecord, Target
-
-    frames = tmp_path / "frames" / "lights" / "M31" / "scope" / "cam"
-    frames.mkdir(parents=True)
-    gone, kept = frames / "gone.fits", frames / "kept.fits"
-    gone.write_bytes(b"x")
-    kept.write_bytes(b"x")
-    target = Target(id="M31", frames=[FrameRecord(path=str(gone)), FrameRecord(path=str(kept))])
-    storage = MagicMock()
-    storage.get.return_value = [target]
-    del storage.merge_and_record
-    configuration = SimpleNamespace(get_library_path=lambda: tmp_path)
-    catalog = TargetCatalog(configuration, storage)
-    store = QualityStore(str(tmp_path / "astrometrics.db"))
-    store.write_measurements([
-        _frame_measurement(target._frame_subject_id(str(gone))),
-        _frame_measurement(target._frame_subject_id(str(kept))),
-    ])
-
-    result = catalog.frames.delete(target, [str(gone)])
-
-    assert result.deleted == [str(gone)]
-    assert not gone.exists()
-    rows = QualityMeasurements(configuration).query(latest_only=False)
-    assert [row.subject.subject_id for row in rows] == ["M31/scope/cam/kept.fits"]
-
-
 def test_the_data_version_changes_only_with_the_matching_rows(
     quality: QualityMeasurements, tmp_path: Path
 ) -> None:

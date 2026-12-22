@@ -33,7 +33,7 @@ import contextvars
 import logging
 import os
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -99,6 +99,8 @@ class CalibrationMeasurementSummary:
         The new rows written to the quality store.
     notes : `list` [`str`]
         One plain sentence for each of the first failures.
+    measured_paths : `list` [`str`]
+        The frames counted in ``measured_count``.
     """
 
     frame_count: int = 0
@@ -108,6 +110,7 @@ class CalibrationMeasurementSummary:
     failed_count: int = 0
     rows_stored: int = 0
     notes: list[str] = field(default_factory=list)
+    measured_paths: list[str] = field(default_factory=list)
 
 
 def calibration_frame_needs_measuring(
@@ -165,6 +168,7 @@ def measure_calibration_frames(
     kinds: tuple[str, ...] = ("dark", "bias"),
     camera: str | None = None,
     force: bool = False,
+    sets_with: Collection[str] | None = None,
     progress: Callable[[int, int], None] | None = None,
 ) -> CalibrationMeasurementSummary:
     """Measure the dark and bias frames that are new or changed.
@@ -190,6 +194,8 @@ def measure_calibration_frames(
         Only this camera's frames.
     force : `bool`, optional
         Measure every frame again, whatever its stamp says.
+    sets_with : `Collection` [`str`], optional
+        Only the sets that hold one of these files.
     progress : `Callable`, optional
         Called as ``progress(done, total)`` after each frame, counting the
         frames that needed measuring.
@@ -204,6 +210,8 @@ def measure_calibration_frames(
     seen_subjects: set[str] = set()
     for kind in kinds:
         for calibration_set in library.list_calibration_sets(kind, camera=camera):
+            if sets_with is not None and not any(path in sets_with for path in calibration_set.paths):
+                continue
             for path in calibration_set.paths:
                 subject_id = calibration_subject_id(path, kind)
                 if subject_id in seen_subjects:
@@ -273,6 +281,7 @@ def measure_calibration_frames(
                             calibration_metric_set_fingerprint(),
                         )
                     summary.measured_count += 1
+                    summary.measured_paths.append(path)
             except (AstrometricsError, OSError, ValueError) as frame_error:
                 summary.failed_count += 1
                 _note(summary, f"{path}: {frame_error}")

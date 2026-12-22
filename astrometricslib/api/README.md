@@ -16,8 +16,8 @@ One object, `Astrometrics`, opens the library and holds the parts. They all shar
 | `calibration.py` | The dark, bias and flat frames: which fit some frames, how good they are, and the camera's noise |
 | `quality.py`, `_quality_frames.py`, `_quality_building_blocks.py` | Stored quality measurements, and new measurements of frames, stacks and single images |
 | `visualization.py` | Pictures of images and charts of results |
-| `jobs.py` | The history, logs and warnings of the jobs |
-| `observatories.py` | The equipment, as sets that were used together |
+| `jobs.py` | The history, logs and checks of the jobs, and how to delete one |
+| `equipment.py` | The equipment, as sets that were used together, with each camera's properties |
 | `catalogs.py` | Which offline catalogs are on the disk |
 | `script_calls.py` | A few private calls for the library's own scripts and tests |
 

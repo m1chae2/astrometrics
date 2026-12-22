@@ -66,6 +66,7 @@ EXPECTED_PUBLIC_NAMES = frozenset({
     "Camera",
     "CaptureSetting",
     "EnhancementSettings",
+    "Equipment",
     "Filter",
     "FilterType",
     "FilterWheel",
@@ -74,7 +75,6 @@ EXPECTED_PUBLIC_NAMES = frozenset({
     "GuideScope",
     "JobSummary",
     "Mount",
-    "Observatories",
     "ObservatoryConfiguration",
     "ProcessingPipelines",
     "QualityRecords",
@@ -122,7 +122,7 @@ EXPECTED_MODULE_NAMES = {
         "SettingNumber",
         "TimeInput",
         "check_choice",
-        "check_frames",
+        "check_frame_choice",
         "check_include",
         "check_limit",
         "observing_night_id",
@@ -297,20 +297,16 @@ def test_every_public_name_actually_resolves() -> None:
 
 SUB_API_MEMBERS = {
     "catalogs": {"get_status"},
-    "observatories": {"configurations"},
-    "observatories.configurations": {
+    "equipment": {
         "create",
         "get",
         "get_default",
         "query",
-        "scan",
+        "reindex",
         "set_default",
         "update",
     },
     "targets": {
-        "add",
-        "count_by_camera",
-        "count_by_night",
         "create",
         "delete",
         "frames",
@@ -325,28 +321,12 @@ SUB_API_MEMBERS = {
     "targets.frames": {
         "add",
         "delete",
-        "get_header",
-        "get_newest",
-        "get_nights",
-        "get_rotation",
-        "get_set_aside",
         "get_statuses",
         "query",
+        "reindex",
         "restore",
-        "scan",
     },
-    "stars": {
-        "count_by_class",
-        "count_by_target",
-        "delete",
-        "get",
-        "get_data_version",
-        "get_statistics",
-        "measure_periodicity",
-        "query",
-        "record_periodicity",
-        "update",
-    },
+    "stars": {"delete", "get", "query", "record_periodicity", "update"},
     "processing": {
         "asteroids",
         "astrometry",
@@ -355,22 +335,19 @@ SUB_API_MEMBERS = {
         "spectroscopy",
         "stacking",
     },
-    "processing.stacking": {"predict", "predict_weights", "run"},
+    "processing.stacking": {"check_frames", "record_sensor_noise", "run"},
     "processing.enhancement": {"run"},
     "processing.astrometry": {"run", "solve"},
     "processing.photometry": {"run"},
     "processing.spectroscopy": {"run"},
     "processing.asteroids": {"run"},
     "calibration": {
-        "assess",
         "frames",
-        "get_profile",
         "match",
         "measure_sensor_noise",
         "query",
-        "record_sensor_noise",
     },
-    "calibration.frames": {"add", "record", "scan"},
+    "calibration.frames": {"add", "delete", "query", "reindex", "restore"},
     "quality": {"blocks", "frames", "records", "stacks"},
     "quality.records": {
         "get",
@@ -410,14 +387,15 @@ SUB_API_MEMBERS = {
         "plot_astrometry",
         "plot_focus",
         "plot_image",
+        "plot_light_curve",
         "plot_photometry",
         "plot_spectroscopy",
+        "plot_spectrum",
         "plot_star",
         "plot_target",
         "render",
-        "render_newest",
     },
-    "jobs": {"get", "get_lineage", "get_log", "get_warnings", "query"},
+    "jobs": {"delete", "get", "get_checks", "get_log", "query"},
 }
 """Each sub-API of `Astrometrics`, by attribute path, and its members."""
 
@@ -560,8 +538,8 @@ def test_the_root_object_only_holds_its_sub_apis() -> None:
         "calibration",
         "catalogs",
         "config",
+        "equipment",
         "jobs",
-        "observatories",
         "processing",
         "quality",
         "stars",
@@ -650,6 +628,52 @@ def test_no_code_outside_the_libraries_imports_the_private_package() -> None:
                 if any(name.startswith("astrometricslib._internal") for name in names):
                     offenders.append(f"{path.relative_to(repository)}:{node.lineno}")
     assert not offenders, f"imports of astrometricslib._internal outside the library: {offenders}"
+
+
+def _internal_call_lines(source: str) -> list[int]:
+    """List the lines that reach for an ``_internal`` attribute of an object.
+
+    Parameters
+    ----------
+    source : `str`
+        The Python source text.
+
+    Returns
+    -------
+    lines : `list` [`int`]
+        The line of each ``something._internal`` and of each
+        ``getattr(something, "_internal")``.
+    """
+    return [
+        node.lineno
+        for node in ast.walk(ast.parse(source))
+        if (isinstance(node, ast.Attribute) and node.attr == "_internal")
+        or (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "getattr"
+            and any(isinstance(item, ast.Constant) and item.value == "_internal" for item in node.args)
+        )
+    ]
+
+
+def test_only_the_simulator_may_use_internal_calls_of_a_library_object() -> None:
+    """The app, the MCP servers and wayfindinglib use public calls only.
+
+    A call kept on ``astrometrics._internal`` is one that only the simulator
+    needs. No other program may use one, its tests included.
+    """
+    assert _internal_call_lines("astrometrics._internal.solve(path)") == [1]
+    assert _internal_call_lines("getattr(astrometrics, '_internal')") == [1]
+    assert _internal_call_lines("from astrometricslib._internal.testing import x") == []
+    repository = Path(__file__).resolve().parents[2]
+    offenders = [
+        f"{path.relative_to(repository)}:{line}"
+        for folder in ("wayfindinglib", "backend", "mcp_servers", "scripts", "documentation", "build")
+        for path in sorted((repository / folder).rglob("*.py"))
+        for line in _internal_call_lines(path.read_text(encoding="utf-8"))
+    ]
+    assert not offenders, f"internal calls of a library object outside the simulator: {offenders}"
 
 
 def _rule_violations() -> set[str]:
@@ -821,16 +845,15 @@ def test_there_is_no_spectral_variation_stage() -> None:
 
 
 def test_enhancement_run_needs_a_stack() -> None:
-    """`processing.enhancement.run(target, stack, settings=None, *, ...)`."""
+    """`processing.enhancement.run(stack, settings=None, *, force)`."""
     import inspect
 
     from astrometricslib.api._processing_preview import EnhancementPipeline
 
     parameters = inspect.signature(EnhancementPipeline.run).parameters
-    assert list(parameters) == ["self", "target", "stack", "settings", "keep_previous", "force"]
+    assert list(parameters) == ["self", "stack", "settings", "force"]
     assert parameters["stack"].default is inspect.Parameter.empty
     assert parameters["settings"].default is None
-    assert parameters["keep_previous"].kind is inspect.Parameter.KEYWORD_ONLY
     assert parameters["force"].kind is inspect.Parameter.KEYWORD_ONLY
 
 

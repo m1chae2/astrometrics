@@ -30,6 +30,7 @@ import {
     PerformanceEnvelope,
     ObjectVisibility,
     RpcMethod,
+    DeleteAnswer,
     BACKEND_ROUTES
 } from '../types/backendTypes';
 
@@ -165,19 +166,6 @@ export interface HandoffState {
 }
 
 /**
- * What `calibration:measure_frames` answers: the measuring job's id, and its
- * result when it finished at once (a library that was measured before).
- */
-export interface CalibrationMeasurementStart {
-    jobId: string | null;
-    /** Set when the job finished within the first seconds; absent while it runs. */
-    result?: import('../types/backendTypes').CalibrationMeasurementReport;
-    /** "running" while the job goes on in the background. */
-    status?: string;
-    message?: string;
-}
-
-/**
  * The payload and response of every RPC method the backend serves.
  *
  * The keys must be exactly the generated `RpcMethod` names from
@@ -190,7 +178,7 @@ export interface ActionRegistry {
     "target:get": { payload: { target_id?: string; detail?: "full" | "summary" }; response: TargetObject[] | TargetObject | null };
     "target:create": { payload: { target_id: string; ra?: string; dec?: string }; response: TargetObject | null };
     "target:update": { payload: { target_id: string; updates: Partial<TargetObject> }; response: TargetObject | null };
-    "target:delete": { payload: { target_id: string }; response: boolean };
+    "target:delete": { payload: { target_id: string; token?: string }; response: DeleteAnswer | null };
     "target:get_files": { payload: { target_id: string }; response: TargetFileList };
     "target:get_frame_statuses": { payload: { target_id: string }; response: import('../types/backendTypes').FrameStatusReport };
     "target:put_back_frames": { payload: { target_id: string; paths: string[] }; response: { restored: string[] } };
@@ -209,7 +197,7 @@ export interface ActionRegistry {
     "astronomy:count": { payload: { target_id?: string; search?: string; filter_type?: string }; response: number };
     "astronomy:get": { payload: { star_id: string }; response: Spectrum | null };
     "astronomy:analyze_periodicity": { payload: { star_id: string }; response: Spectrum | null };
-    "astronomy:delete": { payload: { star_id: string }; response: boolean };
+    "astronomy:delete": { payload: { star_id: string; token?: string }; response: DeleteAnswer | null };
     "astronomy:save": { payload: Record<string, never>; response: void };
     "astronomy:get_overlay_stars": { payload: { target_id: string; limit?: number; image_path?: string }; response: { stars: any[]; reason: string | null } };
     "astronomy:target_data_availability": { payload: Record<string, never>; response: Record<string, { hasSpectra: boolean; hasPhotometry: boolean; starCount: number }> };
@@ -390,7 +378,7 @@ export interface ActionRegistry {
     // The job history, read-only, the app's one job read. detail 'full' adds each job's stored input and
     // output numbers; 'warnings' lists the warnings one job detected (job_id required). `limit` is 1 to 500,
     // `lines` 1 to 100000; `before` pages back by creation time; `max_line_chars: null` keeps log lines whole.
-    "jobs:query": { payload: { job_id?: string; target_id?: string; job_type?: string; status?: string; active_only?: boolean; detail?: 'summary' | 'full' | 'log_tail' | 'result' | 'lineage' | 'warnings'; lines?: number; limit?: number; offset?: number; before?: string; max_line_chars?: number | null }; response: import('../types/backendTypes').JobQueryResult };
+    "jobs:query": { payload: { job_id?: string; target_id?: string; job_type?: string; status?: string; active_only?: boolean; detail?: 'summary' | 'full' | 'log_tail' | 'result' | 'warnings'; lines?: number; limit?: number; offset?: number; before?: string; max_line_chars?: number | null }; response: import('../types/backendTypes').JobQueryResult };
     "quality:resolve_rows": { payload: { row_ids: number[] }; response: import('../types/backendTypes').QualityRowResolution };
     "quality:metrics": { payload: { name?: string; checkpoint?: import('../types/backendTypes').Checkpoint; detail?: 'summary' | 'full' }; response: import('../types/backendTypes').MetricSummary[] | import('../types/backendTypes').MetricSpec[] };
 
@@ -417,7 +405,7 @@ export interface ActionRegistry {
     "images:measure_star_profile": { payload: { path: string; x: number; y: number; radius_px?: number; cut_angle_deg?: number; cut_half_length_px?: number; search_radius_px?: number }; response: import('../types/backendTypes').StarProfileMeasurement };
     "images:map_position": { payload: { from_path: string; x: number; y: number; to_path: string }; response: { x: number | null; y: number | null; method: string; note: string } };
     "images:measure_detections": { payload: { path: string }; response: import('../types/backendTypes').FoundStars };
-    "images:delete": { payload: { paths: string[]; target_id?: string }; response: { deleted: string[]; failed: { path: string; reason: string }[] } };
+    "images:delete": { payload: { paths: string[]; target_id: string; token?: string }; response: DeleteAnswer };
     "images:last": { payload: { stretch?: boolean }; response: { id: string; min: number; max: number; image_data: string; path: string } | null };
 
     // Calibration
@@ -492,9 +480,7 @@ export interface ActionRegistry {
     "history:target_changes": { payload: { session_id?: string; limit?: number }; response: import('../types/backendTypes').TargetChange[] };
     "history:live_session_status": { payload: { window_minutes?: number; include?: string[]; limit?: number }; response: import('../types/backendTypes').LiveSessionStatus };
     "observatory:safety_status": { payload: Record<string, never>; response: import('../types/backendTypes').SafetyStatus };
-    "calibration:assess": { payload: { kind: 'dark' | 'bias' | 'flat'; camera_id?: string; gain?: string | number; offset?: number; binning?: string | number; temperature_c?: number; exposure_s?: number; telescope?: string; filter_name?: string }; response: import('../types/backendTypes').CalibrationSetHealth[] };
-    "calibration:measure_frames": { payload: { kind?: 'dark' | 'bias'; camera_id?: string; force?: boolean }; response: CalibrationMeasurementStart };
-    "calibration:query": { payload: { kind?: 'dark' | 'bias' | 'flat'; detail?: 'counts' | 'target_match' | 'target_frames' | 'match'; target?: string; camera_id?: string; gain?: number; offset?: number; binning?: string | number; temperature_c?: number }; response: import('../types/backendTypes').CalibrationQueryResult };
+    "calibration:query": { payload: { kind?: 'dark' | 'bias' | 'flat'; detail?: 'counts' | 'target_match' | 'target_frames'; target?: string; camera_id?: string }; response: import('../types/backendTypes').CalibrationQueryResult };
 
     // Hand-off of the workspace to a paired phone
     "handoff:get_state": { payload: Record<string, never>; response: HandoffState };

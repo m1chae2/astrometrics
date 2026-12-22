@@ -1129,7 +1129,7 @@ def test_stamps_reach_storage_when_the_targets_are_listed_during_measurement(
             selection : `CalibrationSelection`
                 The bias frames.
             """
-            astrometrics.targets.query(include_empty=True)
+            astrometrics.targets.query()
             return super().select_bias_frames(camera, **settings)
 
     recording = FrameQualityRecording(

@@ -48,6 +48,7 @@ _SUB_API_CLASSES = {
         ("astrometricslib", "StellarCatalog"),
         ("astrometricslib", "ProcessingPipelines"),
         ("astrometricslib", "CalibrationCatalog"),
+        ("astrometricslib", "Equipment"),
         ("astrometricslib", "QualityRecords"),
         ("astrometricslib", "Visualization"),
         ("astrometricslib.jobs", "Jobs"),

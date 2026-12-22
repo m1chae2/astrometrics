@@ -15,6 +15,9 @@ import sqlite3
 import time
 from typing import Any
 
+import astropy.units as u
+from astropy.coordinates import SkyCoord
+
 from astrometricslib import SkyPosition
 from astrometricslib.exceptions import AstrometricsError, InvalidArgumentError, NotFoundError
 from backend.services.coordinate_text import (
@@ -349,10 +352,12 @@ class TelescopeService:
 
         try:
             nearest = self._target_service.astrometrics.targets.query(
-                ra_deg=parse_coordinate_text(ra_str, is_right_ascension=True),
-                dec_deg=parse_coordinate_text(dec_str, is_right_ascension=False),
-                radius_deg=1.0,  # 1 degree tolerance for sensor FOV match
-                include_empty=True,
+                near=SkyCoord(
+                    parse_coordinate_text(ra_str, is_right_ascension=True),
+                    parse_coordinate_text(dec_str, is_right_ascension=False),
+                    unit="deg",
+                ),
+                radius=1.0 * u.deg,  # 1 degree tolerance for sensor FOV match
                 order_by="separation",
                 limit=1,
             )

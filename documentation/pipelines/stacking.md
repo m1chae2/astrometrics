@@ -27,12 +27,13 @@ The steps of stacking, in order. A dashed box holds the frames a step sets aside
    :class: tip
    - Calibration and master frames: [Siril](https://siril.readthedocs.io/en/stable/preprocessing/calibration.html), and its [stacking command](https://siril.readthedocs.io/en/stable/preprocessing/stacking.html).
    :::
-4. **Screen the frames.** The pipeline compares each frame with the others from the same session. Frames with clouds, trailed stars, a sudden change in sky brightness or a pointing off the field are set aside with a recorded reason, not deleted.
+4. **Screen the frames.** The pipeline compares each frame with the others from the same session. Frames with clouds, trailed stars, a sudden change in sky brightness or a pointing off the field are set aside with a recorded reason, not deleted. You can put a set-aside frame back. Every later stack then uses it, even if it fails one of these checks, and the stack's warnings say which. That can make the stack worse. Only a frame that cannot be read or lined up with the others is still left out.
 
    :::{admonition} In Python
    :class: python-call
 
-   - {py:meth}`astrometrics.processing.stacking.predict(target) <astrometricslib.StackingPipeline.predict>` reports which frames a stack would set aside, without stacking.
+   - {py:meth}`astrometrics.processing.stacking.check_frames(target) <astrometricslib.StackingPipeline.check_frames>` reports which frames a stack would set aside, without stacking.
+   - {py:meth}`astrometrics.targets.frames.restore(frames) <astrometricslib.TargetFrames.restore>` puts set-aside frames back.
    :::
 5. **Align and combine.** Frames of different exposure lengths form separate groups, because each length needs dark frames of the same length. Each group is aligned and combined in one of two ways. Learn more: [*Introductory Statistics 2e*, 7.1 The Central Limit Theorem for Sample Means (Averages)](https://openstax.org/books/introductory-statistics-2e/pages/7-1-the-central-limit-theorem-for-sample-means-averages) and [*Introductory Statistics 2e*, 12.6 Outliers](https://openstax.org/books/introductory-statistics-2e/pages/12-6-outliers).
 
@@ -63,7 +64,7 @@ The steps of stacking, in order. A dashed box holds the frames a step sets aside
    :::{admonition} In Python
    :class: python-call
 
-   - {py:attr}`astrometrics.processing.enhancement.run(target, stack) <astrometricslib.ProcessingPipelines.enhancement>` makes the preview again for a stack, an entry of `target.stacks`.
+   - {py:attr}`astrometrics.processing.enhancement.run(stack) <astrometricslib.ProcessingPipelines.enhancement>` makes the preview again for a stack, an entry of `target.stacks`.
    :::
 
 ## Results

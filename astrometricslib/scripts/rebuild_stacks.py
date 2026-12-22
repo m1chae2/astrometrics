@@ -151,7 +151,7 @@ def find_candidates(astrometrics: Astrometrics, names: list[str] | None) -> list
     """
     frames_path = astrometrics.config.get_frames_path()
     candidates = []
-    for target in astrometrics.targets.query(include_empty=True).items:
+    for target in astrometrics.targets.query().items:
         name = target.id
         if names and name not in names:
             continue

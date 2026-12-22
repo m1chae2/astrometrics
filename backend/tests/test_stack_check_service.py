@@ -1,8 +1,8 @@
 """Purpose: Test the ``processing:check_stack`` RPC method and its service.
 
 Description: The check reads every frame, so the service runs the library's
-``processing.stacking.predict`` as a background job. The tests check that the
-method is declared and routed, that ticked frames (paths or dictionaries)
+``processing.stacking.check_frames`` as a background job. The tests check that
+the method is declared and routed, that ticked frames (paths or dictionaries)
 reach the library as the target's own frame records, that a frame choice is
 turned into the frames of the library's frame query, that mixing the two or
 naming a frame the target does not have is refused, that a mixed frame list
@@ -17,7 +17,7 @@ import pytest
 
 from astrometricslib import FrameRecord, Target
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
-from astrometricslib.models.processing_results import StackPrediction
+from astrometricslib.models.processing_results import FrameCheck
 from astrometricslib.models.target import FrameCapture
 from backend.public_interface import RPC_METHODS
 from backend.routers.rpc_router import rpc_registry
@@ -47,7 +47,7 @@ def make_service(calls: list[dict[str, Any]]) -> StackReviewService:
     Parameters
     ----------
     calls : `list` [`dict`]
-        Receives the arguments of each ``stacking.predict`` call.
+        Receives the arguments of each ``stacking.check_frames`` call.
 
     Returns
     -------
@@ -56,19 +56,19 @@ def make_service(calls: list[dict[str, Any]]) -> StackReviewService:
     """
     target = make_target()
 
-    def predict(subject: Target, frames: Any = None) -> StackPrediction:
+    def check_frames(subject: Target, frames: Any = None) -> FrameCheck:
         """Record the call.
 
         Returns
         -------
-        prediction : `StackPrediction`
+        check : `FrameCheck`
             A prediction with three frames selected.
         """
         calls.append({"target": subject, "frames": frames})
-        return StackPrediction(target_id=subject.id, kind="imaging", frames_selected=3, frames_kept=3)
+        return FrameCheck(target_id=subject.id, kind="imaging", frames_selected=3, frames_kept=3)
 
     astrometrics = SimpleNamespace(
-        processing=SimpleNamespace(stacking=SimpleNamespace(predict=predict)),
+        processing=SimpleNamespace(stacking=SimpleNamespace(check_frames=check_frames)),
         targets=SimpleNamespace(get=lambda target_id: target if target_id == "M 57" else None),
     )
     return StackReviewService(astrometrics)

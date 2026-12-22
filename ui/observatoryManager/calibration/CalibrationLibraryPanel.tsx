@@ -6,20 +6,16 @@
  * "Download Frames" is in the panel header, like the other panels' header
  * buttons. The table of the chosen kind is shown below and scrolls inside the
  * panel: Darks (Exposure, Offset, Temp, Count, Health), Biases (Gain, Offset,
- * Count, Health) or Flats (Filter, Gain, Offset, Count, Health). The counts are
- * what the library reports (`calibration:query`), read every 10 seconds. The
- * Health column comes from a separate `calibration:assess` query, joined to the
- * rows by `row_key`, and is not part of that poll. The backend measures new
- * dark and bias frames by itself after an ingest or a sync, and sends the
- * `calibration:measured` event when it is done; this panel then reads the
- * health again. Choosing a row shows the plain reason behind its
- * health.
+ * Count, Health) or Flats (Filter, Gain, Offset, Count, Health). The sets, with
+ * their counts and health, are what the library reports (`calibration:query`),
+ * read every 10 seconds. The library measures new frames when it takes them in.
+ * Choosing a row shows the plain reason behind its health.
  * While the view shows a past night, "Download Frames" is greyed with the
  * reason, because it changes the live library. Reading and refreshing still work.
  */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import React, { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useIsDisplayActive } from '../../common/context/DisplayActiveContext';
 import { SectionPanel } from '../../common/components/SectionPanel';
 import { IngestFramesModal } from '../../common/components/IngestFramesModal';
@@ -29,29 +25,21 @@ import { QualityPanelState } from '../../common/components/quality/QualityPanelS
 import { useIngestionManager } from '../../common/hooks/useIngestionManager';
 import { CALIBRATION_INGESTION_CHANNEL } from '../../common/context/IngestionJobsContext';
 import { callBackend } from '../../common/services/backendApi';
-import { socketClient } from '../../common/utils/socketClient';
 import { useObservatoryNight } from '../ObservatoryNightContext';
-import { HealthChip, HealthDetail, healthByRowKey } from './calibrationHealth';
+import { HealthChip, HealthDetail, healthWord } from './calibrationHealth';
+import type { CalibrationSet } from '../../common/types/backendTypes';
 import '../../common/components/quality/quality.css';
 import '../observatoryManager.css';
 import { Button } from '../../common/components/Button';
 
-/** One row of a `calibration:query` list, as the library returns it. */
-type LibraryRow = Record<string, any>;
+/** One set of a `calibration:query` list: what the library returns, and a key no other set has. */
+type LibraryRow = CalibrationSet & { row_key: string };
 
 /** The kinds of frame the library holds. */
 type CalibrationKind = 'dark' | 'bias' | 'flat';
 
 /** How often to read the library again in the background, in milliseconds. */
 const CALIBRATION_POLL_INTERVAL_MS = 10000;
-
-/**
- * How long a health answer stays fresh, in milliseconds. Health is not polled:
- * the stored numbers change only when the measuring job runs, so it is read
- * again on a refresh, when the `calibration:measured` event arrives, or when
- * this time has passed.
- */
-const CALIBRATION_HEALTH_STALE_MS = 60000;
 
 /** The columns of each table, after which come Count and Health. */
 const TABLE_TITLES: Record<CalibrationKind, string> = { dark: 'Darks', bias: 'Biases', flat: 'Flats' };
@@ -89,7 +77,6 @@ export const CalibrationLibraryPanel: React.FC = () => {
     const [activeKind, setActiveKind] = useState<CalibrationKind>('dark');
     const [expandedKey, setExpandedKey] = useState<string | null>(null);
     const ingestionState = useIngestionManager('Calibration', CALIBRATION_INGESTION_CHANNEL);
-    const queryClient = useQueryClient();
     // True while a read that the user (or an event such as a finished download) asked for runs.
     // The 10 second poll is not one of these, so its quiet reads draw no moving bar.
     const [requestedRefresh, setRequestedRefresh] = useState(false);
@@ -107,58 +94,27 @@ export const CalibrationLibraryPanel: React.FC = () => {
     const cameras = useMemo(() => cameraTotals.map((entry) => String(entry.camera)), [cameraTotals]);
     const selectedCamera = chosenCamera !== null && cameras.includes(chosenCamera) ? chosenCamera : (cameras[0] ?? '');
     const selectedTotals = cameraTotals.find((entry) => entry.camera === selectedCamera);
-    const darkRows: LibraryRow[] = (query.data?.darks ?? []).filter((row) => row.camera === selectedCamera);
+    const rowsOf = (rows: Record<string, any>[] | null | undefined) =>
+        ((rows ?? []) as LibraryRow[]).filter((row) => row.camera === selectedCamera);
     const darkCount = Number(selectedTotals?.dark_count ?? 0);
     const biasCount = Number(selectedTotals?.bias_count ?? 0);
     const flatCount = Number(selectedTotals?.flat_count ?? 0);
     const tableRows: Record<CalibrationKind, LibraryRow[]> = {
-        dark: darkRows,
-        bias: (query.data?.biases ?? []).filter((row) => row.camera === selectedCamera),
-        flat: (query.data?.flats ?? []).filter((row) => row.camera === selectedCamera),
+        dark: rowsOf(query.data?.darks),
+        bias: rowsOf(query.data?.biases),
+        flat: rowsOf(query.data?.flats),
     };
     const activeRows = tableRows[activeKind];
 
-    // The health of the shown kind, read apart from the counts and not polled.
-    const healthQuery = useQuery({
-        queryKey: ['calibrationHealth', activeKind, selectedCamera],
-        queryFn: () => callBackend('calibration:assess', { kind: activeKind, camera_id: selectedCamera }),
-        enabled: query.isSuccess && selectedCamera !== '',
-        staleTime: CALIBRATION_HEALTH_STALE_MS,
-    });
-    const healthByKey = useMemo(() => healthByRowKey(healthQuery.data), [healthQuery.data]);
-
-    // The backend measures new dark and bias frames after an ingest or a sync;
-    // when that ends, read the health (and the counts) again.
-    // A display paused while hidden hears no events, so the same reads also run
-    // each time this effect starts again after a pause.
-    const hasListenedRef = useRef(false);
-    useEffect(() => {
-        const refreshCalibration = () => {
-            void queryClient.invalidateQueries({ queryKey: ['calibrationHealth'] });
-            void queryClient.invalidateQueries({ queryKey: ['calibrationLibrary'] });
-        };
-        if (hasListenedRef.current) refreshCalibration();
-        hasListenedRef.current = true;
-        const onAction = (action: string) => {
-            if (action !== 'calibration:measured') return;
-            refreshCalibration();
-        };
-        socketClient.on('action', onAction);
-        return () => {
-            socketClient.off('action', onAction);
-        };
-    }, [queryClient]);
-
-    /** Reads the counts and the health again. */
+    /** Reads the library again. */
     const refreshAll = () => {
         setRequestedRefresh(true);
         void query.refetch().finally(() => setRequestedRefresh(false));
-        void queryClient.invalidateQueries({ queryKey: ['calibrationHealth'] });
     };
 
     /**
      * Gives the cells, after the first two, that a kind's table shows before Count.
-     * @param row One counts row.
+     * @param row One set.
      * @return The cells for this kind.
      */
     const leadingCells = (row: LibraryRow): React.ReactNode => {
@@ -167,7 +123,7 @@ export const CalibrationLibraryPanel: React.FC = () => {
                 <>
                     <td>{formatExposure(row.exposure_s)}</td>
                     <td className="data-table-cell-right">{row.offset ?? '—'}</td>
-                    <td className="data-table-cell-right">{formatTemperature(row.temperature_c)}</td>
+                    <td className="data-table-cell-right">{formatTemperature(row.sensor_temperature_c)}</td>
                 </>
             );
         }
@@ -226,34 +182,29 @@ export const CalibrationLibraryPanel: React.FC = () => {
                             </thead>
                             <tbody>
                                 {activeRows.map((row) => {
-                                    const rowKey = String(row.row_key);
-                                    const health = healthByKey.get(rowKey);
-                                    const expanded = expandedKey === rowKey && health !== undefined;
+                                    const rowKey = row.row_key;
+                                    const expanded = expandedKey === rowKey;
                                     return (
                                         <React.Fragment key={rowKey}>
                                             <tr>
                                                 {leadingCells(row)}
-                                                <td className="data-table-cell-right">{row.count ?? 0}</td>
+                                                <td className="data-table-cell-right">{row.frame_count}</td>
                                                 <td>
-                                                    {health ? (
-                                                        <Button
-                                                            variant="ghost"
-                                                            className="calibration-health-button"
-                                                            aria-expanded={expanded}
-                                                            aria-label={`Health of this set: ${health.status === 'good' ? 'OK' : health.status === 'warning' ? 'Warning' : 'Not checked'}. Show the reason.`}
-                                                            onClick={() => setExpandedKey(expanded ? null : rowKey)}
-                                                        >
-                                                            <HealthChip health={health} />
-                                                        </Button>
-                                                    ) : (
-                                                        <HealthChip health={undefined} />
-                                                    )}
+                                                    <Button
+                                                        variant="ghost"
+                                                        className="calibration-health-button"
+                                                        aria-expanded={expanded}
+                                                        aria-label={`Health of this set: ${healthWord(row.status).word}. Show the reason.`}
+                                                        onClick={() => setExpandedKey(expanded ? null : rowKey)}
+                                                    >
+                                                        <HealthChip health={row} />
+                                                    </Button>
                                                 </td>
                                             </tr>
-                                            {expanded && health && (
+                                            {expanded && (
                                                 <tr className="calibration-health-row">
                                                     <td colSpan={leadingHeaders[activeKind].length + 2}>
-                                                        <HealthDetail health={health} />
+                                                        <HealthDetail health={row} />
                                                     </td>
                                                 </tr>
                                             )}
@@ -264,11 +215,6 @@ export const CalibrationLibraryPanel: React.FC = () => {
                         </table>
                     </div>
                 )}
-                {healthQuery.isError && (
-                    <div className="calibration-no-data" role="status">
-                        The health of these sets could not be read.
-                    </div>
-                )}
             </div>
         );
     }
@@ -276,7 +222,7 @@ export const CalibrationLibraryPanel: React.FC = () => {
     return (
         <SectionPanel
             title="Calibration Library"
-            refreshing={(requestedRefresh || healthQuery.isFetching) && !query.isPending}
+            refreshing={requestedRefresh && !query.isPending}
             className="calibration-panel"
             id="calibrationLibrary"
             headerContent={

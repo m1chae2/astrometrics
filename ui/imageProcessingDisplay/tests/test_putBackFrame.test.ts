@@ -2,7 +2,8 @@
  * @file test_putBackFrame.test.ts
  * @description Tests of how the target files hook lists set-aside frames and puts one back: the set-aside
  * frames come from the status report and stay out of the target's own files, Put back calls the backend
- * with the target and the frame, and a status filter keeps the frames that match.
+ * with the target and the frame, and a status filter keeps the frames that match. Deleting ticked files
+ * shows the list first.
  */
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -69,5 +70,22 @@ describe('useTargetFilesLogic set-aside frames', () => {
             const readsAfter = callBackendMock.mock.calls.filter(([method]) => method === 'target:get_frame_statuses').length;
             expect(readsAfter).toBeGreaterThan(readsBefore);
         });
+    });
+
+    it('lists the ticked files first and deletes them with the token of that list', async () => {
+        const { result } = renderHook(() => useTargetFilesLogic('NGC 7331', 0), { wrapper: createQueryClientTestWrapper().wrapper });
+        const files = ['/lib/a.fits', '/lib/b.fits'];
+        callBackendMock.mockImplementation(async (method: string, payload: { token?: string }) => {
+            if (method !== 'images:delete') return method === 'target:get_frame_statuses' ? report : null;
+            const isDeleted = payload.token === 't1';
+            return { deleted: isDeleted, token: isDeleted ? null : 't1', counts: [], files, failed: [] };
+        });
+        await act(async () => { await result.current.handleRequestDeleteFiles(files); });
+        expect(result.current.fileDeleteDialog).toMatchObject({ open: true, items: files });
+        expect(result.current.fileDeleteDialog.message).toContain('Delete 2 frame files');
+
+        await act(async () => { result.current.fileDeleteDialog.onConfirm(); });
+        expect(callBackendMock).toHaveBeenCalledWith('images:delete', { paths: files, target_id: 'NGC 7331', token: 't1' });
+        expect(result.current.fileDeleteDialog.open).toBe(false);
     });
 });

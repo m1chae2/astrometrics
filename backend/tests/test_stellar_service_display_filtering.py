@@ -22,8 +22,7 @@ from astropy.coordinates import SkyCoord
 from astropy.time import Time
 from pytest_mock import MockerFixture
 
-from astrometricslib import StellarObject
-from astrometricslib._internal.catalog import SpectralClassCount, TargetStarCount
+from astrometricslib import StellarObject, Target
 from astrometricslib.arguments import Page
 from astrometricslib.exceptions import InvalidArgumentError
 from astrometricslib.models.catalog_values import CatalogValues
@@ -33,8 +32,49 @@ from backend.services.data.star_transfer import StarTransfer, star_to_transfer
 from backend.services.data.stellar_service import DEEP_CATALOG_INSTALL_COMMAND, StellarService
 from wayfindinglib._internal.planning import DeepCatalogStatus, SkySource
 
-_ONE_CLASS = [SpectralClassCount(spectral_class="G", label="Sun-like", count=2)]
-"""A non-empty class count, since an empty answer is never cached."""
+
+def _count_by(**totals: int) -> Any:
+    """Build a star query that only counts.
+
+    Parameters
+    ----------
+    **totals : `int`
+        How many stars match, by a word of the query: a class letter, or
+        ``all``, ``spectra`` and ``photometry`` for one target's stars.
+
+    Returns
+    -------
+    query : `collections.abc.Callable`
+        A stand-in for `StellarCatalog.query`.
+    """
+
+    def query(**filters: Any) -> SimpleNamespace:
+        """Give the total of one count query.
+
+        Returns
+        -------
+        page : `types.SimpleNamespace`
+            Its ``total``.
+        """
+        assert filters["limit"] == 0
+        if "spectral_class" in filters:
+            return SimpleNamespace(total=totals.get(filters["spectral_class"], 0))
+        word = next((name[4:] for name in ("has_spectra", "has_photometry") if name in filters), "all")
+        return SimpleNamespace(total=totals.get(word, 0))
+
+    return query
+
+
+def _class_scans(service: StellarService) -> int:
+    """Count how often the class summary was worked out.
+
+    Returns
+    -------
+    scans : `int`
+        The queries for G stars: each summary makes one.
+    """
+    calls = service.astrometrics.stars.query.call_args_list
+    return len([call for call in calls if call.kwargs.get("spectral_class") == "G"])
 
 
 @pytest.fixture(autouse=True)
@@ -229,22 +269,18 @@ def test_the_count_is_the_library_total() -> None:
 def test_target_availability_uses_the_app_keys() -> None:
     """Per-target counts reach the app under its keys, by target id."""
     service = _service()
-    service.astrometrics.stars.count_by_target.return_value = Page[TargetStarCount].of([
-        TargetStarCount(target_id="M 13", star_count=3, has_spectra=True, has_photometry=False)
-    ])
+    service.astrometrics.targets.query.return_value = [Target(id="M 13")]
+    service.astrometrics.stars.query.side_effect = _count_by(all=3, spectra=1)
 
     assert service.get_target_data_availability() == {
         "M 13": {"starCount": 3, "hasSpectra": True, "hasPhotometry": False}
     }
-    service.astrometrics.stars.count_by_target.assert_called_once_with()
 
 
 def test_the_class_summary_comes_from_the_library() -> None:
     """Class counts come from the library."""
     service = _service()
-    service.astrometrics.stars.count_by_class.return_value = Page[SpectralClassCount].of([
-        SpectralClassCount(spectral_class="G", label="Yellow dwarfs", count=2)
-    ])
+    service.astrometrics.stars.query.side_effect = _count_by(G=2)
 
     assert service.get_spectral_class_summary() == [
         {"spectralClass": "G", "label": "Yellow dwarfs", "count": 2}
@@ -674,43 +710,42 @@ def test_a_filtered_listing_refuses_an_unknown_feature_or_class() -> None:
 def test_whole_catalog_answers_are_cached_until_the_version_changes(catalog_version: list[int]) -> None:
     """A repeat is served from memory; a catalog write forces a new answer."""
     service = _service()
-    service.astrometrics.stars.count_by_class.return_value = _ONE_CLASS
+    service.astrometrics.stars.query.side_effect = _count_by(G=2, all=3)
 
     service.get_spectral_class_summary()
     service.get_spectral_class_summary()
-    assert service.astrometrics.stars.count_by_class.call_count == 1
+    assert _class_scans(service) == 1
 
     catalog_version[0] = 2
     service.get_spectral_class_summary()
-    assert service.astrometrics.stars.count_by_class.call_count == 2
+    assert _class_scans(service) == 2
 
 
 def test_an_unreadable_version_is_never_served_from_memory(mocker: MockerFixture) -> None:
     """With no readable write counter, every request asks the library."""
     mocker.patch.object(stellar_service_module, "star_catalog_version", return_value=None)
     service = _service()
-    service.astrometrics.stars.count_by_class.return_value = _ONE_CLASS
+    service.astrometrics.stars.query.side_effect = _count_by(G=2, all=3)
 
     service.get_spectral_class_summary()
     service.get_spectral_class_summary()
 
-    assert service.astrometrics.stars.count_by_class.call_count == 2
+    assert _class_scans(service) == 2
 
 
 def test_warming_the_cache_answers_the_first_requests() -> None:
     """After warm-up, target and class counts cost no library call."""
     service = _service()
-    service.astrometrics.stars.count_by_target.return_value = [
-        TargetStarCount(target_id="M 13", star_count=3)
-    ]
-    service.astrometrics.stars.count_by_class.return_value = _ONE_CLASS
+    service.astrometrics.targets.query.return_value = [Target(id="M 13")]
+    service.astrometrics.stars.query.side_effect = _count_by(G=2, all=3)
+    service.astrometrics.stars.query.side_effect = _count_by(G=2, all=3)
 
     service.warm_catalog_summary_cache()
     service.get_target_data_availability()
     service.get_spectral_class_summary()
 
-    assert service.astrometrics.stars.count_by_target.call_count == 1
-    assert service.astrometrics.stars.count_by_class.call_count == 1
+    assert service.astrometrics.targets.query.call_count == 1
+    assert _class_scans(service) == 1
 
 
 def test_an_empty_answer_is_not_kept_or_announced() -> None:
@@ -718,14 +753,13 @@ def test_an_empty_answer_is_not_kept_or_announced() -> None:
     service = _service()
     socket_manager = MagicMock()
     service.set_socket_manager(socket_manager)
-    service.astrometrics.stars.count_by_target.return_value = []
+    service.astrometrics.targets.query.return_value = []
 
     assert service.get_target_data_availability() == {}
     socket_manager.broadcast_ui_event_sync.assert_not_called()
 
-    service.astrometrics.stars.count_by_target.return_value = [
-        TargetStarCount(target_id="M 13", star_count=3)
-    ]
+    service.astrometrics.targets.query.return_value = [Target(id="M 13")]
+    service.astrometrics.stars.query.side_effect = _count_by(G=2, all=3)
     assert service.get_target_data_availability()["M 13"]["starCount"] == 3
     socket_manager.broadcast_ui_event_sync.assert_called_once()
 
@@ -736,19 +770,19 @@ def test_simultaneous_requests_for_one_answer_share_one_scan() -> None:
     scan_started = threading.Event()
     release_scan = threading.Event()
 
-    def slow_count(**_: object) -> list[SpectralClassCount]:
+    def slow_count(**filters: Any) -> SimpleNamespace:
         """Hold the scan open until the test lets it finish.
 
         Returns
         -------
-        classes : `list` [`SpectralClassCount`]
-            One class count.
+        page : `types.SimpleNamespace`
+            The total of one class.
         """
         scan_started.set()
         release_scan.wait(timeout=5)
-        return _ONE_CLASS
+        return _count_by(G=2)(**filters)
 
-    service.astrometrics.stars.count_by_class.side_effect = slow_count
+    service.astrometrics.stars.query.side_effect = slow_count
     answers: list[object] = []
     first = threading.Thread(target=lambda: answers.append(service.get_spectral_class_summary()))
     second = threading.Thread(target=lambda: answers.append(service.get_spectral_class_summary()))
@@ -760,14 +794,14 @@ def test_simultaneous_requests_for_one_answer_share_one_scan() -> None:
     first.join(timeout=5)
     second.join(timeout=5)
 
-    assert service.astrometrics.stars.count_by_class.call_count == 1
+    assert _class_scans(service) == 1
     assert len(answers) == 2
 
 
 def test_cached_answers_expire_after_the_fallback_window(mocker: MockerFixture) -> None:
     """A write the version counter missed is caught by the time limit."""
     service = _service()
-    service.astrometrics.stars.count_by_class.return_value = _ONE_CLASS
+    service.astrometrics.stars.query.side_effect = _count_by(G=2, all=3)
     fake_time = [1000.0]
     mocker.patch.object(stellar_service_module.time, "monotonic", side_effect=lambda: fake_time[0])
 
@@ -775,16 +809,15 @@ def test_cached_answers_expire_after_the_fallback_window(mocker: MockerFixture) 
     fake_time[0] += stellar_service_module._CATALOG_ANSWER_CACHE_FALLBACK_MAX_AGE_SECONDS + 1
     service.get_spectral_class_summary()
 
-    assert service.astrometrics.stars.count_by_class.call_count == 2
+    assert _class_scans(service) == 2
 
 
 def test_a_new_catalog_version_is_announced_once() -> None:
     """The first answer for a new version tells the app; cache hits do not."""
     service = _service()
-    service.astrometrics.stars.count_by_class.return_value = _ONE_CLASS
-    service.astrometrics.stars.count_by_target.return_value = [
-        TargetStarCount(target_id="M 13", star_count=3)
-    ]
+    service.astrometrics.stars.query.side_effect = _count_by(G=2, all=3)
+    service.astrometrics.targets.query.return_value = [Target(id="M 13")]
+    service.astrometrics.stars.query.side_effect = _count_by(G=2, all=3)
     socket_manager = MagicMock()
     service.set_socket_manager(socket_manager)
 

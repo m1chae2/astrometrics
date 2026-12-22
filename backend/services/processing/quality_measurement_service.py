@@ -301,9 +301,10 @@ class QualityMeasurementService:
                 target = self._subjects.target(target_id)
                 frames = None
                 if limit is not None:
-                    # The newest light frames: the library measures the ones
-                    # among them that changed since they were measured.
-                    frames = list(self._astrometrics.targets.frames.query(target, order_by="newest"))[:limit]
+                    # The newest images: the library measures the ones among
+                    # them that changed since they were measured.
+                    newest = self._astrometrics.targets.frames.query(target, order_by="newest")
+                    frames = [frame for frame in newest if not frame.is_spectral][:limit]
                 summary = self._astrometrics.quality.frames.record(target, frames=frames)
             except AstrometricsError as error:
                 logger.warning(
@@ -473,15 +474,15 @@ class QualityMeasurementService:
         """Announce the summaries of measurement runs that already finished.
 
         A frame sync or an ingestion measures the frames it adds inside the
-        library and returns the summary of each run. Each summary that stored
-        rows is announced; the others (nothing measured, or the run was
+        library and returns the summary of each run. Each summary that measured
+        frames is announced; the others (nothing measured, or the run was
         skipped because another run had the target) send nothing.
 
         Parameters
         ----------
         summaries : `Iterable` [`Mapping` [`str`, `Any`]]
             The summaries as plain dicts with the keys ``target_id``,
-            ``frames_measured``, ``rows_written`` and ``observing_night_ids``.
+            ``frames_measured`` and ``observing_night_ids``.
         """
         for summary in summaries:
             self._announce(
@@ -505,11 +506,12 @@ class QualityMeasurementService:
         frames_measured : `int`
             How many frames the rows belong to.
         rows_written : `int`
-            How many rows were stored. Nothing is sent when this is 0.
+            How many rows were stored; 0 when the library did not say.
+            Nothing is sent when no frame was measured and no row was stored.
         observing_night_ids : `list` [`str`]
             The observing nights of the frames measured, sorted.
         """
-        if rows_written <= 0:
+        if rows_written <= 0 and frames_measured <= 0:
             return
         if self._socket_manager is not None:
             self._socket_manager.broadcast_ui_event_sync(

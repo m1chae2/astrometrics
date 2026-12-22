@@ -6,6 +6,8 @@ export interface Props {
   open: boolean;
   title?: string;
   message?: string;
+  /** Names to list under the message, such as the files a delete removes. */
+  items?: string[];
   confirmLabel?: string;
   cancelLabel?: string;
   onConfirm: () => void;
@@ -20,6 +22,7 @@ export const ConfirmDialog: React.FC<Props> = ({
   open,
   title = 'Confirm',
   message = 'Are you sure?',
+  items = [],
   confirmLabel = 'Delete',
   cancelLabel = 'Cancel',
   onConfirm,
@@ -33,6 +36,11 @@ export const ConfirmDialog: React.FC<Props> = ({
       <div className="confirm-dialog">
         <h3>{title}</h3>
         <div className="confirm-body">{message}</div>
+        {items.length > 0 && (
+          <ul className="confirm-items" tabIndex={0} aria-label="What will be removed">
+            {items.map((item) => <li key={item}>{item}</li>)}
+          </ul>
+        )}
         <div className="confirm-actions">
           <Button onClick={onCancel}>{cancelLabel}</Button>
           <Button variant="danger" onClick={onConfirm}>{confirmLabel}</Button>

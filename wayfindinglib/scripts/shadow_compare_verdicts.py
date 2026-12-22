@@ -931,7 +931,7 @@ def run_comparison(
     gate_counts: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     targets_checked = 0
     warning_counts = WarningCheckCounts()
-    for target in astrometrics.targets.query(include_empty=True).items:
+    for target in astrometrics.targets.query().items:
         if only_targets and target.id not in only_targets:
             continue
         targets_checked += 1

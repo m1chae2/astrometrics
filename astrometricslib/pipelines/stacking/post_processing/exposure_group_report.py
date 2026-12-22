@@ -430,7 +430,7 @@ def exposure_group_linearity_gate(groups: list[dict[str, Any]], tolerance: float
             f"the {group['exposure_s']:g} s exposure group {group['left_out_reason']}"
             for group in nonlinear
             if group.get("left_out_reason")
-        ]
+        ] or ["an exposure group with a put-back frame is not one scale factor of the reference; it was kept"]
         return failed_gate(
             EXPOSURE_GROUP_LINEARITY_GATE_NAME,
             "; ".join(sentences),

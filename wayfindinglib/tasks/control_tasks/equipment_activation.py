@@ -9,7 +9,7 @@ Control operation, so it lives here rather than in
 `data_access/equipment_catalog_reader.py`.
 
 One configuration is active at a time. It is also the core library's default
-configuration (``astrometrics.observatories.configurations.get_default``): the
+configuration (``astrometrics.equipment.get_default``): the
 equipment on the telescope and the default for processing are one stored
 choice. Making one active changes the settings so its telescope and camera
 are the catalog's active ones (with setups, the setup that pairs them becomes
@@ -141,7 +141,7 @@ def get_active_configuration(config: AppConfiguration, astrometrics: Any) -> Obs
         The active configuration, or `None` when none is the default and the
         settings make no telescope or no camera active.
     """
-    configurations = astrometrics.observatories.configurations
+    configurations = astrometrics.equipment
     default = configurations.get_default()
     if default is not None:
         return default
@@ -149,7 +149,7 @@ def get_active_configuration(config: AppConfiguration, astrometrics: Any) -> Obs
     if live is None:
         return None
     candidates = [
-        stored for stored in configurations.query(time=date.today()) if _same_equipment(stored, live)
+        stored for stored in configurations.query(night=date.today()) if _same_equipment(stored, live)
     ]
     active = (
         max(candidates, key=lambda stored: (stored.valid_from or date.min, stored.id))
@@ -224,7 +224,7 @@ def set_active_configuration(
     else:
         update[TELESCOPE_SECTION] = {ACTIVE_TELESCOPE_KEY: telescope.id}
     # Refuses a configuration that is not stored, before any setting changes.
-    astrometrics.observatories.configurations.set_default(configuration)
+    astrometrics.equipment.set_default(configuration)
     config.update_config(update)
     logger.info("Active observatory configuration set to %r (%s)", configuration.name, configuration.id)
 

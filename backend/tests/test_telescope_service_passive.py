@@ -37,12 +37,11 @@ def test_infer_target_at_coordinates() -> None:
     # Coordinates near M 27 (within 20 arcmin)
     assert service._infer_target_at_coordinates("20h 01m 00s", "+22° 46′ 00″") == "M 27"
     asked = targets.query.call_args_list[0].kwargs
-    assert asked["radius_deg"] == pytest.approx(1.0)
+    assert asked["radius"].to_value("deg") == pytest.approx(1.0)
     assert asked["order_by"] == "separation"
-    # The region search takes ra_deg / dec_deg (TargetCatalog.query).
-    assert set(asked) == {"ra_deg", "dec_deg", "radius_deg", "include_empty", "order_by", "limit"}
-    assert asked["ra_deg"] == pytest.approx(300.25)
-    assert asked["dec_deg"] == pytest.approx(22.7667, abs=1e-3)
+    assert set(asked) == {"near", "radius", "order_by", "limit"}
+    assert asked["near"].ra.deg == pytest.approx(300.25)
+    assert asked["near"].dec.deg == pytest.approx(22.7667, abs=1e-3)
 
     # Coordinates far from every target (e.g. Vega)
     assert service._infer_target_at_coordinates("18h 36m 56s", "+38° 47′ 01″") is None

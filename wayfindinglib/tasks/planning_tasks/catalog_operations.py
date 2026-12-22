@@ -189,7 +189,7 @@ def _targets_within_radius(astrometrics: Astrometrics, center: SkyCoord, radius_
             positions = cached[1]
 
     if positions is None:
-        loaded_targets = astrometrics.targets.query(include_empty=True).items
+        loaded_targets = astrometrics.targets.query().items
         positions = _list_target_positions(loaded_targets)
         if version is not None:
             with _target_position_cache_lock:

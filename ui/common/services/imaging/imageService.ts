@@ -260,12 +260,17 @@ export async function fetchImageByPath(path: string, stretch: boolean = true): P
 }
 
 /**
- * Deletes multiple files from disk and updates target association.
+ * Lists the frame files a delete would remove, or deletes them with the token of that list.
+ * @param paths The frames, by their paths.
+ * @param targetId The target they belong to.
+ * @param token The token of the list the person agreed to.
+ * @returns The list or the outcome, or null when the backend refused (the error is shown).
  */
-export async function deleteFiles(paths: string[], targetId?: string): Promise<{ deleted: string[], failed: { path: string, reason: string }[] } | null> {
+export async function deleteFiles(
+    paths: string[], targetId: string, token?: string,
+): Promise<import('../../types/backendTypes').DeleteAnswer | null> {
     try {
-        const result = await callBackend("images:delete", { paths, target_id: targetId });
-        return result;
+        return await callBackend("images:delete", { paths, target_id: targetId, token });
     } catch (err) {
         reportError(err instanceof Error ? err : new Error(String(err)), 'backend');
         return null;

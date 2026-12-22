@@ -546,9 +546,13 @@ class FrameSource:
         original_origin = read_origin(Path(frame.path))
         night_replay.copy_frame(Path(frame.path), cached)
         restore_origin(cached, original_origin)
-        outcome = self.call("images:delete", {"paths": [frame.path], "target_id": target})
+        # The backend lists the frame, then deletes it with the list's token.
+        request = {"paths": [frame.path], "target_id": target}
+        listed = self.call("images:delete", request)
+        token = listed.get("token") if isinstance(listed, dict) else None
+        outcome = self.call("images:delete", {**request, "token": token}) if token else listed
         failed = outcome.get("failed") if isinstance(outcome, dict) else None
-        if failed or not isinstance(outcome, dict) or frame.path not in outcome.get("deleted", []):
+        if failed or not isinstance(outcome, dict) or frame.path not in outcome.get("files", []):
             cached.unlink(missing_ok=True)
             raise RuntimeError(f"The backend did not remove {frame.path}: {failed}")
         self._cached[frame.path] = cached

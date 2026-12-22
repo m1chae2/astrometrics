@@ -11,11 +11,13 @@ import logging
 import os
 import sqlite3
 import threading
+from collections.abc import Callable
 from typing import Any
 
 from astropy.coordinates import SkyCoord
 
-from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
+from astrometricslib.foundation.errors import ConflictError, InvalidArgumentError, NotFoundError
+from astrometricslib.foundation.jobs.runner import registered_job
 from astrometricslib.models.target import Target, TargetCatalogValues
 from astrometricslib.utilities.target_shape import fill_target_shape
 
@@ -704,7 +706,7 @@ def get_target(api: Any, target_id: str) -> Any | None:
         return target
 
 
-def find_target(api: Any, target_id: str, required: bool = False) -> Any | None:
+def find_target(api: Any, target_id: str) -> Any | None:
     """Find a target by its id, up to date with what storage holds.
 
     The target is first brought up to date with storage (`refresh_target`),
@@ -717,8 +719,6 @@ def find_target(api: Any, target_id: str, required: bool = False) -> Any | None:
         The system managing the loaded targets.
     target_id : `str`
         The target's id. Underscores, spaces and capital letters may differ.
-    required : `bool`, optional
-        Raise `NotFoundError` instead of returning `None`.
 
     Returns
     -------
@@ -729,16 +729,11 @@ def find_target(api: Any, target_id: str, required: bool = False) -> Any | None:
     ------
     InvalidArgumentError
         If ``target_id`` is not a non-empty string.
-    NotFoundError
-        If ``required`` is `True` and no target matches.
     """
     if not isinstance(target_id, str) or not target_id.strip():
         raise InvalidArgumentError("target_id must be a non-empty target id.")
     refresh_target(api, target_id)
-    found = get_target(api, target_id)
-    if found is None and required:
-        raise NotFoundError(f"No target with id {target_id!r} in the library.", details={"target": target_id})
-    return found
+    return get_target(api, target_id)
 
 
 def assign_configurations(api: Any, target: Target) -> None:
@@ -797,42 +792,54 @@ def add_target(api: Any, target: Target) -> Target:
     return held
 
 
-def create_named_target(api: Any, name: str, simbad: Any = None) -> Target:
-    """Create a target by name, or give the one that has the name already.
+def create_new_target(api: Any, name: str, sky: SkyCoord | None, simbad: Callable[[], Any]) -> Target:
+    """Create a target that is not in the library yet, with its position.
 
     Parameters
     ----------
     api : `Any`
         The system that manages the targets.
     name : `str`
-        The target's id. With ``simbad``, a catalog name such as ``"M 57"``.
-    simbad : `SimbadDriver`, optional
-        Look the name up in SIMBAD and store its position (see
-        `create_target_from_catalog`). Left out, a bare target with no
-        position is made.
+        The target's id. Underscores are turned into spaces.
+    sky : `astropy.coordinates.SkyCoord` or `None`
+        The position. `None` looks it up (see
+        `name_resolution.look_up_new_target`); a name nobody knows still
+        makes the target, with no position.
+    simbad : `Callable`
+        Gives the SIMBAD driver, when one is needed.
 
     Returns
     -------
     target : `Target`
-        The new target, or the existing one.
+        The new target.
 
     Raises
     ------
     InvalidArgumentError
-        If ``name`` is not text, or is empty when no catalog is asked.
-
-    Notes
-    -----
-    With ``simbad``, a name with no catalog position raises `NotFoundError`
-    (see `create_target_from_catalog`).
+        If ``name`` is not text or is empty, or ``sky`` is not one position.
+    ConflictError
+        If the library has a target of that name.
     """
-    if not isinstance(name, str):
-        raise InvalidArgumentError("A target's name must be text.")
-    if simbad is not None:
-        return create_target_from_catalog(api, name, simbad)
-    if not name.strip():
+    from astrometricslib.pipelines.shared.name_resolution import look_up_new_target
+
+    if not isinstance(name, str) or not name.strip():
         raise InvalidArgumentError("A target needs a non-empty name.")
-    return create_target(api, name)
+    if sky is not None and not (isinstance(sky, SkyCoord) and sky.isscalar):
+        raise InvalidArgumentError("sky must be one astropy SkyCoord.")
+    target_id = name.replace("_", " ").strip()
+    existing = find_target(api, target_id)
+    if existing is not None:
+        raise ConflictError(
+            f"The library already has the target {existing.id!r}. Read it with targets.get.",
+            details={"target": existing.id},
+        )
+    catalog = None
+    # The job is started before the lookup, so a library that another program
+    # holds is refused at once.
+    with registered_job(job_type="target", target_id=target_id):
+        if sky is None:
+            sky, catalog = look_up_new_target(target_id, simbad)
+        return create_target(api, target_id, sky=sky, catalog=catalog)
 
 
 def reindex_frames(
@@ -840,12 +847,17 @@ def reindex_frames(
     prune_missing: bool = False,
     catalog_access=None,  # ruff: ignore[missing-type-function-argument]
     refresh_headers: bool = False,
-) -> None:
+) -> list[str]:
     """Update the saved list of images from the actual files on disk.
 
     This function adds any new image files it finds and updates
     the frame list. If `refresh_headers` is True, it will also
     re-read the FITS header data for files already known.
+
+    Returns
+    -------
+    updated : `list` [`str`]
+        The known files whose header was read again.
     """
     from astrometricslib.pipelines.shared import frame_scanning
 
@@ -862,7 +874,7 @@ def reindex_frames(
             and not any(k in f.path.lower() for k in ("_stacked", "starless", "starmask"))
         ]
 
-    frame_scanning.scan_target_directory(
+    return frame_scanning.scan_target_directory(
         target, catalog_access.config.get_frames_path(), refresh_headers=refresh_headers
     )
 
@@ -903,51 +915,6 @@ def create_target(
     save_targets(api)
     api._download_star_tiles(new_target)
     return new_target
-
-
-def create_target_from_catalog(api: Any, target_id: str, simbad: Any) -> Any:
-    """Create a target from a catalog name, with its position.
-
-    A target that already has the id is returned without a lookup. Otherwise
-    the name is looked up in SIMBAD and the position it gives is stored.
-
-    Parameters
-    ----------
-    api : `Any`
-        The system that manages the targets.
-    target_id : `str`
-        The catalog name, such as ``"M 57"``.
-    simbad : `SimbadDriver`
-        The SIMBAD driver to ask.
-
-    Returns
-    -------
-    target : `Target`
-        The new target, or the existing one.
-
-    Raises
-    ------
-    NotFoundError
-        If the name has no catalog position, or the target is a moving body
-        that never has a fixed one.
-    """
-    from astrometricslib.foundation.errors import NotFoundError
-    from astrometricslib.pipelines.shared.target_position import (
-        catalog_values,
-        has_no_fixed_position,
-        resolve_catalog_position,
-    )
-
-    normalized_id = target_id.replace("_", " ").strip()
-    existing = get_target(api, normalized_id)
-    if existing:
-        return existing
-    if not normalized_id or has_no_fixed_position(normalized_id):
-        raise NotFoundError(f"No catalog position for {target_id!r}.", details={"target_id": target_id})
-    position = resolve_catalog_position(normalized_id, simbad)
-    if position is None:
-        raise NotFoundError(f"The catalog does not know {target_id!r}.", details={"target_id": target_id})
-    return create_target(api, normalized_id, sky=position.coordinate, catalog=catalog_values(position))
 
 
 def update_target(api: Any, target: Target, changes: dict[str, Any]) -> Target:
@@ -1001,41 +968,28 @@ def update_target(api: Any, target: Target, changes: dict[str, Any]) -> Target:
         if "sky" in changes and "sky_unverified" not in changes:
             held.sky_unverified = False
         mark_touched(api, held.id)
-        save_targets(api)
+        if _has_unsaved_changes(api, held):
+            with registered_job(job_type="target", target_id=held.id):
+                save_targets(api)
     if "sky" in changes:
         api._download_star_tiles(held)
     return held
 
 
-def delete_target(api: Any, target: Target) -> None:
-    """Remove a target completely from the database.
+def forget_target(api: Any, target_id: str) -> None:
+    """Drop a target from memory after its rows were deleted.
 
     Parameters
     ----------
     api : `Any`
         The system that manages the targets.
-    target : `Target`
-        The target to remove.
-
-    Raises
-    ------
-    NotFoundError
-        If no target with the target's id is stored or held.
+    target_id : `str`
+        The id of the deleted target.
     """
     with _catalog_lock(api):
-        held = get_target(api, target.id)
-        if held is None:
-            raise NotFoundError(
-                f"No target with id {target.id!r} in the library.", details={"target": target.id}
-            )
-        if hasattr(api._catalog_access, "delete_by_ids"):
-            api._catalog_access.delete_by_ids("target_catalog", [held.id])
-        else:
-            targets = api._catalog_access.get("target_catalog", {})
-            api._catalog_access.put([t for t in targets if t.id != held.id], "target_catalog", {})
         api._targets = api._catalog_access.get("target_catalog", {}) or []
-        getattr(api, "_touched_target_ids", set()).discard(held.id)
-        _saved_fingerprints(api).pop(held.id, None)
+        getattr(api, "_touched_target_ids", set()).discard(target_id)
+        _saved_fingerprints(api).pop(target_id, None)
         remember_stored_state(api, api._targets)
 
 

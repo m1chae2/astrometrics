@@ -30,14 +30,14 @@ import contextvars
 import hashlib
 import logging
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 
 import numpy as np
 
-from astrometricslib._internal.drivers.calibration_library import CalibrationLibrary, CalibrationSet
+from astrometricslib._internal.drivers.calibration_library import CalibrationLibrary, DarkOrBiasGroup
 from astrometricslib._internal.drivers.camera_profile_store import resolve_camera_profile
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS, read_header
 from astrometricslib._internal.drivers.quality_store import QualityStore
@@ -69,6 +69,7 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "DARK_DEFECT_WORKERS",
+    "DEFECT_STAMP_PREFIX",
     "DarkDefectSummary",
     "measure_dark_defects_in_library",
 ]
@@ -83,7 +84,7 @@ DARK_DEFECT_WORKERS = 2
 # How many notes about frames a summary keeps.
 _NOTE_LIMIT = 5
 
-_STAMP_PREFIX = "dark_defects/"
+DEFECT_STAMP_PREFIX = "dark_defects/"
 
 
 @dataclass
@@ -124,12 +125,12 @@ class DarkDefectSummary:
     notes: list[str] = field(default_factory=list)
 
 
-def _read_noise_adu(calibration_set: CalibrationSet, configuration: AppConfiguration | None) -> float | None:
+def _read_noise_adu(calibration_set: DarkOrBiasGroup, configuration: AppConfiguration | None) -> float | None:
     """Find the read noise of a set's setting in ADU, from the camera profile.
 
     Parameters
     ----------
-    calibration_set : `CalibrationSet`
+    calibration_set : `DarkOrBiasGroup`
         The set.
     configuration : `AppConfiguration` or `None`
         The configuration that holds the camera profiles.
@@ -233,6 +234,7 @@ def measure_dark_defects_in_library(
     measured_at: datetime,
     camera: str | None = None,
     force: bool = False,
+    sets_with: Collection[str] | None = None,
     progress: Callable[[int, int], None] | None = None,
 ) -> DarkDefectSummary:
     """Measure the darks that are new or changed, then judge every dark set.
@@ -255,6 +257,8 @@ def measure_dark_defects_in_library(
         Only this camera's darks.
     force : `bool`, optional
         Measure every dark again, whatever its stamp says.
+    sets_with : `Collection` [`str`], optional
+        Only the sets that hold one of these files.
     progress : `Callable`, optional
         Called as ``progress(done, total)`` after each frame measured.
 
@@ -276,6 +280,8 @@ def measure_dark_defects_in_library(
     sets = []
     seen: set[str] = set()
     for calibration_set in library.list_calibration_sets("dark", camera=camera):
+        if sets_with is not None and not any(path in sets_with for path in calibration_set.paths):
+            continue
         # A file can be listed under two settings; it is measured once,
         # with the first set.
         paths = [path for path in dict.fromkeys(calibration_set.paths) if path not in seen]
@@ -291,7 +297,7 @@ def measure_dark_defects_in_library(
         signature = f"{fingerprint}|{hashlib.sha256(chr(10).join(reference_paths).encode()).hexdigest()[:12]}"
         pending = []
         for path in paths:
-            stamp = library.measurement_stamp(_STAMP_PREFIX + calibration_subject_id(path, "dark"))
+            stamp = library.measurement_stamp(DEFECT_STAMP_PREFIX + calibration_subject_id(path, "dark"))
             state = _stat_or_none(path)
             current = (
                 stamp is not None
@@ -345,7 +351,7 @@ def measure_dark_defects_in_library(
                         summary.rows_stored += record_measurements(store, rows)
                         if state is not None:
                             library.set_measurement_stamp(
-                                _STAMP_PREFIX + calibration_subject_id(path, "dark"),
+                                DEFECT_STAMP_PREFIX + calibration_subject_id(path, "dark"),
                                 state.st_size,
                                 state.st_mtime_ns,
                                 signature,
@@ -369,7 +375,7 @@ def measure_dark_defects_in_library(
 def _judge_sets(
     library: CalibrationLibrary,
     store: QualityStore,
-    sets: list[tuple[CalibrationSet, list[str]]],
+    sets: list[tuple[DarkOrBiasGroup, list[str]]],
     summary: DarkDefectSummary,
 ) -> None:
     """Judge each set from its stored numbers and write the verdicts.

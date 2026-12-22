@@ -14,8 +14,8 @@ The steps of spectroscopy, in order. A dashed box holds the spectra a step sets 
 :::{admonition} In Python
 :class: python-call
 
-- {py:attr}`astrometrics.processing.spectroscopy.run(target, stack) <astrometricslib.ProcessingPipelines.spectroscopy>` runs every step below. The stack is a spectral stack, an entry of `target.stacks`.
-- {py:meth}`astrometrics.targets.frames.query(target, filter_name="SPEC") <astrometricslib.TargetFrames.query>` returns the frames to pass to {py:meth}`astrometrics.processing.stacking.run <astrometricslib.StackingPipeline.run>`, which builds the spectral stack.
+- {py:attr}`astrometrics.processing.spectroscopy.run(stack) <astrometricslib.ProcessingPipelines.spectroscopy>` runs every step below. The stack is a spectral stack, an entry of `target.stacks`.
+- {py:meth}`astrometrics.targets.frames.query(target, filter="SPEC") <astrometricslib.TargetFrames.query>` returns the frames to pass to {py:meth}`astrometrics.processing.stacking.run <astrometricslib.StackingPipeline.run>`, which builds the spectral stack.
 :::
 
 1. **Prepare inputs.** The pipeline needs a stack of frames taken through the grating and a normal stack of the same field, taken without the grating and solved by the [astrometry](astrometry.md) pipeline. Without that solution the pipeline is skipped and reports the reason. Learn more: [*Astronomy 2e*, 5.3 Spectroscopy in Astronomy](https://openstax.org/books/astronomy-2e/pages/5-3-spectroscopy-in-astronomy).
@@ -78,7 +78,7 @@ A star can have several spectra, one for each spectral stack. The best one is th
 - {py:meth}`astrometrics.stars.get("star id") <astrometricslib.StellarCatalog.get>` reads a star. `star.spectrum` is its best spectrum, and `star.spectra` lists all of them.
 - `star.spectrum.classification.spectral_type` gives the type, and `star.spectrum.data.wavelength` and `star.spectrum.data.flux` give the spectrum.
 - `star.spectrum.features` is the table of lines.
-- {py:meth}`astrometrics.visualization.plot_spectroscopy(target, star=star) <astrometricslib.Visualization.plot_spectroscopy>` draws the spectral stack beside the spectrum.
+- {py:meth}`astrometrics.visualization.plot_spectroscopy(stack, star=star) <astrometricslib.Visualization.plot_spectroscopy>` draws the spectral stack beside the spectrum.
 - The [spectrum notebook](../notebooks/astrometrics/user_guide/05_spectrum.ipynb) runs these calls on sample data.
 :::
 

@@ -40,7 +40,7 @@ from astrometricslib.api._processing_preview import EnhancementPipeline
 from astrometricslib.api._processing_stacking import StackingPipeline
 from astrometricslib.api.calibration import CalibrationCatalog
 from astrometricslib.foundation.config import AppConfiguration
-from astrometricslib.models.target import Target
+from astrometricslib.models.target import Stack, Target
 from astrometricslib.pipelines.shared.api_arguments import resolve_target
 
 if TYPE_CHECKING:
@@ -53,9 +53,10 @@ __all__ = ["ProcessingPipelines"]
 class ProcessingPipelines:
     """The pipelines: stacking, enhancement and the analysis pipelines.
 
-    Every method of a pipeline object takes a `Target`; turn an id into one
-    with ``targets.get(id)``. A stack or a frame choice that matches nothing
-    raises `NotFoundError`.
+    Stacking takes a `Target`; turn an id into one with ``targets.get(id)``.
+    Every other pipeline takes a stack, one of ``target.stacks``. A stack that
+    is not in the library, or a frame choice that matches nothing, raises
+    `NotFoundError`.
 
     Parameters
     ----------
@@ -78,7 +79,7 @@ class ProcessingPipelines:
     Attributes
     ----------
     stacking : `StackingPipeline`
-        Stack frames; predict and summarize stacks.
+        Stack frames, check them first, and measure a camera's noise.
     enhancement : `EnhancementPipeline`
         Make a stack's preview picture.
     astrometry : `AstrometryPipeline`
@@ -138,6 +139,23 @@ class ProcessingPipelines:
         if isinstance(target, Target):
             return target
         return resolve_target(self._targets, target)
+
+    def _owner_of(self, stack: Stack) -> tuple[Target, Stack]:
+        """Find the target of a stack, and the library's record of the stack.
+
+        Parameters
+        ----------
+        stack : `Stack`
+            The stack a run was given.
+
+        Returns
+        -------
+        target, stack : `tuple` [`Target`, `Stack`]
+            The target and its own entry for the stack.
+        """
+        from astrometricslib.pipelines.shared.stack_entries import owner_of_stack
+
+        return owner_of_stack(self._targets, stack)
 
     def _save_of(self, target: Target) -> Callable[[], None]:
         """Give the call that saves one target after a run.

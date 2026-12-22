@@ -6,7 +6,7 @@
 
 import { callBackend } from './backendApi';
 import { reportError } from '../utils/reportError';
-import { OverlayStar, Spectrum, TargetStarCount } from '../types/backendTypes';
+import { OverlayStar, Spectrum } from '../types/backendTypes';
 
 export interface AstronomyListOptions {
     targetId?: string;
@@ -85,9 +85,13 @@ export const fetchAstronomyList = (optionsOrTargetId?: string | AstronomyListOpt
 
 /**
  * Whether a target has any star with spectra and/or photometry data, and how many stars it has.
- * The library's `TargetStarCount` model, generated into `backendTypes.ts`.
+ * The backend counts them (`get_target_data_availability`).
  */
-export type TargetDataAvailability = TargetStarCount;
+export interface TargetDataAvailability {
+    starCount: number;
+    hasSpectra: boolean;
+    hasPhotometry: boolean;
+}
 
 /**
  * Fetches, per target, whether any of its stars have spectra or photometry data.

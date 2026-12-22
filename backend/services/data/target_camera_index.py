@@ -8,11 +8,35 @@ target, how many light frames each camera took and the time of the newest one.
 Cameras write their name into FITS headers in their own spelling (for example
 ``Nikon DSLR DSC D5300``), while the config lists the same camera under a
 shorter name (``Nikon D5300``). The two are matched with ``camera_identity``,
-which knows each camera profile's alternate spellings.
+which knows each camera profile's other spellings.
 """
 
+import functools
+import re
 from collections.abc import Callable, Iterable
 from typing import Any
+
+from astrometricslib import Camera
+
+
+def camera_identity(name: str) -> str:
+    """Reduce a camera name to text that is the same for every spelling of it.
+
+    Parameters
+    ----------
+    name : `str`
+        A camera name, from a frame or from the settings.
+
+    Returns
+    -------
+    identity : `str`
+        The name of the camera's profile, or ``name`` itself when it has no
+        profile, in lowercase letters and digits.
+    """
+    # The profile is found by the name alone, so no sensor size is made up.
+    profile = Camera.model_construct(id=name, name=name, aliases=()).profile
+    known_name = name if profile.is_generic_fallback else profile.camera_name
+    return re.sub(r"[^a-z0-9]", "", known_name.lower())
 
 
 def build_target_camera_index(
@@ -25,8 +49,7 @@ def build_target_camera_index(
     Parameters
     ----------
     targets : `Iterable`
-        Target objects, each with an ``id`` and a ``frames`` list. Every frame
-        has ``role``, ``camera`` and ``timestamp`` attributes.
+        Target objects, each with an ``id`` and a ``frames`` list.
     camera_names : `list` [`str`]
         The configured camera names to report on, in the order to list them.
     camera_identity : `Callable` [[`str`], `str`]
@@ -44,6 +67,8 @@ def build_target_camera_index(
         to ``{"frameCount", "lastFrameTime"}``. Frames from a camera that is
         not configured count toward ``lastFrameTime`` but not ``cameras``.
     """
+    # The frames share a few camera names, so each is looked up once.
+    camera_identity = functools.cache(camera_identity)
     configured_name_by_identity = {camera_identity(name): name for name in camera_names}
     target_count_by_camera = dict.fromkeys(camera_names, 0)
     targets_summary: dict[str, Any] = {}
@@ -52,7 +77,8 @@ def build_target_camera_index(
         newest_time: float | None = None
         per_camera: dict[str, dict[str, Any]] = {}
         for frame in target.frames:
-            frame_time = frame.capture._started_unix
+            started_at = frame.capture.started_at
+            frame_time = None if started_at is None else started_at.timestamp()
             if frame_time is not None and (newest_time is None or frame_time > newest_time):
                 newest_time = frame_time
             if not frame.capture.camera or frame.capture.camera == "Unknown":

@@ -9,7 +9,6 @@ its code lives today, so moving the code later changes this file only.
 from astrometricslib.models.moving_object import AsteroidDetectionCandidate
 from astrometricslib.models.moving_object_config import MovingObjectConfig
 from astrometricslib.models.processing_results import RunResult
-from astrometricslib.models.quality.excluded_frames import RestoreReport
 from astrometricslib.models.quality.subset_stacks import (
     NightContribution,
     NightContributionResult,
@@ -36,7 +35,6 @@ __all__ = [
     "NoiseGrowthResult",
     "OddEvenDifferenceNoiseResult",
     "PlotData",
-    "RestoreReport",
     "RunResult",
     "SpectroscopyCalibrationResult",
     "SubsetStackResult",

@@ -33,9 +33,10 @@ uses a default.
 import statistics
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from astrometricslib.foundation.parameters import resolve
-from astrometricslib.models.calibration_ingest import CalibrationSetHealth, FlatSetAssessment, FrameConcern
+from astrometricslib.models.calibration_inventory import CalibrationSet, FlatSetAssessment, FrameConcern
 from astrometricslib.models.camera_profile import CameraProfile
 from astrometricslib.models.quality.gate_result import (
     GateResult,
@@ -80,7 +81,7 @@ __all__ = [
     "combine_status",
     "flat_set_checks",
     "frame_facts_from_rows",
-    "health_of_judgement",
+    "set_of_judgement",
     "summarize_checks",
 ]
 
@@ -341,6 +342,10 @@ def check_not_checked(name: str, reason: str, limit_source: str | None = None) -
         A result with status ``not_checked``.
     """
     return GateResult(name=name, status=GateStatus.NOT_CHECKED, limitSource=limit_source, detail=reason)
+
+
+MEASURE_AGAIN = "read the calibration folders again to measure them"
+"""What to do about frames with no stored numbers."""
 
 
 @dataclass(frozen=True)
@@ -1110,7 +1115,7 @@ def assess_dark_or_bias_frames(
         else (BIAS_ZERO_PIXEL_GATE_NAME, BIAS_LEVEL_GATE_NAME, BIAS_NOISE_GATE_NAME)
     )
     if not measured:
-        reason = f"none of the {len(paths)} {kind} frame(s) has been measured yet; start the measuring job"
+        reason = f"none of the {len(paths)} {kind} frame(s) has been measured yet; {MEASURE_AGAIN}"
         checks = [count_check, *(check_not_checked(name, reason) for name in names)]
     elif kind == "dark":
         checks = [
@@ -1135,54 +1140,92 @@ def assess_dark_or_bias_frames(
     )
 
 
-def health_of_judgement(
-    judgement: SetJudgement,
-    *,
-    kind: str,
-    row_key: str,
-    camera: str,
-    gain: str,
-    offset: float,
-    binning: str | None,
-    temperature_slot_c: float | None = None,
-    exposure_s: float | None = None,
-) -> CalibrationSetHealth:
+def set_of_judgement(judgement: SetJudgement, **identity: Any) -> CalibrationSet:
     """Put a judgement and the set's identity into the common result model.
 
     Parameters
     ----------
     judgement : `SetJudgement`
         What the checks found.
-    kind, row_key, camera, gain, offset, binning
-        The set's identity. `row_key` is the one `CalibrationCatalog.query`
-        gives it.
-    temperature_slot_c, exposure_s : `float` or `None`, optional
-        A dark's temperature slot and exposure.
+    **identity
+        The set's ``kind``, ``camera`` and settings, as `CalibrationSet` names
+        them.
 
     Returns
     -------
-    health : `CalibrationSetHealth`
-        The set's health, with the status and the one-sentence summary.
+    calibration_set : `CalibrationSet`
+        The set, with the status and the one-sentence reason. A set with no
+        measured frame is ``not_checked`` unless a check already failed.
     """
     unmeasured = judgement.frame_count - judgement.measured_frame_count
     note = f"{unmeasured} of {judgement.frame_count} frame(s) are not measured yet." if unmeasured else ""
-    return CalibrationSetHealth(
-        kind=kind,
-        rowKey=row_key,
-        camera=camera,
-        gain=gain,
-        offset=offset,
-        binning=binning,
-        temperatureSlotC=temperature_slot_c,
-        exposureS=exposure_s,
-        frameCount=judgement.frame_count,
-        uniqueFrameCount=judgement.unique_frame_count,
-        measuredFrameCount=judgement.measured_frame_count,
-        status=combine_status(judgement.checks),
-        summary=summarize_checks(judgement.checks, note),
+    status = combine_status(judgement.checks)
+    reason = summarize_checks(judgement.checks, note)
+    if status == "good" and judgement.measured_frame_count == 0:
+        status = "not_checked"
+        reason = summarize_checks([
+            check for check in judgement.checks if check.status is GateStatus.NOT_CHECKED
+        ])
+    return CalibrationSet(
+        frame_count=judgement.frame_count,
+        unique_frame_count=judgement.unique_frame_count,
+        measured_frame_count=judgement.measured_frame_count,
+        status=status,
+        reason=reason,
         checks=judgement.checks,
-        framesOfConcern=judgement.concerns,
+        frames_of_concern=judgement.concerns,
         measurements=judgement.measurements,
+        **identity,
+    )
+
+
+def unmeasured_flat_checks(frame_count: int, minimum_frames: int, reason: str) -> list[GateResult]:
+    """Give the checks of a flat set whose numbers are not stored.
+
+    Parameters
+    ----------
+    frame_count : `int`
+        The files in the set.
+    minimum_frames : `int`
+        The configured minimum number of frames for a master.
+    reason : `str`
+        Why there are no numbers.
+
+    Returns
+    -------
+    checks : `list` [`GateResult`]
+        The ``flat_level`` and ``flat_noise`` checks, which did not run, then
+        the frame count.
+    """
+    return [
+        check_not_checked("flat_level", reason),
+        check_not_checked("flat_noise", reason),
+        _flat_count_check(frame_count, minimum_frames),
+    ]
+
+
+def _flat_count_check(frame_count: int, minimum_frames: int) -> GateResult:
+    """Check that a flat set has enough frames for a master.
+
+    Parameters
+    ----------
+    frame_count : `int`
+        The files in the set.
+    minimum_frames : `int`
+        The configured minimum.
+
+    Returns
+    -------
+    check : `GateResult`
+        The frame count check.
+    """
+    numbers = (float(frame_count), float(minimum_frames), "configured minimum of frames")
+    if frame_count >= minimum_frames:
+        return check_passed(CALIBRATION_FRAME_COUNT_CHECK_NAME, *numbers)
+    return check_failed(
+        CALIBRATION_FRAME_COUNT_CHECK_NAME,
+        f"too few flat frames: {frame_count}, fewer than the minimum of {minimum_frames}",
+        *numbers,
     )
 
 
@@ -1197,7 +1240,7 @@ def flat_set_checks(assessment: FlatSetAssessment, minimum_frames: int) -> list[
     Parameters
     ----------
     assessment : `FlatSetAssessment`
-        What `assess_flat_group` measured.
+        What `measure_flat_sets` stored.
     minimum_frames : `int`
         The configured minimum number of frames for a master.
 
@@ -1220,19 +1263,4 @@ def flat_set_checks(assessment: FlatSetAssessment, minimum_frames: int) -> list[
     level_and_noise = [
         gate for gate in calibration_gates(diagnostics) if gate.name in ("flat_level", "flat_noise")
     ]
-    if assessment.frame_count < minimum_frames:
-        count = check_failed(
-            CALIBRATION_FRAME_COUNT_CHECK_NAME,
-            f"too few flat frames: {assessment.frame_count}, fewer than the minimum of {minimum_frames}",
-            float(assessment.frame_count),
-            float(minimum_frames),
-            "configured minimum of frames",
-        )
-    else:
-        count = check_passed(
-            CALIBRATION_FRAME_COUNT_CHECK_NAME,
-            float(assessment.frame_count),
-            float(minimum_frames),
-            "configured minimum of frames",
-        )
-    return [*level_and_noise, count]
+    return [*level_and_noise, _flat_count_check(assessment.frame_count, minimum_frames)]

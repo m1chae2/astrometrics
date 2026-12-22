@@ -37,7 +37,7 @@ def _service_with(target: Target | None) -> TargetService:
     service.astrometrics.targets.update.side_effect = lambda record, **changes: record.model_copy(
         update=changes
     )
-    service.astrometrics.observatories.configurations.query.return_value = []
+    service.astrometrics.equipment.query.return_value = []
     return service
 
 

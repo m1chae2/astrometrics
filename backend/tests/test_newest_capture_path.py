@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 from types import SimpleNamespace
 
-from astrometricslib.pipelines.shared.image_conversions import SPECTRUM_FOLDER_NAME, newest_capture_path
+from backend.services.data.newest_capture import SPECTRUM_FOLDER_NAME, newest_capture_path
 
 
 def _touch(path: Path, mtime: float) -> None:

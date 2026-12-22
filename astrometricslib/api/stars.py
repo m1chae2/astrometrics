@@ -6,9 +6,8 @@ catalog. `get` reads one whole star, decoded once, and `query` lists short
 sky, a measured class, our variable and emission findings, a spectral line.
 `query` reads only indexed columns, and ``query(..., limit=0).total`` counts
 the matches.
-`count_by_class`, `count_by_target` and `get_statistics` count the catalog.
-`update` and `delete` change it, and `measure_periodicity` and
-`record_periodicity` search a light curve for a period. `get` fills every part
+`update` and `delete` change the catalog, and `record_periodicity` searches a
+light curve for a period. `get` fills every part
 of the star's record (``sky``, ``catalog``, ``light_curve``, ``spectra`` and
 the rest); `None` or an empty list means nothing is stored. A star's best
 spectrum is ``star.spectrum``.
@@ -18,22 +17,16 @@ Each method is a thin wrapper of one function in
 `astrometricslib.pipelines.photometry.processing.star_periodicity`.
 """
 
-from collections.abc import Iterable
-from typing import Any, Literal, overload
+from typing import Any, Literal
 
 import astropy.units as u
 from astropy.coordinates import SkyCoord
 
 from astrometricslib._internal.drivers.catalog_access import AbstractCatalogAccess
 from astrometricslib.foundation.config import AppConfiguration
-from astrometricslib.models.catalog_queries import TargetStarCount
+from astrometricslib.models.delete_result import DeleteResult
 from astrometricslib.models.page import Page
-from astrometricslib.models.star_catalog import (
-    PeriodicitySearch,
-    SpectralClassCount,
-    StarCatalogStatistics,
-    StarSummary,
-)
+from astrometricslib.models.star_catalog import StarSummary
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.target import Target
 
@@ -59,19 +52,7 @@ class StellarCatalog:
         self._config = config
         self._catalog_access = storage
 
-    @overload
-    def get(
-        self, star_id: str, *, include: Iterable[str] | None = None, required: Literal[True]
-    ) -> StellarObject: ...
-
-    @overload
-    def get(
-        self, star_id: str, *, include: Iterable[str] | None = None, required: bool = False
-    ) -> StellarObject | None: ...
-
-    def get(
-        self, star_id: str, *, include: Iterable[str] | None = None, required: bool = False
-    ) -> StellarObject | None:
+    def get(self, star_id: str) -> StellarObject | None:
         """Read one star by its id.
 
         Owner: astrometricslib.pipelines.shared.star_catalog_queries.get_star
@@ -81,25 +62,15 @@ class StellarCatalog:
         star_id : `str`
             The star's id. Spaces, underscores and capital letters may
             differ from the stored id.
-        include : `Iterable` [`str`] or `None`, optional
-            Heavy parts to read too: ``"light_curves"`` reads the star's
-            light curve (`StellarObject.light_curve`) with it. Without it
-            the light curve loads the first time it is read, and the
-            photometry summary and variability results are there.
-        required : `bool`, optional
-            Raise `NotFoundError` instead of returning `None` when no star
-            has the id. Defaults to `False`.
 
         Returns
         -------
         star : `StellarObject` or `None`
-            The star, or `None` if there is none and ``required`` is
-            `False`.
+            The star, or `None` if there is none.
 
         Notes
         -----
-        Raises `InvalidArgumentError` if ``star_id`` is empty or an include
-        part is unknown.
+        Raises `InvalidArgumentError` if ``star_id`` is empty.
 
         Examples
         --------
@@ -107,7 +78,7 @@ class StellarCatalog:
         """
         from astrometricslib.pipelines.shared.star_catalog_queries import get_star
 
-        return get_star(self._catalog_access, star_id, include=include, required=required)
+        return get_star(self._catalog_access, star_id)
 
     def query(
         self,
@@ -243,95 +214,6 @@ class StellarCatalog:
             offset=offset,
         )
 
-    def get_data_version(self) -> str:
-        """Give a short text that changes whenever the star catalog does.
-
-        Owner:
-            astrometricslib.pipelines.shared.data_version_texts.get_kind_data_version
-
-        Any write to a stored star (a new star, an update, a delete, new
-        photometry) changes it, whichever program made it. A result built
-        from the catalog can keep its answer while this text stays the same.
-        The text is opaque: compare it with an earlier one.
-
-        Returns
-        -------
-        version : `str`
-            The text.
-        """
-        from astrometricslib.pipelines.shared.data_version_texts import get_kind_data_version
-
-        return get_kind_data_version(self._config, "stars")
-
-    def count_by_class(
-        self, *, target: Target | None = None, include_unresolved: bool = False
-    ) -> Page[SpectralClassCount]:
-        """Count the stars by the spectral class our own spectra gave.
-
-        Owner:
-
-            astrometricslib.pipelines.shared.star_catalog_queries.count_stars_by_class
-
-        Parameters
-        ----------
-        target : `Target`, optional
-            Count only the stars of this target.
-        include_unresolved : `bool`, optional
-            Also count single-frame detections. Defaults to `False`.
-
-        Returns
-        -------
-        classes : `Page` [`SpectralClassCount`]
-            One entry per class present, in class order. Stars with no
-            classified spectrum are not counted.
-        """
-        from astrometricslib.pipelines.shared.star_catalog_queries import (
-            count_stars_by_class,
-            target_filter_id,
-        )
-
-        return count_stars_by_class(
-            self._catalog_access, target_id=target_filter_id(target), include_unresolved=include_unresolved
-        )
-
-    def count_by_target(self, *, include_unresolved: bool = False) -> Page[TargetStarCount]:
-        """Count each target's stars and say what data they have.
-
-        Owner:
-
-            astrometricslib.pipelines.shared.star_catalog_queries.count_stars_by_target
-
-        Parameters
-        ----------
-        include_unresolved : `bool`, optional
-            Also count single-frame detections. Defaults to `False`.
-
-        Returns
-        -------
-        counts : `Page` [`TargetStarCount`]
-            One entry per target id that at least one star belongs to.
-        """
-        from astrometricslib.pipelines.shared.star_catalog_queries import count_stars_by_target
-
-        return count_stars_by_target(self._catalog_access, include_unresolved=include_unresolved)
-
-    def get_statistics(self) -> StarCatalogStatistics:
-        """Count how much the catalog holds, single-frame detections included.
-
-        Owner:
-
-            astrometricslib.pipelines.shared.star_catalog_queries.get_star_catalog_statistics
-
-        Returns
-        -------
-        statistics : `StarCatalogStatistics`
-            The counts and how much of the catalog has a name, a spectral
-            type and a magnitude.
-        """
-        from astrometricslib.pipelines.shared.star_catalog_queries import get_star_catalog_statistics
-
-        return get_star_catalog_statistics(self._catalog_access)
-
     def update(self, star: StellarObject, **changes: Any) -> StellarObject:
         """Change some of a stored star's fields and save it.
 
@@ -364,8 +246,12 @@ class StellarCatalog:
 
         return update_star(self._catalog_access, star, **changes)
 
-    def delete(self, star: StellarObject) -> None:
-        """Delete a star from the catalog.
+    def delete(self, star: StellarObject, *, token: str | None = None) -> DeleteResult:
+        """Delete a star with its light curve and its spectra.
+
+        A star that has a light curve or a spectrum is not deleted at once:
+        the first call lists what would go and gives a token, and the call
+        with that token deletes it.
 
         Owner:
 
@@ -375,41 +261,24 @@ class StellarCatalog:
         ----------
         star : `StellarObject`
             The star to delete.
-
-        Notes
-        -----
-        Raises `NotFoundError` if the star is not stored.
-        """
-        from astrometricslib.pipelines.shared.star_catalog_queries import delete_star
-
-        delete_star(self._catalog_access, star)
-
-    def measure_periodicity(self, star: StellarObject) -> PeriodicitySearch:
-        """Search a star's light curve for a repeating pattern, saving nothing.
-
-        Runs the Lomb-Scargle periodogram (needs at least 5 brightness
-        measurements) and the box-fitting transit search (needs at least
-        8). The photometry pipeline already runs these for a target's own
-        star and its brightest stars.
-
-        Owner:
-
-            astrometricslib.pipelines.photometry.processing.star_periodicity.measure_star_periodicity
-
-        Parameters
-        ----------
-        star : `StellarObject`
-            The star, with or without its light curve.
+        token : `str`, optional
+            The token of the list the first call gave.
 
         Returns
         -------
-        search : `PeriodicitySearch`
-            Both results. A search that could not run is `None`, with a
-            warning saying why.
-        """
-        from astrometricslib.pipelines.photometry.processing.star_periodicity import measure_star_periodicity
+        result : `DeleteResult`
+            ``outcome`` (``"needs_token"`` or ``"deleted"``), ``items`` (what
+            would go, or went), ``token``, ``failed`` and ``job``.
 
-        return measure_star_periodicity(self._catalog_access, star)
+        Notes
+        -----
+        Raises `NotFoundError` if the star is not stored, and `ConflictError`
+        if the list changed since the token was given. Nothing is deleted
+        then.
+        """
+        from astrometricslib.pipelines.shared.star_catalog_queries import delete_star
+
+        return delete_star(self._config, self._catalog_access, star, token=token)
 
     def record_periodicity(self, star: StellarObject) -> StellarObject:
         """Search a star's light curve for a repeating pattern, and save it.

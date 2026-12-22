@@ -4,9 +4,9 @@ Two things are checked:
 
 1. The set-aside rows of a moved frame carry the action taken (a processing
    decision is stored as its measurement plus the action taken).
-2. `TargetFrames.get_set_aside` lists the frames in `_excluded` folders
-   with a reason and says whether it came from a stored row, from the
-   manifest, or only from the folder.
+2. `TargetFrames.query` with ``status="excluded"`` lists the frames in
+   `_excluded` folders with a reason and says whether it came from a stored
+   row, from the manifest, or only from the folder.
 """
 
 import json
@@ -14,7 +14,6 @@ import os
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock
 
 import pytest
 
@@ -162,7 +161,9 @@ def test_a_folder_without_stored_rows_is_listed_from_its_manifest(
     """The manifest gives the reason; an unrecorded frame has none."""
     folder = _camera_folder(tmp_path)
     _excluded_folder(folder, ["a.fits", "b.fits", "notes.txt"], ["a.fits"])
-    records = {os.path.basename(record.path): record for record in frames.get_set_aside(Target(id="M 1"))}
+    records = {
+        os.path.basename(record.path): record for record in frames.query(Target(id="M 1"), status="excluded")
+    }
 
     assert set(records) == {"a.fits", "b.fits"}
     recorded = records["a.fits"].exclusion
@@ -176,8 +177,6 @@ def test_a_frame_without_a_manifest_entry_is_listed_but_not_restored(
     frames: TargetFrames, tmp_path: Path
 ) -> None:
     """Restore moves manifest frames only; the listing flags the rest."""
-    from astrometricslib._internal.processing_scripts import restore_excluded_frames
-    from astrometricslib.api.processing import ProcessingPipelines
     from astrometricslib.pipelines.stacking.pre_processing.frame_set_aside import restore_set_aside_frames
 
     folder = _camera_folder(tmp_path)
@@ -185,17 +184,14 @@ def test_a_frame_without_a_manifest_entry_is_listed_but_not_restored(
     other = _camera_folder_sibling(folder, "Camera2")
     loose = _excluded_folder(other, ["c.fits"], [])
 
-    records = {os.path.basename(record.path): record for record in frames.get_set_aside(Target(id="M 1"))}
+    records = {
+        os.path.basename(record.path): record for record in frames.query(Target(id="M 1"), status="excluded")
+    }
     assert records["a.fits"].exclusion.original_path is not None
     for name in ("b.fits", "c.fits"):
         assert records[name].exclusion.original_path is None
 
-    pipelines = ProcessingPipelines(
-        SimpleNamespace(get_frames_path=lambda: tmp_path / "frames"), None, targets=MagicMock()
-    )
-    report = restore_excluded_frames(pipelines, Target(id="M 1"), apply=True)
-
-    assert report.restored_count == 1
+    assert restore_set_aside_frames(str(folder)) == [str(folder / "a.fits")]
     assert (folder / "a.fits").exists()
     assert (set_aside_folder / "b.fits").exists()
     assert (loose / "c.fits").exists()
@@ -241,7 +237,9 @@ def test_a_stored_row_gives_the_reason_and_the_exposure(frames: TargetFrames, tm
             measured_at=MEASURED_AT,
         )
     ])
-    records = {os.path.basename(record.path): record for record in frames.get_set_aside(Target(id="M 1"))}
+    records = {
+        os.path.basename(record.path): record for record in frames.query(Target(id="M 1"), status="excluded")
+    }
 
     stored = records["a.fits"].exclusion
     assert (stored.kind, stored.reason) == ("trailed", "stars stretched")
@@ -252,7 +250,7 @@ def test_a_stored_row_gives_the_reason_and_the_exposure(frames: TargetFrames, tm
 def test_a_target_with_nothing_set_aside_gives_an_empty_list(frames: TargetFrames, tmp_path: Path) -> None:
     """No `_excluded` folder gives an empty list and moves nothing."""
     _camera_folder(tmp_path)
-    assert len(frames.get_set_aside(Target(id="M 1"))) == 0
+    assert len(frames.query(Target(id="M 1"), status="excluded")) == 0
 
 
 def test_the_stacking_stage_stores_the_action_for_moved_frames(

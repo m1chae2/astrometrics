@@ -101,23 +101,20 @@ DECISIONS = {
     "observatory_equipment_set_pointing_limits": ToolDecision(
         "withhold", "Writes the telescope's safety limits into the configuration file."
     ),
-    "observatory_configuration_create": ToolDecision("withhold", "Writes the database. The AI is read-only."),
-    "observatory_configuration_update": ToolDecision("withhold", "Writes the database. The AI is read-only."),
-    "observatory_configuration_set_default": ToolDecision(
-        "withhold", "Changes a setting. The AI is read-only."
-    ),
-    "observatory_configuration_scan": ToolDecision(
+    "equipment_create": ToolDecision("withhold", "Writes the database. The AI is read-only."),
+    "equipment_update": ToolDecision("withhold", "Writes the database. The AI is read-only."),
+    "equipment_set_default": ToolDecision("withhold", "Changes a setting. The AI is read-only."),
+    "equipment_reindex": ToolDecision(
         "withhold", "Writes the database and the frame records. The AI is read-only."
     ),
     "observatory_safety_update": ToolDecision(
         "withhold", "Applies an operator's decision. Needs the operator."
     ),
     # ---- Fix first ----
-    "star_measure_periodicity": ToolDecision("keep", tool_class="compute"),
     "star_record_periodicity": ToolDecision(
         "withhold",
-        "Writes the period and transit results into the live star catalog, and the AI is read-only;"
-        " it runs the same searches with star_measure_periodicity.",
+        "Writes the period and transit results into the live star catalog, and the AI is read-only."
+        " The stored results are in the variability of star_get.",
         "change-data",
     ),
     "processing_astrometry_solve": ToolDecision("keep", tool_class="compute"),
@@ -138,7 +135,6 @@ DECISIONS = {
     "visualization_get_sky_picture": ToolDecision(
         "drop", "Places a target's picture on the Planetarium sky, which is of no use to an AI client."
     ),
-    "visualization_render_newest": ToolDecision("keep"),
     "visualization_plot_image": ToolDecision("keep"),
     "review_alignment_get_polar_alignment": ToolDecision(
         "drop",
@@ -169,20 +165,11 @@ DECISIONS = {
     "processing_stacking_run": ToolDecision("keep", "", "process"),
     "target_measure_field_centers": ToolDecision("keep"),
     "target_resolve": ToolDecision("keep", tool_class="observe"),
-    "target_count_by_camera": ToolDecision("keep", tool_class="observe"),
-    "target_count_by_night": ToolDecision("keep", tool_class="observe"),
-    "target_frames_get_newest": ToolDecision("keep", tool_class="observe"),
     "target_query": ToolDecision("keep"),
     "planning_catalogs_query_sources": ToolDecision("keep"),
     "star_query": ToolDecision("keep"),
     "star_get": ToolDecision("keep"),
     "visualization_get_star_overlay": ToolDecision("keep", tool_class="observe"),
-    "star_get_data_version": ToolDecision(
-        "drop", "Gives an opaque cache token for the star catalog, which is of no use to an AI client."
-    ),
-    "star_count_by_class": ToolDecision("keep", tool_class="observe"),
-    "star_count_by_target": ToolDecision("keep", tool_class="observe"),
-    "star_get_statistics": ToolDecision("keep", tool_class="observe"),
     "calibration_query": ToolDecision("keep"),
     "calibration_match": ToolDecision("keep", tool_class="observe"),
     "calibration_measure_sensor_noise": ToolDecision("keep", tool_class="compute"),
@@ -207,6 +194,8 @@ DECISIONS = {
     "quality_stacks_measure": ToolDecision("keep"),
     "visualization_plot_target": ToolDecision("keep"),
     "visualization_plot_star": ToolDecision("keep"),
+    "visualization_plot_light_curve": ToolDecision("drop", "visualization_plot_star draws it.", "compute"),
+    "visualization_plot_spectrum": ToolDecision("drop", "visualization_plot_star draws it.", "compute"),
     "visualization_plot_astrometry": ToolDecision("keep"),
     "visualization_plot_photometry": ToolDecision("keep"),
     "visualization_plot_spectroscopy": ToolDecision("keep"),
@@ -258,8 +247,7 @@ DECISIONS = {
     "jobs_query": ToolDecision("keep"),
     "jobs_get": ToolDecision("keep"),
     "jobs_get_log": ToolDecision("keep"),
-    "jobs_get_warnings": ToolDecision("keep"),
-    "jobs_get_lineage": ToolDecision("keep"),
+    "jobs_get_checks": ToolDecision("keep"),
     "quality_records_query": ToolDecision("keep"),
     "quality_records_get_capture_settings": ToolDecision("keep", tool_class="observe"),
     "quality_records_get_calibration_identities": ToolDecision("keep", tool_class="observe"),
@@ -295,9 +283,9 @@ DECISIONS = {
         "change-data",
     ),
     "target_frames_get_statuses": ToolDecision(
-        "drop", "Fills the File Browser's Status column, and quality_set_aside_frames serves an AI client."
+        "drop",
+        "Fills the File Browser's Status column. target_frames_query serves an AI client.",
     ),
-    "target_frames_get_set_aside": ToolDecision("keep", tool_class="observe"),
     "quality_records_get_metrics": ToolDecision("keep"),
     "observatory_mount_stop": ToolDecision(
         "drop", "Commands the mount, so it is dropped with the other hardware tools."
@@ -321,9 +309,9 @@ DECISIONS = {
     "observatory_imaging_query_focus_models": ToolDecision("keep", "", "observe"),
     "observatory_safety_get_status": ToolDecision("keep", "", "observe"),
     "observatory_equipment_get_active": ToolDecision("keep", "", "observe"),
-    "observatory_configuration_get": ToolDecision("keep", "", "observe"),
-    "observatory_configuration_get_default": ToolDecision("keep", "", "observe"),
-    "observatory_configuration_query": ToolDecision("keep", "", "observe"),
+    "equipment_get": ToolDecision("keep", "", "observe"),
+    "equipment_get_default": ToolDecision("keep", "", "observe"),
+    "equipment_query": ToolDecision("keep", "", "observe"),
     "observatory_equipment_get_status": ToolDecision("keep", "", "observe"),
     "observatory_remote_query_folders": ToolDecision("keep", "", "observe"),
     "observatory_remote_query_files": ToolDecision("keep", "", "observe"),
@@ -333,48 +321,42 @@ DECISIONS = {
         "Sets a raw INDI property, which commands a device. Belongs to the dropped control side.",
         "actuate",
     ),
-    "calibration_assess": ToolDecision("keep"),
-    "calibration_frames_record": ToolDecision(
-        "withhold",
-        "Writes the measured numbers of dark and bias frames to the quality store and their "
-        "stamps to the calibration index. The AI is read-only.",
-        tool_class="compute",
+    "calibration_frames_query": ToolDecision(
+        "drop",
+        "Lists calibration files one by one. calibration_query gives an AI client each set with its health "
+        "and the files a check found fault with.",
+        tool_class="observe",
     ),
-    "calibration_record_sensor_noise": ToolDecision(
+    "calibration_frames_reindex": ToolDecision(
+        "withhold",
+        "Writes the calibration index and the measured numbers. The AI is read-only.",
+        "change-data",
+    ),
+    "calibration_frames_restore": ToolDecision(
+        "withhold", "Changes which darks a stack uses, and the AI is read-only.", "change-data"
+    ),
+    "processing_stacking_record_sensor_noise": ToolDecision(
         "withhold",
         "It writes a measured gain and read noise into the camera profile in the configuration file. "
         "The AI is read-only.",
         tool_class="compute",
     ),
-    "target_frames_get_rotation": ToolDecision(
-        "drop", "Turns a raw frame for display only, which is of no use to an AI client."
-    ),
-    "target_frames_get_header": ToolDecision("keep", tool_class="observe"),
-    "target_frames_query": ToolDecision(
-        "drop",
-        "Returns whole frame records, which can overflow the reply. Scripts and wayfindinglib use it. "
-        "review_targets_get_frame_guiding already serves an AI client.",
-    ),
-    "calibration_get_profile": ToolDecision("keep", tool_class="observe"),
+    "target_frames_query": ToolDecision("keep", tool_class="observe"),
     "target_frames_add": ToolDecision(
         "withhold", "Moves files into the library from any path. The AI is read-only; wayfindinglib calls it."
     ),
     "calibration_frames_add": ToolDecision(
         "withhold", "Moves files into the calibration library from any path. The AI is read-only."
     ),
-    "target_frames_get_nights": ToolDecision("keep", tool_class="observe"),
     "quality_stacks_get_aperture_record": ToolDecision(
         "drop",
         "Reads a file from any path and returns every aperture, which can overflow the reply. "
         "Scripts and wayfindinglib use it.",
     ),
-    "processing_stacking_predict": ToolDecision(
+    "processing_stacking_check_frames": ToolDecision(
         "drop",
         "Reads every frame of the target and takes minutes, so the app runs it as a background job;"
-        " an AI lists set-aside frames with quality_set_aside_frames.",
-    ),
-    "processing_stacking_predict_weights": ToolDecision(
-        "drop", "Takes per-frame lists that only forecast code holds. An AI client has no way to supply them."
+        " an AI lists set-aside frames with target_frames_query.",
     ),
     "docs_get": ToolDecision("keep"),
     "ui_run_tests": ToolDecision("keep"),
@@ -403,7 +385,7 @@ DECISIONS = {
     "target_frames_restore": ToolDecision(
         "withhold",
         "Moves frames out of a target's _excluded folder, and the AI is read-only; it lists them "
-        "with quality_set_aside_frames.",
+        "with target_frames_query and status excluded.",
         "change-data",
     ),
     # ---- Records: dropped ----
@@ -418,9 +400,7 @@ DECISIONS = {
     # ---- Writers with no read-only form ----
     **dict.fromkeys(
         (
-            "calibration_frames_scan",
             "star_update",
-            "target_add",
             "target_create",
             "target_update",
             "planning_packages_create_mosaic",
@@ -453,7 +433,7 @@ DECISIONS = {
             "change-data",
         ),
     ),
-    "target_frames_scan": ToolDecision(
+    "target_frames_reindex": ToolDecision(
         "withhold", "Writes the frame records, and a dry run that only reports would let an AI use it."
     ),
     # ---- Device commands ----
@@ -516,6 +496,8 @@ CATEGORY_RULES = (
     (re.compile(r"^star_"), "stars"),
     (re.compile(r"^(processing_|diagnostics_|quality_|visualization_)"), "image-processing"),
     (re.compile(r"^jobs_"), "jobs-history"),
+    (re.compile(r"^equipment_(get|query)"), "observatory-status"),
+    (re.compile(r"^equipment_"), "observatory-config"),
     (re.compile(r"^(planning_|execution_)"), "planning-sessions"),
     (re.compile(r"^review_save_"), "observatory-config"),
     (re.compile(r"^review_"), "observatory-status"),

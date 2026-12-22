@@ -337,7 +337,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({
             <ConfirmDialog
                 open={putBackPath !== null}
                 title="Put frame back"
-                message="Move this frame out of the set-aside folder and back into the target? The next stack may set it aside again."
+                message="Move this frame out of the set-aside folder and back into the target? Every later stack then uses it, even if it fails a quality check such as the one for clouds. That can make the stack worse. Only a frame that cannot be read or lined up with the others is still left out."
                 confirmLabel="Put back"
                 onConfirm={() => {
                     if (putBackPath !== null) onPutBackFrame?.(putBackPath);

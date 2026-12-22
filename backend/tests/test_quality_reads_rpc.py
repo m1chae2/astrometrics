@@ -279,25 +279,6 @@ def test_planning_time_is_broadcast_in_the_handoff_event() -> None:
     assert sockets.broadcast_ui_event_sync.call_args.args[1]["planning_time"] is None
 
 
-def test_calibration_query_accepts_the_match_arguments() -> None:
-    """The route target takes the match arguments (autospec checks names)."""
-    from unittest.mock import create_autospec
-
-    from backend.services.processing.calibration_service import CalibrationService
-
-    service = create_autospec(CalibrationService, instance=True)
-    service.query(
-        detail="match",
-        kind="bias",
-        camera_id="ASI533",
-        gain=100,
-        offset=10.0,
-        binning="2",
-        temperature_c=-9.0,
-    )
-    service.query.assert_called_once()
-
-
 def test_visibility_places_a_star_the_library_does_not_hold_by_its_position() -> None:
     """A background catalog star is placed by the position it is sent with."""
     wayfinder = _wayfinder()

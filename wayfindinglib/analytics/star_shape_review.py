@@ -17,7 +17,7 @@ stored rows and says what they suggest:
   stars share one direction, which points at tracking, guiding, wind or
   flexure. A low coherence points at seeing or focus.
 * **Set-aside frames**: the frames the stacker's set-aside check set aside as
-  trailed (`astrometrics.targets.frames.get_set_aside`). The review does not
+  trailed (`targets.frames.query`, ``status="excluded"``). The review does not
   judge the frames again; the set-aside check owns that rule.
 * **Corners**: the corner widths compared with the center width. They are
   reported only. The corner measurements are exploratory, so no tilt
@@ -307,7 +307,7 @@ def _read_set_aside_trailed(
         Oldest first; a frame with no capture time last.
     """
     found = []
-    for record in astrometrics.targets.frames.get_set_aside(target):
+    for record in astrometrics.targets.frames.query(target, status="excluded"):
         exclusion = record.exclusion
         if exclusion is None or exclusion.kind != TRAILED_KIND:
             continue

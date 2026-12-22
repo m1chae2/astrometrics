@@ -122,7 +122,7 @@ def camera_is_colour(astrometrics: Any, camera_name: str, configuration: Any) ->
         no frame of the camera has a readable header.
     """
     identity = camera_identity(camera_name, configuration)
-    for target in astrometrics.targets.query(include_empty=True).items:
+    for target in astrometrics.targets.query().items:
         for frame in target.frames:
             if camera_identity(frame.capture.camera, configuration) != identity:
                 continue

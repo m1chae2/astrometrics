@@ -175,7 +175,7 @@ def test_a_lone_light_with_no_masters_is_saved_as_it_is() -> None:
     commands = build_single_light_commands("", "", "", "", "")
 
     assert not any(line.startswith("calibrate") for line in commands)
-    assert commands[-2:] == ["load light_source_00001.fits", "save result_stacked"]
+    assert commands[-3:] == ["load light_source_00001.fits", "fmul 1", "save result_stacked"]
 
 
 # ------------------------------------------------- minimum frame counts

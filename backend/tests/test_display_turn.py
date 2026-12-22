@@ -5,22 +5,24 @@ Its stack's top points 344 degrees from north toward east and matches the
 frames from the east side of the pier. These tests check the turn worked out
 from a frame's ``CROTA2`` and row order, the rounding to a quarter turn, the
 fallback to the side of the pier, the cases that give no turn, and the
-target API that reads both headers.
+function that reads both files.
 """
 
 import math
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 from astropy.io import fits
+from astropy.wcs import WCS
 
-from astrometricslib.foundation.errors import InvalidArgumentError
-from astrometricslib.models.target import FrameRecord, Stack, Target
-from astrometricslib.pipelines.stacking.post_processing.display_turn import (
-    display_turn_degrees,
+from astrometricslib import FrameRecord, Stack, Target
+from backend.services.data import display_turn
+from backend.services.data.display_turn import (
+    frame_display_turn,
     frame_north_angle_degrees,
-    frame_rotation,
     nearest_quarter_turn,
 )
 
@@ -55,6 +57,17 @@ def stack_header(pier_side: str | None = "EAST") -> fits.Header:
     if pier_side:
         header["PIERSIDE"] = pier_side
     return header
+
+
+def display_turn_degrees(frame_header: Mapping[str, Any], header: fits.Header) -> int:
+    """Work out the turn from a stack header that holds its plate solution.
+
+    Returns
+    -------
+    turn : `int`
+        The turn, in degrees.
+    """
+    return display_turn.display_turn_degrees(frame_header, header, WCS(header))
 
 
 FRAME_001 = {"ROWORDER": "TOP-DOWN", "CROTA2": 16.2, "PIERSIDE": "WEST"}
@@ -97,18 +110,14 @@ def test_without_crota2_the_side_of_the_pier_decides() -> None:
 
 def test_no_turn_without_a_solved_stack_for_a_solved_frame_or_a_turned_frame() -> None:
     """No solved stack, a solved frame or a frame already turned: no turn."""
-    unsolved = stack_header()
-    del unsolved["PLTSOLVD"]
     solved_frame = {**dict(stack_header()), **FRAME_001}
-    assert display_turn_degrees(FRAME_001, None) == 0
-    assert display_turn_degrees(None, stack_header()) == 0
-    assert display_turn_degrees(FRAME_001, unsolved) == 0
+    assert display_turn.display_turn_degrees(FRAME_001, stack_header(), None) == 0
     assert display_turn_degrees(solved_frame, stack_header()) == 0
     assert display_turn_degrees({**FRAME_001, "QTURN": 180}, stack_header()) == 0
 
 
-def test_the_rotation_owner_reads_the_frame_and_the_stack(tmp_path: Path) -> None:
-    """`frame_rotation` reads both headers; a stranger's file is refused."""
+def test_the_turn_reads_the_frame_and_the_stack(tmp_path: Path) -> None:
+    """Both headers are read; a missing file or an unsolved stack: no turn."""
     stack = tmp_path / "NGC_7331_Stacked.fits"
     fits.PrimaryHDU(np.zeros((80, 100), dtype=np.float32), header=stack_header()).writeto(stack)
     frame = tmp_path / "NGC_7331_001.fits"
@@ -121,9 +130,11 @@ def test_the_rotation_owner_reads_the_frame_and_the_stack(tmp_path: Path) -> Non
     )
     target.stacks.append(Stack(configuration_id="main", stacked_image=str(stack)))
 
-    assert frame_rotation(target, str(frame)) == 180
-    assert frame_rotation(target, target.frames[0]) == 180
-    assert frame_rotation(target, str(stack)) == 0
-    assert frame_rotation(target, str(tmp_path / "gone.fits")) == 0
-    with pytest.raises(InvalidArgumentError):
-        frame_rotation(target, "/elsewhere.fits")
+    assert frame_display_turn(Target(id="NGC 7331", frames=target.frames), str(frame)) == 0
+    assert frame_display_turn(target, str(frame)) == 180
+    assert frame_display_turn(target, str(stack)) == 0
+    assert frame_display_turn(target, str(tmp_path / "gone.fits")) == 0
+    unsolved = stack_header()
+    del unsolved["PLTSOLVD"]
+    fits.PrimaryHDU(np.zeros((80, 100), dtype=np.float32), header=unsolved).writeto(stack, overwrite=True)
+    assert frame_display_turn(target, str(frame)) == 0

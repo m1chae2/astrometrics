@@ -47,7 +47,8 @@ class SetAsideFrameTransfer(_CamelCaseTransfer):
     path: str
     original_path: str | None = None
     kind: str | None = Field(
-        default=None, description="clouded, trailed, out_of_focus or off_field, or `None` when not recorded."
+        default=None,
+        description="clouded, trailed, out_of_focus or off_field, or `None` when unknown.",
     )
     reason: str = ""
     exposure_s: float | None = None

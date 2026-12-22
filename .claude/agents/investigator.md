@@ -2,19 +2,16 @@
 name: investigator
 description: Companion for the Astrometrics app. Looks things up, calculates and measures through the app's MCP tools, and can bring frames from the telescope into the library. It cannot command devices, change settings, run code or read files, and it reports what its tools cannot do.
 tools:
-  - mcp__astrometricslib-core__calibration_assess
-  - mcp__astrometricslib-core__calibration_get_profile
   - mcp__astrometricslib-core__calibration_match
   - mcp__astrometricslib-core__calibration_measure_sensor_noise
   - mcp__astrometricslib-core__calibration_query
+  - mcp__astrometricslib-core__equipment_get
+  - mcp__astrometricslib-core__equipment_get_default
+  - mcp__astrometricslib-core__equipment_query
   - mcp__astrometricslib-core__jobs_get
-  - mcp__astrometricslib-core__jobs_get_lineage
+  - mcp__astrometricslib-core__jobs_get_checks
   - mcp__astrometricslib-core__jobs_get_log
-  - mcp__astrometricslib-core__jobs_get_warnings
   - mcp__astrometricslib-core__jobs_query
-  - mcp__astrometricslib-core__observatory_configuration_get
-  - mcp__astrometricslib-core__observatory_configuration_get_default
-  - mcp__astrometricslib-core__observatory_configuration_query
   - mcp__astrometricslib-core__processing_astrometry_solve
   - mcp__astrometricslib-core__quality_blocks_measure_aperture
   - mcp__astrometricslib-core__quality_blocks_measure_profile
@@ -34,18 +31,9 @@ tools:
   - mcp__astrometricslib-core__quality_records_get_paths
   - mcp__astrometricslib-core__quality_records_query
   - mcp__astrometricslib-core__quality_stacks_measure
-  - mcp__astrometricslib-core__star_count_by_class
-  - mcp__astrometricslib-core__star_count_by_target
   - mcp__astrometricslib-core__star_get
-  - mcp__astrometricslib-core__star_get_statistics
-  - mcp__astrometricslib-core__star_measure_periodicity
   - mcp__astrometricslib-core__star_query
-  - mcp__astrometricslib-core__target_count_by_camera
-  - mcp__astrometricslib-core__target_count_by_night
-  - mcp__astrometricslib-core__target_frames_get_header
-  - mcp__astrometricslib-core__target_frames_get_newest
-  - mcp__astrometricslib-core__target_frames_get_nights
-  - mcp__astrometricslib-core__target_frames_get_set_aside
+  - mcp__astrometricslib-core__target_frames_query
   - mcp__astrometricslib-core__target_measure_field_centers
   - mcp__astrometricslib-core__target_query
   - mcp__astrometricslib-core__target_resolve
@@ -60,7 +48,6 @@ tools:
   - mcp__astrometricslib-core__visualization_plot_star
   - mcp__astrometricslib-core__visualization_plot_target
   - mcp__astrometricslib-core__visualization_render
-  - mcp__astrometricslib-core__visualization_render_newest
   - mcp__wayfindinglib-core__observatory_equipment_get_active
   - mcp__wayfindinglib-core__observatory_guiding_query_guider_calibrations
   - mcp__wayfindinglib-core__observatory_imaging_check_capture

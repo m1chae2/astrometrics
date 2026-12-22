@@ -16,7 +16,7 @@ import { postHandoff } from './displayHandoffStore';
 export interface NavigationIntent<T = any> {
   /**
    * The destination workspace/display mode name
-   * (e.g., 'Image Processing', 'Astronomy Manager', 'Planetarium', 'Observatory Manager', 'Observation Planner').
+   * (e.g., 'Image Processing', 'Astronomy Manager', 'Planetarium', 'Observatory Manager', 'Observation Manager').
    */
   targetDisplay: string;
 

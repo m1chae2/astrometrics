@@ -118,8 +118,9 @@ def test_an_impossible_calibrated_speed_is_reported(
     """
     quality = _assess(make_samples(), [make_run(ra_rate=446.0, dec_rate=908.0)], make_envelope())
 
-    assert len(quality.calibration_problems) == 2
+    assert len(quality.calibration_problems) == 1
     assert "446.0" in quality.calibration_problems[0]
+    assert "908.0" in quality.calibration_problems[0]
     assert "sidereal" in quality.calibration_problems[0]
 
 

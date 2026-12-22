@@ -19,7 +19,7 @@ do, so the corrections are dominated by other effects.
 
 import bisect
 import math
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Any
 
 import numpy as np
@@ -143,6 +143,7 @@ def measure_guiding_performance(
     envelope: PerformanceEnvelope | None,
     limits_equipment_match: str,
     exposure_lengths_seconds: Sequence[float] = (),
+    refused_run_ids: Collection[str] = (),
 ) -> GuidingPerformance:
     """Measure the guiding error and the declination drift for one night.
 
@@ -165,6 +166,9 @@ def measure_guiding_performance(
     exposure_lengths_seconds : `Sequence` [`float`], optional
         The exposure lengths the equipment is used with. For each, the result
         says how often guiding would have stayed clean for a whole exposure.
+    refused_run_ids : `Collection` [`str`], optional
+        Runs whose calibration is refused. Their declination correction rate
+        is left out.
 
     Returns
     -------
@@ -213,7 +217,7 @@ def measure_guiding_performance(
         run_rms = None
         if len(run_samples) >= resolve_parameter(MINIMUM_SAMPLES_PER_RUN).value:
             _, _, run_rms = _per_axis_error(run_samples)
-        rate = _net_dec_correction_arcsec_per_minute(run, run_samples)
+        rate = None if run.id in refused_run_ids else _net_dec_correction_arcsec_per_minute(run, run_samples)
         if rate is not None and run.duration_s is not None:
             weighted_rates.append((rate, run.duration_s))
         run_results.append(

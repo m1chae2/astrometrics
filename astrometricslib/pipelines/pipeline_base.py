@@ -24,6 +24,10 @@ from typing import Any
 from astrometricslib.models.quality.quality_summary import PipelineQualitySummaryBase
 from astrometricslib.models.target import FrameRecord, Target
 
+RERUN_REASON_KEY = "rerun_reason"
+"""The ``resolved_parameters`` key a pipeline sets on its summary when a
+new run could give a better result than this one (see `unchanged_input`)."""
+
 
 @dataclass
 class PipelineRequest:

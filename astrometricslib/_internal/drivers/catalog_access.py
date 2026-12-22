@@ -25,6 +25,7 @@ from astrometricslib._internal.drivers.library_tables import (
     TargetStore,
     open_library_database,
 )
+from astrometricslib._internal.drivers.library_tables import _refresh_star_columns as refresh_star_columns
 from astrometricslib._internal.drivers.library_tables import coerce_float as _coerce_float
 from astrometricslib._internal.drivers.library_tables import split_target_ids as _split_target_ids
 from astrometricslib.foundation.enums import FilterType
@@ -34,6 +35,7 @@ from astrometricslib.foundation.storage.butler import DatasetSpec
 from astrometricslib.foundation.storage.data_versions import (
     STARS_KIND,
     TARGETS_KIND,
+    bump_data_version,
     get_target_document_signs,
     read_data_versions,
 )
@@ -639,6 +641,57 @@ class AbstractCatalogAccess(ABC):
         """
         return self._stars().remove_stale_spectra(saved_stars)
 
+    def count_light_curve_stars(self, target_id: str, job_id: str) -> int | None:
+        """Count a target's stars with light-curve points made by one job.
+
+        Parameters
+        ----------
+        target_id : `str`
+            The target.
+        job_id : `str`
+            The job.
+
+        Returns
+        -------
+        count : `int` or `None`
+            The number of stars, or `None` when this storage cannot answer.
+        """
+        return None
+
+    def count_spectra_of_job(self, job_id: str) -> int | None:
+        """Count the saved spectra that one job made.
+
+        Parameters
+        ----------
+        job_id : `str`
+            The job.
+
+        Returns
+        -------
+        count : `int` or `None`
+            The number of spectra, or `None` when this storage cannot answer.
+        """
+        return None
+
+    def delete_light_curve_rows(self, star_id: str, target_id: str, frame_paths: Sequence[str]) -> int:
+        """Remove a star's light-curve points of some frames of a target.
+
+        Parameters
+        ----------
+        star_id : `str`
+            The star.
+        target_id : `str`
+            The target the frames belong to.
+        frame_paths : `~collections.abc.Sequence` [`str`]
+            The frames' paths.
+
+        Returns
+        -------
+        removed : `int`
+            How many points were removed.
+        """
+        raise NotImplementedError("This catalog access does not store light-curve rows.")
+
     def write_stack_detections(self, stack: StackReference, table: Any) -> int:
         """Replace the detection rows of one stack (library use only).
 
@@ -1149,6 +1202,96 @@ class CatalogAccess(AbstractCatalogAccess):
             The number of rows written.
         """
         return self._stars().write_light_curve_rows(star_id, columns, light_curve_meta=light_curve_meta)
+
+    def count_light_curve_stars(self, target_id: str, job_id: str) -> int:
+        """Count a target's stars with light-curve points made by one job.
+
+        See `AbstractCatalogAccess.count_light_curve_stars`.
+
+        Returns
+        -------
+        count : `int`
+            The number of stars.
+        """
+        # CROSS JOIN keeps SQLite on the target's stars, not on every point.
+        return self._count(
+            "SELECT COUNT(DISTINCT m.star_key) FROM star_targets t CROSS JOIN photometry_measurements m "
+            "ON m.star_key = t.star_key WHERE t.target_id = ? AND m.job_id = ?",
+            (target_id, job_id),
+        )
+
+    def count_spectra_of_job(self, job_id: str) -> int:
+        """Count the saved spectra that one job made.
+
+        See `AbstractCatalogAccess.count_spectra_of_job`.
+
+        Returns
+        -------
+        count : `int`
+            The number of spectra.
+        """
+        return self._count("SELECT COUNT(*) FROM spectra WHERE generated_by_job_id = ?", (job_id,))
+
+    def _count(self, query: str, values: tuple[str, ...]) -> int:
+        """Run one counting query on the library database.
+
+        Parameters
+        ----------
+        query : `str`
+            A query that gives one number.
+        values : `tuple` [`str`, ...]
+            Its values.
+
+        Returns
+        -------
+        count : `int`
+            The number, 0 when there is no database yet.
+        """
+        if not os.path.exists(self._database_path()):
+            return 0
+        connection = self._stars()._connect_for_read()
+        try:
+            return int(connection.execute(query, values).fetchone()[0])
+        finally:
+            connection.close()
+
+    def delete_light_curve_rows(self, star_id: str, target_id: str, frame_paths: Sequence[str]) -> int:
+        """Remove a star's light-curve points of some frames of a target.
+
+        The star's point count and flag are set from the rows that remain.
+        See `AbstractCatalogAccess.delete_light_curve_rows`.
+
+        Returns
+        -------
+        removed : `int`
+            How many points were removed.
+        """
+        connection = self._stars()._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            found = connection.execute(
+                "SELECT star_key FROM stellar_objects WHERE id = ?", (star_id,)
+            ).fetchone()
+            if found is None:
+                connection.rollback()
+                return 0
+            star_key = int(found[0])
+            removed = connection.execute(
+                "DELETE FROM photometry_measurements WHERE star_key = ? AND frame_key IN ("
+                "SELECT f.frame_key FROM frames f JOIN targets t USING (target_key) "
+                "WHERE t.id = ? AND f.path IN (SELECT value FROM json_each(?)))",
+                (star_key, target_id, json.dumps(sorted(frame_paths))),
+            ).rowcount
+            if removed:
+                refresh_star_columns(connection, star_key, refresh_features=False)
+                bump_data_version(connection, STARS_KIND)
+            connection.commit()
+        except BaseException:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+        return removed
 
     def rename_star(self, old_id: str, new_id: str, new_name: str) -> bool:
         """Rename a saved star in place, keeping its spectra and light curve.

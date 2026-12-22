@@ -172,7 +172,7 @@ Without `until`, the report covers one moment, and each object gets its altitude
 
 ## Results
 
-A call that builds an answer returns a result object with named fields. The result classes are private, so they are not imported. Every pipeline run returns the same kind of result. `outcome` is `"ran"` or `"skipped"`, and `reason` says why a run was skipped. `stack` is the entry of `target.stacks` the run made or worked on, `notes` holds short remarks and `job` is the record of the run. A run that fails raises an error instead.
+A call that builds an answer returns a result object with named fields. The result classes are private, so they are not imported. Every pipeline run returns the same kind of result. `outcome` is `"ran"` or `"skipped"`, and `reason` says why a run was skipped. A run that has nothing new to do is skipped, and `force=True` runs it anyway. `stack` is the entry of `target.stacks` the run made or worked on, `notes` holds short remarks and `job` is the record of the run. A run that fails raises an error instead.
 
 Read what a run made from the place that keeps it. The stack holds its file (`stacked_image`), its quality summaries (`quality`), its pictures (`pictures`) and its named stars (`field_stars`). Stars are in `astrometrics.stars`, and the asteroid search is in `target.asteroid_detection`.
 

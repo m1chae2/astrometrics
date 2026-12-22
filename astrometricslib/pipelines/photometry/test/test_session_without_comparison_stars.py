@@ -166,7 +166,7 @@ def _run_two_sessions(
         for _session in photometry_sessions:
             DRIVER_LOGGER.warning("Catalog server %s could not be reached; trying the other one.", "primary")
         return [analyzers[session.id] for session in photometry_sessions], SimpleNamespace(
-            simbad_named_count=0, outside_gaia_rows={}
+            simbad_named_count=0, outside_gaia_rows={}, missing_gaia_tile_count=0
         )
 
     def fake_analyze_session(analyzer: SimpleNamespace) -> list:
@@ -231,6 +231,7 @@ def _run_two_sessions(
             "photometry_sessions": sessions,
             "image_paths": [],
             "photometry_frames_without_timestamp": [],
+            "run_frame_paths": [],
             "stack_path": "/stack.fits",
             "detections": None,
             "stack_shape": (100, 100),

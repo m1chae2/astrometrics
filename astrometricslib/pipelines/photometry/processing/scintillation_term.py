@@ -42,9 +42,11 @@ estimates. The fallback factor of 1.5 is the factor Osborn et al.
 """
 
 import math
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 import numpy as np
 
@@ -74,6 +76,7 @@ __all__ = [
     "CoefficientFit",
     "ScintillationTerm",
     "add_scintillation_in_quadrature",
+    "aperture_diameter_mm",
     "build_scintillation_term",
     "fit_scintillation_coefficient",
 ]
@@ -591,3 +594,35 @@ def _combine(error: float, flux: float, fraction: float | None) -> float:
     if fraction is None or not (math.isfinite(error) and math.isfinite(flux)):
         return error
     return math.hypot(error, fraction * max(flux, 0.0))
+
+
+def aperture_diameter_mm(run_frames: Sequence[Any], configuration: Any) -> tuple[float | None, str]:
+    """Find the aperture diameter of the optic the run's frames used.
+
+    Parameters
+    ----------
+    run_frames : `Sequence`
+        The run's frame records; each has a ``telescope`` name.
+    configuration : `AppConfiguration`
+        The configuration, whose optics list a focal length and focal ratio.
+
+    Returns
+    -------
+    diameter_mm : `float` or `None`
+        The focal length over the focal ratio of the most common optic, in
+        millimeters. `None` when it cannot be found.
+    reason : `str`
+        Why it is `None`. Empty when it is not.
+    """
+    names = Counter(str(getattr(frame, "telescope", "")) for frame in run_frames)
+    names.pop("Unknown", None)
+    names.pop("", None)
+    if not names:
+        return None, "the run's frames name no telescope"
+    optic_name = names.most_common(1)[0][0]
+    optic = configuration.get_observatory_setups().optic_named(optic_name)
+    if optic is None:
+        return None, f"the optic {optic_name!r} is not listed in the configuration"
+    if optic.focal_ratio is None:
+        return None, f"the configuration gives no focal ratio for {optic_name!r}"
+    return optic.focal_length_mm / optic.focal_ratio, ""

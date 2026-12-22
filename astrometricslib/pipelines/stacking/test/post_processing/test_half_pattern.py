@@ -13,18 +13,12 @@ import numpy as np
 import pytest
 from scipy.ndimage import gaussian_filter, shift
 
-from astrometricslib.models.quality.measurement import MeasurementStatus
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
-from astrometricslib.pipelines.stacking import metrics as stacking_metrics
 from astrometricslib.pipelines.stacking.post_processing.half_pattern import (
     MINIMUM_PIXELS,
-    PATTERN_NOT_POSITIVE_REASON,
-    PATTERN_ROW_NAMES,
     WALKING_LAG_PX,
     HalfPatternOutcome,
-    HalfPatternResult,
     _tile_counts,
-    half_pattern_measurements,
     measure_half_pattern,
 )
 
@@ -249,30 +243,6 @@ def test_the_lagged_correlations_need_an_axis_and_a_long_enough_drift() -> None:
     assert short.result.rms is not None
 
 
-def test_the_rows_carry_values_errors_and_reasons() -> None:
-    """A measured result gives eight measured rows with errors."""
-    odd, even = _halves(12, pattern_amplitude=3.0)
-    outcome = _measure(odd, even)
-    subject = CONTEXT.stack_subject("M99_Stacked.fits")
-    rows = half_pattern_measurements(CONTEXT, subject, outcome, "", "The note.")
-    assert [row.metric for row in rows] == [
-        stacking_metrics.STACKING_HALF_SHARED_FINE_SCALE_RMS_STACK_UNIT,
-        stacking_metrics.STACKING_HALF_SHARED_FINE_SCALE_VARIANCE_RATIO,
-        stacking_metrics.STACKING_HALF_SHARED_FINE_SCALE_COVARIANCE_STACK_UNIT_SQUARED,
-        stacking_metrics.STACKING_HALF_FINE_SCALE_DIFFERENCE_VARIANCE_STACK_UNIT_SQUARED,
-        stacking_metrics.STACKING_HALF_SHARED_FINE_SCALE_REFERENCE_CORRECTION_STACK_UNIT_SQUARED,
-        stacking_metrics.STACKING_WALKING_NOISE_ALONG_CORRELATION,
-        stacking_metrics.STACKING_WALKING_NOISE_ACROSS_CORRELATION,
-        stacking_metrics.STACKING_WALKING_NOISE_CORRELATION_EXCESS,
-    ]
-    assert tuple(row.metric for row in rows) == PATTERN_ROW_NAMES
-    assert all(row.status == MeasurementStatus.MEASURED for row in rows)
-    assert all(row.uncertainty is not None for row in rows)
-    assert all("The note." in (row.reason or "") for row in rows)
-    ratio = rows[1]
-    assert "leaves out the uncertainty of F and N" in (ratio.reason or "")
-
-
 def test_the_stored_parts_rebuild_the_ratio() -> None:
     """The ratio can be rebuilt from the stored parts."""
     odd, even = _halves(13, pattern_amplitude=1.0, smear=False)
@@ -299,47 +269,3 @@ def test_pixels_are_counted_from_the_mask_in_tiles() -> None:
 
     expected = _tile_sums(np.ones(mask.shape, dtype=np.float32), mask)
     assert np.array_equal(_tile_counts(mask), expected)
-
-
-def test_a_shared_variance_below_zero_has_no_root_and_keeps_its_ratio() -> None:
-    """The size row says why it is missing; the ratio row keeps the sign."""
-    result = HalfPatternResult(
-        pixel_count=200_000,
-        tile_count=50,
-        shared_variance=-1.0e-9,
-        shared_variance_error=2.0e-9,
-        covariance=1.0e-9,
-        covariance_error=1.0e-9,
-        difference_variance=4.0e-9,
-        difference_variance_error=1.0e-9,
-        reference_correction=2.0e-9,
-        reference_correction_error=1.0e-9,
-        random_variance_full_stack=1.0e-9,
-        variance_ratio=-1.0,
-        variance_ratio_error=2.0,
-        rms=None,
-        rms_error=None,
-        walking_reason="the drift is unknown",
-    )
-    rows = half_pattern_measurements(
-        CONTEXT, CONTEXT.stack_subject("M99_Stacked.fits"), HalfPatternOutcome(result), ""
-    )
-    by_metric = {row.metric: row for row in rows}
-    size = by_metric[stacking_metrics.STACKING_HALF_SHARED_FINE_SCALE_RMS_STACK_UNIT]
-    ratio = by_metric[stacking_metrics.STACKING_HALF_SHARED_FINE_SCALE_VARIANCE_RATIO]
-    excess = by_metric[stacking_metrics.STACKING_WALKING_NOISE_CORRELATION_EXCESS]
-    assert size.status == MeasurementStatus.NOT_MEASURED
-    assert size.reason == PATTERN_NOT_POSITIVE_REASON
-    assert ratio.value == pytest.approx(-1.0)
-    assert excess.status == MeasurementStatus.NOT_MEASURED
-    assert excess.reason == "the drift is unknown"
-
-
-def test_no_outcome_gives_eight_not_measured_rows_with_the_reason() -> None:
-    """When the difference was not made, every pattern row says why."""
-    rows = half_pattern_measurements(
-        CONTEXT, CONTEXT.stack_subject("M99_Stacked.fits"), None, "the stacker failed on the odd half"
-    )
-    assert len(rows) == 8
-    assert all(row.status == MeasurementStatus.NOT_MEASURED for row in rows)
-    assert all(row.reason == "the stacker failed on the odd half" for row in rows)

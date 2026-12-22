@@ -178,12 +178,6 @@ def test_each_star_width_names_its_estimator_and_its_value_on_the_scale(tmp_path
     assert report.medians_on_scale_px[moffat] == pytest.approx(expected)
     assert moffat not in report.star_widths_not_on_scale
     assert "frame.sky_rate_e_per_s_per_px" not in report.star_width_estimators
-    assert (
-        report.star_width_estimators["frame.star_width_effective_px"]
-        == "frame Moffat, square pixel blur added"
-    )
-    assert "frame.star_width_effective_px" not in report.medians_on_scale_px
-    assert "AST-17" in report.star_widths_not_on_scale["frame.star_width_effective_px"]
     assert list(tmp_path.glob("*.db")) == []
 
 

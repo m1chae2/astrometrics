@@ -13,7 +13,6 @@ import numpy as np
 from astropy.io import fits
 
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
-from astrometricslib.pipelines.stacking.post_processing.background_gradient import _sky_position_angle
 from astrometricslib.pipelines.stacking.post_processing.field_rotation import (
     PARITY_UNKNOWN,
     image_parity_text,
@@ -55,13 +54,6 @@ def test_celestial_wcs_reads_a_colour_stack_with_sip_terms() -> None:
     wcs = celestial_wcs(_colour_sip_header())
     assert wcs is not None
     assert wcs.has_celestial
-
-
-def test_sky_position_angle_reads_a_colour_stack_with_sip_terms() -> None:
-    """The background tilt's position angle is found on a colour SIP header."""
-    angle, reason = _sky_position_angle(_colour_sip_header(), 1.0, 0.0, (100, 200))
-    assert angle is not None, reason
-    assert 0.0 <= angle < 360.0
 
 
 def test_image_parity_reads_a_colour_stack_with_sip_terms(tmp_path: Path) -> None:

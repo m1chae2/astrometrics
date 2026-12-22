@@ -72,7 +72,7 @@ class Scenario:
         with a NaN in one summary number and every gate number, or with an
         object that raises when read.
     nan_metric : `str`
-        The metric whose value the NaN scenario damages.
+        The metric or check whose value the NaN scenario damages.
     """
 
     name: str
@@ -127,7 +127,7 @@ def _record_photometry(damage: str, _unused: bool) -> int:
     metrics = photometry_fixture_metrics()
     gates = photometry_fixture_gates()
     if damage == "nan":
-        metrics = metrics.model_copy(update={"light_curve_scatter_rms_mag": math.nan})
+        metrics = metrics.model_copy(update={"variable_candidate_count": math.nan})
         gates = [gate.model_copy(update={"measured_value": math.nan}) for gate in gates]
     inputs = photometry_fixture_inputs()
     if damage == "raise":
@@ -156,7 +156,6 @@ def _record_spectroscopy(damage: str, _unused: bool) -> int:
     metrics = healthy_summary_metrics()
     gates = healthy_gates()
     if damage == "nan":
-        metrics = metrics.model_copy(update={"median_trail_width_px": math.nan})
         gates = [gate.model_copy(update={"measured_value": math.nan}) for gate in gates]
     if damage == "raise":
         metrics = None  # type: ignore[assignment]
@@ -181,7 +180,6 @@ def _record_asteroid(damage: str, _unused: bool) -> int:
     counts: Any = dict(ASTEROID_COUNTS)
     gates = asteroid_record.asteroid_run_gates(counts, 3, 0, 2.0)
     if damage == "nan":
-        counts["candidates_detected"] = math.nan
         gates = [gate.model_copy(update={"measured_value": math.nan}) for gate in gates]
     if damage == "raise":
         counts = None
@@ -191,9 +189,9 @@ def _record_asteroid(damage: str, _unused: bool) -> int:
 
 SCENARIOS = [
     Scenario("astrometry", _record_astrometry, "astrometry.gaia_match_rms_arcsec"),
-    Scenario("photometry", _record_photometry, "photometry.light_curve_scatter_rms_median_mag"),
-    Scenario("spectroscopy", _record_spectroscopy, "spectroscopy.trail_width_median_px"),
-    Scenario("asteroid_detection", _record_asteroid, "asteroid_detection.candidates_detected_count"),
+    Scenario("photometry", _record_photometry, "photometry.variable_candidate_count"),
+    Scenario("spectroscopy", _record_spectroscopy, "spectroscopy.gate_catalog_agreement"),
+    Scenario("asteroid_detection", _record_asteroid, "asteroid_detection.gate_search_frames"),
 ]
 
 
@@ -250,10 +248,10 @@ def test_a_gate_with_a_nan_number_keeps_its_outcome() -> None:
     """The outcome survives when the gate's number is not finite."""
     from astrometricslib.models.quality.gate_result import passed_gate
     from astrometricslib.models.quality.limit import LimitTier
-    from astrometricslib.pipelines.asteroid_detection.metrics import ASTEROID_DETECTION_METRICS
+    from astrometricslib.pipelines.asteroid_detection.metrics import ASTEROID_DETECTION_CHECKS
     from astrometricslib.pipelines.shared.quality.pipeline_measurements import gate_measurement
 
-    spec = next(spec for spec in ASTEROID_DETECTION_METRICS if spec.name.endswith("gate_search_frames"))
+    spec = next(spec for spec in ASTEROID_DETECTION_CHECKS if spec.name.endswith("gate_search_frames"))
     gate: GateResult = passed_gate("search_frames", 5.0, 3.0, "setting").model_copy(
         update={"measured_value": math.nan, "limit": math.nan}
     )

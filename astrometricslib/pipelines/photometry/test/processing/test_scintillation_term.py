@@ -15,11 +15,8 @@ from datetime import datetime
 import numpy as np
 import pytest
 
-from astrometricslib.pipelines.photometry.pre_processing.detector_noise import DetectorNoise
 from astrometricslib.pipelines.photometry.processing.noise_budget import (
     MAGNITUDES_PER_FRACTION,
-    SessionNoiseInputs,
-    remove_scintillation_in_quadrature,
     scintillation_relative_noise,
 )
 from astrometricslib.pipelines.photometry.processing.scintillation_term import (
@@ -218,18 +215,6 @@ def test_the_term_adds_in_quadrature_to_every_point() -> None:
     assert all(value >= error for value, error in zip(after, before, strict=True))
 
 
-def test_removing_the_term_gives_back_the_ccd_errors() -> None:
-    """Removing the term is the inverse of adding it."""
-    errors = np.array([10.0, 20.0, 30.0])
-    fluxes = np.array([1000.0, 2000.0, 3000.0])
-    fractions = np.array([0.004, math.nan, 0.01])
-    combined = np.array([math.hypot(10.0, 4.0), 20.0, math.hypot(30.0, 30.0)])
-
-    recovered = remove_scintillation_in_quadrature(combined, fluxes, fractions)
-
-    assert recovered == pytest.approx(errors)
-
-
 def _analyzer_for(
     stars: list[StarRunState], exposures: dict[datetime, float], timestamps: list[datetime]
 ) -> VariabilityAnalyzer:
@@ -274,20 +259,3 @@ def test_normalizing_adds_the_term_once_and_the_ensemble_weights_see_it() -> Non
     assert all(new > old for new, old in zip(errors_after_first, plain_errors, strict=True))
     stamp = with_term[2][0]
     assert analyzer.frame_reference_flux_error[stamp] > plain.frame_reference_flux_error[stamp]
-
-
-def test_the_noise_inputs_do_not_count_the_term_as_background() -> None:
-    """The background term is the same with and without the term."""
-    stars, exposures, timestamps = _build_session(6, 1.0)
-    detector = DetectorNoise()
-    plain = SessionNoiseInputs.from_analyzer_results("s", stars, timestamps, exposures, detector)
-    fractions = dict.fromkeys(timestamps, 0.004)
-    add_scintillation_in_quadrature(stars, timestamps, fractions)
-
-    uncorrected = SessionNoiseInputs.from_analyzer_results("s", stars, timestamps, exposures, detector)
-    corrected = SessionNoiseInputs.from_analyzer_results(
-        "s", stars, timestamps, exposures, detector, fractions
-    )
-
-    assert uncorrected.background_variance_e2 != pytest.approx(plain.background_variance_e2)
-    assert corrected.background_variance_e2 == pytest.approx(plain.background_variance_e2, rel=1e-6)

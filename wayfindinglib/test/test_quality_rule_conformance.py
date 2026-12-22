@@ -33,7 +33,7 @@ from pathlib import Path
 import pytest
 
 from astrometricslib import Astrometrics
-from astrometricslib._internal.quality import MetricPurpose, MetricSpec
+from astrometricslib._internal.quality import MetricPurpose, MetricSpec, get_metric_registry
 from wayfindinglib.analytics.result_quality.all_rules import ALL_RULES
 from wayfindinglib.analytics.result_quality.judge_results import PLAIN_RULE_NAMES
 from wayfindinglib.analytics.result_quality.rules import DEFERRED_RULES, RESULT_QUALITY_RULES
@@ -79,16 +79,8 @@ DECISION_CATALOG = {
 }
 
 # Decision metrics that no rule of the table requires, each with the batch or
-# issue that will use it. A metric whose name contains ".gate_" is a self-check
-# that its own pipeline judges (the check outcome is stored on the row); no
-# rule of this table compares them with a limit of its own, and the view of
-# those outcomes belongs to issue 97, so they are listed once by pattern (see
-# `SELF_CHECK_MARKER`) and not by name.
-_NOTICE_ROW_REASON = (
-    "issue 97: a notice row, so a job can list the warning (Jobs.query with detail warnings). No rule "
-    "reads it yet; the rules that turn notices into suggestions come with the pipeline-quality view of "
-    "issue 97."
-)
+# issue that will use it. Job checks (self-checks and notices) are not metrics,
+# so they are not listed here.
 _STAR_PRODUCT_REASON = (
     "issue 239: a quality metric of a star's light curve or spectrum, read by the star record "
     "(#239 step 3f). "
@@ -96,27 +88,12 @@ _STAR_PRODUCT_REASON = (
 )
 UNUSED_DECISION_METRICS = {
     "photometry.frame_coverage_fraction": _STAR_PRODUCT_REASON,
-    "photometry.variability_call_margin": _STAR_PRODUCT_REASON,
-    "spectroscopy.raw_frame_dar_along_dispersion_angstrom": _STAR_PRODUCT_REASON,
-    "spectroscopy.raw_frame_target_altitude_deg": _STAR_PRODUCT_REASON,
-    "spectroscopy.raw_frame_zero_order_saturated_fraction": _STAR_PRODUCT_REASON,
-    "spectroscopy.valid_sample_fraction": _STAR_PRODUCT_REASON,
     "spectroscopy.sky_contamination_fraction": _STAR_PRODUCT_REASON,
     "spectroscopy.zero_order_saturated_fraction": _STAR_PRODUCT_REASON,
     "spectroscopy.signal_to_noise": _STAR_PRODUCT_REASON,
-    "spectroscopy.signal_to_noise_post_hoc": _STAR_PRODUCT_REASON,
-    "spectroscopy.resolution_measured": _STAR_PRODUCT_REASON,
     "spectroscopy.classification_rms": _STAR_PRODUCT_REASON,
     "spectroscopy.rms_gap_to_next_class": _STAR_PRODUCT_REASON,
-    "spectroscopy.synthetic_colour_measured": _STAR_PRODUCT_REASON,
-    "spectroscopy.second_order_risky_fraction": _STAR_PRODUCT_REASON,
-    "spectroscopy.catalog_type_steps_apart": _STAR_PRODUCT_REASON,
     "spectroscopy.rms_gap_to_second_best": _STAR_PRODUCT_REASON,
-    "spectroscopy.colour_difference_mag": _STAR_PRODUCT_REASON,
-    "spectroscopy.luminosity_class_uncertain": _STAR_PRODUCT_REASON,
-    "spectroscopy.gaia_xp_residual_rms_fraction": _STAR_PRODUCT_REASON,
-    "spectroscopy.gaia_xp_slope_percent_per_kiloangstrom": _STAR_PRODUCT_REASON,
-    "spectroscopy.gaia_xp_wavelength_shift_angstrom": _STAR_PRODUCT_REASON,
     "frame.dark_longest_streak_px": (
         "judged by the stacking step's dark defect check (`dark_defect_judgement`), which keeps or leaves "
         "out a dark before the stack; no rule of this table compares it with a limit"
@@ -129,14 +106,6 @@ UNUSED_DECISION_METRICS = {
         "judged by the stacking step's dark defect check (`dark_defect_judgement`), which leaves out a dark "
         "with too many outlying pixels; no rule of this table compares it with a limit"
     ),
-    "stacking.notice_frames_moved_to_excluded": _NOTICE_ROW_REASON,
-    "frame.notice_synthetic": _NOTICE_ROW_REASON,
-    "stacking.notice_single_frame_stack": _NOTICE_ROW_REASON,
-    "stacking.notice_stack_cropped": _NOTICE_ROW_REASON,
-    "stacking.notice_stack_turned": _NOTICE_ROW_REASON,
-    "astrometry.notice_gaia_tiles_missing": _NOTICE_ROW_REASON,
-    "astrometry.notice_extended_detections_dropped": _NOTICE_ROW_REASON,
-    "astrometry.notice_point_source_test_limited": _NOTICE_ROW_REASON,
     "frame.sky_unevenness": (
         "evidence of a set-aside frame, cited by the target report inputs next to the star count; the "
         "set-aside step judges it, no rule of this table compares it with a limit"
@@ -147,42 +116,6 @@ UNUSED_DECISION_METRICS = {
     ),
     "stacking.star_elongation": (
         "stack-level star elongation, read by the star-shape review, not a pass/fail rule"
-    ),
-    "stacking.notice_flat_calibration_note": _NOTICE_ROW_REASON,
-    "stacking.notice_exposure_group_left_out": _NOTICE_ROW_REASON,
-    "stacking.notice_exposure_group_not_judged": _NOTICE_ROW_REASON,
-    "stacking.notice_exposure_group_zero_order": _NOTICE_ROW_REASON,
-    "stacking.notice_exposure_group_flux_drift": _NOTICE_ROW_REASON,
-    "spectroscopy.notice_equipment_correction_drift": _NOTICE_ROW_REASON,
-    "spectroscopy.notice_equipment_rebuild_rejected": _NOTICE_ROW_REASON,
-    "stacking.notice_preview_step_skipped": _NOTICE_ROW_REASON,
-    "stacking.notice_camera_without_profile": _NOTICE_ROW_REASON,
-    "astrometry.notice_camera_without_profile": _NOTICE_ROW_REASON,
-    "photometry.notice_camera_without_profile": _NOTICE_ROW_REASON,
-    "photometry.notice_needs_astrometry": _NOTICE_ROW_REASON,
-    "photometry.notice_session_without_comparison_stars": _NOTICE_ROW_REASON,
-    "photometry.notice_logged_warnings": _NOTICE_ROW_REASON,
-    "photometry.notice_stars_without_light_curve": _NOTICE_ROW_REASON,
-    "spectroscopy.notice_camera_without_profile": _NOTICE_ROW_REASON,
-    "spectroscopy.notice_needs_astrometry": _NOTICE_ROW_REASON,
-    "spectroscopy.notice_stars_below_feature_limit": (
-        "issue 97: counts the extracted spectra too faint for feature detection and classification, "
-        "so a job can list them as a warning. No rule reads it yet; the pipeline-quality view "
-        "of issue 97 decides how it is shown."
-    ),
-    "spectroscopy.notice_reddening_lookup_failed": (
-        "issue 97: counts the stars whose Gaia reddening lookup failed, so a job can list them as a "
-        "warning. No rule reads it yet; the pipeline-quality view of issue 97 decides how it is shown."
-    ),
-    "spectroscopy.notice_gaia_xp_download_failed": (
-        "issue 97: counts the stars whose Gaia XP spectrum could not be downloaded, so a job can list them "
-        "as a warning. No rule reads it yet; the pipeline-quality view of issue 97 decides how it is shown."
-    ),
-    "asteroid_detection.notice_camera_without_profile": _NOTICE_ROW_REASON,
-    "asteroid_detection.notice_ephemeris_query_cap_reached": _NOTICE_ROW_REASON,
-    "stacking.abandoned_after_s": (
-        "issue 97: records that a stack ran out of its time budget, so the job can list it as a warning. "
-        "No rule reads it yet."
     ),
     "frame.background_level_adu": (
         "issue 97: input of the stacker's cloud check. The stacker judges it and moves the frame; "
@@ -216,24 +149,12 @@ UNUSED_DECISION_METRICS = {
     "astrometry.gaia_match_rms_arcsec": (
         "issue 96: input of the astrometry self-check, judged in astrometricslib."
     ),
-    "astrometry.plate_scale_arcsec_per_pixel": (
-        "issue 96: input of the astrometry self-check, judged in astrometricslib."
-    ),
-    "astrometry.star_width_gaussian_px": (
-        "issue 96: input of the astrometry self-check, judged in astrometricslib."
-    ),
 }
-
-# The marker in the name of a metric that is the stored outcome of a pipeline's
-# own self-check. These decision metrics are judged by their pipeline when it
-# runs, so a rule of this table does not compare them with a limit of its own.
-SELF_CHECK_MARKER = ".gate_"
 
 # Metrics, of any purpose, that code of a later batch reads directly. They are
 # listed so a reader can see who uses a metric the rule table does not require.
 # The names are checked against the registry.
 READ_BY_LATER_BATCHES = {
-    "frame.star_width_effective_px": "batch 2: efficiency seeing factor",
     "frame.star_width_effective_arcsec": "batch 2: efficiency seeing factor and physical reference",
     "frame.sky_rate_e_per_s_per_px": "batch 2: efficiency sky factor, noise growth and the sky model",
     "frame.sky_noise_e": "batch 2: noise regime and starting point (batch 6a)",
@@ -241,7 +162,6 @@ READ_BY_LATER_BATCHES = {
     "stacking.empty_aperture_noise_stack_unit": "batches 6a and 6b: noise growth and the forecast check",
     "stacking.empty_aperture_noise_normalized": "batches 6a and 6b: noise growth and the forecast check",
     "stacking.effective_time_s": "batches 6a and 6b: noise growth and the forecast check",
-    "stacking.effective_time_read_noise_s": "batches 6a and 6b: noise growth floor fit",
     "stacking.effective_frame_count": "batch 2: noise growth",
     "stacking.frame_weight": "batch 2: noise growth weights",
 }
@@ -268,11 +188,16 @@ def test_rule_names_are_unique() -> None:
 def test_every_requirement_names_a_registered_metric_at_its_current_version(
     registry: dict[str, MetricSpec],
 ) -> None:
-    """A requirement pins the version the registry holds now (issue #95)."""
+    """A requirement pins the version the registry holds now (issue #95).
+
+    A requirement may name a metric or a job check.
+    """
+    declared = get_metric_registry()
     for rule in ALL_RULES:
         for requirement in rule.requires:
-            assert requirement.name in registry, f"{rule.name} reads unregistered {requirement.name}"
-            current = registry[requirement.name].definition_version
+            name = requirement.name
+            assert name in declared.row_names(), f"{rule.name} reads unregistered {name}"
+            current = declared.get(name).definition_version
             assert requirement.definition_version == current, (
                 f"{rule.name} pins {requirement.name} at version {requirement.definition_version}; "
                 f"the registry is at {current}. Check what changed, then move the pin."
@@ -283,6 +208,8 @@ def test_no_requirement_is_an_exploratory_metric(registry: dict[str, MetricSpec]
     """An exploratory metric never drives a rule (issue #95)."""
     for rule in ALL_RULES:
         for requirement in rule.requires:
+            if requirement.name not in registry:
+                continue  # A job check has no purpose.
             assert registry[requirement.name].purpose != MetricPurpose.EXPLORATORY, (
                 f"{rule.name} reads the exploratory metric {requirement.name}"
             )
@@ -370,9 +297,8 @@ def test_every_decision_metric_is_required_or_allow_listed(registry: dict[str, M
         assert name in registry, f"allow-list names unregistered {name}"
         assert reason.strip()
         assert registry[name].purpose == MetricPurpose.DECISION, f"{name} is not a decision metric"
-        assert SELF_CHECK_MARKER not in name
     for name, spec in registry.items():
-        if spec.purpose != MetricPurpose.DECISION or name in required or SELF_CHECK_MARKER in name:
+        if spec.purpose != MetricPurpose.DECISION or name in required:
             continue
         assert name in UNUSED_DECISION_METRICS, (
             f"decision metric {name} is required by no rule and is not on the allow-list"

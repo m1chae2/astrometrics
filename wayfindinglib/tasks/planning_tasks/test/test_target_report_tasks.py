@@ -359,7 +359,6 @@ class _Library:
         for index in (30, 31):
             subject_id = frame_subject_id(self._path(index), "T")
             for metric, value in (
-                ("frame.set_aside_roundness", 0.9),
                 ("frame.set_aside_sky_median_adu", 900.0),
                 ("frame.detected_region_count", 3.0),
             ):
@@ -369,7 +368,7 @@ class _Library:
                         value,
                         subject_id,
                         night="2026-10-03",
-                        action_taken=MOVED if metric == "frame.set_aside_roundness" else None,
+                        action_taken=MOVED if metric == "frame.set_aside_sky_median_adu" else None,
                     )
                 )
             moved.append(
@@ -1557,3 +1556,15 @@ def test_the_moffat_widths_by_frame_equal_the_newest_row_of_each_frame() -> None
         expected = float(newest.value) if newest.value is not None and newest.value > 0.0 else None
         assert widths[frame] == expected
     assert "e" not in widths
+
+
+def test_rows_of_metrics_no_longer_registered_do_not_break_the_report(isolated_butler: DiskButler) -> None:
+    """Old rows of removed metrics are read and left out of the report."""
+    library = _Library()
+    removed = ("stacking.background_tilt_fraction", "stacking.registration_drift_extent_px")
+    library.rows += [library._row(metric, 1.0, STACK_ID, level=SubjectLevel.STACK) for metric in removed]
+
+    report = _report(library, isolated_butler)
+
+    assert report.capture_settings
+    assert not {reading.metric for reading in report.context} & set(removed)

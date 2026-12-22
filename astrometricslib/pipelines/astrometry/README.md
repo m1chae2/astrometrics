@@ -59,7 +59,7 @@ A residual is the leftover distance between where the solved sky map puts a star
 - `gaia_match_rms_arcsec`: the RMS distance of the Gaia-matched stars to their Gaia positions under the plate solution;
 - `gaia_match_star_count`: how many stars that is.
 
-The `astrometric_residual` gate judges `gaia_match_rms_arcsec` first, because it does not depend on the solver's own fit. The expected residual (`post_processing/expected_residual.py`) is found over the same stars. The solution written back into the stack's header is the solver's own, with no `WCSREFIT` card (an earlier version wrote that card to mark a refit solution; a new solve removes it).
+The `astrometric_residual` gate judges `gaia_match_rms_arcsec` first, because it does not depend on the solver's own fit. The solution written back into the stack's header is the solver's own, with no `WCSREFIT` card (an earlier version wrote that card to mark a refit solution; a new solve removes it).
 
 **Status.** Partly measured on real stacks  and checked on a synthetic field by `test/processing/test_gaia_match.py`.
 
@@ -142,12 +142,15 @@ The circuit breaker flag records that the outside-service gateway paused the cat
 
 ### Stored measurements
 
-After the run records its gates, `runner.py` also stores the summary's numbers and the five gates as quality measurements, one row per metric. The values read from the one stacked image (the star counts, the position errors, the pixel scale and the star width) are about that stack and are filed under the stack's file name. The solver uploads, the online lookups and the five gates are about the run. The summary and the gates stay as they are. Each gate is stored with its outcome and its limit, under the name `astrometry.gate_<gate name>`. A gate has one meaning in every outcome:
+After the run records its gates, `runner.py` also stores them with the run's job, together with the two Gaia match values.
 
+- `astrometry.gaia_match_star_count` and `astrometry.gaia_match_rms_arcsec` are quality metrics of the stacked image, filed under the stack's file name. A value the run could not fill is stored as not measured with a reason.
+- Each gate is a job check, stored with its outcome and limit under the name `astrometry.gate_<gate name>`. A gate has one meaning in every outcome.
 - `plate_solve` stores 1 when the image was solved and 0 when it was not.
 - `catalog_lookup` stores the share of lookups that failed, also when the circuit breaker tripped.
+- Nothing is stored when the caller gives no measurement time. A failure while storing is logged and never fails the run.
 
-Each gate's limit is stored with its tier. The plate-solve and source-detection limits are geometry. The other three limits are design estimates, stored with the register entry that backs each (`GATE_LIMIT_SOURCES` in `post_processing/record_quality.py`). A value the run could not fill (the solver's fit residual after an online solve, the Gaia match when it was not made) is stored as not measured with a reason, never as a default. The star width is stored as `astrometry.star_width_gaussian_px`, and the plate scale as `astrometry.plate_scale_arcsec_per_pixel` in arcsec/px (arcseconds per pixel). Nothing is stored when the caller gives no measurement time, and the stack values are left out when the image has no file name, and a failure while building or storing the rows (a NaN in a summary field, a changed field name, a full disk) is logged and never fails the run. A NaN or infinite number is stored as not measured with the reason "the value was not finite". The list and booleans of the summary (`astrometry_flags`, `solve_attempted`, `plate_solve_succeeded`, `remote_catalog_circuit_breaker_tripped`) are not numbers and are not stored.
+The plate-solve and source-detection limits are geometry. The other three limits are design estimates (`GATE_LIMIT_SOURCES` in `post_processing/record_quality.py`).
 
 ### Metrics
 
@@ -163,7 +166,7 @@ Each gate's limit is stored with its tier. The plate-solve and source-detection 
 
 ## Where each piece lives
 
-- `metrics.py` is where this pipeline declares its quality metrics for the metric registry: the counts and measured values of the summary and the five gates, 22 in all. `post_processing/record_quality.py` stores them as measurements, one set per run, next to the summary (see [stored measurements](#stored-measurements)). See [shared quality](../shared/quality/README.md).
+- `metrics.py` declares this pipeline's quality metrics and job checks. `post_processing/record_quality.py` stores them, one set per run, next to the summary (see [stored measurements](#stored-measurements)). See [shared quality](../shared/quality/README.md).
 - `pipeline.py` runs steps 1 through 4 for a single image. It is the coordinator. It does not detect stars or query catalogs itself, but it calls the pieces that do, in the right order.
 - `runner.py` sits one level above `pipeline.py`. It runs the pipeline across a whole session (the frames from one continuous run with the same setup), writes the solved sky position back onto the target's record, and produces a summary of how well the run went.
   - It also saves the solved sky map (the WCS) into the image's FITS header, so the next program to open the file does not solve it again.

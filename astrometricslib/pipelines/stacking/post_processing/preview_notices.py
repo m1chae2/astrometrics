@@ -23,7 +23,7 @@ from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
     record_run_measurements,
 )
 from astrometricslib.pipelines.stacking.metrics import (
-    STACKING_METRICS,
+    STACKING_CHECKS,
     STACKING_NOTICE_PREVIEW_STEP_SKIPPED,
 )
 from astrometricslib.pipelines.stacking.post_processing.preview_steps import SkippedPreviewStep
@@ -34,7 +34,7 @@ __all__ = [
     "record_preview_step_notices",
 ]
 
-_SPEC = next(spec for spec in STACKING_METRICS if spec.name == STACKING_NOTICE_PREVIEW_STEP_SKIPPED)
+_SPEC = next(spec for spec in STACKING_CHECKS if spec.name == STACKING_NOTICE_PREVIEW_STEP_SKIPPED)
 
 
 def preview_step_skipped_measurements(

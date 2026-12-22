@@ -354,6 +354,21 @@ class TargetCatalog:
             offset=offset,
         )
 
+    def _download_star_tiles(self, target: Target) -> None:
+        """Start fetching the star tiles around a target that got its position.
+
+        The target code in `pipelines/shared` calls this, because it may not
+        import the astrometry pipeline itself.
+
+        Parameters
+        ----------
+        target : `Target`
+            The target.
+        """
+        from astrometricslib.pipelines.astrometry.utilities import tile_download
+
+        tile_download.start_tile_download(self._config, target)
+
     def get_data_version(self, target: Target | None = None) -> str:
         """Give a short text that changes when one target's own data change.
 

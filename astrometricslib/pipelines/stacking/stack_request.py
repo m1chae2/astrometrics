@@ -11,15 +11,15 @@ one public way to stack. It uses the functions here:
   cameras are never stacked together. The caller may narrow the choice by
   filter, by a range of file names, by a time window and by camera.
 * `run_stack` runs the stacking stage (`stage.stack_frames`) on the chosen
-  frames as a tracked job, holds a job slot while Siril runs, and saves the
-  target when a stack was made. A public run makes no preview picture: the
+  frames through the outer run all pipelines share
+  (`pipeline_runs.run_as_job`): a tracked job, a job slot while Siril runs,
+  and the save of the target. A public run makes no preview picture: the
   enhancement pipeline (`processing.enhancement.run`) makes it.
 
 They raise an error from `astrometricslib.foundation.errors` when the
 request cannot be met. None returns an error inside its result.
 """
 
-import os
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
@@ -28,14 +28,13 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib.foundation.errors import NotFoundError, ProcessingError
-from astrometricslib.foundation.jobs.runner import registered_job
+from astrometricslib.foundation.jobs.runner import JobHandle
 from astrometricslib.foundation.logging import get_log_context
-from astrometricslib.models.processing_results import StackResult
+from astrometricslib.models.processing_results import RunResult
 from astrometricslib.models.target import FrameRecord, Target
 from astrometricslib.pipelines.shared.camera_selection import (
     choose_camera_frames,
     ensure_single_camera,
-    split_frames_by_camera,
 )
 from astrometricslib.pipelines.shared.filter_selection import ensure_single_filter
 from astrometricslib.pipelines.shared.frame_choice import FrameChoice
@@ -45,7 +44,6 @@ from astrometricslib.pipelines.shared.optic_selection import (
     ensure_single_optic,
 )
 from astrometricslib.pipelines.shared.quality.frame_selection import FrameSelection, select_library_frames
-from astrometricslib.pipelines.shared.stack_entries import stacking_summary_for_path
 from astrometricslib.pipelines.stacking.post_processing.preview_settings import PreviewSettings
 
 if TYPE_CHECKING:
@@ -172,12 +170,12 @@ def run_stack(
     preview_settings: PreviewSettings,
     siril: SirilOptions,
     stacking_slot: Callable[[], AbstractContextManager],
-    save_targets: Callable[[], None],
+    save: Callable[[], None],
     drivers: Drivers | None = None,
     measured_at: datetime | None = None,
     quality_recording: FrameQualityRecording | None = None,
     make_preview: bool = True,
-) -> StackResult:
+) -> RunResult:
     """Stack the chosen frames.
 
     Parameters
@@ -197,8 +195,8 @@ def run_stack(
         This run's Siril settings.
     stacking_slot : `Callable`
         Gives the context manager that holds a stacking slot.
-    save_targets : `Callable`
-        Saves the target catalog.
+    save : `Callable`
+        Saves the target record.
     drivers : `Drivers`, optional
         The stacking program to use. Left out, it is Siril.
     measured_at : `datetime`, optional
@@ -215,38 +213,32 @@ def run_stack(
 
     Returns
     -------
-    result : `StackResult`
-        The frames chosen and the stack made.
+    result : `RunResult`
+        The job, the outcome and the stack made. An up-to-date stack that was
+        kept is ``"skipped"``.
 
-    Raises
-    ------
-    ProcessingError
-        If the stage finished without making a stack.
+    Notes
+    -----
+    `ProcessingError` is raised when the stage finishes without making a
+    stack.
     """
-    camera = next(iter(split_frames_by_camera(chosen)), None)
-    result = StackResult(
-        target_id=target.id,
-        kind=kind,
-        camera=camera,
-        frames_selected=len(chosen),
-        first_file=os.path.basename(chosen[0].path),
-        last_file=os.path.basename(chosen[-1].path),
-    )
-
+    from astrometricslib.pipelines.pipeline_runs import RunSteps, run_as_job
     from astrometricslib.pipelines.stacking import stage as stacking_stage
 
-    # The job is recorded first, so a stack waiting for a slot shows in the
-    # job list and returns its job id.
-    with (
-        registered_job(
-            job_type="stacking",
-            target_id=target.id,
-            log_file=siril.log_file,
-            completed_message=f"[{target.id}] Stacking completed",
-            failed_message=f"[{target.id}] Stacking failed",
-        ) as job,
-        job.holding_slot(stacking_slot()),
-    ):
+    def steps(job: JobHandle) -> RunSteps:
+        """Run the stacking stage and say what it made.
+
+        Returns
+        -------
+        done : `RunSteps`
+            The stack, why it was kept, and the next step for the user.
+
+        Raises
+        ------
+        ProcessingError
+            If the stage finished without making a stack.
+        """
+        unchanged: list[str] = []
         stacked_path = stacking_stage.stack_frames(
             target,
             log_file=siril.log_file,
@@ -264,6 +256,7 @@ def run_stack(
             measured_at=measured_at,
             quality_recording=quality_recording,
             make_preview=make_preview,
+            on_unchanged=lambda: unchanged.append("the stack is already up to date"),
         )
         # Stacking can finish without raising and still make no image, so
         # the outcome is decided here, not left to "no exception means done".
@@ -272,22 +265,29 @@ def run_stack(
             100,
             message="Stacking completed" if stacked_path else "Stacking failed",
         )
-    if not stacked_path:
-        raise ProcessingError(
-            f"Stacking {target.id!r} finished without making a stack. See the job log.",
-            details={"target": target.id},
-        )
-    save_targets()
-    quality = stacking_summary_for_path(target, stacked_path)
-    return result.model_copy(
-        update={
-            "stacked_path": stacked_path,
-            "quality_summary": quality,
-            "note": (
+        if not stacked_path:
+            raise ProcessingError(
+                f"Stacking {target.id!r} finished without making a stack. See the job log.",
+                details={"target": target.id},
+            )
+        return RunSteps(
+            stacked_path,
+            unchanged[0] if unchanged else "",
+            (
                 "To make its picture, use processing.enhancement.run. To compare this stack with the "
-                "previous one, use quality.stacks.measure."
+                "previous one, use quality.stacks.measure.",
             ),
-        }
+        )
+
+    return run_as_job(
+        target,
+        steps,
+        job_type="stacking",
+        save=save,
+        slot=stacking_slot(),
+        log_file=siril.log_file,
+        completed_message=f"[{target.id}] Stacking completed",
+        failed_message=f"[{target.id}] Stacking failed",
     )
 
 
@@ -338,7 +338,7 @@ def stack_target(
     calibration_library: Any,
     drivers: Drivers | None = None,
     measured_at: datetime | None = None,
-) -> StackResult:
+) -> RunResult:
     """Stack a target's frames, without making the preview picture.
 
     Parameters
@@ -364,11 +364,12 @@ def stack_target(
 
     Returns
     -------
-    result : `StackResult`
-        The frames chosen, the stack's path and its quality summary.
+    result : `RunResult`
+        The job, the outcome and the stack. ``result.stack`` holds its file
+        and quality summary.
     """
     from astrometricslib.foundation.storage.process_locks import acquire_resource_slot
-    from astrometricslib.pipelines.shared.target_records import save_quality_stamps
+    from astrometricslib.pipelines.shared.target_records import save_quality_stamps, save_run_target
     from astrometricslib.pipelines.stacking.frame_measurement_run import FrameQualityRecording
 
     chosen, kind = frames_for_stack(target, frames)
@@ -383,7 +384,7 @@ def stack_target(
         stacking_slot=lambda: acquire_resource_slot(
             config, "job", config.get_max_concurrent_jobs(), work_name=f"stacking {target.id}"
         ),
-        save_targets=catalog._save,
+        save=lambda: save_run_target(catalog, target),
         drivers=drivers,
         measured_at=measured_at,
         quality_recording=FrameQualityRecording(

@@ -810,8 +810,8 @@ def _stack_one_target(
         f"failed: {measurement.frames_failed}"
     )
     stack_started_at = datetime.now(UTC)
-    astrometrics.processing.stacking.run(target, frames=standard_frames, force=force)
-    astrometrics.processing.enhancement.run(target)
+    stacked = astrometrics.processing.stacking.run(target, frames=standard_frames, force=force)
+    astrometrics.processing.enhancement.run(target, stacked.stack)
     notes = []
     if earlier_nights:
         notes.append(_stack_earlier_nights_note(astrometrics, target, stack_started_at))

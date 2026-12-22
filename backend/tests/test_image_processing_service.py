@@ -38,6 +38,34 @@ def _target_with_frames(target_id: str, paths: list[str]) -> Target:
     return target
 
 
+def _fake_stack(path: str) -> Any:
+    """Make a stand-in stacking stage that records a stack on the target.
+
+    Parameters
+    ----------
+    path : `str`
+        The stack it says it made.
+
+    Returns
+    -------
+    stage : `Callable`
+        The stand-in for `stack_frames`.
+    """
+
+    def stage(target: Target, **kwargs: object) -> str:
+        """Record the stack entry, as the real stage does.
+
+        Returns
+        -------
+        stacked_path : `str`
+            The path of the stack.
+        """
+        target.stacks.append(StackConfigurationResult(configuration_key="main", stacked_image=path))
+        return path
+
+    return stage
+
+
 def _target_service(target: Target | None) -> MagicMock:
     """Make a target service that stacks through a real `ProcessingPipelines`.
 
@@ -46,7 +74,8 @@ def _target_service(target: Target | None) -> MagicMock:
     target_service : `MagicMock`
         A service that finds ``target``. Its ``astrometrics.processing`` is
         a real `ProcessingPipelines` over a mock target catalog, so its
-        ``astrometrics.processing._targets._save`` records the save.
+        ``astrometrics.processing._targets._catalog_access.put`` records the
+        save.
     """
     target_service = MagicMock()
     target_service.get_targets.return_value = target
@@ -66,7 +95,7 @@ def test_worker_runs_the_full_stacking_stage_on_the_chosen_frames() -> None:
     notification_service = MagicMock()
     stacked_path = "/stacks/M 42/M_42_L_Stacked.fits"
 
-    with patch(STAGE, return_value=stacked_path) as stage:
+    with patch(STAGE, side_effect=_fake_stack(stacked_path)) as stage:
         result = start_siril_processing_task(
             job_id="job-1",
             target_id="M 42",
@@ -80,7 +109,8 @@ def test_worker_runs_the_full_stacking_stage_on_the_chosen_frames() -> None:
     assert stage.call_args.args == (target,)
     assert stage.call_args.kwargs["frames_to_stack"] == target.frames[:2]
     assert stage.call_args.kwargs["job_id"] == "job-1"
-    target_service.astrometrics.processing._targets._save.assert_called_once()
+    put = target_service.astrometrics.processing._targets._catalog_access.put
+    put.assert_called_once_with(target, "target_record", {})
     assert notification_service.notify.call_args.kwargs["status"] == "success"
     # The stack's picture is made after the stack, by the enhancement pipeline.
     target_service.astrometrics.processing.enhancement.run.assert_called_once_with(target, stacked_path, None)
@@ -97,7 +127,7 @@ def test_worker_sends_the_picture_settings_and_keeps_a_stack_whose_picture_faile
     notification_service = MagicMock()
     stacked_path = "/stacks/M 42/M_42_L_Stacked.fits"
 
-    with patch(STAGE, return_value=stacked_path) as stage:
+    with patch(STAGE, side_effect=_fake_stack(stacked_path)) as stage:
         result = start_siril_processing_task(
             job_id="job-1",
             target_id="M 42",
@@ -185,7 +215,7 @@ def test_worker_job_log_holds_what_the_stacking_stage_logs(tmp_path: Path) -> No
         logging.getLogger("astrometricslib.pipelines.stacking.post_processing.stack_preview").info(
             "Preview steps: GraXpert done; Siril stretch done."
         )
-        return "/stacks/M 42/M_42_L_Stacked.fits"
+        return _fake_stack("/stacks/M 42/M_42_L_Stacked.fits")(target)
 
     with patch(STAGE, side_effect=fake_stage):
         start_siril_processing_task(
@@ -218,7 +248,7 @@ def _run_worker_with_saved_record(tmp_path: Path, saved_stack: str) -> str:
     target_service.read_saved_target.return_value = saved
     log_file = tmp_path / "job.log"
 
-    with patch(STAGE, return_value="/stacks/M 42/M_42_L_Stacked.fits"):
+    with patch(STAGE, side_effect=_fake_stack("/stacks/M 42/M_42_L_Stacked.fits")):
         start_siril_processing_task(
             job_id="job-readback",
             target_id="M 42",

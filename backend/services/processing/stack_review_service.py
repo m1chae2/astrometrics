@@ -64,6 +64,13 @@ _preview_abandonments: dict[str, RunAbandonment] = {}
 _preview_abandonments_lock = threading.Lock()
 
 
+class PreviewRemakeResult(BaseModel):
+    """What the app reads from a finished picture remake."""
+
+    target_id: str
+    stack_path: str
+
+
 def is_preview_job_running(job_id: str) -> bool:
     """Say whether a picture remake of this process is running.
 
@@ -330,8 +337,8 @@ class StackReviewService(_QuickReads):
 
             Returns
             -------
-            result : `Any`
-                The library's result.
+            result : `PreviewRemakeResult`
+                What the app reads from the remake.
             """
             abandonment = RunAbandonment()
             recorded_job_ids: list[str] = []
@@ -347,7 +354,11 @@ class StackReviewService(_QuickReads):
                 with bind_abandonment(abandonment), report_started_jobs(remember_job):
                     # The button always makes the picture again, even when it
                     # is up to date.
-                    return enhancement.run(target, stack, settings, force=True)
+                    run = enhancement.run(target, stack, settings, force=True)
+                    return PreviewRemakeResult(
+                        target_id=target_id,
+                        stack_path=run.stack.stacked_image if run.stack else str(stack),
+                    )
             finally:
                 with _preview_abandonments_lock:
                     for job_id in recorded_job_ids:

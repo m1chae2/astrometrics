@@ -216,14 +216,15 @@ def run_filter_sweep(astrometrics: Astrometrics, target, spec_frames: list[Any])
 
         start_time = time.time()
         try:
-            stacked_path = astrometrics.processing.stacking.run(
+            stacked = astrometrics.processing.stacking.run(
                 target,
                 frames=spec_frames,
                 rejection_sigma=SWEEP_SIGMA,
                 filter_wfwhm=filter_wfwhm,
                 stack_weight="wfwhm",
                 generate_rejmap=True,
-            ).stacked_path
+            )
+            stacked_path = stacked.stack.stacked_image if stacked.stack else None
         except (AstrometricsError, OSError, *DATA_ERRORS) as stack_err:
             row["error"] = str(stack_err)
             row["elapsed_s"] = time.time() - start_time

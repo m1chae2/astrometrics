@@ -23,6 +23,7 @@ its docstring names. A method raises an error from
 typed result otherwise.
 """
 
+from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING
 
@@ -137,6 +138,23 @@ class ProcessingPipelines:
         if isinstance(target, Target):
             return target
         return resolve_target(self._targets, target)
+
+    def _save_of(self, target: Target) -> Callable[[], None]:
+        """Give the call that saves one target after a run.
+
+        Parameters
+        ----------
+        target : `Target`
+            The target the run works on.
+
+        Returns
+        -------
+        save : `Callable`
+            Saves the target. The target catalog is built when first called.
+        """
+        from astrometricslib.pipelines.shared.target_records import save_run_target
+
+        return lambda: save_run_target(self._targets, target)
 
     def _job_slot(self) -> AbstractContextManager:
         """Take one of the shared job slots (stacking and analysis share them).

@@ -33,7 +33,7 @@ Learn more: [*Astronomy 2e*, 5.5 Formation of Spectral Lines](https://openstax.o
 
 ## Star classes
 
-The strength of the lines depends mainly on the temperature of the star. Stars are sorted into classes by this pattern. The classes are O, B, A, F, G, K and M, from the hottest, which are blue, to the coolest, which are red. The Sun is class G.
+The strength of the lines depends mainly on the temperature of the star. In the coolest stars, atoms can also join into molecules. Titanium oxide, for example, darkens broad bands of red light in M stars. In hotter stars this molecule breaks apart. Stars are sorted into classes by this pattern. The classes are O, B, A, F, G, K and M, from the hottest, which are blue, to the coolest, which are red. The Sun is class G.
 
 Each class has a subclass from 0 to 9, such as G2. The software compares the measured spectrum with reference spectra of each class. It reports the closest match, the class letter only, because a low-resolution spectrum cannot tell neighboring subclasses apart. The type comes from the star's own spectrum and uses no catalog value. It can differ from the type that a catalog lists. The software compares the two and notes a large difference, but it does not change its own result.
 

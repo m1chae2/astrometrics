@@ -78,24 +78,6 @@
     "equivalent_width_error_angstrom": 15.90088980641811
    },
    {
-    "feature": "Titanium oxide band (5167)",
-    "wavelength_angstrom": 5167.0,
-    "verdict": "inconclusive",
-    "kind": "band",
-    "measured_wavelength_angstrom": 5192.331587713936,
-    "depth": 0.07262588679691535,
-    "depth_uncertainty": 0.011396276960794902,
-    "significance": 6.372773059724728,
-    "p_value": 0.03993409281682442,
-    "p_value_method": "ripple_noise_controls",
-    "ripple_noise_significance": 1.9314750169897241,
-    "ripple": 0.027298953526775624,
-    "blended_with": null,
-    "flags": [],
-    "equivalent_width_angstrom": 7.953432752463776,
-    "equivalent_width_error_angstrom": 0.9921402794660666
-   },
-   {
     "feature": "Sodium D doublet",
     "wavelength_angstrom": 5893.0,
     "verdict": "not_detected",
@@ -114,24 +96,6 @@
     "equivalent_width_error_angstrom": 0.8339145106614168
    },
    {
-    "feature": "Titanium oxide band (5448)",
-    "wavelength_angstrom": 5448.0,
-    "verdict": "not_detected",
-    "kind": "band",
-    "measured_wavelength_angstrom": 5451.198952628361,
-    "depth": 0.03796611393174979,
-    "depth_uncertainty": 0.008098613372895748,
-    "significance": 4.687977087388059,
-    "p_value": 0.17407545134068794,
-    "p_value_method": "ripple_noise_controls",
-    "ripple_noise_significance": 0.6145826674834186,
-    "ripple": 0.027381840320321295,
-    "blended_with": null,
-    "flags": [],
-    "equivalent_width_angstrom": 4.383523363018684,
-    "equivalent_width_error_angstrom": 0.847011899013331
-   },
-   {
     "feature": "Hydrogen Balmer series (H-alpha)",
     "wavelength_angstrom": 6563.0,
     "verdict": "not_detected",
@@ -148,42 +112,6 @@
     "flags": [],
     "equivalent_width_angstrom": 2.669879281814537,
     "equivalent_width_error_angstrom": 0.7197501282090988
-   },
-   {
-    "feature": "Titanium oxide band (6159)",
-    "wavelength_angstrom": 6159.0,
-    "verdict": "not_detected",
-    "kind": "band",
-    "measured_wavelength_angstrom": 6184.331587713936,
-    "depth": 0.01567781982965513,
-    "depth_uncertainty": 0.029990989176894127,
-    "significance": 0.5227510082172864,
-    "p_value": 0.2811202840683446,
-    "p_value_method": "ripple_noise_controls",
-    "ripple_noise_significance": 0.18586829751375392,
-    "ripple": 0.014938452889808692,
-    "blended_with": null,
-    "flags": [],
-    "equivalent_width_angstrom": 1.6444235778624647,
-    "equivalent_width_error_angstrom": 2.6529900349770608
-   },
-   {
-    "feature": "Titanium oxide band (4955)",
-    "wavelength_angstrom": 4955.0,
-    "verdict": "not_detected",
-    "kind": "band",
-    "measured_wavelength_angstrom": 4980.331587713936,
-    "depth": 0.01430224121264626,
-    "depth_uncertainty": 0.01028338557710368,
-    "significance": 1.3908105560575987,
-    "p_value": 0.35562929791991543,
-    "p_value_method": "ripple_noise_controls",
-    "ripple_noise_significance": -0.024427412328284555,
-    "ripple": 0.029805435169145446,
-    "blended_with": null,
-    "flags": [],
-    "equivalent_width_angstrom": 1.5995875590280206,
-    "equivalent_width_error_angstrom": 1.0724058920614914
    },
    {
     "feature": "Hydrogen Balmer series (H-delta)",
@@ -220,24 +148,6 @@
     "flags": [],
     "equivalent_width_angstrom": -7.67919653689243,
     "equivalent_width_error_angstrom": 2.9739591347268224
-   },
-   {
-    "feature": "Titanium oxide band (7054)",
-    "wavelength_angstrom": 7054.0,
-    "verdict": "not_detected",
-    "kind": "band",
-    "measured_wavelength_angstrom": 7079.331587713936,
-    "depth": -0.04289690444611116,
-    "depth_uncertainty": 0.017244754160662415,
-    "significance": -2.487533544778778,
-    "p_value": 1.0,
-    "p_value_method": "ripple_noise_controls",
-    "ripple_noise_significance": -2.6026500789703055,
-    "ripple": 0.012942239104734325,
-    "blended_with": null,
-    "flags": [],
-    "equivalent_width_angstrom": -5.0361635979331325,
-    "equivalent_width_error_angstrom": 1.782679313553466
    }
   ]
  },
@@ -318,24 +228,6 @@
     "equivalent_width_error_angstrom": 1.7967104863108148
    },
    {
-    "feature": "Titanium oxide band (5167)",
-    "wavelength_angstrom": 5167.0,
-    "verdict": "not_detected",
-    "kind": "band",
-    "measured_wavelength_angstrom": 5193.009383347082,
-    "depth": 0.05329285464711482,
-    "depth_uncertainty": 0.01879751777185755,
-    "significance": 2.835100639027005,
-    "p_value": 0.11639052949562174,
-    "p_value_method": "ripple_noise_controls",
-    "ripple_noise_significance": 0.974640903712216,
-    "ripple": 0.019285232835021985,
-    "blended_with": null,
-    "flags": [],
-    "equivalent_width_angstrom": 7.708314015871819,
-    "equivalent_width_error_angstrom": 1.4168036931835042
-   },
-   {
     "feature": "Magnesium b triplet",
     "wavelength_angstrom": 5175.0,
     "verdict": "not_detected",
@@ -354,24 +246,6 @@
     "equivalent_width_error_angstrom": 2.3036826093757963
    },
    {
-    "feature": "Titanium oxide band (5448)",
-    "wavelength_angstrom": 5448.0,
-    "verdict": "not_detected",
-    "kind": "band",
-    "measured_wavelength_angstrom": 5451.605630008249,
-    "depth": 0.02843254742832696,
-    "depth_uncertainty": 0.020370262256908803,
-    "significance": 1.3957870090103401,
-    "p_value": 0.3784389784174865,
-    "p_value_method": "ripple_noise_controls",
-    "ripple_noise_significance": -0.08003304717580055,
-    "ripple": 0.0,
-    "blended_with": null,
-    "flags": [],
-    "equivalent_width_angstrom": 5.035605181532533,
-    "equivalent_width_error_angstrom": 1.861346705828015
-   },
-   {
     "feature": "Sodium D doublet",
     "wavelength_angstrom": 5893.0,
     "verdict": "not_detected",
@@ -388,24 +262,6 @@
     "flags": [],
     "equivalent_width_angstrom": 3.405689020799663,
     "equivalent_width_error_angstrom": 2.1315178262401058
-   },
-   {
-    "feature": "Titanium oxide band (4955)",
-    "wavelength_angstrom": 4955.0,
-    "verdict": "not_detected",
-    "kind": "band",
-    "measured_wavelength_angstrom": 4981.009383347082,
-    "depth": 0.014236658237977012,
-    "depth_uncertainty": 0.0203221717061693,
-    "significance": 0.700548073494287,
-    "p_value": 0.4106951205128794,
-    "p_value_method": "ripple_noise_controls",
-    "ripple_noise_significance": -0.15319745898069217,
-    "ripple": 0.032130027355728015,
-    "blended_with": null,
-    "flags": [],
-    "equivalent_width_angstrom": -0.09973155854955819,
-    "equivalent_width_error_angstrom": 1.989183910338915
    },
    {
     "feature": "Hydrogen Balmer series (H-delta)",
@@ -442,29 +298,6 @@
     "flags": [],
     "equivalent_width_angstrom": -0.4192589907304616,
     "equivalent_width_error_angstrom": 2.40607697212707
-   },
-   {
-    "feature": "Titanium oxide band (6159)",
-    "wavelength_angstrom": 6159.0,
-    "verdict": "not_detected",
-    "kind": "band",
-    "measured_wavelength_angstrom": 6185.009383347082,
-    "depth": -0.008187145793401282,
-    "depth_uncertainty": 0.019755737557238084,
-    "significance": -0.414418635076557,
-    "p_value": 1.0,
-    "p_value_method": "ripple_noise_controls",
-    "ripple_noise_significance": -0.9837729080379144,
-    "ripple": 0.018457722561937794,
-    "blended_with": null,
-    "flags": [],
-    "equivalent_width_angstrom": -1.378196863528924,
-    "equivalent_width_error_angstrom": 1.6337312344896016
-   },
-   {
-    "feature": "Titanium oxide band (7054)",
-    "wavelength_angstrom": 7054.0,
-    "verdict": "not_covered"
    }
   ]
  }

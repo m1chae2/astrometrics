@@ -23,10 +23,11 @@ Terms are defined in the [glossary](../../../../documentation/Glossary.md).
 - **Left out.** Two very cool giants, `m9iii` and `m10iii`, have negative values in the source. Metal-rich and metal-poor stars, subgiants and two types that repeat others are left out too.
 - **Names.** `b12iii` means B1-2 III, and `k34ii` means K3-4 II. There are few bright giants (class II), so their match is rough.
 - **File type.** The files end in `.txt` because Git LFS stores every `.csv` file elsewhere, and the automatic tests do not fetch those.
+- **License.** No license was found for these spectra, so credit the paper and CDS. The [third-party notices](../../../../THIRD_PARTY_NOTICES.md#files-in-this-repository) say what was checked.
 
 ## The air
 
-The curve is the mean one of Kitt Peak National Observatory, from `noao/lib/onedstds/kpnoextinct.dat` of [IRAF](https://github.com/iraf-community/iraf), downloaded on 2026-10-10. The last four rows of the source are left out, because IRAF marks them as measured elsewhere.
+The curve is the mean one of Kitt Peak National Observatory, from `noao/lib/onedstds/kpnoextinct.dat` of [IRAF](https://github.com/iraf-community/iraf), downloaded on 2026-10-10. The last four rows of the source are left out, because IRAF marks them as measured elsewhere. IRAF's [notice](../../../../THIRD_PARTY_NOTICES.md#iraf-notice) must stay with every copy of the file.
 
 ## Measurements of the equipment
 

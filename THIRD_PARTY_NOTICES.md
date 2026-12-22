@@ -15,8 +15,20 @@ These files are copies or extracts of the work of others, kept in the repository
 | Hipparcos bright-star extract | Not recorded | `wayfindinglib/drivers/catalog/bright_star_catalog.sqlite` | [CC BY-NC 3.0 IGO](https://www.cosmos.esa.int/web/hipparcos/catalogues) (ESA) | Open data, non-commercial | Positions and magnitudes of 82,984 stars from the ESA Hipparcos catalog. ESA asks for the credit "Credit: ESA" and the reference ESA (1997), *The Hipparcos and Tycho Catalogues*, ESA SP-1200. Commercial use needs ESA's permission. |
 | d3-celestial constellation lines | Not recorded | `wayfindinglib/drivers/catalog/constellation_lines.json` | [BSD-3-Clause](https://github.com/ofrohn/d3-celestial/blob/master/LICENSE) | Yes | Copyright (c) 2015, Olaf Frohn. The file carries the notice in its `_attribution` field. |
 | Plotly.js | 4.3.0 | `public/js/plotly.min.js` | [MIT](https://github.com/plotly/plotly.js/blob/master/LICENSE) | Yes | Copyright 2012-2026, Plotly, Inc. A copy of the `plotly.js-dist-min` npm package. |
+| Pickles stellar spectra | 1998 | `astrometricslib/pipelines/spectroscopy/data/`, the files named after a star type | Not confirmed | Not known | 90 reference spectra from the CDS archive ([J/PASP/110/863](https://cdsarc.cds.unistra.fr/ftp/J/PASP/110/863/)). No license or terms were found on 2026-12-21 at CDS or in the copy that STScI shares. Credit Pickles, A.J. 1998, PASP, 110, 863, and CDS/VizieR. |
+| Kitt Peak extinction curve | Not recorded | `astrometricslib/pipelines/spectroscopy/data/atmospheric_extinction_kpno.txt` | [IRAF license](https://github.com/iraf-community/iraf/blob/main/COPYRIGHT), MIT style | Yes | From `noao/lib/onedstds/kpnoextinct.dat` of IRAF. Copyright (c) 1986 Association of Universities for Research in Astronomy Inc. The [notice](#iraf-notice) below must stay with every copy. |
 
 The packaged Linux app (`build/linux/build_astrometrics.sh`) is different from the source checkout: it does bundle the Python packages (with PyInstaller), Electron, the npm production packages and Aladin Lite. Whoever distributes that package must ship the licenses of what it contains. See [Python packages](#python-packages) for the copyleft packages among them.
+
+### IRAF notice
+
+> Copyright(c) 1986 Association of Universities for Research in Astronomy Inc.
+>
+> The IRAF software is publicly available, but is NOT in the public domain. The difference is that copyrights granting rights for unrestricted use and redistribution have been placed on all of the software to identify its authors. You are allowed and encouraged to take this software and use it as you wish, subject to the restrictions outlined below.
+>
+> Permission to use, copy, modify, and distribute this software and its documentation is hereby granted without fee, provided that the above copyright notice appear in all copies and that both that copyright notice and this permission notice appear in supporting documentation, and that references to the Association of Universities for Research in Astronomy Inc. (AURA), the National Optical Astronomy Observatories (NOAO), or the Image Reduction and Analysis Facility (IRAF) not be used in advertising or publicity pertaining to distribution of the software without specific, written prior permission from NOAO. NOAO makes no representations about the suitability of this software for any purpose. It is provided "as is" without express or implied warranty.
+>
+> NOAO DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE, INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS, IN NO EVENT SHALL NOAO BE LIABLE FOR ANY SPECIAL, INDIRECT OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ## Programs the setup installs or downloads
 

@@ -677,7 +677,7 @@ class PhotometryQualitySummary(PipelineQualitySummaryBase):
 
 # Bumped whenever SpectroscopyPipelineQualityMetrics's shape changes
 # meaningfully.
-SPECTROSCOPY_PIPELINE_VERSION = "1.10.0"
+SPECTROSCOPY_PIPELINE_VERSION = "1.11.0"
 
 
 class SpectroscopyPipelineQualityMetrics(StarIdentificationMetrics):

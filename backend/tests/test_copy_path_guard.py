@@ -4,8 +4,10 @@ Description: ``build/agent_tools/copy_path_guard.py`` refuses a real-data run
 when a copy database stores absolute paths outside the copy. These tests
 build a small copy database through the library's target store (so its
 ``targets``, ``frames`` and ``stacks`` tables are the real ones) and check
-that a clean copy passes, a real stacks path is refused, the frames path is
-allowed, a wayfinding database is scanned, and repointing fixes the copy.
+that a clean copy passes, a real stacks path is refused (also inside the frames
+folder), frames may stay under the frames folder, the copy's own folders must
+be in the copy, a wayfinding database is scanned, and repointing fixes the
+copy.
 """
 
 import importlib.util
@@ -175,6 +177,90 @@ def test_mirror_outside_moves_unmapped_paths_into_the_copy(tmp_path: Path) -> No
     assert guard.check(config_file, tmp_path) == []
     assert _stored(tmp_path, "stacks", "stacked_image") == str(tmp_path / "outside" / stale.lstrip("/"))
     assert _stored(tmp_path, "frames", "path") == f"{REAL_FRAMES}/lights/M13/f.fits"
+
+
+@pytest.mark.parametrize("stacks_folder", [f"{REAL_FRAMES}/stacks", REAL_FRAMES])
+@pytest.mark.parametrize("mirror_outside", [False, True])
+def test_stacks_inside_the_frames_folder_are_refused_and_repointed(
+    tmp_path: Path, stacks_folder: str, mirror_outside: bool
+) -> None:
+    """A real stack under the frames folder is refused, moved, then clean."""
+    stack = f"{stacks_folder}/lights/M13/M13_Stacked.fits"
+    frame = f"{REAL_FRAMES}/lights/M13/f.fits"
+    config_file = _make_copy(tmp_path, stacked_images=[stack], frame_paths=[frame])
+    assert [(row[1], row[4]) for row in guard.check(config_file, tmp_path)] == [("stacks", stack)]
+    assert guard.repoint(config_file, tmp_path, mirror_outside=mirror_outside) == 1
+    assert guard.check(config_file, tmp_path) == []
+    expected = (
+        tmp_path / "outside" / stack.lstrip("/")
+        if mirror_outside
+        else tmp_path / "stacks" / "lights" / "M13" / "M13_Stacked.fits"
+    )
+    assert _stored(tmp_path, "stacks", "stacked_image") == str(expected)
+    assert _stored(tmp_path, "frames", "path") == frame
+
+
+def test_frame_references_stay_and_stack_references_are_refused(tmp_path: Path) -> None:
+    """Frames named in a stack's quality record may stay; group stacks not."""
+    config_file = _make_copy(tmp_path, stacked_images=[str(tmp_path / "stacks/lights/M13/s.fits")])
+    frame = f"{REAL_FRAMES}/lights/M13/f.fits"
+    excluded = f"{REAL_FRAMES}/lights/M13/_excluded/bad.fits"
+    group = f"{REAL_FRAMES}/stacks/lights/M13/groups/g.fits"
+    quality = {
+        "stacking": {
+            "stackingMetrics": {
+                "excludedFrames": [{"path": excluded}],
+                "registrationReferenceFrame": frame,
+                "spectralRegistrationFlags": [{"path": frame}],
+                "exposureGroups": [{"stackPath": group}],
+            }
+        },
+        "photometry": {
+            "photometryMetrics": {
+                "rejectedFrames": [{"path": excluded}],
+                "frameEnsembleComposition": [{"framePath": frame}],
+            }
+        },
+    }
+    connection = sqlite3.connect(tmp_path / "library" / "astrometrics.db")
+    connection.execute("UPDATE stacks SET quality_json = ?", (json.dumps(quality),))
+    connection.commit()
+    connection.close()
+    assert [row[4] for row in guard.check(config_file, tmp_path)] == [group]
+    assert guard.repoint(config_file, tmp_path) == 1
+    assert guard.check(config_file, tmp_path) == []
+    stored = json.loads(_stored(tmp_path, "stacks", "quality_json"))
+    metrics = stored["stacking"]["stackingMetrics"]
+    assert metrics["exposureGroups"][0]["stackPath"] == str(tmp_path / "stacks/lights/M13/groups/g.fits")
+    assert metrics["excludedFrames"][0]["path"] == excluded
+
+
+@pytest.mark.parametrize(
+    ("key", "line"),
+    [
+        ("stacks_path", f'stacks_path = "{REAL_FRAMES}/stacks"'),
+        ("stacks_path", ""),
+        ("path", f'path = "{REAL_FRAMES}"'),
+        ("path", ""),
+    ],
+)
+def test_copy_folder_settings_outside_the_copy_are_refused(tmp_path: Path, key: str, line: str) -> None:
+    """A library or stacks folder outside the copy, or unset, is refused."""
+    config_file = _make_copy(tmp_path)
+    lines = config_file.read_text().splitlines()
+    position = next(index for index, text in enumerate(lines) if text.startswith(f"{key} = "))
+    lines[position] = line
+    config_file.write_text("\n".join(lines) + "\n")
+    assert key in [row[3] for row in guard.check(config_file, tmp_path)]
+    with pytest.raises(ValueError):
+        guard.repoint(config_file, tmp_path)
+
+
+def test_overlay_folder_may_hold_the_stacks(tmp_path: Path) -> None:
+    """A writable folder outside the copy, an overlay, may hold stacks."""
+    stack = f"{REAL_FRAMES}/stacks/lights/M13/s.fits"
+    config_file = _make_copy(tmp_path, stacked_images=[stack])
+    assert guard.check(config_file, tmp_path, writable_folders=(REAL_FRAMES,)) == []
 
 
 def test_quoted_section_name_is_read(tmp_path: Path) -> None:

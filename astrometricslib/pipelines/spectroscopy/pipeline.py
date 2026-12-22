@@ -191,6 +191,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.spectroscopy_instrume
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_calibrator import SpectrumCalibrator
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_extractor import SpectrumExtractor
+from astrometricslib.pipelines.spectroscopy.pre_processing.unlisted_dots import find_unlisted_dots
 from astrometricslib.pipelines.spectroscopy.pre_processing.wavelength_zero_point import (
     measure_wavelength_zero_point,
     shift_wavelengths,
@@ -1314,8 +1315,8 @@ _CORRECTED_SPECTRUM_KEY = "_corrected_spectrum"
 # Where the parent leaves a star's refraction correction for a worker that
 # corrects and analyzes the spectrum (see `_StarAnalysisJob`).
 _REFRACTION_KEY = "_refraction_correction"
-# Where a result keeps its stack tilt and air-band correction (layers 2 and 3
-# of `pre_processing.equipment_correction`) until the spectrum is built.
+# Where a result keeps its stack tilt correction (layer 2 of
+# `pre_processing.equipment_correction`) until the spectrum is built.
 _STACK_CORRECTION_KEY = "_stack_correction"
 
 
@@ -3016,7 +3017,14 @@ class SpectroscopyPipeline:
             self._subtract_neighbor_wings(image, [result for _, _, result in extracted])
         # A sample under another star's dot is left out of every later step.
         # This comes after the wing step, which reads the readings as they are.
-        self._mask_samples_under_other_dots(extracted, placed_positions, dispersion_vector, image.data)
+        # The dots of stars the run did not place come from the offline Gaia
+        # tiles, through the same sky map.
+        unlisted_dots = find_unlisted_dots(
+            image.data, self._sky_map, [position for _, position in placed_positions]
+        )
+        self._mask_samples_under_other_dots(
+            extracted, placed_positions, dispersion_vector, image.data, unlisted_dots
+        )
         # A sample whose error bar leaps over its neighbors' is spoiled in a
         # way the dot check did not see (the sky strip held something else).
         self._mask_error_jumps(extracted)
@@ -3681,6 +3689,7 @@ class SpectroscopyPipeline:
         placed_positions: list[tuple[int, tuple[float, float]]],
         dispersion_vector: np.ndarray,
         image_data: np.ndarray,
+        unlisted_dots: Sequence[tuple[float, float, float]] = (),
     ) -> None:
         """Make the samples a bright other-star dot spoils not-a-number.
 
@@ -3707,6 +3716,9 @@ class SpectroscopyPipeline:
             The unit vector along the trail.
         image_data : `numpy.ndarray`
             The image, to measure each dot's light.
+        unlisted_dots : `Sequence` [`tuple`], optional
+            The ``(x, y, flux)`` of the dots of stars the run did not place
+            (see `unlisted_dots.find_unlisted_dots`).
         """
         vector = (float(dispersion_vector[0]), float(dispersion_vector[1]))
         share_limit = float(resolve(NEIGHBOR_CONTAMINATION_MINIMUM_FLUX_RATIO).value)
@@ -3722,7 +3734,19 @@ class SpectroscopyPipeline:
                 if identity not in dot_fluxes:
                     dot_fluxes[identity] = zero_order_flux(image_data, position_y, position_x)
                 others.append((position_x, position_y, dot_fluxes[identity]))
-            found = find_samples_under_other_dots(trace, vector, others, share_limit, image_data)
+            errors = result.get("intensity_errors")
+            found = find_samples_under_other_dots(
+                trace,
+                vector,
+                others,
+                share_limit,
+                image_data,
+                unlisted_dots,
+                np.asarray(errors, dtype=float)
+                if errors is not None and len(errors) == trace.x_px.size
+                else None,
+                result.get("sample_correlation", ()),
+            )
             if found.dots_below_limit:
                 result.setdefault("masked_samples", []).append({
                     "reason": "another_star_dot_below_limit",
@@ -4147,9 +4171,6 @@ class SpectroscopyPipeline:
                 is_stack_tilt_applied=None
                 if response is None
                 else bool(stack_correction is not None and stack_correction.is_tilt_applied),
-                is_stack_telluric_applied=None
-                if response is None
-                else bool(stack_correction is not None and stack_correction.is_telluric_applied),
             ),
         )
         extraction = SpectrumExtraction(
@@ -4309,9 +4330,9 @@ class SpectroscopyPipeline:
             )
             logger.debug("Extinction correction: %s", extinction_record.as_dict())
 
-        # Layers 2 and 3 of the equipment correction (the stack's tilt and air
-        # bands), measured on the other stars of the stack. They multiply the
-        # brightness by a factor, and so the error by the same factor.
+        # Layer 2 of the equipment correction (the stack's tilt), measured on
+        # the other stars of the stack. It multiplies the brightness by a
+        # factor, and so the error by the same factor.
         stack_correction = result.get(_STACK_CORRECTION_KEY)
         stack_factor = None
         if stack_correction is not None and response_corrected_intensity is not None:
@@ -4590,15 +4611,15 @@ class SpectroscopyPipeline:
         extracted: list[tuple[Any, bool, dict[str, Any]]],
         corrected_by_index: dict[int, _CorrectedSpectrum | None],
     ) -> dict[int, StackCorrection]:
-        """Work out the stack tilt and air-band correction of every star.
+        """Work out the stack tilt correction of every star.
 
-        These are layers 2 and 3 of `pre_processing.equipment_correction`.
-        They are measured on the stars of this stack that have a catalog
+        This is layer 2 of `pre_processing.equipment_correction`.
+        It is measured on the stars of this stack that have a catalog
         type, after the fixed shape (layer 1) and the air's extinction. Each
         star's correction leaves its own spectrum out, so a star never
-        calibrates itself. A layer is skipped, with a note in
-        `last_run_notices`, when the stack has fewer than three other stars
-        for it.
+        calibrates itself. The tilt is skipped, with a note in
+        `last_run_notices`, when the stack has too few typed stars for it or
+        when it is within its noise.
 
         Parameters
         ----------
@@ -4612,8 +4633,8 @@ class SpectroscopyPipeline:
         Returns
         -------
         corrections : `dict` [`int`, `StackCorrection`]
-            The correction of each star that got at least one layer, by its
-            index in `extracted`. Empty without a response.
+            The correction of each star that got a tilt, by its index in
+            `extracted`. Empty without a response.
         """
         response = self.instrument_response
         if response is None or self.quantum_efficiency_curve is None:

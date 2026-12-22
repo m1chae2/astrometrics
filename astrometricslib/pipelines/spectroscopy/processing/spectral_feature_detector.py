@@ -111,52 +111,20 @@ NAMED_FEATURES: tuple[dict[str, object], ...] = (
     # not reported for O, B and A stars: see `withhold_g_band_from_hot_stars`
     # in `spectrum_analysis.py`.
     {"name": "G band (CH)", "wavelength_angstrom": 4300.0, "window_angstrom": 20.0},
-    # Titanium oxide (TiO) molecular bands of cool stars (K and M types). Each
-    # is a band head, a sharp edge with the absorption extending redward, so it
-    # has no single center: the head wavelength names it and the dip search
-    # runs from the head redward. A band is only ever a dip. Its half-window is
-    # the widest allowed (35 A, as for Ca H & K) because a band is broader than
-    # a line. The head wavelengths (4955, 5167, 5448, 6159 and 7054 A, in air)
-    # are the standard TiO alpha- and gamma-system band heads used in M-dwarf
-    # classification (Kirkpatrick, Henry and McCarthy 1991, ApJS 77, 417).
-    # TiO appears as a series of bands, so one band alone is not reported (see
-    # `MINIMUM_TIO_BANDS`): a lone dip at 5167 is Mg b.
-    {
-        "name": "Titanium oxide band (4955)",
-        "wavelength_angstrom": 4955.0,
-        "window_angstrom": 35.0,
-        "is_band": True,
-    },
-    {
-        "name": "Titanium oxide band (5167)",
-        "wavelength_angstrom": 5167.0,
-        "window_angstrom": 35.0,
-        "is_band": True,
-    },
-    {
-        "name": "Titanium oxide band (5448)",
-        "wavelength_angstrom": 5448.0,
-        "window_angstrom": 35.0,
-        "is_band": True,
-    },
-    {
-        "name": "Titanium oxide band (6159)",
-        "wavelength_angstrom": 6159.0,
-        "window_angstrom": 35.0,
-        "is_band": True,
-    },
-    {
-        "name": "Titanium oxide band (7054)",
-        "wavelength_angstrom": 7054.0,
-        "window_angstrom": 35.0,
-        "is_band": True,
-    },
 )
 
+# The titanium oxide (TiO) band heads of cool stars, in Angstroms in air
+# (Kirkpatrick, Henry and McCarthy 1991, ApJS 77, 417). These bands are far
+# wider than a line, so no dip is looked for here: the band is measured by its
+# published index (see `titanium_oxide_band`). They are listed because the
+# spectrum near them is not free of features, so no control position may lie
+# there (see `_control_centers`).
+TITANIUM_OXIDE_BAND_HEADS_ANGSTROM = (4955.0, 5167.0, 5448.0, 6159.0, 7054.0)
+
 # What a measured feature is: a dip below the continuum (absorption), a bump
-# above it (emission), or a molecular band (a dip of a band head, see the
-# titanium oxide entries above). Lines are tested for both a dip and, for the
-# Balmer lines, a bump; a band only for a dip.
+# above it (emission), or a molecular band (the broad titanium oxide band, see
+# `titanium_oxide_band`). Lines are tested for a dip and, for the Balmer lines,
+# a bump.
 KIND_ABSORPTION = "absorption"
 KIND_EMISSION = "emission"
 KIND_BAND = "band"
@@ -356,6 +324,37 @@ MINIMUM_HELIUM_EMISSION_ERROR_SIGNIFICANCE = TunedParameter(
     status=EvidenceStatus.PARTLY_MEASURED,
     measured_on=("13 stored spectra with a helium hit (1 real line, 12 false hits)", "2026-12-20"),
 )
+# An H-alpha bump at the edge of the search is followed to its peak past the
+# edge only when it stands this many sigma above the continuum on the samples'
+# own errors (see `_follow_h_alpha_bump`). A borrowed wavelength shift is
+# uncertain by about 17 A, and moving by 1 A was enough to put the peak of
+# Sheliak's H-alpha outside the 19 A search. Measured 2026-12-22 by running the
+# detector at 22,424 line-free places on stored spectra with a borrowed shift:
+# the bumps it would have accepted there stand at 96 sigma or less (the
+# strongest are other stars' dots), and at 8.4 or less on the 4,751 places of
+# spectra where those dots are left out. The two real lines, Sheliak's and
+# gamma Cas's H-alpha, stand at 179 to 274 sigma wherever their shift is moved
+# by up to two uncertainties. 130 is the geometric middle of 96 and 179. It
+# rests on two real lines, so it is only partly measured.
+MINIMUM_FOLLOWED_EMISSION_ERROR_SIGNIFICANCE = TunedParameter(
+    name="spectroscopy.minimum_followed_emission_error_significance",
+    default=130.0,
+    unit="sigma",
+    description=(
+        "An H-alpha bump at the edge of the search must stand this many sigma above the continuum on the "
+        "samples' own errors to be followed to its peak past the edge."
+    ),
+    role=ParameterRole.JUDGMENT,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.STATISTICS,
+    register_entry="SPE-24",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=(
+        "22,424 line-free places on stored spectra of 14 targets",
+        "the H-alpha lines of Sheliak and gamma Cas",
+        "2026-12-22",
+    ),
+)
 # The trail of a star's own light has one width along the spectrum, which
 # changes only slowly and by noise; light from another object in the box has
 # its own width. The size of the change is the median trail width in the
@@ -392,8 +391,7 @@ VERDICT_NOT_DETECTED = "not_detected"
 VERDICT_NOT_COVERED = "not_covered"
 # The feature is reached, but no trustworthy depth can be given: the spectrum
 # beside it is too faint or too noisy, there are too few control positions to
-# measure the noise, the depth lies outside 0 to 1 or sits on that bound, or
-# the dip belongs to a molecular band that overlaps the line.
+# measure the noise, or the depth lies outside 0 to 1 or sits on that bound.
 VERDICT_NOT_MEASURABLE = "not_measurable"
 
 # How far from its rest wavelength a feature's dip may be centered and
@@ -425,6 +423,10 @@ CENTER_SEARCH_TOLERANCE_ANGSTROM = TunedParameter(
 # for a Gaussian error. A design estimate: no real spectrum has been used to
 # check it. The search never goes narrower than one candidate step (see
 # `_candidate_step`) and never wider than `CENTER_SEARCH_TOLERANCE_ANGSTROM`.
+# For a shift borrowed from other stars (uncertainty near 17 A) the cap rules.
+# A search out to the full 51 A was measured on 1,137 such spectra and refused:
+# it found fewer lines, and its new ones were chance dips. Only a very strong
+# H-alpha bump at the edge is looked for that far (`_follow_h_alpha_bump`).
 ZERO_POINT_SEARCH_TOLERANCE_UNCERTAINTIES = TunedParameter(
     name="spectroscopy.zero_point_search_tolerance_uncertainties",
     default=3.0,
@@ -437,27 +439,6 @@ ZERO_POINT_SEARCH_TOLERANCE_UNCERTAINTIES = TunedParameter(
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.STATISTICS,
     status=EvidenceStatus.DESIGN_ESTIMATE,
-)
-
-# TiO is a series of bands, so a lone dip at one head is not TiO: the dip at
-# 5167 A is also where Mg b sits. A band is reported (detected or possible)
-# only when at least this many bands are. Two is the least that makes a
-# series, but with the ripple-and-noise test (`ripple_significance`) two
-# bands were reported together in an F2V and an F9V star, where the broad
-# blanketing of metal lines near 5170 and 5450 A dips like a band. Measured
-# 2026-12-18 on 199 stored spectra: at two bands, 2 of 24 F stars and 0 of 23
-# G stars, 4 of 56 K and 7 of 26 M stars show a series; at three, none of the
-# A to K stars and 2 M stars do (the earlier test showed a series in 1 M star).
-MINIMUM_TIO_BANDS = TunedParameter(
-    name="spectroscopy.minimum_tio_bands",
-    default=3,
-    unit="count",
-    description="The fewest TiO bands that must be detected together.",
-    role=ParameterRole.JUDGMENT,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.STATISTICS,
-    status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("199 stored spectra", "realcheck239 library", "2026-12-18"),
 )
 
 # A depth or bump height is a fraction of the local continuum, so it only
@@ -1358,8 +1339,8 @@ def _control_centers(
 
     Controls are spread across the spectrum, keep clear of the edges (so a
     full search window and continuum band fit), and keep the search window
-    and core clear of every named feature so a real feature is never counted
-    as noise.
+    and core clear of every named feature and titanium oxide band head, so a
+    real feature is never counted as noise.
 
     Parameters
     ----------
@@ -1396,7 +1377,10 @@ def _control_centers(
     # about 1% was expected.
     widest_core_half_window = 35.0  # the widest named core, Ca H & K
     keep_clear = tolerance_angstrom + half_window + widest_core_half_window
-    feature_centers = np.array([float(feature["wavelength_angstrom"]) for feature in NAMED_FEATURES])
+    feature_centers = np.array([
+        *(float(feature["wavelength_angstrom"]) for feature in NAMED_FEATURES),
+        *TITANIUM_OXIDE_BAND_HEADS_ANGSTROM,
+    ])
     far_from_features = np.all(np.abs(centers[:, None] - feature_centers[None, :]) > keep_clear, axis=1)
     return centers[far_from_features]
 
@@ -1507,7 +1491,6 @@ def measure_template_feature_depth(
     resolution_element_angstrom: float,
     tolerance_angstrom: float,
     is_emission: bool = False,
-    is_band: bool = False,
 ) -> float | None:
     """Measure how much a reference spectrum shows one feature.
 
@@ -1532,8 +1515,6 @@ def measure_template_feature_depth(
         How far either side of the rest wavelength to search, in Angstroms.
     is_emission : `bool`, optional
         Measure a bump (emission) instead of a dip (absorption).
-    is_band : `bool`, optional
-        The feature is a band head: only centers from the head redward count.
 
     Returns
     -------
@@ -1558,10 +1539,6 @@ def measure_template_feature_depth(
         resolution_element_angstrom,
         tolerance_angstrom,
     )
-    if is_band and not is_emission:
-        candidates = [
-            candidate for candidate in candidates if candidate.center_angstrom >= rest_wavelength_angstrom
-        ]
     depths = [candidate.depth for candidate in candidates if candidate.continuum_measurable]
     if not depths:
         return None
@@ -1649,94 +1626,6 @@ def _label_features_sharing_a_dip(
             ),
         )
         entry["blended_with"] = nearest["feature"]
-
-
-# A line's dip counts as inside a molecular band when its center lies within
-# the band's own half-window plus one resolution element of the band's
-# center. At that distance the instrument's blur cannot tell the band's
-# absorption from a line's, and the band's side continuum bands fall on the
-# line. Chosen as the same one-resolution-element rule the shared-dip label
-# uses (see `_label_features_sharing_a_dip`), widened by the band's core.
-FLAG_DIP_INSIDE_BAND = "dip_inside_band"
-
-
-def _attribute_dips_to_bands(entries: list[dict[str, object]], resolution_element_angstrom: float) -> None:
-    """Give a hydrogen line's dip to the molecular band it sits inside.
-
-    A titanium oxide band is a broad dip that, at this resolution, can sit
-    where a Balmer line is expected (a TiO band read as H-beta in the M star
-    DO 23865). When a band is reported (detected or possible) and a hydrogen
-    line's reported dip lies inside it, the dip is the band's: the line is
-    `VERDICT_NOT_MEASURABLE`, flagged `FLAG_DIP_INSIDE_BAND`, and
-    ``"blended_with"`` names the band. The band keeps its verdict.
-
-    Other lines are only labeled. The TiO 5167 band head sits 8 A from the
-    Mg b triplet, so a Mg b dip is also a TiO dip and the spectrum cannot say
-    which made it. As for two lines that share a dip (see
-    `_label_features_sharing_a_dip`), both keep their verdicts and each names
-    the other in ``"blended_with"``. Changes `entries` in place.
-
-    Parameters
-    ----------
-    entries : `list` [`dict`]
-        The per-feature entries built by `detect_named_features`.
-    resolution_element_angstrom : `float`
-        The width of one independent measurement, in Angstroms.
-    """
-    window_by_name = {str(feature["name"]): float(feature["window_angstrom"]) for feature in NAMED_FEATURES}
-    reported = (VERDICT_DETECTED, VERDICT_POSSIBLE)
-    bands = [entry for entry in entries if entry.get("kind") == KIND_BAND and entry["verdict"] in reported]
-    if not bands:
-        return
-    for entry in entries:
-        if entry.get("kind") != KIND_ABSORPTION or entry["verdict"] not in reported:
-            continue
-        center = float(entry["measured_wavelength_angstrom"])  # type: ignore[arg-type]
-        owners = [
-            band
-            for band in bands
-            if abs(center - float(band["measured_wavelength_angstrom"]))  # type: ignore[arg-type]
-            < window_by_name[str(band["feature"])] + resolution_element_angstrom
-        ]
-        if not owners:
-            continue
-        owner = min(
-            owners,
-            key=lambda band: abs(center - float(band["measured_wavelength_angstrom"])),  # type: ignore[arg-type]
-        )
-        if "Balmer" in str(entry["feature"]):
-            entry["verdict"] = VERDICT_NOT_MEASURABLE
-            entry["blended_with"] = owner["feature"]
-            entry["flags"].append(FLAG_DIP_INSIDE_BAND)  # type: ignore[attr-defined]
-        elif entry["blended_with"] is None and owner["blended_with"] is None:
-            entry["blended_with"] = owner["feature"]
-            owner["blended_with"] = entry["feature"]
-
-
-def _require_corroborated_bands(entries: list[dict[str, object]]) -> None:
-    """Drop a lone titanium oxide band, which is not TiO.
-
-    TiO shows as a series of bands. When fewer than `MINIMUM_TIO_BANDS` bands
-    are reported (detected or possible), the reported ones are set to
-    `VERDICT_NOT_DETECTED` and flagged `FLAG_LONE_BAND`: a single dip at a
-    head, such as 5167 A beside Mg b, is a line, not TiO. Changes `entries`
-    in place.
-
-    Parameters
-    ----------
-    entries : `list` [`dict`]
-        The per-feature entries built by `detect_named_features`.
-    """
-    reported = [
-        entry
-        for entry in entries
-        if entry.get("kind") == KIND_BAND and entry["verdict"] in (VERDICT_DETECTED, VERDICT_POSSIBLE)
-    ]
-    if len(reported) >= resolve(MINIMUM_TIO_BANDS).value:
-        return
-    for entry in reported:
-        entry["verdict"] = VERDICT_NOT_DETECTED
-        entry["flags"].append(FLAG_LONE_BAND)  # type: ignore[attr-defined]
 
 
 def count_shared_dips_once(features: Sequence[Mapping[str, object]]) -> list[Mapping[str, object]]:
@@ -2085,11 +1974,13 @@ FLAG_SAMPLES_BLANKED = "samples_blanked"
 FLAG_CONTINUUM_NOT_MEASURABLE = "continuum_not_measurable"
 FLAG_NOISE_LIMITED = "noise_limited"
 FLAG_CONTINUUM_NOT_SIGNIFICANT = "continuum_not_significant"
-FLAG_LONE_BAND = "lone_band"
 FLAG_DIP_NOT_LINE_SHAPED = "dip_not_line_shaped"
 # An emission bump whose peak is at the edge of the center search window: the
 # search stopped, it did not find a peak, so the line may lie outside it.
 FLAG_EMISSION_AT_SEARCH_EDGE = "emission_at_search_edge"
+# An H-alpha bump found past the edge of the search (`_follow_h_alpha_bump`)
+# whose distance from rest does not agree with the star's own H-beta dip.
+FLAG_EMISSION_SHIFT_DISAGREES = "emission_shift_disagrees_with_h_beta"
 # An emission bump narrower than a blurred line can be (a spike).
 FLAG_EMISSION_TOO_NARROW = "emission_too_narrow"
 # The trail is much wider or narrower at the bump than beside it: the light is
@@ -2136,8 +2027,8 @@ _DEPTH_BOUND_TOLERANCE = 1e-6
 # (see `_control_significances`), not from a formula.
 P_VALUE_METHOD = "control_windows"
 
-# How the p-value of an absorption dip or a band is found: against the
-# ripple and noise of the nearest control positions
+# How the p-value of an absorption dip is found: against the ripple
+# and noise of the nearest control positions
 # (`ripple_noise_significance`), read as a false-alarm rate
 # (`false_alarm_rate`). An emission bump keeps `P_VALUE_METHOD`.
 RIPPLE_NOISE_P_VALUE_METHOD = "ripple_noise_controls"
@@ -2481,6 +2372,177 @@ def _bump_reported_uncertainty(
     return scatter_uncertainty if from_errors is None else max(scatter_uncertainty, from_errors)
 
 
+def _is_bump_at_search_edge(
+    center_angstrom: float,
+    shape: EmissionShape | None,
+    rest_wavelength: float,
+    center_search_tolerance: float,
+    candidate_step: float,
+) -> bool:
+    """Say whether the search stopped before it reached a bump's peak.
+
+    Parameters
+    ----------
+    center_angstrom : `float`
+        The bump's best center, in Angstroms.
+    shape : `EmissionShape` or `None`
+        The bump's shape, or `None` when it could not be measured.
+    rest_wavelength : `float`
+        The line's rest wavelength, in Angstroms.
+    center_search_tolerance : `float`
+        How far from rest the center was searched, in Angstroms.
+    candidate_step : `float`
+        The spacing of the candidate centers (see `_candidate_step`).
+
+    Returns
+    -------
+    is_at_edge : `bool`
+        `True` when the center is the first or last candidate, or the highest
+        sample lies at or past the search tolerance.
+    """
+    centers = _candidate_centers(rest_wavelength, center_search_tolerance, candidate_step)
+    if center_angstrom <= centers[0] + 1e-6 or center_angstrom >= centers[-1] - 1e-6:
+        return True
+    return shape is not None and abs(shape.peak_angstrom - rest_wavelength) >= center_search_tolerance
+
+
+def _follow_h_alpha_bump(
+    best_bump: _DipMeasurement,
+    rest_wavelength: float,
+    half_window: float,
+    center_search_tolerance: float,
+    zero_point_uncertainty_angstrom: float | None,
+    resolution_element_angstrom: float,
+    wavelength_angstrom: np.ndarray,
+    intensity: np.ndarray,
+    errors: np.ndarray | None,
+) -> tuple[_DipMeasurement, float] | None:
+    """Follow a very strong H-alpha bump past the edge of the search.
+
+    A shift borrowed from other stars is uncertain by more than the search
+    reaches, so a real line's peak can lie just past the edge. Looking further
+    for every line finds chance dips, so only a bump that is at the edge and
+    far stronger than any chance bump or other star's dot measured
+    (`MINIMUM_FOLLOWED_EMISSION_ERROR_SIGNIFICANCE`) is followed. H-alpha alone
+    is followed because it is the strongest hydrogen line of a star with
+    emission.
+
+    Parameters
+    ----------
+    best_bump : `_DipMeasurement`
+        The best bump of the ordinary search.
+    rest_wavelength, half_window : `float`
+        The line's wavelength and core half-width, in Angstroms.
+    center_search_tolerance : `float`
+        How far the ordinary search reaches, in Angstroms.
+    zero_point_uncertainty_angstrom : `float` or `None`
+        The uncertainty of the applied shift, or `None` when none was applied.
+    resolution_element_angstrom : `float`
+        The width of one independent measurement, in Angstroms.
+    wavelength_angstrom, intensity : `numpy.ndarray`
+        The good samples, sorted.
+    errors : `numpy.ndarray` or `None`
+        Each sample's 1-sigma error, or `None` when there are none.
+
+    Returns
+    -------
+    followed : `tuple` [`_DipMeasurement`, `float`] or `None`
+        The best bump of the wider search and how far that search reached:
+        `ZERO_POINT_SEARCH_TOLERANCE_UNCERTAINTIES` times the shift's
+        uncertainty, in Angstroms. `None` when the bump is not to be followed.
+    """
+    if errors is None or zero_point_uncertainty_angstrom is None:
+        return None
+    reach = resolve(ZERO_POINT_SEARCH_TOLERANCE_UNCERTAINTIES).value * zero_point_uncertainty_angstrom
+    if not math.isfinite(reach) or reach <= center_search_tolerance:
+        return None
+    shape = measure_emission_shape(wavelength_angstrom, intensity, best_bump.center_angstrom, half_window)
+    if not _is_bump_at_search_edge(
+        best_bump.center_angstrom,
+        shape,
+        rest_wavelength,
+        center_search_tolerance,
+        _candidate_step(wavelength_angstrom),
+    ):
+        return None
+    candidates = _candidate_dips(
+        wavelength_angstrom, intensity, rest_wavelength, half_window, resolution_element_angstrom, reach
+    )
+    followed = min(
+        (candidate for candidate in candidates if candidate.continuum_measurable),
+        key=lambda candidate: candidate.significance,
+        default=None,
+    )
+    if (
+        followed is None
+        or followed.depth >= 0.0
+        or followed.depth_uncertainty > resolve(MAXIMUM_UNCERTAINTY_FOR_A_VERDICT).value
+    ):
+        # No bump, or a continuum too uncertain for any verdict.
+        return None
+    from_errors = bump_error_uncertainty(
+        wavelength_angstrom,
+        intensity,
+        errors,
+        followed.center_angstrom,
+        half_window,
+        -followed.depth,
+        resolution_element_angstrom,
+    )
+    if (
+        from_errors is None
+        or -followed.depth < resolve(MINIMUM_FOLLOWED_EMISSION_ERROR_SIGNIFICANCE).value * from_errors
+    ):
+        return None
+    return followed, reach
+
+
+def _refuse_followed_bump_against_h_beta(
+    followed_entry: dict[str, object],
+    entries: list[dict[str, object]],
+    resolution_element_angstrom: float,
+) -> None:
+    """Lower a followed H-alpha bump that disagrees with the star's H-beta dip.
+
+    A wrong borrowed shift moves every line by the same amount. When H-beta is
+    detected in absorption, it shows that amount, and a bump further from it
+    than one resolution element is not H-alpha. A dip that is only possible is
+    too weak to speak against a bump this strong: moving Sheliak's shift by 25
+    A made such a dip of ripple.
+
+    Parameters
+    ----------
+    followed_entry : `dict`
+        The H-alpha entry found past the edge of the search, changed in place.
+    entries : `list` [`dict`]
+        All the feature entries of the spectrum.
+    resolution_element_angstrom : `float`
+        The width of one independent measurement, in Angstroms.
+    """
+    if followed_entry["verdict"] not in (VERDICT_DETECTED, VERDICT_POSSIBLE):
+        return
+
+    def shift(entry: dict[str, object]) -> float:
+        """Give a line's measured minus rest wavelength.
+
+        Returns
+        -------
+        shift : `float`
+            The difference, in Angstroms.
+        """
+        return float(entry["measured_wavelength_angstrom"]) - float(entry["wavelength_angstrom"])  # type: ignore[arg-type]
+
+    for entry in entries:
+        if (
+            "H-beta" in str(entry["feature"])
+            and entry.get("kind") == KIND_ABSORPTION
+            and entry["verdict"] == VERDICT_DETECTED
+            and abs(shift(entry) - shift(followed_entry)) > resolution_element_angstrom
+        ):
+            followed_entry["verdict"] = VERDICT_INCONCLUSIVE
+            followed_entry["flags"].append(FLAG_EMISSION_SHIFT_DISAGREES)  # type: ignore[attr-defined]
+
+
 def _check_emission_bump(
     verdict: str,
     flags: list[str],
@@ -2562,16 +2624,14 @@ def _check_emission_bump(
 
     shape: EmissionShape | None = None
     if verdict in (VERDICT_DETECTED, VERDICT_POSSIBLE):
-        centers = _candidate_centers(
-            rest_wavelength, center_search_tolerance, _candidate_step(wavelength_angstrom)
-        )
         shape = measure_emission_shape(wavelength_angstrom, intensity, observed.center_angstrom, half_window)
-        at_edge = (
-            observed.center_angstrom <= centers[0] + 1e-6 or observed.center_angstrom >= centers[-1] - 1e-6
-        )
-        if shape is not None and abs(shape.peak_angstrom - rest_wavelength) >= center_search_tolerance:
-            at_edge = True
-        if at_edge:
+        if _is_bump_at_search_edge(
+            observed.center_angstrom,
+            shape,
+            rest_wavelength,
+            center_search_tolerance,
+            _candidate_step(wavelength_angstrom),
+        ):
             flags.append(FLAG_EMISSION_AT_SEARCH_EDGE)
             verdict = VERDICT_INCONCLUSIVE
         elif (
@@ -2808,7 +2868,7 @@ def detect_named_features(
         `intensity` (see `intensity_variance`). When given, each covered
         feature also gets an equivalent width and its error (see
         `equivalent_width`). Without it those entries are `None`. The verdicts
-        and p-values of a dip or band never use it. An emission bump's
+        and p-values of a dip never use it. An emission bump's
         significance does: its uncertainty is the larger of the scatter-based
         one and the one the samples' own errors give
         (`bump_error_uncertainty`), and a bump whose significance on that
@@ -2867,8 +2927,7 @@ def detect_named_features(
         `FLAG_CONTINUUM_NOT_MEASURABLE`), and has nothing else. A covered
         feature also has:
 
-        ``"kind"``: `KIND_ABSORPTION` for a dip, `KIND_EMISSION` for a bump,
-        `KIND_BAND` for a molecular band.
+        ``"kind"``: `KIND_ABSORPTION` for a dip, `KIND_EMISSION` for a bump.
         ``"measured_wavelength_angstrom"``: where it is.
         ``"depth"``: how far below the continuum a dip is, or above it a bump
         is, as a fraction of the continuum. A depth outside 0 to 1, or at 1,
@@ -2877,7 +2936,7 @@ def detect_named_features(
         ``"significance"``: the depth divided by its uncertainty, in sigma.
         ``"p_value"``: the chance that noise like this spectrum's gives a
         dip or bump at least this significant, in either direction.
-        ``"p_value_method"``: ``"ripple_noise_controls"`` for a dip or band
+        ``"p_value_method"``: ``"ripple_noise_controls"`` for a dip
         (see `ripple_significance`: the depth is judged against the ripple
         and noise of the nearest line-free positions, and the p-value is the
         false-alarm rate that significance matches), ``"control_windows"``
@@ -2885,12 +2944,11 @@ def detect_named_features(
         control positions). ``"ripple_noise_significance"`` and ``"ripple"``
         give the significance and the ripple (`None` for a bump).
         ``"blended_with"``: the name of a nearby feature that measured the
-        same dip, or the molecular band a line's dip belongs to, or `None`.
+        same dip, or `None`.
         ``"flags"``: a list of why the depth is not to be trusted
         (`FLAG_NOISE_LIMITED`, `FLAG_DEPTH_OUTSIDE_RANGE`,
         `FLAG_DEPTH_ON_BOUND`, `FLAG_DEEPER_THAN_ANY_TEMPLATE`,
-        `FLAG_DIP_INSIDE_BAND`, `FLAG_DIP_NOT_LINE_SHAPED`); empty when
-        nothing is wrong.
+        `FLAG_DIP_NOT_LINE_SHAPED`); empty when nothing is wrong.
         ``"equivalent_width_angstrom"`` (positive for a dip, negative for a
         bump) and ``"equivalent_width_error_angstrom"``: `None` when no
         `errors` were given or the equivalent width could not be measured. It
@@ -2902,6 +2960,10 @@ def detect_named_features(
         `FLAG_EMISSION_TOO_NARROW` (narrower than
         `MINIMUM_EMISSION_WIDTH_RESOLUTION_ELEMENTS` resolution elements) make
         it `VERDICT_INCONCLUSIVE`. `FLAG_TRAIL_WIDTH_JUMP` only warns.
+        A very strong H-alpha bump at the edge is first followed to its peak
+        (`_follow_h_alpha_bump`), and is `VERDICT_INCONCLUSIVE` with
+        `FLAG_EMISSION_SHIFT_DISAGREES` when a detected H-beta dip shows
+        another shift.
         A bump of a line other than hydrogen within one resolution element of
         a named absorption line is `VERDICT_INCONCLUSIVE` with
         `FLAG_EMISSION_ON_ABSORPTION_SHOULDER`.
@@ -2959,6 +3021,7 @@ def detect_named_features(
     )
 
     entries: list[dict[str, object]] = []
+    followed_entry: dict[str, object] | None = None
     control_significances_by_window: dict[float, tuple[list[float], list[float]]] = {}
     control_dips_by_window: dict[float, ControlDips] = {}
     detected_goal = resolve(DETECTED_FALSE_ALARM_RATE).value
@@ -2973,7 +3036,6 @@ def detect_named_features(
         name = str(feature["name"])
         rest_wavelength = float(feature["wavelength_angstrom"])
         half_window = float(feature["window_angstrom"])
-        is_band = bool(feature.get("is_band", False))
         is_bump_only = bool(feature.get("emission_only", False))
         emission_tested = is_bump_only or any(key in name for key in EMISSION_TESTED_FEATURES)
         entry: dict[str, object] = {
@@ -3015,12 +3077,6 @@ def detect_named_features(
             entry.update({"verdict": VERDICT_NOT_MEASURABLE, "flags": [FLAG_SAMPLES_BLANKED]})
             entries.append(entry)
             continue
-        if is_band:
-            # A band head has its absorption on the red side only, so the
-            # dip is sought from the head redward.
-            observed_candidates = [
-                candidate for candidate in observed_candidates if candidate.center_angstrom >= rest_wavelength
-            ]
         if not observed_candidates:
             if _has_blanked_samples(
                 blanked_wavelength_angstrom, rest_wavelength, half_window + center_search_tolerance
@@ -3069,6 +3125,30 @@ def detect_named_features(
             entries.append(entry)
             continue
         p_dip = _one_sided_p_value(best_dip.significance, control_dip_significances)
+        # A very strong H-alpha bump at the edge of the search is followed to
+        # its peak. Its p-value then comes from controls searched just as far,
+        # so the wider search pays its price. The dip keeps its own search.
+        bump_search_tolerance = center_search_tolerance
+        if "H-alpha" in name and not is_bump_only:
+            followed = _follow_h_alpha_bump(
+                best_bump,
+                rest_wavelength,
+                half_window,
+                center_search_tolerance,
+                zero_point_uncertainty_angstrom,
+                resolution_element_angstrom,
+                wavelength_angstrom,
+                intensity,
+                sample_errors,
+            )
+            if followed is not None:
+                followed_controls = _control_significances(
+                    wavelength_angstrom, intensity, half_window, resolution_element_angstrom, followed[1]
+                )[1]
+                if len(followed_controls) >= resolve(MINIMUM_CONTROL_POSITIONS).value:
+                    best_bump, bump_search_tolerance = followed
+                    control_bump_significances = followed_controls
+                    followed_entry = entry
         if emission_tested:
             p_bump = _one_sided_p_value(-best_bump.significance, control_bump_significances)
         else:
@@ -3087,7 +3167,7 @@ def detect_named_features(
             and bump_magnitude >= resolve(MINIMUM_EMISSION_HEIGHT).value
             and _verdict_for(bump_magnitude, bump_p_value) != VERDICT_NOT_DETECTED
         )
-        kind = KIND_EMISSION if is_emission else (KIND_BAND if is_band else KIND_ABSORPTION)
+        kind = KIND_EMISSION if is_emission else KIND_ABSORPTION
         observed = best_bump if is_emission else best_dip
         magnitude = bump_magnitude if is_emission else observed.depth
         p_one_sided = p_bump if is_emission else p_dip
@@ -3097,7 +3177,7 @@ def detect_named_features(
         ripple_noise: tuple[float, float] | None = None
         line_shaped = True
         if not is_emission:
-            # An absorption dip or a band is judged against the ripple and
+            # An absorption dip is judged against the ripple and
             # noise of its own spectrum at the line's scale, not against the
             # curve of control significances above (which divides every depth
             # by the noise alone and so lets the ripple set the limit).
@@ -3122,17 +3202,16 @@ def detect_named_features(
                 continue
             p_value = false_alarm_rate(ripple_noise[0], detected_goal, possible_goal, detection_limits)
             p_value_method = RIPPLE_NOISE_P_VALUE_METHOD
-            if not is_band:
-                wide_ratio = _wide_to_narrow_ratio(
-                    wavelength_angstrom,
-                    intensity,
-                    np.array([observed.center_angstrom]),
-                    np.array([observed.depth]),
-                    half_window,
-                    resolution_element_angstrom,
-                    _dip_settings(),
-                )[0]
-                line_shaped = is_line_shaped(float(wide_ratio))
+            wide_ratio = _wide_to_narrow_ratio(
+                wavelength_angstrom,
+                intensity,
+                np.array([observed.center_angstrom]),
+                np.array([observed.depth]),
+                half_window,
+                resolution_element_angstrom,
+                _dip_settings(),
+            )[0]
+            line_shaped = is_line_shaped(float(wide_ratio))
 
         verdict = (
             _verdict_for(magnitude, p_value)
@@ -3212,7 +3291,7 @@ def detect_named_features(
                 magnitude,
                 rest_wavelength,
                 half_window,
-                center_search_tolerance,
+                bump_search_tolerance,
                 resolution_element_angstrom,
                 wavelength_angstrom,
                 intensity,
@@ -3281,9 +3360,9 @@ def detect_named_features(
         })
         entries.append(entry)
 
-    _require_corroborated_bands(entries)
+    if followed_entry is not None and followed_entry.get("kind") == KIND_EMISSION:
+        _refuse_followed_bump_against_h_beta(followed_entry, entries, resolution_element_angstrom)
     _label_features_sharing_a_dip(entries, resolution_element_angstrom)
-    _attribute_dips_to_bands(entries, resolution_element_angstrom)
 
     verdict_rank = {
         VERDICT_DETECTED: 0,

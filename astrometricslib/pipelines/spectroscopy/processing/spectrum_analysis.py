@@ -984,6 +984,7 @@ def analyze_spectrum(
     has_wide_trail: bool = False,
     detection_limits: DetectionLimits | None = None,
     neighbor_share: float | None = None,
+    sample_correlation: Sequence[float] = (),
 ) -> SpectrumAnalysis:
     """Classify a spectrum and test it for the named absorption features.
 
@@ -1043,8 +1044,9 @@ def analyze_spectrum(
     intensity_errors : `np.ndarray`, optional
         The 1-sigma error of each `intensity` value (see
         `pre_processing.intensity_variance`). The feature test uses it to give
-        each feature an equivalent width and its error. It changes no
-        verdict.
+        each feature an equivalent width and its error, and to refuse an
+        emission bump that is weak on the samples' own errors. It changes no
+        verdict of an absorption line.
     response_corrected_intensity_errors : `np.ndarray`, optional
         The 1-sigma error of each `response_corrected_intensity` value. The
         classifier uses it to give each reference a reduced chi-square next to
@@ -1357,6 +1359,7 @@ def analyze_spectrum(
         # emission only when the bump passes the measured test and the star's
         # own type is hot (see `demote_helium_emission_on_cool_stars`).
         helium_lines=() if has_wide_trail else tuple(HOT_STAR_EMISSION_LINE_TYPES),
+        sample_correlation=sample_correlation,
     )
     hold_back_emission_on_neighbor_light(features, neighbor_share)
     corrected_intensity = (

@@ -45,6 +45,8 @@ In the desktop app, these steps are on the Observatory Manager and the Observati
 
 Planning decides what to image and when. A target name is looked up in the library and, when the library does not know it, in the online SIMBAD database. The library computes when the target is high enough in the sky. The library suggests packages from gaps in the data already collected and ranks targets for tonight by how much one more hour would reduce noise.
 
+Noise has two parts. Random noise falls as exposure time is added: four times the exposure halves it. The other part is the same in every frame, so more time does not remove it. The library compares the noise of a stack with the noise its frames should give, and the excess is the part that stays. When that part is large, more time barely helps, and the advice is to check the [flats and darks](../basics/images_and_calibration.md#calibration-frames). When it is not known, the forecast is marked as the best case and ranks below the known ones. Only stacks made with the setup in use are ranked, and stars are left out.
+
 In the desktop app, click New package in the Observation Packages panel of the Observation Manager and select the target. In the Image Planner, set Type, Count, Filter, Exposure and Delay, the pause between frames, then click Add to List for each filter or exposure length. Add to Sequence places the package in the Execution Queue, where cards can be dragged into order. A package moves to the Complete tab when enough good frames have arrived.
 
 :::{admonition} In Python

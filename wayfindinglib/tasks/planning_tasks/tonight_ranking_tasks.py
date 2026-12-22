@@ -4,38 +4,35 @@ Description: `rank_tonight` is the work behind
 `ObservationPlanning.get_tonight_advice(at=...)`. For each
 library target that is above the horizon at the planning time, it asks: if the
 user spent the next clock hour on this target, by how much would the noise of
-its stack fall? The answer comes from the same forward model as "take N more"
-(`noise_growth`), with three inputs that are specific to tonight.
+its stack fall? The answer comes from the one rule in `noise_forecast`, with
+two inputs that are specific to tonight.
 
 * The sky. The new frames are given the sky rate that the user's own sky model
   predicts for this target, this time and this Moon (`sky_model`). The model
   is fitted to the sky rates of the user's own frames, never to a catalog
-  value. When there is no model for an equipment setting, the target's past
-  frames' own sky rates are used and the ranking says so.
+  value. When there is no model for an equipment setting, the sky of the
+  target's past frames is used and the ranking says so.
 * The clock. An hour holds fewer exposures than 3600 seconds of exposure,
   because each frame costs a download, a dither costs settling time and an
   autofocus run costs minutes (`capture_overheads`). The overheads come from
   the user's recorded Ekos sessions when there are enough, and from design
   estimates otherwise.
-* The history. A target whose noise has stopped falling, from fixed-pattern
-noise
-  (one stack's measured noise against what its frames predict, or a fit over
-  two or more stacks), is ranked at zero with the reason
-  (`forecast.target_stop_signal`). Fixed-pattern noise that is not yet a stop
-  still lowers the gain of one more hour. A stack combined from exposure groups
-  is rebuilt from its stored rows, and the new frames are placed the way the
-  stacker would place them (`noise_growth.plan_group_stack`).
+
+A target is judged by the stack made with the setup in use, because tonight's
+frames go into that one. A stack of another setup is not ranked. A target
+whose noise barely falls with more time is ranked at zero with the reason. A
+gain that is the best case (the noise floor is not known) is ranked below
+every gain that is known. Stars and bodies of the solar system are not ranked.
 
 Targets are ranked in separate lists for imaging, photometry and spectroscopy,
-because their gains are not comparable. Asteroid searches, solar-system
-targets and calibration folders are never ranked. A target with no frame
-measurements yet is marked "new" and is not ranked, because it has no noise
-history to rank from. When a target with little data leads a list, the ranking
-says that this is partly because one hour matters more to a short history.
+because their gains are not comparable. Asteroid searches and calibration
+folders are never ranked. A target with no frame measurements yet is marked
+"new" and is not ranked, because it has no stack to rank from. When a target
+with little data leads a list, the ranking says that this is partly because one
+hour matters more to a short history.
 
 The gain is the fall in the noise of the whole stack. The sharpness of the
-stack is not part of it. The gains are design estimates until the forecast
-check has been run on the user's own nights.
+stack is not part of it. The gains are design estimates.
 
 Planning code: this module reads only through the public root of the science
 library and never imports Control.
@@ -46,12 +43,10 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-import numpy as np
 from astropy.time import Time
 
 from astrometricslib import CaptureSetting, Target, Telescope
 from astrometricslib.parameters import (
-    HardcodedKind,
     ParameterRole,
     ParameterSource,
     TunedParameter,
@@ -69,35 +64,19 @@ from wayfindinglib.analytics.result_quality.efficiency import (
     FrameObservation,
     baseline_key,
 )
-from wayfindinglib.analytics.result_quality.forecast import (
-    FRAME_WEIGHT_METRIC,
-    StackRunRecord,
-    camera_gain_for_setting,
-    fixed_pattern_noise_for_runs,
-    noise_model_error_for_setting,
-    stack_frames_from_observations,
-    stack_groups_of_run,
-    stack_runs_from_measurements,
-    target_stop_signal,
-)
 from wayfindinglib.analytics.result_quality.library_inputs import (
     LibraryInputs,
     build_target_observations,
     dominant_setting,
     target_direction,
 )
-from wayfindinglib.analytics.result_quality.noise_growth import (
-    FIXED_PATTERN_BASIS_SETUP_HISTORY,
-    NoiseForecast,
-    WeightingMode,
-    forecast_group_noise,
-    forecast_stack_noise,
-    identify_weighting_mode,
-    new_frames_like,
-    noise_ratio_after_adding,
-    noise_ratio_for_ranking,
-    plan_group_stack,
-    predict_weighting_mode,
+from wayfindinglib.analytics.result_quality.noise_forecast import (
+    BEST_CASE_TEXT,
+    CHECK_CALIBRATION_TEXT,
+    StackDepth,
+    depth_of_frames,
+    noise_ratio_after,
+    read_stack_depths,
 )
 from wayfindinglib.analytics.result_quality.observing_values import sky_geometry
 from wayfindinglib.analytics.result_quality.science_goal import (
@@ -107,7 +86,6 @@ from wayfindinglib.analytics.result_quality.science_goal import (
 from wayfindinglib.analytics.result_quality.sky_model import SkyModel, predict_sky_rate_at
 from wayfindinglib.astronomy.coordinate_transforms import compute_altaz, earth_location
 from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
-from wayfindinglib.models.planning.target_report import RecommendedAdditionalFramesStatus
 from wayfindinglib.models.planning.tonight_ranking import (
     CandidateStatus,
     RankedCandidate,
@@ -118,10 +96,7 @@ from wayfindinglib.models.planning.tonight_ranking import (
     TonightSkyModel,
 )
 from wayfindinglib.models.quality.efficiency import ScienceGoal
-from wayfindinglib.tasks.planning_tasks.target_report_inputs import (
-    read_noise_history,
-    recommended_additional_frames_status_of_target,
-)
+from wayfindinglib.tasks.planning_tasks.target_report_inputs import is_star_target, setup_in_use
 from wayfindinglib.tasks.planning_tasks.visibility_tasks import effective_altitude_floor, visibility_state_at
 
 TONIGHT_SKY_ENTRY = "WAY-71"
@@ -129,31 +104,6 @@ TONIGHT_SKY_ENTRY = "WAY-71"
 
 TONIGHT_RANKING_ENTRY = "WAY-72"
 """Register entry behind the ranking and its design-estimate row."""
-
-GAIN_TIE_DIGITS = TunedParameter(
-    name="wayfinding.gain_tie_digits",
-    default=2,
-    unit="decimal places",
-    description=(
-        "Two gains that agree to this many decimals (the whole percent the reason text shows) count as "
-        "tied for the provisional rule."
-    ),
-    role=ParameterRole.RECOMMENDATION,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.STATISTICS,
-    register_entry="WAY-D70",
-)
-"""Two gains that agree to this many decimals (the whole percent the reason
-text shows) count as tied for the provisional rule. Among targets tied this
-way, one whose recommended additional frames are only provisional
-(issue #134, 2026-10-26) ranks after the others; otherwise the larger gain
-ranks first."""
-
-PROVISIONAL_RANKING_REMARK = (
-    "Its count of recommended additional frames is provisional: it rests on a check made from frames "
-    "already taken, and the next real stack will confirm it or withdraw it."
-)
-"""The remark added to a ranked target whose count is provisional."""
 
 CLOCK_HOUR_SECONDS = 3600.0
 """The span the gain is worked out for: one hour of real clock time."""
@@ -326,7 +276,7 @@ def score_candidate(
     target_id: str,
     use: RankedUse,
     observations: Sequence[FrameObservation],
-    runs: Sequence[StackRunRecord],
+    stack: StackDepth | None,
     *,
     epoch_seconds: float,
     direction: tuple[float, float],
@@ -334,10 +284,6 @@ def score_candidate(
     site: SiteProfile,
     sky_models: Mapping[str, SkyModel],
     overheads_for: Callable[[CaptureSetting], CaptureOverheads],
-    configured_weight: str | None = None,
-    electrons_per_adu_for: Callable[[CaptureSetting], float | None] | None = None,
-    noise_model_errors: Mapping[Any, Any] | None = None,
-    fixed_pattern_history: Mapping[Any, Mapping[str, float]] | None = None,
 ) -> RankedCandidate:
     """Find the gain from one clock hour on one target.
 
@@ -351,9 +297,10 @@ def score_candidate(
     use : `RankedUse`
         Its list.
     observations : `Sequence` [`FrameObservation`]
-        The measurements of its frames.
-    runs : `Sequence` [`StackRunRecord`]
-        Its library stack runs (`stack_runs_from_measurements`).
+        The measured frames taken with the setup in use, for this list.
+    stack : `StackDepth` or `None`
+        The stack of those frames. ``None`` when they are not stacked yet;
+        the forecast then assumes that every one of them will be.
     epoch_seconds : `float`
         The planning time, in seconds since the Unix epoch.
     direction : `tuple` [`float`, `float`]
@@ -366,13 +313,6 @@ def score_candidate(
         The fitted sky models by equipment key.
     overheads_for : `Callable`
         Gives the capture overheads for a capture setting.
-    configured_weight : `str` or `None`, optional
-        The configured ``Processing.Siril.stack_weight``, which decides how
-        the stacker will weight the new frames. ``None`` when none is set.
-    electrons_per_adu_for : `Callable`, optional
-        Gives the camera gain of a capture setting (`camera_gain_for_setting`).
-        Needed only to predict the frame noise of an exposure group that the
-        new frames would start.
 
     Returns
     -------
@@ -380,86 +320,32 @@ def score_candidate(
         The target with its gain, or the reason it has none. The rank is set
         later, when the lists are made.
     """
-    if not observations and not runs:
-        return _new_candidate(
-            target_id,
-            use,
-            altitude_deg,
-            "No frame of this target has been measured yet, so it has no noise history.",
-        )
-    setting = dominant_setting(observations)
-    if setting is None:
-        return _no_forecast(
-            target_id, use, altitude_deg, "No measured frame of this target has an exposure time."
-        )
-    by_id = {observation.frame_id: observation for observation in observations}
     remarks: list[str] = []
-
-    # The stack today: the last run's members when they are known, else every
-    # measured frame of the main setting (never stacked yet).
-    last_run = runs[-1] if runs else None
-    mode = WeightingMode.UNKNOWN
-    electrons_per_adu = electrons_per_adu_for(setting) if electrons_per_adu_for is not None else None
-    run_groups = None
-    if last_run is not None and last_run.member_frame_ids:
-        existing, problems = stack_frames_from_observations(last_run.member_frame_ids, by_id)
-        if problems:
-            return _no_forecast(
-                target_id,
-                use,
-                altitude_deg,
-                "Frame measurements of the last stack are missing: " + problems[0],
-            )
-        run_groups = stack_groups_of_run(last_run, existing, electrons_per_adu=electrons_per_adu)
-        if run_groups.is_group_stack:
-            if run_groups.reason is not None:
-                return _no_forecast(target_id, use, altitude_deg, run_groups.reason)
-            mode = WeightingMode.GROUP
-        else:
-            mode = identify_weighting_mode(existing, last_run.recorded_weights).mode
-        if mode == WeightingMode.UNKNOWN:
-            remarks.append(
-                "The last stack's weights were not recorded, so the stacker's default rule predicts them."
-            )
-    else:
-        same_setting = [o.frame_id for o in observations if o.capture_setting == setting]
-        existing, problems = stack_frames_from_observations(same_setting, by_id)
-        if not existing:
-            return _no_forecast(
-                target_id,
-                use,
-                altitude_deg,
-                "No measured frame has the exposure, sky rate and read noise needed.",
-            )
+    if stack is None:
+        stack = depth_of_frames(
+            {o.frame_id: o.effective_exposure_seconds for o in observations},
+            {
+                o.frame_id: o.sky_rate_e_per_s_per_px
+                for o in observations
+                if o.sky_rate_e_per_s_per_px is not None
+            },
+            stack_subject_id="",
+        )
         remarks.append(
             "The target has no stack yet; the forecast assumes every measured frame will be stacked."
         )
-    if mode == WeightingMode.UNKNOWN:
-        mode = predict_weighting_mode(
-            configured_weight,
-            [frame.exposure_s for frame in existing],
-            is_spectral=use == RankedUse.SPECTROSCOPY,
-        )
-    current = (
-        forecast_group_noise(run_groups.groups)
-        if mode == WeightingMode.GROUP and run_groups is not None
-        else forecast_stack_noise(existing, mode)
-    )
-    if current.noise is None:
+    members = set(stack.frame_ids) if stack is not None else set()
+    setting = dominant_setting([o for o in observations if o.frame_id in members])
+    if stack is None or setting is None:
         return _no_forecast(
-            target_id, use, altitude_deg, current.reason or "The stack's noise could not be found."
+            target_id, use, altitude_deg, "No measured frame of this target has an exposure time."
         )
-    captured_s = sum(frame.exposure_s for frame in existing)
-
-    # The new frames follow the main setting's past frames, with tonight's sky.
-    template = [
-        frame for frame in existing if abs(frame.exposure_s - (setting.exposure_s or 0.0)) < 0.5
-    ] or list(existing)
-    exposure_s = float(setting.exposure_s or np.median([frame.exposure_s for frame in template]))
-    sky_rate: float | None = None
-    sky_source = "history"
+    exposure_s = stack.usual_exposure_s
+    sky_rate = stack.usual_sky_e_per_s_per_px
+    sky_source = "history" if sky_rate else "none"
+    sky_ratio = 1.0
     model = sky_models.get(baseline_key(setting))
-    if model is not None:
+    if model is not None and sky_rate:
         prediction = predict_sky_rate_at(
             model,
             epoch_seconds,
@@ -473,19 +359,16 @@ def score_candidate(
             return _no_forecast(
                 target_id, use, altitude_deg, "The sky model puts the target below the horizon."
             )
+        sky_ratio = sky_rate / prediction.sky_rate_e_per_s_per_px
         sky_rate = prediction.sky_rate_e_per_s_per_px
         sky_source = "model"
-        template = [frame.model_copy(update={"sky_rate_e_per_s_per_px": sky_rate}) for frame in template]
         if not prediction.reliable:
             remarks.append(
                 "The Moon is up but the sky model has no Moon term, so the real sky may be "
                 "brighter than assumed."
             )
     else:
-        sky_rate = float(np.median([frame.sky_rate_e_per_s_per_px for frame in template]))
-        remarks.append(
-            "No sky model exists for this equipment, so the sky of the target's past frames is used."
-        )
+        remarks.append("Tonight's sky is not known for this target, so the sky of its past frames is used.")
 
     overheads = overheads_for(setting)
     per_frame_seconds = (
@@ -513,77 +396,38 @@ def score_candidate(
         dither_every_frames=resolve_parameter(DITHER_EVERY_FRAMES).value,
         autofocus_runs=resolve_parameter(AUTOFOCUS_RUNS_PER_HOUR).value,
     )
-    fixed_pattern = (
-        fixed_pattern_noise_for_runs(
-            runs, noise_model_error_for_setting(noise_model_errors, setting), fixed_pattern_history, target_id
-        )
-        if runs
-        else None
+    gain = 1.0 - noise_ratio_after(
+        stack.exposure_s,
+        frames_in_hour * exposure_s,
+        measured_over_predicted=stack.measured_over_predicted,
+        usual_over_planned_sky=sky_ratio,
     )
-    if mode == WeightingMode.GROUP and run_groups is not None:
-        # A stack of exposure groups: the new frames are placed the way the
-        # stacker would place them (a new length needs 5 frames to be a group).
-        plan = plan_group_stack(
-            run_groups.groups,
-            new_frames_like(template, frames_in_hour, exposure_s),
-            electrons_per_adu=electrons_per_adu,
-        )
-        later: NoiseForecast | None = plan.forecast if plan.forecast.noise is not None else None
-        if later is None:
-            return _no_forecast(
-                target_id,
-                use,
-                altitude_deg,
-                plan.reason or "The noise after one more hour could not be found.",
-            )
-        if plan.heaviest_group_changed:
-            remarks.append(
-                "One more hour would make a different exposure group the heaviest, which rescales the stack."
-            )
-        if plan.folded_group_lengths:
-            remarks.append("Some of the new frames would be folded into another exposure group.")
-    else:
-        later = noise_ratio_after_adding(existing, template, frames_in_hour, mode, exposure_s)
-    ratio = noise_ratio_for_ranking(current, later, fixed_pattern)
-    if fixed_pattern is not None and fixed_pattern.basis == FIXED_PATTERN_BASIS_SETUP_HISTORY:
-        remarks.append(
-            f"This ranking assumes fixed-pattern noise like other targets of this setup "
-            f"(median of {fixed_pattern.history_target_count} targets), not measured on this one."
-        )
-    if fixed_pattern is not None and fixed_pattern.possible:
-        remarks.append(
-            f"The stack has possible fixed-pattern noise ({fixed_pattern.sigmas or 0.0:.1f}\u03c3, not "
-            "proven), so the gain is the midpoint of the gain with it and without it."
-        )
-    if ratio is None:
-        return _no_forecast(target_id, use, altitude_deg, "The noise after one more hour could not be found.")
-    gain = max(0.0, 1.0 - ratio)
-
-    evidence = (
-        [MeasurementReference(row_id=last_run.normalized_row_id)]
-        if last_run is not None and last_run.normalized_row_id is not None
-        else []
-    )
+    best_case = stack.more_time_helps is None
+    if best_case:
+        remarks.append(BEST_CASE_TEXT)
     common: dict[str, Any] = {
         "altitude_deg": altitude_deg,
         "capture_setting": setting,
         "frames_in_hour": frames_in_hour,
         "exposure_s": exposure_s,
         "overhead_fraction": wall.overhead_fraction,
-        "effective_hours_so_far": captured_s / 3600.0,
+        "effective_hours_so_far": stack.exposure_s / 3600.0,
         "sky_rate_e_per_s_per_px": sky_rate,
         "sky_source": sky_source,
-        "thin_dataset": captured_s < resolve_parameter(THIN_DATASET_SECONDS).value,
-        "evidence": evidence,
+        "thin_dataset": stack.exposure_s < resolve_parameter(THIN_DATASET_SECONDS).value,
+        "best_case": best_case,
+        "evidence": [MeasurementReference(row_id=stack.evidence_row_id)] if stack.evidence_row_id else [],
     }
-    stop = target_stop_signal(runs)
-    if stop.stopped:
+    if stack.more_time_helps is False:
         return RankedCandidate(
             target_id=target_id,
             use=use,
             status=CandidateStatus.STOPPED,
             gain_per_hour_fraction=0.0,
-            reason=stop.reason,
+            reason=(
+                "More time barely helps: as much exposure again would cut the noise by only about "
+                f"{stack.noise_cut_of_doubling * 100:.0f}%. {CHECK_CALIBRATION_TEXT}"
+            ),
             **common,
         )
     return RankedCandidate(
@@ -609,7 +453,8 @@ def build_lists(candidates: Iterable[RankedCandidate]) -> tuple[list[RankedList]
     lists, notes : `tuple`
         The lists (imaging, photometry, spectroscopy, those with candidates),
         and a note for each list that a thin dataset leads. In a list the
-        ranked targets come first, best gain first, then the stopped targets
+        ranked targets come first, best gain first and those whose gain is
+        only a best case after the others, then the stopped targets
         at zero, then the new ones and those with no forecast, which have no
         rank.
     """
@@ -624,12 +469,7 @@ def build_lists(candidates: Iterable[RankedCandidate]) -> tuple[list[RankedList]
             continue
         ranked = sorted(
             (c for c in group if c.status == CandidateStatus.RANKED),
-            key=lambda c: (
-                -round(c.gain_per_hour_fraction or 0.0, resolve_parameter(GAIN_TIE_DIGITS).value),
-                c.recommended_additional_frames_status == RecommendedAdditionalFramesStatus.PROVISIONAL,
-                -(c.gain_per_hour_fraction or 0.0),
-                c.target_id,
-            ),
+            key=lambda c: (c.best_case, -(c.gain_per_hour_fraction or 0.0), c.target_id),
         )
         stopped = sorted((c for c in group if c.status == CandidateStatus.STOPPED), key=lambda c: c.target_id)
         unranked = sorted(
@@ -790,7 +630,6 @@ def rank_tonight(
         telescope = get_equipment_catalog(config).active_telescope()
     if ekos_contexts is None:
         ekos_contexts = butler.get_all("ekos_session_context") if butler is not None else []
-    configured_weight = config.get_stack_weight() if hasattr(config, "get_stack_weight") else None
 
     # The site is only read here: a ranking never stores anything.
     inputs = LibraryInputs(astrometrics, butler, config, known_site=site_profile)
@@ -830,29 +669,7 @@ def rank_tonight(
             )
         return overhead_cache[key]
 
-    def electrons_per_adu_for(setting: CaptureSetting) -> float | None:
-        """Give the camera gain of a capture setting, or ``None`` when unknown.
-
-        Parameters
-        ----------
-        setting : `CaptureSetting`
-            The setting.
-
-        Returns
-        -------
-        gain : `float` or `None`
-            Electrons per ADU from the camera profile.
-        """
-        if config is None:
-            return None
-        try:
-            return camera_gain_for_setting(astrometrics, setting)
-        except ConfigurationError:
-            return None
-
-    # One library-wide read, not one per target (issue #134).
-    noise_history = read_noise_history(astrometrics, config)
-    noise_model_errors = noise_history.model_errors
+    setup = setup_in_use(astrometrics)
     wanted = set(candidate_target_ids) if candidate_target_ids is not None else None
     skipped: dict[str, int] = defaultdict(int)
     candidates: list[RankedCandidate] = []
@@ -861,6 +678,9 @@ def rank_tonight(
             continue
         if classify_use(target) is None:
             skipped[_NEVER_RANKED_TYPES.get(target._designation.value, "asteroid searches")] += 1
+            continue
+        if is_star_target(target):
+            skipped["stars"] += 1
             continue
         direction = target_direction(target)
         if direction is None:
@@ -876,78 +696,67 @@ def rank_tonight(
         if not visible:
             skipped["targets not visible at that time"] += 1
             continue
-        frame_rows = list(astrometrics.quality.records.query(target=target, level="frame", library_only=True))
-        all_observations = build_target_observations(target, frame_rows, capture_settings)
-        history = [
-            *astrometrics.quality.records.query(
-                target=target, level="stack", library_only=True, latest_only=False
-            ),
-            *astrometrics.quality.records.query(
-                target=target,
-                level="frame",
-                metric=FRAME_WEIGHT_METRIC,
-                library_only=True,
-                latest_only=False,
-            ),
-        ]
-        all_runs = stack_runs_from_measurements(history)
-        # Whether the target's "take N more" count is confirmed, provisional
-        # or not checked. Only a provisional one changes the order
-        # (`build_lists`).
-        dominant = dominant_setting(all_observations)
-        frames_status = recommended_additional_frames_status_of_target(
-            astrometrics,
-            target.id,
-            history,
-            all_observations,
-            configured_stack_weight=configured_weight,
-            electrons_per_adu=electrons_per_adu_for(dominant) if dominant is not None else None,
+        frame_rows, stack_rows = (
+            list(astrometrics.quality.records.query(target=target, level=level, library_only=True))
+            for level in ("frame", "stack")
         )
+        measured = build_target_observations(target, frame_rows, capture_settings)
+        stacks = read_stack_depths(target, [*stack_rows, *frame_rows])
+        if setup is not None:
+            in_use = {
+                target._frame_subject_id(frame)
+                for frame in target.frames
+                if frame.configuration_id == setup.id
+            }
+            stacks = [stack for stack in stacks if stack.configuration_id == setup.id]
+        else:
+            in_use = {o.frame_id for o in measured}
+        observations = [o for o in measured if o.frame_id in in_use]
+        if not observations:
+            use = classify_use(target) or RankedUse.IMAGING
+            candidates.append(
+                _no_forecast(
+                    target.id,
+                    use,
+                    float(altitude_deg),
+                    f"No frame was measured with {setup.name}, the setup now in use.",
+                )
+                if measured and setup is not None
+                else _new_candidate(
+                    target.id, use, float(altitude_deg), "No frame of this target has been measured yet."
+                )
+            )
+            continue
         # A target in several lists is scored once for each, on the frames of
         # that use's settings (user decision 2026-10-24, issue #95).
-        for use in classify_uses(target, {o.capture_setting for o in all_observations}) or []:
-            observations = [
+        for use in classify_uses(target, {o.capture_setting for o in observations}) or []:
+            of_use = [
                 o
-                for o in all_observations
+                for o in observations
                 if _use_of_goal(science_goal_for_setting(target, o.capture_setting)) == use
             ]
-            frame_ids = {o.frame_id for o in observations}
-            runs = [
-                run for run in all_runs if not run.member_frame_ids or set(run.member_frame_ids) <= frame_ids
-            ]
-            scored = score_candidate(
-                target.id,
-                use,
-                observations,
-                runs,
-                epoch_seconds=epoch_seconds,
-                direction=direction,
-                altitude_deg=float(altitude_deg),
-                site=site_profile,
-                sky_models=models,
-                overheads_for=overheads_for,
-                configured_weight=configured_weight,
-                electrons_per_adu_for=electrons_per_adu_for,
-                noise_model_errors=noise_model_errors,
-                fixed_pattern_history=noise_history.fixed_pattern_shares,
+            frame_ids = {o.frame_id for o in of_use}
+            candidates.append(
+                score_candidate(
+                    target.id,
+                    use,
+                    of_use,
+                    max(
+                        (stack for stack in stacks if frame_ids & set(stack.frame_ids)),
+                        key=lambda stack: stack.exposure_s,
+                        default=None,
+                    ),
+                    epoch_seconds=epoch_seconds,
+                    direction=direction,
+                    altitude_deg=float(altitude_deg),
+                    site=site_profile,
+                    sky_models=models,
+                    overheads_for=overheads_for,
+                )
             )
-            if (
-                frames_status != RecommendedAdditionalFramesStatus.NOT_CHECKED
-                and scored.status == CandidateStatus.RANKED
-            ):
-                remark = (
-                    PROVISIONAL_RANKING_REMARK
-                    if frames_status == RecommendedAdditionalFramesStatus.PROVISIONAL
-                    else ""
-                )
-                scored = scored.model_copy(
-                    update={
-                        "recommended_additional_frames_status": frames_status,
-                        "reason": f"{scored.reason} {remark}".strip(),
-                    }
-                )
-            candidates.append(scored)
     lists, notes = build_lists(candidates)
+    if setup is not None:
+        notes.append(f"Only stacks made with {setup.name}, the setup in use, are ranked.")
     for kind, count in sorted(skipped.items()):
         notes.append(f"{count} {kind} not ranked.")
     return TonightRanking(

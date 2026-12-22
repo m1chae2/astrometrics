@@ -13,6 +13,7 @@ fixed clock and an in-memory science library, never real data.
 """
 
 from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 
 import pytest
 
@@ -40,7 +41,6 @@ from wayfindinglib.models.planning.observation_package import (
     PackageStatus,
 )
 from wayfindinglib.models.planning.suggestion_log import PackageChange, SuggestionEvent
-from wayfindinglib.models.planning.target_report import RecommendedAdditionalFramesStatus
 from wayfindinglib.models.planning.tonight_ranking import (
     CandidateStatus,
     RankedCandidate,
@@ -59,7 +59,7 @@ from wayfindinglib.models.quality.statements import (
 )
 from wayfindinglib.models.session.observation_session import ObservationSession
 from wayfindinglib.models.session.session_progress import RunState
-from wayfindinglib.tasks.planning_tasks import advisory_tasks, tonight_ranking_tasks
+from wayfindinglib.tasks.planning_tasks import advisory_tasks, suggestion_tasks, tonight_ranking_tasks
 
 NOW = datetime(2026, 10, 24, 20, 0, tzinfo=UTC)
 """The fixed clock: two hours before the first test frame (22:00)."""
@@ -413,14 +413,18 @@ def refresh(fixture: Fixture, *names: str) -> PackageChange:
     fixture : `Fixture`
         The fixture.
     *names : `str`
-        The targets; none refreshes every target and the ranking.
+        The targets, which then count as the ones that gain most tonight; none
+        refreshes every target and the ranking.
 
     Returns
     -------
     change : `PackageChange`
         What the refresh changed.
     """
-    return fixture.planning.packages.record_suggestions([target_named(name) for name in names] or None)
+    if not names:
+        return fixture.planning.packages.record_suggestions(None)
+    with patch.object(suggestion_tasks, "top_target_ids", return_value=set(names)):
+        return fixture.planning.packages.record_suggestions([target_named(name) for name in names])
 
 
 def listed(fixture: Fixture, **filters: object) -> list[ObservationPackage]:
@@ -658,42 +662,6 @@ def depth_row(value: float) -> QualityMeasurement:
     return noise_row(value).model_copy(update={"metric": DEPTH_METRIC, "definition_version": 1})
 
 
-def patch_depth_report(monkeypatch: pytest.MonkeyPatch, asked: list[float] | None = None) -> None:
-    """Replace the report builder the depth goal calls with an empty one.
-
-    Parameters
-    ----------
-    monkeypatch : `pytest.MonkeyPatch`
-        The patcher.
-    asked : `list` [`float`], optional
-        Receives the noise ratio of each report asked for.
-    """
-    import wayfindinglib.tasks.planning_tasks.target_report_tasks as report_tasks
-
-    def fake_report(_target: object, **arguments: object) -> Report:
-        """Give an empty report and note the noise ratio.
-
-        Parameters
-        ----------
-        _target : `object`
-            Ignored.
-        **arguments : `object`
-            The report arguments; ``target_noise_ratio`` is noted.
-
-        Returns
-        -------
-        report : `Report`
-            A report with no statements and no checks.
-        """
-        if asked is not None:
-            asked.append(float(arguments["target_noise_ratio"]))
-        report = Report([])
-        report.forecast_checks = []
-        return report
-
-    monkeypatch.setattr(report_tasks, "build_target_dataset_report", fake_report)
-
-
 def test_a_reached_depth_goal_deletes_the_suggestion_even_above_the_noise_goal(fixture: Fixture) -> None:
     """The depth level replaces the noise goal of a galaxy with a depth."""
     fixture.statements["M 81"] = [more_frames(40)]
@@ -714,9 +682,8 @@ def test_a_depth_below_the_goal_keeps_a_suggestion_the_noise_goal_would_end(fixt
     assert len(change.added) == 1
 
 
-def test_the_chosen_level_sets_the_depth_goal(fixture: Fixture, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_chosen_level_sets_the_depth_goal(fixture: Fixture) -> None:
     """Choosing Deep makes the same depth fall short of the goal."""
-    patch_depth_report(monkeypatch)
     fixture.library.rows = [noise_row(3e-4), depth_row(24.8)]
     fixture.statements["M 81"] = [more_frames(40)]
     assert refresh(fixture, "M 81").added == []
@@ -724,18 +691,13 @@ def test_the_chosen_level_sets_the_depth_goal(fixture: Fixture, monkeypatch: pyt
     assert len(refresh(fixture, "M 81").added) == 1
 
 
-def test_the_depth_goal_is_set_and_read_through_the_planning_object(
-    fixture: Fixture, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_depth_goal_is_set_and_read_through_the_planning_object(fixture: Fixture) -> None:
     """Setting a level keeps it, validates it and returns the new status."""
-    asked: list[float] = []
-    patch_depth_report(monkeypatch, asked)
     fixture.library.rows = [depth_row(24.2)]
     assert fixture.planning.packages.get_depth_goal(target_named("M 81")).level.value == "good"
     status = fixture.planning.packages.set_depth_goal(target_named("M 81"), "deep")
     assert status.level.value == "deep" and status.goal_depth == pytest.approx(25.5)
     assert fixture.planning.packages.get_depth_goal(target_named("M 81")).level.value == "deep"
-    assert asked and asked[-1] == pytest.approx(10 ** (-0.4 * (25.5 - 24.2)))
     with pytest.raises(InvalidArgumentError):
         fixture.planning.packages.set_depth_goal(target_named("M 81"), "excellent")
     assert fixture.planning.packages.get_depth_goal(target_named("M 81")).level.value == "deep"
@@ -900,23 +862,45 @@ def test_the_top_three_of_each_use_become_tentative_packages_for_tonight(fixture
     assert len(listed(fixture, status="SUGGESTED")) == 3
 
 
-def test_an_provisional_count_is_said_in_the_ranking_suggestion(fixture: Fixture) -> None:
-    """An provisional count is said in the suggestion's reason."""
+def test_a_best_case_is_said_in_the_ranking_suggestion(fixture: Fixture) -> None:
+    """A gain that rests on an unknown floor says that it is the best case."""
     made = ranking("M 81", "M 13")
     candidates = made.lists[0].candidates
-    candidates[1] = candidates[1].model_copy(
-        update={"recommended_additional_frames_status": RecommendedAdditionalFramesStatus.PROVISIONAL}
-    )
+    candidates[1] = candidates[1].model_copy(update={"best_case": True})
     fixture.ranking = made
     refresh(fixture)
     reasons = {
         package.target_id: package.suggestion.reason for package in listed(fixture, status="SUGGESTED")
     }
-    assert "provisional" not in reasons["M 81"]
-    assert (
-        "Its count of recommended additional frames is provisional, so it ranks below a confirmed one"
-        in reasons["M 13"]
-    )
+    assert "best case" not in reasons["M 81"]
+    assert "best case" in reasons["M 13"]
+
+
+def test_only_a_target_near_the_top_of_the_ranking_gets_a_new_row_package(fixture: Fixture) -> None:
+    """The first three may get one, later also when only they are refreshed."""
+
+    def row_packages() -> list[str]:
+        """List the targets that have a suggested package with rows.
+
+        Returns
+        -------
+        target_ids : `list` [`str`]
+            The targets.
+        """
+        return [p.target_id for p in listed(fixture, status="SUGGESTED") if p.exposure_requests]
+
+    fixture.statements = {"M 81": [more_frames()]}
+    fixture.ranking = ranking("NGC 1", "NGC 2", "NGC 3", "M 81")
+    refresh(fixture)
+    fixture.planning.packages.record_suggestions([target_named("M 81")])
+    assert row_packages() == []
+
+    fixture.statements = {}
+    fixture.ranking = ranking("M 81")
+    refresh(fixture)
+    fixture.statements = {"M 81": [more_frames()]}
+    fixture.planning.packages.record_suggestions([target_named("M 81")])
+    assert row_packages() == ["M 81"]
 
 
 def test_a_ranking_suggestion_is_removed_when_it_falls_out_of_the_top(fixture: Fixture) -> None:

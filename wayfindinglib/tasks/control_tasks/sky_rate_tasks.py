@@ -13,9 +13,9 @@ from typing import TYPE_CHECKING
 
 from astrometricslib.arguments import TimeInput, to_epoch_seconds
 from astrometricslib.exceptions import ConfigurationError, InvalidArgumentError
+from wayfindinglib.analytics.camera_profiles import camera_gain_for_setting
 from wayfindinglib.analytics.capture_history import equipment_spellings, normalize_name
 from wayfindinglib.analytics.result_quality.efficiency import baseline_key
-from wayfindinglib.analytics.result_quality.forecast import camera_gain_for_setting
 from wayfindinglib.analytics.result_quality.library_inputs import LibraryInputs
 from wayfindinglib.analytics.result_quality.sky_model import predict_sky_rate_at
 from wayfindinglib.data_access.equipment_catalog_reader import get_equipment_catalog

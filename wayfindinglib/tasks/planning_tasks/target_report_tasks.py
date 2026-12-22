@@ -7,9 +7,8 @@ It is recomputed on every read and never stored. It joins:
 * a summary of each capture setting, with its loss account (``aggregates``);
 * the statements of the rule table: the plain rules (``judge_results``) and
   the rules that need a join or a fit (``report_rules``);
-* the stop signal and "take N more" (``noise_growth`` through ``forecast``);
+* what as much exposure again would do (``noise_forecast``);
 * a starting point when the target has no frames;
-* the checks of earlier forecasts (``forecast``);
 * the checklist items the user ticked, returned when the measurements taken
   since show the fix did not work.
 
@@ -36,14 +35,13 @@ from __future__ import annotations
 
 import logging
 import math
-import re
 import statistics
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from astrometricslib import CaptureSetting, Target
+from astrometricslib import CaptureSetting, ObservatoryConfiguration, Target
 from astrometricslib.arguments import observing_night_id
 from astrometricslib.drivers import VersionedCache
 from astrometricslib.exceptions import AstrometricsError
@@ -58,18 +56,13 @@ from astrometricslib.reports import MeasurementReference, QualityMeasurement
 from wayfindinglib.analytics.camera_profiles import profile_for_name
 from wayfindinglib.analytics.data_versions import report_data_version
 from wayfindinglib.analytics.result_quality.aggregates import (
-    MeasuredNoiseCheck,
     capture_setting_summaries,
     loss_account,
 )
 from wayfindinglib.analytics.result_quality.capture_overheads import (
-    AUTOFOCUS_RUNS_PER_HOUR,
-    DITHER_EVERY_FRAMES,
     estimate_capture_overheads,
-    wall_clock_estimate,
 )
 from wayfindinglib.analytics.result_quality.efficiency import (
-    READ_NOISE_METRIC,
     SKY_RATE_METRIC,
     STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC,
     FrameObservation,
@@ -77,24 +70,6 @@ from wayfindinglib.analytics.result_quality.efficiency import (
     baseline_key,
 )
 from wayfindinglib.analytics.result_quality.evidence_order import order_statements_evidence
-from wayfindinglib.analytics.result_quality.fixed_pattern_location import (
-    FixedPatternAccount,
-    fixed_pattern_cause,
-)
-from wayfindinglib.analytics.result_quality.forecast import (
-    StackRunRecord,
-    aperture_record_reader,
-    camera_gain_for_setting,
-    fixed_pattern_account_for_run,
-    fixed_pattern_noise_for_runs,
-    library_runs,
-    noise_model_error_for_setting,
-    odd_even_difference_noise_inputs,
-    recommended_additional_frames_status_from_checks,
-    single_stack_fixed_pattern_noise,
-    stack_frames_from_observations,
-    stack_groups_of_run,
-)
 from wayfindinglib.analytics.result_quality.guiding_exposure import (
     GuidingExposureOutcome,
     assess_guiding_exposure,
@@ -112,37 +87,19 @@ from wayfindinglib.analytics.result_quality.library_inputs import (
     dominant_setting,
     target_direction,
 )
-from wayfindinglib.analytics.result_quality.noise_growth import (
-    APERTURE_NOISE_ERROR_FACTOR,
-    MINIMUM_FRAMES_NEW_EXPOSURE_LENGTH,
-    TARGET_NOISE_RATIO,
-    NoiseModelError,
-    StackFrame,
-    StackGroup,
-    WeightingMode,
-    fold_exposure_lengths,
-    frames_to_cut_noise,
-    frames_to_cut_noise_in_groups,
-    predict_group_frame_noise_adu,
-    predict_weighting_mode,
+from wayfindinglib.analytics.result_quality.noise_forecast import (
+    NOISE_RATIO_METRIC,
+    StackDepth,
+    read_stack_depths,
 )
 from wayfindinglib.analytics.result_quality.report_rules import (
-    FIXED_PATTERN_CALIBRATION_TEXT,
-    FIXED_PATTERN_CAUSE_TEXT,
-    FIXED_PATTERN_NOT_REMOVED_TEXT,
-    PLAIN_FIXED_PATTERN_CALIBRATION_TEXT,
-    PLAIN_FIXED_PATTERN_NOT_REMOVED_TEXT,
     AltitudeSample,
     LightFrameGroup,
     altitude_cost_statement,
     calibration_gap_statement,
-    duration_text,
     find_altitude_cost,
     find_calibration_gaps,
     find_sharpness_tradeoff,
-    find_sharpness_tradeoff_in_groups,
-    fixed_pattern_limited_statement,
-    fixed_pattern_shape_statements,
     frames_lost_statements,
     guiding_limits_statements,
     insufficient,
@@ -150,7 +107,6 @@ from wayfindinglib.analytics.result_quality.report_rules import (
     seeing_limit_statements,
     sharpness_statement,
     sky_cost_statements,
-    stop_statement,
 )
 from wayfindinglib.analytics.result_quality.rules import (
     DEFERRED_RULES,
@@ -169,10 +125,6 @@ from wayfindinglib.analytics.result_quality.starting_point import (
 )
 from wayfindinglib.models.planning.target_report import (
     ContextReading,
-    ForecastBasis,
-    ForecastCheck,
-    ForecastOutcome,
-    RecommendedAdditionalFramesStatus,
     ScienceOutcomeSummary,
     StartingPoint,
     TargetDatasetReport,
@@ -185,35 +137,19 @@ from wayfindinglib.models.quality.statements import (
     TargetStatement,
 )
 from wayfindinglib.tasks.planning_tasks.target_report_inputs import (
-    FRAME_WEIGHT_METRIC,
     SET_ASIDE_METRICS,
-    TargetRows,
     assign_stacks_to_settings,
     frame_altitudes,
     frame_sensor_temperatures,
+    is_star_target,
     median_or_none,
     read_calibration_rows,
-    read_forecast_runs,
-    read_noise_history,
     read_target_rows,
     sessions_of_target,
+    setup_in_use,
 )
 
 logger = logging.getLogger(__name__)
-
-MINIMUM_FRAMES_FOR_FORECAST = TunedParameter(
-    name="wayfinding.minimum_frames_for_forecast",
-    default=10,
-    unit="frames",
-    description='Fewest usable frames of a setting for "take N more".',
-    role=ParameterRole.RECOMMENDATION,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.STATISTICS,
-    register_entry="WAY-D61",
-)
-"""Fewest usable frames of a setting for "take N more". The new frames copy the
-setting's past frames, so ten frames are the least that give a spread of sky
-rates to copy. Design estimate."""
 
 EXPOSURE_ROUNDING_SECONDS = TunedParameter(
     name="wayfinding.exposure_rounding_seconds",
@@ -267,8 +203,6 @@ VARIABLE_CANDIDATE_METRIC = "photometry.variable_candidate_count"
 CATALOG_AMPLITUDE_METRIC = "photometry.target_catalog_amplitude_mag"
 DETECTABLE_AMPLITUDE_METRIC = "photometry.gate_detectable_amplitude"
 SENSOR_TEMPERATURE_METRIC = "frame.sensor_temperature_degc"
-NOISE_METRIC = "stacking.empty_aperture_noise_stack_unit"
-EXPECTED_NOISE_METRIC = "stacking.expected_empty_aperture_noise_stack_unit"
 EFFECTIVE_TIME_METRIC = "stacking.effective_time_s"
 
 
@@ -427,124 +361,6 @@ def context_readings(
     return readings
 
 
-def _measured_noise_checks(
-    rows: Sequence[QualityMeasurement],
-    stack_settings: Mapping[str, int],
-    settings: Mapping[int, CaptureSetting],
-    runs: Sequence[StackRunRecord] = (),
-    noise_model_errors: Mapping[Any, NoiseModelError] | None = None,
-    load_record: Callable[[str], Mapping[str, Any] | None] = lambda _path: None,
-) -> dict[CaptureSetting, MeasuredNoiseCheck]:
-    """Compare each stack's measured noise with the noise it should have.
-
-    A stack with a usable odd–even difference is compared with the random noise
-    measured from its odd and even half stacks, read from its newest library
-    run (`odd_even_difference_noise_inputs`, the record the fixed-pattern noise
-    reads). Any other stack is compared with the noise its frames predict.
-
-    Parameters
-    ----------
-    rows : `Sequence` [`QualityMeasurement`]
-        The target's newest rows.
-    stack_settings : `Mapping` [`str`, `int`]
-        The setting id of each stack.
-    settings : `Mapping` [`int`, `CaptureSetting`]
-        The target's settings.
-    runs : `Sequence` [`StackRunRecord`], optional
-        The target's library stack runs, with odd–even differences attached.
-    noise_model_errors : `Mapping`, optional
-        The noise model's own error by capture setting group
-        (`read_noise_history`), for the stacks on the model basis. The
-        stand-in value when omitted.
-    load_record : `Callable`, optional
-        Reads a per-aperture record file (`aperture_record_reader`). By
-        default no file is read, so the shape tests are left out.
-
-    Returns
-    -------
-    checks : `dict` [`CaptureSetting`, `MeasuredNoiseCheck`]
-        For each setting with a stack, the variance ratio and its error. On
-        the model basis the error is ``2 * 1.17 / sqrt(n)`` times the ratio
-        for n apertures (unpaired). A stack missing the noise values its
-        basis needs is left out.
-    """
-    newest_run_by_stack: dict[str, StackRunRecord] = {}
-    for run in sorted(runs, key=lambda item: (item.measured_at, item.run_id)):
-        newest_run_by_stack[run.stack_subject_id] = run
-    checks: dict[CaptureSetting, MeasuredNoiseCheck] = {}
-    for stack_id, setting_id in stack_settings.items():
-        newest_run = newest_run_by_stack.get(stack_id)
-        inputs = odd_even_difference_noise_inputs(newest_run) if newest_run is not None else None
-        account = _fixed_pattern_account_of_stack(
-            newest_run, noise_model_error_for_setting(noise_model_errors, settings[setting_id]), load_record
-        )
-        if inputs is not None:
-            checks[settings[setting_id]] = MeasuredNoiseCheck.from_odd_even_difference(*inputs).model_copy(
-                update={"fixed_pattern_account": account}
-            )
-            continue
-        stack_rows = [row for row in rows if row.subject.subject_id == stack_id]
-        measured = _newest(stack_rows, NOISE_METRIC)
-        expected = _newest(stack_rows, EXPECTED_NOISE_METRIC)
-        if (
-            measured is None
-            or expected is None
-            or measured.value is None
-            or expected.value is None
-            or measured.value <= 0.0
-            or expected.value <= 0.0
-            or not measured.sample_count
-            or measured.sample_count < 2
-        ):
-            continue
-        ratio = (measured.value / expected.value) ** 2
-        error = (
-            2.0
-            * resolve_parameter(APERTURE_NOISE_ERROR_FACTOR).value
-            / math.sqrt(measured.sample_count)
-            * ratio
-        )
-        model_error = noise_model_error_for_setting(noise_model_errors, settings[setting_id])
-        checks[settings[setting_id]] = MeasuredNoiseCheck(
-            variance_ratio=ratio,
-            variance_ratio_error=error,
-            expected_noise_relative_error=model_error.relative_error,
-            model_error_basis=model_error.basis_text,
-            fixed_pattern_account=account,
-        )
-    return checks
-
-
-def _fixed_pattern_account_of_stack(
-    newest_run: StackRunRecord | None,
-    model_error: NoiseModelError,
-    load_record: Callable[[str], Mapping[str, Any] | None],
-) -> FixedPatternAccount | None:
-    """Say where a stack's fixed pattern is and what the masters explain.
-
-    Parameters
-    ----------
-    newest_run : `StackRunRecord` or `None`
-        The stack's newest library run.
-    model_error : `NoiseModelError`
-        The noise model's error, for a stack on the model basis.
-    load_record : `Callable`
-        Reads a per-aperture record file (`aperture_record_reader`).
-
-    Returns
-    -------
-    account : `FixedPatternAccount` or `None`
-        The shape tests and the calibration breakdown of the stack's own
-        fixed-pattern noise (`fixed_pattern_account_for_run`), for the loss
-        account.
-    """
-    if newest_run is None:
-        return None
-    return fixed_pattern_account_for_run(
-        newest_run, single_stack_fixed_pattern_noise(newest_run, model_error), load_record=load_record
-    )
-
-
 def _weight_effective_seconds(
     rows: Sequence[QualityMeasurement],
     stack_settings: Mapping[str, int],
@@ -624,651 +440,118 @@ def _set_aside_parts(
     return reasons_by_setting, evidence_by_setting, unassigned
 
 
-def _stack_frames(
-    observations: Sequence[FrameObservation],
-) -> tuple[list[StackFrame], list[FrameObservation], list[str]]:
-    """Build the forward model's frames from the kept frames of one setting.
+def _new_exposure(stack: StackDepth, observations: Sequence[FrameObservation]) -> tuple[float, str]:
+    """Choose the length of a stack's new frames.
+
+    It is the stack's usual length, or a longer one when the frames were
+    limited by read noise.
 
     Parameters
     ----------
+    stack : `StackDepth`
+        The stack.
     observations : `Sequence` [`FrameObservation`]
-        The frames of one setting.
-
-    Returns
-    -------
-    frames, used, problems : `tuple`
-        The usable frames, the observations they came from, and one sentence
-        for each frame left out. A frame needs an exposure, a sky rate and a
-        read noise; a missing star width matters only for width weights.
-    """
-    frames: list[StackFrame] = []
-    used: list[FrameObservation] = []
-    problems: list[str] = []
-    for observation in observations:
-        if observation.set_aside_reason is not None:
-            continue
-        exposure = observation.effective_exposure_seconds
-        if (
-            exposure is None
-            or observation.sky_rate_e_per_s_per_px is None
-            or observation.read_noise_e is None
-        ):
-            problems.append(
-                f"{observation.frame_id}: "
-                + ("; ".join(observation.missing_reasons.values()) or "no exposure, sky rate or read noise.")
-            )
-            continue
-        frames.append(
-            StackFrame(
-                frame_id=observation.frame_id,
-                exposure_s=float(exposure),
-                sky_rate_e_per_s_per_px=float(observation.sky_rate_e_per_s_per_px),
-                read_noise_e=float(observation.read_noise_e),
-                star_width=observation.star_width_effective_arcsec,
-            )
-        )
-        used.append(observation)
-    return frames, used, problems
-
-
-MORE_FRAMES_NOT_CHECKED_REASON = (
-    "The forecast of how much one more hour helps has not been checked on this target yet. Take more "
-    "frames and stack them; then the report compares the forecast with what the stack did, and once "
-    "one check agrees, it will say how many more frames to take."
-)
-"""Why "take N more" is hidden. The user decided on 2026-10-24 (issue #95)
-that the number of frames is shown for a target only after one of THAT
-target's forecast checks came out as forecast."""
-
-
-PROVISIONAL_COUNT_SENTENCE = (
-    "It rests on a check made from frames already taken; the next real stack will confirm it or withdraw it."
-)
-"""What a "take N more" statement says when only an earlier-nights check
-agreed. The user decided on 2026-10-26 (issue #134) that such a
-count is shown, marked provisional, and ranked below a count that a real later
-stack confirmed."""
-
-
-def _recommended_additional_frames_status_from_checks(
-    forecast_checks: Sequence[ForecastCheck],
-) -> RecommendedAdditionalFramesStatus:
-    """Say whether "take N more" may be shown, and on what footing.
-
-    Parameters
-    ----------
-    forecast_checks : `Sequence` [`ForecastCheck`]
-        The target's own forecast checks, oldest first
-        (`forecast.forecast_check`).
-
-    Returns
-    -------
-    frames_status : `RecommendedAdditionalFramesStatus`
-        ``confirmed`` once a check of two library stacks agreed;
-        ``provisional`` when only a check made from frames already taken
-        agreed (and no real check has disagreed since); else ``not_checked``.
-        See `forecast.recommended_additional_frames_status_from_checks`.
-    """
-    return recommended_additional_frames_status_from_checks(forecast_checks)
-
-
-def _recommended_additional_frames_status_open(forecast_checks: Sequence[ForecastCheck]) -> bool:
-    """Say whether "take N more" may be shown for the target.
-
-    Parameters
-    ----------
-    forecast_checks : `Sequence` [`ForecastCheck`]
-        The target's own forecast checks.
-
-    Returns
-    -------
-    open : `bool`
-        `True` when the status is confirmed or provisional.
-    """
-    return (
-        _recommended_additional_frames_status_from_checks(forecast_checks)
-        != RecommendedAdditionalFramesStatus.NOT_CHECKED
-    )
-
-
-def _with_provisional_count(text: str) -> str:
-    """Put "(provisional)" after the count in a recommended-frames text.
-
-    Parameters
-    ----------
-    text : `str`
-        A message that starts "Recommended additional frames: 44".
-
-    Returns
-    -------
-    text : `str`
-        The same text with " (provisional)" after the count; unchanged when it
-        does not start that way.
-    """
-    return re.sub(r"^(Recommended additional frames: \d+)", r"\1 (provisional)", text)
-
-
-def _mark_provisional(statements: Sequence[TargetStatement]) -> list[TargetStatement]:
-    """Say on each recommended-frames count that it is provisional.
-
-    The confidence stays ``design_estimate``, which is what the rule already
-    carries, and no new confidence label exists. The word "(provisional)" goes
-    after the count, and the sentence that says why goes on the message, the
-    plain message and the reason. The statement's values name the basis
-    (``count_basis`` is ``"provisional"``).
-
-    Parameters
-    ----------
-    statements : `Sequence` [`TargetStatement`]
-        The statements made for one setting.
-
-    Returns
-    -------
-    statements : `list` [`TargetStatement`]
-        The same statements; each ``more_frames`` recommendation carries the
-        sentence.
-    """
-    marked = []
-    for statement in statements:
-        if statement.rule == "more_frames" and statement.kind == StatementKind.RECOMMENDATION:
-            statement = statement.model_copy(
-                update={
-                    "message": f"{_with_provisional_count(statement.message)} {PROVISIONAL_COUNT_SENTENCE}",
-                    "plain_message": (
-                        f"{_with_provisional_count(statement.plain_message)} "
-                        f"{PROVISIONAL_COUNT_SENTENCE}".strip()
-                        if statement.plain_message
-                        else ""
-                    ),
-                    "reason": f"{statement.reason} {PROVISIONAL_COUNT_SENTENCE}".strip(),
-                    "values": {
-                        **statement.values,
-                        "count_basis": RecommendedAdditionalFramesStatus.PROVISIONAL.value,
-                    },
-                }
-            )
-        marked.append(statement)
-    return marked
-
-
-def _more_frames_not_checked_statement(
-    setting: CaptureSetting, forecast_checks: Sequence[ForecastCheck], has_frame_weights: bool = True
-) -> TargetStatement:
-    """Make the statement that stands in for a hidden "take N more".
-
-    Parameters
-    ----------
-    setting : `CaptureSetting`
-        The setting the hidden statement was about.
-    forecast_checks : `Sequence` [`ForecastCheck`]
-        The target's checks, to say what has been tried.
-    has_frame_weights : `bool`, optional
-        Whether the target has any frame-level ``stacking.frame_weight`` rows.
-        Without them (history-fill data) no check can run, and the reason says
-        how to get them.
-
-    Returns
-    -------
-    statement : `TargetStatement`
-        An ``insufficient_data`` statement for the rule ``more_frames``.
-    """
-    if forecast_checks:
-        tried = ", ".join(sorted({check.outcome.value for check in forecast_checks}))
-        history = f" {len(forecast_checks)} check(s) so far came out as: {tried}."
-        from_frames_taken = sum(
-            1 for check in forecast_checks if check.basis == ForecastBasis.EARLIER_NIGHTS_SUBSET
-        )
-        if from_frames_taken:
-            history += f" {from_frames_taken} of them were made from frames already taken (earlier nights)."
-        not_checkable = [check for check in forecast_checks if check.outcome == ForecastOutcome.NOT_CHECKABLE]
-        if not_checkable and not _recommended_additional_frames_status_open(forecast_checks):
-            history += f" The latest one that could not be made: {not_checkable[-1].reason}"
-    else:
-        history = " No stack has followed a forecast yet, so there is no check."
-    if not has_frame_weights:
-        history += (
-            " This target has no frame-level stacking.frame_weight rows (its stored history was filled in "
-            "afterward), so no check can run yet. Restack this target to record frame weights and noise "
-            "apertures."
-        )
-    return insufficient("more_frames", MORE_FRAMES_NOT_CHECKED_REASON + history, setting)
-
-
-def _single_group_of(frames: Sequence[StackFrame], electrons_per_adu: float) -> StackGroup:
-    """Make the one exposure group of a stack that has only one.
-
-    A stack of one exposure length stores no ``s_g`` (the frame noise the
-    combine measures), so it is predicted from the frames' sky and read noise.
-    It is used only to plan a stack that a new exposure length would turn into
-    a group stack.
-
-    Parameters
-    ----------
-    frames : `Sequence` [`StackFrame`]
         The stack's frames.
-    electrons_per_adu : `float`
-        The camera gain.
 
     Returns
     -------
-    group : `StackGroup`
-        The group, with a predicted frame noise.
+    exposure_s, note : `tuple` [`float`, `str`]
+        The length in seconds, and why it differs from the usual one.
     """
-    return StackGroup(
-        frames=tuple(frames),
-        frame_noise_adu=predict_group_frame_noise_adu(frames, electrons_per_adu),
-        electrons_per_adu=electrons_per_adu,
-        noise_predicted=True,
+    usual = stack.usual_exposure_s
+    sky_rate = median_or_none(
+        o.sky_rate_e_per_s_per_px for o in observations if o.effective_exposure_seconds == usual
+    )
+    read_noise = median_or_none(o.read_noise_e for o in observations if o.effective_exposure_seconds == usual)
+    if (
+        not sky_rate
+        or not read_noise
+        or math.sqrt(sky_rate * usual) / read_noise
+        >= resolve_parameter(MINIMUM_SKY_TO_READ_NOISE_RATIO).value
+    ):
+        return usual, ""
+    step = resolve_parameter(EXPOSURE_ROUNDING_SECONDS).value
+    longer = math.ceil(sky_dominated_exposure_seconds(sky_rate, read_noise) / step) * step
+    if longer <= usual:
+        return usual, ""
+    return longer, (
+        f"The earlier {usual:g} s frames were limited by read noise, so the new frames use {longer:g} s, "
+        "where the sky dominates. Check that the brightest star will not clip."
     )
 
 
-def _camera_gain(astrometrics: Any, setting: CaptureSetting) -> float | None:
-    """Look up a setting's camera gain, or give ``None`` when unknown.
-
-    Parameters
-    ----------
-    astrometrics : `Any`
-        The science library's high-level interface (``Astrometrics``); it
-        holds the camera profiles.
-    setting : `CaptureSetting`
-        The setting.
-
-    Returns
-    -------
-    gain : `float` or `None`
-        Electrons per ADU.
-    """
-    try:
-        return camera_gain_for_setting(astrometrics, setting)
-    except AstrometricsError:
-        logger.warning("The camera profile of '%s' could not be read.", setting.camera, exc_info=True)
-        return None
-
-
-def _stack_of_setting(
+def _more_frames_statements(
+    stacks: Sequence[StackDepth],
+    setup: ObservatoryConfiguration | None,
     observations: Sequence[FrameObservation],
-    fallback_frames: Sequence[StackFrame],
-    runs: Sequence[StackRunRecord],
-    observations_by_id: Mapping[str, FrameObservation],
-    electrons_per_adu: float | None,
-) -> tuple[list[StackRunRecord], StackRunRecord | None, Any, list[StackFrame]]:
-    """Find the newest stack of a setting's frames and rebuild its groups.
-
-    Parameters
-    ----------
-    observations : `Sequence` [`FrameObservation`]
-        The setting's frames.
-    fallback_frames : `Sequence` [`StackFrame`]
-        The setting's usable frames, used as the stack's frames when no stack
-        holds any of them.
-    runs : `Sequence` [`StackRunRecord`]
-        The target's library stack runs.
-    observations_by_id : `Mapping` [`str`, `FrameObservation`]
-        Every frame of the target by id.
-    electrons_per_adu : `float` or `None`
-        The camera gain, kept on the rebuilt groups.
-
-    Returns
-    -------
-    setting_runs, newest_run, run_groups, stack_frames : `tuple`
-        The runs that hold any of the setting's frames (oldest first), the
-        newest of them (or ``None``), its `RunGroups` (or ``None`` when a
-        member frame has no usable measurements) and the newest stack's
-        frames (the fallback frames when there is none).
-    """
-    frame_ids = {observation.frame_id for observation in observations}
-    setting_runs = [run for run in runs if frame_ids & set(run.member_frame_ids)]
-    newest_run = setting_runs[-1] if setting_runs else None
-    if newest_run is None:
-        return setting_runs, None, None, list(fallback_frames)
-    run_frames, run_problems = stack_frames_from_observations(newest_run.member_frame_ids, observations_by_id)
-    if run_problems:
-        return setting_runs, newest_run, None, list(fallback_frames)
-    return (
-        setting_runs,
-        newest_run,
-        stack_groups_of_run(newest_run, run_frames, electrons_per_adu=electrons_per_adu),
-        run_frames,
-    )
-
-
-def _more_frames_for_setting(
-    setting: CaptureSetting,
-    observations: Sequence[FrameObservation],
-    rows: Sequence[QualityMeasurement],
-    configured_weight: str | None,
-    overheads: Any,
-    *,
-    runs: Sequence[StackRunRecord] = (),
-    observations_by_id: Mapping[str, FrameObservation] | None = None,
-    electrons_per_adu: float | None = None,
-    noise_model_errors: Mapping[Any, NoiseModelError] | None = None,
-    fixed_pattern_history: Mapping[Any, Mapping[str, float]] | None = None,
-    target_id: str | None = None,
-    target_noise_ratio: float = TARGET_NOISE_RATIO,
+    ekos_contexts: Sequence[Any],
 ) -> list[TargetStatement]:
-    """Make the "take N more" statement of one capture setting.
-
-    The new frames copy the setting's past frames. When the past frames were
-    limited by read noise, the new frames use the exposure at which the sky
-    dominates instead, and the reason says so.
-
-    The number comes from the model the forecast check used. When the newest
-    stack that holds the setting's frames was combined from exposure groups,
-    the groups are rebuilt from its stored rows and the take-more search places
-    the new frames the way the stacker would (`frames_to_cut_noise_in_groups`:
-    at least 5 frames of a new exposure length, a say when the heaviest group
-    would change). When the new frames would turn a single-group stack into a
-    group stack, the same search is used with the earlier group's frame noise
-    predicted. The stack's noise fixed-pattern noise is applied. When the
-    fixed-pattern noise makes up so much of the noise that more frames cannot
-    reach the target, the statement says so in place of a count.
+    """Say what as much exposure again would do for each stack.
 
     Parameters
     ----------
-    setting : `CaptureSetting`
-        The setting.
+    stacks : `Sequence` [`StackDepth`]
+        The target's stacks.
+    setup : `ObservatoryConfiguration` or `None`
+        The setup in use. Stacks of another setup are left out.
     observations : `Sequence` [`FrameObservation`]
-        The setting's frames.
-    rows : `Sequence` [`QualityMeasurement`]
-        The target's stored rows, to cite.
-    configured_weight : `str` or `None`
-        The stacker's configured weight mode.
-    overheads : `CaptureOverheads`
-        Download and settle times.
-    runs : `Sequence` [`StackRunRecord`], optional
-        The target's library stack runs, for the stack's groups and
-        fixed_pattern.
-    observations_by_id : `Mapping` [`str`, `FrameObservation`], optional
-        Every frame of the target by id (the stack may hold frames of other
-        settings).
-    electrons_per_adu : `float`, optional
-        The camera gain at the setting, for the frame noise of a new group.
-    noise_model_errors : `Mapping`, optional
-        The noise model's own error by capture setting group
-        (`read_noise_history`).
-    fixed_pattern_history : `Mapping`, optional
-        Other targets' fixed-pattern shares by setup (`read_noise_history`).
-        A target with no fixed-pattern noise of its own starts from their
-        median, and the statement says so (issue #134).
-    target_id : `str`, optional
-        The target, left out of its own borrowed median.
-    target_noise_ratio : `float`, optional
-        The noise after the new frames over the noise now. The default is one
-        doubling of the effective time; a depth goal passes the ratio that
-        reaches its depth.
+        The target's frames.
+    ekos_contexts : `Sequence` [`EkosSessionContext`]
+        The stored Ekos session records, for the download times.
 
     Returns
     -------
     statements : `list` [`TargetStatement`]
-        One recommendation, or one ``insufficient_data`` statement saying
-        what is missing, or the fixed-pattern noise warning.
+        One statement for each stack of the setup in use, or one that says
+        there is none.
     """
-    frames, used, problems = _stack_frames(observations)
-    if len(frames) < resolve_parameter(MINIMUM_FRAMES_FOR_FORECAST).value:
-        reason = (
-            f"{len(frames)} frames have an exposure, a sky rate and a read noise; the forecast needs "
-            f"{resolve_parameter(MINIMUM_FRAMES_FOR_FORECAST).value}. Measure the target's frames "
-            f"(quality.frames.record)."
-        )
-        if problems:
-            reason += " First problem: " + problems[0]
-        return [insufficient("more_frames", reason, setting)]
-    mode = predict_weighting_mode(
-        configured_weight,
-        [frame.exposure_s for frame in frames],
-        is_spectral=setting.is_spectral,
-    )
-    setting_runs, newest_run, run_groups, stack_frames = _stack_of_setting(
-        observations,
-        frames,
-        runs,
-        observations_by_id or {observation.frame_id: observation for observation in observations},
-        electrons_per_adu,
-    )
-    fixed_pattern = (
-        fixed_pattern_noise_for_runs(
-            setting_runs,
-            noise_model_error_for_setting(noise_model_errors, setting),
-            fixed_pattern_history,
-            target_id,
-        )
-        if setting_runs
-        else None
-    )
-    stack_is_groups = run_groups is not None and run_groups.is_group_stack
-    if (
-        mode == WeightingMode.WFWHM
-        and any(frame.star_width is None for frame in frames)
-        and not stack_is_groups
-    ):
-        return [
-            insufficient(
-                "more_frames",
-                "The configured weights use star width, and some frames have none. Measure star widths.",
-                setting,
-            )
-        ]
-    new_exposure = setting.exposure_s or statistics.median(frame.exposure_s for frame in frames)
-    note = ""
-    sky_noise = median_or_none(
-        math.sqrt(o.sky_rate_e_per_s_per_px * (o.effective_exposure_seconds or 0.0))
-        for o in used
-        if o.sky_rate_e_per_s_per_px
-    )
-    read_noise = median_or_none(o.read_noise_e for o in used)
-    if (
-        sky_noise is not None
-        and read_noise
-        and sky_noise / read_noise < resolve_parameter(MINIMUM_SKY_TO_READ_NOISE_RATIO).value
-    ):
-        sky_rate = median_or_none(o.sky_rate_e_per_s_per_px for o in used)
-        if sky_rate:
-            wanted = sky_dominated_exposure_seconds(sky_rate, read_noise)
-            rounded = (
-                math.ceil(wanted / resolve_parameter(EXPOSURE_ROUNDING_SECONDS).value)
-                * resolve_parameter(EXPOSURE_ROUNDING_SECONDS).value
-            )
-            if rounded > new_exposure:
-                note = (
-                    f"The earlier {new_exposure:g} s frames were limited by read noise, "
-                    f"so the new frames use {rounded:g} s, where the sky dominates. "
-                    "Check that the brightest star will not clip."
-                )
-                new_exposure = rounded
-    # A single-group stack becomes a group stack when the new frames have an
-    # exposure length that is not the stack's: the stacker then makes a new
-    # group of them, and the flat model no longer describes the stack.
-    stack_lengths = [frame.exposure_s for frame in stack_frames]
-    becomes_group_stack = not stack_is_groups and (
-        len(
-            set(
-                fold_exposure_lengths([
-                    *stack_lengths,
-                    *([new_exposure] * resolve_parameter(MINIMUM_FRAMES_NEW_EXPOSURE_LENGTH).value),
-                ])
-            )
-        )
-        > 1
-    )
-    if stack_is_groups:
-        if run_groups is not None and run_groups.reason is not None:
-            return [insufficient("more_frames", run_groups.reason, setting)]
-        existing_groups = list(run_groups.groups) if run_groups is not None else []
-    elif becomes_group_stack:
-        if electrons_per_adu is None:
-            return [
+    statements = []
+    for stack in stacks:
+        if setup is not None and stack.configuration_id != setup.id:
+            continue
+        members = set(stack.frame_ids)
+        stacked = [observation for observation in observations if observation.frame_id in members]
+        setting = dominant_setting(stacked)
+        if setting is None:
+            statements.append(
                 insufficient(
                     "more_frames",
-                    f"The new {new_exposure:g} s frames would make a new exposure group, and the "
-                    "camera's gain (electrons per ADU) is needed to predict its weight. The camera "
-                    "profile has no gain for this setting.",
-                    setting,
+                    "The frames of one of this target's stacks have no stored measurements. "
+                    "Measure the target's frames.",
                 )
-            ]
-        existing_groups = [_single_group_of(stack_frames, electrons_per_adu)]
-    else:
-        existing_groups = []
-    if existing_groups:
-        result = frames_to_cut_noise_in_groups(
-            existing_groups,
-            frames,
-            new_exposure_seconds=new_exposure,
-            electrons_per_adu=electrons_per_adu,
-            fixed_pattern=fixed_pattern,
-            target_noise_ratio=target_noise_ratio,
-        )
-    else:
-        result = frames_to_cut_noise(
-            frames,
-            frames,
-            mode,
-            new_exposure_seconds=new_exposure,
-            fixed_pattern=fixed_pattern,
-            target_noise_ratio=target_noise_ratio,
-        )
-    used_ids = {frame.frame_id for frame in frames}
-    evidence = _references([
-        row
-        for row in rows
-        if row.subject.subject_id in used_ids and row.metric in (SKY_RATE_METRIC, READ_NOISE_METRIC)
-    ])
-    if (result.practical_limit_applied and not result.doubling_worthwhile) or (
-        result.fixed_pattern_limited and not result.practical_limit_applied
-    ):
-        fixed_pattern_evidence = (
-            [MeasurementReference(row_id=newest_run.noise_row_id)]
-            if newest_run is not None and newest_run.noise_row_id is not None
-            else []
-        )
-        return [fixed_pattern_limited_statement(result, setting, fixed_pattern_evidence)]
-    statement = more_frames_statement(result, setting, overheads, evidence, exposure_note=note)
-    frame_count = result.doubling_frames if result.practical_limit_applied else result.frames_needed
-    if statement is None or frame_count is None or result.new_exposure_seconds is None:
-        return [
-            insufficient("more_frames", result.reason or "The number of frames could not be found.", setting)
-        ]
-    return [_with_full_wall_clock(statement, frame_count, result.new_exposure_seconds, overheads)]
-
-
-def _point_fixed_pattern_at_calibration(statements: Sequence[TargetStatement]) -> list[TargetStatement]:
-    """Tell a fixed-pattern statement the report has calibration advice.
-
-    The fixed-pattern noise statements end with "More frames will not remove
-    it." When the same report carries a ``calibration_gap`` statement for the
-    same capture setting, that sentence is replaced by a pointer to it, because
-    a missing flat or dark is a likely cause of fixed-pattern noise.
-
-    Parameters
-    ----------
-    statements : `Sequence` [`TargetStatement`]
-        All the report's statements.
-
-    Returns
-    -------
-    statements : `list` [`TargetStatement`]
-        The same statements; those that carry the fixed-pattern noise sentence
-        and have calibration advice for their setting say so.
-    """
-    calibration_settings = {
-        statement.capture_setting for statement in statements if statement.rule == CALIBRATION_RULE_NAME
-    }
-    pointed = []
-    for statement in statements:
-        if (
-            statement.capture_setting in calibration_settings
-            and FIXED_PATTERN_NOT_REMOVED_TEXT in statement.message
-        ):
-            statement = statement.model_copy(
-                update={
-                    "message": statement.message.replace(
-                        FIXED_PATTERN_NOT_REMOVED_TEXT, FIXED_PATTERN_CALIBRATION_TEXT
-                    ),
-                    "plain_message": statement.plain_message.replace(
-                        PLAIN_FIXED_PATTERN_NOT_REMOVED_TEXT, PLAIN_FIXED_PATTERN_CALIBRATION_TEXT
-                    ),
-                }
             )
-        pointed.append(statement)
-    return pointed
-
-
-def _with_full_wall_clock(
-    statement: TargetStatement, frame_count: int, exposure_s: float, overheads: Any
-) -> TargetStatement:
-    """Price the new frames with their dithers and autofocus runs as well.
-
-    The rule that builds the statement prices downloads only. Tonight's
-    ranking also prices dithers and autofocus runs, with the cadence of
-    `DITHER_EVERY_FRAMES` and `AUTOFOCUS_RUNS_PER_HOUR`. The two must price an
-    hour of imaging the same way, so the wall-clock time and the sentence that
-    states it are redone here with the same cadence.
-
-    Parameters
-    ----------
-    statement : `TargetStatement`
-        The "take N more" recommendation.
-    frame_count : `int`
-        Frames to take.
-    exposure_s : `float`
-        Exposure of each.
-    overheads : `CaptureOverheads`
-        Download, settle and autofocus times.
-
-    Returns
-    -------
-    statement : `TargetStatement`
-        A copy with the full wall-clock time in its message and effect.
-    """
-    downloads_only = wall_clock_estimate(frame_count, exposure_s, overheads)
-    without_focus = wall_clock_estimate(
-        frame_count,
-        exposure_s,
-        overheads,
-        dither_every_frames=resolve_parameter(DITHER_EVERY_FRAMES).value,
-    )
-    # One autofocus run for each hour of imaging, counting a part hour as one.
-    focus_runs = max(
-        1, math.ceil(without_focus.total_seconds / 3600.0 * resolve_parameter(AUTOFOCUS_RUNS_PER_HOUR).value)
-    )
-    full = wall_clock_estimate(
-        frame_count,
-        exposure_s,
-        overheads,
-        dither_every_frames=resolve_parameter(DITHER_EVERY_FRAMES).value,
-        autofocus_runs=focus_runs,
-    )
-    old_text = duration_text(downloads_only.total_seconds) + " with downloads"
-    new_text = duration_text(full.total_seconds) + " with downloads, dithers and refocusing"
-    update: dict[str, Any] = {"message": statement.message.replace(old_text, new_text)}
-    if statement.expected_effect is not None:
-        update["expected_effect"] = statement.expected_effect.model_copy(
-            update={"wall_clock_s": full.total_seconds}
+            continue
+        exposure_s, note = _new_exposure(stack, stacked)
+        statements.append(
+            more_frames_statement(
+                stack,
+                setting,
+                estimate_capture_overheads(ekos_contexts, exposure_s, setting.filter_name),
+                [MeasurementReference(row_id=stack.evidence_row_id)] if stack.evidence_row_id else [],
+                exposure_s=exposure_s,
+                exposure_note=note,
+            )
         )
-    return statement.model_copy(update=update)
+    if observations and not statements:
+        name = setup.name if setup is not None else "any setup"
+        statements.append(
+            insufficient(
+                "more_frames", f"This target has no measured stack made with {name}. Stack its frames."
+            )
+        )
+    return statements
 
 
 def _quality_statements_of_settings(
     target: Target,
     goal_for_setting: Callable[[CaptureSetting], ScienceGoal],
-    target_rows: TargetRows,
+    rows: Sequence[QualityMeasurement],
     observations: Sequence[FrameObservation],
     summaries: Sequence[Any],
-    runs: Sequence[Any],
-    stack_settings: Mapping[str, int],
+    stacks: Sequence[StackDepth],
     context: LibraryInputs,
-    config: Any,
-    contexts_for_overheads: Sequence[Any],
-    forecast_checks: Sequence[ForecastCheck] = (),
-    has_frame_weights: bool = True,
-    noise_model_errors: Mapping[Any, NoiseModelError] | None = None,
-    fixed_pattern_history: Mapping[Any, Mapping[str, float]] | None = None,
-    target_noise_ratio: float = TARGET_NOISE_RATIO,
 ) -> list[TargetStatement]:
-    """Make the statements that are about the target's own stack and frames.
-
-    Covers the stop signal or "take N more", the sharpness trade-off and the
-    cost of low altitude.
+    """Make the sharpness and altitude statements of each capture setting.
 
     Parameters
     ----------
@@ -1277,263 +560,79 @@ def _quality_statements_of_settings(
     goal_for_setting : `Callable`
         Gives the science goal of a capture setting, for the efficiency of
         its frames.
-    target_rows : `TargetRows`
-        The target's rows and settings.
+    rows : `Sequence` [`QualityMeasurement`]
+        The target's rows.
     observations : `Sequence` [`FrameObservation`]
         The frames.
     summaries : `Sequence` [`CaptureSettingSummary`]
         The setting summaries.
-    runs : `Sequence` [`StackRunRecord`]
-        The target's library stack runs.
-    stack_settings : `Mapping` [`str`, `int`]
-        The setting id of each stack.
+    stacks : `Sequence` [`StackDepth`]
+        The target's stacks.
     context : `LibraryInputs`
         Library-wide references.
-    config : `AppConfiguration`
-        The configuration, for the stacker's weight mode.
-    contexts_for_overheads : `Sequence` [`EkosSessionContext`]
-        The stored Ekos session records, for the download times.
-    forecast_checks : `Sequence` [`ForecastCheck`], optional
-        The target's own forecast checks. The recommended additional frames are
-        shown only when one came out as forecast (user decision, issue #95,
-        2026-10-24). When only a check made from frames already taken agreed,
-        the count is marked provisional (issue #134, 2026-10-26).
-    has_frame_weights : `bool`, optional
-        Whether the target has any ``stacking.frame_weight`` rows; when it
-        has none, the "take N more" reason says to restack.
-    noise_model_errors : `Mapping`, optional
-        The noise model's own error by capture setting group
-        (`read_noise_history`).
-    fixed_pattern_history : `Mapping`, optional
-        Other targets' fixed-pattern shares by setup (`read_noise_history`).
-    target_noise_ratio : `float`, optional
-        The noise ratio the "take N more" search aims for (see
-        `_more_frames_for_setting`).
 
     Returns
     -------
     statements : `list` [`TargetStatement`]
         The statements.
     """
-    from wayfindinglib.analytics.result_quality.forecast import target_stop_signal
-
     statements: list[TargetStatement] = []
     altitudes = frame_altitudes(target)
-    configured_weight = config.get_stack_weight() if hasattr(config, "get_stack_weight") else None
-    stopped = False
-    frames_status = _recommended_additional_frames_status_from_checks(forecast_checks)
-    signal = target_stop_signal(runs) if runs else None
-    dominant = dominant_setting(observations)
-    if signal is not None and signal.stopped:
-        stopped = True
-        evidence = [
-            MeasurementReference(row_id=run.noise_row_id) for run in runs if run.noise_row_id is not None
-        ]
-        effective = None
-        for stack_id in stack_settings:
-            row = _newest(
-                [r for r in target_rows.rows if r.subject.subject_id == stack_id], EFFECTIVE_TIME_METRIC
-            )
-            if row is not None and row.value is not None and "#group-" not in stack_id:
-                effective = float(row.value)
-        statements.append(stop_statement(signal, dominant, effective, evidence))
-    elif runs and signal is not None and signal.stopped is None:
-        statements.append(
-            insufficient(
-                "more_frames_will_not_help",
-                f"The stop signal could not be read: {signal.reason}",
-                dominant,
-            )
-        )
-    by_setting: dict[CaptureSetting, list[FrameObservation]] = defaultdict(list)
-    for observation in observations:
-        by_setting[observation.capture_setting].append(observation)
-    observations_by_id = {observation.frame_id: observation for observation in observations}
-    accounts: dict[CaptureSetting, FixedPatternAccount] = {}
+    moffat_widths = _moffat_widths_by_frame(rows)
     for summary in summaries:
         setting = summary.capture_setting
-        setting_observations = by_setting.get(setting, [])
-        if not stopped:
-            overheads = estimate_capture_overheads(
-                contexts_for_overheads, setting.exposure_s, setting.filter_name
+        kept = [o for o in observations if o.capture_setting == setting and o.set_aside_reason is None]
+        kept_ids = {o.frame_id for o in kept}
+        stack = next((stack for stack in stacks if kept_ids & set(stack.frame_ids)), None)
+        used = [
+            o
+            for o in kept
+            if o.effective_exposure_seconds and (stack is None or o.frame_id in stack.frame_ids)
+        ]
+        widths = [moffat_widths.get(o.frame_id) for o in used]
+        tradeoff = (
+            find_sharpness_tradeoff(
+                [o.effective_exposure_seconds or 0.0 for o in used],
+                [width for width in widths if width is not None],
+                stack,
             )
-            if frames_status != RecommendedAdditionalFramesStatus.NOT_CHECKED:
-                more_frames = _more_frames_for_setting(
+            if all(width is not None for width in widths)
+            else None
+        )
+        if tradeoff is not None:
+            used_ids = {o.frame_id for o in used}
+            statements.append(
+                sharpness_statement(
+                    tradeoff,
                     setting,
-                    setting_observations,
-                    target_rows.rows,
-                    configured_weight,
-                    overheads,
-                    runs=runs,
-                    observations_by_id=observations_by_id,
-                    electrons_per_adu=_camera_gain(context.astrometrics, setting),
-                    noise_model_errors=noise_model_errors,
-                    fixed_pattern_history=fixed_pattern_history,
-                    target_id=target.id,
-                    target_noise_ratio=target_noise_ratio,
+                    _references([
+                        row
+                        for row in rows
+                        if row.metric == STAR_WIDTH_MOFFAT_ARCSEC_METRIC
+                        and row.subject.subject_id in used_ids
+                    ]),
                 )
-                statements.extend(
-                    _mark_provisional(more_frames)
-                    if frames_status == RecommendedAdditionalFramesStatus.PROVISIONAL
-                    else more_frames
-                )
-            else:
-                statements.append(
-                    _more_frames_not_checked_statement(setting, forecast_checks, has_frame_weights)
-                )
-        setting_ids = {observation.frame_id for observation in setting_observations}
-        setting_runs = [run for run in runs if setting_ids & set(run.member_frame_ids)]
-        if setting_runs:
-            setting_fixed_pattern = fixed_pattern_noise_for_runs(
-                setting_runs, noise_model_error_for_setting(noise_model_errors, setting)
             )
-            account = fixed_pattern_account_for_run(
-                setting_runs[-1],
-                setting_fixed_pattern,
-                load_record=aperture_record_reader(context.astrometrics),
-            )
-            if account is not None:
-                accounts[setting] = account
-                statements.extend(
-                    fixed_pattern_shape_statements(
-                        account,
-                        setting,
-                        [MeasurementReference(row_id=setting_runs[-1].noise_row_id)]
-                        if setting_runs[-1].noise_row_id is not None
-                        else [],
-                    )
-                )
-        frames, used, _problems = _stack_frames(setting_observations)
-        moffat_widths = _moffat_widths_by_frame(target_rows.rows)
-        widths = [moffat_widths.get(observation.frame_id) for observation in used]
-        if frames and all(width is not None for width in widths):
-            mode = predict_weighting_mode(
-                configured_weight,
-                [frame.exposure_s for frame in frames],
-                is_spectral=setting.is_spectral,
-            )
-            width_values = [float(w) for w in widths if w is not None]
-            tradeoff = find_sharpness_tradeoff(frames, width_values, mode)
-            _, _, run_groups, _ = _stack_of_setting(
-                setting_observations, frames, runs, observations_by_id, None
-            )
-            if run_groups is not None and run_groups.is_group_stack and run_groups.reason is None:
-                # The stack was combined from exposure groups: the other
-                # groups dilute the change, so it is worked out on the stack.
-                setting_ids = {frame.frame_id for frame in frames}
-                position = next(
-                    (
-                        index
-                        for index, group in enumerate(run_groups.groups)
-                        if setting_ids & {frame.frame_id for frame in group.frames}
-                    ),
-                    None,
-                )
-                tradeoff = None
-                if position is not None:
-                    group_widths = [
-                        moffat_widths.get(frame.frame_id) for frame in run_groups.groups[position].frames
-                    ]
-                    if all(width is not None for width in group_widths):
-                        tradeoff = find_sharpness_tradeoff_in_groups(
-                            run_groups.groups, position, [float(w) for w in group_widths if w is not None]
-                        )
-            if tradeoff is not None:
-                statements.append(
-                    sharpness_statement(
-                        tradeoff,
-                        setting,
-                        _references([
-                            row
-                            for row in target_rows.rows
-                            if row.metric == STAR_WIDTH_MOFFAT_ARCSEC_METRIC
-                            and row.subject.subject_id in {f.frame_id for f in frames}
-                        ]),
-                    )
-                )
-        samples = []
-        evidence_rows: list[QualityMeasurement] = []
-        efficiency = None
         reference = context.reference_for(setting)
-        if reference is not None:
-            efficiency = assess_efficiency(
-                [o for o in setting_observations if o.set_aside_reason is None],
-                goal_for_setting(setting),
-                reference,
-            )
-        if efficiency is not None:
-            by_frame_exposure = {o.frame_id: o for o in setting_observations}
-            for result in efficiency.frame_results:
-                altitude = altitudes.get(result.frame_id)
-                if result.eta is not None and altitude is not None:
-                    samples.append(AltitudeSample(altitude, result.eta, result.exposure_s))
-                    observation = by_frame_exposure.get(result.frame_id)
-                    if observation is not None:
-                        evidence_rows.extend(
-                            row
-                            for row in target_rows.rows
-                            if row.subject.subject_id == observation.frame_id
-                            and row.metric in (SKY_RATE_METRIC, "frame.star_width_effective_arcsec")
-                        )
+        if reference is None:
+            continue
+        samples = []
+        sampled_ids = set()
+        for result in assess_efficiency(kept, goal_for_setting(setting), reference).frame_results:
+            altitude = altitudes.get(result.frame_id)
+            if result.eta is not None and altitude is not None:
+                samples.append(AltitudeSample(altitude, result.eta, result.exposure_s))
+                sampled_ids.add(result.frame_id)
         cost = find_altitude_cost(samples)
         if cost is not None:
-            statements.append(altitude_cost_statement(cost, setting, _references(evidence_rows)))
-    return _add_fixed_pattern_accounts(statements, accounts)
-
-
-FIXED_PATTERN_CAUSE_RULES = frozenset({"more_frames", "more_frames_will_not_help"})
-"""The statements that carry the fixed-pattern cause code in their values."""
-
-
-def _add_fixed_pattern_accounts(
-    statements: Sequence[TargetStatement], accounts: Mapping[CaptureSetting, FixedPatternAccount]
-) -> list[TargetStatement]:
-    """Put where the fixed pattern is, and why, into its statements.
-
-    The fixed-pattern noise statements ("take N more" with a diminishing
-    return, and "more frames will not help") carry `FIXED_PATTERN_CAUSE_TEXT`.
-    For a setting whose stack has a fixed-pattern account, its sentences follow
-    that text in the message and are added to the reason, so the statement
-    names the shape that was found and what the master flat and dark explain,
-    in place of only saying the cause is probably the flats or calibration
-    (issue #134). The "take N more" and "will not help"
-    statements of a setting with an account also carry the cause code
-    (`fixed_pattern_cause`) in ``values["fixed_pattern_cause"]``.
-
-    Parameters
-    ----------
-    statements : `Sequence` [`TargetStatement`]
-        The statements made so far.
-    accounts : `Mapping`
-        The fixed-pattern account of each setting that has one.
-
-    Returns
-    -------
-    statements : `list` [`TargetStatement`]
-        The same statements; those with the cause text and an account have the
-        account's sentences added.
-    """
-    updated = []
-    for statement in statements:
-        account = accounts.get(statement.capture_setting) if statement.capture_setting is not None else None
-        if account is not None and statement.rule in FIXED_PATTERN_CAUSE_RULES:
-            # The depth goal reads this code to say why frames will not help.
-            statement = statement.model_copy(
-                update={
-                    "values": {**statement.values, "fixed_pattern_cause": fixed_pattern_cause(account).value}
-                }
-            )
-        if account is not None and account.text and FIXED_PATTERN_CAUSE_TEXT in statement.message:
-            statement = statement.model_copy(
-                update={
-                    "message": statement.message.replace(
-                        FIXED_PATTERN_CAUSE_TEXT, f"{FIXED_PATTERN_CAUSE_TEXT} {account.text}"
-                    ),
-                    "reason": f"{statement.reason} {account.text}".strip(),
-                }
-            )
-        updated.append(statement)
-    return updated
+            evidence = [
+                row
+                for row in rows
+                if row.subject.subject_id in sampled_ids
+                and row.metric in (SKY_RATE_METRIC, STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC)
+            ]
+            statements.append(altitude_cost_statement(cost, setting, _references(evidence)))
+    return statements
 
 
 def _moffat_widths_by_frame(rows: Sequence[QualityMeasurement]) -> dict[str, float | None]:
@@ -2121,11 +1220,11 @@ def _starting_point(
 
 
 TARGET_REPORT_CACHE_MAXIMUM_ENTRIES = 32
-"""How many target reports are kept (one per target and noise ratio).
+"""How many target reports are kept (one per target).
 
-Design estimate: the depth goal asks for one or two reports per target, and a
-night's planning for a few more. A report is some tens of kilobytes, so 32 of
-them stay under a few megabytes. Not measured."""
+Design estimate: a night's planning asks for a report on each of its targets.
+A report is some tens of kilobytes, so 32 of them stay under a few megabytes.
+Not measured."""
 
 _TARGET_REPORT_CACHE = VersionedCache(maximum_entries=TARGET_REPORT_CACHE_MAXIMUM_ENTRIES)
 """The built reports, each kept until the data behind it changes."""
@@ -2187,12 +1286,12 @@ def _read_ekos_contexts(butler: Any, config: Any) -> list[Any]:
     )
 
 
-def _report_cache_key(target: Target, config: Any, target_noise_ratio: float) -> tuple | None:
+def _report_cache_key(target: Target, config: Any) -> tuple | None:
     """Name the report for the cache.
 
     The report depends on more than the data version: on which library and
-    target it is for, the noise ratio it aims at, the stack weight setting,
-    and the hour (the starting point uses the sky and the Moon at the time).
+    target it is for and the hour (the starting point uses the sky and the
+    Moon at the time).
 
     Parameters
     ----------
@@ -2200,8 +1299,6 @@ def _report_cache_key(target: Target, config: Any, target_noise_ratio: float) ->
         The target.
     config : `AppConfiguration`
         The configuration.
-    target_noise_ratio : `float`
-        The noise ratio the report aims at.
 
     Returns
     -------
@@ -2210,7 +1307,6 @@ def _report_cache_key(target: Target, config: Any, target_noise_ratio: float) ->
     """
     try:
         library = str(config.get_library_path())
-        weight = str(config.get_stack_weight()) if hasattr(config, "get_stack_weight") else ""
     except AttributeError, OSError, TypeError, ValueError:
         return None
     hour = datetime.now(UTC).strftime("%Y-%m-%dT%H")
@@ -2220,8 +1316,6 @@ def _report_cache_key(target: Target, config: Any, target_noise_ratio: float) ->
         library,
         target.id,
         len(target.frames),
-        round(target_noise_ratio, 9),
-        weight,
         hour,
     )
 
@@ -2233,7 +1327,6 @@ def build_target_dataset_report(
     butler: Any,
     config: Any,
     at: datetime | None = None,
-    target_noise_ratio: float = TARGET_NOISE_RATIO,
 ) -> TargetDatasetReport:
     """Build the report on one target's data, or give the one built before.
 
@@ -2257,23 +1350,19 @@ def build_target_dataset_report(
         The storage layer, for the stored night plans, the Ekos session
         records and the site.
     config : `AppConfiguration`
-        The configuration, for the equipment and the stacker's weight mode.
+        The configuration, for the equipment.
     at : `datetime`, optional
         The time the report is for. Used only by the starting point.
         Defaults to now.
-    target_noise_ratio : `float`, optional
-        The noise after the recommended additional frames over the noise now.
-        The default is one doubling of the effective time. The depth goal
-        passes the ratio that reaches its depth.
 
     Returns
     -------
     report : `TargetDatasetReport`
         The summaries, the statements in priority order, how many warnings
-        need attention, the starting point when there are no frames, the
-        forecast checks and the science outcomes. Nothing is stored.
+        need attention, the starting point when there are no frames and the
+        science outcomes. Nothing is stored.
     """
-    key = None if at is not None else _report_cache_key(target, config, target_noise_ratio)
+    key = None if at is not None else _report_cache_key(target, config)
     if key is None:
         return _build_target_dataset_report(
             target,
@@ -2281,7 +1370,6 @@ def build_target_dataset_report(
             butler=butler,
             config=config,
             at=at,
-            target_noise_ratio=target_noise_ratio,
         )
     return _TARGET_REPORT_CACHE.get_or_build(
         key,
@@ -2292,7 +1380,6 @@ def build_target_dataset_report(
             butler=butler,
             config=config,
             at=at,
-            target_noise_ratio=target_noise_ratio,
         ),
     )
 
@@ -2304,7 +1391,6 @@ def _build_target_dataset_report(
     butler: Any,
     config: Any,
     at: datetime | None = None,
-    target_noise_ratio: float = TARGET_NOISE_RATIO,
 ) -> TargetDatasetReport:
     """Build the report on one target's data, without using the cache.
 
@@ -2319,24 +1405,18 @@ def _build_target_dataset_report(
         The storage layer, for the stored night plans, the Ekos session
         records and the site.
     config : `AppConfiguration`
-        The configuration, for the equipment and the stacker's weight mode.
+        The configuration, for the equipment.
     at : `datetime`, optional
         The time the report is for. Used only by the starting point.
         Defaults to now.
-    target_noise_ratio : `float`, optional
-        The noise after the recommended additional frames over the noise now.
-        The default is one doubling of the effective time. The depth goal
-        passes the ratio that reaches its depth.
 
     Returns
     -------
     report : `TargetDatasetReport`
         The summaries, the statements in priority order, how many warnings
-        need attention, the starting point when there are no frames, the
-        forecast checks and the science outcomes. Nothing is stored.
+        need attention, the starting point when there are no frames and the
+        science outcomes. Nothing is stored.
     """
-    from wayfindinglib.analytics.result_quality.forecast import PINNED_STACK_METRICS, forecast_check
-
     now = at or datetime.now(UTC)
     target_rows = read_target_rows(astrometrics, target.id)
     rows = target_rows.rows
@@ -2363,26 +1443,9 @@ def _build_target_dataset_report(
     context = LibraryInputs(astrometrics, butler, config)
     statements: list[TargetStatement] = []
     notes: list[str] = []
-    configured_weight = config.get_stack_weight() if hasattr(config, "get_stack_weight") else None
 
-    # Stack history: the stop signal, the forecast checks and the stack map.
-    stack_rows: list[QualityMeasurement] = []
-    for metric in PINNED_STACK_METRICS:
-        stack_rows.extend(
-            astrometrics.quality.records.query(
-                metric=metric, target=target, library_only=True, latest_only=False
-            )
-        )
-    # The calibration of each run is not a measurement row; it is a record of
-    # master file identities. A run with none counts as confounded.
-    all_runs = read_forecast_runs(astrometrics, target.id, stack_rows)
-    # The earlier-nights subset runs serve only the forecast check. The stop
-    # signal, the fixed-pattern noise and the stack map read the library runs
-    # alone.
-    runs = library_runs(all_runs)
-    newest_members: dict[str, list[str]] = {}
-    for run in runs:
-        newest_members[run.stack_subject_id] = run.member_frame_ids
+    stacks = read_stack_depths(target, rows)
+    newest_members = {stack.stack_subject_id: stack.frame_ids for stack in stacks}
     stack_settings, assignment_notes = assign_stacks_to_settings(rows, target_rows.settings, newest_members)
     target_rows.notes.extend(assignment_notes)
     stack_setting_by_subject = dict(stack_settings)
@@ -2408,16 +1471,12 @@ def _build_target_dataset_report(
     # Summaries, one group of settings for each science goal.
     moonless = context.moonless_sky_rates(observations)
     weight_seconds = _weight_effective_seconds(rows, stack_setting_by_subject, target_rows.settings)
-    noise_history = read_noise_history(astrometrics, config)
-    noise_model_errors = noise_history.model_errors
-    checks = _measured_noise_checks(
-        rows,
-        stack_setting_by_subject,
-        target_rows.settings,
-        runs,
-        noise_model_errors,
-        aperture_record_reader(astrometrics),
-    )
+    noise_over_predicted = {
+        target_rows.settings[setting_id]: float(row.value)
+        for stack_id, setting_id in stack_setting_by_subject.items()
+        if (row := _newest([r for r in rows if r.subject.subject_id == stack_id], NOISE_RATIO_METRIC))
+        and row.value is not None
+    }
     summaries = []
     for group_goal, group in group_by_goal(
         observations, lambda observation: observation.capture_setting, goal_for_setting
@@ -2427,7 +1486,7 @@ def _build_target_dataset_report(
             group_goal,
             context.reference_for,
             weight_effective_seconds_by_setting=weight_seconds,
-            measured_noise_check_by_setting=checks,
+            noise_over_predicted_by_setting=noise_over_predicted,
         )
         for summary in group_summaries:
             reference = context.reference_for(summary.capture_setting)
@@ -2438,7 +1497,7 @@ def _build_target_dataset_report(
                     [],
                     group_goal,
                     lambda _setting, reference=reference: reference,
-                    measured_noise_check=checks.get(summary.capture_setting),
+                    noise_over_predicted=noise_over_predicted.get(summary.capture_setting),
                     moonless_sky_rate_by_frame=moonless or None,
                 )
                 if result is not None:
@@ -2483,42 +1542,21 @@ def _build_target_dataset_report(
     )
     statements.extend(_guiding_exposure_statements(summaries, observations, butler, star_width_evidence))
     contexts = _read_ekos_contexts(butler, config)
-    # The checks come first: "take N more" waits for one that agreed (U1).
-    forecast_checks: list[ForecastCheck] = (
-        forecast_check(
-            all_runs,
-            observations,
-            configured_stack_weight=configured_weight,
-            electrons_per_adu=(
-                _camera_gain(astrometrics, dominant_setting(observations))
-                if dominant_setting(observations)
-                else None
-            ),
-        )
-        if len(runs) >= 2 or len(all_runs) > len(runs)
-        else []
-    )
+    setup = setup_in_use(astrometrics)
+    if not is_star_target(target):
+        statements.extend(_more_frames_statements(stacks, setup, observations, contexts))
+        left_out = [stack for stack in stacks if setup is not None and stack.configuration_id != setup.id]
+        if left_out:
+            notes.append(
+                f"Stacks made with another setup than the one in use: {len(left_out)}. The report does not "
+                "say what more exposure would do for them."
+            )
     statements.extend(
         _quality_statements_of_settings(
-            target,
-            goal_for_setting,
-            target_rows,
-            observations,
-            summaries,
-            runs,
-            stack_setting_by_subject,
-            context,
-            config,
-            contexts,
-            forecast_checks,
-            has_frame_weights=any(row.metric == FRAME_WEIGHT_METRIC for row in stack_rows),
-            noise_model_errors=noise_model_errors,
-            fixed_pattern_history=noise_history.fixed_pattern_shares,
-            target_noise_ratio=target_noise_ratio,
+            target, goal_for_setting, rows, observations, summaries, stacks, context
         )
     )
     statements.extend(_calibration_statements(target, summaries, observations, astrometrics, rows))
-    statements = _point_fixed_pattern_at_calibration(statements)
     has_photometry = any(row.metric.startswith("photometry.") for row in rows)
     goals_in_use = {summary.science_goal for summary in summaries} or {target_goal}
     statements.extend(_natural_goal_statements(goals_in_use, rows, has_photometry))
@@ -2534,9 +1572,9 @@ def _build_target_dataset_report(
     # reply (the MCP tools shorten it) keeps the references that matter most.
     # Rows of job checks are not registered metrics, so their unit comes from
     # the row itself.
-    units = {row.metric: row.unit for row in [*rows, *stack_rows] if row.unit is not None}
+    units = {row.metric: row.unit for row in rows if row.unit is not None}
     units.update({name: summary.unit for name, summary in metric_summaries.items()})
-    statements = order_statements_evidence(statements, [*rows, *stack_rows], units)
+    statements = order_statements_evidence(statements, rows, units)
     ordered = order_statements(statements)
     report = TargetDatasetReport(
         targetId=target.id,
@@ -2545,7 +1583,6 @@ def _build_target_dataset_report(
         needsAttention=needs_attention(ordered),
         startingPoint=starting_point,
         notes=notes,
-        forecastChecks=forecast_checks,
         scienceOutcomes=_science_outcomes(target, rows),
         context=context_readings(rows, metric_summaries, stack_setting_by_subject),
         generatedAt=now,

@@ -119,36 +119,24 @@ def test_loss_account_adds_up_and_keeps_set_aside_apart() -> None:
     assert "Not measured" in account.cause_unknown_reason
 
 
-def test_cause_unknown_exists_only_with_a_noise_check() -> None:
-    """A stack noisier than its frames explain gets an unknown part.
-
-    An agreeing one gets 0.
-    """
-    noisy = agg.MeasuredNoiseCheck(variance_ratio=2.0, variance_ratio_error=0.1)
-    agreeing = agg.MeasuredNoiseCheck(variance_ratio=1.05, variance_ratio_error=0.1)
-    with_noise = agg.loss_account(
-        _frames(), [], ScienceGoal.FAINT_POINT_SOURCE, _reference_for, measured_noise_check=noisy
-    )
-    assert with_noise is not None
-    assert with_noise.account.cause_unknown_s > 0.0
-    with_match = agg.loss_account(
-        _frames(), [], ScienceGoal.FAINT_POINT_SOURCE, _reference_for, measured_noise_check=agreeing
-    )
-    assert with_match.account.cause_unknown_s == pytest.approx(0.0)
-
-
-def test_cause_unknown_allows_for_the_expected_noise_models_own_error() -> None:
-    """A ratio of 1.5 is inside the model's own error, so it is not a loss.
-
-    With the aperture error alone it would be 5 standard errors out.
-    """
-    check = agg.MeasuredNoiseCheck(variance_ratio=1.5, variance_ratio_error=0.1)
-    assert check.total_variance_ratio_error > 0.3
+@pytest.mark.parametrize(("noise_over_predicted", "lost_share"), [(2.0, 0.75), (1.0, 0.0), (0.9, 0.0)])
+def test_the_unknown_cause_follows_the_noise_over_the_prediction(
+    noise_over_predicted: float, lost_share: float
+) -> None:
+    """Twice the predicted noise is worth a quarter of the effective time."""
+    effective = agg.target_summary(
+        "T", _frames(), ScienceGoal.FAINT_POINT_SOURCE, _reference_for
+    ).efficiency_effective_s
     result = agg.loss_account(
-        _frames(), [], ScienceGoal.FAINT_POINT_SOURCE, _reference_for, measured_noise_check=check
+        _frames(),
+        [],
+        ScienceGoal.FAINT_POINT_SOURCE,
+        _reference_for,
+        noise_over_predicted=noise_over_predicted,
     )
     assert result is not None
-    assert result.account.cause_unknown_s == pytest.approx(0.0)
+    assert result.account.cause_unknown_s == pytest.approx(lost_share * effective)
+    assert ("Check the flats and darks" in result.account.cause_unknown_reason) is (lost_share > 0.0)
 
 
 def test_loss_account_passed_set_aside_frames_are_added() -> None:

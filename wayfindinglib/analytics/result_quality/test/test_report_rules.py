@@ -2,7 +2,7 @@
 
 Description: Checks the pure rules of the target report with made-up data:
 frames lost, the cost of a bright sky, the cost of low altitude, the
-sharpness trade-off, the calibration gap, "take N more" and the stop signal.
+sharpness trade-off, the calibration gap and what more frames would do.
 Each rule is checked at its limit (it fires just above and stays quiet just
 below), takes its kind and class from the rule table, and cites its evidence.
 The starting point (sky-dominated exposure and clipping cap) is checked
@@ -24,13 +24,7 @@ from wayfindinglib.analytics.result_quality.efficiency import (
     STAR_WIDTH_NIGHTLY_SPREAD_KEY,
     FrameObservation,
 )
-from wayfindinglib.analytics.result_quality.noise_growth import (
-    StackFrame,
-    StackGroup,
-    StopSignal,
-    TakeMoreResult,
-    WeightingMode,
-)
+from wayfindinglib.analytics.result_quality.noise_forecast import BEST_CASE_TEXT, StackDepth
 from wayfindinglib.analytics.result_quality.starting_point import (
     StartingPointInputs,
     build_starting_point,
@@ -227,24 +221,29 @@ def test_altitude_cost_is_quiet_below_the_loss_limit_or_with_few_frames() -> Non
 # -- sharpness trade-off -----------------------------------------------------
 
 
-def _frames(count: int, sky: float = 1.0) -> list[StackFrame]:
-    """Make frames of 60 s with the same sky and a 3 e read noise.
+WIDTHS = [2.0 + 0.1 * index for index in range(20)]
+"""The star widths of 20 frames, sharpest first."""
+
+
+def _stack(exposure_s: float = 1800.0, noise_over_predicted: float | None = 1.0) -> StackDepth:
+    """Make a stack of 90 s frames.
 
     Returns
     -------
-    frames : `list` [`StackFrame`]
-        The frames.
+    stack : `StackDepth`
+        The stack.
     """
-    return [
-        StackFrame(frame_id=f"f{index}", exposure_s=60.0, sky_rate_e_per_s_per_px=sky, read_noise_e=3.0)
-        for index in range(count)
-    ]
+    return StackDepth(
+        stack_subject_id="T/a.fits",
+        exposure_s=exposure_s,
+        usual_exposure_s=90.0,
+        measured_over_predicted=noise_over_predicted,
+    )
 
 
 def test_sharpness_tradeoff_keeps_the_sharpest_share() -> None:
     """Keeping 70% of 20 equal frames raises noise by sqrt(20/14) - 1."""
-    widths = [2.0 + 0.1 * index for index in range(20)]
-    tradeoff = rr.find_sharpness_tradeoff(_frames(20), widths, WeightingMode.EQUAL)
+    tradeoff = rr.find_sharpness_tradeoff([60.0] * 20, WIDTHS, _stack(1200.0))
     assert tradeoff is not None
     assert tradeoff.kept_count == 14
     # The median of all 20 widths is 2.95; of the sharpest 14, 2.65.
@@ -261,82 +260,29 @@ def test_sharpness_tradeoff_keeps_the_sharpest_share() -> None:
 
 def test_sharpness_tradeoff_is_quiet_when_the_frames_are_alike_or_few() -> None:
     """Equal widths gain nothing; 19 frames are below the minimum."""
-    assert rr.find_sharpness_tradeoff(_frames(20), [2.0] * 20, WeightingMode.EQUAL) is None
-    assert (
-        rr.find_sharpness_tradeoff(_frames(19), [2.0 + 0.1 * i for i in range(19)], WeightingMode.EQUAL)
-        is None
-    )
+    assert rr.find_sharpness_tradeoff([60.0] * 20, [2.0] * 20, None) is None
+    assert rr.find_sharpness_tradeoff([60.0] * 19, WIDTHS[:19], None) is None
 
 
-def test_sharpness_tradeoff_is_not_made_for_a_group_stack_on_one_setting() -> None:
-    """The ``group`` mode is refused: use the group form instead."""
-    widths = [2.0 + 0.1 * index for index in range(20)]
+def test_sharpness_tradeoff_is_diluted_by_the_rest_of_the_stack() -> None:
+    """Leaving frames out of a longer stack raises its noise less."""
+    alone = rr.find_sharpness_tradeoff([60.0] * 20, WIDTHS, _stack(1200.0))
+    in_stack = rr.find_sharpness_tradeoff([60.0] * 20, WIDTHS, _stack(3600.0))
 
-    assert rr.find_sharpness_tradeoff(_frames(20), widths, WeightingMode.GROUP) is None
-
-
-def _stack_group(count: int, exposure: float, frame_noise: float) -> StackGroup:
-    """Make one exposure group of frames with a spread of star widths.
-
-    Returns
-    -------
-    group : `StackGroup`
-        The group.
-    """
-    frames = tuple(
-        StackFrame(
-            frame_id=f"g{exposure:g}_{index}",
-            exposure_s=exposure,
-            sky_rate_e_per_s_per_px=1.0,
-            read_noise_e=3.0,
-            star_width=2.0 + 0.1 * index,
-        )
-        for index in range(count)
-    )
-    return StackGroup(frames=frames, frame_noise_adu=frame_noise)
-
-
-def test_the_group_sharpness_tradeoff_is_diluted_by_the_other_groups() -> None:
-    """Dropping frames of one group changes the stack less than the group."""
-    groups = [_stack_group(10, 30.0, 20.0), _stack_group(20, 60.0, 30.0)]
-    widths = [frame.star_width or 0.0 for frame in groups[1].frames]
-
-    in_stack = rr.find_sharpness_tradeoff_in_groups(groups, 1, widths)
-    alone = rr.find_sharpness_tradeoff(list(groups[1].frames), widths, WeightingMode.WFWHM)
-
-    assert in_stack is not None and alone is not None
-    assert in_stack.kept_count == 14
+    assert alone is not None and in_stack is not None
     assert in_stack.star_width_change == pytest.approx(alone.star_width_change)
     assert 0.0 < in_stack.noise_change < alone.noise_change
 
 
-def test_the_group_sharpness_tradeoff_needs_enough_frames() -> None:
-    """A group of 19 frames is below the minimum, as for one setting."""
-    groups = [_stack_group(19, 60.0, 30.0), _stack_group(10, 30.0, 20.0)]
+@pytest.mark.parametrize("stack", [None, _stack(1200.0, None)])
+def test_sharpness_tradeoff_is_the_most_noise_when_the_floor_is_not_known(stack: StackDepth | None) -> None:
+    """The statement then says that the noise may rise by less."""
+    tradeoff = rr.find_sharpness_tradeoff([60.0] * 20, WIDTHS, stack)
 
-    assert rr.find_sharpness_tradeoff_in_groups(groups, 0, [2.0 + 0.1 * i for i in range(19)]) is None
-
-
-def test_fixed_pattern_limited_statement_says_the_fixed_pattern_noise_in_place_of_a_count() -> None:
-    """The warning names the fixed-pattern share and the best cut."""
-    result = TakeMoreResult(
-        target_noise_ratio=0.707,
-        fixed_pattern_limited=True,
-        fixed_pattern_noise=2.9e-3,
-        fixed_pattern_variance_share=0.88,
-        lowest_reachable_ratio=0.95,
-        reason="More frames of this kind will not reach the target.",
-    )
-
-    statement = rr.fixed_pattern_limited_statement(result, SETTING, [MeasurementReference(row_id=5)])
-
-    assert statement.rule == "more_frames_will_not_help"
-    assert statement.kind == StatementKind.WARNING
-    assert "fixed-pattern noise (0.0029 in stack units, 88% of the noise)" in statement.message
-    assert "only 5%" in statement.message
-    assert statement.proposed_action is None
-    assert [reference.row_id for reference in statement.evidence] == [5]
-    assert_plain_message_is_sound(statement)
+    assert tradeoff is not None and tradeoff.is_upper_limit
+    statement = rr.sharpness_statement(tradeoff, SETTING, [])
+    assert "the most noise it could add" in statement.message
+    assert "the most it could be" in statement.plain_message
 
 
 # -- calibration gap ---------------------------------------------------------
@@ -428,56 +374,65 @@ def test_calibration_gap_flat_needs_the_filter_and_says_when_a_camera_has_none()
     assert "no flats for the camera ASI533MM Pro" in none[0].nearest_row_text
 
 
-# -- more frames and the stop signal -----------------------------------------
+# -- more frames -------------------------------------------------------------
+
+
+_OVERHEADS = CaptureOverheads(
+    download_seconds=5.0,
+    dither_settle_seconds=20.0,
+    autofocus_seconds=120.0,
+    download_from_records=False,
+    dither_from_records=False,
+    autofocus_from_records=False,
+    gaps_used=0,
+)
 
 
 def test_more_frames_statement_gives_the_count_the_time_and_the_noise() -> None:
-    """The statement has the count, exposure, clock time and noise."""
-    result = TakeMoreResult(
-        frames_needed=20,
-        predicted_noise_ratio=0.71,
-        target_noise_ratio=0.707,
-        added_exposure_seconds=1800.0,
-        new_exposure_seconds=90.0,
-        reason="A design estimate.",
-    )
-    overheads = CaptureOverheads(
-        download_seconds=5.0,
-        dither_settle_seconds=20.0,
-        autofocus_seconds=120.0,
-        download_from_records=False,
-        dither_from_records=False,
-        autofocus_from_records=False,
-        gaps_used=0,
-    )
-    statement = rr.more_frames_statement(result, SETTING, overheads, [MeasurementReference(row_id=3)])
-    assert statement is not None
+    """As much exposure again, with downloads, dithers and one refocus."""
+    statement = rr.more_frames_statement(_stack(), SETTING, _OVERHEADS, [MeasurementReference(row_id=3)])
+
     assert statement.kind == StatementKind.RECOMMENDATION
     assert statement.confidence == Confidence.DESIGN_ESTIMATE
     assert statement.proposed_action.frame_count == 20
     assert statement.proposed_action.exposure_s == pytest.approx(90.0)
-    assert (
-        statement.message == "Recommended additional frames: 20 at 90 s (about 32 min with downloads), "
+    assert statement.message == (
+        "Recommended additional frames: 20 at 90 s (about 36 min with downloads, dithers and refocusing), "
         "which cuts the noise by about 29%."
     )
-    assert statement.expected_effect.wall_clock_s == pytest.approx(1900.0)
-    assert rr.more_frames_statement(TakeMoreResult(target_noise_ratio=0.707), SETTING, overheads, []) is None
+    assert statement.expected_effect.wall_clock_s == pytest.approx(1800.0 + 100.0 + 6 * 20.0 + 120.0)
+    assert [reference.row_id for reference in statement.evidence] == [3]
 
 
-def test_stop_statement_is_a_warning_with_advice() -> None:
-    """The stop warning names the effective time and what to fix first."""
-    signal = StopSignal(
-        stopped=True,
-        predicted_gain_fraction=0.05,
-        reason="Doubling the data would cut the noise by 5 percent.",
-    )
-    statement = rr.stop_statement(signal, SETTING, 7200.0, [MeasurementReference(row_id=9)])
+def test_more_frames_statement_says_when_it_is_the_best_case() -> None:
+    """Without a known floor every text with the number says so."""
+    statement = rr.more_frames_statement(_stack(noise_over_predicted=None), SETTING, _OVERHEADS, [])
+
+    assert statement.kind == StatementKind.RECOMMENDATION
+    for text in (statement.message, statement.plain_message, statement.expected_effect.description):
+        assert text.endswith(BEST_CASE_TEXT)
+
+
+def test_more_frames_that_barely_help_give_a_warning_with_advice() -> None:
+    """The warning has the cut and what to check, and proposes no frames."""
+    statement = rr.more_frames_statement(_stack(noise_over_predicted=2.0), SETTING, _OVERHEADS, [])
+
+    assert statement.rule == "more_frames_will_not_help"
     assert statement.kind == StatementKind.WARNING
     assert statement.severity == Severity.ADVICE
-    assert (
-        statement.message
-        == "Noise stopped falling after about 2.0 h. Retake flats or dither before adding frames."
+    assert statement.proposed_action is None
+    assert "only about 6%" in statement.message
+    assert "Check the flats and darks." in statement.message
+
+
+def test_a_longer_new_frame_needs_fewer_frames() -> None:
+    """The count follows the length given, and the reason carries the note."""
+    statement = rr.more_frames_statement(
+        _stack(), SETTING, _OVERHEADS, [], exposure_s=300.0, exposure_note="Read noise."
     )
+
+    assert statement.proposed_action.frame_count == 6
+    assert statement.reason.endswith("Read noise.")
 
 
 # -- starting point ----------------------------------------------------------
@@ -697,35 +652,18 @@ def test_every_statement_this_module_builds_has_a_sound_plain_message() -> None:
     cost = rr.find_altitude_cost(_altitude_samples(0.5, 0.8))
     assert cost is not None
     statements.append(rr.altitude_cost_statement(cost, SETTING, []))
-    widths = [2.0 + 0.1 * index for index in range(20)]
-    tradeoff = rr.find_sharpness_tradeoff(_frames(20), widths, WeightingMode.EQUAL)
-    assert tradeoff is not None
-    statements.append(rr.sharpness_statement(tradeoff, SETTING, []))
+    for stack in (_stack(1200.0), None):
+        tradeoff = rr.find_sharpness_tradeoff([60.0] * 20, WIDTHS, stack)
+        assert tradeoff is not None
+        statements.append(rr.sharpness_statement(tradeoff, SETTING, []))
     for finding in rr.find_calibration_gaps(
         [_group()], [{**DARK_OK, "binning": "2x2"}], [FLAT_OK], DARK_TEMPERATURE_TOLERANCE_C
     ):
         statements.append(rr.calibration_gap_statement(finding))
-    result = TakeMoreResult(
-        frames_needed=20,
-        predicted_noise_ratio=0.71,
-        target_noise_ratio=0.707,
-        added_exposure_seconds=1800.0,
-        new_exposure_seconds=90.0,
-    )
-    overheads = CaptureOverheads(
-        download_seconds=5.0,
-        dither_settle_seconds=20.0,
-        autofocus_seconds=120.0,
-        download_from_records=False,
-        dither_from_records=False,
-        autofocus_from_records=False,
-        gaps_used=0,
-    )
-    more = rr.more_frames_statement(result, SETTING, overheads, [])
-    assert more is not None
-    statements.append(more)
-    signal = StopSignal(stopped=True, predicted_gain_fraction=0.05, reason="Doubling gives 5 percent.")
-    statements.append(rr.stop_statement(signal, SETTING, 7200.0, []))
+    statements += [
+        rr.more_frames_statement(_stack(noise_over_predicted=ratio), SETTING, _OVERHEADS, [])
+        for ratio in (1.0, None, 2.0)
+    ]
     statements += rr.seeing_limit_statements(
         _width_observations(3.0),
         ScienceGoal.EXTENDED_OBJECT,
@@ -737,121 +675,3 @@ def test_every_statement_this_module_builds_has_a_sound_plain_message() -> None:
     for statement in statements:
         assert_plain_message_is_sound(statement)
     assert "roughly 29%" in next(s for s in statements if s.rule == "more_frames").plain_message
-
-
-def _m13_result(*, doubling_cut: float = 0.137, worthwhile: bool = True) -> TakeMoreResult:
-    """Make the answer for the M 13 case (fixed-pattern noise: 49 percent).
-
-    Parameters
-    ----------
-    doubling_cut : `float`, optional
-        The noise cut by doubling.
-    worthwhile : `bool`, optional
-        Whether doubling is worth asking for.
-
-    Returns
-    -------
-    result : `TakeMoreResult`
-        The diminishing-returns answer for 44 frames of 30 s.
-    """
-    return TakeMoreResult(
-        target_noise_ratio=0.707,
-        added_exposure_seconds=44 * 30.0,
-        new_exposure_seconds=30.0,
-        fixed_pattern_noise=0.583e-3,
-        fixed_pattern_variance_share=0.49,
-        lowest_reachable_ratio=0.704,
-        practical_limit_applied=True,
-        doubling_frames=44,
-        doubling_noise_cut=doubling_cut,
-        most_reachable_cut=0.296,
-        doubling_worthwhile=worthwhile,
-        reason="A design estimate.",
-    )
-
-
-_NO_EXTRA_OVERHEADS = CaptureOverheads(
-    download_seconds=5.0,
-    dither_settle_seconds=20.0,
-    autofocus_seconds=120.0,
-    download_from_records=False,
-    dither_from_records=False,
-    autofocus_from_records=False,
-    gaps_used=0,
-)
-
-
-def test_beyond_the_practical_limit_the_statement_gives_one_doubling() -> None:
-    """The M 13 numbers give the diminishing-returns shape, not a count."""
-    statement = rr.more_frames_statement(
-        _m13_result(), SETTING, _NO_EXTRA_OVERHEADS, [MeasurementReference(row_id=3)]
-    )
-
-    assert statement is not None
-    assert statement.rule == "more_frames"
-    assert statement.kind == StatementKind.RECOMMENDATION
-    assert "Recommended additional frames: 44 at 30 s (about " in statement.message
-    assert "as many frames again as the stack holds, which cuts the noise by about 14%" in statement.message
-    assert "at most about 30% in all" in statement.message
-    assert (
-        "fixed-pattern noise of 0.000583 (stack units) makes up about 49% of the noise" in statement.message
-    )
-    assert rr.FIXED_PATTERN_CAUSE_TEXT in statement.message
-    assert statement.message.endswith(rr.FIXED_PATTERN_NOT_REMOVED_TEXT)
-    assert statement.proposed_action.frame_count == 44
-    assert statement.expected_effect.noise_change_fraction == pytest.approx(-0.137)
-    assert statement.values["practical_limit_applied"] == pytest.approx(1.0)
-    assert statement.values["doubling_frames"] == pytest.approx(44.0)
-    assert_plain_message_is_sound(statement)
-
-
-def test_a_worthless_doubling_gives_the_stop_warning_in_the_new_shape() -> None:
-    """Under 5 percent: a warning, no proposed frames, same sentences."""
-    result = _m13_result(doubling_cut=0.03, worthwhile=False)
-    result = result.model_copy(update={"fixed_pattern_variance_share": 0.88, "most_reachable_cut": 0.06})
-
-    statement = rr.fixed_pattern_limited_statement(result, SETTING, [MeasurementReference(row_id=5)])
-
-    assert statement.rule == "more_frames_will_not_help"
-    assert statement.proposed_action is None
-    assert "only about 3%" in statement.message
-    assert "at most about 6% in all" in statement.message
-    assert rr.FIXED_PATTERN_CAUSE_TEXT in statement.message
-    assert_plain_message_is_sound(statement)
-
-
-def test_a_possible_fixed_pattern_gives_a_range_and_says_the_low_end_is_not_proven() -> None:
-    """44 frames at 30 s cut the noise by about 13% to 29%."""
-    result = TakeMoreResult(
-        frames_needed=44,
-        predicted_noise_ratio=0.707,
-        target_noise_ratio=0.707,
-        added_exposure_seconds=1320.0,
-        new_exposure_seconds=30.0,
-        possible_fixed_pattern_sigmas=1.9,
-        possible_low_noise_cut=0.134,
-        possible_low_doubling_cut=0.134,
-    )
-
-    statement = rr.more_frames_statement(result, SETTING, _NO_EXTRA_OVERHEADS, [])
-
-    assert statement is not None
-    assert statement.message.startswith("Recommended additional frames: 44 at 30 s")
-    assert "cuts the noise by about 13% to 29%." in statement.message
-    assert "The low end assumes the possible fixed-pattern noise (1.9\u03c3, not proven) is real." in (
-        statement.message
-    )
-    assert "will not help" not in statement.message
-    assert statement.proposed_action.frame_count == 44
-
-    flagged = rr.more_frames_statement(
-        result.model_copy(
-            update={"possible_low_end_not_worthwhile": True, "possible_low_doubling_cut": 0.01}
-        ),
-        SETTING,
-        _NO_EXTRA_OVERHEADS,
-        [],
-    )
-    assert flagged is not None
-    assert "If it is real, more frames will not help much" in flagged.message
-    assert flagged.proposed_action.frame_count == 44

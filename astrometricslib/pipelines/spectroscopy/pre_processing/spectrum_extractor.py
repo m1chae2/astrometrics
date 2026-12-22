@@ -850,7 +850,9 @@ def _sky_level_variance(bands: list[tuple[float, float, int]], noise_model: Pixe
     variance on plain noise. So when a noise model is given, `s**2` is never
     taken below what the camera model predicts for pixels at the sky level
     (``a * level + b``, see `PixelNoiseModel`): sky pixels cannot scatter
-    less than their photon and read noise. A larger measured scatter (a
+    less than their photon and read noise. The noise the model misses, measured
+    on the image's empty sky (`PixelNoiseModel.excess_variance`), is part of
+    that floor. A larger measured scatter (a
     neighbour's light in the band, flat-field residue) still counts in full.
 
     Parameters
@@ -876,7 +878,8 @@ def _sky_level_variance(bands: list[tuple[float, float, int]], noise_model: Pixe
     if noise_model is not None:
         level = max(sum(median for median, _, _ in bands) / len(bands), 0.0)
         pixel_variance = max(
-            pixel_variance, noise_model.poisson_coefficient * level + noise_model.read_variance
+            pixel_variance,
+            noise_model.poisson_coefficient * level + noise_model.read_variance + noise_model.excess_variance,
         )
     return pixel_variance * sum(median_variance_factor(count) for _, _, count in bands) / len(bands) ** 2
 
@@ -1858,10 +1861,10 @@ class SpectrumExtractor:
         either side of the position, weighted by how near each is, so it is
         the reading at the position itself.
 
-        The two readings use different pixels (their sky bands too), so they
-        are independent and the blend has variance
-        ``(1 - u)**2 * V_lower + u**2 * V_upper`` for an upper weight `u`
-        (see `combine_neighbour_variances`). The next position along the
+        The blend has the variance of `combine_neighbour_variances` for an
+        upper weight `u`. The two readings use different pixels (their sky
+        bands too), but in a stack neighboring lines share noise, which
+        `PixelNoiseModel.row_correlation` gives. The next position along the
         spectrum shares one of the two readings, so neighbouring samples
         have correlated errors. The variance returned here is the sample's
         own and does not hold that covariance.
@@ -1912,7 +1915,14 @@ class SpectrumExtractor:
             return upper, upper_variance
         return (
             (1.0 - upper_weight) * lower + upper_weight * upper,
-            combine_neighbour_variances(lower_variance, upper_variance, upper_weight),
+            combine_neighbour_variances(
+                lower_variance,
+                upper_variance,
+                upper_weight,
+                self.noise_model.row_correlation[0]
+                if self.noise_model is not None and self.noise_model.row_correlation
+                else 0.0,
+            ),
         )
 
     def _sum_aperture_at_position(

@@ -198,7 +198,12 @@ export interface TargetObject {
   dec?: string;
   positionUnverified?: boolean;
   simbadObjectType?: string | null;
+  /** The length on the sky. Without a width and an angle, the object is drawn as a circle. */
   majorAxisArcmin?: number | null;
+  /** The width. Sent only with the angle, and from the same catalog as the length. */
+  minorAxisArcmin?: number | null;
+  /** The direction of the length, from north toward east. */
+  positionAngleDeg?: number | null;
   /** What the object is, in plain words. Absent when it is not known. */
   kind?: string | null;
   /** The textbook section that explains the kind, when there is one. */

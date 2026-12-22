@@ -87,7 +87,17 @@ class TargetTransfer(_CamelCaseTransfer):
     dec: str = Field(default="", description="Degrees, such as +33 01 45.03. Empty when it is not known.")
     position_unverified: bool = False
     simbad_object_type: str | None = None
-    major_axis_arcmin: float | None = None
+    major_axis_arcmin: float | None = Field(
+        default=None,
+        description="The length on the sky. Without a width and an angle, the object is drawn as a circle.",
+    )
+    minor_axis_arcmin: float | None = Field(
+        default=None,
+        description="The width. Sent only with the angle, and from the same catalog as the length.",
+    )
+    position_angle_deg: float | None = Field(
+        default=None, description="The direction of the length, from north toward east."
+    )
     kind: str | None = Field(
         default=None, description="What the object is, in plain words. Absent when it is not known."
     )
@@ -199,6 +209,37 @@ def stack_to_transfer(stack: Stack, configurations: Sequence[ObservatoryConfigur
     )
 
 
+def drawn_axes(target: Target) -> dict[str, float | None]:
+    """Give the size and the direction the screens draw a target with.
+
+    Parameters
+    ----------
+    target : `Target`
+        The library's target.
+
+    Returns
+    -------
+    axes : `dict` [`str`, `float` or `None`]
+        ``major_axis_arcmin``, ``minor_axis_arcmin`` and
+        ``position_angle_deg``. All three come from one catalog when the
+        shape is known. Otherwise the length is SIMBAD's, or `None`, and the
+        other two are `None`.
+    """
+    shape = target._shape
+    if shape is not None:
+        return {
+            "major_axis_arcmin": shape.major_axis_arcmin,
+            "minor_axis_arcmin": shape.minor_axis_arcmin,
+            "position_angle_deg": shape.position_angle_deg,
+        }
+    length = target.catalog.major_axis if target.catalog is not None else None
+    return {
+        "major_axis_arcmin": None if length is None else float(length.arcmin),
+        "minor_axis_arcmin": None,
+        "position_angle_deg": None,
+    }
+
+
 def target_to_transfer(
     target: Target, configurations: Sequence[ObservatoryConfiguration], *, with_frames: bool = True
 ) -> TargetTransfer:
@@ -221,7 +262,6 @@ def target_to_transfer(
     ra, dec = format_position(target.sky)
     catalog = target.catalog
     kind = target.kind
-    major_axis = catalog.major_axis if catalog is not None else None
     return TargetTransfer(
         id=target.id,
         common_name=target.name,
@@ -229,7 +269,7 @@ def target_to_transfer(
         dec=dec,
         position_unverified=target.sky_unverified,
         simbad_object_type=catalog.object_type if catalog is not None else None,
-        major_axis_arcmin=None if major_axis is None else float(major_axis.arcmin),
+        **drawn_axes(target),
         kind=kind,
         kind_link=link_for_kind(kind),
         stacks=[stack_to_transfer(stack, configurations) for stack in target.stacks],

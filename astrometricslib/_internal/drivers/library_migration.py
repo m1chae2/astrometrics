@@ -30,7 +30,9 @@ What changes (issue #214):
   (`DROPPED_TARGET_COLUMNS`): the position as text (``ra_deg`` and
   ``dec_deg`` hold it), the total exposure (it is added up from the frames),
   the image type, the field of view, and the main camera and scope. It gets
-  ``minor_axis_arcmin`` and ``position_angle_deg``, which stay empty.
+  ``minor_axis_arcmin`` and ``position_angle_deg``, filled from the offline
+  catalogs on the disk. They stay empty for a target with no known shape, and
+  for every nebula when Stellarium's catalog file is missing.
 - A target whose position was never set sits at exactly 0, 0. Its position is
   emptied.
 - ``frames`` loses ``role`` (every frame of a target is a light frame),
@@ -87,7 +89,10 @@ from astrometricslib._internal.drivers.library_tables import (
     library_schema_version,
     table_row_counts,
 )
+from astrometricslib._internal.drivers.local_catalogs.openngc_objects import get_openngc_catalog
+from astrometricslib._internal.drivers.local_catalogs.stellarium_objects import get_stellarium_nebulae
 from astrometricslib._internal.drivers.local_database import backup_database_into_folder
+from astrometricslib._internal.drivers.target_shape_fill import fill_target_shapes, find_target_shapes
 from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.errors import StorageError
 from astrometricslib.foundation.storage.data_versions import QUALITY_KIND, TARGETS_KIND, bump_data_version
@@ -453,6 +458,12 @@ class MigrationPlan:
         The asteroid candidates that are dropped, by target id.
     placeholder_targets : `list` [`str`]
         The targets whose position was never set, so it is emptied.
+    shape_count : `int`
+        The targets that get a width and an angle from the offline catalogs.
+    galaxy_shapes_found, nebula_shapes_found : `bool`
+        `False` when the catalog file with the shapes of galaxies (OpenNGC) or
+        of nebulae (Stellarium) is not on the disk. Those targets then keep an
+        empty width and angle.
     cut_row_count : `int`
         The stored rows of the removed metrics.
     frame_count : `int`
@@ -476,6 +487,9 @@ class MigrationPlan:
     asteroid_results: dict[int, dict[str, Any]] = field(default_factory=dict)
     dropped_candidates: dict[str, int] = field(default_factory=dict)
     placeholder_targets: list[str] = field(default_factory=list)
+    shape_count: int = 0
+    galaxy_shapes_found: bool = True
+    nebula_shapes_found: bool = True
     cut_row_count: int = 0
     frame_count: int = 0
     unnamed_camera_count: int = 0
@@ -944,6 +958,9 @@ def plan_migration(connection: sqlite3.Connection, log_database_path: str) -> Mi
     _plan_stack_keys(connection, plan, rows)
     _plan_asteroids(connection, plan, rows)
     plan.placeholder_targets = _plan_positions(connection)
+    plan.shape_count = len(find_target_shapes(connection))
+    plan.galaxy_shapes_found = get_openngc_catalog() is not None
+    plan.nebula_shapes_found = get_stellarium_nebulae() is not None
     _plan_frames(connection, plan)
     if _has_table(connection, "quality_measurements"):
         plan.cut_row_count = connection.execute(
@@ -1022,6 +1039,7 @@ def _apply_changes(connection: sqlite3.Connection, plan: MigrationPlan) -> None:
         connection.execute(f"ALTER TABLE targets DROP COLUMN {column}")
     for column in ("minor_axis_arcmin", "position_angle_deg"):
         connection.execute(f"ALTER TABLE targets ADD COLUMN {column} REAL")
+    fill_target_shapes(connection)
     if plan.cut_row_count:
         connection.execute(
             "DELETE FROM quality_measurements WHERE metric IN (SELECT value FROM json_each(?))",

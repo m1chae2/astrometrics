@@ -32,6 +32,7 @@ from astrometricslib._internal.drivers.library_tables import (
     library_schema_version,
     table_row_counts,
 )
+from astrometricslib._internal.drivers.local_catalogs import openngc_objects, stellarium_objects
 from astrometricslib.foundation.errors import StorageError
 from astrometricslib.foundation.storage.process_locks import LibraryInUseError
 from astrometricslib.models.moving_object import AsteroidDetectionCandidate, CascadeStage
@@ -51,6 +52,7 @@ from astrometricslib.models.target import (
 from astrometricslib.pipelines.shared.provenance_recording import stacked_image_entity_id
 from astrometricslib.pipelines.shared.quality.metric_registry import metrics
 from astrometricslib.scripts.migrate_library import run_migration
+from astrometricslib.utilities.test.test_target_shape import STELLARIUM_TEXT
 
 _KNOWN_JOBS = ("job-summary", "job-rows")
 """The jobs still in the job list."""
@@ -493,6 +495,43 @@ def test_the_targets_keep_what_the_library_still_reads(library: tuple[str, str],
     with closing(sqlite3.connect(database)) as connection:
         columns = {row[1] for row in connection.execute("PRAGMA table_info(targets)")}
     assert not columns & set(_VERSION_4_TARGET_COLUMNS)
+
+
+@pytest.mark.parametrize("has_catalog", [True, False])
+def test_a_nebula_gets_its_shape_when_the_catalog_is_there(
+    library: tuple[str, str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    has_catalog: bool,
+) -> None:
+    """The dry run counts the shapes the apply stores; no file is no error."""
+    database, _ = library
+    folder = tmp_path / "catalogs"
+    monkeypatch.setattr(openngc_objects, "catalog_cache_directory", lambda: folder)
+    monkeypatch.setattr(stellarium_objects, "catalog_cache_directory", lambda: folder)
+    if has_catalog:
+        path = folder / stellarium_objects.STELLARIUM_RELATIVE_PATH
+        path.parent.mkdir(parents=True)
+        path.write_text(STELLARIUM_TEXT, encoding="utf-8")
+
+    assert run_migration(["--database", database]) == 0
+    dry_run = capsys.readouterr().out
+    assert run_migration(["--database", database, "--apply", "--backup-root", str(tmp_path / "bk")]) == 0
+    applied = capsys.readouterr().out
+
+    count = int(has_catalog)
+    assert f"would get their true shape: {count}" in dry_run
+    assert f"got their true shape: {count}" in applied
+    assert ("--only stellarium" in dry_run) is not has_catalog
+    (target,) = TargetStore(database).load(["M 27"])
+    assert target.catalog is not None
+    assert target.catalog.major_axis.arcmin == pytest.approx(6.7)
+    width, angle = target.catalog.minor_axis, target.catalog.position_angle
+    if has_catalog:
+        assert (width.arcmin, angle.deg) == pytest.approx((5.6, 95.0))
+    else:
+        assert (width, angle) == (None, None)
 
 
 def test_a_position_kept_only_as_text_is_refused(library: tuple[str, str], tmp_path: Path) -> None:

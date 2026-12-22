@@ -308,6 +308,18 @@ def test_start_up_warm_up_loads_the_quality_metric_list(monkeypatch: pytest.Monk
     assert startup.sky_catalog_warmup_finished.is_set()
 
 
+def test_start_up_warm_up_builds_the_target_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The first target list is built early; a failure is not a warning."""
+    fake_container = MagicMock()
+    fake_container.target_service.send_targets.side_effect = RuntimeError("no library")
+    monkeypatch.setattr(startup, "container", fake_container)
+
+    startup.warm_start_up_caches()
+
+    fake_container.target_service.send_targets.assert_called_once_with(detail="summary")
+    assert startup.sky_catalog_warmup_finished.is_set()
+
+
 def test_the_cache_warm_ups_log_a_failure_as_a_warning(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

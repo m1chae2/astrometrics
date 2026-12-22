@@ -30,6 +30,14 @@ target = astrometrics.targets.get("M 13")
 
 A query returns a page with the fields `items` and `total`. A page holds at most `limit` items, so `len(page.items)` is the length of the page, and `page.total` is the number of matches in all. When a page is cut short, `page.next_offset` is the `offset` that gives the next page. The call `targets.get` returns `None` when the target does not exist. Create the target first with `astrometrics.targets.create("M 13")`.
 
+A target holds its name, its place in the sky, what the catalogs say about it, its stacks and its frames. The part `catalog` is `None` when no catalog value is known, and `sky` is `None` when the position is not known.
+
+```python
+print(target.name, target.sky, target.kind, target.exposure_s)
+if target.catalog is not None:
+    print(target.catalog.object_type, target.catalog.major_axis)
+```
+
 ## Images
 
 Frames are the files of a target. Add new files to the library, then list them. Adding files changes the library, so it needs the app closed (see [Working with the running app](#working-with-the-running-app)).
@@ -38,6 +46,14 @@ Frames are the files of a target. Add new files to the library, then list them. 
 astrometrics.targets.frames.add(target, ["/path/to/M_13_Light_001.fits"])
 frames = astrometrics.targets.frames.query(target, filter_name="V")
 header = astrometrics.targets.frames.get_header(frames.items[0].path)
+```
+
+A frame keeps what the camera wrote in `capture`, where the telescope pointed in `pointing`, and what was measured from the image in `quality`. A value the file does not give is `None`. The start time is in UTC.
+
+```python
+frame = frames.items[0]
+print(frame.capture.started_at, frame.capture.exposure_s, frame.capture.filter)
+print(frame.pointing.altitude_deg, frame.quality.star_width_px)
 ```
 
 The call `visualization.plot_image` returns a Matplotlib figure, and a notebook shows it in the page.
@@ -55,6 +71,13 @@ result = astrometrics.processing.stacking.run(target)
 astrometrics.processing.enhancement.run(target, result.stack)
 print(result.stack.stacked_image)
 print(result.stack.quality.stacking.stacking_metrics.frames_stacked)
+```
+
+A stack names its equipment only by its observatory configuration, which holds the camera and the telescope.
+
+```python
+equipment = astrometrics.observatories.configurations.get(result.stack.configuration_id)
+print(equipment.camera.name, equipment.telescope.name)
 ```
 
 Pass a page from `frames.query` as the `frames` argument to stack only some frames.

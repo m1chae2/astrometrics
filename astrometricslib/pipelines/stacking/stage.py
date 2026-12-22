@@ -1140,7 +1140,6 @@ def _make_preview(run: StackRun, stacked_path: str) -> None:
     """
     from astrometricslib.pipelines.stacking.post_processing.background_gradient import (
         BackgroundGradientOutcome,
-        record_background_gradient,
     )
     from astrometricslib.pipelines.stacking.post_processing.color_from_other_stack import (
         make_color_preview_for_target,
@@ -1179,15 +1178,6 @@ def _make_preview(run: StackRun, stacked_path: str) -> None:
         run.measured_at,
         None if run.quality_recording is None else run.quality_recording.configuration,
     )
-    if background_outcomes is not None:
-        record_background_gradient(
-            background_outcomes,
-            run.target.id,
-            os.path.basename(stacked_path),
-            run.job_id,
-            run.measured_at,
-            None if run.quality_recording is None else run.quality_recording.configuration,
-        )
 
 
 def _remake_preview_if_out_of_date(run: StackRun, forced_reason: str | None = None) -> None:

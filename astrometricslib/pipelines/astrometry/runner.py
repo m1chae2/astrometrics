@@ -31,14 +31,10 @@ from astrometricslib.models.quality.quality_summary import (
     AstrometryQualitySummary,
 )
 from astrometricslib.models.target import Target
-from astrometricslib.pipelines.astrometry.post_processing.expected_residual import (
-    record_expected_residual_quality,
-)
 from astrometricslib.pipelines.astrometry.post_processing.record_quality import (
     PLATE_SOLVE_GATE_NAME,
     astrometry_run_gates,
     record_astrometry_quality,
-    record_target_clipping_quality,
 )
 from astrometricslib.pipelines.pipeline_base import (
     AnalysisPipeline,
@@ -62,7 +58,6 @@ from astrometricslib.pipelines.shared.star_recording import (
 from astrometricslib.pipelines.shared.stored_variability import fill_known_variability, vizier_time_budget
 from astrometricslib.pipelines.shared.target_center_hint import (
     resolve_known_target,
-    resolve_target_center_hint,
 )
 from astrometricslib.pipelines.shared.target_position import (
     fill_target_position,
@@ -609,11 +604,6 @@ class AstrometryPipelineAdapter(AnalysisPipeline):
         gaia_statistics = get_gaia_query_statistics()
         plate_solve_attempts = int(plate_solve_attempt_tally.total)
 
-        # The target's catalog position as the record held it before this run:
-        # the fill below may set an empty position, and target clipping must
-        # use the position the record held (see `target_clipping.py`).
-        target_center_deg = resolve_target_center_hint(target)
-
         _fill_target_position(target, context, request.options.get("drivers"))
         _write_solved_wcs_to_fits_header(path, context)
         # After the header write, so the saved file's stamp is the final one.
@@ -670,7 +660,6 @@ class AstrometryPipelineAdapter(AnalysisPipeline):
                 "simbad_matched_count": simbad_matched_count,
                 "gaia_statistics": gaia_statistics,
                 "plate_solve_attempts": plate_solve_attempts,
-                "target_center_deg": target_center_deg,
                 "identification": identification_outcome,
             },
         )
@@ -742,28 +731,6 @@ class AstrometryPipelineAdapter(AnalysisPipeline):
                 measurement_context,
                 Path(image_path).name if image_path else None,
             )
-            # What noise alone should leave of the Gaia residual, stored beside
-            # the measured one, on the same stack and over the same stars.
-            if image_path:
-                record_expected_residual_quality(
-                    getattr(result.context, "gaia_match_peak_over_noise", ()),
-                    getattr(result.context, "gaia_match_signal_reason", "no Gaia match was made"),
-                    summary.astrometry_metrics.star_fwhm_px,
-                    summary.astrometry_metrics.plate_scale_arcsec_per_pixel,
-                    measurement_context,
-                    Path(image_path).name,
-                )
-            # The share of the target's own pixels that are clipped in each
-            # frame of the stack. It needs this run's own plate solution (not
-            # the header's) and the registration record the stacking run wrote.
-            if image_path:
-                record_target_clipping_quality(
-                    image_path,
-                    list(request.target.frames),
-                    measurement_context,
-                    solved_wcs=None if result.context.wcs_is_header_fallback else result.context.wcs,
-                    target_center_deg=result.payload["target_center_deg"],
-                )
 
         from astrometricslib.pipelines.shared.applied_camera_profile import (
             camera_name_from_header,

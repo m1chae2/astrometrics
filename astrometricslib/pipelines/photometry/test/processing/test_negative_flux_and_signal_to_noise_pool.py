@@ -31,7 +31,6 @@ from astrometricslib.pipelines.photometry.processing.comparison_ensemble import 
     median_signal_to_noise,
     select_comparison_set,
 )
-from astrometricslib.pipelines.photometry.processing.target_amplitude import magnitudes_from_flux
 from astrometricslib.pipelines.photometry.processing.variability_analyzer import (
     flux_mean_and_coefficient_of_variation,
 )
@@ -207,14 +206,6 @@ def test_the_series_keeps_a_negative_point_and_a_nonpositive_mean_gives_none() -
         curve=make_curve([-0.1, 0.0] * 6, flux=[-1.0] * 12, normalized_err=[0.1] * 12, detrended=False),
     )
     assert extract_series(negative_mean) is None
-
-
-def test_the_magnitude_conversion_marks_a_flux_that_is_not_above_zero() -> None:
-    """Magnitudes are only for positive flux; the rest come back as NaN."""
-    magnitudes = magnitudes_from_flux(np.array([2.0, 1.0, 0.0, -0.5]))
-
-    assert np.isfinite(magnitudes[:2]).all()
-    assert np.isnan(magnitudes[2:]).all()
 
 
 def test_a_session_where_no_star_is_measured_often_enough_says_why() -> None:

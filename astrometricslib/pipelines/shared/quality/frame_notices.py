@@ -11,27 +11,20 @@ declaration needs `notices.py`, which needs the metric registry, which reads
 `metrics.py`.
 """
 
+from astrometricslib.models.quality.check_spec import CheckSpec
 from astrometricslib.models.quality.measurement import SubjectLevel
-from astrometricslib.models.quality.metric_spec import Checkpoint, MetricSpec
 from astrometricslib.pipelines.shared.quality.notices import notice_spec
 
-__all__ = ["FRAME_NOTICE_METRICS", "FRAME_NOTICE_SYNTHETIC"]
+__all__ = ["FRAME_NOTICE_CHECKS", "FRAME_NOTICE_SYNTHETIC"]
 
 FRAME_NOTICE_SYNTHETIC = "frame.notice_synthetic"
 
-FRAME_NOTICE_METRICS: tuple[MetricSpec, ...] = (
+FRAME_NOTICE_CHECKS: tuple[CheckSpec, ...] = (
     notice_spec(
         FRAME_NOTICE_SYNTHETIC,
-        Checkpoint.FRAME,
         SubjectLevel.FRAME,
         "count",
         "Whether the frame was drawn by a camera simulator (header card SYNTHETC), not taken of a real sky.",
-        "1 when the header card SYNTHETC is true.",
-        "pipelines.shared.quality.frame_measurement.measure_frame",
-        (
-            "A drawn frame has no real sky, so its noise, sky brightness and depth values do not "
-            "describe a real sky and must not be used to judge a night."
-        ),
     ),
 )
-"""The notice declarations of a frame measurement."""
+"""The notice checks of a frame measurement."""

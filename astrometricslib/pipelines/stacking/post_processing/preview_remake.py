@@ -52,7 +52,6 @@ from astrometricslib.pipelines.shared.stack_preview_path import (
 )
 from astrometricslib.pipelines.stacking.post_processing.background_gradient import (
     BackgroundGradientOutcome,
-    record_background_gradient,
 )
 from astrometricslib.pipelines.stacking.post_processing.color_from_other_stack import (
     make_color_preview_for_target,
@@ -253,10 +252,6 @@ def remake_stack_preview(
     record_preview_step_notices(
         skipped_steps, target.id, os.path.basename(stacked_path), job_id, measured_at, configuration
     )
-    if background_outcomes is not None:
-        record_background_gradient(
-            background_outcomes, target.id, os.path.basename(stacked_path), job_id, measured_at, configuration
-        )
     if preview_path is None:
         if kept:
             _put_old_pictures_back(stacked_path, kept)

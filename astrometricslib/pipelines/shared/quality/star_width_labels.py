@@ -17,7 +17,6 @@ width metric comes from, and why a width has no value on the scale.
 from astrometricslib.foundation.run_bases import StarWidthEstimator, star_width_on_scale
 from astrometricslib.pipelines.shared.quality.metrics import (
     FRAME_STAR_WIDTH_EFFECTIVE_ARCSEC,
-    FRAME_STAR_WIDTH_EFFECTIVE_PX,
     FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX,
     FRAME_STAR_WIDTH_MOFFAT_ARCSEC,
     FRAME_STAR_WIDTH_MOFFAT_PX,
@@ -58,7 +57,6 @@ _ESTIMATOR_BY_METRIC: dict[str, str] = {
     # ratio was measured on whole-frame medians; off-axis star
     # profiles can differ a little, so a corner's scale value is rougher.
     **dict.fromkeys(FRAME_STAR_WIDTH_REGION_PX.values(), StarWidthEstimator.FRAME_MOFFAT.value),
-    FRAME_STAR_WIDTH_EFFECTIVE_PX: EFFECTIVE_WIDTH_ESTIMATOR,
     FRAME_STAR_WIDTH_EFFECTIVE_ARCSEC: EFFECTIVE_WIDTH_ESTIMATOR,
 }
 """The estimator of each stored star-width metric, by metric name."""

@@ -44,15 +44,9 @@ from astrometricslib.pipelines.shared.quality.pipeline_measurements import Pipel
 from astrometricslib.pipelines.stacking import odd_even_difference_run
 from astrometricslib.pipelines.stacking.metrics import (
     STACKING_EMPTY_APERTURE_NOISE_NORMALIZED,
-    STACKING_HALF_SHARED_FINE_SCALE_VARIANCE_RATIO,
-    STACKING_ODD_EVEN_DIFFERENCE_EVEN_EFFECTIVE_FRAME_COUNT,
     STACKING_ODD_EVEN_DIFFERENCE_MODEL_VARIANCE_RATIO,
     STACKING_ODD_EVEN_DIFFERENCE_NOISE_NORMALIZED,
     STACKING_ODD_EVEN_DIFFERENCE_NOISE_STACK_UNIT,
-    STACKING_ODD_EVEN_DIFFERENCE_ODD_EFFECTIVE_FRAME_COUNT,
-    STACKING_ODD_EVEN_DIFFERENCE_REFERENCE_FLUX_STACK_UNIT,
-    STACKING_ODD_EVEN_DIFFERENCE_SHARED_EVEN_WEIGHT_FRACTION,
-    STACKING_ODD_EVEN_DIFFERENCE_SHARED_ODD_WEIGHT_FRACTION,
     STACKING_ODD_EVEN_DIFFERENCE_VARIANCE_FACTOR,
 )
 from astrometricslib.pipelines.stacking.odd_even_difference_run import (
@@ -70,24 +64,17 @@ from astrometricslib.pipelines.stacking.post_processing.difference_noise import 
     save_noise_sums,
 )
 from astrometricslib.pipelines.stacking.post_processing.expected_noise import FrameNoiseInput
-from astrometricslib.pipelines.stacking.post_processing.half_pattern import PATTERN_ROW_NAMES
 from astrometricslib.pipelines.stacking.post_processing.stack_image import signed_aperture_sum
 from astrometricslib.pipelines.stacking.post_processing.stack_membership import effective_frame_count
 from astrometricslib.pipelines.stacking.post_processing.stack_noise import measure_stack_noise
 from astrometricslib.pipelines.stacking.target_stack_guard import library_stack_guard
 from astrometricslib.test.synthetic.point_stars import add_gaussian_star
 
-PATTERN_METRICS = PATTERN_ROW_NAMES
-NINE_METRICS = (
+DIFFERENCE_METRICS = (
     STACKING_ODD_EVEN_DIFFERENCE_NOISE_STACK_UNIT,
     STACKING_ODD_EVEN_DIFFERENCE_NOISE_NORMALIZED,
-    STACKING_ODD_EVEN_DIFFERENCE_REFERENCE_FLUX_STACK_UNIT,
-    STACKING_ODD_EVEN_DIFFERENCE_ODD_EFFECTIVE_FRAME_COUNT,
-    STACKING_ODD_EVEN_DIFFERENCE_EVEN_EFFECTIVE_FRAME_COUNT,
     STACKING_ODD_EVEN_DIFFERENCE_VARIANCE_FACTOR,
     STACKING_ODD_EVEN_DIFFERENCE_MODEL_VARIANCE_RATIO,
-    STACKING_ODD_EVEN_DIFFERENCE_SHARED_ODD_WEIGHT_FRACTION,
-    STACKING_ODD_EVEN_DIFFERENCE_SHARED_EVEN_WEIGHT_FRACTION,
 )
 
 SIZE = 900
@@ -598,13 +585,13 @@ def test_the_difference_recovers_the_injected_noise_where_the_plain_noise_does_n
 
 
 def test_the_rows_sit_on_the_library_stack_beside_its_own_noise(tmp_path: Path) -> None:
-    """Twenty-three rows are stored on the library stack's subject."""
+    """The difference rows are stored on the library stack's subject."""
     library = _Library(tmp_path)
     library.record_library_count(float(FRAME_COUNT))
     result = library.run()
-    assert result.rows_written == 23
+    assert result.rows_written == 10
     subject_id = f"M 99/{STACK_NAME}"
-    for metric in NINE_METRICS:
+    for metric in DIFFERENCE_METRICS:
         rows = library.rows(metric)
         assert len(rows) == 1
         assert rows[0].subject.subject_id == subject_id
@@ -615,19 +602,9 @@ def test_the_rows_sit_on_the_library_stack_beside_its_own_noise(tmp_path: Path) 
             assert rows[0].reason
         else:
             assert rows[0].status == MeasurementStatus.MEASURED
-    flux = library.rows(STACKING_ODD_EVEN_DIFFERENCE_REFERENCE_FLUX_STACK_UNIT)[0]
-    normalized_row = library.rows(STACKING_ODD_EVEN_DIFFERENCE_NOISE_NORMALIZED)[0]
     stack_unit_row = library.rows(STACKING_ODD_EVEN_DIFFERENCE_NOISE_STACK_UNIT)[0]
-    # The denominator is stored, so the normalized value can be turned back.
-    assert flux.value == pytest.approx(result.reference_flux_stack_unit)
-    assert stack_unit_row.value / flux.value == pytest.approx(normalized_row.value)
-    # The shared frame's two shares and the two counts rebuild the factor.
-    odd_share = library.rows(STACKING_ODD_EVEN_DIFFERENCE_SHARED_ODD_WEIGHT_FRACTION)[0].value
-    even_share = library.rows(STACKING_ODD_EVEN_DIFFERENCE_SHARED_EVEN_WEIGHT_FRACTION)[0].value
-    odd_count = library.rows(STACKING_ODD_EVEN_DIFFERENCE_ODD_EFFECTIVE_FRAME_COUNT)[0].value
-    even_count = library.rows(STACKING_ODD_EVEN_DIFFERENCE_EVEN_EFFECTIVE_FRAME_COUNT)[0].value
-    factor = library.rows(STACKING_ODD_EVEN_DIFFERENCE_VARIANCE_FACTOR)[0].value
-    assert 1 / odd_count + 1 / even_count - 2 * odd_share * even_share == pytest.approx(factor)
+    normalized_row = library.rows(STACKING_ODD_EVEN_DIFFERENCE_NOISE_NORMALIZED)[0]
+    assert stack_unit_row.value / result.reference_flux_stack_unit == pytest.approx(normalized_row.value)
     normalized = library.rows(STACKING_ODD_EVEN_DIFFERENCE_NOISE_NORMALIZED)[0]
     assert normalized.value == pytest.approx(result.difference_noise_normalized)
     assert normalized.uncertainty is not None
@@ -638,51 +615,9 @@ def test_the_rows_sit_on_the_library_stack_beside_its_own_noise(tmp_path: Path) 
     identity_rows = library.rows("stacking.odd_even_difference_aperture_set_number")
     assert len(identity_rows) == 1 and identity_rows[0].status == MeasurementStatus.MEASURED
     assert aperture_identity_from_number(identity_rows[0].value).startswith("v3-")
-    odd_count = library.rows(STACKING_ODD_EVEN_DIFFERENCE_ODD_EFFECTIVE_FRAME_COUNT)[0].value
-    assert odd_count == result.odd_half_effective_frame_count == len(library.stacker.calls[0])
-    # The pattern the halves share is stored on the same subject: a value, or
-    # the reason there is none (the test frames carry no registration facts,
-    # so the walking-noise rows have no drift axis).
-    for metric in PATTERN_METRICS:
-        rows = library.rows(metric)
-        assert len(rows) == 1
-        assert rows[0].subject.subject_id == subject_id
-        assert rows[0].status == MeasurementStatus.MEASURED or rows[0].reason
-    assert (
-        library.rows(STACKING_HALF_SHARED_FINE_SCALE_VARIANCE_RATIO)[0].status == MeasurementStatus.MEASURED
-    )
+    assert result.odd_half_effective_frame_count == len(library.stacker.calls[0])
+    # What the halves share is given in the result, not stored.
     assert result.shared_fine_scale_variance_ratio is not None
-
-
-def test_a_failure_building_the_pattern_rows_leaves_the_nine_difference_rows(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The pattern rows are a by-product: their error costs only themselves."""
-
-    def explode(*_arguments: object) -> list[object]:
-        """Raise as a broken pattern row builder would.
-
-        Raises
-        ------
-        RuntimeError
-            Always.
-        """
-        raise RuntimeError("broken")
-
-    monkeypatch.setattr(odd_even_difference_run, "half_pattern_measurements", explode)
-    library = _Library(tmp_path)
-    library.record_library_count(float(FRAME_COUNT))
-    result = library.run()
-    assert result.reason == ""
-    for metric in NINE_METRICS:
-        assert len(library.rows(metric)) == 1
-    assert library.rows(STACKING_ODD_EVEN_DIFFERENCE_NOISE_STACK_UNIT)[0].status == MeasurementStatus.MEASURED
-    assert library.rows(STACKING_ODD_EVEN_DIFFERENCE_VARIANCE_FACTOR)[0].status == MeasurementStatus.MEASURED
-    for metric in PATTERN_METRICS:
-        rows = library.rows(metric)
-        assert len(rows) == 1
-        assert rows[0].status == MeasurementStatus.NOT_MEASURED
-        assert "could not be built" in rows[0].reason
 
 
 def test_each_half_is_read_once_as_32_bit_and_shared(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -774,7 +709,7 @@ def test_the_equivalent_follows_the_weights_formula_with_the_shared_frame(tmp_pa
 
 
 def _assert_not_measured(library: _Library, reason_part: str, result: Any) -> None:
-    """Check that a refusal stored nine not-measured rows and made no number.
+    """Check that a refusal stored not-measured rows and made no number.
 
     Parameters
     ----------
@@ -788,7 +723,7 @@ def _assert_not_measured(library: _Library, reason_part: str, result: Any) -> No
     assert reason_part in result.reason
     assert result.difference_noise_normalized is None
     assert result.full_stack_equivalent_normalized is None
-    for metric in NINE_METRICS:
+    for metric in DIFFERENCE_METRICS:
         rows = library.rows(metric)
         assert len(rows) == 1
         assert rows[0].status == MeasurementStatus.NOT_MEASURED

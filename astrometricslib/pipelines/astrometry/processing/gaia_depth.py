@@ -403,7 +403,7 @@ def predict_gaia_query_depth(
         The exposure of a single frame, or the stack's effective exposure
         (``stacking.effective_time_s``), in seconds.
     read_noise_time_s : `float` or `None`, optional
-        The stack's read-noise time (``stacking.effective_time_read_noise_s``).
+        The stack's read-noise time, in seconds.
         Defaults to ``exposure_time_s``, which is right for a single frame.
     sky_rate_e_per_s_per_px : `float` or `None`, optional
         The measured sky rate. When missing, `FALLBACK_SKY_MAG_PER_ARCSEC2`

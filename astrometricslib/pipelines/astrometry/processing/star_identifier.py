@@ -250,12 +250,6 @@ class StarIdentifier(PlateSolutionSteps):
         # last image: it was measured, it found no cached Gaia stars, or it
         # was not tried. Empty before any image.
         self.gaia_match_note: str = ""
-        # The peak over the background noise of each star the Gaia match
-        # used, and why there is none (see `_record_match_star_signal`). The
-        # expected position error is found from them.
-        self.gaia_match_peak_over_noise: tuple[float, ...] = ()
-        self.gaia_match_signal_reason: str = "no Gaia match was made"
-        self._detected_on_binned_copy = False
         # The predicted Gaia query depth of the last image (from its header),
         # or `None` when no image header was read. A caller that names stars
         # of another image may set it before `identify_stars_with_wcs`.
@@ -644,9 +638,6 @@ class StarIdentifier(PlateSolutionSteps):
             self._add_flag(FLAG_POINT_SOURCE_TEST_LIMITED)
         self.gaia_match = None
         self.gaia_match_note = "not measured: it was not tried"
-        self.gaia_match_peak_over_noise = ()
-        self.gaia_match_signal_reason = "no Gaia match was made"
-        self._detected_on_binned_copy = is_color_frame
 
         # We limit how many stars we send to the plate solver because it
         # only needs the brightest ones to figure out where the image is

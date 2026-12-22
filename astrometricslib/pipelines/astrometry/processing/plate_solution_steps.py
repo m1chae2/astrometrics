@@ -20,7 +20,7 @@ from astrometricslib._internal.drivers.image import AstrometricsImage
 from astrometricslib.foundation.errors import AstrometricsError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.pipelines.astrometry.processing.gaia_field_stars import load_field_gaia_stars
-from astrometricslib.pipelines.astrometry.processing.gaia_match import GaiaMatch, measure_gaia_match
+from astrometricslib.pipelines.astrometry.processing.gaia_match import measure_gaia_match
 from astrometricslib.pipelines.astrometry.processing.gaia_tile_queries import GAIA_DEFAULT_MAGNITUDE_LIMIT
 from astrometricslib.pipelines.astrometry.processing.simbad_matching import SimbadMatching
 from astrometricslib.utilities.exceptions import DATA_ERRORS
@@ -218,13 +218,11 @@ class PlateSolutionSteps(SimbadMatching):
             The image's size in pixels.
         """
         centroids = []
-        centroid_source_indices = []
-        for source_index, source in enumerate(sources):
+        for source in sources:
             x = source.get("x_centroid", source.get("xcentroid"))
             y = source.get("y_centroid", source.get("ycentroid"))
             if x is not None and y is not None:
                 centroids.append((float(x), float(y)))
-                centroid_source_indices.append(source_index)
         try:
             tiles = self._prepare_field_gaia_stars(wcs, width, height).tiles
         except DATA_ERRORS:
@@ -252,7 +250,6 @@ class PlateSolutionSteps(SimbadMatching):
         gaia_coords = self._move_gaia_coords_to_observation_epoch(gaia_table, gaia_coords)
         match = measure_gaia_match(wcs, np.array(centroids), gaia_coords)
         self.gaia_match = match
-        self._record_match_star_signal(match, sources, centroid_source_indices)
         if match.rms_arcsec is None:
             logger.warning("No RMS distance to Gaia: %s.", match.reason)
             self.gaia_match_note = f"not measured: {match.reason}"
@@ -262,45 +259,3 @@ class PlateSolutionSteps(SimbadMatching):
             "The solution sits %.2f arcsec (RMS) from %s Gaia stars.", match.rms_arcsec, match.star_count
         )
         self.gaia_match_note = "measured"
-
-    def _record_match_star_signal(
-        self, match: GaiaMatch, sources: list[dict], centroid_source_indices: list[int]
-    ) -> None:
-        """Keep the peak over the noise of the stars the Gaia match used.
-
-        The expected position error of a star follows from how far its peak
-        stands above the background noise. The matched stars are the ones the
-        measured residual is taken over, so the expectation is found over the
-        same stars. A one-shot-color frame is searched on a binned copy whose
-        peaks and noise are in other units, so it gets no value.
-
-        Parameters
-        ----------
-        match : `GaiaMatch`
-            What the Gaia match found.
-        sources : `list` [`dict`]
-            The detected stars the match was given, each with a ``peak``.
-        centroid_source_indices : `list` [`int`]
-            For each centroid given to the match, the index of its source in
-            `sources`.
-        """
-        noise = self.detector.last_background_noise
-        if not match.star_indices:
-            self.gaia_match_signal_reason = "the Gaia match used no stars"
-        elif self._detected_on_binned_copy:
-            self.gaia_match_signal_reason = (
-                "the stars were found on a binned copy of a one-shot-color frame, whose peaks and noise "
-                "are not in full-pixel units"
-            )
-        elif noise is None or not math.isfinite(noise) or noise <= 0:
-            self.gaia_match_signal_reason = "the detector measured no background noise"
-        else:
-            peaks = [
-                float(sources[centroid_source_indices[index]].get("peak", math.nan))
-                for index in match.star_indices
-            ]
-            if all(math.isfinite(peak) and peak > 0 for peak in peaks):
-                self.gaia_match_peak_over_noise = tuple(peak / noise for peak in peaks)
-                self.gaia_match_signal_reason = ""
-            else:
-                self.gaia_match_signal_reason = "a matched star had no positive peak from the star finder"

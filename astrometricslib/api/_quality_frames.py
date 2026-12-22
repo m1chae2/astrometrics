@@ -585,19 +585,14 @@ class QualityStacks:
             astrometricslib.pipelines.stacking.noise_records.record_night_contributions
 
         For every night, the library stack's frames without that night are
-        stacked into the target's ``_subsets`` folder, and four numbers are
-        stored on that leave-out stack, with the night in the subject's
-        observing night: the night's share of the library stack's total frame
-        weight (``stacking.night_weight_fraction``), the noise of the stack
-        without the night (``stacking.noise_without_night``), the paired
-        difference from the library stack's noise
-        (``stacking.noise_difference_without_night``) and the ratio the two
-        stacks' effective frame counts predict
-        (``stacking.subset_expected_noise_ratio``). The cost is one stack for
-        every night, each close to the library stack's own cost. A stack of
-        one night has nothing to leave out. A share is stored as not measured
-        when the stack's weights are unknown (Siril weighted the frames
-        itself).
+        stacked into the target's ``_subsets`` folder. Each leave-out stack
+        stores its noise and effective frame count like any subset stack,
+        with the night in the subject's observing night. The result gives the
+        night's share of the library stack's total frame weight. The cost is
+        one stack for every night, each close to the library stack's own
+        cost. A stack of one night has nothing to leave out. The share is
+        `None`, with the reason, when the stack's weights are unknown (Siril
+        weighted the frames itself).
 
         Parameters
         ----------
@@ -638,12 +633,10 @@ class QualityStacks:
         stack's stored empty apertures. The difference cancels what the
         frames share (sky structure, faint stars, nebula) and keeps their
         random noise, so it is the more honest noise of a deep or crowded
-        field. Nine rows are stored on the library stack, beside its
-        ``stacking.empty_aperture_noise_*`` rows and never replacing them
-        (all ``stacking.odd_even_difference_*``), and five more say what the
-        two halves share at the scale of a few pixels (the
-        ``stacking.half_shared_fine_scale_*`` and ``stacking.walking_noise_*``
-        metrics). The halves are deleted afterwards unless ``keep_halves``.
+        field. Its rows (``stacking.odd_even_difference_*`` and
+        ``stacking.odd_even_sum_*``) are stored on the library stack, beside
+        its ``stacking.empty_aperture_noise_*`` rows and never replacing
+        them. The halves are deleted afterwards unless ``keep_halves``.
         The cost is two stacks of half the frames each, about one library
         stack's time in all, plus the temporary disk space Siril needs for
         each. While it runs, no library stack and no other subset job of the

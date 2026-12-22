@@ -35,6 +35,7 @@ from typing import Any
 
 from astrometricslib._internal.drivers.quality_store import QualityStore
 from astrometricslib.foundation.errors import AstrometricsError, StorageError
+from astrometricslib.models.quality.check_spec import CheckSpec
 from astrometricslib.models.quality.gate_result import GateResult, GateStatus
 from astrometricslib.models.quality.limit import LimitTier, QualityLimit
 from astrometricslib.models.quality.measurement import (
@@ -239,7 +240,7 @@ class PipelineRunContext:
 
 
 def build_measurement(
-    spec: MetricSpec,
+    spec: MetricSpec | CheckSpec,
     value: float | None,
     context: PipelineRunContext,
     subject: QualitySubject,
@@ -257,7 +258,7 @@ def build_measurement(
 
     Parameters
     ----------
-    spec : `MetricSpec`
+    spec : `MetricSpec` or `CheckSpec`
         The metric's declaration. Its name and definition version are used.
     value : `float` or `None`
         The value. `None` makes the record ``not_measured``. So does NaN or
@@ -329,7 +330,7 @@ def build_measurement(
 
 def gate_measurement(
     gate: GateResult,
-    spec: MetricSpec,
+    spec: MetricSpec | CheckSpec,
     context: PipelineRunContext,
     subject: QualitySubject,
     *,
@@ -345,7 +346,7 @@ def gate_measurement(
     ----------
     gate : `GateResult`
         The gate as the pipeline already recorded it.
-    spec : `MetricSpec`
+    spec : `MetricSpec` or `CheckSpec`
         The declaration of the metric that stands for this gate.
     context : `PipelineRunContext`
         The run's shared facts.

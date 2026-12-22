@@ -7,8 +7,9 @@ stored absolute path that points at the real stacks folder (any path with a
 ``/lights/`` folder) or the real data folder, so a run on the copy cannot
 write to the real library. With ``--mirror-outside`` it instead moves every
 remaining outside path to ``$ASTROMETRICS_SCRATCH/outside/<original path>``.
-Paths under the frames folder are left alone. It
-refuses when a database is not inside ASTROMETRICS_SCRATCH. Run
+Frames under the frames folder are left alone; stack
+files there are moved. It refuses when a database, or the copy's library or
+stacks folder, is not inside ASTROMETRICS_SCRATCH. Run
 ``realrun.sh`` afterwards; it checks the copy again.
 """
 

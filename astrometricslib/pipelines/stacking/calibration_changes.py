@@ -35,6 +35,7 @@ from astrometricslib.models.observatory_configuration import ObservatoryConfigur
 from astrometricslib.models.page import Page
 from astrometricslib.models.reindex_report import ReindexReport
 from astrometricslib.pipelines.shared.confirmed_delete import ask_or_continue, delete_files, items_removed
+from astrometricslib.pipelines.shared.equipment import active_telescope_name
 from astrometricslib.pipelines.shared.frame_scanning import file_state_matches
 from astrometricslib.pipelines.shared.job_history import summarize_handle
 from astrometricslib.pipelines.shared.quality.calibration_frame_measurement import calibration_subject_id
@@ -171,7 +172,7 @@ def add_calibration_frames(
     if configuration is not None:
         telescope = configuration.telescope.name
     else:
-        telescope = config.get_value("Observatory.Telescope", "active_telescope") or "Unknown"
+        telescope = active_telescope_name(config) or "Unknown"
     with registered_job(job_type=FRAME_JOB_TYPE, target_id=JOB_TARGET) as job:
         classify_and_sort_fits_files(sources, "", config, telescope)
         added, _ = _read_folders(library, CALIBRATION_KINDS, prune_missing=False)

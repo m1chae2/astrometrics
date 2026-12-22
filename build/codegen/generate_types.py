@@ -27,7 +27,7 @@ from astrometricslib.models.astropy_fields import ASTROPY_JSON_SHAPES, json_shap
 from astrometricslib.models.calibration_ingest import CalibrationMeasurementReport, CalibrationSetHealth
 from astrometricslib.models.calibration_inventory import CalibrationEntry, CalibrationStats
 from astrometricslib.models.catalog_queries import OverlayStar, TargetStarCount
-from astrometricslib.models.job_queries import JobCheck, JobLogLine, JobSummary
+from astrometricslib.models.job_queries import JobLogLine, JobMeasurement, JobSummary
 from astrometricslib.models.measured_line_spread import MeasuredLineSpread
 from astrometricslib.models.moving_object import (
     AsteroidDetectionCandidate,
@@ -387,7 +387,7 @@ FIELD_TYPE_OVERRIDES: dict[str, dict[str, Any]] = {
         "jobs": list[JobSummary] | None,
         "job": JobSummary | None,
         "log_lines": list[JobLogLine] | None,
-        "warnings": list[JobCheck] | None,
+        "warnings": list[JobMeasurement] | None,
     },
 }
 """Fields whose TypeScript type is richer than the backend model's annotation.
@@ -804,7 +804,7 @@ def render_types() -> str:
                 JobQueryResult,
                 JobSummary,
                 JobLogLine,
-                JobCheck,
+                JobMeasurement,
                 StackSummary,
                 PreviewRemakeResult,
                 StackPrediction,

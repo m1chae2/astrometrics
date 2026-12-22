@@ -15,7 +15,7 @@ from astrometricslib._internal.drivers.catalog_access import AbstractCatalogAcce
 from astrometricslib.foundation.arguments import TimeInput
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.delete_result import DeleteResult
-from astrometricslib.models.job_queries import JobCheck, JobLog, JobSummary
+from astrometricslib.models.job_queries import JobLog, JobMeasurement, JobSummary
 from astrometricslib.models.page import Page
 from astrometricslib.models.target import Target
 
@@ -167,7 +167,7 @@ class Jobs:
 
         return get_job_log(self._config, job.id, limit)
 
-    def get_checks(self, job: JobSummary) -> Page[JobCheck]:
+    def get_checks(self, job: JobSummary) -> Page[JobMeasurement]:
         """List every check a job made on its results.
 
         A check compares a number with a limit. The checks that failed are
@@ -184,7 +184,7 @@ class Jobs:
 
         Returns
         -------
-        checks : `Page` [`JobCheck`]
+        checks : `Page` [`JobMeasurement`]
             Every check, oldest first: its ``name``, ``value``, ``limit``,
             ``outcome`` (``"passed"``, ``"failed"`` or ``"not_checked"``) and
             ``reason``. Empty for a job that made none.

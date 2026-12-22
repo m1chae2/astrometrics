@@ -39,7 +39,7 @@ from astrometricslib.foundation.paths import is_path_inside
 from astrometricslib.foundation.storage import library_files
 from astrometricslib.models.delete_result import DeleteItem, DeleteResult
 from astrometricslib.models.image_deletion import FailedDeletion
-from astrometricslib.models.job_queries import JobCheck, JobLog, JobLogLine, JobSummary
+from astrometricslib.models.job_queries import JobLog, JobLogLine, JobMeasurement, JobSummary
 from astrometricslib.models.page import Page
 from astrometricslib.models.quality.measurement import QualityMeasurement
 from astrometricslib.models.target import Target
@@ -354,7 +354,7 @@ def get_job_log(config: Any, job_id: str, limit: int = 50) -> JobLog:
     )
 
 
-def _check_from_row(row: QualityMeasurement) -> JobCheck:
+def _check_from_row(row: QualityMeasurement) -> JobMeasurement:
     """Describe one stored measurement that has a check outcome.
 
     Parameters
@@ -364,11 +364,11 @@ def _check_from_row(row: QualityMeasurement) -> JobCheck:
 
     Returns
     -------
-    check : `JobCheck`
+    check : `JobMeasurement`
         The check, with the value, the limit and the register entry.
     """
     limit = row.check_limit
-    return JobCheck(
+    return JobMeasurement(
         pipeline=row.metric.split(".", 1)[0],
         name=row.metric,
         subject=row.subject.subject_id,
@@ -388,7 +388,7 @@ def _check_from_row(row: QualityMeasurement) -> JobCheck:
     )
 
 
-def get_job_checks(config: Any, job_id: str) -> Page[JobCheck]:
+def get_job_checks(config: Any, job_id: str) -> Page[JobMeasurement]:
     """List every check one job made.
 
     A job's checks are found by its id, so those of a job that the logs
@@ -405,7 +405,7 @@ def get_job_checks(config: Any, job_id: str) -> Page[JobCheck]:
 
     Returns
     -------
-    checks : `Page` [`JobCheck`]
+    checks : `Page` [`JobMeasurement`]
         Every check, oldest first: passed, failed or not checked. Empty for a
         job that made none.
 
@@ -424,7 +424,7 @@ def get_job_checks(config: Any, job_id: str) -> Page[JobCheck]:
     ]
     if job is None and not rows:
         raise NotFoundError(f"No job with id {job_id!r}.", details={"job_id": job_id})
-    return Page[JobCheck].of([_check_from_row(row) for row in rows if row.check_outcome is not None])
+    return Page[JobMeasurement].of([_check_from_row(row) for row in rows if row.check_outcome is not None])
 
 
 def _delete_log_file(config: Any, stored_path: str) -> str | None:

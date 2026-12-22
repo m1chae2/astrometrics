@@ -61,7 +61,7 @@ class JobQueryResult(BaseModel):
 
     Only the fields that belong to the chosen ``detail`` are filled; the
     rest stay `None`. The job, log line and warning entries have the fields
-    of the library's `JobSummary`, `JobLogLine` and `JobCheck`.
+    of the library's `JobSummary`, `JobLogLine` and `JobMeasurement`.
 
     Attributes
     ----------

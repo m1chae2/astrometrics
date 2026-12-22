@@ -120,10 +120,11 @@ class EnclosureController:
             return False
 
         target_element = _OPEN_ELEMENT if open_shutter else _CLOSE_ELEMENT
-        for i in range(len(shutter_switch)):
-            is_target = shutter_switch[i].getName() == target_element
-            shutter_switch[i].s = PyIndi.ISS_ON if is_target else PyIndi.ISS_OFF
-        self.client.sendNewSwitch(shutter_switch)
+        values = {
+            shutter_switch[i].getName(): shutter_switch[i].getName() == target_element
+            for i in range(len(shutter_switch))
+        }
+        self.client.send_values(enclosure_device.getDeviceName(), _SHUTTER_PROPERTY, values)
         return wait_for_switch_state(
             enclosure_device, _SHUTTER_PROPERTY, target_element, PyIndi.ISS_ON, timeout=timeout
         )

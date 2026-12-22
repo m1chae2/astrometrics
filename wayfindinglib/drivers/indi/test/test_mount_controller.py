@@ -1,272 +1,374 @@
-"""Purpose: Unit tests for MountController's altitude envelope resolution.
+"""Purpose: Unit tests of the mount controller's INDI writes.
 
-Description: Verifies `validate_altitude_limits` prefers the active
-per-rig `Telescope`'s configured altitude envelope over the global
-`[Observatory.Constraints]` section when one is configured, falls back
-to the global section when none is, and respects a per-rig
-`altitude_limits_enabled=False` override (the configured envelope is
-respected). Uses a real, isolated `AppConfiguration` (not a
-mock) against a fake INDI telescope device, matching this codebase's
-established real-config testing discipline.
-
-An observer at the north pole (latitude 90 deg) sees every target at
-an altitude exactly equal to its declination, for any RA and any
-time -- this gives a deterministic, closed-form expected altitude
-without needing to independently reimplement the Alt/Az transform in
-the test.
+Description: Checks what the controller sends, in which order, and that it
+believes only what the mount reports afterwards. The gate is the real one,
+over a made-up mount that answers each write as a test chooses. The rules of
+the gate itself are tested in ``test_motion_gate.py``.
 """
 
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from astrometricslib import AppConfiguration
-from astrometricslib.exceptions import ConflictError
+from astrometricslib.exceptions import HardwareError
+from wayfindinglib.drivers.indi import motion_gate, mount_controller
 from wayfindinglib.drivers.indi.mount_controller import MountController
+from wayfindinglib.drivers.indi.mount_writes import PendingWrite, StopTimes
+from wayfindinglib.drivers.indi.pyindi_compatibility import PyIndi
+from wayfindinglib.drivers.indi.test import motion_gate_support as support
+from wayfindinglib.drivers.unsafe_motion import UnsafeMotionError
 
 
-@dataclass
-class _FakeNumberElement:
-    """One element of a fake INDI number vector."""
+class FakeElement:
+    """One element of an INDI property, as the client library shows it."""
 
-    value: float
+    def __init__(self, name: str, value: float | bool) -> None:
+        """Set the element's name and value.
+
+        Parameters
+        ----------
+        name : `str`
+            The name.
+        value : `float` or `bool`
+            The value.
+        """
+        self.name, self.value = name, value
+
+    def getName(self) -> str:
+        """Return the name.
+
+        Returns
+        -------
+        value : `str`
+            The name.
+        """
+        return self.name
+
+    def getLabel(self) -> str:
+        """Return the label.
+
+        Returns
+        -------
+        value : `str`
+            The name again.
+        """
+        return self.name
 
 
-class _FakeTelescope:
-    """A fake INDI telescope device reporting a fixed GEOGRAPHIC_COORD."""
+class FakeSwitch(FakeElement):
+    """A switch element."""
 
-    def __init__(self, latitude_deg: float, longitude_deg: float, elevation_m: float) -> None:
-        self._geographic_coord = [
-            _FakeNumberElement(latitude_deg),
-            _FakeNumberElement(longitude_deg),
-            _FakeNumberElement(elevation_m),
-        ]
+    def getState(self) -> int:
+        """Return the switch state.
 
-    def getNumber(self, name: str) -> list[_FakeNumberElement] | None:
-        if name == "GEOGRAPHIC_COORD":
-            return self._geographic_coord
-        return None
+        Returns
+        -------
+        value : `int`
+            On or off.
+        """
+        return PyIndi.ISS_ON if self.value else PyIndi.ISS_OFF
 
 
-@dataclass
-class _FakeClient:
-    """A fake INDI client that only holds the configuration."""
+class FakeVector(list):
+    """A property with its name."""
 
-    config: AppConfiguration
+    def __init__(self, name: str, elements: list[FakeElement]) -> None:
+        """Set the name and the elements.
+
+        Parameters
+        ----------
+        name : `str`
+            The property's name.
+        elements : `list` [`FakeElement`]
+            Its elements.
+        """
+        super().__init__(elements)
+        self.name = name
+
+    def getName(self) -> str:
+        """Return the name.
+
+        Returns
+        -------
+        value : `str`
+            The name.
+        """
+        return self.name
+
+
+class FakeMount:
+    """A mount and the client that sends to it, in one object.
+
+    ``answers`` holds, for a property, the state of the report that follows a
+    write: "ok", "busy", "alert", or `None` for a mount that says nothing.
+    """
+
+    def __init__(self, config: AppConfiguration) -> None:
+        """Start with a parked mount that takes every command.
+
+        Parameters
+        ----------
+        config : `AppConfiguration`
+            Settings with a site.
+        """
+        self.config = config
+        self.stop_times = StopTimes()
+        self.made_up = support.MadeUpMount(config)
+        self.motion_gate = self.made_up.gate
+        self.sent: list[tuple[str, list[Any]]] = []
+        self.answers: dict[str, str | None] = {"EQUATORIAL_EOD_COORD": "busy"}
+        self.made_up.report("TELESCOPE_PARK", {"PARK": True, "UNPARK": False})
+        self.made_up.report("ON_COORD_SET", {"TRACK": True, "SLEW": False, "SYNC": False})
+        self.made_up.report("TELESCOPE_MOTION_NS", {"MOTION_NORTH": False, "MOTION_SOUTH": False})
+        self.made_up.report("TELESCOPE_MOTION_WE", {"MOTION_WEST": False, "MOTION_EAST": False})
+        self.made_up.report("TELESCOPE_ABORT_MOTION", {"ABORT": False})
+
+    def getDeviceName(self) -> str:
+        """Return the mount's name.
+
+        Returns
+        -------
+        name : `str`
+            The name.
+        """
+        return support.MOUNT
+
+    def getSwitch(self, name: str) -> FakeVector | None:
+        """Return a switch as last reported.
+
+        Returns
+        -------
+        switch : `FakeVector` or `None`
+            The switch.
+        """
+        reading = self.motion_gate.readings.get(support.MOUNT, name)
+        if reading is None:
+            return None
+        return FakeVector(name, [FakeSwitch(key, bool(value)) for key, value in reading.values.items()])
+
+    def getNumber(self, name: str) -> FakeVector | None:
+        """Return a number property as last reported.
+
+        Returns
+        -------
+        numbers : `FakeVector` or `None`
+            The property.
+        """
+        reading = self.motion_gate.readings.get(support.MOUNT, name)
+        if reading is None:
+            return None
+        return FakeVector(name, [FakeElement(key, float(value)) for key, value in reading.values.items()])
+
+    def send_values(
+        self, device_name: str, name: str, values: Mapping[str, Any], asked: object = None
+    ) -> None:
+        """Check a write as the client does, note it, and let the mount answer.
+
+        Parameters
+        ----------
+        device_name, name : `str`
+            Where it goes.
+        values : `~collections.abc.Mapping`
+            The values.
+        asked : `object`, optional
+            Not used.
+        """
+        write = PendingWrite(device_name, name, dict(values))
+        self.motion_gate.note_sent(write, self.motion_gate.check(write))
+        is_switch = all(isinstance(value, bool) for value in values.values())
+        shown = [key for key, value in values.items() if value] if is_switch else list(values.values())
+        self.sent.append((name, shown))
+        answer = self.answers.get(name, "ok")
+        if answer is None:
+            return
+        state = {"ok": PyIndi.IPS_OK, "busy": PyIndi.IPS_BUSY, "alert": PyIndi.IPS_ALERT}[answer]
+        before = self.motion_gate.readings.get(device_name, name)
+        self.made_up.report(name, dict(before.values if answer == "alert" else values), state=state)
 
 
 @pytest.fixture
-def app_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AppConfiguration:
-    """Build a real AppConfiguration backed by an isolated temp config file.
+def mount(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FakeMount:
+    """Build a parked mount that takes every command.
 
     Returns
     -------
-    config : `AppConfiguration`
-        A fresh, isolated configuration instance.
+    mount : `FakeMount`
+        The mount and its client.
     """
-    config_path = tmp_path / "astrometrics.config.toml"
-    monkeypatch.setattr(AppConfiguration, "_find_config_file", lambda self: config_path)
-    return AppConfiguration()
+    monkeypatch.setattr(AppConfiguration, "_find_config_file", lambda self: tmp_path / "config.toml")
+    monkeypatch.setattr(motion_gate, "computer_clock_is_synchronized", lambda: True)
+    monkeypatch.setattr(mount_controller, "_ANSWER_SECONDS", 0.2)
+    monkeypatch.setattr(mount_controller, "_EARLIEST_ANSWER_SECONDS", 0.0)
+    config = AppConfiguration()
+    config.update_config(support.SITE_SETTINGS)
+    return FakeMount(config)
 
 
-def _north_pole_telescope() -> _FakeTelescope:
-    """Build a fake telescope at the north pole.
-
-    There, altitude always equals declination, for any RA and time.
+def target(hour_angle: float = -2.0, dec_deg: float = 40.0) -> tuple[float, float]:
+    """Return coordinates that are at an hour angle now.
 
     Returns
     -------
-    telescope : `_FakeTelescope`
-        A fake telescope reporting a north-pole GEOGRAPHIC_COORD.
+    ra_hours, dec_deg : `tuple` [`float`, `float`]
+        The coordinates.
     """
-    return _FakeTelescope(latitude_deg=90.0, longitude_deg=0.0, elevation_m=0.0)
+    return support.right_ascension(hour_angle), dec_deg
 
 
-def test_falls_back_to_global_constraint_when_no_rig_configured(app_config: AppConfiguration) -> None:
-    """Verify the global constraint governs when no per-rig telescope."""
-    controller = MountController(_FakeClient(app_config))
-    telescope = _north_pole_telescope()
-
-    # Global defaults are 0-90 deg; dec=30 is within range and must not raise.
-    controller.validate_altitude_limits(telescope, ra=6.0, dec=30.0)
-
-
-def test_per_rig_envelope_overrides_global_constraint(app_config: AppConfiguration) -> None:
-    """Verify a configured per-rig Telescope envelope beats the global one."""
-    app_config.update_config({
-        "Observatory.Telescope": {"models": "Rig A"},
-        "Observatory.Telescope.Rig A": {
-            "focal_length_mm": "450.0",
-            "focal_ratio": "6.0",
-            "min_altitude_deg": "50.0",
-            "max_altitude_deg": "90.0",
-            "active_telescope": "Rig A",
-        },
-    })
-    controller = MountController(_FakeClient(app_config))
-    telescope = _north_pole_telescope()
-
-    # dec=30 would pass the global 0-90 default, but fails the per-rig 50-90
-    # envelope -- proving the per-rig value, not the global one, governed.
-    with pytest.raises(ConflictError, match="outside safe operating"):
-        controller.validate_altitude_limits(telescope, ra=6.0, dec=30.0)
+def test_a_slew_unparks_then_sends_the_target(mount: FakeMount) -> None:
+    """The writes of an accepted slew, in order."""
+    ra_hours, dec_deg = target()
+    assert MountController(mount).slew(mount, ra_hours, dec_deg) is True
+    assert mount.sent == [
+        ("TELESCOPE_PARK", ["UNPARK"]),
+        ("ON_COORD_SET", ["TRACK"]),
+        ("EQUATORIAL_EOD_COORD", [ra_hours, dec_deg]),
+    ]
 
 
-def test_per_rig_limits_disabled_skips_validation_entirely(app_config: AppConfiguration) -> None:
-    """Verify altitude_limits_enabled=False on the active rig skips checks."""
-    app_config.update_config({
-        "Observatory.Telescope": {"models": "Rig A"},
-        "Observatory.Telescope.Rig A": {
-            "focal_length_mm": "450.0",
-            "focal_ratio": "6.0",
-            "min_altitude_deg": "50.0",
-            "max_altitude_deg": "90.0",
-            "altitude_limits_enabled": "false",
-            "active_telescope": "Rig A",
-        },
-    })
-    controller = MountController(_FakeClient(app_config))
-    telescope = _north_pole_telescope()
-
-    # dec=-45 is well outside every envelope above -- disabled limits must
-    # skip the check entirely rather than reject it.
-    controller.validate_altitude_limits(telescope, ra=6.0, dec=-45.0)
+def test_a_refused_target_sends_nothing(mount: FakeMount) -> None:
+    """A parked mount stays parked, and in the mode it was in."""
+    with pytest.raises(UnsafeMotionError):
+        MountController(mount).slew(mount, *target(-9.0, -10.0))
+    with pytest.raises(UnsafeMotionError):
+        MountController(mount).sync_coordinates(mount, *target(-9.0, -10.0))
+    assert mount.sent == []
 
 
-def test_resolve_altitude_envelope_returns_global_fallback_tuple(app_config: AppConfiguration) -> None:
-    """Verify _resolve_altitude_envelope's return value in the fallback."""
-    controller = MountController(_FakeClient(app_config))
-    min_altitude, max_altitude, limits_enabled = controller._resolve_altitude_envelope()
-    assert min_altitude == pytest.approx(0.0)
-    assert max_altitude == pytest.approx(90.0)
-    assert limits_enabled is True
+@pytest.mark.parametrize("answer", ["alert", None])
+def test_a_slew_does_not_go_on_when_the_mount_stays_parked(mount: FakeMount, answer: str | None) -> None:
+    """Neither a refusal nor silence counts as unparked."""
+    mount.answers["TELESCOPE_PARK"] = answer
+    controller = MountController(mount)
+    unpark = controller.unpark
+    controller.unpark = lambda telescope, **options: unpark(telescope, timeout=0.2, **options)
+    with pytest.raises(HardwareError):
+        controller.slew(mount, *target())
+    assert [name for name, _values in mount.sent] == ["TELESCOPE_PARK"]
 
 
-def test_resolve_altitude_envelope_returns_per_rig_tuple(app_config: AppConfiguration) -> None:
-    """Verify _resolve_altitude_envelope's return value when rig active."""
-    app_config.update_config({
-        "Observatory.Telescope": {"models": "Rig A"},
-        "Observatory.Telescope.Rig A": {
-            "focal_length_mm": "450.0",
-            "focal_ratio": "6.0",
-            "min_altitude_deg": "25.0",
-            "max_altitude_deg": "80.0",
-            "active_telescope": "Rig A",
-        },
-    })
-    controller = MountController(_FakeClient(app_config))
-    min_altitude, max_altitude, limits_enabled = controller._resolve_altitude_envelope()
-    assert min_altitude == pytest.approx(25.0)
-    assert max_altitude == pytest.approx(80.0)
-    assert limits_enabled is True
+@pytest.mark.parametrize("answer", ["alert", None])
+def test_no_coordinates_go_out_in_a_mode_the_mount_did_not_take(mount: FakeMount, answer: str | None) -> None:
+    """In sync mode the coordinates of a slew would be a sync."""
+    mount.answers["ON_COORD_SET"] = answer
+    with pytest.raises(HardwareError):
+        MountController(mount).slew(mount, *target())
+    assert "EQUATORIAL_EOD_COORD" not in [name for name, _values in mount.sent]
 
 
-def test_hour_angle_limits_disabled_with_no_active_rig(app_config: AppConfiguration) -> None:
-    """Verify hour-angle limiting has no global fallback, unlike altitude."""
-    controller = MountController(_FakeClient(app_config))
-    max_hour_angle_hours, limits_enabled = controller._resolve_hour_angle_envelope()
-    assert max_hour_angle_hours == pytest.approx(0.0)
-    assert limits_enabled is False
-
-    # With limits disabled, even a wildly out-of-envelope RA must not raise.
-    controller.validate_hour_angle_limits(_north_pole_telescope(), ra=0.0)
+def test_a_slew_the_driver_refuses_is_an_error(mount: FakeMount) -> None:
+    """The driver answers "alert"."""
+    mount.answers["EQUATORIAL_EOD_COORD"] = "alert"
+    with pytest.raises(HardwareError, match="refused"):
+        MountController(mount).slew(mount, *target())
 
 
-def test_resolve_hour_angle_envelope_returns_per_rig_tuple(app_config: AppConfiguration) -> None:
-    """Verify _resolve_hour_angle_envelope's return value when rig active."""
-    app_config.update_config({
-        "Observatory.Telescope": {"models": "Rig A"},
-        "Observatory.Telescope.Rig A": {
-            "focal_length_mm": "450.0",
-            "focal_ratio": "6.0",
-            "hour_angle_limits_enabled": "true",
-            "max_hour_angle_hours": "4.5",
-            "active_telescope": "Rig A",
-        },
-    })
-    controller = MountController(_FakeClient(app_config))
-    max_hour_angle_hours, limits_enabled = controller._resolve_hour_angle_envelope()
-    assert max_hour_angle_hours == pytest.approx(4.5)
-    assert limits_enabled is True
+def test_a_slew_the_mount_does_not_confirm_is_an_error(
+    mount: FakeMount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It may or may not move, and the user has to know."""
+    monkeypatch.setattr(mount_controller, "_SLEW_ANSWER_SECONDS", 0.2)
+    mount.answers["EQUATORIAL_EOD_COORD"] = None
+    with pytest.raises(HardwareError, match="did not confirm"):
+        MountController(mount).slew(mount, *target())
 
 
-def test_validate_hour_angle_limits_rejects_ra_far_from_meridian(app_config: AppConfiguration) -> None:
-    """Verify a target far from the meridian is rejected when limits are on."""
-    from astropy.time import Time
-
-    app_config.update_config({
-        "Observatory.Telescope": {"models": "Rig A"},
-        "Observatory.Telescope.Rig A": {
-            "focal_length_mm": "450.0",
-            "focal_ratio": "6.0",
-            "hour_angle_limits_enabled": "true",
-            "max_hour_angle_hours": "2.0",
-            "active_telescope": "Rig A",
-        },
-    })
-    controller = MountController(_FakeClient(app_config))
-    telescope = _north_pole_telescope()
-
-    local_sidereal_time = Time.now().sidereal_time("mean", longitude=0.0).hour
-    # 8 hours from the meridian is well outside the +/-2h envelope,
-    # regardless of exactly what LST is right now.
-    far_ra = (local_sidereal_time - 8.0) % 24.0
-
-    with pytest.raises(ConflictError, match="outside safe operating"):
-        controller.validate_hour_angle_limits(telescope, ra=far_ra)
+def test_a_slew_that_is_over_before_the_first_report_counts(mount: FakeMount) -> None:
+    """The mount says "ok" at the target."""
+    mount.answers["EQUATORIAL_EOD_COORD"] = "ok"
+    assert MountController(mount).slew(mount, *target()) is True
 
 
-def test_validate_hour_angle_limits_accepts_ra_near_meridian(app_config: AppConfiguration) -> None:
-    """Verify a target near the meridian is accepted when limits are on."""
-    from astropy.time import Time
+def sync(mount: FakeMount) -> bool:
+    """Sync the mount half a degree from where it says it points.
 
-    app_config.update_config({
-        "Observatory.Telescope": {"models": "Rig A"},
-        "Observatory.Telescope.Rig A": {
-            "focal_length_mm": "450.0",
-            "focal_ratio": "6.0",
-            "hour_angle_limits_enabled": "true",
-            "max_hour_angle_hours": "2.0",
-            "active_telescope": "Rig A",
-        },
-    })
-    controller = MountController(_FakeClient(app_config))
-    telescope = _north_pole_telescope()
-
-    local_sidereal_time = Time.now().sidereal_time("mean", longitude=0.0).hour
-    near_ra = local_sidereal_time % 24.0
-
-    controller.validate_hour_angle_limits(telescope, ra=near_ra)
+    Returns
+    -------
+    success : `bool`
+        What the controller returned.
+    """
+    return MountController(mount).sync_coordinates(mount, *target(-3.0, 40.5))
 
 
-def test_move_stop_does_not_send_switch_when_already_stopped(app_config: Any) -> None:
-    """Verify that stopping a direction already off sends no INDI switch."""
-    from unittest.mock import MagicMock
+def test_a_sync_is_believed_when_the_mount_shows_it(mount: FakeMount) -> None:
+    """The next report has the new position."""
+    mount.answers["EQUATORIAL_EOD_COORD"] = "ok"
+    assert sync(mount) is True
+    assert [name for name, _values in mount.sent] == ["ON_COORD_SET", "EQUATORIAL_EOD_COORD"]
 
-    from wayfindinglib.drivers.indi.pyindi_compatibility import PyIndi
 
-    client_mock = MagicMock()
-    client_mock.config = app_config
-    controller = MountController(client_mock)
+def test_a_sync_the_driver_refuses_is_an_error(mount: FakeMount) -> None:
+    """EQMod refuses a sync while the mount does not track."""
+    mount.answers["EQUATORIAL_EOD_COORD"] = "alert"
+    with pytest.raises(HardwareError, match="do not track"):
+        sync(mount)
 
-    s1 = MagicMock()
-    s1.getName.return_value = "MOTION_NORTH"
-    s1.s = PyIndi.ISS_OFF
 
-    s2 = MagicMock()
-    s2.getName.return_value = "MOTION_SOUTH"
-    s2.s = PyIndi.ISS_OFF
+@pytest.mark.parametrize(
+    ("command", "prop"),
+    [
+        (lambda controller, mount: controller.park(mount, timeout=0.2), "TELESCOPE_PARK"),
+        (
+            lambda controller, mount: controller.set_tracking(mount, False, timeout=0.2),
+            "TELESCOPE_TRACK_STATE",
+        ),
+    ],
+    ids=["park", "tracking off"],
+)
+def test_a_command_is_confirmed_by_the_mount_only(
+    mount: FakeMount, command: Callable[[MountController, FakeMount], bool], prop: str
+) -> None:
+    """Silence is no confirmation, and a refusal is an error."""
+    mount.made_up.report("TELESCOPE_PARK", {"PARK": False, "UNPARK": True})
+    controller = MountController(mount)
+    mount.answers[prop] = None
+    assert command(controller, mount) is False
+    mount.answers[prop] = "alert"
+    with pytest.raises(HardwareError, match="refused"):
+        command(controller, mount)
+    mount.answers[prop] = "busy"
+    assert command(controller, mount) is True
 
-    switch_mock = [s1, s2]
-    telescope_mock = MagicMock()
-    telescope_mock.getSwitch.return_value = switch_mock
 
-    # Move with start=False (stopping motion in N)
-    controller.move(telescope_mock, "N", start=False)
-    client_mock.sendNewSwitch.assert_not_called()
+def test_a_second_park_during_a_park_is_not_sent(mount: FakeMount) -> None:
+    """INDI would take it as "abort the park"."""
+    mount.made_up.report("TELESCOPE_PARK", {"PARK": True, "UNPARK": False}, state=PyIndi.IPS_BUSY)
+    assert MountController(mount).park(mount) is True
+    assert mount.sent == []
 
-    # Move STOP
-    controller.move(telescope_mock, "STOP")
-    client_mock.sendNewSwitch.assert_not_called()
+
+def test_a_mount_without_equatorial_coordinates_is_not_sent_any(mount: FakeMount) -> None:
+    """Right ascension never goes into a property for altitude and azimuth."""
+    mount.motion_gate.readings.forget(support.MOUNT, "EQUATORIAL_EOD_COORD")
+    mount.made_up.report("HORIZONTAL_COORD", {"ALT": 50.0, "AZ": 90.0})
+    assert MountController(mount).slew(mount, *target()) is False
+    assert mount.sent == []
+
+
+@pytest.mark.parametrize(
+    ("direction", "expected"),
+    [
+        ("N", [["MOTION_NORTH"]]),
+        ("SE", [["MOTION_SOUTH"], ["MOTION_EAST"]]),
+        ("north", [["MOTION_NORTH"]]),
+        ("south", [["MOTION_SOUTH"]]),
+        ("east", [["MOTION_EAST"]]),
+        ("west", [["MOTION_WEST"]]),
+    ],
+)
+def test_a_hand_move_turns_on_the_named_direction(
+    mount: FakeMount, direction: str, expected: list[list[str]]
+) -> None:
+    """Letters and words both work, and no word is read as its letters."""
+    assert MountController(mount).move(mount, direction) is True
+    assert [values for _name, values in mount.sent] == expected
+
+
+@pytest.mark.parametrize(("direction", "writes"), [("N", 1), ("west", 1), ("NE", 2), ("STOP", 2)])
+def test_the_end_of_a_hand_move_is_always_sent(mount: FakeMount, direction: str, writes: int) -> None:
+    """The stop goes out even when the axis is believed to stand still."""
+    assert MountController(mount).move(mount, direction, start=False) is True
+    assert [values for _name, values in mount.sent] == [[]] * writes

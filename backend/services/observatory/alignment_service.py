@@ -99,6 +99,9 @@ class AlignmentService:
         self._review = review
         self._targets = targets
         self._alignment_thread: threading.Thread | None = None
+        # Set by a cancel, so a run that is only just starting does not begin.
+        self._cancel_requested = threading.Event()
+        self._is_starting = False
         self._run_started_at: float | None = None
         # The last reads of the recorded attempts and of the polar alignment.
         # `_change_count` goes up whenever something new may have been
@@ -329,6 +332,12 @@ class AlignmentService:
             `True` if the centering thread was started, `False` if a run
             is already active. A coordinate that cannot be read raises
             `InvalidArgumentError` instead.
+
+        Notes
+        -----
+        The first slew is made before the thread starts, so a slew the
+        library refuses (a target below the horizon, or monitor mode) raises
+        here and the user sees why. Centering then goes on from this slew.
         """
         ra_deg = parse_coordinate_text(target_ra, is_right_ascension=True)
         dec_deg = parse_coordinate_text(target_dec, is_right_ascension=False)
@@ -336,11 +345,21 @@ class AlignmentService:
             logger.warning("Alignment already in progress")
             return False
         position = SkyPosition(ra_deg=ra_deg % 360.0, dec_deg=dec_deg)
+        self._cancel_requested.clear()
+        self._is_starting = True
+        try:
+            self._observatory.mount.slew(position)
+        except BaseException:
+            self._is_starting = False
+            raise
         self._run_started_at = time.time()
         self._change_count += 1
 
         def run() -> None:
             """Center the mount; the top of a background thread."""
+            if self._cancel_requested.is_set():
+                logger.info("Centering on RA=%s, DEC=%s was cancelled", target_ra, target_dec)
+                return
             try:
                 self._observatory.mount.slew(position, center=True, max_iterations=CENTERING_MAX_ITERATIONS)
                 logger.info("Centering on RA=%s, DEC=%s finished", target_ra, target_dec)
@@ -351,6 +370,7 @@ class AlignmentService:
 
         self._alignment_thread = threading.Thread(target=run, name="centering", daemon=True)
         self._alignment_thread.start()
+        self._is_starting = False
         logger.info("Started alignment for RA=%s, DEC=%s", target_ra, target_dec)
         return True
 
@@ -373,11 +393,14 @@ class AlignmentService:
         #95, decision U4); this service lets the error through.
         """
         active = self.is_active()
+        self._cancel_requested.set()
         self._observatory.mount.stop()
         if not active:
             logger.warning("No alignment in progress")
             return False
         logger.info("Cancelled alignment")
+        # One stop is enough: the loop knows of each stop since its first
+        # slew. Another one could end a motion that the user starts next.
         if self._alignment_thread is not None:
             self._alignment_thread.join(timeout=5.0)
         return True
@@ -390,4 +413,4 @@ class AlignmentService:
         active : `bool`
             `True` if a centering thread is running.
         """
-        return self._alignment_thread is not None and self._alignment_thread.is_alive()
+        return self._is_starting or (self._alignment_thread is not None and self._alignment_thread.is_alive())

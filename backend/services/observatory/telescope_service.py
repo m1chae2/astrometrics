@@ -499,7 +499,11 @@ class TelescopeService:
             If the hardware driver rejects an argument of the abort command.
         """
         try:
-            self.wayfinder.control.mount.stop()
+            if self._alignment_service is not None and self._alignment_service.is_active() is True:
+                # Also ends a centering run that is only just starting.
+                self._alignment_service.cancel_alignment()
+            else:
+                self.wayfinder.control.mount.stop()
             return True
         except ValueError as e:
             raise InvalidArgumentError(str(e)) from e

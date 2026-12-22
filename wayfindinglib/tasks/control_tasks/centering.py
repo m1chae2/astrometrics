@@ -33,6 +33,7 @@ from astrometricslib.exceptions import (
     InvalidArgumentError,
     PlateSolveFailedError,
 )
+from wayfindinglib.drivers.request_time import keeps_request_time
 from wayfindinglib.models.session.correction_result import PointingCorrection
 from wayfindinglib.tasks.control_tasks import hardware_operations
 from wayfindinglib.tasks.control_tasks.centering_exposure import choose_centering_exposure
@@ -50,6 +51,12 @@ logger = logging.getLogger(__name__)
 IMAGE_WAIT_SECONDS = 15.0
 """Extra time to wait for a centering frame to arrive after the exposure
 and readout, in seconds. The frame may cross a slow Wi-Fi link."""
+
+HAND_OVER_SECONDS = 2.0
+"""How soon after a slew a call to center on the same place belongs to it."""
+
+CONTINUE_SECONDS = 60.0
+"""How long after a slew a centering loop for the same place continues it."""
 
 SETTLE_SECONDS = 1.5
 """Wait after the mount says its slew is done, before the centering frame, so
@@ -167,6 +174,57 @@ def _record(
     context.records.record_alignment_attempt(attempt)
 
 
+def _continues_plain_slew(context: ControlContext, position: SkyPosition) -> bool:
+    """Say whether the mount was just sent to this position.
+
+    The app first slews, so the user sees a refusal at once, and then centers
+    in the background. The second call need not send the same slew again.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Knows the last slew.
+    position : `SkyPosition`
+        Where centering is asked for.
+
+    Returns
+    -------
+    continues : `bool`
+        `False` when the mount got any other command since, such as a stop.
+    """
+    if context.last_plain_slew is None:
+        return False
+    slewed_to, commands, at, _stops = context.last_plain_slew
+    return (
+        slewed_to == position
+        and commands == context.mount_commands
+        and time.monotonic() - at <= CONTINUE_SECONDS
+    )
+
+
+def _stops_before(context: ControlContext, position: SkyPosition) -> int:
+    """Return the count of stops that a centering loop starts from.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Knows the count and the last slew.
+    position : `SkyPosition`
+        Where centering is asked for.
+
+    Returns
+    -------
+    count : `int`
+        The count now. Right after a slew to the same place it is the count
+        before that slew, so a stop between the two calls ends both.
+    """
+    if context.last_plain_slew is not None:
+        slewed_to, _commands, at, stops = context.last_plain_slew
+        if slewed_to == position and time.monotonic() - at <= HAND_OVER_SECONDS:
+            return stops
+    return context.motion_stop.count
+
+
 def center_on(
     context: ControlContext,
     position: SkyPosition,
@@ -174,6 +232,7 @@ def center_on(
     max_iterations: int | None = None,
     target_name: str | None = None,
     exposure_s: float | None = None,
+    stops_before: int | None = None,
 ) -> bool:
     """Slew to `position` and refine the pointing until it is centered.
 
@@ -200,6 +259,9 @@ def center_on(
         solver, or the ``alignment_exposure_s`` setting when an input is
         missing. With the switch off it is the ``alignment_exposure_s``
         setting.
+    stops_before : `int`, optional
+        The count of stops to start from. A stop after it ends the loop. The
+        count now when omitted.
 
     Returns
     -------
@@ -211,7 +273,8 @@ def center_on(
     if tolerance_arcsec is not None:
         config = config.model_copy(update={"alignment_convergence_tolerance_arcsec": tolerance_arcsec})
     iterations = max_iterations if max_iterations is not None else config.alignment_iteration_limit
-    context.motion_stop.clear()
+    if stops_before is None:
+        stops_before = context.motion_stop.count
     if exposure_s is None and config.alignment_exposure_from_equipment:
         choice = choose_centering_exposure(context, position)
         exposure_s = choice.exposure_s
@@ -219,11 +282,15 @@ def center_on(
     elif exposure_s is None:
         exposure_s = config.alignment_exposure_s
         logger.info("Centering exposure %.1f s (the alignment_exposure_s setting)", exposure_s)
-    hardware_operations.slew(context, position)
+    if context.motion_stop.is_set(stops_before):
+        logger.info("Centering stopped before its first slew")
+        return False
+    if not _continues_plain_slew(context, position):
+        hardware_operations.slew(context, position)
     for iteration in range(1, iterations + 1):
-        hardware_operations.wait_for_slew_end(context)
+        hardware_operations.wait_for_slew_end(context, stops_before=stops_before)
         time.sleep(SETTLE_SECONDS)
-        if context.motion_stop.is_set():
+        if context.motion_stop.is_set(stops_before):
             logger.info("Centering stopped before iteration %s", iteration)
             return False
         path = _capture_frame(context, exposure_s)
@@ -255,14 +322,17 @@ def center_on(
         )
         if correction.converged:
             return True
-        if context.motion_stop.is_set():
+        if context.motion_stop.is_set(stops_before):
             return False
         hardware_operations.sync_mount(context, SkyPosition(ra_deg=solved_ra_deg, dec_deg=solved_dec_deg))
+        if context.motion_stop.is_set(stops_before):
+            return False
         hardware_operations.slew(context, position)
     logger.warning("Centering did not converge in %s iterations", iterations)
     return False
 
 
+@keeps_request_time
 def slew_to(
     context: ControlContext,
     destination: Target | StellarObject | SkyPosition,
@@ -306,15 +376,19 @@ def slew_to(
     if not center:
         if tolerance_arcsec is not None or max_iterations is not None:
             raise InvalidArgumentError("tolerance_arcsec and max_iterations are used only with center=True.")
+        stops, commands = context.motion_stop.count, context.mount_commands
         hardware_operations.slew(context, position)
+        context.last_plain_slew = (position, commands + 1, time.monotonic(), stops)
         return
     target_name = destination if isinstance(destination, str) else getattr(destination, "id", None)
+    stops_before = _stops_before(context, position)
     centered = center_on(
         context,
         position,
         tolerance_arcsec=tolerance_arcsec,
         max_iterations=max_iterations,
         target_name=target_name,
+        stops_before=stops_before,
     )
-    if not centered and not context.motion_stop.is_set():
+    if not centered and not context.motion_stop.is_set(stops_before):
         raise HardwareError("Centering did not reach the pointing tolerance.")

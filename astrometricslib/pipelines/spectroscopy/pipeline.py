@@ -110,6 +110,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.differential_refracti
     local_dispersion_angstrom_per_px,
     mid_exposure_time,
 )
+from astrometricslib.pipelines.spectroscopy.pre_processing.empty_sky_noise import add_empty_sky_noise
 from astrometricslib.pipelines.spectroscopy.pre_processing.equipment_correction import (
     StackCorrection,
     StackSpectrum,
@@ -2205,8 +2206,9 @@ class SpectroscopyPipeline:
         -------
         model : `PixelNoiseModel`
             The model from `build_pixel_noise_model`, using the camera's
-            profile and the image's header. The latest answer is kept, so the
-            stars of one image share one model.
+            profile and the image's header, with the noise it misses added
+            from the image's empty sky (`add_empty_sky_noise`). The latest
+            answer is kept, so the stars of one image share one model.
         """
         if self._noise_model_cache is not None and self._noise_model_cache[0] is image:
             return self._noise_model_cache[1]
@@ -2221,6 +2223,9 @@ class SpectroscopyPipeline:
                 )
         model = build_pixel_noise_model(
             self.camera_profile, getattr(image, "header", None), image.data, rejection_map
+        )
+        model = add_empty_sky_noise(
+            model, image.data, is_horizontal=self.config.dispersion_orientation == "horizontal"
         )
         self._noise_model_cache = (image, model)
         return model
@@ -4199,6 +4204,7 @@ class SpectroscopyPipeline:
             ),
             counts_per_second_factor=counts_per_second_factor(getattr(image, "header", None)),
             masked_samples=masked_samples or None,
+            sample_correlation=list(result.get("sample_correlation", ())) or None,
         )
         result["spectrum"] = build_stellar_spectrum(
             wavelengths_array,
@@ -4415,6 +4421,7 @@ class SpectroscopyPipeline:
             has_wide_trail=getattr(result.get("star_source"), "star_id", None) in self._extended_radii,
             detection_limits=self.detection_limits,
             neighbor_share=result.get("neighbor_share_estimate"),
+            sample_correlation=result.get("sample_correlation", ()),
             # The redshift of an emission-line source is measured with the
             # zero-point shift undone (the fit slides lines to rest).
             # A shift borrowed from the neighbors is not from this star's own
@@ -4459,6 +4466,7 @@ class SpectroscopyPipeline:
                 analysis.resolution_element_angstrom,
                 analysis.signal_to_noise,
                 self.line_spread_profile,
+                result.get("sample_correlation", ()),
             )
             if best_available_errors is not None
             else None
@@ -4675,6 +4683,7 @@ class SpectroscopyPipeline:
                     resolution_element_angstrom,
                     signal_to_noise,
                     self.line_spread_profile,
+                    result.get("sample_correlation", ()),
                 )
                 if summary is not None and summary.median_snr_per_resolution_element is not None:
                     signal_to_noise = summary.median_snr_per_resolution_element
@@ -5212,6 +5221,8 @@ class SpectroscopyPipeline:
             # model (see `intensity_variance`), and the model's numbers.
             "intensity_errors": intensity_errors.tolist() if intensity_errors is not None else None,
             "intensity_noise_model": noise_model.as_record() if intensity_errors is not None else None,
+            # How much noise samples 1, 2, ... apart share.
+            "sample_correlation": noise_model.sample_correlation,
             # The level of the sky band before and after the reading box at
             # each kept sample (ADU per pixel), or `None` when the extractor
             # kept none. For the nebula-light test of the emission lines.

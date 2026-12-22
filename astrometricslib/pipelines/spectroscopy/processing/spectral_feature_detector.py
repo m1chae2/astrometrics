@@ -1210,6 +1210,7 @@ def _feature_equivalent_width(
     half_window: float,
     resolution_element_angstrom: float,
     resolution_profile: ResolutionProfile | None,
+    sample_correlation: Sequence[float] = (),
 ) -> EquivalentWidthMeasurement | None:
     """Measure the equivalent width of one feature with the detector's bands.
 
@@ -1237,6 +1238,8 @@ def _feature_equivalent_width(
         The width of one independent measurement, in Angstroms.
     resolution_profile : `ResolutionProfile`, optional
         How the blur changes along the spectrum.
+    sample_correlation : `Sequence` [`float`], optional
+        The correlation of the noise of samples 1, 2, ... apart.
 
     Returns
     -------
@@ -1258,6 +1261,7 @@ def _feature_equivalent_width(
         inner,
         outer - inner,
         resolve(CONTINUUM_POLYNOMIAL_DEGREE).value,
+        sample_correlation,
     )
 
 
@@ -2763,6 +2767,7 @@ def detect_named_features(
     trail_width_px: np.ndarray | None = None,
     include_nebula_lines: bool = True,
     helium_lines: Sequence[str] = (),
+    sample_correlation: Sequence[float] = (),
 ) -> list[dict[str, object]]:
     """Test a spectrum for each named line, as absorption or as emission.
 
@@ -2845,6 +2850,10 @@ def detect_named_features(
         emission was real. Hydrogen stays tested either way. The caller
         passes `True` for a target the pipeline measured as extended, where
         those lines are what separates glowing gas from a star.
+    sample_correlation : `Sequence` [`float`], optional
+        The correlation of the noise of samples 1, 2, ... apart (see
+        `PixelNoiseModel.sample_correlation`). It goes into the error of the
+        equivalent widths. Left out, the samples count as independent there.
 
     Returns
     -------
@@ -3172,6 +3181,7 @@ def detect_named_features(
                 half_window,
                 resolution_element_angstrom,
                 resolution_profile,
+                sample_correlation,
             )
             if sample_errors is not None
             else None

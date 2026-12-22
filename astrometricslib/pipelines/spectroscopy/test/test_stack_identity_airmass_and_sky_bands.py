@@ -103,7 +103,9 @@ def test_sky_band_levels_are_trimmed_with_the_spectrum(monkeypatch: pytest.Monke
 
     monkeypatch.setattr(pipeline, "_extract_via_dispersion_line", stub_extraction)
     monkeypatch.setattr(pipeline, "_measure_zero_order_saturation", lambda *_arguments: 0.0)
-    monkeypatch.setattr(pipeline, "_noise_model_for", lambda _image: SimpleNamespace(as_record=dict))
+    monkeypatch.setattr(
+        pipeline, "_noise_model_for", lambda _image: SimpleNamespace(as_record=dict, sample_correlation=())
+    )
 
     result = pipeline._process_single_star(SimpleNamespace(), (50.0, 60.0), auto_detect_angle=False)
 

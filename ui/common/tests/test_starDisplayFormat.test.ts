@@ -410,7 +410,17 @@ describe('shortFeatureName', () => {
         expect(shortFeatureName('Calcium II H & K')).toBe('Ca H & K');
         expect(shortFeatureName('Magnesium b triplet')).toBe('Mg b');
         expect(shortFeatureName('Sodium D doublet')).toBe('Na D');
-        expect(shortFeatureName('Titanium oxide band (4955)')).toBe('TiO 4955');
+        expect(shortFeatureName('Titanium oxide band (6231)')).toBe('TiO 6231');
+    });
+
+    /** Results stored before the band had one row still show their five names. */
+    it('names the titanium oxide bands of new and old results', async () => {
+        const { shortFeatureName, plainFeatureName } = await import('../utils/starDisplayFormat');
+        expect(plainFeatureName('Titanium oxide band (6231)')).toBe('Titanium oxide (6231 Å)');
+        for (const head of [4955, 5167, 5448, 6159, 7054]) {
+            expect(shortFeatureName(`Titanium oxide band (${head})`)).toBe(`TiO ${head}`);
+            expect(plainFeatureName(`Titanium oxide band (${head})`)).toBe(`Titanium oxide (${head} Å)`);
+        }
     });
 
     it('falls back to the parenthesized text, then the full name', async () => {

@@ -34,6 +34,12 @@ because, unlike the 80-column line, it carries an uncertainty for every
 observation: the standard deviation in right ascension (``rmsRA``, in
 arcseconds on the sky, so already multiplied by the cosine of the declination)
 and in declination (``rmsDec``), and their correlation (``rmsCorr``).
+These are lower limits on the error of an absolute position: they hold the
+scatter of the frame's stars after the pointing correction and the centroid
+error, but not the error of that correction or of the stack's own solution.
+
+No step of the pipeline calls this module or submits a report. A caller uses
+the functions on a candidate.
 """
 
 from datetime import UTC, datetime, timedelta

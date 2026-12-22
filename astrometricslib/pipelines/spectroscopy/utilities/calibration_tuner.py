@@ -501,7 +501,9 @@ class SpectroscopyCalibrationTuner:
         The pipeline drops samples that are off the image or outside the
         camera's wavelength range, so the first kept sample is often not
         the first sample requested. The distance array returned here says
-        where every kept sample really lies.
+        where every kept sample really lies. Counting samples from a fixed
+        start instead would shift every dip by the number of dropped samples
+        and bias the fitted grating distance.
 
         Returns
         -------

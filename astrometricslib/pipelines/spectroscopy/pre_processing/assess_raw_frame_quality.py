@@ -55,7 +55,10 @@ STAGE = "raw_frame"
 # without a flag. It is a design limit, not a measurement: half the
 # resolution element of this setup at 5000 A, which is about 40 A (35 to
 # 48 A measured on Vega; see `spectral_resolution`). A spread of 20 A moves
-# a line by half of what the instrument can tell apart.
+# a line by half of what the instrument can tell apart. The resolution here
+# is the one the trail width gives. The stored line-spread profile, fitted to
+# line depths, is much wider at 5000 A (about 105 A), so this limit is
+# stricter than half of that profile's blur.
 # It stands for about half a resolution element (20 on the reference setup,
 # 0.46 × the spectral resolution), so it follows the spectral resolution the
 # run measures.

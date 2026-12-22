@@ -1,39 +1,27 @@
 # Astrometry post-processing
 
-This stage does no new matching or lookup work. It takes the outcome of a star's catalog match, already computed during processing, and records it as a clear, structured quality record. Without this stage, that information would be used once and then discarded.
+This stage records how far to trust the names and the plate solution. It does no new matching.
 
-Terms are defined in the [glossary](../../../../documentation/Glossary.md). This document also defines each term the first time it appears. SIMBAD is an online database of named astronomical objects, and Gaia is the European Space Agency's catalog of precise positions for over a billion stars.
+Terms are defined in the [glossary](../../../../documentation/Glossary.md).
 
-## What this stage does, in order
+## Steps
 
-1. Record how the star was matched. The pipeline marks every identified star with which catalog matched it, SIMBAD or Gaia.
-2. Record how far off the match was. The pipeline stores the distance, in arcsec (1/3600°), between the detected position and the catalog's own position, with the star. A smaller distance means a more confident match.
-3. Flag crowded matches. If the pipeline picked the star out from two or more catalog entries that were too close together to tell apart, it records that too, so the uncertainty is visible later rather than hidden.
-4. Build the run gates. `record_quality.py` builds four of the run's pass/fail quality entries (gates) from the session summary. `source_detection` asks whether any star was detected. `astrometric_residual` asks whether the solution misses its stars by more than half a star's width. `catalog_matches` asks whether at least 20 stars were matched. `catalog_lookup` asks whether the catalog lookups worked. The [astrometry README](../README.md#quality-outputs) lists when each gate passes, fails or is not checked.
+1. **Record each match.** Each named star keeps the catalog that named it, its distance from the catalog position, and whether another entry lay too close to tell apart. The record stays with the star, so the match need not be repeated to judge it.
+2. **Check the run.** Five checks ask whether stars were found, whether the image was solved, whether the solution fits its stars closely, whether enough stars matched a catalog, and whether the catalogs answered. The fit is judged against the width of a star. That finds a failed solution and does not rank good ones.
+3. **Store the checks.** A failed check is a warning of the job. A failure while storing never stops the run.
 
-## Settings
-
-| Setting | Default | Effect |
-| --- | --- | --- |
-| Residual limit in `record_quality.py` | Half a star's width (partly measured) | Sets when `astrometric_residual` fails |
-| Matched-star limit in `record_quality.py` | 20 stars (partly measured) | Sets when `catalog_matches` fails |
-
-## Quality metrics
-
-This stage produces one quality record per identified star, made up of the first three facts listed above. Together, they describe how much to trust that one star's identity. These per-star records also feed a session-level number: the pipeline takes the root mean square (RMS) of the match distances across every identified star. A session is the frames from one continuous run with the same setup.
-
-| Field | Unit | Limit (status) | High or low means | Read by |
-| --- | --- | --- | --- | --- |
-| Catalog that matched (SIMBAD or Gaia) | None | None | Which catalog named the star. The counts per catalog become part of the quality summary | People reviewing a star; the quality summary |
-| Match distance | arcsec | Within the 10 arcsec match radius (design estimate) | The distance between the detected and catalog positions. A smaller value is a more confident match | People reviewing a star |
-| Picked from a crowded group | Flag | Within 3 arcsec (partly measured) | True when two or more catalog entries were too close to tell apart | People reviewing a star |
-| `catalog_match_separation_rms_arcsec` | arcsec | Within the 10 arcsec match radius (design estimate) | The RMS of the match distances. A smaller value means the detected positions line up more closely with the star catalogs. It is a rough check: wrong matches raise it. It is not the plate-solve fit residual, which the plate solver reports separately and the `astrometric_residual` gate prefers (see [two residual numbers](../README.md#two-residual-numbers-the-plate-solve-fit-and-the-catalog-match-separation)) | The `astrometric_residual` gate, as a fallback; the quality summary |
+The fit is taken from the comparison with Gaia when there is one, because that does not depend on the solver. Otherwise the solver's own number is used.
 
 ## Files
 
-- `assess_match_quality.py`: the per-star match record.
-- `record_quality.py`: the four run gates and their limits, and the step that stores the Gaia match values and all five gate checks (`record_astrometry_quality`). Both are declared in `../metrics.py`.
+| File | Purpose |
+| --- | --- |
+| `assess_match_quality.py` | Records how each star was matched |
+| `record_quality.py` | Builds the checks of the run and stores them |
 
-This record travels with the star from this point on. A scientist checking a specific star, or a report summarizing a whole session, can see exactly how confident the identification was, instead of trusting the match blindly or repeating the lookup.
+## Related pages
 
-For exact behavior, read the code.
+- [Astrometry](../../../../documentation/pipelines/astrometry.md)
+- [Quality checks](../../../../documentation/introduction/judging_quality.md)
+- [Astrometry pipeline](../README.md)
+- [Processing](../processing/README.md), the stage before

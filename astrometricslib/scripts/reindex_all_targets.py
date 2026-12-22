@@ -2,8 +2,12 @@
 
 Performs reindexing on all targets to ensure file pointers are up to
 date.
+
+It drops the records of frames whose files are gone, so attach the frames
+drive first. It changes nothing unless it is run with ``--apply``.
 """
 
+import argparse
 import logging
 import sqlite3
 import sys
@@ -64,5 +68,20 @@ def run_batch_processing() -> None:
     print("==========================================")
 
 
-if __name__ == "__main__":
+def main() -> None:
+    """Reindex only when the user asks for it with ``--apply``."""
+    parser = argparse.ArgumentParser(description="Read the frame folders of every target again.")
+    parser.add_argument(
+        "--apply", action="store_true", help="make the change; attach the frames drive before you use it"
+    )
+    if not parser.parse_args().apply:
+        print(
+            "Nothing was changed. With --apply, this drops the records of every frame whose file is missing. "
+            "Attach the frames drive first."
+        )
+        return
     run_batch_processing()
+
+
+if __name__ == "__main__":
+    main()

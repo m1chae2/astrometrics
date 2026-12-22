@@ -2,10 +2,11 @@
 
 This follows a step-by-step process to give every detected star a permanent
 name:
-  1. Search the SIMBAD database (matching stars within 10 arcseconds).
-  2. If SIMBAD fails, search the Gaia DR3 database (matching within 10
+  1. Search the star-name catalogs on the disk (see `simbad_matching`).
+  2. Search the SIMBAD database (matching stars within 10 arcseconds).
+  3. If SIMBAD has no match, search the Gaia DR3 database (matching within 10
   arcseconds).
-  3. If both fail, name the star based on its coordinates (e.g.,
+  4. If all fail, name the star based on its coordinates (e.g.,
   ``FIELD_J{ra:.4f}{dec:+.4f}``).
 
 This makes sure every star gets a stable, consistent name before it is saved to

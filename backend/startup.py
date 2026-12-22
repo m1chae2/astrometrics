@@ -473,7 +473,8 @@ async def keep_target_reviews_warm() -> None:
     data changes (new frames, new quality rows, a finished stack, frames put
     back). This runs its loop, which waits for `sky_catalog_warmup_finished`
     and then calls `warm_target_reviews` for each changed target, one target
-    per heavy-lane step and only when the lane is free. The app's lifespan
+    per background-lane step and only when the heavy lane has room. The app's
+    lifespan
     starts it and cancels it at shutdown. Without a rewarmer (a container
     that was not built) it returns at once.
     """

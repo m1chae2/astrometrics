@@ -31,7 +31,9 @@ The matching rules, all of them shaped by what the live services returned:
   stored as `NO_GAIA_MATCH`, which says nothing about variability; a star
   with no source number (the brightest stars, such as Algol, Vega and Sirius,
   are not in Gaia DR3) is not asked. The old XMatch route (position match plus
-  a magnitude check) was dropped.
+  a magnitude check) was dropped. VizieR's main Gaia table is not used,
+  because it could not be filtered by its variable flag for a field in a
+  reasonable time.
 """
 
 import math

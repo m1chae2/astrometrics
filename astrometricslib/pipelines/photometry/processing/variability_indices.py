@@ -154,7 +154,8 @@ CALIBRATION_SIGMAS = TunedParameter(
 # `benjamini_hochberg`) below this level: about 1 in 100 of the stars the
 # rule accepts may be false when the errors are right and the noise is
 # independent. A design value; it is the level journals usually ask for and
-# has been measured only on the synthetic fields (see the README).
+# has been measured only on the synthetic fields
+# (``test/test_variability_injection.py``).
 @dataclass(frozen=True)
 class NoiseModel:
     """The scatter a constant star shows in this field, by brightness.
@@ -478,7 +479,8 @@ def variability_score(
     exactly when the star passes all three thresholds, so ranking by the
     score and selecting by the rule agree. Stetson J does not enter the
     ranking itself, because dividing it into the minimum lowers the AUC on
-    the synthetic fields (see the README), while its veto still keeps
+    the synthetic fields (``test/test_variability_injection.py`` prints the
+    table), while its veto still keeps
     isolated bad points from making a candidate.
 
     Parameters

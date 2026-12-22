@@ -14,7 +14,9 @@ the calibration itself when Siril cannot run (`balance_sun_like_stars` with
 ``as_calibration=True``). The monochrome-on-color picture takes its white
 point from here too (`star_color_measurement`). With no Gaia colors there is
 no white point: the colors are left uncalibrated and the result says so. No
-star is ever assumed to be white because it is the median star.
+star is ever assumed to be white because it is the median star: dust reddens
+the stars of a Milky Way field, and taking their median as white made those
+pictures too blue.
 
 The steps run on the linear data, before the stretch:
 

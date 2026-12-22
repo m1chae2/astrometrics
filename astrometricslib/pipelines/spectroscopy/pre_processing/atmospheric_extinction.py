@@ -23,6 +23,11 @@ reference. The extinction curve is a table of `k` against wavelength, stored
 beside the reference spectra (`atmospheric_extinction_kpno.txt`, with its
 source in the data directory's README).
 
+The curve is the mean one of Kitt Peak, a dry site at 2 km altitude. A lower
+site has somewhat more extinction in the blue. The correction depends only on
+the difference between two airmasses, so using another site's curve leaves an
+error that is a small part of the correction.
+
 The correction is skipped, and the skip is recorded, when the target's
 airmass or the response's reference airmass is unknown.
 """

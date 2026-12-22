@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib.foundation.config import get_configuration
 from astrometricslib.foundation.errors import AstrometricsError, ConflictError
+from astrometricslib.foundation.jobs.runner import current_job_id
 from astrometricslib.foundation.run_abandonment import raise_if_abandoned
 from astrometricslib.models.quality.gate_result import GateResult
 from astrometricslib.models.target import Target
@@ -22,6 +23,7 @@ from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path
 from astrometricslib.pipelines.stacking.calibration_health import measure_calibration_health
 from astrometricslib.pipelines.stacking.frame_screening import screen_frames
 from astrometricslib.pipelines.stacking.fwhm_sampling import measure_fwhm_degradation, stored_frame_widths
+from astrometricslib.pipelines.stacking.post_processing.stack_membership import stack_candidate_frames
 from astrometricslib.pipelines.stacking.registration_records import (
     check_spectral_registration_quality,
     update_frame_registration_results,
@@ -42,6 +44,7 @@ from astrometricslib.pipelines.stacking.stage_progress import (
     track_stages,
 )
 from astrometricslib.utilities.exceptions import DATA_ERRORS
+from astrometricslib.utilities.frame_identity import mid_exposure_timestamp
 
 if TYPE_CHECKING:
     from astrometricslib.models.quality.quality_summary import StackQualitySummary
@@ -966,7 +969,17 @@ def _point_target_at_stack(run: StackRun, stacked_path: str, summary: StackQuali
     summary : `StackQualitySummary`
         The stack's quality summary, kept on its entry.
     """
-    _record_configuration_stack(run.target, run.target_frames, stacked_path, spectral=run.has_spectral)
+    stacked = stack_candidate_frames(run.target_frames, run.diagnostics)
+    _record_configuration_stack(
+        run.target,
+        run.target_frames,
+        stacked_path,
+        spectral=run.has_spectral,
+        job_id=run.job_id or current_job_id() or "",
+        mid_exposure_time=mid_exposure_timestamp(
+            (getattr(frame, "timestamp", None), getattr(frame, "exposure_s", None)) for frame in stacked
+        ),
+    )
     entry = stack_entry_for_path(run.target, stacked_path)
     if entry is not None:
         entry.quality.stacking = summary
@@ -1324,9 +1337,9 @@ def _record_unchanged_stack(
 ) -> None:
     """Make sure the target points at a stack that was kept as it was.
 
-    A skipped stack keeps its quality summary and its picture from the run
-    that made it. Only the pointer to the file is set again, in case the
-    target's record of it was lost.
+    A skipped stack keeps its quality summary, picture, job id and time from
+    the run that made it. Only the pointer to the file is set again, in case
+    the target's record of it was lost.
 
     Parameters
     ----------
@@ -1482,7 +1495,13 @@ def _disambiguating_configuration_tag(target: Target, target_frames: list[Any]) 
 
 
 def _record_configuration_stack(
-    target: Target, target_frames: list[Any], stacked_path: str, *, spectral: bool = False
+    target: Target,
+    target_frames: list[Any],
+    stacked_path: str,
+    *,
+    spectral: bool = False,
+    job_id: str | None = None,
+    mid_exposure_time: float | None = None,
 ) -> None:
     """Record a stack for one setup and filter in the target's ``stacks``.
 
@@ -1500,6 +1519,13 @@ def _record_configuration_stack(
     spectral : `bool`, optional
         `True` for a spectral stack. It is recorded like the others, with its
         grating as its filter.
+    job_id : `str` or `None`, optional
+        The job that made the stack (empty when there is none). `None` means
+        the stack was kept as it was, so the earlier entry's job id and time
+        stay.
+    mid_exposure_time : `float` or `None`, optional
+        When the frames of a new stack were taken (Unix seconds, UTC), or
+        `None` when that is not known. Not used for a kept stack.
     """
     from astrometricslib.models.target import StackConfigurationResult
     from astrometricslib.pipelines.shared.frame_grouping import frame_configuration_key
@@ -1533,7 +1559,9 @@ def _record_configuration_stack(
         frames_stacked=len(target_frames),
         filter=filter_name,
         stacked_image=stacked_path,
+        job_id=job_id or "",
     )
+    new_stack._mid_exposure_timestamp = mid_exposure_time
     # A new stack of a setup and filter replaces its earlier entry in place.
     stacks = target.stacks
     for index, earlier in enumerate(stacks):
@@ -1542,6 +1570,9 @@ def _record_configuration_stack(
                 # The same file kept as it was: keep the summaries of the
                 # runs made on it.
                 new_stack.quality = earlier.quality
+                if job_id is None:
+                    new_stack.job_id = earlier.job_id
+                    new_stack._mid_exposure_timestamp = earlier._mid_exposure_timestamp
             # The library keeps the setup and filter's stack row, and with it
             # the stars astrometry detected on the stack, so the new entry
             # reads them as the earlier one did (as a fresh read would).

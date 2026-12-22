@@ -269,6 +269,7 @@ export interface StackConfigurationResult {
   framesStacked?: number;
   filter?: string;
   stackedImage?: string;
+  jobId?: string;
   quality?: StackQualitySummaries;
 }
 

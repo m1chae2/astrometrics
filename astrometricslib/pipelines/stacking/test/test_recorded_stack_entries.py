@@ -7,8 +7,14 @@ A stack whose frames name no single setup is still recorded, with an empty
 setup key, so the target does not lose it.
 """
 
+from types import SimpleNamespace
+
 import pytest
 
+from astrometricslib.models.quality.quality_summary import (
+    StackingPipelineQualityMetrics,
+    StackQualitySummary,
+)
 from astrometricslib.models.target import _detection_table
 from astrometricslib.pipelines.stacking import stage as stacking_tasks
 from astrometricslib.pipelines.stacking.stage import _record_configuration_stack
@@ -26,6 +32,7 @@ class _Frame:
         self.camera = camera
         self.focal_length_mm = focal_length_mm
         self.configuration_id = f"{camera}@{focal_length_mm}"
+        self.path = "/frame.fits"
 
 
 class _Target:
@@ -52,6 +59,22 @@ def _stack_for(target: _Target, configuration_key: str) -> object:
         The entry with that ``configuration_key``.
     """
     return next(stack for stack in target.stacks if stack.configuration_key == configuration_key)
+
+
+def _summary(target_id: str) -> StackQualitySummary:
+    """Make the smallest stacking summary.
+
+    Returns
+    -------
+    summary : `StackQualitySummary`
+        The summary.
+    """
+    return StackQualitySummary(
+        target_id=target_id,
+        stacking_metrics=StackingPipelineQualityMetrics(
+            is_spectral=False, frames_submitted=2, frames_stacked=2
+        ),
+    )
 
 
 def test_each_configuration_gets_its_own_entry_in_any_order() -> None:
@@ -155,3 +178,76 @@ def test_an_unchanged_restack_keeps_the_stacks_detections() -> None:
 
     (stack,) = target.stacks
     assert list(stack.detections["star_id"]) == ["HD 1", "HD 2"]
+
+
+def test_a_new_stack_records_its_job_and_a_restack_replaces_it() -> None:
+    """The entry names the job that made the file it points at."""
+    target = _Target()
+    _record_configuration_stack(target, [_Frame()], "/primary.fits", job_id="job-1")
+    assert target.stacks[0].job_id == "job-1"
+
+    _record_configuration_stack(target, [_Frame()], "/primary.fits", job_id="job-2")
+    assert [stack.job_id for stack in target.stacks] == ["job-2"]
+
+    # A new image made outside any job does not take the old image's job.
+    _record_configuration_stack(target, [_Frame()], "/primary.fits", job_id="")
+    assert [stack.job_id for stack in target.stacks] == [""]
+
+
+def test_an_unchanged_stack_keeps_its_job() -> None:
+    """A stack kept as it was was made by the job that made it before."""
+    target = _Target()
+    _record_configuration_stack(target, [_Frame()], "/primary.fits", job_id="job-1")
+
+    stacking_tasks._record_unchanged_stack(target, [_Frame()], "/primary.fits", False)
+
+    assert [stack.job_id for stack in target.stacks] == ["job-1"]
+
+
+def test_two_setups_keep_their_own_jobs() -> None:
+    """Stacking one setup leaves the other setup's job alone."""
+    target = _Target()
+    _record_configuration_stack(target, [_Frame()], "/primary.fits", job_id="job-1")
+    _record_configuration_stack(target, [_Frame(focal_length_mm=300.0)], "/secondary.fits", job_id="job-2")
+
+    assert {stack.stacked_image: stack.job_id for stack in target.stacks} == {
+        "/primary.fits": "job-1",
+        "/secondary.fits": "job-2",
+    }
+
+
+def test_the_stage_stamps_the_job_it_runs_as(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A run given no job id takes the id of the job it is running inside."""
+    target = _Target()
+    monkeypatch.setattr(stacking_tasks, "current_job_id", lambda: "enclosing-job")
+    run = SimpleNamespace(
+        target=target, target_frames=[_Frame()], has_spectral=False, job_id=None, diagnostics={}
+    )
+
+    stacking_tasks._point_target_at_stack(run, "/primary.fits", _summary(target.id))
+
+    assert [stack.job_id for stack in target.stacks] == ["enclosing-job"]
+
+
+def test_the_stage_stamps_when_the_stacked_frames_were_taken() -> None:
+    """The time is the weighted middle of the frames that were used."""
+    target = _Target()
+    frames = [_Frame(), _Frame(), _Frame()]
+    facts = [("a", 0.0, 10.0), ("b", 100.0, 30.0), ("c", 5000.0, 10.0)]
+    for frame, (path, start, exposure) in zip(frames, facts, strict=True):
+        frame.path, frame.timestamp, frame.exposure_s = path, start, exposure
+    run = SimpleNamespace(
+        target=target,
+        target_frames=frames,
+        has_spectral=False,
+        job_id="job-1",
+        # The third frame could not be read, so it is not in the stack.
+        diagnostics={"corrupt_frames_skipped": ["c"]},
+    )
+
+    stacking_tasks._point_target_at_stack(run, "/primary.fits", _summary(target.id))
+    # (5 s x 10 + 115 s x 30) / 40
+    assert target.stacks[0]._mid_exposure_timestamp == pytest.approx(87.5)
+
+    stacking_tasks._record_unchanged_stack(target, frames, "/primary.fits", False)
+    assert target.stacks[0]._mid_exposure_timestamp == pytest.approx(87.5)

@@ -66,7 +66,6 @@ const KIND_WORDS: Record<string, string> = {
     off_field: 'Off the field',
     uneven_sky: 'Uneven sky, kept',
     kept_by_hand: 'Put back by hand, kept',
-    by_hand: 'Set aside by hand',
     minority_gain: 'Different gain',
     already_set_aside: 'Set aside before',
     background_split: 'Different sky background',

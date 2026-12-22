@@ -35,7 +35,7 @@ Drag the image to move it. Scroll to zoom. Click a star label to open that star 
 | Trash button with a count | Appears when frames are ticked. A dialog lists the ticked files before it deletes them. Deleting cannot be undone |
 | Check boxes | The header box ticks or clears every listed frame. A row box ticks one frame. Shift-click ticks a range |
 | Column headings | Click Filename, Date, Camera, Filter or Exp (s) to sort |
-| Status column | Included, Flagged, Not stacked yet or Set aside with the reason. A set-aside frame has a Put back button. A frame put back stays in the next stacks. An Outlier chip marks a frame flagged by hand, and an Unusual brightness chip marks a frame with odd brightness |
+| Status column | Included, Flagged, Not stacked yet or Set aside with the reason. A set-aside frame has a Put back button. Every later stack uses a frame you put back, even if it fails a quality check, which can make the stack worse. An Outlier chip marks a frame flagged by hand, and an Unusual brightness chip marks a frame with odd brightness |
 | Row click | Shows that frame in the FITS Viewer |
 | Row right-click | Turns the Outlier flag on or off. Use it for a frame with a satellite streak or cosmic ray hits |
 

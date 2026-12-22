@@ -5,10 +5,10 @@ into a folder named `_excluded` next to them (see
 `stacking/pre_processing/frame_set_aside.py`). Each such folder holds
 `excluded_frames.json`, which says where every frame came from and what was
 measured. This script lists those frames and, with ``--apply``, puts them
-back with ``targets.frames.restore``. That includes frames a person excluded.
+back with ``targets.frames.restore``.
 
-A restored frame joins the next stack and stays in it, even when it fails the
-stacker's check. ``targets.frames.exclude`` takes it out again.
+A restored frame is used in every later stack, even when it fails a quality
+check of the stacker.
 
 Check first, then apply::
 

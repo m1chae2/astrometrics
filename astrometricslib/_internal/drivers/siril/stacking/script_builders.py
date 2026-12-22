@@ -343,7 +343,9 @@ def build_single_light_commands(
             "load pp_light_source_00001.fits",
         ]
     else:
-        commands.append("load light_source_00001.fits")
+        # Multiplying by 1 turns the camera's whole numbers into the 0 to 1
+        # scale that every calibrated or stacked image has.
+        commands += ["load light_source_00001.fits", "fmul 1"]
     return [*commands, "save result_stacked"]
 
 

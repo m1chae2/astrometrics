@@ -93,6 +93,7 @@ class StackRun:
     excluded_frames: list[ExcludedFrame] = field(default_factory=list)
     gate_results: list[GateResult] = field(default_factory=list)
     background_split: dict | list[dict] | None = None
+    put_back_notes: list[str] = field(default_factory=list)
 
     # Set by the preparation step.
     engine: StackingDriver | None = None

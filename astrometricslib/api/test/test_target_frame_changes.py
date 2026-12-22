@@ -1,20 +1,17 @@
 """Purpose: Tests for the calls that change which frames a target uses.
 
-Description: `TargetFrames.add`, `reindex`, `exclude`, `restore` and `delete`,
-over a small library on disk (see `frame_library_support`). A choice made by
-hand must last: an excluded frame stays out, and a restored one stays in, when
-the stacker's check for clouds and trails runs again. A frame file goes only
-with `delete` and its token.
+Description: `TargetFrames.add`, `reindex`, `restore` and `delete`, over a
+small library on disk (see `frame_library_support`). A restored frame must stay
+when the stacker's check for clouds and trails runs again. A frame file goes
+only with `delete` and its token.
 """
 
-import json
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 
-from astrometricslib import Astrometrics
 from astrometricslib._internal.drivers.quality_store import QualityStore
 from astrometricslib._internal.testing import read_saved_target
 from astrometricslib.api.test.frame_library_support import Library, write_frame
@@ -83,30 +80,6 @@ def judge(target: Target, monkeypatch: pytest.MonkeyPatch, failing: str) -> fram
     return frame_set_aside.set_aside_bad_frames(target, list(target.frames), measure=lambda _path: {})[1]
 
 
-def test_an_excluded_frame_keeps_its_reason_and_stays_out(
-    library: Library, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The file moves beside the others, and a new check leaves it there."""
-    frames = library.astrometrics.targets.frames
-    excluded = frames.exclude(frames.query(library.target)[:1], "a satellite trail")
-
-    assert names(excluded) == ["light_0.fits"]
-    assert (excluded[0].status, excluded[0].exclusion.kind) == ("excluded", "by_hand")
-    assert not library.lights[0].exists() and Path(excluded[0].path).exists()
-
-    judge(library.target, monkeypatch, failing="none")
-    frames.reindex(library.target)
-    again = Astrometrics(library.astrometrics.config)
-    target = again.targets.get("M 57")
-    assert names(again.targets.frames.query(target)) == ["light_1.fits", "light_2.fits"]
-    listed = {
-        Path(frame.path).name: frame.exclusion
-        for frame in again.targets.frames.query(target, status="excluded")
-    }
-    assert (listed["light_0.fits"].kind, listed["light_0.fits"].reason) == ("by_hand", "a satellite trail")
-    assert listed["light_0.fits"].original_path == str(library.lights[0])
-
-
 def test_a_restored_frame_stays_in_though_it_fails_the_check(
     library: Library, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -134,34 +107,14 @@ def test_a_restored_frame_stays_in_though_it_fails_the_check(
     assert ["Put back by hand" in kept.reason for kept in report.flagged] == [True]
     assert library.lights[1].exists()
 
-    # Excluding it takes the mark away again.
-    again = frames.exclude(restored, "still bad")
-    assert again[0]._kept_by_hand is False
 
-
-def test_only_the_chosen_frame_goes_back(library: Library) -> None:
-    """The other excluded frame stays, with its record."""
+def test_restore_refuses_a_frame_that_is_not_excluded(library: Library) -> None:
+    """A frame in use, or one of another place, moves nothing."""
     frames = library.astrometrics.targets.frames
-    excluded = frames.exclude(frames.query(library.target)[:2], "haze")
-    assert names(frames.restore(excluded[:1])) == ["light_0.fits"]
-    left = frames.query(library.target, status="excluded")
-    assert sorted(names(left)) == ["cloudy.fits", "light_1.fits"]
-
-
-def test_exclude_and_restore_refuse_frames_they_cannot_place(library: Library) -> None:
-    """An unknown frame, an empty reason or a path moves nothing."""
-    frames = library.astrometrics.targets.frames
-    used = frames.query(library.target)
-    with pytest.raises(InvalidArgumentError, match="reason"):
-        frames.exclude(used, "  ")
-    with pytest.raises(InvalidArgumentError, match="themselves"):
-        frames.exclude([str(library.lights[0])], "bad")  # type: ignore[list-item]
     with pytest.raises(NotFoundError):
-        frames.exclude([*used, FrameRecord(path="/other.fits", target_id="M 57")], "bad")
+        frames.restore(frames.query(library.target)[:1])
     with pytest.raises(NotFoundError):
-        frames.exclude([FrameRecord(path="/other.fits")], "bad")
-    with pytest.raises(NotFoundError):
-        frames.restore(used[:1])
+        frames.restore([FrameRecord(path="/other.fits", target_id="M 57")])
     assert all(path.exists() for path in library.frames)
 
 
@@ -248,13 +201,3 @@ def test_add_measures_the_new_frames_and_keeps_them_when_it_cannot(
     kept = frames.add(library.target, [write_frame(tmp_path / "in" / "second.fits")])
     assert names(kept) == ["second.fits"]
     assert "second.fits" in names(library.astrometrics.targets.get("M 57").frames)
-
-
-def test_a_manifest_entry_made_by_hand_reads_back(library: Library) -> None:
-    """The stacker's own list of set-aside frames takes the entry too."""
-    frames = library.astrometrics.targets.frames
-    excluded = frames.exclude(frames.query(library.target)[:1], "clouds")
-    manifest = Path(excluded[0].path).with_name(frame_set_aside.MANIFEST_FILE_NAME)
-    assert json.loads(manifest.read_text(encoding="utf-8"))[0]["kind"] == "by_hand"
-    listed = frame_set_aside.list_set_aside_frames(str(library.frames_folder), "M 57")
-    assert [(frame.kind, frame.star_count) for frame in listed] == [("by_hand", None)]

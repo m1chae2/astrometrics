@@ -31,18 +31,17 @@ class SetAsideFrame(BaseModel):
     # normal sky, so it means "stars smeared, or far fewer than usual". The
     # stored text of ``reason`` tells which. The name is kept because it is
     # stored in the quality rows and in each folder's ``excluded_frames.json``.
-    # "by_hand" is a frame a person excluded; it has no measurements here.
     kind: str
     # One sentence saying what was measured.
     reason: str
     # Bright regions found in this frame, and the typical count of its batch.
-    star_count: int | None = Field(default=None, alias="starCount")
-    typical_star_count: float | None = Field(default=None, alias="typicalStarCount")
+    star_count: int = Field(alias="starCount")
+    typical_star_count: float = Field(alias="typicalStarCount")
     # Median star roundness of this frame, from 0 to 1 (1 is round). `None`
     # if no stars were round enough to measure.
     roundness: float | None = None
     # Median pixel value of this frame, in camera counts (ADU).
-    sky_median_adu: float | None = Field(default=None, alias="skyMedianAdu")
+    sky_median_adu: float = Field(alias="skyMedianAdu")
     # When the frame was moved (UTC, ISO 8601). `None` before it is moved.
     moved_at: str | None = Field(default=None, alias="movedAt")
     # The `_excluded` folder the frame is in now. `None` before it is moved.

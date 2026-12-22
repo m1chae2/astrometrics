@@ -6,9 +6,8 @@ trailed stars into an `_excluded` folder and writes two records of the move:
 - the folder's `excluded_frames.json` file, and
 - the frame's `frame.set_aside_*` quality rows, which carry the action taken.
 
-Frames moved before the rows carried the action have only the file, and so do
-frames a person excluded. Frames put into the folder in a file manager have
-neither. This module reads the folders and the
+Frames moved before the rows carried the action have only the file. Frames
+put into the folder by hand have neither. This module reads the folders and the
 stored rows and gives a `FrameRecord` for each frame, with what its header
 says and an ``exclusion`` that says why it was set aside, when that is known.
 
@@ -30,7 +29,6 @@ from astrometricslib.models.target import FrameExclusion, FrameRecord
 from astrometricslib.pipelines.shared.quality.frame_measurement import frame_subject_id
 from astrometricslib.pipelines.shared.set_aside_path import SET_ASIDE_FOLDER_NAME
 from astrometricslib.pipelines.stacking.pre_processing.frame_set_aside import (
-    BY_HAND_KIND,
     MANIFEST_FILE_NAME,
     parse_set_aside_action,
     read_set_aside_manifest,
@@ -206,10 +204,8 @@ def build_set_aside_records(
     -------
     records : `list` [`FrameRecord`]
         One record per frame file found, in folder order, each with an
-        ``exclusion``. A frame a person excluded takes its reason from the
-        manifest: a stored row then tells of an earlier stack. Any other
-        frame with a stored row takes its kind and reason from the row; else
-        from the manifest; else the reason stays empty.
+        ``exclusion``. A frame with a stored row takes its kind and reason
+        from the row; else from the manifest; else the reason stays empty.
     """
     rows_by_subject: dict[str, QualityMeasurement] = {}
     for row in stored_rows:
@@ -241,8 +237,7 @@ def build_set_aside_records(
                 exclusion.kind, exclusion.reason = entry["kind"], entry["reason"]
                 exclusion.original_path = entry["original_path"]
             original_path = exclusion.original_path
-            by_stacker = original_path and exclusion.kind != BY_HAND_KIND
-            row = rows_by_subject.get(frame_subject_id(original_path, target_id)) if by_stacker else None
+            row = rows_by_subject.get(frame_subject_id(original_path, target_id)) if original_path else None
             if row is not None:
                 exclusion.kind, reason = parse_set_aside_action(row.action_taken) or (None, "")
                 exclusion.reason = reason or row.action_taken or ""

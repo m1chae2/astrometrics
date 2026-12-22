@@ -180,10 +180,16 @@ def _predicted_frames(screening: FrameScreening) -> tuple[list[PredictedFrame], 
             path=decision.path,
             file=os.path.basename(decision.path),
             reason=decision.reason,
-            kind="uneven_sky" if decision.kind == "kept" else "kept_by_hand",
+            kind="uneven_sky",
         )
         for decision in screening.flagged_frames
     ]
+    flagged.extend(
+        PredictedFrame(
+            path=failure.path, file=os.path.basename(failure.path), reason=failure.reason, kind="kept_by_hand"
+        )
+        for failure in screening.put_back_failures
+    )
     return set_aside, flagged
 
 

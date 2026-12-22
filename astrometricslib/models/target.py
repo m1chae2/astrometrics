@@ -183,8 +183,7 @@ class FrameExclusion(_FramePart):
     """
 
     # "clouded", "trailed", "out_of_focus" or "off_field" when the stacker
-    # moved it (see `SetAsideFrame.kind`), "by_hand" when a person did
-    # (`TargetFrames.exclude`), or `None` when nothing records it.
+    # moved it (see `SetAsideFrame.kind`), or `None` when nothing records it.
     kind: str | None = None
     # One sentence saying what was measured. Empty when nothing records it.
     reason: str = ""

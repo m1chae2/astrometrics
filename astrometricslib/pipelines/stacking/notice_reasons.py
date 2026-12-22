@@ -12,6 +12,7 @@ __all__ = [
     "exposure_group_zero_order_reason",
     "flat_calibration_issue_reason",
     "frames_moved_to_excluded_reason",
+    "put_back_frames_kept_reason",
     "single_frame_stack_reason",
     "stack_cropped_reason",
     "stack_turned_reason",
@@ -33,6 +34,22 @@ def frames_moved_to_excluded_reason(frame_count: int) -> str:
         The sentence.
     """
     return f"{frame_count} frame(s) with clouds or trailed stars moved to the _excluded folder"
+
+
+def put_back_frames_kept_reason(notes: list[str]) -> str:
+    """Write the sentence for put-back frames that failed a check.
+
+    Parameters
+    ----------
+    notes : `list` [`str`]
+        What each check found, one entry for each frame or exposure group.
+
+    Returns
+    -------
+    reason : `str`
+        The sentence.
+    """
+    return "used because they were put back by hand, although a quality check fails: " + "; ".join(notes)
 
 
 def single_frame_stack_reason() -> str:

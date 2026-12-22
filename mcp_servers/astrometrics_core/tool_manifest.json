@@ -401,13 +401,6 @@
       "interim_block": "",
       "note": "Moves files into the library from any path. The AI is read-only; wayfindinglib calls it."
     },
-    "target_frames_exclude": {
-      "tool_class": "change-data",
-      "category": "targets",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "Moves frames into a target's _excluded folder, and the AI is read-only."
-    },
     "target_frames_get_statuses": {
       "tool_class": "unclassified",
       "category": "targets",

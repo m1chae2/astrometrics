@@ -43,6 +43,7 @@ from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS
 from astrometricslib._internal.drivers.observatory_configuration_store import TelescopeNames
 from astrometricslib.foundation.errors import AstrometricsError
 from astrometricslib.foundation.storage import library_files
+from astrometricslib.pipelines.shared.frame_grouping import is_put_back
 
 logger = logging.getLogger(__name__)
 
@@ -353,13 +354,19 @@ def build_stack_inputs_record(
             from astrometricslib._internal.drivers.calibration_library import CalibrationLibrary
 
             library = CalibrationLibrary(app_config=configuration)
-        return {
+        record = {
             "algorithm_version": STACKING_ALGORITHM_VERSION,
             "settings": _stacking_settings(configuration, options),
             "frames": sorted(_file_state(frame.path) for frame in frames),
             "calibration": _calibration_files(frames, library, configuration),
             "master_recipes": _master_recipes(),
         }
+        # Written only when there are any, so the record of every other stack
+        # stays the same and no stack is rebuilt for it.
+        put_back = sorted(frame.path for frame in frames if is_put_back(frame))
+        if put_back:
+            record["put_back_frames"] = put_back
+        return record
     except (AstrometricsError, *FITS_READ_ERRORS) as error:
         logger.warning("Could not record the inputs of a stack, so it will not be skipped: %s", error)
         return None

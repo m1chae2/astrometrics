@@ -262,7 +262,7 @@ def test_models_arrays_paths_and_dates_cross_as_json(app: AstrometricsApp) -> No
     )
     args = _FakeBackend.received[0]["params"]["args"]
     assert args[0]["id"] == "M 13"
-    assert args[1:] == [[1.5, 2.5], "/a/b.fits", "2026-12-18"]
+    assert args[1:] == [[1.5, 2.5], str(Path("/a/b.fits")), "2026-12-18"]
 
 
 def test_an_argument_that_cannot_be_sent_is_refused_before_any_request(app: AstrometricsApp) -> None:

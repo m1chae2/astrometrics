@@ -622,7 +622,9 @@ def merge_duplicate_into_survivor(survivor: StellarObject, duplicate: StellarObj
     the alternative (an explicit per-field list) is exactly the kind
     of thing that quietly drifts out of sync with the model it mirrors.
     Only fills a gap; a survivor's own non-empty value is never
-    overwritten, so merging can only add data, never lose it.
+    overwritten, so merging can only add data, never lose it. The light curves
+    are joined frame by frame, with the variability records and session
+    entries of the points the survivor gains (see `_join_photometry`).
 
     Parameters
     ----------
@@ -647,6 +649,8 @@ def merge_duplicate_into_survivor(survivor: StellarObject, duplicate: StellarObj
         name for name in names if name not in (survivor.id, survivor.name) and not name.startswith("FIELD_J")
     ]
 
+    _join_photometry(survivor, duplicate)
+
     for field_name in type(survivor).model_fields:
         if field_name in MERGE_EXCLUDED_FIELDS:
             continue
@@ -655,6 +659,50 @@ def merge_duplicate_into_survivor(survivor: StellarObject, duplicate: StellarObj
             if not is_empty_value(duplicate_value):
                 setattr(survivor, field_name, duplicate_value)
     set_aliases(survivor, aliases)
+
+
+def _join_photometry(survivor: StellarObject, duplicate: StellarObject) -> None:
+    """Give the survivor the duplicate's points of frames it lacks.
+
+    On a frame both have, the survivor's point wins. The duplicate's
+    variability record of a setup and filter the survivor has none of comes
+    with its points, and so does the session entry of each gained session.
+
+    Parameters
+    ----------
+    survivor : `StellarObject`
+        The row that will be kept, mutated in place.
+    duplicate : `StellarObject`
+        The row about to be deleted.
+    """
+    other = duplicate.light_curve
+    if other is None or len(other) == 0:
+        return
+    kept = survivor.light_curve
+    taken = set() if kept is None else set(_frame_keys(kept))
+    gained = [index for index, key in enumerate(_frame_keys(other)) if key not in taken]
+    if not gained:
+        return
+    survivor.light_curve = merge_light_curves(kept, other)
+
+    setups = {
+        (str(other["configuration_id"][index] or ""), str(other["filter"][index] or "")) for index in gained
+    }
+    held = {(record.configuration_id, record.filter) for record in survivor.variability}
+    survivor.variability = list(survivor.variability) + [
+        record
+        for record in duplicate.variability
+        if (record.configuration_id, record.filter) not in held
+        and (str(record.configuration_id or ""), str(record.filter or "")) in setups
+    ]
+    if survivor.photometry is not None and duplicate.photometry is not None:
+        sessions = {str(other["session_id"][index]) for index in gained}
+        sessions -= {entry.session_id for entry in survivor.photometry.sessions}
+        added = [entry for entry in duplicate.photometry.sessions if entry.session_id in sessions]
+        if added:
+            survivor.photometry = survivor.photometry.model_copy(
+                update={"sessions": list(survivor.photometry.sessions) + added}
+            )
 
 
 def _frame_keys(light_curve: TimeSeries) -> list[tuple[str, str]]:
@@ -745,13 +793,7 @@ def merge_cluster(stars: dict[str, StellarObject], survivor_id: str) -> tuple[St
     if spectra_by_stack:
         survivor.spectra = list(spectra_by_stack.values())
 
-    merged_curve = survivor.light_curve
-    for other in others:
-        merged_curve = merge_light_curves(merged_curve, other.light_curve)
-
     for other in others:
         merge_duplicate_into_survivor(survivor, other)
-    if merged_curve is not None:
-        survivor.light_curve = merged_curve
     settle_names(survivor, others)
     return survivor, [star.id for star in others]

@@ -7,6 +7,7 @@ chosen stage reaches its own library pipeline call
 stage.
 """
 
+import logging
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -698,6 +699,30 @@ class TestPhotometryReply:
         reply = orchestrator._run_photometry_analysis("job-1", "M 31", [])
 
         assert reply == {"status": "finished", "framesProcessed": 4, "rejectedFiles": ["/lib/a.fits"]}
+
+    @pytest.mark.parametrize(
+        ("reason", "level"),
+        [
+            ("the photometry is already up to date", logging.INFO),
+            ("needs astrometry: no stack", logging.WARNING),
+        ],
+    )
+    def test_only_a_missing_result_is_logged_as_a_warning(
+        self, reason: str, level: int, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Log an up-to-date result as normal, any other skip as a warning."""
+        astrometrics = MagicMock()
+        astrometrics.processing.photometry.run.return_value = SimpleNamespace(
+            outcome="skipped", reason=reason, stack=None, notes=[]
+        )
+        orchestrator = _make_orchestrator(astrometrics=astrometrics)
+        orchestrator._target_service.get_targets.return_value = Target(id="M 31")
+
+        with caplog.at_level(logging.INFO):
+            reply = orchestrator._run_photometry_analysis("job-1", "M 31", [])
+
+        assert reply == {"status": "skipped", "reason": reason}
+        assert [r.levelno for r in caplog.records if "Photometry was skipped" in r.getMessage()] == [level]
 
 
 class TestCancelAnalysis:

@@ -25,9 +25,6 @@ from astrometricslib.models.quality.measurement import (
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.stacking.metrics import (
     STACKING_EXPECTED_EMPTY_APERTURE_NOISE_STACK_UNIT,
-    STACKING_EXPECTED_READ_NOISE_STACK_UNIT,
-    STACKING_EXPECTED_SKY_LEVEL_STACK_UNIT,
-    STACKING_EXPECTED_SKY_NOISE_STACK_UNIT,
     STACKING_NORMALIZATION_SCALE,
 )
 from astrometricslib.pipelines.stacking.post_processing.aperture_storage import APERTURE_FILE_NAME
@@ -435,8 +432,8 @@ def _expected(assumed_reason: str = "") -> ExpectedNoiseOutcome:
     )
 
 
-def test_the_expected_noise_rows_are_multiplied_by_the_scale_and_say_so() -> None:
-    """The sky, read and total rows are 1.3 times larger and name the scale."""
+def test_the_expected_noise_is_multiplied_by_the_scale_and_the_row_says_so() -> None:
+    """Sky, read and total are 1.3 times larger; the row names the scale."""
     scale = NormalizationScaleOutcome(NormalizationScale(1.3, 0.02, 9, "note"))
     scaled = apply_normalization_scale(_expected(), scale)
     assert scaled.result is not None
@@ -444,27 +441,19 @@ def test_the_expected_noise_rows_are_multiplied_by_the_scale_and_say_so() -> Non
     assert scaled.result.read_noise == pytest.approx(1.3 * 1e-4)
     assert scaled.result.total_noise == pytest.approx(1.3 * _expected().result.total_noise)
     assert scaled.result.predicted_sky_level == pytest.approx(0.009)
-    rows = {row.metric: row for row in expected_noise_measurements(scaled, CONTEXT, SUBJECT)}
-    for name in (
-        STACKING_EXPECTED_SKY_NOISE_STACK_UNIT,
-        STACKING_EXPECTED_READ_NOISE_STACK_UNIT,
-        STACKING_EXPECTED_EMPTY_APERTURE_NOISE_STACK_UNIT,
-    ):
-        assert rows[name].status == MeasurementStatus.MEASURED
-        assert "normalization scale 1.300" in rows[name].reason
-    assert rows[STACKING_EXPECTED_SKY_LEVEL_STACK_UNIT].reason == ""
-    # The unscaled part can be derived from the stored scale.
-    assert rows[STACKING_EXPECTED_SKY_NOISE_STACK_UNIT].value / 1.3 == pytest.approx(8e-4)
+    (row,) = expected_noise_measurements(scaled, CONTEXT, SUBJECT)
+    assert row.metric == STACKING_EXPECTED_EMPTY_APERTURE_NOISE_STACK_UNIT
+    assert row.status == MeasurementStatus.MEASURED
+    assert "normalization scale 1.300" in row.reason
 
 
 def test_without_a_scale_the_expected_noise_is_kept_and_says_it_is_not_corrected() -> None:
     """With no scale the numbers stand and the rows say so."""
     scaled = apply_normalization_scale(_expected(), NormalizationScaleOutcome(None, "no reference frame"))
     assert scaled.result is not None and scaled.result.sky_noise == pytest.approx(8e-4)
-    rows = {row.metric: row for row in expected_noise_measurements(scaled, CONTEXT, SUBJECT)}
-    reason = rows[STACKING_EXPECTED_SKY_NOISE_STACK_UNIT].reason
-    assert "Not corrected" in reason and "no reference frame" in reason
-    assert rows[STACKING_EXPECTED_SKY_NOISE_STACK_UNIT].status == MeasurementStatus.MEASURED
+    (row,) = expected_noise_measurements(scaled, CONTEXT, SUBJECT)
+    assert "Not corrected" in row.reason and "no reference frame" in row.reason
+    assert row.status == MeasurementStatus.MEASURED
 
 
 def test_an_assumed_expected_noise_keeps_its_reason_beside_the_scale_note() -> None:

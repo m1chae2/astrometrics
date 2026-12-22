@@ -31,7 +31,7 @@ A star is one point source that the app detected in a stack. A star exists only 
 
 A catalog value is never mixed into a measured one. A comparison between the two, such as the distance between the measured and the catalog position, is stored under the quality of the part. Every result records the job that made it.
 
-The library data layout has a version, and the library refuses a database with an older one. The [Update section of the installation page](../Installation.md#move-the-library-to-the-new-layout) explains how to move a library to the new layout. The move saves a backup first and keeps the targets, frames and stacks. It removes every star record, because the old records cannot be converted. Run astrometry, photometry and spectroscopy again on each target to rebuild the stars.
+The library data layout has a version, and the library refuses a database with an older one. The [Update section of the installation page](../Installation.md#move-the-library-to-the-new-layout) explains how to move a library to the new layout. The move saves a backup first and keeps everything in the library. A result whose job is no longer known keeps an empty job.
 
 ## Link between targets and stars
 

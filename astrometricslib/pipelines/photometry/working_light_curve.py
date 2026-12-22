@@ -948,16 +948,11 @@ def build_photometry_summary(state: StarRunState, job_id: str) -> PhotometrySumm
             crowded=state.crowded,
         )
     )
-    margin = None if state.output_quality is None else state.output_quality.margin_in_mad_units
     coverage = None if state.input_quality is None else state.input_quality.coverage_fraction
     quality = None
-    if coverage is not None or margin is not None:
-        quality = LightCurveQuality(
-            frame_coverage_fraction=None
-            if coverage is None
-            else _quality_entry(float(coverage), "fraction", job_id),
-            variability_call_margin=None if margin is None else _quality_entry(float(margin), "", job_id),
-        )
+    if coverage is not None:
+        entry = _quality_entry(float(coverage), "fraction", job_id)
+        quality = LightCurveQuality(frame_coverage_fraction=entry)
     return PhotometrySummary(
         sessions=list(state.sessions),
         crowding=crowding,

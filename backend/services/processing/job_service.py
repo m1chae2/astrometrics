@@ -9,7 +9,7 @@ from typing import Any
 
 from astrometricslib.drivers import is_path_inside
 from astrometricslib.exceptions import ConflictError, NotFoundError
-from astrometricslib.jobs import JobStore, ProcessingJob, current_process_identity
+from astrometricslib.jobs import JobStore, ProcessingJob, current_process_identity, find_expired_jobs
 
 logger = logging.getLogger(__name__)
 
@@ -281,14 +281,15 @@ class JobService:
     def prune_old_jobs(self, days: int = 7) -> int:
         """Prune jobs and log files older than the threshold.
 
+        A job that owns current results is kept (see `find_expired_jobs`).
+
         Returns
         -------
         count : `int`
             The number of jobs removed.
         """
-        old_jobs = self.repository.get_jobs_older_than(days)
         count = 0
-        for job in old_jobs:
+        for job in find_expired_jobs(self.repository, days):
             if self.delete_job(job.id):
                 count += 1
         return count

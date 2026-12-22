@@ -63,7 +63,7 @@ The steps of photometry, in order. A dashed box holds the frames a step sets asi
    - {py:meth}`astrometrics.stars.measure_periodicity(star) <astrometricslib.StellarCatalog.measure_periodicity>` repeats the period search on one star and does not save the result.
    :::
 
-A light curve is saved only for a star with a high enough signal-to-noise ratio, the star signal compared with the noise. Each point is kept with the frame, session, setup and filter it came from, so a light curve is never rebuilt from a summary. A rerun replaces the earlier points of its target.
+A light curve is saved only for a star with a high enough signal-to-noise ratio, the star signal compared with the noise. Each point is kept with the frame, session, setup and filter it came from, so a light curve is never rebuilt from a summary. A rerun replaces only the points of the frames it measures, so points from another camera or filter stay. A run with nothing new to do is skipped.
 
 ## Results
 

@@ -76,7 +76,7 @@ def _with_units(rows: list[QualityMeasurement]) -> list[QualityMeasurement]:
         longer declared).
     """
     registry = get_metric_registry()
-    registered = set(registry.names())
+    registered = set(registry.row_names())
     for row in rows:
         row.unit = registry.get(row.metric).unit if row.metric in registered else None
     return rows
@@ -161,7 +161,7 @@ def query_measurements(
         ``offset`` is below 0.
     """
     if metric is not None:
-        check_choice("metric", metric, get_metric_registry().names())
+        check_choice("metric", metric, get_metric_registry().row_names())
     if level is not None:
         check_choice("level", level, tuple(member.value for member in SubjectLevel))
     if variant is not None and library_only:
@@ -242,7 +242,7 @@ def get_data_version(
         target or with another level.
     """
     if metric is not None:
-        check_choice("metric", metric, get_metric_registry().names())
+        check_choice("metric", metric, get_metric_registry().row_names())
     if level is not None:
         check_choice("level", level, tuple(member.value for member in SubjectLevel))
     if target is not None and not isinstance(target, Target):

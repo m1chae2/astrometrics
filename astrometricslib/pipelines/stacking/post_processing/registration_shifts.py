@@ -12,13 +12,8 @@ pixel, a column offset) lands on different sky each time and averages out in
 the stack. The step is the distance moved, whatever the cause: a dither, a
 slow drift of the mount, or the noise of Siril's fit. A median step of 0.3 to
 0.6 pixel is a drift plus noise and does not show that the run was dithered.
-To help tell them apart, the steps are also measured after a straight line
-has been taken out of each night's pointings. What is left is the dither (if
-any) plus the noise of the fit. A dither made only every few exposures changes
-a minority of the steps and leaves the median at the drift step, so the
-number of steps far above the usual step (the jump count) is stored too. It
-counts the dithers whatever the interval between them; on the M 57 night of
-2026-10-03 the dither was every 10 exposures and the median step was 0.45 px.
+A dither made only every few exposures changes a minority of the steps and
+leaves the median at the drift step.
 
 The drift is the slow, steady walk of the pointing through a night, found as
 the slope of a straight line fitted to each night's pointings against time.
@@ -33,9 +28,8 @@ targets carry transforms thousands of pixels long, and those pairs are
 counted as degenerate and left out. When more than `MAXIMUM_DEGENERATE_SHARE`
 of the pairs of one night are degenerate, or more than `MAXIMUM_IDENTITY_SHARE`
 of the frames have exactly the identity transform, the transforms are not
-pointings and the step rows are not measured (the count of degenerate pairs
-is kept, because it is the evidence). A stack that joins several exposure
-groups has no one list of transforms and is not measured.
+pointings and the step rows are not measured. A stack that joins several
+exposure groups has no one list of transforms and is not measured.
 
 Pointings are given at the middle of the image, not at the corner that
 Siril's matrix writes down. When a frame is turned by a small angle, the
@@ -83,12 +77,6 @@ from astrometricslib.pipelines.shared.registration_record import (
 )
 from astrometricslib.pipelines.stacking.metrics import (
     STACKING_METRICS,
-    STACKING_REGISTRATION_DRIFT_DIRECTION_DEG,
-    STACKING_REGISTRATION_DRIFT_EXTENT_PX,
-    STACKING_REGISTRATION_DRIFT_RATE_PX_PER_HOUR,
-    STACKING_REGISTRATION_STEP_AFTER_DRIFT_MEDIAN_PX,
-    STACKING_REGISTRATION_STEP_DEGENERATE_COUNT,
-    STACKING_REGISTRATION_STEP_JUMP_COUNT,
     STACKING_REGISTRATION_STEP_MAD_PX,
     STACKING_REGISTRATION_STEP_MEDIAN_PX,
 )
@@ -98,7 +86,6 @@ from astrometricslib.pipelines.stacking.post_processing.field_rotation import (
 )
 from astrometricslib.utilities.exceptions import DATA_ERRORS
 from astrometricslib.utilities.observing_night import observing_night_id
-from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA
 
 logger = logging.getLogger(__name__)
 
@@ -371,12 +358,6 @@ class StepSummary:
     mad_px : `float` or `None`
         The median absolute deviation of the steps from their median (not
         scaled).
-    jump_count : `int` or `None`
-        How many used steps were jumps: larger than the median step plus
-        `STEP_JUMP_SIGMAS` robust deviations (at least `MINIMUM_STEP_SCALE_PX`
-        each).
-    jump_threshold_px : `float` or `None`
-        The step above which a step is a jump.
     used_count : `int`
         How many pairs were used.
     degenerate_count : `int`
@@ -385,31 +366,16 @@ class StepSummary:
     other_night_count : `int`
         How many consecutive pairs were left out because the two exposures
         belong to different observing nights.
-    after_drift_median_px : `float` or `None`
-        The median step after a straight line was taken out of each night's
-        pointings, or `None` when no night could be fitted or fewer than
-        `MINIMUM_STEPS` such steps exist.
-    after_drift_count : `int`
-        How many pairs the previous value rests on.
     unusable_reason : `str`
         Why the step values are missing. Empty when they are given.
-    is_suspect : `bool`
-        Whether the values were refused because the transforms do not look
-        like pointings (too many degenerate pairs, or mostly identity
-        transforms), as against too few pairs.
     """
 
     median_px: float | None
     mad_px: float | None
-    jump_count: int | None
-    jump_threshold_px: float | None
     used_count: int
     degenerate_count: int
     other_night_count: int
-    after_drift_median_px: float | None = None
-    after_drift_count: int = 0
     unusable_reason: str = ""
-    is_suspect: bool = False
 
 
 @dataclass(frozen=True)
@@ -449,11 +415,6 @@ class DriftSummary:
 
     Parameters
     ----------
-    rate_px_per_hour : `float` or `None`
-        The mean, weighted by frame count, of the nights' drift lengths, or
-        `None` when no night had `MINIMUM_FRAMES_FOR_DRIFT_FIT` frames.
-    rate_error_px_per_hour : `float` or `None`
-        Its standard error.
     direction_deg : `float` or `None`
         The drift axis, 0 up to but not including 180 degrees from the column
         axis toward the row axis; `None` with the reason in `direction_reason`.
@@ -464,19 +425,12 @@ class DriftSummary:
         cover along the axis.
     nights : `tuple` of `NightDrift`
         The fit of each night that had enough frames.
-    rate_reason : `str`
-        Why there is no rate, or, when there is one that is below
-        `DRIFT_SIGNIFICANCE` times its error, the warning that the noise has
-        made it too large. Empty when the rate is well above its error.
     """
 
-    rate_px_per_hour: float | None
-    rate_error_px_per_hour: float | None
     direction_deg: float | None
     direction_reason: str
     extent_px: float | None
     nights: tuple[NightDrift, ...] = field(default_factory=tuple)
-    rate_reason: str = ""
 
 
 def _shift_at(homography: Sequence[float], x_px: float, y_px: float) -> tuple[float, float]:
@@ -725,10 +679,7 @@ _NightFit = tuple[NightDrift, np.ndarray, np.ndarray, list[FrameShift]]
 
 
 def fit_nights(series: ShiftSeries) -> list[_NightFit]:
-    """Fit a straight line to the pointings of each night, once.
-
-    Both `step_summary` and `drift_summary` need the fits, so a caller that
-    wants both calls this once and gives the result to each.
+    """Fit a straight line to the pointings of each night.
 
     Parameters
     ----------
@@ -745,23 +696,19 @@ def fit_nights(series: ShiftSeries) -> list[_NightFit]:
     return [fit for fit in (_fit_night(frames) for frames in _by_night(series).values()) if fit is not None]
 
 
-def step_summary(series: ShiftSeries, fits: Sequence[_NightFit] | None = None) -> StepSummary:
+def step_summary(series: ShiftSeries) -> StepSummary:
     """Measure the steps between exposures taken one after the other.
 
     Parameters
     ----------
     series : `ShiftSeries`
         The pointings of the registered frames.
-    fits : `Sequence` of `tuple`, optional
-        The nights' straight-line fits (`fit_nights`). Fitted here if left
-        out.
 
     Returns
     -------
     summary : `StepSummary`
-        The median step, its spread and its number of jumps, the pairs used
-        and the pairs left out, and the median step after each night's drift
-        line is taken out. The values are `None`, with the reason, when more
+        The median step and its spread, the pairs used and the pairs left
+        out. The values are `None`, with the reason, when more
         than `MAXIMUM_IDENTITY_SHARE` of the frames have exactly the identity
         transform, when more than `MAXIMUM_DEGENERATE_SHARE` of the pairs of
         one night are degenerate, or when fewer than `MINIMUM_STEPS` pairs
@@ -771,7 +718,6 @@ def step_summary(series: ShiftSeries, fits: Sequence[_NightFit] | None = None) -
     maximum_plausible_step_px = resolve(MAXIMUM_PLAUSIBLE_STEP_PX).value
     maximum_identity_share = resolve(MAXIMUM_IDENTITY_SHARE).value
     maximum_degenerate_share = resolve(MAXIMUM_DEGENERATE_SHARE).value
-    step_jump_sigmas = resolve(STEP_JUMP_SIGMAS).value
     ordered = sorted(series.shifts, key=lambda shift: (shift.timestamp, shift.path))
     steps: list[float] = []
     degenerate = 0
@@ -797,101 +743,67 @@ def step_summary(series: ShiftSeries, fits: Sequence[_NightFit] | None = None) -
             f"{maximum_identity_share:.0%}), so most of the run was not registered and the steps are not "
             "pointings"
         )
-        return StepSummary(None, None, None, None, **counts, unusable_reason=reason, is_suspect=True)
+        return StepSummary(None, None, **counts, unusable_reason=reason)
     if pairs_in_nights and degenerate / pairs_in_nights > maximum_degenerate_share:
         reason = (
             f"{degenerate} of {pairs_in_nights} pairs of one night have a step longer than "
             f"{maximum_plausible_step_px:.0f} px (more than {maximum_degenerate_share:.0%}), so the "
             "transforms are not pointings"
         )
-        return StepSummary(None, None, None, None, **counts, unusable_reason=reason, is_suspect=True)
+        return StepSummary(None, None, **counts, unusable_reason=reason)
     if len(steps) < minimum_steps:
         reason = (
             f"fewer than {minimum_steps} usable pairs of neighboring exposures of one night among "
             f"{len(series.shifts)} registered frames with a capture time"
         )
-        return StepSummary(None, None, None, None, **counts, unusable_reason=reason)
+        return StepSummary(None, None, **counts, unusable_reason=reason)
     values = np.array(steps)
     median = float(np.median(values))
     # The raw MAD is kept: `StepSummary.mad_px` reports it, so `robust_sigma`
     # (already scaled) does not fit.
     mad = float(np.median(np.abs(values - median)))
-    threshold = median + step_jump_sigmas * max(MAD_TO_SIGMA * mad, resolve(MINIMUM_STEP_SCALE_PX).value)
-    residual_steps: list[float] = []
-    night_fits = fit_nights(series) if fits is None else fits
-    for _, column_residuals, row_residuals, _ in night_fits:
-        residual_steps.extend(np.hypot(np.diff(column_residuals), np.diff(row_residuals)).tolist())
-    after_median = float(np.median(residual_steps)) if len(residual_steps) >= minimum_steps else None
-    return StepSummary(
-        median_px=median,
-        mad_px=mad,
-        jump_count=int(np.count_nonzero(values > threshold)),
-        jump_threshold_px=float(threshold),
-        **counts,
-        after_drift_median_px=after_median,
-        after_drift_count=len(residual_steps) if after_median is not None else 0,
-    )
+    return StepSummary(median_px=median, mad_px=mad, **counts)
 
 
-def drift_summary(series: ShiftSeries, fits: Sequence[_NightFit] | None = None) -> DriftSummary:
+def drift_summary(series: ShiftSeries) -> DriftSummary:
     """Measure the steady walk of the pointing through the nights of a stack.
 
     Each night with `MINIMUM_FRAMES_FOR_DRIFT_FIT` or more frames is fitted
-    with a straight line (`_fit_night`). The rate is the mean of the nights'
-    drift lengths, weighted by their frame counts. The axis and the extent
-    come only from nights whose drift is at least `DRIFT_SIGNIFICANCE` times
-    its error, because the axis of a drift that is lost in the noise is
-    chosen by the noise. The nights' axes are averaged on twice their angle
-    (so an axis and its opposite agree), weighted by frame count.
+    with a straight line (`_fit_night`). The axis and the extent come only
+    from nights whose drift is at least `DRIFT_SIGNIFICANCE` times its error,
+    because the axis of a drift that is lost in the noise is chosen by the
+    noise. The nights' axes are averaged on twice their angle (so an axis and
+    its opposite agree), weighted by frame count.
 
     Parameters
     ----------
     series : `ShiftSeries`
         The pointings of the registered frames.
-    fits : `Sequence` of `tuple`, optional
-        The nights' straight-line fits (`fit_nights`). Fitted here if left
-        out.
 
     Returns
     -------
     summary : `DriftSummary`
-        The rate, axis and extent, each `None` (with a reason for the axis)
-        when it cannot be named. A rate below `DRIFT_SIGNIFICANCE` times its
-        error carries the warning that the noise has made it too large.
+        The axis and extent, each `None` (with a reason for the axis) when it
+        cannot be named.
     """
     minimum_axis_agreement = resolve(MINIMUM_AXIS_AGREEMENT).value
     drift_significance = resolve(DRIFT_SIGNIFICANCE).value
-    fits = fit_nights(series) if fits is None else list(fits)
+    fits = fit_nights(series)
     if not fits:
         reason = (
             f"no night has {resolve(MINIMUM_FRAMES_FOR_DRIFT_FIT).value} registered frames "
             "that a straight line fits"
         )
-        return DriftSummary(None, None, None, reason, None, rate_reason=reason)
+        return DriftSummary(None, reason, None)
     nights = tuple(fit[0] for fit in fits)
-    weights = np.array([night.frame_count for night in nights], dtype=float)
-    rates = np.array([night.rate_px_per_hour for night in nights])
-    errors = np.array([night.rate_error_px_per_hour for night in nights])
-    rate = float(np.sum(weights * rates) / weights.sum())
-    rate_error = float(math.sqrt(np.sum((weights * errors) ** 2)) / weights.sum())
-    rate_reason = ""
-    if rate < drift_significance * rate_error:
-        rate_reason = (
-            f"the rate is {rate / rate_error if rate_error > 0 else 0.0:.1f} times its error, below "
-            f"{drift_significance:.0f}: the length of a slope is never below zero, so the noise makes it "
-            "too large (about 1.25 errors when there is no drift)"
-        )
     significant = [fit for fit in fits if fit[0].significant]
     if not significant:
         return DriftSummary(
-            rate,
-            rate_error,
             None,
             f"no night drifts by {drift_significance:.0f} times the scatter of its own straight-line fit, "
             "so the axis would be set by noise",
             None,
             nights,
-            rate_reason,
         )
     angles = np.array([
         math.atan2(fit[0].row_rate_px_per_hour, fit[0].column_rate_px_per_hour) for fit in significant
@@ -901,14 +813,11 @@ def drift_summary(series: ShiftSeries, fits: Sequence[_NightFit] | None = None) 
     agreement = float(abs(mean_vector))
     if agreement < minimum_axis_agreement:
         return DriftSummary(
-            rate,
-            rate_error,
             None,
             f"the drift axes of the nights disagree (agreement {agreement:.2f}, below "
             f"{minimum_axis_agreement:.1f}), so no one axis names the smear",
             None,
             nights,
-            rate_reason,
         )
     axis = 0.5 * math.atan2(mean_vector.imag, mean_vector.real)
     direction_deg = math.degrees(axis) % 180.0
@@ -917,7 +826,7 @@ def drift_summary(series: ShiftSeries, fits: Sequence[_NightFit] | None = None) 
     for _, _, _, kept in significant:
         along = [frame.column_px * unit_column + frame.row_px * unit_row for frame in kept]
         extents.append(max(along) - min(along))
-    return DriftSummary(rate, rate_error, direction_deg, "", float(max(extents)), nights, rate_reason)
+    return DriftSummary(direction_deg, "", float(max(extents)), nights)
 
 
 def _image_size(reference_path: str | None) -> tuple[int, int] | None:
@@ -962,30 +871,20 @@ def _missing_rows(context: PipelineRunContext, subject: Any, reason: str) -> lis
         One row for each metric, not measured, with the reason.
     """
     return [
-        build_measurement(_SPEC_BY_NAME[name], None, context, subject, reason=reason)
-        for name in _SPEC_BY_NAME_ORDER
+        build_measurement(_SPEC_BY_NAME[name], None, context, subject, reason=reason) for name in _STEP_NAMES
     ]
 
 
 _STEP_NAMES = (
     STACKING_REGISTRATION_STEP_MEDIAN_PX,
     STACKING_REGISTRATION_STEP_MAD_PX,
-    STACKING_REGISTRATION_STEP_JUMP_COUNT,
-    STACKING_REGISTRATION_STEP_DEGENERATE_COUNT,
-    STACKING_REGISTRATION_STEP_AFTER_DRIFT_MEDIAN_PX,
-)
-_SPEC_BY_NAME_ORDER = (
-    *_STEP_NAMES,
-    STACKING_REGISTRATION_DRIFT_RATE_PX_PER_HOUR,
-    STACKING_REGISTRATION_DRIFT_DIRECTION_DEG,
-    STACKING_REGISTRATION_DRIFT_EXTENT_PX,
 )
 
 
 def _step_rows(
     steps: StepSummary, context: PipelineRunContext, subject: Any, note: str
 ) -> list[QualityMeasurement]:
-    """Build the five step rows.
+    """Build the two step rows.
 
     Parameters
     ----------
@@ -1001,47 +900,25 @@ def _step_rows(
     Returns
     -------
     rows : `list` of `QualityMeasurement`
-        The median, spread, jump count, degenerate count and median after
-        the drift. When the steps are unusable every row is not measured, with
-        the reason, except that a count of degenerate pairs is kept when the
-        transforms were refused as not being pointings (it is the evidence).
+        The median and spread. When the steps are unusable both rows are not
+        measured, with the reason.
     """
     if steps.unusable_reason:
-        rows = [
-            build_measurement(_SPEC_BY_NAME[name], None, context, subject, reason=steps.unusable_reason)
-            for name in _STEP_NAMES
-        ]
-        if steps.is_suspect:
-            rows[3] = build_measurement(
-                _SPEC_BY_NAME[STACKING_REGISTRATION_STEP_DEGENERATE_COUNT],
-                float(steps.degenerate_count),
-                context,
-                subject,
-                provenance=f"{note}; the step rows were refused: {steps.unusable_reason}",
-            )
-        return rows
+        return _missing_rows(context, subject, steps.unusable_reason)
     detail = (
         f"{note}; {steps.used_count} pairs used, {steps.degenerate_count} longer than "
-        f"{resolve(MAXIMUM_PLAUSIBLE_STEP_PX).value:.0f} px, {steps.other_night_count} across two nights; "
-        "a jump is a step "
-        f"above {steps.jump_threshold_px:.2f} px"
-    )
-    after_reason = (
-        f"fewer than {resolve(MINIMUM_STEPS).value} pairs of neighboring exposures remain in nights "
-        f"that have {resolve(MINIMUM_FRAMES_FOR_DRIFT_FIT).value} or more registered frames"
-    )
-    values = (
-        (steps.median_px, steps.used_count, ""),
-        (steps.mad_px, steps.used_count, ""),
-        (None if steps.jump_count is None else float(steps.jump_count), steps.used_count, ""),
-        (float(steps.degenerate_count), None, ""),
-        (steps.after_drift_median_px, steps.after_drift_count or None, after_reason),
+        f"{resolve(MAXIMUM_PLAUSIBLE_STEP_PX).value:.0f} px, {steps.other_night_count} across two nights"
     )
     return [
         build_measurement(
-            _SPEC_BY_NAME[name], value, context, subject, sample_count=count, reason=reason, provenance=detail
+            _SPEC_BY_NAME[name],
+            value,
+            context,
+            subject,
+            sample_count=steps.used_count,
+            provenance=detail,
         )
-        for name, (value, count, reason) in zip(_STEP_NAMES, values, strict=True)
+        for name, value in zip(_STEP_NAMES, (steps.median_px, steps.mad_px), strict=True)
     ]
 
 
@@ -1053,7 +930,7 @@ def pointing_measurements(
     *,
     missing_reason: str = UNMATCHED_REASON,
 ) -> list[QualityMeasurement]:
-    """Build the step and drift rows of a stacking run.
+    """Build the step rows of a stacking run.
 
     Parameters
     ----------
@@ -1075,10 +952,10 @@ def pointing_measurements(
     Returns
     -------
     rows : `list` of `QualityMeasurement`
-        One row for each of the eight pointing metrics, on the stack's
-        subject. A value that cannot be named is not measured, with the
-        reason. The reason of a measured row says where in the image the
-        pointing was taken.
+        One row for each of the two step metrics, on the stack's subject. A
+        value that cannot be named is not measured, with the reason. The
+        provenance of a measured row says where in the image the pointing was
+        taken.
     """
     subject = context.stack_subject(stack_file_name)
     if record is None:
@@ -1101,45 +978,7 @@ def pointing_measurements(
     if record.is_spectral:
         where += "; spectral stack, registered by shift only"
     where += f"; {len(series.shifts)} registered frames with a capture time"
-    fits = fit_nights(series)
-    steps = step_summary(series, fits)
-    drift = drift_summary(series, fits)
-    rows = _step_rows(steps, context, subject, where)
-    rate_note = f"; {drift.rate_reason}" if drift.rate_px_per_hour is not None and drift.rate_reason else ""
-    rows.append(
-        build_measurement(
-            _SPEC_BY_NAME[STACKING_REGISTRATION_DRIFT_RATE_PX_PER_HOUR],
-            drift.rate_px_per_hour,
-            context,
-            subject,
-            uncertainty=drift.rate_error_px_per_hour,
-            sample_count=sum(night.frame_count for night in drift.nights) or None,
-            reason=drift.rate_reason,
-            provenance=f"{where}; {len(drift.nights)} nights fitted{rate_note}",
-        )
-    )
-    significant_nights = sum(1 for night in drift.nights if night.significant)
-    rows.append(
-        build_measurement(
-            _SPEC_BY_NAME[STACKING_REGISTRATION_DRIFT_DIRECTION_DEG],
-            drift.direction_deg,
-            context,
-            subject,
-            reason=drift.direction_reason,
-            provenance=f"{where}; {significant_nights} nights drift significantly",
-        )
-    )
-    rows.append(
-        build_measurement(
-            _SPEC_BY_NAME[STACKING_REGISTRATION_DRIFT_EXTENT_PX],
-            drift.extent_px,
-            context,
-            subject,
-            reason=drift.direction_reason,
-            provenance=where,
-        )
-    )
-    return rows
+    return _step_rows(step_summary(series), context, subject, where)
 
 
 def drift_of_runs(

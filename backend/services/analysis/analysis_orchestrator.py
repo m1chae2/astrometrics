@@ -441,9 +441,9 @@ class AnalysisOrchestrator(BaseBackgroundService):
     def _as_current_job(self, job_id: str, target_id: str) -> Any:
         """Make this service's job row the current job of the library.
 
-        A pipeline run records a job unless it runs inside one. Inside this
-        block the backend's own row is the current job, so the run joins
-        it: its stage progress moves this job's bar, and no second job is
+        Inside this block the backend's own row is the current job, so a
+        pipeline run records a child job of it: its stage progress moves this
+        job's bar, its lines reach this job's log, and no second job is
         listed.
 
         Parameters
@@ -1804,7 +1804,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         try:
             # This orchestrator already created and is tracking its own job
             # (job_id) for this exact call; it is the current job, so the
-            # pipeline joins it instead of recording its own.
+            # pipeline records its job as a child of it, which is not listed.
             with self._as_current_job(job_id, target_id):
                 run = self.astrometrics.processing.photometry.run(
                     target, solve_path, self._photometry_frames(target, filter_name, solve_path)
@@ -1812,8 +1812,10 @@ class AnalysisOrchestrator(BaseBackgroundService):
             self._update_job_progress(job_id, target_id, 2, 2, filter_name=filter_name)
 
             if run.outcome == "skipped":
-                # Astrometry could not run, so photometry did not run.
-                log.warning("[%s] Photometry was skipped: %s", target_id, run.reason)
+                # A result that is already up to date is normal. Any other
+                # reason (astrometry could not run) is worth a warning.
+                level = logging.INFO if run.reason.endswith("already up to date") else logging.WARNING
+                log.log(level, "[%s] Photometry was skipped: %s", target_id, run.reason)
                 if self._job_service:
                     self._job_service.update_job(
                         job_id, status_message=skipped_stage_text("photometry", run.reason)

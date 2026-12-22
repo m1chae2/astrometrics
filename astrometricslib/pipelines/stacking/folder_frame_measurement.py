@@ -25,7 +25,7 @@ from astrometricslib.foundation.errors import AstrometricsError
 from astrometricslib.models.quality.folder_measurement import FolderFrameMeasurement, FolderMeasurementReport
 from astrometricslib.models.quality.measurement import MeasurementStatus, QualityMeasurement
 from astrometricslib.models.target import FrameRecord
-from astrometricslib.pipelines.shared.quality.frame_notices import FRAME_NOTICE_METRICS
+from astrometricslib.pipelines.shared.quality.frame_notices import FRAME_NOTICE_CHECKS
 from astrometricslib.pipelines.shared.quality.star_width_labels import (
     width_metric_estimator,
     width_metric_not_on_scale_reason,
@@ -42,7 +42,7 @@ logger = logging.getLogger(__name__)
 
 __all__ = ["measure_frame_metrics"]
 
-_NOTICE_METRIC_NAMES = frozenset(spec.name for spec in FRAME_NOTICE_METRICS)
+_NOTICE_METRIC_NAMES = frozenset(spec.name for spec in FRAME_NOTICE_CHECKS)
 """The names of the metrics that carry a warning, not a measurement."""
 
 _UNSTORED_RUN_ID_PREFIX = "folder-measurement"

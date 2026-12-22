@@ -226,9 +226,11 @@ def test_spectroscopy_saves_a_star_with_only_a_spectrum(catalog_access: CatalogA
     assert _saved_ids(catalog_access) == ["Gaia DR3 1"]
     (row,) = catalog_access.get_by_ids("stellar_catalog", ["Gaia DR3 1"])
     assert row._holds_part("spectra")
+    assert catalog_access.count_spectra_of_job("job-spec") == 1
+    assert catalog_access.count_spectra_of_job("another job") == 0
 
 
-# -- A photometry rerun replaces the target's light curves -------------------
+# -- A photometry rerun replaces what it measured ----------------------------
 
 
 def test_a_rerun_clears_the_light_curves_the_run_did_not_save_again(catalog_access: CatalogAccess) -> None:
@@ -252,7 +254,8 @@ def test_a_rerun_clears_the_light_curves_the_run_did_not_save_again(catalog_acce
         merge_photometry_stellar_object,
     )
 
-    cleared = clear_stale_light_curves(catalog_access, "M 13", {"Kept"})
+    run_frames = [str(path) for path in _light_curve()["frame_path"]]
+    cleared = clear_stale_light_curves(catalog_access, "M 13", {"Kept"}, run_frames)
 
     assert cleared == 2
     saved = {star.id: star for star in catalog_access.get("stellar_catalog", {})}

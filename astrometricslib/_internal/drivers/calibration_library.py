@@ -84,9 +84,8 @@ CALIBRATION_MATCH_BLOCKING_FLAGS_KEY = "calibration_match_blocking_flags"
 # files of the flat, bias and dark frames a run staged (the ones that were
 # readable and linked into the work folder), as a list of path strings. They
 # are recorded where the library's selection is made, so the quality step does
-# not have to guess them from the staging folder. The flat-to-light match reads
-# the flat and bias lists (see `pipelines/stacking/post_processing/
-# flat_match.py`); the calibration record reads all three (see
+# not have to guess them from the staging folder. The calibration record reads
+# all three (see
 # `pipelines/stacking/post_processing/calibration_record.py`).
 FLAT_FRAME_PATHS_KEY = "flat_frame_paths"
 BIAS_FRAME_PATHS_KEY = "bias_frame_paths"

@@ -214,7 +214,7 @@ Elongation is the long width of a star divided by its short width, 1.0 for
 a circle. It is the stored `frame.star_elongation` of the frame (the median
 over up to 196 isolated, unsaturated stars, from their full second moments,
 so a trail at any angle counts). The earlier test used the median ratio of
-the x and y widths alone (`frame.set_aside_roundness`). It missed trails at
+the x and y widths alone. It missed trails at
 an angle to the pixel axes: NGC 7331 L_037 (elongation 1.58, by eye a
 trail) read 0.93.
 

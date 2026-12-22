@@ -42,7 +42,6 @@ from astrometricslib.pipelines.stacking.post_processing.difference_noise import 
     discard_noise_sums,
     load_noise_sums,
     noise_sums_path,
-    paired_noise_difference,
     paired_noise_ratio,
     save_noise_sums,
 )
@@ -955,9 +954,9 @@ def test_the_saved_sums_carry_the_identity_and_paired_comparison_refuses_another
     save_noise_sums(stack, result)
     sums, flux, identity = load_noise_sums(stack)
     assert identity == result.aperture_identity
-    assert paired_noise_difference(sums, flux, identity, sums, flux, identity) is not None
+    assert paired_noise_ratio(sums, flux, identity, sums, flux, identity) is not None
     with pytest.raises(ApertureSetMismatchError, match="different apertures"):
-        paired_noise_difference(sums, flux, identity, sums, flux, "v3-other")
+        paired_noise_ratio(sums, flux, identity, sums, flux, "v3-other")
     with pytest.raises(ApertureSetMismatchError):
         paired_noise_ratio(sums, flux, "", sums, flux, "")
     assert json.loads(Path(noise_sums_path(stack)).read_text())["aperture_identity"] == identity

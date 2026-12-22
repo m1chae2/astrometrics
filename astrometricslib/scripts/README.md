@@ -19,7 +19,7 @@ Run a script by its name. The text at the top of each file explains its options:
 | `run_all_target_processing` | To run every pipeline on all targets. See the options below |
 | `rebuild_stacks` † | To find outdated stacks and make them again |
 | `backfill_stack_previews` † | To make pictures for stacks that have none |
-| `reindex_all_targets` | After moving files. It starts at once and drops the records of missing files, so attach the frames drive first |
+| `reindex_all_targets --apply` | After moving files. It drops the records of missing files, so attach the frames drive first. Without `--apply` it changes nothing |
 | `recompute_spectral_analysis` † | After a change to the spectral analysis, to update stored spectra |
 
 ```bash

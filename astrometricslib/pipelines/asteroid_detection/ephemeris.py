@@ -9,6 +9,10 @@ would only be right for a sequence a few minutes long. Instead, for each
 moving dot we ask twice: once at the time and place of its first detection
 and once at the time and place of its last detection. A known asteroid
 counts as a match only if it is close to the dot at both moments.
+
+The positions asked about are the measured dots, not the fitted line. The
+match radius is close to the position error of one picture, so a real match
+can be missed at one end.
 """
 
 import logging

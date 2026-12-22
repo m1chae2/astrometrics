@@ -159,6 +159,8 @@ class ImageProcessingService(BaseBackgroundService):
     def measure_new_calibration_frames(self, kinds: Iterable[str]) -> bool:
         """Measure newly added dark and bias frames in the background.
 
+        The library's rescan does not measure darks and biases, so without
+        this a new set would stay "Not checked" in the Calibration Library.
         The ingest and the frame sync call this after they add frames. Only
         one measurement runs at a time. If one is already running, this
         remembers the kinds and the running job starts one more pass when it

@@ -58,6 +58,11 @@ def gain_homogeneity_gate(frames: list[Any], excluded: list[Any]) -> GateResult:
     recording its gain at all: every frame then falls in one "unknown" group
     and the check passes by default. That case is ``not_checked``.
 
+    One blind spot remains. A frame whose header holds no gain gets a
+    stand-in of 800 when it is scanned (`PLACEHOLDER_RECORD_ISO` in
+    ``pipelines/shared/frame_scanning.py``, logged as a warning), and this
+    check cannot tell it from a frame really taken at 800.
+
     Parameters
     ----------
     frames : `list` [`Any`]

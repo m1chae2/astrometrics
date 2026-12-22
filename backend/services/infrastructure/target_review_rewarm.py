@@ -17,10 +17,10 @@ so the next visit finds them ready:
   change), so a burst of changes gives one re-read per target. A target that
   keeps changing is still read once `LONGEST_WAIT_SECONDS` have passed.
 * `run` is the background loop. It starts nothing until the start-up warm-up
-  has finished. It reads one target per step in the heavy lane, the same
-  places the heavy app requests use, and only when the lane has a free place
-  and no request is waiting for one. So a re-read never makes the user wait
-  for more than the one target already being read.
+  has finished. It reads one target per step in the background lane, which
+  has its own place apart from the heavy app requests, and only when the heavy
+  lane has a free place and no request is waiting for one. So a re-read never
+  takes a place that a user's request needs.
 * A failed read is logged at debug level. Nothing is shown to the user.
 """
 
@@ -183,7 +183,7 @@ class TargetReviewRewarmer:
         self._wake_loop()
 
     async def run(self, warm_target: Callable[[str], object], ready: threading.Event) -> None:
-        """Read waiting targets, one per heavy-lane step, until cancelled.
+        """Read waiting targets, one per background-lane step, until cancelled.
 
         Parameters
         ----------

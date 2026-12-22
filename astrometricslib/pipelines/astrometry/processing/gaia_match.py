@@ -13,7 +13,10 @@ stars of the field moved to the date of the image, and does two things:
    and repeats until the set of stars stops changing.
 
 The root mean square (RMS) distance of the stars that are left is the
-residual of the solution against Gaia. The solution is never changed. The
+residual of the solution against Gaia. The solution is never changed: in the
+study that compared the solvers, a second fit to these stars never improved
+Siril's solution. The check is still needed, because a solution can carry a
+constant shift that the solver's own fit does not show. The
 stars that are left are the "Gaia-matched stars" of the check: the quality
 gate judges their RMS distance, and the expected residual
 (`post_processing/expected_residual.py`) is found over the same stars.

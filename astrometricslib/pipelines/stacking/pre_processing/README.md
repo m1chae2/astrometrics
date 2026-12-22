@@ -1,89 +1,38 @@
 # Stacking pre-processing
 
-This stage checks the frames and calibration data before any pixels are combined. It does not stack anything. It decides which frames go in and whether the calibration data can be trusted.
+This stage checks the light frames and the calibration frames before they are combined. A bad calibration frame marks every light frame in the same way, and that does not average away.
 
-Terms are defined in the [glossary](../../../../documentation/Glossary.md). This document also defines each term the first time it appears.
+Terms are defined in the [glossary](../../../../documentation/Glossary.md).
 
-## What this stage does, in order
+## Steps
 
-These terms appear throughout:
+1. **Compare the gain.** Frames taken at another camera gain have different noise. The most common gain is kept.
+2. **Look for clouds and trails.** Each frame is compared with its own session. Few stars, or an uneven sky with dimmer stars, mean cloud. Long stars mean trailing. Very wide stars mean poor focus or blur. The width is compared with all nights of the target, so that a whole blurry night is found too. A frame that points off the field is found too. An uneven sky with normal stars is kept, because a glow in a corner does little harm. So is a frame with a satellite streak, because Siril rejects those pixels. A session with few frames is not judged, since nothing shows what is normal.
+3. **Compare the sky brightness.** A sudden jump in the sky level means cloud or twilight. A slow change can pass.
+4. **Check the flats.** Overexposed flats are left out. The noise of the flats is copied into every frame, so a noisy flat is smoothed. The better cure is to take more flats.
+5. **Check the darks and biases.** A master is judged by its level, its noise, its number of frames, and signs that light reached the sensor. A dark crossed from edge to edge by a satellite is left out.
+6. **Compare settings.** Calibration frames that do not match the light frames, for example in temperature, give a warning.
+7. **Compare with the last stack.** When the frames, the calibration frames and the settings are the same, the stack is not made again.
 
-- A *light frame* is one camera exposure of the target. *Stacking* averages many aligned light frames into one image with less noise.
-- *Calibration frames* are frames that measure the camera rather than the sky. A *bias* frame is a zero-length exposure (the camera's fixed electronic offset). A *dark* is taken with the shutter closed (the signal heat adds over the exposure). A *flat* is an exposure of an evenly lit surface (how sensitive each pixel is). A *master* is the average of many such frames.
-- The *gain setting* is the camera's amplifier setting (a unitless number in the FITS `GAIN` card). *Offset* is a constant the camera adds to every pixel so that noise below zero is still recorded. *Binning* is the combining of neighboring pixels (for example 2 by 2) into one.
-- *Siril* is the external program that builds the masters and stacks the frames.
-- A *session* is the set of light frames of one camera, filter and exposure length taken less than 4 h apart. The frame-quality check judges each session on its own.
-
-Before the numbered checks, the stage keeps the stack to one camera (`pipelines/shared/camera_selection.py`). Frames from two cameras differ in pixel size, gain, noise and calibration frames, so a stack that mixes them has no single meaning. `choose_camera_frames` picks a named camera's frames for a stack. `ensure_single_camera` stops the stage with an error when the frames still come from more than one camera. Frames with no camera recorded do not count.
-
-The stage also keeps the stack to one optic (`pipelines/shared/optic_selection.py`). A camera used behind two telescopes or lenses makes frames at two image scales, so a stack that mixes them has no single pixel scale. An optic is known by its focal length in whole millimeters. `choose_optic_frames` picks the frames at one focal length when a stack is chosen by `focal_length_mm`. `ensure_single_optic` stops the stage with an error when the frames still come from more than one optic. Frames with no focal length recorded do not count.
-
-1. Gain check (`frame_homogeneity.py`). Frames taken at different camera gain settings have different read noise, so mixing them hurts the stack. The check keeps the most common gain and sets the others aside.
-2. Frame-quality check (`frame_set_aside.py`). It measures each light frame and moves a frame with clouds, trailed or wide stars or a pointing far off the session's field into an `_excluded` folder beside it. It skips spectral frames. [The frame-quality check](#the-frame-quality-check) describes it.
-3. Background check (`background_homogeneity.py`). It compares each frame's sky background with the others of the same exposure length. It sets aside a frame taken through cloud or twilight (partly measured). `shared/quality/background_measurement.py` measures the sky.
-4. Flat check (`flat_calibration.py`). It first looks at every flat frame for clipping: a frame is clipped when more than 0.1% of the pixels of one color channel (of the whole frame, for a monochrome sensor) sit at the saturation level. The stage leaves clipped frames out of the master flat and says so in a warning (design estimate). A set clipped in every frame is kept whole, with a warning. The measurements below then describe the frames that are kept. It measures how many flats there are, how bright they are, and how noisy the master flat would be. It measures brightness against the camera profile's clip ceiling when the camera is known, and against a 16-bit guess otherwise. The clip ceiling is the highest raw count a saturated pixel reaches. A noisy master gets a blur width, which Siril applies as a Gaussian blur (partly measured). The check measures but does not blur the flat of a color sensor, which has a grid of red, green and blue filters over its pixels.
-5. Unchanged-stack check (`stack_inputs.py`). It builds a record of these inputs:
-    - the frames;
-    - the calibration frames the library could pick for them (every temperature and binning of the matching camera, gain, offset and exposure, so a new dark never goes unnoticed);
-    - the settings that change a stack's pixels;
-    - the stacking-code version.
-
-    It compares the record's hash (a short fingerprint of the record) with the one saved next to the stack on disk. When they match, the stage does not rebuild the stack. The [stacking README](../README.md#skipping-an-unchanged-stack-step-2) gives the rules and how to force a rebuild. A test scans the stacking code for every configuration setting it reads. A new setting has to be classified in `stack_inputs.py` (changes the stack, or does not) before the tests pass.
-6. Frame-count check (`assess_input_quality.py`, `calibration_gates`). It reads the `calibration_blocking_flags` that the Siril driver recorded for each master bias, dark or flat built from fewer frames than `minimum_calibration_frames` (default 3; design estimate). Each one goes into the `calibration_frame_count` gate, which fails. The stack is still built.
-7. Calibration-match check (`assess_input_quality.py`, `calibration_gates`). It reads two lists from the Siril driver. `calibration_mismatch_flags` records that a dark, bias or flat of another gain or offset, or a dark from another temperature, was applied. `calibration_match_blocking_flags` records that a kind of calibration frame was left out because its binning differs from the lights. `calibration_metadata_reasons` turns each list into one sentence that quotes every entry. The `calibration_metadata` gate fails when either list has an entry. A refused calibration fails the gate even when no frame of that kind was applied. The gate is `not_checked` only when nothing was applied and nothing was refused.
-8. Input counts (`assess_input_quality.py`, `record_input_counts`). It stores on the stack's metrics how many frames each check set aside and how many different frames built the master dark and bias.
-
-### The frame-quality check
-
-The check works on a session. It measures each frame with `shared/quality/raw_frame_check.py` and judges the frame against its session.
-
-- **Few stars (cloud or heavy trailing).** A frame with fewer detected stars than half the session median moves (partly measured). The reason names the star count and the sky level. A sky level more than 1.15 times the median reads as cloud, and a normal sky level reads as trailing (partly measured). The 1.15 changes only the wording of the reason, not whether the frame moves. The stored kind for that case is `trailed`, so `trailed` means stars smeared or far fewer than usual under a normal sky. The kind is kept as stored, and the Image Processing Display words it that way.
-- **Elongated stars (trailing).** A frame moves when its star elongation is above 1.32 and at least 0.12 above the session median (0.22 for a color camera until more color sessions are stored). `set_aside_elongation_limit` gives that threshold for a session. Elongation is a star's long width divided by its short width (1.0 for a circle). It is the frame's stored `frame.star_elongation`, made by the frame measurement from the full second moments of isolated stars, so a trail at any angle counts. A frame with no stored value is measured on the spot with the same code, which takes seconds. The reason reads like "Stars trailed: elongation 1.64, limit 1.32". A session that is mildly elongated throughout keeps its mildly elongated frames. These limits are partly measured (for color cameras).
-- **Wide stars (blur).** A frame moves when its star width is above 1.6 times the typical width of the target's frames (`WIDTH_OUTLIER_RATIO`, partly measured). The width is the frame's stored `frame.star_width_moffat_px`, the median Moffat width of its isolated stars (a frame with none stored takes it from the same fit that gives the elongation). This is the one rule that looks past the session: the typical width is the median over every measured frame of the target with the same camera, optic and filter, across sessions and exposures (`width_comparison_key`, `typical_star_width`). So a blurry night is found when the target's other nights are sharp, and a target that is soft on every night loses no frame. The frames of a session too small to judge do not add to the typical width. A color camera's manual focus makes nights differ much, so on a color target the rule can move a whole night; the frames can be put back. The reason reads like "Stars wide: 4.62 px against a typical 2.23 px, limit 3.57 px", and the stored kind is `out_of_focus`. When a frame is also trailed, the trailed rule is tried first, so the frame is stored as `trailed` and its reason lists both rules. Frames set aside by this rule before the kind existed are stored as `trailed` and still read back.
-- **Kept but stretched.** A stacked frame at or above the warning level `STRETCHED_STAR_WARNING_ELONGATION` (1.2, design estimate) but not above its session's threshold stays in the stack. The frame status (`../frame_status.py`) calls it `flagged`, with both numbers in the reason.
-- **Uneven sky (thin cloud).** The check measures the sky in a 4 by 4 grid of boxes, leaving stars out. It divides each box by the frame's own sky level and takes the root-mean-square difference from the session's median pattern, which holds the vignetting and the steady sky gradient. A frame moves when that difference is 5 robust spreads above the session's usual one and at least 0.01. The reason reads like "Uneven sky, likely cloud: 0.043, limit 0.010". The value is stored as `frame.sky_unevenness` (partly measured).
-- **Pointing off the field.** The check matches the brightest stars of each frame with those of the session's middle frame, as the frame is and turned half a revolution, so a meridian flip does not count as a move. A frame whose center lies more than 0.10 of the frame width from the session's main field moves, because a stack of it would be cut down to the shared area. The reason reads like "Pointing off the main field: 0.24 of the field width, limit 0.10". The value is stored as `frame.pointing_offset_fraction` (partly measured).
-- **Left alone.** A satellite or aircraft streak leaves the median elongation and star count unchanged, so that frame stays. The stacker's pixel rejection removes the streak. Pixel rejection throws out a pixel's value in one frame when it disagrees strongly with the other frames.
-- **Safeguards.** The check does not judge a session of fewer than 8 frames (partly measured). The check sets aside every frame that fails a rule, however many. When more than a quarter of a session is set aside, it still moves them and warns, for example "35 of 123 frames set aside: 4 trailed, 12 off field, 19 uneven sky". The warning goes to the gate record, the log and each frame's entry in `excluded_frames.json` (key `warning`). If every frame of a stack fails, nothing is stacked and the job says why (partly measured). Frames that cannot be read stay where they are.
-- **Undoing it.** The check moves frames and never deletes them. `excluded_frames.json` in each `_excluded` folder records the original path, the kind (`clouded`, `trailed`, `out_of_focus` or `off_field`), the reason (the rule, the frame's value and the limit), the measurements and the time. the internal function `restore_excluded_frames` moves them back, and `scripts/restore_excluded_frames.py` is its command-line form. `TargetFrames.restore(target, frames)` moves only the chosen frames back (it passes `only_files` to `restore_set_aside_frames`) and rescans the target; the File Browser's Put back button calls it. `TargetFrames.get_set_aside` lists them as frame records, each with an `exclusion` that has the kind, the reason and the original path. A frame with no manifest entry has no original path, so it cannot be restored automatically. The listing (`set_aside_listing.py`) reads each frame's camera, filter, capture time and exposure from its header only, the same way a frame of the target is read, so a set-aside frame shows the same values. It keeps what it read from each `_excluded` folder in memory with the folder's state (the name, size and modification time of every file). While that state stays the same, a listing opens no file; the stored set-aside rows are still read on each call. `processing.stacking.predict` shows what the check would move for a target without moving it: it runs the same frame checks a stack runs, in the same order. Frame scanning and incremental downloads treat `_excluded` as part of the target's folder, so a moved frame does not return to the target or download again.
-- **Setting.** `set_aside_bad_frames_enabled` in `[Processing.Siril]`, on by default. Measuring takes about 1 s per frame, plus several seconds for a frame with no stored star elongation.
-
-The limits are in `frame_set_aside.py`.
-
-## Settings
-
-| Setting | Default | Effect |
-| --- | --- | --- |
-| `set_aside_bad_frames_enabled` in `[Processing.Siril]` | on | Turns the frame-quality check off |
-| `minimum_calibration_frames` in `[Processing.Siril]` | 3 (design estimate) | Fewest frames per master before the frame-count check flags the stack |
-| Frame-quality limits in `frame_set_aside.py` | 0.5 times the median star count; elongation 1.32 and 0.12 above the median (0.22 color); star width 1.6 times the target's typical width; stretched-star warning 1.2; sky unevenness 0.01; pointing 0.10 of the frame width; 8 frames; warning above a quarter of a session set aside (partly measured) | Decide which frames move to `_excluded`, and when to warn |
-
-## Quality metrics
-
-| Field | Unit | Limit (status) | High or low means | Read by |
-| --- | --- | --- | --- | --- |
-| `framesSubmitted`, `framesAccepted` | Frames | None | How many frames the stage got, and how many were left after the gain, frame-quality and background checks (checks 1 to 3) and so went to the stacking engine. A large gap means many frames were set aside | The UI; people reading the summary |
-| `framesExcludedForGain`, `framesExcludedForBackground` | Frames | None | Counts of the frames set aside by each check | The UI; people reading the summary |
-| `framesSetAside` | Frames | None | How many frames with clouds or trailed stars the frame-quality check moved into `_excluded`. A non-zero count adds a `stacking.notice_frames_moved_to_excluded` warning row, so a reader sees that the stack used fewer frames than the target holds | The UI; people reading the summary |
-| `backgroundSplitDetected`, `backgroundSplitDetail` | Flag; text | None | Set when the frames fell into two sky-brightness groups. The detail gives each group's size and level | People reading the summary |
-| `flatFrameCount`, `flatNoiseFraction`, `flatSmoothingSigmaPx` | Frames; fraction (0.005 is 0.5%); pixels | Noise 0.5% (partly measured) | The flat set's size, the master flat's relative noise, and the Gaussian width used to blur it, empty when none was applied. High noise means the blur is needed | The `flat_noise` gate; people reading the summary |
-| `flatCalibrationIssues` | Sentences | None | One sentence per problem with the flats | The `flat_level` and `flat_noise` gates; the flat note warning row |
-| `calibrationMismatchFlags` and the blocking flags | Sentences | None | One sentence per mismatch between the lights and the calibration frames. The library writes each sentence, naming the settings it applied and the lights it applied them to (for a dark, the lights' temperature, the master's temperature and the tolerance). A soft flag means the nearest calibration frames were still applied despite a gain, offset or temperature mismatch, and the `calibrationMismatchFlags` field holds these. A blocking flag means a kind of calibration frame was not applied at all, because its binning differs. Both kinds fail the `calibration_metadata` gate, which quotes every sentence | The `calibration_metadata` gate |
-| `calibration_blocking_flags` | Sentences | Minimum 3 frames (design estimate) | One sentence per master bias, dark or flat built from fewer frames than the minimum. They appear in the `calibration_frame_count` gate, and nothing else reads them | The `calibration_frame_count` gate |
+Frames that fail are moved to a folder beside the originals and never deleted. A failed calibration check only warns.
 
 ## Files
 
-- `frame_homogeneity.py`: the gain check.
-- `frame_set_aside.py`: the frame-quality check and its limits.
-- `blink_pair.py`: picks what the viewer's Blink button needs for a flagged or set-aside frame: a typical frame of the same session (stored star elongation and sky unevenness closest to the session medians) and one bright, isolated, unsaturated star near the center, with its position in both frames. The star comes from the star-shape measurement's candidate rules, and the position is mapped with the star matching of the pointing check, which allows for a meridian flip. It stores nothing. `quality.frames.get_blink_partner` and `QualityRecords.match_frame_positions` call it.
-- `background_homogeneity.py`: the background check.
-- `flat_calibration.py`: the flat check.
-- `calibration_assessment.py`: judges a set of dark or bias frames from the numbers stored for each frame (cut off at zero, light on the sensor, level, noise, frame count and copies), and puts a flat set's check in the same form. It returns `GateResult` records and stores nothing.
-- `dark_defect_judgement.py`: gives each dark of a set one verdict from its stored defect numbers (see `pipelines/shared/quality/dark_defect_measurement.py`): keep, keep with a warning (a long track inside the frame), or leave out (a track from one frame edge to another, or far more bright pixels than the set's other darks). The set must have 5 frames or more. It stores nothing; `dark_defect_run.py` writes the verdicts to the calibration library.
-- `stack_calibration_health.py`: builds the stack's dark and bias gates, the missing-dark gate and the light temperature spread gate from the frames a stack used.
-- `sensor_noise.py`: measures a camera's gain and read noise from pairs of flat frames and pairs of bias frames. It is not a step of the stack. The library call `calibration.measure_sensor_noise` uses it. Flat frames are paired by their `DATE-OBS` time, never across a gap of more than 300 s, and a flat above the camera profile's photometric linearity limit is refused. The difference of two frames taken one after the other holds only noise, and half its variance is the noise variance of one frame. Bias pairs give the read noise, and flat pairs give the gain (the bias-subtracted signal over the single-frame variance minus the read variance). It measures the central 1000 by 1000 pixels at one signal level, so it cannot show whether the sensor is linear. Its result matched a hand measurement (measured).
-- `exposure_weighting.py`: the choice of per-frame weights for mixed exposure lengths.
-- `stack_inputs.py`: the unchanged-stack record.
-- `assess_input_quality.py`: the frame-count and calibration-match checks, and `record_input_counts`.
+| File | Purpose |
+| --- | --- |
+| `frame_homogeneity.py`, `background_homogeneity.py` | Compare the gain and the sky brightness |
+| `frame_set_aside.py`, `set_aside_listing.py` | Find and move bad frames, put them back, and list them with their reasons |
+| `blink_pair.py` | Picks a normal frame to compare with a bad one in the viewer |
+| `flat_calibration.py` | Checks the flats and smooths a noisy one |
+| `calibration_assessment.py`, `dark_defect_judgement.py` | Judge a set of calibration frames, and each dark |
+| `stack_calibration_health.py`, `assess_input_quality.py` | Build the checks on the calibration a stack used |
+| `exposure_weighting.py` | Chooses how much frames of different lengths count |
+| `stack_inputs.py` | Records what a stack was made from and says whether to make it again |
+| `sensor_noise.py` | Measures the gain and read noise of a camera from pairs of flats and biases |
+| `set_aside_tuning.py`, `dark_current_tuning.py` | Work out limits from stored measurements |
 
-For exact behavior, read the code.
+## Related pages
+
+- [Stacking](../../../../documentation/pipelines/stacking.md)
+- [Stacking pipeline](../README.md)
+- [Processing](../processing/README.md), the next stage

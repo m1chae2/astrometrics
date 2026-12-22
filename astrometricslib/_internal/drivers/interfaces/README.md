@@ -1,15 +1,18 @@
 # Driver interfaces
 
-This folder holds one abstract base class (`*Driver`) for each outside program or service the library uses. The rest of the library depends on these interfaces, and each concrete driver in `drivers/` implements one.
+This folder says what each replaceable driver must be able to do, without saying how. The pipelines rely on these descriptions only. So another program could take the place of Siril, and a test can use a stand-in that needs no network.
 
-Terms are defined in the [glossary](../../../../documentation/Glossary.md). This document also defines each term the first time it appears.
+Terms are defined in the [glossary](../../../../documentation/Glossary.md).
 
-## What each file is for
+| File | What it describes | In use |
+| --- | --- | --- |
+| `stacking_driver.py` | A program that calibrates, aligns and combines frames. The pipeline hands it the steps it needs from the pipeline, so a driver never imports pipeline code | Siril |
+| `plate_solve_driver.py` | A program that finds where an image points, and may say how well the stars fit | Siril |
+| `simbad_driver.py` | The SIMBAD database of named objects | SIMBAD, with stored answers |
+| `gaia_xp_driver.py` | The low-resolution spectra of the Gaia satellite, used to check our own | Gaia archive, stored spectra only |
+| `reddening_driver.py` | A catalog of how much dust reddens a star | Gaia archive |
 
-- `stacking_driver.py` — `StackingDriver`, the interface to a stacking program (the "engine" that calibrates, registers and combines frames; Siril is the one in use). A driver takes a `StackSettings` and returns a `StackRunResult`. `PipelineSteps` carries the stacking pipeline's own steps into the driver, so the driver never imports pipeline code.
-- `plate_solve_driver.py` — `PlateSolveDriver`, the interface to a plate solver (Astrometry.net is the one in use). A plate solver works out which part of the sky an image shows. The driver returns a `PlateSolveHeader`, a FITS header that may carry the fit residual and the matched-star count.
-- `simbad_driver.py` — `SimbadDriver`, the interface to the SIMBAD database of named astronomical objects.
-- `gaia_xp_driver.py` — `GaiaXpDriver`, the interface to Gaia DR3's low-resolution XP spectra, which serve as an outside reference for a spectrum the library has calibrated itself.
-- `reddening_driver.py` — `ReddeningDriver`, the interface to a catalog of interstellar reddening values (E(B-V), the color excess that dust adds to a star's light).
+## Related pages
 
-For exact behavior, read the code.
+- [Drivers](../README.md)
+- [Pipelines](../../../pipelines/README.md)

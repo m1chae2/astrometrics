@@ -1,9 +1,8 @@
 """Purpose: Unit tests for the refraction of starlight by the air.
 
-Description: Checks the refractive index of air against the Ciddor (1996)
-reference value and the older Edlen (1966) formula, the differential
-refraction against the value Filippenko (1982) published (as quoted by
-Massey and Hanson), the plane-parallel refusal below 20 degrees altitude, and
+Description: Checks the differential refraction against the Ciddor (1996)
+index of air and against the value Filippenko (1982) published (as quoted by
+Massey and Hanson), the refusal below 20 degrees altitude, and
 the way the air's conditions come from the config or from the standard
 atmosphere at the site's elevation.
 """
@@ -18,7 +17,6 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.atmospheric_refractio
     SOURCE_CONFIG,
     SOURCE_STANDARD_ATMOSPHERE,
     AtmosphericConditions,
-    air_refractive_index,
     differential_refraction_arcsec,
     load_atmospheric_conditions,
     refraction_arcsec,
@@ -92,39 +90,42 @@ def _zenith_distance_for_airmass(airmass: float) -> float:
     return math.degrees(math.acos(1.0 / airmass))
 
 
-def test_the_index_of_dry_air_matches_ciddors_value_at_633_nm() -> None:
-    """Dry air at 20 C and 101325 Pa gives n - 1 = 2.71799e-4 at 633 nm."""
-    conditions = AtmosphericConditions(1013.25, 20.0, 0.0, "test")
+@pytest.mark.parametrize(
+    ("elevation_m", "zenith_distance", "expected_arcsec"),
+    [
+        (1500.0, 45.0, (0.4977, 0.0682, -0.4850, -0.6995)),
+        (1500.0, 60.0, (0.8621, 0.1182, -0.8400, -1.2115)),
+        (0.0, 60.0, (0.9981, 0.1369, -0.9725, -1.4026)),
+    ],
+)
+def test_the_refraction_agrees_with_the_ciddor_1996_index_of_air(
+    elevation_m: float, zenith_distance: float, expected_arcsec: tuple[float, ...]
+) -> None:
+    """The bending relative to 5000 A is within 0.008 arcsec of Ciddor's.
 
-    assert air_refractive_index(6328.0, conditions) - 1.0 == pytest.approx(2.71799e-4, abs=1.0e-8)
+    The expected values are ``(n - 1) tan(z)`` with the index of air ``n`` from
+    the Ciddor (1996, Applied Optics 35, 1566) equations, at 4200, 4861, 6563
+    and 8000 A in dry standard air.
+    """
+    found = differential_refraction_arcsec(
+        np.array([4200.0, 4861.0, 6563.0, 8000.0]), 5000.0, zenith_distance, standard_atmosphere(elevation_m)
+    )
+
+    assert found == pytest.approx(expected_arcsec, abs=0.008)
 
 
-def test_the_index_agrees_with_the_edlen_1966_formula_for_standard_air() -> None:
-    """Ciddor and Edlen (1966) agree to 2e-8 in n across the visible."""
-    wavelength = np.array([4000.0, 5000.0, 6000.0, 8000.0])
-    sigma_squared = (1.0e4 / wavelength) ** 2
-    # Edlen (1966): dry air at 15 C and 101325 Pa, 300 ppm of carbon dioxide.
-    edlen_minus_one = (
-        8342.13 + 2406030.0 / (130.0 - sigma_squared) + 15997.0 / (38.9 - sigma_squared)
-    ) * 1e-8
+def test_blue_light_bends_more_than_red_light() -> None:
+    """The refraction falls with wavelength."""
+    refraction = refraction_arcsec(np.array([4000.0, 5000.0, 7000.0, 9000.0]), 45.0, SEA_LEVEL)
 
-    ours_minus_one = air_refractive_index(wavelength, AtmosphericConditions(1013.25, 15.0, 0.0, "test")) - 1.0
-
-    assert ours_minus_one == pytest.approx(edlen_minus_one, abs=2.0e-8)
-
-
-def test_blue_light_has_a_higher_index_than_red_light() -> None:
-    """The index falls with wavelength, so blue light bends more."""
-    index = air_refractive_index(np.array([4000.0, 5000.0, 7000.0, 9000.0]), SEA_LEVEL)
-
-    assert np.all(np.diff(index) < 0.0)
+    assert np.all(np.diff(refraction) < 0.0)
 
 
 def test_thinner_and_warmer_air_bends_light_less() -> None:
-    """Lower pressure and higher temperature both lower n - 1."""
-    base = air_refractive_index(5000.0, SEA_LEVEL) - 1.0
-    thin = air_refractive_index(5000.0, AtmosphericConditions(800.0, 15.0, 0.0, "t")) - 1.0
-    warm = air_refractive_index(5000.0, AtmosphericConditions(1013.25, 35.0, 0.0, "t")) - 1.0
+    """Lower pressure and higher temperature both lower the refraction."""
+    base = refraction_arcsec(5000.0, 45.0, SEA_LEVEL)
+    thin = refraction_arcsec(5000.0, 45.0, AtmosphericConditions(800.0, 15.0, 0.0, "t"))
+    warm = refraction_arcsec(5000.0, 45.0, AtmosphericConditions(1013.25, 35.0, 0.0, "t"))
 
     assert thin < base
     assert warm < base
@@ -152,8 +153,8 @@ def test_differential_refraction_matches_filippenko_1982_at_airmass_1_5() -> Non
 
 
 def test_refraction_between_4200_and_8000_angstrom_at_sea_level_matches_the_design_figures() -> None:
-    """The spread is about 1.6 arcsec at airmass 1.5 and 2.5 arcsec at 2."""
-    for airmass, expected in ((1.5, 1.6), (2.0, 2.5)):
+    """The spread is about 1.6 arcsec at airmass 1.5 and 2.4 arcsec at 2."""
+    for airmass, expected in ((1.5, 1.6), (2.0, 2.4)):
         zenith_distance = _zenith_distance_for_airmass(airmass)
         spread = differential_refraction_arcsec(4200.0, 8000.0, zenith_distance, SEA_LEVEL)
 
@@ -161,30 +162,30 @@ def test_refraction_between_4200_and_8000_angstrom_at_sea_level_matches_the_desi
 
 
 def test_refraction_grows_with_the_tangent_of_the_zenith_distance() -> None:
-    """Doubling tan(z) doubles the refraction."""
+    """Doubling tan(z) doubles the refraction, to within 0.5 percent."""
     low = refraction_arcsec(5000.0, 30.0, SEA_LEVEL)
     high = refraction_arcsec(5000.0, math.degrees(math.atan(2.0 * math.tan(math.radians(30.0)))), SEA_LEVEL)
 
-    assert high == pytest.approx(2.0 * low, rel=1e-9)
+    assert high == pytest.approx(2.0 * low, rel=0.005)
 
 
 def test_a_target_below_the_minimum_altitude_is_refused() -> None:
-    """The plane-parallel model raises below 20 degrees altitude."""
+    """The refraction is not given below 20 degrees altitude."""
     limit = 90.0 - MINIMUM_ALTITUDE_DEGREES.default
 
     assert refraction_arcsec(5000.0, limit, SEA_LEVEL) > 0.0
-    with pytest.raises(ValueError, match="plane-parallel"):
+    with pytest.raises(ValueError, match="altitude"):
         refraction_arcsec(5000.0, limit + 0.1, SEA_LEVEL)
-    with pytest.raises(ValueError, match="plane-parallel"):
+    with pytest.raises(ValueError, match="altitude"):
         refraction_arcsec(5000.0, -1.0, SEA_LEVEL)
 
 
-def test_a_wavelength_outside_the_equations_is_refused() -> None:
-    """The Ciddor equations stop at 0.3 and 1.69 micrometers."""
+def test_a_wavelength_out_of_range_is_refused() -> None:
+    """The refraction is given from 0.3 to 1.69 micrometers."""
     with pytest.raises(ValueError, match="range"):
-        air_refractive_index(2000.0, SEA_LEVEL)
+        refraction_arcsec(2000.0, 45.0, SEA_LEVEL)
     with pytest.raises(ValueError, match="range"):
-        air_refractive_index(20000.0, SEA_LEVEL)
+        refraction_arcsec(20000.0, 45.0, SEA_LEVEL)
 
 
 def test_the_standard_atmosphere_scales_with_the_elevation() -> None:

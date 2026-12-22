@@ -1,7 +1,7 @@
 """Purpose: Record a notice when a stack preview skips a step or warns.
 
 Description: The preview picture of a stack runs optional cleanup steps
-(GraXpert, the colour calibration, StarNet, Cosmic Clarity and the star
+(GraXpert, the colour calibration, Cosmic Clarity and the star
 toning). A step that fails is skipped, and the preview is made without it, so
 the picture differs from the one the settings describe. Before this module the
 only trace was a line in the log. Here the skip is stored as a notice row

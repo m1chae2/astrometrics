@@ -21,12 +21,7 @@ from astrometricslib.pipelines.spectroscopy.pipeline import (
     count_trail_samples_on_frame,
 )
 from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_catalog import compare_to_catalog
-from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_gaia_xp import gaia_xp_precheck
 from astrometricslib.pipelines.spectroscopy.post_processing.spectrum_record import SpectrumRunRecord
-from astrometricslib.pipelines.spectroscopy.pre_processing.neighbor_wing_correction import (
-    STATUS_NOT_NEEDED,
-    correct_neighbor_wings,
-)
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_placement import (
     SpectralPlacement,
     is_unnamed_placement,
@@ -230,10 +225,9 @@ def test_process_records_the_counts_and_hands_the_neighbors_on(monkeypatch: pyte
     assert _ids(seen["neighbor_only_stars"]) == ["Star_1"]
 
 
-def test_a_neighbor_only_star_is_read_but_not_corrected_or_returned(monkeypatch: pytest.MonkeyPatch) -> None:
-    """It is read and offered to the wing step, then dropped."""
+def test_a_neighbor_only_star_is_read_but_not_returned(monkeypatch: pytest.MonkeyPatch) -> None:
+    """It is read and offered to the neighbor step, then dropped."""
     pipeline = _build_pipeline()
-    pipeline.config.subtract_neighbor_wings = True
     wing_inputs: list[list[dict]] = []
     applied: list[str] = []
 
@@ -248,7 +242,7 @@ def test_a_neighbor_only_star_is_read_but_not_corrected_or_returned(monkeypatch:
         return {"zero_order_saturated_pixel_fraction": 0.0}
 
     def fake_wings(self: SpectroscopyPipeline, image: Any, results: list[dict]) -> None:
-        """Record the results the wing step receives."""
+        """Record the results the neighbor step receives."""
         wing_inputs.append(list(results))
 
     def fake_apply(self: SpectroscopyPipeline, placement: Any, result: Any, image: Any) -> None:
@@ -256,7 +250,7 @@ def test_a_neighbor_only_star_is_read_but_not_corrected_or_returned(monkeypatch:
         applied.append(placement.star_id)
 
     monkeypatch.setattr(SpectroscopyPipeline, "_process_single_star", fake_single_star)
-    monkeypatch.setattr(SpectroscopyPipeline, "_subtract_neighbor_wings", fake_wings)
+    monkeypatch.setattr(SpectroscopyPipeline, "_estimate_neighbor_light", fake_wings)
     monkeypatch.setattr(SpectroscopyPipeline, "_build_spectrum_record", fake_apply)
     monkeypatch.setattr(SpectroscopyPipeline, "_correct_wavelengths_and_efficiency", lambda *_arguments: None)
     monkeypatch.setattr(SpectroscopyPipeline, "_check_feature_limit", lambda *_arguments: (False, None))
@@ -270,16 +264,6 @@ def test_a_neighbor_only_star_is_read_but_not_corrected_or_returned(monkeypatch:
     assert [result["star_source"].star_id for result in results] == ["GAIA_A"]
     assert applied == ["GAIA_A"]
     assert [result.get("is_neighbor_only") for result in wing_inputs[0]] == [None, True]
-
-
-def test_the_wing_step_corrects_no_neighbor_only_star() -> None:
-    """A flagged star gets "not needed"; the others are as before."""
-    outcomes = correct_neighbor_wings(
-        np.zeros((50, 50)), [None, None], None, (0.0, 1.0), neighbor_only=[True, False]
-    )
-
-    assert outcomes[0].status == STATUS_NOT_NEEDED
-    assert outcomes[1].status.startswith("skipped")
 
 
 def _run_with_neighbor(
@@ -304,7 +288,6 @@ def _run_with_neighbor(
         What `process_image` returned.
     """
     pipeline = _build_pipeline()
-    pipeline.config.subtract_neighbor_wings = False
     extractions: list[Any] = []
 
     def fake_single_star(self: SpectroscopyPipeline, image: Any, pos: Any, **keywords: Any) -> dict:
@@ -340,7 +323,7 @@ def _run_with_neighbor(
 
 
 def test_a_strong_unidentified_star_is_kept_under_a_position_id(monkeypatch: pytest.MonkeyPatch) -> None:
-    """At the limit it is stored and marked, with no second extraction."""
+    """At the limit it is stored, with no second extraction."""
     neighbor = _star("Star_1", 105, 100)
     neighbor.right_ascension, neighbor.declination = 299.7668, 22.6288
 
@@ -348,7 +331,6 @@ def test_a_strong_unidentified_star_is_kept_under_a_position_id(monkeypatch: pyt
 
     assert [result["star_source"].star_id for result in results] == ["GAIA_A", "FIELD_J299.7668+22.6288"]
     assert results[1].get("possible_neighbor_contamination") is None
-    assert results[1]["neighbor_wing_status"].startswith("skipped:")
     assert not is_unnamed_placement(neighbor)
 
 
@@ -383,7 +365,6 @@ def test_a_position_only_star_uses_nothing_that_needs_a_catalog_identity() -> No
     star = StellarObject(id="FIELD_J299.7668+22.6288", name="FIELD_J299.7668+22.6288")
 
     assert gaia_dr3_source_id_of(star) is None
-    assert gaia_xp_precheck(None, np.ones(5)) is not None
     comparison = compare_to_catalog(None, "G2V", None, None, 0.6)
     assert comparison.spectral_type_note == ""
     assert comparison.b_minus_v_difference_mag is None

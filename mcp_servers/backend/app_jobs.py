@@ -615,8 +615,8 @@ def _not_cancelled(job_type: str | None, job_ids: list[str], reason: str) -> dic
     "processing_enhancement_run",
     (
         "Make a target's preview picture again from its existing stack, in the app, without restacking. "
-        "The app runs it as a preview job that shows in the job list. denoise, denoise_strength, "
-        "star_toning and the StarNet choices apply to this run only and never reach the settings. The old "
+        "The app runs it as a preview job that shows in the job list. denoise, denoise_strength and "
+        "star_toning apply to this run only and never reach the settings. The old "
         "pictures are kept in _previous_preview and put back if the run fails; the stack file is never "
         "written. A target stacked with several cameras or optics has one stack for each: give camera_id "
         "and focal_length_mm to remake that configuration's own pictures instead of the main stack's (an "
@@ -636,22 +636,6 @@ def _not_cancelled(job_type: str | None, job_ids: list[str], reason: str) -> dic
                 "description": "Cosmic Clarity's strength for this run.",
             },
             "star_toning": {"type": "boolean", "description": "Star toning on or off for this run."},
-            "starnet": {
-                "type": "boolean",
-                "description": "Stretch the stars apart from the rest with StarNet (adds 35 to 55 s).",
-            },
-            "star_strength": {
-                "type": "number",
-                "minimum": 0,
-                "maximum": 1,
-                "description": "With starnet: how much of the stars layer is blended. Default 0.8.",
-            },
-            "star_stretch": {
-                "type": "number",
-                "minimum": 1,
-                "maximum": 100000,
-                "description": "With starnet: the stars' own stretch strength. Default 1000.",
-            },
             "camera_id": {
                 "type": "string",
                 "description": "Remake the stack of this camera (or part of its name). Default: main stack.",
@@ -671,9 +655,6 @@ async def tool_processing_enhancement_run(
     denoise: bool | None = None,
     denoise_strength: float | None = None,
     star_toning: bool | None = None,
-    starnet: bool | None = None,
-    star_strength: float | None = None,
-    star_stretch: float | None = None,
     camera_id: str | None = None,
     focal_length_mm: float | None = None,
 ) -> Any:
@@ -685,10 +666,10 @@ async def tool_processing_enhancement_run(
         The target id.
     kind : `str`, optional
         ``"imaging"`` (default) or ``"spectral"``.
-    denoise, star_toning, starnet : `bool`, optional
+    denoise, star_toning : `bool`, optional
         Overrides for this run.
-    denoise_strength, star_strength, star_stretch : `float`, optional
-        Strengths for this run.
+    denoise_strength : `float`, optional
+        Cosmic Clarity's strength for this run.
     camera_id : `str`, optional
         Remake the target's stack of this camera (``processing_stacking_run``'s
         meaning: the full name or part of it).
@@ -711,9 +692,6 @@ async def tool_processing_enhancement_run(
         "denoise": denoise,
         "denoise_strength": denoise_strength,
         "star_toning": star_toning,
-        "starnet": starnet,
-        "star_strength": star_strength,
-        "star_stretch": star_stretch,
         "camera_id": camera_id,
         "focal_length_mm": focal_length_mm,
     })

@@ -23,7 +23,6 @@ from astrometricslib._internal.drivers.driver_set import Drivers
 if TYPE_CHECKING:
     from astrometricslib import AppConfiguration, Target
     from astrometricslib._internal.drivers.interfaces import (
-        GaiaXpDriver,
         PlateSolveDriver,
         ReddeningDriver,
         SimbadDriver,
@@ -41,7 +40,6 @@ def astrometrics_with_drivers(
     plate_solve_driver: PlateSolveDriver | None = None,
     stacking_driver: StackingDriver | None = None,
     simbad_driver: SimbadDriver | None = None,
-    gaia_xp_driver: GaiaXpDriver | None = None,
     reddening_driver: ReddeningDriver | None = None,
 ) -> Astrometrics:
     """Build an `Astrometrics` that uses the given drivers, for tests.
@@ -63,8 +61,6 @@ def astrometrics_with_drivers(
         The stacking program.
     simbad_driver : `SimbadDriver`, optional
         The SIMBAD database client.
-    gaia_xp_driver : `GaiaXpDriver`, optional
-        The source of Gaia DR3 XP spectra.
     reddening_driver : `ReddeningDriver`, optional
         The source of interstellar reddening values.
 
@@ -81,7 +77,6 @@ def astrometrics_with_drivers(
             plate_solve=plate_solve_driver,
             stacking=stacking_driver,
             simbad=simbad_driver,
-            gaia_xp=gaia_xp_driver,
             reddening=reddening_driver,
         ),
     )

@@ -13,7 +13,6 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 | `capture_setting.py`, `calibration_identities.py` | The camera settings of a measurement, and the calibration files behind a stack |
 | `gate_result.py`, `quality_summary.py` | The checks of one pipeline run, and its summary |
 | `astrometry_quality.py`, `photometry_quality.py`, `spectroscopy_quality.py` | The checks of one star |
-| `gaia_xp_comparison.py` | The comparison of a spectrum with Gaia's |
 | `quality_entry.py`, `product_quality.py` | The quality values kept with a light curve or a spectrum. The second file is generated, so do not edit it |
 | `quality_reports.py`, `folder_measurement.py`, `frame_measurement_summary.py` | Reports about frames and stacks, and the count of what a measuring run did |
 | `image_measurements.py`, `detections.py`, `star_profile.py`, `position_mapping.py` | Measurements of one image: the sky, the stars, one star's shape, and the same place in another image |

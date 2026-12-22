@@ -1,45 +1,27 @@
-"""Purpose: Unit tests for the pipeline side of the neighbour-wing stage.
+"""Purpose: Unit tests for the estimate of a neighbor's share of the light.
 
-Description: Builds synthetic images of two streaks side by side, with a blur
-the code does not know beforehand (lopsided, with heavy wings). The blur is
-measured on a separate isolated star and stored the way a camera's profile is
-stored, then used to correct a crowded pair taken at a slightly different
-focus. The tests check the geometry helpers (any dispersion direction), that a
-faint star's spectrum is pulled toward the truth, that a bright star and a
-lone star are left alone, that a distant star is not called a neighbour, that a
-bad fit is skipped with a reason, and that the pipeline's switch turns the
-whole stage on and off. The pipeline leaves spectra alone while the
-correction is turned off, so the tests that need it turn it on.
-The tests also check the rough neighbor-share estimate that replaces it.
+Description: Builds synthetic images of two streaks side by side, with a
+lopsided blur that has heavy wings. The same blur, at a slightly different
+focus, is stored the way a camera's profile is stored. The tests check the
+geometry helpers (any dispersion direction), the rough share estimate, that a
+distant star is not called a neighbor, and that no spectrum is changed.
 """
 
 import dataclasses
-import json
 
 import numpy as np
 import pytest
 
-from astrometricslib.pipelines.spectroscopy.pre_processing import neighbor_wing_correction as wing_module
-from astrometricslib.pipelines.spectroscopy.pre_processing.neighbor_trail_deblending import (
-    NeighborFit,
-    measure_empirical_blur,
-)
-from astrometricslib.pipelines.spectroscopy.pre_processing.neighbor_wing_correction import (
-    MAXIMUM_FITTED_NEIGHBORS,
-    STATUS_APPLIED,
-    STATUS_NOT_APPLIED_TURNED_OFF,
-    STATUS_NOT_NEEDED,
+from astrometricslib.pipelines.spectroscopy.pre_processing.neighbor_light_share import (
     StarTrace,
     StoredCrossTrailBlur,
     box_half_widths_px,
-    brightest_neighbor_indices,
-    correct_neighbor_wings,
-    cross_trail_blur_record,
     estimate_neighbor_shares,
     load_cross_trail_blur,
     star_trace_from_result,
     working_frame_for,
 )
+from astrometricslib.pipelines.spectroscopy.pre_processing.neighbor_wing_light import EmpiricalBlur
 
 ROWS = 420
 COLUMNS = 240
@@ -51,7 +33,7 @@ FAINT_COLUMN = 123.0
 FINE_STEP_PX = 0.05
 
 
-def true_light(row: int, scale: float, centre_px: float) -> np.ndarray:
+def true_light(row: float, scale: float, centre_px: float) -> np.ndarray:
     """Give the fraction of a star's light in each column of one row.
 
     The blur is a Gaussian core plus a lopsided, heavy wing, stretched by
@@ -91,16 +73,21 @@ def make_image(stars: list[tuple[float, np.ndarray]], scale: float, seed: int = 
     return image + np.random.default_rng(seed).normal(0.0, 1.0, image.shape)
 
 
-def stored_blur(scale: float = 1.0) -> StoredCrossTrailBlur:
-    """Measure a blur on an isolated star and store it as a camera's profile.
+def stored_blur() -> StoredCrossTrailBlur:
+    """Give the true blur of `true_light` as a camera's stored profile.
 
     Returns
     -------
     stored : `StoredCrossTrailBlur`
-        The stored blur.
+        The profile of each band, from the middle row of the band.
     """
-    image = make_image([(110.0, np.full(ROWS, 6000.0))], scale, seed=1)
-    blur = measure_empirical_blur(image, True, np.full(ROWS, 110.0), BAND_EDGES, 0.0)
+    middle_rows = 0.5 * (BAND_EDGES[:-1] + BAND_EDGES[1:]) - 0.5
+    profiles = np.array([true_light(row, 1.0, 110.0)[110 - 75 : 110 + 76] for row in middle_rows])
+    blur = EmpiricalBlur(
+        offsets_px=np.arange(-75, 76),
+        profiles=profiles / profiles.sum(axis=1, keepdims=True),
+        band_positions_px=middle_rows,
+    )
     return StoredCrossTrailBlur(blur, BAND_EDGES, "Test camera", "synthetic isolated star", None)
 
 
@@ -210,86 +197,16 @@ def test_the_asi533_stored_blur_loads_and_an_unknown_camera_has_none() -> None:
     assert load_cross_trail_blur("A camera that does not exist") is None
 
 
-def test_a_blur_record_survives_being_written_as_json() -> None:
-    """The stored form has the expected shapes and can be written as JSON."""
-    stored = stored_blur()
-    record = json.loads(
-        json.dumps(cross_trail_blur_record(stored.blur, BAND_EDGES, "Test camera", "synthetic", 20.5))
-    )
-    assert np.array(record["profiles"]).shape == stored.blur.profiles.shape
-    assert record["band_edges_px"] == BAND_EDGES.tolist()
-    assert record["focuser_temperature_c"] == pytest.approx(20.5)
-
-
 def test_a_result_without_geometry_gives_no_trace() -> None:
-    """A result that recorded no geometry cannot be corrected."""
+    """A result that recorded no geometry cannot be placed."""
     assert star_trace_from_result({"intensities": [1.0, 2.0]}) is None
-
-
-def test_a_lone_star_needs_no_correction() -> None:
-    """With no other streak in the image the star is left alone."""
-    image, traces, _ = make_pair()
-    outcomes = correct_neighbor_wings(image, traces[:1], stored_blur(), VERTICAL)
-    assert outcomes[0].status == STATUS_NOT_NEEDED
-    assert outcomes[0].corrected_flux is None
-
-
-def test_the_faint_star_is_pulled_toward_its_true_spectrum() -> None:
-    """The corrected faint star is closer to what it would hold alone."""
-    image, traces, faint_alone = make_pair(scale=1.1)
-    outcomes = correct_neighbor_wings(image, traces, stored_blur(), VERTICAL)
-    faint = outcomes[1]
-    assert faint.status == STATUS_APPLIED
-    assert faint.fit is not None
-    assert faint.fit.is_reliable
-    last = slice(300, 400)
-    error_before = np.mean(np.abs(traces[1].box_flux[last] - faint_alone[last]) / faint_alone[last])
-    error_after = np.mean(np.abs(faint.corrected_flux[last] - faint_alone[last]) / faint_alone[last])
-    assert error_before > 0.03
-    assert error_after < error_before / 2
-    assert faint.wing_fraction[-1] > faint.wing_fraction[0]
-
-
-def test_the_bright_star_is_hardly_changed() -> None:
-    """The faint star adds almost nothing to the bright star's box."""
-    image, traces, _ = make_pair()
-    bright = correct_neighbor_wings(image, traces, stored_blur(), VERTICAL)[0]
-    assert bright.status == STATUS_APPLIED
-    assert np.max(bright.wing_fraction) < 0.02
-    assert np.allclose(bright.corrected_flux, traces[0].box_flux, rtol=0.03)
-
-
-def test_without_a_stored_blur_the_star_is_skipped_and_says_why() -> None:
-    """With a neighbour but no stored blur, a star is left alone."""
-    image, traces, _ = make_pair()
-    outcomes = correct_neighbor_wings(image, traces, None, VERTICAL)
-    assert all(outcome.status.startswith("skipped: no blur profile") for outcome in outcomes)
-    assert all(outcome.corrected_flux is None for outcome in outcomes)
-
-
-def test_a_distant_star_is_not_a_neighbour() -> None:
-    """A streak far across the image does not trigger any correction."""
-    faint = np.linspace(3000.0, 250.0, ROWS)
-    bright = np.full(ROWS, 8000.0)
-    image = make_image([(BRIGHT_COLUMN, bright), (BRIGHT_COLUMN - 100.0, faint)], 1.1, seed=4)
-    traces = [make_trace(image, BRIGHT_COLUMN), make_trace(image, BRIGHT_COLUMN - 100.0)]
-    outcomes = correct_neighbor_wings(image, traces, stored_blur(), VERTICAL)
-    assert [outcome.status for outcome in outcomes] == [STATUS_NOT_NEEDED, STATUS_NOT_NEEDED]
-
-
-def test_a_blur_that_does_not_match_the_image_is_skipped_not_applied() -> None:
-    """Far too blurry a crowded image for the stored blur is not trusted."""
-    image, traces, _ = make_pair(scale=3.5)
-    outcomes = correct_neighbor_wings(image, traces, stored_blur(1.0), VERTICAL)
-    assert outcomes[1].status.startswith("skipped: the blur did not fit well enough")
-    assert outcomes[1].corrected_flux is None
 
 
 class _ArrayImage:
     """A minimal stand-in for an image; the pipeline only reads `.data`."""
 
     def __init__(self, data: np.ndarray) -> None:
-        """Hold the array the correction will read."""
+        """Hold the array the estimate will read."""
         self.data = data
 
 
@@ -316,7 +233,7 @@ def _result_from_trace(trace: StarTrace) -> dict[str, object]:
 
 
 def _run_pipeline(
-    is_switch_on: bool, blur: StoredCrossTrailBlur | None, count: int = 2
+    blur: StoredCrossTrailBlur | None, count: int = 2
 ) -> tuple[list[dict[str, object]], list[StarTrace]]:
     """Run the pipeline's star loop over synthetic results.
 
@@ -337,7 +254,7 @@ def _run_pipeline(
         sensor_min_wavelength=300.0,
         sensor_max_wavelength=1000.0,
     )
-    config = SpectroscopyConfig(camera=camera, grating_distance_mm=16.5, subtract_neighbor_wings=is_switch_on)
+    config = SpectroscopyConfig(camera=camera, grating_distance_mm=16.5)
     pipeline = SpectroscopyPipeline(config)
     pipeline.cross_trail_blur = blur
     image, traces, _ = make_pair()
@@ -352,43 +269,19 @@ def _run_pipeline(
     ), traces
 
 
-def test_the_switch_off_leaves_every_result_as_extracted(monkeypatch: pytest.MonkeyPatch) -> None:
-    """With the switch off no light is changed; neighbors are still counted."""
-    monkeypatch.setattr(wing_module, "NEIGHBOR_WING_CORRECTION_IS_ON", True)
-    results, traces = _run_pipeline(False, stored_blur())
-    for result, trace in zip(results, traces, strict=True):
-        assert result["intensities"] == trace.box_flux.tolist()
-        assert "neighbor_wing_fraction" not in result
-        assert result["neighbor_wing_status"] == STATUS_NOT_APPLIED_TURNED_OFF
-        assert result["neighbor_overlap_count"] == 1
-
-
-def test_the_correction_is_turned_off_by_default_and_says_so() -> None:
-    """The constant is off, so even with the switch on no light is changed."""
-    assert wing_module.NEIGHBOR_WING_CORRECTION_IS_ON is False
-    results, traces = _run_pipeline(True, stored_blur())
-    for result, trace in zip(results, traces, strict=True):
-        assert result["intensities"] == trace.box_flux.tolist()
-        assert "neighbor_wing_fraction" not in result
-        assert result["neighbor_wing_status"] == "not applied: the correction is turned off"
-
-
-def test_the_switch_on_corrects_the_faint_star_and_records_what_it_did(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """With the constant and the switch on the faint star's light drops."""
-    monkeypatch.setattr(wing_module, "NEIGHBOR_WING_CORRECTION_IS_ON", True)
-    results, traces = _run_pipeline(True, stored_blur())
-    faint = results[1]
-    assert faint["neighbor_wing_status"] == STATUS_APPLIED
-    assert len(faint["neighbor_wing_fraction"]) == len(faint["intensities"])
-    assert np.sum(faint["intensities"]) < np.sum(traces[1].box_flux)
-    assert results[0]["neighbor_wing_status"] == STATUS_APPLIED
+def test_no_light_is_changed_and_neighbors_are_counted() -> None:
+    """The spectra stay as extracted, with and without a stored blur."""
+    for blur in (stored_blur(), None):
+        results, traces = _run_pipeline(blur)
+        for result, trace in zip(results, traces, strict=True):
+            assert result["intensities"] == trace.box_flux.tolist()
+            assert result["neighbor_overlap_count"] == 1
+            assert (result["neighbor_share_estimate"] is None) == (blur is None)
 
 
 def test_every_star_with_a_neighbor_gets_the_share_estimate() -> None:
     """The faint star has a near-true estimate; the bright star a small one."""
-    results, _ = _run_pipeline(False, stored_blur())
+    results, _ = _run_pipeline(stored_blur())
     faint_share = results[1]["neighbor_share_estimate"]
     bright_share = results[0]["neighbor_share_estimate"]
     assert faint_share is not None
@@ -399,12 +292,11 @@ def test_every_star_with_a_neighbor_gets_the_share_estimate() -> None:
     assert abs(bright_share) < faint_share / 5
 
 
-def test_a_lone_star_has_no_estimate_and_no_status() -> None:
+def test_a_lone_star_has_no_estimate() -> None:
     """With no neighbor the star carries no estimate and a count of zero."""
-    results, _ = _run_pipeline(False, stored_blur(), count=1)
+    results, _ = _run_pipeline(stored_blur(), count=1)
     assert "neighbor_share_estimate" not in results[0]
     assert "neighbor_overlap_count" not in results[0]
-    assert "neighbor_wing_status" not in results[0]
 
 
 def test_the_estimate_needs_a_stored_blur_but_the_count_does_not() -> None:
@@ -432,86 +324,6 @@ def test_a_distant_star_is_not_counted_in_the_estimate() -> None:
     shares = estimate_neighbor_shares(image, traces, stored_blur(), VERTICAL)
     assert [share.overlap_count for share in shares] == [0, 0]
     assert [share.share_estimate for share in shares] == [None, None]
-
-
-def test_the_switch_on_without_a_stored_blur_only_records_why_nothing_was_done(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """With no stored blur the light is untouched and the result says so."""
-    monkeypatch.setattr(wing_module, "NEIGHBOR_WING_CORRECTION_IS_ON", True)
-    results, traces = _run_pipeline(True, None)
-    for result, trace in zip(results, traces, strict=True):
-        assert result["neighbor_wing_status"].startswith("skipped: no blur profile")
-        assert result["intensities"] == trace.box_flux.tolist()
-        assert "neighbor_wing_fraction" not in result
-        assert result["neighbor_share_estimate"] is None
-        assert result["neighbor_overlap_count"] == 1
-
-
-def test_a_lone_star_gets_no_record_even_with_the_switch_on(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A star with no neighbour in the image has nothing recorded."""
-    monkeypatch.setattr(wing_module, "NEIGHBOR_WING_CORRECTION_IS_ON", True)
-    results, _ = _run_pipeline(True, stored_blur(), count=1)
-    assert "neighbor_wing_status" not in results[0]
-
-
-def test_up_to_the_cap_every_neighbor_is_fitted() -> None:
-    """With few neighbors, all of them keep their own shift."""
-    fluxes = [np.full(5, float(level)) for level in range(MAXIMUM_FITTED_NEIGHBORS.default)]
-    assert brightest_neighbor_indices(fluxes) == list(range(MAXIMUM_FITTED_NEIGHBORS.default))
-
-
-def test_beyond_the_cap_the_brightest_neighbors_are_kept_in_order() -> None:
-    """The faintest neighbors by median absolute flux drop out; order stays."""
-    levels = [5.0, 1.0, 9.0, 3.0, -7.0, 2.0, 8.0, 4.0, 6.0, 0.5, 10.0]
-    fluxes = [np.full(5, level) for level in levels]
-    fluxes[1] = np.array([1.0, 1.0, 1.0, np.nan, np.nan])
-    assert brightest_neighbor_indices(fluxes, maximum=8) == [0, 2, 3, 4, 6, 7, 8, 10]
-
-
-def test_the_fit_sees_eight_neighbors_but_every_wing_is_subtracted(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A crowded star's fit gets 9 positions; all 11 wings are subtracted."""
-    stored = stored_blur(1.1)
-    columns = [140.0] + [85.0 + 4.5 * index for index in range(11)]
-    levels = [8000.0] + [500.0 + 100.0 * index for index in range(11)]
-    stars = [(c, np.full(ROWS, level)) for c, level in zip(columns, levels, strict=True)]
-    image = make_image(stars, 1.1, seed=4)
-    traces = [make_trace(image, column) for column in columns]
-    seen: dict[str, int] = {"fitted_positions": 0, "wing_calls": 0}
-
-    def fake_fit(*args: object) -> NeighborFit:
-        """Record how many positions were fitted and claim a reliable fit.
-
-        Returns
-        -------
-        fit : `NeighborFit`
-            A reliable fit of no shifts.
-        """
-        count = len(args[4])
-        seen["fitted_positions"] = count
-        return NeighborFit(1.0, np.zeros(count), np.ones((1, count)), np.zeros(1), 0.0, True)
-
-    real_wing_flux = wing_module.neighbor_wing_flux
-
-    def counting_wing_flux(*args: object) -> np.ndarray:
-        """Count the wings that are worked out, then do the real work.
-
-        Returns
-        -------
-        wing : `numpy.ndarray`
-            The real wing flux.
-        """
-        seen["wing_calls"] += 1
-        return real_wing_flux(*args)
-
-    monkeypatch.setattr(wing_module, "fit_neighbor_amplitudes", fake_fit)
-    monkeypatch.setattr(wing_module, "neighbor_wing_flux", counting_wing_flux)
-    outcomes = correct_neighbor_wings(image, traces, stored, VERTICAL, [False] + [True] * 11)
-    assert outcomes[0].status == STATUS_APPLIED
-    assert seen["fitted_positions"] == 1 + MAXIMUM_FITTED_NEIGHBORS.default
-    assert seen["wing_calls"] == 11
 
 
 def _on_top_pair(zero_order_offset_px: float, across_px: float = 2.0) -> tuple[np.ndarray, list[StarTrace]]:

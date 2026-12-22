@@ -3,8 +3,7 @@
 Description: A star the library knows only by position (``FIELD_J...``) must
 be named from the local catalogs before the analysis, so its catalog type is
 there for the comparison and the catalog curve. The tests also check that the
-catalog curve is always a main-sequence reference, and that Gaia's E(B-V)
-gives a dereddened best type and a type shift in the reddening record. They use
+catalog curve is always a main-sequence reference. They use
 a throwaway Skiff file and the bundled reference spectra; no network call is
 made.
 """
@@ -18,7 +17,6 @@ from astropy.coordinates import SkyCoord
 
 import astrometricslib.pipelines.spectroscopy.pipeline as pipeline_module
 from astrometricslib._internal.drivers.driver_set import Drivers
-from astrometricslib._internal.drivers.interfaces.reddening_driver import ReddeningEstimate
 from astrometricslib._internal.drivers.local_catalogs import skiff_types
 from astrometricslib._internal.drivers.local_catalogs.test.test_local_catalog_readers import (
     skiff_line,
@@ -27,17 +25,11 @@ from astrometricslib._internal.drivers.local_catalogs.test.test_local_catalog_re
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.shared.star_recording import name_position_only_stars_locally
 from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline
-from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_catalog import (
-    classify_with_gaia_reddening_removed,
-    record_gaia_reddening,
-)
 from astrometricslib.pipelines.spectroscopy.post_processing.spectrum_record import build_reference_spectra
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_placement import SpectralPlacement
-from astrometricslib.pipelines.spectroscopy.processing.interstellar_extinction import redden_spectrum
 from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import (
     _get_blurred_templates,
     classify_spectral_type,
-    unclassified_result,
 )
 from astrometricslib.pipelines.spectroscopy.runner import _star_records_of
 from astrometricslib.utilities import CameraConfig, SpectroscopyConfig
@@ -180,66 +172,6 @@ def test_the_catalog_curve_never_uses_a_giant_reference(catalog_type: str, expec
     catalog_curve = next(curve for curve in curves if curve.role == "catalog")
     assert catalog_curve.reference_type == expected
     assert catalog_curve.reference_type.endswith("V")
-
-
-def test_gaia_reddening_gives_a_hotter_dereddened_best_type_and_a_shift() -> None:
-    """Dereddening a reddened B star moves its best type hotter."""
-    wavelength, flux = _get_blurred_templates(_RESOLUTION_ANGSTROM)["B3V"]
-    usable = (wavelength >= 4200.0) & (wavelength <= 8000.0)
-    wavelength = wavelength[usable]
-    reddened = redden_spectrum(wavelength, 5.0 * flux[usable], 1.0)
-    observed = classify_spectral_type(wavelength, reddened, resolution_element_angstrom=_RESOLUTION_ANGSTROM)
-    estimate = ReddeningEstimate(ebv=1.0, source="Gaia DR3 GSP-Phot E(BP-RP) / 1.339", gaia_source_id=7)
-
-    dereddened_type = classify_with_gaia_reddening_removed(
-        estimate, observed, wavelength, reddened, _RESOLUTION_ANGSTROM
-    )
-    observed_type = str(observed["ranked_types"][0]["spectral_type"])
-    record = record_gaia_reddening(estimate, "K", observed_type, dereddened_type)
-
-    assert dereddened_type == "B3V"
-    assert record is not None
-    assert record.observed_best_type == observed_type
-    assert record.dereddened_best_type == "B3V"
-    assert record.type_shift_steps is not None
-    assert record.type_shift_steps < 0.0  # hotter than the observed best type
-    assert record.ebv == pytest.approx(1.0)
-
-
-def test_no_gaia_reddening_or_no_dust_leaves_the_dereddened_fields_empty() -> None:
-    """Nothing is dereddened without a positive catalog E(B-V)."""
-    wavelength, flux, classification = _classified_g8_spectrum()
-    none = classify_with_gaia_reddening_removed(None, classification, wavelength, flux, _RESOLUTION_ANGSTROM)
-    no_dust = classify_with_gaia_reddening_removed(
-        ReddeningEstimate(ebv=0.0, source="Gaia", gaia_source_id=1),
-        classification,
-        wavelength,
-        flux,
-        _RESOLUTION_ANGSTROM,
-    )
-    no_spectrum = classify_with_gaia_reddening_removed(
-        ReddeningEstimate(ebv=0.5, source="Gaia", gaia_source_id=1),
-        classification,
-        wavelength,
-        None,
-        _RESOLUTION_ANGSTROM,
-    )
-
-    unclassified = classify_with_gaia_reddening_removed(
-        ReddeningEstimate(ebv=0.5, source="Gaia", gaia_source_id=1),
-        unclassified_result("glowing gas"),
-        wavelength,
-        flux,
-        _RESOLUTION_ANGSTROM,
-    )
-
-    assert none == no_dust == no_spectrum == unclassified == ""
-    record = record_gaia_reddening(
-        ReddeningEstimate(ebv=0.5, source="Gaia", gaia_source_id=1), "G", "G8V", ""
-    )
-    assert record is not None
-    assert record.dereddened_best_type == ""
-    assert record.type_shift_steps is None
 
 
 def test_a_dot_no_catalog_names_gets_the_local_catalog_type_before_the_analysis(

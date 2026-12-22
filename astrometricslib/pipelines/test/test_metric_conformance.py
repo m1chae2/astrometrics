@@ -307,12 +307,10 @@ def _with_notice_rows(pipeline: str, rows: list[QualityMeasurement]) -> list[Qua
             below_feature_limit_notice_measurement,
             equipment_drift_notice_measurement,
             equipment_rejected_notice_measurement,
-            gaia_xp_download_failed_notice_measurement,
             reddening_lookup_failed_notice_measurement,
         )
 
         notice_rows.append(below_feature_limit_notice_measurement(2, context, context.run_subject()))
-        notice_rows.append(gaia_xp_download_failed_notice_measurement(2, context, context.run_subject()))
         notice_rows.append(reddening_lookup_failed_notice_measurement(2, context, context.run_subject()))
         notice_rows.append(
             equipment_drift_notice_measurement(

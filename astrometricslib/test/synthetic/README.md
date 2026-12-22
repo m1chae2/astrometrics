@@ -17,7 +17,6 @@ The spectra are simplified: distance along the trail changes evenly with wavelen
 | `photometry_frame.py` | A star field, or a series of frames in which it drifts, turns or changes brightness |
 | `frame_solutions.py`, `frame_worker.py` | The exact plate solutions of such a series, and a measurement of it as the pipeline makes it |
 | `spectral_frame.py` | A star with its spectrum trail and dark lines |
-| `gaia_xp_spectra.py` | A spectrum and its Gaia counterpart, with a known tilt and shift between them |
 | `variability_field.py` | The light curves of a field of stars, a few of which vary |
 | `sky_map.py`, `fake_simbad.py` | A simple plate solution, and a stand-in for the SIMBAD database |
 | `point_stars.py` | Draws simple stars on an image quickly |

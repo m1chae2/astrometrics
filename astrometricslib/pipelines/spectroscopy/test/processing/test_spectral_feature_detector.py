@@ -39,7 +39,6 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector
     _label_features_sharing_a_dip,
     _one_sided_p_value,
     _shoulder_edges,
-    count_shared_dips_once,
     detect_named_features,
 )
 
@@ -318,17 +317,6 @@ def test_a_possible_dip_stays_possible_when_shared() -> None:
 
     assert [entry["verdict"] for entry in entries] == [VERDICT_POSSIBLE, VERDICT_DETECTED]
     assert [entry["blended_with"] for entry in entries] == ["B", "A"]
-
-
-def test_a_shared_dip_is_counted_once() -> None:
-    """Two names for one dip count as one; a lone dip counts as itself."""
-    features = [
-        {"feature": "A", "blended_with": "B"},
-        {"feature": "B", "blended_with": "A"},
-        {"feature": "C", "blended_with": None},
-    ]
-
-    assert [feature["feature"] for feature in count_shared_dips_once(features)] == ["A", "C"]
 
 
 def test_a_real_g_band_away_from_h_gamma_is_still_detected() -> None:

@@ -32,8 +32,8 @@ from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution import (
     record_measured_spectral_bases,
 )
-from astrometricslib.pipelines.spectroscopy.pre_processing.wavelength_zero_point import (
-    ZERO_POINT_OFFSET_LIMIT_ANGSTROM,
+from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector import (
+    CENTER_SEARCH_TOLERANCE_ANGSTROM,
 )
 from astrometricslib.pipelines.spectroscopy.test.test_extended_target_batch_processing import (
     _build_pipeline,
@@ -101,10 +101,10 @@ def test_the_bases_are_known_before_the_first_star_is_applied(monkeypatch: pytes
         return next(results)
 
     def fake_build(self: SpectroscopyPipeline, placement: object, result: dict, image: object) -> None:
-        """Record the zero-point limit and the line spread at this moment."""
+        """Record the search tolerance and the line spread at this moment."""
         seen.append((
             run_basis_value(RunBasis.SPECTRAL_RESOLUTION_ANGSTROM),
-            resolve(ZERO_POINT_OFFSET_LIMIT_ANGSTROM).value,
+            resolve(CENTER_SEARCH_TOLERANCE_ANGSTROM).value,
         ))
 
     monkeypatch.setattr(SpectroscopyPipeline, "_process_single_star", read_star)
@@ -113,12 +113,12 @@ def test_the_bases_are_known_before_the_first_star_is_applied(monkeypatch: pytes
     # angle, trail widths); these tests are about selection and order.
     monkeypatch.setattr(SpectroscopyPipeline, "_correct_wavelengths_and_efficiency", lambda *_arguments: None)
     monkeypatch.setattr(SpectroscopyPipeline, "_check_feature_limit", lambda *_arguments: (False, None))
-    monkeypatch.setattr(SpectroscopyPipeline, "_subtract_neighbor_wings", lambda *_: None)
+    monkeypatch.setattr(SpectroscopyPipeline, "_estimate_neighbor_light", lambda *_: None)
     with parameter_context() as context:
         pipeline._process_target_stars(SimpleNamespace(data=np.zeros((10, 10))), stars, None, False)
     assert len(seen) == 3
     line_spread = 2.355 * 2.0 * 10.0
-    expected_limit = ZERO_POINT_OFFSET_LIMIT_ANGSTROM.reference_value * line_spread
+    expected_limit = CENTER_SEARCH_TOLERANCE_ANGSTROM.reference_value * line_spread
     expected_limit /= REFERENCE_SETUP_BASES[RunBasis.SPECTRAL_RESOLUTION_ANGSTROM]
     for resolution, limit in seen:
         assert resolution == pytest.approx(line_spread)
@@ -129,11 +129,11 @@ def test_the_bases_are_known_before_the_first_star_is_applied(monkeypatch: pytes
 def test_a_notice_says_why_the_basis_is_unknown() -> None:
     """The reason tells a missing setup from a basis nobody has measured."""
     with parameter_context() as context:
-        resolve(ZERO_POINT_OFFSET_LIMIT_ANGSTROM)
+        resolve(CENTER_SEARCH_TOLERANCE_ANGSTROM)
     assert "no setup in the config matches this camera and optic" in context.notices[0]
     with parameter_context() as context:
         context.setup_bases = SimpleNamespace(value=lambda basis: None)
-        resolve(ZERO_POINT_OFFSET_LIMIT_ANGSTROM)
+        resolve(CENTER_SEARCH_TOLERANCE_ANGSTROM)
     assert "the run has not measured it yet and the setup cannot give it" in context.notices[0]
 
 

@@ -14,16 +14,8 @@ directly: an angle that isn't self-consistent with
 `get_dispersion_vector()` is a real, silent extraction-corrupting bug, not
 just a cosmetic one.
 
-A second, independent consumer of the same `detect_dispersion_angle()`
-value -- `extract_with_flare_mask[_traced]`'s per-column tilt tracking,
-used for the ZWO ASI533MM Pro flare-masking extraction path -- expects
-the *opposite* sign convention from `get_dispersion_vector()` for
-horizontal dispersion (the two already agree for vertical). Fixing the
-`get_dispersion_vector()` side alone silently broke this second consumer,
-so `_extract_via_flare_mask` applies a compensating sign flip for
-horizontal orientation before calling into the extractor; the tests below
-verify the actual end-to-end extracted signal follows the real trace
-rather than checking an intermediate angle value in isolation.
+The tests below also verify that the extracted signal, end to end, follows
+the real trace, rather than checking only an intermediate angle value.
 """
 
 from types import SimpleNamespace
@@ -174,7 +166,7 @@ def test_vertical_detected_angle_round_trips_through_dispersion_vector(true_slop
 
 
 def _build_pipeline_asi533(orientation: str) -> SpectroscopyPipeline:
-    """Build an ASI533-named `SpectroscopyPipeline` (flare-mask path).
+    """Build an ASI533-named `SpectroscopyPipeline`.
 
     Returns
     -------
@@ -195,8 +187,6 @@ def _build_pipeline_asi533(orientation: str) -> SpectroscopyPipeline:
         dispersion_orientation=orientation,
         dispersion_direction="positive",
         dispersion_start_px=200.0,
-        extraction_method="fixed",
-        use_flare_mask_extraction=True,
     )
     return SpectroscopyPipeline(config=config)
 
@@ -206,9 +196,7 @@ def _build_tilted_trace_from_anchor(
 ) -> np.ndarray:
     """Build a synthetic image whose trace runs straight through the star.
 
-    This is the physically correct model for a real optical tilt, and
-    what `extract_with_flare_mask`'s per-column dynamic centering
-    assumes when following the trace outward from the anchor.
+    This is the physically correct model for a real optical tilt.
 
     Returns
     -------
@@ -235,14 +223,13 @@ def _build_tilted_trace_from_anchor(
 
 @pytest.mark.parametrize("orientation", ["horizontal", "vertical"])
 @pytest.mark.parametrize("true_slope", [0.03, -0.03, 0.06, -0.06])
-def test_flare_mask_extraction_follows_a_real_tilted_trace(orientation: str, true_slope: float) -> None:
-    """The ASI533 flare-mask path must extract the real trace, not noise.
+def test_extraction_follows_a_real_tilted_trace(orientation: str, true_slope: float) -> None:
+    """The ASI533 pipeline must extract the real trace, not noise.
 
-    With auto-detection enabled, the extracted intensities for a
-    tilted trace must sit well above the background level -- if the
-    sign convention feeding `extract_with_flare_mask[_traced]` were
-    wrong, the per-column window would walk away from the real trace
-    and this would silently return near-background noise instead.
+    With auto-detection enabled, the extracted intensities for a tilted trace
+    must sit well above the background level -- if the sign of the detected
+    angle were wrong, the reading box would walk away from the real trace and
+    this would silently return near-background noise instead.
     """
     pipeline = _build_pipeline_asi533(orientation)
     star_pos = (400.0, 400.0)

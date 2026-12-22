@@ -1,42 +1,23 @@
-"""Measures how the pointing stepped and drifted between exposures.
+"""Measures how the pointing drifted between exposures.
 
 Siril lines every frame up with one reference frame and saves, for each frame,
 the transform that moves it onto the reference. Where the transform puts the
 middle of the frame says where the telescope pointed, in pixels, compared with
-the reference. Two things can be read from the series of those pointings.
-
-The registration step is the distance between the pointings of two exposures
-taken one after the other. Dithering means moving the telescope a few pixels
-between exposures on purpose, so that a defect fixed on the sensor (a hot
-pixel, a column offset) lands on different sky each time and averages out in
-the stack. The step is the distance moved, whatever the cause: a dither, a
-slow drift of the mount, or the noise of Siril's fit. A median step of 0.3 to
-0.6 pixel is a drift plus noise and does not show that the run was dithered.
-A dither made only every few exposures changes a minority of the steps and
-leaves the median at the drift step.
+the reference.
 
 The drift is the slow, steady walk of the pointing through a night, found as
-the slope of a straight line fitted to each night's pointings against time.
-Its direction matters for the walking-noise measurement
-(`half_pattern.py`): a pattern fixed on the sensor is smeared along the
-direction in which the pointing moves.
-
-A step across two observing nights is not a dither, so only pairs of
-exposures from one night are counted. A step longer than
-`MAXIMUM_PLAUSIBLE_STEP_PX` is not a dither either. DSLR groups of some
-targets carry transforms thousands of pixels long, and those pairs are
-counted as degenerate and left out. When more than `MAXIMUM_DEGENERATE_SHARE`
-of the pairs of one night are degenerate, or more than `MAXIMUM_IDENTITY_SHARE`
-of the frames have exactly the identity transform, the transforms are not
-pointings and the step rows are not measured. A stack that joins several
-exposure groups has no one list of transforms and is not measured.
+the slope of a straight line fitted to each night's pointings against time. Its
+direction matters for the walking-noise measurement (`half_pattern.py`): a
+pattern fixed on the sensor is smeared along the direction in which the
+pointing moves. A frame more than `MAXIMUM_PLAUSIBLE_STEP_PX` from the line is
+not a pointing (DSLR groups of some targets carry transforms thousands of
+pixels long), and it is left out.
 
 Pointings are given at the middle of the image, not at the corner that
 Siril's matrix writes down. When a frame is turned by a small angle, the
 corner moves by the angle times the distance to the middle (a turn of 0.01
 degree moves a corner by 0.26 pixel), and that part is not a pointing change.
-When the image size is unknown, the corner shift is used and the reason says
-so.
+When the image size is unknown, the corner shift is used.
 
 Directions are in array coordinates: the angle runs from the column axis
 toward the row axis, in degrees, and a direction is an axis (0 up to, but not
@@ -44,183 +25,43 @@ including, 180 degrees), because the sign of a drift does not matter for a
 smear.
 """
 
-import logging
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from itertools import pairwise
-from typing import Any
 
 import numpy as np
 
-from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS, read_header
 from astrometricslib.foundation.parameters import resolve
-from astrometricslib.foundation.run_bases import factor_for
-from astrometricslib.models.quality.measurement import QualityMeasurement
 from astrometricslib.models.tuned_parameter import (
-    EquipmentKind,
     EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
-    RunBasis,
     TunedParameter,
-)
-from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
-    PipelineRunContext,
-    build_measurement,
 )
 from astrometricslib.pipelines.shared.registration_record import (
     HOMOGRAPHY_LENGTH,
     RegistrationRecord,
-    is_already_registered,
 )
-from astrometricslib.pipelines.stacking.metrics import (
-    STACKING_METRICS,
-    STACKING_REGISTRATION_STEP_MAD_PX,
-    STACKING_REGISTRATION_STEP_MEDIAN_PX,
-)
-from astrometricslib.pipelines.stacking.post_processing.field_rotation import (
-    ALREADY_REGISTERED_REASON,
-    UNMATCHED_REASON,
-)
-from astrometricslib.utilities.exceptions import DATA_ERRORS
 from astrometricslib.utilities.observing_night import observing_night_id
-
-logger = logging.getLogger(__name__)
-
-__all__ = [
-    "DRIFT_SIGNIFICANCE",
-    "MAXIMUM_DEGENERATE_SHARE",
-    "MAXIMUM_IDENTITY_SHARE",
-    "MAXIMUM_PLAUSIBLE_STEP_PX",
-    "MAXIMUM_SLOPE_PAIRS",
-    "MINIMUM_AXIS_AGREEMENT",
-    "MINIMUM_FRAMES_FOR_DRIFT_FIT",
-    "MINIMUM_STEPS",
-    "DriftSummary",
-    "FrameShift",
-    "ShiftSeries",
-    "StepSummary",
-    "drift_of_runs",
-    "drift_summary",
-    "fit_nights",
-    "pointing_measurements",
-    "shifts_from_registration",
-    "step_summary",
-]
-
-_SPEC_BY_NAME = {spec.name: spec for spec in STACKING_METRICS}
 
 # A step longer than this is not a dither. The survey of the stored shifts
 # (2026-10-23) found real dithers and drifts of at most a few pixels (the
 # largest ZWO dither median is 2.5 px) and found DSLR groups carrying 5,000 to
 # 7,400 px "shifts" that come from the debayered, differently sized frames and
 # not from pointing. 50 px sits between the two with a wide margin on both
-# sides. Pairs above it are counted, not used.
+# sides. A frame farther than this from the drift line is not used.
 MAXIMUM_PLAUSIBLE_STEP_PX = TunedParameter(
     name="stacking.maximum_plausible_step_px",
     default=50.0,
     unit="pixels",
-    description="Longest step between neighboring exposures that can still be a pointing change.",
-    role=ParameterRole.RECOMMENDATION,
-    source=ParameterSource.TUNED_PARAMETER,
-    equipment=frozenset({EquipmentKind.MOUNT, EquipmentKind.TELESCOPE, EquipmentKind.CAMERA}),
-    register_entry="STK-44",
-    status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("M 57", "stored shifts of 40 library targets"),
-    allowed_range=(10.0, 500.0),
-    # A sample is one stack with measured step rows.
-    minimum_sample=5,
-)
-
-# The step rows are not measured when more than this share of the pairs of one
-# night is degenerate. The survey found 0 to 2 of 120
-# pairs degenerate in every ZWO night but one (M 27 on 2026-10-02: 3 of 18,
-# a run Siril left with no single reference) and 11% to 24% in the DSLR groups
-# whose medians were not pointings (NGC 1499 9 of 80, IC 1805 14 of 80, M 31
-# 113 of 464); a 10% limit splits the two sets, and a lone bad pair in a long
-# run (2% in NGC 7331) stays below it and is only counted.
-MAXIMUM_DEGENERATE_SHARE = TunedParameter(
-    name="stacking.maximum_degenerate_share",
-    default=0.10,
-    unit="fraction of pairs",
-    description="Largest share of a night's pairs that may be degenerate before the step rows are refused.",
-    role=ParameterRole.RECOMMENDATION,
+    description="Farthest a frame may lie from the drift line and still be a pointing.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
     source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.RELATIVE,
+    kind=HardcodedKind.METHOD_CHOICE,
     register_entry="STK-44",
     status=EvidenceStatus.PARTLY_MEASURED,
     measured_on=("M 57", "stored shifts of 40 library targets"),
-)
-
-# The step rows are not measured when more than this share of the frames has
-# exactly the identity transform. Siril leaves the identity on a frame it did
-# not register and on the reference frame; a run in which most frames have it
-# was mostly not registered (a median step of 0.0 px in NGC 1499). Half is the
-# majority; the reference frame alone is one frame.
-MAXIMUM_IDENTITY_SHARE = TunedParameter(
-    name="stacking.maximum_identity_share",
-    default=0.5,
-    unit="fraction of frames",
-    description="Largest share of frames with the identity transform before the step rows are refused.",
-    role=ParameterRole.RECOMMENDATION,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.STATISTICS,
-    register_entry="STK-44",
-    status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("M 57", "stored shifts of 40 library targets"),
-)
-
-# A pointing of exactly zero is an identity transform. Siril writes the
-# identity as exact zeros, and a fitted transform is never closer to it than
-# this, so the tolerance only absorbs the float round-off of the shift at the
-# middle of the image.
-IDENTITY_TOLERANCE_PX = 1e-9
-
-# A step counts as a jump when it exceeds the median step by this many robust
-# standard deviations (1.4826 times the median absolute deviation, but not
-# less than MINIMUM_STEP_SCALE_PX). The 90th percentile of the steps was
-# tried first and does not see a dither made every 10 exposures (one step in
-# 10 is 10% of the steps, at the percentile's edge): the M 57 night of
-# 2026-10-03 has jumps at frames 11, 21, 31, 41 and 51. For the steps of
-# independent Gaussian jitter (a Rayleigh distribution) the median plus 5
-# robust deviations is 5.5 times the jitter of one coordinate, which a step
-# passes with probability about 3e-7 when the deviation is known. It is
-# estimated from the steps of one run, and a simulation of 200 runs of 60
-# frames of jitter alone gave 2 false jumps in 11,800
-# steps, about one run in a hundred.
-STEP_JUMP_SIGMAS = TunedParameter(
-    name="stacking.step_jump_sigmas",
-    default=5.0,
-    unit="× robust standard deviation",
-    description="How far above the median step a step must be to count as a jump.",
-    role=ParameterRole.RECOMMENDATION,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.STATISTICS,
-    register_entry="STK-44",
-    status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("M 57", "stored shifts of 40 library targets"),
-)
-
-# The floor of the robust deviation, in pixels. A pure drift has a median
-# absolute deviation of zero, and then every step above the median would
-# count. The smallest median absolute deviation of the steps of a real run is
-# 0.05 px (M 81 on 2026-01-14, 1.4826 x 0.05 = 0.07 px); 0.1 px is above it
-# and below the 0.2 px of the usual run.
-# On the reference setup this stands for 0.1 pixels; the code scales it as a
-# multiple of the star width, so it follows the star width the run measures.
-MINIMUM_STEP_SCALE_PX = TunedParameter(
-    name="stacking.minimum_step_scale_px",
-    default=factor_for(0.1, RunBasis.STAR_WIDTH_PX),
-    basis=RunBasis.STAR_WIDTH_PX,
-    reference_value=0.1,
-    unit="× star width",
-    description="Floor of the robust deviation of the pointing steps.",
-    role=ParameterRole.RECOMMENDATION,
-    source=ParameterSource.DETERMINED_EACH_RUN,
-    equipment=frozenset({EquipmentKind.MOUNT, EquipmentKind.TELESCOPE, EquipmentKind.CAMERA}),
-    register_entry="STK-D51",
 )
 
 # The robust drift line takes the median slope over all pairs of frames of a
@@ -230,20 +71,6 @@ MINIMUM_STEP_SCALE_PX = TunedParameter(
 # 100,000 slopes is within a few percent of the median of all of them.
 MAXIMUM_SLOPE_PAIRS = 100_000
 SLOPE_SAMPLE_SEED = 20261024
-
-# Fewest steps for which a median step is reported. With fewer, one odd pair
-# decides the median. 5 is the smallest odd count for which the median of the
-# steps is still set by a majority of three.
-MINIMUM_STEPS = TunedParameter(
-    name="stacking.minimum_steps",
-    default=5,
-    unit="steps",
-    description="Fewest steps for which a median step is reported.",
-    role=ParameterRole.RECOMMENDATION,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.STATISTICS,
-    register_entry="STK-D51",
-)
 
 # Fewest frames of one night for a straight-line fit of its pointings. A line
 # has two parameters for each of the two coordinates, so 5 frames leave 3
@@ -344,38 +171,6 @@ class ShiftSeries:
     shifts: tuple[FrameShift, ...]
     at_image_center: bool
     frames_without_time: int = 0
-
-
-@dataclass(frozen=True)
-class StepSummary:
-    """The steps between exposures taken one after the other.
-
-    Parameters
-    ----------
-    median_px : `float` or `None`
-        The median step, over the pairs used. `None` with the reason in
-        `unusable_reason` when the steps cannot be trusted or are too few.
-    mad_px : `float` or `None`
-        The median absolute deviation of the steps from their median (not
-        scaled).
-    used_count : `int`
-        How many pairs were used.
-    degenerate_count : `int`
-        How many pairs of one night were left out for a step longer than
-        `MAXIMUM_PLAUSIBLE_STEP_PX`.
-    other_night_count : `int`
-        How many consecutive pairs were left out because the two exposures
-        belong to different observing nights.
-    unusable_reason : `str`
-        Why the step values are missing. Empty when they are given.
-    """
-
-    median_px: float | None
-    mad_px: float | None
-    used_count: int
-    degenerate_count: int
-    other_night_count: int
-    unusable_reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -696,75 +491,6 @@ def fit_nights(series: ShiftSeries) -> list[_NightFit]:
     return [fit for fit in (_fit_night(frames) for frames in _by_night(series).values()) if fit is not None]
 
 
-def step_summary(series: ShiftSeries) -> StepSummary:
-    """Measure the steps between exposures taken one after the other.
-
-    Parameters
-    ----------
-    series : `ShiftSeries`
-        The pointings of the registered frames.
-
-    Returns
-    -------
-    summary : `StepSummary`
-        The median step and its spread, the pairs used and the pairs left
-        out. The values are `None`, with the reason, when more
-        than `MAXIMUM_IDENTITY_SHARE` of the frames have exactly the identity
-        transform, when more than `MAXIMUM_DEGENERATE_SHARE` of the pairs of
-        one night are degenerate, or when fewer than `MINIMUM_STEPS` pairs
-        remain.
-    """
-    minimum_steps = resolve(MINIMUM_STEPS).value
-    maximum_plausible_step_px = resolve(MAXIMUM_PLAUSIBLE_STEP_PX).value
-    maximum_identity_share = resolve(MAXIMUM_IDENTITY_SHARE).value
-    maximum_degenerate_share = resolve(MAXIMUM_DEGENERATE_SHARE).value
-    ordered = sorted(series.shifts, key=lambda shift: (shift.timestamp, shift.path))
-    steps: list[float] = []
-    degenerate = 0
-    other_night = 0
-    for first, second in pairwise(ordered):
-        if first.night != second.night:
-            other_night += 1
-            continue
-        step = math.hypot(second.column_px - first.column_px, second.row_px - first.row_px)
-        if step > maximum_plausible_step_px:
-            degenerate += 1
-            continue
-        steps.append(step)
-    counts = {"used_count": len(steps), "degenerate_count": degenerate, "other_night_count": other_night}
-
-    identity_count = sum(
-        1 for shift in ordered if math.hypot(shift.column_px, shift.row_px) < IDENTITY_TOLERANCE_PX
-    )
-    pairs_in_nights = len(steps) + degenerate
-    if ordered and identity_count / len(ordered) > maximum_identity_share:
-        reason = (
-            f"{identity_count} of {len(ordered)} frames have exactly the identity transform (more than "
-            f"{maximum_identity_share:.0%}), so most of the run was not registered and the steps are not "
-            "pointings"
-        )
-        return StepSummary(None, None, **counts, unusable_reason=reason)
-    if pairs_in_nights and degenerate / pairs_in_nights > maximum_degenerate_share:
-        reason = (
-            f"{degenerate} of {pairs_in_nights} pairs of one night have a step longer than "
-            f"{maximum_plausible_step_px:.0f} px (more than {maximum_degenerate_share:.0%}), so the "
-            "transforms are not pointings"
-        )
-        return StepSummary(None, None, **counts, unusable_reason=reason)
-    if len(steps) < minimum_steps:
-        reason = (
-            f"fewer than {minimum_steps} usable pairs of neighboring exposures of one night among "
-            f"{len(series.shifts)} registered frames with a capture time"
-        )
-        return StepSummary(None, None, **counts, unusable_reason=reason)
-    values = np.array(steps)
-    median = float(np.median(values))
-    # The raw MAD is kept: `StepSummary.mad_px` reports it, so `robust_sigma`
-    # (already scaled) does not fit.
-    mad = float(np.median(np.abs(values - median)))
-    return StepSummary(median_px=median, mad_px=mad, **counts)
-
-
 def drift_summary(series: ShiftSeries) -> DriftSummary:
     """Measure the steady walk of the pointing through the nights of a stack.
 
@@ -827,158 +553,6 @@ def drift_summary(series: ShiftSeries) -> DriftSummary:
         along = [frame.column_px * unit_column + frame.row_px * unit_row for frame in kept]
         extents.append(max(along) - min(along))
     return DriftSummary(direction_deg, "", float(max(extents)), nights)
-
-
-def _image_size(reference_path: str | None) -> tuple[int, int] | None:
-    """Read the (width, height) of the frames Siril registered.
-
-    Parameters
-    ----------
-    reference_path : `str` or `None`
-        The registration reference frame.
-
-    Returns
-    -------
-    size : `tuple` [`int`, `int`] or `None`
-        The pixel size from the frame's header, or `None` when there is no
-        reference frame or its header cannot be read.
-    """
-    if not reference_path:
-        return None
-    try:
-        header = read_header(reference_path)
-        width, height = int(header["NAXIS1"]), int(header["NAXIS2"])
-    except (*FITS_READ_ERRORS, *DATA_ERRORS, KeyError):
-        return None
-    return (width, height) if width > 0 and height > 0 else None
-
-
-def _missing_rows(context: PipelineRunContext, subject: Any, reason: str) -> list[QualityMeasurement]:
-    """Build a not-measured row for every pointing metric.
-
-    Parameters
-    ----------
-    context : `PipelineRunContext`
-        The run's shared facts.
-    subject : `QualitySubject`
-        The stack.
-    reason : `str`
-        Why nothing was measured.
-
-    Returns
-    -------
-    rows : `list` of `QualityMeasurement`
-        One row for each metric, not measured, with the reason.
-    """
-    return [
-        build_measurement(_SPEC_BY_NAME[name], None, context, subject, reason=reason) for name in _STEP_NAMES
-    ]
-
-
-_STEP_NAMES = (
-    STACKING_REGISTRATION_STEP_MEDIAN_PX,
-    STACKING_REGISTRATION_STEP_MAD_PX,
-)
-
-
-def _step_rows(
-    steps: StepSummary, context: PipelineRunContext, subject: Any, note: str
-) -> list[QualityMeasurement]:
-    """Build the two step rows.
-
-    Parameters
-    ----------
-    steps : `StepSummary`
-        The steps.
-    context : `PipelineRunContext`
-        The run's shared facts.
-    subject : `QualitySubject`
-        The stack.
-    note : `str`
-        Where the pointing was taken and how many frames were used.
-
-    Returns
-    -------
-    rows : `list` of `QualityMeasurement`
-        The median and spread. When the steps are unusable both rows are not
-        measured, with the reason.
-    """
-    if steps.unusable_reason:
-        return _missing_rows(context, subject, steps.unusable_reason)
-    detail = (
-        f"{note}; {steps.used_count} pairs used, {steps.degenerate_count} longer than "
-        f"{resolve(MAXIMUM_PLAUSIBLE_STEP_PX).value:.0f} px, {steps.other_night_count} across two nights"
-    )
-    return [
-        build_measurement(
-            _SPEC_BY_NAME[name],
-            value,
-            context,
-            subject,
-            sample_count=steps.used_count,
-            provenance=detail,
-        )
-        for name, value in zip(_STEP_NAMES, (steps.median_px, steps.mad_px), strict=True)
-    ]
-
-
-def pointing_measurements(
-    target_frames: Sequence[Any],
-    record: RegistrationRecord | None,
-    context: PipelineRunContext,
-    stack_file_name: str,
-    *,
-    missing_reason: str = UNMATCHED_REASON,
-) -> list[QualityMeasurement]:
-    """Build the step rows of a stacking run.
-
-    Parameters
-    ----------
-    target_frames : `Sequence`
-        The frames given to the stacking program (frame records with a path
-        and a capture time).
-    record : `RegistrationRecord` or `None`
-        Siril's registration of the run (see `build_registration_record`), or
-        `None` when it could not be matched to the frames. A spectral stack's
-        record is used the same way: Siril registers it by shift only, and
-        the shift of the middle of the image is that shift.
-    context : `PipelineRunContext`
-        The run's shared facts.
-    stack_file_name : `str`
-        The stack's file name, for its subject.
-    missing_reason : `str`, optional
-        The reason given to every row when ``record`` is `None`.
-
-    Returns
-    -------
-    rows : `list` of `QualityMeasurement`
-        One row for each of the two step metrics, on the stack's subject. A
-        value that cannot be named is not measured, with the reason. The
-        provenance of a measured row says where in the image the pointing was
-        taken.
-    """
-    subject = context.stack_subject(stack_file_name)
-    if record is None:
-        return _missing_rows(context, subject, missing_reason)
-    if is_already_registered(record):
-        return _missing_rows(context, subject, ALREADY_REGISTERED_REASON)
-    size = _image_size(record.reference_frame)
-    series = shifts_from_registration(
-        record.light_paths,
-        record.homographies,
-        record.included,
-        {frame.path: frame.capture._started_unix for frame in target_frames},
-        size,
-    )
-    where = (
-        f"pointing taken at the middle of the {size[0]} x {size[1]} px image"
-        if series.at_image_center and size is not None
-        else "pointing taken at the corner Siril's matrix names (the image size is unknown)"
-    )
-    if record.is_spectral:
-        where += "; spectral stack, registered by shift only"
-    where += f"; {len(series.shifts)} registered frames with a capture time"
-    return _step_rows(step_summary(series), context, subject, where)
 
 
 def drift_of_runs(

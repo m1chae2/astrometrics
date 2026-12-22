@@ -149,7 +149,6 @@ def test_dropped_spectra_are_counted_not_stored_and_not_analyzed(
     """Only the strong star and the faint target are analyzed and returned."""
     _use_uncorrected_spectra(monkeypatch)
     pipeline = _build_pipeline()
-    pipeline.config.subtract_neighbor_wings = False
     pipeline.target_star_ids = frozenset({"TARGET"})
     results_by_position = {
         (100.0, 100.0): _result(0.02),
@@ -212,7 +211,6 @@ def test_no_line_is_logged_when_no_spectrum_is_dropped(
     """A run that drops nothing leaves no line about dropped spectra."""
     _use_uncorrected_spectra(monkeypatch)
     pipeline = _build_pipeline()
-    pipeline.config.subtract_neighbor_wings = False
     monkeypatch.setattr(
         SpectroscopyPipeline,
         "_process_single_star",

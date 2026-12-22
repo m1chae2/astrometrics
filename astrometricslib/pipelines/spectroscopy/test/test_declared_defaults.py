@@ -15,7 +15,6 @@ from astrometricslib.foundation.parameter_context import parameter_context, reco
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import REFERENCE_SETUP_BASES
 from astrometricslib.models.tuned_parameter import RunBasis
-from astrometricslib.pipelines.spectroscopy.post_processing import compare_to_gaia_xp
 from astrometricslib.pipelines.spectroscopy.pre_processing.quantum_efficiency_correction import (
     MINIMUM_QUANTUM_EFFICIENCY_FRACTION,
     QuantumEfficiencyCurve,
@@ -32,8 +31,6 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_extractor im
     CENTROID_WINDOW_HALF_WIDTH_PX,
     SpectrumExtractor,
 )
-from astrometricslib.pipelines.spectroscopy.processing import class_gap_calibration
-from astrometricslib.scripts.calibrate_class_gap_against_snr import _build_argument_parser
 from astrometricslib.utilities import CameraConfig, SpectroscopyConfig
 from astrometricslib.utilities.spectroscopy_models import (
     CENTERLINE_POLYNOMIAL_DEGREE,
@@ -59,13 +56,11 @@ def test_the_extractor_needs_a_radius() -> None:
         SpectrumExtractor()  # type: ignore[call-arg]
 
 
-def test_the_traced_extractions_need_a_polynomial_degree() -> None:
-    """Verify neither traced extraction has a hidden degree of 2."""
+def test_the_extraction_needs_a_polynomial_degree() -> None:
+    """Verify the extraction has no hidden degree of 2."""
     extractor = SpectrumExtractor(radius=10)
     with pytest.raises(TypeError):
         extractor.extract_line_traced(None, (0.0, 0.0), np.array([1.0, 0.0]), 10)  # type: ignore[call-arg]
-    with pytest.raises(TypeError):
-        extractor.extract_with_flare_mask_traced(None, (0.0, 0.0), 0.0, 10.0, 10)  # type: ignore[call-arg]
 
 
 def test_the_extraction_radius_is_ten_on_the_reference_setup() -> None:
@@ -149,20 +144,3 @@ def test_the_smoothing_window_follows_the_resolution_and_dispersion() -> None:
         record_basis(RunBasis.DISPERSION_ANGSTROM_PER_PX, 2.0 * dispersion)
         assert smoothing_window_samples() == 3
     assert SPECTRUM_SMOOTHING_WINDOW_ANGSTROM.basis is RunBasis.SPECTRAL_RESOLUTION_ANGSTROM
-
-
-def test_the_gaia_xp_blur_nodes_are_the_measured_ones() -> None:
-    """Verify the node table holds the 12-star medians."""
-    assert compare_to_gaia_xp.XP_RESOLUTION_FWHM_NODES_ANGSTROM == (
-        (4340.0, 95.0),
-        (4861.0, 130.0),
-        (6563.0, 70.0),
-        (8800.0, 185.0),
-    )
-
-
-def test_the_class_gap_script_reads_the_declared_counts() -> None:
-    """Verify the script defaults are the declared draw and resample counts."""
-    arguments = _build_argument_parser().parse_args([])
-    assert arguments.draws == resolve(class_gap_calibration.DRAWS_PER_SPECTRUM).value == 5
-    assert arguments.bootstrap == resolve(class_gap_calibration.BOOTSTRAP_COUNT).value == 400

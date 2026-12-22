@@ -47,12 +47,6 @@ from astrometricslib.models.quality.blink_pair import BlinkPair
 from astrometricslib.models.quality.capture_setting import CaptureSetting
 from astrometricslib.models.quality.detections import PointSourceScore, StarDetection
 from astrometricslib.models.quality.frame_status import FrameStatus, FrameStatusReport
-from astrometricslib.models.quality.gaia_xp_comparison import (
-    GaiaXpBandResidual,
-    GaiaXpBandSummary,
-    GaiaXpComparison,
-    GaiaXpRunSummary,
-)
 from astrometricslib.models.quality.gate_result import GateResult, GateStatus
 from astrometricslib.models.quality.image_measurements import FoundStars
 from astrometricslib.models.quality.limit import LimitTier, QualityLimit
@@ -101,10 +95,6 @@ from astrometricslib.models.quality.spectroscopy_quality import (
     CatalogComparison,
     DetectionLabelLimits,
     EmissionLineLimits,
-    InputQualityAssessment,
-    StageQualityCheckpoint,
-    StageQualityMetric,
-    StageQualityRollup,
 )
 from astrometricslib.models.quality.star_profile import (
     ProfileFit,
@@ -136,7 +126,6 @@ from astrometricslib.models.target import (
 from astrometricslib.models.wavelength_scale import (
     WavelengthScaleSummary,
     WavelengthZeroPointLine,
-    WavelengthZeroPointLineCheck,
     WavelengthZeroPointRecord,
 )
 from backend.public_interface import DISPLAYS, ROUTES, RPC_METHODS, UI_EVENTS
@@ -651,23 +640,14 @@ def render_types() -> str:
         generate_interface(SpectralExtractionDiagnostics, "SpectralExtractionDiagnostics"),
         generate_interface(DifferentialRefractionRecord, "DifferentialRefractionRecord"),
         generate_interface(MeasuredLineSpread, "MeasuredLineSpread"),
-        generate_interface(GaiaXpBandResidual, "GaiaXpBandResidual"),
-        generate_interface(GaiaXpComparison, "GaiaXpComparison"),
-        generate_interface(GaiaXpBandSummary, "GaiaXpBandSummary"),
-        generate_interface(GaiaXpRunSummary, "GaiaXpRunSummary"),
         generate_interface(ExtinctionCorrectionRecord, "ExtinctionCorrectionRecord"),
         generate_interface(AbsorptionFeatureLimits, "AbsorptionFeatureLimits"),
         generate_interface(EmissionLineLimits, "EmissionLineLimits"),
         generate_interface(DetectionLabelLimits, "DetectionLabelLimits"),
         generate_interface(CatalogComparison, "CatalogComparison"),
-        generate_interface(InputQualityAssessment, "InputQualityAssessment"),
         # The photometry class of this name.
         generate_interface(OutputQualityAssessment, "OutputQualityAssessment"),
-        generate_interface(StageQualityMetric, "StageQualityMetric"),
-        generate_interface(StageQualityCheckpoint, "StageQualityCheckpoint"),
-        generate_interface(StageQualityRollup, "StageQualityRollup"),
         generate_interface(WavelengthZeroPointLine, "WavelengthZeroPointLine"),
-        generate_interface(WavelengthZeroPointLineCheck, "WavelengthZeroPointLineCheck"),
         generate_interface(WavelengthZeroPointRecord, "WavelengthZeroPointRecord"),
         generate_interface(WavelengthScaleSummary, "WavelengthScaleSummary"),
         generate_interface(FrameCopyPulse, "FrameCopyPulse"),

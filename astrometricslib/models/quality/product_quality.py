@@ -70,8 +70,7 @@ class SpectrumQuality(BaseModel):
     is better.
 
     Readings where the lower or upper sky band was contaminated and dropped,
-    divided by all sky readings. Above 0 the flag ``sky_band_contaminated``
-    is raised.
+    divided by all sky readings.
     """
 
     zero_order_saturated_fraction: QualityEntry | None = None
@@ -91,13 +90,12 @@ class SpectrumQuality(BaseModel):
 
     Metric ``spectroscopy.signal_to_noise``, no unit. Higher is better.
 
-    Worked out from the spectrum's propagated uncertainty (its
-    `uncertainty`): the flux divided by its error bar, over the usable
-    samples. Its check compares this value with
-    `MINIMUM_SPECTRUM_SIGNAL_TO_NOISE`. The gate that skips classification
-    and the flag ``low_signal_to_noise`` read the post-hoc estimate, not
-    this value. When the gain or read noise was assumed, the entry's status
-    is ``assumed`` and its reason says which.
+    Worked out from the spectrum's propagated uncertainty (its `uncertainty`):
+    the flux divided by its error bar, over the usable samples. Its check
+    compares this value with `MINIMUM_SPECTRUM_SIGNAL_TO_NOISE`. The gate that
+    skips classification reads the post-hoc estimate, not this value. When the
+    gain or read noise was assumed, the entry's status is ``assumed`` and its
+    reason says which.
     """
 
     classification_rms: QualityEntry | None = None
@@ -132,8 +130,7 @@ class SpectrumQuality(BaseModel):
     better.
 
     Relative RMS of the second best reference minus that of the best. The
-    limit is `AMBIGUOUS_RMS_GAP`; below it the flag ``subtype_ambiguous`` is
-    raised.
+    limit is `AMBIGUOUS_RMS_GAP`; below it the subtype is uncertain.
     """
 
     @computed_field

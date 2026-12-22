@@ -13,7 +13,6 @@ import pytest
 from astrometricslib.pipelines.spectroscopy.processing.interstellar_extinction import (
     STANDARD_R_V,
     ccm89_extinction_ratio,
-    deredden_spectrum,
     extinction_magnitudes,
     redden_spectrum,
 )
@@ -62,14 +61,6 @@ def test_dimming_in_magnitudes_scales_with_the_colour_excess() -> None:
     assert extinction_magnitudes(v_band, 0.6)[0] == pytest.approx(2 * extinction_magnitudes(v_band, 0.3)[0])
 
 
-def test_reddening_then_dereddening_returns_the_original_spectrum() -> None:
-    """Verify the two functions are inverses."""
-    wavelengths = np.linspace(4200.0, 8000.0, 300)
-    flux = 1.0 + 0.3 * np.sin(wavelengths / 400.0)
-    restored = deredden_spectrum(wavelengths, redden_spectrum(wavelengths, flux, 0.4), 0.4)
-    assert np.allclose(restored, flux)
-
-
 def test_reddening_makes_the_blue_fainter_than_the_red() -> None:
     """Verify a flat spectrum, once reddened, falls toward the blue."""
     wavelengths = np.array([4400.0, 7000.0])
@@ -81,7 +72,7 @@ def test_zero_colour_excess_changes_nothing() -> None:
     """Verify E(B-V) = 0 returns the spectrum unchanged."""
     wavelengths = np.linspace(4200.0, 8000.0, 50)
     flux = np.linspace(1.0, 2.0, 50)
-    assert np.array_equal(deredden_spectrum(wavelengths, flux, 0.0), flux)
+    assert np.array_equal(redden_spectrum(wavelengths, flux, 0.0), flux)
 
 
 @pytest.mark.parametrize("wavelength", [1000.0, 40000.0])

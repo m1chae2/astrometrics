@@ -22,7 +22,7 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 | `siril/` | Runs Siril for stacking, plate solving and the preview picture |
 | [`local_catalogs/`](local_catalogs/README.md) | Star and object catalogs on the disk |
 | `astroquery_simbad_driver.py`, `cached_simbad_driver.py`, `live_simbad.py` | Ask SIMBAD, or its stored answers |
-| `gaia_cone_driver.py`, `gaia_xp_driver.py`, `astroquery_gaia_reddening_driver.py` | Get stars, spectra and dust values from Gaia |
+| `gaia_cone_driver.py`, `astroquery_gaia_reddening_driver.py` | Get stars and dust values from Gaia |
 | `astrometry_net_client.py` | Asks the online plate solver about an image with no rough position |
 | `catalog_cache.py`, `catalog_answer_store.py`, `catalog_store.py`, `sky_tiles.py` | Store the answers of the catalogs, by piece of sky |
 | `library_tables.py`, `catalog_access.py`, `local_database.py` | Read, save and back up the library database |

@@ -190,7 +190,7 @@ def test_many_neighbors_give_a_line_in_y() -> None:
 
 def test_pipeline_step_moves_the_wavelengths_and_the_summary_ignores_it() -> None:
     """The pipeline step shifts a refused star and flags it."""
-    pipeline = _build_pipeline("traced")
+    pipeline = _build_pipeline()
     pipeline.quantum_efficiency_curve = None
     wavelengths = np.linspace(4000.0, 7000.0, 300)
 
@@ -246,5 +246,5 @@ def test_pipeline_step_moves_the_wavelengths_and_the_summary_ignores_it() -> Non
     assert updated[len(records)] is None
     # The neighbors keep their own corrections.
     assert updated[0] is corrected_by_index[0]
-    names = [metric.name for metric in zero_point_metrics(target.zero_point)[0]]
+    names = [metric.name for metric in zero_point_metrics(target.zero_point)]
     assert "wavelength_zero_point_from_neighbors" in names

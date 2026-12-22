@@ -24,7 +24,7 @@ A correction for the light of close neighbors is switched off, because its check
 | `spectroscopy_instrument.py`, `optics_physics.py` | Predict where the grating sends each color |
 | `spectrum_extractor.py`, `_extractor_c.c` | Extract the spectra. The C part must be compiled |
 | `extended_trail.py` | Recognizes extended objects |
-| `sky_neighbor_mask.py`, `neighbor_trail_deblending.py`, `neighbor_wing_correction.py` | Deal with the light of close neighbors |
+| `sky_neighbor_mask.py`, `neighbor_wing_light.py`, `neighbor_light_share.py` | Deal with the light of close neighbors |
 | `other_dot_samples.py`, `unlisted_dots.py`, `error_jump_samples.py` | Find the samples to blank |
 | `spectrum_calibrator.py` | Turns pixels into wavelengths |
 | `atmospheric_refraction.py`, `differential_refraction.py` | Correct for the bending of light by the air |

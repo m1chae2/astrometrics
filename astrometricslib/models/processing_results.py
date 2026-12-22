@@ -9,9 +9,7 @@ at the keys of a dictionary.
   run, whether it ran or was skipped and why, and the stack it worked on.
   The products are read from their owners, such as ``result.stack.quality``.
 - `EnhancementSettings` holds the picture choices for one enhancement run.
-- `StackWeightPrediction` says how the stacker would weight a set of frames:
-  the mode, each frame's exposure group and each frame's weight.
-- `StackPrediction` says what a stack would do with its frames: which it
+- `FrameCheck` says what a stack would do with its frames: which it
   would set aside and why, and which darks, flats and bias each exposure
   group would use. It is made without stacking anything.
 """
@@ -28,12 +26,11 @@ __all__ = [
     "BrightObjectChoice",
     "BrightObjectChoices",
     "EnhancementSettings",
+    "FrameCheck",
     "PredictedCalibration",
     "PredictedFrame",
     "PredictedGroup",
     "RunResult",
-    "StackPrediction",
-    "StackWeightPrediction",
 ]
 
 
@@ -139,31 +136,6 @@ class EnhancementSettings(BaseModel):
     star_stretch: float | None = None
 
 
-class StackWeightPrediction(BaseModel):
-    """How the stacker would weight a set of frames."""
-
-    # The weighting mode: "equal", "noise", "wfwhm" (star width), "group" (the
-    # frames fall in more than one exposure group), or the configured mode's
-    # own text for a mode the forecast does not know.
-    mode: str
-    # For each frame, the length of the exposure group it would land in, in
-    # seconds. Every entry is None when the frames stay in one group because
-    # a length cannot be read or no length has enough frames. A frame that is
-    # left out (see `left_out_reasons`) shows its own length.
-    folded_exposure_lengths: list[float | None] = Field(default_factory=list)
-    # For each frame, None when the stacker would stack it, or a plain
-    # sentence when it would leave the frame out because its exposure length
-    # has too few frames and no group within the fold ratio limit. Empty when
-    # the prediction was made without this check. A frame left out has weight
-    # 0 in `weights`.
-    left_out_reasons: list[str | None] = Field(default_factory=list)
-    # For each frame, the weight it would carry (the star-width weights have
-    # mean 1; the others are not scaled). None when they are unknown.
-    weights: list[float] | None = None
-    # Why the weights are unknown. Empty when they are known.
-    reasons: list[str] = Field(default_factory=list)
-
-
 class PredictedFrame(BaseModel):
     """One frame a stack would set aside, or keep with a warning."""
 
@@ -224,7 +196,7 @@ class PredictedGroup(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
-class StackPrediction(BaseModel):
+class FrameCheck(BaseModel):
     """What a stack would do with its frames, made without stacking.
 
     The frame checks and the calibration choice are the ones the stack runs

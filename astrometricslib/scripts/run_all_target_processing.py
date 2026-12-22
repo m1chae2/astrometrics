@@ -810,7 +810,7 @@ def _stack_one_target(
     )
     stack_started_at = datetime.now(UTC)
     stacked = astrometrics.processing.stacking.run(target, frames=standard_frames, force=force)
-    astrometrics.processing.enhancement.run(target, stacked.stack)
+    astrometrics.processing.enhancement.run(stacked.stack)
     notes = []
     if earlier_nights:
         notes.append(_stack_earlier_nights_note(astrometrics, target, stack_started_at))

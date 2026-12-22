@@ -14,7 +14,7 @@ The steps of astrometry, in order. A dashed box holds the detections and matches
 :::{admonition} In Python
 :class: python-call
 
-- {py:attr}`astrometrics.processing.astrometry.run(target, stack) <astrometricslib.ProcessingPipelines.astrometry>` runs every step below. The stack is an entry of `target.stacks`.
+- {py:attr}`astrometrics.processing.astrometry.run(stack) <astrometricslib.ProcessingPipelines.astrometry>` runs every step below. The stack is an entry of `target.stacks`.
 :::
 
 1. **Detect stars.** The pipeline subtracts the varying sky background and searches the image for star-shaped points of light. A second search recovers very bright, wide stars.
@@ -73,7 +73,7 @@ The steps of astrometry, in order. A dashed box holds the detections and matches
 :::{admonition} In Python
 :class: python-call
 
-- {py:meth}`astrometrics.visualization.plot_astrometry(target) <astrometricslib.Visualization.plot_astrometry>` draws the solved star field with its catalog stars.
+- {py:meth}`astrometrics.visualization.plot_astrometry(stack) <astrometricslib.Visualization.plot_astrometry>` draws the solved star field with its catalog stars.
 - The [star identification notebook](../notebooks/astrometrics/user_guide/03_star_identification.ipynb) runs these calls on sample data.
 :::
 

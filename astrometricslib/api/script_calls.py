@@ -1,7 +1,8 @@
-"""Purpose: Three calls that only the library's own scripts and tests use.
+"""Purpose: Four calls that only the library's own scripts and tests use.
 
-Description: `ProcessingPipelines` no longer offers `stack_subset`,
-`detect_point_sources` or `tune_spectroscopy_calibration`.
+Description: `ProcessingPipelines` does not offer `stack_subset`,
+`stack_with_options`, `detect_point_sources` or
+`tune_spectroscopy_calibration`.
 Only scripts inside `astrometricslib` and tests call them, so they are plain
 functions here. Each takes the `ProcessingPipelines` to work with as its first
 argument and does what the method did. A script or test reaches them through
@@ -10,6 +11,7 @@ argument and does what the method did. A script or test reaches them through
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
@@ -25,10 +27,14 @@ from astrometricslib.models.target import FrameRecord, Target
 
 if TYPE_CHECKING:
     from astrometricslib.api.processing import ProcessingPipelines
+    from astrometricslib.models.processing_results import RunResult
+    from astrometricslib.pipelines.shared.frame_choice import FrameChoice
+    from astrometricslib.pipelines.stacking.stack_request import SirilOptions
 
 __all__ = [
     "detect_point_sources",
     "stack_subset",
+    "stack_with_options",
     "tune_spectroscopy_calibration",
 ]
 
@@ -122,6 +128,43 @@ def stack_subset(
             output_folder=output_folder,
             record_forecast_rows=record_forecast_rows,
         )
+
+
+def stack_with_options(
+    pipelines: ProcessingPipelines, target: Target, frames: FrameChoice, options: SirilOptions
+) -> RunResult:
+    """Stack frames with Siril settings that replace the configured ones.
+
+    This is `processing.stacking.run` with its Siril settings chosen by the
+    caller, for the scripts that compare one Siril setting with another.
+
+    Parameters
+    ----------
+    pipelines : `ProcessingPipelines`
+        The processing pipelines to work with.
+    target : `Target`
+        The target to stack.
+    frames : `FrameChoice`
+        The frames, in any form `processing.stacking.run` takes.
+    options : `SirilOptions`
+        The Siril settings for this stack only.
+
+    Returns
+    -------
+    result : `RunResult`
+        The job, the outcome and the stack.
+    """
+    from astrometricslib.pipelines.stacking.stack_request import stack_target
+
+    return stack_target(
+        target,
+        frames,
+        siril=options,
+        catalog=pipelines._targets,
+        calibration_library=pipelines._calibration._calibration_library,
+        drivers=pipelines._drivers,
+        measured_at=datetime.now(UTC),
+    )
 
 
 def detect_point_sources(

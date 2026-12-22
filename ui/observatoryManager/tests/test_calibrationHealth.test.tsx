@@ -1,15 +1,15 @@
 /**
  * @fileoverview Tests of the Health column of the calibration library panel:
- * the health of each set is read apart from the counts, joined by row key,
- * worded in plain words, and "Not checked" is told from "OK".
+ * the health of each set comes with its count, is worded in plain words, and
+ * "Not checked" is told from "OK".
  */
 
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { CalibrationSetHealth } from '../../common/types/backendTypes';
+import type { CalibrationSet } from '../../common/types/backendTypes';
 
 const callBackendMock = vi.fn();
 
@@ -19,68 +19,48 @@ vi.mock('../../common/services/backendApi', () => ({
 vi.mock('../../common/components/IngestFramesModal', () => ({ IngestFramesModal: () => null }));
 vi.mock('../../common/hooks/useIngestionManager', () => ({ useIngestionManager: () => ({ isActive: false }) }));
 
-import { socketClient } from '../../common/utils/socketClient';
 import { CalibrationLibraryPanel, formatTemperature } from '../calibration/CalibrationLibraryPanel';
-import { healthByRowKey, healthWord, worstHealth } from '../calibration/calibrationHealth';
-
-/**
- * Sends an action to every listener the socket client holds.
- * @param action The event name.
- * @param payload The event payload.
- */
-function sendAction(action: string, payload: unknown): void {
-    (socketClient as unknown as { emit: (name: string, ...args: unknown[]) => void }).emit('action', action, payload);
-}
+import { healthWord } from '../calibration/calibrationHealth';
 
 const CAMERA = 'ZWO ASI533MM Pro';
+
+/**
+ * Builds one calibration set as `calibration:query` lists it.
+ * @param rowKey The key no other set has.
+ * @param status good, warning or not_checked.
+ * @param reason The one-sentence reason.
+ * @param extra Other fields to set.
+ * @return The set.
+ */
+function set(rowKey: string, status: string, reason: string, extra: Partial<CalibrationSet> = {}) {
+    return {
+        row_key: rowKey, kind: 'dark', camera: CAMERA, gain: 0, offset: 10, binning: 1, sensor_temperature_c: -9,
+        exposure_s: 120, frame_count: 30, unique_frame_count: 30, status, reason, checks: [], ...extra,
+    };
+}
 
 const libraryReply = {
     detail: 'counts',
     darks: [
-        { row_key: 'dark-ok', camera: CAMERA, gain: 0, offset: 10, binning: '1x1', temperature_c: -9, exposure_s: 120, count: 30 },
-        { row_key: 'dark-bad', camera: CAMERA, gain: 0, offset: 0, binning: '1x1', temperature_c: -9, exposure_s: 300, count: 30 },
-        { row_key: 'dark-new', camera: CAMERA, gain: 0, offset: 10, binning: '1x1', temperature_c: null, exposure_s: 2, count: 9 },
+        set('dark-ok', 'good', 'No problem found.'),
+        set('dark-bad', 'warning', 'dark frames are cut off at zero: 96% of the pixels read exactly zero.', {
+            offset: 0,
+            exposure_s: 300,
+            checks: [
+                { name: 'dark_zero_pixel_fraction', status: 'failed', detail: 'use a camera offset above 0', measuredValue: 0.96 },
+                { name: 'calibration_frame_count', status: 'passed' },
+            ] as CalibrationSet['checks'],
+            frames_of_concern: [{ path: '/lib/darks/Dark_001.fits', reason: '96% of its pixels are exactly zero' }],
+        }),
+        set('dark-new', 'not_checked', 'none of the 9 dark frame(s) has been measured yet', { sensor_temperature_c: null, frame_count: 9 }),
     ],
-    biases: [{ row_key: 'bias-a', camera: CAMERA, gain: 0, offset: 10, binning: '1x1', count: 20 }],
-    flats: [{ row_key: 'flat-a', camera: CAMERA, filter: 'Luminance', gain: 0, offset: 10, binning: '1x1', count: 12 }],
-    camera_totals: [{ camera: CAMERA, dark_count: 69, bias_count: 20, flat_count: 12 }],
+    biases: [set('bias-a', 'good', 'No problem found.', { frame_count: 20 })],
+    flats: [
+        set('flat-a', 'warning', 'flats are faint', { telescope: 'Scope A', filter: 'Luminance' as CalibrationSet['filter'], frame_count: 12 }),
+        set('flat-b', 'good', 'No problem found.', { telescope: 'Scope B', filter: 'Luminance' as CalibrationSet['filter'], frame_count: 15 }),
+    ],
+    camera_totals: [{ camera: CAMERA, dark_count: 69, bias_count: 20, flat_count: 27 }],
 };
-
-/**
- * Builds one health record.
- * @param rowKey The key that joins it to a row.
- * @param status good, warning or not_checked.
- * @param summary The one-sentence reason.
- * @param extra Other fields to set.
- * @return The record.
- */
-function health(rowKey: string, status: string, summary: string, extra: Partial<CalibrationSetHealth> = {}): CalibrationSetHealth {
-    return {
-        kind: 'dark',
-        rowKey,
-        camera: CAMERA,
-        gain: 0,
-        offset: 10,
-        frameCount: 30,
-        uniqueFrameCount: 30,
-        status,
-        summary,
-        checks: [],
-        ...extra,
-    } as CalibrationSetHealth;
-}
-
-const darkHealth = [
-    health('dark-ok', 'good', 'No problem found.'),
-    health('dark-bad', 'warning', 'dark frames are cut off at zero: 96% of the pixels read exactly zero.', {
-        checks: [
-            { name: 'dark_zero_pixel_fraction', status: 'failed', detail: 'use a camera offset above 0', measuredValue: 0.96 },
-            { name: 'calibration_frame_count', status: 'passed' },
-        ] as CalibrationSetHealth['checks'],
-        framesOfConcern: [{ path: '/lib/darks/Dark_001.fits', reason: '96% of its pixels are exactly zero' }],
-    }),
-    health('dark-new', 'not_checked', 'none of the 9 dark frame(s) has been measured yet; start the measuring job'),
-];
 
 /**
  * Renders the panel in a fresh query client.
@@ -95,54 +75,28 @@ function renderPanel() {
     );
 }
 
-/**
- * Answers the panel's backend calls.
- * @param method The RPC method.
- * @param params Its parameters.
- * @return The canned reply.
- */
-async function answer(method: string, params: Record<string, unknown>): Promise<unknown> {
-    if (method === 'calibration:query') return libraryReply;
-    if (method === 'calibration:assess') {
-        if (params.kind === 'dark') return darkHealth;
-        if (params.kind === 'bias') return [health('bias-a', 'good', 'No problem found.', { kind: 'bias' })];
-        return [health('flat-a', 'warning', 'flats are faint', { kind: 'flat', telescope: 'Scope A' }), health('flat-a', 'good', 'No problem found.', { kind: 'flat', telescope: 'Scope B' })];
-    }
-    throw new Error(`unexpected ${method}`);
-}
-
 beforeEach(() => {
     callBackendMock.mockReset();
-    callBackendMock.mockImplementation((method: string, params: Record<string, unknown>) => answer(method, params));
+    callBackendMock.mockResolvedValue(libraryReply);
 });
 
 describe('the Health column of the Darks table', () => {
-    /** Each row gets the health with the same row key, in words as well as a shape. */
-    it('joins the health to the rows by row key and says it in words', async () => {
+    /** Each row says its health in words as well as a shape, from the one read of the library. */
+    it('says the health of each set in words', async () => {
         renderPanel();
         const table = await screen.findByRole('table', { name: 'Darks' });
-        await waitFor(() => expect(within(table).getByText('Warning')).toBeTruthy());
+        expect(within(table).getByText('Warning')).toBeTruthy();
         expect(within(table).getByText('OK')).toBeTruthy();
         expect(within(table).getByText('Not checked')).toBeTruthy();
-        expect(callBackendMock).toHaveBeenCalledWith('calibration:assess', { kind: 'dark', camera_id: CAMERA });
-    });
-
-    /** Before the health is read, the cell is a dash and not a pass. */
-    it('shows a dash before any check has answered', async () => {
-        callBackendMock.mockImplementation((method: string, params: Record<string, unknown>) =>
-            method === 'calibration:assess' ? new Promise(() => undefined) : answer(method, params),
-        );
-        renderPanel();
-        const table = await screen.findByRole('table', { name: 'Darks' });
-        expect(within(table).queryByText('OK')).toBeNull();
-        expect(within(table).getAllByLabelText('Not yet checked')).toHaveLength(3);
+        expect(callBackendMock).toHaveBeenCalledWith('calibration:query', { detail: 'counts' });
+        expect(callBackendMock).toHaveBeenCalledTimes(1);
     });
 
     /** Choosing a set shows its reason, each check and the files to look at in plain words. */
     it('shows the plain reason and the files of concern when a set is chosen', async () => {
         renderPanel();
         const table = await screen.findByRole('table', { name: 'Darks' });
-        await waitFor(() => expect(within(table).getByText('Warning')).toBeTruthy());
+        expect(within(table).getByText('Warning')).toBeTruthy();
         await userEvent.click(within(table).getByRole('button', { name: /Warning/ }));
         const detail = await screen.findByTestId('calibration-health-detail');
         expect(detail.textContent).toContain('cut off at zero');
@@ -155,9 +109,9 @@ describe('the Health column of the Darks table', () => {
     it('shows the reason of a set that is not checked', async () => {
         renderPanel();
         const table = await screen.findByRole('table', { name: 'Darks' });
-        await waitFor(() => expect(within(table).getByText('Not checked')).toBeTruthy());
+        expect(within(table).getByText('Not checked')).toBeTruthy();
         await userEvent.click(within(table).getByRole('button', { name: /Not checked/ }));
-        expect((await screen.findByTestId('calibration-health-detail')).textContent).toContain('start the measuring job');
+        expect((await screen.findByTestId('calibration-health-detail')).textContent).toContain('has been measured yet');
     });
 });
 
@@ -169,44 +123,18 @@ describe('the Biases and Flats tables', () => {
         await userEvent.click(screen.getByRole('tab', { name: /^Biases/ }));
         const table = await screen.findByRole('table', { name: 'Biases' });
         expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Gain', 'Offset', 'Count', 'Health']);
-        await waitFor(() => expect(within(table).getByText('OK')).toBeTruthy());
-        expect(callBackendMock).toHaveBeenCalledWith('calibration:assess', { kind: 'bias', camera_id: CAMERA });
+        expect(within(table).getByText('OK')).toBeTruthy();
     });
 
-    /** Two flat sets that share a row key show the worse of the two. */
-    it('shows the worst health when two telescopes share a flat row', async () => {
+    /** The flats of two telescopes are two sets, each with its own health. */
+    it('shows the flats of each telescope with their own health', async () => {
         renderPanel();
         await screen.findByRole('table', { name: 'Darks' });
         await userEvent.click(screen.getByRole('tab', { name: /^Flats/ }));
         const table = await screen.findByRole('table', { name: 'Flats' });
         expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Filter', 'Gain', 'Offset', 'Count', 'Health']);
-        await waitFor(() => expect(within(table).getByText('Warning')).toBeTruthy());
-        expect(within(table).queryByText('OK')).toBeNull();
-    });
-});
-
-describe('the measuring of new dark and bias frames', () => {
-    /** The backend measures by itself, so the panel has no Check sets button. */
-    it('has no Check sets button', async () => {
-        renderPanel();
-        await screen.findByRole('table', { name: 'Darks' });
-        expect(screen.queryByRole('button', { name: 'Check sets' })).toBeNull();
-        expect(callBackendMock).not.toHaveBeenCalledWith('calibration:measure_frames', expect.anything());
-    });
-
-    /** The calibration:measured event makes the panel read the health again. */
-    it('reads the health again when the measuring ends', async () => {
-        renderPanel();
-        await screen.findByRole('table', { name: 'Darks' });
-        await waitFor(() => expect(callBackendMock).toHaveBeenCalledWith('calibration:assess', expect.anything()));
-        const assessCalls = () => callBackendMock.mock.calls.filter(([method]) => method === 'calibration:assess').length;
-        const before = assessCalls();
-
-        act(() => sendAction('quality:measured', {}));
-        expect(assessCalls()).toBe(before);
-
-        act(() => sendAction('calibration:measured', {}));
-        await waitFor(() => expect(assessCalls()).toBeGreaterThan(before));
+        expect(within(table).getByText('Warning')).toBeTruthy();
+        expect(within(table).getByText('OK')).toBeTruthy();
     });
 });
 
@@ -217,20 +145,6 @@ describe('the health helpers', () => {
         expect(healthWord('warning').word).toBe('Warning');
         expect(healthWord('not_checked').word).toBe('Not checked');
         expect(healthWord(undefined).word).toBe('Not checked');
-    });
-
-    /** The worst of several records is a warning, then OK, then not checked. */
-    it('picks the worst record', () => {
-        const worst = worstHealth([health('k', 'not_checked', 'a'), health('k', 'good', 'b'), health('k', 'warning', 'c')]);
-        expect(worst?.summary).toBe('c');
-        expect(worstHealth([])).toBeUndefined();
-    });
-
-    /** An answer that is not a list joins to nothing, instead of failing. */
-    it('treats an answer that is not a list as empty', () => {
-        expect(healthByRowKey({ detail: 'counts' }).size).toBe(0);
-        expect(healthByRowKey(null).size).toBe(0);
-        expect(healthByRowKey([health('a', 'good', 'x')]).get('a')?.summary).toBe('x');
     });
 
     /** A temperature slot is shown with its unit, and a missing one as a dash. */

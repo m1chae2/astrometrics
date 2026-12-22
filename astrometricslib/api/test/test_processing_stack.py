@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from astrometricslib import FrameRecord, ProcessingPipelines, Target
-from astrometricslib.arguments import Page, check_frames
+from astrometricslib.arguments import Page, check_frame_choice
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.storage import process_locks
@@ -247,7 +247,7 @@ def test_predict_chooses_the_frames_a_run_would_stack(
         return "predicted"
 
     monkeypatch.setattr(stack_prediction, "predict_stack", predict_stack)
-    assert pipelines.stacking.predict(make_luminance_target()) == "predicted"
+    assert pipelines.stacking.check_frames(make_luminance_target()) == "predicted"
     assert asked == {
         "paths": [
             "/lights/T_Light_Luminance_001.fits",
@@ -262,8 +262,8 @@ def test_predict_chooses_the_frames_a_run_would_stack(
 def test_check_frames_refuses_what_a_run_would_refuse_without_reading_a_frame() -> None:
     """The public frame check gives the records back, or raises with counts."""
     target = make_target()
-    assert check_frames(target.frames[:2], target) == target.frames[:2]
+    assert check_frame_choice(target.frames[:2], target) == target.frames[:2]
     with pytest.raises(InvalidArgumentError, match=r"3 imaging, 1 spectral"):
-        check_frames([*target.frames[:3], target.frames[4]], target)
+        check_frame_choice([*target.frames[:3], target.frames[4]], target)
     with pytest.raises(InvalidArgumentError, match="empty"):
-        check_frames([], target)
+        check_frame_choice([], target)

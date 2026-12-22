@@ -30,11 +30,13 @@ from astrometricslib.models.stellar_spectrum import (
 )
 from astrometricslib.models.target import Stack, _detection_table
 from astrometricslib.visualization.helpers import (
+    plot_astrometry,
     plot_stellar_analyses,
     plot_stellar_analysis,
     plot_stellar_photometry,
     plot_stellar_spectroscopy,
     plot_target_dashboard,
+    plot_target_photometry,
     plot_target_spectroscopy,
 )
 
@@ -51,8 +53,6 @@ def stars_from_the_stand_in_storage(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch : `pytest.MonkeyPatch`
         Replaces the owners for the test.
     """
-    from types import SimpleNamespace
-
     from astrometricslib.pipelines.shared import star_catalog_queries
 
     def summaries(storage: Any, **_: Any) -> Any:
@@ -262,7 +262,7 @@ def test_plot_target_dashboard_raises_on_missing_stacked_image() -> None:
     mock_target.stacks = []
     mock_astrometrics = MagicMock()
 
-    with pytest.raises(InvalidArgumentError, match="has no stacked_image"):
+    with pytest.raises(InvalidArgumentError, match="has no stacked image"):
         plot_target_dashboard(mock_target, mock_astrometrics.stars)
 
 
@@ -362,15 +362,9 @@ def test_plot_target_spectroscopy_renders_raw_and_calibrated_panels_side_by_side
     The image panel, plus a raw-counts panel and a separate calibrated
     (response-corrected) panel, both visible at once.
     """
-    mock_target = MagicMock()
-    mock_target.id = "Navi"
-    mock_target.stacks = [
-        Stack(
-            configuration_id="spectral",
-            filter="Star Analyzer 200",
-            stacked_image="/fake/path/spectral_stack.fits",
-        )
-    ]
+    stack = Stack(
+        target_id="Navi", filter="Star Analyzer 200", stacked_image="/fake/path/spectral_stack.fits"
+    )
 
     mock_img_instance = MagicMock()
     mock_img_instance.data = [[1, 2], [3, 4]]
@@ -385,7 +379,7 @@ def test_plot_target_spectroscopy_renders_raw_and_calibrated_panels_side_by_side
     )
 
     with patch("astrometricslib.visualization.helpers.AstrometricsImage", return_value=mock_img_instance):
-        fig = plot_target_spectroscopy(mock_target, _storage(star))
+        fig = plot_target_spectroscopy(stack, _storage(star))
 
     # Image + raw spectrum + calibrated spectrum.
     assert len(fig.axes) == 3
@@ -414,33 +408,40 @@ def _spectral_only_star() -> StellarObject:
 
 
 def test_plot_target_spectroscopy_needs_only_the_spectral_stack(tmp_path: Path) -> None:
-    """Verify a target with a spectral stack and no imaging stack plots.
+    """Verify a spectral stack is drawn with no imaging stack.
 
-    Uses a small real FITS file and a target whose imaging stack is empty.
+    Uses a small real FITS file.
     """
     spectral_path = tmp_path / "spectral_stack.fits"
     fits.PrimaryHDU(np.random.default_rng(0).random((32, 32)).astype(np.float32)).writeto(spectral_path)
-    target = SimpleNamespace(
-        id="Alcor",
-        stacks=[
-            Stack(configuration_id="spectral", filter="Star Analyzer 200", stacked_image=str(spectral_path))
-        ],
-    )
+    stack = Stack(target_id="Alcor", filter="Star Analyzer 200", stacked_image=str(spectral_path))
 
-    fig = plot_target_spectroscopy(target, _storage(_spectral_only_star()))
+    fig = plot_target_spectroscopy(stack, _storage(_spectral_only_star()))
 
     assert len(fig.axes) == 3
     plt.close(fig)
 
 
-def test_plot_target_spectroscopy_without_any_stack_raises_a_clear_error() -> None:
-    """Verify a target with neither stack is refused with a clear message."""
-    target = SimpleNamespace(
-        id="Alcor",
-        stacks=[],
-    )
-    with pytest.raises(InvalidArgumentError, match="no stacked_spectral_target"):
-        plot_target_spectroscopy(target, MagicMock())
+def test_plot_target_spectroscopy_without_spectra_raises_a_clear_error() -> None:
+    """Verify a stack whose target has no spectrum is refused."""
+    stack = Stack(target_id="Alcor", filter="Star Analyzer 200", stacked_image="/fake/spec.fits")
+    with pytest.raises(InvalidArgumentError, match="No extracted spectra"):
+        plot_target_spectroscopy(stack, _storage())
+
+
+def test_the_stack_charts_draw_the_stack_given(make_light_curve: Callable[..., Any]) -> None:
+    """The image and the star places come from that stack, not the newest."""
+    star = _star("Gaia DR3 12345", "M 13", magnitude=5.0, light_curve=make_light_curve(FRAMES))
+    stack = _stack("/fake/older.fits", {"Gaia DR3 12345": (100.0, 100.0)})
+    stack.target_id = "M 13"
+    image = MagicMock()
+    image.data = [[1, 2], [3, 4]]
+
+    with patch("astrometricslib.visualization.helpers.AstrometricsImage", return_value=image) as opened:
+        for chart in (plot_astrometry, plot_target_photometry):
+            plt.close(chart(stack, _storage(star)))
+
+    assert [call.args for call in opened.call_args_list] == [("/fake/older.fits",)] * 2
 
 
 def test_plot_target_dashboard_draws_asteroid_candidates_on_the_star_field(tmp_path: Path) -> None:

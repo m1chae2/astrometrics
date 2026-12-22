@@ -28,7 +28,7 @@ from typing import Any, Literal
 from pydantic import BaseModel
 
 from astrometricslib import EnhancementSettings
-from astrometricslib.arguments import check_frames
+from astrometricslib.arguments import check_frame_choice
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from astrometricslib.jobs import (
     RunAbandonedError,
@@ -322,6 +322,13 @@ class StackReviewService(_QuickReads):
                     f"Target '{target_id}' has no {'spectral ' if kind == 'spectral' else ''}stack.",
                     details={"target": target_id},
                 )
+        if isinstance(stack, str):
+            named, stack = stack, find_stack(target, stack)
+            if stack is None:
+                raise NotFoundError(
+                    f"{named!r} is not a stack of {target.id!r}.",
+                    details={"target": target_id, "stack": named},
+                )
         settings = EnhancementSettings(
             denoise=denoise,
             denoise_strength=denoise_strength,
@@ -356,10 +363,10 @@ class StackReviewService(_QuickReads):
                 with bind_abandonment(abandonment), report_started_jobs(remember_job):
                     # The button always makes the picture again, even when it
                     # is up to date.
-                    run = enhancement.run(target, stack, settings, force=True)
+                    run = enhancement.run(stack, settings, force=True)
                     return PreviewRemakeResult(
                         target_id=target_id,
-                        stack_path=run.stack.stacked_image if run.stack else str(stack),
+                        stack_path=run.stack.stacked_image if run.stack else stack.stacked_image,
                     )
             finally:
                 with _preview_abandonments_lock:
@@ -455,7 +462,7 @@ class StackReviewService(_QuickReads):
         Returns
         -------
         reply : `StackReviewStart`
-            The result, when finished, is a `StackPrediction` as a dict.
+            The result, when finished, is a `FrameCheck` as a dict.
 
         Raises
         ------
@@ -479,7 +486,7 @@ class StackReviewService(_QuickReads):
                 )
             # The frame-list check reads no frame, so a bad list is refused
             # before a job starts.
-            frames = check_frames(self._frames_from_list(target_id, image_files), target)
+            frames = check_frame_choice(self._frames_from_list(target_id, image_files), target)
         else:
             frames = frames_for_selection(
                 self._astrometrics,
@@ -494,7 +501,7 @@ class StackReviewService(_QuickReads):
                 focal_length_mm=focal_length_mm,
             )
         stacking = self._astrometrics.processing.stacking
-        return self._start(lambda: stacking.predict(target, frames))
+        return self._start(lambda: stacking.check_frames(target, frames))
 
     def _frames_from_list(self, target_id: str, image_files: list[str]) -> list[Any]:
         """Find the target's frame records for a list of paths.

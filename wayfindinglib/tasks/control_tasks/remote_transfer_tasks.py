@@ -31,11 +31,11 @@ if TYPE_CHECKING:
     from astrometricslib import FrameRecord, Target
     from wayfindinglib.api.control.context import ControlContext
 
-# The calibration kinds `astrometrics.calibration.frames.scan` accepts.
+# The calibration kinds `astrometrics.calibration.frames.query` accepts.
 CalibrationKind = Literal["dark", "bias", "flat"]
 
 # Remote folder name (case-insensitive) -> the calibration kind
-# `astrometrics.calibration.frames.scan` understands. These are
+# `astrometrics.calibration.frames.query` understands. These are
 # calibration-frame folders on the telescope, never astronomical targets.
 CALIBRATION_FOLDER_KINDS: dict[str, CalibrationKind] = {"bias": "bias", "dark": "dark", "flat": "flat"}
 
@@ -861,8 +861,8 @@ def sync_calibration_folder(context: ControlContext, remote_folder_name: str) ->
     under the local ``lights`` tree, classifies each downloaded FITS
     file by its real header frame type into the calibration library's
     darks/biases/flats structure via
-    `astrometricslib.classify_and_sort_fits_files`, then reindexes and
-    saves the calibration library. Never calls
+    `astrometrics.calibration.frames.add`, which also indexes and measures
+    the new frames. Never calls
     `astrometrics.targets.create`/`.save`, so `remote_folder_name` is
     never registered as an astronomical target -- the `Target`
     instance passed to `context.download_remote_frames` is a throwaway,
@@ -955,8 +955,14 @@ def sync_calibration_folder(context: ControlContext, remote_folder_name: str) ->
 
     # The sorter reports where it put each new file, so the summary needs no
     # walk of the whole calibration library (slow on a network drive).
-    reports = astrometrics.calibration.frames.add([staging_dir], telescope=_DEFAULT_TELESCOPE_NAME)
-    added_paths = [path for report in reports for path in report.added_paths]
+    configuration = next(
+        (item for item in astrometrics.equipment.query() if item.telescope.name == _DEFAULT_TELESCOPE_NAME),
+        None,
+    )
+    staged = [staging_dir] if os.path.isdir(staging_dir) else []
+    added_paths = [
+        frame.path for frame in astrometrics.calibration.frames.add(staged, configuration=configuration)
+    ]
 
     added_by_folder: dict[str, int] = {}
     for added_path in added_paths:

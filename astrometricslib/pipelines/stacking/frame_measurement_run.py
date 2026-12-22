@@ -2,7 +2,7 @@
 
 `measure_frame` (in `pipelines/shared/quality/frame_measurement.py`) measures
 one raw frame and writes nothing. This module is the glue around it, beside
-`sensor_noise_run.py` and `calibration_ingest.py`, the other code that reads
+`sensor_noise_run.py` and `calibration_changes.py`, the other code that reads
 the calibration library. It sits in the stacking folder and not under
 `pipelines/shared/quality/` because it passes in the Gaussian star width from
 the astrometry pipeline, and code under `shared/` may not import a pipeline.

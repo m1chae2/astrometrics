@@ -140,7 +140,7 @@ class QualityFrames:
         The frames need not be in the library, so this is how to check
         tonight's staging folder, or frames drawn by a camera simulator,
         before they enter the library. Which frames a stack would set aside
-        is said by ``processing.stacking.predict``.
+        is said by ``processing.stacking.check_frames``.
 
         Parameters
         ----------

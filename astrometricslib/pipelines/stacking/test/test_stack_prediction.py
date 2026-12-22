@@ -267,10 +267,10 @@ def test_the_exact_frames_given_are_the_ones_checked(tmp_path: Path, monkeypatch
     monkeypatch.setattr(CalibrationCatalog, "_calibration_library", property(lambda _self: None))
     ticked = target.frames[2:5]
 
-    assert pipelines.stacking.predict(target, frames=ticked) == "done"
+    assert pipelines.stacking.check_frames(target, frames=ticked) == "done"
     assert [frame.path for frame in seen] == [frame.path for frame in ticked]
     with pytest.raises(InvalidArgumentError):
-        pipelines.stacking.predict(target, frames=[])
+        pipelines.stacking.check_frames(target, frames=[])
 
 
 def add_calibration(tmp_path: Path, library: CalibrationLibrary, bias_offsets: list[int]) -> None:

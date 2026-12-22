@@ -2,8 +2,8 @@
 
 Description: `StackingPipeline` is ``Astrometrics.processing.stacking``. It
 stacks a target's frames (`run`), says what a stack would do without
-stacking (`predict`) and predicts the stacker's frame weights
-(`predict_weights`). Each method is a thin wrapper of one owner function,
+stacking (`check_frames`) and measures and saves a camera's noise
+(`record_sensor_noise`). Each method is a thin wrapper of one owner function,
 which it names. A stacking run makes only the stack; the enhancement
 pipeline (`processing.enhancement.run`) makes its picture.
 
@@ -13,17 +13,18 @@ script call `stack_subset` uses through `ProcessingPipelines`.
 
 import logging
 import os
-from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from astrometricslib.api._target_frames import _check_target
-from astrometricslib.foundation.arguments import check_choice
+from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.foundation.jobs.runner import current_job_id
-from astrometricslib.models.processing_results import RunResult, StackPrediction, StackWeightPrediction
+from astrometricslib.models.observatory_configuration import ObservatoryConfiguration
+from astrometricslib.models.processing_results import FrameCheck, RunResult
 from astrometricslib.models.quality.quality_summary import STACKING_PIPELINE_VERSION
+from astrometricslib.models.sensor_noise_measurement import SensorNoiseMeasurement
 from astrometricslib.models.target import Target
-from astrometricslib.pipelines.shared.api_arguments import STACK_KINDS, StackKind
+from astrometricslib.pipelines.shared.api_arguments import StackKind
 from astrometricslib.pipelines.shared.frame_choice import FrameChoice
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.shared.stack_entries import newest_stack_path
@@ -37,7 +38,7 @@ logger = logging.getLogger(__name__)
 
 
 class StackingPipeline:
-    """Stack a target's frames, and predict what a stack would do.
+    """Stack a target's frames, and check them before stacking.
 
     Parameters
     ----------
@@ -54,11 +55,6 @@ class StackingPipeline:
         frames: FrameChoice | None = None,
         *,
         force: bool = False,
-        rejection_sigma: tuple[float, float] | None = None,
-        filter_wfwhm: str | None = None,
-        filter_round: str | None = None,
-        stack_weight: str | None = None,
-        generate_rejmap: bool | None = None,
     ) -> RunResult:
         """Stack a target's light frames, as the app's Stack button does.
 
@@ -80,21 +76,10 @@ class StackingPipeline:
             The frames to stack: the `Page` that ``targets.frames.query``
             returns, a list of frame records or a list of the target's frame
             paths. A page cut short is refused. To stack spectroscopy frames,
-            choose them with ``filter_name="SPEC"``. Left out, every imaging
+            choose them with ``filter="SPEC"``. Left out, every imaging
             light frame of the target.
         force : `bool`, optional
             Rebuild even if nothing changed since the stack on disk.
-        rejection_sigma : `tuple` [`float`, `float`], optional
-            Low and high sigma-clipping bounds for pixel rejection. Left
-            out, the configured value.
-        filter_wfwhm : `str`, optional
-            Siril's weighted-FWHM frame filter, such as ``"90%"``.
-        filter_round : `str`, optional
-            Siril's star-roundness frame filter.
-        stack_weight : `str`, optional
-            How Siril weights each frame.
-        generate_rejmap : `bool`, optional
-            Also write the rejection maps.
 
         Returns
         -------
@@ -111,27 +96,20 @@ class StackingPipeline:
         target has no frame to stack, and `ProcessingError` if the stage
         finishes without making a stack.
         """
-        from astrometricslib.pipelines.stacking.stack_request import SirilOptions, stack_target
+        from astrometricslib.pipelines.stacking.stack_request import stack_target
 
         pipelines = self._pipelines
         return stack_target(
             _check_target(target),
             frames,
             force=force,
-            siril=SirilOptions(
-                rejection_sigma=rejection_sigma,
-                filter_wfwhm=filter_wfwhm,
-                filter_round=filter_round,
-                stack_weight=stack_weight,
-                generate_rejmap=generate_rejmap,
-            ),
             catalog=pipelines._targets,
             calibration_library=pipelines._calibration._calibration_library,
             drivers=pipelines._drivers,
             measured_at=datetime.now(UTC),
         )
 
-    def predict(self, target: Target, frames: FrameChoice | None = None) -> StackPrediction:
+    def check_frames(self, target: Target, frames: FrameChoice | None = None) -> FrameCheck:
         """Say what a stack would do with its frames, without stacking.
 
         The frames are chosen as in `run`. Then the frame checks the stack
@@ -143,7 +121,7 @@ class StackingPipeline:
         choice the stack makes names its dark, bias and flat frames. Nothing
         is stacked, moved, stored or saved. The checks read every frame, so
         a large target takes a while. To check only the frame choice, use
-        `astrometricslib.arguments.check_frames`.
+        `astrometricslib.arguments.check_frame_choice`.
 
         Owner:
             astrometricslib.pipelines.stacking.stack_prediction.predict_target_stack
@@ -158,7 +136,7 @@ class StackingPipeline:
 
         Returns
         -------
-        prediction : `StackPrediction`
+        check : `FrameCheck`
             The counts, the first and last chosen file, the frames set aside
             and flagged with their reasons, each group's calibration choice,
             and the checks' warnings.
@@ -173,65 +151,69 @@ class StackingPipeline:
             _check_target(target), frames, calibration=self._pipelines._calibration._calibration_library
         )
 
-    @staticmethod
-    def predict_weights(
-        exposures_s: Sequence[float | None],
-        configured_weight: str | None = None,
+    def record_sensor_noise(
+        self,
+        configuration: ObservatoryConfiguration,
         *,
-        kind: StackKind = "imaging",
-        star_width_px: Sequence[float | None] | None = None,
-        rate_variance: Sequence[float | None] | None = None,
-        group_frame_noise_adu: Mapping[float, float | None] | None = None,
-    ) -> StackWeightPrediction:
-        """Predict how the stacker would weight a set of frames.
+        gain: int | None = None,
+        offset: int | None = None,
+        binning: int | None = None,
+    ) -> SensorNoiseMeasurement:
+        """Measure a camera's gain and read noise, and save them.
 
-        This runs the stacker's own rules on the frame facts given, so a
-        forecast made before stacking agrees with the stack made later.
-        Nothing is read from disk or saved. The call reads no stored data,
-        so code without an `Astrometrics` can call it on the class,
-        ``StackingPipeline.predict_weights(...)``.
+        The gain (electrons per ADU, where ADU is one step of the stored
+        pixel value) comes from pairs of flat frames, and the read noise from
+        pairs of bias frames, all taken at exactly this setting. A measured
+        result is written into the camera's profile in the settings file, with
+        a backup of the file first. Nothing is written when it could not be
+        measured. The gain belongs to the sensor, so flats taken through any
+        telescope serve; the set with the most frames is used, and the notes
+        name it.
 
         Owner:
-            astrometricslib.pipelines.stacking.stack_weight_prediction.predict_stack_weights
+            astrometricslib.pipelines.stacking.sensor_noise_run.measure_camera_sensor_noise
 
         Parameters
         ----------
-        exposures_s : `Sequence` [`float` or `None`]
-            The exposure length of each frame, in seconds. `None` marks a
-            frame whose length cannot be read.
-        configured_weight : `str`, optional
-            The ``Processing.Siril.stack_weight`` setting. A configured mode
-            wins over the stacker's own choice.
-        kind : `str`, optional
-            ``"imaging"`` (default) or ``"spectral"``. A spectral stack keeps
-            its configured weight.
-        star_width_px : `Sequence` [`float` or `None`], optional
-            The weighted star width of each frame, in pixels. Needed for the
-            ``wfwhm`` weights and the weights inside each exposure group.
-        rate_variance : `Sequence` [`float` or `None`], optional
-            The variance of each frame in rate units. Needed for the
-            ``noise`` weights.
-        group_frame_noise_adu : `dict` [`float`, `float` or `None`], optional
-            The noise of one raw frame of each exposure group, in counts,
-            keyed by the group's length (``folded_exposure_lengths`` of the
-            result). Needed for the weights of an exposure-group stack.
+        configuration : `ObservatoryConfiguration`
+            The equipment whose camera to measure.
+        gain, offset, binning : `int`, optional
+            The camera setting. One left out is filled when the library holds
+            exactly one setting of the camera that fits. A left-out binning
+            is otherwise 1; a left-out gain or offset otherwise raises
+            `InvalidArgumentError`, which lists the settings the library
+            holds.
 
         Returns
         -------
-        prediction : `StackWeightPrediction`
-            The weighting mode, the exposure group of each frame, and the
-            weight of each frame (or the reasons they are unknown).
-        """
-        from astrometricslib.pipelines.stacking.stack_weight_prediction import predict_stack_weights
+        measurement : `SensorNoiseMeasurement`
+            The gain, read noise and their spreads, or the reason nothing was
+            measured. ``saved`` says whether it was written.
 
-        check_choice("kind", kind, STACK_KINDS)
-        return predict_stack_weights(
-            exposures_s,
-            configured_weight,
-            is_spectral=kind == "spectral",
-            star_width_px=star_width_px,
-            rate_variance=rate_variance,
-            group_frame_noise_adu=group_frame_noise_adu,
+        Raises
+        ------
+        InvalidArgumentError
+            If ``configuration`` is not a configuration.
+
+        Notes
+        -----
+        Raises `ConfigurationError` when the camera has no profile, or its
+        profile still holds a gain in the old form.
+        """
+        from astrometricslib.models.quality.capture_setting import CaptureSetting
+        from astrometricslib.pipelines.stacking.sensor_noise_run import measure_camera_sensor_noise
+
+        if not isinstance(configuration, ObservatoryConfiguration):
+            raise InvalidArgumentError(
+                "Pass the ObservatoryConfiguration itself; turn an id into one with equipment.get(id)."
+            )
+        camera = configuration.camera
+        return measure_camera_sensor_noise(
+            self._pipelines._calibration._calibration_library,
+            self._pipelines._config,
+            camera,
+            CaptureSetting(camera=camera.name, gain=gain, offset=offset, binning=binning),
+            save=True,
         )
 
 

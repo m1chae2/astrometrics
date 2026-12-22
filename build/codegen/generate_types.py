@@ -24,8 +24,7 @@ from astrometricslib.exceptions import ErrorInfo
 from astrometricslib.foundation.jobs.models import ProcessingJob, ProcessStatus
 from astrometricslib.models.applied_camera_profile import AppliedCameraProfile
 from astrometricslib.models.astropy_fields import ASTROPY_JSON_SHAPES, json_shape_name
-from astrometricslib.models.calibration_ingest import CalibrationMeasurementReport, CalibrationSetHealth
-from astrometricslib.models.calibration_inventory import CalibrationEntry, CalibrationStats
+from astrometricslib.models.calibration_inventory import CalibrationSet
 from astrometricslib.models.catalog_queries import OverlayStar
 from astrometricslib.models.job_queries import JobLogLine, JobMeasurement, JobSummary
 from astrometricslib.models.measured_line_spread import MeasuredLineSpread
@@ -37,10 +36,10 @@ from astrometricslib.models.moving_object import (
     MovingObjectTrack,
 )
 from astrometricslib.models.processing_results import (
+    FrameCheck,
     PredictedCalibration,
     PredictedFrame,
     PredictedGroup,
-    StackPrediction,
 )
 from astrometricslib.models.quality.astrometry_quality import CatalogMatchQuality
 from astrometricslib.models.quality.blink_pair import BlinkPair
@@ -703,8 +702,6 @@ def render_types() -> str:
         generate_interface(TargetPicture, "TargetPicture"),
         generate_interface(SequenceItem, "SequenceItem"),
         generate_interface(SequencePlan, "SequencePlan"),
-        generate_interface(CalibrationEntry, "CalibrationEntry"),
-        generate_interface(CalibrationStats, "CalibrationStats"),
         generate_interface(SkyCorner, "SkyCorner"),
         generate_interface(MosaicPanel, "MosaicPanel"),
         generate_interface(TimeSpan, "TimeSpan"),
@@ -804,15 +801,14 @@ def render_types() -> str:
                 SafetyStatus,
                 CameraNoiseSetting,
                 CalibrationQueryResult,
-                CalibrationSetHealth,
-                CalibrationMeasurementReport,
+                CalibrationSet,
                 JobQueryResult,
                 JobSummary,
                 JobLogLine,
                 JobMeasurement,
                 StackSummary,
                 PreviewRemakeResult,
-                StackPrediction,
+                FrameCheck,
                 PredictedGroup,
                 PredictedCalibration,
                 PredictedFrame,

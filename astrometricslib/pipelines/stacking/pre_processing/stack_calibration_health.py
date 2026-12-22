@@ -39,7 +39,7 @@ from astrometricslib._internal.drivers.calibration_library import (
     DARK_FRAME_PATHS_KEY,
     DEFAULT_DARK_TEMPERATURE_TOLERANCE_C,
     CalibrationLibrary,
-    CalibrationSet,
+    DarkOrBiasGroup,
 )
 from astrometricslib._internal.drivers.camera_profile_store import resolve_camera_profile
 from astrometricslib._internal.drivers.quality_store import QualityStore
@@ -120,8 +120,8 @@ DARK_EXPOSURE_MATCH_SECONDS = TunedParameter(
 _BATCH_EXPOSURE_DECIMALS = 1
 
 _NOT_MEASURED_REASON = (
-    "{count} of the {total} {kind} frame(s) the stack used have no stored numbers yet; run the measuring job "
-    "(calibration measure_frames) and stack again"
+    "{count} of the {total} {kind} frame(s) the stack used have no stored numbers yet; read the calibration "
+    "folders again to measure them, then stack again"
 )
 _MISSING_SOURCE = "a dark at the lights' exposure within 0.1 s (a rule of how the library selects darks)"
 _SPREAD_SOURCE = "dark temperature tolerance of 3 C (validation register STK-55, a design estimate)"
@@ -351,7 +351,7 @@ def _merge_checks(name: str, judgements: Sequence[tuple[str, SetJudgement]]) -> 
 
 def _sets_of_staged_frames(
     library: CalibrationLibrary, kind: str, staged_paths: Sequence[str]
-) -> list[tuple[CalibrationSet, list[str]]]:
+) -> list[tuple[DarkOrBiasGroup, list[str]]]:
     """Find the library sets the staged frames came from.
 
     Parameters
@@ -377,7 +377,7 @@ def _sets_of_staged_frames(
     return found
 
 
-def _read_facts(store: QualityStore, kind: str, sets: Sequence[CalibrationSet]) -> dict[str, FrameFacts]:
+def _read_facts(store: QualityStore, kind: str, sets: Sequence[DarkOrBiasGroup]) -> dict[str, FrameFacts]:
     """Read the stored numbers of the frames of some sets.
 
     Parameters
@@ -386,7 +386,7 @@ def _read_facts(store: QualityStore, kind: str, sets: Sequence[CalibrationSet]) 
         The quality store.
     kind : `str`
         ``"dark"`` or ``"bias"``.
-    sets : `Sequence` [`CalibrationSet`]
+    sets : `Sequence` [`DarkOrBiasGroup`]
         The sets whose frames are wanted.
 
     Returns

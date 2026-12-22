@@ -1,7 +1,7 @@
 /**
  * @fileoverview The planning time shared by the planning displays.
  *
- * The planning time is the moment the Observation Planner and the Planetarium
+ * The planning time is the moment the Observation Manager and the Planetarium
  * work at. `null` means Now. It follows the backend's handoff state, so every
  * window shows the same time. Setting it sends it to the backend with the
  * local UTC offset; `returnToNow` sends a clear request. Observation Execution

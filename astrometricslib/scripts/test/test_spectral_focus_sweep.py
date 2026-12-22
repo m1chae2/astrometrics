@@ -302,17 +302,25 @@ def test_the_report_never_advises_more_blur_than_the_app_can_use(
     assert ("less than the sharpest position" in text) == (advised != sharpest)
 
 
-def test_the_advice_names_the_position_and_the_four_rules(pipeline: SpectroscopyPipeline) -> None:
+def test_the_advice_names_the_position_and_the_rules(pipeline: SpectroscopyPipeline) -> None:
     """The text gives the position, its limit and what to do that night."""
     text = describe_night(STAR_FOCUS, 5.4, pipeline)
 
     assert "FOCUSPOS 29900, 100 steps below" in text
     assert "Do not go below 29865" in text
-    for rule in ("without the grating", "center the target", "20 stars or more", "Do not stack"):
+    for rule in (
+        "without the grating",
+        "center the target",
+        "20 stars or more",
+        "Do not stack",
+        "changed by 2.8 C",
+    ):
         assert rule in text
 
 
-def write_test_frame(directory: Path, name: str, offset: float, exposure_s: float = 30.0) -> str:
+def write_test_frame(
+    directory: Path, name: str, offset: float, exposure_s: float = 30.0, temperature_c: float = 10.0
+) -> str:
     """Write an empty frame with the header cards of a test frame.
 
     Returns
@@ -320,7 +328,13 @@ def write_test_frame(directory: Path, name: str, offset: float, exposure_s: floa
     path : `str`
         The frame's path.
     """
-    cards = {"FOCUSPOS": int(STAR_FOCUS + offset), "FOCALLEN": 405.0, "APTDIA": 75.0, "EXPTIME": exposure_s}
+    cards = {
+        "FOCUSPOS": int(STAR_FOCUS + offset),
+        "FOCALLEN": 405.0,
+        "APTDIA": 75.0,
+        "EXPTIME": exposure_s,
+        "FOCUSTEM": temperature_c,
+    }
     fits.PrimaryHDU(np.zeros((8, 8), np.float32), header=fits.Header(cards)).writeto(directory / name)
     return str(directory / name)
 
@@ -378,3 +392,22 @@ def test_sharp_and_blurred_frames_are_not_to_be_mixed(
     assert run_script(["--star-focus", str(STAR_FOCUS), "--check", low, sharp]) == 1
     assert "Do not stack them together" in capsys.readouterr().out
     assert run_script(["--star-focus", str(STAR_FOCUS), "--check"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("focus_temperature_c", "needs_autofocus"), [(None, False), (12.7, False), (12.9, True), (7.1, True)]
+)
+def test_a_change_in_temperature_asks_for_autofocus(
+    tmp_path: Path,
+    pipeline: SpectroscopyPipeline,
+    monkeypatch: pytest.MonkeyPatch,
+    focus_temperature_c: float | None,
+    needs_autofocus: bool,
+) -> None:
+    """Warmer or colder by 2.8 C since the autofocus asks for a new one."""
+    monkeypatch.setattr(spectral_focus_sweep, "count_stars", lambda paths, siril: [50] * len(paths))
+    path = write_test_frame(tmp_path, "test.fits", -100.0, temperature_c=10.0)
+
+    problems = check_frames([path], pipeline, STAR_FOCUS, focus_temperature_c)
+
+    assert any("Run the autofocus again" in problem for problem in problems) == needs_autofocus

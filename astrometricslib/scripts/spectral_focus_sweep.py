@@ -32,6 +32,10 @@ On a night for spectra:
 
 4. Take the spectra. Do not stack them with frames from another focus. The
    check warns about that when it gets several frames.
+5. Run the autofocus again when the temperature has changed by the amount that
+   ``--advice`` gives, and then move the focuser by the offset again. With
+   ``--focus-temperature`` the check compares a frame with the temperature of
+   the last autofocus.
 
 To measure the sharpest position of your own equipment, take a sweep:
 
@@ -196,7 +200,7 @@ MINIMUM_FRAME_STARS = 20
 MINIMUM_FIELD_EXPOSURE_S = 10.0
 
 # How the focus drifts, in steps per degree Celsius. Measured on 44 autofocus
-# curves. Used only to warn.
+# curves. It warns, and says after which change to run the autofocus again.
 TYPICAL_STEPS_PER_DEGREE = 7.2
 
 
@@ -294,6 +298,27 @@ def dot_steps(dot_px: float, focal_ratio: float, pipeline: SpectroscopyPipeline)
     return dot_px * pipeline.config.camera.pixel_size_um * focal_ratio / abs(FOCUS_MICROMETERS_PER_STEP)
 
 
+def refocus_after_degrees(focal_ratio: float, pipeline: SpectroscopyPipeline) -> float:
+    """Give the change in temperature after which to run the autofocus again.
+
+    It is the change that moves the focus from the advised position to the edge
+    of the good range.
+
+    Parameters
+    ----------
+    focal_ratio : `float`
+        The telescope's focal length divided by its aperture.
+    pipeline : `SpectroscopyPipeline`
+        The pipeline, whose settings describe the camera.
+
+    Returns
+    -------
+    degrees : `float`
+        The change, in degrees Celsius.
+    """
+    return dot_steps(LARGEST_DOT_DIFFERENCE_PX / 2, focal_ratio, pipeline) / TYPICAL_STEPS_PER_DEGREE
+
+
 def describe_night(star_focus: float, focal_ratio: float, pipeline: SpectroscopyPipeline) -> str:
     """Write where to take spectra and how, for a star focus.
 
@@ -322,10 +347,17 @@ def describe_night(star_focus: float, focal_ratio: float, pipeline: Spectroscopy
         f"3. Take one test frame and check it with --check. It needs {MINIMUM_FRAME_STARS} stars or more. "
         f"Expose a star field for {MINIMUM_FIELD_EXPOSURE_S:.0f} seconds or more.",
         "4. Do not stack these frames with sharp ones.",
+        "5. Run the autofocus again when the temperature has changed by "
+        f"{refocus_after_degrees(focal_ratio, pipeline):.1f} C or more, and then move the focuser again.",
     ])
 
 
-def check_frames(paths: list[str], pipeline: SpectroscopyPipeline, star_focus: float) -> list[str]:
+def check_frames(
+    paths: list[str],
+    pipeline: SpectroscopyPipeline,
+    star_focus: float,
+    focus_temperature_c: float | None = None,
+) -> list[str]:
     """Check test frames before a night of spectra is taken like them.
 
     Parameters
@@ -336,6 +368,9 @@ def check_frames(paths: list[str], pipeline: SpectroscopyPipeline, star_focus: f
         The pipeline, whose settings describe the camera.
     star_focus : `float`
         The star's best focus, from an autofocus run.
+    focus_temperature_c : `float`, optional
+        The focuser's temperature during that run. Left out, only the frames
+        are compared with each other.
 
     Returns
     -------
@@ -386,6 +421,14 @@ def check_frames(paths: list[str], pipeline: SpectroscopyPipeline, star_focus: f
         problems.append(
             f"The frames were taken at different focuser positions, {min(positions):.0f} to "
             f"{max(positions):.0f}. Do not stack them together."
+        )
+    temperatures = [float(header["FOCUSTEM"]) for header in headers if "FOCUSTEM" in header]
+    if focus_temperature_c is not None:
+        temperatures.append(focus_temperature_c)
+    if temperatures and np.ptp(temperatures) >= refocus_after_degrees(focal_ratio, pipeline):
+        problems.append(
+            f"The temperature has changed by {np.ptp(temperatures):.1f} C, which moves the focus by about "
+            f"{TYPICAL_STEPS_PER_DEGREE * np.ptp(temperatures):.0f} steps. Run the autofocus again."
         )
     return problems
 
@@ -917,6 +960,12 @@ def run_script(argv: list[str] | None = None) -> int:
         "--check", action="store_true", help="Check test frames instead of a sweep. Needs --star-focus."
     )
     parser.add_argument(
+        "--focus-temperature",
+        type=float,
+        metavar="CELSIUS",
+        help="With --check: the focuser's temperature when the autofocus ran.",
+    )
+    parser.add_argument(
         "--wavelength",
         type=float,
         default=DEFAULT_WAVELENGTH_ANGSTROM,
@@ -938,7 +987,7 @@ def run_script(argv: list[str] | None = None) -> int:
         return 0
     try:
         if arguments.check:
-            problems = check_frames(arguments.frames, pipeline, star_focus)
+            problems = check_frames(arguments.frames, pipeline, star_focus, arguments.focus_temperature)
             print(
                 "\n".join(f"WARNING: {problem}" for problem in problems) or "The frames are good for spectra."
             )

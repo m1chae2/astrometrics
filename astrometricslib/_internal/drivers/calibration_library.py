@@ -36,6 +36,7 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 from astrometricslib._internal.drivers.camera_profile_store import camera_identity, record_name_for_camera
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS, read_header
 from astrometricslib.foundation.parameters import resolve
+from astrometricslib.foundation.storage import library_files
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
     ParameterRole,
@@ -881,8 +882,8 @@ class CalibrationLibrary(BaseModel):
         try:
             with self._lock:
                 file_path = self.app_config.get_library_file_path("calibration_frames.json")
-                os.makedirs(os.path.dirname(file_path), exist_ok=True)
-                with open(file_path, "w", encoding="utf8") as file_obj:
+                library_files.make_folder(os.path.dirname(file_path), exist_ok=True)
+                with library_files.open_for_writing(file_path, "w", encoding="utf8") as file_obj:
                     json.dump(self.serialize(), file_obj, indent=4)
         except OSError, ValueError, TypeError:
             logger.exception("Could not save calibration_frames.json")

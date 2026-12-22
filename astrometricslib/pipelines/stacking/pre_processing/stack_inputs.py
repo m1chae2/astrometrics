@@ -40,6 +40,7 @@ from typing import Any
 
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS
 from astrometricslib.foundation.errors import AstrometricsError
+from astrometricslib.foundation.storage import library_files
 
 logger = logging.getLogger(__name__)
 
@@ -383,7 +384,8 @@ def write_stack_inputs(stack_path: str, record: dict[str, Any]) -> None:
         What `build_stack_inputs_record` returned for it.
     """
     try:
-        with open(inputs_file_path(stack_path), "w", encoding="utf-8") as record_file:
+        path = inputs_file_path(stack_path)
+        with library_files.open_for_writing(path, "w", encoding="utf-8") as record_file:
             json.dump({"fingerprint": fingerprint_of(record), "record": record}, record_file, indent=1)
     except OSError as error:
         logger.warning("Could not save the inputs of '%s': %s", stack_path, error)

@@ -27,7 +27,6 @@ the picture with `remake_stack_preview`.
 
 import logging
 import os
-import shutil
 from datetime import datetime
 from typing import Any
 
@@ -35,6 +34,7 @@ from pydantic import ValidationError
 
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError, ProcessingError
 from astrometricslib.foundation.run_abandonment import RunAbandonedError
+from astrometricslib.foundation.storage import library_files
 from astrometricslib.models.processing_results import PreviewRemakeResult, PreviewSettingsRecord
 from astrometricslib.pipelines.shared.stack_entries import (
     newest_stack_path,
@@ -100,9 +100,9 @@ def _keep_old_pictures(stacked_path: str) -> list[str]:
         color_preview_record_path_for(stacked_path),
     ):
         if os.path.isfile(picture):
-            os.makedirs(folder, exist_ok=True)
+            library_files.make_folder(folder, exist_ok=True)
             copy = os.path.join(folder, os.path.basename(picture))
-            shutil.copy2(picture, copy)
+            library_files.copy_file_with_metadata(picture, copy)
             kept.append(copy)
     return kept
 
@@ -119,7 +119,7 @@ def _put_old_pictures_back(stacked_path: str, kept: list[str]) -> None:
     """
     folder = os.path.dirname(stacked_path)
     for copy in kept:
-        shutil.copy2(copy, os.path.join(folder, os.path.basename(copy)))
+        library_files.copy_file_with_metadata(copy, os.path.join(folder, os.path.basename(copy)))
 
 
 def _read_settings_record(stacked_path: str) -> PreviewSettingsRecord | None:

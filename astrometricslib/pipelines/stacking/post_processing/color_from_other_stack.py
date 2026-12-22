@@ -76,7 +76,12 @@ from scipy import ndimage
 from skimage.color import lab2rgb, rgb2lab
 
 from astrometricslib._internal.drivers.driver_set import Drivers
-from astrometricslib._internal.drivers.fits_access import read_data, read_header, write_image
+from astrometricslib._internal.drivers.fits_access import (
+    read_data,
+    read_header,
+    write_image,
+    write_library_image,
+)
 from astrometricslib._internal.drivers.siril.core.script_run import run_siril_script
 from astrometricslib._internal.drivers.siril.preview.starnet import (
     STARLESS_NAME,
@@ -87,6 +92,7 @@ from astrometricslib.foundation.config import get_configuration
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.paths import siril_work_directory
+from astrometricslib.foundation.storage import library_files
 from astrometricslib.models.tuned_parameter import (
     EvidenceStatus,
     HardcodedKind,
@@ -1349,10 +1355,13 @@ def write_color_preview(
     record["runtime_seconds"] = round(time.monotonic() - started, 1)
     try:
         _write_color_fits(mono_picture_path, picture, color_preview_fits_path_for(mono_stacked_path))
-        Image.fromarray((picture * 255.0 + 0.5).astype(np.uint8)).save(
-            output_path, quality=PREVIEW_JPEG_QUALITY
+        library_files.save_picture(
+            Image.fromarray((picture * 255.0 + 0.5).astype(np.uint8)),
+            output_path,
+            quality=PREVIEW_JPEG_QUALITY,
         )
-        with open(color_preview_record_path_for(mono_stacked_path), "w", encoding="utf-8") as record_file:
+        record_path = color_preview_record_path_for(mono_stacked_path)
+        with library_files.open_for_writing(record_path, "w", encoding="utf-8") as record_file:
             json.dump(record, record_file, indent=1)
     except OSError as error:
         return ColorPreviewOutcome(
@@ -1384,7 +1393,7 @@ def _write_color_fits(mono_picture_path: str, picture: np.ndarray, color_fits_pa
     # The header already says "stretched picture"; add that this one has color.
     header["HISTORY"] = "Stretched color picture for display; not linear data."
     planes = np.ascontiguousarray(np.moveaxis(picture, -1, 0), dtype=np.float32)
-    write_image(color_fits_path, planes, header)
+    write_library_image(color_fits_path, planes, header)
 
 
 def _remove_old_color_preview(stacked_path: str) -> None:
@@ -1401,7 +1410,7 @@ def _remove_old_color_preview(stacked_path: str) -> None:
         color_preview_record_path_for(stacked_path),
     ):
         if os.path.exists(path):
-            os.remove(path)
+            library_files.delete_file(path)
 
 
 def make_color_preview_for_target(

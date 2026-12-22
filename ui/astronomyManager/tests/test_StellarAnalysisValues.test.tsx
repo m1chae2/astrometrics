@@ -434,13 +434,13 @@ describe('StellarAnalysisDetails summary rows', () => {
     expect(within(section).getByText('Too few measurements').closest('.analysis-row')).not.toHaveAttribute('title');
   });
 
-  /** The period search button stays in the Brightness section while the star has no search result. */
-  it('offers the period search under Brightness', () => {
+  /** The period analysis button stays in the Brightness section while the star has no search result. */
+  it('offers the period analysis under Brightness', () => {
     const onAnalyze = vi.fn();
     const photometry = { timestamps: ['2026-01-01T00:00:00Z', '2026-01-01T02:00:00Z'] };
     render(<StellarAnalysisDetails astronomyData={{ id: 'Star', photometry, canRunPeriodSearch: true }} onAnalyze={onAnalyze} />);
 
-    expect(screen.getByText('The period search has not been run yet.')).toBeInTheDocument();
+    expect(screen.getByText('The period analysis has not been run yet.')).toBeInTheDocument();
     screen.getByRole('button', { name: 'Run period analysis' }).click();
     expect(onAnalyze).toHaveBeenCalled();
   });

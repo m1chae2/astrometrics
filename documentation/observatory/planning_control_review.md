@@ -28,7 +28,7 @@ In the desktop app, these steps are on the Observatory Manager and the Observati
 - **Centering.** Start Alignment, on the Mount tab of the Telescope Control panel, takes an image, plate solves it and corrects the pointing. Each row of the table on the Alignment tab of the Alignment and Guiding panel is one round, with the pointing error in arcseconds.
 - **Guiding.** PHD2 or Ekos runs the guiding, and the app follows it. In the Guiding Trends panel and the Guiding target tab of the Alignment and Guiding panel, points near the center and flat lines indicate good guiding. The Guiding section of the Limits tab of the Telescope Control panel holds the exposure and gain of the guide camera.
 - **Capture.** Test Image takes one frame and Start Imaging Session runs the Execution Queue. Pause Session stops the queue after the current package. Neither Pause Session nor Stop Session stops the mount or the guider.
-- **Download.** Download Frames opens the Ingest From Telescope dialog, which copies the ticked frames from the folder named by Remote Pictures Path in Settings. For dark, bias and flat frames, use the target name Calibration.
+- **Download.** Download Frames opens a dialog of the same name, which copies the ticked frames from the folder named by Remote Pictures Path in Settings. For dark, bias and flat frames, use the target name Calibration.
 
 :::{admonition} In Python
 :class: python-call

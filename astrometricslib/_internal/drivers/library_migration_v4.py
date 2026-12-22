@@ -65,7 +65,9 @@ from astrometricslib._internal.drivers.local_database import (
     copy_files_into_backup,
 )
 from astrometricslib.foundation.errors import StorageError
+from astrometricslib.foundation.storage import library_files
 from astrometricslib.foundation.storage.data_versions import STARS_KIND, TARGETS_KIND, bump_data_version
+from astrometricslib.foundation.storage.process_locks import claim_library
 
 __all__ = [
     "MigrationPlan",
@@ -438,7 +440,7 @@ def _remove_leftovers(new_path: str) -> None:
     """
     for leftover in (new_path, new_path + "-wal", new_path + "-shm", new_path + "-journal"):
         if os.path.exists(leftover):
-            os.remove(leftover)
+            library_files.delete_file(leftover)
 
 
 def migrate_library_to_v4(
@@ -484,6 +486,8 @@ def migrate_library_to_v4(
         finally:
             connection.close()
 
+    # Claim before the first change, so a refused move leaves all as it was.
+    claim_library()
     lock = sqlite3.connect(database_path, timeout=10.0)
     lock.isolation_level = None
     new_path = database_path + _NEW_FILE_SUFFIX
@@ -521,7 +525,7 @@ def migrate_library_to_v4(
             _check_counts(table_row_counts(built), plan)
         finally:
             built.close()
-        os.replace(new_path, database_path)
+        library_files.replace(new_path, database_path)
         _sync_folder(os.path.dirname(database_path))
     except BaseException:
         _remove_leftovers(new_path)
@@ -534,7 +538,7 @@ def migrate_library_to_v4(
     if stacks_path:
         for path in report.copied_files:
             try:
-                os.remove(resolve_spectrum_path(path, stacks_path))
+                library_files.delete_file(resolve_spectrum_path(path, stacks_path))
                 report.deleted_files.append(path)
             except OSError:
                 logger.warning("Could not delete the spectrum file %s after the move.", path, exc_info=True)

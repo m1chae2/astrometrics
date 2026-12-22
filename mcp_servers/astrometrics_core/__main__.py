@@ -1,23 +1,22 @@
 """Purpose: Start the astrometricslib-core MCP server.
 
 Description: Run it with ``python -m mcp_servers.astrometrics_core``. It
-logs to stderr, offers the tools the chosen profile allows, closes jobs that
-an earlier server left open, and serves one client over stdin and stdout.
+logs to stderr, offers the tools the chosen profile allows, and serves one
+client over stdin and stdout. Starting it changes nothing in the library, so
+the app can still claim the library while the server is open.
 """
 
 import logging
 
 from astrometricslib import configure_logging, get_configuration
-from astrometricslib.jobs import close_interrupted_jobs
 from mcp_servers.astrometrics_core.definition import MANIFEST_PATH, build_registry
 from mcp_servers.common.profile import GAP_REPORT_GUIDANCE
 from mcp_servers.common.server import run_server
 
 
 def prepare() -> None:
-    """Watch the config file and close jobs a stopped server left open."""
+    """Watch the config file, so a changed path reaches this server."""
     get_configuration().watch_for_changes()
-    close_interrupted_jobs()
 
 
 def main() -> None:

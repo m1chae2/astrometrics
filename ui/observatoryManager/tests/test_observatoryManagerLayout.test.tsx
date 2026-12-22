@@ -81,7 +81,7 @@ beforeEach(() => {
 
 describe('ObservatoryManager layout', () => {
     /** The top block holds Telescope Control, Camera Profiles and the tall Calibration Library, in that order. */
-    it('puts the Calibration Library in the top block with Ingest frames in its header', async () => {
+    it('puts the Calibration Library in the top block with Download Frames in its header', async () => {
         renderDisplay();
         const library = document.getElementById('calibrationLibrary') as HTMLElement;
         const block = library.parentElement as HTMLElement;
@@ -91,7 +91,7 @@ describe('ObservatoryManager layout', () => {
         expect(titles[1]).toContain('Camera Profiles');
         expect(titles[2]).toContain('Calibration Library');
         expect(titles).toHaveLength(3);
-        expect(library.querySelector('.panel__header')?.textContent).toContain('Ingest frames');
+        expect(library.querySelector('.panel__header')?.textContent).toContain('Download Frames');
         await screen.findByRole('tab', { name: /^Darks/ });
     });
 

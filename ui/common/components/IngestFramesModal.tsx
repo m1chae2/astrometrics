@@ -164,7 +164,7 @@ export const IngestFramesModal: React.FC<IngestFramesModalProps> = ({
             <Button variant="secondary" onClick={onClose}>Close</Button>
             {!isRunning && status !== 'completed' && (
                 <Button variant="primary" onClick={startIngestionJob} disabled={scanningRemote}>
-                    Start Ingestion
+                    Start Download
                 </Button>
             )}
             {/* Optional Reset Button if completed? */}
@@ -178,7 +178,7 @@ export const IngestFramesModal: React.FC<IngestFramesModalProps> = ({
         <BaseModal
             isOpen={isOpen}
             onClose={onClose}
-            title="Ingest From Telescope"
+            title="Download Frames"
             footer={footerButtons}
             className="modal--wide"
         >
@@ -305,10 +305,10 @@ export const IngestFramesModal: React.FC<IngestFramesModalProps> = ({
                     </SectionPanel>
                 </div>
 
-                {/* Right Column: Ingest Status */}
+                {/* Right Column: Download Status */}
                 <div className="modal-column--right">
                     <SectionPanel
-                        title="Ingest Status"
+                        title="Download Status"
                         className="ingest-modal__status-container"
                     >
                         <div className="ingest-modal__status-content">

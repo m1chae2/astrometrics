@@ -15,9 +15,9 @@ import hashlib
 import json
 import logging
 import os
-import tempfile
 
 from astrometricslib.foundation.paths import locks_directory
+from astrometricslib.foundation.storage import library_files
 from astrometricslib.foundation.storage.process_locks import file_lock
 from astrometricslib.pipelines.stacking.post_processing.empty_apertures import (
     APERTURE_FILE_VERSION,
@@ -347,16 +347,16 @@ def _write_aperture_file(
         library_keys = _read_library_keys(path)
     library_keys = {equipment: key for equipment, key in library_keys.items() if key in sets}
     directory = os.path.dirname(path) or "."
-    descriptor, temporary = tempfile.mkstemp(dir=directory, prefix=".quality_apertures_", suffix=".tmp")
+    descriptor, temporary = library_files.make_temporary_file(directory, ".quality_apertures_", ".tmp")
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             json.dump(
                 {"version": APERTURE_FILE_VERSION, "sets": sets, "library_set_keys": library_keys}, handle
             )
-        os.replace(temporary, path)
+        library_files.replace(temporary, path)
     except BaseException:
         if os.path.exists(temporary):
-            os.unlink(temporary)
+            library_files.delete_file(temporary)
         raise
 
 
@@ -426,7 +426,7 @@ def reset_apertures(path: str, setup_key: str | None = None) -> bool:
         if setup_key is None:
             if not os.path.isfile(path):
                 return False
-            os.unlink(path)
+            library_files.delete_file(path)
             return True
         sets = _read_aperture_file(path)
         if setup_key not in sets:
@@ -435,7 +435,7 @@ def reset_apertures(path: str, setup_key: str | None = None) -> bool:
         if sets:
             _write_aperture_file(path, sets)
         else:
-            os.unlink(path)
+            library_files.delete_file(path)
         return True
 
 

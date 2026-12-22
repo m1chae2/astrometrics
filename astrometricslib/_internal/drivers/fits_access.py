@@ -21,6 +21,8 @@ from typing import Any
 import numpy as np
 from astropy.io import fits
 
+from astrometricslib.foundation.storage import library_files
+
 logger = logging.getLogger(__name__)
 
 #: The errors that reading a FITS file can raise because of the file or its
@@ -196,7 +198,7 @@ def update_first_header(
     changed : bool
         The value ``edit_header`` returned.
     """
-    with fits.open(path, mode="update", memmap=False) as hdul:
+    with library_files.open_fits_for_update(path) as hdul:
         changed = edit_header(hdul[0].header)
         if changed:
             hdul.flush(output_verify=output_verify)
@@ -240,12 +242,14 @@ def stale_tail_start(path: str, trim: bool = False) -> int | None:
         if file.read(9) == b"XTENSION=":
             return None
     if trim:
-        os.truncate(path, expected_length)
+        library_files.truncate_file(path, expected_length)
     return expected_length
 
 
 def write_image(path: str, data: np.ndarray, header: fits.Header | None = None) -> None:
-    """Write a 2D image to a new FITS file, with the pixels in HDU 0.
+    """Write a 2D image to a new scratch FITS file, with pixels in HDU 0.
+
+    For a file in the library use `write_library_image`.
 
     Every reader in this module finds the pixels in HDU 0 (or HDU 1 when
     HDU 0 is empty), so writing to HDU 0 is always read back correctly.
@@ -260,6 +264,25 @@ def write_image(path: str, data: np.ndarray, header: fits.Header | None = None) 
         Keywords to store with the image.
     """
     fits.PrimaryHDU(data=data, header=header).writeto(path, overwrite=True)
+
+
+def write_library_image(path: str, data: np.ndarray, header: fits.Header | None = None) -> None:
+    """Write an image into the library, as `write_image` does for scratch.
+
+    Parameters
+    ----------
+    path : str
+        Where to write the file. An existing file is replaced.
+    data : numpy.ndarray
+        The pixel array to store.
+    header : astropy.io.fits.Header, optional
+        Keywords to store with the image.
+
+    Notes
+    -----
+    Raises `LibraryInUseError` if another program holds the library.
+    """
+    library_files.write_fits(fits.PrimaryHDU(data=data, header=header), path, overwrite=True)
 
 
 def frame_dimensions(path: str) -> tuple[int, int] | None:

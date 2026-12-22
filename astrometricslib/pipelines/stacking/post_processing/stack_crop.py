@@ -59,9 +59,16 @@ from typing import Any
 import numpy as np
 from scipy.ndimage import median_filter
 
-from astrometricslib._internal.drivers.fits_access import collapse_to_2d, read_data, read_header, write_image
+from astrometricslib._internal.drivers.fits_access import (
+    collapse_to_2d,
+    read_data,
+    read_header,
+    write_image,
+    write_library_image,
+)
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.foundation.parameters import resolve
+from astrometricslib.foundation.storage import library_files
 from astrometricslib.models.tuned_parameter import (
     EvidenceStatus,
     HardcodedKind,
@@ -880,7 +887,7 @@ def shift_header_for_crop(header: Any, box: CropBox) -> None:
         header["CRPIX2"] = float(header["CRPIX2"]) - box.y0
 
 
-def crop_file(path: str, box: CropBox, *, note_crop: bool = False) -> None:
+def crop_file(path: str, box: CropBox, *, note_crop: bool = False, in_library: bool = True) -> None:
     """Crop one FITS file in place and move its coordinate reference.
 
     Parameters
@@ -894,6 +901,9 @@ def crop_file(path: str, box: CropBox, *, note_crop: bool = False) -> None:
         (``CROPX0``, ``CROPY0``, ``CROPW`` and ``CROPH``). If the file already
         has them, the new offset adds to the old, so the cards always say
         where the file sits on the saved stack.
+    in_library : `bool`, optional
+        `False` for a scratch copy. The default, `True`, is for a file in the
+        library, which needs the library claim.
     """
     data = np.asarray(read_data(path))
     header = read_header(path)
@@ -911,8 +921,12 @@ def crop_file(path: str, box: CropBox, *, note_crop: bool = False) -> None:
         header[CROP_WIDTH_KEYWORD] = (box.x1 - box.x0, "width kept")
         header[CROP_HEIGHT_KEYWORD] = (box.y1 - box.y0, "height kept")
     temporary = path + ".crop.fits"
-    write_image(temporary, np.ascontiguousarray(cropped), header)
-    os.replace(temporary, path)
+    if in_library:
+        write_library_image(temporary, np.ascontiguousarray(cropped), header)
+        library_files.replace(temporary, path)
+    else:
+        write_image(temporary, np.ascontiguousarray(cropped), header)
+        os.replace(temporary, path)
 
 
 def crop_stack_edges(stack_path: str, diagnostics: Mapping[str, Any] | None = None) -> StackCrops | None:

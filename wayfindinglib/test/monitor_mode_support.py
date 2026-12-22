@@ -52,24 +52,16 @@ COMMAND_TOOL_CLASSES = frozenset({"actuate", "safe-stop"})
 included because the stops (`mount.stop`, `guiding.stop`) are commands the
 user wants refused in monitor mode (decision of 2026-10-24, issue #95)."""
 
-ALLOWED_IN_MONITOR_MODE = frozenset({
-    "observatory_equipment_connect",
-    "observatory_equipment_set_device_property",
-})
-"""Commands that stay allowed in monitor mode.
+ALLOWED_IN_MONITOR_MODE = frozenset({"observatory_equipment_connect"})
+"""Commands that are not refused in monitor mode.
 
-The user decided this on 2026-10-24 (issue #95):
-every motion and capture command stays refused while delegated, but
-device settings (`set_device_property`, the backend's
-``telescope:set_indi_property``) and the app's own INDI connect stay
-allowed, because they move nothing and take no picture. Decision U4 of the
-same day: stopping a guiding run or an alignment run is NOT allowed. The
-library refuses it (`control.guiding.stop` and `control.mount.stop`), so
-the backend's ``guiding:stop`` and ``telescope:alignment_stop`` are refused
-too.
+The app sends nothing at all in monitor mode, not even a device setting or a
+stop (owner's decision of 2026-12-22, issue #185, which replaced the one of
+2026-10-24). Connect is not refused, but it only opens the connection to
+listen and switches no device on (see `test_indi_reads_send_nothing.py`).
 """
 
-ALLOWED_RPC_IN_MONITOR_MODE = frozenset({"telescope:connect", "telescope:set_indi_property"})
+ALLOWED_RPC_IN_MONITOR_MODE = frozenset({"telescope:connect"})
 """The backend RPC methods that correspond to `ALLOWED_IN_MONITOR_MODE`."""
 
 CALLER_SUPPLIED_STEP_TOOLS: frozenset[str] = frozenset()
@@ -125,6 +117,12 @@ COMMAND_DRIVER_METHODS = frozenset({
 `get_status` and `get_position` are not on the list."""
 
 SAMPLE_ARGUMENTS: dict[str, dict[str, Any]] = {
+    "observatory_equipment_set_device_property": {
+        "device_name": "Telescope Simulator",
+        "property_name": "TELESCOPE_TRACK_MODE",
+        "value": "On",
+        "element": "TRACK_SIDEREAL",
+    },
     "observatory_guiding_capture": {"exposure_s": 1.0},
     "observatory_guiding_pulse": {"direction": "north", "duration_ms": 100.0},
     "observatory_guiding_run_exposure_test": {},
@@ -417,7 +415,7 @@ class RecordingDrivers:
         monkeypatch.setattr(self.context, "guider_plate_scale_arcsec_per_px", lambda: 1.0)
 
     def commands_sent(self) -> list[str]:
-        """List the movement and capture commands any driver received.
+        """List the commands and device settings that were sent.
 
         Returns
         -------
@@ -430,6 +428,7 @@ class RecordingDrivers:
                 method = call[0].split(".")[0]
                 if method in COMMAND_DRIVER_METHODS:
                     sent.append(f"{name}.{method}")
+        sent.extend("session.set_property" for _ in self.indi_session.set_property.mock_calls)
         return sent
 
     def calls_to(self, method_name: str) -> int:

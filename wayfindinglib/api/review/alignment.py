@@ -156,8 +156,9 @@ class ReviewAlignment(ControlChild):
         and run the Polar Alignment Assistant, on their own. The INDI
         session queues what it sees. This stores the queued plate-solve
         syncs as alignment attempts and the polar alignment measurement as a
-        polar alignment record, so `query` can show them. Call it from time
-        to time while another program is aligning. It moves nothing.
+        polar alignment record, so `query` can show them. It also stores the
+        guide samples of another guider, such as PHD2. Call it from time to
+        time while another program runs the telescope. It moves nothing.
 
         Owner:
             wayfindinglib.tasks.control_tasks.external_alignment.poll_external_alignment

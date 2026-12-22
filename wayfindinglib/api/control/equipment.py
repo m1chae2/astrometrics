@@ -61,7 +61,10 @@ class EquipmentControl(ControlChild):
         return read_equipment_status(self._context, include, device_name)
 
     def connect(self) -> None:
-        """Connect every device, each on a best-effort basis.
+        """Switch on every device, each on a best-effort basis.
+
+        A status read never does this. In monitor mode another program runs
+        the telescope, so this only connects to the server and listens.
 
         Owner:
             wayfindinglib.tasks.control_tasks.hardware_operations.connect
@@ -203,10 +206,11 @@ class EquipmentControl(ControlChild):
 
         Notes
         -----
-        Raises `ConfigurationError` (a status) when the active mount does
-        not use INDI, `NotFoundError` when the device, property or element is
-        not there, and `UnsafeMotionError`, with the reason in ``details``,
-        when the write is not known to be safe for the telescope.
+        Raises `PermissionDeniedError` in monitor mode, in which the app
+        sends nothing, `ConfigurationError` (a status) when the active
+        mount does not use INDI, `NotFoundError` when the device, property or
+        element is not there, and `UnsafeMotionError`, with the reason in
+        ``details``, when the write is not known to be safe for the telescope.
         """
         from wayfindinglib.tasks.control_tasks import hardware_operations
 

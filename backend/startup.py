@@ -185,13 +185,13 @@ async def periodic_telemetry_loop(on_library_claimed: Callable[[], None] | None 
                 and time.monotonic() - last_telescope_poll >= telescope_service.poll_interval_seconds
             ):
                 last_telescope_poll = time.monotonic()
-                # get_status() reaches async driver calls through
+                # poll() reaches async driver calls through
                 # asyncio.run(), which fails on a thread that already runs an
                 # event loop, like this one. A worker thread has no loop, and
                 # it also keeps a slow hardware query from blocking every
                 # other request.
                 with background_log_context("telemetry"):
-                    await asyncio.to_thread(telescope_service.get_status)
+                    await asyncio.to_thread(telescope_service.poll)
         except Exception:
             logger.exception("Error in periodic telemetry loop")
         await asyncio.sleep(JOBS_POLL_SECONDS)

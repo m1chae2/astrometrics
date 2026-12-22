@@ -309,7 +309,8 @@ class AlignmentService:
         """Store the plate-solve syncs and polar alignment of other programs.
 
         The library drains what the INDI session queued and stores it as
-        alignment records (``review.alignment.record_external``).
+        alignment records (``review.alignment.record_external``). The same
+        call stores the guide samples of PHD2 or KStars/Ekos.
         """
         poll = self._require_review().alignment.record_external()
         # Anything but a clear "stored nothing" counts as a change.

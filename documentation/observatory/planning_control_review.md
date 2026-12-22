@@ -12,6 +12,8 @@ The reference equipment is a ZWO ASI 533MM Pro camera, a ZWO EFW Mini filter whe
 2. Under Telescope Connection, enter the computer name or address of the INDI server in Mount Hostname and its port in INDI Port. INDI servers often use 7624.
 3. Click Save, then open the Observatory Manager. The Devices panel lists the devices. If it reads No INDI devices connected., check the host name, the port and the server.
 
+Reading the status never switches a device on. In Safe Mode the app sends nothing to the equipment, so Device Properties can only be read. Switch devices on and change their settings in the program that runs the telescope, such as Ekos. When telescope commands are allowed, select the device in the Devices panel and turn on CONNECT in Device Properties.
+
 ## Control
 
 ### Telescope command permission

@@ -43,7 +43,12 @@ from multiprocessing.connection import Connection
 from multiprocessing.process import BaseProcess
 from typing import Any
 
-from astrometricslib.exceptions import AstrometricsError, HardwareError, LibraryInUseError
+from astrometricslib.exceptions import (
+    AstrometricsError,
+    HardwareError,
+    LibraryInUseError,
+    PermissionDeniedError,
+)
 from wayfindinglib.drivers.indi.mount_writes import (
     MOTION_KINDS,
     PendingWrite,
@@ -80,6 +85,10 @@ _FOLLOWED_MOUNTS = "followed mounts"
 """Stands in the place of a request id for the list of mounts that the motion
 watch would stop. The owner keeps it, so a new worker can go on watching."""
 
+_REFUSALS = (UnsafeMotionError, PermissionDeniedError)
+"""Errors that are an answer for the user, not a failed call. They hold only
+text and plain values, so they cross to the caller as they are."""
+
 _STOP_SENTINEL = None
 """Placed on the command queue to tell the worker loop to exit cleanly."""
 
@@ -87,7 +96,7 @@ _STOP_SENTINEL = None
 _ALWAYS_STOPS = frozenset({
     "abort_main_exposure",
     "abort_guide_exposure",
-    "set_mount_commands_allowed",
+    "set_commands_allowed",
     "resume_motion_watch",
 })
 _ANSWER_TO_A_HELD_CALL_SECONDS = 10.0
@@ -327,8 +336,8 @@ def _worker_main(
         stop sentinel.
     result_queue : `multiprocessing.Queue`
         Receives `(request_id, result, error)` tuples, where `error` is
-        `None` on success, the `UnsafeMotionError` itself when a command was
-        refused as unsafe, or `(type_name, message, traceback_str)` on any
+        `None` on success, the error itself when a command was refused (one
+        of `_REFUSALS`), or `(type_name, message, traceback_str)` on any
         other failure.
     parent_pid : `int`
         PID of the backend process that spawned this worker. Checked
@@ -448,6 +457,8 @@ class RebuildingSession:
                 client.motion_watch.adopt(previous.motion_watch)
             # A command that is being prepared compares with these.
             client.stop_times = previous.stop_times
+            client.in_monitor_mode = previous.in_monitor_mode
+            client.has_mount = previous.has_mount
         elif self._on_followed_change is not None and client.motion_watch is not None:
             client.motion_watch.on_followed_change = self._on_followed_change
         return client
@@ -472,13 +483,36 @@ class RebuildingSession:
         result : `Any`
             What the method returned.
         """
-        needs_server = method_name not in ("set_mount_commands_allowed", "resume_motion_watch")
         with self._swap_lock:
-            if needs_server and not self._client.isServerConnected():
+            if method_name in ("set_commands_allowed", "resume_motion_watch"):
+                # Under the lock, so a new client does not miss it.
+                return getattr(self._client, method_name)(*args, **kwargs)
+            if not self._client.isServerConnected():
                 self._client.stale_client = True
                 self._swap_if_stale()
             client = self._client
         return getattr(client, method_name)(*args, **kwargs)
+
+    def connect_to_telescope(self) -> bool:
+        """Switch the devices on, connecting to the server first if needed.
+
+        The client asks for a new client instead of connecting by itself, so
+        without this the first call would only open the connection.
+
+        Returns
+        -------
+        found : `bool`
+            Whether a mount was found. The device itself cannot be sent to
+            another process.
+        """
+        if not self._client.isServerConnected():
+            self._client.connection_manager.last_connection_attempt = time.time()
+            self._client.stale_client = True
+            self._replace_client_quietly()
+        try:
+            return bool(self._client.connect_to_telescope())
+        finally:
+            self._replace_client_quietly()
 
     def keep_watch_connected(self) -> None:
         """Connect again while the motion watch follows a mount.
@@ -515,6 +549,24 @@ class RebuildingSession:
         self._client.connect_to_server()
         self._client.connection_manager.record_connection_result(self._client.isServerConnected())
 
+    def _replace_client_quietly(self) -> None:
+        """Swap clients if needed; a failure is logged, not raised.
+
+        It must not replace the result or the error of the call it follows.
+        """
+        try:
+            self._replace_client_if_stale()
+            self._refusal_reported = None
+        except LibraryInUseError as refusal:
+            # Another program holds the library, so this one may not
+            # drive the hardware. The device shows as not connected;
+            # that is a status. Say so once per holder.
+            if str(refusal) != self._refusal_reported:
+                self._refusal_reported = str(refusal)
+                logger.info("INDI hardware not connected: %s", refusal)
+        except Exception:
+            logger.exception("Replacing the stale INDI client failed")
+
     def __getattr__(self, name: str) -> Any:
         """Pass `name` to the current client; swap clients after a method call.
 
@@ -531,9 +583,6 @@ class RebuildingSession:
         def _call(*args: Any, **kwargs: Any) -> Any:
             """Run the method, then swap clients if needed.
 
-            A failure during the swap is logged. It must not replace the
-            method's own result or exception.
-
             Returns
             -------
             result : `Any`
@@ -542,18 +591,7 @@ class RebuildingSession:
             try:
                 return attribute(*args, **kwargs)
             finally:
-                try:
-                    self._replace_client_if_stale()
-                    self._refusal_reported = None
-                except LibraryInUseError as refusal:
-                    # Another program holds the library, so this one may not
-                    # drive the hardware. The device shows as not connected;
-                    # that is a status. Say so once per holder.
-                    if str(refusal) != self._refusal_reported:
-                        self._refusal_reported = str(refusal)
-                        logger.info("INDI hardware not connected: %s", refusal)
-                except Exception:
-                    logger.exception("Replacing the stale INDI client failed")
+                self._replace_client_quietly()
 
         return _call
 
@@ -731,9 +769,7 @@ def _answer(session: Any, request: tuple[Any, ...], result_queue: Queue) -> None
         # actually callable; otherwise this *is* the answer.
         result = attribute(*args, **kwargs) if callable(attribute) else attribute
         result_queue.put((request_id, result, None))
-    except UnsafeMotionError as refusal:
-        # A refusal is an answer for the user, not a failed call. It holds
-        # only text and plain values, so it crosses to the caller as it is.
+    except _REFUSALS as refusal:
         result_queue.put((request_id, None, refusal))
     except Exception as call_error:
         # The raw exception may not itself be picklable (PyIndi can
@@ -789,7 +825,7 @@ class IndiWorkerClient:
         # know: which mounts the app had set in motion, and the mode.
         self._pending_stops: dict[str, tuple[Any, ...]] = {}
         self._followed_mounts: tuple[str, ...] = ()
-        self._commands_allowed = True
+        self._commands_allowed = (True, True)
         # For the time limit of a call, which starts when the worker takes it.
         self._taken_at: dict[str, float] = {}
         self._time_limits: dict[str, float] = {}
@@ -868,7 +904,8 @@ class IndiWorkerClient:
             self._process.kill()
             self._process.join(timeout=2.0)
         with self._pending_lock:
-            again = dict(self._pending_stops) if self._commands_allowed else {}
+            mount_is_ours, any_is_ours = self._commands_allowed
+            again = dict(self._pending_stops) if mount_is_ours else {}
             lost = [self._pending.pop(key) for key in list(self._pending) if key not in again]
             self._pending_stops = dict(again)
             self._taken_at.clear()
@@ -876,9 +913,10 @@ class IndiWorkerClient:
             self._worker_is_ready = False
             self._busy_until = 0.0
         self._start_process()
-        if not self._commands_allowed:
-            self._stop_queue.put(("", "set_mount_commands_allowed", (False,), {}, 0, ()))
-        if self._commands_allowed and self._followed_mounts:
+        if not (mount_is_ours and any_is_ours):
+            # On the queue of the calls that come next, so it runs before them.
+            self._command_queue.put(("", "set_commands_allowed", self._commands_allowed, {}, 0, ()))
+        if mount_is_ours and self._followed_mounts:
             logger.warning("The new INDI worker goes on watching %s.", ", ".join(self._followed_mounts))
             self._stop_queue.put(("", "resume_motion_watch", (list(self._followed_mounts),), {}, 0, ()))
         for request in again.values():
@@ -886,28 +924,36 @@ class IndiWorkerClient:
         for future in lost:
             future.set_exception(HardwareError("The INDI worker was restarted during this call."))
 
-    def set_mount_commands_allowed(self, allowed: bool) -> None:
-        """Hand down whether the app may command the mount.
+    def set_commands_allowed(self, mount: bool, any_device: bool) -> None:
+        """Hand down what the app may command.
 
         A worker that does not run is not started for it: it is told when it
         starts.
 
         Parameters
         ----------
-        allowed : `bool`
-            `False` in monitor mode.
+        mount, any_device : `bool`
+            As for `IndiInterface.set_commands_allowed`.
         """
         with self._restart_lock:
-            self._commands_allowed = allowed
-            if not allowed:
+            self._commands_allowed = (mount, any_device)
+            let_go = () if mount else self._followed_mounts
+            if not mount:
                 self._followed_mounts = ()
             is_running = self._process is not None and self._process.is_alive()
         if is_running:
             try:
-                self.call_sync("set_mount_commands_allowed", allowed)
+                self.call_sync("set_commands_allowed", mount, any_device)
+                return
             except HardwareError as failure:
                 # The worker was restarted, and a new one starts with the mode.
                 logger.warning("The INDI worker did not take over the mode at once: %s", failure.message)
+        if let_go:
+            logger.warning(
+                "The app gave up %s without a working connection, so a hand move was not ended. If the mount "
+                "still turns, stop it in the program that runs the telescope, or at the mount.",
+                ", ".join(let_go),
+            )
 
     def _dispatch_results(self, result_queue: Queue) -> None:
         """Resolve pending futures as responses arrive on `result_queue`.
@@ -940,7 +986,7 @@ class IndiWorkerClient:
                 continue
             if request_id == _FOLLOWED_MOUNTS:
                 if result_queue is self._result_queue:
-                    self._followed_mounts = result if self._commands_allowed else ()
+                    self._followed_mounts = result if self._commands_allowed[0] else ()
                 continue
 
             with self._pending_lock:
@@ -951,7 +997,7 @@ class IndiWorkerClient:
                 continue
             if error is None:
                 future.set_result(result)
-            elif isinstance(error, UnsafeMotionError):
+            elif isinstance(error, _REFUSALS):
                 future.set_exception(error)
             else:
                 type_name, message, tb_str = error
@@ -992,8 +1038,8 @@ class IndiWorkerClient:
         Raises
         ------
         HardwareError
-            If the call fails on the worker side, or times out. An
-            `UnsafeMotionError` from the worker is raised unchanged.
+            If the call fails on the worker side, or times out. A refusal
+            (one of `_REFUSALS`) from the worker is raised unchanged.
         """
         if self._stopped:
             raise HardwareError("INDI worker stopped.", retryable=False)
@@ -1208,15 +1254,15 @@ class IndiWorkerProxy:
         """Wrap `worker_client`, the owner of the actual worker process."""
         self._worker_client = worker_client
 
-    def set_mount_commands_allowed(self, allowed: bool) -> None:
+    def set_commands_allowed(self, mount: bool, any_device: bool) -> None:
         """Hand down the mode without starting a worker for it.
 
         Parameters
         ----------
-        allowed : `bool`
-            `False` in monitor mode.
+        mount, any_device : `bool`
+            As for `IndiInterface.set_commands_allowed`.
         """
-        self._worker_client.set_mount_commands_allowed(allowed)
+        self._worker_client.set_commands_allowed(mount, any_device)
 
     def __getattr__(self, name: str) -> Any:
         """Resolve `name` against the worker's session.

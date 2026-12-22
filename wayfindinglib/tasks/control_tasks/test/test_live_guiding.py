@@ -8,9 +8,9 @@ service:
   guide rate, adding nothing;
 - the ``phd2`` driver prefers PHD2's guide steps and falls back on the
   mount's pulses;
-- `poll` adds the samples to the monitor, computes the RMS error, and
-  records them labelled with their source (pulse estimates are never
-  stored as measurements);
+- `poll` adds the samples to the monitor, computes the RMS error and stores
+  nothing; `record_new_samples` stores them labelled with their source
+  (pulse estimates are never stored as measurements);
 - `run_loop` with the ``simulator`` driver sends its pulses through the
   delegation-checked pulse command, stops when asked or when tracking is
   lost, and does not start when the mount does not track;
@@ -22,14 +22,14 @@ import threading
 import time
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import numpy as np
 import pytest
 
 from astrometricslib.exceptions import ConfigurationError, ConflictError
 from wayfindinglib.drivers.indi.guiding_driver import IndiGuidingDriver, samples_from_pulses
-from wayfindinglib.drivers.interfaces.guiding_driver import GuideCommands
+from wayfindinglib.drivers.interfaces.guiding_driver import GuideCommands, GuidingReading
 from wayfindinglib.drivers.interfaces.registry import build_guiding_driver_registry
 from wayfindinglib.drivers.phd2.guiding_driver import Phd2GuidingDriver
 from wayfindinglib.drivers.simulators.guiding_simulator import SimulatedGuidingDriver
@@ -126,7 +126,7 @@ def test_close_pulses_merge_and_estimates_repeat() -> None:
 
 
 def test_poll_records_pulse_estimates_with_their_source(mount: dict) -> None:
-    """Pulse samples are shown, given an RMS, and stored as estimates."""
+    """Pulse samples are shown with an RMS, and later stored as estimates."""
     context = _context(IndiGuidingDriver(_session([{"time": 1.0, "pulse_w": 250.0}])))
 
     live_guiding.poll(context)
@@ -134,6 +134,9 @@ def test_poll_records_pulse_estimates_with_their_source(mount: dict) -> None:
     status = context.live_guiding.status(now=2.0)
     assert status.is_guiding is True
     assert status.stats.rms_ra == pytest.approx(1.88)
+    context.records.record_guiding_samples.assert_not_called()
+
+    live_guiding.record_new_samples(context)
     (record,) = context.records.record_guiding_samples.call_args.args[0]
     assert record["source"] == "indi_pulse_estimate"
     assert record["target_name"] == "M31"
@@ -154,6 +157,8 @@ def test_phd2_steps_come_first_and_keep_their_own_rms(mount: dict) -> None:
     assert status.stats.rms_ra == pytest.approx(0.18)
     assert status.stats.rms_dec == pytest.approx(0.15)
     assert status.stats.snr == pytest.approx(28.5)
+    context.guiding_driver.read_samples = AsyncMock(return_value=GuidingReading())
+    live_guiding.record_new_samples(context)
     (record,) = context.records.record_guiding_samples.call_args.args[0]
     assert record["source"] == "phd2_live"
 

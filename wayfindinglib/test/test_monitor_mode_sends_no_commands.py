@@ -1,13 +1,10 @@
 """Purpose: Prove that monitor mode sends no motion or capture command.
 
-Description: In monitor mode every capability is `DELEGATED`: the app
-watches and computes but commands nothing (issue #95). The user
-decided on 2026-10-24 that:
-
-* every motion and capture command stays refused (the guarded operations
-  of `hardware_operations`, including the stops);
-* device settings (`set_device_property`) and the app's own INDI connect
-  stay allowed.
+Description: In monitor mode every capability is `DELEGATED`: another
+program, such as Ekos, runs the telescope, and the app watches and computes
+but sends nothing. The owner decided on 2026-12-22 (issue #185) that this
+includes the stops and every device setting (`set_device_property`).
+Connecting only opens the connection to listen.
 
 These tests go through the library's public facade, `Wayfinder`. The
 drivers are replaced by recording stand-ins, so a command that got past
@@ -23,6 +20,12 @@ import pytest
 from astrometricslib import AppConfiguration
 from astrometricslib.exceptions import PermissionDeniedError
 from wayfindinglib import Wayfinder
+from wayfindinglib.models.policy.delegation import (
+    CapabilityDelegation,
+    DelegationPolicy,
+    DelegationState,
+    ObservatoryCapability,
+)
 from wayfindinglib.test import monitor_mode_support as support
 
 
@@ -103,20 +106,30 @@ def _run_quiet_command(
     assert "Capture stopped" in result.queue[0].status_detail
 
 
-def test_allowed_device_settings_and_connect_still_work(wayfinder: Wayfinder) -> None:
-    """Connect and a device setting are not refused (S10).
+def test_connect_is_not_refused(wayfinder: Wayfinder) -> None:
+    """Connect reaches the drivers, whose session only listens.
 
-    The recording drivers prove the allowed commands really reach the
-    driver, so the "no command" results above are not a broken test rig.
+    The recording drivers see the call, so the "no command" results above are
+    not a broken test rig.
     """
-    equipment = wayfinder.control.equipment
-
-    assert equipment.connect() is None
+    assert wayfinder.control.equipment.connect() is None
     assert wayfinder.recording.calls_to("connect") > 0
-
-    equipment.set_device_property("Telescope Simulator", "TELESCOPE_TRACK_MODE", "On", "TRACK_SIDEREAL")
-    assert wayfinder.recording.indi_session.set_property.call_count == 1
     assert wayfinder.recording.commands_sent() == []
+
+
+@pytest.mark.parametrize("capability", list(ObservatoryCapability))
+def test_a_device_setting_needs_any_one_capability(
+    wayfinder: Wayfinder, capability: ObservatoryCapability
+) -> None:
+    """With the camera or the focuser alone, the app may still set a device."""
+    context = wayfinder.control._context
+    entry = CapabilityDelegation(capability=capability, state=DelegationState.AUTHORITATIVE)
+    context.butler.put(
+        DelegationPolicy(id="default", capability_delegations=[entry]), "delegation_policy", {"id": "default"}
+    )
+    arguments = support.sample_arguments("observatory_equipment_set_device_property")
+    wayfinder.control.equipment.set_device_property(**arguments)
+    assert wayfinder.recording.commands_sent() == ["session.set_property"]
 
 
 def test_the_same_command_is_sent_once_the_capability_is_authoritative(wayfinder: Wayfinder) -> None:
@@ -124,8 +137,6 @@ def test_the_same_command_is_sent_once_the_capability_is_authoritative(wayfinder
 
     Promoting `MOUNT_CONTROL` lets `park` through to the mount driver.
     """
-    from wayfindinglib.models.policy.delegation import DelegationState, ObservatoryCapability
-
     policy = wayfinder.control.safety.get_status(include=["delegation_policy"]).delegation_policy
     wayfinder.control.safety.update(
         policy, {ObservatoryCapability.MOUNT_CONTROL: DelegationState.AUTHORITATIVE}
@@ -189,13 +200,6 @@ def test_simulator_takes_command_from_the_real_starting_policy(wayfinder: Wayfin
     off because the rules need a guider calibration and a focus model, and
     capture stays off because it depends on both.
     """
-    from wayfindinglib.models.policy.delegation import (
-        CapabilityDelegation,
-        DelegationPolicy,
-        DelegationState,
-        ObservatoryCapability,
-    )
-
     real_policy = DelegationPolicy(
         id="default",
         capability_delegations=[

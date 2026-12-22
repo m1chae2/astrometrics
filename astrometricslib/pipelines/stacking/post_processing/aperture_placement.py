@@ -77,18 +77,16 @@ NOISE_APERTURE_COUNT = TunedParameter(
 # the noise ring has around the noise aperture. The radius is never below
 # 8 px (twice the noise aperture's), which a star width under 2.7 px would
 # otherwise give.
-# On the reference setup this stands for 3.0 pixels; the code scales it as a
-# multiple of the star width, so it follows the star width the run measures.
+# The number is a plain ratio: the code multiplies it by the star width that it
+# measures on the stack, once.
 REFERENCE_APERTURE_FWHM_MULTIPLE = TunedParameter(
     name="stacking.reference_aperture_fwhm_multiple",
-    default=factor_for(3.0, RunBasis.STAR_WIDTH_PX),
-    basis=RunBasis.STAR_WIDTH_PX,
-    reference_value=3.0,
+    default=3.0,
     unit="× star width",
     description="Radius of the reference-star aperture, as a multiple of the star width of the stack.",
     role=ParameterRole.MEASUREMENT,
-    source=ParameterSource.DETERMINED_EACH_RUN,
-    equipment=frozenset({EquipmentKind.TELESCOPE, EquipmentKind.CAMERA}),
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.RELATIVE,
     register_entry="STK-36",
 )
 

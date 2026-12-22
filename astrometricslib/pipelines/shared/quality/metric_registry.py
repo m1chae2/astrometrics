@@ -6,7 +6,9 @@ and refuses a duplicate name. Readers such as `wayfindinglib`, the backend and
 the MCP servers use it to interpret stored measurements.
 
 The tuple `PIPELINES_WITH_METRICS` lists the pipeline folders that must each
-contribute a ``metrics.py``. A static test checks that the list matches the
+contribute a ``metrics.py`` with its ``<PIPELINE>_CHECKS`` (the job checks,
+see `CheckSpec`) and, if it has any, its ``<PIPELINE>_METRICS``. A static
+test checks that the list matches the
 folders on disk, so a new pipeline cannot be forgotten.
 
 A pipeline may also declare a ``<PIPELINE>_PRODUCT_METRICS`` tuple: the
@@ -20,6 +22,7 @@ from collections.abc import Mapping
 from functools import cache
 from types import MappingProxyType
 
+from astrometricslib.models.quality.check_spec import CheckSpec
 from astrometricslib.models.quality.metric_spec import MetricSpec, QualityProduct
 from astrometricslib.pipelines.shared.quality.metrics import (
     CALIBRATION_FRAME_METRICS,
@@ -72,7 +75,10 @@ class MetricRegistry:
     Parameters
     ----------
     specs : `tuple` of `MetricSpec`
-        Every declaration to register.
+        Every metric to register.
+    checks : `tuple` of `CheckSpec`, optional
+        Every job check. A check can be looked up and recorded, but the
+        metric listings leave it out.
 
     Raises
     ------
@@ -81,13 +87,18 @@ class MetricRegistry:
         one headline metric.
     """
 
-    def __init__(self, specs: tuple[MetricSpec, ...]) -> None:
+    def __init__(self, specs: tuple[MetricSpec, ...], checks: tuple[CheckSpec, ...] = ()) -> None:
         by_name: dict[str, MetricSpec] = {}
-        for spec in specs:
-            if spec.name in by_name:
+        checks_by_name: dict[str, CheckSpec] = {}
+        for spec in (*specs, *checks):
+            if spec.name in by_name or spec.name in checks_by_name:
                 raise ValueError(f"Duplicate metric name: {spec.name}")
-            by_name[spec.name] = spec
+            if isinstance(spec, CheckSpec):
+                checks_by_name[spec.name] = spec
+            else:
+                by_name[spec.name] = spec
         self._by_name: Mapping[str, MetricSpec] = MappingProxyType(by_name)
+        self._checks: Mapping[str, CheckSpec] = MappingProxyType(checks_by_name)
         headlines = {product: [] for product in QualityProduct}
         for spec in specs:
             if spec.is_headline and spec.product is not None:
@@ -98,21 +109,41 @@ class MetricRegistry:
             if not names and self.product_metrics(product):
                 raise ValueError(f"Product {product.value} has metrics but no headline metric.")
 
-    def get(self, name: str) -> MetricSpec:
-        """Return the declaration with the given name.
+    def get(self, name: str) -> MetricSpec | CheckSpec:
+        """Return the declaration of a metric or a check.
 
         Parameters
         ----------
         name : `str`
-            A registered metric name.
+            A registered metric name or check name.
 
         Returns
         -------
-        spec : `MetricSpec`
+        spec : `MetricSpec` or `CheckSpec`
             The declaration.
 
         """
-        return self._by_name[name]
+        return self._checks[name] if name in self._checks else self._by_name[name]
+
+    def check_names(self) -> tuple[str, ...]:
+        """List every check name.
+
+        Returns
+        -------
+        names : `tuple` of `str`
+            The names, in declaration order.
+        """
+        return tuple(self._checks)
+
+    def row_names(self) -> tuple[str, ...]:
+        """List every name a stored row may carry: metrics, then checks.
+
+        Returns
+        -------
+        names : `tuple` of `str`
+            The names.
+        """
+        return (*self._by_name, *self._checks)
 
     def names(self) -> tuple[str, ...]:
         """List every registered metric name.
@@ -151,7 +182,7 @@ class MetricRegistry:
 
 
 def load_pipeline_metrics(pipeline: str) -> tuple[MetricSpec, ...]:
-    """Load the declarations from one pipeline's ``metrics.py``.
+    """Load the metrics from one pipeline's ``metrics.py``.
 
     Parameters
     ----------
@@ -161,10 +192,28 @@ def load_pipeline_metrics(pipeline: str) -> tuple[MetricSpec, ...]:
     Returns
     -------
     specs : `tuple` of `MetricSpec`
-        The pipeline's ``<PIPELINE>_METRICS`` tuple.
+        The pipeline's ``<PIPELINE>_METRICS`` tuple, empty when the pipeline
+        declares none.
     """
     module = importlib.import_module(f"astrometricslib.pipelines.{pipeline}.metrics")
-    return tuple(getattr(module, f"{pipeline.upper()}_METRICS"))
+    return tuple(getattr(module, f"{pipeline.upper()}_METRICS", ()))
+
+
+def load_pipeline_checks(pipeline: str) -> tuple[CheckSpec, ...]:
+    """Load the job checks from one pipeline's ``metrics.py``.
+
+    Parameters
+    ----------
+    pipeline : `str`
+        The pipeline folder name, such as ``"stacking"``.
+
+    Returns
+    -------
+    checks : `tuple` of `CheckSpec`
+        The pipeline's ``<PIPELINE>_CHECKS`` tuple.
+    """
+    module = importlib.import_module(f"astrometricslib.pipelines.{pipeline}.metrics")
+    return tuple(getattr(module, f"{pipeline.upper()}_CHECKS"))
 
 
 def load_pipeline_product_metrics(pipeline: str) -> tuple[MetricSpec, ...]:
@@ -195,13 +244,15 @@ def get_metric_registry() -> MetricRegistry:
         The registry of the frame metrics and every pipeline's metrics.
     """
     # Imported here: `frame_notices` needs `notices`, which needs this module.
-    from astrometricslib.pipelines.shared.quality.frame_notices import FRAME_NOTICE_METRICS
+    from astrometricslib.pipelines.shared.quality.frame_notices import FRAME_NOTICE_CHECKS
 
-    specs = [*FRAME_METRICS, *CALIBRATION_FRAME_METRICS, *DARK_DEFECT_METRICS, *FRAME_NOTICE_METRICS]
+    specs = [*FRAME_METRICS, *CALIBRATION_FRAME_METRICS, *DARK_DEFECT_METRICS]
+    checks = [*FRAME_NOTICE_CHECKS]
     for pipeline in PIPELINES_WITH_METRICS:
         specs.extend(load_pipeline_metrics(pipeline))
         specs.extend(load_pipeline_product_metrics(pipeline))
-    return MetricRegistry(tuple(specs))
+        checks.extend(load_pipeline_checks(pipeline))
+    return MetricRegistry(tuple(specs), tuple(checks))
 
 
 def metrics() -> tuple[MetricSpec, ...]:

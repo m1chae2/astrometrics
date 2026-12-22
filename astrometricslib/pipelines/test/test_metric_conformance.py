@@ -59,23 +59,6 @@ UNIT_NAME_ENDING: dict[str, str] = {
     "stack_unit/adu": "_stack_unit_per_adu",
     "1/d": "_per_day",
 }
-# Names that are allowed to break the unit-ending rule, each with the reason.
-# Keep this list short. A gate's metric (``<pipeline>.gate_<name>``) carries
-# the gate's own name and the units of whatever number that gate quotes, so
-# gates are exempt as a group (see `is_gate_metric`), and so is a notice's
-# (``<pipeline>.notice_<what was noticed>``, see `is_notice_metric`): it names
-# the thing noticed and counts it. The two slopes below are
-# unitless in the registry because "percent per 1000 angstrom" is not a known
-# unit; their names spell the unit out in full.
-UNIT_ENDING_ALLOW_LIST: dict[str, str] = {
-    "spectroscopy.gaia_xp_median_slope_percent_per_1000_angstrom": "unit is percent per 1000 angstrom",
-    "spectroscopy.gaia_xp_median_absolute_slope_percent_per_1000_angstrom": (
-        "unit is percent per 1000 angstrom"
-    ),
-    "spectroscopy.stage_post_processing_gaia_xp_slope_percent_per_1000_angstrom": (
-        "unit is percent per 1000 angstrom"
-    ),
-}
 # Pipeline folders that hold no pipeline of their own.
 NON_PIPELINE_FOLDERS = frozenset({"shared", "test", "__pycache__"})
 
@@ -343,11 +326,7 @@ def _with_notice_rows(pipeline: str, rows: list[QualityMeasurement]) -> list[Qua
     return [*rows, *notice_rows]
 
 
-# Metrics that stay declared so stored rows and reports citing them can be
-# read, although no step measures them any more.
-RETIRED_METRICS = frozenset({"frame.set_aside_roundness"})
-
-# Phase 3: a pipeline listed here produces every metric it
+# Phase 3: a pipeline listed here produces every metric and check it
 # declares. Each entry maps the pipeline to a function that runs its record
 # step on a fixed run and returns the measurements. A pipeline joins this
 # table when its record step is built; the others are still on phase 2.
@@ -427,41 +406,6 @@ def find_bad_names_and_units(specs: tuple[MetricSpec, ...]) -> list[str]:
     return problems
 
 
-def is_gate_metric(name: str) -> bool:
-    """Say whether a metric stands for a self-check gate.
-
-    Parameters
-    ----------
-    name : `str`
-        A registered metric name.
-
-    Returns
-    -------
-    is_gate : `bool`
-        `True` for ``<checkpoint>.gate_<gate name>``.
-    """
-    return name.split(".", 1)[-1].startswith("gate_")
-
-
-def is_notice_metric(name: str) -> bool:
-    """Say whether a metric stands for a notice row.
-
-    A notice is a warning that is not a gate (see
-    `astrometricslib.pipelines.shared.quality.notices`).
-
-    Parameters
-    ----------
-    name : `str`
-        A registered metric name.
-
-    Returns
-    -------
-    is_notice : `bool`
-        `True` for ``<checkpoint>.notice_<what was noticed>``.
-    """
-    return name.split(".", 1)[-1].startswith("notice_")
-
-
 def find_unit_ending_problems(specs: tuple[MetricSpec, ...]) -> list[str]:
     """Name each spec whose name does not end with its unit.
 
@@ -473,15 +417,12 @@ def find_unit_ending_problems(specs: tuple[MetricSpec, ...]) -> list[str]:
     Returns
     -------
     problems : `list` of `str`
-        One line per metric. A gate metric, a notice metric and the names in
-        `UNIT_ENDING_ALLOW_LIST` are skipped. A unitless metric must not end
-        with another unit's ending (it would claim a unit it does not have).
+        One line per metric. A unitless metric must not end with another
+        unit's ending (it would claim a unit it does not have).
     """
     problems = []
     all_endings = tuple(UNIT_NAME_ENDING.values())
     for spec in specs:
-        if is_gate_metric(spec.name) or is_notice_metric(spec.name) or spec.name in UNIT_ENDING_ALLOW_LIST:
-            continue
         required = UNIT_NAME_ENDING.get(spec.unit)
         if required is not None and not spec.name.endswith(required):
             problems.append(f"{spec.name}: unit {spec.unit!r} needs the ending {required!r}")
@@ -532,18 +473,19 @@ def test_every_metric_name_ends_with_its_unit() -> None:
     assert find_unit_ending_problems(get_metric_registry().all()) == []
 
 
-def test_the_allow_list_names_are_registered_and_justified() -> None:
-    """Each allow-listed name still exists and gives a reason."""
-    registered = set(get_metric_registry().names())
-    assert set(UNIT_ENDING_ALLOW_LIST) <= registered
-    assert all(reason.strip() for reason in UNIT_ENDING_ALLOW_LIST.values())
+def test_check_names_follow_the_form_and_units_are_known() -> None:
+    """Every job check is ``<checkpoint>.<snake_case>`` with a known unit."""
+    registry = get_metric_registry()
+    for name in registry.check_names():
+        assert NAME_FORM.match(name), name
+        assert registry.get(name).unit in KNOWN_UNITS, name
 
 
 def test_the_unit_ending_checker_goes_red_on_broken_input() -> None:
     """A name with the wrong ending is reported."""
-    good = get_metric_registry().get("asteroid_detection.candidates_detected_count")
+    good = get_metric_registry().get("stacking.frames_stacked_count")
     assert find_unit_ending_problems((good,)) == []
-    wrong_name = good.model_copy(update={"name": "asteroid_detection.candidates_detected"})
+    wrong_name = good.model_copy(update={"name": "stacking.frames_stacked"})
     assert find_unit_ending_problems((wrong_name,))
     wrong_unit = good.model_copy(update={"unit": "px"})
     assert find_unit_ending_problems((wrong_unit,))
@@ -620,10 +562,13 @@ def test_phase_3_pipelines_are_known_pipelines() -> None:
 
 @pytest.mark.parametrize("pipeline", sorted(PHASE_3_RECORD_STEPS))
 def test_a_phase_3_pipeline_emits_every_metric_it_declares(pipeline: str) -> None:
-    """The record step emits each declared metric and nothing undeclared."""
-    from astrometricslib.pipelines.shared.quality.metric_registry import load_pipeline_metrics
+    """The record step emits each declared metric and check, and no other."""
+    from astrometricslib.pipelines.shared.quality.metric_registry import (
+        load_pipeline_checks,
+        load_pipeline_metrics,
+    )
 
-    declared = {spec.name for spec in load_pipeline_metrics(pipeline)} - RETIRED_METRICS
+    declared = {spec.name for spec in (*load_pipeline_metrics(pipeline), *load_pipeline_checks(pipeline))}
     emitted = {
         measurement.metric for measurement in _with_notice_rows(pipeline, PHASE_3_RECORD_STEPS[pipeline]())
     }

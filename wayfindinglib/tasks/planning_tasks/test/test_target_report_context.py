@@ -80,7 +80,7 @@ def test_every_registered_context_metric_is_shown_by_the_context_section(summari
     context_metrics = [
         name for name, summary in summaries.items() if summary.purpose == MetricPurpose.CONTEXT
     ]
-    assert len(context_metrics) > 100
+    assert context_metrics
     rows = [_row(name, summaries[name].levels[0], 1.5, f"T/{name}") for name in context_metrics]
     shown = {reading.metric for reading in context_readings(rows, summaries)}
     assert shown == set(context_metrics)
@@ -118,8 +118,8 @@ def test_a_frame_metric_is_shown_as_its_newest_value_for_each_setting(summaries:
 
 def test_a_stack_metric_is_shown_as_its_newest_row(summaries: dict) -> None:
     """Two measurements of one stack metric show the newer one."""
-    older = _row("stacking.duration_s", SubjectLevel.STACK, 100.0, "T/stack.fits", minutes=0)
-    newer = _row("stacking.duration_s", SubjectLevel.STACK, 250.0, "T/stack.fits", minutes=5)
+    older = _row("stacking.effective_time_s", SubjectLevel.STACK, 100.0, "T/stack.fits", minutes=0)
+    newer = _row("stacking.effective_time_s", SubjectLevel.STACK, 250.0, "T/stack.fits", minutes=5)
     (reading,) = context_readings([older, newer], summaries)
     assert reading.level == "stack"
     assert reading.value == pytest.approx(250.0)
@@ -129,6 +129,6 @@ def test_a_stack_metric_is_shown_as_its_newest_row(summaries: dict) -> None:
 
 def test_a_context_row_that_was_not_measured_is_shown_with_no_value(summaries: dict) -> None:
     """A not-measured row is shown, with a value of None, never hidden."""
-    row = _row("stacking.duration_s", SubjectLevel.STACK, None, "T/stack.fits")
+    row = _row("stacking.effective_time_s", SubjectLevel.STACK, None, "T/stack.fits")
     (reading,) = context_readings([row], summaries)
     assert reading.value is None

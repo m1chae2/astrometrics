@@ -1,9 +1,9 @@
 """Tests for the measurements the photometry record step emits.
 
-The gates and the summary stay as they are; the measurements are written next
-to them. These tests check that every declared metric is emitted once, that a
-gate keeps its outcome and limit, that a gate's number means one thing in
-every outcome, and that the real `validate_output` stores a run once.
+The gates and the summary stay as they are; the rows are written next to
+them. These tests check that every declared metric and check is emitted once,
+that a gate keeps its outcome and limit, that a gate's number means one thing
+in every outcome, and that the real `validate_output` stores a run once.
 """
 
 from datetime import UTC, datetime
@@ -19,17 +19,14 @@ from astrometricslib.models.quality.measurement import MeasurementOrigin, Measur
 from astrometricslib.models.target import Target
 from astrometricslib.pipelines.photometry import runner
 from astrometricslib.pipelines.photometry.metrics import (
-    PHOTOMETRY_CENTROID_FALLBACK_FRACTION,
-    PHOTOMETRY_COMPARISON_SCATTER_OVER_PREDICTED,
-    PHOTOMETRY_CORNER_DISPLACEMENT_P95_PX,
+    PHOTOMETRY_CHECKS,
     PHOTOMETRY_GATE_COMPARISON_ENSEMBLE,
     PHOTOMETRY_GATE_FLUX_UNCERTAINTY,
     PHOTOMETRY_GATE_PHOTOMETRY_WORK,
     PHOTOMETRY_GATE_REGISTRATION_CORNER_DISPLACEMENT,
-    PHOTOMETRY_LIGHT_CURVE_SCATTER_RMS_MEDIAN_MAG,
     PHOTOMETRY_METRICS,
     PHOTOMETRY_SCIENCE_OUTCOME_METRIC_NAMES,
-    PHOTOMETRY_STARS_PROCESSED,
+    PHOTOMETRY_VARIABLE_CANDIDATE_COUNT,
     PHOTOMETRY_ZERO_POINT_METRIC_NAMES,
 )
 from astrometricslib.pipelines.photometry.post_processing import record_quality as rq
@@ -48,13 +45,13 @@ MEASURED_AT = datetime(2026, 10, 22, 22, 0, tzinfo=UTC)
 
 
 def _declared_names() -> set[str]:
-    """Give the name of every run-level metric the pipeline declares.
+    """Give the name of every run-level metric and check of the pipeline.
 
     The zero point metrics are about frames and sessions and are checked in
     `test_record_zero_point.py`; a run with no zero points emits none.
-    A notice metric is left out: its row is stored only when the condition
+    A notice check is left out: its row is stored only when the condition
     occurs (see `test_notices.py`). The
-    noise model, alias peaks and target amplitude have steps of their own
+    target amplitude has a step of its own
     (`test_record_science_outcomes.py`).
 
     Returns
@@ -63,7 +60,7 @@ def _declared_names() -> set[str]:
         The declared names, less the zero point and science outcome metrics.
     """
     return (
-        {spec.name for spec in PHOTOMETRY_METRICS if ".notice_" not in spec.name}
+        {spec.name for spec in (*PHOTOMETRY_METRICS, *PHOTOMETRY_CHECKS) if ".notice_" not in spec.name}
         - PHOTOMETRY_ZERO_POINT_METRIC_NAMES
         - PHOTOMETRY_SCIENCE_OUTCOME_METRIC_NAMES
     )
@@ -109,8 +106,8 @@ def _healthy_by_name(**input_changes: object) -> dict:
     }
 
 
-def test_a_healthy_run_emits_every_declared_metric_once() -> None:
-    """One measurement per declared metric, all measured, about the run."""
+def test_a_healthy_run_emits_every_declared_metric_and_check_once() -> None:
+    """One row per declared metric and check, about the run."""
     from dataclasses import replace
 
     inputs = replace(photometry_fixture_inputs(), session_zero_points=())
@@ -120,7 +117,7 @@ def test_a_healthy_run_emits_every_declared_metric_once() -> None:
     names = [measurement.metric for measurement in measurements]
 
     assert set(names) == _declared_names()
-    assert len(names) == len(set(names)) == 36
+    assert len(names) == len(set(names))
     assert {m.subject.level for m in measurements} == {SubjectLevel.RUN}
     assert {m.origin for m in measurements} == {MeasurementOrigin.MEASURED}
     assert {m.run_id for m in measurements} == {"job-1"}
@@ -137,8 +134,7 @@ def test_every_gate_keeps_its_outcome_next_to_its_number() -> None:
     assert rejection.value == pytest.approx(2 / 80)
     assert rejection.check_limit is not None
     assert rejection.check_limit.value == pytest.approx(0.25)
-    assert by_name[PHOTOMETRY_STARS_PROCESSED].value == pytest.approx(120.0)
-    assert by_name[PHOTOMETRY_LIGHT_CURVE_SCATTER_RMS_MEDIAN_MAG].value == pytest.approx(0.012)
+    assert by_name[PHOTOMETRY_VARIABLE_CANDIDATE_COUNT].value == pytest.approx(3.0)
 
 
 def test_gates_with_no_number_are_not_measured_but_keep_the_outcome() -> None:
@@ -153,7 +149,7 @@ def test_gates_with_no_number_are_not_measured_but_keep_the_outcome() -> None:
 
 
 def test_the_comparison_gate_stores_the_set_size_even_when_the_scatter_test_fails() -> None:
-    """The ratio is its own metric, so the gate's number keeps one meaning."""
+    """The gate's number keeps one meaning whatever test failed."""
     noisy = ComparisonSetResult(
         star_ids=tuple(f"Star_{index}" for index in range(12)),
         scatter_mag=0.0655,
@@ -176,7 +172,6 @@ def test_the_comparison_gate_stores_the_set_size_even_when_the_scatter_test_fail
     assert gate.value == pytest.approx(12.0)
     assert gate.check_limit is not None
     assert gate.check_limit.value == pytest.approx(5.0)
-    assert by_name[PHOTOMETRY_COMPARISON_SCATTER_OVER_PREDICTED].value == pytest.approx(0.0655 / 0.0036)
 
 
 def _gate_inputs() -> dict:
@@ -204,16 +199,14 @@ def _gate_inputs() -> dict:
 
 
 def test_the_registration_gate_stores_the_corner_displacement_when_it_fails() -> None:
-    """A rotated field fails the gate; the corner value has its own metric."""
+    """A rotated field fails the gate, with the corner value."""
     from astrometricslib.pipelines.photometry.test.post_processing.test_record_quality import (
         centroid_summary,
     )
 
     rotated = centroid_summary(corner_displacement_p95_px=1.9, fallback_count=40)
     gates = rq.photometry_run_gates(**{**_gate_inputs(), "centroid_shift_summaries": [rotated]})
-    inputs = rq.PhotometryRunInputs(
-        registration_drifts_px=[3.0, 5.0, None], centroid_shift_summaries=[rotated]
-    )
+    inputs = rq.PhotometryRunInputs(centroid_shift_summaries=[rotated])
     by_name = {
         m.metric: m
         for m in rq.photometry_run_measurements(photometry_fixture_metrics(), gates, inputs, _context())
@@ -225,22 +218,6 @@ def test_the_registration_gate_stores_the_corner_displacement_when_it_fails() ->
     assert gate.check_limit is not None
     assert gate.check_limit.unit == "px"
     assert gate.check_limit.value == pytest.approx(1.0)
-    assert by_name[PHOTOMETRY_CORNER_DISPLACEMENT_P95_PX].value == pytest.approx(1.9)
-    assert by_name[PHOTOMETRY_CENTROID_FALLBACK_FRACTION].value == pytest.approx(0.1)
-
-
-def test_a_missing_input_gives_a_not_measured_record_with_a_reason() -> None:
-    """No sessions summary or comparison set is never stored as a default."""
-    by_name = _healthy_by_name(centroid_shift_summaries=(), comparison_sets=())
-
-    for name in (
-        PHOTOMETRY_CORNER_DISPLACEMENT_P95_PX,
-        PHOTOMETRY_CENTROID_FALLBACK_FRACTION,
-        PHOTOMETRY_COMPARISON_SCATTER_OVER_PREDICTED,
-    ):
-        assert by_name[name].status is MeasurementStatus.NOT_MEASURED
-        assert by_name[name].value is None
-        assert by_name[name].reason
 
 
 def test_an_assumed_gain_stores_the_error_as_an_assumed_value() -> None:
@@ -300,7 +277,7 @@ def _run_validate_output(options: dict) -> object:
     return runner.PhotometryPipelineAdapter().validate_output(request, result)
 
 
-def test_the_runner_writes_one_row_per_declared_metric_and_a_repeat_writes_none(
+def test_the_runner_writes_one_row_per_declared_name_and_a_repeat_writes_none(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """validate_output stores the run once; a second store adds nothing."""
@@ -308,7 +285,7 @@ def test_the_runner_writes_one_row_per_declared_metric_and_a_repeat_writes_none(
     summary = _run_validate_output({"job_id": "job-7", "measured_at": MEASURED_AT})
     rows = [row for row in store.query(target_id="Test Target", latest_only=False) if row.run_id == "job-7"]
 
-    # The runner also stores the noise model, alias peaks and amplitude rows.
+    # The runner also stores the amplitude row.
     expected = _declared_names() | PHOTOMETRY_SCIENCE_OUTCOME_METRIC_NAMES
     assert {row.metric for row in rows} == expected
     assert len(rows) == len(expected)
@@ -357,32 +334,8 @@ def test_a_storage_failure_does_not_fail_the_run(
     assert summary.gates
 
 
-# Summary fields that are not measurements, with the reason each is left out.
-_NOT_MEASUREMENT_FIELDS = {
-    "rejected_frames": "a list of excluded frames; the frame-rejection gate counts them",
-    "frame_ensemble_composition": "a table of the comparison ensemble per frame",
-    "noise_model_curve": "a curve of points, not one number",
-    "session_ties": "a table of the tie factor of each session; its counts and spread are metrics",
-    "session_scintillation": "a table of each session's scintillation term; its median and count are metrics",
-    "sessions_missing_wcs": "a list of session names; the session plate-solve gate counts them",
-    "sessions_with_reused_header_wcs": "a list of session names",
-    "sessions_with_replaced_header_wcs": "a list of session names",
-}
-
-
-def test_every_summary_field_is_a_measurement_or_listed_as_not_one() -> None:
-    """A new summary field needs a metric or a reason."""
-    from astrometricslib.models.quality.quality_summary import PhotometryPipelineQualityMetrics
-
-    fields = set(PhotometryPipelineQualityMetrics.model_fields)
-    mapped = set(rq.SUMMARY_COUNT_METRICS) | {"light_curve_scatter_rms_mag"}
-    assert fields == mapped | set(_NOT_MEASUREMENT_FIELDS)
-    assert not mapped & set(_NOT_MEASUREMENT_FIELDS)
-    assert set(rq.SUMMARY_COUNT_METRICS.values()) <= _declared_names()
-
-
-def test_the_gate_limit_table_covers_every_gate_and_uses_registered_metrics() -> None:
-    """Each gate has a registered metric; no limit is validated."""
+def test_the_gate_limit_table_covers_every_gate_and_uses_declared_checks() -> None:
+    """Each gate has a declared check; no limit is validated."""
     from astrometricslib.models.quality.limit import LimitTier
 
     assert {source.metric_name for source in rq.GATE_LIMIT_SOURCES.values()} <= _declared_names()

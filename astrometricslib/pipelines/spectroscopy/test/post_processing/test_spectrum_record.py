@@ -44,13 +44,13 @@ def _checkpoints() -> list[StageQualityCheckpoint]:
     """
     return [
         StageQualityCheckpoint(
-            stage="raw_frame", metrics=[metric("target_altitude_degrees", 55.0, "degree", 20.0)]
+            stage="raw_frame", metrics=[metric("contaminated_sky_fraction", 0.1, "fraction", 0.2, False)]
         ),
         StageQualityCheckpoint(
             stage="pre_processing",
             metrics=[
                 metric("signal_to_noise", 3.0, "per resolution element", 7.0),
-                metric("valid_fraction", None, "fraction", note="no samples"),
+                metric("zero_order_saturated_fraction", None, "fraction", note="no samples"),
             ],
         ),
         StageQualityCheckpoint(
@@ -63,11 +63,11 @@ def test_the_quality_group_takes_each_metric_from_its_checkpoint() -> None:
     """Each registered field has the value, unit and outcome of its metric."""
     quality = build_spectrum_quality(_checkpoints(), job_id="job", signal_to_noise=40.0)
 
-    altitude = quality.raw_frame_target_altitude_deg
-    assert altitude is not None
-    assert (altitude.value, altitude.unit, altitude.check_outcome.value) == (55.0, "degree", "passed")
+    sky = quality.sky_contamination_fraction
+    assert sky is not None
+    assert (sky.value, sky.unit, sky.check_outcome.value) == (0.1, "fraction", "passed")
     assert quality.classification_rms.value == pytest.approx(0.05)
-    assert quality.zero_order_saturated_fraction is None
+    assert quality.rms_gap_to_next_class is None
 
 
 def test_the_classification_entry_carries_the_spectrums_own_limit() -> None:
@@ -89,7 +89,7 @@ def test_a_metric_with_no_value_is_not_measured_and_says_why() -> None:
     """A metric of `None` is stored as not measured, with its note."""
     quality = build_spectrum_quality(_checkpoints(), job_id="job", signal_to_noise=None)
 
-    entry = quality.valid_sample_fraction
+    entry = quality.zero_order_saturated_fraction
     assert entry is not None
     assert entry.status is MeasurementStatus.NOT_MEASURED
     assert entry.reason == "no samples"
@@ -116,16 +116,6 @@ def test_the_headline_check_describes_the_headline_value_not_the_post_hoc_estima
 
     assert high.signal_to_noise.check_outcome.value == "passed"
     assert low.signal_to_noise.check_outcome.value == "failed"
-
-
-def test_the_post_hoc_estimate_is_its_own_entry_with_its_own_check() -> None:
-    """The number the gates read is recorded beside the headline."""
-    quality = build_spectrum_quality(_checkpoints(), job_id="job", signal_to_noise=40.0)
-
-    post_hoc = quality.signal_to_noise_post_hoc
-    assert post_hoc is not None
-    assert post_hoc.value == pytest.approx(3.0)
-    assert post_hoc.check_outcome.value == "failed"
 
 
 def test_the_private_flux_arrays_are_kept_when_they_fit_the_spectrum() -> None:
@@ -163,14 +153,13 @@ def test_a_nebula_light_line_is_flagged_in_its_private_flags_column() -> None:
     assert table["blended_with"][0] != ""
 
 
-def test_the_catalog_comparison_is_kept_and_sets_the_luminosity_entry() -> None:
-    """The comparison sits in the group, and its uncertainty is an entry."""
+def test_the_catalog_comparison_is_kept() -> None:
+    """The comparison sits in the group."""
     comparison = CatalogComparison(is_luminosity_class_uncertain=True, luminosity_class_note="giant fits")
 
     quality = build_spectrum_quality([], job_id="job", signal_to_noise=None, catalog_comparison=comparison)
 
     assert quality.catalog_comparison is comparison
-    assert quality.luminosity_class_uncertain.value == pytest.approx(1.0)
 
 
 def test_the_classification_has_no_type_for_unknown() -> None:

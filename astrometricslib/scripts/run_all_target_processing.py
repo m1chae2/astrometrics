@@ -61,7 +61,6 @@ from astrometricslib.pipelines.shared.frame_grouping import (
     split_standard_and_spectral_frames,
 )
 from astrometricslib.pipelines.stacking.metrics import (
-    FRAME_SET_ASIDE_ROUNDNESS,
     FRAME_SET_ASIDE_SKY_MEDIAN,
     STACKING_APERTURE_SET_NUMBER,
     STACKING_EMPTY_APERTURE_NOISE_STACK_UNIT,
@@ -979,8 +978,7 @@ def build_review_row(astrometrics: Any, record: dict) -> dict[str, Any]:
     )
     moved_frames = sorted({
         os.path.basename(set_aside_row.subject.subject_id)
-        for metric in (FRAME_SET_ASIDE_ROUNDNESS, FRAME_SET_ASIDE_SKY_MEDIAN)
-        for set_aside_row in query(metric)
+        for set_aside_row in query(FRAME_SET_ASIDE_SKY_MEDIAN)
         if parse_set_aside_action(set_aside_row.action_taken) is not None
     })
     row["frames_moved_count"] = len(moved_frames)

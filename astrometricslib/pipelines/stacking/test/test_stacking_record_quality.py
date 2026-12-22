@@ -34,7 +34,6 @@ from astrometricslib.pipelines.stacking.metrics import (
     STACKING_EMPTY_APERTURE_NOISE_STACK_UNIT,
     STACKING_FRAME_WEIGHT,
     STACKING_GATE_NEGATIVE_PIXELS,
-    STACKING_GROUP_ALIGNMENT_SHIFT_PX,
     STACKING_NEGATIVE_PIXEL_MAX_FRACTION,
     STACKING_NOISE_REFERENCE_FLUX_STACK_UNIT,
 )
@@ -163,14 +162,6 @@ def test_every_gate_is_stored_with_its_outcome_and_a_negative_pixel_limit_in_fra
     negative = _by_metric(measurements, STACKING_GATE_NEGATIVE_PIXELS)[0]
     assert negative.value == pytest.approx(0.0001)
     assert negative.check_limit.value == pytest.approx(0.001)
-
-
-def test_exposure_group_values_sit_on_each_groups_own_stack() -> None:
-    """A group is named after its own stack file."""
-    rows = _by_metric(_measurements(), STACKING_GROUP_ALIGNMENT_SHIFT_PX)
-    by_subject = {row.subject.subject_id: row for row in rows}
-    assert by_subject["M 99/M99_Stacked.fits"].status is MeasurementStatus.NOT_MEASURED
-    assert by_subject["M 99/groups/M99_Stacked_exp120s.fits"].value == pytest.approx(5.0)
 
 
 def test_noise_rows_carry_their_uncertainty_and_sample_count() -> None:

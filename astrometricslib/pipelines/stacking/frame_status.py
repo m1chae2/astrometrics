@@ -251,10 +251,7 @@ def list_set_aside_frames_with_reasons(target: Target, config: Any) -> list[SetA
         One entry per frame file in an `_excluded` folder. Empty when none.
     """
     from astrometricslib._internal.drivers.quality_store import QualityStore, quality_database_path
-    from astrometricslib.pipelines.stacking.metrics import (
-        FRAME_SET_ASIDE_ROUNDNESS,
-        FRAME_SET_ASIDE_SKY_MEDIAN,
-    )
+    from astrometricslib.pipelines.stacking.metrics import FRAME_SET_ASIDE_SKY_MEDIAN
     from astrometricslib.pipelines.stacking.pre_processing.frame_set_aside import target_folder_names
     from astrometricslib.pipelines.stacking.pre_processing.set_aside_listing import (
         build_set_aside_records,
@@ -265,11 +262,7 @@ def list_set_aside_frames_with_reasons(target: Target, config: Any) -> list[SetA
     if not folders:
         return []
     store = QualityStore(quality_database_path(config))
-    rows = [
-        row
-        for metric in (FRAME_SET_ASIDE_ROUNDNESS, FRAME_SET_ASIDE_SKY_MEDIAN)
-        for row in store.query(metric=metric, target_id=target.id, latest_only=True)
-    ]
+    rows = store.query(metric=FRAME_SET_ASIDE_SKY_MEDIAN, target_id=target.id, latest_only=True)
     setting_ids = sorted({
         row.subject.capture_setting_id for row in rows if row.subject.capture_setting_id is not None
     })

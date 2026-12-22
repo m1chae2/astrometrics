@@ -46,10 +46,10 @@ def check_measurement_against_registry(measurement: QualityMeasurement) -> None:
         names the metric.
     """
     registry = get_metric_registry()
-    if measurement.metric not in registry.names():
+    if measurement.metric not in registry.row_names():
         raise InvalidArgumentError(
             f"Metric {measurement.metric!r} is not registered.",
-            details={"metric": measurement.metric, "registered": list(registry.names())},
+            details={"metric": measurement.metric, "registered": list(registry.row_names())},
         )
     spec = registry.get(measurement.metric)
     unknown_version_allowed = (

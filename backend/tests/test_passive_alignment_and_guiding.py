@@ -424,7 +424,7 @@ def test_alignment_service_session_queries_and_retrieval() -> None:
     review = ObservationReview(ObservatoryControl(config=MagicMock()))
     review._context._records = records_mock
     review._context._astrometrics = MagicMock()
-    review._context.astrometrics.targets.count_by_night.return_value = SimpleNamespace(targets_by_night={})
+    review._context.astrometrics.targets.query.return_value = []
     service = AlignmentService(observatory_api=observatory_mock, review=review)
     sessions = service.list_sessions()
     assert len(sessions) == 1

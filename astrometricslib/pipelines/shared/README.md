@@ -23,7 +23,7 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 | Folder or file | Purpose |
 | --- | --- |
 | [`quality/`](quality/README.md) | Measures the quality of images and stores the numbers |
-| `frame_scanning.py`, `frame_grouping.py`, `frame_optics.py`, `frame_choice.py`, `target_frames.py` | Find, sort and choose frames |
+| `frame_scanning.py`, `frame_grouping.py`, `frame_optics.py`, `frame_choice.py`, `target_frames.py` | Find, sort, choose and delete frames |
 | `camera_selection.py`, `optic_selection.py`, `filter_selection.py`, `camera_passes.py`, `analysis_configuration.py` | Keep a run to one camera, optic and filter |
 | `equipment.py`, `applied_camera_profile.py`, `basis_tuning.py` | Match frames to the equipment and its camera profile |
 | `session_identification.py`, `target_sessions.py`, `analysis_context.py` | Group frames into sessions, name their stars and pass results between steps |
@@ -31,6 +31,7 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 | `header_wcs.py`, `quarter_turn_wcs.py`, `angles.py`, `airmass.py` | Read plate solutions, turn them, and calculate angles and airmass |
 | `target_position.py`, `target_center_hint.py`, `name_resolution.py` | Find the position of a target |
 | `target_records.py`, `target_overview.py`, `stack_entries.py` | Keep and list the targets and their stacks |
+| `target_deletion.py`, `confirmed_delete.py` | Delete a target with its results, never a frame, and list what goes first |
 | `star_recording.py`, `star_catalog_queries.py`, `star_analysis.py`, `star_kinds.py` | Save, find and summarize stars |
 | `catalog_star_identity.py`, `catalog_values_from_rows.py`, `simbad_object_types.py`, `local_star_names.py` | Decide which star is which and read catalog values |
 | `variable_star_catalogs.py`, `stored_variability.py`, `gaia_star_colors.py`, `field_object_catalog.py` | Ask catalogs about variable stars, star colors, and galaxies and nebulae |

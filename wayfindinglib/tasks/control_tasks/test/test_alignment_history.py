@@ -7,12 +7,12 @@ The mean right ascension must wrap at 0h/24h. The tests use a stand-in
 log database.
 """
 
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from astrometricslib._internal.catalog import TargetNightCounts
 from astrometricslib.exceptions import InvalidArgumentError
 from wayfindinglib.tasks.control_tasks import alignment_history
 
@@ -92,7 +92,8 @@ def _context() -> SimpleNamespace:
         The log database and a target catalog that counts one target on
         the newer night.
     """
-    targets = SimpleNamespace(count_by_night=lambda: TargetNightCounts(targets_by_night={"2026-09-25": 1}))
+    frame = SimpleNamespace(capture=SimpleNamespace(started_at=datetime(2026, 9, 26, 5, tzinfo=UTC)))
+    targets = SimpleNamespace(query=lambda: [SimpleNamespace(frames=[frame, frame])])
     return SimpleNamespace(records=_Logs(), astrometrics=SimpleNamespace(targets=targets))
 
 

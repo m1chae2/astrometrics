@@ -233,7 +233,7 @@ class _Library:
         self.targets = SimpleNamespace(
             get=lambda target_id, required=False: self.target if target_id == "T" else None,
             frames=SimpleNamespace(
-                get_set_aside=lambda target: self.quality.records.set_aside_frames(
+                query=lambda target, status: self.quality.records.set_aside_frames(
                     getattr(target, "id", None)
                 )
             ),

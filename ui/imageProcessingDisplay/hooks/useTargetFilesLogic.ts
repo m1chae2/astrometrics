@@ -8,7 +8,7 @@ import { FileItem } from '../fileBrowser/FileBrowser';
 import { putBackFrames } from '../../common/services/imaging/frameReviewService';
 import { useStarShapeReview } from './useStarShapeReview';
 import { useFrameStatuses } from './useFrameStatuses';
-import type { ListedStack } from '../../common/types/backendTypes';
+import type { DeleteAnswer, ListedStack } from '../../common/types/backendTypes';
 import { buildOpticOptions, chooseDefaultOptic, filterFilesByCamera, filterFilesByOptic } from '../utils/opticSelection';
 import { chooseDefaultStack } from '../utils/stackChoices';
 
@@ -65,8 +65,7 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
     }, []);
 
     // File Deletion State
-    const [showFileDeleteConfirm, setShowFileDeleteConfirm] = useState(false);
-    const [filesToDelete, setFilesToDelete] = useState<string[]>([]);
+    const [fileDeletion, setFileDeletion] = useState<{ paths: string[]; targetId: string; listed: DeleteAnswer } | null>(null);
 
     const loadTargetFiles = useCallback((targetId: string, settledKey: string) => {
         fetchTargetFiles(targetId).then(res => {
@@ -168,7 +167,7 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
         try {
             const restored = await putBackFrames(selectedTarget, [path]);
             if (restored.length > 0) {
-                emitToast('Put the frame back. The next stack may set it aside again.', 'success');
+                emitToast('Put the frame back. The next stack keeps it.', 'success');
             } else {
                 emitToast('The frame could not be put back: its old place is taken or it has no record.', 'warning');
             }
@@ -179,23 +178,36 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
         }
     }, [selectedTarget, reloadKey, loadTargetFiles, frameReview]);
 
-    const handleRequestDeleteFiles = (paths: string[]) => {
-        setFilesToDelete(paths);
-        setShowFileDeleteConfirm(true);
+    /** Asks the backend for the list of files a delete would remove, and shows it. */
+    const handleRequestDeleteFiles = async (paths: string[]) => {
+        if (!selectedTarget || paths.length === 0) return;
+        const listed = await deleteFiles(paths, selectedTarget);
+        if (listed?.token) setFileDeletion({ paths, targetId: selectedTarget, listed });
     };
 
+    /** Deletes the files the window lists. */
     const confirmDeleteFiles = async () => {
-        setShowFileDeleteConfirm(false);
-        if (filesToDelete.length === 0) return;
-
-        try {
-            await deleteFiles(filesToDelete, selectedTarget || undefined);
-            emitToast(`Deleted ${filesToDelete.length} files.`, 'success');
-            setFilesToDelete([]);
-            if (selectedTarget) loadTargetFiles(selectedTarget, `${selectedTarget}:${reloadKey}`);
-        } catch (e) {
-            emitToast(`Failed to delete files: ${e}`, 'error');
+        if (!fileDeletion) return;
+        const { paths, targetId, listed } = fileDeletion;
+        setFileDeletion(null);
+        const done = await deleteFiles(paths, targetId, listed.token ?? undefined);
+        if (!done) return;
+        if (done.failed.length > 0) {
+            emitToast(`${done.failed.length} files could not be deleted: ${done.failed[0].reason}`, 'error');
+        } else {
+            emitToast(`Deleted ${done.files.length} files.`, 'success');
         }
+        loadTargetFiles(targetId, `${targetId}:${reloadKey}`);
+    };
+
+    /** What the delete window of the ticked files shows. */
+    const fileDeleteDialog = {
+        open: fileDeletion !== null,
+        title: 'Delete Files',
+        message: `Delete ${fileDeletion?.listed.files.length ?? 0} frame files from your disk? This cannot be undone. Stacks stay.`,
+        items: fileDeletion?.listed.files ?? [],
+        onConfirm: () => void confirmDeleteFiles(),
+        onCancel: () => setFileDeletion(null),
     };
 
     // Multi-selection state for batch operations (delete, process, analyze)
@@ -246,11 +258,8 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
         setSelectedOptic: setChosenOptic,
         selectedFile,
         setSelectedFile,
-        showFileDeleteConfirm,
-        setShowFileDeleteConfirm,
-        filesToDelete,
         handleRequestDeleteFiles,
-        confirmDeleteFiles,
+        fileDeleteDialog,
         checkedFiles,
         setCheckedFiles,
         toggleFile,

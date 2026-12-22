@@ -491,7 +491,7 @@ HEAVY_LISTS: tuple[HeavyList, ...] = (
         ("frames",),
         20,
         "frames",
-        "List a target's frames with target_frames_query (night=, filter_name=, since=, until=, limit=).",
+        "List a target's frames with target_frames_query (night=, filter=, since=, until=, limit=).",
     ),
     HeavyList("Page", ("items",), 50, "items", _PAGE_NOTE),
     HeavyList("StellarObject", ("light_curve",), 0, "light curve points", "Read one star with star_get."),

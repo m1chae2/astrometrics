@@ -21,6 +21,7 @@ from astropy.io import fits
 
 from astrometricslib import Astrometrics, FrameRecord, Target
 from astrometricslib._internal.drivers.catalog_access import CatalogAccess
+from astrometricslib._internal.testing import add_target
 from astrometricslib.foundation.storage import process_locks
 from astrometricslib.models.quality.quality_summary import (
     AsteroidDetectionPipelineQualityMetrics,
@@ -116,7 +117,7 @@ def _saved_target(tmp_path: Path) -> tuple[Astrometrics, Target]:
     """
     astrometrics = Astrometrics()
     # The test library is shared, so each test needs its own target.
-    target = astrometrics.targets.create(f"Skip Test {uuid4().hex[:8]}")
+    target = add_target(astrometrics, Target(id=f"Skip Test {uuid4().hex[:8]}"))
     for key, filter_name in (("first", "Luminance"), ("second", "Star Analyzer 200")):
         path = tmp_path / f"{key}.fits"
         fits.PrimaryHDU().writeto(path)

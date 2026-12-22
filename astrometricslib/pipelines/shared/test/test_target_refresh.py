@@ -103,8 +103,8 @@ def test_a_second_list_with_nothing_written_does_not_read(config: AppConfigurati
     catalog, access, _other = _library(config)
     reads_at_start = access.full_reads
 
-    first = catalog.query(include_empty=True).items
-    second = catalog.query(include_empty=True).items
+    first = catalog.query().items
+    second = catalog.query().items
 
     assert access.full_reads == reads_at_start
     assert [target.id for target in first] == ["M 1", "M 2"]
@@ -122,14 +122,14 @@ def test_a_write_by_another_program_is_seen_by_list(config: AppConfiguration) ->
     )
     reads_before = access.full_reads
 
-    listed = catalog.query(include_empty=True).items
+    listed = catalog.query().items
 
     assert access.full_reads == reads_before + 1
     assert sorted(target.id for target in listed) == ["M 1", "M 2", "M 3"]
     assert next(target for target in listed if target.id == "M 1") is held
     assert held.name == "Changed"
     # The next call has nothing new to read.
-    catalog.query(include_empty=True)
+    catalog.query()
     assert access.full_reads == reads_before + 1
 
 
@@ -145,7 +145,7 @@ def test_unsaved_edits_survive_a_refresh(config: AppConfiguration) -> None:
         lambda _old, new: new,
     )
 
-    catalog.query(include_empty=True)
+    catalog.query()
     assert edited.name == "My edit"
     assert untouched.name == "Elsewhere"
 
@@ -197,7 +197,7 @@ def test_a_target_deleted_elsewhere_is_dropped_by_refresh(config: AppConfigurati
     other.delete_by_ids("target_catalog", ["M 2"])
 
     assert catalog.get("M 2") is None
-    assert [target.id for target in catalog.query(include_empty=True).items] == ["M 1"]
+    assert [target.id for target in catalog.query().items] == ["M 1"]
 
 
 def test_refreshed_targets_equal_a_full_read(config: AppConfiguration) -> None:
@@ -216,7 +216,7 @@ def test_refreshed_targets_equal_a_full_read(config: AppConfiguration) -> None:
         lambda _old, new: new,
     )
     catalog.get("M 1")
-    listed = catalog.query(include_empty=True).items
+    listed = catalog.query().items
 
     stored = {target.id: target for target in other.get("target_catalog", {})}
     assert {target.id for target in listed} == set(stored)
@@ -231,7 +231,7 @@ def test_a_save_by_this_catalog_is_seen_by_the_next_list(config: AppConfiguratio
     catalog.update(target, name="Saved")
     reads_before = access.full_reads
 
-    listed = catalog.query(include_empty=True).items
+    listed = catalog.query().items
 
     assert access.full_reads == reads_before + 1
     assert next(item for item in listed if item.id == "M 1").name == "Saved"
@@ -246,7 +246,7 @@ def test_several_threads_can_refresh_together(config: AppConfiguration) -> None:
         """Refresh the catalog many times, recording any error."""
         try:
             for _ in range(20):
-                catalog.query(include_empty=True)
+                catalog.query()
                 catalog.get("M 1")
                 catalog.get("M 2")
         except BaseException as error:  # ruff: ignore[blind-except]
@@ -269,7 +269,7 @@ def test_several_threads_can_refresh_together(config: AppConfiguration) -> None:
         thread.join(timeout=60)
 
     assert failures == []
-    ids = [target.id for target in catalog.query(include_empty=True).items]
+    ids = [target.id for target in catalog.query().items]
     assert sorted(ids) == ["M 1", "M 2"]
     assert catalog.get("M 2").name == "v9"
 
@@ -313,7 +313,7 @@ def _seeded_library(config: AppConfiguration) -> tuple[TargetCatalog, _CountingA
     catalog = TargetCatalog(config, access)
     seed = [Target(id="T 0", name="Seed")]
     other_program.merge_and_record("target_catalog", seed, lambda _old, new: new)
-    catalog.query(include_empty=True)
+    catalog.query()
     access.full_reads = 0
     access.row_reads = 0
     access.read_ids = []
@@ -329,20 +329,20 @@ def _full_listing(config: AppConfiguration) -> list[str]:
         Each target's contents as JSON text, in the listed order.
     """
     fresh = TargetCatalog(config, CatalogAccess(config=config))
-    return [target.model_dump_json() for target in fresh.query(include_empty=True).items]
+    return [target.model_dump_json() for target in fresh.query().items]
 
 
 def test_one_write_reads_only_that_document(config: AppConfiguration) -> None:
     """After one target is saved, only its document is read again."""
     catalog, access, other = _seeded_library(config)
-    before = {target.id: target for target in catalog.query(include_empty=True).items}
+    before = {target.id: target for target in catalog.query().items}
     other.merge_and_record(
         "target_catalog",
         [Target(id="T 4", name="Written", frames=[FrameRecord(path="/t/4/new.fits")])],
         lambda _old, new: new,
     )
 
-    listed = catalog.query(include_empty=True).items
+    listed = catalog.query().items
 
     assert access.full_reads == 0
     assert access.read_ids == ["T 4"]
@@ -359,7 +359,7 @@ def test_added_and_deleted_targets_are_handled(config: AppConfiguration) -> None
     other.merge_and_record("target_catalog", [Target(id="T 99")], lambda _old, new: new)
     other.delete_by_ids("target_catalog", ["T 2"])
 
-    listed = catalog.query(include_empty=True).items
+    listed = catalog.query().items
 
     assert access.full_reads == 0
     assert access.read_ids == ["T 99"]
@@ -381,12 +381,12 @@ def test_unsaved_edits_are_kept_by_the_changed_documents_path(config: AppConfigu
     held.name = "My edit"
     other.merge_and_record("target_catalog", [Target(id="T 3", name="Elsewhere")], lambda _old, new: new)
 
-    catalog.query(include_empty=True)
+    catalog.query()
     assert held.name == "My edit"
 
     held.name = original_name
     other.merge_and_record("target_catalog", [Target(id="T 7", name="Other")], lambda _o, new: new)
-    catalog.query(include_empty=True)
+    catalog.query()
     assert held.name == "Elsewhere"
     assert held.frames == []
 
@@ -399,7 +399,7 @@ def test_a_whole_catalog_rewrite_reads_everything(config: AppConfiguration) -> N
         target.name = "Rewritten"
     other.put(rewritten, "target_catalog", {})
 
-    listed = catalog.query(include_empty=True).items
+    listed = catalog.query().items
 
     assert access.full_reads == 1
     assert access.row_reads == 0
@@ -411,7 +411,7 @@ def test_the_first_list_after_start_up_reads_everything(config: AppConfiguration
     catalog, access, other = _library(config)
     other.merge_and_record("target_catalog", [Target(id="M 1", name="New")], lambda _o, new: new)
 
-    catalog.query(include_empty=True)
+    catalog.query()
 
     assert access.full_reads == 2
     assert access.row_reads == 0
@@ -423,7 +423,7 @@ def test_a_document_gone_while_reading_falls_back_to_a_full_read(config: AppConf
     other.merge_and_record("target_catalog", [Target(id="T 5", name="New")], lambda _o, new: new)
     access.get_by_ids = lambda _dataset_type, _ids: []
 
-    listed = catalog.query(include_empty=True).items
+    listed = catalog.query().items
 
     assert access.full_reads == 1
     assert [target.model_dump_json() for target in listed] == _full_listing(config)
@@ -436,6 +436,7 @@ PRIVATE_FRAME_STAMPS = {
     "_quality_measured_file_size": 13,
     "_quality_measured_file_modified_ns": 14,
     "_quality_measured_metric_set": "abc",
+    "_kept_by_hand": True,
 }
 PRIVATE_QUALITY_NOTES = {
     "_sky_level_method": 2,
@@ -463,7 +464,7 @@ def test_a_private_value_of_a_frame_is_an_edit_that_is_saved(
 ) -> None:
     """The save sees the edit, stores it, and a new program reads it back."""
     catalog, _access, _other = _library(config)
-    target = catalog.get("M 1", required=True)
+    target = catalog.get("M 1")
     frame = target.frames[0]
     setattr(frame if name in PRIVATE_FRAME_STAMPS else frame.quality, name, value)
 
@@ -477,7 +478,7 @@ def test_a_private_value_of_a_frame_is_an_edit_that_is_saved(
 def test_a_refresh_brings_in_the_private_values_another_program_stored(config: AppConfiguration) -> None:
     """The held frame stays the same object and gets every stored value."""
     catalog, _access, other = _library(config)
-    held = catalog.get("M 1", required=True).frames[0]
+    held = catalog.get("M 1").frames[0]
     stored = other.get("target_catalog", {})[0]
     stored.frames[0].quality.sky_level_adu = 900.0
     for name, value in PRIVATE_FRAME_STAMPS.items():
@@ -486,10 +487,10 @@ def test_a_refresh_brings_in_the_private_values_another_program_stored(config: A
         setattr(stored.frames[0].quality, name, value)
     other.merge_and_record("target_catalog", [stored], lambda _old, new: new)
 
-    refreshed = catalog.get("M 1", required=True).frames[0]
+    refreshed = catalog.get("M 1").frames[0]
 
     assert refreshed is held
     assert refreshed.quality.sky_level_adu == pytest.approx(900.0)
     assert {name: getattr(refreshed, name) for name in PRIVATE_FRAME_STAMPS} == PRIVATE_FRAME_STAMPS
     assert {name: getattr(refreshed.quality, name) for name in PRIVATE_QUALITY_NOTES} == PRIVATE_QUALITY_NOTES
-    assert not target_records._has_unsaved_changes(catalog, catalog.get("M 1", required=True))
+    assert not target_records._has_unsaved_changes(catalog, catalog.get("M 1"))

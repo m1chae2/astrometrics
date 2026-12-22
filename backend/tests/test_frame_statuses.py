@@ -76,16 +76,16 @@ def test_an_unknown_target_is_the_librarys_not_found_error() -> None:
 
 
 def test_put_back_goes_through_the_library_and_reports_what_moved() -> None:
-    """The service passes the paths to the library's restore call."""
+    """The service gives the library the excluded frames of those paths."""
     service = _service()
+    excluded = [FrameRecord(path=f"/frames/lights/M 1/_excluded/{name}.fits") for name in ("b", "c")]
+    service.astrometrics.targets.frames.query.return_value = excluded
     service.astrometrics.targets.frames.restore.return_value = [FrameRecord(path="/frames/lights/M 1/c.fits")]
 
     result = service.put_back_frames("M 1", ["/frames/lights/M 1/_excluded/c.fits"])
 
     assert result == {"restored": ["/frames/lights/M 1/c.fits"]}
-    service.astrometrics.targets.frames.restore.assert_called_once_with(
-        Target(id="M 1"), ["/frames/lights/M 1/_excluded/c.fits"]
-    )
+    service.astrometrics.targets.frames.restore.assert_called_once_with(excluded[1:])
 
 
 def test_the_two_calls_are_declared_and_wired() -> None:

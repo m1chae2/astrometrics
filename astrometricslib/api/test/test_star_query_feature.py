@@ -207,7 +207,8 @@ def test_write_path_keeps_the_lines_current(
     )
     assert _ids(catalog.query(feature="H-alpha")) == ["S POSSIBLE"]
     assert "S ALPHA" in _ids(catalog.query(feature="H-beta"))
-    catalog.delete(catalog.get("S ALPHA"))
+    star = catalog.get("S ALPHA")
+    catalog.delete(star, token=catalog.delete(star).token)
     assert all(star_id != "S ALPHA" for star_id, _, _ in _rows(catalog))
 
 

@@ -2,8 +2,11 @@
  * @file useTargetActions.ts
  * @description Shared hook for target-related actions (save, delete, create).
  */
+import { useState } from 'react';
 import { useTargetContext } from '../context/TargetContext';
 import { fetchTargetObject, updateTargetById, deleteObject, createTarget } from '../services/targetService';
+import type { DeleteAnswer } from '../types/backendTypes';
+import { FRAMES_STAY, countDeletedThings } from '../utils/describeDelete';
 import { emitToast } from '../utils/emitToast';
 import { emit as emitEvent } from '../utils/eventBus';
 import { reportError } from '../utils/reportError';
@@ -19,6 +22,7 @@ export function useTargetActions() {
     } = useTargetContext();
 
     const activeTarget = pendingTarget || selectedTarget;
+    const [deletion, setDeletion] = useState<{ id: string; answer: DeleteAnswer | null } | null>(null);
 
     /**
      * Saves changes made to the currently selected target.
@@ -59,19 +63,51 @@ export function useTargetActions() {
         }
     };
 
+    /** Opens the delete window for the selected target. */
+    const requestDeleteTarget = (): void => {
+        if (activeTarget) setDeletion({ id: activeTarget, answer: null });
+    };
+
     /**
-     * Deletes the currently selected target.
+     * Deletes the target the window names. A target with results is not
+     * deleted at once: the window then shows the list, and the next click
+     * deletes it.
      */
     const confirmDeleteTarget = async (): Promise<void> => {
-        if (!activeTarget) return;
+        if (!deletion) return;
+        const { id, answer } = deletion;
         try {
-            await deleteObject(activeTarget);
-            setSelectedTarget('');
-            setPendingTarget('');
-            invalidate('targets', [activeTarget]);
-        } catch (err) {
-            reportError(err, 'deleteTarget');
+            const next = await deleteObject(id, answer?.token ?? undefined);
+            if (!next.deleted) {
+                setDeletion({ id, answer: next });
+                return;
+            }
+            setDeletion(null);
+            if (next.failed.length > 0) {
+                emitToast(`${next.failed.length} files of ${id} could not be deleted, so ${id} stays. Delete it again to finish.`, 'error');
+            } else {
+                emitToast(`Deleted ${id}`, 'success');
+                setSelectedTarget('');
+                setPendingTarget('');
+            }
+            invalidate('targets', [id]);
+        } catch {
+            // The service has shown the error. The list may be out of date now.
+            setDeletion(null);
         }
+    };
+
+    /** What the delete window shows. Closed while nothing is being deleted. */
+    const deleteDialog = {
+        open: deletion !== null,
+        title: 'Delete Target',
+        message: deletion?.answer
+            ? `Deleting ${deletion.id} removes ${countDeletedThings(deletion.answer)}. ${FRAMES_STAY}`
+            : `Delete ${deletion?.id ?? ''}? ${FRAMES_STAY}`,
+        items: deletion?.answer?.files ?? [],
+        confirmLabel: deletion?.answer ? 'Delete all of this' : 'Delete',
+        onConfirm: () => void confirmDeleteTarget(),
+        onCancel: () => setDeletion(null),
     };
 
     /**
@@ -87,5 +123,5 @@ export function useTargetActions() {
         }
     };
 
-    return { saveTarget, confirmDeleteTarget, handleCreateTarget };
+    return { saveTarget, requestDeleteTarget, deleteDialog, handleCreateTarget };
 }

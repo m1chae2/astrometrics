@@ -281,6 +281,7 @@ class Astrometrics:
         self.targets = TargetCatalog(self.config, self._catalog_access, drivers=drivers)
         self.stars = StellarCatalog(self.config, self._catalog_access)
         self.calibration = CalibrationCatalog(self.config, self._catalog_access)
+        self.targets._calibration_library = lambda: self.calibration._calibration_library
         self.processing = ProcessingPipelines(
             self.config,
             self._catalog_access,

@@ -212,7 +212,9 @@ def compare_target(
     """
     camera_name = camera_name or astrometrics.config.get_primary_camera_name()
     line_spread = load_line_spread_profile(camera_name)
-    target = astrometrics.targets.get(target_id, required=True)
+    target = astrometrics.targets.get(target_id)
+    if target is None:
+        raise SystemExit(f"No target {target_id!r} in the library.")
     results = []
     for row in astrometrics.stars.query(target=target, has_spectra=True):
         star = astrometrics.stars.get(row.id)

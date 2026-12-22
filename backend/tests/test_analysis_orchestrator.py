@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+from astropy.io import fits
 
 from astrometricslib import FrameRecord, Target
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
@@ -103,15 +104,15 @@ class TestStartAnalysisTaskClassification:
         orchestrator._run_chosen_stages.assert_called_once()
         orchestrator._run_photometry_analysis.assert_not_called()
 
-    def test_unmatched_frame_with_spectral_filter_header_is_spectroscopy(self) -> None:
+    def test_unmatched_frame_with_spectral_filter_header_is_spectroscopy(self, tmp_path: Path) -> None:
         """Verify a spectral FILTER card sends an ad hoc frame to spectra."""
         target = Target(id="ClassifyHeaderTarget", frames=[])
         orchestrator = self._make_orchestrator_with_target(target)
-        orchestrator.astrometrics.targets.frames.get_header.return_value = {"FILTER": "Star Analyzer 200"}
+        path = tmp_path / "adhoc.fits"
+        fits.PrimaryHDU(header=fits.Header({"FILTER": "Star Analyzer 200"})).writeto(path)
 
-        orchestrator._start_analysis_task("job1", "ClassifyHeaderTarget", ["/tmp/adhoc.fits"], "ALL")
+        orchestrator._start_analysis_task("job1", "ClassifyHeaderTarget", [str(path)], "ALL")
 
-        orchestrator.astrometrics.targets.frames.get_header.assert_called_once_with("/tmp/adhoc.fits")
         orchestrator._run_chosen_stages.assert_called_once()
         orchestrator._run_photometry_analysis.assert_not_called()
 
@@ -119,7 +120,6 @@ class TestStartAnalysisTaskClassification:
         """Verify a header read error is caught; the frame stays a light."""
         target = Target(id="ClassifyBadHeaderTarget", frames=[])
         orchestrator = self._make_orchestrator_with_target(target)
-        orchestrator.astrometrics.targets.frames.get_header.side_effect = OSError("cut off")
 
         orchestrator._start_analysis_task("job1", "ClassifyBadHeaderTarget", ["/tmp/adhoc.fits"], "ALL")
 
@@ -229,7 +229,7 @@ class TestChosenStages:
             spectroscopy=SimpleNamespace(run=MagicMock(return_value=outcome)),
         )
         frames = SimpleNamespace(
-            query=lambda subject, filter_name=None, configuration=None: [
+            query=lambda subject, filter=None, configuration=None: [
                 frame for frame in subject.frames if not frame.is_spectral
             ]
         )

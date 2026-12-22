@@ -1,9 +1,7 @@
-"""Purpose: List targets and count their frames, for `TargetCatalog`.
+"""Purpose: List the library's targets, for `TargetCatalog.query`.
 
-Description: The owners of `TargetCatalog.query` (`query_targets`: the
-targets that pass the filters, as a page) and `count_by_night`
-(`count_nights`), with the helpers they share (`angular_separation_deg`,
-`count_targets_per_night`).
+Description: `query_targets` gives the targets that pass the filters, as a
+page. `angular_separation_deg` is its distance on the sky.
 
 Everything here only reads. Nothing is marked as changed, so a later save
 never writes a target because it was looked at.
@@ -13,7 +11,6 @@ from datetime import UTC, datetime
 from typing import Any
 
 from astrometricslib.foundation.errors import InvalidArgumentError
-from astrometricslib.utilities.observing_night import observing_night_id
 
 
 def _iso(timestamp: float | None) -> str | None:
@@ -48,28 +45,6 @@ def angular_separation_deg(ra1: float, dec1: float, ra2: float, dec2: float) -> 
     return math.degrees(math.acos(max(-1.0, min(1.0, cosine))))
 
 
-def count_targets_per_night(targets: list[Any]) -> dict[str, int]:
-    """Count, for each observing night, how many targets have frames from it.
-
-    Parameters
-    ----------
-    targets : `list` [`Target`]
-        The targets to count.
-
-    Returns
-    -------
-    nights : `dict` [`str`, `int`]
-        Night id (``YYYY-MM-DD``, the evening's date) to target count, in
-        date order.
-    """
-    counts: dict[str, int] = {}
-    for target in targets:
-        timestamps = [frame.capture._started_unix for frame in target.frames if frame.capture._started_unix]
-        for night in {observing_night_id(stamp) for stamp in timestamps}:
-            counts[night] = counts.get(night, 0) + 1
-    return dict(sorted(counts.items()))
-
-
 TARGET_ORDERS = ("newest", "name", "separation")
 """The orders `query_targets` sorts by, besides the stored order."""
 
@@ -79,14 +54,11 @@ def query_targets(
     config: Any,
     *,
     text: str | None = None,
-    camera: str | None = None,
     configuration: Any = None,
-    ra_deg: float | None = None,
-    dec_deg: float | None = None,
-    radius_deg: float | None = None,
-    object_type: str | None = None,
+    near: Any = None,
+    radius: Any = None,
+    has_frames: bool | None = None,
     order_by: str | None = None,
-    include_empty: bool = False,
     limit: int | None = None,
     offset: int = 0,
 ) -> Any:
@@ -101,24 +73,22 @@ def query_targets(
     text : `str`, optional
         Keep targets whose id or common name contains this text, ignoring
         case.
-    camera : `str`, optional
-        Keep targets with light frames from a camera whose name contains
-        this text, ignoring case.
     configuration : `ObservatoryConfiguration`, optional
         Keep targets with light frames taken with this equipment.
-    ra_deg, dec_deg, radius_deg : `float`, optional
-        A circle on the sky (ICRS, degrees): keep targets whose position is
-        inside it. All three go together.
-    object_type : `str`, optional
-        Keep targets of this kind (a `TargetObjectType` value).
+    near : `~astropy.coordinates.SkyCoord` or `object`, optional
+        The center of a circle on the sky: a position, or a target or star
+        that has one. Targets with no position are left out.
+    radius : `~astropy.units.Quantity`, optional
+        The circle's radius, an angle. Given with ``near``.
+    has_frames : `bool`, optional
+        Keep only the targets that do (or do not) have frames.
     order_by : `str`, optional
         ``"newest"`` (by the last light frame taken), ``"name"`` or
         ``"separation"`` (nearest the circle's center first). Left out,
         the stored order.
-    include_empty : `bool`, optional
-        Also keep targets with no frames.
     limit : `int` or `None`, optional
-        The most targets to return. `None` returns every match.
+        The most targets to return. `None` returns every match, and 0 none,
+        only the ``total``.
     offset : `int`, optional
         How many matches to skip first.
 
@@ -131,50 +101,39 @@ def query_targets(
     ------
     InvalidArgumentError
         If a circle is incomplete, ``order_by="separation"`` has no circle,
-        a choice is unknown, or ``limit`` or ``offset`` is out of range.
+        ``order_by`` is unknown, or ``limit`` or ``offset`` is out of range.
     """
     from astrometricslib.foundation.arguments import check_choice, check_limit
     from astrometricslib.models.page import Page
-    from astrometricslib.models.target import TargetObjectType
     from astrometricslib.pipelines.shared.equipment import frame_matches
-    from astrometricslib.utilities.target_classification import classify_target_name
+    from astrometricslib.pipelines.shared.star_catalog_queries import sky_circle
 
-    check_limit(limit, 1, None)
+    check_limit(limit, 0, None)
     check_limit(offset, 0, None, name="offset", allow_none=False)
     if order_by is not None:
         check_choice("order_by", order_by, TARGET_ORDERS)
-    if object_type is not None:
-        check_choice("object_type", object_type, tuple(kind.value for kind in TargetObjectType))
-    region_values = (ra_deg, dec_deg, radius_deg)
-    if any(value is not None for value in region_values) and any(value is None for value in region_values):
-        raise InvalidArgumentError("A region search needs ra_deg, dec_deg and radius_deg together.")
-    if order_by == "separation" and radius_deg is None:
-        raise InvalidArgumentError(
-            "order_by='separation' needs a region search (ra_deg, dec_deg and radius_deg)."
-        )
+    circle = sky_circle(near, radius)
+    if order_by == "separation" and circle is None:
+        raise InvalidArgumentError("order_by='separation' needs near and radius.")
     kept: list[tuple[Any, float, str]] = []
     for target in targets:
         if text and text.lower() not in f"{target.id} {target.name}".lower():
             continue
-        if not include_empty and not target.frames:
-            continue
-        if object_type is not None and classify_target_name(target.id) != object_type:
+        if has_frames is not None and bool(target.frames) != has_frames:
             continue
         lights = list(target.frames)
-        if camera and not any(camera.lower() in (frame.capture.camera or "").lower() for frame in lights):
-            continue
         if configuration is not None and not any(
             frame_matches(frame, configuration, config) for frame in lights
         ):
             continue
         separation = 0.0
-        if radius_deg is not None and ra_deg is not None and dec_deg is not None:
+        if circle is not None:
             if target.sky is None:
                 continue
             separation = angular_separation_deg(
-                ra_deg, dec_deg, float(target.sky.ra.deg), float(target.sky.dec.deg)
+                circle[0], circle[1], float(target.sky.ra.deg), float(target.sky.dec.deg)
             )
-            if separation > radius_deg:
+            if separation > circle[2]:
                 continue
         stamps = [frame.capture._started_unix for frame in lights if frame.capture._started_unix]
         kept.append((target, separation, _iso(max(stamps)) or "" if stamps else ""))
@@ -185,21 +144,3 @@ def query_targets(
     elif order_by == "newest":
         kept.sort(key=lambda item: item[2], reverse=True)
     return Page.of([item[0] for item in kept], offset=offset, limit=limit)
-
-
-def count_nights(targets: list[Any]) -> Any:
-    """Count, for each observing night, how many targets have frames from it.
-
-    Parameters
-    ----------
-    targets : `list` [`Target`]
-        Every target.
-
-    Returns
-    -------
-    counts : `TargetNightCounts`
-        Night (``YYYY-MM-DD``) to target count, in date order.
-    """
-    from astrometricslib.models.catalog_queries import TargetNightCounts
-
-    return TargetNightCounts(targets_by_night=count_targets_per_night(targets))

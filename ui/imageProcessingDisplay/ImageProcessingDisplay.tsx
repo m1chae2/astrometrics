@@ -106,8 +106,7 @@ const ImageProcessingDisplayInner: React.FC = () => {
     allFiles, isLoadingFiles, filteredFiles, exposureCounts, fileFilterText, setFileFilterText,
     selectedCamera: fileBrowserCamera, setSelectedCamera: setFileBrowserCamera,
     selectedOptic, setSelectedOptic,
-    selectedFile, setSelectedFile, filesToDelete, handleRequestDeleteFiles, confirmDeleteFiles,
-    showFileDeleteConfirm, setShowFileDeleteConfirm,
+    selectedFile, setSelectedFile, handleRequestDeleteFiles, fileDeleteDialog,
     checkedFiles, setCheckedFiles, toggleFile, toggleAllFiles,
     stacks, currentStack, setChosenStackPath,
     starShapeReview, frameStatuses, frameReport, setAsideFiles, putBackFrame
@@ -213,7 +212,6 @@ const ImageProcessingDisplayInner: React.FC = () => {
     }
   );
 
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isHeaderModalOpen, setIsHeaderModalOpen] = useState(false);
   const [headerModalPath, setHeaderModalPath] = useState<string | null>(null);
@@ -223,7 +221,7 @@ const ImageProcessingDisplayInner: React.FC = () => {
     setIsHeaderModalOpen(true);
   }, [selectedFile]);
 
-  const { saveTarget, confirmDeleteTarget, handleCreateTarget } = useTargetActions();
+  const { saveTarget, requestDeleteTarget, deleteDialog, handleCreateTarget } = useTargetActions();
 
   useEffect(() => {
     // The overlay switch is reset only when the target changes. Showing a
@@ -643,15 +641,6 @@ const ImageProcessingDisplayInner: React.FC = () => {
     }
   };
 
-  const handleDeleteTarget = () => {
-    if (selectedTarget) setShowDeleteConfirm(true);
-  };
-
-  const confirmDelete = async () => {
-    await confirmDeleteTarget();
-    setShowDeleteConfirm(false);
-  };
-
   const handleTargetSelect = (id: string) => {
     setPendingTarget(id);
     setSelectedTarget(id);
@@ -683,7 +672,7 @@ const ImageProcessingDisplayInner: React.FC = () => {
       actions={
         <ListActions>
           <Button onClick={saveTarget}>Save Target</Button>
-          <Button onClick={() => selectedTarget && setShowDeleteConfirm(true)}>Delete Target</Button>
+          <Button onClick={requestDeleteTarget}>Delete Target</Button>
         </ListActions>
       }
     />
@@ -773,14 +762,8 @@ const ImageProcessingDisplayInner: React.FC = () => {
       isAddModalOpen={isAddModalOpen}
       onCloseAddModal={() => setIsAddModalOpen(false)}
       onAddTargetSubmit={handleCreateTarget}
-      showDeleteConfirm={showDeleteConfirm}
-      targetToDelete={selectedTarget}
-      onConfirmDelete={confirmDelete}
-      onCancelDelete={() => setShowDeleteConfirm(false)}
-      showFileDeleteConfirm={showFileDeleteConfirm}
-      fileDeleteCount={filesToDelete.length}
-      onConfirmFileDelete={confirmDeleteFiles}
-      onCancelFileDelete={() => setShowFileDeleteConfirm(false)}
+      deleteDialog={deleteDialog}
+      fileDeleteDialog={fileDeleteDialog}
       isHeaderModalOpen={isHeaderModalOpen}
       onCloseHeaderModal={() => setIsHeaderModalOpen(false)}
       targetId={selectedTarget}

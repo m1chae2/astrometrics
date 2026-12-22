@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from astrometricslib import Astrometrics, ObservatoryConfiguration
+from astrometricslib._internal.testing import add_target
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.models.target import FrameCapture, FrameRecord, Target
@@ -68,7 +69,7 @@ def astrometrics(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Astrometric
         )
         frame.capture.focal_length_mm = 400.0
         target.frames.append(frame)
-    library.targets.add(target)
+    add_target(library, target)
     return library
 
 
@@ -207,7 +208,7 @@ def test_frames_with_no_camera_get_the_default_configuration(astrometrics: Astro
         path="/no/such/unknown.fits", capture=FrameCapture(camera="Unknown", started_at=1.0)
     )
     target.frames.append(unknown)
-    astrometrics.targets.add(target)
+    add_target(astrometrics, target)
     equipment.reindex()
     stored = Astrometrics(astrometrics.config).targets.get("M13")
     assert {frame.path: frame.configuration_id for frame in stored.frames}["/no/such/unknown.fits"] == mono.id

@@ -25,6 +25,8 @@ The step is built to be undone:
   each frame came from and why it was moved (the rule, the frame's value and
   the limit, in plain words).
 - `restore_set_aside_frames` moves the frames back.
+- A frame a person put back (``FrameRecord._kept_by_hand``) is judged like the
+  others, but it is never moved again.
 - `processing.stacking.predict` shows which frames the step would
   move, without moving any.
 - It judges each frame against the other frames of its own session, camera,
@@ -56,7 +58,7 @@ import statistics
 from collections import defaultdict
 from collections.abc import Callable, Collection, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -512,6 +514,9 @@ MEASUREMENT_THREADS = 4
 """Frames measured at once. A frame takes about a second to measure."""
 
 
+BY_HAND_KIND = "by_hand"
+"""The kind of a frame that a person set aside, not the stacker."""
+
 SET_ASIDE_ACTION_PREFIX = "frame moved to _excluded/"
 """Start of the ``action_taken`` text of a set-aside frame's rows.
 
@@ -661,7 +666,8 @@ class SetAsideReport:
         stage stores these as quality measurements.
     flagged : `list` [`SetAsideDecision`]
         Frames kept with a warning: an uneven sky with normal stars (a
-        gradient or an obstruction such as a tree), not cloud.
+        gradient or an obstruction such as a tree), not cloud, and frames
+        that fail a check but were put back by hand.
     """
 
     moved: list[SetAsideDecision] = field(default_factory=list)
@@ -1706,6 +1712,7 @@ def find_frames_to_set_aside(
     minimum_frames_to_judge = resolve(MINIMUM_FRAMES_TO_JUDGE).value
     if measure is None:
         measure = make_set_aside_measurer(target_id)
+    kept_by_hand = {frame.path for frame in frames if getattr(frame, "_kept_by_hand", False)}
     report = SetAsideReport()
     batches = split_into_batches(frames)
     # Only batches big enough to judge are measured, so only they are counted.
@@ -1742,6 +1749,14 @@ def find_frames_to_set_aside(
         decisions, flagged, judging_notes = judge_batch_in_full(
             measurements, typical_star_width(widths_by_key[key])
         )
+        by_hand = [decision for decision in decisions if decision.path in kept_by_hand]
+        if by_hand:
+            decisions = [decision for decision in decisions if decision.path not in kept_by_hand]
+            report.flagged.extend(
+                replace(decision, reason=f"Put back by hand, so it stays: {decision.reason}")
+                for decision in by_hand
+            )
+            report.notes.append(f"{len(by_hand)} frame(s) fail a check but stay: they were put back by hand.")
         report.notes.extend(judging_notes)
         report.flagged.extend(flagged)
         if flagged:
@@ -1852,6 +1867,57 @@ def _write_manifest(manifest_path: str, entries: list[dict[str, Any]]) -> None:
     library_files.replace(temporary_path, manifest_path)
 
 
+def _move_and_record(path: str, details: dict[str, Any]) -> str:
+    """Move one frame into the `_excluded` folder beside it and record it.
+
+    Parameters
+    ----------
+    path : `str`
+        The frame.
+    details : `dict` [`str`, `Any`]
+        What the frame's manifest entry says besides its two paths and the
+        time of the move.
+
+    Returns
+    -------
+    new_path : `str`
+        Where the frame now is.
+    """
+    set_aside_directory = os.path.join(os.path.dirname(path), SET_ASIDE_FOLDER_NAME)
+    library_files.make_folder(set_aside_directory, exist_ok=True)
+    new_path = _unused_destination(set_aside_directory, os.path.basename(path))
+    library_files.move(path, new_path)
+
+    manifest_path = os.path.join(set_aside_directory, MANIFEST_FILE_NAME)
+    entries = read_set_aside_manifest(manifest_path)
+    entries.append({
+        "file": os.path.basename(new_path),
+        "original_path": path,
+        **details,
+        "moved_at": datetime.now(UTC).isoformat(timespec="seconds"),
+    })
+    _write_manifest(manifest_path, entries)
+    return new_path
+
+
+def move_by_hand(path: str, reason: str) -> str:
+    """Move a frame a person does not want into the `_excluded` folder.
+
+    Parameters
+    ----------
+    path : `str`
+        The frame.
+    reason : `str`
+        Why, in the person's words.
+
+    Returns
+    -------
+    new_path : `str`
+        Where the frame now is.
+    """
+    return _move_and_record(path, {"kind": BY_HAND_KIND, "reason": reason})
+
+
 def _move_to_set_aside(decision: SetAsideDecision, warning: str | None = None) -> str:
     """Move one frame into the `_excluded` folder beside it and record it.
 
@@ -1868,16 +1934,7 @@ def _move_to_set_aside(decision: SetAsideDecision, warning: str | None = None) -
     new_path : `str`
         Where the frame now is.
     """
-    set_aside_directory = os.path.join(os.path.dirname(decision.path), SET_ASIDE_FOLDER_NAME)
-    library_files.make_folder(set_aside_directory, exist_ok=True)
-    new_path = _unused_destination(set_aside_directory, os.path.basename(decision.path))
-    library_files.move(decision.path, new_path)
-
-    manifest_path = os.path.join(set_aside_directory, MANIFEST_FILE_NAME)
-    entries = read_set_aside_manifest(manifest_path)
-    entries.append({
-        "file": os.path.basename(new_path),
-        "original_path": decision.path,
+    details = {
         "kind": decision.kind,
         "reason": decision.reason,
         "star_count": decision.star_count,
@@ -1887,12 +1944,10 @@ def _move_to_set_aside(decision: SetAsideDecision, warning: str | None = None) -
         "sky_unevenness": decision.sky_unevenness,
         "pointing_offset_fraction": decision.pointing_offset_fraction,
         "rules": [finding.rule for finding in decision.findings],
-        "moved_at": datetime.now(UTC).isoformat(timespec="seconds"),
-    })
+    }
     if warning:
-        entries[-1]["warning"] = warning
-    _write_manifest(manifest_path, entries)
-    return new_path
+        details["warning"] = warning
+    return _move_and_record(decision.path, details)
 
 
 def set_aside_bad_frames(
@@ -2168,10 +2223,10 @@ def list_set_aside_frames(frames_path: str, target_id: str) -> list[SetAsideFram
                     original_path=entry["original_path"],
                     kind=entry["kind"],
                     reason=entry["reason"],
-                    star_count=entry["star_count"],
-                    typical_star_count=entry["typical_star_count"],
+                    star_count=entry.get("star_count"),
+                    typical_star_count=entry.get("typical_star_count"),
                     roundness=entry.get("roundness"),
-                    sky_median_adu=entry["sky_median_adu"],
+                    sky_median_adu=entry.get("sky_median_adu"),
                     moved_at=entry.get("moved_at"),
                     folder=folder,
                 )

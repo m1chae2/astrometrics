@@ -180,7 +180,7 @@ def _predicted_frames(screening: FrameScreening) -> tuple[list[PredictedFrame], 
             path=decision.path,
             file=os.path.basename(decision.path),
             reason=decision.reason,
-            kind="uneven_sky",
+            kind="uneven_sky" if decision.kind == "kept" else "kept_by_hand",
         )
         for decision in screening.flagged_frames
     ]

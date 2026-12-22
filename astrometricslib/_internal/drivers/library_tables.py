@@ -127,6 +127,7 @@ __all__ = [
     "LibrarySchemaError",
     "StackReference",
     "StarStore",
+    "TargetStarResults",
     "TargetStore",
     "create_frames_table",
     "create_stacks_table",
@@ -972,6 +973,10 @@ FRAME_QUALITY_KEYS = (
 """The keys of ``frames.quality_json``, with the attribute of `FrameQuality`
 each one holds. A value that is not known has no key."""
 
+_KEPT_BY_HAND_KEY = "keptByHand"
+"""The key of ``frames.extra_json`` that marks a frame a person put back
+(``FrameRecord._kept_by_hand``). A library made before it has no such key."""
+
 _FRAME_FIELDS_NOT_STORED = frozenset({"target_id", "exclusion"})
 """Frame fields with no column: the row points at its target, and only a
 usable frame has a row."""
@@ -1185,6 +1190,30 @@ def unmapped_model_fields() -> dict[str, list[str]]:
 # Targets
 # ---------------------------------------------------------------------------
 
+
+@dataclass(frozen=True)
+class TargetStarResults:
+    """What the stars lose when a target is deleted with its results.
+
+    Attributes
+    ----------
+    star_ids : `list` [`str`]
+        The stars that belong to no other target.
+    light_curve_star_ids : `list` [`str`]
+        The stars with light-curve points measured on the target's frames.
+    spectra : `list` [`tuple` [`str`, `str` or `None`]]
+        The star and the file (relative to the stacks folder) of each
+        spectrum extracted from the target's stacks.
+    other_spectrum_files : `frozenset` [`str`]
+        The spectrum files of the other targets' stacks. They stay.
+    """
+
+    star_ids: list[str] = field(default_factory=list)
+    light_curve_star_ids: list[str] = field(default_factory=list)
+    spectra: list[tuple[str, str | None]] = field(default_factory=list)
+    other_spectrum_files: frozenset[str] = frozenset()
+
+
 _BASELINE_ATTRIBUTE = "_stored_baseline"
 """Where a read target keeps its baseline. It is kept in the instance's
 ``__dict__`` under a name that is not a model field, so it is copied with the
@@ -1279,7 +1308,8 @@ def _frame_values(frame: Any) -> dict[str, Any]:
     """Give the column values of one frame.
 
     A NaN number goes into ``extra_json``, because SQLite stores NaN as
-    ``NULL``, which would read back as `None`.
+    ``NULL``, which would read back as `None`. So does the mark of a frame a
+    person put back, which only such a frame has.
 
     Parameters
     ----------
@@ -1293,7 +1323,7 @@ def _frame_values(frame: Any) -> dict[str, Any]:
     """
     parts = {"capture": frame.capture, "pointing": frame.pointing}
     values: dict[str, Any] = {}
-    extra: dict[str, float] = {}
+    extra: dict[str, float | bool] = {}
     for column, name, kind in _FRAME_COLUMNS:
         group, _, own_name = name.rpartition(".")
         value = _to_column(getattr(parts[group] if group else frame, own_name), kind)
@@ -1303,6 +1333,8 @@ def _frame_values(frame: Any) -> dict[str, Any]:
         values[column.strip('"')] = value
     for column, name in _FRAME_PRIVATE_COLUMNS:
         values[column] = getattr(frame, name)
+    if frame._kept_by_hand:
+        extra[_KEPT_BY_HAND_KEY] = True
     values["quality_json"] = safe_json_dumps({
         key: value for key, name in FRAME_QUALITY_KEYS if (value := getattr(frame.quality, name)) is not None
     })
@@ -1349,6 +1381,8 @@ def _fill_private_frame_values(frame: Any, row: Any) -> None:
     """
     for column, name in _FRAME_PRIVATE_COLUMNS:
         setattr(frame, name, row[column])
+    if row["extra_json"]:
+        frame._kept_by_hand = bool(json.loads(row["extra_json"]).get(_KEPT_BY_HAND_KEY))
     quality = json.loads(row["quality_json"])
     for key, name in FRAME_QUALITY_KEYS:
         if name.startswith("_"):
@@ -1873,6 +1907,112 @@ class TargetStore:
             connection.execute("DELETE FROM frames WHERE target_key = ?", (row[0],))
             connection.execute("DELETE FROM stacks WHERE target_key = ?", (row[0],))
             connection.execute("DELETE FROM targets WHERE target_key = ?", (row[0],))
+
+    def list_star_results(self, target_id: str) -> TargetStarResults:
+        """List what deleting a target with its results takes from the stars.
+
+        Parameters
+        ----------
+        target_id : `str`
+            The target's id.
+
+        Returns
+        -------
+        results : `TargetStarResults`
+            The stars of this target only, and the light curves and spectra
+            that were measured on its frames and stacks.
+        """
+        if not os.path.exists(self.database_path):
+            return TargetStarResults()
+        connection = self._connect_for_read()
+        try:
+            row = connection.execute("SELECT target_key FROM targets WHERE id = ?", (target_id,)).fetchone()
+            target_key = -1 if row is None else row[0]
+            own_stars = _own_stars(connection, target_id)
+            curves = connection.execute(
+                "SELECT id FROM stellar_objects WHERE star_key IN (SELECT m.star_key "
+                "FROM photometry_measurements m JOIN frames f USING (frame_key) WHERE f.target_key = ?) "
+                "ORDER BY id",
+                (target_key,),
+            ).fetchall()
+            spectra = connection.execute(
+                "SELECT s.id, p.file_path FROM spectra p JOIN stellar_objects s USING (star_key) "
+                "JOIN stacks k USING (stack_key) WHERE k.target_key = ? ORDER BY s.id, p.spectrum_key",
+                (target_key,),
+            ).fetchall()
+            others = connection.execute(
+                "SELECT p.file_path FROM spectra p JOIN stacks k USING (stack_key) "
+                "WHERE k.target_key != ? AND p.file_path IS NOT NULL",
+                (target_key,),
+            ).fetchall()
+        finally:
+            connection.close()
+        return TargetStarResults(
+            star_ids=[star_id for _, star_id in own_stars],
+            light_curve_star_ids=[row[0] for row in curves],
+            spectra=[(row[0], row[1]) for row in spectra],
+            other_spectrum_files=frozenset(row[0] for row in others),
+        )
+
+    def delete_with_results(self, target_id: str) -> None:
+        """Delete a target's rows with everything measured on it.
+
+        Its frame and stack rows go, and with them the light-curve rows of
+        those frames and the spectra and detections of those stacks. A star
+        that belongs to no other target goes too. A star of another target
+        stays, without this target and without what was measured on it. No
+        file is touched.
+
+        Parameters
+        ----------
+        target_id : `str`
+            The target's id. One with no row is ignored.
+        """
+        if not os.path.exists(self.database_path):
+            return
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute("SELECT target_key FROM targets WHERE id = ?", (target_id,)).fetchone()
+            target_key = -1 if row is None else row[0]
+            touched = {
+                found[0]
+                for found in connection.execute(
+                    "SELECT star_key FROM star_targets WHERE target_id = ? "
+                    "UNION SELECT p.star_key FROM spectra p JOIN stacks k USING (stack_key) "
+                    "WHERE k.target_key = ? "
+                    "UNION SELECT m.star_key FROM photometry_measurements m JOIN frames f USING (frame_key) "
+                    "WHERE f.target_key = ?",
+                    (target_id, target_key, target_key),
+                )
+            }
+            own_keys = [(star_key,) for star_key, _ in _own_stars(connection, target_id)]
+            connection.execute(
+                "DELETE FROM photometry_measurements WHERE frame_key IN "
+                "(SELECT frame_key FROM frames WHERE target_key = ?)",
+                (target_key,),
+            )
+            for table in ("spectra", "stack_detections"):
+                connection.execute(
+                    f"DELETE FROM {table} WHERE stack_key IN "
+                    "(SELECT stack_key FROM stacks WHERE target_key = ?)",
+                    (target_key,),
+                )
+            for table in _STAR_CHILD_TABLES:
+                connection.executemany(f"DELETE FROM {table} WHERE star_key = ?", own_keys)
+            connection.executemany("DELETE FROM stellar_objects WHERE star_key = ?", own_keys)
+            for star_key in touched - {key for (key,) in own_keys}:
+                _take_star_out_of_target(connection, star_key, target_id)
+            self._delete_with(connection, [target_id])
+            bump_data_version(connection, TARGETS_KIND)
+            if touched:
+                bump_data_version(connection, STARS_KIND)
+            connection.commit()
+        except BaseException:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
 
     @classmethod
     def write_with(cls, connection: sqlite3.Connection, target: Any) -> tuple[int, int]:
@@ -2506,6 +2646,80 @@ def _refresh_star_columns(
     )
     if refresh_features:
         _refresh_star_features(connection, star_key)
+
+
+_STAR_CHILD_TABLES = (
+    "photometry_measurements",
+    "spectra",
+    "stack_detections",
+    "star_targets",
+    "star_features",
+)
+"""The tables whose rows belong to one star."""
+
+
+def _own_stars(connection: sqlite3.Connection, target_id: str) -> list[tuple[int, str]]:
+    """List the stars that belong to one target and to no other.
+
+    Parameters
+    ----------
+    connection : `sqlite3.Connection`
+        An open connection.
+    target_id : `str`
+        The target's id.
+
+    Returns
+    -------
+    stars : `list` [`tuple` [`int`, `str`]]
+        Each star's row key and id, in id order.
+    """
+    return [
+        (int(row[0]), str(row[1]))
+        for row in connection.execute(
+            "SELECT s.star_key, s.id FROM star_targets t JOIN stellar_objects s USING (star_key) "
+            "WHERE t.target_id = ? AND NOT EXISTS "
+            "(SELECT 1 FROM star_targets o WHERE o.star_key = t.star_key AND o.target_id != t.target_id) "
+            "ORDER BY s.id",
+            (target_id,),
+        )
+    ]
+
+
+def _take_star_out_of_target(connection: sqlite3.Connection, star_key: int, target_id: str) -> None:
+    """Make a star that stays forget a target that is being deleted.
+
+    The rows measured on the target must be gone already. A star left with no
+    light curve also loses what was worked out from it (the photometry
+    summary and the variability results).
+
+    Parameters
+    ----------
+    connection : `sqlite3.Connection`
+        The connection whose transaction holds the write.
+    star_key : `int`
+        The star's row key.
+    target_id : `str`
+        The target that goes.
+    """
+    record = json.loads(
+        connection.execute(
+            "SELECT data_json FROM stellar_objects WHERE star_key = ?", (star_key,)
+        ).fetchone()[0]
+    )
+    kept_ids = [kept for kept in record.get("target_ids") or [] if kept != target_id]
+    record["target_ids"] = kept_ids
+    has_light_curve = connection.execute(
+        "SELECT 1 FROM photometry_measurements WHERE star_key = ? LIMIT 1", (star_key,)
+    ).fetchone()
+    if has_light_curve is None:
+        record.update({"photometry": None, "variability": [], "light_curve_meta": {}})
+        connection.execute("UPDATE stellar_objects SET variable = 0 WHERE star_key = ?", (star_key,))
+    connection.execute(
+        "UPDATE stellar_objects SET target_id = ?, data_json = ? WHERE star_key = ?",
+        (",".join(kept_ids) or None, safe_json_dumps(record), star_key),
+    )
+    connection.execute("DELETE FROM star_targets WHERE star_key = ? AND target_id = ?", (star_key, target_id))
+    _refresh_star_columns(connection, star_key)
 
 
 # ---------------------------------------------------------------------------
@@ -3688,6 +3902,38 @@ class StarStore:
             connection.close()
         return True
 
+    def list_results(self, star_id: str) -> tuple[bool, list[str | None]]:
+        """List what is stored for one star, for its delete.
+
+        Parameters
+        ----------
+        star_id : `str`
+            The star's id.
+
+        Returns
+        -------
+        has_light_curve : `bool`
+            `True` when the star has light-curve points.
+        spectrum_files : `list` [`str` or `None`]
+            The file of each spectrum, relative to the stacks folder. `None`
+            for a spectrum with no file.
+        """
+        if not os.path.exists(self.database_path):
+            return False, []
+        connection = self._connect_for_read()
+        try:
+            row = connection.execute(
+                "SELECT star_key, has_photometry FROM stellar_objects WHERE id = ?", (star_id,)
+            ).fetchone()
+            if row is None:
+                return False, []
+            files = connection.execute(
+                "SELECT file_path FROM spectra WHERE star_key = ? ORDER BY spectrum_key", (row[0],)
+            ).fetchall()
+        finally:
+            connection.close()
+        return bool(row[1]), [found[0] for found in files]
+
     def delete(self, ids: Sequence[str]) -> None:
         """Delete stars with their light curves and spectra.
 
@@ -3722,13 +3968,8 @@ class StarStore:
                         keys,
                     )
                 )
-                connection.execute(
-                    f"DELETE FROM photometry_measurements WHERE star_key IN ({key_marks})", keys
-                )
-                connection.execute(f"DELETE FROM spectra WHERE star_key IN ({key_marks})", keys)
-                connection.execute(f"DELETE FROM stack_detections WHERE star_key IN ({key_marks})", keys)
-                connection.execute(f"DELETE FROM star_targets WHERE star_key IN ({key_marks})", keys)
-                connection.execute(f"DELETE FROM star_features WHERE star_key IN ({key_marks})", keys)
+                for table in _STAR_CHILD_TABLES:
+                    connection.execute(f"DELETE FROM {table} WHERE star_key IN ({key_marks})", keys)
                 connection.execute(f"DELETE FROM stellar_objects WHERE star_key IN ({key_marks})", keys)
             bump_data_version(connection, STARS_KIND)
             connection.commit()

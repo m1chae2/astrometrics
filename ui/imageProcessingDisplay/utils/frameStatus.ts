@@ -15,7 +15,7 @@ import type { StatusChipStatus } from '../../common/components/StatusChip';
 export type FrameStatusKind = 'included' | 'flagged' | 'set-aside' | 'not-stacked';
 
 /** The kinds of set-aside frame the Status column names. */
-export type SetAsideCategory = 'trailed' | 'out of focus' | 'cloud' | 'off field' | 'other';
+export type SetAsideCategory = 'trailed' | 'out of focus' | 'cloud' | 'off field' | 'by hand' | 'other';
 
 /** What the File Browser shows and filters on for one frame. */
 export interface FrameStatusInfo {
@@ -35,12 +35,13 @@ export interface FrameStatusInfo {
 
 /**
  * Names the kind of a set-aside frame in the words the Status column uses.
- * @param kind The kind the stacker stored (`clouded`, `trailed`, `out_of_focus` or `off_field`),
+ * @param kind The kind the stacker stored (`clouded`, `trailed`, `out_of_focus`, `off_field` or `by_hand`),
  *     or nothing.
- * @return `trailed`, `out of focus`, `cloud`, `off field` or `other`.
+ * @return `trailed`, `out of focus`, `cloud`, `off field`, `by hand` or `other`.
  */
 export function setAsideCategory(kind: string | null | undefined): SetAsideCategory {
     const text = (kind ?? '').toLowerCase();
+    if (text === 'by_hand') return 'by hand';
     if (text.startsWith('trail')) return 'trailed';
     if (text.startsWith('out_of_focus') || text.startsWith('out of focus')) return 'out of focus';
     if (text.startsWith('cloud')) return 'cloud';

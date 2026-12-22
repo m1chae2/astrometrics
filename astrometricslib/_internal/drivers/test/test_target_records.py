@@ -305,7 +305,7 @@ def test_a_listing_during_a_long_edit_does_not_orphan_the_edit(tmp_path: Path) -
     stage_target.stacks.append(Stack(configuration_id="main", filter="Luminance", stacked_image=new_stack))
 
     # The viewer asks for the target list while the stack is still running.
-    astrometrics.targets.query(include_empty=True)
+    astrometrics.targets.query()
 
     # The stage finishes, then the service saves.
     astrometrics.targets._save()
@@ -327,7 +327,7 @@ def test_a_listing_does_not_make_a_later_save_overwrite_other_targets(tmp_path: 
     local_database.save_target(app_config=config, target=Target(id="Target Charlie", name="original"))
 
     astrometrics = Astrometrics(config=config)
-    astrometrics.targets.query(include_empty=True)
+    astrometrics.targets.query()
     astrometrics.targets.get("Target Alpha").name = "Alpha Mutated"
 
     # Another process updates Charlie on disk after the listing.
@@ -354,7 +354,7 @@ def test_a_target_fetched_before_a_listing_is_still_the_one_the_catalog_holds(tm
     astrometrics = Astrometrics(config=config)
     stage_target = astrometrics.targets.get("Stacked Target")
 
-    listed = astrometrics.targets.query(include_empty=True).items
+    listed = astrometrics.targets.query().items
 
     assert listed[0] is stage_target
     stage_target.stacks.append(
@@ -375,7 +375,7 @@ def test_a_listing_refreshes_an_unedited_target_with_what_another_process_saved(
     local_database.save_target(
         app_config=config, target=Target(id="Target Alpha", name="changed by other process")
     )
-    listed = astrometrics.targets.query(include_empty=True).items
+    listed = astrometrics.targets.query().items
 
     assert listed[0] is held
     assert held.name == "changed by other process"
@@ -408,7 +408,7 @@ def test_a_listing_keeps_the_frame_objects_a_job_holds(tmp_path: Path) -> None:
     astrometrics = Astrometrics(config=config)
     held_frame = astrometrics.targets.get("Framed Target").frames[0]
 
-    astrometrics.targets.query(include_empty=True)
+    astrometrics.targets.query()
 
     assert astrometrics.targets.get("Framed Target").frames[0] is held_frame
     held_frame._quality_measured_file_size = 123
@@ -432,7 +432,7 @@ def test_a_listing_refreshes_held_frames_adds_new_ones_and_drops_gone_ones(tmp_p
         ],
     )
     local_database.save_target(app_config=config, target=other)
-    astrometrics.targets.query(include_empty=True)
+    astrometrics.targets.query()
 
     frames = astrometrics.targets.get("Framed Target").frames
     assert [frame.path for frame in frames] == ["/frames/c.fits", "/frames/b.fits"]
@@ -452,7 +452,7 @@ def test_a_listing_keeps_a_target_that_has_unsaved_edits(tmp_path: Path) -> None
     local_database.save_target(
         app_config=config, target=Target(id="Target Alpha", name="changed by other process")
     )
-    astrometrics.targets.query(include_empty=True)
+    astrometrics.targets.query()
 
     assert held.name == "edited here"
     astrometrics.targets._save()
@@ -466,7 +466,7 @@ def test_scripts_that_edit_listed_targets_save_them_with_update(tmp_path: Path) 
     local_database.save_target(app_config=config, target=Target(id="Target Beta"))
     astrometrics = Astrometrics(config=config)
 
-    for target in astrometrics.targets.query(include_empty=True):
+    for target in astrometrics.targets.query():
         astrometrics.targets.update(target, name=f"{target.id} edited")
 
     reloaded = Astrometrics(config=config)

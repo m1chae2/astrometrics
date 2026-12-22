@@ -387,12 +387,12 @@ CLASSIFICATION_RULES = (
         "Reads the job history. The logs database is opened read-only.",
     ),
     _rule(
-        r"^(quality_records_query|quality_records_get_metrics?|target_frames_get_set_aside)$",
+        r"^(quality_records_query|quality_records_get_metrics?|target_frames_query)$",
         "observe",
         "high",
         (
             "Reads stored quality measurements, the fixed list of metric declarations, "
-            "or the frames set aside in _excluded folders. Writes nothing."
+            "or a target's frame records. Writes nothing."
         ),
     ),
     _rule(

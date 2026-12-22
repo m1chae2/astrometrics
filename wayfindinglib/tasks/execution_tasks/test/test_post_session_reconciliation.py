@@ -9,12 +9,11 @@ one. It no longer writes a calibration_stats record.
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Any
 
 import pytest
 
 from astrometricslib import FrameRecord
-from astrometricslib._internal.frames import derive_target_sessions
+from astrometricslib.arguments import observing_night_id
 from astrometricslib.exceptions import ConflictError
 from astrometricslib.models.test.frame_support import make_frame
 from wayfindinglib.drivers.butler import DiskButler
@@ -65,8 +64,9 @@ def _session(
 
 @dataclass
 class _FakeTarget:
-    """A stand-in target holding only its frames."""
+    """A stand-in target holding only its id and its frames."""
 
+    id: str
     frames: list[FrameRecord]
 
 
@@ -88,17 +88,20 @@ class _FakeTargetRegistry:
         """
         return self._targets.get(target_id)
 
-    def get_nights(self, target: _FakeTarget, night: date | None = None) -> list[Any]:
-        """Group a target's frames into sessions, as the library does.
+    def query(self, target: _FakeTarget, night: date) -> list[FrameRecord]:
+        """Give a target's frames of one night, as the library does.
 
         Returns
         -------
-        sessions : `list`
-            The target's sessions, only those of `night` when given.
+        frames : `list` [`FrameRecord`]
+            The frames.
         """
-        target_id = next(key for key, value in self._targets.items() if value is target)
-        found = derive_target_sessions(target_id, target.frames)
-        return [session for session in found if night is None or session.night_date == night]
+        return [
+            frame
+            for frame in target.frames
+            if frame.capture.started_at is not None
+            and observing_night_id(frame.capture.started_at.timestamp()) == night.isoformat()
+        ]
 
 
 class _FakeAstrometrics:
@@ -118,7 +121,7 @@ def test_attach_target_session_ids_derives_from_matching_target_frames() -> None
     # A frame timestamp at local noon on 2026-08-10 falls in that night.
     night_noon = time.mktime(datetime(2026, 8, 10, 13, 0, 0).timetuple())
     frame = make_frame(started_at=night_noon, gain=800)
-    astrometrics = _FakeAstrometrics({"M 81": _FakeTarget([frame])})
+    astrometrics = _FakeAstrometrics({"M 81": _FakeTarget("M 81", [frame])})
 
     entry = _entry("entry-1", "M 81", QueueEntryStatus.COMPLETED, [])
     session = _session("session-1", "cam-1", SessionStatus.COMPLETED, [entry], night_date=date(2026, 8, 10))
@@ -130,7 +133,7 @@ def test_attach_target_session_ids_derives_from_matching_target_frames() -> None
 
 def test_attach_target_session_ids_ignores_non_completed_entries() -> None:
     """Verify a target with only a FAILED entry contributes no ids."""
-    astrometrics = _FakeAstrometrics({"M 81": _FakeTarget([make_frame(started_at=0.0)])})
+    astrometrics = _FakeAstrometrics({"M 81": _FakeTarget("M 81", [make_frame(started_at=0.0)])})
     entry = _entry("entry-1", "M 81", QueueEntryStatus.FAILED, [])
     session = _session("session-1", "cam-1", SessionStatus.COMPLETED, [entry])
 

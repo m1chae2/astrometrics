@@ -24,6 +24,7 @@ from typing import Any
 from unittest.mock import create_autospec
 
 import pytest
+from astropy.coordinates import SkyCoord
 
 from astrometricslib import Target
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
@@ -57,43 +58,32 @@ class _Targets:
         self.known = {"M 81": Target(id="M 81")}
         self.created: list[str] = []
 
-    def get(self, target_id: str, required: bool = False) -> Target | None:
+    def get(self, target_id: str) -> Target | None:
         """Find a known target.
 
         Returns
         -------
         target : `Target` or `None`
             The target, or `None`.
-
-        Raises
-        ------
-        NotFoundError
-            For an unknown id when ``required`` is set.
         """
-        found = self.known.get(target_id)
-        if found is None and required:
-            raise NotFoundError(f"No target {target_id!r}.")
-        return found
+        return self.known.get(target_id)
 
-    def create(self, name: str, from_catalog: bool = False) -> Target:
-        """Add a catalog name, as the library does for NGC 7331 only.
+    def create(self, name: str) -> Target:
+        """Make a target. The stand-in catalog knows only NGC 7331.
 
         Returns
         -------
         target : `Target`
-            The new target.
-
-        Raises
-        ------
-        NotFoundError
-            For a name the stand-in catalog does not know.
+            The new target, with a position when the catalog knows it.
         """
-        assert from_catalog
-        if name != "NGC 7331":
-            raise NotFoundError(f"The catalog does not know {name!r}.")
         self.created.append(name)
-        self.known[name] = Target(id=name)
+        sky = SkyCoord(339.27, 34.42, unit="deg") if name == "NGC 7331" else None
+        self.known[name] = Target(id=name, sky=sky)
         return self.known[name]
+
+    def delete(self, target: Target) -> None:
+        """Forget a target."""
+        del self.known[target.id]
 
 
 def _package(revision: int = 1, status: PackageStatus = PackageStatus.PLANNED) -> ObservationPackage:
@@ -269,8 +259,9 @@ def test_a_package_for_a_catalog_name_creates_the_target(setup: tuple[Any, _Sock
 
     assert targets.created == ["NGC 7331"]
     assert planning.packages.create.call_args.args[0].id == "NGC 7331"
-    with pytest.raises(NotFoundError, match="does not know"):
+    with pytest.raises(NotFoundError, match="NGC 9999"):
         service.create_package("NGC 9999")
+    assert "NGC 9999" not in targets.known
 
 
 @pytest.mark.parametrize(

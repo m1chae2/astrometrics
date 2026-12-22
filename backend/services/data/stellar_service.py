@@ -1,10 +1,10 @@
 """Purpose: Serve the app's star catalog, sky map sources and visibility.
 
 Description: `StellarService` answers the Astronomy Manager's and the
-Planetarium's requests by calling the libraries: `StellarCatalog.query`,
-`count_by_target` and `count_by_class` for star listings, counts and
-spectral classes, `Visualization.get_star_overlay` for the image overlay,
-and `ObservationPlanning` for sky map sources and visibility. It adds only
+Planetarium's requests by calling the libraries: `StellarCatalog.query` for
+star listings, counts and spectral classes, `Visualization.get_star_overlay`
+for the image overlay, and `ObservationPlanning` for sky map sources and
+visibility. It adds only
 what a server needs on top: caching of the slow whole-catalog answers, a
 limit on how many period searches run at once, archiving a star before it
 is deleted, the mapping from the app's request arguments to library
@@ -27,9 +27,11 @@ from astrometricslib.arguments import Page
 from astrometricslib.drivers import (
     VersionedCache,
     is_path_inside,
+    read_data_versions,
     resolve_mounted_path,
 )
 from astrometricslib.exceptions import AstrometricsError, ConflictError, InvalidArgumentError, NotFoundError
+from backend.services.data.delete_answer import DeleteAnswer, delete_answer
 from backend.services.data.deletion_archive import archive_record_before_delete
 from backend.services.data.detected_field_objects import DetectedFieldObjects
 from backend.services.data.detected_stars import DetectedStars
@@ -61,7 +63,7 @@ _MAXIMUM_CONCURRENT_PERIOD_SEARCHES = 2
 # The whole-catalog answers (per-target counts, class counts, a class's
 # stars) each read every star's summary, which takes seconds on a large
 # library. They are kept until the star catalog's data version
-# (`star_catalog_version`, the library's ``stars.get_data_version``) says a
+# (`star_catalog_version`, the library's write counter of its stars) says a
 # write has happened, not on a timer. The version comes from a counter in
 # the database, so it sees a write by another program too. This is only the
 # fallback: how long an answer may be served for a version already confirmed
@@ -88,6 +90,19 @@ _PHOTOMETRY_FILTERS = ("with photometry", "photometry", "hasphotometry")
 # and Wolf-Rayet (W) stars.
 MEASURED_CLASSES = ("O", "B", "A", "F", "G", "K", "M", "C", "W")
 
+# What the class browser calls each of them.
+SPECTRAL_CLASS_LABELS = {
+    "O": "Blue supergiants",
+    "B": "Blue giants",
+    "A": "White stars",
+    "F": "Yellow-white stars",
+    "G": "Yellow dwarfs",
+    "K": "Orange dwarfs",
+    "M": "Red dwarfs",
+    "C": "Carbon stars",
+    "W": "Wolf-Rayet stars",
+}
+
 # The spectral lines the Planetarium's By feature list offers, in order shown.
 # These are the names `astrometrics.stars.query(feature=...)` accepts; see the
 # docstring of that method for what each match means.
@@ -108,14 +123,29 @@ def star_catalog_version(astrometrics: Astrometrics) -> str | None:
     Returns
     -------
     version : `str` or `None`
-        The text (``stars.get_data_version``), or `None` when the library
-        cannot be read, so no answer is kept.
+        The text, or `None` when the library cannot be read, so no answer is
+        kept.
     """
-    try:
-        return astrometrics.stars.get_data_version()
-    except AstrometricsError:
-        logger.warning("Could not read the data version of the star catalog.", exc_info=True)
-        return None
+    counters = _library_counters(astrometrics)
+    return None if counters is None else str(counters.get("stars", 0))
+
+
+def _library_counters(astrometrics: Astrometrics) -> dict[str, int] | None:
+    """Read how often each kind of the library's data was written.
+
+    Parameters
+    ----------
+    astrometrics : `Astrometrics`
+        The science library.
+
+    Returns
+    -------
+    counters : `dict` [`str`, `int`] or `None`
+        The write count of each kind (``"targets"``, ``"stars"``,
+        ``"quality"``), by any program, or `None` when the library cannot be
+        read.
+    """
+    return read_data_versions(str(Path(astrometrics.config.get_library_path()) / "astrometrics.db"))
 
 
 def library_version(astrometrics: Astrometrics) -> tuple[str, str, str] | None:
@@ -132,15 +162,14 @@ def library_version(astrometrics: Astrometrics) -> tuple[str, str, str] | None:
         The three texts, or `None` when the library cannot be read, so no
         answer is kept. A write of any of the three changes one of them.
     """
-    try:
-        return (
-            astrometrics.targets.get_data_version(),
-            astrometrics.quality.records.get_data_version(),
-            astrometrics.stars.get_data_version(),
-        )
-    except AstrometricsError:
-        logger.warning("Could not read the data versions of the library.", exc_info=True)
+    counters = _library_counters(astrometrics)
+    if counters is None:
         return None
+    return (
+        str(counters.get("targets", 0)),
+        str(counters.get("quality", 0)),
+        str(counters.get("stars", 0)),
+    )
 
 
 def _rounded(value: Any, digits: int) -> Any:
@@ -696,17 +725,24 @@ class StellarService:
         """
 
         def compute() -> dict[str, dict[str, bool | int]]:
-            """Ask the library for the per-target counts.
+            """Count each target's stars with the library's star query.
 
             Returns
             -------
             availability : `dict`
                 The counts, with the app's camelCase keys.
             """
-            counts = self.astrometrics.stars.count_by_target()
-            return {
-                entry.target_id: entry.model_dump(by_alias=True, exclude={"target_id"}) for entry in counts
-            }
+            stars = self.astrometrics.stars
+            counts: dict[str, dict[str, bool | int]] = {}
+            for target in self.astrometrics.targets.query():
+                total = stars.query(target=target, limit=0).total
+                if total:
+                    counts[target.id] = {
+                        "starCount": total,
+                        "hasSpectra": stars.query(target=target, has_spectra=True, limit=0).total > 0,
+                        "hasPhotometry": stars.query(target=target, has_photometry=True, limit=0).total > 0,
+                    }
+            return counts
 
         return self._cached_catalog_answer("target_counts", compute)
 
@@ -723,10 +759,26 @@ class StellarService:
             ``spectralClass`` (the letter), ``label`` (a short description),
             and ``count`` (how many stars have that class).
         """
-        return self._cached_catalog_answer(
-            "class_counts",
-            lambda: [entry.model_dump(by_alias=True) for entry in self.astrometrics.stars.count_by_class()],
-        )
+
+        def compute() -> list[dict[str, Any]]:
+            """Count the stars of each class with the library's star query.
+
+            Returns
+            -------
+            classes : `list` [`dict`]
+                The classes that have a star.
+            """
+            totals = {
+                letter: self.astrometrics.stars.query(spectral_class=letter, limit=0).total
+                for letter in MEASURED_CLASSES
+            }
+            return [
+                {"spectralClass": letter, "label": SPECTRAL_CLASS_LABELS[letter], "count": total}
+                for letter, total in totals.items()
+                if total
+            ]
+
+        return self._cached_catalog_answer("class_counts", compute)
 
     def get_planetarium_counts(
         self, target: str | None = None, target_ids: list[str] | None = None
@@ -926,11 +978,7 @@ class StellarService:
         target_ids : `list` [`str`]
             The id of each such target.
         """
-        ids = {
-            entry.id
-            for entry in self.astrometrics.targets.query(include_empty=True)
-            if entry._category == "galaxy"
-        }
+        ids = {entry.id for entry in self.astrometrics.targets.query() if entry._category == "galaxy"}
         for item in self._detected_field_objects.read()["objects"]:
             if item["kind"] in ("galaxy", "group"):
                 ids.update(item["seen_in"])
@@ -1264,7 +1312,7 @@ class StellarService:
             keeps the file name), so the app knows to load it again.
         """
         pictures = []
-        for target in self.astrometrics.targets.query(include_empty=True).items:
+        for target in self.astrometrics.targets.query().items:
             placement = self.astrometrics.visualization.get_sky_picture(target)
             if placement is not None:
                 entry = placement.model_dump(by_alias=True)
@@ -1317,7 +1365,7 @@ class StellarService:
         result : `StellarObject` or `None`
             The matching stellar object, or `None` if not found.
         """
-        return self.astrometrics.stars.get(star_id, include=["light_curves"])
+        return self.astrometrics.stars.get(star_id)
 
     def get_object_fuzzy(self, search_term: str) -> StellarObject | None:
         """Retrieve a stellar object by ID or name.
@@ -1329,7 +1377,7 @@ class StellarService:
         result : `StellarObject` or `None`
             The matching stellar object, or `None` if not found.
         """
-        return self.astrometrics.stars.get(search_term, include=["light_curves"])
+        return self.astrometrics.stars.get(search_term)
 
     def get_object_fuzzy_by_id(
         self, star_id: str | None = None, search_term: str | None = None
@@ -1423,22 +1471,37 @@ class StellarService:
         with self._period_search_slots:
             return self._transfer(self.astrometrics.stars.record_periodicity(star))
 
-    def delete_object(self, star_id: str) -> bool:
-        """Remove a stellar object from the database.
+    def delete_object(self, star_id: str, token: str | None = None) -> DeleteAnswer | None:
+        """Delete a star, or list what would go with it.
+
+        Parameters
+        ----------
+        star_id : `str`
+            The star's id.
+        token : `str`, optional
+            The token of the list the app showed. Without one, a star with a
+            light curve or a spectrum is only listed.
 
         Returns
         -------
-        result : `bool`
-            `True` if the object was deleted, `False` otherwise.
+        answer : `DeleteAnswer` or `None`
+            What was deleted, or what would be. `None` when there is no such
+            star.
         """
-        existing = self.astrometrics.stars.get(star_id, include=["light_curves"])
+        existing = self.astrometrics.stars.get(star_id)
         if existing is None:
-            return False
-        archive_record_before_delete(
-            self.config.get_library_path(), "stellar_object", existing.id, existing.serialize()
-        )
-        self.astrometrics.stars.delete(existing)
-        return True
+            return None
+        record = existing.serialize()
+        if token is not None:
+            archive_record_before_delete(
+                self.config.get_library_path(), "stellar_object", existing.id, record
+            )
+        result = self.astrometrics.stars.delete(existing, token=token)
+        if token is None and result.outcome == "deleted":
+            archive_record_before_delete(
+                self.config.get_library_path(), "stellar_object", existing.id, record
+            )
+        return delete_answer(result)
 
     def update_object(self, star_id: str, updates: dict) -> StellarObject | None:
         """Update stellar object properties.
@@ -1462,27 +1525,6 @@ class StellarService:
             IDs of objects with processed spectrum data.
         """
         return [summary.id for summary in self.astrometrics.stars.query(has_spectra=True)]
-
-    def get_audit(self) -> dict:
-        """Return a statistical summary of the stellar library.
-
-        Returns
-        -------
-        result : `dict`
-            Statistical summary of the stellar library.
-        """
-        statistics = self.astrometrics.stars.get_statistics()
-        return {
-            "total_objects": statistics.total_objects,
-            "identified_objects": statistics.identified_objects,
-            "spectral_coverage": statistics.spectral_coverage_pct,
-            "photometric_coverage": statistics.photometric_coverage_pct,
-            "stats": {
-                "names": statistics.identified_objects,
-                "spectral": statistics.with_spectral_type,
-                "magnitude": statistics.with_magnitude,
-            },
-        }
 
     def get_sources(
         self,
@@ -1549,9 +1591,7 @@ class StellarService:
         result = self.wayfinder.planning.catalogs.query_sources(
             0.0, 0.0, whole_sky_radius_deg, source=["targets"]
         )
-        axes = {
-            target.id: drawn_axes(target) for target in self.astrometrics.targets.query(include_empty=True)
-        }
+        axes = {target.id: drawn_axes(target) for target in self.astrometrics.targets.query()}
         rows = []
         for source in result.sources:
             row = source.model_dump(by_alias=True)

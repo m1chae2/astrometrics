@@ -28,6 +28,7 @@ import numpy as np
 from astropy import units as u
 from astropy.coordinates import Angle, SkyCoord
 
+from astrometricslib.models.target import TargetCatalogValues
 from astrometricslib.utilities.stack_labels import FieldObject
 from astrometricslib.utilities.target_kind import KIND_NAMES
 from astrometricslib.utilities.target_object_category import NEBULA_CODES
@@ -214,7 +215,7 @@ def fill_target_shape(target: Any) -> bool:
     shape = target_shape(target)
     if shape is None:
         return False
-    target.catalog = target.catalog.model_copy(
+    target.catalog = (target.catalog or TargetCatalogValues()).model_copy(
         update={
             "minor_axis": Angle(shape.minor_axis_arcmin, u.arcmin),
             "position_angle": Angle(shape.position_angle_deg, u.deg),

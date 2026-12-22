@@ -1,7 +1,7 @@
-"""Purpose: Four calls that only the library's own scripts and tests use.
+"""Purpose: Three calls that only the library's own scripts and tests use.
 
-Description: `ProcessingPipelines` no longer offers `restore_excluded_frames`,
-`stack_subset`, `detect_point_sources` or `tune_spectroscopy_calibration`.
+Description: `ProcessingPipelines` no longer offers `stack_subset`,
+`detect_point_sources` or `tune_spectroscopy_calibration`.
 Only scripts inside `astrometricslib` and tests call them, so they are plain
 functions here. Each takes the `ProcessingPipelines` to work with as its first
 argument and does what the method did. A script or test reaches them through
@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 
 from astrometricslib.foundation.jobs.runner import registered_job
-from astrometricslib.models.quality.excluded_frames import RestoreReport
 from astrometricslib.models.quality.image_measurements import FoundStars
 from astrometricslib.models.quality.subset_stacks import SubsetStackResult
 from astrometricslib.models.spectroscopy_calibration import (
@@ -29,56 +28,9 @@ if TYPE_CHECKING:
 
 __all__ = [
     "detect_point_sources",
-    "restore_excluded_frames",
     "stack_subset",
     "tune_spectroscopy_calibration",
 ]
-
-
-def restore_excluded_frames(
-    pipelines: ProcessingPipelines, target: str | Target, apply: bool = False
-) -> RestoreReport:
-    """List, or move back, the frames the stacker set aside for a target.
-
-    By default nothing moves: the call only lists the frames. With
-    ``apply=True`` it moves them back and reindexes the target, which
-    saves it. The next stack may set the same frames aside again. To
-    keep them in the stack, turn off ``set_aside_bad_frames_enabled`` in
-    the configuration first. To only read the list, use
-    ``Astrometrics.targets.frames.get_set_aside``.
-
-    Parameters
-    ----------
-    pipelines : `ProcessingPipelines`
-        The processing pipelines to work with.
-    target : `str` or `Target`
-        The target whose frames to restore.
-    apply : `bool`, optional
-        Move the frames back. Defaults to `False`, which only lists them.
-
-    Returns
-    -------
-    report : `RestoreReport`
-        The frames that were set aside, and how many were moved back.
-    """
-    from astrometricslib.pipelines.stacking.pre_processing.frame_set_aside import (
-        find_set_aside_folders,
-        list_set_aside_frames,
-        restore_set_aside_frames,
-    )
-
-    resolved = pipelines._resolve(target)
-    frames_path = str(pipelines._config.get_frames_path())
-    frames = list_set_aside_frames(frames_path, resolved.id)
-    restored_count = 0
-    if apply:
-        for folder in find_set_aside_folders(frames_path, resolved.id):
-            restored_count += len(restore_set_aside_frames(folder))
-        if restored_count:
-            from astrometricslib.pipelines.shared.target_frames import scan_frames
-
-            scan_frames(pipelines._targets, resolved)
-    return RestoreReport(target_id=resolved.id, applied=apply, frames=frames, restored_count=restored_count)
 
 
 def stack_subset(

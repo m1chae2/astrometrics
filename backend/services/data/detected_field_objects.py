@@ -189,7 +189,7 @@ class DetectedFieldObjects:
             target = astrometrics.targets.get(target_id)
             targets = [] if target is None else [target]
         else:
-            targets = list(astrometrics.targets.query(include_empty=True))
+            targets = list(astrometrics.targets.query())
         merged: dict[str, dict[str, Any]] = {}
         missing: list[dict[str, str]] = []
         for target in targets:

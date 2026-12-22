@@ -41,15 +41,33 @@ def test_an_unwritable_folder_does_not_stop_the_delete(tmp_path: Path) -> None:
     assert archive_record_before_delete(blocker, "target", "x", {}) is None
 
 
-def test_deleting_a_target_archives_it_first(tmp_path: Path) -> None:
-    """`TargetService.delete_target` leaves an archive file behind."""
+def test_deleting_a_target_lists_it_then_archives_it(tmp_path: Path) -> None:
+    """The list leaves no archive file; the delete leaves one."""
     target = Target(id="T 1", sky=SkyCoord(1.5, 2.5, unit="deg"))
-    targets = SimpleNamespace(get=lambda target_id: target, delete=lambda target_id: True)
+    items = [SimpleNamespace(kind="target", name="T 1"), SimpleNamespace(kind="stack", name="/s/T_1.fits")]
+
+    def delete(_target: Target, *, token: str | None = None) -> SimpleNamespace:
+        """Answer as the library does for a target with one stack.
+
+        Returns
+        -------
+        result : `types.SimpleNamespace`
+            The list first, and the delete with its token.
+        """
+        outcome = "needs_token" if token is None else "deleted"
+        return SimpleNamespace(outcome=outcome, items=items, token=None if token else "t1", failed=[])
+
+    targets = SimpleNamespace(get=lambda target_id: target, delete=delete)
     service = TargetService.__new__(TargetService)
     service.config = SimpleNamespace(get_library_path=lambda: tmp_path)
     service.astrometrics = SimpleNamespace(targets=targets)
 
-    assert service.delete_target("T 1") is True
+    listed = service.delete_target("T 1")
+    assert (listed.deleted, listed.token, listed.files) == (False, "t1", ["/s/T_1.fits"])
+    assert [(count.kind, count.count) for count in listed.counts] == [("target", 1), ("stack", 1)]
+    assert not (tmp_path / ARCHIVE_FOLDER_NAME).exists()
+
+    assert service.delete_target("T 1", token=listed.token).deleted
 
     archived = list((tmp_path / ARCHIVE_FOLDER_NAME).glob("*_target_T_1.json"))
     assert len(archived) == 1

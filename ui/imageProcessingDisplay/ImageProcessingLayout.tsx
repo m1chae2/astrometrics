@@ -1,6 +1,6 @@
 import React, { ReactNode } from 'react';
 import { GenericDisplayLayout } from '../common/components/GenericDisplayLayout';
-import { ConfirmDialog } from '../common/components/ConfirmDialog';
+import { ConfirmDialog, type Props as ConfirmDialogProps } from '../common/components/ConfirmDialog';
 import { AddTargetModal } from '../common/components/AddTargetModal';
 import { FitsHeaderModal } from '../common/components/FitsHeaderModal';
 import './imageProcessingDisplay.css';
@@ -17,15 +17,11 @@ interface ImageProcessingLayoutProps {
     onCloseAddModal: () => void;
     onAddTargetSubmit: (name: string, ra: string, dec: string) => Promise<void>;
 
-    showDeleteConfirm: boolean;
-    targetToDelete: string; // The specific target name for the message
-    onConfirmDelete: () => void;
-    onCancelDelete: () => void;
+    /** The delete window of the target. */
+    deleteDialog: ConfirmDialogProps;
 
-    showFileDeleteConfirm: boolean;
-    fileDeleteCount: number;
-    onConfirmFileDelete: () => void;
-    onCancelFileDelete: () => void;
+    /** The delete window of the ticked files. */
+    fileDeleteDialog: ConfirmDialogProps;
 
     isHeaderModalOpen: boolean;
     onCloseHeaderModal: () => void;
@@ -44,14 +40,8 @@ export const ImageProcessingLayout: React.FC<ImageProcessingLayoutProps> = ({
     isAddModalOpen,
     onCloseAddModal,
     onAddTargetSubmit,
-    showDeleteConfirm,
-    targetToDelete,
-    onConfirmDelete,
-    onCancelDelete,
-    showFileDeleteConfirm,
-    fileDeleteCount,
-    onConfirmFileDelete,
-    onCancelFileDelete,
+    deleteDialog,
+    fileDeleteDialog,
     isHeaderModalOpen,
     onCloseHeaderModal,
     targetId,
@@ -70,20 +60,8 @@ export const ImageProcessingLayout: React.FC<ImageProcessingLayoutProps> = ({
                 centerPanel={centerPanel}
                 rightPanel={rightPanel}
             />
-            <ConfirmDialog
-                open={showDeleteConfirm}
-                title="Delete Target"
-                message={`Are you sure you want to delete ${targetToDelete}?`}
-                onConfirm={onConfirmDelete}
-                onCancel={onCancelDelete}
-            />
-            <ConfirmDialog
-                open={showFileDeleteConfirm}
-                title="Delete Files"
-                message={`Are you sure you want to delete ${fileDeleteCount} files? This cannot be undone.`}
-                onConfirm={onConfirmFileDelete}
-                onCancel={onCancelFileDelete}
-            />
+            <ConfirmDialog {...deleteDialog} />
+            <ConfirmDialog {...fileDeleteDialog} />
             <FitsHeaderModal
                 isOpen={isHeaderModalOpen}
                 onClose={onCloseHeaderModal}

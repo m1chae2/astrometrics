@@ -257,7 +257,7 @@ def test_the_set_aside_reply_keeps_the_stored_kind_and_the_missing_reason(
     ]
     calls: list[str] = []
 
-    def get_set_aside(target: Target) -> Page[FrameRecord]:
+    def query(target: Target, *, status: str) -> Page[FrameRecord]:
         """Record the call and give the frames.
 
         Returns
@@ -265,11 +265,12 @@ def test_the_set_aside_reply_keeps_the_stored_kind_and_the_missing_reason(
         frames : `Page` [`FrameRecord`]
             The two frames.
         """
+        assert status == "excluded"
         calls.append(target.id)
         return Page.of(frames)
 
     monkeypatch.setattr(container.astrometrics.targets, "get", lambda target_id: Target(id=target_id))
-    monkeypatch.setattr(container.astrometrics.targets.frames, "get_set_aside", get_set_aside)
+    monkeypatch.setattr(container.astrometrics.targets.frames, "query", query)
 
     reply = asyncio.run(rpc_registry.execute("quality:set_aside_frames", {"target": "M 81"}))
 

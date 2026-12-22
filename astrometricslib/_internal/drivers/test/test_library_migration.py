@@ -678,6 +678,7 @@ def test_every_value_of_a_frame_is_kept(library: tuple[str, str], tmp_path: Path
         "_quality_measured_file_size": 13,
         "_quality_measured_file_modified_ns": 14,
         "_quality_measured_metric_set": "abc",
+        "_kept_by_hand": False,
     }
     assert frame.quality.__pydantic_private__ == {
         "_sky_level_method": 2,

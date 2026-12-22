@@ -8,19 +8,13 @@ lives today, so moving the code later changes this file only.
 
 from astrometricslib.models.catalog_queries import (
     OverlayStar,
-    TargetNightCounts,
-    TargetReindexChange,
-    TargetReindexReport,
-    TargetStarCount,
 )
 from astrometricslib.models.field_centers import FieldCenter, ImagedFieldCenters
-from astrometricslib.models.image_deletion import FailedDeletion, ImageDeletionResult
+from astrometricslib.models.image_deletion import FailedDeletion
 from astrometricslib.models.quality.quality_summary import TargetSessionContribution
 from astrometricslib.models.resolution import Resolution
 from astrometricslib.models.star_catalog import (
     PeriodicitySearch,
-    SpectralClassCount,
-    StarCatalogStatistics,
     StarOverlay,
 )
 from astrometricslib.models.stellar_source import FileItem, GroupedFrameStat, TargetFilesResponse
@@ -33,19 +27,12 @@ __all__ = [
     "FitsHeaderEntry",
     "GroupedFrameStat",
     "ImageCrop",
-    "ImageDeletionResult",
     "ImagedFieldCenters",
     "OverlayStar",
     "PeriodicitySearch",
     "RenderedImage",
     "Resolution",
-    "SpectralClassCount",
-    "StarCatalogStatistics",
     "StarOverlay",
     "TargetFilesResponse",
-    "TargetNightCounts",
-    "TargetReindexChange",
-    "TargetReindexReport",
     "TargetSessionContribution",
-    "TargetStarCount",
 ]

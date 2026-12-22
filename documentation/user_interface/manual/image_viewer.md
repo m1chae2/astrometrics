@@ -24,7 +24,7 @@ Clicking the Filter Targets title hides the left column. Clicking the Informatio
 | Information panel, right | Shows Catalog ID, Common Name, the kind of object, Coordinates, Exposure Time, the camera and telescope of the newest stack, and the frame count for each filter and exposure length. Catalog ID and Common Name can be edited. The kind is a plain name such as Globular cluster. It is left out when it is not known. Learn more opens the section of the free textbook *Astronomy 2e* that explains the kind, in the web browser |
 | Target Controls: Send to Phone | Sends the target's JPEG image to a paired phone. It requires GSConnect, the KDE Connect add-on for the Linux desktop, with the phone paired and connected |
 | Target Controls: Save Target | Saves edits to the Catalog ID and Common Name |
-| Target Controls: Delete Target | Deletes the target after confirmation in the Delete Target dialog |
+| Target Controls: Delete Target | Deletes the target with its stacks, pictures and star results. The dialog lists them first. The frame files stay, and Reindex Library in Settings brings the target back without its results |
 
 ## Related settings
 

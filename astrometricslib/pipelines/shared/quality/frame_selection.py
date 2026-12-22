@@ -14,7 +14,6 @@ from datetime import UTC, datetime
 from typing import Any
 
 from astrometricslib._internal.drivers import fits_access
-from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.utilities.frame_identity import filter_is_spectral
 
 
@@ -154,7 +153,7 @@ _FILTER_ALIASES = {
 }
 """Short filter names and the long names the library stores them under.
 ``"SPEC"`` names the spectroscopy grating, so
-``targets.frames.query(target, filter_name="SPEC")`` gives the spectral
+``targets.frames.query(target, filter="SPEC")`` gives the spectral
 frames."""
 
 
@@ -254,62 +253,6 @@ def select_library_frames(frames: list[Any], selection: FrameSelection) -> list[
     ]
     kept.sort(key=lambda frame: frame.capture._started_unix or 0.0)
     return kept
-
-
-def select_target_light_frames(
-    frames: list[Any],
-    filter_name: str | None = None,
-    first_file: str | None = None,
-    last_file: str | None = None,
-    since: Any = None,
-    until: Any = None,
-    limit: int | None = None,
-) -> list[Any]:
-    """Pick a target's timed light frames by filter, range, time and count.
-
-    Parameters
-    ----------
-    frames : `list` [`Any`]
-        A target's frame records.
-    filter_name, first_file, last_file : `str` or `None`
-        As in `FrameSelection`.
-    since, until : `str`, `datetime`, `Time` or `None`
-        The times that bound when the frames began: ISO 8601 text (no offset
-        means UTC), a `datetime` or an astropy `Time`.
-    limit : `int` or `None`
-        How many frames to keep. With a file or time bound these are the
-        first frames in the range, otherwise the newest. `None` keeps all.
-
-    Returns
-    -------
-    chosen : `list` [`Any`]
-        The kept light frames, oldest first.
-
-    Raises
-    ------
-    InvalidArgumentError
-        If ``since`` or ``until`` cannot be read as a time, or ``limit`` is
-        less than 1.
-    """
-    # The shared argument reader imports this module, so it is imported here.
-    from astrometricslib.foundation.arguments import to_epoch_seconds
-
-    selection = FrameSelection(
-        filter_name=filter_name,
-        first_file=first_file,
-        last_file=last_file,
-        since=to_epoch_seconds(since, "since"),
-        until=to_epoch_seconds(until, "until"),
-    )
-    if limit is not None and limit < 1:
-        raise InvalidArgumentError("limit must be at least 1.")
-    lights = list(frames)
-    chosen = [
-        frame for frame in select_library_frames(lights, selection) if frame.capture._started_unix is not None
-    ]
-    if limit is None:
-        return chosen
-    return chosen[:limit] if selection.has_bounds else chosen[-limit:]
 
 
 def select_folder_paths(folder: str, selection: FrameSelection) -> list[str]:

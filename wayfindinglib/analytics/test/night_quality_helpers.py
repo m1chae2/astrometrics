@@ -156,7 +156,7 @@ class FakeLibrary:
             get=lambda target_id, required=False: next(
                 (target for target in targets if target.id == target_id), None
             ),
-            frames=SimpleNamespace(get_set_aside=lambda _target: ()),
+            frames=SimpleNamespace(query=lambda _target, **_filters: ()),
         )
         self.quality = SimpleNamespace(
             records=SimpleNamespace(

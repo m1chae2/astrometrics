@@ -1,21 +1,19 @@
-"""Purpose: The owner functions of `TargetFrames`, a target's frame records.
+"""Purpose: Index, add and delete the frame files of targets.
 
-Description: Each public method of ``Astrometrics.targets.frames`` is a thin
-wrapper of one function here:
+Description: The parts of ``Astrometrics.targets.frames`` that need no
+pipeline:
 
-- `newest_frame` gives the frame taken last.
 - `add_frame_files` brings new files into the library under a target: a file
   from outside the library is moved into the target's folder, a file already
   inside is only indexed. Every frame is then matched to its observatory
   configuration and the target is saved.
-- `scan_frames` reads one target's folder, or every target folder, again.
-- `read_frame_header` reads a FITS file's first header.
-- `target_nights` groups a target's frames into observing sessions.
+- `reindex_frame_records` reads one target's folder, or every target folder,
+  again. `index_target` does it for one target inside another change.
 - `delete_frames` deletes frame files, drops their records and clears their
-  stored quality measurements.
+  stored quality measurements. It is the only call that removes a frame file.
 
-`stored_number` and `night_text` read a stored setting as a number and write
-a night as text, for the frame query too.
+`frame_records` and `frames_by_target` read the frames a call was given, for
+`stacking/frame_changes.py` too, and `night_text` writes a night as text.
 
 The functions take the target catalog's state object (``catalog``), which
 holds the settings (``_config``), the storage (``_catalog_access``) and the
@@ -23,60 +21,46 @@ targets held in memory, the way `target_records` does.
 """
 
 import logging
-import math
 import os
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 from datetime import date
+from pathlib import Path
 from typing import Any
 
-from astropy.io import fits
-
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
-from astrometricslib.foundation.storage import library_files
-from astrometricslib.models.catalog_queries import TargetReindexChange, TargetReindexReport
-from astrometricslib.models.image_deletion import FailedDeletion, ImageDeletionResult
+from astrometricslib.foundation.jobs.runner import registered_job
+from astrometricslib.foundation.storage.mount import require_mounted_storage
+from astrometricslib.models.delete_result import DeleteItem, DeleteResult
 from astrometricslib.models.observatory_configuration import ObservatoryConfiguration
 from astrometricslib.models.page import Page
+from astrometricslib.models.reindex_report import ReindexReport
 from astrometricslib.models.target import FrameRecord, Target
 from astrometricslib.pipelines.shared import target_records
-from astrometricslib.pipelines.shared.target_sessions import TargetSession, derive_target_sessions
+from astrometricslib.pipelines.shared.confirmed_delete import ask_or_continue, delete_files, items_removed
+from astrometricslib.pipelines.shared.frame_choice import frames_from_choice
+from astrometricslib.pipelines.shared.job_history import summarize_handle
+from astrometricslib.pipelines.shared.set_aside_path import is_set_aside_path
 from astrometricslib.utilities.frame_identity import frame_subject_id
 
 logger = logging.getLogger(__name__)
 
 __all__ = [
+    "FRAME_JOB_TYPE",
     "add_frame_files",
     "delete_frames",
-    "newest_frame",
+    "frame_records",
+    "frames_by_target",
+    "index_target",
     "night_text",
-    "read_frame_header",
-    "scan_frames",
-    "stored_number",
-    "target_nights",
+    "reindex_frame_records",
 ]
+
+FRAME_JOB_TYPE = "frames"
+"""The kind of job that adds, excludes, restores or deletes frames."""
 
 FITS_SUFFIXES = (".fits", ".fit", ".fts")
 """File endings of a FITS frame."""
-
-
-def stored_number(value: Any) -> float | None:
-    """Read a stored setting (such as ``"800"`` or ``"300.0"``) as a number.
-
-    Parameters
-    ----------
-    value : `Any`
-        The stored value.
-
-    Returns
-    -------
-    number : `float` or `None`
-        The number, or `None` when the value is not one.
-    """
-    try:
-        number = float(value)
-    except TypeError, ValueError:
-        return None
-    return number if math.isfinite(number) else None
 
 
 def night_text(night: str | date | None) -> str | None:
@@ -95,24 +79,6 @@ def night_text(night: str | date | None) -> str | None:
     if night is None:
         return None
     return night.isoformat() if isinstance(night, date) else str(night).strip()
-
-
-def newest_frame(target: Target) -> FrameRecord | None:
-    """Give the target's light frame taken last.
-
-    Parameters
-    ----------
-    target : `Target`
-        The target.
-
-    Returns
-    -------
-    frame : `FrameRecord` or `None`
-        The light frame with the latest start time, or `None` when the
-        target has no timed light frame.
-    """
-    timed = [frame for frame in target.frames if frame.capture._started_unix is not None]
-    return max(timed, key=lambda frame: frame.capture._started_unix or 0.0) if timed else None
 
 
 def _default_telescope_name(config: Any, configuration: ObservatoryConfiguration | None) -> str:
@@ -214,9 +180,8 @@ def _fits_files(path: str) -> list[str]:
 def add_frame_files(
     catalog: Any,
     target: Target,
-    paths: Sequence[str],
+    paths: Sequence[str | Path],
     *,
-    camera: str | None = None,
     configuration: ObservatoryConfiguration | None = None,
 ) -> Page[FrameRecord]:
     """Bring files into the library as frames of a target, and save it.
@@ -235,10 +200,8 @@ def add_frame_files(
         The target catalog's state.
     target : `Target`
         The target the light frames belong to.
-    paths : `Sequence` [`str`]
+    paths : `Sequence` [`str` or `Path`]
         FITS files, or folders to search.
-    camera : `str`, optional
-        The camera name, instead of the one in each header.
     configuration : `ObservatoryConfiguration`, optional
         The equipment the frames were taken with. Its telescope names the
         library folder that light frames are moved into. Left out, the
@@ -285,7 +248,7 @@ def add_frame_files(
         )
         lights = os.path.join(frames_folder, "lights")
         to_index.extend(path for path in moved if _is_inside(path, lights))
-    records = [add_frame(target, path, camera) for path in dict.fromkeys(to_index)]
+    records = [add_frame(target, path) for path in dict.fromkeys(to_index)]
     target_records.assign_configurations(catalog, target)
     target_records.mark_touched(catalog, target.id)
     target_records.save_targets(catalog)
@@ -293,17 +256,16 @@ def add_frame_files(
     return Page.of([by_path.get(record.path, record) for record in records])
 
 
-def scan_frames(
+def reindex_frame_records(
     catalog: Any, target: Target | None = None, *, prune_missing: bool = False
-) -> TargetReindexReport:
+) -> ReindexReport:
     """Read the frames folder again and index what changed, then save.
 
-    With a target, the folders named after it are read: new frames are
-    added, the header of each listed frame whose file changed is read again,
-    and the total exposure is recomputed. Without one, every target folder
-    under the frames folder's ``lights`` folder is read, and a target is
-    created for each folder that has none. When the call runs as a job, the
-    job's progress counts the target folders.
+    With a target, the folders named after it are read: new frames are added,
+    and the header of each listed frame whose file changed is read again.
+    Without one, every target folder under the frames folder's ``lights``
+    folder is read, and a target is created for each folder that has none. The
+    job's progress then counts the target folders. No frame is measured.
 
     Parameters
     ----------
@@ -312,25 +274,73 @@ def scan_frames(
     target : `Target`, optional
         The target. Left out, every target folder.
     prune_missing : `bool`, optional
-        Also drop the records of files that no longer exist.
+        Also drop the records of files that no longer exist. Refused while the
+        drive with the frames is not attached.
 
     Returns
     -------
-    report : `TargetReindexReport`
-        Each target's frame count before and after.
+    report : `ReindexReport`
+        The frames added, read again and dropped, by path.
     """
-    from astrometricslib.foundation.jobs.runner import get_current_job
+    config = catalog._config
+    if prune_missing:
+        require_mounted_storage(config.get_frames_path(), config)
+    job_target = target.id if target is not None else "global"
+    changes = _FrameChanges()
+    with registered_job(job_type="reindex", target_id=job_target) as job:
+        if target is not None:
+            changes.include(index_target(catalog, target, prune_missing))
+        else:
+            _index_every_folder(catalog, prune_missing, job, changes)
+    return ReindexReport(
+        added=sorted(changes.added),
+        updated=sorted(changes.updated),
+        removed=sorted(changes.removed),
+        job=summarize_handle(config, job, "reindex", job_target),
+    )
 
-    if target is not None:
-        before = len(target.frames)
-        _scan_one(catalog, target, prune_missing)
-        return TargetReindexReport(
-            targets=[
-                TargetReindexChange(
-                    target_id=target.id, frames_before=before, frames_after=len(target.frames)
-                )
-            ]
-        )
+
+@dataclass
+class _FrameChanges:
+    """The frame paths a reindex added, read again and dropped.
+
+    Attributes
+    ----------
+    added, updated, removed : `list` [`str`]
+        The paths.
+    """
+
+    added: list[str] = field(default_factory=list)
+    updated: list[str] = field(default_factory=list)
+    removed: list[str] = field(default_factory=list)
+
+    def include(self, other: _FrameChanges) -> None:
+        """Take in the changes of one target.
+
+        Parameters
+        ----------
+        other : `_FrameChanges`
+            The changes.
+        """
+        self.added += other.added
+        self.updated += other.updated
+        self.removed += other.removed
+
+
+def _index_every_folder(catalog: Any, prune_missing: bool, job: Any, changes: _FrameChanges) -> None:
+    """Read every target folder again.
+
+    Parameters
+    ----------
+    catalog : `TargetCatalog`
+        The target catalog's state.
+    prune_missing : `bool`
+        Also drop the records of files that no longer exist.
+    job : `JobHandle`
+        The job, whose progress counts the folders.
+    changes : `_FrameChanges`
+        Receives what changed.
+    """
     lights_path = os.path.join(str(catalog._config.get_frames_path()), "lights")
     folders = (
         sorted(
@@ -341,29 +351,18 @@ def scan_frames(
         if os.path.isdir(lights_path)
         else []
     )
-    job = get_current_job()
-    changes = []
     for index, folder in enumerate(folders):
-        if job is not None:
-            job.report_count(index, len(folders), f"Indexing target {index + 1}/{len(folders)}: {folder}")
+        job.report_count(index, len(folders), f"Indexing target {index + 1}/{len(folders)}: {folder}")
         existing = target_records.get_target(catalog, folder)
         resolved = existing or target_records.create_target(catalog, folder)
-        before = len(resolved.frames) if existing is not None else 0
+        if existing is None:
+            changes.added += [frame.path for frame in resolved.frames]
         # Saved one target at a time, so an interrupted run keeps the
         # targets it already finished.
-        _scan_one(catalog, resolved, prune_missing)
-        changes.append(
-            TargetReindexChange(
-                target_id=resolved.id,
-                frames_before=before,
-                frames_after=len(resolved.frames),
-                created=existing is None,
-            )
-        )
-    return TargetReindexReport(targets=changes)
+        changes.include(index_target(catalog, resolved, prune_missing))
 
 
-def _scan_one(catalog: Any, target: Target, prune_missing: bool) -> None:
+def index_target(catalog: Any, target: Target, prune_missing: bool = False) -> _FrameChanges:
     """Read one target's folders again, match the configurations and save.
 
     Parameters
@@ -372,151 +371,164 @@ def _scan_one(catalog: Any, target: Target, prune_missing: bool) -> None:
         The target catalog's state.
     target : `Target`
         The target.
-    prune_missing : `bool`
+    prune_missing : `bool`, optional
         Also drop the records of files that no longer exist.
+
+    Returns
+    -------
+    changes : `_FrameChanges`
+        What changed.
     """
-    target_records.reindex_frames(
+    before = {frame.path for frame in target.frames}
+    updated = target_records.reindex_frames(
         target, prune_missing=prune_missing, catalog_access=catalog._catalog_access, refresh_headers=True
     )
     target_records.assign_configurations(catalog, target)
     target_records.mark_touched(catalog, target.id)
     target_records.save_targets(catalog)
+    after = {frame.path for frame in target.frames}
+    return _FrameChanges(added=list(after - before), updated=updated, removed=list(before - after))
 
 
-def read_frame_header(path: str) -> fits.Header:
-    """Read the first header (HDU 0) of a FITS file, without its pixels.
+def frame_records(frames: Any) -> list[FrameRecord]:
+    """Read the frames of a call that changes frames.
 
     Parameters
     ----------
-    path : `str`
-        The FITS file.
+    frames : `Page` or `Sequence` [`FrameRecord`]
+        The frame records. A page that was cut short is refused.
 
     Returns
     -------
-    header : `astropy.io.fits.Header`
-        A copy of the file's first header.
+    records : `list` [`FrameRecord`]
+        The records, each path once.
+
+    Raises
+    ------
+    InvalidArgumentError
+        If something else is given, such as a path.
+    """
+    records = frames_from_choice(frames) if isinstance(frames, Page) else frames
+    if isinstance(records, str | bytes) or not isinstance(records, Sequence):
+        raise InvalidArgumentError("frames must be a list of frame records.")
+    if not all(isinstance(record, FrameRecord) for record in records):
+        raise InvalidArgumentError(
+            "Pass the frame records themselves, as targets.frames.query gives them, not their paths."
+        )
+    return list({record.path: record for record in records}.values())
+
+
+def frames_by_target(catalog: Any, frames: Sequence[FrameRecord]) -> list[tuple[Target, list[FrameRecord]]]:
+    """Group frames by the target they belong to.
+
+    Parameters
+    ----------
+    catalog : `TargetCatalog`
+        The target catalog's state.
+    frames : `Sequence` [`FrameRecord`]
+        The frames.
+
+    Returns
+    -------
+    groups : `list` [`tuple` [`Target`, `list` [`FrameRecord`]]]
+        Each target the library holds, with its frames.
 
     Raises
     ------
     NotFoundError
-        If the file does not exist.
+        If a frame names no target of the library.
+    """
+    groups: dict[str, list[FrameRecord]] = {}
+    for frame in frames:
+        groups.setdefault(frame.target_id, []).append(frame)
+    found = []
+    for target_id, records in groups.items():
+        owner = target_records.find_target(catalog, target_id) if target_id else None
+        if owner is None:
+            raise NotFoundError(
+                f"{records[0].path} belongs to no target of the library.", details={"target": target_id}
+            )
+        found.append((owner, records))
+    return found
+
+
+def _check_belongs(catalog: Any, target: Target, frames: Sequence[FrameRecord]) -> None:
+    """Refuse to delete a file that is not a frame of its target.
+
+    Raises
+    ------
+    InvalidArgumentError
+        If a file exists that the target neither uses nor has set aside.
+    """
+    used = {frame.path for frame in target.frames}
+    lights = os.path.join(str(catalog._config.get_frames_path()), "lights")
+    for frame in frames:
+        if frame.path in used or not os.path.exists(frame.path):
+            continue
+        if not (is_set_aside_path(frame.path) and _is_inside(frame.path, lights)):
+            raise InvalidArgumentError(
+                f"{frame.path} is not a frame of {target.id!r}.", details={"path": frame.path}
+            )
+
+
+def delete_frames(catalog: Any, frames: Any, *, token: str | None = None) -> DeleteResult:
+    """Delete frame files, drop their records and clear their measurements.
+
+    Parameters
+    ----------
+    catalog : `TargetCatalog`
+        The target catalog's state.
+    frames : `Page` or `Sequence` [`FrameRecord`]
+        The frames, used or excluded.
+    token : `str`, optional
+        The token of the list this function gave before.
+
+    Returns
+    -------
+    result : `DeleteResult`
+        The list with its token, or, with the token, what was deleted. A file
+        that is already gone counts as deleted.
 
     Notes
     -----
-    A file that is cut off or damaged raises one of
-    `astrometricslib.exceptions.FITS_READ_ERRORS`.
-    """
-    from astrometricslib._internal.drivers.fits_access import read_header
-
-    if not os.path.exists(path):
-        raise NotFoundError(f"File not found: {path}", details={"path": path})
-    return read_header(path, first_hdu_only=True)
-
-
-def target_nights(target: Target, night: str | date | None = None) -> Page[TargetSession]:
-    """Group a target's frames into sessions, one per night and setting.
-
-    Frames go in the same session when they were taken on the same night
-    (noon to noon, local time) with the same gain and offset. A change of
-    filter or exposure length does not start a new session. Frames with no
-    start time are ignored.
-
-    Parameters
-    ----------
-    target : `Target`
-        The target.
-    night : `str` or `date`, optional
-        Only the sessions of this night, ``YYYY-MM-DD``.
-
-    Returns
-    -------
-    sessions : `Page` [`TargetSession`]
-        The sessions, ordered by night.
-    """
-    wanted = night_text(night)
-    found = derive_target_sessions(target.id, target.frames)
-    return Page.of([
-        session for session in found if wanted is None or session.night_date.isoformat() == wanted
-    ])
-
-
-def _target_of_path(catalog: Any, path: str) -> Target | None:
-    """Find the target a library frame belongs to, from its folder.
-
-    Parameters
-    ----------
-    catalog : `TargetCatalog`
-        The target catalog's state.
-    path : `str`
-        A frame path, ``<frames>/lights/<target>/...``.
-
-    Returns
-    -------
-    target : `Target` or `None`
-        The target the folder names, or `None` when the path is not under a
-        ``lights`` folder or names no target.
-    """
-    parts = os.path.normpath(path).split(os.sep)
-    positions = [
-        index for index, part in enumerate(parts) if part.lower() == "lights" and index + 2 < len(parts)
-    ]
-    if not positions:
-        return None
-    return target_records.get_target(catalog, parts[positions[-1] + 1])
-
-
-def delete_frames(
-    catalog: Any, target: Target | None, frames: Sequence[FrameRecord | str]
-) -> ImageDeletionResult:
-    """Delete frame files, drop their records and clear their measurements.
-
-    Each file is removed from disk (a file already gone counts as removed),
-    its record is removed from its target, which is saved, and its stored
-    quality measurements are removed. A frame's target is the one given, or
-    else the one its ``lights/<target>`` folder names.
-
-    Parameters
-    ----------
-    catalog : `TargetCatalog`
-        The target catalog's state.
-    target : `Target` or `None`
-        The target the frames belong to, or `None` to find each frame's
-        target from its folder.
-    frames : `Sequence` [`FrameRecord` or `str`]
-        The frames, or their paths.
-
-    Returns
-    -------
-    result : `ImageDeletionResult`
-        ``deleted`` (the paths removed) and ``failed`` (each path that could
-        not be removed, with the reason).
+    `ConflictError` is raised, and nothing is deleted, when ``token`` is not
+    the one of the current list. The errors of `frame_records`,
+    `frames_by_target` and `_check_belongs` pass through.
     """
     from astrometricslib._internal.drivers.quality_store import QualityStore, quality_database_path
 
-    paths = [item if isinstance(item, str) else item.path for item in frames]
-    deleted: list[str] = []
-    failed: list[FailedDeletion] = []
-    for path in paths:
-        try:
-            if os.path.exists(path):
-                library_files.delete_file(path)
-            deleted.append(path)
-        except OSError as error:
-            failed.append(FailedDeletion(path=path, reason=str(error)))
-    subject_ids: list[str] = []
-    changed: dict[str, Target] = {}
-    for path in deleted:
-        owner = target if target is not None else _target_of_path(catalog, path)
-        if owner is None:
-            continue
-        changed[owner.id] = owner
-        subject_ids.append(frame_subject_id(path, owner.id))
-    gone = set(deleted)
-    for owner in changed.values():
-        owner.frames = [frame for frame in owner.frames if frame.path not in gone]
-        target_records.mark_touched(catalog, owner.id)
-    if changed:
+    config = catalog._config
+    records = frame_records(frames)
+    if not records:
+        return DeleteResult(outcome="deleted")
+    owners = frames_by_target(catalog, records)
+    # Files on a drive that is not attached must not count as gone.
+    require_mounted_storage(config.get_frames_path(), config)
+    for owner, chosen in owners:
+        _check_belongs(catalog, owner, chosen)
+    paths = [record.path for record in records]
+    items = [DeleteItem(kind="frame", name=path) for path in paths]
+    answer = ask_or_continue(items, paths, token, ask=True)
+    if answer is not None:
+        return answer
+    job_target = owners[0][0].id if len(owners) == 1 else "global"
+    with registered_job(job_type=FRAME_JOB_TYPE, target_id=job_target) as job:
+        deleted, failed = delete_files(paths)
+        gone = set(deleted)
+        subject_ids = []
+        for owner, chosen in owners:
+            owner.frames = [frame for frame in owner.frames if frame.path not in gone]
+            target_records.mark_touched(catalog, owner.id)
+            for frame in chosen:
+                if frame.path in gone:
+                    first_path = frame.exclusion.original_path if frame.exclusion else None
+                    subject_ids.append(frame_subject_id(first_path or frame.path, owner.id))
         target_records.save_targets(catalog)
-    if subject_ids:
-        QualityStore(quality_database_path(catalog._config)).delete_frame_measurements(subject_ids)
-    return ImageDeletionResult(deleted=deleted, failed=failed)
+        QualityStore(quality_database_path(config)).delete_frame_measurements(subject_ids)
+        job.info(f"Deleted {len(deleted)} frame file(s).")
+    return DeleteResult(
+        outcome="deleted",
+        items=items_removed(items, failed),
+        failed=failed,
+        job=summarize_handle(config, job, FRAME_JOB_TYPE, job_target),
+    )

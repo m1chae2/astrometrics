@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from astrometricslib import Target
 from astrometricslib.arguments import check_choice, reject_unused_arguments
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
+from wayfindinglib.tasks.planning_tasks.planning_context import library_target
 
 if TYPE_CHECKING:
     from wayfindinglib.models.planning.target_report import TargetDatasetReport
@@ -73,7 +74,7 @@ def build_advisory(
     """
     check_choice("kind", kind, tuple(ADVISORY_ARGUMENTS))
     reject_unused_arguments(kind, ADVISORY_ARGUMENTS, {"target": True, "object_id": object_id is not None})
-    resolved = target if isinstance(target, Target) else astrometrics.targets.get(target, required=True)
+    resolved = target if isinstance(target, Target) else library_target(astrometrics, target)
     if kind == "quality":
         from wayfindinglib.tasks.planning_tasks.target_report_tasks import build_target_dataset_report
 

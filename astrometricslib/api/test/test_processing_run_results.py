@@ -16,6 +16,7 @@ import pytest
 from astropy.io import fits
 
 from astrometricslib import Astrometrics, FrameRecord, Target
+from astrometricslib._internal.testing import add_target
 from astrometricslib.foundation.storage import process_locks
 from astrometricslib.models.target import FrameCapture, Stack
 from astrometricslib.pipelines import pipeline_runs, tasks
@@ -72,7 +73,7 @@ def _saved_target(tmp_path: Path, name: str, filter_name: str = "Luminance") -> 
         The saved target.
     """
     astrometrics = Astrometrics()
-    target = astrometrics.targets.create(name)
+    target = add_target(astrometrics, Target(id=name))
     for key in ("first", "second"):
         path = tmp_path / f"{name}_{key}.fits"
         fits.PrimaryHDU().writeto(path)

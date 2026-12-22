@@ -196,7 +196,7 @@ class PhotometryPipeline(_Pipeline):
             result must already be there and current.
         frames : `FrameChoice`, optional
             The frames to measure, such as
-            ``targets.frames.query(target, filter_name="V")``. Frames of more
+            ``targets.frames.query(target, filter="V")``. Frames of more
             than one camera or optic are refused, with each group and its
             count. Left out, the frames of the analyzed stack's camera and
             optic.

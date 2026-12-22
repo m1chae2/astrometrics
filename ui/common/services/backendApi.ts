@@ -30,6 +30,7 @@ import {
     PerformanceEnvelope,
     ObjectVisibility,
     RpcMethod,
+    DeleteAnswer,
     BACKEND_ROUTES
 } from '../types/backendTypes';
 
@@ -190,7 +191,7 @@ export interface ActionRegistry {
     "target:get": { payload: { target_id?: string; detail?: "full" | "summary" }; response: TargetObject[] | TargetObject | null };
     "target:create": { payload: { target_id: string; ra?: string; dec?: string }; response: TargetObject | null };
     "target:update": { payload: { target_id: string; updates: Partial<TargetObject> }; response: TargetObject | null };
-    "target:delete": { payload: { target_id: string }; response: boolean };
+    "target:delete": { payload: { target_id: string; token?: string }; response: DeleteAnswer | null };
     "target:get_files": { payload: { target_id: string }; response: TargetFileList };
     "target:get_frame_statuses": { payload: { target_id: string }; response: import('../types/backendTypes').FrameStatusReport };
     "target:put_back_frames": { payload: { target_id: string; paths: string[] }; response: { restored: string[] } };
@@ -209,7 +210,7 @@ export interface ActionRegistry {
     "astronomy:count": { payload: { target_id?: string; search?: string; filter_type?: string }; response: number };
     "astronomy:get": { payload: { star_id: string }; response: Spectrum | null };
     "astronomy:analyze_periodicity": { payload: { star_id: string }; response: Spectrum | null };
-    "astronomy:delete": { payload: { star_id: string }; response: boolean };
+    "astronomy:delete": { payload: { star_id: string; token?: string }; response: DeleteAnswer | null };
     "astronomy:save": { payload: Record<string, never>; response: void };
     "astronomy:get_overlay_stars": { payload: { target_id: string; limit?: number; image_path?: string }; response: { stars: any[]; reason: string | null } };
     "astronomy:target_data_availability": { payload: Record<string, never>; response: Record<string, { hasSpectra: boolean; hasPhotometry: boolean; starCount: number }> };
@@ -417,7 +418,7 @@ export interface ActionRegistry {
     "images:measure_star_profile": { payload: { path: string; x: number; y: number; radius_px?: number; cut_angle_deg?: number; cut_half_length_px?: number; search_radius_px?: number }; response: import('../types/backendTypes').StarProfileMeasurement };
     "images:map_position": { payload: { from_path: string; x: number; y: number; to_path: string }; response: { x: number | null; y: number | null; method: string; note: string } };
     "images:measure_detections": { payload: { path: string }; response: import('../types/backendTypes').FoundStars };
-    "images:delete": { payload: { paths: string[]; target_id?: string }; response: { deleted: string[]; failed: { path: string; reason: string }[] } };
+    "images:delete": { payload: { paths: string[]; target_id: string; token?: string }; response: DeleteAnswer };
     "images:last": { payload: { stretch?: boolean }; response: { id: string; min: number; max: number; image_data: string; path: string } | null };
 
     // Calibration

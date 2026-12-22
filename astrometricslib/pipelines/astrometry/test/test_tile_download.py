@@ -105,7 +105,7 @@ def test_a_download_starts_when_a_target_gets_its_position(started: list[str]) -
     catalog = astrometrics_with_drivers(AppConfiguration()).targets
     place = SkyCoord(283.396, 33.029, unit="deg")
     made = target_records.create_target(catalog, "Tile made", sky=place)
-    catalog.add(Target(id="Tile added", sky=place))
+    target_records.add_target(catalog, Target(id="Tile added", sky=place))
     assert started == ["Tile made", "Tile added"]
     catalog.update(made, name="Ring")
     assert started == ["Tile made", "Tile added"]

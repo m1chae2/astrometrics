@@ -236,13 +236,13 @@ def test_a_library_call_sends_the_library_path_and_arguments(app: AstrometricsAp
 
 def test_the_wayfinder_proxy_names_its_library(app: AstrometricsApp) -> None:
     """``app.wayfinder`` calls go to the Wayfinder; each proxy is made once."""
-    app.wayfinder.control.mount.get_status()
+    app.wayfinder.observatory.get_status(parts=["mount"])
     params = _FakeBackend.received[0]["params"]
     assert (params["library"], params["path"], params["args"], params["kwargs"]) == (
         "wayfinder",
-        "control.mount.get_status",
+        "observatory.get_status",
         [],
-        {},
+        {"parts": ["mount"]},
     )
     assert app.wayfinder is app.wayfinder
     assert app.wayfinder is not app.astrometrics
@@ -295,8 +295,8 @@ def test_the_proxy_shows_the_real_library_names_and_help(app: AstrometricsApp) -
     names = dir(app.astrometrics)
     assert {"targets", "processing", "jobs"} <= set(names)
     assert not any(name.startswith("_") for name in names)
-    assert "get_status" in dir(app.wayfinder.control.mount)
-    assert "close" not in dir(app.wayfinder.control)
+    assert "slew" in dir(app.wayfinder.observatory.mount)
+    assert "close" not in dir(app.wayfinder)
     assert app.astrometrics.targets.get.__doc__ == inspect.getdoc(app.astrometrics.targets.get)
     assert "stand-in" not in (app.astrometrics.targets.get.__doc__ or "")
     assert list(inspect.signature(app.astrometrics.targets.get).parameters) == ["target_id"]

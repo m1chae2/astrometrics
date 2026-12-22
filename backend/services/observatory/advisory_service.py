@@ -251,6 +251,6 @@ class AdvisoryService:
         Returns
         -------
         status : `SafetyStatus`
-            The safety status with only the delegation policy filled in.
+            The library's safety status, with the delegation policy.
         """
-        return self.wayfinder.control.safety.get_status(include=["delegation_policy"])
+        return self.wayfinder.observatory.get_status(parts=["safety"]).safety

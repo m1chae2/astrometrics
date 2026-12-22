@@ -1,7 +1,7 @@
 """Purpose: Live tests of the mount safety check on the INDI simulators.
 
 Description: The whole path runs for real: the public API
-(`Wayfinder.control`), the worker process that holds the INDI client, an
+(`Wayfinder.observatory`), the worker process that holds the INDI client, an
 ``indiserver`` these tests start on a free port, and the INDI telescope and
 dome simulators. Each command is tried where it is allowed and where it must
 be refused. A second INDI client only listens; it works out the altitude of
@@ -145,8 +145,8 @@ class World:
         value : `object`, optional
             The value.
         """
-        self.wayfinder.control.equipment.set_device_property(
-            support.MOUNT_DEVICE, property_name, value, element
+        self.wayfinder.observatory.equipment.set_device_property(
+            support.MOUNT_DEVICE, property_name, value, element=element
         )
 
     def slew(self, hour_angle: float, dec_deg: float, wait: bool = True) -> None:
@@ -161,7 +161,7 @@ class World:
         wait : `bool`, optional
             Whether to wait until the mount arrives.
         """
-        self.wayfinder.control.mount.slew(sky_position(hour_angle, dec_deg))
+        self.wayfinder.observatory.mount.slew(sky_position(hour_angle, dec_deg))
         if wait:
             time.sleep(0.6)
             wait_until(lambda: not self.is_busy(), 90.0)
@@ -277,15 +277,22 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
             listener = Listener()
             listener.setServer("127.0.0.1", port)
             try:
-                wayfinder.control.safety.set_mode("controller", note="live test", shadow_first=True)
-                wayfinder.control.equipment.connect()
+                wayfinder.observatory.safety.set_mode("shadow", reason="live test")
+                wayfinder.observatory.safety.set_mode("control", reason="live test")
+                wayfinder.observatory.equipment.connect()
                 assert listener.connectServer()
-                wait_until(lambda: wayfinder.control.mount.get_status().connection_status == "Connected", 30)
+                wait_until(
+                    lambda: (
+                        wayfinder.observatory.get_status(parts=["mount"]).mount.connection_status
+                        == "Connected"
+                    ),
+                    30,
+                )
                 mount = listener.getDevice(support.MOUNT_DEVICE)
                 wait_until(lambda: bool(mount.getNumber("EQUATORIAL_EOD_COORD")), 10)
                 yield World(wayfinder, listener, config, config_path, port)
             finally:
-                wayfinder.control.close()
+                wayfinder.close()
                 listener.disconnectServer()
                 time.sleep(0.3)
 
@@ -299,7 +306,7 @@ def ready(world: World) -> Iterator[World]:
     world : `World`
         The mount tracks at 3 hours east, declination 40.
     """
-    equipment = world.wayfinder.control.equipment
+    equipment = world.wayfinder.observatory.equipment
     site = world.listener.getDevice(support.MOUNT_DEVICE).getNumber("GEOGRAPHIC_COORD")
     if abs(site[0].getValue() - 45.68) > 0.01:
         world.raw("GEOGRAPHIC_COORD", "LAT", 45.68)
@@ -308,13 +315,13 @@ def ready(world: World) -> Iterator[World]:
         time.sleep(0.5)
     shutter = world.listener.getDevice(support.DOME_DEVICE).getSwitch("DOME_SHUTTER")
     if shutter[0].getState() != PyIndi.ISS_ON or shutter.getState() == PyIndi.IPS_BUSY:
-        equipment.set_device_property(support.DOME_DEVICE, "SPEEDS", 10.0, "SHUTTER")
-        equipment.set_device_property(support.DOME_DEVICE, "DOME_SHUTTER", "On", "SHUTTER_OPEN")
+        equipment.set_device_property(support.DOME_DEVICE, "SPEEDS", 10.0, element="SHUTTER")
+        equipment.set_device_property(support.DOME_DEVICE, "DOME_SHUTTER", element="SHUTTER_OPEN")
         wait_until(lambda: shutter.getState() != PyIndi.IPS_BUSY and shutter[0].getState() == 1, 60)
         time.sleep(0.5)
     world.slew(-3.0, 40.0)
     yield world
-    world.wayfinder.control.mount.stop()
+    world.wayfinder.observatory.mount.stop()
 
 
 def test_only_simulators_on_a_free_port_are_used(tmp_path: Path) -> None:
@@ -330,7 +337,7 @@ def test_only_simulators_on_a_free_port_are_used(tmp_path: Path) -> None:
 
 def test_a_mount_with_no_site_and_a_closed_dome_is_not_moved(world: World) -> None:
     """As the simulators start: site 0, 0 and the dome closed."""
-    mount = world.wayfinder.control.mount
+    mount = world.wayfinder.observatory.mount
     assert reason_of(lambda: mount.slew(sky_position(-3.0, 40.0))) == "site_mismatch"
     world.raw("GEOGRAPHIC_COORD", "LAT", 45.68)
     time.sleep(0.5)
@@ -377,7 +384,7 @@ def test_a_slew_just_past_the_meridian_is_allowed_and_tracks(ready: World) -> No
 
 def test_a_mount_on_the_old_side_past_the_meridian_can_be_synced_and_slewed(ready: World) -> None:
     """Moved there by hand, because a slew makes the simulator change sides."""
-    mount = ready.wayfinder.control.mount
+    mount = ready.wayfinder.observatory.mount
     ready.slew(-0.1, 40.0)
     ready.raw("TELESCOPE_SLEW_RATE", "3x")
     time.sleep(0.3)
@@ -399,7 +406,7 @@ def test_a_mount_on_the_old_side_past_the_meridian_can_be_synced_and_slewed(read
 
 def test_a_mount_whose_clock_is_wrong_is_not_moved(ready: World) -> None:
     """The mount is told a time ten minutes off, as another program could."""
-    mount = ready.wayfinder.control.mount
+    mount = ready.wayfinder.observatory.mount
     form = "%Y-%m-%dT%H:%M:%S"
     wrong = (datetime.now(UTC) + timedelta(minutes=10)).strftime(form)
     support.set_property(ready.port, f"{support.MOUNT_DEVICE}.TIME_UTC.UTC;OFFSET={wrong};-7")
@@ -420,7 +427,7 @@ def test_a_slew_that_would_dip_is_refused(ready: World) -> None:
 
 def test_a_missing_site_stops_every_motion_but_no_stop(ready: World) -> None:
     """The setting is read again at once, and Denver is not used instead."""
-    mount = ready.wayfinder.control.mount
+    mount = ready.wayfinder.observatory.mount
     text = ready.config_path.read_text(encoding="utf-8")
     try:
         ready.config_path.write_text(
@@ -441,7 +448,7 @@ def test_a_missing_site_stops_every_motion_but_no_stop(ready: World) -> None:
 
 def test_a_hand_move_starts_and_stops(ready: World) -> None:
     """The words of the public API work, and both ends are sent."""
-    mount = ready.wayfinder.control.mount
+    mount = ready.wayfinder.observatory.mount
     before = ready.altitude()
     mount.move("south")
     time.sleep(1.0)
@@ -464,7 +471,7 @@ def test_quick_taps_on_an_arrow_leave_the_mount_standing_still(
         read_policy(*arguments)
 
     monkeypatch.setattr(hardware_operations, "require_authoritative", note_and_read)
-    mount = ready.wayfinder.control.mount
+    mount = ready.wayfinder.observatory.mount
     ready.slew(-3.0, 40.0)
     ready.raw("TELESCOPE_SLEW_RATE", "3x")
     chance = random.Random(4)
@@ -488,7 +495,7 @@ def test_quick_taps_on_an_arrow_leave_the_mount_standing_still(
 
 def test_a_hand_move_that_is_never_stopped_ends_above_the_floor(ready: World) -> None:
     """The client ends it; nobody sends a stop. A slew still leads up."""
-    mount = ready.wayfinder.control.mount
+    mount = ready.wayfinder.observatory.mount
     ready.slew(-0.1, 0.0)
     ready.raw("TELESCOPE_SLEW_RATE", "4x")
     time.sleep(0.3)
@@ -515,7 +522,7 @@ def test_tracking_is_turned_off_when_the_target_sets(ready: World, worker_dies: 
     Also when the process that sends the commands is killed meanwhile: the
     next request starts a new one, which goes on watching.
     """
-    mount = ready.wayfinder.control.mount
+    mount = ready.wayfinder.observatory.mount
     ready.slew(4.0, 20.0)
     # Find the hour angle where this declination stands just above the floor.
     candidates = [4.0 + step / 1000.0 for step in range(8000)]
@@ -528,7 +535,7 @@ def test_tracking_is_turned_off_when_the_target_sets(ready: World, worker_dies: 
     assert ready.switch("TELESCOPE_TRACK_STATE")["TRACK_ON"]
     if worker_dies:
         time.sleep(4.0)
-        ready.wayfinder.control._context._worker_client._process.kill()
+        ready.wayfinder.observatory._context._worker_client._process.kill()
         time.sleep(0.5)
         mount.get_status()
     wait_until(lambda: ready.switch("TELESCOPE_TRACK_STATE")["TRACK_OFF"], 150.0)
@@ -556,7 +563,7 @@ def hours_to_right_ascension(hour_angle: float) -> float:
 
 def test_tracking_goes_on_and_off(ready: World) -> None:
     """Both directions, high in the sky."""
-    mount = ready.wayfinder.control.mount
+    mount = ready.wayfinder.observatory.mount
     mount.set_tracking(False)
     wait_until(lambda: ready.switch("TELESCOPE_TRACK_STATE")["TRACK_OFF"], 3.0)
     mount.set_tracking(True)
@@ -565,7 +572,7 @@ def test_tracking_goes_on_and_off(ready: World) -> None:
 
 def test_a_sync_is_allowed_only_above_the_horizon(ready: World) -> None:
     """A small correction is taken; "you point at the ground" is not."""
-    mount = ready.wayfinder.control.mount
+    mount = ready.wayfinder.observatory.mount
     mount._sync(sky_position(-3.0, 40.5))
     time.sleep(0.6)
     assert ready.listener.positions[-1][2] == pytest.approx(40.5, abs=0.05)
@@ -579,7 +586,7 @@ def test_a_sync_is_allowed_only_above_the_horizon(ready: World) -> None:
 
 def test_a_sync_near_the_pole_is_refused_and_a_slew_away_from_it_is_not(ready: World) -> None:
     """A mount starts the night at the pole; there the hour axis is unknown."""
-    mount = ready.wayfinder.control.mount
+    mount = ready.wayfinder.observatory.mount
     ready.slew(-5.5, 89.0)
     assert reason_of(lambda: mount._sync(sky_position(4.0, 89.0))) == "sync_too_far"
     ready.slew(-3.0, 40.0)
@@ -593,18 +600,18 @@ def test_monitor_mode_ends_a_hand_move_and_then_sends_nothing(ready: World) -> N
     The hand move ends, because its release would be refused. Tracking goes
     on, and what happens to the mount afterwards is not the app's business.
     """
-    control = ready.wayfinder.control
+    observatory = ready.wayfinder.observatory
     ready.slew(-0.1, 0.0)
     ready.raw("TELESCOPE_TRACK_STATE", "TRACK_ON")
     ready.raw("TELESCOPE_SLEW_RATE", "3x")
     time.sleep(0.3)
-    control.mount.move("south")
+    observatory.mount.move("south")
     wait_until(lambda: ready.switch("TELESCOPE_MOTION_NS")["MOTION_SOUTH"], 5.0)
     try:
-        control.safety.set_mode("monitor")
+        observatory.safety.set_mode("monitor")
         wait_until(lambda: not any(ready.switch("TELESCOPE_MOTION_NS").values()), 5.0)
         assert ready.switch("TELESCOPE_TRACK_STATE")["TRACK_ON"]
-        for refused in (control.mount.stop, lambda: control.mount.move("south")):
+        for refused in (observatory.mount.stop, lambda: observatory.mount.move("south")):
             with pytest.raises(PermissionDeniedError):
                 refused()
         # Another program moves the mount below the floor; the app lets it.
@@ -614,7 +621,8 @@ def test_monitor_mode_ends_a_hand_move_and_then_sends_nothing(ready: World) -> N
     finally:
         # The test ends the move, not the app.
         support.set_property(ready.port, f"{support.MOUNT_DEVICE}.TELESCOPE_ABORT_MOTION.ABORT=On")
-        control.safety.set_mode("controller", shadow_first=True)
+        observatory.safety.set_mode("shadow")
+        observatory.safety.set_mode("control")
     time.sleep(1.0)
     ready.slew(-3.0, 40.0)
 
@@ -632,16 +640,16 @@ def test_raw_writes_pass_the_same_check(ready: World) -> None:
         reason_of(lambda: ready.raw("TELESCOPE_TRACK_RATE", "TRACK_RATE_RA", 9000.0)) == "cannot_be_checked"
     )
     # What was refused is not shown as if it had been set.
-    shown = ready.wayfinder.control.mount.get_status()
+    shown = ready.wayfinder.observatory.get_status(parts=["mount"]).mount
     assert shown.dec_deg == pytest.approx(40.0, abs=0.5)
 
 
 def test_park_and_unpark(ready: World) -> None:
     """The simulator parks level, so only a slew takes it out again."""
-    mount = ready.wayfinder.control.mount
-    dome = ready.wayfinder.control.equipment.set_device_property
-    close = (support.DOME_DEVICE, "DOME_SHUTTER", "On", "SHUTTER_CLOSE")
-    assert reason_of(lambda: dome(*close)) == "mount_not_parked"
+    mount = ready.wayfinder.observatory.mount
+    set_property = ready.wayfinder.observatory.equipment.set_device_property
+    refusal = reason_of(lambda: set_property(support.DOME_DEVICE, "DOME_SHUTTER", element="SHUTTER_CLOSE"))
+    assert refusal == "mount_not_parked"
     mount.park()
     time.sleep(1.0)
     wait_until(lambda: not ready.is_busy(), 90.0)
@@ -652,7 +660,7 @@ def test_park_and_unpark(ready: World) -> None:
 
 def test_a_park_below_the_horizon_is_refused_and_stops_the_mount(ready: World) -> None:
     """The park position is changed behind the app's back."""
-    mount = ready.wayfinder.control.mount
+    mount = ready.wayfinder.observatory.mount
     position = f"{support.MOUNT_DEVICE}.TELESCOPE_PARK_POSITION.PARK_HA;PARK_DEC="
     try:
         support.set_property(ready.port, position + "-7;0")
@@ -673,7 +681,7 @@ def test_no_sequence_of_allowed_calls_goes_below_the_horizon(ready: World) -> No
     Commands that are refused are part of the test. The listener's lowest
     altitude over the whole run is what counts.
     """
-    mount = ready.wayfinder.control.mount
+    mount = ready.wayfinder.observatory.mount
     chance = random.Random(185)
     start = len(ready.listener.positions)
     refused, done = 0, 0

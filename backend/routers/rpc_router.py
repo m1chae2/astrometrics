@@ -40,8 +40,8 @@ router = APIRouter(prefix="/api", tags=["rpc"])
 _DECLARED_METHODS = frozenset(RPC_METHODS)
 
 #: The handler of each RPC method. A pair names a container service (a
-#: dotted name reaches a nested object, such as ``wayfinder.control.mount``)
-#: and the method to call on it.
+#: dotted name reaches a nested object, such as
+#: ``wayfinder.review.performance``) and the method to call on it.
 _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     # System, settings and notifications
     "system:health": ("maintenance_service", "check_health"),
@@ -90,7 +90,6 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     # service answers True for a command the library accepted.
     "telescope:connect": ("telescope_service", "connect"),
     "telescope:abort_motion": ("telescope_service", "abort_motion"),
-    "telescope:apply_promotion_decision": ("telescope_service", "apply_promotion_decision"),
     "telescope:focus_move": ("telescope_service", "focus_move"),
     "telescope:get_focuser_position": ("telescope_service", "get_focuser_position"),
     "telescope:manual_move": ("telescope_service", "manual_move"),
@@ -102,7 +101,7 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "telescope:slew_coordinates": ("telescope_service", "slew_coordinates"),
     "telescope:slew_target": ("telescope_service", "slew_target"),
     # The service writes the mount position as text and adds the guiding
-    # history and alignment state to `control.mount.get_status`. It reuses
+    # history and alignment state to `observatory.get_status`. It reuses
     # the background loop's last poll while that is fresh.
     "telescope:status": ("telescope_service", "get_recent_status"),
     # Frame syncs and their running state belong to the backend's
@@ -135,8 +134,6 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "observatory:set_source": ("observatory_source_service", "set_source"),
     "observatory:enter_monitoring_mode": ("equipment_service", "enter_monitoring_mode"),
     "observatory:enter_controller_mode": ("equipment_service", "enter_controller_mode"),
-    "observatory:record_guider_calibration": ("equipment_service", "record_guider_calibration"),
-    "observatory:record_focus_model": ("equipment_service", "record_focus_model"),
     # Ingestion of new frames
     "ingestion:start": ("ingestion_service", "start_ingestion_by_args"),
     "ingestion:status": ("ingestion_service", "get_ingestion_status"),
@@ -430,7 +427,7 @@ class RPCHandlerRegistry:
         """Execute the handler registered or reflected for a method.
 
         Resolves the explicitly registered handler. A service name may be
-        dotted, such as ``wayfinder.control``, to reach a nested object.
+        dotted, such as ``wayfinder.observatory``, to reach a nested object.
         Checks for coroutines and awaits them if necessary.
 
         Parameters
@@ -556,8 +553,6 @@ LIBRARY_WRITE_METHODS: dict[str, str | None] = {
     "plan:edit_package": None,
     "plan:refresh_suggestions": None,
     "plan:tick_checklist_item": None,
-    "observatory:record_guider_calibration": None,
-    "observatory:record_focus_model": None,
 }
 
 #: The RPC methods that change a setting (a file, not the library database).

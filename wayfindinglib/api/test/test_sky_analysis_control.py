@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 from astrometricslib.arguments import observing_night_id
-from wayfindinglib import ObservatoryControl
+from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.test.capture_night_helpers import Library
 from wayfindinglib.api.test.guiding_night_helpers import FIRST_NIGHT, record_guiding_night
 from wayfindinglib.models.session.capture_frame import CaptureFrame
@@ -53,22 +53,22 @@ def _add_night(library: Library, day: int, low_factor: float = 1.0) -> str:
 
 
 def test_no_nights_gives_an_analysis_that_says_there_is_too_little(
-    control: ObservatoryControl, library: Library
+    observatory: Observatory, library: Library
 ) -> None:
     """Verify an empty history is stated, not invented."""
-    analysis = night_analysis.sky_coverage_analysis(control._context)
+    analysis = night_analysis.sky_coverage_analysis(observatory._context)
 
     assert analysis.input_quality.nights == 0
     assert [r.rule for r in analysis.recommendations] == ["sky_insufficient_data"]
 
 
-def test_a_low_altitude_effect_across_nights_is_found(control: ObservatoryControl, library: Library) -> None:
+def test_a_low_altitude_effect_across_nights_is_found(observatory: Observatory, library: Library) -> None:
     """Verify a planted effect is reported with a minimum altitude."""
     for day in range(8):
-        record_guiding_night(control, day)
+        record_guiding_night(observatory, day)
         _add_night(library, day, low_factor=1.3)
 
-    analysis = night_analysis.sky_coverage_analysis(control._context)
+    analysis = night_analysis.sky_coverage_analysis(observatory._context)
     kinds = {r.rule for r in analysis.recommendations}
 
     assert analysis.input_quality.nights == 8
@@ -77,27 +77,27 @@ def test_a_low_altitude_effect_across_nights_is_found(control: ObservatoryContro
     assert "minimum_altitude_suggested" in kinds
 
 
-def test_a_uniform_history_finds_no_poor_region(control: ObservatoryControl, library: Library) -> None:
+def test_a_uniform_history_finds_no_poor_region(observatory: Observatory, library: Library) -> None:
     """Verify uniform nights give no poor part of the sky."""
     for day in range(8):
-        record_guiding_night(control, day)
+        record_guiding_night(observatory, day)
         _add_night(library, day)
 
-    analysis = night_analysis.sky_coverage_analysis(control._context)
+    analysis = night_analysis.sky_coverage_analysis(observatory._context)
 
     assert "sky_region_poor" not in {r.rule for r in analysis.recommendations}
 
 
 def test_a_problem_on_several_nights_is_reported_as_recurring(
-    control: ObservatoryControl, library: Library
+    observatory: Observatory, library: Library
 ) -> None:
     """Verify a weak-signal finding on three nights becomes a pattern."""
     for day in range(6):
-        record_guiding_night(control, day, snr=300.0 + 10.0 * day)
+        record_guiding_night(observatory, day, snr=300.0 + 10.0 * day)
     for day in (6, 7, 8):
-        record_guiding_night(control, day, snr=30.0, lost=200)
+        record_guiding_night(observatory, day, snr=30.0, lost=200)
 
-    issues = night_analysis.recurring_issues(control._context)
+    issues = night_analysis.recurring_issues(observatory._context)
 
     weak = next(issue for issue in issues if issue.rule == "check_guide_signal")
     assert weak.pipeline == "guiding"
@@ -105,24 +105,26 @@ def test_a_problem_on_several_nights_is_reported_as_recurring(
     assert weak.share == pytest.approx(3 / 9)
 
 
-def test_no_recurring_issue_when_every_night_is_fine(control: ObservatoryControl, library: Library) -> None:
+def test_no_recurring_issue_when_every_night_is_fine(observatory: Observatory, library: Library) -> None:
     """Verify good nights give no pattern."""
     for day in range(6):
-        record_guiding_night(control, day, snr=300.0 + 10.0 * day)
+        record_guiding_night(observatory, day, snr=300.0 + 10.0 * day)
 
     assert not [
-        i for i in night_analysis.recurring_issues(control._context) if i.worst_severity.value == "warning"
+        i
+        for i in night_analysis.recurring_issues(observatory._context)
+        if i.worst_severity.value == "warning"
     ]
 
 
-def test_exposure_lengths_reach_the_guiding_analysis(control: ObservatoryControl, library: Library) -> None:
+def test_exposure_lengths_reach_the_guiding_analysis(observatory: Observatory, library: Library) -> None:
     """Verify the exposure lengths in use appear in a night's exposure view."""
     for day in range(2):
-        record_guiding_night(control, day)
+        record_guiding_night(observatory, day)
         _add_night(library, day)
 
     analysis = night_analysis.guiding_night_analysis(
-        control._context, observing_night_id(FIRST_NIGHT + 86400.0)
+        observatory._context, observing_night_id(FIRST_NIGHT + 86400.0)
     )
 
     (result,) = analysis.performance.exposure_feasibility

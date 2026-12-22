@@ -1,6 +1,6 @@
 """Purpose: Shared fixtures for the facade tests.
 
-Description: Builds an isolated `ObservatoryControl` with one complete rig
+Description: Builds an isolated `Observatory` with one complete rig
 (a telescope, an imaging camera, a guide scope and a guide camera), backed by
 a temporary configuration, Butler and log database.
 """
@@ -10,20 +10,20 @@ from pathlib import Path
 import pytest
 
 from astrometricslib import AppConfiguration
-from wayfindinglib import ObservatoryControl
 from wayfindinglib.analytics import capture_history, night_index
+from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.test.capture_night_helpers import Library
 from wayfindinglib.drivers.butler import DiskButler
 from wayfindinglib.tasks.control_tasks import night_analysis
 
 
 @pytest.fixture
-def control(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ObservatoryControl:
-    """Build an isolated `ObservatoryControl` with one complete rig.
+def observatory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Observatory:
+    """Build an isolated `Observatory` with one complete rig.
 
     Returns
     -------
-    control : `ObservatoryControl`
+    observatory : `Observatory`
         Backed by a temporary configuration, Butler and log database.
     """
     config_path = tmp_path / "astrometrics.config.toml"
@@ -53,11 +53,11 @@ def control(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ObservatoryContr
             "sensor_height_px": "960",
         },
     })
-    return ObservatoryControl(config=config, butler=DiskButler(app_config=config))
+    return Observatory(config=config, butler=DiskButler(app_config=config))
 
 
 @pytest.fixture
-def library(control: ObservatoryControl, monkeypatch: pytest.MonkeyPatch) -> Library:
+def library(observatory: Observatory, monkeypatch: pytest.MonkeyPatch) -> Library:
     """Replace the science library's frame records with a synthetic library.
 
     Returns

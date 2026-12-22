@@ -1,35 +1,36 @@
-"""Purpose: `ObservatoryControl`, the entry point for the observatory.
+"""Purpose: `Observatory`, the telescope and everything around it.
 
-Description: `Wayfinder.control` is an `ObservatoryControl`. It holds no
-operations of its own. Its six children, built once with it, do the
-work, each on one topic:
+Description: `Wayfinder.observatory` is an `Observatory`. `get_status` says
+what is happening now. Six groups, built once with it, do the rest, each on
+one topic:
 
 - `mount`: pointing and tracking;
 - `imaging`: the main camera, filter wheel and focuser;
-- `guiding`: the guide camera, guide pulses and guider models;
-- `remote`: the observatory computer's files and logs;
-- `safety`: weather, the enclosure, and who is allowed to act;
-- `equipment`: the equipment profile and device connections.
+- `guiding`: the guide camera and the guide loop;
+- `safety`: who is allowed to command;
+- `equipment`: the device connections and the equipment's settings;
+- `remote`: the observatory computer's files and logs.
 
-The children share one `ControlContext` (configuration, storage and
-drivers) and hold no reference back to `control`. The driver properties
-stay here, private, as the place where tests put in their own drivers.
-Setting one updates the shared context, so every child sees it.
+The groups share one `ControlContext` (configuration, storage and
+drivers) and hold no reference back to the `Observatory`. The driver
+properties stay here, private, as the place where tests put in their own
+drivers. Setting one updates the shared context, so every group sees it.
 Callers never import `wayfindinglib.tasks` directly.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Any, Literal
 
-from wayfindinglib.api.control.context import ControlContext
-from wayfindinglib.api.control.equipment import EquipmentControl
-from wayfindinglib.api.control.guiding import GuidingControl
-from wayfindinglib.api.control.imaging import ImagingControl
-from wayfindinglib.api.control.mount import MountControl
-from wayfindinglib.api.control.remote import RemoteControl
-from wayfindinglib.api.control.safety import SafetyControl
+from wayfindinglib.api.observatory.context import ControlContext
+from wayfindinglib.api.observatory.equipment import EquipmentControl
+from wayfindinglib.api.observatory.guiding import GuidingControl
+from wayfindinglib.api.observatory.imaging import ImagingControl
+from wayfindinglib.api.observatory.mount import MountControl
+from wayfindinglib.api.observatory.remote import RemoteControl
+from wayfindinglib.api.observatory.safety import SafetyControl
+from wayfindinglib.models.control_status import ObservatoryStatus
 
 if TYPE_CHECKING:
     from astrometricslib import AppConfiguration, Astrometrics
@@ -45,11 +46,11 @@ if TYPE_CHECKING:
     from wayfindinglib.drivers.interfaces.weather_driver import WeatherDriver
     from wayfindinglib.models.session.correction_config import CorrectionConfig
 
-__all__ = ["ObservatoryControl"]
+__all__ = ["Observatory"]
 
 
-class ObservatoryControl:
-    """Operate the observatory through six topic children.
+class Observatory:
+    """Read the observatory's status and command it through six groups.
 
     Parameters
     ----------
@@ -69,13 +70,13 @@ class ObservatoryControl:
         omitted, the simulator is used if ``ASTROMETRICS_TESTING`` is set.
     separate_process : `bool`, optional
         Run the INDI session in a process of its own, so a slow INDI
-        call cannot freeze the caller. `close` stops that process. An
+        call cannot freeze the caller. `Wayfinder.close` stops that process. An
         option for programs such as the backend, not for a script.
     open_port_forwards : `bool`, optional
         Allow live SSH port forwards, such as the one to PHD2 on the
         observatory computer. `False` by default: each process would
         otherwise open its own SSH connection, and the backend is the one
-        process that should hold live links. `close` stops them.
+        process that should hold live links. `Wayfinder.close` stops them.
 
     Attributes
     ----------
@@ -133,33 +134,64 @@ class ObservatoryControl:
         self.safety = SafetyControl(self._context)
         self.equipment = EquipmentControl(self._context)
 
-    def close(self) -> None:
-        """Stop the background work control started, for good.
+    def get_status(
+        self,
+        *,
+        parts: Sequence[
+            Literal[
+                "run",
+                "mount",
+                "imaging",
+                "guiding",
+                "safety",
+                "equipment",
+                "remote",
+                "device_properties",
+            ]
+        ]
+        | None = None,
+    ) -> ObservatoryStatus:
+        """Read what is happening at the observatory now.
 
-        Call it once when the program shuts down. Today that stops the PHD2
-        event reader, if guiding was used, and the INDI worker process, if
-        `separate_process` started one. It starts nothing that was not
-        already running, and it is safe to call more than once.
+        It switches no device on, commands nothing and stores nothing, in
+        every mode. Each part reads its own devices, so naming only the
+        parts you need keeps the call quick.
 
         Owner:
-            wayfindinglib.api.control.context.ControlContext.close
-        """
-        self._context.close()
+            wayfindinglib.tasks.control_tasks.control_status.read_observatory_status
 
-    @property
-    def library_path(self) -> Path:
-        """The folder of the wayfinding library.
+        Parameters
+        ----------
+        parts : `~collections.abc.Sequence` [`str`], optional
+            The parts to read:
 
-        It holds ``wayfinding.db`` and the files kept next to it, such as
-        downloaded Ekos logs. A program that writes records can check that
-        this is the folder it means to write to. It is created when missing.
+            - ``"run"``: the session in progress (recent guiding, the latest
+              exposures), from the newest log copied from the observatory
+              computer;
+            - ``"mount"``: position, tracking and polar alignment;
+            - ``"imaging"``: main camera, filter wheel and focuser;
+            - ``"guiding"``: the guiding now, and the saved guider models;
+            - ``"safety"``: who may command, and the weather verdict;
+            - ``"equipment"``: the equipment in use, the site and the
+              connected devices;
+            - ``"remote"``: whether the observatory computer answers;
+            - ``"device_properties"``: every raw value of every INDI
+              device, for finding a fault.
+
+            Every part but ``"device_properties"`` when omitted.
 
         Returns
         -------
-        path : `pathlib.Path`
-            The absolute path.
+        status : `ObservatoryStatus`
+            One field for each part. A part not asked for is `None`.
+
+        Notes
+        -----
+        Raises `InvalidArgumentError` if `parts` names an unknown part.
         """
-        return self._context.butler.library_path
+        from wayfindinglib.tasks.control_tasks.control_status import read_observatory_status
+
+        return read_observatory_status(self._context, parts)
 
     @property
     def _driver(self) -> Any:

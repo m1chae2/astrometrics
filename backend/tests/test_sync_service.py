@@ -1,6 +1,6 @@
 """Purpose: Unit tests for the backend's thin SyncService.
 
-Description: Copying frames and logs is `control.remote` in the
+Description: Copying frames and logs is `observatory.remote` in the
 wayfinding library. The backend runs a frame sync on a thread, so
 ``telescope:is_syncing`` can follow it, and turns the library's log sync
 reply into the shape the app shows.
@@ -16,7 +16,7 @@ from backend.services.infrastructure.sync_service import SyncService
 
 
 class _Remote:
-    """A stand-in `control.remote` that records its calls."""
+    """A stand-in `observatory.remote` that records its calls."""
 
     def __init__(self) -> None:
         """Start with no calls; frame syncs wait until released."""
@@ -28,7 +28,7 @@ class _Remote:
         self.log_error: Exception | None = None
         self.samples = 42
 
-    def sync_frames(
+    def download_frames(
         self, target: object = None, kind: str | None = None, dry_run: bool = False
     ) -> SimpleNamespace:
         """Record the target, wait to be released, then report 2 copied frames.
@@ -42,7 +42,7 @@ class _Remote:
         self.release.wait(timeout=5.0)
         return SimpleNamespace(success=True, transferred=2, measurements=None)
 
-    def sync_logs(self) -> SimpleNamespace:
+    def download_logs(self) -> SimpleNamespace:
         """Return a log sync reply.
 
         Returns

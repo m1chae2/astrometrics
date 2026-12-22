@@ -43,10 +43,10 @@ from mcp_servers.inventory.tool_inventory import (
         ("observatory_mount_slew", "actuate"),
         ("observatory_imaging_capture", "actuate"),
         ("observatory_mount_sync", "actuate"),
-        ("observatory_mount_get_status", "observe"),
+        ("observatory_get_status", "observe"),
         ("review_nights_query", "compute"),
         ("review_guiding_record_spectrum", "change-data"),
-        ("review_alignment_record_external", "ingest"),
+        ("observatory_remote_download_logs", "ingest"),
         ("observatory_mount_compute_pointing_correction", "compute"),
         ("observatory_safety_save_rule_set", "change-data"),
         ("processing_process_target", "change-data"),
@@ -192,7 +192,7 @@ def test_collect_inventory_covers_all_four_servers() -> None:
         ("planning_sessions_get", "observe", "planning-sessions"),
         ("execution_abort_session", "change-data", "planning-sessions"),
         ("observatory_mount_slew", "actuate", "observatory-control"),
-        ("observatory_remote_sync_frames", "ingest", "observatory-sync"),
+        ("observatory_remote_download_frames", "ingest", "observatory-sync"),
         ("observatory_mount_status", "observe", "observatory-status"),
         ("observatory_safety_save_rule_set", "change-data", "observatory-config"),
         ("backend_call_rpc", "unrestricted", "app"),
@@ -244,7 +244,7 @@ def test_apply_decisions_corrects_the_class_and_keeps_the_note() -> None:
 
 def test_config_writers_are_withheld() -> None:
     """The tools that change configuration are withheld from AI clients."""
-    for name in ("observatory_equipment_set_active", "observatory_equipment_set_pointing_limits"):
+    for name in ("equipment_set_default", "observatory_equipment_update_settings"):
         assert DECISIONS[name].disposition == "withhold"
 
 
@@ -262,10 +262,9 @@ def test_every_hardware_control_tool_is_dropped() -> None:
 
 def test_delegation_mode_switches_count_as_configuration() -> None:
     """The Safe Mode toggle writes saved state, so an AI may not change it."""
-    for name in ("observatory_safety_set_mode", "observatory_safety_update"):
-        record = ToolRecord("srv", name, "", tool_class="actuate")
-        apply_decisions(record)
-        assert (record.category, record.disposition) == ("observatory-config", "withhold")
+    record = ToolRecord("srv", "observatory_safety_set_mode", "", tool_class="actuate")
+    apply_decisions(record)
+    assert (record.category, record.disposition) == ("observatory-config", "withhold")
 
 
 def test_tools_the_user_declined_are_dropped() -> None:
@@ -286,7 +285,7 @@ def test_writers_are_withheld_because_the_ai_is_read_only() -> None:
 
 def test_the_sync_tools_are_ingests_offered_to_the_investigator() -> None:
     """The syncs are kept ingests; the guiding refit is dropped."""
-    for name in ("observatory_remote_sync_frames", "observatory_remote_sync_logs"):
+    for name in ("observatory_remote_download_frames", "observatory_remote_download_logs"):
         tool_class, _, _ = classify_tool(name, "")
         record = ToolRecord("srv", name, "", tool_class=tool_class)
         apply_decisions(record)
@@ -294,11 +293,13 @@ def test_the_sync_tools_are_ingests_offered_to_the_investigator() -> None:
     assert DECISIONS["review_guiding_record_spectrum"].disposition == "drop"
 
 
-def test_each_control_child_has_one_status_read() -> None:
-    """Every child with readable state has a status tool with a decision."""
-    for child in ("mount", "imaging", "guiding", "safety", "equipment"):
-        decision = decision_for(f"observatory_{child}_get_status")
-        assert (decision.disposition, decision.tool_class) == ("keep", "observe"), child
+def test_one_tool_reads_the_status_of_the_observatory() -> None:
+    """The one status tool has a decision, and no group has its own."""
+    decision = decision_for("observatory_get_status")
+    assert (decision.disposition, decision.tool_class) == ("keep", "observe")
+    assert not [
+        name for name in DECISIONS if name.endswith("_get_status") and name != "observatory_get_status"
+    ]
 
 
 def test_ui_manifest_covers_every_declared_ui_tool() -> None:

@@ -15,7 +15,7 @@ past the guard would show up as a call.
 
 Every RPC method that sends a command goes through a backend service (the
 library's device actions return nothing, and the services keep the RPC
-replies), so none reaches ``wayfinder.control`` directly; a test checks
+replies), so none reaches ``wayfinder.observatory`` directly; a test checks
 that. The command methods are named in `SERVICE_COMMANDS` below. This
 includes the stop methods (``guiding:stop``, ``telescope:alignment_stop``,
 ``telescope:abort_motion``): the user decided on 2026-10-24 (issue #95,
@@ -68,7 +68,7 @@ SERVICE_COMMANDS: dict[str, dict[str, Any]] = {
     "imaging:stop_capture": {},
     "telescope:alignment_stop": {},
     # A script's call through `app.wayfinder` reaches the same library command.
-    "library:call": {"library": "wayfinder", "path": "control.mount.park"},
+    "library:call": {"library": "wayfinder", "path": "observatory.mount.park"},
 }
 """RPC methods whose service calls a library command and reports a refusal
 as an error reply. Values are sample parameters."""
@@ -212,8 +212,6 @@ LOCAL_WRITE_METHODS = frozenset({
     "target:put_back_frames",
     "observatory:enter_controller_mode",
     "observatory:enter_monitoring_mode",
-    "observatory:record_focus_model",
-    "observatory:record_guider_calibration",
     "observatory:set_active_camera",
     # Saves which stored configuration is the default (the settings file); no
     # device command.
@@ -228,7 +226,6 @@ LOCAL_WRITE_METHODS = frozenset({
     "plan:edit_package",
     "plan:refresh_suggestions",
     "plan:create_package",
-    "telescope:apply_promotion_decision",
     "plan:tick_checklist_item",
     "processing:cancel",
     "processing:delete_job",
@@ -277,7 +274,7 @@ def monitor_mode() -> Iterator[support.RecordingDrivers]:
         The stand-in drivers. The real drivers and the saved delegation
         policy are put back afterward.
     """
-    context = container.wayfinder.control._context
+    context = container.wayfinder.observatory._context
     saved_policy = context.delegation_policy()
     recording = support.RecordingDrivers(context)
     yield recording
@@ -324,7 +321,7 @@ def test_no_rpc_method_calls_a_library_command_directly() -> None:
     direct = [
         method
         for method, handler in rpc_router._HANDLERS.items()
-        if isinstance(handler, tuple) and handler[0].startswith("wayfinder.control")
+        if isinstance(handler, tuple) and handler[0].startswith("wayfinder.observatory")
     ]
     assert direct == []
 

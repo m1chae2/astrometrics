@@ -18,7 +18,7 @@ from wayfindinglib.analytics.alignment_sessions import group_alignment_attempts
 from wayfindinglib.analytics.tracking_risk import TrackedTarget, build_tracking_risk_map
 
 if TYPE_CHECKING:
-    from wayfindinglib.api.control.context import ControlContext
+    from wayfindinglib.api.observatory.context import ControlContext
     from wayfindinglib.models.equipment_and_site.performance_envelope import (
         PerformanceEnvelope,
         TrackingRiskMap,

@@ -39,8 +39,8 @@ def wayfinder() -> Wayfinder:
         Its control context has recording drivers in `wayfinder.recording`.
     """
     wayfinder = Wayfinder(AppConfiguration())
-    wayfinder.recording = support.RecordingDrivers(wayfinder.control._context)
-    wayfinder.control.safety.set_mode("monitor", note="test of monitor mode")
+    wayfinder.recording = support.RecordingDrivers(wayfinder.observatory._context)
+    wayfinder.observatory.safety.set_mode("monitor", reason="test of monitor mode")
     return wayfinder
 
 
@@ -112,7 +112,7 @@ def test_connect_is_not_refused(wayfinder: Wayfinder) -> None:
     The recording drivers see the call, so the "no command" results above are
     not a broken test rig.
     """
-    assert wayfinder.control.equipment.connect() is None
+    assert wayfinder.observatory.equipment.connect() is None
     assert wayfinder.recording.calls_to("connect") > 0
     assert wayfinder.recording.commands_sent() == []
 
@@ -122,13 +122,13 @@ def test_a_device_setting_needs_any_one_capability(
     wayfinder: Wayfinder, capability: ObservatoryCapability
 ) -> None:
     """With the camera or the focuser alone, the app may still set a device."""
-    context = wayfinder.control._context
+    context = wayfinder.observatory._context
     entry = CapabilityDelegation(capability=capability, state=DelegationState.AUTHORITATIVE)
     context.butler.put(
         DelegationPolicy(id="default", capability_delegations=[entry]), "delegation_policy", {"id": "default"}
     )
     arguments = support.sample_arguments("observatory_equipment_set_device_property")
-    wayfinder.control.equipment.set_device_property(**arguments)
+    wayfinder.observatory.equipment.set_device_property(**arguments)
     assert wayfinder.recording.commands_sent() == ["session.set_property"]
 
 
@@ -137,12 +137,9 @@ def test_the_same_command_is_sent_once_the_capability_is_authoritative(wayfinder
 
     Promoting `MOUNT_CONTROL` lets `park` through to the mount driver.
     """
-    policy = wayfinder.control.safety.get_status(include=["delegation_policy"]).delegation_policy
-    wayfinder.control.safety.update(
-        policy, {ObservatoryCapability.MOUNT_CONTROL: DelegationState.AUTHORITATIVE}
-    )
+    wayfinder.observatory.safety.set_mode("control", capabilities=["MOUNT_CONTROL"])
 
-    wayfinder.control.mount.park()
+    wayfinder.observatory.mount.park()
 
     assert wayfinder.recording.commands_sent() == ["mount.park"]
 
@@ -164,29 +161,29 @@ def test_the_two_stops_are_refused_in_monitor_mode_and_change_nothing(wayfinder:
     command is sent.
     """
     with pytest.raises(PermissionDeniedError):
-        wayfinder.control.guiding.stop()
+        wayfinder.observatory.guiding.stop()
 
     with pytest.raises(PermissionDeniedError):
-        wayfinder.control.mount.stop()
-    assert wayfinder.control._context.motion_stop.count == 0
+        wayfinder.observatory.mount.stop()
+    assert wayfinder.observatory._context.motion_stop.count == 0
     assert wayfinder.recording.commands_sent() == []
 
 
-def test_controller_mode_lets_a_slew_through_and_monitor_mode_refuses_it(wayfinder: Wayfinder) -> None:
-    """Controller mode lets a slew through; monitor mode still refuses.
+def test_control_mode_lets_a_slew_through_and_monitor_mode_refuses_it(wayfinder: Wayfinder) -> None:
+    """Control mode lets a slew through; monitor mode still refuses.
 
-    The backend runs ``set_mode("controller")`` only when its source is the
+    The backend runs ``set_mode("control")`` only when its source is the
     simulator, so the real telescope stays in monitor mode and refuses.
     """
     from astrometricslib import SkyPosition
 
     position = SkyPosition(ra_deg=10.0, dec_deg=20.0)
     with pytest.raises(PermissionDeniedError, match="MOUNT_CONTROL"):
-        wayfinder.control.mount.slew(position)
+        wayfinder.observatory.mount.slew(position)
     assert wayfinder.recording.commands_sent() == []
 
-    wayfinder.control.safety.set_mode("controller", note="simulator source")
-    wayfinder.control.mount.slew(position)
+    wayfinder.observatory.safety.set_mode("control", reason="simulator source")
+    wayfinder.observatory.mount.slew(position)
     assert wayfinder.recording.commands_sent() == ["mount.slew"]
 
 
@@ -194,7 +191,7 @@ def test_simulator_takes_command_from_the_real_starting_policy(wayfinder: Wayfin
     """From the user's real policy, the mount and plate solving are taken.
 
     The real policy holds one row: ``MOUNT_CONTROL`` ``DELEGATED``, every
-    other capability at its default. With ``shadow_first`` the rules'
+    other capability at its default. After ``set_mode("shadow")`` the rules'
     shadow step is done, so the mount, safety and plate solving become
     `AUTHORITATIVE` and a slew goes through. Autoguiding and autofocus stay
     off because the rules need a guider calibration and a focus model, and
@@ -208,17 +205,17 @@ def test_simulator_takes_command_from_the_real_starting_policy(wayfinder: Wayfin
             )
         ],
     )
-    wayfinder.control._context.butler.put(real_policy, "delegation_policy", {"id": "default"})
+    wayfinder.observatory._context.butler.put(real_policy, "delegation_policy", {"id": "default"})
 
-    outcome = wayfinder.control.safety.set_mode("controller", note="simulator", shadow_first=True)
+    shadowed = wayfinder.observatory.safety.set_mode("shadow", reason="simulator")
+    outcome = wayfinder.observatory.safety.set_mode("control", reason="simulator")
 
     allowed = {capability.value for capability in outcome.applied}
     assert {"OBSERVATORY_SAFETY", "MOUNT_CONTROL", "PLATE_SOLVE_ALIGNMENT"} <= allowed
-    off = {capability.value: reason for capability, reason in outcome.rejected.items()}
-    assert "GuiderCalibration" in off["AUTOGUIDING"]
-    assert "FocusModel" in off["AUTOFOCUS"]
-    assert "CAPTURE_ORCHESTRATION" in off
+    assert "GuiderCalibration" in shadowed.rejected["AUTOGUIDING"]
+    assert "FocusModel" in shadowed.rejected["AUTOFOCUS"]
+    assert {"AUTOGUIDING", "AUTOFOCUS", "CAPTURE_ORCHESTRATION"} == set(outcome.rejected)
     from astrometricslib import SkyPosition
 
-    wayfinder.control.mount.slew(SkyPosition(ra_deg=10.0, dec_deg=20.0))
+    wayfinder.observatory.mount.slew(SkyPosition(ra_deg=10.0, dec_deg=20.0))
     assert wayfinder.recording.commands_sent() == ["mount.slew"]

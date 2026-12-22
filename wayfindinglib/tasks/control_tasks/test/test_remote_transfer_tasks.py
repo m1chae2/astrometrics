@@ -1,7 +1,7 @@
 """Purpose: Unit tests for remote telescope file transfer.
 
 Description: Verifies the listing, download, sync and log-sync tasks behind
-`control.remote`, using a fake `RemoteTransferDriver` (matching
+`observatory.remote`, using a fake `RemoteTransferDriver` (matching
 `StellarMateInterface`'s shape) rather than a real SSH-reachable host.
 """
 

@@ -13,7 +13,7 @@ from astropy.time import Time
 from astrometricslib import Target
 from astrometricslib.arguments import Page
 from astrometricslib.exceptions import InvalidArgumentError
-from wayfindinglib import ObservatoryControl
+from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.review import ObservationReview
 from wayfindinglib.api.test.capture_night_helpers import Library, add_frames, record_ekos_captures
 from wayfindinglib.api.test.guiding_night_helpers import FIRST_NIGHT, record_guiding_night
@@ -51,7 +51,7 @@ def _position(ra_deg: float, dec_deg: float, timestamp: float) -> EkosMountPosit
     )
 
 
-def _record_slews(control: ObservatoryControl) -> None:
+def _record_slews(observatory: Observatory) -> None:
     """Store a session: slew to M 81, re-slew to it, slew to M 13."""
     start = FIRST_NIGHT + 3600.0
     events = []
@@ -61,7 +61,7 @@ def _record_slews(control: ObservatoryControl) -> None:
         events.append(EkosStateEvent(timestamp=slew_at, state="Slewing"))
         events.append(EkosStateEvent(timestamp=slew_at + 30.0, state="Tracking"))
         positions.append(_position(ra_deg, dec_deg, slew_at + 31.0))
-    control._context.butler.put(
+    observatory._context.butler.put(
         EkosSessionContext(
             id="slews",
             session_id="2026-09-23",
@@ -85,13 +85,13 @@ def known_targets(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def test_nights_lists_each_night_with_the_data_it_has(control: ObservatoryControl, library: Library) -> None:
+def test_nights_lists_each_night_with_the_data_it_has(observatory: Observatory, library: Library) -> None:
     """Frames, guiding and Ekos nights are listed with a flag per source."""
     first = add_frames(library, 0)
-    record_ekos_captures(control, 0, 30)
-    second = record_guiding_night(control, 1)
+    record_ekos_captures(observatory, 0, 30)
+    second = record_guiding_night(observatory, 1)
 
-    nights = list(ObservationReview(control).nights.query())
+    nights = list(ObservationReview(observatory).nights.query())
 
     assert [night.night_id for night in nights] == [first, second]
     assert all(isinstance(night, NightListEntry) for night in nights)
@@ -103,37 +103,37 @@ def test_nights_lists_each_night_with_the_data_it_has(control: ObservatoryContro
     assert str(framed.night_date) == first
 
 
-def test_nights_without_a_sky_measurement_say_so(control: ObservatoryControl, library: Library) -> None:
+def test_nights_without_a_sky_measurement_say_so(observatory: Observatory, library: Library) -> None:
     """A night whose frames have no background value has no sky data."""
     add_frames(library, 0, background_adu=None)
 
-    (night,) = list(ObservationReview(control).nights.query())
+    (night,) = list(ObservationReview(observatory).nights.query())
 
     assert night.has_frame_data
     assert not night.has_sky_data
 
 
-def test_nights_are_paged_oldest_first(control: ObservatoryControl, library: Library) -> None:
+def test_nights_are_paged_oldest_first(observatory: Observatory, library: Library) -> None:
     """`limit` and `offset` cut a page; `total` counts every night."""
     for day in range(3):
         add_frames(library, day, count=2)
 
-    page = ObservationReview(control).nights.query(limit=2, offset=1)
+    page = ObservationReview(observatory).nights.query(limit=2, offset=1)
 
     assert (len(page), page.total, page.next_offset) == (2, 3, None)
     assert page[-1].night_id.endswith("25")
     with pytest.raises(InvalidArgumentError, match="limit"):
-        ObservationReview(control).nights.query(limit=0)
+        ObservationReview(observatory).nights.query(limit=0)
 
 
 def test_target_changes_finds_new_targets_and_skips_a_reslew(
-    control: ObservatoryControl, monkeypatch: pytest.MonkeyPatch, known_targets: None
+    observatory: Observatory, monkeypatch: pytest.MonkeyPatch, known_targets: None
 ) -> None:
     """Three slews give two changes: the re-slew is not a new target."""
-    monkeypatch.setattr(control._context, "observer_location", lambda: SITE)
-    _record_slews(control)
+    monkeypatch.setattr(observatory._context, "observer_location", lambda: SITE)
+    _record_slews(observatory)
 
-    changes = ObservationReview(control).nights.get_target_changes()
+    changes = ObservationReview(observatory).nights.get_target_changes()
 
     assert [change.target_id for change in changes] == ["M 81", "M 13"]
     assert all(isinstance(change, TargetChange) for change in changes)
@@ -145,48 +145,50 @@ def test_target_changes_finds_new_targets_and_skips_a_reslew(
 
 
 def test_target_changes_leaves_the_target_empty_outside_the_match_radius(
-    control: ObservatoryControl, monkeypatch: pytest.MonkeyPatch
+    observatory: Observatory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A pointing far from every library target has no target."""
-    monkeypatch.setattr(control._context, "observer_location", lambda: SITE)
+    monkeypatch.setattr(observatory._context, "observer_location", lambda: SITE)
     monkeypatch.setattr(
         target_changes, "library_target_positions", lambda context: [("Far", M81[0] + 5.0, M81[1])]
     )
-    _record_slews(control)
+    _record_slews(observatory)
 
-    changes = ObservationReview(control).nights.get_target_changes()
+    changes = ObservationReview(observatory).nights.get_target_changes()
 
     assert [change.target_id for change in changes] == [None, None]
     assert all(change.separation_deg is None for change in changes)
 
 
 def test_target_changes_says_why_a_position_is_missing(
-    control: ObservatoryControl, monkeypatch: pytest.MonkeyPatch, known_targets: None
+    observatory: Observatory, monkeypatch: pytest.MonkeyPatch, known_targets: None
 ) -> None:
     """With no observer location a change is listed with a note."""
-    monkeypatch.setattr(control._context, "observer_location", lambda: None)
-    _record_slews(control)
+    monkeypatch.setattr(observatory._context, "observer_location", lambda: None)
+    _record_slews(observatory)
 
-    changes = ObservationReview(control).nights.get_target_changes()
+    changes = ObservationReview(observatory).nights.get_target_changes()
 
     assert len(changes) == 3
     assert all(change.ra_deg is None and "location" in change.note for change in changes)
 
 
 def test_target_changes_filters_by_night(
-    control: ObservatoryControl, monkeypatch: pytest.MonkeyPatch, known_targets: None
+    observatory: Observatory, monkeypatch: pytest.MonkeyPatch, known_targets: None
 ) -> None:
     """A night with no slews gives no changes."""
-    monkeypatch.setattr(control._context, "observer_location", lambda: SITE)
-    _record_slews(control)
+    monkeypatch.setattr(observatory._context, "observer_location", lambda: SITE)
+    _record_slews(observatory)
 
-    assert ObservationReview(control).nights.get_target_changes("2030-01-01") == []
+    assert ObservationReview(observatory).nights.get_target_changes("2030-01-01") == []
 
 
-def test_frame_guiding_refuses_a_page_cut_short_and_an_unknown_part(control: ObservatoryControl) -> None:
+def test_frame_guiding_refuses_a_page_cut_short_and_an_unknown_part(observatory: Observatory) -> None:
     """A frame page cut short by `limit`, or an unknown part, raises."""
     target = Target(id="M 81", name="M 81")
     with pytest.raises(InvalidArgumentError, match="cut short"):
-        ObservationReview(control).targets.get_frame_guiding(target, Page(items=(), total=3, next_offset=0))
+        ObservationReview(observatory).targets.get_frame_guiding(
+            target, Page(items=(), total=3, next_offset=0)
+        )
     with pytest.raises(InvalidArgumentError, match="include"):
-        ObservationReview(control).targets.get_frame_guiding(target, include=["noise"])
+        ObservationReview(observatory).targets.get_frame_guiding(target, include=["noise"])

@@ -932,6 +932,22 @@ class ControlRecordStore:
                 row["paa_points"] = []
         return rows
 
+    def newest_alignment_time(self) -> float | None:
+        """Give the time of the newest alignment, of either kind.
+
+        Returns
+        -------
+        timestamp : `float` or `None`
+            Seconds since 1970 of the newest plate-solve sync, centering
+            round or polar alignment run, or `None` when none is stored.
+        """
+        rows = self._read(
+            "SELECT MAX(newest) AS newest FROM (SELECT MAX(timestamp) AS newest FROM alignment_attempts "
+            "UNION ALL SELECT MAX(timestamp) FROM polar_alignments)",
+            (),
+        )
+        return rows[0]["newest"] if rows else None
+
     # -- Data versions -----------------------------------------------------
 
     def data_versions(self, tables: Iterable[str] = RECORD_VERSION_TABLES) -> dict[str, int] | None:

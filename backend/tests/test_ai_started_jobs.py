@@ -166,14 +166,14 @@ def test_the_apps_cancel_reaches_a_stack_the_ai_started(
 
 
 class _Remote:
-    """A stand-in `control.remote` that records its calls."""
+    """A stand-in `observatory.remote` that records its calls."""
 
     def __init__(self) -> None:
         """Start with no calls."""
         self.frame_calls: list[dict[str, Any]] = []
         self.log_calls: list[dict[str, Any]] = []
 
-    def sync_frames(self, target: Any = None, **kwargs: Any) -> SimpleNamespace:
+    def download_frames(self, target: Any = None, **kwargs: Any) -> SimpleNamespace:
         """Record the call.
 
         Returns
@@ -184,7 +184,7 @@ class _Remote:
         self.frame_calls.append({"target": getattr(target, "id", target), **kwargs})
         return SimpleNamespace(model_dump=lambda mode="python": {"to_transfer": 3}, measurements=None)
 
-    def sync_logs(self, **kwargs: Any) -> SimpleNamespace:
+    def download_logs(self, **kwargs: Any) -> SimpleNamespace:
         """Record the call.
 
         Returns

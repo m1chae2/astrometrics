@@ -298,7 +298,7 @@ CLASSIFICATION_RULES = (
     ),
     # Reads.
     _rule(
-        r"^observatory_remote_(query_folders|query_files|check_connection)$",
+        r"^observatory_remote_(query_folders|query_files)$",
         "observe",
         "medium",
         "Reads, but contacts the remote computer over the network.",
@@ -310,7 +310,7 @@ CLASSIFICATION_RULES = (
         "Name says it reads.",
     ),
     _rule(
-        r"^observatory_(equipment_(cooling_ramp_rate|summarize_device)|[a-z]+_get_status|imaging_check_capture)$",
+        r"^observatory_(equipment_(cooling_ramp_rate|summarize_device)|get_status|equipment_get_settings)$",
         "observe",
         "high",
         "Returns a stored, derived or measured value.",
@@ -322,7 +322,7 @@ CLASSIFICATION_RULES = (
         "Reads recorded nights and calculates the analyses.",
     ),
     _rule(
-        r"^(observatory_remote_sync_(frames|logs)|review_alignment_record_external)$",
+        r"^(observatory_remote_download_(frames|logs))$",
         "ingest",
         "high",
         "Brings new data from the telescope computer into the library. Never deletes.",
@@ -346,12 +346,6 @@ CLASSIFICATION_RULES = (
         "Queries the Gaia archive for a sample of chunks. Saves nothing.",
     ),
     _rule(
-        r"^observatory_remote_get_frame_locations$",
-        "observe",
-        "high",
-        "Lists the frame files on the telescope computer, the drive and the library. Changes nothing.",
-    ),
-    _rule(
         r"^processing_(stack|remake_preview)$",
         "process",
         "high",
@@ -368,8 +362,7 @@ CLASSIFICATION_RULES = (
     _rule(
         r"^(target_query|target_measure_field_centers|planning_catalogs_query(_sources)?"
         r"|planning_sessions_(get|query)|planning_packages_(get|get_for_target|query|query_suggestion_log"
-        r"|get_depth_goal)|planning_sky_(get_tonight_advice|get_constellation_lines|get_panels)"
-        r"|planning_catalogs_get_deep_status)$",
+        r"|get_depth_goal)|planning_sky_(get_tonight_advice|get_panels))$",
         "observe",
         "high",
         "Reads targets or stars in short, capped records.",

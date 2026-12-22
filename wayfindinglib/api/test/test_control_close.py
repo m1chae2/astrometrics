@@ -1,6 +1,6 @@
 """Purpose: Tests for shutting observatory control down.
 
-Description: `ObservatoryControl.close()` stops background readers, such as
+Description: `Wayfinder.close()` stops background readers, such as
 the PHD2 event reader, when the program shuts down. These tests check that it
 builds nothing, that it reaches the guiding driver once one exists, and that
 the guiding driver is built only once when several threads ask at once.
@@ -11,7 +11,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from wayfindinglib.api.control.context import ControlContext
+from wayfindinglib.api.observatory.context import ControlContext
 
 
 def _context() -> ControlContext:

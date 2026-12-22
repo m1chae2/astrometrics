@@ -152,7 +152,6 @@ RPC_METHODS: tuple[str, ...] = (
     # Telescope mount, focuser, filter wheel and raw INDI properties
     "telescope:connect",
     "telescope:abort_motion",
-    "telescope:apply_promotion_decision",
     "telescope:focus_move",
     "telescope:get_focuser_position",
     "telescope:manual_move",
@@ -189,8 +188,6 @@ RPC_METHODS: tuple[str, ...] = (
     "observatory:set_source",
     "observatory:enter_monitoring_mode",
     "observatory:enter_controller_mode",
-    "observatory:record_guider_calibration",
-    "observatory:record_focus_model",
     # Ingestion of new frames
     "ingestion:start",
     "ingestion:status",

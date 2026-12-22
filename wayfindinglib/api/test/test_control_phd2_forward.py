@@ -12,7 +12,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from wayfindinglib.api.control.context import ControlContext
+from wayfindinglib.api.observatory.context import ControlContext
 
 instances: list[Any] = []
 
@@ -149,7 +149,7 @@ def test_a_changed_host_builds_a_new_remote_transfer_driver(caplog: pytest.LogCa
     first = context.remote_transfer_driver
 
     config.get_telescope_hostname.return_value = "new-host"
-    with caplog.at_level("INFO", logger="wayfindinglib.api.control.context"):
+    with caplog.at_level("INFO", logger="wayfindinglib.api.observatory.context"):
         second = context.remote_transfer_driver
 
     assert second is not first

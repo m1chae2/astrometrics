@@ -52,7 +52,6 @@ from simulator.source_choice import (
 #: app's own simulator (or any other INDI server) runs on this computer.
 INDI_SOCKET_TAKEN = "@/tmp/indiserver" in Path("/proc/net/unix").read_text()
 FAKE_BACKEND = Path(__file__).with_name("fake_backend.py")
-CALLS = [("observatory:record_guider_calibration", {"calibration_id": "c"})]
 
 
 class Rig:
@@ -136,8 +135,8 @@ class Rig:
             "port": 59999,
             "backend_command": [sys.executable, str(FAKE_BACKEND)],
             "world_builder": self.world,
-            "calibration_runner": lambda world, environment: CALLS,
-            "operator": lambda port, calls, targets: {"allowed": [], "off": {}, "error": None},
+            "calibration_runner": lambda world, environment: None,
+            "operator": lambda port, targets: {"allowed": [], "off": {}, "error": None},
             "ready_check": lambda port: True,
             "connection_check": lambda pid: [],
             "guard_interval": 0.1,
@@ -359,7 +358,7 @@ def test_sigterm_to_the_launcher_process_cleans_up_and_exits(tmp_path: Path) -> 
                 return True
             return World(root=root, source="simulated", config_path=config, remove_copy=remove)
         launcher = Launcher(root=root, port=59997, backend_command=[sys.executable, {str(FAKE_BACKEND)!r}],
-            world_builder=build, calibration_runner=lambda w, e: [], operator=lambda p, c, t: {{}},
+            world_builder=build, calibration_runner=lambda w, e: None, operator=lambda p, t: {{}},
             ready_check=lambda p: True, connection_check=lambda pid: [])
         install_signal_handlers(launcher)
         sys.exit(launcher.run())
@@ -381,16 +380,16 @@ def test_sigterm_to_the_launcher_process_cleans_up_and_exits(tmp_path: Path) -> 
 
 
 def test_the_operator_runs_after_the_backend_is_ready(tmp_path: Path) -> None:
-    """The operator gets the port, the calibration calls and targets."""
+    """The operator gets the port and the targets."""
     rig = Rig(tmp_path, "wait", SIMULATED)
     seen: list[tuple] = []
-    launcher = rig.launcher(operator=lambda port, calls, targets: seen.append((port, calls, targets)) or {})
+    launcher = rig.launcher(operator=lambda port, targets: seen.append((port, targets)) or {})
     thread = threading.Thread(target=launcher.run)
     thread.start()
     assert wait_for(lambda: bool(seen))
     launcher.request_stop()
     thread.join(timeout=30)
-    assert seen == [(59999, CALLS, [("M 13", 16.695, 36.46)])]
+    assert seen == [(59999, [("M 13", 16.695, 36.46)])]
 
 
 def test_the_operator_waits_until_the_backend_is_ready(tmp_path: Path) -> None:
@@ -535,7 +534,7 @@ def test_live_world_starts_stand_ins_and_is_removed(tmp_path: Path) -> None:
     # The stand-in guider keeps this test from opening a PHD2 window on the
     # user's display (the live PHD2 test is in test_phd2_live.py).
     rig.environ[launch.GUIDER_VARIABLE] = "mock"
-    launcher = rig.launcher(world_builder=launch.build_world, calibration_runner=lambda w, e: [])
+    launcher = rig.launcher(world_builder=launch.build_world, calibration_runner=lambda w, e: None)
     outcome: list[int] = []
     thread = threading.Thread(target=lambda: outcome.append(launcher.run()))
     thread.start()

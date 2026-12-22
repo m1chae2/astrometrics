@@ -213,7 +213,7 @@ def tune_tracking_blend(inputs: TuningInputs) -> TuningResult:
     from wayfindinglib.tasks.control_tasks.performance_envelope_tasks import _mount_hour_angles_deg
 
     wayfinder = inputs.service("wayfinder")
-    context = wayfinder.control._context
+    context = wayfinder.observatory._context
     plate_scale = _plate_scale(inputs, wayfinder.config)
     if plate_scale is None:
         raise TuningSkippedError("the setup's camera or optic is not in the equipment catalog")

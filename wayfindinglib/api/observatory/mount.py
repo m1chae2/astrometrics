@@ -1,10 +1,11 @@
-"""Purpose: `control.mount`, pointing and tracking.
+"""Purpose: `observatory.mount`, pointing and tracking.
 
-Description: Reads the mount's position and commands it: slew (and
+Description: Commands the mount: slew (and
 center by plate solving), stop, park, tracking, manual moves and the
-slew rate. It also computes the pointing correction for one plate-solve
-iteration and fits tonight's polar alignment error. Each command needs
-`MOUNT_CONTROL` (or, for a sync, `PLATE_SOLVE_ALIGNMENT`) to be
+slew rate. Its position is the ``mount`` part of
+`observatory.get_status`. It also computes the pointing correction for one
+plate-solve iteration and fits tonight's polar alignment error. Each command
+needs `MOUNT_CONTROL` (or, for a sync, `PLATE_SOLVE_ALIGNMENT`) to be
 `AUTHORITATIVE` in the delegation policy. A command returns `None` and
 raises when it fails. The work is done in `tasks.control_tasks`.
 """
@@ -12,11 +13,10 @@ raises when it fails. The work is done in `tasks.control_tasks`.
 import time
 from typing import Any
 
+from astropy.coordinates import SkyCoord
+
 from astrometricslib import SkyPosition, StellarObject, Target
-from astrometricslib.arguments import TimeInput
-from wayfindinglib.api.control.context import ControlChild
-from wayfindinglib.models.control_status import MountControlStatus
-from wayfindinglib.models.session.centering_exposure import CenteringExposure
+from wayfindinglib.api.observatory.context import ControlChild
 from wayfindinglib.models.session.correction_result import PointingCorrection
 from wayfindinglib.models.session.telemetry import MountPointingModel
 
@@ -26,34 +26,10 @@ __all__ = ["MountControl"]
 class MountControl(ControlChild):
     """Point and track the telescope mount."""
 
-    def get_status(self) -> MountControlStatus:
-        """Read the mount's position, tracking and connection.
-
-        Only the mount: the filter, the focuser and the camera are read
-        with `control.imaging.get_status`.
-
-        Owner:
-            wayfindinglib.tasks.control_tasks.hardware_operations.mount_status
-
-        Returns
-        -------
-        status : `MountControlStatus`
-            ``ra_deg`` and ``dec_deg`` are ICRS (J2000), like catalog stars
-            and plate solutions: the mount's own current-epoch (JNow)
-            reading is converted. Also ``altitude_deg``, ``azimuth_deg``,
-            ``tracking_status``, ``connection_status``, ``target_name``,
-            ``pier_side`` (``EAST`` or ``WEST``), ``parked``,
-            ``track_mode`` (such as ``SIDEREAL``) and the ambient
-            ``temperature`` and ``humidity``. A value the mount does not
-            know yet is `None`.
-        """
-        from wayfindinglib.tasks.control_tasks import hardware_operations
-
-        return hardware_operations.mount_status(self._context)
-
     def slew(
         self,
-        destination: Target | StellarObject | SkyPosition,
+        destination: Target | StellarObject | SkyCoord,
+        *,
         center: bool = False,
         tolerance_arcsec: float | None = None,
         max_iterations: int | None = None,
@@ -61,8 +37,8 @@ class MountControl(ControlChild):
         """Slew the mount to a target, a star or a sky position.
 
         With ``center=True`` the mount is then centered by plate solving:
-        take a short frame (its exposure comes from
-        `get_centering_exposure`), solve it, and if the pointing error is
+        take a short frame (long enough to show enough catalog stars there),
+        solve it, and if the pointing error is
         above `tolerance_arcsec`, sync the mount to the solved position and
         slew again. Each round is recorded as an alignment attempt. `stop`
         ends the rounds.
@@ -72,9 +48,9 @@ class MountControl(ControlChild):
 
         Parameters
         ----------
-        destination : `Target`, `StellarObject` or `SkyPosition`
-            Where to point. All positions are ICRS (J2000); the mount is
-            sent the current-epoch (JNow) equivalent.
+        destination : `Target`, `StellarObject` or `SkyCoord`
+            Where to point. The mount is sent the current-epoch (JNow)
+            equivalent of the position.
         center : `bool`, optional
             Refine the pointing by plate solving after the slew. Needs
             `CAPTURE_ORCHESTRATION` and `PLATE_SOLVE_ALIGNMENT` as well as
@@ -106,49 +82,6 @@ class MountControl(ControlChild):
             max_iterations=max_iterations,
         )
 
-    def get_centering_exposure(
-        self,
-        destination: Target | StellarObject | SkyPosition,
-        time: TimeInput | None = None,
-        filter_name: str | None = None,
-    ) -> CenteringExposure:
-        """Work out how long a centering frame should be, without taking one.
-
-        `slew` with ``center=True`` does this itself. It reads the library's
-        own measurements of the active telescope and camera (the Gaia G zero
-        point and the star width of recent frames), the camera profile's
-        gain and read noise, the predicted sky background for the pointing,
-        and the downloaded Gaia star catalog. It finds the shortest exposure
-        (from 1 to 30 s) at which enough catalog stars are bright enough to
-        be detected for a plate solve. When an input is missing it gives
-        the fixed ``alignment_exposure_s`` setting and says which one.
-        It moves nothing and stores nothing.
-
-        Owner:
-            wayfindinglib.tasks.control_tasks.centering_exposure.get_centering_exposure
-
-        Parameters
-        ----------
-        destination : `Target`, `StellarObject` or `SkyPosition`
-            Where the telescope will point, as for `slew`.
-        time : `TimeInput`, optional
-            When the frame will be taken. Now when omitted.
-        filter_name : `str`, optional
-            Use this filter's measurements. The filter with the most
-            frames when omitted.
-
-        Returns
-        -------
-        choice : `CenteringExposure`
-            ``exposure_s``, ``source`` (``"computed"`` or
-            ``"fallback"``), ``reason``, the limiting magnitude and expected
-            star count, ``catalog_is_lower_bound``, every number used, and
-            ``trials`` (what each candidate exposure would show).
-        """
-        from wayfindinglib.tasks.control_tasks.centering_exposure import get_centering_exposure
-
-        return get_centering_exposure(self._context, destination, time=time, filter_name=filter_name)
-
     def stop(self) -> None:
         """Stop all mount motion now, and any centering run.
 
@@ -166,7 +99,7 @@ class MountControl(ControlChild):
 
         hardware_operations.stop_mount(self._context)
 
-    def move(self, direction: str, start: bool = True) -> None:
+    def move(self, direction: str, *, start: bool = True) -> None:
         """Start or stop moving the mount in one direction.
 
         Owner:

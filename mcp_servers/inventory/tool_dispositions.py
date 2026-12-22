@@ -58,9 +58,7 @@ DEVICE_COMMAND_NOTE = (
 )
 """Note for a tool that commands a device."""
 
-INTERIM_BLOCKS = {
-    "observatory_imaging_get_status": "Returns empty filter and focuser sections without hardware access.",
-}
+INTERIM_BLOCKS: dict[str, str] = {}
 """Read-only tools that stay hidden from the AI until a known hazard is fixed.
 They keep their ``keep`` disposition."""
 
@@ -95,20 +93,14 @@ DECISIONS = {
         "drop", "Switches the devices on, which is a command. The AI is read-only."
     ),
     # ---- Withheld: the user decided an AI may not change configuration ----
-    "observatory_equipment_set_active": ToolDecision(
-        "withhold", "Writes the active telescope and camera into the configuration file."
-    ),
-    "observatory_equipment_set_pointing_limits": ToolDecision(
-        "withhold", "Writes the telescope's safety limits into the configuration file."
+    "observatory_equipment_update_settings": ToolDecision(
+        "withhold", "Writes the pointing limits and the device protocols into the configuration file."
     ),
     "equipment_create": ToolDecision("withhold", "Writes the database. The AI is read-only."),
     "equipment_update": ToolDecision("withhold", "Writes the database. The AI is read-only."),
     "equipment_set_default": ToolDecision("withhold", "Changes a setting. The AI is read-only."),
     "equipment_reindex": ToolDecision(
         "withhold", "Writes the database and the frame records. The AI is read-only."
-    ),
-    "observatory_safety_update": ToolDecision(
-        "withhold", "Applies an operator's decision. Needs the operator."
     ),
     # ---- Fix first ----
     "star_record_periodicity": ToolDecision(
@@ -119,16 +111,13 @@ DECISIONS = {
     ),
     "processing_astrometry_solve": ToolDecision("keep", tool_class="compute"),
     # ---- Drop ----
-    "planning_sky_get_constellation_lines": ToolDecision(
-        "drop", "Draws the Planetarium with about 750 fixed line segments, which is of no use to an AI."
-    ),
     "execution_run": ToolDecision("drop", "Needs callables that MCP cannot send. No MCP use today."),
     "execution_create_recorder": ToolDecision(
         "drop", "Builds an object. The result is only a text label over MCP."
     ),
     # ---- Not offered yet: parts of the old sync set not built ----
-    "observatory_remote_sync_frames": ToolDecision("keep", "", "ingest"),
-    "observatory_remote_sync_logs": ToolDecision("keep", "", "ingest"),
+    "observatory_remote_download_frames": ToolDecision("keep", "", "ingest"),
+    "observatory_remote_download_logs": ToolDecision("keep", "", "ingest"),
     "quality_frames_measure": ToolDecision("keep"),
     "review_nights_get_live_status": ToolDecision("keep", "", "ingest"),
     "visualization_render": ToolDecision("keep"),
@@ -140,16 +129,12 @@ DECISIONS = {
         "drop",
         "The backend shows polar alignment, and an AI reads the stored runs through review_alignment_query.",
     ),
-    "review_alignment_record_external": ToolDecision(
-        "drop", "Stores the syncs other programs queued, and the AI is read-only.", "ingest"
-    ),
     "review_alignment_query": ToolDecision("keep"),
     "review_alignment_query_nights": ToolDecision("keep"),
     "review_alignment_get_pointing_model": ToolDecision("keep"),
     "review_targets_get_frame_guiding": ToolDecision("keep"),
     "app_status": ToolDecision("keep"),
     "app_controls": ToolDecision("keep"),
-    "observatory_remote_get_frame_locations": ToolDecision("keep"),
     **dict.fromkeys(
         (
             "processing_astrometry_run",
@@ -216,7 +201,6 @@ DECISIONS = {
         "Writes a configuration choice to the database, and an AI may not change configuration.",
         "change-data",
     ),
-    "planning_catalogs_get_deep_status": ToolDecision("keep"),
     "planning_catalogs_predict_deep_catalog": ToolDecision("keep", tool_class="compute"),
     "planning_sky_get_panels": ToolDecision("keep"),
     "planning_catalogs_record_deep_catalog": ToolDecision(
@@ -297,23 +281,16 @@ DECISIONS = {
     "review_performance_measure_focus_temperature": ToolDecision("keep", "", "observe"),
     "review_performance_predict_sky_rate": ToolDecision("keep", "", "observe"),
     "review_targets_get_star_shapes": ToolDecision("keep", "", "observe"),
-    "observatory_mount_get_centering_exposure": ToolDecision("keep", "", "observe"),
-    "observatory_remote_check_connection": ToolDecision("keep", "", "observe"),
-    # ---- Status reads of the control children ----
-    "observatory_mount_get_status": ToolDecision("keep", "", "observe"),
-    "observatory_imaging_get_status": ToolDecision("keep", "", "observe"),
-    "observatory_guiding_get_status": ToolDecision("keep", "", "observe"),
-    "observatory_guiding_query_guider_calibrations": ToolDecision("keep", "", "observe"),
-    "observatory_imaging_query_focus_models": ToolDecision("keep", "", "observe"),
-    "observatory_safety_get_status": ToolDecision("keep", "", "observe"),
-    "observatory_equipment_get_active": ToolDecision("keep", "", "observe"),
+    # ---- The status of the observatory ----
+    "observatory_get_status": ToolDecision("keep", "", "observe"),
     "equipment_get": ToolDecision("keep", "", "observe"),
     "equipment_get_default": ToolDecision("keep", "", "observe"),
     "equipment_query": ToolDecision("keep", "", "observe"),
-    "observatory_equipment_get_status": ToolDecision("keep", "", "observe"),
+    "observatory_equipment_get_settings": ToolDecision(
+        "drop", "The limits an AI needs are with the telescope in observatory_get_status.", "observe"
+    ),
     "observatory_remote_query_folders": ToolDecision("keep", "", "observe"),
     "observatory_remote_query_files": ToolDecision("keep", "", "observe"),
-    "observatory_imaging_check_capture": ToolDecision("keep", "", "observe"),
     "observatory_equipment_set_device_property": ToolDecision(
         "drop",
         "Sets a raw INDI property, which commands a device. Belongs to the dropped control side.",
@@ -362,18 +339,6 @@ DECISIONS = {
     "observatory_safety_set_mode": ToolDecision(
         "withhold",
         "Writes the Safe Mode toggle to the database, and an AI may not change configuration.",
-        "change-data",
-    ),
-    "observatory_guiding_create_guider_calibration": ToolDecision(
-        "withhold",
-        "Saves a guider calibration record that the delegation rules trust, and the AI is read-"
-        "only; it reads the saved one with observatory_guiding_status.",
-        "change-data",
-    ),
-    "observatory_imaging_create_focus_model": ToolDecision(
-        "withhold",
-        "Saves a focus model record that the delegation rules trust, and the AI is read-only; it "
-        "reads the saved one with observatory_imaging_status.",
         "change-data",
     ),
     "target_frames_restore": ToolDecision(

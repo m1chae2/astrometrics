@@ -11,6 +11,7 @@ agreement-rate summary an operator can judge a phase gate against, and
 recording the validated decision.
 """
 
+from collections.abc import Collection
 from dataclasses import dataclass, field
 
 from wayfindinglib.data_access.delegation_policy_reader import (
@@ -30,7 +31,7 @@ _AUTHORITATIVE_ORDER = (
     ObservatoryCapability.AUTOFOCUS,
     ObservatoryCapability.CAPTURE_ORCHESTRATION,
 )
-"""Order to promote toward AUTHORITATIVE ("controller mode") in: safety
+"""Order to promote toward AUTHORITATIVE ("control" mode) in: safety
 and mount first (no dependency), then the three correction capabilities
 (each only succeeds if already SHADOWED -- `promote_capability`'s own
 shadow-precedence check), then capture last (only succeeds once the
@@ -38,7 +39,7 @@ three corrections above it just became AUTHORITATIVE -- the dependency
 rule `validate_delegation_policy` enforces)."""
 
 _DELEGATED_ORDER = tuple(reversed(_AUTHORITATIVE_ORDER))
-"""Order to demote toward DELEGATED ("monitoring mode") in -- the exact
+"""Order to demote toward DELEGATED ("monitor" mode) in -- the exact
 reverse, since DELEGATED has no dependency ordering of its own and
 always succeeds, but demoting capture before the capabilities it
 depends on keeps the policy in a valid state at every intermediate
@@ -46,7 +47,7 @@ step rather than only at the end."""
 
 
 @dataclass(frozen=True)
-class BulkDelegationOutcome:
+class SafetyModeResult:
     """The result of a `set_all_capabilities` bulk delegation-state change.
 
     A capability that could not legally reach `target_state` is
@@ -174,12 +175,12 @@ def set_all_capabilities(
     butler: DiskButler,
     target_state: DelegationState,
     *,
+    capabilities: Collection[ObservatoryCapability] = tuple(ObservatoryCapability),
     evidence_note: str = "",
     has_guider_calibration: bool = False,
     has_focus_model: bool = False,
-    shadow_first: bool = False,
-) -> BulkDelegationOutcome:
-    """Move every capability toward `target_state`, one at a time.
+) -> SafetyModeResult:
+    """Move capabilities toward `target_state`, one at a time.
 
     A convenience layered on top of the existing per-capability
     `apply_promotion_decision`, mirroring how N.I.N.A. bundles
@@ -200,62 +201,61 @@ def set_all_capabilities(
         each successful transition to.
     target_state : `DelegationState`
         The state to move every capability toward. `AUTHORITATIVE`
-        ("controller mode") and `DELEGATED` ("monitoring mode") are the
-        two states this is meant for; any other value is promoted in
-        the same reverse order `DELEGATED` uses.
+        is "control" mode, `SHADOWED` "shadow" and `DELEGATED` "monitor".
+        The last two go in the same reverse order. In "shadow" mode a
+        capability that cannot be shadowed is `DELEGATED` instead, so the
+        app commands nothing.
+    capabilities : `~collections.abc.Collection`, optional
+        The capabilities to move. All of them when omitted.
     evidence_note : `str`, optional
         A human-readable note recorded on every successful transition.
     has_guider_calibration, has_focus_model : `bool`, optional
         Passed through to each capability's validation.
-    shadow_first : `bool`, optional
-        With `AUTHORITATIVE` as the target, first move each correction
-        capability that is still `DELEGATED` to `SHADOWED`, the step the
-        rules require before `AUTHORITATIVE`. The rules are not relaxed: a
-        capability that still fails (for example a missing calibration)
-        is rejected with that reason.
 
     Returns
     -------
-    outcome : `BulkDelegationOutcome`
+    outcome : `SafetyModeResult`
         Which capabilities reached `target_state`, and why any that
         didn't were rejected.
     """
-    shadow_errors: dict[ObservatoryCapability, str] = {}
-    if shadow_first and target_state == DelegationState.AUTHORITATIVE:
-        for capability in _AUTHORITATIVE_ORDER:
-            if capability in (ObservatoryCapability.OBSERVATORY_SAFETY, ObservatoryCapability.MOUNT_CONTROL):
-                continue
-            if capability == ObservatoryCapability.CAPTURE_ORCHESTRATION:
-                continue
-            if get_delegation_policy(butler).state_for(capability) != DelegationState.DELEGATED:
-                continue
-            try:
-                apply_promotion_decision(
-                    butler,
-                    capability,
-                    DelegationState.SHADOWED,
-                    evidence_note=evidence_note,
-                    has_guider_calibration=has_guider_calibration,
-                    has_focus_model=has_focus_model,
-                )
-            except DelegationPolicyValidationError as validation_error:
-                shadow_errors[capability] = str(validation_error)
     order = _AUTHORITATIVE_ORDER if target_state == DelegationState.AUTHORITATIVE else _DELEGATED_ORDER
+    chosen = [capability for capability in order if capability in capabilities]
+
+    def move(capability: ObservatoryCapability, state: DelegationState) -> DelegationState:
+        """Move one capability and save the policy.
+
+        Returns
+        -------
+        state : `DelegationState`
+            Its state now.
+        """
+        policy = apply_promotion_decision(
+            butler,
+            capability,
+            state,
+            evidence_note=evidence_note,
+            has_guider_calibration=has_guider_calibration,
+            has_focus_model=has_focus_model,
+        )
+        return policy.state_for(capability)
 
     applied: dict[ObservatoryCapability, DelegationState] = {}
     rejected: dict[ObservatoryCapability, str] = {}
-    for capability in order:
+    if target_state == DelegationState.SHADOWED:
+        # Give up every command first. Some capabilities cannot be shadowed,
+        # and those must not keep their authority in a mode that only computes.
+        for capability in chosen:
+            if get_delegation_policy(butler).is_authoritative(capability):
+                try:
+                    move(capability, DelegationState.DELEGATED)
+                except DelegationPolicyValidationError as validation_error:
+                    rejected[capability] = str(validation_error)
+    for capability in chosen:
+        if capability in rejected:
+            continue
         try:
-            policy = apply_promotion_decision(
-                butler,
-                capability,
-                target_state,
-                evidence_note=evidence_note,
-                has_guider_calibration=has_guider_calibration,
-                has_focus_model=has_focus_model,
-            )
-            applied[capability] = policy.state_for(capability)
+            applied[capability] = move(capability, target_state)
         except DelegationPolicyValidationError as validation_error:
-            rejected[capability] = shadow_errors.get(capability, str(validation_error))
+            rejected[capability] = str(validation_error)
 
-    return BulkDelegationOutcome(applied=applied, rejected=rejected)
+    return SafetyModeResult(applied=applied, rejected=rejected)

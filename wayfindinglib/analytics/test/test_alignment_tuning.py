@@ -120,7 +120,7 @@ def _inputs(rows: list[dict]) -> TuningInputs:
         Inputs with a fake ``"wayfinder"`` service.
     """
     records = SimpleNamespace(get_session_alignment_attempts=lambda _night, limit: rows)
-    wayfinder = SimpleNamespace(control=SimpleNamespace(_context=SimpleNamespace(records=records)))
+    wayfinder = SimpleNamespace(observatory=SimpleNamespace(_context=SimpleNamespace(records=records)))
     return TuningInputs(_SETUP, None, None, {"wayfinder": wayfinder})
 
 

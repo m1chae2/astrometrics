@@ -246,7 +246,7 @@ async def test_frame_sync_starts_the_sync_buttons_sync(monkeypatch: pytest.Monke
     """A real run calls ``telescope:sync`` and says how to follow it."""
     requests = fake_backend(monkeypatch, {"telescope:sync": {"started": True, "target_id": "M 13"}})
 
-    reply = await app_jobs.tool_observatory_remote_sync_frames("M 13")
+    reply = await app_jobs.tool_observatory_remote_download_frames("M 13")
 
     assert requests[0]["method"] == "telescope:sync"
     assert requests[0]["params"] == {"object_id": "M 13", "dry_run": False}
@@ -259,7 +259,7 @@ async def test_frame_sync_needs_a_target(monkeypatch: pytest.MonkeyPatch) -> Non
     requests = fake_backend(monkeypatch, {})
 
     with pytest.raises(InvalidArgumentError):
-        await app_jobs.tool_observatory_remote_sync_frames("  ")
+        await app_jobs.tool_observatory_remote_download_frames("  ")
 
     assert requests == []
 
@@ -269,7 +269,7 @@ async def test_log_sync_dry_run_reaches_the_apps_log_sync(monkeypatch: pytest.Mo
     """``dry_run`` goes to ``telescope:sync_logs``."""
     requests = fake_backend(monkeypatch, {"telescope:sync_logs": {"status": "plan", "plan": {}}})
 
-    reply = await app_jobs.tool_observatory_remote_sync_logs(dry_run=True)
+    reply = await app_jobs.tool_observatory_remote_download_logs(dry_run=True)
 
     assert requests[0]["method"] == "telescope:sync_logs"
     assert requests[0]["params"] == {"dry_run": True}

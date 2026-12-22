@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from astrometricslib.arguments import Page
 from astrometricslib.jobs import background_job
-from wayfindinglib.api.control.context import ControlChild
+from wayfindinglib.api.observatory.context import ControlChild
 from wayfindinglib.models.session.capture_quality import CaptureSessionAnalysis
 from wayfindinglib.models.session.ekos_session import EkosSessionContext, EkosSessionSummary
 from wayfindinglib.models.session.live_session_status import LiveSessionStatus
@@ -278,7 +278,7 @@ class ReviewNights(ControlChild):
             Copy the newest logs from the observatory computer first (into
             ``ekos_logs`` in the wayfinding library's data folder). `False`
             reads the logs already copied, for example by
-            ``control.remote.sync_logs``.
+            ``observatory.remote.download_logs``.
         include : `list` [`str`], optional
             Sections of tonight's Ekos record to add under ``details``:
             ``captures``, ``aborted_captures``, ``autofocus_runs``,

@@ -1,8 +1,8 @@
 """Purpose: The AI tools that read live device state, through the backend.
 
-Description: The status of the mount, the camera, the guider, the safety
-rules and the equipment, and the status of the night in progress, come from
-the devices and from the logs the observatory computer writes. Only the
+Description: The status of the observatory (the mount, the camera, the
+guider, the safety rules, the equipment) and of the night in progress come
+from the devices and from the logs the observatory computer writes. Only the
 running backend owns the hardware (and the library's writer claim), so a
 separate server process cannot read them. Each tool here calls the
 backend's ``library:call`` method, which runs the same `Wayfinder` method on
@@ -65,66 +65,27 @@ def _make_tool(name: str, description: str, properties: dict[str, Any]) -> None:
 
 
 _make_tool(
-    "observatory_equipment_get_status",
-    "Read the equipment profile, the site and the device connections.",
+    "observatory_get_status",
+    (
+        "Read what is happening at the observatory now. It switches nothing on and sends no command. "
+        "Name only the parts you need: each part reads its own devices."
+    ),
     {
-        "include": {
-            **_INCLUDE,
+        "parts": {
+            "type": "array",
+            "items": {
+                "type": "string",
+                "enum": ["run", "mount", "imaging", "guiding", "safety", "equipment", "remote"],
+            },
             "description": (
-                "Sections to read: telescope, camera, guide_scope, guide_camera, camera_profiles, "
-                "configuration, observer_location, commissioning_runs, indi_devices and indi_properties "
-                "(needs device_name). Most of them when omitted."
+                "run: the session in progress, from the newest log. mount: position, tracking, pier side, "
+                "parked state and polar alignment. imaging: camera, filter wheel, focuser and the saved "
+                "focus model. guiding: the guiding now, with its RMS error and newest samples, and the "
+                "saved guider calibration. safety: who may command, the weather verdict and the enclosure. "
+                "equipment: the telescope and cameras in use with their limits, the site and the connected "
+                "devices. remote: whether the observatory computer answers. All of them when omitted. "
+                "For the raw values of one device use app_status."
             ),
-        },
-        "device_name": {"type": "string", "description": "The INDI device to inspect, for indi_properties."},
-    },
-)
-_make_tool(
-    "observatory_guiding_get_status",
-    "Read the saved guider models, and the guiding going on now.",
-    {
-        "include": {
-            **_INCLUDE,
-            "description": (
-                "Sections to read: calibration, spectrum_analysis, plate_scale and live (whether guiding "
-                "runs, its RMS error and newest samples). The first three when omitted."
-            ),
-        },
-    },
-)
-_make_tool(
-    "observatory_imaging_get_status",
-    "Read the filter wheel, the focuser, the camera and the focus model.",
-    {
-        "include": {
-            **_INCLUDE,
-            "description": (
-                "Sections to read: filters, current_filter, focuser, camera, focus_model and capture. "
-                "All of them when omitted."
-            ),
-        },
-    },
-)
-_make_tool(
-    "observatory_mount_get_status",
-    "Read the mount's position, tracking and connection (and its pier side, parked state and ambient "
-    "temperature and humidity).",
-    {},
-)
-_make_tool(
-    "observatory_safety_get_status",
-    "Read the safety rules, weather verdict, enclosure and delegation policy.",
-    {
-        "include": {
-            **_INCLUDE,
-            "description": (
-                "Sections to read: rule_set, assessment, enclosure, enclosure_state, delegation_policy and "
-                "divergence (needs capability). Every section but divergence when omitted."
-            ),
-        },
-        "capability": {
-            "type": "string",
-            "description": "The capability whose agreement evidence to summarize.",
         },
     },
 )

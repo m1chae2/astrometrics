@@ -8,9 +8,10 @@ judged against. Each function reads the recorded data through the shared
 frames in the science library). Nothing here writes.
 
 Each night is judged against limits built only from the equipment's
-earlier nights. When many nights are analysed in one call, the science
-library's frame records are read once and shared through a
-`library_cache` dictionary.
+earlier nights. A history that held the night itself, or later nights, would
+let a bad night raise the limit it is compared with. When many
+nights are analysed in one call, the science library's frame records are read
+once and shared through a `library_cache` dictionary.
 
 Three slow reads are kept in the context's `review_cache` between calls,
 each until its own data change, and each answer equals a fresh read:

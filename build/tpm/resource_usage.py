@@ -41,6 +41,10 @@ can be missed. ``peak_sum_kb`` (the sum of each process's own ``VmHWM``) is an
 upper bound that does not miss it, but it adds peaks that happened at
 different times.
 
+The load of an Intel graphics card is not measured anywhere in the harness.
+Reading it needs elevated permissions, and the harness changes nothing on the
+system. It shows only in the frame rates of a run with ``--gpu intel``.
+
 Two uses. ``ProcessTreeTracker`` is the reader (the processing scenario
 polls it in its own process). ``sample`` is a command that appends one JSON
 line per second to a file, for the whole run; ``run_tpm.sh`` starts it.

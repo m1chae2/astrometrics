@@ -1,43 +1,41 @@
-# Utilities
+# Shared utilities
 
-This folder contains small cross-cutting utilities used by the UI.
+This folder holds small helpers that the whole app uses. They pass messages between displays, report errors, talk to the backend over an open connection, and turn data into text.
 
-## Key Modules
+Terms are defined in the [glossary](../../../documentation/Glossary.md). This document also defines each term the first time it appears.
 
-- **eventBus.ts**: A simple, typed event bus for cross-component communication.
-- **presence.ts**: Says whether the user is looking at the app (`present` or `away`). Only desktop notifications use it. The desktop app supplies the answer; a plain browser uses page focus and visibility.
-- **emitToast.ts**: Helper to emit toast notifications from anywhere (React or non-React). A toast reaches the desktop only when the caller passes `{ notify: true }` and start-up is over. Even then, a desktop notification goes out only when the user is away from the app (see `presence.ts`); when they are looking at it, the toast is enough. A `notify` toast also stays on screen until the user closes it, and a toast can carry an `action` button such as "Open". An away alert stays until dismissed, and the main process closes it when the user returns.
-- **reportError.ts**: Centralized error reporting (logs to console and emits toasts).
-- **ToastProvider.tsx**: Global React provider for the toast system.
-- **ConfirmDialog.tsx**: Reusable confirmation modal.
-- **plotTools.ts**: Shared physics and plotting utilities.
-- **themeToken.ts**: The one reader of theme tokens (colors and sizes in `ui/common/styles/theme.css`) for code that cannot use CSS variables, such as Plotly charts and the Planetarium's canvas layers. It reads each token once and keeps the value, because the theme does not change while the app runs.
-- **reducedMotion.ts**: Says whether the person turned on the system's "reduce motion" setting. Smooth scrolls and sliding panels check it and jump straight to the end when it is on.
-- **dataUrl.ts**: Decodes a `data:` URL (a picture sent as text) into a Blob. The app's security policy blocks `fetch` on `data:` URLs, so use this instead.
-- **starDisplayFormat.ts**: Turns a star's raw data into short text, such as list labels, coordinates and light-curve axis titles, and the plain words of the Stellar Analysis rows (class letters, line names, whether the brightness changes). The Astronomy Manager, the planetarium and the FITS viewer's star labels all use it.
-- **displayHandoffStore.ts**: The one place where a "show this in that display" request waits until the display can act on it. See "Hidden displays and hand-offs" below.
-- **navigateTarget.ts**: Selects the target of a backend "navigate" request on the display it opens, by posting the hand-off that display already uses. Displays with no target list ignore the target.
-- **targetsUpdatedVersion.ts**: Counts the `targetsUpdated` events, so a display that was paused can tell that its cache is out of date.
-- **socketClient.ts**: The app's WebSocket connections to the backend. `socketClient` keeps the `/ws/events` connection open and turns its messages into events. `rpcSocket` keeps the `/ws/rpc` connection open; `callBackend` sends calls over it when it is open and over HTTP when it is not.
+## Hidden displays
 
-## Hidden displays and hand-offs
+The app keeps every display loaded and pauses the ones that are not on screen. A paused display keeps its state, but its timers and listeners stop. Three rules follow:
 
-The app keeps every display mounted and hides the ones you are not looking at. A hidden display is also paused (React's `Activity`; the list is `PAUSABLE_MODES` in `ui/App.tsx`). A paused display keeps its state, but all of its effects stop: timers, socket listeners, the Planetarium's drawing loop. They start again when the display is shown.
+- **Leave a request, do not send an event.** A paused display does not hear events. To make another display do something, leave the request in the hand-off store. The display acts on it when it is shown.
+- **Keep long work outside the display.** Work that must continue while the display is hidden, such as following a frame download, belongs in a part of the app that always runs.
+- **Do not free what the display still uses.** Pausing runs a display's clean-up code, so an image that is freed there is missing when the display returns.
 
-That has one rule for everyone who wants another display to do something. Do not send it a window event, because a paused display is not listening. Post the request to the hand-off store instead:
+## Notifications
 
-- `postHandoff(display, kind, payload)` leaves a request for a display. Most kinds keep only the newest request. Pass `{ queue: true }` for a kind that must not lose items, such as agent terminal output; it keeps them in order, up to a limit.
-- `useHandoffConsumer(display, kind, handler)` is what the receiving display calls. It hands over each request once, as soon as the display is running, even if the request was posted while the display was hidden or not yet loaded.
-- `usePendingHandoff(display, kind)` and `consumeHandoff(request)` are for a display that must wait before acting, such as the Planetarium waiting for its target lists.
-- `observeHandoffs(kind, listener)` is for parts of the app that are always running (providers), not for displays.
-- `navigateToElement` in `displayCoordinator.ts` posts to the store for you. Use it for "open this in that display".
+A message appears inside the app. It also goes to the desktop only when the user must act on it, is away from the app, and the app has finished starting. Such a message stays until it is dismissed.
 
-Two other rules keep a display safe to pause. Work that must go on while the display is hidden does not belong inside it: frame downloads are followed and finished by `IngestionJobsContext`, which is always running. And an effect must not free something the display's state still uses: the Image Viewer's pictures are kept in `imageViewerDisplay/hooks/targetImageCache.ts` for that reason.
+## Files
 
-## Folder rule
+| Files | What they do |
+| --- | --- |
+| `displayHandoffStore`, `displayCoordinator`, `navigateTarget`, `lastFocusedWindow` | Open an item in another display or window |
+| `eventBus`, `libraryChanged`, `planChanged`, `targetsUpdatedVersion`, `catalogVersionStore`, `endedJobTargets` | Tell the displays that data changed |
+| `socketClient` | Keeps the live connections to the backend open |
+| `emitToast`, `presence`, `reportError`, `remoteLogger`, `guidingStopIntent` | Show messages, tell whether the user is at the app, and report errors |
+| `appBootReadiness`, `runWhenIdle` | Track start-up, and run work when the app is idle |
+| `imageViewStore`, `pictureChoice` | Remember the image view, and choose which image to open |
+| `starDisplayFormat`, `coordinateParsing`, `coordinateValidation`, `searchLogic`, `isTrackingStatus` | Read and write names, coordinates and status text |
+| `plotTools`, `zoomUtils`, `themeToken`, `reducedMotion`, `dataUrl` | Helpers for charts, images and motion |
+| `nodeFsShim` | An empty stand-in that lets the app build for the browser |
 
-Files under `ui/common/` are shared by the whole app, so they must not import from any other top-level `ui/` folder (such as `ui/astronomyManager/`). When a piece of code is needed both here and in a feature folder, move it into `ui/common/`. An ESLint rule enforces this.
+## Shared code and the backend
 
-## Talking to the backend
+Files under `ui/common/` must not import from another top-level `ui/` folder. Only `ui/common/services/backendApi.ts` and `socketClient.ts` may contact the backend, and only through the paths declared in `backend/public_interface.py`. ESLint, the tool that checks the code, and a backend test enforce these rules.
 
-The app may reach only the backend's public interface, which `backend/public_interface.py` declares. Use `callBackend` and `fetchImageFile` in `ui/common/services/backendApi.ts`, or the socket helpers in `socketClient.ts`. These two files are the only ones allowed to call `fetch` or open a WebSocket. An ESLint rule enforces this, and a backend test checks every path they use against the declaration.
+## Links
+
+- [Window and views in the user guide](../../../documentation/user_interface/manual/window.md)
+- [Shared components](../components/README.md)
+- [Backend services](../../../backend/services/README.md)

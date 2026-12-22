@@ -29,6 +29,7 @@ from astrometricslib.exceptions import (
 from astrometricslib.foundation.logging import ContextFilter
 from backend.routers import rpc_router
 from backend.services.rpc_protocol import RPCMethodNotFoundError, RPCRequest, serialize_rpc_result
+from wayfindinglib.drivers.unsafe_motion import UnsafeMotionError
 
 
 def _body(response: object) -> dict:
@@ -367,3 +368,28 @@ async def test_a_failed_device_is_logged_at_error_with_its_traceback(
     assert _body(response)["error"]["data"]["report"] == "error"
     assert caplog.records[0].levelname == "ERROR"
     assert caplog.records[0].exc_info is not None
+
+
+@pytest.mark.anyio
+async def test_a_refused_mount_command_is_sent_with_its_sentence_and_reason(registered_methods: dict) -> None:
+    """The app gets the sentence to show and the facts, as an error."""
+    message = (
+        "The target is 1.2 degrees above the horizon now. The lowest the telescope may point is 2.0 degrees."
+    )
+    details = {"reason": "below_altitude_limit", "limit": 2.0, "value": 1.2}
+
+    def refuse() -> None:
+        """Refuse as the motion gate does.
+
+        Raises
+        ------
+        UnsafeMotionError
+            Always.
+        """
+        raise UnsafeMotionError(message, details=details)
+
+    registered_methods["telescope:slew_coordinates"] = refuse
+    response = await rpc_router.handle_rpc(RPCRequest(method="telescope:slew_coordinates", id=1))
+    error = _body(response)["error"]["data"]
+    assert (error["code"], error["message"], error["details"]) == ("conflict", message, details)
+    assert (error["report"], error["retryable"]) == ("error", False)

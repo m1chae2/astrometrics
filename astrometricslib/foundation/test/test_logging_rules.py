@@ -27,6 +27,7 @@ ALLOWED_FILES: dict[str, str] = {
     "mcp_servers/gaps/__main__.py": "program entry point that imports only the standard library",
     "mcp_servers/astrometrics_core/__main__.py": "program entry point",
     "mcp_servers/wayfinding_core/__main__.py": "program entry point",
+    "wayfindinglib/drivers/indi_worker.py": "worker process entry point; its messages go to the app",
 }
 
 #: Source folders to scan. Tests and notebooks may configure logging freely.

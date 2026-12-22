@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { parkTelescope, unparkTelescope, slewToTarget, abortTelescopeMotion, setTelescopeTracking, moveTelescope, setTelescopeSlewRate } from '../../common/services/telescope/motionService';
 import { captureGuideFrame } from '../../common/services/telescope/guidingService';
 import { startAlignment, stopAlignment } from '../../common/services/alignmentApi';
@@ -25,16 +25,28 @@ export const useObservatoryControl = (forceReload: () => void) => {
      */
     const handleSlewToTarget = async (targetId: string): Promise<boolean> => slewToTarget(targetId);
 
+    // The hand move whose button is held now, or null.
+    const heldDirection = useRef<string | null>(null);
+
     const handleStop = async () => {
+        heldDirection.current = null;
         await abortTelescopeMotion();
     };
 
-
+    /**
+     * Starts a hand move. The press and the release are two requests, and the release can arrive
+     * first. So when the button is no longer held once the press is answered, the release is sent
+     * again. The mount then never goes on turning after a quick tap.
+     * @param direction The direction to move in.
+     */
     const handleStartMove = async (direction: string) => {
+        heldDirection.current = direction;
         await moveTelescope(direction, true);
+        if (heldDirection.current !== direction) await moveTelescope(direction, false);
     };
 
     const handleStopMove = async (direction: string) => {
+        heldDirection.current = null;
         await moveTelescope(direction, false);
     };
 

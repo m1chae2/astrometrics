@@ -14,6 +14,7 @@ import time
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from pytest_mock import MockerFixture
@@ -737,6 +738,20 @@ def test_enter_monitoring_mode_always_fully_succeeds(control: ObservatoryControl
     assert outcome.rejected == {}
     assert all(state == DelegationState.DELEGATED for state in outcome.applied.values())
     assert len(outcome.applied) == len(ObservatoryCapability)
+
+
+def test_the_session_hears_whether_the_app_may_command_the_mount(
+    control: ObservatoryControl, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its motion watch stops the mount by itself, except in monitor mode."""
+    heard: list[bool] = []
+    session = SimpleNamespace(set_mount_commands_allowed=heard.append)
+    monkeypatch.setattr(control._context, "_driver", session)
+
+    control.safety.set_mode("controller")
+    control.safety.set_mode("monitor")
+
+    assert heard == [True, False]
 
 
 def test_enter_controller_mode_reports_partial_success(control: ObservatoryControl) -> None:

@@ -204,8 +204,9 @@ class EquipmentControl(ControlChild):
         Notes
         -----
         Raises `ConfigurationError` (a status) when the active mount does
-        not use INDI, and `NotFoundError` when the device, property or
-        element is not there.
+        not use INDI, `NotFoundError` when the device, property or element is
+        not there, and `UnsafeMotionError`, with the reason in ``details``,
+        when the write is not known to be safe for the telescope.
         """
         from wayfindinglib.tasks.control_tasks import hardware_operations
 

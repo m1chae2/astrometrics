@@ -947,3 +947,35 @@ astrometricslib/pipelines/spectroscopy/processing/spectral_feature_detector.py,T
 astrometricslib/pipelines/spectroscopy/processing/titanium_oxide_band.py,TITANIUM_OXIDE_BAND_WINDOW_ANGSTROM,Published window of the Lick index TiO2 (Trager et al. 1998)
 astrometricslib/pipelines/spectroscopy/processing/titanium_oxide_band.py,TITANIUM_OXIDE_BLUE_SIDE_WINDOW_ANGSTROM,Published window of the Lick index TiO2 (Trager et al. 1998)
 astrometricslib/pipelines/spectroscopy/processing/titanium_oxide_band.py,TITANIUM_OXIDE_RED_SIDE_WINDOW_ANGSTROM,Published window of the Lick index TiO2 (Trager et al. 1998)
+wayfindinglib/astronomy/pointing_limits.py,SIDEREAL_RATE_DEG_PER_HOUR,Physical constant
+wayfindinglib/astronomy/pointing_limits.py,_LEAVING_SINK_DEG,Rounding allowance at the start of a slew path
+wayfindinglib/astronomy/pointing_limits.py,_PATH_STEP_DEG,Step size of a numeric search
+wayfindinglib/drivers/indi/camera_driver.py,_IMAGE_WAIT_SLICE_SECONDS,Turn taking between calls to the device session
+wayfindinglib/drivers/indi/clock_state.py,_BAD_ANSWER_SECONDS,Cache lifetime
+wayfindinglib/drivers/indi/clock_state.py,_GOOD_ANSWER_SECONDS,Cache lifetime
+wayfindinglib/drivers/indi/motion_gate.py,CLOCK_TOLERANCE_SECONDS,Fixed tolerance until a real mismatch is seen (issue #171)
+wayfindinglib/drivers/indi/motion_gate.py,MOUNT_CLOCK_TOLERANCE_SECONDS,Fixed tolerance until a real mismatch is seen (issue #185)
+wayfindinglib/drivers/indi/motion_gate.py,SITE_TOLERANCE_DEG,Fixed tolerance until a real mismatch is seen (issue #171)
+wayfindinglib/drivers/indi/motion_gate.py,SHORTEST_JOG_SECONDS,Shortest useful hand move; only decides whether one starts
+wayfindinglib/drivers/indi/motion_gate.py,_LIMITS_CACHE_SECONDS,Cache lifetime
+wayfindinglib/drivers/indi/motion_gate.py,_OFF_PATH_MARGIN_DEG,Overshoot allowance from the assumed axis speed and one report interval
+wayfindinglib/drivers/indi/motion_gate.py,_SHORTEST_TRACKING_SECONDS,Shortest useful tracking; only decides whether it starts
+wayfindinglib/drivers/indi/motion_gate.py,_SLEW_REPORT_SECONDS,Wait for the first report after a command; plumbing
+wayfindinglib/drivers/indi/motion_gate.py,_SIDEREAL_DEG_PER_SECOND,Physical constant
+wayfindinglib/drivers/indi/motion_gate.py,_SLEW_APPROVAL_SECONDS,Lifetime of a checked slew; plumbing
+wayfindinglib/drivers/indi/motion_watch.py,_JOG_TICK_SECONDS,Polling interval of a wait; plumbing
+wayfindinglib/drivers/indi/motion_watch.py,_LONGEST_TICK_SECONDS,Polling interval of a wait; plumbing
+wayfindinglib/drivers/indi/motion_watch.py,_SLEW_TICK_SECONDS,Polling interval of a wait; plumbing
+wayfindinglib/drivers/indi/motion_watch.py,_REPEAT_STOP_SECONDS,Retry interval of a stop; plumbing
+wayfindinglib/drivers/indi/motion_watch.py,_SETTLE_SECONDS,Wait for the first report after a command; plumbing
+wayfindinglib/drivers/indi/motion_watch.py,_RISING_SILENCE_SECONDS,Timeout of a hand move without reports
+wayfindinglib/drivers/indi/motion_watch.py,_LOWER_THAN_START_DEG,Allowance for noise in the reported position
+wayfindinglib/drivers/indi/mount_controller.py,_AGREEMENT_DEG,Recognizes the mount's answer to a slew or sync
+wayfindinglib/drivers/indi/mount_controller.py,_SLEW_ANSWER_SECONDS,Time a device gets to answer
+wayfindinglib/drivers/indi/mount_controller.py,_ANSWER_SECONDS,Time a device gets to answer
+wayfindinglib/drivers/indi/mount_controller.py,_EARLIEST_ANSWER_SECONDS,Time a device gets to refuse
+wayfindinglib/drivers/indi/property_wait.py,wait_for_report.poll_interval,Polling interval
+wayfindinglib/drivers/indi_worker.py,_WORKER_START_SECONDS,Time a process gets to start
+wayfindinglib/drivers/indi_worker.py,_ANSWER_TO_A_HELD_CALL_SECONDS,Turn taking between calls to the device session
+wayfindinglib/tasks/control_tasks/centering.py,HAND_OVER_SECONDS,Recognizes two calls that belong together
+wayfindinglib/tasks/control_tasks/centering.py,CONTINUE_SECONDS,How long a slew just sent is not sent again

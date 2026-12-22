@@ -118,35 +118,6 @@ class Visualization:
             image, stretch=stretch, brightness=brightness, crop=crop, max_dimensions=max_dimensions
         )
 
-    def render_newest(
-        self, *, stretch: bool = True, max_dimensions: int | None = None
-    ) -> RenderedImage | None:
-        """Draw the newest FITS file anywhere in the frames folder.
-
-        The frames folder holds every target's frames and the calibration
-        frames, so this is the frame the camera took last, whatever it was.
-
-        Owner:
-            astrometricslib.pipelines.shared.image_conversions.render_newest_capture
-
-        Parameters
-        ----------
-        stretch : `bool`, optional
-            Brighten faint detail automatically. Defaults to `True`.
-        max_dimensions : `int`, optional
-            Longest side of the picture, from 100 to 2000 pixels. Defaults
-            to 2000.
-
-        Returns
-        -------
-        picture : `RenderedImage` or `None`
-            The picture, or `None` if there is no FITS file or it cannot be
-            drawn.
-        """
-        from astrometricslib.pipelines.shared.image_conversions import render_newest_capture
-
-        return render_newest_capture(self._config, stretch=stretch, max_dimensions=max_dimensions)
-
     def plot_image(
         self,
         image: str | FrameRecord | np.ndarray,

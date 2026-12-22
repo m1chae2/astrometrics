@@ -8,8 +8,8 @@ always points to the equipment it was taken with. The library keeps every
 past configuration; the observatory control has one of them active.
 
 `Camera`, `Telescope` and `GuideScope` are the one model of each piece of
-equipment for both libraries. A camera's noise profile (`CameraProfile`) is
-a calibration record about a camera, kept apart from this file.
+equipment for both libraries. What is known about a camera's sensor (its
+`CameraProfile`) is kept in the settings; `Camera.profile` reads it.
 
 This file only describes the shape of the data. The store is
 `astrometricslib._internal.drivers.observatory_configuration_store`, and the
@@ -18,10 +18,15 @@ rules that seed configurations and match frames to them are in
 """
 
 from datetime import date
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from astrometricslib.foundation.run_bases import PLATE_SCALE_CONSTANT
+
+if TYPE_CHECKING:
+    # The settings read these models, and the profile model reads the settings.
+    from astrometricslib.models.camera_profile import CameraProfile
 
 SIDEREAL_DEGREES_PER_HOUR = 15.0
 """Earth's sidereal rotation rate, in degrees of hour angle per hour."""
@@ -159,6 +164,27 @@ class Camera(BaseModel):
         description="Hardware-control protocol driving this camera.",
     )
     aliases: tuple[str, ...] = Field(default=(), description="Other spellings of the camera's name.")
+
+    @property
+    def profile(self) -> CameraProfile:
+        """What is known about the camera's sensor, read from the settings.
+
+        The profile holds the camera's other spellings, its saturation
+        limits with where each came from, and its gain and read noise for
+        each sensor setting. It is found by the camera's name, then by each
+        of its aliases, ignoring case, spaces and punctuation. It is read on
+        every use, so a measurement saved later is seen at once. This is a
+        plain property, not a field: it is not saved or serialized.
+
+        Returns
+        -------
+        profile : `CameraProfile`
+            The camera's profile. When none matches, this is the generic
+            fallback profile, whose ``is_generic_fallback`` is `True`.
+        """
+        from astrometricslib._internal.drivers.camera_profile_store import find_camera_profile
+
+        return find_camera_profile(self.name, self.aliases)
 
 
 class GuideScope(BaseModel):

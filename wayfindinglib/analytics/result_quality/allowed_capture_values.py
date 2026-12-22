@@ -44,8 +44,8 @@ NOT_MEASURED_NOTE = "setting not measured"
 class CameraProfileLike(Protocol):
     """The parts of a camera profile this module reads.
 
-    `astrometricslib` returns the profile from
-    `calibration.get_profile` but does not export its class
+    `astrometricslib` gives the profile as
+    ``camera.profile`` but does not export its class
     from the package root, and this library imports only from the public
     modules. A `Protocol` names what is needed.
     """
@@ -311,7 +311,7 @@ def allowed_capture_values(
     Parameters
     ----------
     camera_profile : `CameraProfileLike`
-        The camera's profile, from `calibration.get_profile`.
+        The camera's profile, from ``camera.profile``.
         Its measured settings are the allowed ones. The generic fallback
         profile counts as having none.
     configured_filter_names : `Iterable` [`str`], optional

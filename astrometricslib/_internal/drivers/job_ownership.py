@@ -27,7 +27,7 @@ from pathlib import Path
 from astrometricslib.foundation.jobs.models import ProcessingJob
 from astrometricslib.foundation.jobs.store import JobStore, read_job_parents, read_picture_jobs
 
-__all__ = ["find_expired_jobs", "owning_job_ids"]
+__all__ = ["find_expired_jobs", "find_kept_jobs", "owning_job_ids"]
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +78,42 @@ def owning_job_ids(library_database: str) -> set[str] | None:
         return None
 
 
+def find_kept_jobs(logs_database: str, library_database: str) -> set[str] | None:
+    """Find the jobs that must stay, because a current result needs them.
+
+    Parameters
+    ----------
+    logs_database : `str`
+        The logs database, which holds the job list.
+    library_database : `str`
+        The library database.
+
+    Returns
+    -------
+    job_ids : `set` [`str`] or `None`
+        The jobs that own results, those that made the picture of a stack,
+        and every job these were made in. `None` when either database cannot
+        be read.
+    """
+    owners = owning_job_ids(library_database)
+    if owners is None:
+        return None
+    try:
+        parents = read_job_parents(logs_database)
+        pictures = read_picture_jobs(logs_database)
+    except sqlite3.Error, OSError:
+        logger.warning("Could not read the job list.", exc_info=True)
+        return None
+    kept: set[str] = set()
+    made_pictures = [picture for owner in owners for picture in pictures.get(owner, [])]
+    for owner in (*owners, *made_pictures):
+        job_id: str | None = owner
+        while job_id and job_id not in kept:
+            kept.add(job_id)
+            job_id = parents.get(job_id)
+    return kept
+
+
 def find_expired_jobs(job_store: JobStore, days: int = 7) -> list[ProcessingJob]:
     """Find the old jobs that may be deleted.
 
@@ -95,20 +131,7 @@ def find_expired_jobs(job_store: JobStore, days: int = 7) -> list[ProcessingJob]
         kept, and have no child job that does either.
         Child jobs are included. Empty when the library cannot be read.
     """
-    owners = owning_job_ids(str(Path(job_store.db_path).with_name("astrometrics.db")))
-    if owners is None:
+    kept = find_kept_jobs(job_store.db_path, str(Path(job_store.db_path).with_name("astrometrics.db")))
+    if kept is None:
         return []
-    try:
-        parents = read_job_parents(job_store.db_path)
-        pictures = read_picture_jobs(job_store.db_path)
-    except sqlite3.Error, OSError:
-        logger.warning("Could not read the job list, so no job is expired.", exc_info=True)
-        return []
-    kept: set[str] = set()
-    made_pictures = [picture for owner in owners for picture in pictures.get(owner, [])]
-    for owner in (*owners, *made_pictures):
-        job_id: str | None = owner
-        while job_id and job_id not in kept:
-            kept.add(job_id)
-            job_id = parents.get(job_id)
     return [job for job in job_store.get_jobs_older_than(days) if job.id not in kept]

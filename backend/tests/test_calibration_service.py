@@ -81,10 +81,8 @@ def service(tmp_path: Path) -> CalibrationService:
     astrometrics: Any = SimpleNamespace(
         calibration=catalog,
         targets=SimpleNamespace(get=lambda target_id, refresh=False: target),
-        observatories=SimpleNamespace(
-            configurations=SimpleNamespace(
-                query=lambda: [SimpleNamespace(id="setup", telescope=SimpleNamespace(name="Refractor"))]
-            )
+        equipment=SimpleNamespace(
+            query=lambda: [SimpleNamespace(id="setup", telescope=SimpleNamespace(name="Refractor"))]
         ),
     )
     return CalibrationService(astrometrics)

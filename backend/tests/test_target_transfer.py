@@ -113,7 +113,7 @@ def test_every_answer_with_a_target_is_the_apps_record() -> None:
     target = _target()
     service = TargetService.__new__(TargetService)
     service.astrometrics = MagicMock()
-    service.astrometrics.observatories.configurations.query.return_value = _EQUIPMENT
+    service.astrometrics.equipment.query.return_value = _EQUIPMENT
     service.astrometrics.targets.get.return_value = target
     service.astrometrics.targets.query.return_value = [target]
     service.astrometrics.targets.create.return_value = target

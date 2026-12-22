@@ -3,11 +3,10 @@
 `CalibrationCatalog` (`astrometrics.calibration`) keeps track of the dark,
 bias and flat frames that remove a camera's noise from the raw frames. It
 counts the sets the library holds (`query`), says which sets the stacker
-would use for some light frames (`match`), judges each set (`assess`),
-measures a camera setting's gain and read noise, and gives a camera's noise
-profile (`get_profile`). Its `frames` child (`CalibrationFrames`) adds new
-files to the library, rescans its folders and measures the dark and bias
-frames.
+would use for some light frames (`match`), judges each set (`assess`) and
+measures a camera setting's gain and read noise. Its `frames`
+child (`CalibrationFrames`) adds new files to the library, rescans its
+folders and measures the dark and bias frames.
 
 A `CaptureSetting` (from the package root) says which sets a call means; the
 fields left empty are not compared. Each method is a thin wrapper: its
@@ -29,7 +28,6 @@ from astrometricslib.models.calibration_ingest import (
     CalibrationSetHealth,
 )
 from astrometricslib.models.calibration_inventory import CalibrationMatch, CalibrationSetCount
-from astrometricslib.models.camera_profile import CameraProfile
 from astrometricslib.models.observatory_configuration import Camera
 from astrometricslib.models.page import Page
 from astrometricslib.models.quality.capture_setting import CaptureSetting
@@ -324,33 +322,6 @@ class CalibrationCatalog:
         return assess_calibration_sets(
             self._calibration_library, self._config, kind, setting, cache=self._assess_cache
         )
-
-    def get_profile(self, camera: Camera | None = None) -> CameraProfile:
-        """Give the stored noise profile of a camera.
-
-        Owner:
-            astrometricslib.pipelines.stacking.calibration_catalog.get_camera_profile
-
-        The profile holds the camera's other spellings, its saturation
-        limits with where each came from, and its gain and read noise for
-        each sensor setting. The camera's name and its aliases are matched
-        ignoring case, spaces and punctuation.
-
-        Parameters
-        ----------
-        camera : `Camera`, optional
-            The camera, such as ``configuration.camera``. `None` gives the
-            generic fallback profile.
-
-        Returns
-        -------
-        profile : `CameraProfile`
-            The matching profile. When nothing matches, this is the generic
-            fallback profile, whose ``is_generic_fallback`` is `True`.
-        """
-        from astrometricslib.pipelines.stacking.calibration_catalog import get_camera_profile
-
-        return get_camera_profile(camera, self._config)
 
     @background_job("diagnostics", grace_period_seconds=20.0)
     def measure_sensor_noise(

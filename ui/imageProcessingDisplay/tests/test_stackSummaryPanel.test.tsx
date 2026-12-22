@@ -38,7 +38,7 @@ const summary = {
 
 /** A warning of the stacking job, as `jobs:query` sends it. */
 const jobWarning = {
-    pipeline: 'stacking', metric: 'stacking.gate_rejected_pixel_fraction', subject: 'M 81/M81.fits',
+    pipeline: 'stacking', name: 'stacking.gate_rejected_pixel_fraction', subject: 'M 81/M81.fits',
     subject_level: 'stack', target_id: 'M 81', reason: 'rejected pixel fraction 16.1% at or above threshold',
     outcome: 'failed', value: 0.161, limit: 0.15, unit: 'fraction', register_entry: 'STK-24',
     action_taken: null, measured_at: '2026-10-30T04:00:00+00:00',
@@ -153,8 +153,8 @@ describe('StackSummaryPanel', () => {
             'processing:stack_summary': summary,
             'jobs:query': { detail: 'warnings', warnings: [
                 jobWarning,
-                { ...jobWarning, metric: 'stacking.gate_raw_frame_clipping', value: 0.3, limit: 0.2 },
-                { ...jobWarning, metric: 'stacking.something_new', value: null, limit: null, unit: '',
+                { ...jobWarning, name: 'stacking.gate_raw_frame_clipping', value: 0.3, limit: 0.2 },
+                { ...jobWarning, name: 'stacking.something_new', value: null, limit: null, unit: '',
                   reason: 'a reason with no number' },
             ] },
         });

@@ -40,33 +40,6 @@ def bootstrap_median_error(values: np.ndarray, generator: np.random.Generator) -
     return float(np.std(np.median(values[draws], axis=1)))
 
 
-def list_camera_names(targets: list) -> dict[str, int]:
-    """Find all the different cameras used across a bunch of targets.
-
-    This helps the user interface show a list of available cameras to
-    filter by.
-
-    Parameters
-    ----------
-    targets : `list`
-        A list of target objects to look through.
-
-    Returns
-    -------
-    counts_by_camera : `dict`
-        A dictionary where the key is the camera name and the value is
-        how many images were taken with it. Sorted with the most used
-        camera first.
-    """
-    counts: dict[str, int] = {}
-    for target in targets:
-        for frame in target.frames:
-            camera_name = frame.capture.camera or "Unknown"
-            counts[camera_name] = counts.get(camera_name, 0) + 1
-
-    return dict(sorted(counts.items(), key=lambda item: item[1], reverse=True))
-
-
 def measure_frame_input_quality(
     target: Any,
     remeasure: bool = False,

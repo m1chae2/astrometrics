@@ -165,7 +165,7 @@ def test_file_list_lists_each_stack_on_disk_newest_first(tmp_path: Path) -> None
     }).stacks
 
     service = _service_with(target)
-    service.astrometrics.observatories.configurations.query.return_value = [
+    service.astrometrics.equipment.query.return_value = [
         make_configuration("zwo-405", "ZWO ASI 533MM Pro", 405.2),
         make_configuration("nikon-300", "Nikon D5300", 300.0),
     ]

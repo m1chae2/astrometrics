@@ -22,12 +22,13 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib.drivers import resolve_mounted_path
-from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
+from astrometricslib.exceptions import InvalidArgumentError, NotFoundError, ProcessingError
 from backend.services.data.image_paths import (
     COLOR_PICTURE_FILE_ENDING,
     PROCESSED_PICTURE_ENDING,
     resolve_allowed_image,
 )
+from backend.services.data.newest_capture import newest_capture_path
 from backend.services.data.stack_kinds import default_configuration_id, known_configurations, stack_setup
 
 logger = logging.getLogger(__name__)
@@ -661,13 +662,20 @@ class ImageService:
         Returns
         -------
         result : `dict` or `None`
-            The picture as a data URL, or `None` if no FITS file exists.
+            The picture as a data URL, or `None` if no FITS file exists or
+            the newest one cannot be drawn.
         """
-        picture = self._astrometrics.visualization.render_newest(stretch=stretch)
+        path = newest_capture_path(self._astrometrics.config)
+        if path is None:
+            return None
+        try:
+            picture = self._astrometrics.visualization.render(path, stretch=stretch)
+        except ProcessingError:
+            # The camera may still be writing the file.
+            logger.exception("Failed to load the last image %s", path)
+            return None
         # The panel names the picture after the folder the frame is in.
-        folder = (
-            os.path.basename(os.path.dirname(picture.path)) if picture is not None and picture.path else ""
-        )
+        folder = os.path.basename(os.path.dirname(path))
         return _viewer_payload(picture, folder, self._astrometrics.targets.frames.get_header)
 
     def convert_fits(self, path: str, maxdim: int = 2000, stretch: bool = True) -> dict[str, Any] | None:

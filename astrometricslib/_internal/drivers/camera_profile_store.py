@@ -26,7 +26,7 @@ import functools
 import glob
 import logging
 import shutil
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -55,6 +55,7 @@ __all__ = [
     "build_camera_profile",
     "build_provenanced_value",
     "camera_identity",
+    "find_camera_profile",
     "load_camera_profiles",
     "load_profiles_from_config",
     "record_name_for_camera",
@@ -375,6 +376,29 @@ def resolve_camera_profile(camera_name: str | None, config: AppConfiguration | N
 
     _warn_once_about_unlisted_camera(camera_name)
     return generic_profile
+
+
+def find_camera_profile(camera_name: str, aliases: Iterable[str] = ()) -> CameraProfile:
+    """Pick the profile of a camera that has several names.
+
+    Parameters
+    ----------
+    camera_name : `str`
+        The camera's name.
+    aliases : `Iterable` [`str`], optional
+        Its other spellings, tried in order when the name has no profile.
+
+    Returns
+    -------
+    profile : `CameraProfile`
+        The first match, or the generic fallback profile when none matches.
+    """
+    profile = resolve_camera_profile(camera_name)
+    for alias in aliases:
+        if not profile.is_generic_fallback:
+            break
+        profile = resolve_camera_profile(alias)
+    return profile
 
 
 def camera_identity(camera_name: str, config: AppConfiguration | None = None) -> str:

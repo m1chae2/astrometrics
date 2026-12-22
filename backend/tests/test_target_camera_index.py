@@ -4,11 +4,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from astrometricslib.models.target import FrameRecord
+from astrometricslib import FrameRecord
 from astrometricslib.models.test.frame_support import make_frame
-from astrometricslib.pipelines.shared.target_camera_index import (
-    build_target_camera_index,
-)
+from backend.services.data.target_camera_index import build_target_camera_index, camera_identity
 
 NIKON_HEADER_NAME = "Nikon DSLR DSC D5300"
 
@@ -69,3 +67,9 @@ def test_target_without_frames_has_no_time() -> None:
     target = SimpleNamespace(id="Moon", frames=[])
     index = build_target_camera_index([target], ["ZWO"], _identity)
     assert index["targets"]["Moon"] == {"lastFrameTime": None, "cameras": {}}
+
+
+def test_every_spelling_of_a_camera_has_one_identity() -> None:
+    """A profile's other spellings agree; an unknown camera keeps its name."""
+    assert camera_identity("ZWO CCD ASI533MM Pro") == camera_identity("ZWO ASI 533MM Pro")
+    assert camera_identity("No Such Camera 9000") == "nosuchcamera9000"

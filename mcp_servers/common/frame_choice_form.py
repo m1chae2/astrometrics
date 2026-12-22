@@ -13,7 +13,7 @@ argument as a filter object:
 * ``filter_name``, ``first_file``, ``last_file``: the filter and a range of
   file names or frame numbers;
 * ``configuration``: only frames taken with this observatory configuration,
-  by its id (``observatory_configuration_query`` lists them);
+  by its id (``equipment_query`` lists them);
 * ``gain`` and ``exposure_s``: only frames of this gain and exposure length;
 * ``paths``: the exact frame paths, instead of the filters above.
 
@@ -151,7 +151,7 @@ def build_frame_choice(api_root: Any, name: str, form: Any, call_arguments: dict
     astrometrics = api_root if hasattr(api_root, "targets") else api_root.astrometrics
     configuration_id = filters.pop("configuration", None)
     if configuration_id is not None:
-        configuration = astrometrics.observatories.configurations.get(str(configuration_id))
+        configuration = astrometrics.equipment.get(str(configuration_id))
         if configuration is None:
             raise NotFoundError(
                 f"{name}: no observatory configuration with id {configuration_id!r}.",

@@ -5,7 +5,6 @@ ordinary picture viewer cannot show well. `render_image` scales an image so
 faint detail shows and returns the picture's bytes as a `RenderedImage`; it is
 the owner of ``Visualization.render``. A stretched view of a whole stack uses
 the JPEG the enhancement stage saved beside it, when that picture is current.
-`render_newest_capture` draws the newest FITS file in the frames folder, and
 `scale_for_display` gives the scaled pixels that a Matplotlib figure draws.
 """
 
@@ -83,9 +82,6 @@ _png_cache: dict[_PngCacheKey, PngPicture] = {}
 
 # The most pictures the cache keeps; the oldest is dropped first.
 _PNG_CACHE_MOST_PICTURES = 128
-
-# The folder beside a target's stacks that holds its spectrum table files.
-SPECTRUM_FOLDER_NAME = "spectra"
 
 # The cache is shared by every thread that serves pictures. `_png_cache_lock`
 # guards it and `_png_renders_in_progress`, which holds one event for each
@@ -694,82 +690,3 @@ def render_image(
         stretched=stretch and black is None,
         stretch_parameters=drawn.stretch_parameters,
     )
-
-
-def newest_capture_path(config: Any) -> str | None:
-    """Find the newest FITS file anywhere in the frames folder.
-
-    Each folder and file is checked on its own, so one that cannot be read
-    is skipped and the search goes on.
-
-    Parameters
-    ----------
-    config : `AppConfiguration`
-        The settings that name the frames folder.
-
-    Returns
-    -------
-    path : `str` or `None`
-        The FITS file changed last, or `None` when there is none.
-    """
-    frames_path = config.get_frames_path()
-    if not frames_path or not os.path.isdir(frames_path):
-        return None
-    latest_path: str | None = None
-    latest_mtime = -1.0
-    folders = [str(frames_path)]
-    while folders:
-        current = folders.pop()
-        try:
-            with os.scandir(current) as entries:
-                for entry in entries:
-                    try:
-                        if entry.is_dir(follow_symlinks=False):
-                            # A stack's `spectra` folder holds spectrum
-                            # tables, not pictures.
-                            if entry.name != SPECTRUM_FOLDER_NAME:
-                                folders.append(entry.path)
-                        elif entry.is_file(follow_symlinks=False) and entry.name.lower().endswith((
-                            ".fits",
-                            ".fit",
-                            ".fts",
-                        )):
-                            mtime = entry.stat().st_mtime
-                            if mtime > latest_mtime:
-                                latest_mtime, latest_path = mtime, entry.path
-                    except OSError:
-                        continue
-        except OSError as scan_error:
-            logger.debug("Error scanning %s for the last image: %s", current, scan_error)
-    return latest_path
-
-
-def render_newest_capture(
-    config: Any, *, stretch: bool = True, max_dimensions: int | None = None
-) -> RenderedImage | None:
-    """Draw the newest FITS file in the frames folder.
-
-    Parameters
-    ----------
-    config : `AppConfiguration`
-        The settings that name the frames folder.
-    stretch : `bool`, optional
-        Brighten faint detail automatically. Defaults to `True`.
-    max_dimensions : `int`, optional
-        Longest side of the picture, from 100 to 2000 pixels. Defaults to
-        2000.
-
-    Returns
-    -------
-    image : `RenderedImage` or `None`
-        The picture, or `None` when there is no FITS file or it cannot be
-        drawn (logged; the folder may hold a half-written file).
-    """
-    path = newest_capture_path(config)
-    if path is None:
-        return None
-    try:
-        return render_image(path, stretch=stretch, max_dimensions=max_dimensions)
-    except ProcessingError:
-        logger.exception("Failed to load the last image %s", path)
-        return None

@@ -34,7 +34,7 @@ from wayfindinglib.tasks.control_tasks.centering_exposure import (
     zero_point_above_ceiling,
     zero_point_ceiling,
 )
-from wayfindinglib.test.camera_profile_support import NO_CAMERAS
+from wayfindinglib.test.camera_profile_support import NO_CAMERAS, use_camera_profile
 
 FWHM_FOR_UNIT_SIGMA = 2.0 * math.sqrt(2.0 * math.log(2.0))
 """A star width of one Gaussian sigma, so the noise area is exactly 4 pi."""
@@ -234,7 +234,7 @@ def _profile(has_noise: bool = True, generic: bool = False) -> SimpleNamespace:
     )
 
 
-def _context(quality: _Quality, profile: SimpleNamespace | None = None) -> SimpleNamespace:
+def _context(quality: _Quality) -> SimpleNamespace:
     """Build the parts of a `ControlContext` the calculation reads.
 
     Returns
@@ -242,17 +242,16 @@ def _context(quality: _Quality, profile: SimpleNamespace | None = None) -> Simpl
     context : `types.SimpleNamespace`
         With the settings, the configuration and the science library.
     """
-    calibration = SimpleNamespace(get_profile=lambda camera=None: profile or _profile())
     return SimpleNamespace(
         config=object(),
         correction_config=CorrectionConfig(alignment_exposure_s=5.0),
-        astrometrics=SimpleNamespace(quality=quality, calibration=calibration, config=NO_CAMERAS),
+        astrometrics=SimpleNamespace(quality=quality, config=NO_CAMERAS),
     )
 
 
 @pytest.fixture
 def stand_ins(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    """Replace the equipment, camera spellings and sky model with made-up ones.
+    """Replace the equipment, camera and sky model with made-up ones.
 
     Returns
     -------
@@ -270,6 +269,7 @@ def stand_ins(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(
         centering_exposure.sky_rate_tasks, "get_sky_rate_prediction", lambda *args, **kwargs: knobs["sky"]
     )
+    use_camera_profile(monkeypatch, _profile())
     return knobs
 
 
@@ -336,10 +336,10 @@ def test_the_star_width_in_pixels_sets_the_noise_area(stand_ins: dict[str, Any])
     ],
 )
 def test_each_missing_input_gives_the_fixed_setting_and_says_why(
-    stand_ins: dict[str, Any], what: str, expected: str
+    stand_ins: dict[str, Any], monkeypatch: pytest.MonkeyPatch, what: str, expected: str
 ) -> None:
     """A missing input gives the fixed 5 s setting and the reason."""
-    quality, profile, stars, status = GOOD, None, [16.5] * 900, None
+    quality, stars, status = GOOD, [16.5] * 900, None
     if what == "no zero point":
         quality = _Quality([], [3.6])
     elif what == "few zero points":
@@ -349,9 +349,9 @@ def test_each_missing_input_gives_the_fixed_setting_and_says_why(
     elif what == "no equipment":
         stand_ins["catalog"] = SimpleNamespace(active_telescope=lambda: None, active_camera=lambda: None)
     elif what == "generic camera":
-        profile = _profile(generic=True)
+        use_camera_profile(monkeypatch, _profile(generic=True))
     elif what == "no noise entry":
-        profile = _profile(has_noise=False)
+        use_camera_profile(monkeypatch, _profile(has_noise=False))
     elif what == "no sky":
         stand_ins["sky"] = SkyRatePrediction(message="Below the horizon.")
     elif what == "no catalog":
@@ -359,7 +359,7 @@ def test_each_missing_input_gives_the_fixed_setting_and_says_why(
     elif what == "unreadable catalog":
         stars = None
 
-    result = _choose(_context(quality, profile), stars, status)
+    result = _choose(_context(quality), stars, status)
 
     assert result.source == "fallback"
     assert result.exposure_s == pytest.approx(5.0)

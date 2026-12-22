@@ -8,10 +8,9 @@ lives today, so moving the code later changes this file only.
 
 from astrometricslib.models.catalog_queries import (
     OverlayStar,
-    ReindexReport,
-    TargetCameraCounts,
     TargetNightCounts,
     TargetReindexChange,
+    TargetReindexReport,
     TargetStarCount,
 )
 from astrometricslib.models.field_centers import FieldCenter, ImagedFieldCenters
@@ -38,16 +37,15 @@ __all__ = [
     "ImagedFieldCenters",
     "OverlayStar",
     "PeriodicitySearch",
-    "ReindexReport",
     "RenderedImage",
     "Resolution",
     "SpectralClassCount",
     "StarCatalogStatistics",
     "StarOverlay",
-    "TargetCameraCounts",
     "TargetFilesResponse",
     "TargetNightCounts",
     "TargetReindexChange",
+    "TargetReindexReport",
     "TargetSessionContribution",
     "TargetStarCount",
 ]

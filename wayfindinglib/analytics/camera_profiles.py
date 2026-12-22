@@ -1,9 +1,9 @@
 """Purpose: Find a camera's noise profile from a camera name in any spelling.
 
-Description: The science library gives a camera's noise profile for a
-`Camera` (``astrometrics.calibration.get_profile(camera)``). Code here often
-holds only a name: the camera a frame header, a stored capture setting or a
-plan names, written in any of the spellings a camera has (``ZWO CCD
+Description: The science library gives a camera's noise profile as a field of
+the `Camera` (``camera.profile``). Code here often holds
+only a name: the camera a frame header, a stored capture setting or a plan
+names, written in any of the spellings a camera has (``ZWO CCD
 ASI533MM Pro`` and ``ZWO ASI 533MM Pro`` are one camera). `find_camera`
 turns such a name into the camera the settings list: first by the camera's
 own name and aliases, then by the names its profile lists. `profile_for_name`
@@ -69,7 +69,7 @@ def find_camera(astrometrics: Any, name: str | None) -> Any:
         if wanted in {_spelling(spelling) for spelling in (camera.name, *camera.aliases)}:
             return camera
     for camera in cameras:
-        profile = astrometrics.calibration.get_profile(camera)
+        profile = camera.profile
         if not profile.is_generic_fallback and wanted in {
             _spelling(spelling)
             for spelling in (profile.camera_name, profile.record_name, *profile.name_aliases)
@@ -100,8 +100,9 @@ def profile_for_name(astrometrics: Any, name: str | None) -> Any:
     profiles.
     """
     camera = find_camera(astrometrics, name)
-    if camera is None and name and name.strip():
+    if camera is None:
         # A camera known only by its name: the profile lookup reads nothing
         # but the name and the aliases, so no sensor size is made up.
-        camera = Camera.model_construct(id=name, name=name, aliases=())
-    return astrometrics.calibration.get_profile(camera)
+        known_name = (name or "").strip()
+        camera = Camera.model_construct(id=known_name, name=known_name, aliases=())
+    return camera.profile

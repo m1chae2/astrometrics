@@ -76,9 +76,11 @@ print(result.stack.quality.stacking.stacking_metrics.frames_stacked)
 A stack names its equipment only by its observatory configuration, which holds the camera and the telescope.
 
 ```python
-equipment = astrometrics.observatories.configurations.get(result.stack.configuration_id)
+equipment = astrometrics.equipment.get(result.stack.configuration_id)
 print(equipment.camera.name, equipment.telescope.name)
 ```
+
+The camera also holds what is known about its sensor, in `equipment.camera.profile`: the pixel value at which it saturates, and its gain and read noise for each setting that was measured.
 
 Pass a page from `frames.query` as the `frames` argument to stack only some frames.
 
@@ -198,7 +200,7 @@ Without `until`, the report covers one moment, and each object gets its altitude
 
 A call that builds an answer returns a result object with named fields. The result classes are private, so they are not imported. Every pipeline run returns the same kind of result. `outcome` is `"ran"` or `"skipped"`, and `reason` says why a run was skipped. A run that has nothing new to do is skipped, and `force=True` runs it anyway. `stack` is the entry of `target.stacks` the run made or worked on, `notes` holds short remarks and `job` is the record of the run. A run that fails raises an error instead.
 
-Read what a run made from the place that keeps it. The stack holds its file (`stacked_image`), its quality summaries (`quality`), its pictures (`pictures`), its named stars (`field_stars`) and the moving objects found with it (`asteroids`). It names its equipment by an id (`configuration_id`); `astrometrics.observatories.configurations.get(stack.configuration_id)` gives the camera and the telescope. Stars are in `astrometrics.stars`.
+Read what a run made from the place that keeps it. The stack holds its file (`stacked_image`), its quality summaries (`quality`), its pictures (`pictures`), its named stars (`field_stars`) and the moving objects found with it (`asteroids`). It names its equipment by an id (`configuration_id`); `astrometrics.equipment.get(stack.configuration_id)` gives the camera and the telescope. Stars are in `astrometrics.stars`.
 
 ```python
 print(solution.rotation_deg, solution.width, solution.height)
@@ -207,7 +209,15 @@ print(result.outcome, result.reason)
 print(result.stack.quality.spectroscopy)
 ```
 
-A pipeline call records a job and returns when the run ends. The function `run_as_background_job` in `astrometricslib.jobs` runs a slow call in a thread instead. The part `astrometrics.jobs` lists past runs and reads the log of one. Errors come from `astrometricslib.exceptions` and `wayfindinglib.exceptions`. A call such as `stars.get` returns `None` when there is no such star. Pass `required=True` to raise `NotFoundError` instead.
+A pipeline call records a job and returns when the run ends. The function `run_as_background_job` in `astrometricslib.jobs` runs a slow call in a thread instead. The part `astrometrics.jobs` lists past runs, reads the log of one and lists the checks it made on its results. A failed check is a warning.
+
+```python
+for check in astrometrics.jobs.get_checks(result.job):
+    if check.outcome == "failed":
+        print(check.name, check.value, check.limit, check.reason)
+```
+
+Errors come from `astrometricslib.exceptions` and `wayfindinglib.exceptions`. A call such as `stars.get` returns `None` when there is no such star. Pass `required=True` to raise `NotFoundError` instead.
 
 ```python
 from astrometricslib.exceptions import NotFoundError, PlateSolveFailedError

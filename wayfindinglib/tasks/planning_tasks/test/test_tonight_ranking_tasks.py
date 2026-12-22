@@ -44,7 +44,7 @@ from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
 from wayfindinglib.models.planning.target_report import RecommendedAdditionalFramesStatus
 from wayfindinglib.models.planning.tonight_ranking import CandidateStatus, RankedCandidate, RankedUse
 from wayfindinglib.tasks.planning_tasks import tonight_ranking_tasks as tr
-from wayfindinglib.test.camera_profile_support import NO_CAMERAS, no_camera_profiles_calibration
+from wayfindinglib.test.camera_profile_support import NO_CAMERAS
 
 SITE = SiteProfile(id="site", name="Home", latitude_deg=40.0, longitude_deg=-105.0, elevation_m=1400.0)
 SETTING = CaptureSetting(
@@ -217,7 +217,6 @@ class FakeLibrary:
         """
         self.rows = rows
         self.targets = SimpleNamespace(query=lambda **_k: SimpleNamespace(items=tuple(targets)))
-        self.calibration = no_camera_profiles_calibration()
         self.config = NO_CAMERAS
         settings = {1: SETTING, 2: SPECTRAL_SETTING, 3: SHORT_SETTING}
         self.quality = SimpleNamespace(

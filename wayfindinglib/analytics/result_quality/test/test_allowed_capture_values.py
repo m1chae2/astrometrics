@@ -14,7 +14,7 @@ from wayfindinglib.analytics.result_quality.allowed_capture_values import (
     NOT_MEASURED_NOTE,
     allowed_capture_values,
 )
-from wayfindinglib.test.camera_profile_support import NO_CAMERAS, no_camera_profiles_calibration
+from wayfindinglib.test.camera_profile_support import NO_CAMERAS
 
 
 def _profile(*settings: tuple[str, str, str], generic: bool = False) -> SimpleNamespace:
@@ -105,7 +105,7 @@ def _library() -> SimpleNamespace:
         An object whose camera-profile call refuses, as a configuration with
         no profiles does, so names are compared as written.
     """
-    return SimpleNamespace(calibration=no_camera_profiles_calibration(), config=NO_CAMERAS)
+    return SimpleNamespace(config=NO_CAMERAS)
 
 
 def test_camera_names_match_through_every_spelling() -> None:

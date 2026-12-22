@@ -73,7 +73,7 @@ describe('JobHistoryList', () => {
         fireEvent.click(screen.getByRole('button', { name: /Earlier nights/ }));
         await waitFor(() => expect(screen.getByRole('heading', { name: 'Wed Nov 4' })).toBeTruthy());
         expect(screen.getByRole('heading', { name: 'Tue Nov 3' })).toBeTruthy();
-        expect(fetchJobsMock).toHaveBeenCalledWith('M 31', undefined, { before: '2026-11-05T12:00:00', limit: 30 });
+        expect(fetchJobsMock).toHaveBeenCalledWith('M 31', undefined, { before: new Date(2026, 10, 5, 12).toISOString(), limit: 30 });
     });
 
     /** "Show more" continues from the oldest job already loaded. */

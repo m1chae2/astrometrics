@@ -1,9 +1,9 @@
 """Purpose: List targets and count their frames, for `TargetCatalog`.
 
 Description: The owners of `TargetCatalog.query` (`query_targets`: the
-targets that pass the filters, as a page), `count_by_camera`
-(`count_frames_by_camera`) and `count_by_night` (`count_nights`), with the
-helpers they share (`angular_separation_deg`, `count_targets_per_night`).
+targets that pass the filters, as a page) and `count_by_night`
+(`count_nights`), with the helpers they share (`angular_separation_deg`,
+`count_targets_per_night`).
 
 Everything here only reads. Nothing is marked as changed, so a later save
 never writes a target because it was looked at.
@@ -185,34 +185,6 @@ def query_targets(
     elif order_by == "newest":
         kept.sort(key=lambda item: item[2], reverse=True)
     return Page.of([item[0] for item in kept], offset=offset, limit=limit)
-
-
-def count_frames_by_camera(targets: list[Any], config: Any) -> Any:
-    """Count the light frames each camera took, overall and per target.
-
-    Parameters
-    ----------
-    targets : `list` [`Target`]
-        Every target.
-    config : `AppConfiguration`
-        The settings: the configured cameras and their profiles.
-
-    Returns
-    -------
-    counts : `TargetCameraCounts`
-        The frames of each camera name, and the camera index the app's
-        target list uses (see `build_target_camera_index`).
-    """
-    from astrometricslib._internal.drivers.camera_profile_store import camera_identity
-    from astrometricslib.models.catalog_queries import TargetCameraCounts
-    from astrometricslib.pipelines.shared.quality.frame_statistics import list_camera_names
-    from astrometricslib.pipelines.shared.target_camera_index import build_target_camera_index
-
-    camera_names = list(config.get_available_cameras())
-    return TargetCameraCounts(
-        frames_by_camera=list_camera_names(targets),
-        camera_index=build_target_camera_index(targets, camera_names, camera_identity),
-    )
 
 
 def count_nights(targets: list[Any]) -> Any:

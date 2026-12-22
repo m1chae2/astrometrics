@@ -213,6 +213,12 @@ CLASSIFICATION_RULES = (
         "high",
         "Adds or changes stars in the catalog.",
     ),
+    _rule(
+        r"^equipment_(create|update|reindex|set_default)$",
+        "change-data",
+        "medium",
+        "Writes the stored equipment or the default choice.",
+    ),
     _rule(r"^calibration_frames_scan$", "change-data", "medium", "Rebuilds and saves the calibration index."),
     _rule(
         r"^processing_process_target$",
@@ -369,16 +375,16 @@ CLASSIFICATION_RULES = (
         "Reads targets or stars in short, capped records.",
     ),
     _rule(
-        r"^visualization_render(_newest)?$",
+        r"^visualization_render$",
         "observe",
         "high",
         "Draws a picture of a frame. Saves nothing.",
     ),
     _rule(
-        r"^jobs_(get|query|get_log|get_warnings|get_lineage)$",
+        r"^jobs_(get|query|get_log|get_checks)$",
         "observe",
         "high",
-        "Reads the job history and lineage. The logs database is opened read-only.",
+        "Reads the job history. The logs database is opened read-only.",
     ),
     _rule(
         r"^(quality_records_query|quality_records_get_metrics?|target_frames_get_set_aside)$",

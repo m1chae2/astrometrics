@@ -9,6 +9,7 @@ backed by a temporary config file (real parsing, not a mock), mirroring
 """
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -33,7 +34,7 @@ from wayfindinglib.tasks.control_tasks.equipment_activation import (
     set_active_configuration,
     set_pointing_limits,
 )
-from wayfindinglib.test.camera_profile_support import library_with_camera_profiles
+from wayfindinglib.test.camera_profile_support import use_camera_profile, use_settings
 
 
 @pytest.fixture
@@ -107,8 +108,8 @@ def test_set_active_configuration_saves_its_equipment(app_config: AppConfigurati
     assert get_active_telescope_id(app_config) == "Rig B"
     assert get_active_camera_id(app_config) == "ASI2600MM"
     assert get_equipment_catalog(app_config).active_guide_camera().name == "Guide Cam"
-    astrometrics.observatories.configurations.set_default.assert_called_once()
-    assert astrometrics.observatories.configurations.set_default.call_args.args[0].id == "rig-1"
+    astrometrics.equipment.set_default.assert_called_once()
+    assert astrometrics.equipment.set_default.call_args.args[0].id == "rig-1"
     live = live_configuration(app_config)
     assert live is not None and live.telescope.id == "Rig B" and live.guide_camera.name == "Guide Cam"
 
@@ -130,7 +131,7 @@ def test_set_active_configuration_refuses_what_the_settings_lack(
     with pytest.raises(InvalidArgumentError):
         set_active_configuration(app_config, configuration, astrometrics)
     assert get_active_telescope_id(app_config) is None
-    astrometrics.observatories.configurations.set_default.assert_not_called()
+    astrometrics.equipment.set_default.assert_not_called()
 
 
 def test_set_active_configuration_saves_nothing_when_the_default_is_refused(
@@ -139,7 +140,7 @@ def test_set_active_configuration_saves_nothing_when_the_default_is_refused(
     """A configuration the library does not store changes no setting."""
     app_config.update_config(RIG_SETTINGS)
     astrometrics = MagicMock()
-    astrometrics.observatories.configurations.set_default.side_effect = InvalidArgumentError("not stored")
+    astrometrics.equipment.set_default.side_effect = InvalidArgumentError("not stored")
     with pytest.raises(InvalidArgumentError):
         set_active_configuration(app_config, _configuration(), astrometrics)
     assert get_active_telescope_id(app_config) is None
@@ -150,9 +151,9 @@ def test_get_active_configuration_is_the_default_configuration(app_config: AppCo
     app_config.update_config(RIG_SETTINGS)
     astrometrics = MagicMock()
     default = _configuration(telescope="Rig B")
-    astrometrics.observatories.configurations.get_default.return_value = default
+    astrometrics.equipment.get_default.return_value = default
     assert get_active_configuration(app_config, astrometrics) == default
-    astrometrics.observatories.configurations.create.assert_not_called()
+    astrometrics.equipment.create.assert_not_called()
 
 
 def test_get_active_configuration_creates_and_records_one_when_there_is_no_default(
@@ -171,7 +172,7 @@ def test_get_active_configuration_creates_and_records_one_when_there_is_no_defau
         update={"id": "new-1", "revision": 1}
     )
     astrometrics = MagicMock()
-    astrometrics.observatories.configurations = configurations
+    astrometrics.equipment = configurations
     created = get_active_configuration(app_config, astrometrics)
     assert created is not None and created.id == "new-1" and created.telescope.id == "Rig A"
     configurations.set_default.assert_called_once_with(created)
@@ -191,7 +192,7 @@ def test_list_camera_profiles_returns_configured_cameras_as_dicts(app_config: Ap
             "sensor_height_px": "4176",
         },
     })
-    profiles = list_camera_profiles(app_config, library_with_camera_profiles(app_config))
+    profiles = list_camera_profiles(app_config, SimpleNamespace(config=app_config))
     assert len(profiles) == 1
     assert profiles[0]["name"] == "ASI2600MM"
 
@@ -406,14 +407,16 @@ def shipped_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AppConfig
     config_path = tmp_path / "astrometrics.config.toml"
     config_path.write_text(SHIPPED_CONFIG_PATH.read_text(encoding="utf-8"), encoding="utf-8")
     monkeypatch.setattr(AppConfiguration, "_find_config_file", lambda self: config_path)
-    return AppConfiguration()
+    config = AppConfiguration()
+    use_settings(monkeypatch, config)
+    return config
 
 
 def test_camera_noise_reports_the_measured_setting_with_its_status_word(
     shipped_config: AppConfiguration,
 ) -> None:
     """The shipped ASI533 entry is measured, with its numbers and source."""
-    (setting,) = list_camera_noise(library_with_camera_profiles(shipped_config), "ZWO ASI533MM Pro")
+    (setting,) = list_camera_noise(SimpleNamespace(config=shipped_config), "ZWO ASI533MM Pro")
     assert (setting.gain, setting.offset, setting.binning) == (0, 10, "1x1")
     assert setting.status == "measured"
     assert setting.temperature_c == pytest.approx(-10.0)
@@ -425,6 +428,7 @@ def test_camera_noise_reports_the_measured_setting_with_its_status_word(
 
 def test_camera_noise_status_is_partly_measured_when_only_one_number_is(
     shipped_config: AppConfiguration,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A measured gain with a datasheet read noise is partly measured."""
     from astrometricslib.models.camera_profile import (
@@ -445,8 +449,8 @@ def test_camera_noise_status_is_partly_measured_when_only_one_number_is(
     )
     base = resolve_camera_profile("ZWO ASI533MM Pro", shipped_config)
     profile = CameraProfile(**{**dict(base), "sensor_noise": (entry,)})
-    library = library_with_camera_profiles(shipped_config)
-    library.calibration.get_profile = lambda camera=None: profile
+    library = SimpleNamespace(config=shipped_config)
+    use_camera_profile(monkeypatch, profile)
     (setting,) = list_camera_noise(library, "ZWO ASI533MM Pro")
     assert setting.status == "partly_measured"
     assert setting.gain_e_per_adu.status == "measured"
@@ -455,15 +459,15 @@ def test_camera_noise_status_is_partly_measured_when_only_one_number_is(
 
 def test_camera_without_a_profile_or_entries_reports_none(shipped_config: AppConfiguration) -> None:
     """An unknown camera, or one with no entries, gives an empty list."""
-    assert list_camera_noise(library_with_camera_profiles(shipped_config), "No Such Camera") == []
-    assert list_camera_noise(library_with_camera_profiles(shipped_config), "ZWO ASI120MC-S") == []
+    assert list_camera_noise(SimpleNamespace(config=shipped_config), "No Such Camera") == []
+    assert list_camera_noise(SimpleNamespace(config=shipped_config), "ZWO ASI120MC-S") == []
 
 
 def test_camera_profiles_carry_the_noise_in_camel_case(shipped_config: AppConfiguration) -> None:
     """The profile list gives each camera its `sensorNoise` entries."""
     profiles = {
         profile["name"]: profile
-        for profile in list_camera_profiles(shipped_config, library_with_camera_profiles(shipped_config))
+        for profile in list_camera_profiles(shipped_config, SimpleNamespace(config=shipped_config))
     }
     first = profiles["ZWO ASI533MM Pro"]["sensorNoise"][0]
     assert first["gain"] == 0

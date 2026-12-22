@@ -26,17 +26,18 @@ settings by itself::
 - `processing` (`ProcessingPipelines`): stack a target, remake its preview
   and run the analysis stages.
 - `calibration` (`CalibrationCatalog`): the darks, biases and flats, which
-  sets fit some light frames, how good each set is, and each camera's noise
-  profile. Its `frames` child adds, rescans and measures the files.
+  sets fit some light frames, how good each set is, and each camera's gain
+  and read noise. Its `frames` child adds, rescans and measures the files.
 - `quality` (`QualityRecords`): its `records` read the stored quality
   measurements and the metric list; `frames`, `stacks`, `detections` and
   `blocks` measure raw frames, stacks and single images.
 - `visualization` (`Visualization`): draw frames and stacks as pictures and
   plot results.
-- `jobs` (`Jobs`): read the history of running and finished jobs.
-- `observatories` (`Observatories`): the observatory's equipment. Its
-  `configurations` child keeps every set of equipment used together (an
-  `ObservatoryConfiguration`), past and present.
+- `jobs` (`Jobs`): the history of running and finished jobs, their logs and
+  their checks.
+- `equipment` (`Equipment`): every set of equipment used together (an
+  `ObservatoryConfiguration`), past and present, with each camera's noise
+  profile.
 - `catalogs`: say which offline catalogs are on the disk, with
   `catalogs.get_status()`.
 
@@ -54,13 +55,13 @@ The package root holds 30 names:
   `Astrometrics` (`TargetCatalog`, with its `TargetFrames`,
   `StellarCatalog`, `ProcessingPipelines`, with its `StackingPipeline`,
   `CalibrationCatalog`, `QualityRecords`, `Visualization` and
-  `Observatories`);
+  `Equipment`);
 - the core records: `Target`, `FrameRecord`, `Stack`, `StellarObject` and
   `FilterType`;
 - the input models: `CaptureSetting`, which says which calibration sets a
   call means, `EnhancementSettings`, the picture choices of one
   enhancement run, `JobSummary`, the recorded job that ``jobs.get_log`` and
-  ``jobs.get_warnings`` take, and `SkyPosition`, a place on the sky in
+  ``jobs.get_checks`` take, and `SkyPosition`, a place on the sky in
   ICRS degrees that is neither a target nor a star;
 - the equipment: `ObservatoryConfiguration` and the models it is built
   from, `Telescope`, `Camera`, `GuideScope`, `Mount`, `Focuser` and
@@ -118,8 +119,8 @@ if TYPE_CHECKING:
     from astrometricslib.api._processing_stacking import StackingPipeline
     from astrometricslib.api._target_frames import TargetFrames
     from astrometricslib.api.calibration import CalibrationCatalog
+    from astrometricslib.api.equipment import Equipment
     from astrometricslib.api.jobs import Jobs
-    from astrometricslib.api.observatories import Observatories
     from astrometricslib.api.processing import ProcessingPipelines
     from astrometricslib.api.quality import QualityRecords
     from astrometricslib.api.stars import StellarCatalog
@@ -141,7 +142,7 @@ register_interrupted_job_cleanup(restore_interrupted_stacks)
 
 _DEFERRED_EXPORTS = {
     "CalibrationCatalog": "astrometricslib.api.calibration",
-    "Observatories": "astrometricslib.api.observatories",
+    "Equipment": "astrometricslib.api.equipment",
     "ProcessingPipelines": "astrometricslib.api.processing",
     "QualityRecords": "astrometricslib.api.quality",
     "StackingPipeline": "astrometricslib.api._processing_stacking",
@@ -208,17 +209,17 @@ class Astrometrics:
     processing : `ProcessingPipelines`
         Stacking and the scientific analysis stages.
     calibration : `CalibrationCatalog`
-        The dark, bias and flat frames and the camera noise profiles.
+        The dark, bias and flat frames and the camera noise measurements.
     visualization : `Visualization`
         Rendering FITS images to PNGs/data URLs and diagnostic plots.
     jobs : `Jobs`
-        Read-only tracking of running and completed processing jobs
-        and lineage.
+        The history of running and completed jobs, their logs and their
+        checks.
     quality : `QualityRecords`
         The start of every quality read: stored measurements, the metric
         list, and live checks of raw frames and stacks.
-    observatories : `Observatories`
-        The observatory's equipment and the configurations it was used in.
+    equipment : `Equipment`
+        Every set of equipment the observatory used together.
     catalogs : `LocalCatalogs`
         Which offline catalogs are on the disk (``get_status``).
 
@@ -263,8 +264,8 @@ class Astrometrics:
         """
         from astrometricslib.api.calibration import CalibrationCatalog
         from astrometricslib.api.catalogs import LocalCatalogs
+        from astrometricslib.api.equipment import Equipment
         from astrometricslib.api.jobs import Jobs
-        from astrometricslib.api.observatories import Observatories
         from astrometricslib.api.processing import ProcessingPipelines
         from astrometricslib.api.quality import QualityRecords
         from astrometricslib.api.stars import StellarCatalog
@@ -296,7 +297,7 @@ class Astrometrics:
             drivers=drivers,
         )
         self.jobs = Jobs(self.config, self._catalog_access)
-        self.observatories = Observatories(self.config, targets=self.targets)
+        self.equipment = Equipment(self.config, targets=self.targets)
         self.catalogs = LocalCatalogs(self.config)
 
 
@@ -307,6 +308,7 @@ __all__ = [
     "Camera",
     "CaptureSetting",
     "EnhancementSettings",
+    "Equipment",
     "Filter",
     "FilterType",
     "FilterWheel",
@@ -315,7 +317,6 @@ __all__ = [
     "GuideScope",
     "JobSummary",
     "Mount",
-    "Observatories",
     "ObservatoryConfiguration",
     "ProcessingPipelines",
     "QualityRecords",

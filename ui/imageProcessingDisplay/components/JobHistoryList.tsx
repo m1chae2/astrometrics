@@ -12,7 +12,7 @@ import { jobCardText } from '../utils/jobSubtitle';
 import { useOnValueChange } from '../hooks/useOnValueChange';
 import { fetchJobs } from '../../common/services/imaging/processingService';
 import {
-    getNightStart, groupJobsByNight, isFromCurrentNight, toLocalIsoTime,
+    getNightStart, groupJobsByNight, isFromCurrentNight,
 } from '../utils/jobNights';
 
 /** How many earlier jobs one click of "Earlier nights" or "Show more" loads. */
@@ -129,7 +129,7 @@ export const JobHistoryList: React.FC<JobHistoryListProps> = ({
             .map((job) => job.createdAt)
             .filter((createdAt): createdAt is string => !!createdAt)
             .sort()[0];
-        const before = oldestLoaded ?? toLocalIsoTime(getNightStart(currentTime));
+        const before = oldestLoaded ?? getNightStart(currentTime).toISOString();
         const page = await fetchJobs(targetId, undefined, { before, limit: EARLIER_JOBS_PAGE_SIZE });
         setEarlierJobs((previous) => [...previous, ...page]);
         setHasMoreEarlier(page.length >= EARLIER_JOBS_PAGE_SIZE);

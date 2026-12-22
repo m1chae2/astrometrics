@@ -1,8 +1,8 @@
-"""Purpose: Test `astrometrics.observatories.configurations`.
+"""Purpose: Test `astrometrics.equipment`.
 
 Description: Builds a real `Astrometrics` over a temporary library and
 settings file with one setup, then checks that the first call seeds the
-setup's configuration and matches the stored frames to it, that `scan`
+setup's configuration and matches the stored frames to it, that `reindex`
 adds a configuration for new settings, that `create`, `get`, `query` and
 `update` work through the public object, that each method names its owner,
 and that `targets.frames.query(target, configuration=...)` keeps only that
@@ -10,7 +10,7 @@ configuration's frames.
 """
 
 import inspect
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
@@ -57,6 +57,8 @@ def astrometrics(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Astrometric
     config = AppConfiguration()
     (tmp_path / "library").mkdir()
     config.update_config({**SETTINGS, "Image Library": {"path": str(tmp_path / "library")}})
+    # The jobs are recorded in the library of the process's settings.
+    monkeypatch.setattr("astrometricslib.foundation.config._instance", config)
     library = Astrometrics(config)
     target = Target(id="M13")
     timestamp = datetime(2026, 10, 3, 22, 0).timestamp()
@@ -72,115 +74,141 @@ def astrometrics(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Astrometric
 
 def test_the_first_call_seeds_and_matches_the_frames(astrometrics: Astrometrics) -> None:
     """The setup and the other frames get configurations; frames are saved."""
-    configurations = astrometrics.observatories.configurations
-    page = configurations.query()
+    equipment = astrometrics.equipment
+    page = equipment.query()
     assert sorted(item.name for item in page) == ["Color Camera@400mm", "Mono on Refractor"]
     mono = next(item for item in page if item.name == "Mono on Refractor")
-    assert configurations.get(mono.id) == mono
-    assert configurations.get("no-such-id") is None
+    assert equipment.get(mono.id) == mono
+    assert equipment.get("no-such-id") is None
     stored = Astrometrics(astrometrics.config).targets.get("M13")
     assert {frame.capture.camera: frame.configuration_id is not None for frame in stored.frames} == {
         "Mono Camera": True,
         "Color Camera": True,
     }
-    assert configurations.scan().total == 0
+    assert equipment.reindex().added == []
 
 
 def test_frame_query_keeps_one_configurations_frames(astrometrics: Astrometrics) -> None:
     """Choosing by configuration keeps only the frames of that equipment."""
-    mono = next(item for item in astrometrics.observatories.configurations.query(text="mono on"))
+    mono = next(item for item in astrometrics.equipment.query(text="mono on"))
     chosen = astrometrics.targets.frames.query(astrometrics.targets.get("M13"), configuration=mono)
     assert [frame.capture.camera for frame in chosen] == ["Mono Camera"]
 
 
 def test_create_and_update_go_through_the_public_object(astrometrics: Astrometrics) -> None:
-    """A new configuration is stored, renamed and found by its camera."""
-    configurations = astrometrics.observatories.configurations
-    mono = next(item for item in configurations.query(text="mono on"))
-    created = configurations.create(mono.model_copy(update={"id": "", "name": "", "notes": "new focuser"}))
+    """A new configuration is stored and renamed, next to the old one."""
+    equipment = astrometrics.equipment
+    mono = next(item for item in equipment.query(text="mono on"))
+    created = equipment.create(mono.model_copy(update={"id": "", "name": "", "notes": "new focuser"}))
     assert isinstance(created, ObservatoryConfiguration) and created.id != mono.id
-    renamed = configurations.update(created, name="Refractor with new focuser")
-    assert configurations.get(created.id).name == "Refractor with new focuser"
+    renamed = equipment.update(created, name="Refractor with new focuser")
+    assert equipment.get(created.id).name == "Refractor with new focuser"
     assert renamed.revision == 2
-    assert configurations.query(camera=mono.camera).total == 2
+    assert [item.camera for item in equipment.query()].count(mono.camera) == 2
 
 
-def test_scan_adds_new_settings(astrometrics: Astrometrics) -> None:
-    """A setup added to the settings gets a configuration on the next scan."""
-    configurations = astrometrics.observatories.configurations
-    configurations.query()
+def test_reindex_adds_new_settings(astrometrics: Astrometrics) -> None:
+    """A setup added to the settings gets a configuration on the next one."""
+    equipment = astrometrics.equipment
+    equipment.query()
     astrometrics.config.update_config({
         "Observatory.Setups": {"available": "Mono on Refractor, Color on Refractor"},
         "Observatory.Setup.Color on Refractor": {"camera": "Color Camera", "optic": "Refractor"},
     })
     # The frames' configuration already covers the color camera at 400 mm.
-    assert configurations.scan().total == 0
+    assert equipment.reindex().added == []
     astrometrics.config.update_config({
         "Observatory.Optics": {"available": "Refractor, Lens"},
         "Observatory.Optic.Lens": {"focal_length_mm": "135"},
         "Observatory.Setups": {"available": "Mono on Refractor, Mono on Lens"},
         "Observatory.Setup.Mono on Lens": {"camera": "Mono Camera", "optic": "Lens"},
     })
-    assert [item.name for item in configurations.scan()] == ["Mono on Lens"]
+    (added,) = equipment.reindex().added
+    assert equipment.get(added).name == "Mono on Lens"
+
+
+def test_a_night_keeps_the_equipment_in_use_then(astrometrics: Astrometrics) -> None:
+    """`night` drops a configuration that started later; 0 only counts."""
+    equipment = astrometrics.equipment
+    mono = next(item for item in equipment.query(text="mono on"))
+    equipment.update(mono, valid_from=date(2026, 10, 10))
+
+    assert "Mono on Refractor" not in [item.name for item in equipment.query(night="2026-10-03")]
+    assert "Mono on Refractor" in [item.name for item in equipment.query(night=date(2026, 10, 10))]
+    counted = equipment.query(limit=0)
+    assert len(counted) == 0 and counted.total == 2
+
+
+def test_each_library_write_records_an_equipment_job(astrometrics: Astrometrics) -> None:
+    """Create, update and reindex are jobs; a settings change is not."""
+    equipment = astrometrics.equipment
+    mono = next(item for item in equipment.query(text="mono on"))
+    created = equipment.create(mono.model_copy(update={"id": "", "name": "second"}))
+    equipment.update(created, notes="spare")
+    report = equipment.reindex()
+    equipment.set_default(mono)
+
+    jobs = astrometrics.jobs.query(job_type="equipment")
+    assert jobs.total == 3
+    assert jobs[0].id == report.job.id and report.job.status == "completed"
 
 
 def test_every_method_names_its_owner(astrometrics: Astrometrics) -> None:
     """Each public method is a thin wrapper that names its owner function."""
-    configurations = astrometrics.observatories.configurations
-    for name in ("get", "query", "create", "update", "scan"):
-        assert "Owner: astrometricslib.pipelines.shared.equipment." in inspect.getdoc(
-            getattr(configurations, name)
-        )
+    equipment = astrometrics.equipment
+    for name in ("get", "query", "create", "update", "reindex"):
+        documentation = " ".join(inspect.getdoc(getattr(equipment, name)).split())
+        assert "Owner: astrometricslib.pipelines.shared.equipment." in documentation
 
 
 def test_the_default_is_unset_until_chosen_and_then_kept(astrometrics: Astrometrics) -> None:
     """`set_default` saves the id in the settings; `get_default` reads it."""
-    configurations = astrometrics.observatories.configurations
-    color = next(item for item in configurations.query(text="color camera"))
-    configurations.set_default(color)
-    assert configurations.get_default() == color
+    equipment = astrometrics.equipment
+    color = next(item for item in equipment.query(text="color camera"))
+    equipment.set_default(color)
+    assert equipment.get_default() == color
     assert astrometrics.config.get_value("Observatory.Configuration", "default_configuration_id") == color.id
-    assert Astrometrics(AppConfiguration()).observatories.configurations.get_default().id == color.id
+    assert Astrometrics(AppConfiguration()).equipment.get_default().id == color.id
 
 
 def test_an_unstored_configuration_cannot_be_the_default(astrometrics: Astrometrics) -> None:
     """The choice is refused, and the settings keep the earlier one."""
-    configurations = astrometrics.observatories.configurations
-    mono = next(item for item in configurations.query(text="mono on"))
-    configurations.set_default(mono)
+    equipment = astrometrics.equipment
+    mono = next(item for item in equipment.query(text="mono on"))
+    equipment.set_default(mono)
     with pytest.raises(InvalidArgumentError):
-        configurations.set_default(mono.model_copy(update={"id": "no-such-id"}))
-    assert configurations.get_default() == mono
+        equipment.set_default(mono.model_copy(update={"id": "no-such-id"}))
+    assert equipment.get_default() == mono
 
 
 def test_an_unknown_stored_id_gives_no_default(astrometrics: Astrometrics) -> None:
     """A stored id that names no configuration reads as no default."""
     astrometrics.config.update_config({"Observatory.Configuration": {"default_configuration_id": "gone"}})
-    assert astrometrics.observatories.configurations.get_default() is None
+    assert astrometrics.equipment.get_default() is None
 
 
 def test_an_old_default_camera_with_two_configurations_is_not_migrated(astrometrics: Astrometrics) -> None:
     """With two configurations of the camera, nothing is migrated."""
-    configurations = astrometrics.observatories.configurations
-    mono = next(item for item in configurations.query(text="mono on"))
-    configurations.create(mono.model_copy(update={"id": "", "name": "second"}))
+    equipment = astrometrics.equipment
+    mono = next(item for item in equipment.query(text="mono on"))
+    equipment.create(mono.model_copy(update={"id": "", "name": "second"}))
     # The first query already migrated; clear the result to migrate again.
     astrometrics.config.update_config({"Observatory.Configuration": {"default_configuration_id": ""}})
-    assert configurations.get_default() is None
+    assert equipment.get_default() is None
 
 
 def test_frames_with_no_camera_get_the_default_configuration(astrometrics: Astrometrics) -> None:
     """A frame with no camera or focal length is given the default."""
-    configurations = astrometrics.observatories.configurations
-    mono = next(item for item in configurations.query(text="mono on"))
-    configurations.set_default(mono)
+    equipment = astrometrics.equipment
+    mono = next(item for item in equipment.query(text="mono on"))
+    equipment.set_default(mono)
     target = astrometrics.targets.get("M13")
     unknown = FrameRecord(
         path="/no/such/unknown.fits", capture=FrameCapture(camera="Unknown", started_at=1.0)
     )
     target.frames.append(unknown)
     astrometrics.targets.add(target)
-    configurations.scan()
+    equipment.reindex()
     stored = Astrometrics(astrometrics.config).targets.get("M13")
     assert {frame.path: frame.configuration_id for frame in stored.frames}["/no/such/unknown.fits"] == mono.id
     # A frame whose camera is known keeps its own configuration.

@@ -47,7 +47,7 @@ BRANCH_PREFIXES = {
     "calibration.frames": "calibration_frames",
     "visualization": "visualization",
     "jobs": "jobs",
-    "observatories.configurations": "observatory_configuration",
+    "equipment": "equipment",
 }
 """Sub-API of `Astrometrics` -> the prefix of its tools' names."""
 
@@ -90,7 +90,9 @@ of the list). Any other path that is not a field of the record is refused."""
 CLIENT_LIMITS = {
     "target_query": ClientLimits(field_selection=FieldSelection(TARGET_READABLE_PROPERTIES)),
     "visualization_render": ClientLimits(defaults={"max_dimensions": RENDER_DEFAULT_SIDE}),
-    "observatory_configuration_query": ClientLimits(hidden_parameters=("camera", "telescope")),
+    "equipment_query": ClientLimits(
+        field_selection=FieldSelection({"camera.profile": serialize_plain_property})
+    ),
     "star_query": ClientLimits(
         hidden_parameters=("near", "radius"),
         degree_circle=True,
@@ -98,11 +100,11 @@ CLIENT_LIMITS = {
         defaults={"limit": STAR_QUERY_DEFAULT_STARS},
     ),
     "jobs_query": ClientLimits(
-        hidden_parameters=("include",),
+        left_out_fields=("input_metrics", "output_metrics", "log_file_path"),
         maximums={"limit": JOBS_QUERY_MAXIMUM_JOBS},
         defaults={"limit": JOBS_QUERY_DEFAULT_JOBS},
     ),
-    "jobs_get_log": ClientLimits(maximums={"lines": JOBS_LOG_MAXIMUM_LINES}),
+    "jobs_get_log": ClientLimits(maximums={"limit": JOBS_LOG_MAXIMUM_LINES}),
 }
 """What an AI client may not send to a tool. A picture from
 `visualization_render` is 1200 pixels on its longest side unless the client
@@ -113,9 +115,9 @@ sky circle is sent as plain numbers (``ra_deg``, ``dec_deg`` and
 the library's ``near`` and ``radius``.
 `jobs_query` lists 20 jobs unless asked, at most 50, without their stored
 numbers (`jobs_get` reads one job whole); `jobs_get_log` returns at most 200
-lines. A camera or telescope is an object that a client cannot send as JSON
-yet, so those filters are hidden until the server can build them from an id.
-An observatory configuration is named by its id. `target_query` also takes
+lines. An observatory configuration is named by its id, and
+`equipment_query` with ``fields=["camera.profile"]`` also reads each camera's
+sensor facts, gain and read noise. `target_query` also takes
 ``fields`` (dotted paths each returned target holds), ``list_limit`` and
 ``list_offset`` (paging of the nested star lists); the library's own query
 is unchanged."""

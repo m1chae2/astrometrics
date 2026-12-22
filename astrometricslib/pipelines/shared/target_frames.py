@@ -33,7 +33,7 @@ from astropy.io import fits
 
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
 from astrometricslib.foundation.storage import library_files
-from astrometricslib.models.catalog_queries import ReindexReport, TargetReindexChange
+from astrometricslib.models.catalog_queries import TargetReindexChange, TargetReindexReport
 from astrometricslib.models.image_deletion import FailedDeletion, ImageDeletionResult
 from astrometricslib.models.observatory_configuration import ObservatoryConfiguration
 from astrometricslib.models.page import Page
@@ -293,7 +293,9 @@ def add_frame_files(
     return Page.of([by_path.get(record.path, record) for record in records])
 
 
-def scan_frames(catalog: Any, target: Target | None = None, *, prune_missing: bool = False) -> ReindexReport:
+def scan_frames(
+    catalog: Any, target: Target | None = None, *, prune_missing: bool = False
+) -> TargetReindexReport:
     """Read the frames folder again and index what changed, then save.
 
     With a target, the folders named after it are read: new frames are
@@ -314,7 +316,7 @@ def scan_frames(catalog: Any, target: Target | None = None, *, prune_missing: bo
 
     Returns
     -------
-    report : `ReindexReport`
+    report : `TargetReindexReport`
         Each target's frame count before and after.
     """
     from astrometricslib.foundation.jobs.runner import get_current_job
@@ -322,7 +324,7 @@ def scan_frames(catalog: Any, target: Target | None = None, *, prune_missing: bo
     if target is not None:
         before = len(target.frames)
         _scan_one(catalog, target, prune_missing)
-        return ReindexReport(
+        return TargetReindexReport(
             targets=[
                 TargetReindexChange(
                     target_id=target.id, frames_before=before, frames_after=len(target.frames)
@@ -358,7 +360,7 @@ def scan_frames(catalog: Any, target: Target | None = None, *, prune_missing: bo
                 created=existing is None,
             )
         )
-    return ReindexReport(targets=changes)
+    return TargetReindexReport(targets=changes)
 
 
 def _scan_one(catalog: Any, target: Target, prune_missing: bool) -> None:

@@ -44,16 +44,6 @@ def test_render_delegates_to_its_owner(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def test_render_newest_delegates_with_the_config(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify the sub-API's own configuration is forwarded."""
-    visualization = _make_visualization()
-    owner = MagicMock(return_value="picture")
-    monkeypatch.setattr(image_conversions, "render_newest_capture", owner)
-
-    assert visualization.render_newest(stretch=False) == "picture"
-    owner.assert_called_once_with(visualization._config, stretch=False, max_dimensions=None)
-
-
 def test_plot_image_delegates_with_the_storage(monkeypatch: pytest.MonkeyPatch) -> None:
     """Verify the figure owner gets the catalog storage for the star names."""
     visualization = _make_visualization()

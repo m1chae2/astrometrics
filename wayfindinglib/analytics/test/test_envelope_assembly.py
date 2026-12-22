@@ -13,6 +13,7 @@ the changed nights are worked out again.
 """
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -37,7 +38,7 @@ from wayfindinglib.analytics.test.frame_measurement_helpers import FakeAstrometr
 from wayfindinglib.drivers.control_record_store import ControlRecordStore
 from wayfindinglib.models.session.ekos_session import EkosSessionContext, SessionEquipmentAttribution
 from wayfindinglib.models.session.guiding_run import GuidingRunSummary
-from wayfindinglib.test.camera_profile_support import library_with_camera_profiles
+from wayfindinglib.test.camera_profile_support import use_settings
 
 
 @pytest.fixture
@@ -46,8 +47,8 @@ def camera_profile_config(
 ) -> AppConfiguration:
     """Build a config holding the shipped camera profiles.
 
-    Passed explicitly, so these tests do not depend on the process-wide
-    configuration, which other test modules replace.
+    It is also the settings of the process, which a camera reads its
+    profile from.
 
     Returns
     -------
@@ -58,7 +59,9 @@ def camera_profile_config(
     config_path = tmp_path / "astrometrics.config.toml"
     config_path.write_text(shipped_camera_sections, encoding="utf-8")
     monkeypatch.setattr(AppConfiguration, "_find_config_file", lambda self: config_path)
-    return AppConfiguration()
+    config = AppConfiguration()
+    use_settings(monkeypatch, config)
+    return config
 
 
 _frame_counter = {"next": 0}
@@ -208,9 +211,7 @@ def test_no_matching_frames_gives_none(camera_profile_config: AppConfiguration) 
 
 def test_sensor_limits_come_from_the_camera_profile(camera_profile_config: AppConfiguration) -> None:
     """Verify saturation facts and provenance come from the profile."""
-    limits = sensor_limits_for_camera(
-        library_with_camera_profiles(camera_profile_config), "ZWO ASI 533MM Pro"
-    )
+    limits = sensor_limits_for_camera(SimpleNamespace(config=camera_profile_config), "ZWO ASI 533MM Pro")
 
     assert limits.clip_ceiling_adu == pytest.approx(65532.0)
     assert limits.clip_ceiling_source.startswith("measured:")
@@ -221,7 +222,7 @@ def test_an_unlisted_camera_gets_the_generic_stand_in(camera_profile_config: App
     """Verify a camera without a profile is marked as a stand-in."""
     assert (
         sensor_limits_for_camera(
-            library_with_camera_profiles(camera_profile_config), "Some Unlisted Camera 9000"
+            SimpleNamespace(config=camera_profile_config), "Some Unlisted Camera 9000"
         ).is_generic_fallback
         is True
     )

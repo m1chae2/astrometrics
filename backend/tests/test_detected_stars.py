@@ -80,7 +80,7 @@ def _reader(targets: dict[str, list[str]]) -> DetectedStars:
         The reader.
     """
     astrometrics = MagicMock()
-    astrometrics.observatories.configurations.query.return_value = []
+    astrometrics.equipment.query.return_value = []
     entries = [
         SimpleNamespace(
             id=target_id,

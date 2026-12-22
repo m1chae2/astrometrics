@@ -317,7 +317,8 @@ def _warned(config: AppConfiguration, job_id: str) -> list[str]:
     metrics : `list` [`str`]
         One for each warning.
     """
-    return sorted(warning.metric for warning in job_history.get_job_warnings(config, job_id).warnings)
+    checks = job_history.get_job_checks(config, job_id)
+    return sorted(check.name for check in checks if check.outcome == "failed")
 
 
 def test_a_stacking_run_keeps_the_warnings_of_its_picture(job_library: AppConfiguration) -> None:

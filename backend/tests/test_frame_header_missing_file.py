@@ -3,7 +3,7 @@
 Description: A target record can name a stack that is no longer on disk. Asking
 for its header must return empty entries instead of raising, so opening such
 a target does not log an error or show a failed request each time. A header
-that is read comes back as text cards with the library's display turn. With a
+that is read comes back as text cards with the display turn. With a
 target, the file must be one of its frames or stacks; without one, the file
 must be inside the library folders, and there is no turn.
 """
@@ -17,6 +17,7 @@ from astropy.io import fits
 
 from astrometricslib import FrameRecord, Target
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
+from backend.services.data import target_service
 from backend.services.data.target_service import TargetService
 
 KNOWN_PATHS = ("/gone.fits", "/frame_001.fits", "/bad.fits")
@@ -39,7 +40,7 @@ def _service(read_header: Callable[[str], fits.Header], library: Path | None = N
         A service with a fake target API.
     """
     service = TargetService.__new__(TargetService)
-    frames = SimpleNamespace(get_header=read_header, get_rotation=lambda target, path: 180)
+    frames = SimpleNamespace(get_header=read_header)
     targets = SimpleNamespace(
         get=lambda target_id, required=False: Target(
             id=target_id, frames=[FrameRecord(path=path) for path in KNOWN_PATHS]
@@ -84,8 +85,9 @@ def test_a_missing_file_gives_an_empty_header() -> None:
     }
 
 
-def test_a_header_comes_as_cards_with_the_display_turn() -> None:
-    """The cards come as text, with the turn the library decides."""
+def test_a_header_comes_as_cards_with_the_display_turn(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The cards come as text, with the turn that matches the stack."""
+    monkeypatch.setattr(target_service, "frame_display_turn", lambda target, path: 180)
     answer = _service(lambda path: _header(CROTA2=16.2)).get_frame_header(
         "/frame_001.fits", target_id="NGC 7331"
     )

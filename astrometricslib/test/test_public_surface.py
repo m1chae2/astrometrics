@@ -66,6 +66,7 @@ EXPECTED_PUBLIC_NAMES = frozenset({
     "Camera",
     "CaptureSetting",
     "EnhancementSettings",
+    "Equipment",
     "Filter",
     "FilterType",
     "FilterWheel",
@@ -74,7 +75,6 @@ EXPECTED_PUBLIC_NAMES = frozenset({
     "GuideScope",
     "JobSummary",
     "Mount",
-    "Observatories",
     "ObservatoryConfiguration",
     "ProcessingPipelines",
     "QualityRecords",
@@ -297,19 +297,17 @@ def test_every_public_name_actually_resolves() -> None:
 
 SUB_API_MEMBERS = {
     "catalogs": {"get_status"},
-    "observatories": {"configurations"},
-    "observatories.configurations": {
+    "equipment": {
         "create",
         "get",
         "get_default",
         "query",
-        "scan",
+        "reindex",
         "set_default",
         "update",
     },
     "targets": {
         "add",
-        "count_by_camera",
         "count_by_night",
         "create",
         "delete",
@@ -328,7 +326,6 @@ SUB_API_MEMBERS = {
         "get_header",
         "get_newest",
         "get_nights",
-        "get_rotation",
         "get_set_aside",
         "get_statuses",
         "query",
@@ -364,7 +361,6 @@ SUB_API_MEMBERS = {
     "calibration": {
         "assess",
         "frames",
-        "get_profile",
         "match",
         "measure_sensor_noise",
         "query",
@@ -415,9 +411,8 @@ SUB_API_MEMBERS = {
         "plot_star",
         "plot_target",
         "render",
-        "render_newest",
     },
-    "jobs": {"get", "get_lineage", "get_log", "get_warnings", "query"},
+    "jobs": {"delete", "get", "get_checks", "get_log", "query"},
 }
 """Each sub-API of `Astrometrics`, by attribute path, and its members."""
 
@@ -560,8 +555,8 @@ def test_the_root_object_only_holds_its_sub_apis() -> None:
         "calibration",
         "catalogs",
         "config",
+        "equipment",
         "jobs",
-        "observatories",
         "processing",
         "quality",
         "stars",
@@ -650,6 +645,52 @@ def test_no_code_outside_the_libraries_imports_the_private_package() -> None:
                 if any(name.startswith("astrometricslib._internal") for name in names):
                     offenders.append(f"{path.relative_to(repository)}:{node.lineno}")
     assert not offenders, f"imports of astrometricslib._internal outside the library: {offenders}"
+
+
+def _internal_call_lines(source: str) -> list[int]:
+    """List the lines that reach for an ``_internal`` attribute of an object.
+
+    Parameters
+    ----------
+    source : `str`
+        The Python source text.
+
+    Returns
+    -------
+    lines : `list` [`int`]
+        The line of each ``something._internal`` and of each
+        ``getattr(something, "_internal")``.
+    """
+    return [
+        node.lineno
+        for node in ast.walk(ast.parse(source))
+        if (isinstance(node, ast.Attribute) and node.attr == "_internal")
+        or (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "getattr"
+            and any(isinstance(item, ast.Constant) and item.value == "_internal" for item in node.args)
+        )
+    ]
+
+
+def test_only_the_simulator_may_use_internal_calls_of_a_library_object() -> None:
+    """The app, the MCP servers and wayfindinglib use public calls only.
+
+    A call kept on ``astrometrics._internal`` is one that only the simulator
+    needs. No other program may use one, its tests included.
+    """
+    assert _internal_call_lines("astrometrics._internal.solve(path)") == [1]
+    assert _internal_call_lines("getattr(astrometrics, '_internal')") == [1]
+    assert _internal_call_lines("from astrometricslib._internal.testing import x") == []
+    repository = Path(__file__).resolve().parents[2]
+    offenders = [
+        f"{path.relative_to(repository)}:{line}"
+        for folder in ("wayfindinglib", "backend", "mcp_servers", "scripts", "documentation", "build")
+        for path in sorted((repository / folder).rglob("*.py"))
+        for line in _internal_call_lines(path.read_text(encoding="utf-8"))
+    ]
+    assert not offenders, f"internal calls of a library object outside the simulator: {offenders}"
 
 
 def _rule_violations() -> set[str]:

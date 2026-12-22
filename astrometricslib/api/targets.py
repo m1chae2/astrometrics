@@ -18,7 +18,6 @@ from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.foundation.jobs.runner import background_job
 from astrometricslib.models.catalog_queries import (
-    TargetCameraCounts,
     TargetNightCounts,
     TargetRecordVersions,
 )
@@ -420,23 +419,6 @@ class TargetCatalog:
         from astrometricslib.pipelines.shared.data_version_texts import get_target_record_versions
 
         return get_target_record_versions(self._config)
-
-    def count_by_camera(self) -> TargetCameraCounts:
-        """Count the light frames each camera took, overall and per target.
-
-        Owner:
-            astrometricslib.pipelines.shared.target_overview.count_frames_by_camera
-
-        Returns
-        -------
-        counts : `TargetCameraCounts`
-            ``frames_by_camera`` (each camera name as the headers spell it)
-            and ``camera_index`` (for each target, the light frames from
-            each configured camera and the newest frame time).
-        """
-        from astrometricslib.pipelines.shared.target_overview import count_frames_by_camera
-
-        return count_frames_by_camera(self._look_at_every_target(), self._config)
 
     def count_by_night(self) -> TargetNightCounts:
         """Count how many targets have frames from each observing night.

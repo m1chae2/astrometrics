@@ -64,6 +64,8 @@ EXPECTED_MODULE_NAMES = {
     "wayfindinglib.exceptions": frozenset({
         "DelegationPolicyValidationError",
         "PlanRevisionConflictError",
+        "UnsafeMotionError",
+        "UnsafeMotionReason",
     }),
     "wayfindinglib.logs": frozenset({
         "FrameEndDetector",

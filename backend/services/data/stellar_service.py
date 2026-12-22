@@ -1530,9 +1530,11 @@ class StellarService:
         """List every library target that has coordinates, for the sky map.
 
         A target with no stack shows its longest LIGHT frame instead. Each
-        target also carries its catalog size (``majorAxisArcmin``, SIMBAD's
-        major axis), when the library has one, so the map can draw a marker
-        the size of the object.
+        target also carries its size, so the map can draw a marker the size
+        of the object. A target whose shape is known has its length, width
+        and angle, all from one catalog (``majorAxisArcmin``,
+        ``minorAxisArcmin`` and ``positionAngleDeg``, from north toward
+        east). Any other has only SIMBAD's length, when the library has it.
 
         Returns
         -------
@@ -1544,7 +1546,17 @@ class StellarService:
         result = self.wayfinder.planning.catalogs.query_sources(
             0.0, 0.0, whole_sky_radius_deg, source=["targets"]
         )
-        return [source.model_dump(by_alias=True) for source in result.sources]
+        shapes = {target.id: target._shape for target in self.astrometrics.targets.query(include_empty=True)}
+        rows = []
+        for source in result.sources:
+            row = source.model_dump(by_alias=True)
+            shape = shapes.get(source.id)
+            if shape is not None:
+                row["majorAxisArcmin"] = shape.major_axis_arcmin
+                row["minorAxisArcmin"] = shape.minor_axis_arcmin
+                row["positionAngleDeg"] = shape.position_angle_deg
+            rows.append(row)
+        return rows
 
     def get_online_catalog_sources(
         self,

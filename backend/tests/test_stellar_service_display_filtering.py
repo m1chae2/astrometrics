@@ -882,6 +882,20 @@ def test_planetarium_targets_carry_the_catalog_size() -> None:
 
     assert galaxy_row["majorAxisArcmin"] == pytest.approx(21.38)
     assert star_row["majorAxisArcmin"] is None
+    assert "minorAxisArcmin" not in galaxy_row
+
+
+def test_planetarium_targets_carry_one_catalogs_whole_shape() -> None:
+    """A known shape replaces SIMBAD's length, so the values are not mixed."""
+    service = _service()
+    galaxy = _sky_source("M 51", "target").model_copy(update={"major_axis_arcmin": 9.04})
+    service.wayfinder.planning.catalogs.query_sources.return_value = _found([galaxy])
+    shape = MagicMock(major_axis_arcmin=13.71, minor_axis_arcmin=11.67, position_angle_deg=163.0)
+    service.astrometrics.targets.query.return_value = [MagicMock(id="M 51", _shape=shape)]
+
+    (row,) = service.get_planetarium_targets()
+
+    assert (row["majorAxisArcmin"], row["minorAxisArcmin"], row["positionAngleDeg"]) == (13.71, 11.67, 163.0)
 
 
 def test_online_catalog_sources_pass_the_limiting_magnitude_to_the_drivers() -> None:

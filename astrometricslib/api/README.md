@@ -61,7 +61,7 @@ The app deletes jobs after 7 days, but keeps a job that owns current results (a 
 
 ### `catalogs.py`
 
-`LocalCatalogs` is `Astrometrics.catalogs`. `get_status(folder=None)` says, without downloading or changing anything, which offline catalogs are on the disk: Skiff, IAU star names, VSX, OpenNGC (and its addendum), Hipparcos, the Yale Bright Star Catalog, the Gaia catalog Siril reads, and the Gaia stars the app has cached. Each `LocalCatalogStatus` (in `astrometricslib.reports`) has `key`, `label`, `present`, `path`, `file_date` and `row_count`. A missing catalog is `present=False`, not an error. Owner: `pipelines/shared/catalog_status.py`.
+`LocalCatalogs` is `Astrometrics.catalogs`. `get_status(folder=None)` says, without downloading or changing anything, which offline catalogs are on the disk: Skiff, IAU star names, VSX, OpenNGC (and its addendum), Stellarium's deep-sky catalog, Hipparcos, the Yale Bright Star Catalog, the Gaia catalog Siril reads, and the Gaia stars the app has cached. Each `LocalCatalogStatus` (in `astrometricslib.reports`) has `key`, `label`, `present`, `path`, `file_date` and `row_count`. A missing catalog is `present=False`, not an error. Owner: `pipelines/shared/catalog_status.py`.
 
 ### `targets.py` and `_target_frames.py`
 

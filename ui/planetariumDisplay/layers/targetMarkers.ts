@@ -11,7 +11,7 @@
  *   something the other does not. The outline is the picture's sky grid edge sent through the
  *   map's own projection, so it bends and turns with the picture.
  * - A target with a catalog size gets an ellipse of that size (major axis, minor axis and
- *   position angle; a circle of the major axis when the library has no minor axis or angle),
+ *   position angle; a circle of the major axis when the minor axis or the angle is not known),
  *   turned to the right direction on the sky and scaled like the stars, so it grows as the
  *   user zooms in. A faint one when it is not selected, a bright, thicker one when it is.
  *   An ellipse too small to see at this zoom is grown, keeping its shape, to the smallest
@@ -138,7 +138,7 @@ export function offsetOnSky(
  *
  * @param {PlanetariumTarget} target The target.
  * @returns {{ majorDeg: number; minorDeg: number; positionAngleDeg: number } | null} The axes
- *   in degrees and the position angle, or null when any part is missing.
+ *   in degrees and the position angle (a circle unless all three are known), or null with no size.
  */
 export function catalogShape(
   target: PlanetariumTarget,
@@ -147,11 +147,12 @@ export function catalogShape(
   const isPositive = (value: number | null | undefined): value is number =>
     typeof value === 'number' && Number.isFinite(value) && value > 0;
   if (!isPositive(major)) return null;
-  // The library keeps only the major axis for most targets. Like the Image Processing overlay,
-  // draw a circle of that size when the minor axis or the angle is missing.
-  const minorArcmin = isPositive(minor) ? Math.min(minor, major) : major;
-  const angleDeg = typeof angle === 'number' && Number.isFinite(angle) ? angle : 0;
-  return { majorDeg: major / 60, minorDeg: minorArcmin / 60, positionAngleDeg: angleDeg };
+  // An ellipse needs all three values. Like the Image Processing overlay, draw a circle of the
+  // object's length when the minor axis or the angle is missing.
+  if (!isPositive(minor) || typeof angle !== 'number' || !Number.isFinite(angle)) {
+    return { majorDeg: major / 60, minorDeg: major / 60, positionAngleDeg: 0 };
+  }
+  return { majorDeg: major / 60, minorDeg: Math.min(minor, major) / 60, positionAngleDeg: angle };
 }
 
 /**

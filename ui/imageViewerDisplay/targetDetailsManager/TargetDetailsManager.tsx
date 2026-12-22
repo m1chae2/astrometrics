@@ -7,7 +7,7 @@ import { FrameFilterGroup, TargetDetails } from './targetDetails/TargetDetails';
 import { SectionPanel } from '../../common/components/SectionPanel';
 import { CollapsibleColumn } from '../../common/components/CollapsibleColumn';
 import { ListActions } from '../../common/components/ListActions';
-import type { StackTransfer } from '../../common/types/backendTypes';
+import type { KindLink, StackTransfer } from '../../common/types/backendTypes';
 import '../../common/styles/panels.css';
 import { Button } from '../../common/components/Button';
 
@@ -58,6 +58,8 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
 }) => {
   const [camera, setCamera] = useState<string>('');
   const [telescope, setTelescope] = useState<string>('');
+  const [kind, setKind] = useState<string | null>(null);
+  const [kindLink, setKindLink] = useState<KindLink | null>(null);
   const [expTime, setExpTime] = useState<string>('');
   const [filterGroups, setFilterGroups] = useState<FrameFilterGroup[]>([]);
   const [ra, setRa] = useState<string>('');
@@ -71,6 +73,8 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
     const stack = newestStack<StackTransfer>(obj.stacks);
     setCamera(stack?.camera ?? '');
     setTelescope(stack?.telescope ?? '');
+    setKind(obj.kind ?? null);
+    setKindLink(obj.kindLink ?? null);
     setRa(obj.ra ?? '');
     setDec(obj.dec ?? '');
 
@@ -195,6 +199,8 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
     if (!selectedTarget) {
       setCamera('');
       setTelescope('');
+      setKind(null);
+      setKindLink(null);
       setExpTime('');
       setRa('');
       setDec('');
@@ -258,6 +264,8 @@ export const TargetDetailsManager: React.FC<TargetDetailsManagerProps> = ({
         <TargetDetails
           catalogId={catalogId}
           commonName={commonName}
+          kind={kind}
+          kindLink={kindLink}
           camera={camera}
           telescope={telescope}
           expTime={expTime}

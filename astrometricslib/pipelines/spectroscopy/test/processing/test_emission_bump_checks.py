@@ -8,7 +8,8 @@ of the center search is only inconclusive, a spike narrower than a blurred line
 is only inconclusive, a bump that is small next to the samples' own errors is
 lowered a step, a trail that changes width at a bump is flagged, and the
 neighbor-contamination windows are blank before any line test reads the
-spectrum.
+spectrum. A very strong H-alpha bump at the edge is followed to its peak when
+the wavelength shift was borrowed, and only then (issue #303).
 """
 
 import numpy as np
@@ -26,6 +27,7 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector
     FLAG_EMISSION_NOT_SIGNIFICANT_BY_ERRORS,
     FLAG_EMISSION_ON_ABSORPTION_SHOULDER,
     FLAG_EMISSION_ON_NEIGHBOR_LIGHT,
+    FLAG_EMISSION_SHIFT_DISAGREES,
     FLAG_EMISSION_TOO_NARROW,
     FLAG_SAMPLES_BLANKED,
     FLAG_TRAIL_WIDTH_JUMP,
@@ -123,6 +125,103 @@ def test_a_bump_whose_center_is_the_end_of_the_search_is_inconclusive() -> None:
 
     assert entry["verdict"] == VERDICT_INCONCLUSIVE
     assert FLAG_EMISSION_AT_SEARCH_EDGE in entry["flags"]  # type: ignore[operator]
+
+
+BORROWED_SHIFT_UNCERTAINTY_ANGSTROM = 17.0
+
+
+def _line_spectrum(*lines: tuple[float, float]) -> tuple[np.ndarray, np.ndarray]:
+    """Build a flat noisy continuum with blurred lines.
+
+    Parameters
+    ----------
+    *lines : `tuple` [`float`, `float`]
+        The center in Angstroms and the height (negative for a dip) of each.
+
+    Returns
+    -------
+    wavelength_angstrom, intensity : `tuple` [`np.ndarray`, `np.ndarray`]
+        The 5 Angstrom grid and the brightness on it.
+    """
+    intensity = np.full_like(GRID, 1000.0)
+    for center, height in lines:
+        intensity += 1000.0 * height * np.exp(-0.5 * ((GRID - center) / 17.0) ** 2)
+    return GRID, intensity * (1.0 + np.random.default_rng(1).normal(0.0, 0.005, GRID.size))
+
+
+def _entry_with_shift(
+    lines: list[tuple[float, float]],
+    shift_uncertainty: float | None = BORROWED_SHIFT_UNCERTAINTY_ANGSTROM,
+    error: float = 1.0,
+    line: str = "H-alpha",
+) -> dict[str, object]:
+    """Run the detector on blurred lines and pick one Balmer entry.
+
+    Returns
+    -------
+    entry : `dict`
+        The entry of the named line.
+    """
+    wavelength, intensity = _line_spectrum(*lines)
+    features = detect_named_features(
+        wavelength,
+        intensity,
+        errors=np.full_like(wavelength, error),
+        zero_point_uncertainty_angstrom=shift_uncertainty,
+        include_nebula_lines=False,
+    )
+    return next(entry for entry in features if line in str(entry["feature"]))
+
+
+@pytest.mark.parametrize("offset", [-38.0, -32.0, 0.0, 32.0, 38.0])
+def test_a_strong_h_alpha_bump_past_the_edge_is_followed_with_a_borrowed_shift(offset: float) -> None:
+    """A real line stays found wherever the borrowed shift puts it."""
+    entry = _entry_with_shift([(6563.0 + offset, 0.3)])
+
+    assert entry["verdict"] == VERDICT_DETECTED
+    assert FLAG_EMISSION_AT_SEARCH_EDGE not in entry["flags"]  # type: ignore[operator]
+    assert entry["measured_wavelength_angstrom"] == pytest.approx(6563.0 + offset, abs=10.0)
+
+
+def test_a_bump_that_is_weak_on_its_errors_is_not_followed() -> None:
+    """The same bump with larger errors stays inconclusive at the edge."""
+    entry = _entry_with_shift([(6525.0, 0.3)], error=10.0)
+
+    assert entry["verdict"] == VERDICT_INCONCLUSIVE
+    assert FLAG_EMISSION_AT_SEARCH_EDGE in entry["flags"]  # type: ignore[operator]
+
+
+@pytest.mark.parametrize("shift_uncertainty", [None, 3.0])
+def test_a_bump_is_not_followed_without_a_borrowed_shift(shift_uncertainty: float | None) -> None:
+    """A spectrum with its own shift, or none, keeps the ordinary search."""
+    entry = _entry_with_shift([(6525.0, 0.3)], shift_uncertainty=shift_uncertainty)
+
+    assert entry["verdict"] not in (VERDICT_DETECTED, VERDICT_POSSIBLE)
+
+
+def test_a_bump_past_three_uncertainties_is_not_h_alpha() -> None:
+    """A peak outside the range the shift allows stays inconclusive."""
+    entry = _entry_with_shift([(6563.0 - 60.0, 0.5)])
+
+    assert entry["verdict"] == VERDICT_INCONCLUSIVE
+    assert FLAG_EMISSION_AT_SEARCH_EDGE in entry["flags"]  # type: ignore[operator]
+
+
+def test_a_followed_bump_must_agree_with_the_h_beta_dip() -> None:
+    """H-beta at rest says the shift is right, so the bump is not H-alpha."""
+    refused = _entry_with_shift([(6518.0, 0.3), (4861.0, -0.3)])
+    agreeing = _entry_with_shift([(6525.0, 0.3), (4833.0, -0.3)])
+
+    assert refused["verdict"] == VERDICT_INCONCLUSIVE
+    assert FLAG_EMISSION_SHIFT_DISAGREES in refused["flags"]  # type: ignore[operator]
+    assert agreeing["verdict"] == VERDICT_DETECTED
+
+
+def test_a_bump_at_h_beta_is_not_followed() -> None:
+    """H-beta alone past the edge is no reason to look further."""
+    entry = _entry_with_shift([(4823.0, 0.3)], line="H-beta")
+
+    assert entry["verdict"] == VERDICT_INCONCLUSIVE
 
 
 def test_a_bump_at_the_rest_wavelength_is_not_at_the_edge() -> None:

@@ -123,8 +123,9 @@ class SpectrumClassification(BaseModel):
         How likely it is, from 0 to 1, that the spectral class (the letter)
         is right. Checked on stars with a known type: a star given 0.8 had
         the right letter about three times in four. `None` when no type was
-        found, and for an emission-line star (a type ending in "e"), whose
-        light does not follow its type.
+        found, for an emission-line star (a type ending in "e"), whose
+        light does not follow its type, and for a type M whose titanium oxide
+        band is clearly missing.
     reddening_ebv : `float` or `None`
         How much interstellar dust reddened the star, as E(B-V) in
         magnitudes, found from this spectrum. Set only after the
@@ -155,7 +156,8 @@ class SpectrumClassification(BaseModel):
     reason : `str` or `None`
         Why no type was found. For a typed star, notes on the type: always
         that interstellar dust was not removed, and for an emission-line
-        star that its type from the continuum is unreliable.
+        star that its type from the continuum is unreliable, and for a type M
+        without the titanium oxide band that the type is doubtful.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -234,9 +236,6 @@ class InstrumentResponseRecord(BaseModel):
     is_stack_tilt_applied : `bool` or `None`
         Whether the stack's own tilt correction was applied. `None` for a
         record made before the correction.
-    is_stack_telluric_applied : `bool` or `None`
-        Whether the stack's air-band correction was applied. `None` for a
-        record made before the correction.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -249,7 +248,6 @@ class InstrumentResponseRecord(BaseModel):
     version: int | None = None
     detection_limits_version: int | None = None
     is_stack_tilt_applied: bool | None = None
-    is_stack_telluric_applied: bool | None = None
 
 
 class SpectrumCalibration(BaseModel):
@@ -338,6 +336,10 @@ class SpectrumExtraction(BaseModel):
         ``"neighbor_contamination_window"`` has ``"windows_angstrom"``. `None`
         when no sample was marked. In those samples every brightness and error
         column of the spectrum's file is blank (NaN).
+    sample_correlation : `list` [`float`] or `None`
+        How much noise samples 1, 2, ... apart share, as a correlation from 0
+        to 1, measured on the image's empty sky. An average over several
+        samples needs it. `None` when it was not measured.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -359,6 +361,7 @@ class SpectrumExtraction(BaseModel):
     requested_wavelength_range_angstrom: list[float] | None = None
     counts_per_second_factor: float | None = None
     masked_samples: list[dict[str, Any]] | None = None
+    sample_correlation: list[float] | None = None
 
 
 class StellarSpectrumQuality(SpectrumQuality):
@@ -444,8 +447,13 @@ class StellarSpectrum(AstropyRecord):
             ("depth_upper", "", "Upper end of the 68% range of the depth, not above 1."),
             ("equivalent_width", "Angstrom", "Width of continuum with the same area as the line."),
             ("equivalent_width_err", "Angstrom", "The 1-sigma error bar of the equivalent width."),
-            ("significance", "", "The depth divided by its error bar, in sigma."),
-            ("p_value", "", "Chance that noise alone gives a feature this strong."),
+            (
+                "significance",
+                "",
+                "The depth divided by its error bar, in sigma. For the titanium oxide band, how far the "
+                "depth stands above a hot star's.",
+            ),
+            ("p_value", "", "Chance that noise alone gives a feature this strong. NaN when not given."),
             ("verdict", "", "detected, possible, not_seen or not_measurable."),
             ("blended_with", "", "A nearby line or band that shares the dip, or empty."),
             (

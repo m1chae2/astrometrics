@@ -7,7 +7,17 @@ program run on the copy would write into the real stacks folder. This module
 opens the copy databases read-only, walks every stored string, and lists each
 string that is an absolute path outside the copy folder
 (ASTROMETRICS_SCRATCH). The light and calibration frames folder
-(``frames_path``) may stay at its real, read-only place. Two databases are
+(``frames_path``) may stay at its real, read-only place, but only for the
+frames themselves. It also checks the copy's own library and stacks settings.
+
+A stacks folder can lie inside the frames folder (the app's default puts
+stacks beside the frames), so the folder alone cannot tell a raw frame from a
+file the app writes. The place a path is stored in does: only the places
+listed in `_FRAME_PLACES` name frames. A path stored anywhere else is treated
+as a file the app may write, and must be inside the copy. A new field that
+names frames is refused until it is added to that list.
+
+Two databases are
 scanned: ``astrometrics.db`` (the ``targets``, ``frames`` and ``stacks``
 tables) in the library folder,
 and ``wayfinding.db`` (every table) in the wayfinding folder.
@@ -31,6 +41,20 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
+#: The places, as ``(table, column, key)``, whose paths name raw light,
+#: calibration or set-aside frames, which a run only reads. The key is the
+#: end of the key trail inside the cell, with list positions written ``[]``.
+#: A column of `None` means every column, and an empty key means any trail.
+_FRAME_PLACES: tuple[tuple[str, str | None, str], ...] = (
+    ("frames", None, ""),
+    ("stacks", "quality_json", "excludedFrames[].path"),
+    ("stacks", "quality_json", "rejectedFrames[].path"),
+    ("stacks", "quality_json", "frameEnsembleComposition[].framePath"),
+    ("stacks", "quality_json", "registrationReferenceFrame"),
+    ("stacks", "quality_json", "spectralRegistrationFlags[].path"),
+    ("targets", "asteroid_detection_json", "frameDetections[].framePath"),
+    ("stacks", "asteroids_json", "frameDetections[].framePath"),
+)
 #: One slash first, no second slash, and no line breaks: an absolute path.
 _ABSOLUTE_PATH = re.compile(r"^/[^/\n\r\0][^\n\r\0]*$")
 #: Alternate mount points for removable drives; the library treats them alike.
@@ -137,7 +161,39 @@ def walk_strings(node: Any, trail: str = "") -> Iterator[tuple[str, str]]:
         yield trail, node
 
 
-def is_allowed(text: str, scratch: str, frames_path: str) -> bool:
+def is_frame_place(table: str, column: str, trail: str) -> bool:
+    """Say whether a stored place names frames, which a run only reads.
+
+    Parameters
+    ----------
+    table : `str`
+        The table name.
+    column : `str`
+        The column name.
+    trail : `str`
+        Key trail inside the cell, empty for a plain string.
+
+    Returns
+    -------
+    names_frames : `bool`
+        `True` if the place is listed in `_FRAME_PLACES`.
+    """
+    trail = re.sub(r"\[\d+\]", "[]", trail)
+    return any(
+        table == frame_table
+        and frame_column in (None, column)
+        and (not key or trail == key or trail.endswith("." + key))
+        for frame_table, frame_column, key in _FRAME_PLACES
+    )
+
+
+def is_allowed(
+    text: str,
+    scratch: str,
+    frames_path: str,
+    names_frame: bool = False,
+    writable_folders: tuple[str, ...] = (),
+) -> bool:
     """Say whether a stored absolute path is safe for a run on the copy.
 
     Parameters
@@ -149,15 +205,22 @@ def is_allowed(text: str, scratch: str, frames_path: str) -> bool:
     frames_path : `str`
         The frames folder of the copy config. It may be the real, read-only
         folder. An empty string means none.
+    names_frame : `bool`, optional
+        Whether the path is stored in a place that names frames
+        (`is_frame_place`). Only then may it be under ``frames_path``.
+    writable_folders : `tuple` [`str`, ...], optional
+        Other folders where a run may write, such as an overlay of the real
+        library.
 
     Returns
     -------
     allowed : `bool`
-        `True` if the path is inside the copy folder or the frames folder.
+        `True` if the path is inside the copy folder or a writable folder,
+        or names a frame inside the frames folder.
     """
-    if is_under(text, scratch):
+    if any(is_under(text, folder) for folder in (scratch, *writable_folders)):
         return True
-    if not frames_path:
+    if not names_frame or not frames_path:
         return False
     return any(is_under(text, variant) for variant in _mount_variants(frames_path))
 
@@ -283,6 +346,7 @@ def find_offending_paths(
     tables: tuple[str, ...] | None,
     scratch: str,
     frames_path: str,
+    writable_folders: tuple[str, ...] = (),
 ) -> list[tuple[str, str, str, str, str]]:
     """List the stored absolute paths that point outside the copy.
 
@@ -298,6 +362,8 @@ def find_offending_paths(
         The folder that holds the copies.
     frames_path : `str`
         The allowed frames folder.
+    writable_folders : `tuple` [`str`, ...], optional
+        See `is_allowed`.
 
     Returns
     -------
@@ -315,7 +381,13 @@ def find_offending_paths(
                 statement = _statement(_SELECT_TEMPLATE, table, column, existing)
                 for rowid, value in connection.execute(statement):
                     for trail, text in _scan_cell(value):
-                        if _ABSOLUTE_PATH.match(text) and not is_allowed(text, scratch, frames_path):
+                        if _ABSOLUTE_PATH.match(text) and not is_allowed(
+                            text,
+                            scratch,
+                            frames_path,
+                            is_frame_place(table, column, trail),
+                            writable_folders,
+                        ):
                             label = labels.get(rowid, str(rowid))
                             offenders.append((
                                 Path(database_file).name,
@@ -390,8 +462,14 @@ def read_config_value_in_section(config_file: str | os.PathLike, section: str, k
     return ""
 
 
-def check(config_file: str | os.PathLike, scratch: str) -> list[tuple[str, str, str, str, str]]:
-    """Find every stored path in the copy databases that leaves the copy.
+def outside_settings(
+    config_file: str | os.PathLike, scratch: str, writable_folders: tuple[str, ...] = ()
+) -> list[tuple[str, str, str, str, str]]:
+    """List the copy's library and stacks folders that are not in the copy.
+
+    A missing setting is followed as the app follows it: no stacks folder
+    means the stacks go beside the frames, and no library folder means the
+    real data folder. Links are followed.
 
     Parameters
     ----------
@@ -399,25 +477,62 @@ def check(config_file: str | os.PathLike, scratch: str) -> list[tuple[str, str, 
         The copy config file.
     scratch : `str`
         The folder that holds the copies.
+    writable_folders : `tuple` [`str`, ...], optional
+        See `is_allowed`.
 
     Returns
     -------
     offenders : `list` [`tuple`]
-        See `find_offending_paths`; empty when the copy is clean.
+        ``(file name, "settings", key, key, folder)`` for each bad setting.
+    """
+    library = read_config_value_in_section(config_file, "Image Library", "path")
+    frames = read_config_value_in_section(config_file, "Image Library", "frames_path")
+    stacks = read_config_value_in_section(config_file, "Image Library", "stacks_path")
+    stacks = stacks or frames or (os.path.join(library, "frames") if library else "")
+    allowed = [os.path.realpath(folder) for folder in (scratch, *writable_folders)]
+    return [
+        (Path(config_file).name, "settings", key, key, value)
+        for key, value in (("path", library), ("stacks_path", stacks))
+        if not os.path.isabs(value)
+        or not any(is_under(os.path.realpath(value), folder) for folder in allowed)
+    ]
+
+
+def check(
+    config_file: str | os.PathLike, scratch: str, writable_folders: tuple[str, ...] = ()
+) -> list[tuple[str, str, str, str, str]]:
+    """Find every setting and stored path of the copy that leaves the copy.
+
+    Parameters
+    ----------
+    config_file : `str` or `os.PathLike`
+        The copy config file.
+    scratch : `str`
+        The folder that holds the copies.
+    writable_folders : `tuple` [`str`, ...], optional
+        See `is_allowed`.
+
+    Returns
+    -------
+    offenders : `list` [`tuple`]
+        See `outside_settings` and `find_offending_paths`; empty when the
+        copy is clean.
     """
     scratch = os.path.realpath(scratch)
     frames = read_config_value(config_file, "frames_path")
-    offenders = []
+    offenders = outside_settings(config_file, scratch, writable_folders)
     for database_file, tables in database_files(config_file):
-        offenders += find_offending_paths(database_file, tables, scratch, frames)
+        offenders += find_offending_paths(database_file, tables, scratch, frames, writable_folders)
     return offenders
 
 
-def _repoint_text(text: str, stacks: str, library: str, real_data_folder: str) -> str | None:
+def _repoint_text(text: str, stacks: str, library: str, frames: str, real_data_folder: str) -> str | None:
     """Map one real path to its place in the copy.
 
-    A path under the real data folder moves under the copy library folder. A
-    path with a ``/lights/`` folder moves under the copy stacks folder.
+    A path with a ``/lights/`` folder under the frames folder moves under the
+    copy stacks folder. Otherwise a path under the real data folder moves
+    under the copy library folder, and any other path with a ``/lights/``
+    folder moves under the copy stacks folder.
 
     Parameters
     ----------
@@ -427,6 +542,8 @@ def _repoint_text(text: str, stacks: str, library: str, real_data_folder: str) -
         The copy stacks folder.
     library : `str`
         The copy library folder.
+    frames : `str`
+        The frames folder of the copy config, or an empty string.
     real_data_folder : `str`
         The real data folder.
 
@@ -435,15 +552,16 @@ def _repoint_text(text: str, stacks: str, library: str, real_data_folder: str) -
     new_text : `str` or `None`
         The new path, or `None` when no rule applies.
     """
-    if is_under(text, real_data_folder):
-        return os.path.join(library, os.path.relpath(text, real_data_folder))
     marker = "/lights/"
+    in_frames = bool(frames) and any(is_under(text, variant) for variant in _mount_variants(frames))
+    if is_under(text, real_data_folder) and not (in_frames and marker in text):
+        return os.path.join(library, os.path.relpath(text, real_data_folder))
     if marker in text:
         return os.path.join(stacks, "lights", text.split(marker, 1)[1])
     return None
 
 
-def _rewrite(node: Any, rewrite: Callable[[str], str]) -> Any:
+def _rewrite(node: Any, rewrite: Callable[[str, str], str], trail: str = "") -> Any:
     """Rewrite every string of a parsed JSON value with a function.
 
     Parameters
@@ -451,7 +569,9 @@ def _rewrite(node: Any, rewrite: Callable[[str], str]) -> Any:
     node : `object`
         A parsed JSON value.
     rewrite : `callable`
-        Takes a string and returns the new string.
+        Takes a string and its key trail, and returns the new string.
+    trail : `str`, optional
+        The key trail so far, as `walk_strings` writes it.
 
     Returns
     -------
@@ -459,18 +579,21 @@ def _rewrite(node: Any, rewrite: Callable[[str], str]) -> Any:
         The value with the strings replaced.
     """
     if isinstance(node, dict):
-        return {key: _rewrite(child, rewrite) for key, child in node.items()}
+        return {
+            key: _rewrite(child, rewrite, f"{trail}.{key}" if trail else str(key))
+            for key, child in node.items()
+        }
     if isinstance(node, list):
-        return [_rewrite(child, rewrite) for child in node]
+        return [_rewrite(child, rewrite, f"{trail}[{position}]") for position, child in enumerate(node)]
     if isinstance(node, str):
-        return rewrite(node)
+        return rewrite(node, trail)
     return node
 
 
 def _repoint_database(
     database_file: str,
     tables: tuple[str, ...] | None,
-    rewrite: Callable[[str], str],
+    rewrite: Callable[[str, str, str, str], str],
 ) -> None:
     """Rewrite the strings of one database in place.
 
@@ -481,7 +604,8 @@ def _repoint_database(
     tables : `tuple` [`str`] or `None`
         The tables to rewrite, or `None` for every table.
     rewrite : `callable`
-        Takes a string and returns the new string.
+        Takes a string, its table, column and key trail, and returns the new
+        string.
     """
     connection = sqlite3.connect(database_file)
     try:
@@ -494,9 +618,14 @@ def _repoint_database(
                     if not isinstance(value, str):
                         continue
                     try:
-                        new_value = json.dumps(_rewrite(json.loads(value), rewrite))
+                        new_value = json.dumps(
+                            _rewrite(
+                                json.loads(value),
+                                lambda s, t, table=table, column=column: rewrite(s, table, column, t),
+                            )
+                        )
                     except ValueError:
-                        new_value = rewrite(value)
+                        new_value = rewrite(value, table, column, "")
                     if new_value != value:
                         connection.execute(update, (new_value, rowid))
         connection.commit()
@@ -527,6 +656,7 @@ def repoint(
     scratch: str,
     real_data_folder: str | None = None,
     mirror_outside: bool = False,
+    writable_folders: tuple[str, ...] = (),
 ) -> int:
     """Rewrite bad stored paths inside the COPY databases.
 
@@ -541,10 +671,12 @@ def repoint(
         ``~/.local/share/astrometrics`` of the calling environment.
     mirror_outside : `bool`, optional
         If `True`, skip the stacks and data-folder rules and move every
-        stored path that is still outside the copy (and not under the
-        frames folder) to ``<scratch>/outside/<original path>``. Use it
-        after the known paths were already rewritten, so that a stale path,
-        such as an old stacks folder, cannot send a run outside the copy.
+        stored path that is still refused (see `is_allowed`) to
+        ``<scratch>/outside/<original path>``. Use it after the known paths
+        were already rewritten, so that a stale path, such as an old stacks
+        folder, cannot send a run outside the copy.
+    writable_folders : `tuple` [`str`, ...], optional
+        See `is_allowed`.
 
     Returns
     -------
@@ -554,9 +686,14 @@ def repoint(
     Raises
     ------
     ValueError
-        If a database to edit is not inside ``scratch``.
+        If a database to edit is not inside ``scratch``, or the copy's
+        library or stacks folder is not (nothing is changed then).
     """
     scratch = os.path.realpath(scratch)
+    bad = outside_settings(config_file, scratch, writable_folders)
+    if bad:
+        named = ", ".join(f"{key} = {value!r}" for _, _, key, _, value in bad)
+        raise ValueError(f"refusing to repoint: the copy config is not inside {scratch}: {named}")
     library = read_config_value(config_file, "path")
     stacks = read_config_value(config_file, "stacks_path")
     frames = read_config_value(config_file, "frames_path")
@@ -565,13 +702,15 @@ def repoint(
         real_data_folder = os.path.join(data_root, "astrometrics")
     changed = 0
 
-    def rewrite(text: str) -> str:
+    def rewrite(text: str, table: str, column: str, trail: str) -> str:
         """Replace one string when it is a bad path with a known mapping.
 
         Parameters
         ----------
         text : `str`
             A stored string.
+        table, column, trail : `str`
+            Where the string is stored.
 
         Returns
         -------
@@ -579,11 +718,14 @@ def repoint(
             The new path, or the text unchanged.
         """
         nonlocal changed
-        if _ABSOLUTE_PATH.match(text) and not is_allowed(text, scratch, frames):
+        names_frame = is_frame_place(table, column, trail)
+        if _ABSOLUTE_PATH.match(text) and not is_allowed(
+            text, scratch, frames, names_frame, writable_folders
+        ):
             if mirror_outside:
                 new_text = mirror_path(text, scratch)
             else:
-                new_text = _repoint_text(text, stacks, library, real_data_folder)
+                new_text = _repoint_text(text, stacks, library, frames, real_data_folder)
             if new_text is not None:
                 changed += 1
                 return new_text
@@ -672,12 +814,12 @@ def mirror_stale_paths(
     counter = [0]
     rewrite = _outside_rewriter(scratch, counter)
     for database_file, tables in databases:
-        _repoint_database(database_file, tables, rewrite)
+        _repoint_database(database_file, tables, lambda text, *_place: rewrite(text))
     for file in json_files:
         path = Path(file)
         text = path.read_text(encoding="utf-8")
         try:
-            new_text = json.dumps(_rewrite(json.loads(text), rewrite), indent=2)
+            new_text = json.dumps(_rewrite(json.loads(text), lambda s, _trail: rewrite(s)), indent=2)
         except ValueError:
             new_text = rewrite(text)
         if new_text != text:
@@ -756,7 +898,7 @@ def main(arguments: list[str]) -> int:
     offenders = check(arguments[1], os.environ["ASTROMETRICS_SCRATCH"])
     if not offenders:
         return 0
-    _say("the copy stores paths outside the copy (a run could write to the real library):")
+    _say("the copy names paths outside the copy (a run could write to the real library):")
     for database, table, label, trail, path in offenders[:_PRINT_LIMIT]:
         _say(f"  {database} {table} {label} {trail}: {path}")
     if len(offenders) > _PRINT_LIMIT:

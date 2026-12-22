@@ -39,13 +39,14 @@ The stage runs these steps:
 
 ## Equipment correction
 
-**What and why.** The tilt and ripple of a slitless spectrum come from the grating, the optics, the sensor and the night's air. They are larger than the real differences between stars, so they are measured on stars whose type is known from a catalog and removed in three layers (issue #269; `equipment_correction.py`, `equipment_rebuild.py`, `equipment_correction_store.py`). The catalog types only calibrate the instrument. A star never calibrates its own spectrum.
+**What and why.** The tilt and ripple of a slitless spectrum come from the grating, the optics, the sensor and the night's air. They are larger than the real differences between stars, so they are measured on stars whose type is known from a catalog and removed in two layers (issue #269; `equipment_correction.py`, `equipment_rebuild.py`, `equipment_correction_store.py`). The catalog types only calibrate the instrument. A star never calibrates its own spectrum.
 
 1. **Fixed shape (layer 1).** The shape is the median, over many typed stars of every stack of one equipment setup (see below), of the star's quantum-efficiency-corrected spectrum divided by its blurred reference. The reference is the nearest main-sequence type, blurred with the stored line spread and reddened by Gaia's E(B-V) when stored. The median is fitted with a smooth curve that skips the hydrogen lines and the air bands. The result is stored in the library with its version, the stars and nights used, the code version and the date, and replaces the response in `data/instrument_response_*.json` for that setup. A setup with no stored version keeps the JSON response.
 2. **Stack tilt (layer 2).** A straight-line tilt measured on at least five other typed stars of the same stack, applied after layer 1. Five is the fewest the screen can work with: with three or four, an odd star cannot be told from the rest, so no tilt is applied and the job log says so. The calibrators are first compared with each other only (never with their catalog type): one whose shape departs from the rest is left out, and with fewer than three left no tilt is applied. A calibrator in a stack of exactly five has only four others, so it gets no tilt. The tilt is the median of their slopes, and it is applied only when it is more than two standard errors of that median from zero (`spectroscopy.equipment_stack_tilt_noise_factor`, a design estimate). Otherwise the job log says why, and each spectrum records that no tilt was applied.
-3. **Stack air bands (layer 3).** The depth of the oxygen B, water and oxygen A bands, measured on at least three other A and B stars of the stack that are quiet at the oxygen A band (scatter of 0.15 or less in log flux about a line through its flanks; faint stars show fake bands), combined with a weighted median, each band weighted by its own flank noise (one star's fake dip in one band cannot pull the profile), and lined up with the star's own band position when that star is quiet too (each star's wavelength scale is good to only 15 to 25 Å), applied after layer 2.
 
-A stack with too few typed stars keeps the layers below the missing one and today's airmass correction. The skip and its reason are written to the job log. Each spectrum's `calibration.instrument_response` names the version and whether the tilt and air-band layers were applied. Existing spectra are not changed; a target gets the new correction when the user runs spectroscopy on it again.
+The air bands (oxygen and water, near 6900, 7200 and 7600 Å) stay in the spectrum, and every stack's plot shows them. The pipeline does not correct them from the stack's own stars, because one stack holds too few hot stars. Their noise can turn the dip into a false bump.
+
+A stack with too few typed stars keeps layer 1 and today's airmass correction. The skip and its reason are written to the job log. Each spectrum's `calibration.instrument_response` names the version and whether the tilt was applied. Existing spectra are not changed; a target gets the new correction when the user runs spectroscopy on it again.
 
 **What a setup is.** A setup is one camera, one grating and one focal length (`EquipmentSetup`). They are read from the stack that holds the spectrum: its camera, its filter (the grating on a spectral stack; a stack with none, or `None`, is "no grating") and its focal length, to the nearest 0.1 mm. A change in any of the three is a different setup, with its own stored versions, its own typed spectra and its own A-star checks. Rows stored before the setup was more than the camera (keyed by the camera name alone) belong to no setup of today, so each setup is built once on its first job.
 
@@ -159,7 +160,7 @@ The checkpoint raises `wavelength_zero_point_unconstrained` when no offset was m
 
 ## Per-sample uncertainty
 
-Every sample of the spectrum carries a 1σ error (the size of the random scatter that sample would show from one exposure to the next, one standard deviation). The pipeline needs it to say how much a later measurement, such as a line strength, can be trusted. The error comes from a model of the camera, not from the finished spectrum.
+Every sample of the spectrum carries a 1σ error (the size of the random scatter that sample would show from one exposure to the next, one standard deviation). The pipeline needs it to say how much a later measurement, such as a line strength, can be trusted. The error comes from a model of the camera, plus the noise that model misses, measured on empty sky of the same image (`empty_sky_noise.py`).
 
 **Where the number comes from.** The extractor adds up the pixels in a box across the trail and subtracts the sky level. For that sum it computes a variance (the square of the error), in four terms:
 
@@ -186,13 +187,13 @@ A Siril (the stacking program) stack saved as fractions of full scale is convert
 - The quantum-efficiency correction multiplies by one over the sensitivity.
 - The instrument-response division multiplies by one over the response, and gives NaN ("not a number", a sample with no value) outside the response's range, like the brightness.
 - The extinction correction multiplies by its factor when it was applied.
-- The sub-pixel position of a sample blends two image columns (a linear interpolation) with weights `1 - u` and `u`. The two readings use different pixels, so the blend has the variance `(1 - u)^2 V1 + u^2 V2`.
+- The sub-pixel position of a sample blends two image columns (a linear interpolation) with weights `1 - u` and `u`. The blend has the variance `(1 - u)^2 V1 + u^2 V2`, plus the noise the two columns share.
 
 The pipeline stores the errors as the spectrum's `uncertainty` (same units and order as `flux`). The functions are in `intensity_variance.py`.
 
 **Limits of the model.**
 
-- Neighboring samples share an image column, so their errors are correlated. The stored array holds each sample's own error and not the covariance (how the errors of two samples move together). A sum over several samples that treats them as independent understates the error of the sum. `FLUX_ERR` is the error of one step and ignores the correlation along the trail, so a window test must not treat it as independent: the mean of 28 steps scatters 1.7 to 2.5 times what independent steps imply (measured; see the table in). The feature verdicts and the emission-line significance are calibrated on the spectrum's own scatter and are safe. The equivalent-width error, the classifier chi-square, the Gaia XP slope error and the noise summaries treat steps as independent, are report-only and read too small.
+- Neighboring samples share an image column, so their errors are correlated. The stored array holds each sample's own error and not the covariance (how the errors of two samples move together). The equivalent-width error and the noise summaries add the shared noise (`sample_correlation`, measured on empty sky). The classifier chi-square and the Gaia XP slope error still treat samples as independent. Verdicts on absorption lines do not read these errors; an emission bump does.
 - The model assumes bias-subtracted and dark-subtracted pixels with one gain (bias is the fixed offset the camera adds; dark is the signal the sensor makes from heat). Flat-fielding (correcting each pixel's sensitivity), stacking and registration change the noise a little, and the model does not follow that.
 - The model takes the quantum-efficiency curve and the instrument response to be exact. Their own errors are not in the stored errors.
 - The neighbor-wing correction subtracts light from the brightness, and the uncertainty of that subtraction is not added to the errors.
@@ -329,7 +330,7 @@ No measurement says what value of the three error-based metrics is too low, and 
 - `atmospheric_refraction.py` and `differential_refraction.py` correct for atmospheric differential refraction.
 - `wavelength_zero_point.py` measures and removes the wavelength zero point.
 - `quantum_efficiency_correction.py` and `instrument_response.py` remove the sensor's and the instrument's color tilt. `instrument_response.py` can also read a response from any JSON file (`read_instrument_response_file`, used by `compare_instrument_responses.py`).
-- `equipment_correction.py` makes the three-layer equipment correction and names the setup, `equipment_rebuild.py` decides when its fixed shape and detection limits are built again, and `equipment_correction_store.py` keeps them in the library (see [Equipment correction](#equipment-correction)).
+- `equipment_correction.py` makes the two-layer equipment correction and names the setup, `equipment_rebuild.py` decides when its fixed shape and detection limits are built again, and `equipment_correction_store.py` keeps them in the library (see [Equipment correction](#equipment-correction)).
 - `atmospheric_mask.py` lists the atmospheric absorption bands.
 - `intensity_scale.py` and `intensity_variance.py` record the intensity scale and carry the per-sample errors.
 - `held_parameter_values.py` reads each tuned value once while one star is extracted, instead of at every step; the values cannot change during one star.

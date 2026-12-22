@@ -1,13 +1,12 @@
-"""Purpose: Unit tests for the feature detector's depth bounds and bands.
+"""Purpose: Unit tests for the feature detector's depth bounds.
 
 Description: A dip's depth is a fraction of the continuum, so it lies between 0
 and 1. These tests check that a depth outside that range (the H-alpha
 "detection" at depth 6.2 on HD 345471 came from a bump measured against a low
 fitted continuum), or one that sits on the bound, is flagged and gets the
 not-measurable verdict; that a dip deeper than any reference line can be is
-flagged; that a titanium oxide band is a band and a Balmer line inside it is
-not read as that line; and that a measured zero point narrows the center
-search. All spectra are synthetic.
+flagged; and that a measured zero point narrows the center search. All spectra
+are synthetic.
 """
 
 import numpy as np
@@ -19,16 +18,12 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector
     FLAG_DEEPER_THAN_ANY_TEMPLATE,
     FLAG_DEPTH_ON_BOUND,
     FLAG_DEPTH_OUTSIDE_RANGE,
-    FLAG_DIP_INSIDE_BAND,
-    FLAG_LONE_BAND,
-    KIND_BAND,
-    NAMED_FEATURES,
+    TITANIUM_OXIDE_BAND_HEADS_ANGSTROM,
     VERDICT_DETECTED,
     VERDICT_NOT_MEASURABLE,
     VERDICT_POSSIBLE,
-    _attribute_dips_to_bands,
+    _control_centers,
     _depth_bound_flags,
-    _require_corroborated_bands,
     center_search_tolerance_angstrom,
     deepest_template_depths,
     detect_named_features,
@@ -167,168 +162,13 @@ def test_the_deepest_template_depth_is_kept_for_the_same_resolution() -> None:
     assert all(0.0 <= depth <= 1.0 for depth in first.values())
 
 
-def test_titanium_oxide_bands_are_named_features_of_the_band_kind() -> None:
-    """The five TiO band heads are in the list, as bands."""
-    bands = [feature for feature in NAMED_FEATURES if feature.get("is_band")]
+def test_no_control_position_lies_on_a_titanium_oxide_band_head() -> None:
+    """The bands are no lines to test, but their heads are not line-free."""
+    centers = _control_centers(WAVELENGTH, 25.0, 30.0, 45.0)
 
-    assert [feature["wavelength_angstrom"] for feature in bands] == [4955.0, 5167.0, 5448.0, 6159.0, 7054.0]
-    assert all("Titanium oxide" in str(feature["name"]) for feature in bands)
-
-
-def _box(spectrum: np.ndarray, low: float, high: float, depth: float) -> np.ndarray:
-    """Cut a box dip into a spectrum between two wavelengths.
-
-    Returns
-    -------
-    dipped : `numpy.ndarray`
-        The spectrum with its brightness cut by `depth` from `low` to `high`.
-    """
-    inside = (WAVELENGTH >= low) & (WAVELENGTH <= high)
-    return np.where(inside, spectrum * (1.0 - depth), spectrum)
-
-
-def test_a_lone_dip_at_5167_is_mg_b_and_not_titanium_oxide() -> None:
-    """A G or K star with Mg b shows no TiO detection."""
-    intensity = _spectrum(5175.0, 0.3, 25.0)
-
-    features = detect_named_features(WAVELENGTH, intensity)
-
-    assert _entry(features, "Magnesium b triplet")["verdict"] == VERDICT_DETECTED
-    for feature in features:
-        if feature.get("kind") == KIND_BAND:
-            assert feature["verdict"] not in (VERDICT_DETECTED, VERDICT_POSSIBLE)
-
-
-def test_several_titanium_oxide_bands_are_reported_as_bands() -> None:
-    """An M star's series of bands is reported, each as a band."""
-    intensity = _spectrum(0.0, 0.0, 0.0)
-    for head in (4955.0, 5167.0, 5448.0, 6159.0):
-        intensity = _box(intensity, head, head + 90.0, 0.3)
-
-    features = detect_named_features(WAVELENGTH, intensity)
-
-    bands = [
-        f
-        for f in features
-        if f.get("kind") == KIND_BAND and f["verdict"] in (VERDICT_DETECTED, VERDICT_POSSIBLE)
-    ]
-    assert len(bands) >= 2
-    for band in bands:
-        assert float(band["measured_wavelength_angstrom"]) >= float(band["wavelength_angstrom"])  # type: ignore[arg-type]
-
-
-def test_an_h_beta_like_dip_beside_the_4955_band_is_refused_in_an_m_star() -> None:
-    """With the bands corroborated, a dip at 4955 is not read as H-beta."""
-    intensity = _spectrum(0.0, 0.0, 0.0)
-    for head in (4955.0, 5167.0, 5448.0, 6159.0):
-        intensity = _box(intensity, head, head + 90.0, 0.3)
-    intensity = _box(intensity, 4860.0, 4910.0, 0.3)
-
-    features = detect_named_features(WAVELENGTH, intensity)
-
-    h_beta = _entry(features, "H-beta")
-    assert h_beta["verdict"] != VERDICT_DETECTED
-    assert h_beta["verdict"] != VERDICT_POSSIBLE
-
-
-def test_a_lone_band_is_dropped_and_flagged() -> None:
-    """One reported band is not a series, so it is not reported."""
-    lone = _line("Titanium oxide band (5167)", VERDICT_DETECTED, 5190.0, "band")
-    other = _line("Titanium oxide band (6159)", "not_detected", 6190.0, "band")
-
-    _require_corroborated_bands([lone, other])
-
-    assert lone["verdict"] == "not_detected"
-    assert lone["flags"] == [FLAG_LONE_BAND]
-
-
-def test_three_reported_bands_are_kept() -> None:
-    """Three reported bands make a series and keep their verdicts."""
-    first = _line("Titanium oxide band (5167)", VERDICT_DETECTED, 5190.0, "band")
-    second = _line("Titanium oxide band (6159)", VERDICT_POSSIBLE, 6190.0, "band")
-    third = _line("Titanium oxide band (7054)", VERDICT_POSSIBLE, 7080.0, "band")
-
-    _require_corroborated_bands([first, second, third])
-
-    assert (first["verdict"], second["verdict"], third["verdict"]) == (
-        VERDICT_DETECTED,
-        VERDICT_POSSIBLE,
-        VERDICT_POSSIBLE,
-    )
-
-
-def test_two_reported_bands_are_not_a_series() -> None:
-    """Two reported bands are not enough: F-star metal lines gave two."""
-    first = _line("Titanium oxide band (5167)", VERDICT_DETECTED, 5190.0, "band")
-    second = _line("Titanium oxide band (6159)", VERDICT_POSSIBLE, 6190.0, "band")
-
-    _require_corroborated_bands([first, second])
-
-    assert (first["verdict"], second["verdict"]) == ("not_detected", "not_detected")
-
-
-def _line(feature: str, verdict: str, measured: float, kind: str = "absorption") -> dict[str, object]:
-    """Build a feature entry of the shape `detect_named_features` gives.
-
-    Returns
-    -------
-    entry : `dict`
-        The entry.
-    """
-    return {
-        "feature": feature,
-        "verdict": verdict,
-        "kind": kind,
-        "measured_wavelength_angstrom": measured,
-        "blended_with": None,
-        "flags": [],
-    }
-
-
-def test_a_balmer_dip_inside_a_reported_titanium_oxide_band_is_the_bands() -> None:
-    """The dip that looked like H-beta (DO 23865) is given to the TiO band."""
-    h_beta = _line("Hydrogen Balmer series (H-beta)", VERDICT_DETECTED, 4885.0)
-    band = _line("Titanium oxide band (4955)", VERDICT_DETECTED, 4955.0, "band")
-
-    _attribute_dips_to_bands([h_beta, band], 50.0)
-
-    assert h_beta["verdict"] == VERDICT_NOT_MEASURABLE
-    assert h_beta["blended_with"] == "Titanium oxide band (4955)"
-    assert h_beta["flags"] == [FLAG_DIP_INSIDE_BAND]
-    assert band["verdict"] == VERDICT_DETECTED
-
-
-def test_a_balmer_dip_away_from_any_band_keeps_its_verdict() -> None:
-    """H-alpha, far from the 6159 head's reach, is untouched."""
-    h_alpha = _line("Hydrogen Balmer series (H-alpha)", VERDICT_DETECTED, 6563.0)
-    band = _line("Titanium oxide band (6159)", VERDICT_DETECTED, 6190.0, "band")
-
-    _attribute_dips_to_bands([h_alpha, band], 50.0)
-
-    assert h_alpha["verdict"] == VERDICT_DETECTED
-    assert h_alpha["blended_with"] is None
-
-
-def test_a_balmer_dip_is_not_taken_when_the_band_is_not_reported() -> None:
-    """A band that was not detected owns nothing."""
-    h_beta = _line("Hydrogen Balmer series (H-beta)", VERDICT_DETECTED, 4885.0)
-    band = _line("Titanium oxide band (4955)", "not_detected", 4955.0, "band")
-
-    _attribute_dips_to_bands([h_beta, band], 50.0)
-
-    assert h_beta["verdict"] == VERDICT_DETECTED
-
-
-def test_mg_b_and_the_5167_band_are_labeled_as_one_dip_and_keep_their_verdicts() -> None:
-    """The TiO 5167 head is 8 A from Mg b, so neither can claim the dip."""
-    mg_b = _line("Magnesium b triplet", VERDICT_DETECTED, 5175.0)
-    band = _line("Titanium oxide band (5167)", VERDICT_DETECTED, 5170.0, "band")
-
-    _attribute_dips_to_bands([mg_b, band], 50.0)
-
-    assert mg_b["verdict"] == band["verdict"] == VERDICT_DETECTED
-    assert mg_b["blended_with"] == "Titanium oxide band (5167)"
-    assert band["blended_with"] == "Magnesium b triplet"
+    assert centers.size > 0
+    for head in TITANIUM_OXIDE_BAND_HEADS_ANGSTROM:
+        assert np.abs(centers - head).min() > 30.0 + 25.0
 
 
 def test_the_search_keeps_today_s_width_with_no_zero_point() -> None:

@@ -914,8 +914,6 @@ astrometricslib/_internal/drivers/siril/stacking/spectral_stacker.py,MINIMUM_ALI
 astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_FOCAL_LENGTH_STEP_MM,"Rounding step of a stored focal length so a rounding difference is not a new setup; identity, not tuning"
 astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,GRID_STEP_ANGSTROM,Layout of the stored shape grid; not a tuning value
 astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,REFERENCE_AIRMASS,Physical reference airmass (straight overhead) the library shape is stated at
-astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_A_BAND_ANGSTROM,Physical position of the oxygen A band
-astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_DEPTH_WINDOW_ANGSTROM,Physical position of the oxygen A band
 astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_GRID_HIGH_ANGSTROM,The response's own wavelength range (see DEFAULT_RESPONSE_WAVELENGTH_RANGE_ANGSTROM)
 astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_GRID_LOW_ANGSTROM,The response's own wavelength range (see DEFAULT_RESPONSE_WAVELENGTH_RANGE_ANGSTROM)
 astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_MAXIMUM_GAP_ANGSTROM,A gap in a spectrum wider than this is not interpolated across
@@ -923,6 +921,9 @@ astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_M
 astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_METRIC_LOW_ANGSTROM,Range the A-star check measures over; the response range
 astrometricslib/pipelines/spectroscopy/pre_processing/equipment_correction.py,_BOOTSTRAP_SEED,Fixed seed of the resampling so a verdict is repeatable; plumbing not tuning
 astrometricslib/pipelines/spectroscopy/pre_processing/error_jump_samples.py,_MINIMUM_WINDOW_SAMPLES,Method choice: fewest samples that give a steady median of the neighbors' errors
+astrometricslib/pipelines/spectroscopy/pre_processing/other_dot_samples.py,_BUMP_MINIMUM_SIGNIFICANCE,Statistics: a usual 3 sigma limit for calling a bump real light
+astrometricslib/pipelines/spectroscopy/pre_processing/other_dot_samples.py,_MINIMUM_DOT_BOX_SHARE,Method choice: a measured dot profile must hold most of the light in its own box
+astrometricslib/pipelines/spectroscopy/pre_processing/other_dot_samples.py,_UNLISTED_DOT_POSITION_ERROR_PX,Measured median distance between the sky map and the placed stars (Navi)
 astrometricslib/pipelines/spectroscopy/pre_processing/other_dot_samples.py,_PROFILE_STRIP_HALF_WIDTH_PX,Method choice: pixels each side of the line through the dot that its profile is averaged over
 astrometricslib/_internal/drivers/local_catalogs/bright_star_names.py,BRIGHT_STAR_EPOCH,Catalog format fact: the epoch the bright-star catalog positions are given at
 astrometricslib/_internal/drivers/local_catalogs/hipparcos_stars.py,HIPPARCOS_EPOCH,Catalog format fact: the epoch the Hipparcos positions are given at
@@ -930,6 +931,21 @@ astrometricslib/_internal/drivers/local_catalogs/hipparcos_stars.py,MILLIARCSECO
 astrometricslib/_internal/drivers/local_catalogs/hipparcos_stars.py,_COLUMN_SPECS,Catalog format fact: fixed column positions of the fields read from the Hipparcos file
 astrometricslib/_internal/drivers/local_catalogs/hipparcos_stars.py,HipparcosCatalog.cone.epoch,Default epoch of a query (J2000); a convention not a tuning value
 astrometricslib/pipelines/shared/local_star_names.py,_QUERY_EPOCH,Default epoch of a name lookup (J2000); a convention not a tuning value
+astrometricslib/pipelines/spectroscopy/pre_processing/empty_sky_noise.py,_CANDIDATE_COUNT,Empty-sky noise measurement: how many random places are looked at
+astrometricslib/pipelines/spectroscopy/pre_processing/empty_sky_noise.py,_INDEPENDENT_ROWS,Empty-sky noise measurement: the length of the correlation sequence
+astrometricslib/pipelines/spectroscopy/pre_processing/empty_sky_noise.py,_LIT_SIGMA,Empty-sky noise measurement: a usual outlier limit used only to find empty sky
+astrometricslib/pipelines/spectroscopy/pre_processing/empty_sky_noise.py,_MAXIMUM_LIT_FRACTION,Empty-sky noise measurement: used only to find empty sky
+astrometricslib/pipelines/spectroscopy/pre_processing/empty_sky_noise.py,_MINIMUM_STRIP_COUNT,Empty-sky noise measurement: the fewest samples for a median
+astrometricslib/pipelines/spectroscopy/pre_processing/empty_sky_noise.py,_SMOOTHING_PX,Empty-sky noise measurement: smoothing used only to find empty sky
+astrometricslib/pipelines/spectroscopy/pre_processing/empty_sky_noise.py,_STRIP_COUNT,Empty-sky noise measurement: sample size of a noise measurement
+astrometricslib/pipelines/spectroscopy/pre_processing/empty_sky_noise.py,_STRIP_HALF_WIDTH_PX,Empty-sky noise measurement: the size of the sampled patch; the noise ratio hardly depends on it
+astrometricslib/pipelines/spectroscopy/pre_processing/empty_sky_noise.py,_STRIP_LENGTH_PX,Empty-sky noise measurement: the size of the sampled patch
+astrometricslib/pipelines/spectroscopy/pre_processing/empty_sky_noise.py,_STRIP_REACH_PX,"Empty-sky noise measurement: geometry: box, gap and sky band of the extractor rounded up"
+astrometricslib/pipelines/spectroscopy/pre_processing/intensity_variance.py,combine_neighbour_variances.correlation,Default for two readings that share no noise; the caller passes the measured value
+astrometricslib/pipelines/spectroscopy/processing/spectral_feature_detector.py,TITANIUM_OXIDE_BAND_HEADS_ANGSTROM,Published wavelengths of the titanium oxide band heads (Kirkpatrick et al. 1991)
+astrometricslib/pipelines/spectroscopy/processing/titanium_oxide_band.py,TITANIUM_OXIDE_BAND_WINDOW_ANGSTROM,Published window of the Lick index TiO2 (Trager et al. 1998)
+astrometricslib/pipelines/spectroscopy/processing/titanium_oxide_band.py,TITANIUM_OXIDE_BLUE_SIDE_WINDOW_ANGSTROM,Published window of the Lick index TiO2 (Trager et al. 1998)
+astrometricslib/pipelines/spectroscopy/processing/titanium_oxide_band.py,TITANIUM_OXIDE_RED_SIDE_WINDOW_ANGSTROM,Published window of the Lick index TiO2 (Trager et al. 1998)
 wayfindinglib/astronomy/pointing_limits.py,SIDEREAL_RATE_DEG_PER_HOUR,Physical constant
 wayfindinglib/astronomy/pointing_limits.py,_LEAVING_SINK_DEG,Rounding allowance at the start of a slew path
 wayfindinglib/astronomy/pointing_limits.py,_PATH_STEP_DEG,Step size of a numeric search

@@ -147,9 +147,10 @@ def _feature_metrics(features: Sequence[Mapping[str, object]]) -> list[StageQual
             metric("best_feature_p_value", None, "probability"),
             inconclusive_metric,
         ]
-    # Two names sharing one dip both keep their verdicts; count it once.
+    # Two names sharing one dip both keep their verdicts; count it once. The
+    # titanium oxide band has no p-value and still counts.
     significant = count_shared_dips_once([
-        feature for feature in tested if feature.get("verdict") in (VERDICT_DETECTED, VERDICT_POSSIBLE)
+        feature for feature in features if feature.get("verdict") in (VERDICT_DETECTED, VERDICT_POSSIBLE)
     ])
     p_values = [value for feature in tested if (value := _optional_float(feature.get("p_value"))) is not None]
     return [

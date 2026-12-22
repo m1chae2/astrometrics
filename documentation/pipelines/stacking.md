@@ -74,7 +74,7 @@ The steps of stacking, in order. A dashed box holds the frames a step sets aside
 :::{admonition} In Python
 :class: python-call
 
-- {py:meth}`astrometrics.processing.stacking.run <astrometricslib.StackingPipeline.run>` returns the path of the stack file and the number of frames used.
+- {py:meth}`astrometrics.processing.stacking.run <astrometricslib.StackingPipeline.run>` returns the stack it made, with its file and the number of frames used.
 - {py:meth}`astrometrics.visualization.plot_image(path) <astrometricslib.Visualization.plot_image>` draws an image file.
 - The [stacking notebook](../notebooks/astrometrics/user_guide/02_stacking.ipynb) runs these calls on sample data.
 :::

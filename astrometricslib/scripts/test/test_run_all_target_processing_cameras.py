@@ -192,7 +192,7 @@ class FakeAstrometrics:
         Returns
         -------
         result : `types.SimpleNamespace`
-            An empty stack result.
+            A stack result with no stack entry.
 
         Raises
         ------
@@ -202,7 +202,7 @@ class FakeAstrometrics:
         self.stack_calls.append({"target": target.id, **keywords})
         if target.id in self.stack_failures:
             raise RuntimeError(f"stacking {target.id} broke")
-        return SimpleNamespace()
+        return SimpleNamespace(stack=None)
 
     def make_picture(self, target: Any, *arguments: Any, **keywords: Any) -> SimpleNamespace:
         """Record one picture request.

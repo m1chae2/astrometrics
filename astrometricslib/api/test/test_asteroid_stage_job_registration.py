@@ -103,13 +103,14 @@ def test_a_successful_run_records_a_completed_job(
 
     result = _pipelines(config).asteroids.run(Target(id="AsteroidJobTarget"), "/fake/stack.fits")
 
-    assert result.stages_run == ["asteroids"]
+    assert result.outcome == "ran"
     jobs = _read_jobs(logs_database_path, "AsteroidJobTarget")
     assert len(jobs) == 1
     # "analysis", the job type every analysis stage records.
     assert jobs[0].job_type == "analysis"
     assert jobs[0].status == "completed"
     assert jobs[0].progress_current == 100
+    assert result.job.id == jobs[0].id
 
 
 def test_a_failing_run_records_a_failed_job_and_still_raises(

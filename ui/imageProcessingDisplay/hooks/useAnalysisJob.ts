@@ -99,7 +99,7 @@ export function useAnalysisJob(
         let cancelled = false;
         fetchAnalysisResults(selectedTarget).then((results) => {
             if (cancelled || selectedTargetRef.current !== selectedTarget) return;
-            if (results && (results.status === 'finished' || results.variableCandidates)) {
+            if (results && results.status === 'finished') {
                 setAnalysisResults(results);
             }
         }).catch(() => { /* Ignore */ });
@@ -136,7 +136,7 @@ export function useAnalysisJob(
         let cancelled = false;
         fetchAnalysisResults(selectedTarget).then((results) => {
             if (cancelled || selectedTargetRef.current !== selectedTarget) return;
-            if (results && (results.status === 'finished' || results.variableCandidates)) {
+            if (results && results.status === 'finished') {
                 setAnalysisResults(results);
                 // Store this as the latest analyzed target for other views
                 localStorage.setItem('latestAnalysisTargetId', selectedTarget);
@@ -171,7 +171,7 @@ export function useAnalysisJob(
         const finishedTarget = selectedTargetRef.current;
         fetchAnalysisResults(finishedTarget).then((results) => {
             if (selectedTargetRef.current !== finishedTarget) return;
-            if (results && (results.status === 'finished' || results.variableCandidates)) {
+            if (results && results.status === 'finished') {
                 setAnalysisResults(results);
             }
         }).catch(() => { /* Ignore */ }).finally(() => {

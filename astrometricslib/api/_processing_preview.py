@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from astrometricslib.api._target_frames import _check_target
-from astrometricslib.models.processing_results import EnhancementSettings, PreviewRemakeResult
+from astrometricslib.models.processing_results import EnhancementSettings, RunResult
 from astrometricslib.models.target import Target
 from astrometricslib.pipelines.pipeline_runs import StackChoice
 
@@ -41,7 +41,7 @@ class EnhancementPipeline:
         *,
         keep_previous: bool = True,
         force: bool = False,
-    ) -> PreviewRemakeResult:
+    ) -> RunResult:
         """Make a target's preview picture from its stack.
 
         Runs only the picture steps (GraXpert, Siril stretch, Cosmic Clarity,
@@ -54,7 +54,7 @@ class EnhancementPipeline:
         setup gets its color picture made again too. A picture that is
         already up to date (newer than the stack and made with the settings
         now in force) is kept unless ``force`` is set or ``settings`` are
-        given.
+        given. The run saves its own results.
 
         Owner:
             astrometricslib.pipelines.stacking.post_processing.preview_remake.enhance_target
@@ -77,10 +77,10 @@ class EnhancementPipeline:
 
         Returns
         -------
-        result : `PreviewRemakeResult`
-            Where the picture went, the steps that ran, where the old
-            pictures were kept, the color picture with a sentence on it, and
-            ``kept_unchanged`` when an up-to-date picture was kept.
+        result : `RunResult`
+            The job, the outcome and the stack. ``result.stack.pictures``
+            lists its pictures. An up-to-date picture that was kept is
+            ``"skipped"``.
 
         Notes
         -----

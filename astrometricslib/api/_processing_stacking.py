@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 from astrometricslib.api._target_frames import _check_target
 from astrometricslib.foundation.arguments import check_choice
 from astrometricslib.foundation.jobs.runner import current_job_id
-from astrometricslib.models.processing_results import StackPrediction, StackResult, StackWeightPrediction
+from astrometricslib.models.processing_results import RunResult, StackPrediction, StackWeightPrediction
 from astrometricslib.models.quality.quality_summary import STACKING_PIPELINE_VERSION
 from astrometricslib.models.target import Target
 from astrometricslib.pipelines.shared.api_arguments import STACK_KINDS, StackKind
@@ -59,7 +59,7 @@ class StackingPipeline:
         filter_round: str | None = None,
         stack_weight: str | None = None,
         generate_rejmap: bool | None = None,
-    ) -> StackResult:
+    ) -> RunResult:
         """Stack a target's light frames, as the app's Stack button does.
 
         The stacking stage sets aside bad frames, stacks, trims the noisy
@@ -98,9 +98,10 @@ class StackingPipeline:
 
         Returns
         -------
-        result : `StackResult`
-            The frames chosen, the stack's path and its quality summary
-            (``quality_summary``).
+        result : `RunResult`
+            The job, the outcome and the stack. ``result.stack`` holds the
+            stack file and its quality summary. A stack that was kept
+            because nothing changed is ``"skipped"``.
 
         Notes
         -----

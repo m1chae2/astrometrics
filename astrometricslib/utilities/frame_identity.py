@@ -8,11 +8,12 @@ use them without importing a pipeline.
 """
 
 import os
+from collections.abc import Iterable
 from typing import Any
 
 from astrometricslib.foundation.enums import FilterType
 
-__all__ = ["frame_is_spectral", "frame_subject_id"]
+__all__ = ["frame_is_spectral", "frame_subject_id", "mid_exposure_timestamp"]
 
 
 def frame_subject_id(path: str, target_id: str) -> str:
@@ -74,3 +75,28 @@ def frame_is_spectral(frame: Any) -> bool:
         or getattr(frame_filter, "name", None) == "SPEC"
         or str(frame_filter).upper() in ("SPEC", "STAR ANALYZER 200", "SPECTROSCOPY")
     )
+
+
+def mid_exposure_timestamp(frames: Iterable[tuple[float | None, float | None]]) -> float | None:
+    """Give the time a set of frames was taken, as one moment.
+
+    Each frame counts at the middle of its exposure (its start time plus half
+    its length), and a longer exposure counts for more.
+
+    Parameters
+    ----------
+    frames : `Iterable` [`tuple`]
+        (start time in Unix seconds, exposure in seconds) of each frame.
+
+    Returns
+    -------
+    timestamp : `float` or `None`
+        Unix seconds (UTC), or `None` when there are no frames or a frame's
+        start time or exposure length is not known. A missing value is never
+        guessed.
+    """
+    known = list(frames)
+    if not known or any(start is None or not exposure or exposure <= 0 for start, exposure in known):
+        return None
+    total = sum(exposure for _, exposure in known)
+    return sum((start + exposure / 2) * exposure for start, exposure in known) / total

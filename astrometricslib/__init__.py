@@ -86,18 +86,7 @@ page, and do not import the classes.
 """
 
 import logging
-from importlib.metadata import PackageNotFoundError
-from importlib.metadata import version as _distribution_version
 from typing import TYPE_CHECKING, Any
-
-try:
-    # The version number is only written down once, in pyproject.toml.
-    # astrometricslib and wayfindinglib are installed together as one
-    # package named "astrometrics", so both read that same version number
-    # here instead of each hard-coding their own copy of it.
-    __version__ = _distribution_version("astrometrics")
-except PackageNotFoundError:  # running from a source tree without an install
-    __version__ = "0.0.0+unknown"
 
 from astrometricslib.api import AbstractCatalogAccess, CatalogAccess
 from astrometricslib.foundation import astropy_setup as _astropy_setup
@@ -105,6 +94,7 @@ from astrometricslib.foundation.config import AppConfiguration, get_configuratio
 from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.jobs import register_interrupted_job_cleanup
 from astrometricslib.foundation.logging import configure_logging
+from astrometricslib.foundation.version import __version__
 from astrometricslib.models.job_queries import JobSummary
 from astrometricslib.models.observatory_configuration import (
     Camera,

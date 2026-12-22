@@ -163,6 +163,7 @@ EXPECTED_MODULE_NAMES = {
         "capture_job_logs",
         "close_interrupted_jobs",
         "current_process_identity",
+        "find_expired_jobs",
         "get_current_job",
         "log_context",
         "new_request_id",

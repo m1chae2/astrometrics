@@ -108,7 +108,8 @@ def test_worker_runs_the_full_stacking_stage_on_the_chosen_frames() -> None:
     stage.assert_called_once()
     assert stage.call_args.args == (target,)
     assert stage.call_args.kwargs["frames_to_stack"] == target.frames[:2]
-    assert stage.call_args.kwargs["job_id"] == "job-1"
+    # The stacking run records a job of its own inside the app's job.
+    assert stage.call_args.kwargs["job_id"] not in (None, "job-1")
     put = target_service.astrometrics.processing._targets._catalog_access.put
     put.assert_called_once_with(target, "target_record", {})
     assert notification_service.notify.call_args.kwargs["status"] == "success"

@@ -56,11 +56,20 @@ from astrometricslib.foundation.version import __version__ as library_version
 from astrometricslib.models.job_queries import JobSummary
 from astrometricslib.models.processing_results import RunResult
 from astrometricslib.models.target import StackConfigurationResult, Target
+from astrometricslib.pipelines.pipeline_base import RERUN_REASON_KEY
 from astrometricslib.pipelines.shared.camera_passes import ProcessingFrameSelection, resolve_processing_frames
 from astrometricslib.pipelines.shared.catalog_status import get_status
 from astrometricslib.pipelines.shared.frame_choice import FrameChoice, check_frame_list, frames_from_choice
 from astrometricslib.pipelines.shared.job_history import get_job
 from astrometricslib.pipelines.shared.stack_entries import imaging_stacks_of, stack_entry_for_path
+from astrometricslib.pipelines.unchanged_input import (
+    INPUTS_KEY,
+    OUTPUTS_KEY,
+    AsteroidCheck,
+    PhotometryCheck,
+    SpectroscopyCheck,
+    StageCheck,
+)
 
 __all__ = [
     "RunSteps",
@@ -95,10 +104,9 @@ _CATALOGS_READ = {
 }
 """The offline catalogs each pipeline reads, by their `catalog_status` keys."""
 
-_BOOKKEEPING_PARAMETERS = ("inputs", "outputs", "rerun_reason")
+_BOOKKEEPING_PARAMETERS = (INPUTS_KEY, OUTPUTS_KEY, RERUN_REASON_KEY)
 """Keys of a summary's ``resolved_parameters`` that are the library's own
 records for skipping unchanged input, not settings of the run."""
-# integration: use the constants from unchanged_input
 
 _GAIA_RELEASE = "Gaia DR3"
 """The Gaia release the star tile cache holds."""
@@ -452,6 +460,8 @@ def _run_stage(
     drivers: Any = None,
     frame_selection: ProcessingFrameSelection | None = None,
     measured_at: datetime | None = None,
+    check: StageCheck | None = None,
+    force: bool = False,
 ) -> RunResult:
     """Run one analysis stage as one job with a slot.
 
@@ -477,6 +487,11 @@ def _run_stage(
         The frames of the camera and optic analyzed.
     measured_at : `datetime`, optional
         The time stamped on the quality rows the stage stores.
+    check : `StageCheck`, optional
+        The stage's up-to-date rule. Without ``force``, a run it finds
+        nothing new in is skipped and saves nothing.
+    force : `bool`, optional
+        Run even when the saved result is up to date.
 
     Returns
     -------
@@ -484,6 +499,8 @@ def _run_stage(
         The job, the outcome and the stack.
     """
     from astrometricslib.pipelines.tasks import run_target_stages
+
+    up_to_date: list[str] = []
 
     def steps(job: JobHandle) -> RunSteps:
         """Run the stage and say what it did.
@@ -493,6 +510,13 @@ def _run_stage(
         done : `RunSteps`
             The stack, the reason if the stage was skipped, and the notes.
         """
+        if check is not None:
+            # Also reads what the result depends on, before the stage runs.
+            unchanged = check.skip_reason()
+            if unchanged is not None and not force:
+                up_to_date.append(unchanged)
+                logger.info("[%s] Skipping %s: %s", target.id, stage, unchanged)
+                return RunSteps(stack_path, unchanged)
         outcome = run_target_stages(
             target,
             (stage,),
@@ -507,6 +531,8 @@ def _run_stage(
         if not reason and values.get("status") == "skipped":
             reason = str(values.get("reason") or "")
         notes = _astrometry_notes(values) if stage == "astrometry" else []
+        if check is not None and not reason:
+            check.record(job.job_id)
         return RunSteps(stack_path, reason, tuple(notes))
 
     return run_as_job(
@@ -514,7 +540,8 @@ def _run_stage(
         steps,
         job_type="analysis",
         pipeline=stage,
-        save=save,
+        # A run that is already up to date saves nothing.
+        save=lambda: None if up_to_date else save(),
         slot=acquire_resource_slot(
             config, "job", config.get_max_concurrent_jobs(), work_name=f"{stage} {target.id}"
         ),
@@ -586,6 +613,7 @@ def run_photometry(
     frames: FrameChoice | None = None,
     *,
     stack: StackChoice,
+    force: bool = False,
     storage: Any,
     config: AppConfiguration,
     save: Callable[[], None],
@@ -613,6 +641,9 @@ def run_photometry(
         camera and optic.
     stack : `StackChoice`
         The solved stack whose solution names the stars.
+    force : `bool`, optional
+        Run even when the stack's photometry is already up to date (see
+        `unchanged_input.PhotometryCheck`). `False` by default.
     storage : `AbstractCatalogAccess`
         The star catalog.
     config : `AppConfiguration`
@@ -638,6 +669,15 @@ def run_photometry(
     if chosen is not None:
         options["photometry"] = {"frames": chosen}
     selection = resolve_processing_frames(target, config, stack_path=recorded_stack)
+    check = None
+    if recorded_stack is not None:
+        check = PhotometryCheck(
+            target,
+            recorded_stack,
+            selection.frames if chosen is None else chosen,
+            config=config,
+            storage=storage,
+        )
     return _run_stage(
         "photometry",
         target,
@@ -649,6 +689,8 @@ def run_photometry(
         drivers=drivers,
         frame_selection=selection,
         measured_at=measured_at,
+        check=check,
+        force=force,
     )
 
 
@@ -657,6 +699,7 @@ def run_spectroscopy(
     stack: StackChoice,
     *,
     max_stars: int | None = None,
+    force: bool = False,
     storage: Any,
     config: AppConfiguration,
     save: Callable[[], None],
@@ -681,6 +724,9 @@ def run_spectroscopy(
     max_stars : `int`, optional
         The most stars to process, brightest first. Left out, every usable
         identified star.
+    force : `bool`, optional
+        Run even when the stack's spectra are already up to date (see
+        `unchanged_input.SpectroscopyCheck`). `False` by default.
     storage : `AbstractCatalogAccess`
         The star catalog.
     config : `AppConfiguration`
@@ -707,6 +753,9 @@ def run_spectroscopy(
     selection = resolve_processing_frames(
         target, config, stack_path=path if stack_entry_for_path(target, path) is not None else None
     )
+    check = None
+    if stack_entry_for_path(target, path) is not None:
+        check = SpectroscopyCheck(target, path, max_stars, config=config, storage=storage)
     return _run_stage(
         "spectroscopy",
         target,
@@ -718,6 +767,8 @@ def run_spectroscopy(
         drivers=drivers,
         frame_selection=selection,
         measured_at=measured_at,
+        check=check,
+        force=force,
     )
 
 
@@ -725,6 +776,7 @@ def run_asteroid_search(
     target: Target,
     stack: StackChoice,
     *,
+    force: bool = False,
     storage: Any,
     config: AppConfiguration,
     save: Callable[[], None],
@@ -741,6 +793,9 @@ def run_asteroid_search(
         The target.
     stack : `StackChoice`
         The stack to search.
+    force : `bool`, optional
+        Run even when the search of this stack is already up to date (see
+        `unchanged_input.AsteroidCheck`). `False` by default.
     storage : `AbstractCatalogAccess`
         The star catalog.
     config : `AppConfiguration`
@@ -765,4 +820,6 @@ def run_asteroid_search(
         storage=storage,
         config=config,
         measured_at=measured_at,
+        check=AsteroidCheck(target, path, config=config, storage=storage),
+        force=force,
     )

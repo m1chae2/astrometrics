@@ -80,7 +80,7 @@ def run_spectroscopy_validation(astrometrics: Astrometrics, camera_name: str) ->
             print(f"Running spectroscopy analysis on target: {t.id}")
             try:
                 spectral_stack = newest_stack_of(t, spectral=True)
-                run = astrometrics.processing.spectroscopy.run(t, spectral_stack, max_stars=10)
+                run = astrometrics.processing.spectroscopy.run(t, spectral_stack, max_stars=10, force=True)
                 if run.outcome == "ran":
                     summary = run.stack.quality.spectroscopy
                     failed_gates = failed_gate_names(summary)
@@ -124,7 +124,10 @@ def run_photometry_validation(astrometrics: Astrometrics, camera_name: str) -> d
             print(f"Running Photometry Analysis on target: {target.id} ({len(zwo_frames)} matching frames)")
             try:
                 run = astrometrics.processing.photometry.run(
-                    target, frames=zwo_frames or None, stack=newest_stack_of(target, spectral=False)
+                    target,
+                    frames=zwo_frames or None,
+                    stack=newest_stack_of(target, spectral=False),
+                    force=True,
                 )
                 summary = run.stack.quality.photometry
                 metrics = summary.photometry_metrics if summary is not None else None
@@ -178,7 +181,7 @@ def run_asteroid_detection_validation(astrometrics: Astrometrics, camera_name: s
         if target and newest_stack_path(target, spectral=False):
             print(f"Running Asteroid Detection Analysis on target: {target.id}")
             try:
-                astrometrics.processing.asteroids.run(target, newest_stack_of(target, spectral=False))
+                astrometrics.processing.asteroids.run(target, newest_stack_of(target, spectral=False), force=True)
                 candidates = target.asteroid_detection.candidates
                 summary = target.asteroid_detection.quality_summary
                 metrics = summary.asteroid_detection_metrics.model_dump() if summary is not None else {}

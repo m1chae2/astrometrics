@@ -454,6 +454,10 @@ class PhotometrySummary(AstropyRecord):
     CCD equation. They leave out slow errors that repeat from frame to frame
     (flat-field residuals, color terms); `notes` says which assumptions the
     error model made.
+
+    A star measured with two setups keeps the session entries of both. The
+    other values hold one number each, so they are those of the run that was
+    made last.
     """
 
     # One entry per observing session merged into the light curve. Empty for

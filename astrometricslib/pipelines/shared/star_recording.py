@@ -1314,20 +1314,28 @@ def record_pipeline_stars(
     return stellar_objects, breakdown
 
 
-def clear_stale_light_curves(catalog_access: Any, target_id: str, kept_ids: Collection[str]) -> int:
-    """Remove a target's earlier light curves that a run did not save again.
+def clear_stale_light_curves(
+    catalog_access: Any,
+    target_id: str,
+    kept_ids: Collection[str],
+    run_frame_paths: Collection[str],
+) -> int:
+    """Remove a run's frames from the light curves it did not save again.
 
-    A photometry run replaces the target's light curves. The stars it saves
-    take their new light curve (the merge rule replaces the old one whole).
-    This clears the rest: a star the run did not measure again, a star that
-    fell below the signal-to-noise floor, and a star that an earlier run named
-    wrongly. Only database rows change; no image file is touched. A star
-    saved with no photometry loses all its light-curve rows.
+    A photometry run replaces what it measured: the points of its own frames.
+    The stars it saves get their new points from the merge rule. This clears
+    the rest: a star the run did not measure again, a star that fell below the
+    signal-to-noise floor, and a star that an earlier run named wrongly. Such
+    a star loses its points of the run's frames. Points of other frames
+    (another camera, optic or filter) stay, with the variability records and
+    session entries of those points. The other values of its photometry
+    summary stay those of the last run that saved it. Only database rows
+    change; no image file is touched.
 
-    A star that belongs to another target as well is left as it is, because
-    its one light curve may be that target's. A star that holds a spectrum
-    keeps its row and loses only its light curve; a star left with no
-    measurement is deleted, as the catalog keeps only measured stars.
+    A star that belongs to another target as well is left as it is. A star
+    with no point left loses its light curve: it keeps its row when it holds a
+    spectrum, and is deleted otherwise, as the catalog keeps only measured
+    stars.
 
     Parameters
     ----------
@@ -1337,11 +1345,13 @@ def clear_stale_light_curves(catalog_access: Any, target_id: str, kept_ids: Coll
         The target.
     kept_ids : `Collection` [`str`]
         The ids of the stars the run saved.
+    run_frame_paths : `Collection` [`str`]
+        The paths of the frames of the run.
 
     Returns
     -------
     cleared_count : `int`
-        How many stars lost their light curve.
+        How many stars lost points.
     """
     kept = set(kept_ids)
     stale_ids = [
@@ -1351,21 +1361,144 @@ def clear_stale_light_curves(catalog_access: Any, target_id: str, kept_ids: Coll
     ]
     if not stale_ids:
         return 0
-    stale_stars = catalog_access.get_by_ids("stellar_catalog", stale_ids)
-    with_spectra = [star for star in stale_stars if star._holds_part("spectra")]
+    run_frames = {(target_id, str(path)) for path in run_frame_paths}
+    emptied, partly = [], []
+    for star in catalog_access.get_by_ids("stellar_catalog", stale_ids):
+        curve = star.light_curve
+        in_run = [] if curve is None else [frame in run_frames for frame in _frames_of(curve)]
+        if all(in_run):
+            emptied.append(star)
+        elif any(in_run):
+            partly.append(star.id)
+
+    for star_id in partly:
+        catalog_access.delete_light_curve_rows(star_id, target_id, [path for _, path in run_frames])
+    if partly:
+        remaining = catalog_access.get_by_ids("stellar_catalog", partly)
+        for star in remaining:
+            _keep_records_of_points(star)
+        catalog_access.merge_and_record("stellar_catalog", remaining, lambda _existing, updated: updated)
+
+    with_spectra = [star for star in emptied if star._holds_part("spectra")]
     for star in with_spectra:
         star.light_curve = None
         star.photometry = None
         star.variability = []
     if with_spectra:
         catalog_access.merge_and_record("stellar_catalog", with_spectra, lambda _existing, updated: updated)
-    without_spectra = [star.id for star in stale_stars if not star._holds_part("spectra")]
+    without_spectra = [star.id for star in emptied if not star._holds_part("spectra")]
     if without_spectra:
         catalog_access.delete_by_ids("stellar_catalog", without_spectra)
+    cleared_count = len(emptied) + len(partly)
     logger.info(
-        "[%s] Cleared the earlier light curves of %s stars not saved again.", target_id, len(stale_stars)
+        "[%s] Cleared the earlier light-curve points of %s stars not saved again.", target_id, cleared_count
     )
-    return len(stale_stars)
+    return cleared_count
+
+
+def _frames_of(light_curve: Any) -> list[tuple[str, str]]:
+    """Name the frame of each point of a light curve.
+
+    Parameters
+    ----------
+    light_curve : `astropy.timeseries.TimeSeries`
+        The light curve.
+
+    Returns
+    -------
+    frames : `list` [`tuple` [`str`, `str`]]
+        ``(target_id, frame_path)`` of each point.
+    """
+    return [
+        (str(target), str(path))
+        for target, path in zip(light_curve["target_id"], light_curve["frame_path"], strict=True)
+    ]
+
+
+def _keep_records_of_points(star: Any) -> None:
+    """Drop the records of a setup or session the star has no point of.
+
+    Parameters
+    ----------
+    star : `StellarObject`
+        A star that keeps some of its light-curve points. Changed in place.
+    """
+    curve = star.light_curve
+    setups = {_setup_name(*setup) for setup in zip(curve["configuration_id"], curve["filter"], strict=True)}
+    sessions = {str(session) for session in curve["session_id"]}
+    star.variability = [
+        record for record in star.variability if _setup_name(*_variability_key(record)) in setups
+    ]
+    if star.photometry is not None:
+        star.photometry = star.photometry.model_copy(
+            update={"sessions": [entry for entry in star.photometry.sessions if entry.session_id in sessions]}
+        )
+
+
+def _setup_name(configuration_id: Any, filter_name: Any) -> tuple[str, str]:
+    """Write a setup and filter the same way for points and records.
+
+    Parameters
+    ----------
+    configuration_id : `Any`
+        The setup.
+    filter_name : `Any`
+        The filter.
+
+    Returns
+    -------
+    name : `tuple` [`str`, `str`]
+        Both as text, empty when unknown.
+    """
+    return str(configuration_id or ""), str(filter_name or "")
+
+
+def _sessions_of_other_setups(existing_stellar_object: Any, updated_stellar_object: Any) -> list:
+    """Find the saved session entries of setups an update did not measure.
+
+    The measured setups are those of the update's own light-curve rows. The
+    photometry runner saves the rows after the star, so its update carries
+    none; the setups are then those of its variability records and of the
+    saved points of its sessions.
+
+    Parameters
+    ----------
+    existing_stellar_object : `StellarObject`
+        The saved record, with its merged light curve.
+    updated_stellar_object : `StellarObject`
+        The star as this run measured it.
+
+    Returns
+    -------
+    sessions : `list` [`SessionPhotometry`]
+        The saved entries, with points, of no measured setup.
+    """
+    earlier = existing_stellar_object.photometry
+    curve = existing_stellar_object.light_curve
+    if earlier is None or curve is None:
+        return []
+    setups_of_session: dict[str, set[tuple[str, str]]] = {}
+    for session, configuration_id, filter_name in zip(
+        curve["session_id"], curve["configuration_id"], curve["filter"], strict=True
+    ):
+        setups_of_session.setdefault(str(session), set()).add(_setup_name(configuration_id, filter_name))
+    new_sessions = {entry.session_id for entry in updated_stellar_object.photometry.sessions}
+
+    update = updated_stellar_object.light_curve
+    if update is not None:
+        measured = {
+            _setup_name(*setup) for setup in zip(update["configuration_id"], update["filter"], strict=True)
+        }
+    else:
+        measured = {_setup_name(*_variability_key(record)) for record in updated_stellar_object.variability}
+        measured = measured.union(*(setups_of_session.get(session, set()) for session in new_sessions))
+    return [
+        entry
+        for entry in earlier.sessions
+        if entry.session_id not in new_sessions
+        and setups_of_session.get(entry.session_id)
+        and not setups_of_session[entry.session_id] & measured
+    ]
 
 
 def _take_sky(existing_stellar_object: Any, updated_stellar_object: Any) -> None:
@@ -1642,7 +1775,10 @@ def merge_photometry_stellar_object(existing_stellar_object: Any | None, updated
     Adds the update's target ids. The library keeps one light-curve row for
     each star and frame: the update's rows replace the saved rows of the
     frames this run measured, and the rows of other frames stay. The photometry
-    summary is the update's (an update with none leaves the saved one). The
+    summary is the update's (an update with none leaves the saved one), plus
+    the saved session entries of setups this run did not measure: its crowding,
+    mean flux, quality, reason and notes hold one value, so they are those of
+    the run made last. The
     variability list keeps the saved entries of setups and filters this run
     did not measure and takes the update's entries for those it did. The
     position is not touched (astrometry owns it).
@@ -1666,7 +1802,11 @@ def merge_photometry_stellar_object(existing_stellar_object: Any | None, updated
         updated_stellar_object.light_curve, existing_stellar_object.light_curve
     )
     if updated_stellar_object.photometry is not None:
-        existing_stellar_object.photometry = updated_stellar_object.photometry
+        photometry = updated_stellar_object.photometry
+        other_sessions = _sessions_of_other_setups(existing_stellar_object, updated_stellar_object)
+        if other_sessions:
+            photometry = photometry.model_copy(update={"sessions": other_sessions + photometry.sessions})
+        existing_stellar_object.photometry = photometry
     measured = {_variability_key(record) for record in updated_stellar_object.variability}
     existing_stellar_object.variability = [
         record for record in existing_stellar_object.variability if _variability_key(record) not in measured

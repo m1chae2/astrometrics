@@ -1521,29 +1521,6 @@ export interface SequencePlan {
 }
 
 /**
- * Metadata for a single registered calibration frame.
- */
-export interface CalibrationEntry {
-  camera: string;
-  gain: number | null;
-  offset?: number | null;
-  binning?: string | null;
-  temperatureC?: number | null;
-  exposureS?: number | null;
-  filter?: string | null;
-  count: number;
-}
-
-/**
- * Registered dark, flat, and bias frame statistics for the library.
- */
-export interface CalibrationStats {
-  darks?: CalibrationEntry[];
-  biases?: CalibrationEntry[];
-  flats?: CalibrationEntry[];
-}
-
-/**
  * One corner of a panel, as a point on the sky.
  */
 export interface SkyCorner {
@@ -4120,7 +4097,9 @@ export interface CameraNoiseSetting {
  * target_id : `str` or `None`
  * The target, for the target details.
  * darks, biases, flats : `list` [`dict`] or `None`
- * ``counts``: one row per camera, setting and exposure (or filter).
+ * ``counts``: one row per calibration set, with the fields of the
+ * library's `CalibrationSet` (its settings, frame count, status, reason
+ * and checks) and its ``row_key``.
  * groups : `list` [`dict`] or `None`
  * ``target_match``: the target's light frames grouped by filter, gain
  * and exposure, each with the darks, biases and flats that match.
@@ -4128,10 +4107,7 @@ export interface CameraNoiseSetting {
  * ``target_frames``: the target's light frames counted by telescope,
  * camera, gain, exposure and filter.
  * camera_totals : `list` [`dict`] or `None`
- * ``counts`` and ``match``: the frame totals of each camera.
- * matched_row_keys : `list` [`str`] or `None`
- * ``match``: the ``row_key`` of every counts row with the asked
- * settings.
+ * ``counts``: the frame totals of each camera.
  */
 export interface CalibrationQueryResult {
   detail: string;
@@ -4144,109 +4120,76 @@ export interface CalibrationQueryResult {
   groups?: Record<string, any>[] | null;
   lights?: Record<string, any>[] | null;
   camera_totals?: Record<string, any>[] | null;
-  matched_row_keys?: string[] | null;
 }
 
 /**
- * How good one set of dark, bias or flat frames is.
+ * The dark, bias or flat frames of one setting, and how good they are.
  *
- * One model for all three kinds. The checks are `GateResult` records, the
- * same shape the stack's gates use, so a check that did not run
- * (``not_checked``) is never mistaken for one that passed. A set is judged
- * when it is asked for, from the numbers stored for each frame and the
- * current limits; nothing judged is stored.
+ * The stacker builds one master frame from a set. The checks are
+ * `GateResult` records, the same shape the stack's gates use, so a check
+ * that did not run (``not_checked``) is never mistaken for one that passed.
+ * The set is judged when it is asked for, from the stored numbers and the
+ * current limits.
  *
  * Attributes
  * ----------
  * kind : `str`
  * ``"dark"``, ``"bias"`` or ``"flat"``.
- * row_key : `str`
- * The key `CalibrationCatalog.query` gives the same set, so a display
- * can join the two. Two flat sets of different telescopes can share a
- * key.
- * camera, gain, offset, binning
- * The set's camera and settings.
- * temperature_slot_c : `float` or `None`
- * A dark's temperature slot.
+ * camera : `str`
+ * The camera name the frames are filed under.
+ * telescope : `str` or `None`
+ * A flat's telescope.
+ * filter : `FilterType` or `None`
+ * A flat's filter.
+ * gain, offset, binning : `int` or `None`
+ * The camera settings. The gain is the ISO of a DSLR. A value that is
+ * not a whole number, or a binning that differs by axis, is `None`.
  * exposure_s : `float` or `None`
  * A dark's exposure.
- * telescope, filter : `str` or `None`
- * A flat's telescope and filter.
+ * sensor_temperature_c : `float` or `None`
+ * A dark's temperature, rounded to the step the library files darks by.
  * frame_count : `int`
  * The files in the set.
+ * status : `str`
+ * ``"good"`` (every check that ran passed), ``"warning"`` (one failed)
+ * or ``"not_checked"`` (the set is not measured yet).
+ * reason : `str`
+ * One plain sentence: the first problem, or that none was found, or why
+ * nothing was checked.
  * unique_frame_count : `int`
  * The files with different pixels. Files not measured yet count as
  * unique.
  * measured_frame_count : `int`
- * The files whose numbers are stored. Flats are not measured file by
- * file, so this is 0 for them.
- * status : `str`
- * ``"good"`` (every check that ran passed), ``"warning"`` (one failed)
- * or ``"not_checked"`` (no check could run).
- * summary : `str`
- * One plain sentence: the first problem, or that none was found, or why
- * nothing was checked.
+ * The darks or biases whose numbers are stored. Flats are measured as
+ * one set, so this is every file of a measured flat set, or 0.
  * checks : `list` [`GateResult`]
  * One record per check.
  * frames_of_concern : `list` [`FrameConcern`]
  * The frames a check singled out, at most 25.
  * measurements : `dict` [`str`, `float` or `None`]
- * The numbers behind the checks, such as the mean level and the worst
- * zero share.
+ * The numbers behind the checks, such as the mean level.
  * smoothing_sigma_pixels : `float` or `None`
  * For a flat set, the blur the stacker would apply to its master.
  */
-export interface CalibrationSetHealth {
-  kind: string;
-  rowKey: string;
+export interface CalibrationSet {
+  kind: any;
   camera: string;
-  gain: number | null;
-  offset: number;
-  binning?: string | null;
-  temperatureSlotC?: number | null;
-  exposureS?: number | null;
   telescope?: string | null;
-  filter?: string | null;
-  frameCount: number;
-  uniqueFrameCount: number;
-  measuredFrameCount?: number;
+  filter?: FilterType | null;
+  gain?: number | null;
+  offset?: number | null;
+  binning?: number | null;
+  exposure_s?: number | null;
+  sensor_temperature_c?: number | null;
+  frame_count: number;
   status: any;
-  summary: string;
+  reason: string;
+  unique_frame_count: number;
+  measured_frame_count?: number;
   checks?: GateResult[];
-  framesOfConcern?: FrameConcern[];
+  frames_of_concern?: FrameConcern[];
   measurements?: Record<string, number | null>;
-  smoothingSigmaPixels?: number | null;
-}
-
-/**
- * What one run of the dark and bias measuring job did.
- *
- * Attributes
- * ----------
- * frame_count : `int`
- * The frames the run looked at.
- * measured_count : `int`
- * Frames read, measured and stored.
- * unchanged_count : `int`
- * Frames skipped because their file has not changed since it was
- * measured.
- * unreadable_count : `int`
- * Frames that could not be read. The next run tries them again.
- * failed_count : `int`
- * Frames whose numbers could not be stored.
- * rows_stored : `int`
- * The new rows written to the quality store.
- * notes : `list` [`str`]
- * One plain sentence for each of the first failures.
- */
-export interface CalibrationMeasurementReport {
-  frameCount: number;
-  measuredCount: number;
-  unchangedCount: number;
-  unreadableCount: number;
-  failedCount: number;
-  rowsStored: number;
-  notes?: string[];
+  smoothing_sigma_pixels?: number | null;
 }
 
 /**
@@ -4510,7 +4453,7 @@ export interface PreviewRemakeResult {
  * (`frame_screening.screen_frames` and `batch_calibration`), so the answer
  * and the stack cannot disagree. Nothing is stacked, moved, stored or saved.
  */
-export interface StackPrediction {
+export interface FrameCheck {
   target_id: string;
   kind: any;
   camera?: string | null;
@@ -6798,7 +6741,6 @@ export const RPC_METHODS = [
   "images:delete",
   "images:last",
   "calibration:measure_sensor_noise",
-  "calibration:measure_frames",
   "mosaic:preview",
   "mosaic:create",
   "plan:current_session",
@@ -6819,7 +6761,6 @@ export const RPC_METHODS = [
   "history:live_session_status",
   "observatory:safety_status",
   "calibration:query",
-  "calibration:assess",
   "sequencer:get_queue",
   "sequencer:create_plan",
   "sequencer:add",
@@ -6845,8 +6786,6 @@ export const UI_EVENTS = {
   "quality:measured": "quality:measured",
   /** A frame sync (the Download Frames button, an automatic download or an AI tool) copied new frames into the library, before they are measured. The payload is {targetId, framesAdded, isCalibration}, where isCalibration is true when the sync was of a calibration folder (bias, dark or flat) and not a target. */
   "library:frames_updated": "library:frames_updated",
-  /** The background measuring of new dark and bias frames (it starts after an ingest or a calibration folder sync) has ended. The payload is empty. The calibration library reads the set health again. */
-  "calibration:measured": "calibration:measured",
   /** A guide log sync (the sync button or the automatic download) stored guiding samples. The payload is {nightIds, samplesStored}, where nightIds lists the observing nights the samples belong to. Past-night guiding views read again. */
   "library:guiding_updated": "library:guiding_updated",
   /** A write changed the night plan. The payload is {sessionId, revision, changed}, where revision is the plan revision now stored and changed lists the kind of each change. */

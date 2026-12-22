@@ -17,7 +17,7 @@ cannot disagree. Nothing is stacked, moved, stored or saved. The frames are
 read (the cloud and trailing check measures each one), so a large target
 takes a while.
 
-`predict_target_stack` is the owner of `processing.stacking.predict`: it
+`predict_target_stack` is the owner of `processing.stacking.check_frames`: it
 chooses the frames as `processing.stacking.run` does, then predicts.
 """
 
@@ -31,10 +31,10 @@ from astrometricslib._internal.drivers.batch_calibration import (
 )
 from astrometricslib._internal.drivers.calibration_library import CalibrationLibrary, CalibrationSelection
 from astrometricslib.models.processing_results import (
+    FrameCheck,
     PredictedCalibration,
     PredictedFrame,
     PredictedGroup,
-    StackPrediction,
 )
 from astrometricslib.models.quality.gate_result import GateStatus
 from astrometricslib.models.target import FrameRecord, Target
@@ -195,7 +195,7 @@ def _predicted_frames(screening: FrameScreening) -> tuple[list[PredictedFrame], 
 
 def list_chosen_frames(
     target: Target, chosen: list[FrameRecord], kind: Literal["imaging", "spectral"]
-) -> StackPrediction:
+) -> FrameCheck:
     """Report the frame choice alone, without the frame checks.
 
     Parameters
@@ -209,12 +209,12 @@ def list_chosen_frames(
 
     Returns
     -------
-    prediction : `StackPrediction`
+    prediction : `FrameCheck`
         The count, camera and first and last file of the chosen frames. No
         frame is set aside or flagged and no calibration is chosen, because
         no check ran.
     """
-    return StackPrediction(
+    return FrameCheck(
         target_id=target.id,
         kind=kind,
         camera=next(iter(split_frames_by_camera(chosen)), None),
@@ -233,7 +233,7 @@ def predict_stack(
     chosen: list[FrameRecord],
     kind: Literal["imaging", "spectral"],
     calibration: CalibrationLibrary,
-) -> StackPrediction:
+) -> FrameCheck:
     """Say which frames a stack would set aside and what calibrates the rest.
 
     Parameters
@@ -250,7 +250,7 @@ def predict_stack(
 
     Returns
     -------
-    prediction : `StackPrediction`
+    prediction : `FrameCheck`
         The frames set aside or flagged, and each exposure group's dark,
         bias and flat choice with the library's flags.
     """
@@ -266,7 +266,7 @@ def predict_stack(
         warnings.extend(report.notes)
     batches = split_into_stack_batches(screening.frames, has_spectral) if screening.frames else []
     groups = [_predicted_group(batch, calibration) for batch in batches]
-    return StackPrediction(
+    return FrameCheck(
         target_id=target.id,
         kind=kind,
         camera=next(iter(split_frames_by_camera(chosen)), None),
@@ -286,7 +286,7 @@ def predict_stack(
 
 def predict_target_stack(
     target: Target, frames: Any = None, *, calibration: CalibrationLibrary
-) -> StackPrediction:
+) -> FrameCheck:
     """Choose a stack's frames as a stacking run does, then predict the stack.
 
     Parameters
@@ -301,7 +301,7 @@ def predict_target_stack(
 
     Returns
     -------
-    prediction : `StackPrediction`
+    prediction : `FrameCheck`
         The frames set aside and flagged, each group's calibration choice,
         and the checks' warnings.
     """

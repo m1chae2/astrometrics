@@ -22,6 +22,7 @@ from typing import Any
 
 from astrometricslib import Astrometrics, configure_logging
 from astrometricslib._internal.errors import DATA_ERRORS
+from astrometricslib._internal.processing_scripts import SirilOptions, stack_with_options
 from astrometricslib.exceptions import AstrometricsError
 
 SIGMA_GRID: list[tuple[float, float]] = [(2.0, 2.0), (2.5, 2.5), (3.0, 3.0), (3.5, 3.5), (4.0, 4.0)]
@@ -161,13 +162,16 @@ def run_analysis() -> None:
 
             start_time = time.time()
             try:
-                stacked = astrometrics.processing.stacking.run(
+                stacked = stack_with_options(
+                    astrometrics.processing,
                     target,
-                    frames=target_frames,
-                    rejection_sigma=(sigma_low, sigma_high),
-                    filter_wfwhm=filter_wfwhm,
-                    stack_weight="wfwhm",
-                    generate_rejmap=True,
+                    target_frames,
+                    SirilOptions(
+                        rejection_sigma=(sigma_low, sigma_high),
+                        filter_wfwhm=filter_wfwhm,
+                        stack_weight="wfwhm",
+                        generate_rejmap=True,
+                    ),
                 )
                 stacked_path = stacked.stack.stacked_image if stacked.stack else None
             except (AstrometricsError, OSError, *DATA_ERRORS) as stack_err:

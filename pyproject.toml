@@ -760,7 +760,7 @@ forbidden_modules = [
 # hardware-free. The layer map:
 #   Foundation  models, astronomy, data_access, analytics, drivers.butler,
 #               drivers.control_record_store, drivers.catalog
-#   Control     tasks.control_tasks, session_analysis, watchdog, api.control,
+#   Control     tasks.control_tasks, session_analysis, watchdog, api.observatory,
 #               api.review (it reads the same records as control),
 #               and the hardware drivers (drivers.indi, drivers.indi_interface,
 #               drivers.indi_worker, drivers.interfaces, drivers.phd2, drivers.simulators,

@@ -10,10 +10,8 @@ wrapper of one owner function, which it names.
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from astrometricslib.api._target_frames import _check_target
 from astrometricslib.models.processing_results import EnhancementSettings, RunResult
-from astrometricslib.models.target import Target
-from astrometricslib.pipelines.pipeline_runs import StackChoice
+from astrometricslib.models.target import Stack
 
 if TYPE_CHECKING:
     from astrometricslib.api.processing import ProcessingPipelines
@@ -35,19 +33,17 @@ class EnhancementPipeline:
 
     def run(
         self,
-        target: Target,
-        stack: StackChoice,
+        stack: Stack,
         settings: EnhancementSettings | None = None,
         *,
-        keep_previous: bool = True,
         force: bool = False,
     ) -> RunResult:
-        """Make a target's preview picture from its stack.
+        """Make a stack's preview picture.
 
         Runs only the picture steps (GraXpert, Siril stretch, Cosmic Clarity,
         star toning), so the stack file is not changed. The app's Stack button
         runs this after `processing.stacking.run`. ``settings`` apply to this
-        run only and are never written to the configuration. By default the
+        run only and are never written to the configuration. The
         old pictures are copied into a ``_previous_preview`` folder beside the
         stack first, so the two can be compared; a failed run puts them back.
         A monochrome stack whose target also has a color stack from another
@@ -61,17 +57,13 @@ class EnhancementPipeline:
 
         Parameters
         ----------
-        target : `Target`
-            The target whose stack to make a picture of.
-        stack : `Stack` or `str`
-            The stack: one of ``target.stacks``, or the path of its file.
-            Each stack gets its own pictures.
+        stack : `Stack`
+            The stack, one of ``target.stacks``. Each stack gets its own
+            pictures.
         settings : `EnhancementSettings`, optional
             Picture choices for this run, such as
             ``EnhancementSettings(denoise=False)``. Left out, the configured
             values.
-        keep_previous : `bool`, optional
-            Copy the current pictures aside first. On by default.
         force : `bool`, optional
             Make the picture even when it is up to date.
 
@@ -84,18 +76,17 @@ class EnhancementPipeline:
 
         Notes
         -----
-        Raises `InvalidArgumentError` if a setting is out of range or
-        ``stack`` is not one of the target's stacks; `NotFoundError` if the
-        stack file is missing; `ProcessingError` if no
-        picture was made.
+        Raises `InvalidArgumentError` if a setting is out of range,
+        `NotFoundError` if the stack is not in the library or its file is
+        missing, and `ProcessingError` if no picture was made.
         """
         from astrometricslib.pipelines.stacking.post_processing.preview_remake import enhance_target
 
+        target, stack = self._pipelines._owner_of(stack)
         return enhance_target(
-            _check_target(target),
+            target,
             stack,
             settings,
-            keep_previous=keep_previous,
             force=force,
             catalog=self._pipelines._targets,
             measured_at=datetime.now(UTC),

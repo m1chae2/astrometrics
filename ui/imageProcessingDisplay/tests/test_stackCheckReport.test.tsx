@@ -9,14 +9,14 @@ import { describe, expect, it } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import { StackCheckReport, NOTHING_LEFT_MESSAGE } from '../components/StackCheckReport';
 import { calibrationFit, frameKindWords, shortCalibrationFolder, summarizeSetAside } from '../utils/stackCheck';
-import type { PredictedCalibration, StackPrediction } from '../../common/types/backendTypes';
+import type { PredictedCalibration, FrameCheck } from '../../common/types/backendTypes';
 
 /** Builds one calibration choice with the given count and flags. */
 const part = (kind: string, frame_count: number, flags: string[] = [], blocking_flags: string[] = []): PredictedCalibration =>
     ({ kind, frame_count, folders: frame_count ? [`/lib/${kind}s/Camera/0.0`] : [], flags, blocking_flags });
 
 /** A prediction with one group whose flats are only a near match. */
-const prediction: StackPrediction = {
+const prediction: FrameCheck = {
     target_id: 'M 52',
     kind: 'imaging',
     camera: 'ZWO ASI 533MM Pro',

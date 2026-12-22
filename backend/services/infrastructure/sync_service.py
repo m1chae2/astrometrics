@@ -12,7 +12,7 @@ download.
 
 import logging
 import threading
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from astrometricslib import Target
@@ -30,9 +30,6 @@ CALIBRATION_FOLDERS = frozenset({"Bias", "Dark", "Flat"})
 
 CALIBRATION_FOLDER_NAMES = frozenset(name.lower() for name in CALIBRATION_FOLDERS)
 """The same names in lower case, to compare without regard to case."""
-
-LIBRARY_FOLDER_KINDS = {"darks": "dark", "biases": "bias"}
-"""Library folders whose new frames are measured, with their kind."""
 
 
 def _plain(result: Any) -> Any:
@@ -60,7 +57,6 @@ class SyncService:
         measurement_announcer: MeasurementAnnouncer | None = None,
         suggestion_trigger: Callable[[list[str]], None] | None = None,
         socket_manager: Any = None,
-        calibration_trigger: Callable[[Iterable[str]], Any] | None = None,
         targets: Any = None,
         review_trigger: Callable[[list[str]], None] | None = None,
     ) -> None:
@@ -82,10 +78,6 @@ class SyncService:
             frames, and the
             ``library:guiding_updated`` event when a log sync stores guiding
             samples. None sends nothing.
-        calibration_trigger : `Callable`, optional
-            Called with the set of frame kinds (``"dark"``, ``"bias"``) a
-            calibration folder sync added, so they are measured. It must not
-            raise; a failure is logged here too.
         targets : `TargetCatalog`, optional
             ``astrometrics.targets``, which turns the id the UI sends into
             the `Target` the library copies frames for.
@@ -96,7 +88,6 @@ class SyncService:
             none, which re-reads only the targets the app asked about last.
             It must not raise; a failure is logged at debug level here too.
         """
-        self._calibration_trigger = calibration_trigger
         self._review_trigger = review_trigger
         self._targets = targets
         self._observatory = observatory_api
@@ -182,7 +173,6 @@ class SyncService:
                     self._announce_frames_updated(object_id, added)
                     self._trigger_review_rewarm(object_id)
                 self._announce_measurements(object_id, result)
-                self._trigger_calibration_measurement(object_id, result)
                 self._trigger_suggestions(object_id)
             except AstrometricsError as error:
                 result = None
@@ -236,36 +226,6 @@ class SyncService:
             )
         except Exception:  # an announcement must never fail the sync: log it
             logger.exception("Could not announce the new frames of the %s sync", object_id)
-
-    def _trigger_calibration_measurement(self, object_id: str, sync_result: Any) -> None:
-        """Measure the dark and bias frames a calibration folder sync added.
-
-        The sync reports where it filed each new frame (``added_by_folder``,
-        with folders such as ``darks/...`` and ``biases/...``). Only a
-        calibration folder sync counts, and flats are not measured here. A
-        failure is logged and never changes the sync's result.
-
-        Parameters
-        ----------
-        object_id : `str`
-            The target (or calibration folder) that was synced.
-        sync_result : `FrameDownloadResult`
-            What the frame sync returned.
-        """
-        if self._calibration_trigger is None or object_id.strip().lower() not in CALIBRATION_FOLDER_NAMES:
-            return
-        added_by_folder = getattr(sync_result, "added_by_folder", None) or {}
-        kinds = {
-            LIBRARY_FOLDER_KINDS[folder_name]
-            for folder in added_by_folder
-            if (folder_name := str(folder).replace("\\", "/").split("/", 1)[0]) in LIBRARY_FOLDER_KINDS
-        }
-        if not kinds:
-            return
-        try:
-            self._calibration_trigger(kinds)
-        except Exception:  # a trigger must never fail the sync: log it
-            logger.exception("Could not start measuring the new calibration frames of the %s sync", object_id)
 
     def _trigger_suggestions(self, object_id: str) -> None:
         """Ask for a suggestion refresh after a target's frames arrived.

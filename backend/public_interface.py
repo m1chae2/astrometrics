@@ -325,7 +325,6 @@ RPC_METHODS: tuple[str, ...] = (
     "images:last",
     # Calibration frames
     "calibration:measure_sensor_noise",
-    "calibration:measure_frames",
     # Mosaics
     "mosaic:preview",
     "mosaic:create",
@@ -351,7 +350,6 @@ RPC_METHODS: tuple[str, ...] = (
     "history:live_session_status",
     "observatory:safety_status",
     "calibration:query",
-    "calibration:assess",
     # Sequencer queue
     "sequencer:get_queue",
     "sequencer:create_plan",
@@ -399,11 +397,6 @@ UI_EVENTS: tuple[UiEvent, ...] = (
         "into the library, before they are measured. The payload is "
         "{targetId, framesAdded, isCalibration}, where isCalibration is true when the sync was of a "
         "calibration folder (bias, dark or flat) and not a target.",
-    ),
-    UiEvent(
-        "calibration:measured",
-        "The background measuring of new dark and bias frames (it starts after an ingest or a calibration "
-        "folder sync) has ended. The payload is empty. The calibration library reads the set health again.",
     ),
     UiEvent(
         "library:guiding_updated",

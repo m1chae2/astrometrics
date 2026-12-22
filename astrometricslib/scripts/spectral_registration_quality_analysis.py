@@ -47,7 +47,7 @@ from astrometricslib._internal.drivers.siril.stacking.comparison_scripts import 
     build_spectral_registration_check_commands,
 )
 from astrometricslib._internal.errors import DATA_ERRORS
-from astrometricslib._internal.processing_scripts import detect_point_sources
+from astrometricslib._internal.processing_scripts import SirilOptions, detect_point_sources, stack_with_options
 from astrometricslib.exceptions import AstrometricsError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.paths import siril_work_directory
@@ -237,13 +237,16 @@ def run_filter_sweep(astrometrics: Astrometrics, target, spec_frames: list[Any])
 
         start_time = time.time()
         try:
-            stacked = astrometrics.processing.stacking.run(
+            stacked = stack_with_options(
+                astrometrics.processing,
                 target,
-                frames=spec_frames,
-                rejection_sigma=SWEEP_SIGMA,
-                filter_wfwhm=filter_wfwhm,
-                stack_weight="wfwhm",
-                generate_rejmap=True,
+                spec_frames,
+                SirilOptions(
+                    rejection_sigma=SWEEP_SIGMA,
+                    filter_wfwhm=filter_wfwhm,
+                    stack_weight="wfwhm",
+                    generate_rejmap=True,
+                ),
             )
             stacked_path = stacked.stack.stacked_image if stacked.stack else None
         except (AstrometricsError, OSError, *DATA_ERRORS) as stack_err:

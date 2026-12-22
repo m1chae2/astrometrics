@@ -4,9 +4,9 @@ Description: A target keeps one entry per stack in ``target.stacks``, images
 and spectra together. A stack is a spectrum when its filter is a grating of
 its observatory configuration (``ObservatoryConfiguration.filters``). These
 plain functions tell the two apart, look an entry up by its file, find the
-stack a photometry run keeps its summary on, and pick the newest stack of a
-kind. They are kept here, not on the model, so
-the record holds data only.
+stack a photometry run keeps its summary on, pick the newest stack of a kind
+and find the target a stack belongs to. They are kept here, not on the model,
+so the record holds data only.
 """
 
 import os
@@ -14,6 +14,8 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
 
+from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
+from astrometricslib.models.target import Stack, Target
 from astrometricslib.utilities.frame_identity import filter_is_spectral
 
 
@@ -130,6 +132,74 @@ def stack_entry_for_path(target: Any, path: str | None) -> Any | None:
         if entry.stacked_image and os.path.realpath(entry.stacked_image) == wanted:
             return entry
     return None
+
+
+def owner_of_stack(catalog: Any, stack: Any) -> tuple[Target, Stack]:
+    """Find the target a stack belongs to, and the target's own record of it.
+
+    A pipeline run changes the target and the stack that the library holds,
+    so it works on these and not on a copy the caller kept.
+
+    Parameters
+    ----------
+    catalog : `TargetCatalog`
+        The target catalog's state.
+    stack : `Stack`
+        The stack, one of a target's ``stacks``.
+
+    Returns
+    -------
+    target : `Target`
+        The target.
+    entry : `Stack`
+        The stack in ``target.stacks`` with the same file.
+
+    Raises
+    ------
+    NotFoundError
+        If the library holds no such target, or the target no such stack.
+
+    Notes
+    -----
+    Raises `InvalidArgumentError` if something other than a stack is given,
+    such as a path, or the stack has no file.
+    """
+    from astrometricslib.pipelines.shared.target_records import find_target
+
+    check_stack(stack)
+    target = find_target(catalog, stack.target_id) if stack.target_id else None
+    entry = stack_entry_for_path(target, stack.stacked_image) if target is not None else None
+    if target is None or entry is None:
+        raise NotFoundError(
+            f"{stack.stacked_image} is not a stack of the library.",
+            details={"stack": stack.stacked_image, "target": stack.target_id},
+        )
+    return target, entry
+
+
+def check_stack(stack: Any) -> Stack:
+    """Refuse a subject that is not a stack with a file.
+
+    Parameters
+    ----------
+    stack : `Stack`
+        What a call was given.
+
+    Returns
+    -------
+    stack : `Stack`
+        The same stack.
+
+    Raises
+    ------
+    InvalidArgumentError
+        If it is something else, such as a path, or the stack has no file.
+    """
+    if not isinstance(stack, Stack):
+        raise InvalidArgumentError("Pass the stack itself, one of target.stacks, not its path or its target.")
+    if not stack.stacked_image:
+        raise InvalidArgumentError("This stack has no stacked file.")
+    return stack
 
 
 def stacking_summary_for_path(target: Any, path: str | None) -> Any | None:

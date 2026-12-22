@@ -563,15 +563,15 @@ def test_flats_of_each_binning_are_listed_as_separate_groups(tmp_path: Path) -> 
     assert sorted(group.binning for group in groups) == ["1x1", "2x2"]
 
 
-def test_stats_report_binning_and_dark_temperature(tmp_path: Path) -> None:
-    """The summary lists binning, and the temperature slot for darks."""
+def test_a_set_reports_binning_and_dark_temperature(tmp_path: Path) -> None:
+    """A set lists its binning, and the temperature slot for darks."""
     library = make_library(tmp_path)
     library.add_dark_frame(write_frame(tmp_path / "dark.fits", temperature_c=-10.0, binning=2))
 
-    dark = library.get_stats()["darks"][0]
+    (dark,) = library.list_calibration_sets("dark")
 
-    assert dark["binning"] == "2x2"
-    assert dark["temperature_c"] == pytest.approx(-9.0)
+    assert dark.binning == "2x2"
+    assert dark.temperature_c == pytest.approx(-9.0)
 
 
 # ------------------------------------------------------------ gain and offset

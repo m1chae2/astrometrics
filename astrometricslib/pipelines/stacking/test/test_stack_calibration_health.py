@@ -224,7 +224,7 @@ def test_unmeasured_frames_give_not_checked_with_the_reason(tmp_path: Path) -> N
         "bias_zero_pixel_fraction",
     ):
         assert gates[name].status is GateStatus.NOT_CHECKED
-        assert "measuring job" in gates[name].detail
+        assert "no stored numbers yet" in gates[name].detail
 
 
 def test_a_stack_with_no_quality_store_checks_only_what_needs_none(tmp_path: Path) -> None:

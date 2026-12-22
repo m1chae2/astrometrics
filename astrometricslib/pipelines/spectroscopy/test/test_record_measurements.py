@@ -58,7 +58,7 @@ def test_a_healthy_run_emits_one_row_per_declared_check() -> None:
     assert set(names) == _declared_names()
     assert all(m.subject.level is SubjectLevel.RUN for m in measurements)
     assert all(m.origin is MeasurementOrigin.MEASURED and m.run_id == "job-1" for m in measurements)
-    assert all(m.pipeline_version == "1.10.0" and m.measured_at == MEASURED_AT for m in measurements)
+    assert all(m.pipeline_version == "1.11.0" and m.measured_at == MEASURED_AT for m in measurements)
     assert all(m.status is MeasurementStatus.MEASURED for m in measurements)
 
 
@@ -175,7 +175,7 @@ def test_the_single_image_runner_writes_one_row_per_check_and_a_repeat_writes_no
 
     assert {row.metric for row in rows} == _declared_names()
     assert len(rows) == len(_declared_names())
-    context = PipelineRunContext(target.id, "spectroscopy", "1.10.0", "job-7", "job-7", MEASURED_AT)
+    context = PipelineRunContext(target.id, "spectroscopy", "1.11.0", "job-7", "job-7", MEASURED_AT)
     again = rg.record_spectroscopy_quality(summary.spectroscopy_metrics, list(summary.gates), context)
     assert again == 0
 

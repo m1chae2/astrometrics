@@ -15,7 +15,7 @@ from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.errors import ProcessingError, StorageError
 from astrometricslib.models.quality.gate_result import GateStatus, failed_gate
 from astrometricslib.models.quality.quality_summary import StackingPipelineQualityMetrics, StackQualitySummary
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Target
 from astrometricslib.pipelines.stacking import stage as stacking_tasks
 from astrometricslib.pipelines.stacking.frame_measurement_run import FrameQualityRecording
 from astrometricslib.pipelines.stacking.pre_processing.assess_input_quality import (
@@ -44,10 +44,12 @@ def make_target(frame_count: int = 10) -> Target:
         frames=[
             FrameRecord(
                 path=f"/fake/l_{index}.fits",
-                filter=FilterType.L,
-                camera="ZWO ASI 533MM Pro",
-                exposure_s=120.0,
-                timestamp=float(index) * 120.0,
+                capture=FrameCapture(
+                    filter=FilterType.L,
+                    camera="ZWO ASI 533MM Pro",
+                    exposure_s=120.0,
+                    started_at=float(index) * 120.0,
+                ),
             )
             for index in range(frame_count)
         ],
@@ -108,7 +110,7 @@ def test_stage_stacks_only_the_frames_the_set_aside_step_keeps() -> None:
 
     set_aside_step.assert_called_once()
     stacked_frames = driver.process_target.call_args.args[0].image_files
-    stacked_paths = [frame["path"] if isinstance(frame, dict) else frame.path for frame in stacked_frames]
+    stacked_paths = [frame.path for frame in stacked_frames]
     assert moved_path not in stacked_paths
     assert len(stacked_frames) == 9
     excluded = summary_builder.call_args.kwargs["excluded_frames"]

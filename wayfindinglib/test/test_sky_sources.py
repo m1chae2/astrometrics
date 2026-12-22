@@ -261,15 +261,14 @@ def test_a_star_source_uses_the_planetarium_keys(tmp_path: Path, monkeypatch: py
 def test_a_target_without_a_stack_shows_its_longest_light_frame(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The longest LIGHT frame stands in for a missing stack, not a dark."""
+    """The longest frame stands in for a missing stack."""
     target = Target(
         id="M 57",
         name="Ring Nebula",
         sky=SkyCoord("18h 53m 35s", "33° 1′ 45″", unit=("hourangle", "deg")),
         frames=[
-            FrameRecord(path="/short.fits", exposure_s=30, role="LIGHT"),
-            FrameRecord(path="/long.fits", exposure_s=120, role="LIGHT"),
-            FrameRecord(path="/dark.fits", exposure_s=600, role="DARK"),
+            FrameRecord(path="/short.fits", capture={"exposure_s": 30}),
+            FrameRecord(path="/long.fits", capture={"exposure_s": 120}),
         ],
     )
     sky = _sky(tmp_path, [], [target])

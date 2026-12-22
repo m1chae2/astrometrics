@@ -34,7 +34,7 @@ def _target_with_frames(target_id: str, paths: list[str]) -> Target:
         The target with its frames set.
     """
     target = Target(id=target_id)
-    target.frames = [FrameRecord(path=path, role="LIGHT") for path in paths]
+    target.frames = [FrameRecord(path=path) for path in paths]
     return target
 
 
@@ -99,7 +99,7 @@ def test_worker_runs_the_full_stacking_stage_on_the_chosen_frames() -> None:
         result = start_siril_processing_task(
             job_id="job-1",
             target_id="M 42",
-            image_files=[{"path": paths[0]}, {"path": paths[1]}],
+            frames=target.frames[:2],
             target_service=target_service,
             notification_service=notification_service,
         )
@@ -132,7 +132,7 @@ def test_worker_sends_the_picture_settings_and_keeps_a_stack_whose_picture_faile
         result = start_siril_processing_task(
             job_id="job-1",
             target_id="M 42",
-            image_files=paths,
+            frames=target.frames,
             target_service=target_service,
             notification_service=notification_service,
             stack_options={"force": True, "denoise": False, "star_toning": True},
@@ -156,7 +156,7 @@ def test_worker_accepts_frame_paths_as_well_as_frame_dicts() -> None:
         start_siril_processing_task(
             job_id="job-2",
             target_id="Arcturus",
-            image_files=paths,
+            frames=target.frames,
             target_service=target_service,
         )
 
@@ -173,7 +173,7 @@ def test_worker_reports_failure_and_does_not_save_when_nothing_was_stacked() -> 
         result = start_siril_processing_task(
             job_id="job-3",
             target_id="M 42",
-            image_files=[{"path": "/lights/M_42/lum_001.fits"}],
+            frames=target.frames,
             target_service=target_service,
             notification_service=notification_service,
         )
@@ -191,7 +191,7 @@ def test_worker_refuses_a_target_that_is_not_in_the_library() -> None:
         start_siril_processing_task(
             job_id="job-4",
             target_id="Nowhere",
-            image_files=[],
+            frames=[],
             target_service=target_service,
         )
 
@@ -222,7 +222,7 @@ def test_worker_job_log_holds_what_the_stacking_stage_logs(tmp_path: Path) -> No
         start_siril_processing_task(
             job_id="job-log",
             target_id="M 42",
-            image_files=paths,
+            frames=target.frames,
             log_file_path=str(log_file),
             target_service=target_service,
         )
@@ -253,7 +253,7 @@ def _run_worker_with_saved_record(tmp_path: Path, saved_stack: str) -> str:
         start_siril_processing_task(
             job_id="job-readback",
             target_id="M 42",
-            image_files=paths,
+            frames=target.frames,
             log_file_path=str(log_file),
             target_service=target_service,
         )
@@ -337,7 +337,7 @@ def test_worker_writes_job_log_lines_to_the_given_job_repository() -> None:
         start_siril_processing_task(
             job_id="job-repo",
             target_id="M 42",
-            image_files=["/lights/M_42/lum_001.fits"],
+            frames=[FrameRecord(path="/lights/M_42/lum_001.fits")],
             target_service=target_service,
             job_repository=repository,
         )
@@ -371,7 +371,7 @@ def test_worker_stage_progress_reaches_the_backend_job() -> None:
         start_siril_processing_task(
             job_id="job-progress",
             target_id="M 42",
-            image_files=["/lights/M_42/lum_001.fits"],
+            frames=[FrameRecord(path="/lights/M_42/lum_001.fits")],
             target_service=target_service,
             job_repository=repository,
         )
@@ -425,7 +425,7 @@ def test_a_stacking_job_cancelled_while_waiting_for_a_slot_never_runs_and_stays_
             start_siril_processing_task(
                 "job-1",
                 "M 42",
-                ["/lights/M_42/lum_001.fits"],
+                target.frames,
                 target_service=target_service,
                 job_repository=job_store,
                 notification_service=notification_service,

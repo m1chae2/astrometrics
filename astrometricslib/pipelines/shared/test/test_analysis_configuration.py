@@ -22,7 +22,7 @@ from astrometricslib.foundation.observatory_setups import load_observatory_setup
 from astrometricslib.foundation.parameter_context import equipment_parameter_context
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.observatory_configuration import Camera, ObservatoryConfiguration, Telescope
-from astrometricslib.models.target import FrameRecord, Stack, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Stack, Target
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
     ParameterRole,
@@ -199,8 +199,8 @@ def make_frame(name: str, camera: str, focal_length_mm: float | None, filter_typ
     frame : `FrameRecord`
         The record.
     """
-    frame = FrameRecord(path=f"/frames/{name}.fits", camera=camera, filter=filter_type)
-    frame.focal_length_mm = focal_length_mm
+    frame = FrameRecord(path=f"/frames/{name}.fits", capture=FrameCapture(camera=camera, filter=filter_type))
+    frame.capture.focal_length_mm = focal_length_mm
     return frame
 
 

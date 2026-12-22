@@ -134,7 +134,7 @@ from astrometricslib.pipelines.shared.stack_sidecar import (
     sidecar_path,
     write_stamped_record,
 )
-from astrometricslib.utilities.frame_identity import frame_is_spectral
+from astrometricslib.utilities.frame_identity import filter_is_spectral
 from astrometricslib.utilities.gaia_record_ids import GAIA_DR3_PREFIX, gaia_record_id
 from astrometricslib.utilities.stack_labels import (
     LABELS_FILE_VERSION,
@@ -1030,7 +1030,7 @@ def _search_field_objects(
         matched_stars=[(star.x, star.y) for star in stars if star.kind == "matched"],
         kept_detection_count=len(stars),
         load_image=load_image,
-        is_spectrum=frame_is_spectral({"filter": str(header.get("FILTER", ""))}),
+        is_spectrum=filter_is_spectral(str(header.get("FILTER", ""))),
     )
 
 

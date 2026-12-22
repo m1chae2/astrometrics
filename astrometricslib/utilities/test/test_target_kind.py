@@ -1,7 +1,8 @@
 """Purpose: Tests for the plain name of what a target is.
 
 Description: Checks that every SIMBAD code the library groups has a name, and
-that a nebula SIMBAD calls a star cluster takes its name from OpenNGC. The
+that a nebula SIMBAD calls a star cluster or a star takes its name from
+OpenNGC. The
 OpenNGC file is a small one made for the test, so nothing is downloaded.
 """
 
@@ -24,6 +25,7 @@ NGC7000;HII;20:59:17.14;+44:31:43.6;Cyg;120.00;30.00;;
 NGC6611;Neb;18:18:48.17;-13:48:26.0;Se2;120.00;25.00;;016
 IC1396;Cl+N;21:38:58.00;+57:29:20.0;Cep;;;;
 NGC6888;HII;20:12:06.55;+38:21:17.8;Cyg;20.00;10.00;;
+NGC0001;*;00:07:15.84;+27:42:29.1;Peg;;;;
 NGC1893;OCl;05:22:45.00;+33:24:42.0;Aur;25.00;;;
 """
 
@@ -85,15 +87,18 @@ def test_a_target_with_no_catalog_values_has_no_kind() -> None:
         ("IC 1396", "OpC", "Star cluster with nebula"),
         ("NGC 1893", "OpC", "Open cluster"),
         ("M 13", "GlC", "Globular cluster"),
-        # Only a cluster is looked up: SIMBAD's star stays a star.
-        ("NGC 6888", "WR*", "Wolf-Rayet star"),
+        ("NGC 6888", "WR*", "Emission nebula"),
+        ("NGC 6888", "WR?", "Emission nebula"),
+        # OpenNGC lists a star, or nothing: SIMBAD's word stays.
+        ("NGC 1", "V*", "Variable star"),
+        ("Vega", "dS*", "Delta Scuti star"),
     ],
 )
-def test_openngc_names_a_nebula_simbad_calls_a_cluster(target_id: str, code: str, kind: str) -> None:
+def test_openngc_names_a_nebula_simbad_calls_something_else(target_id: str, code: str, kind: str) -> None:
     """The category stays with SIMBAD, whatever the name says."""
     assert _kind(target_id, code) == kind
-    if code != "WR*":
-        assert Target(id=target_id, catalog={"object_type": code})._category == "cluster"
+    category = Target(id=target_id, catalog={"object_type": code})._category
+    assert category == ("star" if code in {"WR*", "WR?", "V*", "dS*"} else "cluster")
 
 
 def test_without_the_openngc_file_simbads_name_is_used(

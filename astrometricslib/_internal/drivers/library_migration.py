@@ -33,6 +33,13 @@ What changes (issue #214):
   ``minor_axis_arcmin`` and ``position_angle_deg``, which stay empty.
 - A target whose position was never set sits at exactly 0, 0. Its position is
   emptied.
+- ``frames`` loses ``role`` (every frame of a target is a light frame),
+  ``telescope`` (the configuration names it) and ``date`` (local time; the
+  start in UTC says the same moment). ``timestamp`` becomes ``started_at``. A
+  camera called ``"Unknown"`` becomes empty. ``measurements_json`` becomes
+  ``quality_json``, with the new names of the values and without the ones that
+  nothing reads. A gain, an offset or an exposure that an older version made
+  up stays as it is: the database cannot say which ones those are.
 - The stored rows of the metrics that issue #214 removed (`CUT_METRICS`) are
   deleted.
 
@@ -48,8 +55,9 @@ How an apply is made safe:
 2. The database is copied to the local backup folder
    (``~/.cache/astrometrics/backup`` on Linux; never uploaded).
 3. Every change, and the new layout version, is made in one transaction, with
-   foreign keys off: ``stacks`` is built again, and its spectra and detections
-   must not be deleted with the old table. Row counts, the links to the stacks
+   foreign keys off: ``stacks`` and ``frames`` are built again, and the
+   spectra, detections and light-curve points that point at them must not be
+   deleted with the old table. Row counts, the links to the stacks
    and SQLite's own check are read before it is committed.
 
 Any failure before the commit rolls everything back. A database that is not
@@ -70,8 +78,10 @@ from typing import Any
 from urllib.parse import quote
 
 from astrometricslib._internal.drivers.library_tables import (
+    FRAME_QUALITY_KEYS,
     LIBRARY_SCHEMA_VERSION,
     LibrarySchemaError,
+    create_frames_table,
     create_stacks_table,
     forget_checked_databases,
     library_schema_version,
@@ -81,6 +91,7 @@ from astrometricslib._internal.drivers.local_database import backup_database_int
 from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.errors import StorageError
 from astrometricslib.foundation.storage.data_versions import QUALITY_KIND, TARGETS_KIND, bump_data_version
+from astrometricslib.foundation.storage.local_database import safe_json_dumps
 from astrometricslib.foundation.storage.process_locks import claim_library
 from astrometricslib.utilities.frame_identity import frame_subject_id, mid_exposure_timestamp
 
@@ -373,6 +384,38 @@ DROPPED_TARGET_COLUMNS = (
 )
 """The columns of ``targets`` that version 5 does not have."""
 
+_KEPT_FRAME_COLUMNS = (
+    'frame_key, target_key, position, path, configuration_id, exposure_s, filter, gain, "offset", binning, '
+    "focal_length_mm, pixel_scale_arcsec, sensor_temperature_c, focuser_position, focuser_temperature_c, "
+    "altitude_deg, azimuth_deg, airmass, pier_side, file_size, file_modified_ns, header_fields_version, "
+    "quality_measured_file_size, quality_measured_file_modified_ns, quality_measured_metric_set"
+)
+"""The columns of ``frames`` that keep their name and their values."""
+
+_OLD_QUALITY_KEYS = {
+    "starWidthPx": "registrationFwhmXPx",
+    "starRoundness": "registrationRoundness",
+    "skyLevelAdu": "backgroundLevel",
+    "saturatedFraction": "saturatedPixelFraction",
+    "skyLevelMethod": "backgroundLevelMethod",
+    "saturatedFractionLimitAdu": "saturatedPixelFractionLimitAdu",
+}
+"""The version 4 name of each key of ``frames.quality_json`` that changed.
+The keys that are in neither list are dropped: nothing reads them."""
+
+_NAN_FIELD_GROUPS = {
+    "exposureS": "capture.exposure_s",
+    "focalLengthMm": "capture.focal_length_mm",
+    "pixelScaleArcsec": "capture.pixel_scale_arcsec",
+    "sensorTemperatureC": "capture.sensor_temperature_c",
+    "focuserTemperatureC": "capture.focuser_temperature_c",
+    "altitudeDeg": "pointing.altitude_deg",
+    "azimuthDeg": "pointing.azimuth_deg",
+    "airmass": "pointing.airmass",
+}
+"""Where a number that is not a number (NaN) is now. ``extra_json`` holds
+those, since a column cannot."""
+
 
 @dataclass
 class MigrationPlan:
@@ -412,6 +455,10 @@ class MigrationPlan:
         The targets whose position was never set, so it is emptied.
     cut_row_count : `int`
         The stored rows of the removed metrics.
+    frame_count : `int`
+        The frames in the library. Each one is written in the new form.
+    unnamed_camera_count : `int`
+        The frames whose camera is ``"Unknown"``, which becomes empty.
     kept_counts : `dict` [`str`, `int`]
         The row count each table has after the move.
     """
@@ -430,6 +477,8 @@ class MigrationPlan:
     dropped_candidates: dict[str, int] = field(default_factory=dict)
     placeholder_targets: list[str] = field(default_factory=list)
     cut_row_count: int = 0
+    frame_count: int = 0
+    unnamed_camera_count: int = 0
     kept_counts: dict[str, int] = field(default_factory=dict)
 
 
@@ -767,6 +816,101 @@ def _plan_positions(connection: sqlite3.Connection) -> list[str]:
     return [str(row[0]) for row in rows if row[3] == 0.0 and row[4] == 0.0]
 
 
+def _plan_frames(connection: sqlite3.Connection, plan: MigrationPlan) -> None:
+    """Count the frames, and check that each one is a light frame.
+
+    Parameters
+    ----------
+    connection : `sqlite3.Connection`
+        A connection to the version 4 database.
+    plan : `MigrationPlan`
+        The plan to fill in.
+
+    Raises
+    ------
+    StorageError
+        If a target lists a calibration frame, because a frame no longer
+        says what kind it is.
+    """
+    plan.frame_count = connection.execute("SELECT COUNT(*) FROM frames").fetchone()[0]
+    plan.unnamed_camera_count = connection.execute(
+        "SELECT COUNT(*) FROM frames WHERE camera IN ('', 'Unknown')"
+    ).fetchone()[0]
+    others = [
+        str(row[0]) for row in connection.execute("SELECT path FROM frames WHERE UPPER(role) != 'LIGHT'")
+    ]
+    if others:
+        raise StorageError(
+            f"{len(others)} frames in the targets are not light frames. Remove them from their target first: "
+            + "; ".join(others[:5]),
+            details={"problems": others},
+        )
+
+
+def _frame_quality_text(measurements_json: str) -> str:
+    """Write a frame's version 4 measurements under their new names.
+
+    Parameters
+    ----------
+    measurements_json : `str`
+        The stored ``measurements_json``.
+
+    Returns
+    -------
+    quality_json : `str`
+        The text of ``quality_json``, as a save of the frame would write it.
+    """
+    old = json.loads(measurements_json)
+    values = {key: old.get(_OLD_QUALITY_KEYS.get(key, key)) for key, _ in FRAME_QUALITY_KEYS}
+    return safe_json_dumps({key: value for key, value in values.items() if value is not None})
+
+
+def _frame_extra_text(extra_json: str) -> str | None:
+    """Write a frame's NaN values under their new names.
+
+    Parameters
+    ----------
+    extra_json : `str`
+        The stored ``extra_json``.
+
+    Returns
+    -------
+    extra_json : `str` or `None`
+        The new text, or `None` when nothing is left in it.
+    """
+    old = json.loads(extra_json)
+    kept = {name: old[key] for key, name in _NAN_FIELD_GROUPS.items() if key in old}
+    return safe_json_dumps(kept) if kept else None
+
+
+def _rebuild_frames(connection: sqlite3.Connection) -> None:
+    """Build the ``frames`` table again in the version 5 form.
+
+    Exposure, offset and camera may be empty now, which only a new table can
+    allow. The rows keep their row keys, so the light-curve points still point
+    at them.
+
+    Parameters
+    ----------
+    connection : `sqlite3.Connection`
+        The connection whose transaction holds the move.
+    """
+    connection.create_function("frame_quality_text", 1, _frame_quality_text, deterministic=True)
+    connection.create_function("frame_extra_text", 1, _frame_extra_text, deterministic=True)
+    connection.execute("CREATE TABLE frames_version_4 AS SELECT * FROM frames")
+    connection.execute("DROP TABLE frames")
+    create_frames_table(connection)
+    connection.execute(
+        # ruff: ignore[hardcoded-sql-expression] -- constant column names
+        f"INSERT INTO frames ({_KEPT_FRAME_COLUMNS}, started_at, camera, quality_json, extra_json) "
+        f"SELECT {_KEPT_FRAME_COLUMNS}, timestamp, "
+        "CASE WHEN camera IN ('', 'Unknown') THEN NULL ELSE camera END, "
+        "frame_quality_text(measurements_json), "
+        "CASE WHEN extra_json IS NULL THEN NULL ELSE frame_extra_text(extra_json) END FROM frames_version_4"
+    )
+    connection.execute("DROP TABLE frames_version_4")
+
+
 def plan_migration(connection: sqlite3.Connection, log_database_path: str) -> MigrationPlan:
     """Work out what every stack gets, and which rows go.
 
@@ -785,8 +929,9 @@ def plan_migration(connection: sqlite3.Connection, log_database_path: str) -> Mi
     Notes
     -----
     Raises `StorageError` if a stack cannot be moved (see
-    `_plan_stack_keys`), or a target's position cannot be read (see
-    `_plan_positions`).
+    `_plan_stack_keys`), a target's position cannot be read (see
+    `_plan_positions`), or a target lists a calibration frame (see
+    `_plan_frames`).
     """
     known_jobs = _known_job_ids(log_database_path)
     plan = MigrationPlan(kept_counts=table_row_counts(connection), job_list_found=known_jobs is not None)
@@ -799,6 +944,7 @@ def plan_migration(connection: sqlite3.Connection, log_database_path: str) -> Mi
     _plan_stack_keys(connection, plan, rows)
     _plan_asteroids(connection, plan, rows)
     plan.placeholder_targets = _plan_positions(connection)
+    _plan_frames(connection, plan)
     if _has_table(connection, "quality_measurements"):
         plan.cut_row_count = connection.execute(
             "SELECT COUNT(*) FROM quality_measurements WHERE metric IN (SELECT value FROM json_each(?))",
@@ -890,6 +1036,7 @@ def _apply_changes(connection: sqlite3.Connection, plan: MigrationPlan) -> None:
         "UPDATE stacks SET job_id = ? WHERE stack_key = ?",
         [(job_id, stack_key) for stack_key, job_id in plan.stack_job_ids.items()],
     )
+    _rebuild_frames(connection)
     connection.execute("DELETE FROM library_schema")
     connection.execute("INSERT INTO library_schema (version) VALUES (?)", (LIBRARY_SCHEMA_VERSION,))
     bump_data_version(connection, TARGETS_KIND)
@@ -909,7 +1056,8 @@ def _check_result(connection: sqlite3.Connection, plan: MigrationPlan) -> None:
     ------
     StorageError
         If a table's row count is not the planned one, a spectrum or a
-        detection lost its stack, or SQLite's own check fails.
+        detection lost its stack, a light-curve point lost its frame, or
+        SQLite's own check fails.
     """
     after = table_row_counts(connection)
     problems = [
@@ -923,6 +1071,11 @@ def _check_result(connection: sqlite3.Connection, plan: MigrationPlan) -> None:
     ).fetchone()[0]
     if lost:
         problems.append(f"{lost} spectra or detections have no stack")
+    lost = connection.execute(
+        "SELECT COUNT(*) FROM photometry_measurements WHERE frame_key NOT IN (SELECT frame_key FROM frames)"
+    ).fetchone()[0]
+    if lost:
+        problems.append(f"{lost} light-curve points have no frame")
     result = [row[0] for row in connection.execute("PRAGMA quick_check").fetchall()]
     if result != ["ok"]:
         problems.append(f"SQLite's check failed: {result[:3]}")

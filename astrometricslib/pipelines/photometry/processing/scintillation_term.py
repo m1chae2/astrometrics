@@ -50,6 +50,7 @@ from typing import Any
 
 import numpy as np
 
+from astrometricslib._internal.drivers.observatory_configuration_store import TelescopeNames
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.quality.quality_summary import SessionScintillationRecord
 from astrometricslib.models.tuned_parameter import (
@@ -602,7 +603,8 @@ def aperture_diameter_mm(run_frames: Sequence[Any], configuration: Any) -> tuple
     Parameters
     ----------
     run_frames : `Sequence`
-        The run's frame records; each has a ``telescope`` name.
+        The run's frame records. Their observatory configurations name the
+        optic.
     configuration : `AppConfiguration`
         The configuration, whose optics list a focal length and focal ratio.
 
@@ -614,9 +616,8 @@ def aperture_diameter_mm(run_frames: Sequence[Any], configuration: Any) -> tuple
     reason : `str`
         Why it is `None`. Empty when it is not.
     """
-    names = Counter(str(getattr(frame, "telescope", "")) for frame in run_frames)
-    names.pop("Unknown", None)
-    names.pop("", None)
+    telescope_names = TelescopeNames(configuration)
+    names = Counter(name for frame in run_frames if (name := telescope_names.of(frame)))
     if not names:
         return None, "the run's frames name no telescope"
     optic_name = names.most_common(1)[0][0]

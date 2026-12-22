@@ -644,9 +644,7 @@ class SirilStaging(SirilSession):
         id : `str`
             Target identifier used to name the working folder.
         image_files : `Any`
-            A list of frame records (dict or FrameRecord-like objects
-            with ``path``/``camera``/``telescope``/``gain``/
-            ``exposure_s``/``filter`` attributes).
+            A list of frame records.
         camera_filter : `str`, optional
             Camera name to restrict light frames to. If `None`
             (default), it is inferred from the first frame; if it
@@ -665,8 +663,7 @@ class SirilStaging(SirilSession):
         warn = job_logger.warning if job_logger else logger.warning
 
         if not camera_filter and isinstance(image_files, list) and len(image_files) > 0:
-            f = image_files[0]
-            camera_filter = f.get("camera") if isinstance(f, dict) else getattr(f, "camera", None)
+            camera_filter = image_files[0].capture.camera
 
         target_folder = os.path.join(self.workdir, id)
         for folder in ["biases", "flat_biases", "darks", "flats", "lights", "process"]:
@@ -710,11 +707,9 @@ class SirilStaging(SirilSession):
             log(f"Processing frame list for {id}")
             # Group by categories to find calibrations
             candidate_light_paths = [
-                frame.get("path") if isinstance(frame, dict) else getattr(frame, "path", "")
+                frame.path
                 for frame in image_files
-                if camera_filter is None
-                or (frame.get("camera") if isinstance(frame, dict) else getattr(frame, "camera", "Unknown"))
-                == camera_filter
+                if camera_filter is None or frame.capture.camera == camera_filter
             ]
             readable_light_paths = find_readable_paths(candidate_light_paths)
 
@@ -744,11 +739,8 @@ class SirilStaging(SirilSession):
                 )
 
             for frame in image_files:
-                # Expecting dict if serialized, or FrameRecord if internal
-                path = frame.get("path") if isinstance(frame, dict) else getattr(frame, "path", "")
-                cam = frame.get("camera") if isinstance(frame, dict) else getattr(frame, "camera", "Unknown")
-
-                if camera_filter is not None and cam != camera_filter:
+                path = frame.path
+                if camera_filter is not None and frame.capture.camera != camera_filter:
                     continue
 
                 if path not in readable_light_paths:
@@ -770,10 +762,9 @@ class SirilStaging(SirilSession):
 
             # Populate calibrations from the first matching frame
             matching_frames = [
-                f
-                for f in image_files
-                if camera_filter is None
-                or (f.get("camera") if isinstance(f, dict) else getattr(f, "camera", "")) == camera_filter
+                frame
+                for frame in image_files
+                if camera_filter is None or frame.capture.camera == camera_filter
             ]
             if matching_frames:
                 staged_light_paths = sorted(readable_light_paths)

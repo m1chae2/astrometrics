@@ -20,6 +20,7 @@ from astrometricslib._internal.frames import frame_is_spectral, frame_subject_id
 from astrometricslib._internal.quality import MeasurementOrigin, QualitySubject, StoredCaptureSetting
 from astrometricslib.arguments import Page
 from astrometricslib.exceptions import ConfigurationError
+from astrometricslib.models.target import FrameCapture
 from astrometricslib.reports import MeasurementStatus, QualityMeasurement, SubjectLevel
 from wayfindinglib.analytics.result_quality import forecast as fc
 from wayfindinglib.analytics.result_quality.capture_overheads import CaptureOverheads
@@ -102,8 +103,7 @@ def _target(spec: tuple[str, str, str], frame_count: int, nights: int = 1, **ext
             frames.append(
                 FrameRecord(
                     path=f"/lib/lights/{target_id}/Scope/CamA/n{night}_{index:03d}.fits",
-                    timestamp=moment.timestamp(),
-                    exposure_s=60,
+                    capture=FrameCapture(started_at=moment.timestamp(), exposure_s=60),
                 )
             )
     return Target(id=target_id, sky=SkyCoord(ra, dec, unit=("hourangle", "deg")), frames=frames, **extra)
@@ -123,7 +123,7 @@ def _frame_rows(target: Target, sky: float = 0.5, width: float = 3.0) -> list[Qu
             level=SubjectLevel.FRAME,
             subject_id=frame_subject_id(frame.path, target.id),
             target_id=target.id,
-            observing_night_id=datetime.fromtimestamp(frame.timestamp or 0.0, tz=UTC).date().isoformat(),
+            observing_night_id=frame.capture.started_at.date().isoformat(),
             capture_setting_id=2 if frame_is_spectral(frame) else 1,
         )
         for metric, version, value in (
@@ -452,7 +452,7 @@ def test_lists_are_kept_apart_by_use() -> None:
     """Spectroscopy and photometry targets have lists of their own."""
     spectral = _target(M81, 5)
     for frame in spectral.frames:
-        frame.filter = "Star Analyzer 200"
+        frame.capture.filter = "Star Analyzer 200"
     imaging = _target(NGC_7331, 5)
     rows = _frame_rows(spectral) + _frame_rows(imaging)
 
@@ -467,7 +467,7 @@ def test_a_target_is_listed_for_every_use_its_settings_belong_to() -> None:
     """Decision U2: a grating setting and an imaging setting give two lists."""
     mixed = _target(M81, 6)
     for frame in mixed.frames[:3]:
-        frame.filter = "Star Analyzer 200"
+        frame.capture.filter = "Star Analyzer 200"
     rows = _frame_rows(mixed)
 
     ranking = _rank(FakeLibrary([mixed], rows))
@@ -558,8 +558,7 @@ def _group_stack_library(measured: float, expected: float) -> FakeLibrary:
         frames.append(
             FrameRecord(
                 path=f"/lib/lights/M 81/Scope/CamA/g_{index:03d}.fits",
-                timestamp=moment.timestamp(),
-                exposure_s="30" if short else "60",
+                capture=FrameCapture(started_at=moment.timestamp(), exposure_s="30" if short else "60"),
             )
         )
     target = Target(id="M 81", sky=SkyCoord(M81[1], M81[2], unit=("hourangle", "deg")), frames=frames)

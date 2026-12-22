@@ -60,8 +60,8 @@ def run_pipeline(target_id: str = "M 13") -> None:
     l_frames = [
         frame
         for frame in target.frames
-        if frame.camera == "ZWO ASI 533MM Pro"
-        and frame.filter in (FilterType.L, FilterType.LUMINANCE, "L", "Luminance")
+        if frame.capture.camera == "ZWO ASI 533MM Pro"
+        and frame.capture.filter in (FilterType.L, FilterType.LUMINANCE, "L", "Luminance")
     ]
     logger.info("%s Luminance frames for photometry.", len(l_frames))
 
@@ -89,7 +89,9 @@ def run_pipeline(target_id: str = "M 13") -> None:
         if stored_star is not None and stored_star.spectrum is not None:
             matched += 1
     logger.info(
-        "Spectroscopy: %s stars with a spectrum, %s read from the star database.", len(spectral_stars), matched
+        "Spectroscopy: %s stars with a spectrum, %s read from the star database.",
+        len(spectral_stars),
+        matched,
     )
     logger.info("Done.")
 

@@ -39,20 +39,6 @@ logger = logging.getLogger(__name__)
 __all__ = ["collect_sky_sources", "online_catalog_sources", "target_source"]
 
 
-def _frame_seconds(frame: Any) -> float:
-    """Read a frame's exposure time as a number.
-
-    Returns
-    -------
-    float
-        The exposure in seconds, or 0 when it is missing or not a number.
-    """
-    try:
-        return float(getattr(frame, "exposure_s", 0) or 0.0)
-    except ValueError, TypeError:
-        return 0.0
-
-
 def _is_spectrum(stack: Any) -> bool:
     """Say whether a stack is a spectrum, from its filter.
 
@@ -103,16 +89,14 @@ def _display_image(target: Target) -> str | None:
     Returns
     -------
     path : `str` or `None`
-        The newest image stack, else the longest LIGHT frame (or the longest
-        frame of any kind when there are no LIGHT frames), else `None`.
+        The newest image stack, else the longest frame, else `None`.
     """
     stack = _newest_stack(target, spectral=False)
     if stack is not None:
         return stack.stacked_image
     if not target.frames:
         return None
-    light_frames = [frame for frame in target.frames if frame.role == "LIGHT"]
-    longest = max(light_frames or target.frames, key=_frame_seconds)
+    longest = max(target.frames, key=lambda frame: frame.capture.exposure_s or 0.0)
     return longest.path or None
 
 

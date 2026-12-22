@@ -21,7 +21,9 @@ from astrometricslib._internal.drivers.calibration_library import (
     FLAT_BIAS_FRAME_PATHS_KEY,
     FLAT_FRAME_PATHS_KEY,
 )
+from astrometricslib._internal.drivers.observatory_configuration_store import TelescopeNames
 from astrometricslib._internal.drivers.quality_store import QualityStore
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.stacking.post_processing import calibration_record
 from astrometricslib.pipelines.stacking.post_processing.calibration_record import (
@@ -56,17 +58,21 @@ def make_frames() -> list[SimpleNamespace]:
     Returns
     -------
     frames : `list` [`SimpleNamespace`]
-        Frames with a camera, telescope and focal length.
+        Frames with a camera, a configuration and a focal length.
     """
     return [
-        SimpleNamespace(camera="ZWO ASI 533MM Pro", telescope="Apertura 75Q", focal_length_mm=405.0),
-        SimpleNamespace(camera="ZWO ASI 533MM Pro", telescope="Apertura 75Q", focal_length_mm=405.0),
-        SimpleNamespace(camera="Unknown", telescope="Unknown", focal_length_mm=None),
+        make_frame(camera="ZWO ASI 533MM Pro", configuration_id="Apertura 75Q", focal_length_mm=405.0),
+        make_frame(camera="ZWO ASI 533MM Pro", configuration_id="Apertura 75Q", focal_length_mm=405.0),
+        make_frame(),
     ]
 
 
-def test_the_record_lists_the_applied_files_and_the_equipment(tmp_path: Path) -> None:
+def test_the_record_lists_the_applied_files_and_the_equipment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Each applied file appears once, with its size and change time."""
+    # The configuration's id is its telescope's name here.
+    monkeypatch.setattr(TelescopeNames, "of", lambda _names, frame: frame.configuration_id)
     flat = tmp_path / "flat.fits"
     flat.write_bytes(b"12345")
     missing_dark = str(tmp_path / "gone.fits")

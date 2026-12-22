@@ -17,7 +17,7 @@ from astrometricslib.arguments import Page, check_frames
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.storage import process_locks
-from astrometricslib.models.target import Stack
+from astrometricslib.models.target import FrameCapture, Stack
 from astrometricslib.pipelines.stacking import stack_prediction
 from astrometricslib.pipelines.stacking import stage as stacking_stage
 
@@ -32,11 +32,7 @@ def make_frame(name: str, filter_name: str = "Luminance", camera: str = "Unknown
     """
     return FrameRecord(
         path=f"/lights/{name}",
-        role="LIGHT",
-        filter=filter_name,
-        exposure_s=60,
-        timestamp=1000.0,
-        camera=camera,
+        capture=FrameCapture(filter=filter_name, exposure_s=60, started_at=1000.0, camera=camera),
     )
 
 

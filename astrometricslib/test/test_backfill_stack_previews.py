@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 from types import SimpleNamespace
 
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.scripts.backfill_stack_previews import (
     preview_is_current,
     select_targets,
@@ -26,7 +27,7 @@ def _target(name: str, cameras: list[str], stacked: str = "", spectral: str = ""
     """
     return SimpleNamespace(
         id=name,
-        frames=[SimpleNamespace(camera=camera) for camera in cameras],
+        frames=[make_frame(camera=camera) for camera in cameras],
         stacks=[
             SimpleNamespace(
                 stacked_image=path,

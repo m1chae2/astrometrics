@@ -73,6 +73,7 @@ def executor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TargetImagingEx
         # No camera has a profile here, so no setting is checked.
         config=SimpleNamespace(get_cameras=lambda: []),
         calibration=SimpleNamespace(get_profile=_no_camera_profile),
+        observatories=SimpleNamespace(configurations=SimpleNamespace(query=lambda: [])),
     )
     telescope = Telescope(id="t1", name="Scope", focal_length_mm=450.0, focal_ratio=6.0)
     catalog = SimpleNamespace(

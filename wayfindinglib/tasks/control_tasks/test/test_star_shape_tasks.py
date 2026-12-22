@@ -25,6 +25,7 @@ import pytest
 from astrometricslib.arguments import observing_night_id
 from astrometricslib.drivers import VersionedCache
 from astrometricslib.exceptions import StorageError
+from astrometricslib.models.test.frame_support import make_frame
 from wayfindinglib.analytics.capture_history import (
     STAR_ELONGATION_METRIC,
     STAR_WIDTH_METRIC,
@@ -174,7 +175,7 @@ def _target() -> SimpleNamespace:
     """
     return SimpleNamespace(
         id=TARGET_ID,
-        frames=[SimpleNamespace(path="a.fits", role="LIGHT", timestamp=FRAME_TIMESTAMP)],
+        frames=[make_frame(path="a.fits", started_at=FRAME_TIMESTAMP)],
         _frame_subject_id=lambda frame: f"{TARGET_ID}/{frame.path}",
     )
 

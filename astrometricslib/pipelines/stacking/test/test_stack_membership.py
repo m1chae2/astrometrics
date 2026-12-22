@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from astrometricslib._internal.drivers.siril.core.output_parsing import parse_seq_inclusion
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.stacking import stage
 from astrometricslib.pipelines.stacking.post_processing.stack_membership import (
     count_frames_stacked,
@@ -37,10 +38,10 @@ def _frames(count: int, exposure: str = "60") -> list[SimpleNamespace]:
         Frames with a path, exposure and timestamp.
     """
     return [
-        SimpleNamespace(
+        make_frame(
             path=f"/frames/{index}.fits",
             exposure_s=exposure,
-            timestamp=1.0e9 + index,
+            started_at=1.0e9 + index,
             camera="cam",
             gain=800,
             offset="0",

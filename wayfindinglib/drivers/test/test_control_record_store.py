@@ -17,6 +17,7 @@ from astropy.coordinates import SkyCoord
 
 from astrometricslib._internal.parameters import parameter_context, record_basis
 from astrometricslib.exceptions import InvalidArgumentError, StorageError
+from astrometricslib.models.target import FrameCapture
 from astrometricslib.parameters import RunBasis, resolve_parameter
 from wayfindinglib.drivers.control_record_store import SPURIOUS_ALIGNMENT_ERROR_ARCSEC, ControlRecordStore
 
@@ -341,15 +342,15 @@ def test_target_telemetry_uses_guiding_samples_near_the_frames(store: ControlRec
         id="M 13",
         sky=SkyCoord("16h 41m 41s", "+36d 27m 35s", unit=("hourangle", "deg")),
         frames=[
-            FrameRecord(path="a.fits", timestamp=1700000000.0),
-            FrameRecord(path="b.fits", timestamp=1700000060.0),
+            FrameRecord(path="a.fits", capture=FrameCapture(started_at=1700000000.0)),
+            FrameRecord(path="b.fits", capture=FrameCapture(started_at=1700000060.0)),
         ],
     )
     unguided = Target(
         id="M 92",
         sky=SkyCoord("17h 17m 07s", "+43d 08m 09s", unit=("hourangle", "deg")),
         frames=[
-            FrameRecord(path="c.fits", timestamp=1700500000.0),
+            FrameRecord(path="c.fits", capture=FrameCapture(started_at=1700500000.0)),
         ],
     )
 

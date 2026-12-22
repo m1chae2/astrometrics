@@ -35,6 +35,7 @@ from astrometricslib._internal.drivers.calibration_library import (
     temperature_slot_c,
 )
 from astrometricslib._internal.drivers.siril import stacking as siril_stacking
+from astrometricslib.models.test.frame_support import make_frame
 
 CAMERA = "ZWO ASI 533MM Pro"
 CAMERA_HEADER_NAME = "ZWO CCD ASI533MM Pro"
@@ -648,17 +649,16 @@ def stage_batch(
         CALIBRATION_MATCH_BLOCKING_FLAGS_KEY: [],
     }
     frames = [
-        {
-            "path": light,
-            "camera": CAMERA,
-            "telescope": "T",
-            "gain": "100",
-            "offset": "30",
-            "exposure_s": 30.0,
-            "filter": "Luminance",
-            "sensor_temperature_c": light_temperature_c,
-            "binning": light_binning,
-        }
+        make_frame(
+            path=light,
+            camera=CAMERA,
+            gain="100",
+            offset="30",
+            exposure_s=30.0,
+            filter="Luminance",
+            sensor_temperature_c=light_temperature_c,
+            binning=light_binning,
+        )
     ]
     processor.build_directories("target", frames)
     return processor

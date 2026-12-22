@@ -31,9 +31,12 @@ from backend.services.data.stack_kinds import (
     stack_setup,
 )
 from backend.services.data.target_transfer import (
+    SetAsideFrameTransfer,
     TargetTransfer,
     changes_from_app,
     frame_to_transfer,
+    local_time_text,
+    set_aside_frame_to_transfer,
     target_to_transfer,
 )
 from backend.services.error_logging import log_failure
@@ -412,7 +415,7 @@ class TargetService:
         if not target:
             target = self.astrometrics.targets.create(target_id)
 
-        added = self.astrometrics.targets.frames.add(target, [path], camera=camera or "Unknown")
+        added = self.astrometrics.targets.frames.add(target, [path], camera=camera)
         frame = next((frame for frame in target.frames if frame.path == path), None)
         if frame is None and len(added):
             frame = added[0]
@@ -531,7 +534,7 @@ class TargetService:
         target = self.astrometrics.targets.get(target_id)
         if not target:
             return {"lights": []}
-        return {"lights": light_frame_counts(target)}
+        return {"lights": light_frame_counts(target, known_configurations(self.astrometrics))}
 
     def get_file_list(self, target_id: str) -> dict:
         """Return a formatted catalog file list with all frame details.
@@ -549,16 +552,17 @@ class TargetService:
 
         files = []
         for frame in target.frames:
-            filter_str = frame.filter.name if frame.filter != FilterType.NONE else "None"
+            capture = frame.capture
+            filter_str = capture.filter.name if capture.filter != FilterType.NONE else "None"
             files.append({
                 "path": frame.path,
                 "name": os.path.basename(frame.path),
-                "camera": frame.camera,
-                "gain": frame.gain,
-                "exposureS": frame.exposure_s,
+                "camera": capture.camera,
+                "gain": capture.gain,
+                "exposureS": capture.exposure_s,
                 "filter": filter_str,
-                "date": frame.date,
-                "focalLengthMm": None if frame.focal_length_mm is None else float(frame.focal_length_mm),
+                "date": local_time_text(frame.capture.started_at),
+                "focalLengthMm": capture.focal_length_mm,
             })
 
         return {
@@ -674,7 +678,7 @@ class TargetService:
             self._review_rewarmer.request([target_id])
         return {"restored": [frame.path for frame in restored]}
 
-    def get_set_aside_frames(self, target: str) -> list[Any]:
+    def get_set_aside_frames(self, target: str) -> list[SetAsideFrameTransfer]:
         """List the frames the stacker set aside for a target, with reasons.
 
         Parameters
@@ -684,10 +688,11 @@ class TargetService:
 
         Returns
         -------
-        frames : `list` [`SetAsideFrameRecord`]
+        frames : `list` [`SetAsideFrameTransfer`]
             One entry per frame in the target's `_excluded` folders.
         """
-        return list(self.astrometrics.targets.frames.get_set_aside(self.subjects.target(target)))
+        frames = self.astrometrics.targets.frames.get_set_aside(self.subjects.target(target))
+        return [set_aside_frame_to_transfer(frame) for frame in frames]
 
     def _existing_stack_path(self, recorded_path: str | None) -> str | None:
         """Return a recorded stack path only if the file is on disk.

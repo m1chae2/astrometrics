@@ -143,7 +143,6 @@ EXPECTED_MODULE_NAMES = {
         "QualityMeasurement",
         "RawFrameCheckReport",
         "SetAsideFrame",
-        "SetAsideFrameRecord",
         "SpectralFrameCheckReport",
         "StackQualityReport",
         "StackSummary",
@@ -457,11 +456,50 @@ def test_target_pins_its_public_fields_and_has_no_results() -> None:
 
     assert set(Target.model_fields) == TARGET_FIELDS
     own = {name for name in vars(Target) if not name.startswith(("__", "_abc", "model_"))}
-    validators = {"_keep_only_an_icrs_position", "_name_the_target_on_its_stacks"}
+    validators = {"_keep_only_an_icrs_position", "_name_the_target_on_its_children"}
     assert own - TARGET_FIELDS - validators == {"exposure_s", "kind"} | TARGET_INTERNAL_MEMBERS
     assert "number_of_stars" not in Target.model_fields
     assert not hasattr(Target, "results")
     assert "results" not in Target(id="Test").model_dump()
+
+
+FRAME_FIELDS = {
+    "": {"path", "target_id", "configuration_id", "capture", "pointing", "exclusion", "quality"},
+    "capture": {
+        "started_at",
+        "exposure_s",
+        "filter",
+        "gain",
+        "offset",
+        "binning",
+        "camera",
+        "focal_length_mm",
+        "pixel_scale_arcsec",
+        "sensor_temperature_c",
+        "focuser_position",
+        "focuser_temperature_c",
+    },
+    "pointing": {"altitude_deg", "azimuth_deg", "airmass", "pier_side"},
+    "quality": {"star_width_px", "star_roundness", "sky_level_adu", "saturated_fraction"},
+}
+"""The public fields of `FrameRecord`, and of each of its groups (#214)."""
+
+
+def test_the_frame_pins_its_public_fields_and_members() -> None:
+    """`FrameRecord` and its groups have the approved fields, no more."""
+    from astrometricslib.models.target import FrameExclusion, FrameRecord
+
+    frame = FrameRecord(path="a.fits", exclusion=FrameExclusion())
+    assert set(FrameRecord.model_fields) == FRAME_FIELDS[""]
+    for group in ("capture", "pointing", "quality"):
+        assert set(type(getattr(frame, group)).model_fields) == FRAME_FIELDS[group]
+    assert set(FrameExclusion.model_fields) == {"kind", "reason", "original_path"}
+    members = {name for name in dir(FrameRecord) if not name.startswith("_")}
+    assert members - set(BaseModelMembers) - FRAME_FIELDS[""] == {"status", "is_spectral", "wcs"}
+    # The groups are read, not imported.
+    assert not {"FrameCapture", "FramePointing", "FrameExclusion", "FrameQuality"} & set(
+        astrometricslib.__all__
+    )
 
 
 def test_stack_wcs_field_stars_and_pictures_are_properties_not_fields() -> None:

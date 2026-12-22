@@ -14,7 +14,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
 
-from astrometricslib.utilities.frame_identity import frame_is_spectral
+from astrometricslib.utilities.frame_identity import filter_is_spectral
 
 
 def stack_is_spectrum(stack: Any, configuration: Any | None = None) -> bool:
@@ -42,7 +42,7 @@ def stack_is_spectrum(stack: Any, configuration: Any | None = None) -> bool:
         for known in getattr(configuration, "filters", ()):
             if known.name == filter_name:
                 return bool(known.grating)
-    return frame_is_spectral({"filter": filter_name})
+    return filter_is_spectral(filter_name)
 
 
 def imaging_stacks_of(target: Any, configurations: Iterable[Any] = ()) -> list[Any]:

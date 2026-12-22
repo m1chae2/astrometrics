@@ -26,6 +26,7 @@ from wayfindinglib.analytics.frame_counting import (
 from wayfindinglib.analytics.test.frame_counting_helpers import (
     EQUIPMENT,
     NIGHT_START,
+    TELESCOPE_BY_CONFIGURATION,
     FakeLibrary,
     judgment_row,
     make_frame,
@@ -93,7 +94,6 @@ def test_a_matching_frame_counts() -> None:
         ({"gain": 200}, "gain"),
         ({"offset": 20}, "offset"),
         ({"binning": 2}, "binning"),
-        ({"role": "DARK"}, "frame type"),
     ],
 )
 def test_a_frame_that_differs_in_one_field_does_not_count(frame_changes: dict, reason: str) -> None:
@@ -137,7 +137,7 @@ def test_a_filter_name_the_library_does_not_know_still_compares() -> None:
 
 def test_the_session_equipment_matches_by_id_or_by_name() -> None:
     """Camera and telescope match by id or by name."""
-    by_id = EquipmentNames.from_names(["cam1"], ["scope1"])
+    by_id = EquipmentNames.from_names(["cam1"], ["scope1"], TELESCOPE_BY_CONFIGURATION)
     assert frame_matches_request(make_frame(0, camera="CAM1", telescope="scope1"), _request(), by_id)
     assert not frame_matches_request(make_frame(0), _request(), by_id)
     assert frame_matches_request(make_frame(0), _request(), EQUIPMENT)

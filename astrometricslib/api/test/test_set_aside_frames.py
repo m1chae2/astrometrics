@@ -10,6 +10,7 @@ Two things are checked:
 """
 
 import json
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,7 +28,7 @@ from astrometricslib.models.quality.measurement import (
     QualitySubject,
     SubjectLevel,
 )
-from astrometricslib.models.target import FrameRecord, Stack, Target
+from astrometricslib.models.target import FrameCapture, FrameExclusion, FrameRecord, Stack, Target
 from astrometricslib.pipelines.shared.quality.frame_measurement import frame_subject_id
 from astrometricslib.pipelines.shared.set_aside_path import SET_ASIDE_FOLDER_NAME
 from astrometricslib.pipelines.stacking.frame_measurement_run import set_aside_measurements_for_frame
@@ -127,7 +128,9 @@ def test_report_gives_an_action_for_each_moved_frame_only() -> None:
 
 def test_both_set_aside_rows_of_a_moved_frame_carry_the_action(tmp_path: Path) -> None:
     """A moved frame's set-aside rows all store the action taken."""
-    frame = FrameRecord(path=str(tmp_path / "lights" / "M 1" / "S" / "C" / "f.fits"), timestamp=1.0e9)
+    frame = FrameRecord(
+        path=str(tmp_path / "lights" / "M 1" / "S" / "C" / "f.fits"), capture=FrameCapture(started_at=1.0e9)
+    )
     action = set_aside_action_text("clouded", REASON)
     kwargs = {"run_id": "r", "job_id": None, "measured_at": MEASURED_AT, "capture_setting_id": None}
     moved = set_aside_measurements_for_frame(
@@ -153,19 +156,19 @@ def test_both_set_aside_rows_of_a_moved_frame_carry_the_action(tmp_path: Path) -
     assert all(row.action_taken is None for row in kept)
 
 
-def test_a_folder_without_stored_rows_is_listed_with_its_source(frames: TargetFrames, tmp_path: Path) -> None:
-    """Manifest frames say "manifest", unrecorded frames say "folder_only"."""
+def test_a_folder_without_stored_rows_is_listed_from_its_manifest(
+    frames: TargetFrames, tmp_path: Path
+) -> None:
+    """The manifest gives the reason; an unrecorded frame has none."""
     folder = _camera_folder(tmp_path)
     _excluded_folder(folder, ["a.fits", "b.fits", "notes.txt"], ["a.fits"])
-    records = {record.file: record for record in frames.get_set_aside(Target(id="M 1"))}
+    records = {os.path.basename(record.path): record for record in frames.get_set_aside(Target(id="M 1"))}
 
     assert set(records) == {"a.fits", "b.fits"}
-    assert records["a.fits"].reason_source == "manifest"
-    assert (records["a.fits"].kind, records["a.fits"].reason) == ("clouded", REASON)
-    assert records["a.fits"].subject_id == "M 1/Scope/Camera/a.fits"
-    assert records["b.fits"].reason_source == "folder_only"
-    assert records["b.fits"].reason == ""
-    assert records["b.fits"].kind is None
+    recorded = records["a.fits"].exclusion
+    assert (recorded.kind, recorded.reason) == ("clouded", REASON)
+    assert recorded.original_path == str(folder / "a.fits")
+    assert (records["b.fits"].status, records["b.fits"].exclusion) == ("excluded", FrameExclusion())
     assert not (tmp_path / "astrometrics.db").exists()
 
 
@@ -182,12 +185,10 @@ def test_a_frame_without_a_manifest_entry_is_listed_but_not_restored(
     other = _camera_folder_sibling(folder, "Camera2")
     loose = _excluded_folder(other, ["c.fits"], [])
 
-    records = {record.file: record for record in frames.get_set_aside(Target(id="M 1"))}
-    assert records["a.fits"].restorable is True
-    assert records["a.fits"].restore_note == ""
+    records = {os.path.basename(record.path): record for record in frames.get_set_aside(Target(id="M 1"))}
+    assert records["a.fits"].exclusion.original_path is not None
     for name in ("b.fits", "c.fits"):
-        assert records[name].restorable is False
-        assert "cannot be restored automatically" in records[name].restore_note
+        assert records[name].exclusion.original_path is None
 
     pipelines = ProcessingPipelines(
         SimpleNamespace(get_frames_path=lambda: tmp_path / "frames"), None, targets=MagicMock()
@@ -215,7 +216,7 @@ def _camera_folder_sibling(folder: Path, name: str) -> Path:
     return sibling
 
 
-def test_a_stored_row_gives_the_reason_exposure_and_setting(frames: TargetFrames, tmp_path: Path) -> None:
+def test_a_stored_row_gives_the_reason_and_the_exposure(frames: TargetFrames, tmp_path: Path) -> None:
     """A stored action wins over the manifest and gives the exposure."""
     folder = _camera_folder(tmp_path)
     _excluded_folder(folder, ["a.fits", "b.fits"], ["a.fits", "b.fits"])
@@ -240,14 +241,12 @@ def test_a_stored_row_gives_the_reason_exposure_and_setting(frames: TargetFrames
             measured_at=MEASURED_AT,
         )
     ])
-    records = {record.file: record for record in frames.get_set_aside(Target(id="M 1"))}
+    records = {os.path.basename(record.path): record for record in frames.get_set_aside(Target(id="M 1"))}
 
-    assert records["a.fits"].reason_source == "stored_row"
-    assert (records["a.fits"].kind, records["a.fits"].reason) == ("trailed", "stars stretched")
-    assert records["a.fits"].action_taken == action
-    assert records["a.fits"].exposure_s == pytest.approx(120.0)
-    assert records["a.fits"].capture_setting_id == setting_id
-    assert records["b.fits"].reason_source == "manifest"
+    stored = records["a.fits"].exclusion
+    assert (stored.kind, stored.reason) == ("trailed", "stars stretched")
+    assert records["a.fits"].capture.exposure_s == pytest.approx(120.0)
+    assert records["b.fits"].exclusion.kind == "clouded"
 
 
 def test_a_target_with_nothing_set_aside_gives_an_empty_list(frames: TargetFrames, tmp_path: Path) -> None:
@@ -270,7 +269,11 @@ def test_the_stacking_stage_stores_the_action_for_moved_frames(
     frames = []
     for name in ("moved.fits", "kept.fits"):
         (folder / name).write_bytes(b"x")
-        frames.append(FrameRecord(path=str(folder / name), camera="Cam", timestamp=1_792_000_000.0))
+        frames.append(
+            FrameRecord(
+                path=str(folder / name), capture=FrameCapture(camera="Cam", started_at=1_792_000_000.0)
+            )
+        )
     target = Target(id="M 99", frames=frames)
     report = SetAsideReport(
         moved=[SetAsideDecision(frames[0].path, "clouded", REASON, 203, 3348.0, 0.9, 7000.0)],
@@ -295,7 +298,10 @@ def test_get_statuses_list_the_targets_frames_with_the_flags(
     """The status call reads stored elongations and flags a stretched frame."""
     target = Target(
         id="M 1",
-        frames=[FrameRecord(path="/a.fits", timestamp=100.0), FrameRecord(path="/b.fits", timestamp=300.0)],
+        frames=[
+            FrameRecord(path="/a.fits", capture=FrameCapture(started_at=100.0)),
+            FrameRecord(path="/b.fits", capture=FrameCapture(started_at=300.0)),
+        ],
     )
     monkeypatch.setattr(
         "astrometricslib.pipelines.stacking.frame_status.list_set_aside_frames_with_reasons",
@@ -331,7 +337,10 @@ def test_get_statuses_find_the_stack_time_themselves(
     os.utime(stack, (200.0, 200.0))
     target = Target(
         id="M 1",
-        frames=[FrameRecord(path="/a.fits", timestamp=100.0), FrameRecord(path="/b.fits", timestamp=300.0)],
+        frames=[
+            FrameRecord(path="/a.fits", capture=FrameCapture(started_at=100.0)),
+            FrameRecord(path="/b.fits", capture=FrameCapture(started_at=300.0)),
+        ],
     )
     target.stacks.append(Stack(configuration_id="main", stacked_image=str(stack)))
     monkeypatch.setattr(

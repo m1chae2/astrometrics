@@ -8,6 +8,7 @@ happens elsewhere to keep the code organized and avoid import errors.
 
 import os
 from collections.abc import Callable
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -16,7 +17,6 @@ import numpy as np
 from astropy.coordinates import SkyCoord
 from astropy.table import QTable
 from pydantic import (
-    AliasChoices,
     BaseModel,
     ConfigDict,
     Field,
@@ -25,6 +25,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic.alias_generators import to_camel
 
 from astrometricslib.foundation.enums import FilterType
 from astrometricslib.models.astropy_fields import AngleField, AstropyRecord, SkyCoordField
@@ -45,7 +46,10 @@ if TYPE_CHECKING:
 # "stub file not found" warnings for re-exports and typing helpers.
 __all__ = [
     "FitsHeaderEntry",
-    "FrameMeasurements",
+    "FrameCapture",
+    "FrameExclusion",
+    "FramePointing",
+    "FrameQuality",
     "FrameRecord",
     "ImageCrop",
     "RenderedImage",
@@ -56,175 +60,50 @@ __all__ = [
 ]
 
 
-class FrameMeasurements(BaseModel):
-    """Per-frame statistics our own code computed from the pixels.
+class _FramePart(BaseModel):
+    """Base of a frame record and its groups of fields.
 
-    Unlike `FrameRecord`'s other fields, which are recorded straight
-    from the camera at capture time with zero analysis, every field
-    here is the output of some pipeline stage (frame scanning,
-    registration) running our own code against the pixels. Split out so
-    "what the instrument wrote down" and "what we calculated" are two
-    distinct, separately named things rather than fields interleaved in
-    one flat model.
+    A name that is not a field is refused, so a value given under an old or
+    a wrong name is noticed instead of being lost.
     """
 
-    model_config = ConfigDict(populate_by_name=True)
-
-    # Statistics calculated straight from the raw picture, even if it
-    # hasn't been aligned or stacked yet.
-    background_level: float | None = Field(default=None, alias="backgroundLevel")
-    # The version of the method that gave `background_level`
-    # (`BACKGROUND_LEVEL_METHOD` in `background_measurement.py`). A level
-    # stored with no version, or with an older one, was measured another way
-    # (version 1 mixed the color pixels of a raw color mosaic), so it is
-    # measured again before it is compared with a newer level.
-    background_level_method: int | None = Field(default=None, alias="backgroundLevelMethod")
-    saturated_pixel_fraction: float | None = Field(default=None, alias="saturatedPixelFraction")
-    # The level, in ADU, at or above which a pixel was counted as saturated
-    # when `saturated_pixel_fraction` was measured. Records written before
-    # this field existed leave it empty, so the stacking stage measures the
-    # fraction again when this is missing or no longer matches the camera
-    # profile's pixel-saturation level.
-    saturated_pixel_fraction_limit_adu: float | None = Field(
-        default=None, alias="saturatedPixelFractionLimitAdu"
-    )
-    # Star sharpness measured directly by the code, rather than by Siril.
-    # This number cannot be directly compared to `registration_fwhm_x_px`.
-    measured_fwhm_px: float | None = Field(default=None, alias="measuredFwhmPx")
-
-    # Alignment data. When the pipeline aligns the images (registration),
-    # it calculates these values (like how far the stars shifted).
-    # They stay None until that pipeline runs.
-    # Siril's plain FWHM in pixels. The name says "x" for history; Siril
-    # reports one FWHM, not one per axis.
-    registration_fwhm_x_px: float | None = Field(default=None, alias="registrationFwhmXPx")
-    # Siril's weighted FWHM in pixels (stars counted by fit quality).
-    registration_weighted_fwhm_px: float | None = Field(default=None, alias="registrationWeightedFwhmPx")
-    # How round the stars look after alignment (1.0 is a perfect circle).
-    # A lower number can mean the telescope drifted during the photo.
-    registration_roundness: float | None = Field(default=None, alias="registrationRoundness")
-    # Siril's registration quality score for this picture.
-    registration_quality: float | None = Field(default=None, alias="registrationQuality")
-    # Sky background level in the picture, normalized to 0 to 1.
-    registration_background_level: float | None = Field(default=None, alias="registrationBackgroundLevel")
-    # Rotation of this picture relative to the reference, in degrees,
-    # from the registration transform.
-    registration_rotation_deg: float | None = Field(default=None, alias="registrationRotationDeg")
-    registration_star_count: int | None = Field(default=None, alias="registrationStarCount")
-    registration_dx_px: float | None = Field(default=None, alias="registrationDxPx")
-    registration_dy_px: float | None = Field(default=None, alias="registrationDyPx")
+    model_config = ConfigDict(populate_by_name=True, alias_generator=to_camel, extra="forbid")
 
 
-class FrameRecord(BaseModel):
-    """A single raw photograph and its settings (like gain and exposure)."""
+class FrameCapture(_FramePart):
+    """What the camera wrote in the frame's file: its settings and state.
 
-    path: str = Field(alias="path")
-    filter: FilterType = Field(default=FilterType.NONE, alias="filter")
-    role: str = Field(default="LIGHT", alias="role")  # LIGHT, DARK, FLAT, BIAS
+    A value the file does not hold is `None`.
+    """
+
+    # When the exposure started, in UTC.
+    started_at: datetime | None = None
+    exposure_s: float | None = None
+    # `FilterType.NONE` when there was no filter, or the file names none.
+    filter: FilterType = FilterType.NONE
     # The camera's gain setting, or the ISO of a DSLR (a plain number, not
-    # electrons per ADU), or None when it is not known.
-    gain: int | None = Field(default=800, alias="gain")
+    # electrons per ADU).
+    gain: int | None = None
     # The constant the camera adds to every pixel.
-    offset: int = Field(default=0, alias="offset")
-    # The exposure time of the frame, in seconds.
-    exposure_s: float = Field(
-        default=1.0, alias="exposureS", validation_alias=AliasChoices("exposureS", "exposure_s")
-    )
-    timestamp: float | None = Field(default=None, alias="timestamp")
-    camera: str = Field(default="Unknown", alias="camera")
-    telescope: str = Field(default="Unknown", alias="telescope")
-    date: str = Field(default="Unknown", alias="date")
-
-    # Information about the equipment and sky conditions when the photo was
-    # taken.
-    # These are read from the image file to help figure out why a picture
-    # might be blurry or noisy later on.
-    # Which side of the mount the telescope was pointing from. Telescopes
-    # on this type of mount have to flip to the other side partway
-    # through the night, which can shift the picture.
-    pier_side: str | None = Field(default=None, alias="pierSide")
-    # How much of Earth's atmosphere the starlight passed through.
-    # 1.0 means straight overhead; higher numbers mean closer to the
-    # horizon, where more air blurs and dims the picture.
-    airmass: float | None = Field(default=None, alias="airmass")
-    altitude_deg: float | None = Field(
-        default=None, alias="altitudeDeg", validation_alias=AliasChoices("altitudeDeg", "altitude_deg")
-    )
-    azimuth_deg: float | None = Field(
-        default=None, alias="azimuthDeg", validation_alias=AliasChoices("azimuthDeg", "azimuth_deg")
-    )
-    # How much sky each pixel covers, in arcseconds. A smaller number
-    # means a more zoomed-in picture.
-    pixel_scale_arcsec: float | None = Field(default=None, alias="pixelScaleArcsec")
-    # The focal length (zoom level) of the telescope, in millimeters.
-    # This must be recorded per-picture because a user might photograph the
-    # same target with two different telescopes over time, and those pictures
-    # cannot be stacked together directly.
-    focal_length_mm: float | None = Field(default=None, alias="focalLengthMm")
-    # The id of the observatory configuration (the set of equipment) the
-    # frame was taken with, matched by camera, focal length and night. None
-    # until the library's configurations were seeded, or when no stored
-    # configuration has this camera and focal length.
-    configuration_id: str | None = Field(default=None, alias="configurationId")
-    binning: int | None = Field(default=None, alias="binning")
-    sensor_temperature_c: float | None = Field(default=None, alias="sensorTemperatureC")
-    focuser_position: int | None = Field(default=None, alias="focuserPosition")
-    focuser_temperature_c: float | None = Field(default=None, alias="focuserTemperatureC")
-
-    # The file's size in bytes and last-change time in nanoseconds, from
-    # `os.stat`, when the header was last read. Re-indexing compares them
-    # with the file now and skips reading a file that has not changed.
-    # Records saved before these existed have None and are read once.
-    file_size: int | None = Field(default=None, alias="fileSize")
-    file_modified_ns: int | None = Field(default=None, alias="fileModifiedNs")
-    # Which set of header fields the last header read filled in
-    # (`frame_scanning.HEADER_FIELDS_VERSION`). A record read before a field
-    # was added to that set is read once more even when its file is unchanged,
-    # so the new field is filled in. None for a record saved before this
-    # existed.
-    header_fields_version: int | None = Field(default=None, alias="headerFieldsVersion")
-
-    # The file size and last-change time the frame had when its quality
-    # measurements were last recorded (`record_frame_measurements`). A frame
-    # whose file still matches these has nothing new to measure. Both are None
-    # for a frame that was never measured; they are kept apart from
-    # `file_size` and `file_modified_ns` because a header re-read and a pixel
-    # measurement happen at different times.
-    quality_measured_file_size: int | None = Field(default=None, alias="qualityMeasuredFileSize")
-    quality_measured_file_modified_ns: int | None = Field(default=None, alias="qualityMeasuredFileModifiedNs")
-    # A short fingerprint of the frame metrics (their names and definition
-    # versions) the frame's last measurement covered
-    # (`frame_metric_set_fingerprint`). A frame whose fingerprint differs from
-    # the current one was measured before a metric was added or redefined, so
-    # it is measured again. None for a frame measured before this field
-    # existed.
-    quality_measured_metric_set: str | None = Field(default=None, alias="qualityMeasuredMetricSet")
-
-    # Everything our own code calculated from this frame's pixels
-    # (background level, registration facts), as opposed to the fields
-    # above, which are recorded straight from the camera at capture time.
-    measurements: FrameMeasurements = Field(default_factory=FrameMeasurements, alias="measurements")
-
-    @property
-    def is_spectral(self) -> bool:
-        """Whether this is a spectroscopy frame.
-
-        This is worked out from the filter every time and is not saved with
-        the record.
-
-        Returns
-        -------
-        is_spectral : `bool`
-            `True` when the filter is the spectroscopy grating.
-        """
-        return self.filter == FilterType.SPEC
+    offset: int | None = None
+    binning: int | None = None
+    camera: str | None = None
+    # The focal length of the telescope. With the camera it says which
+    # equipment took the frame: one target may be photographed with several
+    # telescopes, and those pictures cannot be stacked together directly.
+    focal_length_mm: float | None = None
+    # How much sky each pixel covers.
+    pixel_scale_arcsec: float | None = None
+    sensor_temperature_c: float | None = None
+    focuser_position: int | None = None
+    focuser_temperature_c: float | None = None
 
     @field_validator("filter", mode="before")
     @classmethod
     def normalize_filter(cls, v: Any) -> Any:
         """Turn a filter name typed as text into the official FilterType.
 
-        This runs automatically whenever a `FrameRecord` is created, but
+        This runs automatically whenever a frame record is created, but
         other code also calls it directly to clean up a filter name it
         got from somewhere else -- see
         `astrometricslib.pipelines.stacking.stage` and
@@ -252,6 +131,187 @@ class FrameRecord(BaseModel):
             norm = v.upper()
             return mapping.get(norm, v)
         return v
+
+    @field_validator("started_at")
+    @classmethod
+    def _keep_the_start_in_utc(cls, moment: datetime | None) -> datetime | None:
+        """Give the start time in UTC, whatever zone it was given in.
+
+        Parameters
+        ----------
+        moment : `datetime.datetime` or `None`
+            The time. One without a zone is taken as UTC, as in a FITS header.
+
+        Returns
+        -------
+        moment : `datetime.datetime` or `None`
+            The same moment in UTC.
+        """
+        if moment is None:
+            return None
+        return moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment.astimezone(UTC)
+
+    @property
+    def _started_unix(self) -> float | None:
+        """The start time in Unix seconds, for sorting and time arithmetic."""
+        return None if self.started_at is None else self.started_at.timestamp()
+
+
+class FramePointing(_FramePart):
+    """Where the telescope pointed while the frame was taken.
+
+    A value that is not known is `None`.
+    """
+
+    altitude_deg: float | None = None
+    azimuth_deg: float | None = None
+    # How much of Earth's atmosphere the starlight passed through.
+    # 1.0 means straight overhead; higher numbers mean closer to the
+    # horizon, where more air blurs and dims the picture.
+    airmass: float | None = None
+    # The side of the mount the telescope was on, "EAST" or "WEST". It has to
+    # flip to the other side partway through the night, which can shift the
+    # picture.
+    pier_side: str | None = None
+
+
+class FrameExclusion(_FramePart):
+    """Why a frame is left out of the target's frames.
+
+    The file is never deleted: it lies in an ``_excluded`` folder.
+    """
+
+    # "clouded", "trailed", "out_of_focus" or "off_field", or `None` when
+    # nothing records it (see `SetAsideFrame.kind`).
+    kind: str | None = None
+    # One sentence saying what was measured. Empty when nothing records it.
+    reason: str = ""
+    # Where the frame lay before. `None` when that is not known, and then it
+    # cannot be put back automatically.
+    original_path: str | None = None
+
+
+class FrameQuality(_FramePart):
+    """What our own code measured from the frame's pixels.
+
+    A value that was not measured is `None`.
+    """
+
+    # How wide the stars look: Siril's plain full width at half maximum.
+    star_width_px: float | None = None
+    # How round the stars look (1 is a perfect circle). A lower number can
+    # mean that the telescope drifted during the exposure.
+    star_roundness: float | None = None
+    # The typical level of the empty sky, in camera counts.
+    sky_level_adu: float | None = None
+    # The part of the pixels that are saturated, from 0 to 1.
+    saturated_fraction: float | None = None
+
+    # The version of the method that gave `sky_level_adu`
+    # (`BACKGROUND_LEVEL_METHOD` in `background_measurement.py`). A level
+    # stored with no version, or with an older one, was measured another way
+    # (version 1 mixed the color pixels of a raw color mosaic), so it is
+    # measured again before it is compared with a newer level.
+    _sky_level_method: int | None = PrivateAttr(default=None)
+    # The level, in ADU, at or above which a pixel was counted as saturated
+    # when `saturated_fraction` was measured. The stacking stage measures the
+    # fraction again when this is missing or no longer matches the camera
+    # profile's pixel-saturation level.
+    _saturated_fraction_limit_adu: float | None = PrivateAttr(default=None)
+    # How far the last registration moved the frame, in pixels.
+    _registration_dx_px: float | None = PrivateAttr(default=None)
+    _registration_dy_px: float | None = PrivateAttr(default=None)
+
+
+class FrameRecord(_FramePart):
+    """A single raw photograph: its file, its settings and its quality."""
+
+    path: str
+    # The target the frame belongs to. A `Target` fills it in for its frames,
+    # so the library does not store it with the frame.
+    target_id: str = ""
+    # The id of the observatory configuration (the set of equipment) the
+    # frame was taken with, matched by camera, focal length and night. None
+    # until the library's configurations were seeded, or when no stored
+    # configuration has this camera and focal length. The telescope's name is
+    # read from the configuration.
+    configuration_id: str | None = None
+    capture: FrameCapture = Field(default_factory=FrameCapture)
+    pointing: FramePointing = Field(default_factory=FramePointing)
+    # `None` for a usable frame. Only `TargetFrames.get_set_aside` gives
+    # frames that have one.
+    exclusion: FrameExclusion | None = None
+    quality: FrameQuality = Field(default_factory=FrameQuality)
+
+    # The private attributes below only say whether the file must be read or
+    # measured again. The library saves and reads them (`library_tables`).
+    #
+    # The file's size in bytes and last-change time in nanoseconds, from
+    # `os.stat`, when the header was last read. Re-indexing compares them
+    # with the file now and skips reading a file that has not changed.
+    # Records saved before these existed have None and are read once.
+    _file_size: int | None = PrivateAttr(default=None)
+    _file_modified_ns: int | None = PrivateAttr(default=None)
+    # Which set of header fields the last header read filled in
+    # (`frame_scanning.HEADER_FIELDS_VERSION`). A record read before a field
+    # was added to that set is read once more even when its file is unchanged,
+    # so the new field is filled in. None for a record saved before this
+    # existed.
+    _header_fields_version: int | None = PrivateAttr(default=None)
+    # The file size and last-change time the frame had when its quality
+    # measurements were last recorded (`record_frame_measurements`). A frame
+    # whose file still matches these has nothing new to measure. Both are None
+    # for a frame that was never measured; they are kept apart from
+    # `_file_size` and `_file_modified_ns` because a header re-read and a
+    # pixel measurement happen at different times.
+    _quality_measured_file_size: int | None = PrivateAttr(default=None)
+    _quality_measured_file_modified_ns: int | None = PrivateAttr(default=None)
+    # A short fingerprint of the frame metrics (their names and definition
+    # versions) the frame's last measurement covered
+    # (`frame_metric_set_fingerprint`). A frame whose fingerprint differs from
+    # the current one was measured before a metric was added or redefined, so
+    # it is measured again. None for a frame measured before this field
+    # existed.
+    _quality_measured_metric_set: str | None = PrivateAttr(default=None)
+
+    @property
+    def status(self) -> str:
+        """Whether the frame may be used: ``"included"`` or ``"excluded"``.
+
+        This is worked out from ``exclusion`` every time and is not saved.
+        """
+        return "included" if self.exclusion is None else "excluded"
+
+    @property
+    def is_spectral(self) -> bool:
+        """Whether this is a spectroscopy frame.
+
+        This is worked out from the filter every time and is not saved with
+        the record.
+
+        Returns
+        -------
+        is_spectral : `bool`
+            `True` when the filter is the spectroscopy grating.
+        """
+        return self.capture.filter == FilterType.SPEC
+
+    @property
+    def wcs(self) -> Any | None:
+        """Read the plate solution in the frame's own FITS header.
+
+        The header is read on every use and nothing is kept. This is a plain
+        property, not a field: it is not saved or serialized.
+
+        Returns
+        -------
+        wcs : `astropy.wcs.WCS` or `None`
+            The celestial part of the header's sky map, or `None` when the
+            file is missing or has no plate solution.
+        """
+        from astrometricslib.utilities.stack_labels import read_stack_wcs
+
+        return read_stack_wcs(self.path)
 
 
 class StackQualitySummaries(BaseModel):
@@ -558,6 +618,8 @@ class Target(BaseModel):
     # recorded. Each entry names its setup (``configuration_id``) and the
     # filter it was shot through.
     stacks: list[Stack] = Field(default_factory=list, alias="stacks")
+    # The usable frames. The ones that were set aside are not in this list
+    # (see `TargetFrames.get_set_aside`).
     frames: list[FrameRecord] = Field(default_factory=list, alias="frames")
 
     @field_validator("sky")
@@ -578,11 +640,11 @@ class Target(BaseModel):
         return None if sky is None else SkyCoord(sky.icrs.ra, sky.icrs.dec, frame="icrs")
 
     @model_validator(mode="after")
-    def _name_the_target_on_its_stacks(self) -> Target:
-        """Give each stack this target's id.
+    def _name_the_target_on_its_children(self) -> Target:
+        """Give each stack and each frame this target's id.
 
         This runs when the target is made or read, and when one of its fields
-        is set, so a renamed target renames its stacks too.
+        is set, so a renamed target renames its stacks and frames too.
 
         Returns
         -------
@@ -591,6 +653,8 @@ class Target(BaseModel):
         """
         for stack in self.stacks:
             stack.target_id = self.id
+        for frame in self.frames:
+            frame.target_id = self.id
         return self
 
     @computed_field(alias="exposureS")
@@ -598,17 +662,19 @@ class Target(BaseModel):
     def exposure_s(self) -> float:
         """The total exposure time of the frames, in seconds.
 
-        It is added up every time and is not saved.
+        It is added up every time and is not saved. A frame whose exposure is
+        not known adds nothing.
         """
-        return float(sum(frame.exposure_s for frame in self.frames))
+        return float(sum(frame.capture.exposure_s or 0.0 for frame in self.frames))
 
     @property
     def kind(self) -> str | None:
         """What the object is, in plain words, such as ``"Planetary nebula"``.
 
         The name comes from SIMBAD's type code. When SIMBAD calls the object
-        a star cluster and the offline OpenNGC catalog calls it a nebula, the
-        name is OpenNGC's. This is worked out every time and is not saved.
+        a star cluster or a star and the offline OpenNGC catalog calls it a
+        nebula, the name is OpenNGC's. This is worked out every time and is
+        not saved.
 
         Returns
         -------

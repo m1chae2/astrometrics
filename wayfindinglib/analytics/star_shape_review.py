@@ -48,7 +48,6 @@ import math
 import statistics
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import Any
 
 from astrometricslib import Target
@@ -258,11 +257,11 @@ def read_star_shape_rows(
         stored = read_stored_shape_rows(astrometrics, target.id, include_stack=not narrowed)
     subjects = {}
     for frame in target.frames:
-        if not str(frame.role).upper().endswith("LIGHT") or frame.timestamp is None:
+        if frame.capture.started_at is None:
             continue
         if wanted is not None and frame.path not in wanted:
             continue
-        if night is not None and observing_night_id(frame.timestamp) != night:
+        if night is not None and observing_night_id(frame.capture.started_at.timestamp()) != night:
             continue
         subjects[target._frame_subject_id(frame)] = frame
     frames = []
@@ -270,7 +269,9 @@ def read_star_shape_rows(
         values = stored.frames.get(subject, {})
         if FRAME_ELONGATION_METRIC not in values:
             continue
-        frames.append(_shape_from_values(frame.path, float(frame.timestamp), values, _frame_names()))
+        frames.append(
+            _shape_from_values(frame.path, frame.capture.started_at.timestamp(), values, _frame_names())
+        )
     frames.sort(key=lambda shape: shape.timestamp or 0.0)
     stack = None if narrowed else stored.stack
     set_aside = _read_set_aside_trailed(astrometrics, target, stored.frames, night, wanted)
@@ -307,45 +308,28 @@ def _read_set_aside_trailed(
     """
     found = []
     for record in astrometrics.targets.frames.get_set_aside(target):
-        if record.kind != TRAILED_KIND:
+        exclusion = record.exclusion
+        if exclusion is None or exclusion.kind != TRAILED_KIND:
             continue
-        path = record.original_path or record.path
+        original_path = exclusion.original_path
+        path = original_path or record.path
         if wanted is not None and path not in wanted and record.path not in wanted:
             continue
-        timestamp = _capture_timestamp(record.date)
+        started_at = record.capture.started_at
+        timestamp = None if started_at is None else started_at.timestamp()
         if night is not None and (timestamp is None or observing_night_id(timestamp) != night):
             continue
-        stored = frame_values.get(record.subject_id, {}) if record.subject_id else {}
+        stored = frame_values.get(target._frame_subject_id(original_path), {}) if original_path else {}
         elongation = stored.get(FRAME_ELONGATION_METRIC)
         found.append(
             StandoutFrame(
                 path=path,
                 timestamp=timestamp,
                 elongation=None if elongation is None else elongation[0],
-                reason=record.reason,
+                reason=exclusion.reason,
             )
         )
     return sorted(found, key=lambda item: (item.timestamp is None, item.timestamp or 0.0))
-
-
-def _capture_timestamp(date: str) -> float | None:
-    """Turn a set-aside frame's capture time into seconds since 1970.
-
-    Parameters
-    ----------
-    date : `str`
-        ``"YYYY-MM-DD HH:MM:SS"`` in UTC, as the set-aside listing gives it,
-        or empty.
-
-    Returns
-    -------
-    timestamp : `float` or `None`
-        `None` when the text is empty or not a time.
-    """
-    try:
-        return datetime.strptime(date, "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC).timestamp()
-    except ValueError:
-        return None
 
 
 def read_stack_roundness_low_limit(astrometrics: Any, exclude_subject: str | None = None) -> float | None:

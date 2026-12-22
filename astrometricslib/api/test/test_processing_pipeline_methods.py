@@ -23,7 +23,7 @@ from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.foundation.observatory_setups import ObservatorySetups, OpticConfig, SetupConfig
 from astrometricslib.models.observatory_configuration import Camera, ObservatoryConfiguration, Telescope
-from astrometricslib.models.target import FrameRecord, Stack, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Stack, Target
 from astrometricslib.pipelines import pipeline_runs, tasks
 
 
@@ -121,7 +121,7 @@ def test_photometry_measures_the_frames_given(
 ) -> None:
     """Verify the frames given reach the photometry dispatch."""
     pipelines, recorder = recording_pipelines
-    frame = FrameRecord(path="/frame1.fits", filter="Luminance", camera="Cam")
+    frame = FrameRecord(path="/frame1.fits", capture=FrameCapture(filter="Luminance", camera="Cam"))
     target = Target(id="PhotometryParamsTarget", frames=[frame])
 
     result = pipelines.photometry.run(target, frames=[frame], stack="/fake/stack.fits")
@@ -272,10 +272,20 @@ def _mixed_target() -> Target:
         The target. Its frames are named for their camera, optic and kind.
     """
     frames = [
-        FrameRecord(path="/nikon405.fits", camera=_NIKON, filter="Luminance", focalLengthMm=405.0),
-        FrameRecord(path="/nikon300.fits", camera=_NIKON, filter="Luminance", focalLengthMm=300.0),
-        FrameRecord(path="/asi405.fits", camera=_ASI, filter="Luminance", focalLengthMm=405.0),
-        FrameRecord(path="/asi_spec.fits", camera=_ASI, filter="SPEC", focalLengthMm=405.0),
+        FrameRecord(
+            path="/nikon405.fits",
+            capture=FrameCapture(camera=_NIKON, filter="Luminance", focal_length_mm=405.0),
+        ),
+        FrameRecord(
+            path="/nikon300.fits",
+            capture=FrameCapture(camera=_NIKON, filter="Luminance", focal_length_mm=300.0),
+        ),
+        FrameRecord(
+            path="/asi405.fits", capture=FrameCapture(camera=_ASI, filter="Luminance", focal_length_mm=405.0)
+        ),
+        FrameRecord(
+            path="/asi_spec.fits", capture=FrameCapture(camera=_ASI, filter="SPEC", focal_length_mm=405.0)
+        ),
     ]
     return Target(id="MixedOpticsTarget", frames=frames)
 

@@ -14,7 +14,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from astrometricslib._internal.drivers.quality_store import QualityStore
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Target
 from astrometricslib.pipelines import target_batch, tasks
 from astrometricslib.pipelines.stacking import frame_screening
 from astrometricslib.pipelines.stacking import stage as stacking_stage
@@ -38,7 +38,12 @@ def _target(tmp_path: Path) -> Target:
     path.write_bytes(b"x")
     return Target(
         id="M 99",
-        frames=[FrameRecord(path=str(path), camera="Cam", focalLengthMm=400.0, timestamp=1_792_000_000.0)],
+        frames=[
+            FrameRecord(
+                path=str(path),
+                capture=FrameCapture(camera="Cam", focal_length_mm=400.0, started_at=1_792_000_000.0),
+            )
+        ],
     )
 
 

@@ -22,7 +22,7 @@ from astrometricslib._internal.drivers.quality_store import QualityStore
 from astrometricslib.foundation.config import get_configuration
 from astrometricslib.models.quality.gate_result import GateResult, GateStatus
 from astrometricslib.models.quality.quality_summary import StackingPipelineQualityMetrics
-from astrometricslib.models.target import FrameRecord
+from astrometricslib.models.target import FrameCapture, FrameRecord
 from astrometricslib.pipelines.stacking.calibration_measurement_run import measure_calibration_frames
 from astrometricslib.pipelines.stacking.post_processing.record_quality import GATE_LIMIT_SOURCES
 from astrometricslib.pipelines.stacking.pre_processing.assess_input_quality import (
@@ -136,7 +136,10 @@ def _lights(
         The records.
     """
     return [
-        FrameRecord(path=f"/lights/L_{index}.fits", exposure_s=exposure, sensorTemperatureC=temperature)
+        FrameRecord(
+            path=f"/lights/L_{index}.fits",
+            capture=FrameCapture(exposure_s=exposure, sensor_temperature_c=temperature),
+        )
         for index, temperature in enumerate(temperatures)
     ]
 
@@ -270,7 +273,10 @@ def test_a_temperature_spread_over_three_degrees_fails(tmp_path: Path) -> None:
 def test_lights_with_no_temperature_cannot_be_checked_for_spread(tmp_path: Path) -> None:
     """A DSLR records no sensor temperature, so the gate is not checked."""
     library, store, darks, biases = _library(tmp_path)
-    lights = [FrameRecord(path=f"/lights/L_{index}.fits", exposure_s=LIGHT_EXPOSURE) for index in range(3)]
+    lights = [
+        FrameRecord(path=f"/lights/L_{index}.fits", capture=FrameCapture(exposure_s=LIGHT_EXPOSURE))
+        for index in range(3)
+    ]
     gates = _gates(_assess(library, store, darks, biases, lights))
     assert gates[TEMPERATURE_SPREAD_GATE_NAME].status is GateStatus.NOT_CHECKED
 

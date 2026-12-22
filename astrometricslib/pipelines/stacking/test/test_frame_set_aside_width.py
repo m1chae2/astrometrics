@@ -12,6 +12,8 @@ from typing import Any
 
 import pytest
 
+from astrometricslib.models.target import FrameRecord
+from astrometricslib.models.test.frame_support import make_frame as make_record
 from astrometricslib.pipelines.stacking.pre_processing import frame_set_aside
 from astrometricslib.pipelines.stacking.pre_processing.frame_set_aside import (
     find_frames_to_set_aside,
@@ -26,22 +28,20 @@ NIGHT_SECONDS = 86400.0
 
 def make_frame(
     path: Path | str, timestamp: float, camera: str = "Camera A", filter_name: str = "Luminance"
-) -> SimpleNamespace:
-    """Build a stand-in frame record with the fields the step reads.
+) -> FrameRecord:
+    """Build a frame record with the values the step reads.
 
     Returns
     -------
-    frame : `SimpleNamespace`
-        A frame with ``path``, ``timestamp``, ``camera``, ``filter``,
-        ``exposure_s``, ``gain`` and ``focal_length_mm``.
+    frame : `FrameRecord`
+        A 120 s frame at gain 100 and 405 mm.
     """
-    return SimpleNamespace(
+    return make_record(
         path=str(path),
-        timestamp=timestamp,
+        started_at=timestamp,
         camera=camera,
-        filter=SimpleNamespace(value=filter_name),
+        filter=filter_name,
         exposure_s=120.0,
-        role="LIGHT",
         gain=100,
         focal_length_mm=405.0,
     )

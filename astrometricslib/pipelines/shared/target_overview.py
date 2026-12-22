@@ -64,7 +64,7 @@ def count_targets_per_night(targets: list[Any]) -> dict[str, int]:
     """
     counts: dict[str, int] = {}
     for target in targets:
-        timestamps = [frame.timestamp for frame in target.frames if frame.timestamp]
+        timestamps = [frame.capture._started_unix for frame in target.frames if frame.capture._started_unix]
         for night in {observing_night_id(stamp) for stamp in timestamps}:
             counts[night] = counts.get(night, 0) + 1
     return dict(sorted(counts.items()))
@@ -160,8 +160,8 @@ def query_targets(
             continue
         if object_type is not None and classify_target_name(target.id) != object_type:
             continue
-        lights = [frame for frame in target.frames if str(frame.role).upper() == "LIGHT"]
-        if camera and not any(camera.lower() in (frame.camera or "").lower() for frame in lights):
+        lights = list(target.frames)
+        if camera and not any(camera.lower() in (frame.capture.camera or "").lower() for frame in lights):
             continue
         if configuration is not None and not any(
             frame_matches(frame, configuration, config) for frame in lights
@@ -176,7 +176,7 @@ def query_targets(
             )
             if separation > radius_deg:
                 continue
-        stamps = [frame.timestamp for frame in lights if frame.timestamp]
+        stamps = [frame.capture._started_unix for frame in lights if frame.capture._started_unix]
         kept.append((target, separation, _iso(max(stamps)) or "" if stamps else ""))
     if order_by == "name":
         kept.sort(key=lambda item: item[0].id.lower())

@@ -5,7 +5,6 @@ import logging
 import os
 import sqlite3
 import threading
-from collections.abc import Iterator
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -508,7 +507,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
     def run_analysis(
         self,
         target_id: str,
-        image_files: Any = None,
+        image_files: list[str] | None = None,
         filter_name: str | None = None,
         type: str = "photometry",
         stages: list[str] | None = None,
@@ -523,9 +522,8 @@ class AnalysisOrchestrator(BaseBackgroundService):
         ----------
         target_id : `str`
             The target to analyze.
-        image_files : `Any`, optional
-            The image files the app sends: a list of paths or frame
-            records, or a nested dictionary of them. With ``stages`` they
+        image_files : `list` [`str`], optional
+            The paths of the image files the app sends. With ``stages`` they
             stand in for a stack the target does not have.
         filter_name : `str`, optional
             The filter of the frames to analyze.
@@ -1256,7 +1254,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         self,
         job_id: str,
         target_id: str,
-        image_files: Any,
+        image_files: list[str],
         filter_name: str | None,
         type: str = "photometry",
         stages: list[str] | None = None,
@@ -1268,7 +1266,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
 
         Runs either spectroscopy extraction or photometry analysis (or
         both, if a single batch spans both frame types), classifying
-        each path via its real `FrameRecord.filter` where the path
+        each path via its frame record's filter where the path
         matches a frame already known to the target -- falling back to
         FITS-header/filename auto-detection (today's only mechanism)
         only for paths with no matching `FrameRecord` (e.g. an ad hoc
@@ -1339,7 +1337,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         self,
         job_id: str,
         target_id: str,
-        image_files: Any,
+        image_files: list[str],
         filter_name: str | None,
         type: str = "photometry",
         stages: list[str] | None = None,
@@ -1366,42 +1364,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         """
         logger.info("[%s] Background analysis worker started for %s (Job: %s)", target_id, target_id, job_id)
 
-        paths = []
-        if isinstance(image_files, list):
-            for item in image_files:
-                if isinstance(item, dict) and "path" in item:
-                    paths.append(item["path"])
-                elif hasattr(item, "path"):
-                    paths.append(item.path)
-                else:
-                    paths.append(str(item))
-        elif isinstance(image_files, dict):
-            # Flatten nested structure:
-            # Tele -> Cam -> ISO -> Exp -> Filter -> List
-            def flatten(d: dict[str, Any], current_filter: str | None = None) -> Iterator[Any]:
-                for k, v in d.items():
-                    if isinstance(v, dict):
-                        yield from flatten(
-                            v, k if current_filter is None or k in ["L", "SPEC", "NONE"] else current_filter
-                        )
-                    elif isinstance(v, list):
-                        if (
-                            not filter_name
-                            or k.upper() == filter_name.upper()
-                            or (filter_name.upper() == "L" and k.upper() in ["LUMINANCE", "NONE", "UNKNOWN"])
-                        ):
-                            yield from v
-                    else:
-                        yield v
-
-            for item in flatten(image_files):
-                if isinstance(item, dict) and "path" in item:
-                    paths.append(item["path"])
-                elif hasattr(item, "path"):
-                    paths.append(item.path)
-                else:
-                    paths.append(str(item))
-
+        paths = list(image_files)
         logger.info("[%s] Analysis task for %s found %s files", target_id, target_id, len(paths))
 
         if stages is not None:
@@ -1417,9 +1380,9 @@ class AnalysisOrchestrator(BaseBackgroundService):
 
         target = self._target_service.get_targets(target_id) if self._target_service else None
 
-        # Classify each path via its real FrameRecord.filter where the
+        # Classify each path via its frame record's filter where the
         # path matches a frame already known to the target -- this is
-        # the same normalized enum FrameRecord.normalize_filter already
+        # the same normalized enum FrameCapture.normalize_filter already
         # produces from raw header/UI filter strings, so it's a more
         # reliable signal than re-deriving spectroscopy-ness from a
         # FITS header/filename per call. Falls back to that FITS-
@@ -1434,7 +1397,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
             frame = path_to_frame.get(path)
             if frame is None:
                 unmatched_paths.append(path)
-            elif frame.filter == FilterType.SPEC:
+            elif frame.capture.filter == FilterType.SPEC:
                 matched_spec_paths.append(path)
             else:
                 matched_light_paths.append(path)
@@ -1565,7 +1528,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
 
         spectral_paths = set()
         for frame in target.frames:
-            if frame.filter == FilterType.SPEC:
+            if frame.capture.filter == FilterType.SPEC:
                 spectral_paths.add(frame.path)
         sent_light_paths = [path for path in paths if path not in spectral_paths]
         sent_spectral_paths = [path for path in paths if path in spectral_paths]

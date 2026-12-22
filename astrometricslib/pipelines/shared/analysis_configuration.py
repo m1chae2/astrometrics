@@ -252,15 +252,18 @@ def frames_configuration(frames: Sequence[FrameRecord]) -> AnalysisConfiguration
     counts: Counter[tuple[str, int | None]] = Counter()
     first_seen: dict[tuple[str, int | None], FrameRecord] = {}
     for frame in frames:
-        if not frame.camera:
+        if not frame.capture.camera:
             continue
-        key = (frame.camera, round(frame.focal_length_mm) if frame.focal_length_mm else None)
+        key = (
+            frame.capture.camera,
+            round(frame.capture.focal_length_mm) if frame.capture.focal_length_mm else None,
+        )
         counts[key] += 1
         first_seen.setdefault(key, frame)
     if not counts:
         return None
     best = counts.most_common(1)[0][0]
-    return AnalysisConfiguration(best[0], first_seen[best].focal_length_mm)
+    return AnalysisConfiguration(best[0], first_seen[best].capture.focal_length_mm)
 
 
 def frame_matches_configuration(
@@ -271,7 +274,7 @@ def frame_matches_configuration(
     Parameters
     ----------
     frame : `Any`
-        A frame record with ``camera`` and ``focal_length_mm``.
+        A frame record.
     configuration : `AnalysisConfiguration`
         The camera and optic to match.
     config : `AppConfiguration`, optional
@@ -285,14 +288,14 @@ def frame_matches_configuration(
         rounds to the same millimeters. A frame with no focal length does not
         match a configuration that has one.
     """
-    frame_camera = getattr(frame, "camera", "") or ""
+    frame_camera = frame.capture.camera or ""
     if not frame_camera or camera_identity(frame_camera, config) != camera_identity(
         configuration.camera, config
     ):
         return False
     if configuration.focal_length_mm is None:
         return True
-    frame_focal_length = getattr(frame, "focal_length_mm", None)
+    frame_focal_length = frame.capture.focal_length_mm
     return bool(frame_focal_length) and round(float(frame_focal_length)) == round(
         float(configuration.focal_length_mm)
     )
@@ -327,7 +330,7 @@ def restrict_frames_to_configuration(
         if frame_matches_configuration(frame, configuration, config):
             kept.append(frame)
             continue
-        camera = frame.camera or "Unknown camera"
+        camera = frame.capture.camera or "Unknown camera"
         if camera_identity(camera, config) == camera_identity(configuration.camera, config):
             reason = (
                 f"left out of the analysis: different optic ({_optic_text(frame)}) than {configuration.label}"
@@ -351,7 +354,7 @@ def _optic_text(frame: Any) -> str:
     text : `str`
         The focal length in millimeters, or ``no focal length recorded``.
     """
-    focal_length = getattr(frame, "focal_length_mm", None)
+    focal_length = frame.capture.focal_length_mm
     return f"{round(float(focal_length))}mm" if focal_length else "no focal length recorded"
 
 
@@ -377,7 +380,7 @@ def left_out_summary(
     """
     counts: Counter[str] = Counter()
     for frame, reason in left_out:
-        owner = frame.camera or "Unknown camera"
+        owner = frame.capture.camera or "Unknown camera"
         if "different optic" in reason:
             owner = f"{owner}@{_optic_text(frame)}"
         counts[owner] += 1
@@ -477,12 +480,10 @@ def _is_relevant(frame: Any, pipeline_type: str) -> bool:
     Returns
     -------
     relevant : `bool`
-        Light frames for the asteroid search, and imaging frames for
+        Every frame for the asteroid search, and imaging frames for
         photometry.
     """
-    if pipeline_type == "asteroid_detection":
-        return getattr(frame, "role", "LIGHT") == "LIGHT"
-    return not frame_is_spectral(frame)
+    return pipeline_type == "asteroid_detection" or not frame_is_spectral(frame)
 
 
 def context_filter_name(
@@ -510,7 +511,7 @@ def context_filter_name(
     for frame in frames:
         if frame_matches_configuration(frame, configuration) and not frame_is_spectral(frame):
             try:
-                filter_type = FilterType(frame.filter)
+                filter_type = FilterType(frame.capture.filter)
             except ValueError:
                 return None
             return None if filter_type is FilterType.NONE else filter_type.name

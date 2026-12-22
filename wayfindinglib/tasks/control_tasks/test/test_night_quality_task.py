@@ -9,7 +9,6 @@ honest notes. The library is a small stand-in with the same ``targets`` and
 fixed answer, because it has its own tests.
 """
 
-from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
@@ -18,6 +17,7 @@ import pytest
 from astrometricslib import AppConfiguration, FrameRecord
 from astrometricslib.drivers import VersionedCache
 from astrometricslib.exceptions import NotFoundError
+from astrometricslib.models.target import FrameCapture
 from wayfindinglib.analytics.result_quality.efficiency import STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC
 from wayfindinglib.analytics.result_quality.judge_results import needs_attention
 from wayfindinglib.analytics.result_quality.science_goal import science_goal_for_setting
@@ -123,16 +123,17 @@ def test_set_aside_frames_recorded_by_rows_are_counted_apart() -> None:
     target = make_target(STAR, 5)
     rows = make_rows(target, REVIEWED)
     stamp = next(
-        frame.timestamp
+        frame.capture.started_at.timestamp()
         for frame in target.frames
-        if datetime.fromtimestamp(frame.timestamp or 0.0, tz=UTC).date().isoformat() == REVIEWED
+        if frame.capture.started_at.date().isoformat() == REVIEWED
     )
     moved = "frame moved to _excluded/"
     # Two moved frames that were measured, and one that was not (only a
     # set-aside row exists), so both paths of the account are used.
     for index in range(3):
         extra = FrameRecord(
-            path=f"/lib/lights/HD 1/Scope/CamA/moved_{index}.fits", timestamp=stamp, exposure_s=60
+            path=f"/lib/lights/HD 1/Scope/CamA/moved_{index}.fits",
+            capture=FrameCapture(started_at=stamp, exposure_s=60),
         )
         metric = STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC if index < 2 else "frame.set_aside_sky_median_adu"
         rows.append(make_row(metric, 1, 0.5, target, extra, moved))
@@ -254,9 +255,7 @@ def test_the_night_review_fits_focus_drift_and_estimates_polar_alignment() -> No
     target = make_target(STAR, 4, frames_per_night=40)
     rows = make_rows(target, REVIEWED)
     night_frames = [
-        frame
-        for frame in target.frames
-        if datetime.fromtimestamp(frame.timestamp or 0.0, tz=UTC).date().isoformat() == REVIEWED
+        frame for frame in target.frames if frame.capture.started_at.date().isoformat() == REVIEWED
     ]
     for index, frame in enumerate(night_frames):
         drop = 0.15 * index
@@ -265,7 +264,7 @@ def test_the_night_review_fits_focus_drift_and_estimates_polar_alignment() -> No
             make_row("frame.star_width_moffat_px", 1, (2.5**2 + (0.5 * drop) ** 2) ** 0.5, target, frame)
         )
         rows.append(make_row("stacking.frame_registration_rotation_deg", 1, 0.01 * index, target, frame))
-    start = night_frames[0].timestamp - 600.0
+    start = night_frames[0].capture.started_at.timestamp() - 600.0
     contexts = [
         EkosSessionContext(
             id="ctx",

@@ -38,7 +38,7 @@ reads the science library.
 
 import logging
 import os
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -74,24 +74,31 @@ class FrameJudgment:
 
 @dataclass(frozen=True)
 class EquipmentNames:
-    """The names a session's camera and telescope go by in frame records.
+    """What a session's camera and telescope are called in frame records.
 
-    A frame record holds the camera and telescope as names. A session holds
-    their ids. Both are matched, after folding case and underscores.
+    A frame record holds the camera's name and the id of its observatory
+    configuration, which has the telescope. A session holds the ids of the
+    camera and the telescope. Names are matched after folding case and
+    underscores.
 
     Parameters
     ----------
     camera_names : `frozenset` [`str`]
         Accepted names of the session's camera.
-    telescope_names : `frozenset` [`str`]
-        Accepted names of the session's telescope.
+    configuration_ids : `frozenset` [`str`]
+        The observatory configurations that have the session's telescope.
     """
 
     camera_names: frozenset[str]
-    telescope_names: frozenset[str]
+    configuration_ids: frozenset[str]
 
     @classmethod
-    def from_names(cls, camera_names: Iterable[str], telescope_names: Iterable[str]) -> EquipmentNames:
+    def from_names(
+        cls,
+        camera_names: Iterable[str],
+        telescope_names: Iterable[str],
+        telescope_by_configuration: Mapping[str, str],
+    ) -> EquipmentNames:
         """Build the accepted names from plain names or ids.
 
         Parameters
@@ -100,15 +107,23 @@ class EquipmentNames:
             The camera's id and configured name.
         telescope_names : `Iterable` [`str`]
             The telescope's id and configured name.
+        telescope_by_configuration : `~collections.abc.Mapping`
+            The telescope's name of each stored observatory configuration, by
+            configuration id.
 
         Returns
         -------
         names : `EquipmentNames`
-            The folded names.
+            The folded names, and the configurations with the telescope.
         """
+        wanted = {fold_name(name) for name in telescope_names} - {""}
         return cls(
             camera_names=frozenset(fold_name(name) for name in camera_names) - {""},
-            telescope_names=frozenset(fold_name(name) for name in telescope_names) - {""},
+            configuration_ids=frozenset(
+                configuration_id
+                for configuration_id, name in telescope_by_configuration.items()
+                if fold_name(name) in wanted
+            ),
         )
 
 
@@ -268,24 +283,6 @@ def frame_is_set_aside(frame: FrameRecord) -> bool:
     return EXCLUDED_FOLDER_MARKER in os.path.normpath(frame.path).split(os.sep)[:-1]
 
 
-def _frame_time(frame: FrameRecord) -> datetime | None:
-    """Give the time a frame was taken, with a time zone.
-
-    Parameters
-    ----------
-    frame : `FrameRecord`
-        The frame.
-
-    Returns
-    -------
-    taken : `datetime` or `None`
-        The time (UTC), or `None` when the record has no timestamp.
-    """
-    if frame.timestamp is None:
-        return None
-    return datetime.fromtimestamp(frame.timestamp, tz=UTC)
-
-
 def frame_matches_request(frame: FrameRecord, request: ExposureRequest, equipment: EquipmentNames) -> bool:
     """Whether one frame has the equipment and settings a row asks for.
 
@@ -307,21 +304,20 @@ def frame_matches_request(frame: FrameRecord, request: ExposureRequest, equipmen
         `True` for a light frame of the right camera, telescope, filter,
         gain, offset, binning and length (within 0.5 s).
     """
-    if not str(frame.role).upper().endswith("LIGHT"):
+    if fold_name(frame.capture.camera) not in equipment.camera_names:
         return False
-    if fold_name(frame.camera) not in equipment.camera_names:
+    if frame.configuration_id not in equipment.configuration_ids:
         return False
-    if fold_name(frame.telescope) not in equipment.telescope_names:
+    if normalize_filter(frame.capture.filter) != normalize_filter(request.filter):
         return False
-    if normalize_filter(frame.filter) != normalize_filter(request.filter):
-        return False
-    length = _number(frame.exposure_s)
+    length = _number(frame.capture.exposure_s)
     if length is None or abs(length - request.exposure_s) > resolve_parameter(EXPOSURE_MATCH_SECONDS).value:
         return False
     for wanted, found in (
-        (request.gain, _number(frame.gain)),
-        (request.offset, _number(frame.offset)),
-        (request.binning, None if frame.binning is None else float(frame.binning)),
+        (request.gain, _number(frame.capture.gain)),
+        # A camera with no offset setting writes none, which counts as 0.
+        (request.offset, float(frame.capture.offset or 0)),
+        (request.binning, None if frame.capture.binning is None else float(frame.capture.binning)),
     ):
         if wanted is not None and (found is None or abs(found - wanted) > 1e-6):
             return False
@@ -364,7 +360,7 @@ def count_request_frames(
     for frame in target_frames.frames:
         if frame_is_set_aside(frame) or not frame_matches_request(frame, request, equipment):
             continue
-        taken = _frame_time(frame)
+        taken = frame.capture.started_at
         if taken is None or taken < start:
             continue
         matching.append((taken, frame))

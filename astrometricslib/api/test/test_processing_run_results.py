@@ -17,7 +17,7 @@ from astropy.io import fits
 
 from astrometricslib import Astrometrics, FrameRecord, Target
 from astrometricslib.foundation.storage import process_locks
-from astrometricslib.models.target import Stack
+from astrometricslib.models.target import FrameCapture, Stack
 from astrometricslib.pipelines import pipeline_runs, tasks
 from astrometricslib.pipelines.stacking import stage as stacking_stage
 from astrometricslib.pipelines.stacking.post_processing import preview_remake
@@ -77,7 +77,9 @@ def _saved_target(tmp_path: Path, name: str, filter_name: str = "Luminance") -> 
         path = tmp_path / f"{name}_{key}.fits"
         fits.PrimaryHDU().writeto(path)
         target.stacks.append(Stack(configuration_id=key, filter=filter_name, stacked_image=str(path)))
-    target.frames = [FrameRecord(path=str(tmp_path / f"{name}.fits"), role="LIGHT", filter=filter_name)]
+    target.frames = [
+        FrameRecord(path=str(tmp_path / f"{name}.fits"), capture=FrameCapture(filter=filter_name))
+    ]
     astrometrics.targets.update(target)
     return astrometrics, target
 

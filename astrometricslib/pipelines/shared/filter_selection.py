@@ -25,19 +25,16 @@ def frame_filter_name(frame: Any) -> str:
 
     Parameters
     ----------
-    frame : `Any`
-        A frame record with a ``filter`` (a `FilterType` or text).
+    frame : `FrameRecord`
+        The frame record.
 
     Returns
     -------
     name : `str`
         Such as ``Luminance``, ``Star Analyzer 200`` or ``None`` (the name
-        of no filter). Empty when the frame has no filter at all.
+        of no filter).
     """
-    value = getattr(frame, "filter", None)
-    if value is None:
-        return ""
-    return str(getattr(value, "value", value))
+    return str(frame.capture.filter.value)
 
 
 def split_frames_by_filter(frames: Sequence[Any]) -> dict[str, list[Any]]:

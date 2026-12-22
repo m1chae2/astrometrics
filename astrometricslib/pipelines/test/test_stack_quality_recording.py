@@ -17,7 +17,7 @@ from astrometricslib.models.quality.quality_summary import (
     AstrometryPipelineQualityMetrics,
     AstrometryQualitySummary,
 )
-from astrometricslib.models.target import FrameRecord, Stack, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Stack, Target
 from astrometricslib.pipelines.astrometry.runner import AstrometryPipelineAdapter
 from astrometricslib.pipelines.pipeline_base import PipelineRequest, Result, run_pipeline
 from astrometricslib.pipelines.shared.stack_entries import photometry_stack_of, stack_entry_for_path
@@ -145,9 +145,9 @@ def test_stacking_sets_the_entry_stacked_image(monkeypatch: pytest.MonkeyPatch) 
         "astrometricslib._internal.drivers.default_configuration.default_configuration", lambda config: None
     )
     target = Target(id="M 31")
-    frames = [FrameRecord(path=f"/f{index}.fits", camera="Mono") for index in range(2)]
+    frames = [FrameRecord(path=f"/f{index}.fits", capture=FrameCapture(camera="Mono")) for index in range(2)]
     for frame in frames:
-        frame.focal_length_mm = 400.0
+        frame.capture.focal_length_mm = 400.0
 
     stacking_stage._record_configuration_stack(target, frames, "/stack.fits")
 

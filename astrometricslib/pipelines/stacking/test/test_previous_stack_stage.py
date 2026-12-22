@@ -14,7 +14,7 @@ import pytest
 from astrometricslib.foundation.config import get_configuration
 from astrometricslib.foundation.enums import FilterType
 from astrometricslib.models.quality.quality_summary import StackingPipelineQualityMetrics, StackQualitySummary
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Target
 from astrometricslib.pipelines.stacking import stage as stacking_tasks
 from astrometricslib.pipelines.stacking.post_processing.previous_stack import previous_stack_path
 
@@ -36,10 +36,12 @@ def make_target() -> Target:
         frames=[
             FrameRecord(
                 path=f"/fake/l_{index}.fits",
-                filter=FilterType.L,
-                camera="ZWO ASI 533MM Pro",
-                exposure_s=120.0,
-                timestamp=float(index) * 120.0,
+                capture=FrameCapture(
+                    filter=FilterType.L,
+                    camera="ZWO ASI 533MM Pro",
+                    exposure_s=120.0,
+                    started_at=float(index) * 120.0,
+                ),
             )
             for index in range(10)
         ],

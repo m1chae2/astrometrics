@@ -10,7 +10,7 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Skeleton } from '../../common/components/Skeleton';
 import { fetchSetAsideFrames } from '../../common/services/imaging/stackReviewService';
-import type { SetAsideFrameRecord } from '../../common/types/backendTypes';
+import type { SetAsideFrameTransfer } from '../../common/types/backendTypes';
 import { formatExposureSeconds } from '../utils/stackFormatting';
 
 interface SetAsideFramesListProps {
@@ -46,7 +46,7 @@ export const describeSetAsideKind = (kind: string | null | undefined): string =>
  * @param frame The frame's record.
  * @return `true` when the reason is missing.
  */
-export const hasNoRecordedReason = (frame: SetAsideFrameRecord): boolean =>
+export const hasNoRecordedReason = (frame: SetAsideFrameTransfer): boolean =>
     !frame.kind && !frame.reason;
 
 /**
@@ -54,14 +54,14 @@ export const hasNoRecordedReason = (frame: SetAsideFrameRecord): boolean =>
  * @param frame The frame's record.
  * @return The note, or `null` when the frame can be restored.
  */
-export const restoreNoteOf = (frame: SetAsideFrameRecord): string | null =>
+export const restoreNoteOf = (frame: SetAsideFrameTransfer): string | null =>
     frame.restorable === false ? (frame.restoreNote || 'It cannot be put back automatically.') : null;
 
 /**
  * Shows the set-aside frames of one target, read when the list is first opened.
  */
 export const SetAsideFramesList: React.FC<SetAsideFramesListProps> = ({ targetId, count, refreshKey }) => {
-    const { data: frames, isLoading, isError } = useQuery<SetAsideFrameRecord[]>({
+    const { data: frames, isLoading, isError } = useQuery<SetAsideFrameTransfer[]>({
         queryKey: ['setAsideFrames', targetId, refreshKey ?? ''],
         queryFn: () => fetchSetAsideFrames(targetId),
         enabled: Boolean(targetId),

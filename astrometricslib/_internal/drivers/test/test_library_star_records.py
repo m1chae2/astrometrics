@@ -29,7 +29,7 @@ from astrometricslib.foundation.errors import StorageError
 from astrometricslib.models.catalog_values import _GAIA_EPOCH, CatalogValues, _catalog_sky
 from astrometricslib.models.light_curve import PhotometrySummary, SessionPhotometry, Variability
 from astrometricslib.models.stellar_source import StellarObject
-from astrometricslib.models.target import FrameRecord, Stack, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Stack, Target
 
 _FRAME_PATHS = [f"/frames/M 27/light_{index}.fits" for index in range(6)]
 _IMAGING_STACK = StackReference("M 27", "setup-1", "Luminance")
@@ -55,11 +55,13 @@ def library(tmp_path: Path) -> str:
         frames=[
             FrameRecord(
                 path=path,
-                exposure_s=60.0,
-                timestamp=1_700_000_000.0 + 100.0 * index,
-                camera="cam",
-                configurationId="setup-1",
-                filter="Luminance",
+                configuration_id="setup-1",
+                capture=FrameCapture(
+                    exposure_s=60.0,
+                    started_at=1_700_000_000.0 + 100.0 * index,
+                    camera="cam",
+                    filter="Luminance",
+                ),
             )
             for index, path in enumerate(_FRAME_PATHS)
         ],

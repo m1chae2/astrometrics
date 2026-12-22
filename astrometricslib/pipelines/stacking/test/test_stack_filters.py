@@ -7,7 +7,6 @@ the batch loop that stacks each filter's frames separately.
 """
 
 import logging
-from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -15,7 +14,7 @@ import pytest
 
 from astrometricslib.foundation.errors import ConflictError, InvalidArgumentError
 from astrometricslib.models.observatory_configuration import Filter
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Target
 from astrometricslib.pipelines import tasks
 from astrometricslib.pipelines.shared.filter_selection import (
     ensure_single_filter,
@@ -34,15 +33,6 @@ from astrometricslib.pipelines.stacking.stack_request import choose_frames_to_st
 CAMERA = "ZWO ASI 533MM Pro"
 
 
-@dataclass
-class _Frame:
-    """A frame record stand-in carrying camera, optic and filter."""
-
-    filter: str = "Luminance"
-    camera: str = CAMERA
-    focal_length_mm: float = 405.0
-
-
 def _light(path: str, filter_name: str) -> FrameRecord:
     """Make a light frame of the test camera.
 
@@ -52,7 +42,8 @@ def _light(path: str, filter_name: str) -> FrameRecord:
         The frame.
     """
     return FrameRecord(
-        path=path, camera=CAMERA, focalLengthMm=405.0, filter=filter_name, role="LIGHT", exposureS=10.0
+        path=path,
+        capture=FrameCapture(camera=CAMERA, focal_length_mm=405.0, filter=filter_name, exposure_s=10.0),
     )
 
 
@@ -64,9 +55,9 @@ def test_each_filter_of_a_setup_gets_its_own_entry(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(stacking_stage, "_check_stack_filter", lambda *arguments: None)
     target = Target(id="M 1")
 
-    stacking_stage._record_configuration_stack(target, [_Frame("Luminance")] * 3, "/l.fits")
-    stacking_stage._record_configuration_stack(target, [_Frame("R")] * 2, "/r.fits")
-    stacking_stage._record_configuration_stack(target, [_Frame("R")] * 4, "/r2.fits")
+    stacking_stage._record_configuration_stack(target, [_light("/f.fits", "Luminance")] * 3, "/l.fits")
+    stacking_stage._record_configuration_stack(target, [_light("/f.fits", "R")] * 2, "/r.fits")
+    stacking_stage._record_configuration_stack(target, [_light("/f.fits", "R")] * 4, "/r2.fits")
 
     assert [(stack.filter, stack.stacked_image) for stack in target.stacks] == [
         ("Luminance", "/l.fits"),
@@ -79,9 +70,9 @@ def test_a_spectral_stack_gets_an_entry_with_its_grating_filter(monkeypatch: pyt
     monkeypatch.setattr(stacking_stage, "_check_stack_filter", lambda *arguments: None)
     target = Target(id="Vega")
 
-    stacking_stage._record_configuration_stack(target, [_Frame("Luminance")] * 3, "/l.fits")
+    stacking_stage._record_configuration_stack(target, [_light("/f.fits", "Luminance")] * 3, "/l.fits")
     stacking_stage._record_configuration_stack(
-        target, [_Frame("Star Analyzer 200")] * 5, "/spec.fits", spectral=True
+        target, [_light("/f.fits", "Star Analyzer 200")] * 5, "/spec.fits", spectral=True
     )
 
     image, spectrum = target.stacks
@@ -133,7 +124,7 @@ def test_a_configurations_grating_flag_decides_whether_a_stack_is_a_spectrum() -
 
 def test_frames_are_grouped_and_checked_by_filter() -> None:
     """Frames of two filters are two groups and cannot be one stack."""
-    frames = [_Frame("Luminance"), _Frame("R"), _Frame("Luminance")]
+    frames = [_light("/f.fits", "Luminance"), _light("/f.fits", "R"), _light("/f.fits", "Luminance")]
 
     assert {name: len(group) for name, group in split_frames_by_filter(frames).items()} == {
         "Luminance": 2,

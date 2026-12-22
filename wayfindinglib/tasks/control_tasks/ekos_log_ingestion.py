@@ -43,6 +43,7 @@ from astrometricslib.parameters import (
     TunedParameter,
     resolve_parameter,
 )
+from wayfindinglib.analytics.capture_history import telescope_names
 from wayfindinglib.drivers.ekos.analyze_log_parser import parse_ekos_analyze_log
 from wayfindinglib.drivers.phd2.guide_log_parser import parse_guide_log_file
 from wayfindinglib.models.equipment_and_site.equipment_fingerprint import build_equipment_fingerprint
@@ -284,11 +285,16 @@ def build_frame_lookup(astrometrics: Any) -> FrameLookup:
         span. The frames are read once and indexed by time, so each lookup
         is fast.
     """
+    telescopes = telescope_names(astrometrics)
     frames = sorted(
-        (frame.timestamp, frame.telescope, frame.camera)
+        (
+            frame.capture.started_at.timestamp(),
+            telescopes.get(frame.configuration_id or "", ""),
+            frame.capture.camera or "",
+        )
         for target in astrometrics.targets.query(include_empty=True).items
         for frame in target.frames
-        if frame.timestamp is not None and str(frame.role).upper().endswith("LIGHT")
+        if frame.capture.started_at is not None
     )
     timestamps = [frame[0] for frame in frames]
 
@@ -302,7 +308,7 @@ def build_frame_lookup(astrometrics: Any) -> FrameLookup:
         """
         first = bisect.bisect_left(timestamps, start)
         last = bisect.bisect_right(timestamps, end)
-        return [(frame[1], frame[2]) for frame in frames[first:last]]
+        return [(frame[1] or None, frame[2] or None) for frame in frames[first:last]]
 
     return frame_lookup
 

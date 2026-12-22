@@ -32,7 +32,7 @@ from astrometricslib.models.quality.quality_summary import (
     SpectroscopyPipelineQualityMetrics,
     SpectroscopyQualitySummary,
 )
-from astrometricslib.models.target import Stack
+from astrometricslib.models.target import FrameCapture, Stack
 from astrometricslib.pipelines import pipeline_runs, tasks, unchanged_input
 from astrometricslib.pipelines.pipeline_base import RERUN_REASON_KEY
 from astrometricslib.pipelines.stacking.pre_processing import frame_set_aside
@@ -129,7 +129,7 @@ def _saved_target(tmp_path: Path) -> tuple[Astrometrics, Target]:
     )
     frame = tmp_path / "light.fits"
     fits.PrimaryHDU().writeto(frame)
-    target.frames = [FrameRecord(path=str(frame), role="LIGHT", filter="Luminance", timestamp=1.7e9)]
+    target.frames = [FrameRecord(path=str(frame), capture=FrameCapture(filter="Luminance", started_at=1.7e9))]
     astrometrics.targets.update(target)
     return astrometrics, target
 

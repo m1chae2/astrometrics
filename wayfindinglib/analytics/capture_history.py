@@ -255,6 +255,28 @@ def frame_measurement_version(astrometrics: Any) -> tuple[str, ...]:
     )
 
 
+def telescope_names(astrometrics: Any) -> dict[str, str]:
+    """Name the telescope of each stored observatory configuration.
+
+    A frame names only its configuration (``configuration_id``), so this is
+    how the telescope of a frame is found.
+
+    Parameters
+    ----------
+    astrometrics : `Any`
+        The science library's high-level interface (``Astrometrics``).
+
+    Returns
+    -------
+    names : `dict` [`str`, `str`]
+        The telescope's name, by configuration id.
+    """
+    return {
+        configuration.id: configuration.telescope.name
+        for configuration in astrometrics.observatories.configurations.query()
+    }
+
+
 def equipment_light_frames(
     astrometrics: Any, telescope_name: str, camera_name: str, targets: Sequence[Any] | None = None
 ) -> Iterator[tuple[Any, Any]]:
@@ -281,15 +303,20 @@ def equipment_light_frames(
     """
     camera_spellings = equipment_spellings(astrometrics, camera_name)
     telescope_spelling = normalize_name(telescope_name)
+    configuration_ids = {
+        configuration_id
+        for configuration_id, name in telescope_names(astrometrics).items()
+        if normalize_name(name) == telescope_spelling
+    }
     for target in astrometrics.targets.query(include_empty=True).items if targets is None else targets:
         for frame in target.frames:
-            if not str(frame.role).upper().endswith("LIGHT") or frame.timestamp is None:
+            if frame.capture.started_at is None:
                 continue
             if _PROCESSED_FILE_MARKER in frame.path.rsplit("/", 1)[-1].lower():
                 continue
-            if normalize_name(frame.camera) not in camera_spellings:
+            if normalize_name(frame.capture.camera or "") not in camera_spellings:
                 continue
-            if normalize_name(frame.telescope) != telescope_spelling:
+            if frame.configuration_id not in configuration_ids:
                 continue
             yield target, frame
 
@@ -331,28 +358,28 @@ def collect_capture_frames(
     frames = []
     for target, frame in equipment_light_frames(astrometrics, telescope_name, camera_name, targets):
         values = stored.get(target._frame_subject_id(frame), {})
-        pixel_scale = _positive(frame.pixel_scale_arcsec)
+        pixel_scale = _positive(frame.capture.pixel_scale_arcsec)
         elongation = values.get(STAR_ELONGATION_METRIC)
         frames.append(
             CaptureFrame(
                 path=frame.path,
                 target_id=target.id,
-                timestamp=float(frame.timestamp),
-                exposure_s=float(frame.exposure_s or 0.0),
-                filter_name=str(getattr(frame.filter, "value", frame.filter)),
+                timestamp=frame.capture.started_at.timestamp(),
+                exposure_s=float(frame.capture.exposure_s or 0.0),
+                filter_name=str(frame.capture.filter.value),
                 is_spectral=frame.is_spectral,
-                sensor_temperature_c=frame.sensor_temperature_c,
+                sensor_temperature_c=frame.capture.sensor_temperature_c,
                 saturated_pixel_fraction=values.get(SATURATED_FRACTION_METRIC, (None, None))[0],
                 background_adu=values.get(BACKGROUND_METRIC, (None, None))[0],
                 star_width_arcsec=_positive(values.get(STAR_WIDTH_METRIC, (None, None))[0]),
                 # The elongation is long axis over short axis (at least 1),
                 # and roundness is its inverse (at most 1).
                 roundness=1.0 / elongation[0] if elongation is not None and elongation[0] >= 1.0 else None,
-                altitude_deg=frame.altitude_deg,
-                azimuth_deg=frame.azimuth_deg,
-                pier_side=frame.pier_side,
+                altitude_deg=frame.pointing.altitude_deg,
+                azimuth_deg=frame.pointing.azimuth_deg,
+                pier_side=frame.pointing.pier_side,
                 pixel_scale_arcsec=pixel_scale,
-                binning=frame.binning or 1,
+                binning=frame.capture.binning or 1,
                 measurement_rows={
                     metric: row_id for metric, (_, row_id) in values.items() if row_id is not None
                 },

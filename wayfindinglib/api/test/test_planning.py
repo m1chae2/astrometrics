@@ -41,6 +41,7 @@ from wayfindinglib.models.session.observation_session import (
     StartTimeMode,
 )
 from wayfindinglib.test.camera_profile_support import NO_CAMERAS, no_camera_profiles_calibration
+from wayfindinglib.test.observatory_support import observatories_of
 
 
 class _FakeTargetCatalog:
@@ -164,6 +165,7 @@ class _FakeAstrometrics:
             )
         )
         self.stars = SimpleNamespace(get=lambda object_id, **_: None)
+        self.observatories = observatories_of("Test Scope")
         self.processing = SimpleNamespace(
             restore_excluded_frames=lambda target, apply=False: RestoreReport(
                 targetId=getattr(target, "id", target), applied=False

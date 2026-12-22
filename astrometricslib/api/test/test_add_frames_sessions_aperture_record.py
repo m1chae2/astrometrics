@@ -20,7 +20,7 @@ from astrometricslib.api.calibration import CalibrationCatalog
 from astrometricslib.api.quality import QualityRecords
 from astrometricslib.api.targets import TargetCatalog
 from astrometricslib.foundation.config import AppConfiguration, _TomlSectionedConfig
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Target
 from astrometricslib.pipelines.shared.target_sessions import compute_session_night
 
 _EXAMPLE_CONFIG = Path(__file__).resolve().parents[2] / "astrometrics.config.example.toml"
@@ -117,9 +117,9 @@ def test_sessions_groups_by_night_and_can_pick_one() -> None:
     target = Target(
         id="M13",
         frames=[
-            FrameRecord(path="/a.fits", timestamp=first_night),
-            FrameRecord(path="/b.fits", timestamp=first_night + 60.0),
-            FrameRecord(path="/c.fits", timestamp=second_night),
+            FrameRecord(path="/a.fits", capture=FrameCapture(started_at=first_night)),
+            FrameRecord(path="/b.fits", capture=FrameCapture(started_at=first_night + 60.0)),
+            FrameRecord(path="/c.fits", capture=FrameCapture(started_at=second_night)),
             FrameRecord(path="/d.fits"),
         ],
     )

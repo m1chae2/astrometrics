@@ -74,22 +74,22 @@ _SETTING_SECTION_PREFIXES = ("Observatory", "Processing", "Catalogs", "Spectrosc
 _SECTIONS_THAT_CHANGE_NO_RESULT = ("Processing.Parallelism",)
 """Sections under those names that only say how fast to work."""
 
-_FRAME_FIELDS = (
-    "path",
-    "filter",
-    "role",
-    "gain",
-    "offset",
-    "exposure_s",
-    "timestamp",
-    "camera",
-    "airmass",
-    "pier_side",
-    "focal_length_mm",
-    "binning",
-    "sensor_temperature_c",
-    "configuration_id",
-)
+_FRAME_FIELDS = {
+    "path": True,
+    "configuration_id": True,
+    "capture": {
+        "started_at",
+        "exposure_s",
+        "filter",
+        "gain",
+        "offset",
+        "binning",
+        "camera",
+        "focal_length_mm",
+        "sensor_temperature_c",
+    },
+    "pointing": {"airmass", "pier_side"},
+}
 """The parts of a frame record that a measurement can depend on."""
 
 _UNREADABLE = (AstrometricsError, AttributeError, OSError, sqlite3.Error, KeyError, *DATA_ERRORS)
@@ -295,7 +295,7 @@ def _frames_digest(target: Target, frames: Sequence[FrameRecord], config: AppCon
         if frame.path in set_aside:
             described.append([frame.path, "set aside"])
             continue
-        values = frame.model_dump(mode="json", include=set(_FRAME_FIELDS))
+        values = frame.model_dump(mode="json", include=_FRAME_FIELDS)
         described.append([values, _file_digest(frame.path)])
     return _digest(described)
 
@@ -827,7 +827,7 @@ class AsteroidCheck(StageCheck):
         _configuration, kept, _left_out = analysis_frames_and_configuration(
             self.target, "asteroid_detection", None, self.stack_path, self.config
         )
-        searched = [frame for frame in kept or [] if frame.role == "LIGHT"]
+        searched = list(kept or [])
         entry = self._entry()
         solved = entry is not None and entry.quality.astrometry is not None
         record = registration_record_path(self.stack_path)

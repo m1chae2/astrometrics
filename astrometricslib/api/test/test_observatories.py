@@ -18,7 +18,7 @@ import pytest
 from astrometricslib import Astrometrics, ObservatoryConfiguration
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import InvalidArgumentError
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Target
 
 SETTINGS = {
     "Observatory.Optics": {"available": "Refractor"},
@@ -61,8 +61,10 @@ def astrometrics(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Astrometric
     target = Target(id="M13")
     timestamp = datetime(2026, 10, 3, 22, 0).timestamp()
     for camera in ("Mono Camera", "Color Camera"):
-        frame = FrameRecord(path=f"/no/such/{camera}.fits", camera=camera, timestamp=timestamp)
-        frame.focal_length_mm = 400.0
+        frame = FrameRecord(
+            path=f"/no/such/{camera}.fits", capture=FrameCapture(camera=camera, started_at=timestamp)
+        )
+        frame.capture.focal_length_mm = 400.0
         target.frames.append(frame)
     library.targets.add(target)
     return library
@@ -77,7 +79,7 @@ def test_the_first_call_seeds_and_matches_the_frames(astrometrics: Astrometrics)
     assert configurations.get(mono.id) == mono
     assert configurations.get("no-such-id") is None
     stored = Astrometrics(astrometrics.config).targets.get("M13")
-    assert {frame.camera: frame.configuration_id is not None for frame in stored.frames} == {
+    assert {frame.capture.camera: frame.configuration_id is not None for frame in stored.frames} == {
         "Mono Camera": True,
         "Color Camera": True,
     }
@@ -88,7 +90,7 @@ def test_frame_query_keeps_one_configurations_frames(astrometrics: Astrometrics)
     """Choosing by configuration keeps only the frames of that equipment."""
     mono = next(item for item in astrometrics.observatories.configurations.query(text="mono on"))
     chosen = astrometrics.targets.frames.query(astrometrics.targets.get("M13"), configuration=mono)
-    assert [frame.camera for frame in chosen] == ["Mono Camera"]
+    assert [frame.capture.camera for frame in chosen] == ["Mono Camera"]
 
 
 def test_create_and_update_go_through_the_public_object(astrometrics: Astrometrics) -> None:
@@ -173,12 +175,18 @@ def test_frames_with_no_camera_get_the_default_configuration(astrometrics: Astro
     mono = next(item for item in configurations.query(text="mono on"))
     configurations.set_default(mono)
     target = astrometrics.targets.get("M13")
-    unknown = FrameRecord(path="/no/such/unknown.fits", camera="Unknown", timestamp=1.0)
+    unknown = FrameRecord(
+        path="/no/such/unknown.fits", capture=FrameCapture(camera="Unknown", started_at=1.0)
+    )
     target.frames.append(unknown)
     astrometrics.targets.add(target)
     configurations.scan()
     stored = Astrometrics(astrometrics.config).targets.get("M13")
     assert {frame.path: frame.configuration_id for frame in stored.frames}["/no/such/unknown.fits"] == mono.id
     # A frame whose camera is known keeps its own configuration.
-    known = {frame.camera: frame.configuration_id for frame in stored.frames if frame.camera != "Unknown"}
+    known = {
+        frame.capture.camera: frame.configuration_id
+        for frame in stored.frames
+        if frame.capture.camera != "Unknown"
+    }
     assert known["Color Camera"] != mono.id

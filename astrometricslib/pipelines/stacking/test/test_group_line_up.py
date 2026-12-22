@@ -17,6 +17,7 @@ from astropy.io import fits
 
 from astrometricslib._internal.drivers.siril.stacking.group_registration import RegisteredGroup
 from astrometricslib.foundation.config import AppConfiguration
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.stacking import stack_runner
 from astrometricslib.pipelines.stacking.processing import siril_group_alignment
 from astrometricslib.pipelines.stacking.processing.siril_group_alignment import describe_registered_group
@@ -106,7 +107,7 @@ def make_results(images: list[np.ndarray], exposures: list[float]) -> list[stack
     """
     return [
         stack_runner.GroupResult(
-            group=SimpleNamespace(frames=[SimpleNamespace(pier_side="EAST")]),
+            group=SimpleNamespace(frames=[make_frame(pier_side="EAST")]),
             path=f"group_{index}.fits",
             diagnostics={},
             summary_index=index,

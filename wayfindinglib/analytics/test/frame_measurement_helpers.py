@@ -20,6 +20,7 @@ from wayfindinglib.test.camera_profile_support import (
     camera_profile_calibration,
     no_camera_profiles_calibration,
 )
+from wayfindinglib.test.observatory_support import observatories_of
 
 
 def stored_measurement(
@@ -97,6 +98,8 @@ class FakeAstrometrics:
             else no_camera_profiles_calibration()
         )
         self.config = camera_config if camera_config is not None else NO_CAMERAS
+        # A frame's configuration has the id of its telescope's name here.
+        self.observatories = observatories_of(*{frame.configuration_id for frame in frames})
 
     def _query(self, metric: str | None = None, level: str | None = None, **_: Any) -> Page:
         """Answer `astrometrics.quality.records.query` from the made-up rows.

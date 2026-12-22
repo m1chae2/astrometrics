@@ -8,21 +8,18 @@ warning level and the set-aside check kept it: the frame lies in the band
 between
 `STRETCHED_STAR_WARNING_ELONGATION` and its session's set-aside threshold
 (`set_aside_elongation_limit`), both read from their owner.
-The capture time a capture program writes into a file name is read by
-`capture_time_from_file_name`, the one place that rule lives. The time a
-frame must be older than, the newest stack file's, comes from
+The time a frame must be older than, the newest stack file's, comes from
 `latest_stack_time`.
 """
 
 import os
+from datetime import datetime
 from pathlib import Path
 
 import pytest
 
 from astrometricslib.foundation.parameters import resolve
-from astrometricslib.models.quality.excluded_frames import SetAsideFrameRecord
-from astrometricslib.models.target import FrameRecord, Stack
-from astrometricslib.pipelines.shared.frame_scanning import capture_time_from_file_name
+from astrometricslib.models.target import FrameCapture, FrameExclusion, FrameRecord, Stack
 from astrometricslib.pipelines.stacking.frame_status import (
     build_frame_statuses,
     latest_stack_time,
@@ -58,37 +55,44 @@ def _session(elongations: list[float], start: float = 100.0) -> list[FrameRecord
         One frame per elongation, at ``/f<i>.fits``.
     """
     return [
-        FrameRecord(path=f"/f{index}.fits", timestamp=start + 60.0 * index, camera="ASI533MM", exposure_s=120)
+        FrameRecord(
+            path=f"/f{index}.fits",
+            capture=FrameCapture(started_at=start + 60.0 * index, camera="ASI533MM", exposure_s=120),
+        )
         for index in range(len(elongations))
     ]
 
 
-def _set_aside(file_name: str, kind: str | None = "clouded") -> SetAsideFrameRecord:
+def _set_aside(file_name: str, kind: str | None = "clouded") -> FrameRecord:
     """Make a set-aside record as the library lists it.
 
     Returns
     -------
-    record : `SetAsideFrameRecord`
+    record : `FrameRecord`
         A record of one frame in an `_excluded` folder.
     """
-    return SetAsideFrameRecord(
-        file=file_name,
+    return FrameRecord(
         path=f"/frames/lights/M 1/_excluded/{file_name}",
-        kind=kind,
-        reason="203 stars against a typical 3348",
-        reason_source="stored_row",
-        exposure_s=120.0,
-        original_path=f"/frames/lights/M 1/{file_name}",
-        restorable=True,
-        camera="ASI533MM",
-        filter="Luminance",
-        date="2026-10-03 08:15:30",
+        capture=FrameCapture(
+            started_at=datetime(2026, 10, 3, 8, 15, 30).astimezone(),
+            exposure_s=120.0,
+            camera="ASI533MM",
+            filter="Luminance",
+        ),
+        exclusion=FrameExclusion(
+            kind=kind,
+            reason="203 stars against a typical 3348",
+            original_path=f"/frames/lights/M 1/{file_name}",
+        ),
     )
 
 
 def test_frames_before_the_stack_are_included_and_later_ones_are_not_stacked() -> None:
     """A frame taken after the latest stack file is "not stacked yet"."""
-    frames = [FrameRecord(path="/a.fits", timestamp=100.0), FrameRecord(path="/b.fits", timestamp=300.0)]
+    frames = [
+        FrameRecord(path="/a.fits", capture=FrameCapture(started_at=100.0)),
+        FrameRecord(path="/b.fits", capture=FrameCapture(started_at=300.0)),
+    ]
 
     report = build_frame_statuses(frames, [], stacked_at=200.0)
 
@@ -101,7 +105,9 @@ def test_frames_before_the_stack_are_included_and_later_ones_are_not_stacked() -
 
 def test_with_no_stack_every_frame_is_not_stacked_yet() -> None:
     """A target that has no stack has nothing included."""
-    report = build_frame_statuses([FrameRecord(path="/a.fits", timestamp=1.0)], [], stacked_at=None)
+    report = build_frame_statuses(
+        [FrameRecord(path="/a.fits", capture=FrameCapture(started_at=1.0))], [], stacked_at=None
+    )
 
     assert report.frames[0].state == "not_stacked"
 
@@ -151,7 +157,9 @@ def test_a_frame_without_a_stored_elongation_or_after_the_stack_is_not_flagged()
     frames = _session([1.1] * 10)
     elongations = {frame.path: 1.25 for frame in frames[1:]}
 
-    report = build_frame_statuses(frames, [], frames[5].timestamp, elongations, colour_camera=_mono)
+    report = build_frame_statuses(
+        frames, [], frames[5].capture._started_unix, elongations, colour_camera=_mono
+    )
 
     states = [status.state for status in report.frames]
     assert states[0] == "included"
@@ -204,9 +212,12 @@ def test_the_threshold_is_the_set_aside_checks_own_for_mono_and_colour_sessions(
     assert list(colour.values()) == [pytest.approx(1.30 + colour_rise)] * 10
 
 
-def test_spectroscopy_frames_and_calibration_frames_are_never_flagged() -> None:
-    """Only light frames are judged, so only they can be flagged."""
-    frames = [*_session([1.25] * 9), FrameRecord(path="/dark.fits", role="DARK", timestamp=100.0)]
+def test_spectroscopy_frames_are_never_flagged() -> None:
+    """Only imaging frames are judged, so only they can be flagged."""
+    frames = [
+        *_session([1.25] * 9),
+        FrameRecord(path="/s.fits", capture=FrameCapture(started_at=100.0, filter="SPEC")),
+    ]
     elongations = {frame.path: 1.25 for frame in frames}
 
     report = build_frame_statuses(frames, [], 10_000.0, elongations, colour_camera=_mono)
@@ -224,15 +235,9 @@ def test_set_aside_frames_are_listed_with_their_reason_kind_and_date() -> None:
     assert status.kind == "clouded"
     assert status.reason == "203 stars against a typical 3348"
     assert status.date == "2026-10-03 08:15:30"
-    assert (status.camera, status.filter) == ("ASI533MM", "Luminance")
+    assert (status.camera, status.filter) == ("ASI533MM", "L")
     assert status.exposure_s == pytest.approx(120.0)
     assert status.restorable is True
-
-
-def test_the_capture_time_is_read_from_a_file_name() -> None:
-    """A capture program's date and time in the name, else nothing."""
-    assert capture_time_from_file_name("M1_2026-10-03T08-15-30_120s.fits") == "2026-10-03 08:15:30"
-    assert capture_time_from_file_name("M1_Light_001.fits") == ""
 
 
 def test_the_newest_stack_file_gives_the_stack_time(tmp_path: Path) -> None:

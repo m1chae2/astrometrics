@@ -34,7 +34,7 @@ from astrometricslib.models.quality.measurement import (
     SubjectLevel,
 )
 from astrometricslib.models.quality.subset_stacks import EARLIER_NIGHTS_VARIANT
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Target
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
     PipelineRunContext,
     build_measurement,
@@ -215,7 +215,7 @@ class FakeStacker(StackingDriver):
         result : `StackRunResult`
             The output path and empty diagnostics.
         """
-        self.calls.append([frame["path"] for frame in frames])
+        self.calls.append([frame.path for frame in frames])
         self.output_files.append(output_file)
         _write_stack(output_file, 6.0 / math.sqrt(len(frames)), seed=len(self.calls))
         return StackRunResult(stacked_path=output_file, diagnostics={}, engine_name=self.name)
@@ -261,9 +261,9 @@ def _frames(nights: int, per_night: int = 5) -> list[FrameRecord]:
     return [
         FrameRecord(
             path=f"/frames/lights/M 99/Scope/Cam/n{night}_{index:02d}.fits",
-            camera="Cam",
-            exposure_s=60,
-            timestamp=start + night * 86400.0 + index * 120.0,
+            capture=FrameCapture(
+                camera="Cam", exposure_s=60, started_at=start + night * 86400.0 + index * 120.0
+            ),
         )
         for night in range(nights)
         for index in range(per_night)
@@ -366,7 +366,7 @@ class _Library:
                 update={
                     "level": SubjectLevel.FRAME,
                     "subject_id": frame_subject_id(frame.path, "M 99"),
-                    "observing_night_id": observing_night_id(frame.timestamp or 0.0),
+                    "observing_night_id": observing_night_id(frame.capture._started_unix or 0.0),
                 }
             )
             weight = weight_by_night[night]
@@ -753,7 +753,10 @@ def test_growth_steps_are_spread_and_skip_small_subsets() -> None:
 
 def test_frames_without_a_timestamp_belong_to_no_night() -> None:
     """They are returned apart from the nights."""
-    frames = [*_frames(2, per_night=2), FrameRecord(path="/x/lights/M 99/a/b/z.fits", camera="Cam")]
+    frames = [
+        *_frames(2, per_night=2),
+        FrameRecord(path="/x/lights/M 99/a/b/z.fits", capture=FrameCapture(camera="Cam")),
+    ]
     nights, undated = frames_by_night(frames)
     assert len(nights) == 2
     assert [frame.path for frame in undated] == ["/x/lights/M 99/a/b/z.fits"]
@@ -985,8 +988,12 @@ def _earlier_nights(library: _Library, **keywords: Any) -> Any:
     result : `SubsetStackResult`
         The earlier-nights stack.
     """
-    last_night = max(observing_night_id(frame.timestamp) for frame in library.target.frames)
-    frames = [frame for frame in library.target.frames if observing_night_id(frame.timestamp) != last_night]
+    last_night = max(observing_night_id(frame.capture._started_unix) for frame in library.target.frames)
+    frames = [
+        frame
+        for frame in library.target.frames
+        if observing_night_id(frame.capture._started_unix) != last_night
+    ]
     arguments = {
         "context": library.context("earlier-run"),
         "configuration": library.configuration,
@@ -1111,7 +1118,9 @@ def _grouped_stack(
     """
     for frame in library.target.frames:
         night = int(Path(frame.path).name[1])
-        frame.exposure_s = 120.0 if night == 1 else (180.0 if frame.path.endswith("n0_04.fits") else 60.0)
+        frame.capture.exposure_s = (
+            120.0 if night == 1 else (180.0 if frame.path.endswith("n0_04.fits") else 60.0)
+        )
 
     def stack(
         target_id: str, frames: list[FrameRecord], output_path: str, **_keywords: Any
@@ -1307,7 +1316,8 @@ def test_the_odd_even_difference_model_ratio_uses_the_halves_exposure_scales() -
     from astrometricslib.pipelines.stacking.post_processing.expected_noise import FrameNoiseInput as Input
 
     members = [
-        FrameRecord(path=f"/frames/lights/M 99/Scope/Cam/f{index}.fits", camera="Cam") for index in range(4)
+        FrameRecord(path=f"/frames/lights/M 99/Scope/Cam/f{index}.fits", capture=FrameCapture(camera="Cam"))
+        for index in range(4)
     ]
     library = subset_noise_run.LibraryRun(
         members=members,

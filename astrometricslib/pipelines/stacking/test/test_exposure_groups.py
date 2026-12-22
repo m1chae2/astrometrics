@@ -20,6 +20,8 @@ from astropy.io import fits
 
 from astrometricslib.foundation.constants import FULL_SCALE_COUNTS
 from astrometricslib.foundation.errors import InvalidArgumentError, ProcessingError
+from astrometricslib.models.target import FrameRecord
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.shared.frame_grouping import frame_exposure_s
 from astrometricslib.pipelines.shared.quality.clipped_frames import CLIPPED_FRAME_ZERO_FRACTION
 from astrometricslib.pipelines.shared.quality.saturation import SATURATION_MASK_FRACTION_OF_CEILING
@@ -63,7 +65,7 @@ from astrometricslib.pipelines.stacking.processing.group_gains import (
 from astrometricslib.pipelines.stacking.processing.group_position_map import GroupPositionMap
 
 
-def _frames(*exposures: object) -> list[SimpleNamespace]:
+def _frames(*exposures: object) -> list[FrameRecord]:
     """Build frame records with the given exposure lengths.
 
     Returns
@@ -72,8 +74,7 @@ def _frames(*exposures: object) -> list[SimpleNamespace]:
         One frame per exposure, numbered in order.
     """
     return [
-        SimpleNamespace(name=f"frame_{index}", exposure_s=exposure)
-        for index, exposure in enumerate(exposures)
+        make_frame(path=f"frame_{index}", exposure_s=exposure) for index, exposure in enumerate(exposures)
     ]
 
 
@@ -88,17 +89,16 @@ def _group_gains(per_second_images: list, usable_masks: list, reference_index: i
     return [m.gain for m in measure_group_gains(per_second_images, usable_masks, reference_index)]
 
 
-def test_exposure_is_read_from_strings_numbers_and_dictionaries() -> None:
-    """The exposure length can be a string, a number or a dictionary entry."""
-    assert frame_exposure_s(SimpleNamespace(exposure_s=0.5)) == pytest.approx(0.5)
-    assert frame_exposure_s(SimpleNamespace(exposure_s=5)) == pytest.approx(5.0)
-    assert frame_exposure_s({"exposure": "2.0"}) == pytest.approx(2.0)
+def test_exposure_is_read_in_seconds() -> None:
+    """The exposure length of the record is given as it is."""
+    assert frame_exposure_s(make_frame(exposure_s=0.5)) == pytest.approx(0.5)
+    assert frame_exposure_s(make_frame(exposure_s=5)) == pytest.approx(5.0)
 
 
-@pytest.mark.parametrize("bad_value", [None, "", "abc", 0, -1.0, float("nan"), float("inf")])
-def test_unreadable_exposures_give_none(bad_value: object) -> None:
-    """A missing, non-numeric, non-positive or infinite exposure is `None`."""
-    assert frame_exposure_s(SimpleNamespace(exposure_s=bad_value)) is None
+@pytest.mark.parametrize("bad_value", [None, 0, -1.0, float("nan"), float("inf")])
+def test_unusable_exposures_give_none(bad_value: float | None) -> None:
+    """A missing, non-positive or infinite exposure is `None`."""
+    assert frame_exposure_s(make_frame(exposure_s=bad_value)) is None
 
 
 def test_frames_with_one_exposure_stay_in_one_group() -> None:
@@ -133,7 +133,7 @@ def test_the_cameras_shortest_exposures_do_not_divide_by_zero() -> None:
 
     assert len(groups) == 1
     assert len(groups[0].frames) == 94
-    assert [frame.exposure_s for frame, _ in left_out] == ["3.2e-05", "3.2e-05", "1320.000064"]
+    assert [frame.capture.exposure_s for frame, _ in left_out] == [3.2e-05, 3.2e-05, 1320.000064]
 
 
 def test_frames_keep_their_original_order_inside_a_group() -> None:
@@ -142,14 +142,14 @@ def test_frames_keep_their_original_order_inside_a_group() -> None:
 
     groups = split_frames_by_exposure(frames)
 
-    assert [frame.name for frame in groups[0].frames] == [
+    assert [frame.path for frame in groups[0].frames] == [
         "frame_0",
         "frame_2",
         "frame_4",
         "frame_6",
         "frame_8",
     ]
-    assert [frame.name for frame in groups[1].frames] == [
+    assert [frame.path for frame in groups[1].frames] == [
         "frame_1",
         "frame_3",
         "frame_5",
@@ -167,7 +167,7 @@ def test_a_tiny_group_is_folded_into_the_nearest_exposure() -> None:
     assert len(groups) == 2
     assert len(groups[0].frames) == 21
     assert len(groups[1].frames) == 20
-    assert any(frame.exposure_s == "2.0" for frame in groups[0].frames)
+    assert any(math.isclose(frame.capture.exposure_s, 2.0) for frame in groups[0].frames)
 
 
 def test_when_no_group_is_big_enough_everything_stays_together() -> None:
@@ -222,11 +222,11 @@ def test_the_m31_case_leaves_out_only_the_20_s_frame() -> None:
     groups = split_frames_by_exposure(frames)
     left_out = find_frames_left_out_of_exposure_groups(frames)
 
-    assert [frame.exposure_s for frame, _ in left_out] == [20.0]
+    assert [frame.capture.exposure_s for frame, _ in left_out] == [20.0]
     assert folding.group_lengths[-2:] == [60.0, 60.0]
     assert len(groups) == 1
     assert len(groups[0].frames) == 119
-    assert not any(math.isclose(frame.exposure_s, 20.0) for frame in groups[0].frames)
+    assert not any(math.isclose(frame.capture.exposure_s, 20.0) for frame in groups[0].frames)
 
 
 def test_each_short_length_folds_into_the_nearest_group_within_the_limit() -> None:
@@ -270,8 +270,8 @@ def test_no_left_out_frames_when_no_length_is_large_enough_or_one_length() -> No
 
 def test_the_screening_step_records_each_left_out_frame_and_keeps_the_rest() -> None:
     """A left-out frame is dropped from the stack and recorded with why."""
-    frames = [SimpleNamespace(path=f"/lights/frame_{index}.fits", exposure_s=60.0) for index in range(20)] + [
-        SimpleNamespace(path="/lights/short.fits", exposure_s=20.0)
+    frames = [make_frame(path=f"/lights/frame_{index}.fits", exposure_s=60.0) for index in range(20)] + [
+        make_frame(path="/lights/short.fits", exposure_s=20.0)
     ]
     screening = FrameScreening(frames=list(frames))
 
@@ -286,7 +286,7 @@ def test_the_screening_step_records_each_left_out_frame_and_keeps_the_rest() -> 
 
 def test_the_screening_step_changes_nothing_when_every_frame_has_a_group() -> None:
     """With every frame in a group, nothing is dropped or recorded."""
-    frames = [SimpleNamespace(path=f"/lights/frame_{index}.fits", exposure_s=60.0) for index in range(6)]
+    frames = [make_frame(path=f"/lights/frame_{index}.fits", exposure_s=60.0) for index in range(6)]
     screening = FrameScreening(frames=list(frames))
 
     _drop_unfoldable_exposures(SimpleNamespace(id="M 31"), screening)
@@ -524,7 +524,7 @@ def _write_raw_frames(folder, count: int, mean: float, noise: float, seed: int) 
         path = folder / f"raw_{seed}_{index}.fits"
         data = np.clip(generator.normal(mean, noise, (120, 120)), 0, None)
         fits.writeto(path, np.round(data).astype(np.uint16))
-        frames.append(SimpleNamespace(path=str(path), exposure_s=1.0))
+        frames.append(make_frame(path=str(path), exposure_s=1.0))
     return frames
 
 
@@ -572,8 +572,8 @@ def test_when_every_group_is_clipped_all_groups_get_the_same_noise(tmp_path: Pat
 
 def test_a_frame_that_cannot_be_read_raises_an_os_error(tmp_path: Path) -> None:
     """A missing file or a frame without a path is an `OSError`."""
-    missing = ExposureGroup(1.0, [SimpleNamespace(path=str(tmp_path / "gone.fits"))])
-    pathless = ExposureGroup(1.0, [SimpleNamespace()])
+    missing = ExposureGroup(1.0, [make_frame(path=str(tmp_path / "gone.fits"))])
+    pathless = ExposureGroup(1.0, [make_frame(path="")])
 
     with pytest.raises(OSError):
         measure_group_frames([missing])[0]
@@ -906,16 +906,16 @@ def test_stack_data_fraction_counts_only_finite_nonzero_pixels() -> None:
     assert stack_data_fraction(np.empty((0, 0))) == pytest.approx(0.0)
 
 
-def _night_frame(day: int, exposure: str = "0.5", name: str = "f") -> SimpleNamespace:
+def _night_frame(day: int, exposure: str = "0.5", name: str = "f") -> FrameRecord:
     """Build a frame taken at 22:00 local time on a day of January 2026.
 
     Returns
     -------
-    frame : `types.SimpleNamespace`
-        A frame with an exposure and a timestamp.
+    frame : `FrameRecord`
+        A frame with an exposure and a start time.
     """
     taken = datetime(2026, 1, day, 22, 0, 0)
-    return SimpleNamespace(exposure_s=exposure, timestamp=str(taken.timestamp()), name=name)
+    return make_frame(path=name, exposure_s=exposure, started_at=taken.astimezone())
 
 
 def test_a_group_from_two_nights_is_split_into_one_group_per_night() -> None:
@@ -942,14 +942,14 @@ def test_a_night_with_too_few_frames_joins_the_nearest_night() -> None:
 
 
 def test_one_night_or_missing_timestamps_leave_a_group_unchanged() -> None:
-    """One night, or an unreadable timestamp, splits nothing."""
+    """One night, or an unknown start time, splits nothing."""
     one_night = split_frames_by_exposure([_night_frame(10, name=f"a{i}") for i in range(6)])
     assert split_groups_by_night(one_night) == one_night
 
     frames = [_night_frame(10, name=f"a{i}") for i in range(6)] + [
         _night_frame(20, name=f"b{i}") for i in range(6)
     ]
-    frames[3].timestamp = "not a number"
+    frames[3].capture.started_at = None
     unreadable = split_frames_by_exposure(frames)
     assert split_groups_by_night(unreadable) == unreadable
 
@@ -1026,9 +1026,9 @@ def test_the_representative_exposure_ignores_unreadable_frames() -> None:
 
     With none readable the answer is 0 and all frames are returned.
     """
-    frames = _frames(None, "abc", "30.0", "30.0")
+    frames = _frames(None, "30.0", "30.0")
     assert representative_exposure_seconds(frames) == pytest.approx(30.0)
-    unreadable = _frames(None, "abc")
+    unreadable = _frames(None)
     assert representative_exposure_seconds(unreadable) == pytest.approx(0.0)
     assert representative_exposure_frames(unreadable) == unreadable
 

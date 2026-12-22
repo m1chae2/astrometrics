@@ -1,4 +1,4 @@
-"""Sorting a target's image frames by camera, optic, and role.
+"""Sorting a target's image frames by camera and optic.
 
 Every pipeline needs to answer some version of "which of this target's
 frames actually belong together?" -- stacking can only combine frames
@@ -38,7 +38,7 @@ def select_frames_for_camera(target: Any, camera_name: str) -> list:
     camera_frames : `list`
         A list of images taken by that camera.
     """
-    return [frame for frame in target.frames if camera_name.lower() in (frame.camera or "").lower()]
+    return [frame for frame in target.frames if camera_name.lower() in (frame.capture.camera or "").lower()]
 
 
 def frame_configuration_key(frame: Any) -> str | None:
@@ -60,10 +60,10 @@ def frame_configuration_key(frame: Any) -> str | None:
         The label (like "<camera>@<focal_length>mm"), or None if the
         focal length is missing.
     """
-    focal_length = getattr(frame, "focal_length_mm", None)
+    focal_length = frame.capture.focal_length_mm
     if not focal_length or focal_length <= 0:
         return None
-    camera = getattr(frame, "camera", None) or "Unknown"
+    camera = frame.capture.camera or "Unknown"
     return configuration_key_for(camera, focal_length)
 
 
@@ -86,7 +86,7 @@ def group_frames_by_configuration(target: Any, camera_name: str | None = None) -
     """
     grouped: dict[str, list] = {}
     for frame in target.frames or []:
-        if camera_name and camera_name.lower() not in (frame.camera or "").lower():
+        if camera_name and camera_name.lower() not in (frame.capture.camera or "").lower():
             continue
         key = frame_configuration_key(frame)
         if key is None:
@@ -117,7 +117,7 @@ def frames_missing_focal_length(target: Any, camera_name: str | None = None) -> 
     return [
         frame
         for frame in target.frames or []
-        if (not camera_name or camera_name.lower() in (frame.camera or "").lower())
+        if (not camera_name or camera_name.lower() in (frame.capture.camera or "").lower())
         and frame_configuration_key(frame) is None
     ]
 
@@ -217,28 +217,27 @@ def split_standard_and_spectral_frames(
 
 
 def add_frame(
-    target,  # ruff: ignore[missing-type-function-argument]
+    target: Any,
     path: str,
-    role: str = "LIGHT",
-    filter_type: str | None = None,
     camera: str | None = None,
 ) -> FrameRecord:
-    """Add an image to a target, or update it if it's already there.
+    """Add an image to a target, or give the record it already has.
 
-    This function reads the metadata from the image file and updates the
-    target's total exposure time.
+    Parameters
+    ----------
+    target : `Target`
+        The target.
+    path : `str`
+        The image file.
+    camera : `str`, optional
+        The camera's name, when the caller knows better than the header.
 
     Returns
     -------
     frame_record : `FrameRecord`
-        The new or updated image record.
+        The new or the existing image record.
     """
     from astrometricslib.pipelines.shared.frame_scanning import create_frame_record_from_fits
-
-    record = create_frame_record_from_fits(path, camera)
-    record.role = role
-    if filter_type is not None:
-        record.filter = FrameRecord.normalize_filter(filter_type)
 
     # Compare resolved paths, not raw strings -- the same physical frame
     # reachable via two different spellings (a relative vs. absolute
@@ -247,34 +246,12 @@ def add_frame(
     real_path = os.path.realpath(path)
     for f in target.frames:
         if os.path.realpath(f.path) == real_path:
-            f.role = role
-            if filter_type is not None:
-                f.filter = record.filter
             return f
 
+    record = create_frame_record_from_fits(path, camera)
+    record.target_id = target.id
     target.frames.append(record)
     return record
-
-
-def _dictionary_value(frame: dict[str, Any], *keys: str) -> Any:
-    """Read the first of several keys a frame dictionary holds.
-
-    Parameters
-    ----------
-    frame : `dict` [`str`, `Any`]
-        A frame record as a dictionary.
-    *keys : `str`
-        The keys to try, the current name first and older names after.
-
-    Returns
-    -------
-    value : `Any`
-        The value of the first key present, or `None` when none is.
-    """
-    for key in keys:
-        if key in frame:
-            return frame[key]
-    return None
 
 
 def frame_exposure_s(frame: Any) -> float | None:
@@ -286,29 +263,17 @@ def frame_exposure_s(frame: Any) -> float | None:
 
     Parameters
     ----------
-    frame : `Any`
-        A frame record, or a dictionary of one, with an ``exposure_s`` (a
-        number, or a string such as ``"0.5"``; a dictionary of an older
-        record may name it ``exposureS`` or ``exposure``).
+    frame : `FrameRecord`
+        The frame record.
 
     Returns
     -------
     exposure_s : `float` or `None`
-        The exposure length, or `None` when it is missing, not a number, not
-        finite, or not positive.
+        The exposure length, or `None` when it is missing, not finite, or not
+        positive.
     """
-    raw = (
-        _dictionary_value(frame, "exposure_s", "exposureS", "exposure")
-        if isinstance(frame, dict)
-        else getattr(frame, "exposure_s", None)
-    )
-    try:
-        value = float(raw)
-    except TypeError, ValueError:
-        return None
-    if not math.isfinite(value) or value <= 0:
-        return None
-    return value
+    value = frame.capture.exposure_s
+    return float(value) if value is not None and math.isfinite(value) and value > 0 else None
 
 
 def frame_gain_value(frame: Any) -> float | None:
@@ -320,22 +285,13 @@ def frame_gain_value(frame: Any) -> float | None:
 
     Parameters
     ----------
-    frame : `Any`
-        A frame record, or a dictionary of one, with a ``gain`` (a number,
-        or text such as ``"800"`` or ``"800.0"``; a dictionary of an older
-        record may name it ``iso``).
+    frame : `FrameRecord`
+        The frame record.
 
     Returns
     -------
     iso : `float` or `None`
-        The ISO, or `None` when it is missing, not a number, not finite, or
-        not positive (for example ``"Auto"``).
+        The ISO, or `None` when it is missing or not positive.
     """
-    raw = _dictionary_value(frame, "gain", "iso") if isinstance(frame, dict) else getattr(frame, "gain", None)
-    try:
-        value = float(str(raw).strip())
-    except TypeError, ValueError:
-        return None
-    if not math.isfinite(value) or value <= 0:
-        return None
-    return value
+    value = frame.capture.gain
+    return float(value) if value is not None and value > 0 else None

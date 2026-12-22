@@ -5,12 +5,11 @@ common gain, which was the Nikon's, so a request for the ASI stack made a
 stack of the wrong camera's frames with no error.
 """
 
-from types import SimpleNamespace
-
 import pytest
 
 from astrometricslib.foundation.errors import ConflictError, InvalidArgumentError
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Target
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.shared.camera_selection import (
     choose_camera_frames,
     ensure_single_camera,
@@ -22,15 +21,15 @@ ASI = "ZWO ASI 533MM Pro"
 NIKON = "Nikon DSLR DSC D5300"
 
 
-def make_frames(*cameras: str) -> list[SimpleNamespace]:
+def make_frames(*cameras: str) -> list[FrameRecord]:
     """Make one stand-in frame per camera name given.
 
     Returns
     -------
-    frames : `list` [`SimpleNamespace`]
+    frames : `list` [`FrameRecord`]
         Frames with a ``camera`` and a numbered ``path``.
     """
-    return [SimpleNamespace(camera=camera, path=f"/f/{index}.fits") for index, camera in enumerate(cameras)]
+    return [make_frame(camera=camera, path=f"/f/{index}.fits") for index, camera in enumerate(cameras)]
 
 
 def test_frames_are_grouped_by_camera() -> None:
@@ -74,7 +73,7 @@ def test_a_part_of_the_camera_name_picks_its_frames() -> None:
     chosen, problem = choose_camera_frames(frames, "ASI 533MM")
 
     assert problem is None
-    assert [frame.camera for frame in chosen] == [ASI, ASI]
+    assert [frame.capture.camera for frame in chosen] == [ASI, ASI]
 
 
 def test_a_camera_that_took_no_frames_is_reported_with_the_cameras_there() -> None:
@@ -99,8 +98,8 @@ def test_the_stacking_stage_refuses_mixed_cameras() -> None:
     target = Target(
         id="T 1",
         frames=[
-            FrameRecord(path="/f/a.fits", role="LIGHT", camera=NIKON, exposure_s=60, timestamp=1.0),
-            FrameRecord(path="/f/b.fits", role="LIGHT", camera=ASI, exposure_s=60, timestamp=2.0),
+            FrameRecord(path="/f/a.fits", capture=FrameCapture(camera=NIKON, exposure_s=60, started_at=1.0)),
+            FrameRecord(path="/f/b.fits", capture=FrameCapture(camera=ASI, exposure_s=60, started_at=2.0)),
         ],
     )
 

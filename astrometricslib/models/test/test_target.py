@@ -2,38 +2,36 @@
 
 These tests make sure that when we save and load target information
 (like from a file), all the details about its images are kept
-correctly, and that a target/frame stored under the old, flat field
-layout (before the tiered reorganization) still loads correctly.
+correctly, and that a frame refuses a name it does not have.
 """
 
-import pytest
+from datetime import UTC, datetime, timedelta, timezone
 
+import pytest
+from pydantic import ValidationError
+
+from astrometricslib.foundation.enums import FilterType
 from astrometricslib.models.target import (
+    FrameCapture,
+    FrameExclusion,
     FrameRecord,
     Stack,
     Target,
 )
 
 
-def test_frame_record_measurements_default_to_none_and_round_trip() -> None:
+def test_frame_quality_defaults_to_none_and_round_trips() -> None:
     """Check that image quality details start empty and can round-trip."""
     frame = FrameRecord(path="frame.fits")
-    assert frame.measurements.registration_fwhm_x_px is None
-    assert frame.measurements.registration_dx_px is None
-    assert frame.measurements.background_level is None
-    assert frame.measurements.saturated_pixel_fraction is None
+    assert frame.quality.star_width_px is None
+    assert frame.quality._registration_dx_px is None
+    assert frame.quality.sky_level_adu is None
+    assert frame.quality.saturated_fraction is None
 
-    frame.measurements.registration_fwhm_x_px = 2.6
-    frame.measurements.registration_weighted_fwhm_px = 2.7
-    frame.measurements.registration_roundness = 0.9
-    frame.measurements.registration_quality = 0.0
-    frame.measurements.registration_background_level = 0.0238
-    frame.measurements.registration_rotation_deg = 0.001
-    frame.measurements.registration_star_count = 42
-    frame.measurements.registration_dx_px = 1.2
-    frame.measurements.registration_dy_px = -0.8
-    frame.measurements.background_level = 480.0
-    frame.measurements.saturated_pixel_fraction = 0.0
+    frame.quality.star_width_px = 2.6
+    frame.quality.star_roundness = 0.9
+    frame.quality.sky_level_adu = 480.0
+    frame.quality.saturated_fraction = 0.0
 
     target = Target(id="TestTarget", frames=[frame])
     reloaded = Target.model_validate(target.model_dump(by_alias=True))
@@ -41,12 +39,49 @@ def test_frame_record_measurements_default_to_none_and_round_trip() -> None:
     reloaded_frame = reloaded.frames[0]
     # Check that the loaded values exactly match what we put in
     # before saving.
-    assert reloaded_frame.measurements.registration_fwhm_x_px == pytest.approx(2.6)
-    assert reloaded_frame.measurements.registration_dx_px == pytest.approx(1.2)
-    assert reloaded_frame.measurements.registration_dy_px == pytest.approx(-0.8)
-    assert reloaded_frame.measurements.registration_star_count == 42
-    assert reloaded_frame.measurements.background_level == pytest.approx(480.0)
-    assert reloaded_frame.measurements.saturated_pixel_fraction == pytest.approx(0.0)
+    assert reloaded_frame.quality.star_width_px == pytest.approx(2.6)
+    assert reloaded_frame.quality.sky_level_adu == pytest.approx(480.0)
+    assert reloaded_frame.quality.saturated_fraction == pytest.approx(0.0)
+
+
+def test_a_new_frame_knows_only_its_path() -> None:
+    """No setting is made up: what is not known is `None`."""
+    frame = FrameRecord(path="frame.fits")
+    capture = frame.capture.model_dump()
+    assert capture.pop("filter") is FilterType.NONE
+    assert set(capture.values()) == {None}
+    assert set(frame.pointing.model_dump().values()) == {None}
+    assert (frame.status, frame.exclusion, frame.is_spectral, frame.wcs) == ("included", None, False, None)
+    assert Target(id="T", frames=[frame]).exposure_s == pytest.approx(0.0)
+
+
+def test_a_name_a_frame_does_not_have_is_refused() -> None:
+    """An old name such as ``telescope`` is an error, not a lost value."""
+    with pytest.raises(ValidationError):
+        FrameRecord.model_validate({"path": "frame.fits", "telescope": "Refractor"})
+    with pytest.raises(ValidationError):
+        FrameCapture.model_validate({"timestamp": 5.0})
+    with pytest.raises(ValueError, match="timestamp"):
+        FrameRecord(path="frame.fits").timestamp = 5.0
+
+
+def test_the_start_time_is_kept_in_utc() -> None:
+    """A local time is converted; a time with no zone is UTC."""
+    local = datetime(2026, 10, 3, 22, 33, 33, tzinfo=timezone(timedelta(hours=-6)))
+    for given in (local, datetime(2026, 10, 4, 4, 33, 33), 1791088413.0):
+        started_at = FrameCapture(started_at=given).started_at
+        assert started_at == datetime(2026, 10, 4, 4, 33, 33, tzinfo=UTC)
+        assert started_at is not None and started_at.tzinfo is UTC
+
+
+def test_a_frame_with_an_exclusion_is_excluded_and_a_target_names_its_frames() -> None:
+    """The status follows the exclusion; the target fills in its id."""
+    frame = FrameRecord(path="frame.fits", exclusion=FrameExclusion(kind="clouded", reason="few stars"))
+    assert frame.status == "excluded"
+    target = Target(id="M 57", frames=[FrameRecord(path="a.fits")])
+    assert target.frames[0].target_id == "M 57"
+    target.id = "NGC 6720"
+    assert target.frames[0].target_id == "NGC 6720"
 
 
 def test_target_results_default_to_empty_not_none() -> None:
@@ -79,14 +114,14 @@ def test_a_target_saves_its_unit_named_fields_and_loads_again() -> None:
     target = Target.model_validate({
         "id": "M13",
         "frames": [
-            {"path": "a.fits", "gain": 100, "offset": 50, "exposureS": 300.0},
-            {"path": "b.fits", "gain": 100, "offset": 50, "exposureS": 300.0},
+            {"path": "a.fits", "capture": {"gain": 100, "offset": 50, "exposureS": 300.0}},
+            {"path": "b.fits", "capture": {"gain": 100, "offset": 50, "exposureS": 300.0}},
         ],
     })
 
     saved = target.model_dump(by_alias=True)
     assert saved["exposureS"] == pytest.approx(600.0)
-    frame_keys = saved["frames"][0]
+    frame_keys = saved["frames"][0]["capture"]
     assert frame_keys["gain"] == 100
     assert frame_keys["offset"] == 50
     assert frame_keys["exposureS"] == pytest.approx(300.0)

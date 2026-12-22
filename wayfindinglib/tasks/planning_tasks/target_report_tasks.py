@@ -2341,7 +2341,7 @@ def _build_target_dataset_report(
     target_rows = read_target_rows(astrometrics, target.id)
     rows = target_rows.rows
     # The goal is chosen for each capture setting (user decision, issue #95).
-    lights = [frame for frame in target.frames if str(frame.role).upper().endswith("LIGHT")]
+    lights = list(target.frames)
 
     def goal_for_setting(setting: CaptureSetting) -> ScienceGoal:
         """Give the science goal of one capture setting of this target.

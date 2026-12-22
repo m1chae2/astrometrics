@@ -237,8 +237,9 @@ def session_for_night(context: PlanningContext, night: date) -> ObservationSessi
 def equipment_names(context: PlanningContext, session: ObservationSession) -> EquipmentNames:
     """Give the names a session's camera and telescope go by in frames.
 
-    A frame record holds the camera and telescope by name, a session by id.
-    Both the id and the configured name are accepted.
+    A session holds the camera and the telescope by id. A frame record holds
+    the camera by name and names its observatory configuration, which has the
+    telescope. Both the id and the configured name are accepted.
 
     Parameters
     ----------
@@ -252,6 +253,7 @@ def equipment_names(context: PlanningContext, session: ObservationSession) -> Eq
     names : `EquipmentNames`
         The names to match frames against.
     """
+    from wayfindinglib.analytics.capture_history import telescope_names as telescope_names_of
     from wayfindinglib.data_access.equipment_catalog_reader import list_cameras, list_telescopes
 
     camera_names = [session.camera_id]
@@ -267,7 +269,8 @@ def equipment_names(context: PlanningContext, session: ObservationSession) -> Eq
         )
     except AstrometricsError, OSError, KeyError, ValueError:
         pass
-    return EquipmentNames.from_names(camera_names, telescope_names)
+    by_configuration = telescope_names_of(context.astrometrics) if context.astrometrics is not None else {}
+    return EquipmentNames.from_names(camera_names, telescope_names, by_configuration)
 
 
 def log_suggestion_event(

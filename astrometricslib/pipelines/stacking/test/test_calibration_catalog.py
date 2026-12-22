@@ -18,7 +18,7 @@ from astropy.io import fits
 from astrometricslib._internal.drivers.calibration_library import CalibrationLibrary
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.models.page import Page
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Target
 from astrometricslib.pipelines.stacking.calibration_catalog import match_calibration
 
 
@@ -65,13 +65,13 @@ def _light_target(offset: str = "30") -> Target:
     target : `Target`
         The target.
     """
-    kwargs = {"filter": "Luminance", "role": "LIGHT", "camera": "Cam", "gain": "100", "offset": offset}
+    kwargs = {"filter": "Luminance", "camera": "Cam", "gain": "100", "offset": offset}
     return Target(
         id="Grouped",
         frames=[
-            FrameRecord(path="a.fits", exposure_s=30.0, **kwargs),
-            FrameRecord(path="b.fits", exposure_s=30.0, **kwargs),
-            FrameRecord(path="c.fits", exposure_s=10.0, **kwargs),
+            FrameRecord(path="a.fits", capture=FrameCapture(**kwargs, exposure_s=30.0)),
+            FrameRecord(path="b.fits", capture=FrameCapture(**kwargs, exposure_s=30.0)),
+            FrameRecord(path="c.fits", capture=FrameCapture(**kwargs, exposure_s=10.0)),
         ],
     )
 
@@ -95,7 +95,7 @@ def test_match_report_what_the_stacker_would_select(tmp_path: Path) -> None:
     direct_flat = library.select_flat_frames(
         telescope="Unknown",
         camera="Cam",
-        filter_type=target.frames[0].filter,
+        filter_type=target.frames[0].capture.filter,
         iso="100",
         offset="30",
         binning="1x1",
@@ -142,7 +142,6 @@ def test_match_split_by_optic_and_report_it(tmp_path: Path) -> None:
     library = _library(tmp_path)
     kwargs = {
         "filter": "Luminance",
-        "role": "LIGHT",
         "camera": "Cam",
         "gain": "100",
         "offset": "10",
@@ -151,8 +150,8 @@ def test_match_split_by_optic_and_report_it(tmp_path: Path) -> None:
     target = Target(
         id="TwoOptics",
         frames=[
-            FrameRecord(path="a.fits", focalLengthMm=405.2, **kwargs),
-            FrameRecord(path="b.fits", focalLengthMm=300.0, **kwargs),
+            FrameRecord(path="a.fits", capture=FrameCapture(**kwargs, focal_length_mm=405.2)),
+            FrameRecord(path="b.fits", capture=FrameCapture(**kwargs, focal_length_mm=300.0)),
         ],
     )
 
@@ -164,11 +163,11 @@ def test_match_split_by_optic_and_report_it(tmp_path: Path) -> None:
 def test_match_skips_frames_that_are_not_lights(tmp_path: Path) -> None:
     """A dark among the frames is not a group of its own."""
     target = _light_target()
-    frames = [*target.frames, FrameRecord(path="d.fits", exposure_s=30.0, role="DARK", camera="Cam")]
+    frames = [*target.frames, FrameRecord(path="d.fits", capture=FrameCapture(exposure_s=30.0, camera="Cam"))]
 
     groups = match_calibration(_library(tmp_path), frames)
 
-    assert sum(group.frame_count for group in groups) == 3
+    assert sum(group.frame_count for group in groups) == 4
 
 
 def test_match_refuses_a_page_cut_short_and_paths(tmp_path: Path) -> None:

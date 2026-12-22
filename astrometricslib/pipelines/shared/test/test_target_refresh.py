@@ -19,6 +19,7 @@ from astrometricslib._internal.drivers.catalog_access import CatalogAccess
 from astrometricslib.api.targets import TargetCatalog
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.pipelines.shared import target_records
 
 
 @pytest.fixture
@@ -426,3 +427,69 @@ def test_a_document_gone_while_reading_falls_back_to_a_full_read(config: AppConf
 
     assert access.full_reads == 1
     assert [target.model_dump_json() for target in listed] == _full_listing(config)
+
+
+PRIVATE_FRAME_STAMPS = {
+    "_file_size": 11,
+    "_file_modified_ns": 12,
+    "_header_fields_version": 1,
+    "_quality_measured_file_size": 13,
+    "_quality_measured_file_modified_ns": 14,
+    "_quality_measured_metric_set": "abc",
+}
+PRIVATE_QUALITY_NOTES = {
+    "_sky_level_method": 2,
+    "_saturated_fraction_limit_adu": 65000.0,
+    "_registration_dx_px": 3.5,
+    "_registration_dy_px": -4.5,
+}
+"""Every private value of a frame and of its quality, each with a value.
+
+They are not fields, so the JSON text of a target does not hold them. A code
+or a refresh that left one out would lose a measurement without a warning.
+"""
+
+
+def test_the_lists_above_name_every_private_value_of_a_frame() -> None:
+    """A new private value must be added to the tests below."""
+    frame = FrameRecord(path="/a/1.fits")
+    assert set(frame.__private_attributes__) == set(PRIVATE_FRAME_STAMPS)
+    assert set(frame.quality.__private_attributes__) == set(PRIVATE_QUALITY_NOTES)
+
+
+@pytest.mark.parametrize(("name", "value"), [*PRIVATE_FRAME_STAMPS.items(), *PRIVATE_QUALITY_NOTES.items()])
+def test_a_private_value_of_a_frame_is_an_edit_that_is_saved(
+    config: AppConfiguration, name: str, value: Any
+) -> None:
+    """The save sees the edit, stores it, and a new program reads it back."""
+    catalog, _access, _other = _library(config)
+    target = catalog.get("M 1", required=True)
+    frame = target.frames[0]
+    setattr(frame if name in PRIVATE_FRAME_STAMPS else frame.quality, name, value)
+
+    assert target_records._has_unsaved_changes(catalog, target)
+    target_records.save_targets(catalog)
+
+    read = CatalogAccess(config=config).get("target_catalog", {})[0].frames[0]
+    assert getattr(read if name in PRIVATE_FRAME_STAMPS else read.quality, name) == value
+
+
+def test_a_refresh_brings_in_the_private_values_another_program_stored(config: AppConfiguration) -> None:
+    """The held frame stays the same object and gets every stored value."""
+    catalog, _access, other = _library(config)
+    held = catalog.get("M 1", required=True).frames[0]
+    stored = other.get("target_catalog", {})[0]
+    stored.frames[0].quality.sky_level_adu = 900.0
+    for name, value in PRIVATE_FRAME_STAMPS.items():
+        setattr(stored.frames[0], name, value)
+    for name, value in PRIVATE_QUALITY_NOTES.items():
+        setattr(stored.frames[0].quality, name, value)
+    other.merge_and_record("target_catalog", [stored], lambda _old, new: new)
+
+    refreshed = catalog.get("M 1", required=True).frames[0]
+
+    assert refreshed is held
+    assert refreshed.quality.sky_level_adu == pytest.approx(900.0)
+    assert {name: getattr(refreshed, name) for name in PRIVATE_FRAME_STAMPS} == PRIVATE_FRAME_STAMPS
+    assert {name: getattr(refreshed.quality, name) for name in PRIVATE_QUALITY_NOTES} == PRIVATE_QUALITY_NOTES
+    assert not target_records._has_unsaved_changes(catalog, catalog.get("M 1", required=True))

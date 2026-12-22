@@ -22,7 +22,7 @@ from astrometricslib.api.targets import TargetCatalog
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
 from astrometricslib.models.catalog_queries import TargetCameraCounts
 from astrometricslib.models.page import Page
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Target
 from astrometricslib.pipelines.shared import target_overview, target_records
 from astrometricslib.pipelines.shared.quality import frame_statistics
 from astrometricslib.pipelines.stacking import frame_queries
@@ -252,10 +252,14 @@ def test_frame_query_filters_by_gain_exposure_and_order() -> None:
     """The query owner keeps the light frames that match every filter."""
     stamp = 1_791_000_000.0
     frames = [
-        FrameRecord(path="/a_001.fits", gain=100, exposure_s=300.0, timestamp=stamp),
-        FrameRecord(path="/a_002.fits", gain=200, exposure_s=300.0, timestamp=stamp + 60),
-        FrameRecord(path="/a_003.fits", gain=100, exposure_s=60, timestamp=stamp + 120),
-        FrameRecord(path="/a_004.fits", gain=100, exposure_s=300, timestamp=None),
+        FrameRecord(path="/a_001.fits", capture=FrameCapture(gain=100, exposure_s=300.0, started_at=stamp)),
+        FrameRecord(
+            path="/a_002.fits", capture=FrameCapture(gain=200, exposure_s=300.0, started_at=stamp + 60)
+        ),
+        FrameRecord(
+            path="/a_003.fits", capture=FrameCapture(gain=100, exposure_s=60, started_at=stamp + 120)
+        ),
+        FrameRecord(path="/a_004.fits", capture=FrameCapture(gain=100, exposure_s=300, started_at=None)),
     ]
     target = Target(id="M13", frames=frames)
 
@@ -271,9 +275,9 @@ def test_get_newest_gives_the_last_timed_light_frame() -> None:
     target = Target(
         id="M13",
         frames=[
-            FrameRecord(path="/a.fits", timestamp=10.0),
-            FrameRecord(path="/b.fits", timestamp=20.0),
-            FrameRecord(path="/c.fits", timestamp=None),
+            FrameRecord(path="/a.fits", capture=FrameCapture(started_at=10.0)),
+            FrameRecord(path="/b.fits", capture=FrameCapture(started_at=20.0)),
+            FrameRecord(path="/c.fits", capture=FrameCapture(started_at=None)),
         ],
     )
 
@@ -296,7 +300,10 @@ def test_get_rotation_is_zero_without_a_stack() -> None:
 
 def test_get_nights_groups_frames_by_night() -> None:
     """``get_nights`` gives one session per night and setting."""
-    frames = [FrameRecord(path=f"/f{index}.fits", timestamp=1_791_000_000.0 + index) for index in range(3)]
+    frames = [
+        FrameRecord(path=f"/f{index}.fits", capture=FrameCapture(started_at=1_791_000_000.0 + index))
+        for index in range(3)
+    ]
     target = Target(id="M13", frames=frames)
 
     nights = _make_catalog().frames.get_nights(target)
@@ -373,7 +380,10 @@ def test_frame_query_filters_by_stack_status(monkeypatch: pytest.MonkeyPatch) ->
     from astrometricslib.models.quality.frame_status import FrameStatus, FrameStatusReport
     from astrometricslib.pipelines.stacking import frame_status
 
-    frames = [FrameRecord(path=f"/f{index}.fits", timestamp=100.0 + index) for index in range(3)]
+    frames = [
+        FrameRecord(path=f"/f{index}.fits", capture=FrameCapture(started_at=100.0 + index))
+        for index in range(3)
+    ]
     target = Target(id="M13", frames=frames)
     report = FrameStatusReport(
         frames=[

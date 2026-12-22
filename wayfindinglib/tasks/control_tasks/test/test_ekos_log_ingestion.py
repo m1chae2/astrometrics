@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from astrometricslib.models.test.frame_support import make_frame
 from wayfindinglib.drivers.control_record_store import ControlRecordStore
 from wayfindinglib.models.session.ekos_session import EkosSessionContext
 from wayfindinglib.models.session.guide_log import GuidingSection
@@ -23,6 +24,7 @@ from wayfindinglib.tasks.control_tasks.ekos_log_ingestion import (
     fetch_and_ingest_ekos_session_logs,
     ingest_ekos_session_logs_from_directory,
 )
+from wayfindinglib.test.observatory_support import observatories_of
 
 _GUIDE_LOG = """\
 KStars version 3.8.3. PHD2 log version 2.5. Log enabled at 2026-09-23 20:43:05
@@ -378,32 +380,23 @@ def test_different_equipment_gives_a_different_fingerprint_for_the_same_night() 
     assert first.equipment_fingerprint != second.equipment_fingerprint
 
 
-def test_frame_lookup_returns_only_light_frames_in_the_time_span() -> None:
-    """Verify the lookup indexes light frames by time and skips the rest."""
-
-    class _Frame:
-        """A minimal frame record."""
-
-        def __init__(self, timestamp: float | None, role: str, telescope: str, camera: str) -> None:
-            """Store the fields the lookup reads."""
-            self.timestamp = timestamp
-            self.role = role
-            self.telescope = telescope
-            self.camera = camera
+def test_frame_lookup_returns_the_frames_in_the_time_span() -> None:
+    """Verify the lookup indexes frames by time and skips the untimed."""
 
     class _Target:
         """A minimal target holding frames."""
 
         frames = (
-            _Frame(100.0, "LIGHT", "T1", "C1"),
-            _Frame(200.0, "LIGHT", "T1", "C1"),
-            _Frame(150.0, "DARK", "T9", "C9"),
-            _Frame(None, "LIGHT", "T8", "C8"),
-            _Frame(900.0, "LIGHT", "T2", "C2"),
+            make_frame(started_at=100.0, configuration_id="T1", camera="C1"),
+            make_frame(started_at=200.0, configuration_id="T1", camera="C1"),
+            make_frame(started_at=None, configuration_id="T8", camera="C8"),
+            make_frame(started_at=900.0, configuration_id="T2", camera="C2"),
         )
 
     class _Astrometrics:
         """A minimal science-library interface."""
+
+        observatories = observatories_of("T1", "T2", "T8")
 
         class targets:  # ruff: ignore[invalid-class-name]
             """Stand-in for the target catalog."""
@@ -415,7 +408,7 @@ def test_frame_lookup_returns_only_light_frames_in_the_time_span() -> None:
                 Returns
                 -------
                 answer : `SimpleNamespace`
-                    ``items`` holds a single target with five frames.
+                    ``items`` holds a single target with four frames.
                 """
                 return SimpleNamespace(items=(_Target(),))
 

@@ -17,17 +17,14 @@ import numpy as np
 from matplotlib.figure import Figure
 
 from astrometricslib._internal.drivers.catalog_access import AbstractCatalogAccess
-from astrometricslib.foundation.arguments import check_limit
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.star_catalog import StarOverlay
 from astrometricslib.models.stellar_source import StellarObject
-from astrometricslib.models.target import FrameRecord, RenderedImage, Target
+from astrometricslib.models.target import FrameRecord, RenderedImage, Stack, Target
+from astrometricslib.pipelines.shared.stack_entries import check_stack
 from astrometricslib.visualization.sky_placement import SkyPicturePlacement
 
 __all__ = ["Visualization"]
-
-CHART_STAR_LIMIT = 15
-"""Most stars a target chart marks and lists, unless the caller asks."""
 
 
 class Visualization:
@@ -120,7 +117,7 @@ class Visualization:
 
     def plot_image(
         self,
-        image: str | FrameRecord | np.ndarray,
+        image: Stack | FrameRecord | str | np.ndarray,
         *,
         overlays: Sequence[str] | str | None = None,
         crop: tuple[float, float, int] | None = None,
@@ -139,8 +136,9 @@ class Visualization:
 
         Parameters
         ----------
-        image : `str`, `FrameRecord` or `numpy.ndarray`
-            The FITS file's path, a frame record, or a 2-D or color array.
+        image : `Stack`, `FrameRecord`, `str` or `numpy.ndarray`
+            A stack, a frame record, a FITS file's path, or a 2-D or color
+            array.
         overlays : `Sequence` [`str`], `str` or `None`, optional
             What to mark on a file. None by default. ``"detections"``: the
             stars the astrometry run's star finder detects (small cyan
@@ -174,20 +172,20 @@ class Visualization:
 
         Examples
         --------
-        >>> stack = target.stacks[0].stacked_image
+        >>> stack = target.stacks[0]
         >>> figure = astrometrics.visualization.plot_image(
         ...     stack, overlays=["detections", "stars"]
         ... )  # doctest: +SKIP
         """
         from astrometricslib.visualization.image_display import plot_image
 
+        if isinstance(image, Stack):
+            image = check_stack(image).stacked_image
         return plot_image(
             image, storage=self._storage, overlays=overlays, crop=crop, stretch=stretch, brightness=brightness
         )
 
-    def plot_target(
-        self, target: Target, *, star: StellarObject | None = None, limit: int = CHART_STAR_LIMIT
-    ) -> Figure:
+    def plot_target(self, target: Target, *, star: StellarObject | None = None) -> Figure:
         """Draw the combined view of a processed target.
 
         The stack with its catalog stars beside the light curve and the
@@ -202,8 +200,6 @@ class Visualization:
             The target.
         star : `StellarObject`, optional
             The star to show first. Defaults to the brightest.
-        limit : `int`, optional
-            Most catalog stars to mark, at least 1. Defaults to 15.
 
         Returns
         -------
@@ -217,8 +213,7 @@ class Visualization:
         """
         from astrometricslib.visualization.helpers import plot_target_dashboard
 
-        check_limit(limit, 1, None, allow_none=False)
-        return plot_target_dashboard(target, self._storage, limit=limit, selected_star=star)
+        return plot_target_dashboard(target, self._storage, selected_star=star)
 
     def plot_star(self, star: StellarObject) -> Figure:
         """Draw one star's light curve above its spectrum.
@@ -228,8 +223,7 @@ class Visualization:
         Parameters
         ----------
         star : `StellarObject`
-            The star. Read it with ``stars.get(star_id,
-            include=["light_curves"])`` to draw its light curve.
+            The star, as ``stars.get(star_id)`` gives it.
 
         Returns
         -------
@@ -246,17 +240,61 @@ class Visualization:
 
         return plot_stellar_analysis(star)
 
-    def plot_astrometry(self, target: Target, *, limit: int = CHART_STAR_LIMIT) -> Figure:
-        """Draw a target's plate-solved star field with its catalog stars.
+    def plot_light_curve(self, star: StellarObject) -> Figure:
+        """Draw one star's light curve.
+
+        Owner: astrometricslib.visualization.helpers.plot_stellar_photometry
+
+        Parameters
+        ----------
+        star : `StellarObject`
+            The star, as ``stars.get(star_id)`` gives it.
+
+        Returns
+        -------
+        figure : `matplotlib.figure.Figure`
+            The chart.
+
+        Notes
+        -----
+        Raises `InvalidArgumentError` if the star has no light curve.
+        """
+        from astrometricslib.visualization.helpers import plot_stellar_photometry
+
+        return plot_stellar_photometry(star)
+
+    def plot_spectrum(self, star: StellarObject) -> Figure:
+        """Draw one star's spectrum.
+
+        Owner: astrometricslib.visualization.helpers.plot_stellar_spectroscopy
+
+        Parameters
+        ----------
+        star : `StellarObject`
+            The star, as ``stars.get(star_id)`` gives it.
+
+        Returns
+        -------
+        figure : `matplotlib.figure.Figure`
+            The chart.
+
+        Notes
+        -----
+        Raises `InvalidArgumentError` if the star has no spectrum.
+        """
+        from astrometricslib.visualization.helpers import plot_stellar_spectroscopy
+
+        return plot_stellar_spectroscopy(star)
+
+    def plot_astrometry(self, stack: Stack) -> Figure:
+        """Draw a stack's plate-solved star field with its catalog stars.
 
         Owner: astrometricslib.visualization.helpers.plot_astrometry
 
         Parameters
         ----------
-        target : `Target`
-            The target.
-        limit : `int`, optional
-            Most catalog stars to mark, at least 1. Defaults to 15.
+        stack : `Stack`
+            The stack, one of ``target.stacks``.
 
         Returns
         -------
@@ -265,30 +303,25 @@ class Visualization:
 
         Notes
         -----
-        Raises `InvalidArgumentError` if the target has no stack or no catalog
-        stars.
+        Raises `InvalidArgumentError` if no star of the target was detected on
+        the stack.
         """
         from astrometricslib.visualization.helpers import plot_astrometry
 
-        check_limit(limit, 1, None, allow_none=False)
-        return plot_astrometry(target, self._storage, limit=limit)
+        return plot_astrometry(check_stack(stack), self._storage)
 
-    def plot_photometry(
-        self, target: Target, *, star: StellarObject | None = None, limit: int = CHART_STAR_LIMIT
-    ) -> Figure:
-        """Draw a target's stars beside the light curve of one of them.
+    def plot_photometry(self, stack: Stack, *, star: StellarObject | None = None) -> Figure:
+        """Draw a stack's stars beside the light curve of one of them.
 
         Owner: astrometricslib.visualization.helpers.plot_target_photometry
 
         Parameters
         ----------
-        target : `Target`
-            The target.
+        stack : `Stack`
+            The stack, one of ``target.stacks``.
         star : `StellarObject`, optional
             The star whose light curve to show first. Defaults to the
             brightest.
-        limit : `int`, optional
-            Most catalog stars to mark, at least 1. Defaults to 15.
 
         Returns
         -------
@@ -297,30 +330,25 @@ class Visualization:
 
         Notes
         -----
-        Raises `InvalidArgumentError` if the target has no stack or no catalog
-        stars.
+        Raises `InvalidArgumentError` if no star of the target was detected on
+        the stack.
         """
         from astrometricslib.visualization.helpers import plot_target_photometry
 
-        check_limit(limit, 1, None, allow_none=False)
-        return plot_target_photometry(target, self._storage, limit=limit, selected_star=star)
+        return plot_target_photometry(check_stack(stack), self._storage, selected_star=star)
 
-    def plot_spectroscopy(
-        self, target: Target, *, star: StellarObject | None = None, limit: int = CHART_STAR_LIMIT
-    ) -> Figure:
-        """Draw a target's spectral stack beside the spectrum of one star.
+    def plot_spectroscopy(self, stack: Stack, *, star: StellarObject | None = None) -> Figure:
+        """Draw a spectral stack beside the spectrum of one star.
 
         Owner: astrometricslib.visualization.helpers.plot_target_spectroscopy
 
         Parameters
         ----------
-        target : `Target`
-            The target.
+        stack : `Stack`
+            The stack, one of ``target.stacks``.
         star : `StellarObject`, optional
             The star whose spectrum to show first. Defaults to the first
             star with an extraction box.
-        limit : `int`, optional
-            Most catalog stars to read, at least 1. Defaults to 15.
 
         Returns
         -------
@@ -329,13 +357,12 @@ class Visualization:
 
         Notes
         -----
-        Raises `InvalidArgumentError` if the target has no spectral stack or no
-        extracted spectrum with an extraction box.
+        Raises `InvalidArgumentError` if the target has no extracted spectrum
+        with an extraction box.
         """
         from astrometricslib.visualization.helpers import plot_target_spectroscopy
 
-        check_limit(limit, 1, None, allow_none=False)
-        return plot_target_spectroscopy(target, self._storage, limit=limit, selected_star=star)
+        return plot_target_spectroscopy(check_stack(stack), self._storage, selected_star=star)
 
     def plot_focus(self, target: Target) -> Figure:
         """Draw how the focus followed the temperature through the nights.
@@ -366,15 +393,15 @@ class Visualization:
 
         return plot_focus_vs_temperature(target)
 
-    def plot_asteroids(self, target: Target) -> Figure:
-        """Draw a target's stack with the detected asteroid tracks.
+    def plot_asteroids(self, stack: Stack) -> Figure:
+        """Draw a stack with the asteroid tracks found with it.
 
         Owner: astrometricslib.visualization.helpers.plot_asteroid_detection
 
         Parameters
         ----------
-        target : `Target`
-            The target.
+        stack : `Stack`
+            The stack, one of ``target.stacks``.
 
         Returns
         -------
@@ -383,11 +410,11 @@ class Visualization:
 
         Notes
         -----
-        Raises `InvalidArgumentError` if the target has no stack.
+        Raises `InvalidArgumentError` if the stack has no file.
         """
         from astrometricslib.visualization.helpers import plot_asteroid_detection
 
-        return plot_asteroid_detection(target)
+        return plot_asteroid_detection(check_stack(stack))
 
     def get_star_overlay(
         self, target: Target, *, image: str | None = None, limit: int | None = None

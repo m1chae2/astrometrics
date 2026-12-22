@@ -7,7 +7,7 @@ Those choices were made inline while the Siril work folder was built, so
 nothing else could ask "what would stacking use?" without staging files.
 `choose_batch_calibration` and `choose_flat_bias` now make the choices and
 change nothing on disk. The Siril staging code and the stack check
-(`processing.stacking.predict`) both call them, so the two can
+(`processing.stacking.check_frames`) both call them, so the two can
 never disagree.
 """
 

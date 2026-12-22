@@ -2,10 +2,9 @@
 
 Description: `CalibrationService` turns the app's ``calibration:query``
 arguments into library calls and the library's rows back into the reply.
-The library here is a real, empty calibration library whose counts are
-replaced by fixed ones, so the tests check the reply fields: the counts
-rows, the camera totals, the matched row keys and the frame groups of a
-target.
+The library here is a real calibration library with a fixed index and no
+files, so the tests check the reply fields: the rows of the sets, the camera
+totals and the frame groups of a target.
 """
 
 from pathlib import Path
@@ -21,29 +20,21 @@ from astrometricslib.exceptions import InvalidArgumentError
 from astrometricslib.models.target import FrameCapture
 from backend.services.processing.calibration_service import CalibrationService
 
-STATS = {
-    "darks": [
-        {
-            "camera": "ASI533",
-            "gain": "100",
-            "offset": 10.0,
-            "binning": "1x1",
-            "temperature_c": -9.0,
-            "exposure_s": 60.0,
-            "count": 20,
-        },
-    ],
-    "biases": [{"camera": "ASI533", "gain": "100", "offset": 10.0, "binning": "2x2", "count": 30}],
-    "flats": [
-        {"camera": "ASI533", "filter": "L", "gain": "100", "offset": 10.0, "binning": "2x2", "count": 25}
-    ],
+INDEX = {
+    "dark_frames": {"ASI533": {"100@offset=10@temp=-9": {"60.0": [f"dark_{n}.fits" for n in range(20)]}}},
+    "bias_frames": {"ASI533": {"100@offset=10@bin=2x2": [f"bias_{n}.fits" for n in range(30)]}},
+    "flat_frames": {
+        "Refractor": {
+            "ASI533": {"Luminance": {"100@offset=10@bin=2x2": [f"flat_{n}.fits" for n in range(25)]}}
+        }
+    },
 }
-"""The fixed counts of the stand-in index."""
+"""The fixed index of the library."""
 
 
 @pytest.fixture
 def service(tmp_path: Path) -> CalibrationService:
-    """Make the service over a catalog whose index gives `STATS`.
+    """Make the service over a catalog with the index `INDEX`.
 
     Parameters
     ----------
@@ -61,7 +52,7 @@ def service(tmp_path: Path) -> CalibrationService:
             get_library_file_path=lambda name: str(tmp_path / name), get_library_path=lambda: str(tmp_path)
         )
     )
-    object.__setattr__(library, "get_stats", lambda: STATS)
+    library.deserialize(INDEX)
     catalog._library = library
     target = Target(
         id="M 81",
@@ -88,40 +79,28 @@ def service(tmp_path: Path) -> CalibrationService:
     return CalibrationService(astrometrics)
 
 
-def test_counts_rows_carry_the_keys_the_counts_table_reads(service: CalibrationService) -> None:
-    """Each kind's rows carry the keys the counts table reads; totals agree."""
+def test_counts_rows_carry_the_set_and_a_key(service: CalibrationService) -> None:
+    """A row holds the set's settings, count and health; totals agree."""
     answer = service.query()
 
     assert answer.detail == "counts"
     assert answer.dark_temperature_tolerance_c == pytest.approx(3.0)
-    assert list(answer.darks[0]) == [
-        "camera",
-        "gain",
-        "offset",
-        "binning",
-        "temperature_c",
-        "exposure_s",
-        "count",
-        "row_key",
-    ]
-    assert list(answer.biases[0]) == ["camera", "gain", "offset", "binning", "count", "row_key"]
-    assert answer.biases[0]["gain"] == 100
-    assert answer.flats[0]["filter"] == "L"
+    (dark,) = answer.darks
+    assert (dark["gain"], dark["offset"], dark["binning"]) == (100, 10, 1)
+    assert (dark["exposure_s"], dark["sensor_temperature_c"], dark["frame_count"]) == (60.0, -9.0, 20)
+    assert dark["status"] == "not_checked"
+    assert "has been measured yet" in dark["reason"]
+    assert {"checks", "frames_of_concern", "row_key"} <= set(dark)
+    assert answer.biases[0]["binning"] == 2
+    assert (answer.flats[0]["filter"], answer.flats[0]["telescope"]) == ("Luminance", "Refractor")
     assert answer.camera_totals == [
         {"camera": "ASI533", "dark_count": 20, "bias_count": 30, "flat_count": 25}
     ]
     assert service.query(kind="bias").darks is None
-
-
-def test_match_gives_the_keys_of_the_rows_with_the_setting(service: CalibrationService) -> None:
-    """Binning "2" and a whole-number gain find the 2x2 bias row."""
-    answer = service.query(detail="match", kind="bias", camera_id="asi533", gain=100, binning="2")
-
-    assert answer.matched_row_keys == [service.query().biases[0]["row_key"]]
     with pytest.raises(InvalidArgumentError):
-        service.query(detail="match", gain=100)
+        service.query(detail="counts", camera_id="ASI533")
     with pytest.raises(InvalidArgumentError):
-        service.query(detail="counts", gain=100)
+        service.query(detail="match")  # ty: ignore[invalid-argument-type]
 
 
 def test_target_details_keep_their_shapes(service: CalibrationService) -> None:

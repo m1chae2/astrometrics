@@ -16,7 +16,7 @@ import type {
     ProcessingJob,
     QualityMeasurement,
     SetAsideFrameTransfer,
-    StackPrediction,
+    FrameCheck,
     StackReviewStart,
     StackSummary,
 } from '../../types/backendTypes';
@@ -267,7 +267,7 @@ export async function startStackCheck(targetId: string, imageFiles: string[]): P
  * @param job The job.
  * @return The prediction the job stored, or `null` if it has none.
  */
-export function stackPredictionOf(job: ProcessingJob): StackPrediction | null {
+export function stackPredictionOf(job: ProcessingJob): FrameCheck | null {
     const stored = job.outputMetrics?.result;
-    return stored ? (stored as StackPrediction) : null;
+    return stored ? (stored as FrameCheck) : null;
 }

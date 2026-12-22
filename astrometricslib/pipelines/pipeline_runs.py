@@ -12,7 +12,7 @@ other caller:
   plate solution and never run astrometry. When the solution they need is
   missing or out of date, the stage is skipped, with the reason
   ``needs astrometry on the current stack: <why>; run
-  processing.astrometry.run(target, stack) first`` (photometry, which reads
+  processing.astrometry.run(stack) first`` (photometry, which reads
   the stack's identification; ``needs a stack with current astrometry: ...``
   when there is no stack) or ``needs astrometry: ...`` (spectroscopy), one job
   warning and one INFO log line.
@@ -658,7 +658,6 @@ def run_spectroscopy(
     target: Target,
     stack: StackChoice,
     *,
-    max_stars: int | None = None,
     force: bool = False,
     storage: Any,
     config: AppConfiguration,
@@ -681,9 +680,6 @@ def run_spectroscopy(
         The target. Its spectroscopy summary is replaced.
     stack : `StackChoice`
         The spectral stack or image.
-    max_stars : `int`, optional
-        The most stars to process, brightest first. Left out, every usable
-        identified star.
     force : `bool`, optional
         Run even when the stack's spectra are already up to date (see
         `unchanged_input.SpectroscopyCheck`). `False` by default.
@@ -703,23 +699,17 @@ def run_spectroscopy(
     result : `RunResult`
         The run. ``result.stack.quality.spectroscopy`` holds its summary.
     """
-    from astrometricslib.foundation.arguments import check_limit
-
-    check_limit(max_stars, 1, None, name="max_stars")
     path = _named_stack_path(stack)
-    spectroscopy: dict[str, Any] = {"path": path}
-    if max_stars is not None:
-        spectroscopy["limit"] = max_stars
     selection = resolve_processing_frames(
         target, config, stack_path=path if stack_entry_for_path(target, path) is not None else None
     )
     check = None
     if stack_entry_for_path(target, path) is not None:
-        check = SpectroscopyCheck(target, path, max_stars, config=config, storage=storage)
+        check = SpectroscopyCheck(target, path, config=config, storage=storage)
     return _run_stage(
         "spectroscopy",
         target,
-        {"spectroscopy": spectroscopy},
+        {"spectroscopy": {"path": path}},
         stack_path=path,
         save=save,
         storage=storage,

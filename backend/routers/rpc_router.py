@@ -261,9 +261,6 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     # flat and bias frames. With `save` true it writes the camera profile in
     # the config (after a backup), so the AI's read-only profile withholds it.
     "calibration:measure_sensor_noise": ("calibration_service", "measure_sensor_noise"),
-    # Starts the job that measures the dark and bias frames and returns at
-    # once with the job's id. It stores numbers; it never changes a frame.
-    "calibration:measure_frames": ("image_processing_service", "start_calibration_measurement"),
     # Mosaics
     "mosaic:preview": ("mosaic_service", "preview_mosaic"),
     "mosaic:create": ("mosaic_service", "create_mosaic"),
@@ -294,8 +291,6 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "history:live_session_status": ("advisory_service", "get_live_session_status"),
     "observatory:safety_status": ("advisory_service", "get_safety_status"),
     "calibration:query": ("calibration_service", "query"),
-    # Judges the sets of one kind from the stored numbers. A read.
-    "calibration:assess": ("calibration_service", "assess"),
     # Sequencer queue
     "sequencer:get_queue": ("target_imaging_executor", "get_queue"),
     "sequencer:create_plan": ("target_imaging_executor", "create_plan"),
@@ -522,7 +517,7 @@ rpc_registry = RPCHandlerRegistry()
 #: that announces its result when it ends (see `startup.publish_running_jobs`),
 #: or a write whose service already sends a more exact event
 #: (``plan:changed``, ``packages:changed``, ``quality:measured``,
-#: ``library:frames_updated``, ``calibration:measured``).
+#: ``library:frames_updated``).
 LIBRARY_WRITE_METHODS: dict[str, str | None] = {
     # Targets and their frames
     "target:create": "targets",
@@ -550,7 +545,6 @@ LIBRARY_WRITE_METHODS: dict[str, str | None] = {
     # Quality and calibration
     "quality:record_frame_measurements": None,
     "calibration:measure_sensor_noise": None,
-    "calibration:measure_frames": None,
     # Planning and control records (the services send their own events)
     "plan:create_package": None,
     "plan:edit_package": None,

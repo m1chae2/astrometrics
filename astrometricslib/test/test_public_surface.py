@@ -122,7 +122,7 @@ EXPECTED_MODULE_NAMES = {
         "SettingNumber",
         "TimeInput",
         "check_choice",
-        "check_frames",
+        "check_frame_choice",
         "check_include",
         "check_limit",
         "observing_night_id",
@@ -335,21 +335,19 @@ SUB_API_MEMBERS = {
         "spectroscopy",
         "stacking",
     },
-    "processing.stacking": {"predict", "predict_weights", "run"},
+    "processing.stacking": {"check_frames", "record_sensor_noise", "run"},
     "processing.enhancement": {"run"},
     "processing.astrometry": {"run", "solve"},
     "processing.photometry": {"run"},
     "processing.spectroscopy": {"run"},
     "processing.asteroids": {"run"},
     "calibration": {
-        "assess",
         "frames",
         "match",
         "measure_sensor_noise",
         "query",
-        "record_sensor_noise",
     },
-    "calibration.frames": {"add", "record", "scan"},
+    "calibration.frames": {"add", "delete", "query", "reindex", "restore"},
     "quality": {"blocks", "frames", "records", "stacks"},
     "quality.records": {
         "get",
@@ -389,8 +387,10 @@ SUB_API_MEMBERS = {
         "plot_astrometry",
         "plot_focus",
         "plot_image",
+        "plot_light_curve",
         "plot_photometry",
         "plot_spectroscopy",
+        "plot_spectrum",
         "plot_star",
         "plot_target",
         "render",
@@ -845,16 +845,15 @@ def test_there_is_no_spectral_variation_stage() -> None:
 
 
 def test_enhancement_run_needs_a_stack() -> None:
-    """`processing.enhancement.run(target, stack, settings=None, *, ...)`."""
+    """`processing.enhancement.run(stack, settings=None, *, force)`."""
     import inspect
 
     from astrometricslib.api._processing_preview import EnhancementPipeline
 
     parameters = inspect.signature(EnhancementPipeline.run).parameters
-    assert list(parameters) == ["self", "target", "stack", "settings", "keep_previous", "force"]
+    assert list(parameters) == ["self", "stack", "settings", "force"]
     assert parameters["stack"].default is inspect.Parameter.empty
     assert parameters["settings"].default is None
-    assert parameters["keep_previous"].kind is inspect.Parameter.KEYWORD_ONLY
     assert parameters["force"].kind is inspect.Parameter.KEYWORD_ONLY
 
 

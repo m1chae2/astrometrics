@@ -219,7 +219,9 @@ CLASSIFICATION_RULES = (
         "medium",
         "Writes the stored equipment or the default choice.",
     ),
-    _rule(r"^calibration_frames_scan$", "change-data", "medium", "Rebuilds and saves the calibration index."),
+    _rule(
+        r"^calibration_frames_reindex$", "change-data", "medium", "Rebuilds and saves the calibration index."
+    ),
     _rule(
         r"^processing_process_target$",
         "change-data",
@@ -399,7 +401,7 @@ CLASSIFICATION_RULES = (
         r"^calibration_query$",
         "observe",
         "high",
-        "Reads calibration counts. Writes nothing.",
+        "Reads the calibration sets. Writes nothing.",
     ),
     _rule(
         r"^quality_stacks_measure$",

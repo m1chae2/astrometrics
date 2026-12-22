@@ -972,7 +972,7 @@ def _file_is_plate_solved(path: str) -> bool:
         return False
 
 
-_RUN_ASTROMETRY_ON_A_STACK = "run processing.astrometry.run(target, stack) on a stack first"
+_RUN_ASTROMETRY_ON_A_STACK = "run processing.astrometry.run(stack) on a stack first"
 """The end of the sentence of a photometry run that has no stack to read."""
 
 
@@ -1074,14 +1074,14 @@ def missing_astrometry_reason(
     reason : `str` or `None`
         The skip sentence, or `None` when the solution can be read. For
         photometry it is ``needs astrometry on the current stack: <why>; run
-        processing.astrometry.run(target, stack) first`` when the stack's
+        processing.astrometry.run(stack) first`` when the stack's
         astrometry is missing or old, and ``needs a stack with current
-        astrometry: <why>; run processing.astrometry.run(target, stack) on a
+        astrometry: <why>; run processing.astrometry.run(stack) on a
         stack first`` when there is no stack to read. For spectroscopy it is
-        ``needs astrometry: <why>; run processing.astrometry.run(target,
-        stack) first`` when there is no solution, and ``needs astrometry on
-        the current stack: <why>; run processing.astrometry.run(target,
-        stack) first`` when the stack the solution is read from has no
+        ``needs astrometry: <why>; run processing.astrometry.run(stack)
+        first`` when there is no solution, and ``needs astrometry on the
+        current stack: <why>; run processing.astrometry.run(stack) first``
+        when the stack the solution is read from has no
         current astrometry result or detections. When the solution must
         come from a named image the sentence names it in the call. For a
         spectral image that is no stack of the target it is ``needs a stack
@@ -1109,10 +1109,7 @@ def missing_astrometry_reason(
         problem = _imaging_stack_solution_problem(target, str(entry.stacked_image))
         if problem is None:
             return None
-        return (
-            f"needs astrometry on the current stack: {problem}; "
-            "run processing.astrometry.run(target, stack) first"
-        )
+        return f"needs astrometry on the current stack: {problem}; run processing.astrometry.run(stack) first"
     if stage == "spectroscopy":
         image_path = _spectroscopy_image_path(target, dict(stage_options.get("spectroscopy") or {}))
         if image_path and stack_entry_for_path(target, image_path) is None:
@@ -1130,18 +1127,18 @@ def missing_astrometry_reason(
             identification_problem = _imaging_stack_solution_problem(target, solution.stack_path)
             if identification_problem is None:
                 return None
-            named_stack = "stack" if solution.borrowed else repr(solution.stack_path)
+            which = "" if solution.borrowed else f" on {solution.stack_path!r}"
             return (
                 f"needs astrometry on the current stack: {identification_problem}; "
-                f"run processing.astrometry.run(target, {named_stack}) first"
+                f"run processing.astrometry.run(stack){which} first"
             )
         problem = (
             "no imaging stack of the same camera and optic has a plate solution, "
             "and the spectral image has none of its own"
         )
         if imaging_stack_path(target) is not None or not image_path:
-            return f"needs astrometry: {problem}; run processing.astrometry.run(target, stack) first"
-        return f"needs astrometry: {problem}; run processing.astrometry.run(target, {image_path!r}) first"
+            return f"needs astrometry: {problem}; run processing.astrometry.run(stack) first"
+        return f"needs astrometry: {problem}; run processing.astrometry.run(stack) on {image_path!r} first"
     raise InvalidArgumentError(f"The {stage!r} stage does not read astrometry's result.")
 
 
@@ -1390,7 +1387,7 @@ def run_target_stages(
     solution and never run astrometry (`STAGES_THAT_READ_ASTROMETRY`). When
     the solution they need is missing or out of date, the stage is skipped,
     with the reason ``needs astrometry: <why>; run
-    processing.astrometry.run(target, stack) first`` (see
+    processing.astrometry.run(stack) first`` (see
     `missing_astrometry_reason`), one job warning and one INFO log line (see
     `report_needs_astrometry`). Asked for together, astrometry runs first,
     since the order is fixed, and the later stages read its new result.

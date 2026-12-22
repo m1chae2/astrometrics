@@ -590,20 +590,23 @@ def test_sync_calibration_folder_summarises_what_was_added(
         def get_frames_path(self) -> Path:
             return frames_path
 
+    scope = SimpleNamespace(telescope=SimpleNamespace(name="Apertura 75Q"))
+
     class _Frames:
-        def add(self, paths: list[str], *, telescope: str | None = None) -> list[SimpleNamespace]:
-            added_paths = []
+        def add(self, paths: list[str], *, configuration: object = None) -> list[SimpleNamespace]:
+            # The staging folder does not exist here, so it is not passed on.
+            assert paths == []
+            assert configuration is scope
+            added = []
             for name in ("Dark_002.fits", "Dark_003.fits"):
                 (held_folder / name).write_bytes(b"y" * 10)
-                added_paths.append(str(held_folder / name))
-            return [
-                SimpleNamespace(kind="dark", added_paths=added_paths),
-                SimpleNamespace(kind="bias", added_paths=[]),
-            ]
+                added.append(SimpleNamespace(kind="dark", path=str(held_folder / name)))
+            return added
 
     class _Astrometrics:
         def __init__(self, config: object) -> None:
             self.calibration = SimpleNamespace(frames=_Frames())
+            self.equipment = SimpleNamespace(query=lambda: [scope])
 
     class _Api:
         astrometrics = _Astrometrics(None)

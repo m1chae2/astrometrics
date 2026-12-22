@@ -1,15 +1,12 @@
 """Purpose: Serve the calibration RPC methods of the app's calibration panels.
 
 Description: The app asks about the calibration library in the shapes its
-panels were built for: ``calibration:query`` with a ``detail`` (the counts
-table, the rows a capture setting matches, or a target's frames and the
-darks that match them), ``calibration:assess`` with a kind and the setting
-fields, and ``calibration:measure_sensor_noise`` with a camera name, a gain
-and an offset. The library takes objects instead: a `CaptureSetting`, a
-`Camera` and a list of frames (`astrometrics.calibration`). This service
-turns the app's arguments into those objects and the library's answers back
-into the replies the panels read, so the replies are the same as before the
-library changed.
+panels were built for: ``calibration:query`` with a ``detail`` (the
+calibration sets, or a target's frames and the darks that match them), and
+``calibration:measure_sensor_noise`` with a camera name, a gain and an offset.
+The library (`astrometrics.calibration`) takes objects instead, such as a
+`Camera` and a list of frames. This service turns the app's arguments into
+those objects and the library's answers into the replies the panels read.
 
 `CalibrationQueryResult` is the reply of ``calibration:query``. The app's
 types are generated from it.
@@ -28,23 +25,15 @@ from astrometricslib.parameters import DEFAULT_DARK_TEMPERATURE_TOLERANCE_C, res
 from backend.services.data.stack_kinds import known_configurations
 from backend.services.subject_resolver import SubjectResolver
 
-CALIBRATION_DETAILS = ("counts", "target_match", "target_frames", "match")
+CALIBRATION_DETAILS = ("counts", "target_match", "target_frames")
 """The answers ``calibration:query`` gives, chosen with ``detail``."""
 
 _DETAIL_ARGUMENTS = {
     "counts": ("kind",),
     "target_match": ("target", "camera_id"),
     "target_frames": ("target",),
-    "match": ("kind", "camera_id", "gain", "offset", "binning", "temperature_c"),
 }
 """The arguments each detail uses. Any other argument is refused."""
-
-_ASSESS_ARGUMENTS = {
-    "dark": ("camera_id", "gain", "offset", "binning", "temperature_c", "exposure_s"),
-    "bias": ("camera_id", "gain", "offset", "binning"),
-    "flat": ("camera_id", "gain", "offset", "binning", "telescope", "filter_name"),
-}
-"""The arguments each kind of ``calibration:assess`` uses."""
 
 _ROWS_KEY = {"dark": "darks", "bias": "biases", "flat": "flats"}
 """The reply field that holds each kind's rows."""
@@ -65,7 +54,9 @@ class CalibrationQueryResult(BaseModel):
     target_id : `str` or `None`
         The target, for the target details.
     darks, biases, flats : `list` [`dict`] or `None`
-        ``counts``: one row per camera, setting and exposure (or filter).
+        ``counts``: one row per calibration set, with the fields of the
+        library's `CalibrationSet` (its settings, frame count, status, reason
+        and checks) and its ``row_key``.
     groups : `list` [`dict`] or `None`
         ``target_match``: the target's light frames grouped by filter, gain
         and exposure, each with the darks, biases and flats that match.
@@ -73,10 +64,7 @@ class CalibrationQueryResult(BaseModel):
         ``target_frames``: the target's light frames counted by telescope,
         camera, gain, exposure and filter.
     camera_totals : `list` [`dict`] or `None`
-        ``counts`` and ``match``: the frame totals of each camera.
-    matched_row_keys : `list` [`str`] or `None`
-        ``match``: the ``row_key`` of every counts row with the asked
-        settings.
+        ``counts``: the frame totals of each camera.
     """
 
     detail: str
@@ -89,7 +77,6 @@ class CalibrationQueryResult(BaseModel):
     groups: list[dict[str, Any]] | None = None
     lights: list[dict[str, Any]] | None = None
     camera_totals: list[dict[str, Any]] | None = None
-    matched_row_keys: list[str] | None = None
 
 
 def _whole_number(name: str, value: Any) -> int | None:
@@ -128,29 +115,32 @@ def _whole_number(name: str, value: Any) -> int | None:
     return int(number)
 
 
-def _count_row(row: Any) -> dict[str, Any]:
-    """Write one library counts row in the shape the counts table reads.
+def _set_row(calibration_set: Any) -> dict[str, Any]:
+    """Write one calibration set for the calibration table.
 
     Parameters
     ----------
-    row : `CalibrationSetCount`
-        The row from `calibration.query`.
+    calibration_set : `CalibrationSet`
+        The set from `calibration.query`.
 
     Returns
     -------
     row : `dict` [`str`, `Any`]
-        ``camera``, ``gain``, ``offset``, ``binning``, then ``temperature_c``
-        and ``exposure_s`` for a dark or ``filter`` for a flat, ``count`` and
-        ``row_key``.
+        The set's fields, and a ``row_key`` that no other set has.
     """
-    shaped: dict[str, Any] = {"camera": row.camera}
-    if row.kind == "flat":
-        shaped["filter"] = row.filter_name
-    shaped.update({"gain": row.gain, "offset": row.offset, "binning": row.binning})
-    if row.kind == "dark":
-        shaped.update({"temperature_c": row.temperature_c, "exposure_s": row.exposure_s})
-    shaped.update({"count": row.count, "row_key": row.row_key})
-    return shaped
+    row = calibration_set.model_dump(mode="json")
+    names = (
+        "kind",
+        "camera",
+        "telescope",
+        "filter",
+        "gain",
+        "offset",
+        "binning",
+        "sensor_temperature_c",
+        "exposure_s",
+    )
+    return {**row, "row_key": "|".join("" if row[name] is None else str(row[name]) for name in names)}
 
 
 def _camera_totals(rows: Any) -> list[dict[str, Any]]:
@@ -158,8 +148,8 @@ def _camera_totals(rows: Any) -> list[dict[str, Any]]:
 
     Parameters
     ----------
-    rows : `Iterable` [`CalibrationSetCount`]
-        Every counts row of the library.
+    rows : `Iterable` [`CalibrationSet`]
+        Every set of the library.
 
     Returns
     -------
@@ -171,7 +161,7 @@ def _camera_totals(rows: Any) -> list[dict[str, Any]]:
         entry = totals.setdefault(
             row.camera, {"camera": row.camera, "dark_count": 0, "bias_count": 0, "flat_count": 0}
         )
-        entry[f"{row.kind}_count"] += row.count
+        entry[f"{row.kind}_count"] += row.frame_count
     return sorted(totals.values(), key=lambda entry: str(entry["camera"]).casefold())
 
 
@@ -276,21 +266,15 @@ class CalibrationService:
     def query(
         self,
         kind: Literal["dark", "bias", "flat"] | None = None,
-        detail: Literal["counts", "target_match", "target_frames", "match"] = "counts",
+        detail: Literal["counts", "target_match", "target_frames"] = "counts",
         target: str | None = None,
         camera_id: str | None = None,
-        gain: float | None = None,
-        offset: float | None = None,
-        binning: str | int | None = None,
-        temperature_c: float | None = None,
     ) -> CalibrationQueryResult:
         """Report on the calibration library. Nothing is written.
 
         Arguments used by each detail (any other argument is refused):
 
         - ``"counts"``: ``kind``.
-        - ``"match"``: ``camera_id`` (needed), ``kind``, ``gain``,
-          ``offset``, ``binning`` and ``temperature_c``.
         - ``"target_match"``: ``target`` (needed) and ``camera_id``.
         - ``"target_frames"``: ``target`` (needed).
 
@@ -299,15 +283,12 @@ class CalibrationService:
         kind : `str`, optional
             ``"dark"``, ``"bias"`` or ``"flat"``. Leave it out for all three.
         detail : `str`, optional
-            ``"counts"`` (default), ``"match"``, ``"target_match"`` or
+            ``"counts"`` (default), ``"target_match"`` or
             ``"target_frames"``.
         target : `str`, optional
             The target's id, for the target details.
         camera_id : `str`, optional
-            For ``"target_match"``, only frames from this camera. For
-            ``"match"``, the camera to match (ignoring case).
-        gain, offset, binning, temperature_c : optional
-            For ``"match"``, the settings a row must have.
+            For ``"target_match"``, only frames from this camera.
 
         Returns
         -------
@@ -327,36 +308,14 @@ class CalibrationService:
             "kind": kind is not None,
             "target": target is not None,
             "camera_id": camera_id is not None,
-            "gain": gain is not None,
-            "offset": offset is not None,
-            "binning": binning is not None,
-            "temperature_c": temperature_c is not None,
         }
         reject_unused_arguments(detail, _DETAIL_ARGUMENTS, given)
         tolerance_c = resolve_parameter(DEFAULT_DARK_TEMPERATURE_TOLERANCE_C).value
-        if detail in ("counts", "match"):
+        if detail == "counts":
             every_row = list(self._calibration.query())
             totals = _camera_totals(every_row)
-            if detail == "match":
-                if camera_id is None:
-                    raise InvalidArgumentError("detail='match' needs a camera_id.")
-                setting = CaptureSetting(
-                    camera=camera_id,
-                    gain=_whole_number("gain", gain),
-                    offset=_whole_number("offset", offset),
-                    binning=_whole_number("binning", binning),
-                    temperature_c=temperature_c,
-                )
-                matched = [row.row_key for row in self._calibration.query(kind, setting=setting)]
-                return CalibrationQueryResult(
-                    detail=detail,
-                    kind=kind,
-                    camera_totals=totals,
-                    matched_row_keys=matched,
-                    dark_temperature_tolerance_c=tolerance_c,
-                )
             rows = {
-                _ROWS_KEY[label]: [_count_row(row) for row in every_row if row.kind == label]
+                _ROWS_KEY[label]: [_set_row(row) for row in every_row if row.kind == label]
                 for label in _ROWS_KEY
                 if kind in (None, label)
             }
@@ -403,78 +362,6 @@ class CalibrationService:
         frames = [frame for frame in target.frames if not camera_id or frame.capture.camera == camera_id]
         return [_group_row(match) for match in self._calibration.match(frames)]
 
-    def assess(
-        self,
-        kind: Literal["dark", "bias", "flat"],
-        camera_id: str | None = None,
-        gain: float | None = None,
-        offset: float | None = None,
-        binning: str | int | None = None,
-        temperature_c: float | None = None,
-        exposure_s: float | None = None,
-        telescope: str | None = None,
-        filter_name: str | None = None,
-    ) -> list[Any]:
-        """Judge the calibration sets of one kind. Nothing is written.
-
-        Arguments used by each kind (any other argument is refused):
-
-        - ``"dark"``: ``camera_id``, ``gain``, ``offset``, ``binning``,
-          ``temperature_c`` and ``exposure_s``.
-        - ``"bias"``: ``camera_id``, ``gain``, ``offset`` and ``binning``.
-        - ``"flat"``: ``camera_id``, ``gain``, ``offset``, ``binning``,
-          ``telescope`` and ``filter_name``.
-
-        Parameters
-        ----------
-        kind : {"dark", "bias", "flat"}
-            The kind of calibration frame.
-        camera_id : `str`, optional
-            Only this camera's sets. The other settings need it.
-        gain, offset, binning, temperature_c, exposure_s : optional
-            Only sets with these settings.
-        telescope, filter_name : `str`, optional
-            Flats only: the telescope and the filter.
-
-        Returns
-        -------
-        health : `list` [`CalibrationSetHealth`]
-            One record per matching set.
-
-        Raises
-        ------
-        InvalidArgumentError
-            If the kind is unknown, an argument the kind does not use is
-            given, or a setting is given without a camera.
-        """
-        check_choice("kind", kind, tuple(_ROWS_KEY))
-        given = {
-            "camera_id": camera_id is not None,
-            "gain": gain is not None,
-            "offset": offset is not None,
-            "binning": binning is not None,
-            "temperature_c": temperature_c is not None,
-            "exposure_s": exposure_s is not None,
-            "telescope": telescope is not None,
-            "filter_name": filter_name is not None,
-        }
-        reject_unused_arguments(kind, _ASSESS_ARGUMENTS, given)
-        if camera_id is None:
-            if any(value for name, value in given.items() if name != "camera_id"):
-                raise InvalidArgumentError("A setting to assess needs a camera_id.")
-            return self._calibration.assess(kind)
-        setting = CaptureSetting(
-            camera=camera_id,
-            gain=_whole_number("gain", gain),
-            offset=_whole_number("offset", offset),
-            binning=_whole_number("binning", binning),
-            temperature_c=temperature_c,
-            exposure_s=exposure_s,
-            telescope=telescope,
-            filter_name=filter_name,
-        )
-        return self._calibration.assess(kind, setting)
-
     def measure_sensor_noise(
         self,
         camera_id: str,
@@ -514,6 +401,12 @@ class CalibrationService:
         measurement : `SensorNoiseMeasurement`
             The measurement, or the reason nothing was measured.
 
+        Raises
+        ------
+        InvalidArgumentError
+            If ``save`` is asked for with a temperature, exposure, telescope
+            or filter.
+
         Notes
         -----
         Raises `NotFoundError` if no camera has that name.
@@ -529,6 +422,38 @@ class CalibrationService:
             telescope=telescope,
             filter_name=filter_name,
         )
-        if save:
-            return self._calibration.record_sensor_noise(camera, setting)
-        return self._calibration.measure_sensor_noise(camera, setting)
+        if not save:
+            return self._calibration.measure_sensor_noise(camera, setting)
+        if any(value is not None for value in (temperature_c, exposure_s, telescope, filter_name)):
+            raise InvalidArgumentError("Only the camera, gain, offset and binning can be given with save.")
+        return self._astrometrics.processing.stacking.record_sensor_noise(
+            self._equipment_with(camera), gain=setting.gain, offset=setting.offset, binning=setting.binning
+        )
+
+    def _equipment_with(self, camera: Any) -> ObservatoryConfiguration:
+        """Find the equipment a camera is used in, to save its noise.
+
+        Parameters
+        ----------
+        camera : `Camera`
+            The camera.
+
+        Returns
+        -------
+        configuration : `ObservatoryConfiguration`
+            A stored configuration with this camera, else one that differs
+            only in its camera (a camera of the settings no setup uses yet).
+            Saving the noise reads only the camera.
+
+        Raises
+        ------
+        InvalidArgumentError
+            If no equipment is stored at all.
+        """
+        known = known_configurations(self._astrometrics)
+        if not known:
+            raise InvalidArgumentError("Set up the telescope and camera first, then save the camera's noise.")
+        return next(
+            (item for item in known if item.camera.name == camera.name),
+            known[0].model_copy(update={"camera": camera}),
+        )

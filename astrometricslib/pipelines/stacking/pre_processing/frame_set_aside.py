@@ -27,7 +27,7 @@ The step is built to be undone:
 - `restore_set_aside_frames` moves the frames back.
 - A frame a person put back (``FrameRecord._kept_by_hand``) is judged like the
   others, but it is never moved again.
-- `processing.stacking.predict` shows which frames the step would
+- `processing.stacking.check_frames` shows which frames the step would
   move, without moving any.
 - It judges each frame against the other frames of its own session, camera,
   filter and exposure, so a poor night is not mistaken for a few bad frames.

@@ -1,7 +1,8 @@
 """Measures a camera setting's gain and read noise from the library.
 
 `measure_camera_sensor_noise` is the owner of
-`calibration.measure_sensor_noise` and `record_sensor_noise`. It fills the
+`calibration.measure_sensor_noise` and of
+`processing.stacking.record_sensor_noise`. It fills the
 setting fields the caller left out when the library holds exactly one setting
 of the camera that fits, and then calls `measure_sensor_noise_from_library`.
 
@@ -15,7 +16,7 @@ linearity limit are refused. With ``save=True`` it also writes the result to
 the camera profile, with the spread, the per-pair values and the robust read
 noise.
 
-It lives beside `calibration_ingest.py`, the other code that reads the
+It lives beside `calibration_changes.py`, the other code that reads the
 calibration library, and not under `pipelines/shared/quality/`, because it is
 a calibration job: it writes a camera profile, and quality code only reads.
 

@@ -1166,7 +1166,13 @@ class AnalysisOrchestrator(BaseBackgroundService):
                 if on_stack
                 else _picture_place(self.astrometrics, stack_path)
             )
-            payload = _label_payload(labels, place, index, entry.field_objects, spectra_index)
+            seen = entry.field_objects
+            # The target's own outline gets its true shape, the same one the
+            # Planetarium draws.
+            shape = None if is_spectrum(entry) else target._shape
+            if shape is not None:
+                seen = shape.draw_on(seen, entry.wcs)
+            payload = _label_payload(labels, place, index, seen, spectra_index)
             payload["noPlateSolution"] = False
             return payload
         reason = self._last_naming_reasons.get((target_id, os.path.realpath(stack_path)), "")

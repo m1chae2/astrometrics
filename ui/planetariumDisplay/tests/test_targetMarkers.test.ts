@@ -170,6 +170,13 @@ describe('catalog shape ellipse', () => {
     expect(marker.semiMinorPx).toBeCloseTo(marker.semiMajorPx, 6);
   });
 
+  /** A width without an angle has no direction, so it is a circle too. */
+  it('draws a circle when only the angle is missing', () => {
+    const marker = chooseTargetMarker(input({ majorAxisArcmin: 30, minorAxisArcmin: 12 }));
+    if (marker.kind !== 'ellipse') throw new Error(`expected an ellipse, got ${marker.kind}`);
+    expect(marker.semiMinorPx).toBeCloseTo(marker.semiMajorPx, 6);
+  });
+
   /** An unselected target with a size gets its ellipse, not the fixed ring. */
   it('draws an unselected target with a size as an ellipse', () => {
     expect(chooseTargetMarker(input({ majorAxisArcmin: 30 })).kind).toBe('ellipse');

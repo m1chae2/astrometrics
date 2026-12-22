@@ -16,7 +16,7 @@ import pytest
 from astropy.coordinates import Angle, SkyCoord
 from astropy.time import Time
 
-from astrometricslib import AppConfiguration, FrameRecord, StellarCatalog, StellarObject, Target
+from astrometricslib import AppConfiguration, FrameRecord, Stack, StellarCatalog, StellarObject, Target
 from astrometricslib._internal.drivers import CatalogAccess
 from astrometricslib._internal.drivers.library_tables import CatalogValues
 from astrometricslib._internal.drivers.test.library_measurement_support import (
@@ -300,6 +300,18 @@ def test_a_target_carries_its_catalog_size(tmp_path: Path, monkeypatch: pytest.M
 
     assert by_id["M 81"]["majorAxisArcmin"] == pytest.approx(21.38)
     assert by_id["Vega"]["majorAxisArcmin"] is None
+
+
+def test_a_stack_with_an_unknown_filter_is_an_image() -> None:
+    """A stack with no filter is shown on the map and is not a spectrum."""
+    target = Target(
+        id="M 57", sky=SkyCoord(283.4, 33.0, unit="deg"), stacks=[Stack(stacked_image="/s/old.fits")]
+    )
+
+    source = sky_sources.target_source(target)
+
+    assert source is not None
+    assert (source.stacked_image, source.has_spectra) == ("/s/old.fits", False)
 
 
 def test_online_objects_are_global_and_never_repeat_library_ids(

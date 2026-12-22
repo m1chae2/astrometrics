@@ -27,7 +27,7 @@ Run these as your own user, except the two that need `sudo`.
 | `sudo build/linux/setup_wsl.sh` | Installs the system packages in Ubuntu on Windows |
 | `setup_venv.sh [--force]` | Makes the Python environment; `--force` starts again |
 | `setup_siril_catalog.sh [--check]` | Downloads the star catalog for plate solving |
-| `setup_offline_catalogs.sh [--check]` | Downloads the star names, types and variable stars |
+| `setup_offline_catalogs.sh [--check]` | Downloads the lists of star names, star types, variable stars, galaxies and nebulae |
 | `setup_siril_gpu.sh [--check\|--dry-run]` | Lets Siril's tools use an NVIDIA card. It asks you to accept NVIDIA's licenses first |
 | `install_desktop_icon.sh` | Adds the app to the application menu |
 | `install_backup_timer.sh` | Backs up the databases on this computer and uploads the image library to Google Drive |

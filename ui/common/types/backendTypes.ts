@@ -199,6 +199,10 @@ export interface TargetObject {
   positionUnverified?: boolean;
   simbadObjectType?: string | null;
   majorAxisArcmin?: number | null;
+  /** What the object is, in plain words. Absent when it is not known. */
+  kind?: string | null;
+  /** The textbook section that explains the kind, when there is one. */
+  kindLink?: KindLink | null;
   stacks?: StackTransfer[];
   exposureS?: number;
   frames?: FrameTransfer[];
@@ -4803,6 +4807,14 @@ export interface StarSpectroscopyTransfer {
   differentialRefraction?: Record<string, any> | null;
   gaiaXpComparison?: Record<string, any> | null;
   generatedByJobId?: string | null;
+}
+
+/**
+ * The textbook section that explains a kind of object.
+ */
+export interface KindLink {
+  title: string;
+  url: string;
 }
 
 /**

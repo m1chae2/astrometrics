@@ -9,7 +9,7 @@ A target is one object in the sky, such as a galaxy or a star cluster. It is mad
 | Property | What it holds |
 | --- | --- |
 | Name and position | The name, the sky position, and whether the position was confirmed by a catalog. A target whose position is not known, such as a planet, has none. |
-| Catalog | What the catalogs say about the object: its type and its size on the sky. |
+| Catalog | What the catalogs say about the object: its type, its length and width on the sky, and the direction it points. The width and the direction are used only to draw the object. They come from a different catalog than the length, so they can belong to a slightly different outline. |
 | Total exposure | The exposure times of the frames added together. The app adds them up each time, so the total always fits the frames. |
 | Frames | One record per frame: the file, the equipment setup (which names the telescope), the start time in UTC, the exposure, the filter, the camera and its settings, where the telescope pointed, and the frame's quality measurements. A value the file does not give stays empty. A frame that was set aside is not in this list. Its file stays in a folder of its own, with the reason. |
 | Stacks | One record per equipment setup and filter: the stack file, the number of frames stacked, the quality of the stack and its detections (the stars found in it, with pixel position and flux). The plate solution is written into the header of the stack file. |

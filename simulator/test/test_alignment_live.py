@@ -19,9 +19,9 @@ Nothing real is touched: the world is a temporary folder with its own INDI
 server, library and settings, and the settings are never saved to the user's
 file. The test is skipped when the INDI programs, the ``gsc`` catalog, Siril
 or Siril's Gaia catalog are missing, and when ``ASTROMETRICS_FAST_TEST`` is
-``1``. Siril needs the frames inside the home folder (its Flatpak cannot see
-``/tmp``), so the world's folder must be too: the test suite's own
-temporary folder is.
+``1``. Siril needs its files inside the home folder (its Flatpak cannot see
+``/tmp``), so the world, Siril's settings and its work files go into a
+temporary folder there (`home_folder`).
 
 Run with ``.venv/bin/pytest simulator/test/test_alignment_live.py -q -s``.
 """
@@ -30,6 +30,7 @@ import math
 import os
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 import tomllib
@@ -166,7 +167,29 @@ class World:
 
 
 @pytest.fixture
-def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
+def home_folder(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """Make a temporary folder that Siril's Flatpak can read.
+
+    The test suite's own temporary folder is often in ``/tmp``. Siril then
+    finds neither the frame nor its settings, and reports "no solution".
+
+    Yields
+    ------
+    folder : `~pathlib.Path`
+        The folder. It holds the app's cache and data too, and is deleted
+        after the test.
+    """
+    parent = Path.home() / ".cache" / "astrometrics-tests"
+    parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="alignment_", dir=parent) as name:
+        folder = Path(name)
+        monkeypatch.setenv("XDG_CACHE_HOME", str(folder / "cache"))
+        monkeypatch.setenv("XDG_DATA_HOME", str(folder / "data"))
+        yield folder
+
+
+@pytest.fixture
+def world(home_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
     """Start the INDI server, the exposure driver and the app's control.
 
     Yields
@@ -174,14 +197,15 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
     world : `World`
         The running world.
     """
-    root = tmp_path / "world"
+    root = home_folder / "world"
     root.mkdir()
     indi_port = observatory.choose_free_port()
     text = simulator_config_text(root, indi_port, observatory.choose_free_port())
     for key, value in {"sensor_width_px": f'"{SENSOR_PX}"', "sensor_height_px": f'"{SENSOR_PX}"'}.items():
         text = observatory._set_key(text, "Observatory.Camera.ZWO ASI533MM Pro", key, value)
     text = observatory._set_key(text, "Processing.Siril", "siril_executable", f'"{_siril_executable()}"')
-    config_path = root / "astrometrics.config.toml"
+    # The test suite lets settings be read from its own folders only.
+    config_path = tmp_path / "astrometrics.config.toml"
     config_path.write_text(text, encoding="utf-8")
     settings = tomllib.loads(text)
     location = settings["Observatory.Location"]

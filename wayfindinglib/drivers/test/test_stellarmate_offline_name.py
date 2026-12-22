@@ -6,13 +6,33 @@ when nothing resolves. These tests cover that shortcut and the cases where ssh
 must still run.
 """
 
+import concurrent.futures
+import threading
 import time
+from collections.abc import Iterator
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from astrometricslib.exceptions import ExternalServiceError
+from wayfindinglib.drivers import host_resolver
 from wayfindinglib.drivers.stellarmate_interface import StellarMateInterface
+
+
+@pytest.fixture(autouse=True)
+def _own_lookup_thread(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Give each test its own lookup thread.
+
+    The program shares one thread for all name lookups. A real lookup that an
+    earlier test left behind can keep it busy for seconds on Windows, and the
+    name in the next test then looks as if it did not exist.
+    """
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as thread:
+        monkeypatch.setattr(host_resolver, "_LOOKUP_THREAD", thread)
+        monkeypatch.setattr(
+            host_resolver, "_PENDING_LOOKUPS", threading.BoundedSemaphore(host_resolver._MAX_PENDING_LOOKUPS)
+        )
+        yield
 
 
 def _config_output(host_name: str, extra: str = "") -> MagicMock:

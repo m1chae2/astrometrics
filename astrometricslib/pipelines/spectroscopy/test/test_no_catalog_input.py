@@ -8,6 +8,7 @@ These tests check the signature, and that comparing with scrambled catalog
 fields leaves the analysis exactly as it was while only the comparison moves.
 The same holds for the wavelength zero point (issue 289): neither a star's own
 shift, nor the shift it borrows, nor a line's verdict may read a catalog type.
+Nor may the titanium oxide band, or the doubt it puts on a type M (issue 286).
 """
 
 import ast
@@ -37,6 +38,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.instrument_response i
 from astrometricslib.pipelines.spectroscopy.processing import (
     emission_line_detector,
     spectral_feature_detector,
+    titanium_oxide_band,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import _get_reference_templates
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import analyze_spectrum
@@ -117,6 +119,9 @@ def test_an_extended_object_is_decided_by_the_spectrums_own_emission_alone() -> 
         spectral_feature_detector.center_search_tolerance_angstrom,
         spectral_feature_detector.detect_named_features,
         emission_line_detector.detect_emission_lines,
+        titanium_oxide_band.measure_titanium_oxide_index,
+        titanium_oxide_band.is_band_missing_for_m_type,
+        titanium_oxide_band.titanium_oxide_feature_entry,
         unlisted_dots.find_unlisted_dots,
         other_dot_samples.find_samples_under_other_dots,
     ],
@@ -143,6 +148,7 @@ def test_a_neighbor_star_carries_no_catalog_value() -> None:
         neighbor_zero_point,
         spectral_feature_detector,
         emission_line_detector,
+        titanium_oxide_band,
     ],
 )
 def test_zero_point_and_line_modules_import_no_catalog_code(module: ModuleType) -> None:

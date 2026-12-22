@@ -56,6 +56,7 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector
     NAMED_FEATURES,
     SHOULDER_BAND_HALF_WINDOWS,
     SHOULDER_INNER_RESOLUTION_ELEMENTS,
+    TITANIUM_OXIDE_BAND_HEADS_ANGSTROM,
 )
 from astrometricslib.pipelines.spectroscopy.tuning_data import (
     StoredSpectrum,
@@ -403,7 +404,10 @@ def _median_control_scatter(
     """
     tolerance = resolve(CENTER_SEARCH_TOLERANCE_ANGSTROM).value
     step = resolve(_CONTROL_SPACING_TOLERANCES).value * tolerance
-    feature_centers = np.array([float(feature["wavelength_angstrom"]) for feature in NAMED_FEATURES])  # type: ignore[arg-type]
+    feature_centers = np.array([
+        *(float(feature["wavelength_angstrom"]) for feature in NAMED_FEATURES),  # type: ignore[arg-type]
+        *TITANIUM_OXIDE_BAND_HEADS_ANGSTROM,
+    ])
     windows = [float(feature["window_angstrom"]) for feature in NAMED_FEATURES]  # type: ignore[arg-type]
     half_window = float(np.median(windows))
     minimum_core = int(resolve(_MINIMUM_CORE_POINTS).value)

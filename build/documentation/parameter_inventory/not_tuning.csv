@@ -944,3 +944,7 @@ astrometricslib/pipelines/spectroscopy/pre_processing/empty_sky_noise.py,_STRIP_
 astrometricslib/pipelines/spectroscopy/pre_processing/empty_sky_noise.py,_STRIP_LENGTH_PX,Empty-sky noise measurement: the size of the sampled patch
 astrometricslib/pipelines/spectroscopy/pre_processing/empty_sky_noise.py,_STRIP_REACH_PX,"Empty-sky noise measurement: geometry: box, gap and sky band of the extractor rounded up"
 astrometricslib/pipelines/spectroscopy/pre_processing/intensity_variance.py,combine_neighbour_variances.correlation,Default for two readings that share no noise; the caller passes the measured value
+astrometricslib/pipelines/spectroscopy/processing/spectral_feature_detector.py,TITANIUM_OXIDE_BAND_HEADS_ANGSTROM,Published wavelengths of the titanium oxide band heads (Kirkpatrick et al. 1991)
+astrometricslib/pipelines/spectroscopy/processing/titanium_oxide_band.py,TITANIUM_OXIDE_BAND_WINDOW_ANGSTROM,Published window of the Lick index TiO2 (Trager et al. 1998)
+astrometricslib/pipelines/spectroscopy/processing/titanium_oxide_band.py,TITANIUM_OXIDE_BLUE_SIDE_WINDOW_ANGSTROM,Published window of the Lick index TiO2 (Trager et al. 1998)
+astrometricslib/pipelines/spectroscopy/processing/titanium_oxide_band.py,TITANIUM_OXIDE_RED_SIDE_WINDOW_ANGSTROM,Published window of the Lick index TiO2 (Trager et al. 1998)

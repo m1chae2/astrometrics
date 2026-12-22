@@ -65,7 +65,6 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector
     FLAG_EMISSION_NEEDS_HOT_STAR,
     FLAG_EMISSION_ON_NEIGHBOR_LIGHT,
     HOT_STAR_EMISSION_LINE_TYPES,
-    KIND_BAND,
     KIND_EMISSION,
     MINIMUM_EMISSION_HEIGHT,
     MINIMUM_REPORTED_DEPTH,
@@ -86,6 +85,11 @@ from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     estimate_usable_range_signal_to_noise,
 )
 from astrometricslib.pipelines.spectroscopy.processing.synthetic_colour import synthetic_b_minus_v
+from astrometricslib.pipelines.spectroscopy.processing.titanium_oxide_band import (
+    is_band_missing_for_m_type,
+    measure_titanium_oxide_index,
+    titanium_oxide_feature_entry,
+)
 
 
 @dataclass(frozen=True)
@@ -756,16 +760,17 @@ def mark_features_expected_by_best_fit(
     uses (`measure_template_feature_depth`). The reference shows the feature
     when the depth, in the feature's own direction, reaches the feature
     test's own floor for that direction: `MINIMUM_REPORTED_DEPTH` for a dip
-    (absorption and bands) and `MINIMUM_EMISSION_HEIGHT` for a bump
+    (absorption) and `MINIMUM_EMISSION_HEIGHT` for a bump
     (emission), below which the feature test calls a bump the spectrum's own
     ripple. The references hold no emission lines, so an emission line is
     expected only where a reference's own shape (such as the gap between two
     absorption lines or the peaks between TiO bands) stands that high.
 
     This is only an interpretation stored beside each entry as
-    ``"expected_by_best_fit"``. It changes no verdict, no type and no
-    window. The value is `None` when the star has no type, or the reference
-    does not cover the feature.
+    ``"expected_by_best_fit"``. The titanium oxide band is not handled here: it
+    carries its own answer (see `_titanium_oxide_band_entry`). The note changes
+    no verdict, no type and no window. The value is `None` when the star has no
+    type, or the reference does not cover the feature.
 
     Parameters
     ----------
@@ -803,9 +808,7 @@ def mark_features_expected_by_best_fit(
     )
     named = {str(feature["name"]): feature for feature in (*NAMED_FEATURES, *EMISSION_ONLY_FEATURES)}
 
-    def expected(
-        rest_wavelength: float, half_window: float, is_emission: bool, is_band: bool = False
-    ) -> bool | None:
+    def expected(rest_wavelength: float, half_window: float, is_emission: bool) -> bool | None:
         """Say whether the best-fit reference shows one feature.
 
         Returns
@@ -823,7 +826,6 @@ def mark_features_expected_by_best_fit(
             resolution_element_angstrom,
             tolerance,
             is_emission=is_emission,
-            is_band=is_band,
         )
         if depth is None:
             return None
@@ -835,12 +837,10 @@ def mark_features_expected_by_best_fit(
             entry["expected_by_best_fit"] = None
             continue
         is_emission = entry.get("kind") == KIND_EMISSION
-        is_band = entry.get("kind") == KIND_BAND or bool(definition.get("is_band", False))
         entry["expected_by_best_fit"] = expected(
             float(definition["wavelength_angstrom"]),  # type: ignore[arg-type]
             float(definition["window_angstrom"]),  # type: ignore[arg-type]
             is_emission,
-            is_band,
         )
     for line in emission_lines:
         rest_wavelengths = [float(value) for value in line.get("rest_wavelengths_angstrom") or []]  # type: ignore[attr-defined]
@@ -850,6 +850,69 @@ def mark_features_expected_by_best_fit(
         line["expected_by_best_fit"] = expected(
             float(np.mean(rest_wavelengths)), emission_half_width_angstrom, True
         )
+
+
+def _titanium_oxide_band_entry(
+    classification: dict[str, object],
+    wavelength_angstrom: np.ndarray,
+    response_corrected_intensity: np.ndarray | None,
+    errors: np.ndarray | None,
+    resolution_element_angstrom: float,
+    resolution_profile: ResolutionProfile | None,
+    sample_correlation: Sequence[float],
+) -> dict[str, object]:
+    """Measure the titanium oxide band and mark a type M that lacks it.
+
+    The band is an index of the star's own brightness (see
+    `titanium_oxide_band`); the type plays no part in measuring or finding
+    it. When the reported type is M and the band is clearly missing,
+    ``classification["is_titanium_oxide_band_missing"]`` is set to `True`.
+    The type stays as it is and no other type is suggested: the index does
+    not say what such a star is instead.
+
+    Parameters
+    ----------
+    classification : `dict`
+        The result of `classify_spectral_type` with the reported type;
+        changed in place.
+    wavelength_angstrom : `numpy.ndarray`
+        The spectrum's wavelengths, in Angstroms.
+    response_corrected_intensity : `numpy.ndarray` or `None`
+        The response-corrected brightness, not-a-number where another star's
+        light was in the box.
+    errors : `numpy.ndarray` or `None`
+        The 1-sigma error of each `response_corrected_intensity` value.
+    resolution_element_angstrom : `float`
+        The spectrum's resolution element, in Angstroms.
+    resolution_profile : `ResolutionProfile` or `None`
+        How the resolution changes along the spectrum.
+    sample_correlation : `Sequence` [`float`]
+        The correlation of the noise of samples 1, 2, ... apart.
+
+    Returns
+    -------
+    entry : `dict`
+        The band's entry for the feature results.
+    """
+    index = measure_titanium_oxide_index(
+        wavelength_angstrom, response_corrected_intensity, errors, sample_correlation
+    )
+    classification["is_titanium_oxide_band_missing"] = str(classification["spectral_type"]).startswith(
+        "M"
+    ) and is_band_missing_for_m_type(index)
+    reference_index = None
+    ranked_types = classification.get("ranked_types") or []
+    if ranked_types:
+        reference_wavelength, reference_flux = blurred_reference_spectrum(
+            str(ranked_types[0]["spectral_type"]),  # type: ignore[index]
+            resolution_element_angstrom,
+            resolution_profile,
+        )
+        # A reference has no noise: only the scatter between stars counts.
+        reference_index = measure_titanium_oxide_index(
+            reference_wavelength, reference_flux, np.zeros_like(reference_flux)
+        )
+    return titanium_oxide_feature_entry(index, reference_index)
 
 
 # A flagged neighbour is left out of the comparison only when its flux is at
@@ -1050,7 +1113,8 @@ def analyze_spectrum(
     response_corrected_intensity_errors : `np.ndarray`, optional
         The 1-sigma error of each `response_corrected_intensity` value. The
         classifier uses it to give each reference a reduced chi-square next to
-        its RMS. It changes no ranking, decision or threshold.
+        its RMS; it changes no ranking, decision or threshold there. The
+        titanium oxide band needs it for its own error.
     valid_fraction : `float`, optional
         The share of the trail's samples that were usable (on the image and
         inside the camera's range) when the spectrum was extracted. Below
@@ -1467,6 +1531,23 @@ def analyze_spectrum(
         zero_point_uncertainty_angstrom,
         emission_half_width_angstrom,
     )
+    # The band is read on the samples the plot shows: outside the response
+    # range and under another star's light, `intensity` is already blank.
+    # A spectrum too short for the line tests gets no rows at all.
+    if features:
+        features.append(
+            _titanium_oxide_band_entry(
+                classification,
+                wavelength_angstrom,
+                None
+                if corrected_intensity is None
+                else np.where(np.isfinite(intensity), corrected_intensity, np.nan),
+                response_corrected_intensity_errors,
+                resolution_element_angstrom,
+                resolution_profile,
+                sample_correlation,
+            )
+        )
     return SpectrumAnalysis(
         classification,
         features,

@@ -9,6 +9,10 @@ and the tool list without starting a subprocess that waits for a client.
 """
 
 import importlib
+import os
+import subprocess  # ruff: ignore[suspicious-subprocess-import] -- a real second process is the point
+import sys
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -73,8 +77,63 @@ def test_entry_point_watches_the_config_file_before_serving(
             watched.append(True)
 
     monkeypatch.setattr(entry_module, "get_configuration", lambda: FakeConfiguration())
-    monkeypatch.setattr(entry_module, "close_interrupted_jobs", lambda: None, raising=False)
 
     entry_module.prepare()
 
     assert watched == [True]
+
+
+CLAIM_PROGRAM = """
+import asyncio
+import sys
+
+from astrometricslib import Astrometrics, configure_logging, get_configuration
+from astrometricslib.foundation.storage import process_locks
+from mcp_servers.{package} import __main__ as entry_module
+
+entry_module.configure_logging = lambda *args, **kwargs: None
+
+
+def serve(name, instructions, registry, before_start=None, **options):
+    before_start()
+    for tool in sys.argv[1:]:
+        asyncio.run(registry.execute(tool, {{}}))
+
+
+entry_module.run_server = serve
+entry_module.main()
+print("claims after reading", len(process_locks._library_claims))
+Astrometrics(get_configuration()).targets.create("Claim test {package}")
+print("claims after writing", len(process_locks._library_claims))
+"""
+"""Starts one server, runs read tools on it, then writes. Counts the claims."""
+
+
+@pytest.mark.parametrize(
+    ("package", "read_tools"),
+    [
+        ("astrometrics_core", ["target_query", "star_query", "jobs_query"]),
+        ("wayfinding_core", ["planning_sessions_query", "planning_packages_query"]),
+    ],
+)
+def test_starting_a_server_and_reading_takes_no_library_claim(
+    package: str, read_tools: list[str], tmp_path: Path
+) -> None:
+    """The app can still claim the library while a server is open.
+
+    A claim lasts until the process ends, so each server runs in a process
+    of its own. The write at the end shows that the count would see a claim.
+    """
+    environment = os.environ.copy()
+    environment["XDG_CACHE_HOME"] = str(tmp_path / "cache")
+    result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true]
+        [sys.executable, "-c", CLAIM_PROGRAM.format(package=package), *read_tools],
+        capture_output=True,
+        text=True,
+        env=environment,
+        cwd=Path(__file__).resolve().parents[3],
+        timeout=120,
+        check=False,
+    )
+    assert "claims after reading 0" in result.stdout, result.stdout + result.stderr
+    assert "claims after writing 1" in result.stdout, result.stdout + result.stderr

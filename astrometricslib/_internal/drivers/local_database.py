@@ -16,6 +16,7 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
 from astrometricslib.foundation.errors import StorageError
+from astrometricslib.foundation.storage.process_locks import claim_library
 
 __all__ = [
     "backup_catalog_database",
@@ -166,10 +167,16 @@ def backup_catalog_database(app_config: AppConfiguration) -> str | None:
         Where the copy was written, or `None` if the source database
         doesn't exist yet (nothing to back up), the copy failed, or the copy
         did not pass the integrity check.
+
+    Notes
+    -----
+    Raises `LibraryInUseError` if another program holds the library.
     """
     db_path = os.path.join(str(app_config.get_library_path()), "astrometrics.db")
     if not os.path.exists(db_path):
         return None
+    # The copy goes into the library folder, so it needs the library claim.
+    claim_library()
     backup_path = f"{db_path}.{time.strftime('%Y%m%d_%H%M%S')}.bak"
     try:
         copied_ok = snapshot_sqlite_database(db_path, backup_path)

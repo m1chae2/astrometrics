@@ -1,6 +1,6 @@
 # Window and views
 
-The Astrometrics desktop app has one window with six views. This manual describes the controls of each view, with names spelled as the app shows them. For a walkthrough, see the [stacking tutorial](../../tutorials/stacking_images.md). This page describes the layout of the window, the seven views, the title bar, the status header, the tray menu, the target list and the Add New Target, FITS Header and Ingest From Telescope dialogs.
+The Astrometrics desktop app has one window with six views. This manual describes the controls of each view, with names spelled as the app shows them. For a walkthrough, see the [stacking tutorial](../../tutorials/stacking_images.md). This page describes the layout of the window, the six views, the title bar, the status header, the tray menu, the target list and the Add New Target, FITS Header and Download Frames dialogs.
 
 ## Layout
 
@@ -72,15 +72,15 @@ The Observatory Manager and the Observation Manager open this dialog from their 
 
 The Header Info buttons in Image Processing open this dialog. It lists the header of the chosen file. The table has the columns Keyword, Value and Comment. The Filter... box narrows the rows.
 
-## Ingest From Telescope dialog
+## Download Frames dialog
 
-The Download Frames button and the Ingest frames button of the Calibration Library, both in the [Observatory Manager](observatory_manager.md), open this dialog. It copies frames from the telescope's storage to the image library.
+The [Observatory Manager](observatory_manager.md) has two Download Frames buttons that open this dialog: one in the Controls panel and one in the Calibration Library. It copies frames from the telescope's storage to the image library.
 
 | Item | Function |
 | --- | --- |
 | Target Name | The target the frames belong to. The name Calibration is for dark, bias and flat frames |
 | File Selection | One check box per file. Select All and Deselect All change every box. Refresh reads the file list again |
-| Start Ingestion | Starts the copy |
+| Start Download | Starts the copy |
 
 ## Summary
 

@@ -32,6 +32,7 @@ from typing import Any
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.foundation.parameters import resolve
+from astrometricslib.foundation.storage import library_files
 from astrometricslib.models.target import FrameRecord
 from astrometricslib.models.tuned_parameter import (
     HardcodedKind,
@@ -296,7 +297,7 @@ def stack_frame_subset(
     # The library stack's own helper makes the choice, so a subset is weighted
     # exactly as the library stack is.
     stack_weight = choose_weight_for_frames(frames_to_stack, None, configuration, is_spectral=is_spectral)
-    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+    library_files.make_folder(os.path.dirname(output_path), exist_ok=True)
     engine = (drivers or Drivers()).stacking_or_default()
     stacked_path, diagnostics = run_stack(
         engine,

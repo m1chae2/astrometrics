@@ -23,6 +23,7 @@ import numpy as np
 from astrometricslib._internal.drivers.camera_profile_store import resolve_camera_profile
 from astrometricslib._internal.drivers.fits_access import read_data
 from astrometricslib.foundation.parameters import resolve
+from astrometricslib.foundation.storage import library_files
 from astrometricslib.models.quality.gate_result import GateResult, failed_gate, passed_gate, unchecked_gate
 from astrometricslib.pipelines.shared.quality.clipped_frames import CLIPPED_FRAME_ZERO_FRACTION
 from astrometricslib.pipelines.stacking.post_processing.exposure_saturation import (
@@ -610,10 +611,10 @@ def write_group_manifest(
         Where the manifest was written.
     """
     directory = os.path.join(os.path.dirname(final_path), GROUPS_FOLDER_NAME)
-    os.makedirs(directory, exist_ok=True)
+    library_files.make_folder(directory, exist_ok=True)
     stem = os.path.splitext(os.path.basename(final_path))[0]
     manifest_path = os.path.join(directory, f"{stem}_manifest.json")
-    with open(manifest_path, "w") as manifest_file:
+    with library_files.open_for_writing(manifest_path, "w") as manifest_file:
         json.dump(
             {
                 "combined_stack": os.path.basename(final_path),
@@ -634,5 +635,5 @@ def groups_directory(final_path: str) -> str:
         The ``groups`` folder next to `final_path`, created if it is missing.
     """
     directory = os.path.join(os.path.dirname(final_path), GROUPS_FOLDER_NAME)
-    os.makedirs(directory, exist_ok=True)
+    library_files.make_folder(directory, exist_ok=True)
     return directory

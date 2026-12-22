@@ -48,6 +48,7 @@ import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
 from astrometricslib.foundation.parameters import resolve
+from astrometricslib.foundation.storage import library_files
 from astrometricslib.models.tuned_parameter import (
     HardcodedKind,
     ParameterRole,
@@ -279,7 +280,7 @@ def save_odd_even_aperture_record(
         ],
     }
     try:
-        with open(path, "w", encoding="utf-8") as handle:
+        with library_files.open_for_writing(path, "w", encoding="utf-8") as handle:
             json.dump(data, handle)
     except OSError as error:
         logger.warning("The odd–even aperture record of %s could not be saved: %s", stack_path, error)

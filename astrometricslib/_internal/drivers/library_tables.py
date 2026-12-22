@@ -95,6 +95,7 @@ from astropy.time import Time
 from pydantic import Field
 
 from astrometricslib.foundation.errors import InvalidArgumentError, StorageError
+from astrometricslib.foundation.storage import library_files
 from astrometricslib.foundation.storage.data_versions import STARS_KIND, TARGETS_KIND, bump_data_version
 from astrometricslib.foundation.storage.local_database import connect_db, connect_db_for_read, safe_json_dumps
 from astrometricslib.foundation.storage.process_locks import library_holder
@@ -2628,7 +2629,7 @@ def write_spectrum_file(
     """
     from astrometricslib._internal.drivers.fits_access import write_table_file
 
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+    library_files.make_folder(os.path.dirname(path), exist_ok=True)
     header = {
         "STARID": _ascii_card(star_id),
         "TARGET": _ascii_card(target_id or ""),
@@ -2640,7 +2641,7 @@ def write_spectrum_file(
     }
     temporary = f"{path}.tmp{os.getpid()}"
     try:
-        with open(temporary, "wb") as handle:
+        with library_files.open_for_writing(temporary, "wb") as handle:
             write_table_file(
                 handle,
                 {name: np.asarray(values, dtype=np.float64) for name, values in arrays.items()},
@@ -2649,10 +2650,10 @@ def write_spectrum_file(
             )
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary, path)
+        library_files.replace(temporary, path)
     finally:
         if os.path.exists(temporary):
-            os.remove(temporary)
+            library_files.delete_file(temporary)
     with open(path, "rb") as handle:
         return hashlib.sha256(handle.read()).hexdigest()
 
@@ -3982,7 +3983,7 @@ class StarStore:
                     continue
                 path = resolve_spectrum_path(relative_path, self.stacks_path)
                 try:
-                    os.remove(path)
+                    library_files.delete_file(path)
                 except FileNotFoundError:
                     pass
                 except OSError:
@@ -4093,7 +4094,7 @@ def sweep_orphan_spectrum_files(
             try:
                 if now - os.path.getmtime(path) < minimum_age_seconds:
                     continue
-                os.remove(path)
+                library_files.delete_file(path)
                 deleted.append(path)
             except OSError:
                 logger.warning("Could not delete the unused spectrum file %s.", path, exc_info=True)

@@ -17,6 +17,7 @@ from typing import Any
 
 from astrometricslib.foundation.config import get_configuration
 from astrometricslib.foundation.parameters import resolve
+from astrometricslib.foundation.storage import library_files
 from astrometricslib.pipelines.shared.stack_preview_path import (
     preview_path_for,
     preview_settings_path_for,
@@ -169,7 +170,8 @@ def write_preview_settings(
         "configuration": preview_configuration(),
     }
     try:
-        with open(preview_settings_path_for(stacked_path), "w", encoding="utf-8") as record_file:
+        path = preview_settings_path_for(stacked_path)
+        with library_files.open_for_writing(path, "w", encoding="utf-8") as record_file:
             json.dump(record, record_file, indent=1)
     except OSError as error:
         logger.warning("Could not save the preview settings of '%s': %s", stacked_path, error)

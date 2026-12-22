@@ -39,9 +39,9 @@ The app downloads frames from the telescope computer into the library. When Ekos
 
 1. Choose Observatory Manager and click the target in the Target List.
 2. Click Download Frames at the bottom left.
-3. In the Ingest From Telescope dialog, select the files and click Start Ingestion.
+3. In the Download Frames dialog, select the files and click Start Download.
 
-The [Ingest From Telescope dialog](user_interface/manual/window.md#ingest-from-telescope-dialog) describes its controls.
+The [Download Frames dialog](user_interface/manual/window.md#download-frames-dialog) describes its controls.
 
 Once the frames are imported, continue with [Stacking images](tutorials/stacking_images.md).
 

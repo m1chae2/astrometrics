@@ -63,6 +63,9 @@ KNOWN_FITS_ACCESS_SITES = frozenset({
     # Reads pixels on its own on purpose: it re-measures saved numbers by
     # a path independent of the pipeline's FITS access.
     "scripts/recompute_headline_numbers.py",
+    # Only opens a file for an in-place header change, after the library
+    # claim. It reads no pixels; the caller (`fits_access`) picks the HDU.
+    "foundation/storage/library_files.py",
 })
 
 

@@ -54,6 +54,7 @@ from astrometricslib._internal.drivers.siril.stacking.staging import (
 from astrometricslib.foundation.errors import ConfigurationError
 from astrometricslib.foundation.jobs.runner import capture_job_logs
 from astrometricslib.foundation.run_abandonment import RunAbandonedError, raise_if_abandoned
+from astrometricslib.foundation.storage.process_locks import LibraryInUseError
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +90,8 @@ class SirilImagingStacker(SirilSpectralStacker):
             If the caller gave up on this run (see
             `astrometricslib.foundation.run_abandonment`). Siril is stopped
             and the slot given back first.
+        LibraryInUseError
+            If another program holds the library.
         """
         run = self._begin_run(request)
         reporter = SirilProgressReporter(
@@ -108,6 +111,9 @@ class SirilImagingStacker(SirilSpectralStacker):
         except RunAbandonedError:
             # The caller gave up on this run. Let the error reach it, rather
             # than report an ordinary failure; the clean-up below still runs.
+            raise
+        except LibraryInUseError:
+            # Another program has the library. That is not a Siril failure.
             raise
         except Exception:
             run.job_logger.exception("FATAL: Siril processing stopped with an unexpected error")

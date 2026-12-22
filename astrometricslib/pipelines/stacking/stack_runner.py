@@ -22,7 +22,6 @@ It adds two things the engine alone does not do:
 
 import logging
 import os
-import shutil
 import tempfile
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -44,6 +43,7 @@ from astrometricslib._internal.drivers.siril.core.session import SIRIL_COMMUNICA
 from astrometricslib._internal.drivers.siril.stacking.spectral_stacker import STACK_FAILURE_REASON_KEY
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import StarWidthEstimator, record_star_width
+from astrometricslib.foundation.storage import library_files
 from astrometricslib.foundation.work_progress import WorkLabel, work_label
 from astrometricslib.models.tuned_parameter import (
     EvidenceStatus,
@@ -563,10 +563,10 @@ def _keep_only(kept_path: str, all_paths: list[str], output_file: str) -> None:
             continue
         for leftover in _sibling_paths(path):
             if os.path.exists(leftover):
-                os.remove(leftover)
+                library_files.delete_file(leftover)
     for source, destination in zip(_sibling_paths(kept_path), _sibling_paths(final_path), strict=True):
         if source != destination and os.path.exists(source):
-            shutil.move(source, destination)
+            library_files.move(source, destination)
 
 
 def _describe_single_group(frames: list[Any], diagnostics: dict[str, Any], stacked_path: str) -> None:
@@ -1800,7 +1800,7 @@ def _write_combined_stack(
         The star width of the combined image (`None` for spectra or when it
         could not be measured).
     """
-    from astrometricslib._internal.drivers.fits_access import read_header, write_image
+    from astrometricslib._internal.drivers.fits_access import read_header, write_library_image
     from astrometricslib.pipelines.stacking.post_processing.exposure_group_report import groups_directory
     from astrometricslib.pipelines.stacking.processing.group_combination import combine_exposure_group_images
     from astrometricslib.pipelines.stacking.processing.group_file_merging import (
@@ -1838,7 +1838,7 @@ def _write_combined_stack(
     header["HISTORY"] = "Combined from exposure groups: " + ", ".join(
         f"{result.count} x {result.exposure_s:g} s" for result in used
     )
-    write_image(final_path, combined, header)
+    write_library_image(final_path, combined, header)
 
     stem = os.path.splitext(final_path)[0]
     merge_rejection_maps(
@@ -1856,11 +1856,11 @@ def _write_combined_stack(
     kept_directory = groups_directory(final_path)
     for result in results:
         destination = os.path.join(kept_directory, os.path.basename(result.path))
-        shutil.move(result.path, destination)
+        library_files.move(result.path, destination)
         result.kept_path = destination
         for leftover in _sibling_paths(result.path)[1:]:
             if os.path.exists(leftover) and leftover != final_path:
-                os.remove(leftover)
+                library_files.delete_file(leftover)
 
     # The gain the combination applied to each group it measured one for.
     for position, result in enumerate(used):

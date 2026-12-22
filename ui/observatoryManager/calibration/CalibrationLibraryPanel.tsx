@@ -3,7 +3,7 @@
  * @description The calibration library, laid out for the narrow top-row panel.
  * Line 1: the camera picker and a small square refresh button. Line 2: the selected camera's Darks, Biases and Flats counts
  * (from `camera_totals`), which are also the three tabs that pick the table.
- * "Ingest frames" is in the panel header, like the other panels' header
+ * "Download Frames" is in the panel header, like the other panels' header
  * buttons. The table of the chosen kind is shown below and scrolls inside the
  * panel: Darks (Exposure, Offset, Temp, Count, Health), Biases (Gain, Offset,
  * Count, Health) or Flats (Filter, Gain, Offset, Count, Health). The counts are
@@ -14,7 +14,7 @@
  * `calibration:measured` event when it is done; this panel then reads the
  * health again. Choosing a row shows the plain reason behind its
  * health.
- * While the view shows a past night, "Ingest frames" is greyed with the
+ * While the view shows a past night, "Download Frames" is greyed with the
  * reason, because it changes the live library. Reading and refreshing still work.
  */
 
@@ -202,7 +202,7 @@ export const CalibrationLibraryPanel: React.FC = () => {
         body = (
             <QualityPanelState
                 state="empty"
-                emptyMessage="No calibration frames yet. Use the ingest button to add darks, biases or flats."
+                emptyMessage="No calibration frames yet. Use the Download Frames button to add darks, biases or flats."
             />
         );
     } else {
@@ -286,7 +286,7 @@ export const CalibrationLibraryPanel: React.FC = () => {
                     disabled={!isLive}
                     onClick={() => setIsIngestModalOpen(true)}
                 >
-                    {ingestionState.isActive ? 'Ingesting…' : 'Ingest frames'}
+                    {ingestionState.isActive ? 'Downloading…' : 'Download Frames'}
                 </Button>
             }
         >

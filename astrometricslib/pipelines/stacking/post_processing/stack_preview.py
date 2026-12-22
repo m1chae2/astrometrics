@@ -126,7 +126,11 @@ import tempfile
 import time
 from typing import Any
 
-from astrometricslib._internal.drivers.fits_access import read_data, read_header, write_image
+from astrometricslib._internal.drivers.fits_access import (
+    read_data,
+    read_header,
+    write_library_image,
+)
 from astrometricslib._internal.drivers.siril.core.program import find_local_gaia_catalog
 from astrometricslib._internal.drivers.siril.core.script_run import last_siril_output, run_siril_script
 from astrometricslib._internal.drivers.siril.preview.color_calibration import (
@@ -143,6 +147,7 @@ from astrometricslib._internal.drivers.siril.preview.stretch import (
 from astrometricslib.foundation.config import get_configuration
 from astrometricslib.foundation.paths import siril_work_directory
 from astrometricslib.foundation.run_abandonment import RunAbandonedError
+from astrometricslib.foundation.storage import library_files
 from astrometricslib.pipelines.shared.registration_record import read_registration_record
 from astrometricslib.pipelines.shared.stack_preview_path import (
     background_sky_map_path_for,
@@ -720,7 +725,7 @@ def _copy_observation_header(stacked_path: str, processed_path: str) -> None:
                 continue
             header[keyword] = (stack_header[keyword], stack_header.comments[keyword])
         header["HISTORY"] = "Stretched picture for display; not linear data."
-        write_image(processed_path, data, header)
+        write_library_image(processed_path, data, header)
     except (OSError, ValueError) as error:
         logger.warning("Could not copy the stack's header into '%s': %s.", processed_path, error)
 
@@ -793,7 +798,7 @@ def write_stack_preview(
         background_sky_map_path,
     ):
         if os.path.exists(old_picture):
-            os.remove(old_picture)
+            library_files.delete_file(old_picture)
     if not os.path.isfile(stacked_path):
         logger.warning("No preview made: stack '%s' does not exist.", stacked_path)
         return None
@@ -813,7 +818,7 @@ def write_stack_preview(
         crop_box = picture_crop_box(stacked_path)
         if crop_box is not None:
             try:
-                crop_file(scratch_stack, crop_box, note_crop=True)
+                crop_file(scratch_stack, crop_box, note_crop=True, in_library=False)
             except (OSError, ValueError) as error:
                 logger.warning(
                     "Could not crop the picture of '%s': %s. It keeps the whole stack.", stacked_path, error
@@ -839,12 +844,12 @@ def write_stack_preview(
         if not succeeded or not os.path.isfile(picture):
             logger.warning("No preview made for '%s': Siril did not save the picture.", stacked_path)
             return None
-        shutil.move(picture, preview_path)
+        library_files.move(picture, preview_path)
         # The FITS copy is a bonus for the viewer. Without it the JPEG alone
         # is still a good preview, so a missing file is not a failure.
         stretched_fits = os.path.join(scratch, f"{PROCESSED_STEM}.fits")
         if os.path.isfile(stretched_fits):
-            shutil.move(stretched_fits, processed_path)
+            library_files.move(stretched_fits, processed_path)
             # The scratch copy holds the stack's header with the crop applied
             # (the shifted reference pixel and the crop cards).
             _copy_observation_header(scratch_stack, processed_path)
@@ -861,7 +866,7 @@ def write_stack_preview(
             background_sky_map_path,
         ):
             if os.path.exists(partial_picture):
-                os.remove(partial_picture)
+                library_files.delete_file(partial_picture)
         raise
     except (OSError, subprocess.SubprocessError) as error:
         logger.warning("No preview made for '%s': %s.", stacked_path, error)

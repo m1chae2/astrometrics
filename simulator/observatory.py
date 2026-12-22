@@ -410,6 +410,12 @@ def indiserver_command(root: Path, port: int) -> list[str]:
     -------
     command : `list` [`str`]
         ``indiserver`` with the port, the world's own socket and the drivers.
+
+    Notes
+    -----
+    ``indiserver`` listens on every network interface and has no option for
+    this computer only. It runs only while the world does, and it serves
+    only simulators.
     """
     return ["indiserver", "-p", str(port), "-u", indi_socket_name(root), *INDI_DRIVERS]
 

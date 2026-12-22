@@ -66,7 +66,7 @@ Build every screen from the components in `ui/common/components/` (`Button`, `Te
 
 ## Performance measures (TPMs)
 
-`build/tpm/run_tpm.sh` measures how fast the app is and how many resources it uses (display switch times, blocking time, memory, CPU and backend calls) and compares the result with `build/tpm/tpm_baseline.json`. It runs only against a throwaway library and a throwaway backend on a random port, never your real backend or hardware. Run it before and after a change that could make the app slower or heavier. A **breached** TPM needs a fix or a stated reason in the pull request. Update the baseline only on purpose, with `--update-baseline`. [`build/tpm/README.md`](build/tpm/README.md) explains each measure.
+`build/tpm/run_tpm.sh` measures how fast the app is and how many resources it uses (display switch times, blocking time, memory, CPU and backend calls) and compares the result with `build/tpm/tpm_baseline.json`. It runs only against a throwaway library and a throwaway backend on a random port, never your real backend or hardware. Run it before and after a change that could make the app slower or heavier. A **breached** TPM needs a fix or a stated reason in the pull request. Update the baseline only on purpose, with `--update-baseline`. [`build/tpm/README.md`](build/tpm/README.md) explains a run, and `build/tpm/tpm_catalog.json` explains each measure.
 
 ## Moving a script function into the library
 

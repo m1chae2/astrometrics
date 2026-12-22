@@ -14,6 +14,11 @@
 # itself: it reads a derived file (<copy config>.realrun.toml) in which
 # `set_aside_bad_frames_enabled` is forced to "false", whatever the copy config says.
 #
+# A run that starts Siril can change the user's real Siril settings: Siril keeps them under
+# XDG_DATA_HOME and saves them when it ends. Set XDG_DATA_HOME to a folder inside
+# ASTROMETRICS_SCRATCH for such a run. Keep the copy out of /tmp too, because the Flatpak build of
+# Siril cannot see the files there.
+#
 # Required environment variables:
 #   ASTROMETRICS_SCRATCH       the folder that holds the copies and the scripts
 #   ASTROMETRICS_COPY_CONFIG   the copy's config file, inside ASTROMETRICS_SCRATCH

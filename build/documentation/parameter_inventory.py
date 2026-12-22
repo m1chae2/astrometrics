@@ -11,7 +11,10 @@ value in a signature) in ``astrometricslib/`` and ``wayfindinglib/``.
 on exactly one of the two lists in
 ``build/documentation/parameter_inventory/``: ``not_tuning.csv`` (decided not
 tuning, with a reason) or ``tuning_not_registered.csv`` (tuning values that
-are not declared yet, such as dict or nested-tuple values).
+are not declared yet, such as dict or nested-tuple values). An argument
+default that means "first", "all" or "none", is a page size or a time limit,
+or is always passed by the caller is not tuning. One that decides a result is
+tuning, even when it repeats a declared value, because the copy can drift.
 
 Run ``python build/documentation/parameter_inventory.py --report`` for counts.
 """

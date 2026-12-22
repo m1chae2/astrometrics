@@ -14,12 +14,9 @@ describes, even if that wasn't the primary task.
 
 **Out of scope**: anything under `documentation/` follows `documentation-style` instead — it
 targets a hobbyist reading level with its own citation/numbering/admonition rules, which stay as
-they are. Also out of scope, structurally: docstrings and inline code comments follow the
-project's existing per-language conventions (LSST-style Python docstrings, TypeScript JSDoc) and
-CLAUDE.md's docstring requirement — this skill doesn't change their format. Their target reading
-level, however, is the same UI-tier split as this skill's prose docs (see "Reading level" below
-and CLAUDE.md): high school for `ui/`/`backend/`/`electron/` comments, first-year college level
-elsewhere.
+they are. Also out of scope: docstrings and inline code comments follow the project's existing
+per-language conventions (LSST-style Python docstrings, TypeScript JSDoc) and the docstring
+requirement and reading levels in CLAUDE.md.
 
 ## Tone
 
@@ -43,71 +40,36 @@ Passive voice is acceptable only when the actor is genuinely unknown or irreleva
 being made (rare in this codebase, since almost everything here has a clear actor: a pipeline
 stage, a script, a class).
 
-## Reading level
+## Reading level and detail
 
-The target reader depends on which side of the repo the document lives in:
+A README uses the same style and level of detail as the documentation site, in every folder: high
+school reading level, short plain sentences, and what each part does and why, in general terms.
+Read `documentation/pipelines/stacking.md` as a model. Docstrings and inline comments keep the
+reading levels that CLAUDE.md gives.
 
-- **UI-tier docs — `ui/`, `backend/`, `electron/`** (one user interface over the two domain
-  libraries, per the project's own layering; `backend/` is not a separate audience from `ui/`):
-  write for a high school reading level. Short, plain sentences; no assumed math beyond
-  arithmetic; define even everyday technical words (API, endpoint, component) the first time they
-  appear.
-- **Everything else this skill covers — `astrometricslib/`, `wayfindinglib/`, and any other
-  non-UI-tier code** (this is the default when a document doesn't clearly belong to the UI tier):
-  write for a first-year college engineering or science student — someone who can follow algebra,
-  basic statistics, and plain descriptions of physical quantities, but does not already know this
-  codebase or its domain jargon.
-
-Either way, define a domain term in a short parenthetical or clause the first time it appears in a
-document ("airmass, a measure of how much atmosphere the light passed through"), rather than
-assuming the reader already knows it or footnoting it elsewhere — the UI-tier level just requires
-defining more terms, and more plainly.
-
-Keep sentences doing one job each. Prefer several short sentences over one sentence with several
-subordinate clauses. This matters more, not less, at the UI-tier's high school level.
+- Define a term in a few words the first time it appears.
+- Usually 150 to 400 words, and never over 600 without a good reason.
+- Leave out exact limits, tuning values, configuration keys, function and class names, edge cases,
+  dates and issue numbers. They belong in the code, its docstrings and the issues.
+- Link to the user manual instead of describing a screen again.
 
 ## Structure
 
-- Say what the thing does before saying how, in one or two sentences, before any list or detail.
-- When documenting a multi-step process (a pipeline, a stage, a script), lay out the steps in
-  order, numbered, each as a short imperative or declarative statement of what happens — not a
-  narrative of how it was built.
-- When a step produces a quality metric, confidence score, or flag, document it explicitly: what
-  it measures, its units, what a high vs. low value means, and what later step or reader consumes
-  it. Treat this as required content for any README describing a pipeline stage, not optional
-  detail.
-- Close a README describing runtime behavior with a pointer back to the code as the source of
-  truth for exact thresholds and edge cases, rather than trying to keep the prose in lockstep with
-  every implementation detail: "For exact behavior, read the code."
-- For a directory of files rather than a single flow (e.g. `utilities/`, a data directory), state
-  what each file or file group is and why it lives there, rather than exact procedural steps.
+1. One short paragraph: what the folder is for and why it exists.
+2. The steps or parts, in order, in general terms.
+3. A table with one plain line for each file or subfolder.
+4. Links to the documentation page that explains the topic, and to neighboring READMEs.
+
+A folder of scripts also keeps the commands, and when to use each. A rule or reason that a developer
+must know when changing the code (a safety rule, a surprising requirement) goes in a comment or
+docstring next to that code, not only in the README.
 
 ## Tuned values
 
 A README describes the method. The code holds the values.
 
-- State the rule and the setting that controls it (config key or code constant, with its default). A README may give a tuned value and its status (Measured, Partly measured or Design estimate) as the code declares it, in one clause: "The floor is 2.5 sigma (partly measured)." Use no other labels.
-- Run results, data-set names used as evidence and measurement dates belong in the `TunedParameter` fields (`status`, `measured_on`), not in the README. READMEs that describe shipped data files (`data/` folders) may give download dates, because those are provenance.
-- Changing a tuned value, or the method behind it, means updating its `status` and `measured_on` in the code and any README that states it.
-- Link the glossary
-  (`documentation/Glossary.md`) near the
-  top, and still define each term on first use.
-
-## What this looks like in practice
-
-Before (anecdotal, passive, narrates history):
-
-> This is denser than an early version of this set that only sampled every ~5 subtypes: a star
-> whose true type falls between two coarse rungs used to be a near-toss-up between two templates,
-> showing up as an `is_classification_ambiguous` flag. With every rung present, that same star
-> usually has one clearly-closer template to land on.
-
-After (neutral, active, states current rationale):
-
-> Including every rung avoids the case where a star's true type falls between two widely-spaced
-> reference templates: with only every fifth subtype sampled, such a star would sit roughly
-> equidistant from its two nearest templates, and the classifier would report the match as
-> ambiguous (the `is_classification_ambiguous` flag) more often than necessary.
+- A README does not state tuned values. Each value, its `status` and `measured_on` are in its `TunedParameter`.
+- READMEs that describe shipped data files (`data/` folders) may give sources, licenses and download dates.
 
 ## Verification checklist before committing a doc change
 
@@ -115,12 +77,9 @@ After (neutral, active, states current rationale):
   replaces it where the history mattered.
 - Every passive-voice sentence in the main prose has been checked for a natural active rewrite;
   only genuinely actor-less statements stay passive.
-- The target reader for this file's tier (high school for `ui/`/`backend/`/`electron/`,
-  first-year engineering for everything else) could read it without stopping on an undefined term.
-- Every quality metric, flag, or score the described code produces is named, defined, and tied to
-  who or what reads it next.
-- If the file documents runtime behavior in detail, it points to the code as the source of truth
-  rather than promising to stay exhaustively in sync with it.
-- Each tuned value a README states carries its status; no dated results remain.
+- A reader with a passing interest in astronomy could read it without stopping on an undefined term.
+- It holds no function name, limit, configuration key or date, and is usually under 400 words.
+- A rule or reason a developer needs is in a comment or docstring next to the code.
+- The glossary line is near the top.
 - The documentation tests pass:
   `.venv/bin/pytest astrometricslib/test/test_documentation_style.py -q`

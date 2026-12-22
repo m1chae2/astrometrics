@@ -1,22 +1,27 @@
 # Centering exposure study
 
-These scripts measure how few stars Siril's plate solver needs to solve a short centering frame, and check the centering exposure calculator against real frames. They are measurement tools, not part of the app.
+To center a target, the app takes a short frame and finds its place in the sky by plate solving. A frame that is too short shows too few stars. These scripts measure how few stars Siril needs, and check the exposure that the app chooses. They are not part of the app.
 
-Terms are defined in the [glossary](../../../documentation/Glossary.md). A plate solver works out which part of the sky a frame shows. Centering starts it from the header position (`RA`, `DEC`) and scale (`FOCALLEN`, `XPIXSZ`), and calls the app's own Siril solve (`solve_image`).
+Terms are defined in the [glossary](../../../documentation/Glossary.md).
 
-## What the scripts do
+1. **Make weaker frames.** Copies of real frames are changed to look like shorter exposures. Other copies hold only the brightest stars, which separates the number of stars from the noise.
+2. **Solve them.** Siril solves each copy, and the answer is compared with the solution of the full frame.
+3. **Check the app's choice.** The predicted number of stars is compared with the number found, and a frame of the chosen exposure is solved.
 
-1. `solver_needs.py` takes real library frames (read only) and makes two kinds of weaker copies of each:
-   - an exposure copy: the frame as a shorter exposure would have shown it. Each electron is kept with the probability of the exposure ratio (binomial thinning), so the shot noise is right, and the read noise is topped up to its full size;
-   - a star copy: a frame of pure sky noise (the frame's own sky level and noise) with only the N brightest detected stars of the real frame pasted in. This separates the number of stars from the depth.
+| File | Purpose |
+| --- | --- |
+| `solver_needs.py` | Steps 1 and 2 |
+| `validate_calculator.py` | Step 3 |
 
-   It counts the stars of each copy with a 5-sigma star finder, solves it with Siril from the header position, and compares the answer with the solution of the full frame. A solve is good when its center is within 3 pixels and its scale within 1 percent. One JSON line per copy goes to `<study>/out/solver_needs.jsonl`.
-2. `validate_calculator.py` asks the calculator (`predict_star_counts`, `choose_centering_exposure`) about the same ZWO frames. It compares the predicted star count with the stars found in exposure copies, solves a copy at the exposure the calculator chooses, and solves copies at the shortest exposure where the calculator expects its target count (the margin of the target). It reads the Gaia tile cache copy in place of the deep star catalog, which is not installed on the copies. Results go to `<study>/out/calculator_check.jsonl`.
+## Running it
 
-## Safety
+Set up a copy of the library as the [agent tools](../README.md) describe, and copy both scripts into the scratch folder. Choose a study folder outside `/tmp`, which is held in memory. The second script also needs a copy of the app's star cache at `<study>/work/catalog_cache_copy.db`.
 
-- Both scripts open library frames read only and write only inside the study folder. They refuse a folder that holds a `lights` folder.
-- Run them only through `build/agent_tools/realrun.sh` on the copy, with the scripts copied into `ASTROMETRICS_SCRATCH` (see [the agent tools README](../README.md)). `validate_calculator.py` needs `solver_needs.py` beside it and a copy of the Gaia tile cache at `<study>/work/catalog_cache_copy.db`.
-- Put the study folder outside `/tmp`, which is a RAM disk.
+```bash
+build/agent_tools/realrun.sh <checkout> "$ASTROMETRICS_SCRATCH/solver_needs.py" --study <study>
+build/agent_tools/realrun.sh <checkout> "$ASTROMETRICS_SCRATCH/validate_calculator.py" --study <study>
+```
 
-For exact behavior, read the code.
+The list of frames, and the library folder they come from, are at the top of `solver_needs.py`. The scripts only read them. The results go to `<study>/out/`.
+
+Related pages: [Sky positions](../../../documentation/basics/sky_positions.md) and [Astrometry](../../../documentation/pipelines/astrometry.md).

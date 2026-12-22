@@ -1,6 +1,6 @@
 r"""Fill in the SIMBAD size of targets saved before it was recorded.
 
-A target now keeps SIMBAD's major axis (``major_axis_arcmin``), which a run
+A target now keeps SIMBAD's major axis (``catalog.major_axis``), which a run
 records as its target-size basis (issue #175), so the values sized to the
 target follow it. Targets saved earlier have none. This script looks them up
 and fills them in, without touching any image.
@@ -20,7 +20,7 @@ Check first, then apply::
 
 The first command asks SIMBAD but writes nothing. ``--apply`` copies the
 catalog database to a timestamped ``.bak`` file first. Only the
-``major_axis_arcmin`` field of each target is changed.
+``catalog.major_axis`` field of each target is changed.
 """
 
 import argparse
@@ -32,11 +32,14 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from astropy import units as u
+from astropy.coordinates import Angle
+
 from astrometricslib import Astrometrics, configure_logging
 from astrometricslib._internal.drivers.local_database import backup_catalog_database
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.parameters import resolve
-from astrometricslib.models.target import Target
+from astrometricslib.models.target import Target, TargetCatalogValues
 from astrometricslib.pipelines.shared.simbad_object_types import (
     CONSECUTIVE_FAILURE_LIMIT,
     TARGETS_PER_REQUEST,
@@ -50,8 +53,8 @@ from astrometricslib.pipelines.shared.simbad_object_types import (
 from astrometricslib.pipelines.shared.target_position import (
     POSITION_TOLERANCE_FLOOR_ARCMIN,
     has_no_fixed_position,
-    parse_target_position,
 )
+from astrometricslib.utilities.target_object_category import catalog_major_axis_arcmin
 
 logger = logging.getLogger(__name__)
 
@@ -146,8 +149,8 @@ def decide_size(target: Target, rows: dict[str, list[Any]]) -> tuple[SizeOutcome
     candidates = next((rows[key] for key in map(normalize_name, names_to_try(target)) if key in rows), None)
     if candidates is None:
         return SizeOutcome.NOT_IN_SIMBAD, 0.0
-    stored = parse_target_position(target)
-    checkable = stored is not None and not target.position_unverified
+    stored = target.sky
+    checkable = stored is not None and not target.sky_unverified
     chosen = candidates[0]
     if checkable:
         stored_degrees = (float(stored.ra.deg), float(stored.dec.deg))
@@ -195,7 +198,10 @@ def copy_size(existing: Target | None, updated: Target) -> Target:
     """
     if existing is None:
         return updated
-    existing.major_axis_arcmin = updated.major_axis_arcmin
+    if updated.catalog is not None:
+        existing.catalog = (existing.catalog or TargetCatalogValues()).model_copy(
+            update={"major_axis": updated.catalog.major_axis}
+        )
     return existing
 
 
@@ -240,7 +246,7 @@ def run_size_backfill(
     chosen = [
         target
         for target in (catalog_access.get("target_catalog", {}) or [])
-        if target.id and not target.major_axis_arcmin and not has_no_fixed_position(target.id)
+        if target.id and catalog_major_axis_arcmin(target) is None and not has_no_fixed_position(target.id)
     ]
     report.candidates = len(chosen)
     log(f"{len(chosen)} target(s) to look up.")
@@ -266,7 +272,9 @@ def run_size_backfill(
             report.outcomes[outcome] += 1
             report.decisions.append((target.id, outcome, size))
             if outcome in (SizeOutcome.FILLED, SizeOutcome.FILLED_UNCHECKED):
-                target.major_axis_arcmin = size
+                target.catalog = (target.catalog or TargetCatalogValues()).model_copy(
+                    update={"major_axis": Angle(size, u.arcmin)}
+                )
                 to_save.append(target)
         if apply and to_save:
             backup_path = make_backup() if report.saved == 0 else True

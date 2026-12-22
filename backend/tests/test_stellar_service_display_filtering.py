@@ -297,11 +297,11 @@ def _counting_service(
 
     service.astrometrics.stars.query.side_effect = query
     service.astrometrics.targets.query.return_value = [
-        SimpleNamespace(id=name, object_category="galaxy" if name in galaxy_ids else "star")
+        SimpleNamespace(id=name, _category="galaxy" if name in galaxy_ids else "star")
         for name in ("M 31", "M 13", "M 81")
     ]
     service.astrometrics.targets.get.side_effect = lambda name: SimpleNamespace(
-        id=name, object_category="galaxy" if name in galaxy_ids else "cluster"
+        id=name, _category="galaxy" if name in galaxy_ids else "cluster"
     )
     return service
 

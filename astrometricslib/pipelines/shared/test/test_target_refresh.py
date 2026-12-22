@@ -116,7 +116,7 @@ def test_a_write_by_another_program_is_seen_by_list(config: AppConfiguration) ->
     held = catalog.get("M 1")
     other.merge_and_record(
         "target_catalog",
-        [Target(id="M 1", common_name="Changed"), Target(id="M 3")],
+        [Target(id="M 1", name="Changed"), Target(id="M 3")],
         lambda _old, new: new,
     )
     reads_before = access.full_reads
@@ -126,7 +126,7 @@ def test_a_write_by_another_program_is_seen_by_list(config: AppConfiguration) ->
     assert access.full_reads == reads_before + 1
     assert sorted(target.id for target in listed) == ["M 1", "M 2", "M 3"]
     assert next(target for target in listed if target.id == "M 1") is held
-    assert held.common_name == "Changed"
+    assert held.name == "Changed"
     # The next call has nothing new to read.
     catalog.query(include_empty=True)
     assert access.full_reads == reads_before + 1
@@ -136,21 +136,21 @@ def test_unsaved_edits_survive_a_refresh(config: AppConfiguration) -> None:
     """An edited target keeps its edit; an untouched one is refreshed."""
     catalog, _access, other = _library(config)
     edited = catalog.get("M 1")
-    edited.common_name = "My edit"
+    edited.name = "My edit"
     untouched = catalog.get("M 2")
     other.merge_and_record(
         "target_catalog",
-        [Target(id="M 1", common_name="Elsewhere"), Target(id="M 2", common_name="Elsewhere")],
+        [Target(id="M 1", name="Elsewhere"), Target(id="M 2", name="Elsewhere")],
         lambda _old, new: new,
     )
 
     catalog.query(include_empty=True)
-    assert edited.common_name == "My edit"
-    assert untouched.common_name == "Elsewhere"
+    assert edited.name == "My edit"
+    assert untouched.name == "Elsewhere"
 
     # The same holds when one target is refreshed on its own.
-    other.merge_and_record("target_catalog", [Target(id="M 1", common_name="Again")], lambda _o, new: new)
-    assert catalog.get("M 1").common_name == "My edit"
+    other.merge_and_record("target_catalog", [Target(id="M 1", name="Again")], lambda _o, new: new)
+    assert catalog.get("M 1").name == "My edit"
 
 
 def test_refreshing_one_target_reads_one_row(config: AppConfiguration) -> None:
@@ -163,12 +163,12 @@ def test_refreshing_one_target_reads_one_row(config: AppConfiguration) -> None:
     assert (access.full_reads, access.row_reads) == (reads_at_start, 0)
 
     other.merge_and_record(
-        "target_catalog", [Target(id="M 2", common_name="New name", frames=[])], lambda _old, new: new
+        "target_catalog", [Target(id="M 2", name="New name", frames=[])], lambda _old, new: new
     )
     refreshed = catalog.get("m2")
 
     assert refreshed is held
-    assert held.common_name == "New name"
+    assert held.name == "New name"
     assert held.frames == []
     assert access.full_reads == reads_at_start
     assert access.row_reads == 1
@@ -207,7 +207,7 @@ def test_refreshed_targets_equal_a_full_read(config: AppConfiguration) -> None:
         [
             Target(
                 id="M 1",
-                common_name="One",
+                name="One",
                 frames=[FrameRecord(path="/a/1.fits"), FrameRecord(path="/a/x.fits")],
             ),
             Target(id="M 4"),
@@ -227,13 +227,13 @@ def test_a_save_by_this_catalog_is_seen_by_the_next_list(config: AppConfiguratio
     """The catalog's own save is a write; the next list reads again."""
     catalog, access, _other = _library(config)
     target = catalog.get("M 1")
-    catalog.update(target, common_name="Saved")
+    catalog.update(target, name="Saved")
     reads_before = access.full_reads
 
     listed = catalog.query(include_empty=True).items
 
     assert access.full_reads == reads_before + 1
-    assert next(item for item in listed if item.id == "M 1").common_name == "Saved"
+    assert next(item for item in listed if item.id == "M 1").name == "Saved"
 
 
 def test_several_threads_can_refresh_together(config: AppConfiguration) -> None:
@@ -256,7 +256,7 @@ def test_several_threads_can_refresh_together(config: AppConfiguration) -> None:
         try:
             for index in range(10):
                 other.merge_and_record(
-                    "target_catalog", [Target(id="M 2", common_name=f"v{index}")], lambda _old, new: new
+                    "target_catalog", [Target(id="M 2", name=f"v{index}")], lambda _old, new: new
                 )
         except BaseException as error:  # ruff: ignore[blind-except]
             failures.append(error)
@@ -270,7 +270,7 @@ def test_several_threads_can_refresh_together(config: AppConfiguration) -> None:
     assert failures == []
     ids = [target.id for target in catalog.query(include_empty=True).items]
     assert sorted(ids) == ["M 1", "M 2"]
-    assert catalog.get("M 2").common_name == "v9"
+    assert catalog.get("M 2").name == "v9"
 
 
 def _many_targets(count: int) -> list[Target]:
@@ -310,7 +310,7 @@ def _seeded_library(config: AppConfiguration) -> tuple[TargetCatalog, _CountingA
     other_program.put(_many_targets(10), "target_catalog", {})
     access = _CountingAccess(config)
     catalog = TargetCatalog(config, access)
-    seed = [Target(id="T 0", common_name="Seed")]
+    seed = [Target(id="T 0", name="Seed")]
     other_program.merge_and_record("target_catalog", seed, lambda _old, new: new)
     catalog.query(include_empty=True)
     access.full_reads = 0
@@ -337,7 +337,7 @@ def test_one_write_reads_only_that_document(config: AppConfiguration) -> None:
     before = {target.id: target for target in catalog.query(include_empty=True).items}
     other.merge_and_record(
         "target_catalog",
-        [Target(id="T 4", common_name="Written", frames=[FrameRecord(path="/t/4/new.fits")])],
+        [Target(id="T 4", name="Written", frames=[FrameRecord(path="/t/4/new.fits")])],
         lambda _old, new: new,
     )
 
@@ -376,19 +376,17 @@ def test_unsaved_edits_are_kept_by_the_changed_documents_path(config: AppConfigu
     """
     catalog, _access, other = _seeded_library(config)
     held = catalog.get("T 3")
-    original_name = held.common_name
-    held.common_name = "My edit"
-    other.merge_and_record(
-        "target_catalog", [Target(id="T 3", common_name="Elsewhere")], lambda _old, new: new
-    )
+    original_name = held.name
+    held.name = "My edit"
+    other.merge_and_record("target_catalog", [Target(id="T 3", name="Elsewhere")], lambda _old, new: new)
 
     catalog.query(include_empty=True)
-    assert held.common_name == "My edit"
+    assert held.name == "My edit"
 
-    held.common_name = original_name
-    other.merge_and_record("target_catalog", [Target(id="T 7", common_name="Other")], lambda _o, new: new)
+    held.name = original_name
+    other.merge_and_record("target_catalog", [Target(id="T 7", name="Other")], lambda _o, new: new)
     catalog.query(include_empty=True)
-    assert held.common_name == "Elsewhere"
+    assert held.name == "Elsewhere"
     assert held.frames == []
 
 
@@ -397,7 +395,7 @@ def test_a_whole_catalog_rewrite_reads_everything(config: AppConfiguration) -> N
     catalog, access, other = _seeded_library(config)
     rewritten = _many_targets(10)
     for target in rewritten:
-        target.common_name = "Rewritten"
+        target.name = "Rewritten"
     other.put(rewritten, "target_catalog", {})
 
     listed = catalog.query(include_empty=True).items
@@ -410,7 +408,7 @@ def test_a_whole_catalog_rewrite_reads_everything(config: AppConfiguration) -> N
 def test_the_first_list_after_start_up_reads_everything(config: AppConfiguration) -> None:
     """The start-up read keeps no signs, so the next changed list reads all."""
     catalog, access, other = _library(config)
-    other.merge_and_record("target_catalog", [Target(id="M 1", common_name="New")], lambda _o, new: new)
+    other.merge_and_record("target_catalog", [Target(id="M 1", name="New")], lambda _o, new: new)
 
     catalog.query(include_empty=True)
 
@@ -421,7 +419,7 @@ def test_the_first_list_after_start_up_reads_everything(config: AppConfiguration
 def test_a_document_gone_while_reading_falls_back_to_a_full_read(config: AppConfiguration) -> None:
     """A changed document missing when read by id makes the list read all."""
     catalog, access, other = _seeded_library(config)
-    other.merge_and_record("target_catalog", [Target(id="T 5", common_name="New")], lambda _o, new: new)
+    other.merge_and_record("target_catalog", [Target(id="T 5", name="New")], lambda _o, new: new)
     access.get_by_ids = lambda _dataset_type, _ids: []
 
     listed = catalog.query(include_empty=True).items

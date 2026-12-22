@@ -8,7 +8,7 @@ that lookup reads coordinates with the helper below.
 from typing import Any
 
 import astropy.units as u
-from astropy.coordinates import Angle, SkyCoord
+from astropy.coordinates import SkyCoord
 from astropy.table import Row
 
 
@@ -76,33 +76,3 @@ def read_simbad_field(row: Row, name: str, default: Any | None = None) -> Any:
                 return default
             return value
     return default
-
-
-def format_target_coordinates(ra_degrees: float, dec_degrees: float) -> tuple[str, str]:
-    """Write decimal degrees in the text form a `Target` stores.
-
-    A `Target` keeps right ascension as ``"23h 24m 48.00s"`` and
-    declination as ``"+61° 35′ 39.0′′"``. SIMBAD returns plain degrees in
-    current astroquery versions, and a bare number such as ``351.2`` would
-    later be read as hours.
-
-    Parameters
-    ----------
-    ra_degrees : `float`
-        Right ascension in degrees.
-    dec_degrees : `float`
-        Declination in degrees.
-
-    Returns
-    -------
-    ra_text : `str`
-        Right ascension as hours, minutes, seconds.
-    dec_text : `str`
-        Declination as signed degrees, arcminutes, arcseconds.
-    """
-    right_ascension = Angle(ra_degrees, u.deg).hms
-    declination = Angle(abs(dec_degrees), u.deg).dms
-    sign = "-" if dec_degrees < 0 else "+"
-    ra_text = f"{int(right_ascension.h)}h {int(right_ascension.m)}m {right_ascension.s:.2f}s"
-    dec_text = f"{sign}{int(declination.d)}° {int(declination.m)}′ {declination.s:.1f}′′"
-    return ra_text, dec_text

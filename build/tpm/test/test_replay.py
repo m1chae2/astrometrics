@@ -256,10 +256,7 @@ def test_unknown_zone_in_the_analyze_log_is_refused(tmp_path: Path) -> None:
 
 
 def test_preload_helpers() -> None:
-    """Coordinates match how targets hold them; targets come from the plan."""
-    assert replay_preload._sexagesimal(22.61776, True) == "22:37:04"
-    assert replay_preload._sexagesimal(-5.5, False) == "-05:30:00"
-    assert replay_preload._sexagesimal(34.4, False) == "+34:24:00"
+    """The targets come from the plan, each at its first frame."""
     plan = {
         "preload_frames": [{"target_id": "A", "ra_hours": 1.0, "dec_degrees": 2.0}],
         "window_frames": [{"target_id": "B", "ra_hours": 3.0, "dec_degrees": 4.0}],

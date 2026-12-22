@@ -60,10 +60,10 @@ def test_sequential_fetch_mutate_save_persists_both_targets(tmp_path: Path) -> N
     astrometrics = Astrometrics(config=config)
 
     target_a = astrometrics.targets.get("Target Alpha")
-    target_a.common_name = "Alpha Mutated"
+    target_a.name = "Alpha Mutated"
 
     target_b = astrometrics.targets.get("Target Beta")
-    target_b.common_name = "Beta Mutated"
+    target_b.name = "Beta Mutated"
 
     astrometrics.targets._save()
 
@@ -71,8 +71,8 @@ def test_sequential_fetch_mutate_save_persists_both_targets(tmp_path: Path) -> N
     reloaded_a = reloaded.targets.get("Target Alpha")
     reloaded_b = reloaded.targets.get("Target Beta")
 
-    assert reloaded_a.common_name == "Alpha Mutated"
-    assert reloaded_b.common_name == "Beta Mutated"
+    assert reloaded_a.name == "Alpha Mutated"
+    assert reloaded_b.name == "Beta Mutated"
 
 
 def test_get_target_by_id_does_not_reload_catalog_on_cache_hit(tmp_path: Path, mocker: MockerFixture) -> None:
@@ -106,7 +106,7 @@ def test_get_target_by_id_discovers_new_disk_record_without_dropping_cache(tmp_p
 
     astrometrics = Astrometrics(config=config)
     target_a = astrometrics.targets.get("Target Alpha")
-    target_a.common_name = "Alpha Mutated"
+    target_a.name = "Alpha Mutated"
 
     # Created by a hypothetical concurrent process/write, not yet known to
     # this high-level interface.
@@ -119,7 +119,7 @@ def test_get_target_by_id_discovers_new_disk_record_without_dropping_cache(tmp_p
     # in-memory.
     still_cached_a = astrometrics.targets.get("Target Alpha")
     assert still_cached_a is target_a
-    assert still_cached_a.common_name == "Alpha Mutated"
+    assert still_cached_a.name == "Alpha Mutated"
 
 
 def test_save_targets_does_not_clobber_untouched_targets_concurrent_edit(tmp_path: Path) -> None:
@@ -133,25 +133,25 @@ def test_save_targets_does_not_clobber_untouched_targets_concurrent_edit(tmp_pat
     """
     config = _make_isolated_config(tmp_path)
     local_database.save_target(app_config=config, target=Target(id="Target Alpha"))
-    local_database.save_target(app_config=config, target=Target(id="Target Charlie", common_name="original"))
+    local_database.save_target(app_config=config, target=Target(id="Target Charlie", name="original"))
 
     astrometrics = Astrometrics(config=config)
 
     target_a = astrometrics.targets.get("Target Alpha")
-    target_a.common_name = "Alpha Mutated"
+    target_a.name = "Alpha Mutated"
 
     # A concurrent process updates Charlie directly on disk; this
     # high-level interface's in-memory copy of Charlie (loaded at
     # construction) is now stale.
     local_database.save_target(
-        app_config=config, target=Target(id="Target Charlie", common_name="changed by other process")
+        app_config=config, target=Target(id="Target Charlie", name="changed by other process")
     )
 
     astrometrics.targets._save()
 
     reloaded = Astrometrics(config=config)
-    assert reloaded.targets.get("Target Alpha").common_name == "Alpha Mutated"
-    assert reloaded.targets.get("Target Charlie").common_name == "changed by other process"
+    assert reloaded.targets.get("Target Alpha").name == "Alpha Mutated"
+    assert reloaded.targets.get("Target Charlie").name == "changed by other process"
 
 
 _SUBPROCESS_WORKER = textwrap.dedent(
@@ -165,7 +165,7 @@ _SUBPROCESS_WORKER = textwrap.dedent(
 
     astrometrics = Astrometrics()
     target = astrometrics.targets.get(target_id)
-    target.common_name = new_value
+    target.name = new_value
 
     if role == "slow":
         open(sentinel_dir + "/slow_loaded", "w").close()
@@ -277,8 +277,8 @@ def test_concurrent_processes_do_not_clobber_each_others_target_edits(tmp_path: 
     assert slow_proc.returncode == 0, f"slow worker failed:\nSTDOUT:\n{slow_out}\nSTDERR:\n{slow_err}"
 
     reloaded = Astrometrics(config=config)
-    assert reloaded.targets.get("Target Alpha").common_name == "Alpha Mutated"
-    assert reloaded.targets.get("Target Beta").common_name == "Beta Mutated"
+    assert reloaded.targets.get("Target Alpha").name == "Alpha Mutated"
+    assert reloaded.targets.get("Target Beta").name == "Beta Mutated"
 
 
 def test_a_listing_during_a_long_edit_does_not_orphan_the_edit(tmp_path: Path) -> None:
@@ -324,22 +324,22 @@ def test_a_listing_does_not_make_a_later_save_overwrite_other_targets(tmp_path: 
     """
     config = _make_isolated_config(tmp_path)
     local_database.save_target(app_config=config, target=Target(id="Target Alpha"))
-    local_database.save_target(app_config=config, target=Target(id="Target Charlie", common_name="original"))
+    local_database.save_target(app_config=config, target=Target(id="Target Charlie", name="original"))
 
     astrometrics = Astrometrics(config=config)
     astrometrics.targets.query(include_empty=True)
-    astrometrics.targets.get("Target Alpha").common_name = "Alpha Mutated"
+    astrometrics.targets.get("Target Alpha").name = "Alpha Mutated"
 
     # Another process updates Charlie on disk after the listing.
     local_database.save_target(
-        app_config=config, target=Target(id="Target Charlie", common_name="changed by other process")
+        app_config=config, target=Target(id="Target Charlie", name="changed by other process")
     )
 
     astrometrics.targets._save()
 
     reloaded = Astrometrics(config=config)
-    assert reloaded.targets.get("Target Alpha").common_name == "Alpha Mutated"
-    assert reloaded.targets.get("Target Charlie").common_name == "changed by other process"
+    assert reloaded.targets.get("Target Alpha").name == "Alpha Mutated"
+    assert reloaded.targets.get("Target Charlie").name == "changed by other process"
 
 
 def test_a_target_fetched_before_a_listing_is_still_the_one_the_catalog_holds(tmp_path: Path) -> None:
@@ -368,17 +368,17 @@ def test_a_target_fetched_before_a_listing_is_still_the_one_the_catalog_holds(tm
 def test_a_listing_refreshes_an_unedited_target_with_what_another_process_saved(tmp_path: Path) -> None:
     """An unedited target still picks up other programs' changes."""
     config = _make_isolated_config(tmp_path)
-    local_database.save_target(app_config=config, target=Target(id="Target Alpha", common_name="original"))
+    local_database.save_target(app_config=config, target=Target(id="Target Alpha", name="original"))
     astrometrics = Astrometrics(config=config)
     held = astrometrics.targets.get("Target Alpha")
 
     local_database.save_target(
-        app_config=config, target=Target(id="Target Alpha", common_name="changed by other process")
+        app_config=config, target=Target(id="Target Alpha", name="changed by other process")
     )
     listed = astrometrics.targets.query(include_empty=True).items
 
     assert listed[0] is held
-    assert held.common_name == "changed by other process"
+    assert held.name == "changed by other process"
 
 
 def _save_target_with_frames(config: AppConfiguration, paths: list[str]) -> None:
@@ -444,19 +444,19 @@ def test_a_listing_refreshes_held_frames_adds_new_ones_and_drops_gone_ones(tmp_p
 def test_a_listing_keeps_a_target_that_has_unsaved_edits(tmp_path: Path) -> None:
     """A target edited in this process is not overwritten by a listing."""
     config = _make_isolated_config(tmp_path)
-    local_database.save_target(app_config=config, target=Target(id="Target Alpha", common_name="original"))
+    local_database.save_target(app_config=config, target=Target(id="Target Alpha", name="original"))
     astrometrics = Astrometrics(config=config)
     held = astrometrics.targets.get("Target Alpha")
-    held.common_name = "edited here"
+    held.name = "edited here"
 
     local_database.save_target(
-        app_config=config, target=Target(id="Target Alpha", common_name="changed by other process")
+        app_config=config, target=Target(id="Target Alpha", name="changed by other process")
     )
     astrometrics.targets.query(include_empty=True)
 
-    assert held.common_name == "edited here"
+    assert held.name == "edited here"
     astrometrics.targets._save()
-    assert Astrometrics(config=config).targets.get("Target Alpha").common_name == "edited here"
+    assert Astrometrics(config=config).targets.get("Target Alpha").name == "edited here"
 
 
 def test_scripts_that_edit_listed_targets_save_them_with_update(tmp_path: Path) -> None:
@@ -467,11 +467,11 @@ def test_scripts_that_edit_listed_targets_save_them_with_update(tmp_path: Path) 
     astrometrics = Astrometrics(config=config)
 
     for target in astrometrics.targets.query(include_empty=True):
-        astrometrics.targets.update(target, common_name=f"{target.id} edited")
+        astrometrics.targets.update(target, name=f"{target.id} edited")
 
     reloaded = Astrometrics(config=config)
-    assert reloaded.targets.get("Target Alpha").common_name == "Target Alpha edited"
-    assert reloaded.targets.get("Target Beta").common_name == "Target Beta edited"
+    assert reloaded.targets.get("Target Alpha").name == "Target Alpha edited"
+    assert reloaded.targets.get("Target Beta").name == "Target Beta edited"
 
 
 def test_read_saved_returns_what_is_stored_not_what_is_in_memory(tmp_path: Path) -> None:

@@ -23,6 +23,10 @@ What it changes:
   and the stacking summary have them.
 - Asteroid results move from the target to the stack that was searched. Old
   candidates whose stack is not known are dropped.
+- Each target keeps its position in degrees. The copy of it as text, the
+  total exposure (it is added up from the frames), the image type, the field
+  of view, and the main camera and telescope go. A target whose position was
+  never set gets an empty one.
 - The stored rows of the quality metrics that were removed are deleted.
 - Nothing else is changed or removed. The backup keeps everything.
 
@@ -108,6 +112,8 @@ def _print_plan(plan: MigrationPlan, apply: bool) -> None:
         print(
             f"{target_id}: {count} asteroid candidates name no stack; {'dropped' if apply else 'would drop'}"
         )
+    emptied = ", ".join(plan.placeholder_targets) or "(none)"
+    print(f"Targets whose position was never set, {'now' if apply else 'would be'} empty: {emptied}")
     print(f"Rows of removed metrics {'deleted' if apply else 'that would be deleted'}: {plan.cut_row_count}")
 
 

@@ -100,9 +100,7 @@ def test_astrometry_pulls_solved_coordinates_when_unpopulated(tmp_path: Path) ->
     try:
         astrometrics = Astrometrics(config=config)
         target = astrometrics.targets.create("TestTarget")
-        # Ensure coordinates are unpopulated
-        target.ra = "0h 0m 0s"
-        target.dec = "0° 0′ 0′′"
+        assert target.sky is None
         target.stacks.append(Stack(configuration_id="main", stacked_image="dummy.fits"))
         # The stack's detections are written against a stack of the library.
         from astrometricslib._internal.drivers.catalog_access import CatalogAccess
@@ -135,9 +133,7 @@ def test_astrometry_pulls_solved_coordinates_when_unpopulated(tmp_path: Path) ->
             analyze_target(target, pipeline_type="astrometry", catalog_access=catalog_access)
 
         # Verify that coordinates were pulled from WCS
-        # 180 deg RA -> 12h, -45 deg Dec -> -45d
-        assert "12" in target.ra
-        assert "-45" in target.dec
+        assert (target.sky.ra.deg, target.sky.dec.deg) == (180.0, -45.0)
     finally:
         config.update_config({"Image Library": {"path": original_path}})
 

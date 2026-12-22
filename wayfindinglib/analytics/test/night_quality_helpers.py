@@ -10,6 +10,8 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
+from astropy.coordinates import SkyCoord
+
 from astrometricslib import CaptureSetting, FrameRecord, Target
 from astrometricslib._internal.frames import frame_subject_id
 from astrometricslib._internal.quality import MeasurementOrigin, QualitySubject, StoredCaptureSetting
@@ -58,7 +60,7 @@ def make_target(spec: tuple[str, str, str], nights: int, frames_per_night: int =
                     exposure_s=60,
                 )
             )
-    return Target(id=target_id, ra=ra, dec=dec, frames=frames)
+    return Target(id=target_id, sky=SkyCoord(ra, dec, unit=("hourangle", "deg")), frames=frames)
 
 
 def make_row(

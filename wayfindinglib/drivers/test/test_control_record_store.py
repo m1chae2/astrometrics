@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from astropy.coordinates import SkyCoord
 
 from astrometricslib._internal.parameters import parameter_context, record_basis
 from astrometricslib.exceptions import InvalidArgumentError, StorageError
@@ -338,8 +339,7 @@ def test_target_telemetry_uses_guiding_samples_near_the_frames(store: ControlRec
     store.record_guiding_samples([{"timestamp": 1700000030.0, "dra": 3.0, "ddec": 4.0}])
     imaged = Target(
         id="M 13",
-        ra="16h 41m 41s",
-        dec="+36d 27m 35s",
+        sky=SkyCoord("16h 41m 41s", "+36d 27m 35s", unit=("hourangle", "deg")),
         frames=[
             FrameRecord(path="a.fits", timestamp=1700000000.0),
             FrameRecord(path="b.fits", timestamp=1700000060.0),
@@ -347,8 +347,7 @@ def test_target_telemetry_uses_guiding_samples_near_the_frames(store: ControlRec
     )
     unguided = Target(
         id="M 92",
-        ra="17h 17m 07s",
-        dec="+43d 08m 09s",
+        sky=SkyCoord("17h 17m 07s", "+43d 08m 09s", unit=("hourangle", "deg")),
         frames=[
             FrameRecord(path="c.fits", timestamp=1700500000.0),
         ],

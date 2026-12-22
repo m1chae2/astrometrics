@@ -110,9 +110,9 @@ def _seed_synthetic_test_library(directories: SimpleNamespace) -> None:
             "astrometrics.db. Check AppConfiguration._find_config_file patching."
         )
 
-    t_m81 = Target(id="M 81", right_ascension="09:55:33", declination="+69:03:55", frames=frame_records)
-    t_vega = Target(id="Vega", right_ascension="18:36:56", declination="+38:47:01", stacked_image=vega_fits)
-    t_m13 = Target(id="M 13", right_ascension="16:41:41", declination="+36:27:35", stacked_image=m13_fits)
+    t_m81 = Target(id="M 81", sky=SkyCoord("9h55m33s", "69d03m55s"), frames=frame_records)
+    t_vega = Target(id="Vega", sky=SkyCoord("18h36m56s", "38d47m01s"))
+    t_m13 = Target(id="M 13", sky=SkyCoord("16h41m41s", "36d27m35s"))
 
     save_target(app_config=app_config, target=t_m81)
     save_target(app_config=app_config, target=t_vega)
@@ -121,6 +121,8 @@ def _seed_synthetic_test_library(directories: SimpleNamespace) -> None:
 
 # 5. Mock astroquery to avoid external calls
 from unittest.mock import MagicMock
+
+from astropy.coordinates import SkyCoord
 
 # The exception classes the library already holds (set by the root conftest)
 # are kept, so a test that raises one is caught by the library's own handlers.

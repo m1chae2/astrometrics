@@ -926,7 +926,7 @@ class StellarService:
         ids = {
             entry.id
             for entry in self.astrometrics.targets.query(include_empty=True)
-            if entry.object_category == "galaxy"
+            if entry._category == "galaxy"
         }
         for item in self._detected_field_objects.read()["objects"]:
             if item["kind"] in ("galaxy", "group"):

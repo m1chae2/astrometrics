@@ -566,7 +566,7 @@ def judgments_by_path(
             flags.add(row.metric)
     judgments: dict[str, FrameJudgment] = {}
     for frame in frames:
-        subject_id = target.frame_subject_id(frame)
+        subject_id = target._frame_subject_id(frame)
         if subject_id in flags_by_subject:
             judgments[frame.path] = FrameJudgment(
                 judged=True, flags=tuple(sorted(flags_by_subject[subject_id]))

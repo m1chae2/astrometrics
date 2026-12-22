@@ -55,7 +55,7 @@ class CategoryVerdict:
         The kind to use: the catalog kind, or ``"nebula"`` for a cluster
         inside a nebula.
     catalog_category : `str` or `None`
-        The kind from the target's SIMBAD type (`Target.object_category`).
+        The kind from the target's SIMBAD type (`target_category`).
     nebula : `str` or `None`
         SIMBAD's name of the nebula around the cluster, when there is one.
     reason : `str`
@@ -155,7 +155,7 @@ def refine_object_category(
     Parameters
     ----------
     category : `str` or `None`
-        The target's kind from its SIMBAD type (`Target.object_category`).
+        The target's kind from its SIMBAD type (`target_category`).
     anchor : `TargetAnchor` or `None`
         The target's catalog position. Without one the cluster stays a
         cluster. An anchor set to a seen object (mode ``"seen"``) is not

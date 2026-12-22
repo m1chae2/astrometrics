@@ -62,9 +62,9 @@ def _targets() -> list[SimpleNamespace]:
         Fake targets with `id`, `ra` and `dec` strings.
     """
     return [
-        Target(id="Near A", ra="10h 00m 00s", dec="20° 00′ 00″"),
-        Target(id="Near B", ra="10h 04m 00s", dec="20° 30′ 00″"),
-        Target(id="Far", ra="20h 00m 00s", dec="-40° 00′ 00″"),
+        Target(id="Near A", sky=SkyCoord("10h 00m 00s", "20° 00′ 00″", unit=("hourangle", "deg"))),
+        Target(id="Near B", sky=SkyCoord("10h 04m 00s", "20° 30′ 00″", unit=("hourangle", "deg"))),
+        Target(id="Far", sky=SkyCoord("20h 00m 00s", "-40° 00′ 00″", unit=("hourangle", "deg"))),
     ]
 
 
@@ -114,11 +114,10 @@ def test_without_a_database_file_nothing_is_cached(tmp_path: Path) -> None:
 
 
 def test_targets_without_a_position_are_left_out(tmp_path: Path) -> None:
-    """Blank and placeholder positions never match."""
+    """A target with no position never matches, not even near 0, 0."""
     (tmp_path / "astrometrics.db").write_text("x")
     targets = [
-        Target(id="Blank", ra="", dec=""),
-        Target(id="Placeholder", ra="0h 0m 0s", dec="0° 0′ 0′′"),
+        Target(id="Blank"),
         *_targets(),
     ]
     handle, _ = _astrometrics(tmp_path, targets)

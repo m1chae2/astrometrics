@@ -5,7 +5,7 @@ known to make. This module reads that size from the VSX catalog's range, which
 is labeled as a catalog value.
 
 Only a target that is a single star gets an amplitude. The target's kind is
-read from its name (`Target.object_type`); a cluster, galaxy, nebula, solar
+read from its name (`classify_target_name`); a cluster, galaxy, nebula, solar
 system body or comet is ``not_measured`` with the reason. The target's star is
 found by its catalog identity (`find_star_named`): the identified star whose
 id or name equals the target's id or common name. How far that star lies from
@@ -43,6 +43,7 @@ from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
     build_measurement,
 )
 from astrometricslib.utilities.exceptions import DATA_ERRORS
+from astrometricslib.utilities.target_classification import classify_target_name
 
 logger = logging.getLogger(__name__)
 
@@ -118,9 +119,9 @@ def target_crowding(states: Sequence[StarRunState], target: Any) -> TargetCrowdi
         `None` when the target is not a single star or no identified star
         carries its name.
     """
-    if target.object_type is not TargetObjectType.STAR:
+    if classify_target_name(target.id) is not TargetObjectType.STAR:
         return None
-    star = find_star_named(list(states), (target.id, target.common_name))
+    star = find_star_named(list(states), (target.id, target.name))
     if star is None:
         return None
     return TargetCrowding(
@@ -157,13 +158,13 @@ def target_amplitude_inputs(
         The catalog amplitude, or the reason it is missing.
     """
     maximum_target_distance_arcsec = resolve(MAXIMUM_TARGET_DISTANCE_ARCSEC).value
-    if target.object_type is not TargetObjectType.STAR:
+    if classify_target_name(target.id) is not TargetObjectType.STAR:
         reason = (
             f"the target {target.id!r} is not a single star (read from its name as a "
-            f"{target.object_type.value} object), so it has no single amplitude"
+            f"{classify_target_name(target.id).value} object), so it has no single amplitude"
         )
         return TargetAmplitudeInputs(catalog_reason=reason)
-    star = find_star_named(list(states), (target.id, target.common_name))
+    star = find_star_named(list(states), (target.id, target.name))
     if star is None:
         reason = f"no catalog-identified star in the run carries the target's name {target.id!r}"
         return TargetAmplitudeInputs(catalog_reason=reason)

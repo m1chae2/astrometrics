@@ -69,7 +69,6 @@ from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
 )
 from astrometricslib.pipelines.shared.registration_record import build_registration_record
 from astrometricslib.pipelines.shared.stack_entries import stacking_summary_for_path
-from astrometricslib.pipelines.shared.target_position import parse_target_position
 from astrometricslib.pipelines.stacking.metrics import (
     STACKING_METRICS,
     STACKING_ODD_EVEN_DIFFERENCE_APERTURE_RECORD_COUNT,
@@ -544,19 +543,13 @@ def _target_sky_degrees(target: Target) -> tuple[float, float] | None:
     Returns
     -------
     position : `tuple` [`float`, `float`] or `None`
-        (RA, Dec) in degrees, or `None` when the target has no usable
-        position. A position taken from the center of an image
-        (``position_unverified``) is still returned: it is where the camera
-        looked.
+        (RA, Dec) in degrees, or `None` when the target has no position.
+        A position taken from the center of an image (``sky_unverified``) is
+        still returned: it is where the camera looked.
     """
-    try:
-        coordinate = parse_target_position(target)
-    except Exception:  # a by-product: no position only drops one column of the record
-        logger.exception("The position of %s could not be read", target.id)
+    if target.sky is None:
         return None
-    if coordinate is None:
-        return None
-    return float(coordinate.ra.deg), float(coordinate.dec.deg)
+    return float(target.sky.ra.deg), float(target.sky.dec.deg)
 
 
 def _aperture_detail_safely(

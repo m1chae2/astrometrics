@@ -71,13 +71,19 @@ def _target_coordinates(astrometrics: Any, target_id: str) -> tuple[float, float
     ------
     NotFoundError
         Raised if `target_id` does not resolve to an existing target.
+    InvalidArgumentError
+        Raised if the target's position is not known.
     """
-    from astrometricslib.exceptions import NotFoundError
+    from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 
     target = astrometrics.targets.get(target_id)
     if not target:
         raise NotFoundError(f"Target {target_id} not found", details={"target": target_id})
-    return target.ra_deg, target.dec_deg
+    if target.sky is None:
+        raise InvalidArgumentError(
+            f"Target {target_id} has no sky position yet.", details={"target": target_id}
+        )
+    return float(target.sky.ra.deg), float(target.sky.dec.deg)
 
 
 def _apply_advisory_boost(

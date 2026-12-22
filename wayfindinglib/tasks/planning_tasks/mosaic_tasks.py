@@ -327,11 +327,10 @@ def create_mosaic(
     for panel in panels:
         panel_target_id = f"{parent.id}_{panel.panel_id}"
         panel_target = Target(
-            id=panel_target_id, commonName=panel_target_id, ra=panel.ra_str, dec=panel.dec_str
+            id=panel_target_id,
+            name=panel_target_id,
+            sky=SkyCoord(panel.ra_deg, panel.dec_deg, unit="deg"),
         )
-        panel_target.main_camera = parent.main_camera
-        panel_target.main_scope = parent.main_scope
-        panel_target.field_of_view = parent.field_of_view
         astrometrics.targets.add(panel_target)
         plan.target_ids.append(panel_target_id)
         if packages:

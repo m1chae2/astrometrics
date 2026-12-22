@@ -59,10 +59,9 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
+from astropy.coordinates import SkyCoord
 from astropy.io import fits
 
-from astrometricslib import Target
-from astrometricslib.exceptions import AstrometricsError
 from backend.public_interface import AstrometricsApp
 from simulator.device_settings import (
     DeviceSetting,
@@ -213,9 +212,8 @@ class BackendTargetFinder:
     ----------
     fetch_targets : `~collections.abc.Callable`
         Returns the backend's targets as ``target:get`` gives them
-        (the position is text, such as ``16h 41m 42s``; each entry is read
-        through the library's `Target` model, as `library_copy` does). It
-        may raise `RuntimeError` or `OSError`.
+        (the position is text, such as ``16 41 42.00``, and empty when it
+        is not known). It may raise `RuntimeError` or `OSError`.
     clock : `~collections.abc.Callable`, optional
         Returns the time in seconds (for tests).
     """
@@ -247,9 +245,9 @@ class BackendTargetFinder:
         targets: list[tuple[str, float, float]] = []
         for entry in reply:
             try:
-                target = Target.model_validate(entry)
-                targets.append((target.id, float(target.ra_deg), float(target.dec_deg)))
-            except ValueError, TypeError, AstrometricsError:
+                sky = SkyCoord(entry["ra"], entry["dec"], unit=("hourangle", "deg"))
+                targets.append((str(entry["id"]), float(sky.ra.deg), float(sky.dec.deg)))
+            except ValueError, TypeError, KeyError:  # no position, or one that cannot be read
                 continue
         self._targets = targets
         self._fetched_at = self._clock()

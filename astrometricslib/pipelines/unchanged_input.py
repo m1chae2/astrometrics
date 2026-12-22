@@ -49,6 +49,7 @@ from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path
 from astrometricslib.pipelines.shared.stack_sidecar import file_stamp
 from astrometricslib.pipelines.shared.target_center_hint import resolve_spectral_stack_solution
 from astrometricslib.utilities.exceptions import DATA_ERRORS
+from astrometricslib.utilities.target_object_category import catalog_major_axis_arcmin, catalog_object_type
 
 __all__ = [
     "INPUTS_KEY",
@@ -225,14 +226,15 @@ def _target_digest(target: Target) -> str:
     digest : `str`
         The fingerprint of its name, position, type and size.
     """
+    sky = target.sky
     return _digest([
         target.id,
-        target.common_name,
-        target.ra,
-        target.dec,
-        target.position_unverified,
-        target.simbad_object_type,
-        target.major_axis_arcmin,
+        target.name,
+        None if sky is None else float(sky.ra.deg),
+        None if sky is None else float(sky.dec.deg),
+        target.sky_unverified,
+        catalog_object_type(target),
+        catalog_major_axis_arcmin(target),
     ])
 
 

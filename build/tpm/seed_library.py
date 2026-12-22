@@ -277,7 +277,11 @@ def seed(sandbox: Path) -> dict[str, int]:
         preview_path = preview_path_for(str(stack_path))
         preview = np.clip(make_image(rng, 90, 3.0) / 12.0, 0, 255).astype(np.uint8)
         Image.fromarray(preview).convert("RGB").save(preview_path, quality=85)
-        target = Target(id=target_id, ra=right_ascension, dec=declination, frames=records)
+        target = Target(
+            id=target_id,
+            sky=SkyCoord(right_ascension, declination, unit=("hourangle", "deg")),
+            frames=records,
+        )
         target.stacks = [Stack(configuration_id=CAMERA, stacked_image=str(stack_path))]
         astrometrics.targets.add(target)
         frames_by_target[target_id] = records

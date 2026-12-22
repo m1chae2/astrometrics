@@ -117,6 +117,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_placement im
 from astrometricslib.pipelines.spectroscopy.record_and_flag_spectroscopy_stars import (
     record_and_flag_spectroscopy_stars,
 )
+from astrometricslib.utilities.target_object_category import catalog_object_type
 
 logger = logging.getLogger(__name__)
 
@@ -577,13 +578,14 @@ def _target_record(placement: SpectralPlacement, target: Target, job_id: str) ->
         type, the catalog values hold it as ``object_types``. Nothing in the
         analysis reads it.
     """
-    star = StellarObject(id=placement.star_id, name=target.common_name or target.id)
-    if target.simbad_object_type and placement.right_ascension is not None:
+    star = StellarObject(id=placement.star_id, name=target.name or target.id)
+    object_type = catalog_object_type(target)
+    if object_type is not None and placement.right_ascension is not None:
         star.catalog = CatalogValues(
             source="SIMBAD",
             job_id=job_id,
             sky=SkyCoord(placement.right_ascension * u.deg, placement.declination * u.deg, frame="icrs"),
-            object_types=[str(target.simbad_object_type).strip()],
+            object_types=[object_type],
         )
     return star
 

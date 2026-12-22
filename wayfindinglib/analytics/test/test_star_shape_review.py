@@ -315,7 +315,7 @@ class _Target:
             SimpleNamespace(path="dark.fits", role="DARK", timestamp=night_one),
         ]
 
-    def frame_subject_id(self, frame: Any) -> str:
+    def _frame_subject_id(self, frame: Any) -> str:
         """Name a frame the way the stored rows do.
 
         Returns

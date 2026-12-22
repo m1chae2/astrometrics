@@ -46,6 +46,7 @@ from astrometricslib.pipelines.stacking.stage_progress import (
 )
 from astrometricslib.utilities.exceptions import DATA_ERRORS
 from astrometricslib.utilities.frame_identity import mid_exposure_timestamp
+from astrometricslib.utilities.target_object_category import target_category
 
 if TYPE_CHECKING:
     from astrometricslib.models.quality.quality_summary import StackQualitySummary
@@ -1163,7 +1164,7 @@ def _make_preview(run: StackRun, stacked_path: str) -> None:
         skipped_steps=skipped_steps,
         background_outcomes=background_outcomes,
         # The masked stretch is for imaging stacks of a nebula or a galaxy.
-        object_category=None if run.has_spectral else run.target.object_category,
+        object_category=None if run.has_spectral else target_category(run.target),
         target_anchor=None if run.has_spectral else anchor_for_target(run.target),
     )
     if run.preview_path:
@@ -1512,8 +1513,8 @@ def _record_configuration_stack(
         grating as its filter.
     job_id : `str` or `None`, optional
         The job that made the stack (empty when there is none). `None` means
-        the stack was kept as it was, so the earlier entry's job id and time
-        stay.
+        the stack was kept as it was, so the earlier entry stays. Only a
+        setup or filter it did not know is filled in.
     mid_exposure_time : `float` or `None`, optional
         When the frames of a new stack were taken (Unix seconds, UTC), or
         `None` when that is not known. Not used for a kept stack.
@@ -1555,15 +1556,15 @@ def _record_configuration_stack(
     file_path = os.path.realpath(stacked_path)
     same_setup = [i for i, entry in enumerate(stacks) if (entry.configuration_id, entry.filter) == key]
     same_file = [i for i, entry in enumerate(stacks) if os.path.realpath(entry.stacked_image) == file_path]
+    if job_id is None and same_file:
+        _fill_unknown_stack_key(stacks, stacks[same_file[0]], new_stack)
+        return
     place = next(iter(same_setup + same_file), None)
     if place is None:
         stacks.append(new_stack)
         return
     earlier = stacks[place]
     if place in same_file:
-        if job_id is None:
-            # The stack was kept as it was, and so is its entry.
-            return
         # Keep the results of the runs made on the file until they run again.
         new_stack.quality = earlier.quality
         new_stack.asteroids = earlier.asteroids
@@ -1573,6 +1574,33 @@ def _record_configuration_stack(
         # as the earlier one did (as a fresh read would).
         new_stack._detection_reader = earlier._detection_reader
     stacks[place] = new_stack
+
+
+def _fill_unknown_stack_key(stacks: list[Stack], kept: Stack, seen: Stack) -> None:
+    """Give a kept stack the setup or filter it did not know.
+
+    A setup or filter the entry already names stays. Nothing is filled in
+    when another stack of the target has that setup and filter, because a
+    target keeps one stack for each.
+
+    Parameters
+    ----------
+    stacks : `list` [`Stack`]
+        The target's stacks.
+    kept : `Stack`
+        The entry of the stack that was kept as it was. It is changed.
+    seen : `Stack`
+        What the stack's frames say now.
+    """
+    configuration_id = kept.configuration_id or seen.configuration_id
+    stack_filter = kept.filter or seen.filter
+    if any(
+        entry is not kept and (entry.configuration_id, entry.filter) == (configuration_id, stack_filter)
+        for entry in stacks
+    ):
+        return
+    kept.configuration_id = configuration_id
+    kept.filter = stack_filter
 
 
 def _stack_configuration_id(target_frames: list[Any], camera: str, focal_length: float | None) -> str | None:

@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import astropy.units as u
 import pytest
-from astropy.coordinates import EarthLocation
+from astropy.coordinates import EarthLocation, SkyCoord
 from astropy.time import Time
 
 from astrometricslib import Target
@@ -79,7 +79,11 @@ def _object_crossing_after(sky: SimpleNamespace, hours: float) -> Target:
     # 5.76 degrees below the site's latitude, so the object peaks about 84
     # degrees up: under the 89 degree limit of the blocked-range test.
     declination = sky.latitude - 5.76
-    return Target(id="X", ra=str(right_ascension_hours), dec=f"{declination:.2f}", common_name="X")
+    return Target(
+        id="X",
+        sky=SkyCoord(str(right_ascension_hours), f"{declination:.2f}", unit=("hourangle", "deg")),
+        name="X",
+    )
 
 
 def _table(sky: SimpleNamespace, sky_object: Target, **overrides: object) -> VisibilityReport:

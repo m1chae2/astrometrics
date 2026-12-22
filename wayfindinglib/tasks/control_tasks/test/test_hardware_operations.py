@@ -13,6 +13,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from astropy.coordinates import SkyCoord
 from astropy.time import Time
 from pytest_mock import MockerFixture
 
@@ -295,9 +296,9 @@ def test_resolve_destination_raises_for_unknown_target(mocker: MockerFixture) ->
         ops.resolve_destination(manager, "does-not-exist")
 
 
-def test_resolve_destination_raises_for_unresolved_placeholder_coordinates(mocker: MockerFixture) -> None:
-    """Verify a target with placeholder (unsolved) coordinates raises."""
-    target = mocker.Mock(id="M 81", ra="0h 0m 0s", dec="0d 0m 0s")
+def test_resolve_destination_raises_for_a_target_with_no_position(mocker: MockerFixture) -> None:
+    """Verify a target whose position is not known raises."""
+    target = Target(id="M 81")
     manager = _FakeManager(config=mocker.Mock())
     manager.astrometrics.targets.get.return_value = target
 
@@ -307,7 +308,7 @@ def test_resolve_destination_raises_for_unresolved_placeholder_coordinates(mocke
 
 def test_resolve_destination_reads_a_target_s_coordinates(mocker: MockerFixture) -> None:
     """Verify a target id becomes its plate-solved position in degrees."""
-    target = Target(id="M 81", ra="12h 00m 00s", dec="+45d 00m 00s")
+    target = Target(id="M 81", sky=SkyCoord("12h 00m 00s", "+45d 00m 00s", unit=("hourangle", "deg")))
     manager = _FakeManager(config=mocker.Mock())
     manager.astrometrics.targets.get.return_value = target
 

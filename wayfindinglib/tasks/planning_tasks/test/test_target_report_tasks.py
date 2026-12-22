@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from astropy.coordinates import SkyCoord
 
 from astrometricslib import AppConfiguration, Astrometrics, CaptureSetting, Target
 from astrometricslib._internal.frames import frame_subject_id
@@ -345,7 +346,7 @@ class _Library:
                 ("frame.star_elongation", 1.05, 1),
             ):
                 self.rows.append(self._row(metric, value, subject_id, version=version, night=night))
-        return Target(id="T", ra="09:55:33", dec="+69:03:55", frames=frames)
+        return Target(id="T", sky=SkyCoord("09:55:33", "+69:03:55", unit=("hourangle", "deg")), frames=frames)
 
     def _set_aside_frames(self) -> list[SetAsideFrame]:
         """Make the two set-aside frames and their set-aside rows.
@@ -1000,7 +1001,7 @@ def test_a_target_with_no_frames_gets_a_starting_point_that_says_why_it_is_empty
     library = _Library()
     library.rows.clear()
     library.set_aside = []
-    library.target = Target(id="T", ra="09:55:33", dec="+69:03:55")
+    library.target = Target(id="T", sky=SkyCoord("09:55:33", "+69:03:55", unit=("hourangle", "deg")))
     report = _report(library, isolated_butler)
     assert report.capture_settings == []
     assert report.starting_point is not None
@@ -1073,7 +1074,7 @@ def test_the_starting_point_follows_the_equipments_own_sky_and_read_noise(
     )
     library = _Library()
     library.set_aside = []
-    new_target = Target(id="NEW", ra="09:55:33", dec="+69:03:55")
+    new_target = Target(id="NEW", sky=SkyCoord("09:55:33", "+69:03:55", unit=("hourangle", "deg")))
     report = build_target_dataset_report(
         new_target,
         astrometrics=attach_library_versions(library, isolated_butler.config),
@@ -1205,7 +1206,11 @@ def _busy_library() -> _Library:
                     setting_id=None,
                 )
             )
-    library.target = Target(id="T", ra="09:55:33", dec="+69:03:55", frames=[*library.target.frames, *frames])
+    library.target = Target(
+        id="T",
+        sky=SkyCoord("09:55:33", "+69:03:55", unit=("hourangle", "deg")),
+        frames=[*library.target.frames, *frames],
+    )
     return library
 
 

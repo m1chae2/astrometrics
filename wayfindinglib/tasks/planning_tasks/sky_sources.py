@@ -32,7 +32,6 @@ import astropy.units as u
 from astropy.coordinates import SkyCoord
 
 from astrometricslib import FilterType, Target
-from astrometricslib.exceptions import InvalidArgumentError
 from wayfindinglib.models.planning.sky_source import SkySource
 
 logger = logging.getLogger(__name__)
@@ -130,23 +129,17 @@ def target_source(target: Target, is_global: bool = False) -> SkySource | None:
     Returns
     -------
     source : `SkySource` or `None`
-        The target, or `None` when its coordinates cannot be read or are
-        not set.
+        The target, or `None` when its position is not known.
     """
-    if not target.ra or not target.dec:
-        return None
-    try:
-        ra_deg = target.ra_deg
-        dec_deg = target.dec_deg
-    except (InvalidArgumentError, ValueError, TypeError) as error:
-        logger.warning("Failed to parse coordinates for target '%s': %s", target.id, error)
+    if target.sky is None:
         return None
     stacked_image = _display_image(target)
-    name = target.common_name or target.id
+    name = target.name or target.id
+    major_axis = target.catalog.major_axis if target.catalog is not None else None
     return SkySource(
         id=target.id,
-        ra=ra_deg,
-        dec=dec_deg,
+        ra=float(target.sky.ra.deg),
+        dec=float(target.sky.dec.deg),
         name=name,
         common_name=name,
         has_spectra=_newest_stack(target, spectral=True) is not None,
@@ -154,8 +147,7 @@ def target_source(target: Target, is_global: bool = False) -> SkySource | None:
         type="target",
         is_global=is_global,
         stacked_image=stacked_image,
-        field_of_view=target.field_of_view,
-        major_axis_arcmin=target.major_axis_arcmin,
+        major_axis_arcmin=None if major_axis is None else float(major_axis.arcmin),
     )
 
 

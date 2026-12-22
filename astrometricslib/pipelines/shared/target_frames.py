@@ -40,6 +40,7 @@ from astrometricslib.models.page import Page
 from astrometricslib.models.target import FrameRecord, Target
 from astrometricslib.pipelines.shared import target_records
 from astrometricslib.pipelines.shared.target_sessions import TargetSession, derive_target_sessions
+from astrometricslib.utilities.frame_identity import frame_subject_id
 
 logger = logging.getLogger(__name__)
 
@@ -509,7 +510,7 @@ def delete_frames(
         if owner is None:
             continue
         changed[owner.id] = owner
-        subject_ids.append(owner.frame_subject_id(path))
+        subject_ids.append(frame_subject_id(path, owner.id))
     gone = set(deleted)
     for owner in changed.values():
         owner.frames = [frame for frame in owner.frames if frame.path not in gone]

@@ -10,15 +10,17 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from astropy.coordinates import Angle, SkyCoord
 
 from astrometricslib import FilterType, FrameRecord, Stack, Target
+from astrometricslib.exceptions import InvalidArgumentError
 from astrometricslib.models.quality.quality_summary import StackingPipelineQualityMetrics, StackQualitySummary
 from backend.services.data.target_service import TargetService
 from backend.services.data.target_transfer import FrameTransfer, TargetTransfer, target_to_transfer
 from backend.services.rpc_protocol import serialize_rpc_result
 from backend.tests.equipment_stand_in import make_configuration
 
-_EQUIPMENT = [make_configuration("zwo", "ZWO ASI 533MM Pro", 405.0)]
+_EQUIPMENT = [make_configuration("zwo", "ZWO ASI 533MM Pro", 405.0, "Apertura 75Q")]
 
 
 def _target() -> Target:
@@ -40,7 +42,9 @@ def _target() -> Target:
     frame.measurements.background_level = 480.0
     return Target(
         id="M 57",
-        common_name="Ring Nebula",
+        name="Ring Nebula",
+        sky=SkyCoord(283.3961666, 33.0291750, unit="deg"),
+        catalog={"object_type": "PN", "major_axis": Angle(1.153, "arcmin")},
         frames=[frame],
         stacks=[stack, Stack(stacked_image="/s/old.fits")],
     )
@@ -51,7 +55,10 @@ def test_the_app_gets_its_own_names() -> None:
     sent: dict[str, Any] = serialize_rpc_result(target_to_transfer(_target(), _EQUIPMENT))
 
     assert (sent["id"], sent["commonName"], sent["objectType"]) == ("M 57", "Ring Nebula", "messier")
+    assert (sent["ra"], sent["dec"], sent["positionUnverified"]) == ("18 53 35.08", "+33 01 45.03", False)
+    assert (sent["simbadObjectType"], sent["majorAxisArcmin"], sent["exposureS"]) == ("PN", 1.153, 30.0)
     known, unknown = sent["stacks"]
+    assert (known["telescope"], unknown["telescope"]) == ("Apertura 75Q", "")
     assert (known["configurationKey"], known["camera"], known["focalLengthMm"]) == (
         "ZWO ASI 533MM Pro@405mm",
         "ZWO ASI 533MM Pro",
@@ -67,6 +74,13 @@ def test_the_app_gets_its_own_names() -> None:
     (frame,) = sent["frames"]
     assert (frame["path"], frame["filter"], frame["exposureS"]) == ("/f/a.fits", "Luminance", 30.0)
     assert frame["measurements"]["backgroundLevel"] == pytest.approx(480.0)
+
+
+def test_a_target_with_no_position_sends_empty_texts() -> None:
+    """The app gets no made-up position, and no catalog values."""
+    sent = target_to_transfer(Target(id="Jupiter"), [])
+
+    assert (sent.ra, sent.dec, sent.simbad_object_type, sent.major_axis_arcmin) == ("", "", None, None)
 
 
 def test_every_answer_with_a_target_is_the_apps_record() -> None:
@@ -89,6 +103,10 @@ def test_every_answer_with_a_target_is_the_apps_record() -> None:
     ]
 
     assert [type(answer) for answer in answers] == [TargetTransfer] * 5
+    service.astrometrics.targets.create.reset_mock()
+    with pytest.raises(InvalidArgumentError):
+        service.send_new_target("M 99", ra="nowhere", dec="2")
+    service.astrometrics.targets.create.assert_not_called()
     assert [len(answer.frames) for answer in answers[:2]] == [1, 0]
     assert isinstance(service.add_target_data("M 57", "/f/a.fits")["frame"], FrameTransfer)
     service.astrometrics.targets.get.return_value = None

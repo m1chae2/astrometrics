@@ -36,7 +36,7 @@ def test_frame_record_measurements_default_to_none_and_round_trip() -> None:
     frame.measurements.saturated_pixel_fraction = 0.0
 
     target = Target(id="TestTarget", frames=[frame])
-    reloaded = Target.model_validate(target.serialize())
+    reloaded = Target.model_validate(target.model_dump(by_alias=True))
 
     reloaded_frame = reloaded.frames[0]
     # Check that the loaded values exactly match what we put in
@@ -68,7 +68,7 @@ def test_target_nested_fields_round_trip_through_save_and_load() -> None:
     target = Target(id="M13")
     target.stacks = [Stack(configuration_id="Cam@400mm", stacked_image="/library/M13/stack.fits")]
 
-    saved = target.serialize()
+    saved = target.model_dump(by_alias=True)
     reloaded = Target.model_validate(saved)
     assert [stack.stacked_image for stack in reloaded.stacks] == ["/library/M13/stack.fits"]
     assert "stacking" not in saved and "spectralStacking" not in saved
@@ -78,14 +78,13 @@ def test_a_target_saves_its_unit_named_fields_and_loads_again() -> None:
     """A target saves exposure and gain under the JSON names and reloads."""
     target = Target.model_validate({
         "id": "M13",
-        "exposureS": 600.0,
         "frames": [
             {"path": "a.fits", "gain": 100, "offset": 50, "exposureS": 300.0},
             {"path": "b.fits", "gain": 100, "offset": 50, "exposureS": 300.0},
         ],
     })
 
-    saved = target.serialize()
+    saved = target.model_dump(by_alias=True)
     assert saved["exposureS"] == pytest.approx(600.0)
     frame_keys = saved["frames"][0]
     assert frame_keys["gain"] == 100
@@ -94,4 +93,4 @@ def test_a_target_saves_its_unit_named_fields_and_loads_again() -> None:
 
     reloaded = Target.model_validate(saved)
     assert reloaded == target
-    assert reloaded.recalculate_total_exposure() == pytest.approx(600.0)
+    assert reloaded.exposure_s == pytest.approx(600.0)

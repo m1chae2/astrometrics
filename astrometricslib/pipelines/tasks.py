@@ -105,6 +105,7 @@ from astrometricslib.pipelines.shared.stack_entries import (
 from astrometricslib.pipelines.shared.target_center_hint import resolve_spectral_stack_solution
 from astrometricslib.pipelines.spectroscopy.runner import run_spectroscopy_analysis
 from astrometricslib.utilities.exceptions import DATA_ERRORS
+from astrometricslib.utilities.target_object_category import catalog_major_axis_arcmin
 
 if TYPE_CHECKING:
     from astrometricslib.pipelines.stacking.frame_measurement_run import FrameQualityRecording
@@ -288,9 +289,9 @@ def _record_target_size(target: Target) -> None:
     target : `Target`
         The target being stacked or analyzed.
     """
-    major_axis_arcmin = getattr(target, "major_axis_arcmin", None)
+    major_axis_arcmin = catalog_major_axis_arcmin(target)
     if major_axis_arcmin:
-        record_basis(RunBasis.TARGET_SIZE_ARCSEC, float(major_axis_arcmin) * 60.0)
+        record_basis(RunBasis.TARGET_SIZE_ARCSEC, major_axis_arcmin * 60.0)
 
 
 def stack_frames_with_timeout(

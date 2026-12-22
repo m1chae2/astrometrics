@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from astropy.coordinates import SkyCoord
 
 from astrometricslib import CaptureSetting, FilterType, FrameRecord, Stack, Target
 from astrometricslib._internal.frames import frame_is_spectral, frame_subject_id
@@ -105,7 +106,7 @@ def _target(spec: tuple[str, str, str], frame_count: int, nights: int = 1, **ext
                     exposure_s=60,
                 )
             )
-    return Target(id=target_id, ra=ra, dec=dec, frames=frames, **extra)
+    return Target(id=target_id, sky=SkyCoord(ra, dec, unit=("hourangle", "deg")), frames=frames, **extra)
 
 
 def _frame_rows(target: Target, sky: float = 0.5, width: float = 3.0) -> list[QualityMeasurement]:
@@ -274,8 +275,8 @@ def _library() -> FakeLibrary:
     """
     deep = _target(M81, 30, nights=16)
     thin = _target(NGC_7331, 20)
-    new = Target(id="NGC 6946", ra="20h 34m 52s", dec="+60° 09′ 14″")
-    planet = Target(id="Jupiter", ra="05h 00m 00s", dec="+22° 00′ 00″")
+    new = Target(id="NGC 6946", sky=SkyCoord("20h 34m 52s", "+60° 09′ 14″", unit=("hourangle", "deg")))
+    planet = Target(id="Jupiter", sky=SkyCoord("05h 00m 00s", "+22° 00′ 00″", unit=("hourangle", "deg")))
     south = _target(NGC_104, 5)
     rows = (
         _frame_rows(deep)
@@ -561,7 +562,7 @@ def _group_stack_library(measured: float, expected: float) -> FakeLibrary:
                 exposure_s="30" if short else "60",
             )
         )
-    target = Target(id="M 81", ra=M81[1], dec=M81[2], frames=frames)
+    target = Target(id="M 81", sky=SkyCoord(M81[1], M81[2], unit=("hourangle", "deg")), frames=frames)
     rows: list[QualityMeasurement] = []
     model_groups = []
     members_by_group: list[list[str]] = [[], []]

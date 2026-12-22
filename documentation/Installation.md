@@ -149,7 +149,7 @@ This version records which job made each stacked image and when its frames were 
    .venv/bin/python -m astrometricslib.scripts.migrate_library --apply
    ```
 
-4. Start the app. The move keeps everything in the library. A stacked image whose job or frames are no longer known has that value left empty until you stack the target again.
+4. Start the app. The move keeps your targets, frames, stacks and results. It removes values the app no longer uses, and old moving-object results that do not say which stack they came from. The backup keeps those. A stacked image whose job or frames are no longer known has that value left empty until you stack the target again.
 
 On Windows, use `.venv-win\Scripts\python` in place of `.venv/bin/python`.
 

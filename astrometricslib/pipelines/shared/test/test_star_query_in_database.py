@@ -14,7 +14,7 @@ from typing import Any
 
 import astropy.units as u
 import pytest
-from astropy.coordinates import SkyCoord
+from astropy.coordinates import Angle, SkyCoord
 from pytest_mock import MockerFixture
 
 from astrometricslib._internal.drivers.catalog_access import CatalogAccess
@@ -40,10 +40,9 @@ def _seed_targets(database_path: str, target_ids: list[str]) -> None:
     TargetStore(database_path).save([
         Target(
             id=target_id,
-            common_name=target_id,
-            ra="16h 41m 41s",
-            dec="+36d 27m 36s",
-            major_axis_arcmin=1.0,
+            name=target_id,
+            sky=SkyCoord("16h 41m 41s", "+36d 27m 36s", unit=("hourangle", "deg")),
+            catalog={"major_axis": Angle(1.0, "arcmin")},
             frames=[
                 FrameRecord(
                     path=f"/frames/{target_id}/light_0.fits",

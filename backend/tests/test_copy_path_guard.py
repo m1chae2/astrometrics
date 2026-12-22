@@ -61,7 +61,7 @@ def _make_copy(
     TargetStore(str(library / "astrometrics.db")).save([
         Target(
             id="m13",
-            common_name="M 13",
+            name="M 13",
             frames=[FrameRecord(path=path) for path in frame_paths],
             stacks=[
                 Stack(configuration_id=f"camera{index}", filter="Luminance", stacked_image=path)

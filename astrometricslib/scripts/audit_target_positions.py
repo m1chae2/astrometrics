@@ -38,6 +38,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from astropy.coordinates import SkyCoord
+
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib._internal.drivers.interfaces.simbad_driver import SimbadDriver
 from astrometricslib.foundation.config import get_configuration
@@ -46,7 +48,6 @@ from astrometricslib.pipelines.shared.target_position import (
     POSITION_TOLERANCE_FLOOR_ARCMIN,
     format_position,
     has_no_fixed_position,
-    parse_position_text,
     position_tolerance_arcmin,
     resolve_names,
 )
@@ -61,10 +62,9 @@ class StoredTarget:
     """One target's stored name and position, as read from the database."""
 
     target_id: str
-    common_name: str
-    ra: str
-    dec: str
-    position_unverified: bool
+    name: str
+    sky: SkyCoord | None
+    sky_unverified: bool
 
 
 @dataclass(frozen=True)
@@ -81,7 +81,7 @@ class PositionFinding:
     catalog_ra: str
     catalog_dec: str
     separation_arcmin: float | None
-    position_unverified: bool
+    sky_unverified: bool
     status: str
     tolerance_arcmin: float = resolve(POSITION_TOLERANCE_FLOOR_ARCMIN).value
 
@@ -136,13 +136,18 @@ def load_stored_targets(database_path: str | Path) -> list[StoredTarget]:
     connection = _open_read_only(database_path)
     try:
         rows = connection.execute(
-            "SELECT id, name, ra, dec, position_unverified FROM targets ORDER BY id"
+            "SELECT id, name, ra_deg, dec_deg, position_unverified FROM targets ORDER BY id"
         ).fetchall()
     finally:
         connection.close()
     return [
-        StoredTarget(str(target_id), str(name or ""), str(ra or ""), str(dec or ""), bool(unverified))
-        for target_id, name, ra, dec, unverified in rows
+        StoredTarget(
+            str(target_id),
+            str(name or ""),
+            None if ra_deg is None or dec_deg is None else SkyCoord(ra_deg, dec_deg, unit="deg"),
+            bool(unverified),
+        )
+        for target_id, name, ra_deg, dec_deg, unverified in rows
     ]
 
 
@@ -173,36 +178,36 @@ def audit_positions(
         floor_arcmin = resolve(POSITION_TOLERANCE_FLOOR_ARCMIN).value
     findings = []
     for stored in targets:
-        stored_position = parse_position_text(stored.ra, stored.dec)
+        stored_ra, stored_dec = format_position(stored.sky) if stored.sky is not None else ("", "")
         catalog = None
         separation = None
         tolerance = floor_arcmin
         if has_no_fixed_position(stored.target_id):
             status = STATUS_MOVING
         else:
-            resolution = resolve_names([stored.target_id, stored.common_name], simbad, SIZE_COLUMNS)
+            resolution = resolve_names([stored.target_id, stored.name], simbad, SIZE_COLUMNS)
             catalog = resolution.position
             if catalog is not None:
                 tolerance = position_tolerance_arcmin(catalog.major_axis_arcmin, floor_arcmin)
-            if stored_position is None:
+            if stored.sky is None:
                 status = STATUS_NO_STORED_POSITION
             elif resolution.conflict:
                 status = STATUS_AMBIGUOUS
             elif catalog is None:
                 status = STATUS_UNRESOLVED
             else:
-                separation = float(stored_position.separation(catalog.coordinate).to("arcmin").value)
+                separation = float(stored.sky.separation(catalog.coordinate).to("arcmin").value)
                 status = STATUS_OFFSET if separation > tolerance else STATUS_MATCH
         catalog_ra, catalog_dec = format_position(catalog.coordinate) if catalog else ("", "")
         findings.append(
             PositionFinding(
                 stored.target_id,
-                stored.ra,
-                stored.dec,
+                stored_ra,
+                stored_dec,
                 catalog_ra,
                 catalog_dec,
                 separation,
-                stored.position_unverified,
+                stored.sky_unverified,
                 status,
                 tolerance,
             )
@@ -236,7 +241,7 @@ def format_findings(findings: Sequence[PositionFinding], floor_arcmin: float, sh
     )
     shown = offsets + ([f for f in findings if f.status == STATUS_MATCH] if show_all else [])
     for finding in shown:
-        flag = "  [marked unverified]" if finding.position_unverified else ""
+        flag = "  [marked unverified]" if finding.sky_unverified else ""
         lines.append(
             f"  {finding.target_id}: stored {finding.stored_ra} {finding.stored_dec}; "
             f"catalog {finding.catalog_ra} {finding.catalog_dec}; "

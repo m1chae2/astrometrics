@@ -130,7 +130,6 @@ from astrometricslib.models.stellar_source import (
 )
 from astrometricslib.models.target import (
     FitsHeaderEntry,
-    ImageType,
     StackQualitySummaries,
     StretchParameters,
     TargetObjectType,
@@ -628,7 +627,6 @@ def render_types() -> str:
     USED_ASTROPY_SHAPES.clear()
     interfaces = [
         generate_enum(FilterType, "FilterType"),
-        generate_enum(ImageType, "ImageType"),
         generate_enum(TargetObjectType, "TargetObjectType"),
         generate_enum(QualityProduct, "QualityProduct"),
         generate_interface(ErrorInfo, "ErrorInfo"),

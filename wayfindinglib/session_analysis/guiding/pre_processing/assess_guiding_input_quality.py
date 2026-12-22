@@ -2,7 +2,7 @@
 
 Description: Looks at how the guiding data was gathered, before anyone
 interprets the guiding error. A night with many lost frames, a weak guide
-star or an impossible calibration produces error numbers that say little
+star or a wrong calibration produces error numbers that say little
 about the mount, so these problems are reported first.
 
 Each check compares the night with a limit worked out from the equipment in
@@ -25,6 +25,7 @@ from astrometricslib.parameters import (
     factor_for,
     resolve_parameter,
 )
+from wayfindinglib.analytics.guider_calibration_check import find_bad_calibrations
 from wayfindinglib.analytics.performance_envelope import (
     MINIMUM_SAMPLES_PER_SESSION,
     SIDEREAL_RATE_ARCSEC_PER_SECOND,
@@ -62,34 +63,24 @@ def _limit(envelope: PerformanceEnvelope | None, name: str, limits_equipment_mat
     return envelope.value(name)
 
 
-def _calibration_problems(runs: Sequence[GuidingRunSummary], speed_limit: float) -> list[str]:
-    """Find runs whose calibrated mount speed cannot be right.
-
-    A mount's guide speed is a fraction of the sidereal rate. A calibration
-    that measured a faster speed, or none at all, went wrong (for example
-    cloud or a lost star during the calibration).
+def _calibration_problems(
+    runs: Sequence[GuidingRunSummary], recorded_runs: Sequence[GuidingRunSummary], speed_limit: float
+) -> list[str]:
+    """Describe the refused calibrations this night's samples came from.
 
     Returns
     -------
     problems : `list` [`str`]
-        One sentence for each run and axis with an impossible speed.
+        One sentence for each refused calibration, naming its first run of
+        the night.
     """
+    night_ids = {run.id for run in runs if run.samples_stored}
     problems = []
-    for run in runs:
-        if run.samples_stored == 0:
-            continue
-        for axis, rate in (("RA", run.ra_rate_arcsec_per_s), ("Dec", run.dec_rate_arcsec_per_s)):
-            if rate is None:
-                continue
-            if rate <= 0.0:
-                problems.append(
-                    f"{run.id}: the {axis} guide speed is {rate:.1f} arcsec/s, which is not positive."
-                )
-            elif rate > speed_limit:
-                problems.append(
-                    f"{run.id}: the {axis} guide speed is {rate:.1f} arcsec/s, above the "
-                    f"sidereal rate of {speed_limit:.1f} arcsec/s."
-                )
+    for calibration in find_bad_calibrations(recorded_runs or runs, speed_limit):
+        used = [run.id for run in calibration.runs if run.id in night_ids]
+        if used:
+            count = f"{len(used)} runs" if len(used) > 1 else "1 run"
+            problems.append(f"{used[0]}: {calibration.problem} (used by {count} of this night).")
     return problems
 
 
@@ -99,6 +90,7 @@ def assess_guiding_input_quality(
     envelope: PerformanceEnvelope | None,
     limits_equipment_match: str,
     guide_scale_matches_configuration: bool | None,
+    recorded_runs: Sequence[GuidingRunSummary] = (),
 ) -> GuidingInputQuality:
     """Judge how good one night's guiding data is.
 
@@ -118,6 +110,9 @@ def assess_guiding_input_quality(
     guide_scale_matches_configuration : `bool` or `None`
         Whether the plate scale in the guide log agrees with the configured
         guide optics.
+    recorded_runs : `Sequence` [`GuidingRunSummary`], optional
+        Every recorded run, from which the usual calibration speeds come.
+        The night's runs are used when empty.
 
     Returns
     -------
@@ -194,7 +189,7 @@ def assess_guiding_input_quality(
             else median_star_mass < star_mass_limit
         ),
         typical_cadence_s=typical_cadence,
-        calibration_problems=_calibration_problems(runs, speed_limit),
+        calibration_problems=_calibration_problems(runs, recorded_runs, speed_limit),
         guide_scale_matches_configuration=guide_scale_matches_configuration,
         has_enough_samples=len(samples) >= resolve_parameter(MINIMUM_SAMPLES_PER_SESSION).value,
         limits_equipment_match=limits_equipment_match,

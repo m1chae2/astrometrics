@@ -30,12 +30,13 @@ class GuideCalibration:
     started_at : `float`
         When the calibration began, in seconds since the Unix epoch.
     ra_rate_arcsec_per_s : `float` or `None`
-        The guide speed the mount reports for RA (how fast a guide pulse
-        moves it), in arcseconds per second, as the log states it. It is
-        read from the log, not measured from the calibration steps, and it
-        has no cos(declination) factor. `None` if the log gave no value.
+        The RA guide speed (how fast a guide pulse moves the mount) the
+        calibration block states, in arcseconds per second. In a PHD2 log it
+        is the speed the mount reports, with no cos(declination) factor. In
+        an Ekos log it is the speed the calibration measured. `None` if the
+        log gave no value.
     dec_rate_arcsec_per_s : `float` or `None`
-        The guide speed the mount reports for Dec, in arcseconds per second.
+        The Dec guide speed the block states, in arcseconds per second.
     camera_angle_deg : `float` or `None`
         The calibration angle PHD2 writes, in degrees, in PHD2's own
         image-axis convention (the angle of the mount's west axis measured

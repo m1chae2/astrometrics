@@ -15,7 +15,9 @@ describe a bad measurement, not the mount, so its runs are left out.
 from collections.abc import Iterable, Sequence
 
 from wayfindinglib.analytics.capture_history import night_of, usable_star_frames
+from wayfindinglib.analytics.guider_calibration_check import has_impossible_speed
 from wayfindinglib.models.session.capture_frame import CaptureFrame
+from wayfindinglib.models.session.guiding_run import GuidingRunSummary
 from wayfindinglib.models.session.session_quality import GuidingSessionAnalysis
 from wayfindinglib.models.session.sky_quality import SkySample
 
@@ -75,6 +77,7 @@ def sky_samples_from_frames(
 
 def sky_samples_from_guiding(
     analyses: Iterable[GuidingSessionAnalysis],
+    runs: Iterable[GuidingRunSummary] = (),
 ) -> tuple[list[SkySample], int, int]:
     """Turn each trustworthy night's guiding runs into guiding-error samples.
 
@@ -82,6 +85,11 @@ def sky_samples_from_guiding(
     ----------
     analyses : `Iterable` [`GuidingSessionAnalysis`]
         The guiding analysis of each night.
+    runs : `Iterable` [`GuidingRunSummary`], optional
+        The recorded runs. A night with an impossible calibration is left
+        out. A calibration that is only far from usual is not a reason: the
+        guiding error comes from pixels and the plate scale, not from the
+        calibrated speed.
 
     Returns
     -------
@@ -96,11 +104,12 @@ def sky_samples_from_guiding(
     samples: list[SkySample] = []
     without_position = 0
     nights_excluded = 0
+    impossible_nights = {run.session_id for run in runs if run.samples_stored and has_impossible_speed(run)}
     for analysis in analyses:
         quality = analysis.input_quality
         if quality.limits_equipment_match == "none":
             continue
-        if quality.calibration_problems or quality.has_low_signal:
+        if analysis.session_id in impossible_nights or quality.has_low_signal:
             nights_excluded += 1
             continue
         for run in analysis.performance.runs:

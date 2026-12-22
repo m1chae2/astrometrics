@@ -230,7 +230,7 @@ def _reindex_targets(astrometrics: Astrometrics, targets: list) -> None:
     reindexed_target_count = 0
     for target in targets:
         try:
-            astrometrics.targets.frames.scan(target)
+            astrometrics.targets.frames.reindex(target)
             reindexed_target_count += 1
         except (AstrometricsError, sqlite3.Error, *FITS_READ_ERRORS) as reindex_error:
             print(f"  [{target.id}] Reindex failed, continuing with stored frames: {reindex_error}")
@@ -810,7 +810,7 @@ def _stack_one_target(
     )
     stack_started_at = datetime.now(UTC)
     stacked = astrometrics.processing.stacking.run(target, frames=standard_frames, force=force)
-    astrometrics.processing.enhancement.run(target, stacked.stack)
+    astrometrics.processing.enhancement.run(stacked.stack)
     notes = []
     if earlier_nights:
         notes.append(_stack_earlier_nights_note(astrometrics, target, stack_started_at))
@@ -1327,7 +1327,7 @@ def run_full_processing(argv: list[str] | None = None) -> None:
         print(f"Wrote {row_count} row(s) to {arguments.review_list}.")
         return
 
-    targets = astrometrics.targets.query(include_empty=True).items
+    targets = astrometrics.targets.query().items
     if not targets:
         print("No targets found in the database catalog.")
         return

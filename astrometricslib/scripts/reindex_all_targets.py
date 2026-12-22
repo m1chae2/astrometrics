@@ -35,7 +35,7 @@ def run_batch_processing() -> None:
     print("Initializing Astrometrics...")
     astrometrics = Astrometrics()
 
-    targets = astrometrics.targets.query(include_empty=True).items
+    targets = astrometrics.targets.query().items
     if not targets:
         print("No targets found in the database catalog.")
         return
@@ -50,7 +50,7 @@ def run_batch_processing() -> None:
             print("\n==========================================")
             print(f"REINDEXING TARGET: {target.id}")
             print("==========================================")
-            astrometrics.targets.frames.scan(target, prune_missing=True)
+            astrometrics.targets.frames.reindex(target, prune_missing=True)
             success_count += 1
         except (AstrometricsError, sqlite3.Error, *FITS_READ_ERRORS) as err:
             print(f"\n[ERROR] Failed to process target '{target.id}': {err}")

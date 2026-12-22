@@ -171,11 +171,7 @@ export const FrameAnalysisPanel: React.FC<FrameAnalysisPanelProps> = ({
     stackIsSpectrum: Boolean(currentStack?.isSpectrum),
     stacks,
     checkedFiles,
-    selectedFile,
     filteredFilePaths: filteredFiles.map(f => f.path),
-    selectedFileFilter: selectedFile
-      ? (allFiles?.find(f => f.path === selectedFile)?.filter ?? null)
-      : null,
   };
   const analysisSelection = chooseAnalysisSelection(selectionInput);
 

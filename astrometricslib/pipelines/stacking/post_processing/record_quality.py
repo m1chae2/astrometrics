@@ -82,6 +82,7 @@ from astrometricslib.pipelines.stacking.metrics import (
     STACKING_NOTICE_EXPOSURE_GROUP_ZERO_ORDER,
     STACKING_NOTICE_FLAT_CALIBRATION_NOTE,
     STACKING_NOTICE_FRAMES_MOVED_TO_EXCLUDED,
+    STACKING_NOTICE_PUT_BACK_FRAMES_KEPT,
     STACKING_NOTICE_SINGLE_FRAME_STACK,
     STACKING_NOTICE_STACK_CROPPED,
     STACKING_NOTICE_STACK_TURNED,
@@ -98,6 +99,7 @@ from astrometricslib.pipelines.stacking.notice_reasons import (
     exposure_group_zero_order_reason,
     flat_calibration_issue_reason,
     frames_moved_to_excluded_reason,
+    put_back_frames_kept_reason,
     single_frame_stack_reason,
     stack_cropped_reason,
     stack_turned_reason,
@@ -456,8 +458,9 @@ def stacking_notice_measurements(
     Returns
     -------
     measurements : `list` of `QualityMeasurement`
-        A row for frames moved to the excluded folder, one for a stack of
-        one frame, one for a stack whose edges were cropped, one for each
+        A row for frames moved to the excluded folder, one for put-back
+        frames that failed a check, one for a stack of one frame, one for a
+        stack whose edges were cropped, one for each
         exposure group left out for a reason other than nonlinearity (a
         nonlinear group is reported by the ``exposure_group_linearity``
         gate), one for the flat issues that no flat gate reports (its reason
@@ -475,6 +478,18 @@ def stacking_notice_measurements(
                 stack_subject,
                 frames_moved_to_excluded_reason(moved),
                 action_taken="frames moved to the _excluded folder",
+            )
+        )
+    put_back_notes = summary.stacking_metrics.put_back_notes
+    if put_back_notes:
+        rows.append(
+            notice_measurement(
+                _SPEC_BY_NAME[STACKING_NOTICE_PUT_BACK_FRAMES_KEPT],
+                float(len(put_back_notes)),
+                context,
+                stack_subject,
+                put_back_frames_kept_reason(put_back_notes),
+                action_taken="put-back frames stacked all the same",
             )
         )
     if not summary.quality_processing_applied:

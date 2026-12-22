@@ -12,9 +12,8 @@ which only the library itself reads.
 
 * `get_kind_data_version`: everything of one kind of library data (every
   target record, every quality record, or every star), from the library's
-  write counter of that kind (``targets.get_data_version()``,
-  ``quality.records.get_data_version()`` and ``stars.get_data_version()``
-  with no filter).
+  write counter of that kind (``quality.records.get_data_version()`` with no
+  filter).
 * `get_target_data_version`: one target's stored record, quality
   measurements and calibration records (``targets.get_data_version``).
 * `get_target_record_versions`: each target's stored record alone

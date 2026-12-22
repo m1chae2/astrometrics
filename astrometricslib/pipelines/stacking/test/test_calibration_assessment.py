@@ -349,4 +349,4 @@ def test_unmeasured_frames_leave_every_other_check_not_checked() -> None:
         if name != CALIBRATION_FRAME_COUNT_CHECK_NAME
     )
     assert judgement.measured_frame_count == 0
-    assert "measuring job" in summarize_checks(judgement.checks[1:])
+    assert "read the calibration folders again" in summarize_checks(judgement.checks[1:])

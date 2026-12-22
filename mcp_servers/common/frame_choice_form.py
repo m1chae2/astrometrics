@@ -10,12 +10,11 @@ argument as a filter object:
 * ``target``: whose frames (the call's own ``target`` when left out);
 * ``night``: the observing night, ``YYYY-MM-DD``;
 * ``since`` and ``until``: ISO 8601 times (UTC when no offset is given);
-* ``filter_name``, ``first_file``, ``last_file``: the filter and a range of
-  file names or frame numbers;
+* ``filter``: the filter, such as ``L`` or ``SPEC``;
 * ``configuration``: only frames taken with this observatory configuration,
-  by its id (``observatory_configuration_query`` lists them);
-* ``gain`` and ``exposure_s``: only frames of this gain and exposure length;
-* ``paths``: the exact frame paths, instead of the filters above.
+  by its id (``equipment_query`` lists them);
+* ``paths``: the exact frame paths, instead of the filters above
+  (``target_frames_query`` lists them, with each frame's gain and exposure).
 
 `build_frame_choice` makes the choice through the public library, with the
 target's frame query (``targets.frames.query``), so the method gets the
@@ -41,15 +40,11 @@ FRAME_FILTER_FIELDS: dict[str, dict[str, Any]] = {
         "description": "Only frames taken at or after this ISO 8601 time (UTC if no offset).",
     },
     "until": {"type": "string", "description": "Only frames taken at or before this ISO 8601 time."},
-    "filter_name": {"type": "string", "description": "Only frames of this filter, such as 'L' or 'Ha'."},
-    "first_file": {"type": "string", "description": "Only frames from this file name or frame number on."},
-    "last_file": {"type": "string", "description": "Only frames up to this file name or frame number."},
+    "filter": {"type": "string", "description": "Only frames of this filter, such as 'L', 'Ha' or 'SPEC'."},
     "configuration": {
         "type": "string",
         "description": "Only frames taken with this observatory configuration, by its id.",
     },
-    "gain": {"type": "number", "description": "Only frames with this gain (or ISO) setting."},
-    "exposure_s": {"type": "number", "description": "Only frames of this exposure length, in seconds."},
     "paths": {
         "type": "array",
         "items": {"type": "string"},
@@ -96,8 +91,8 @@ def frame_filter_schema(description: str) -> dict[str, Any]:
         "properties": dict(FRAME_FILTER_FIELDS),
         "additionalProperties": False,
         "description": (
-            f"{description} Choose the frames with a filter (night, since/until, filter_name, "
-            "first_file/last_file, configuration, gain, exposure_s) or give their paths."
+            f"{description} Choose the frames with a filter (night, since/until, filter, configuration) "
+            "or give their paths."
         ),
     }
 
@@ -151,7 +146,7 @@ def build_frame_choice(api_root: Any, name: str, form: Any, call_arguments: dict
     astrometrics = api_root if hasattr(api_root, "targets") else api_root.astrometrics
     configuration_id = filters.pop("configuration", None)
     if configuration_id is not None:
-        configuration = astrometrics.observatories.configurations.get(str(configuration_id))
+        configuration = astrometrics.equipment.get(str(configuration_id))
         if configuration is None:
             raise NotFoundError(
                 f"{name}: no observatory configuration with id {configuration_id!r}.",

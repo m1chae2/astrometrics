@@ -41,8 +41,8 @@ def captured_siril_script(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Ca
     -------
     run_process_target : `callable`
         Called with ``is_spectral``, ``filter_wfwhm``, ``filter_round``
-        and, optionally, ``spectral_star_detection`` and
-        ``reference_frame_path``; returns the list
+        and, optionally, ``spectral_star_detection``,
+        ``reference_frame_path`` and ``put_back``; returns the list
         of Siril commands `process_target` would have sent.
     """
     sent_commands: list[str] = []
@@ -106,6 +106,7 @@ def captured_siril_script(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Ca
         filter_round: str | None,
         spectral_star_detection: str = "standard",
         reference_frame_path: str | None = None,
+        put_back: bool = False,
     ) -> list[str]:
         mock_config = MagicMock()
         mock_config.get_siril_executable.return_value = "siril"
@@ -128,7 +129,7 @@ def captured_siril_script(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Ca
         driver.process_target(
             SirilStackRequest(
                 id="FilterPlacement",
-                image_files=[make_frame(path="a.fits", camera="Cam")],
+                image_files=[make_frame(path="a.fits", camera="Cam", _kept_by_hand=put_back)],
                 is_spectral=is_spectral,
                 filter_wfwhm=filter_wfwhm,
                 filter_round=filter_round,
@@ -274,3 +275,11 @@ def test_no_reference_is_set_unless_one_is_named_and_present(
         is_spectral=False, filter_wfwhm=None, filter_round=None, reference_frame_path="/frames/other.fits"
     )
     assert not [command for command in absent if command.startswith("setref")]
+
+
+def test_no_filter_drops_frames_when_one_was_put_back(captured_siril_script: Callable[..., Any]) -> None:
+    """Siril's filters cannot spare one frame, so they are turned off."""
+    assert any("-filter-" in command for command in captured_siril_script(False, "90%", "90%"))
+    assert not any(
+        "-filter-" in command for command in captured_siril_script(False, "90%", "90%", put_back=True)
+    )

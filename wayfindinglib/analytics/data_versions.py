@@ -55,7 +55,8 @@ text that the science library's public objects give
 ``quality.records.get_data_version`` and ``quality.stacks.get_data_version``).
 They hold no counts or row numbers, so this library depends on nothing about
 how the science library stores its data. `library_data_version` reads one of
-them and gives `None` when the library cannot be read.
+them and gives `None` when the library cannot be read. For all the targets or
+all the stars, `library_counter` reads how often they were written.
 """
 
 from __future__ import annotations
@@ -63,9 +64,11 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from astrometricslib import Target
+from astrometricslib.drivers import read_data_versions
 from astrometricslib.exceptions import AstrometricsError
 from wayfindinglib.analytics.capture_history import BACKGROUND_METRIC
 from wayfindinglib.data_access.equipment_catalog_reader import get_equipment_catalog
@@ -138,14 +141,35 @@ def library_data_version(read: Callable[[], str], what: str) -> str | None:
         return None
 
 
+def library_counter(astrometrics: Any, kind: str) -> str | None:
+    """Read how often one kind of the science library's data was written.
+
+    Parameters
+    ----------
+    astrometrics : `Any`
+        The science library's high-level interface (``Astrometrics``).
+    kind : `str`
+        ``"targets"`` or ``"stars"``.
+
+    Returns
+    -------
+    counter : `str` or `None`
+        A text that changes with every write of that kind, by any program, or
+        `None` when the library could not be read.
+    """
+    database = os.path.join(str(astrometrics.config.get_library_path()), "astrometrics.db")
+    versions = read_data_versions(database)
+    return None if versions is None else str(versions.get(kind, 0))
+
+
 def whole_library_version(astrometrics: Any) -> tuple[str, str, str] | None:
     """Read the science library's opaque versions of all of its data.
 
     A result that reads the targets, the quality records and the stars can
-    keep its answer while these three texts stay the same
-    (``targets.get_data_version()``, ``quality.records.get_data_version()``
-    and ``stars.get_data_version()``, each with no filter). Any write of
-    any of them changes one.
+    keep its answer while these three texts stay the same: the library's
+    write counters of its targets and stars (`library_counter`), and
+    ``quality.records.get_data_version()`` with no filter. Any write of any
+    of them changes one.
 
     Parameters
     ----------
@@ -158,9 +182,9 @@ def whole_library_version(astrometrics: Any) -> tuple[str, str, str] | None:
         The three texts, or `None` when the library could not be read.
     """
     parts = (
-        library_data_version(lambda: astrometrics.targets.get_data_version(), "the target records"),
+        library_counter(astrometrics, "targets"),
         library_data_version(lambda: astrometrics.quality.records.get_data_version(), "the quality records"),
-        library_data_version(lambda: astrometrics.stars.get_data_version(), "the star catalog"),
+        library_counter(astrometrics, "stars"),
     )
     targets, quality, stars = parts
     if targets is None or quality is None or stars is None:
@@ -356,9 +380,7 @@ def nights_index_version(context: Any, tonight: str, signs: Hashable) -> Hashabl
     """
     try:
         wayfinding = context.records.data_versions(NIGHT_LIST_TABLES)
-        targets = library_data_version(
-            lambda: context.astrometrics.targets.get_data_version(), "the target records"
-        )
+        targets = library_counter(context.astrometrics, "targets")
         if wayfinding is None or targets is None:
             return None
         return (tuple(sorted(wayfinding.items())), targets, tonight, signs)

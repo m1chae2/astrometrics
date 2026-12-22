@@ -25,6 +25,8 @@ import os
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from astropy.io import fits
+
 from astrometricslib.exceptions import FITS_READ_ERRORS, InvalidArgumentError, NotFoundError
 from astrometricslib.parameters import resolve_parameter
 from wayfindinglib._internal.coordinates import parse_coordinate_string
@@ -166,7 +168,7 @@ def record_frame_pointing_errors(context: ControlContext, paths: list[str]) -> i
         if not path.lower().endswith((".fits", ".fit")):
             continue
         try:
-            header = context.astrometrics.targets.frames.get_header(path)
+            header = fits.getheader(path, memmap=False)
             attempt = pointing_error_from_header(header, path)
         except (NotFoundError, *FITS_READ_ERRORS) as error:
             logger.debug("Skipping %s: %s", path, error)

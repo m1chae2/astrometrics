@@ -4,8 +4,10 @@ Description: `Astrometrics(config)` takes no driver or database arguments, so
 a program always runs the built-in plate solver, stacking program and catalog
 clients over the database its settings name. A test that needs a fake one, or
 a stand-in database, builds the root with `astrometrics_with_drivers`.
-`read_saved_target` reads one target's stored record straight from storage,
-to check what a save wrote. `data_version_calls` gives the public
+`add_target` stores a target that a test made, and `read_saved_target` reads
+one target's stored record straight from storage, to check what a save wrote.
+`stack_to_run` gives a stack to pipelines that hold no library.
+`data_version_calls` gives the public
 data-version calls of a library folder without building an `Astrometrics`,
 so a stand-in library in a test can answer them as the real one does. Only
 tests, and the library's own scripts, may import this module.
@@ -16,7 +18,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
-from astrometricslib import Astrometrics
+from astrometricslib import Astrometrics, Stack
 from astrometricslib._internal.drivers.driver_set import Drivers
 
 if TYPE_CHECKING:
@@ -29,8 +31,15 @@ if TYPE_CHECKING:
         StackingDriver,
     )
     from astrometricslib.api import AbstractCatalogAccess
+    from astrometricslib.api.processing import ProcessingPipelines
 
-__all__ = ["astrometrics_with_drivers", "data_version_calls", "read_saved_target"]
+__all__ = [
+    "add_target",
+    "astrometrics_with_drivers",
+    "data_version_calls",
+    "read_saved_target",
+    "stack_to_run",
+]
 
 
 def astrometrics_with_drivers(
@@ -87,6 +96,26 @@ def astrometrics_with_drivers(
     return astrometrics
 
 
+def add_target(astrometrics: Astrometrics, target: Target) -> Target:
+    """Store a target a test made, with its frames and stacks.
+
+    Parameters
+    ----------
+    astrometrics : `Astrometrics`
+        The library to store it in.
+    target : `Target`
+        The target.
+
+    Returns
+    -------
+    target : `Target`
+        The target the library holds under its id.
+    """
+    from astrometricslib.pipelines.shared.target_records import add_target as add
+
+    return add(astrometrics.targets, target)
+
+
 def read_saved_target(astrometrics: Astrometrics, target_id: str) -> Target | None:
     """Read one target's saved record straight from storage.
 
@@ -128,19 +157,14 @@ def data_version_calls(config: AppConfiguration) -> SimpleNamespace:
     calls : `types.SimpleNamespace`
         ``targets`` (``get_data_version``, ``get_record_versions``),
         ``records`` (``get_data_version``, ``get_camera_data_version``) and
-        ``stacks`` and ``stars`` (``get_data_version``), each as on
-        `Astrometrics`.
+        ``stacks`` (``get_data_version``), each as on `Astrometrics`.
     """
     from astrometricslib.pipelines.shared import data_version_texts
     from astrometricslib.pipelines.shared.quality import stored_measurements
 
     return SimpleNamespace(
         targets=SimpleNamespace(
-            get_data_version=lambda target=None: (
-                data_version_texts.get_kind_data_version(config, "targets")
-                if target is None
-                else data_version_texts.get_target_data_version(config, target)
-            ),
+            get_data_version=lambda target: data_version_texts.get_target_data_version(config, target),
             get_record_versions=lambda: data_version_texts.get_target_record_versions(config),
         ),
         records=SimpleNamespace(
@@ -150,7 +174,46 @@ def data_version_calls(config: AppConfiguration) -> SimpleNamespace:
             ),
         ),
         stacks=SimpleNamespace(get_data_version=lambda: data_version_texts.get_stack_data_version(config)),
-        stars=SimpleNamespace(
-            get_data_version=lambda: data_version_texts.get_kind_data_version(config, "stars")
-        ),
     )
+
+
+def stack_to_run(pipelines: ProcessingPipelines, target: Target, path: str | None = None) -> Stack:
+    """Give a stack to run on pipelines that hold no real library.
+
+    The pipelines then find ``target`` as the owner of its stacks, without
+    asking a target catalog.
+
+    Parameters
+    ----------
+    pipelines : `ProcessingPipelines`
+        The pipelines under test.
+    target : `Target`
+        The target.
+    path : `str`, optional
+        The stack's file. A stack is added when the target has none with this
+        file. Left out, the target's first stack.
+
+    Returns
+    -------
+    stack : `Stack`
+        The target's stack.
+    """
+    from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path
+
+    stack = target.stacks[0] if path is None else stack_entry_for_path(target, path)
+    if stack is None:
+        stack = Stack(target_id=target.id, stacked_image=str(path))
+        target.stacks.append(stack)
+
+    def owner_of(given: Stack) -> tuple[Target, Stack]:
+        """Find the target's own entry of a stack.
+
+        Returns
+        -------
+        owner : `tuple` [`Target`, `Stack`]
+            The target and the entry.
+        """
+        return target, stack_entry_for_path(target, given.stacked_image) or given
+
+    setattr(pipelines, "_owner_of", owner_of)  # ruff: ignore[set-attr-with-constant]
+    return stack

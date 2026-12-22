@@ -19,27 +19,10 @@ from astropy.coordinates import SkyCoord
 
 from astrometricslib import AppConfiguration, Target, Telescope
 from astrometricslib.arguments import Page
-from astrometricslib.exceptions import ConfigurationError
 from backend.services.observatory.plan_service import PlanService
 from backend.services.observatory.target_imaging_executor import TargetImagingExecutor
 from wayfindinglib import ObservationPackage, ObservationPlanning
 from wayfindinglib.api.planning.sessions import PlanningSessions
-
-
-def _no_camera_profile(camera: object = None) -> None:
-    """Say that a camera has no profile, as the library does for one.
-
-    Parameters
-    ----------
-    camera : `Camera` or `None`
-        The camera asked about.
-
-    Raises
-    ------
-    ConfigurationError
-        Always.
-    """
-    raise ConfigurationError(f"No profile for camera {camera!r}.")
 
 
 @pytest.fixture
@@ -72,8 +55,7 @@ def executor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TargetImagingEx
         ),
         # No camera has a profile here, so no setting is checked.
         config=SimpleNamespace(get_cameras=lambda: []),
-        calibration=SimpleNamespace(get_profile=_no_camera_profile),
-        observatories=SimpleNamespace(configurations=SimpleNamespace(query=lambda: [])),
+        equipment=SimpleNamespace(query=lambda: []),
     )
     telescope = Telescope(id="t1", name="Scope", focal_length_mm=450.0, focal_ratio=6.0)
     catalog = SimpleNamespace(

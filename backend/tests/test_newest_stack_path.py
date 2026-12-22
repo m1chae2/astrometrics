@@ -122,7 +122,7 @@ def test_a_stack_is_made_when_the_stacking_summary_says() -> None:
 def test_an_unreadable_library_gives_no_default_and_no_configurations() -> None:
     """Verify a failing library gives `None` and `[]`, not an error."""
     library = MagicMock()
-    configurations = library.observatories.configurations
+    configurations = library.equipment
     configurations.get_default.side_effect = AstrometricsError("unreadable")
     configurations.query.side_effect = AstrometricsError("unreadable")
 

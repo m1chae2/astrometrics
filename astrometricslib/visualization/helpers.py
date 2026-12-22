@@ -1,10 +1,11 @@
 """Purpose: Draw the charts of a target's or a star's results.
 
 Description: The owners of ``Visualization.plot_target``, ``plot_star``,
-``plot_astrometry``, ``plot_photometry``, ``plot_spectroscopy`` and
-``plot_asteroids``: star fields, light curves, spectra and multi-panel target
-dashboards, drawn with Matplotlib. A target's stars are read from the catalog
-storage with the star query owner, never through the public star catalog.
+``plot_light_curve``, ``plot_spectrum``, ``plot_astrometry``,
+``plot_photometry``, ``plot_spectroscopy`` and ``plot_asteroids``:
+star fields, light curves, spectra and multi-panel target dashboards, drawn
+with Matplotlib. A target's stars are read from the catalog storage with the
+star query owner, never through the public star catalog.
 """
 
 from collections.abc import Callable
@@ -451,47 +452,42 @@ def _magnitude_sort_key(obj: Any) -> float:
 
 
 def _load_target_stars(
-    target: Any, storage: Any, limit: int, spectral: bool = False
+    target_id: str, stack: Any | None, storage: Any, limit: int, spectral: bool = False
 ) -> tuple[list, list, dict, StarPixels]:
     """Fetch astrometry-identified and spectroscopy-extracted stars for target.
 
     Parameters
     ----------
-    target : `Any`
-        Target object.
+    target_id : `str`
+        The target.
+    stack : `Stack` or `None`
+        The imaging stack whose detections say where each star is.
     storage : `AbstractCatalogAccess`
         The catalog storage that holds the star records.
     limit : `int`
         Maximum number of astrometry stars to retrieve.
     spectral : `bool`, optional
-        `True` when the chart draws on the target's spectral stack, `False`
-        (default) for its imaging stack. Only that stack must exist. A
-        spectral-only chart does not need catalog-identified stars from the
-        imaging stack.
+        `True` when the chart draws on a spectral stack. It then does not
+        need catalog-identified stars from an imaging stack.
 
     Returns
     -------
     astrometry_stars : `list`
-        The target's stars the newest imaging stack detected, brightest
+        The target's stars detected on ``stack``, brightest
         catalog magnitude first.
     spectral_stars : `list`
         Stars that have a spectrum with an extraction angle.
     spectral_by_id : `dict`
         Mapping from star ID to spectroscopy star object.
     pixels : `StarPixels`
-        The pixel center and circle size of each astrometry star on the
-        newest imaging stack.
+        The pixel center and circle size of each astrometry star on
+        ``stack``.
 
     Raises
     ------
     InvalidArgumentError
-        If the required stacked image or the stars are missing.
+        If no star was detected on the stack.
     """
-    if not newest_stack_path(target, spectral=spectral):
-        raise InvalidArgumentError(f"Target {getattr(target, 'id', 'unknown')!r} has no stacked_image.")
-    spectral_only = spectral
-
-    target_id = getattr(target, "id", "")
     # Only this target's stars are read from the database, not the whole
     # catalog of every target ever imaged.
     from astrometricslib.pipelines.shared.star_catalog_queries import query_star_summaries, read_stars
@@ -499,9 +495,8 @@ def _load_target_stars(
     summaries = query_star_summaries(storage, target_id=target_id).items
     all_objects = read_stars(storage, [summary.id for summary in summaries])
 
-    # A star is drawn where the newest imaging stack detected it, so a star
-    # the stack has no detection of is left out.
-    stack = newest_stack_of(target, spectral=False)
+    # A star is drawn where the stack detected it, so a star the stack has no
+    # detection of is left out.
     centers = StarPixels.from_stack(stack)
     astrometry_stars = sorted(
         (
@@ -516,7 +511,7 @@ def _load_target_stars(
     )[:limit]
     pixels = StarPixels.from_stack(stack, storage, [obj.id for obj in astrometry_stars])
 
-    if not astrometry_stars and not spectral_only:
+    if not astrometry_stars and not spectral:
         raise InvalidArgumentError(f"No detected stars found for target {target_id!r}.")
 
     spectral_stars = [
@@ -680,17 +675,17 @@ def _wire_star_click_selection(
 
 
 def plot_astrometry(
-    target: Any,
+    stack: Any,
     storage: Any,
     limit: int = 15,
     figsize: tuple[int, int] = (10, 10),
 ) -> plt.Figure:
-    """Render a target's astrometry-solved star field, with no side panel.
+    """Render a stack's astrometry-solved star field, with no side panel.
 
     Parameters
     ----------
-    target : `Target`
-        Target object.
+    stack : `Stack`
+        The stack to draw.
     storage : `AbstractCatalogAccess`
         The catalog storage that holds the target's stars.
     limit : `int`, optional
@@ -703,7 +698,7 @@ def plot_astrometry(
     fig : `plt.Figure`
         Matplotlib figure instance.
     """
-    astrometry_stars, _, _, pixels = _load_target_stars(target, storage, limit)
+    astrometry_stars, _, _, pixels = _load_target_stars(stack.target_id, stack, storage, limit)
 
     # Close any figures left open by a previous call (e.g. from a
     # long-running scripting console) before creating this one, so repeated
@@ -718,17 +713,17 @@ def plot_astrometry(
     star_layer = StarOverlay(ax_astrometry, config)
 
     image_layer.render(
-        AstrometricsImage(newest_stack_path(target, spectral=False)).data,
+        AstrometricsImage(stack.stacked_image).data,
         config.default_percentile,
-        title=f"{target.id} - Astrometry Solved Star Field",
+        title=f"{stack.target_id} - Astrometry Solved Star Field",
     )
     star_layer.render(astrometry_stars, pixels, active_index=0)
 
     return fig
 
 
-def plot_asteroid_detection(target: Any, figsize: tuple[int, int] = (10, 10)) -> plt.Figure:
-    """Render a target's detected moving-object candidates on its star field.
+def plot_asteroid_detection(stack: Any, figsize: tuple[int, int] = (10, 10)) -> plt.Figure:
+    """Render a stack's detected moving-object candidates on its star field.
 
     Each candidate's detections come from the raw light frames, not
     the stacked image being displayed here, so they carry no usable
@@ -737,8 +732,8 @@ def plot_asteroid_detection(target: Any, figsize: tuple[int, int] = (10, 10)) ->
 
     Parameters
     ----------
-    target : `Target`
-        Target object. Must already have a `stacked_image`.
+    stack : `Stack`
+        The stack to draw, with the candidates the search found on it.
     figsize : `tuple[int, int]`, optional
         Figure dimensions, default `(10, 10)`.
 
@@ -747,15 +742,8 @@ def plot_asteroid_detection(target: Any, figsize: tuple[int, int] = (10, 10)) ->
     fig : `plt.Figure`
         Matplotlib figure instance.
 
-    Raises
-    ------
-    InvalidArgumentError
-        If the target has no `stacked_image`.
     """
     from .layers import TrackOverlay
-
-    if not newest_stack_path(target, spectral=False):
-        raise InvalidArgumentError(f"Target {getattr(target, 'id', 'unknown')!r} has no stacked_image.")
 
     # Close any figures left open by a previous call before creating this
     # one, so repeated calls don't accumulate Figures in pyplot's global
@@ -768,21 +756,20 @@ def plot_asteroid_detection(target: Any, figsize: tuple[int, int] = (10, 10)) ->
     fig, ax = plt.subplots(figsize=figsize)
     image_layer = ImageOverlay(ax, config)
 
-    stacked_image = AstrometricsImage(newest_stack_path(target, spectral=False))
+    stacked_image = AstrometricsImage(stack.stacked_image)
     image_layer.render(
         stacked_image.data,
         config.default_percentile,
-        title=f"{target.id} - Asteroid Detection Candidates",
+        title=f"{stack.target_id} - Asteroid Detection Candidates",
     )
     if stacked_image.wcs is not None:
-        candidates = [candidate for stack in target.stacks for candidate in stack.asteroids]
-        TrackOverlay(ax, config).render(candidates, stacked_image.wcs)
+        TrackOverlay(ax, config).render(stack.asteroids, stacked_image.wcs)
 
     return fig
 
 
 def plot_target_photometry(
-    target: Any,
+    stack: Any,
     storage: Any,
     limit: int = 15,
     figsize: tuple[int, int] = (16, 9),
@@ -792,8 +779,8 @@ def plot_target_photometry(
 
     Parameters
     ----------
-    target : `Target`
-        Target object.
+    stack : `Stack`
+        The stack to draw.
     storage : `AbstractCatalogAccess`
         The catalog storage that holds the target's stars.
     limit : `int`, optional
@@ -808,7 +795,7 @@ def plot_target_photometry(
     fig : `plt.Figure`
         Matplotlib figure instance.
     """
-    astrometry_stars, _, _, pixels = _load_target_stars(target, storage, limit)
+    astrometry_stars, _, _, pixels = _load_target_stars(stack.target_id, stack, storage, limit)
     active_index = _selected_index(astrometry_stars, selected_star)
 
     # Close any figures left open by a previous call before creating this
@@ -830,9 +817,9 @@ def plot_target_photometry(
     photometry_layer = PhotometryOverlay(ax_photometry, fig, config)
 
     image_layer.render(
-        AstrometricsImage(newest_stack_path(target, spectral=False)).data,
+        AstrometricsImage(stack.stacked_image).data,
         config.default_percentile,
-        title=f"{target.id} - Astrometry Solved Star Field",
+        title=f"{stack.target_id} - Astrometry Solved Star Field",
     )
     star_patches = star_layer.render(astrometry_stars, pixels, active_index=active_index)
 
@@ -850,7 +837,7 @@ def plot_target_photometry(
 
 
 def plot_target_spectroscopy(
-    target: Any,
+    stack: Any,
     storage: Any,
     limit: int = 15,
     figsize: tuple[int, int] = (16, 9),
@@ -860,8 +847,8 @@ def plot_target_spectroscopy(
 
     Parameters
     ----------
-    target : `Target`
-        Target object.
+    stack : `Stack`
+        The stack to draw.
     storage : `AbstractCatalogAccess`
         The catalog storage that holds the target's stars.
     limit : `int`, optional
@@ -879,15 +866,9 @@ def plot_target_spectroscopy(
     Raises
     ------
     InvalidArgumentError
-        If the target has no stacked spectral image, or no extracted
-        spectrum has an extraction box.
+        If no extracted spectrum of the target has an extraction box.
     """
-    if not newest_stack_path(target, spectral=True):
-        raise InvalidArgumentError(
-            f"Target {getattr(target, 'id', 'unknown')!r} has no stacked_spectral_target."
-        )
-
-    _, spectral_stars, _, _ = _load_target_stars(target, storage, limit, spectral=True)
+    _, spectral_stars, _, _ = _load_target_stars(stack.target_id, None, storage, limit, spectral=True)
     # The extraction boxes live in the spectral stack's pixel grid, so only
     # stars that actually have a box can be drawn on it.
     spectral_stars = sorted(
@@ -895,7 +876,9 @@ def plot_target_spectroscopy(
         key=_magnitude_sort_key,
     )[:limit]
     if not spectral_stars:
-        raise InvalidArgumentError(f"No extracted spectra with extraction boxes for target {target.id!r}.")
+        raise InvalidArgumentError(
+            f"No extracted spectra with extraction boxes for target {stack.target_id!r}."
+        )
 
     # Close any figures left open by a previous call before creating this
     # one, so repeated calls don't accumulate Figures in pyplot's global
@@ -917,9 +900,9 @@ def plot_target_spectroscopy(
     spectrum_layer = SpectrumOverlay(ax_spectrum, fig, config, corrected_axis=ax_spectrum_corrected)
 
     image_layer.render(
-        AstrometricsImage(newest_stack_path(target, spectral=True)).data,
+        AstrometricsImage(stack.stacked_image).data,
         config.default_percentile,
-        title=f"{target.id} - Stacked Spectral Image (extraction boxes)",
+        title=f"{stack.target_id} - Stacked Spectral Image (extraction boxes)",
     )
     active_index = _selected_index(spectral_stars, selected_star)
     box_patches = dispersion_layer.render(spectral_stars, active_index=active_index)
@@ -1059,8 +1042,18 @@ def plot_target_dashboard(
     -------
     fig : `plt.Figure`
         Matplotlib figure instance.
+
+    Raises
+    ------
+    InvalidArgumentError
+        If the target has no imaging stack, or no star was detected on it.
     """
-    astrometry_stars, spectral_stars, spectral_by_id, pixels = _load_target_stars(target, storage, limit)
+    stack = newest_stack_of(target, spectral=False)
+    if stack is None:
+        raise InvalidArgumentError(f"Target {target.id!r} has no stacked image.")
+    astrometry_stars, spectral_stars, spectral_by_id, pixels = _load_target_stars(
+        target.id, stack, storage, limit
+    )
 
     has_photometry = any(s._holds_part("light_curve") for s in astrometry_stars)
     has_spectroscopy = len(spectral_stars) > 0
@@ -1102,7 +1095,7 @@ def plot_target_dashboard(
     photometry_layer = PhotometryOverlay(ax_photometry, fig, config) if ax_photometry is not None else None
     spectrum_layer = SpectrumOverlay(ax_spectrum, fig, config) if ax_spectrum is not None else None
 
-    stacked_image = AstrometricsImage(newest_stack_path(target, spectral=False))
+    stacked_image = AstrometricsImage(stack.stacked_image)
     image_layer.render(
         stacked_image.data,
         config.default_percentile,
@@ -1110,7 +1103,7 @@ def plot_target_dashboard(
     )
     star_patches = star_layer.render(astrometry_stars, pixels, active_index=active_index)
 
-    asteroid_candidates = [candidate for stack in target.stacks for candidate in stack.asteroids]
+    asteroid_candidates = [candidate for entry in target.stacks for candidate in entry.asteroids]
     if asteroid_candidates and stacked_image.wcs is not None:
         from .layers import TrackOverlay
 

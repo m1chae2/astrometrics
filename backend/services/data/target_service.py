@@ -9,13 +9,16 @@ import os
 import sqlite3
 from typing import Any
 
+from astropy.io import fits
 from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib import FilterType, Target
 from astrometricslib.drivers import existing_stack_path
 from astrometricslib.exceptions import AstrometricsError, InvalidArgumentError, NotFoundError
 from backend.services.coordinate_text import parse_position
+from backend.services.data.delete_answer import DeleteAnswer, delete_answer
 from backend.services.data.deletion_archive import archive_record_before_delete
+from backend.services.data.display_turn import frame_display_turn
 from backend.services.data.image_paths import (
     COLOR_PICTURE_FILE_ENDING,
     PROCESSED_PICTURE_ENDING,
@@ -30,6 +33,7 @@ from backend.services.data.stack_kinds import (
     stack_created_at,
     stack_setup,
 )
+from backend.services.data.target_camera_index import build_target_camera_index, camera_identity
 from backend.services.data.target_transfer import (
     SetAsideFrameTransfer,
     TargetTransfer,
@@ -250,9 +254,9 @@ class TargetService:
         Returns
         -------
         report : `ReindexReport`
-            Each target's frame count before and after.
+            The paths of the frames added, read again and removed.
         """
-        return self.astrometrics.targets.frames.scan(prune_missing=prune_missing)
+        return self.astrometrics.targets.frames.reindex(prune_missing=prune_missing)
 
     def get_targets(self, target_id: str | None = None) -> Any:
         """Unified targets getter.
@@ -271,7 +275,7 @@ class TargetService:
         """
         if target_id:
             return self.astrometrics.targets.get(target_id)
-        return list(self.astrometrics.targets.query(include_empty=True))
+        return list(self.astrometrics.targets.query())
 
     def get_camera_index(self) -> dict[str, Any]:
         """Summarize which camera took each target's frames, and when.
@@ -283,40 +287,43 @@ class TargetService:
             per target the newest light-frame time and per-camera frame
             counts. See `build_target_camera_index`.
         """
-        return self.astrometrics.targets.count_by_camera().camera_index
+        return build_target_camera_index(
+            self.astrometrics.targets.query(),
+            list(self.astrometrics.config.get_available_cameras()),
+            camera_identity,
+        )
 
     def create_target(
-        self,
-        target_or_id: Any = None,
-        ra: str | None = None,
-        dec: str | None = None,
-        target_id: str | None = None,
+        self, target_id: str | None = None, ra: str | None = None, dec: str | None = None
     ) -> Target:
-        """Generate a new target, scan physical frames, and record it.
+        """Create a target, find its frames on disk, and save it.
 
-        Accepts either a target_id (str) or a pre-instantiated Target
-        object.
+        Parameters
+        ----------
+        target_id : `str`
+            The new target's name.
+        ra, dec : `str`, optional
+            Its position. The library looks it up when omitted.
 
         Returns
         -------
         result : `Target`
-            The created (or added) target.
+            The new target.
 
         Raises
         ------
         InvalidArgumentError
-            If neither ``target_or_id`` nor ``target_id`` is provided, or the
-            position cannot be read.
+            If ``target_id`` is missing, or the position cannot be read.
+
+        Notes
+        -----
+        A name the library already has raises its `ConflictError`.
         """
-        val = target_or_id if target_or_id is not None else target_id
-        if val is None:
-            raise InvalidArgumentError("Required parameter 'target_or_id' or 'target_id' is missing")
-        if isinstance(val, str):
-            # Read first: a bad position must not leave a target behind.
-            sky = parse_position(ra or "", dec or "") if ra or dec else None
-            target = self.astrometrics.targets.create(val)
-            return target if sky is None else self.astrometrics.targets.update(target, sky=sky)
-        return self.astrometrics.targets.add(target_or_id)
+        if target_id is None:
+            raise InvalidArgumentError("Required parameter 'target_id' is missing")
+        # Read first: a bad position must not leave a target behind.
+        sky = parse_position(ra or "", dec or "") if ra or dec else None
+        return self.astrometrics.targets.create(target_id, sky=sky)
 
     def _transfer(self, target: Target) -> TargetTransfer:
         """Build the record the app reads for a target.
@@ -385,8 +392,8 @@ class TargetService:
         """
         return self._transfer(self.create_target(target_id, ra, dec))
 
-    def add_target_data(self, target_id: str, image_file: Any, camera: str | None = None) -> dict[str, Any]:
-        """Link a captured frame file to a target.
+    def add_target_data(self, target_id: str, image_file: Any) -> dict[str, Any]:
+        """Add a captured frame file to a target, and measure it.
 
         The library decides what the file is. A FITS file is added as a
         light frame. A finished picture (such as a ``.jpg`` or ``.png``) is
@@ -415,7 +422,7 @@ class TargetService:
         if not target:
             target = self.astrometrics.targets.create(target_id)
 
-        added = self.astrometrics.targets.frames.add(target, [path], camera=camera)
+        added = self.astrometrics.targets.frames.add(target, [path])
         frame = next((frame for frame in target.frames if frame.path == path), None)
         if frame is None and len(added):
             frame = added[0]
@@ -482,7 +489,7 @@ class TargetService:
         Refreshes the target's frame entries.
         """
         try:
-            self.astrometrics.targets.frames.scan(target, prune_missing=prune_missing)
+            self.astrometrics.targets.frames.reindex(target, prune_missing=prune_missing)
         except (AstrometricsError, sqlite3.Error, OSError) as e:
             logger.warning("Failed to refresh images for %s: %s", target.id, e)
 
@@ -501,24 +508,35 @@ class TargetService:
         changes = changes_from_app(target, updates)
         return self._transfer(self.astrometrics.targets.update(target, **changes))
 
-    def delete_target(self, target_id: str) -> bool:
-        """Purges a target record completely.
+    def delete_target(self, target_id: str, token: str | None = None) -> DeleteAnswer | None:
+        """Delete a target with its results, or list what would go with it.
 
-        Removes it from database indices and catalog arrays.
+        Its frame files stay on disk.
+
+        Parameters
+        ----------
+        target_id : `str`
+            The target's id.
+        token : `str`, optional
+            The token of the list the app showed. Without one, a target with
+            stacks or star results is only listed.
 
         Returns
         -------
-        result : `bool`
-            `True` if the target was deleted, `False` otherwise.
+        answer : `DeleteAnswer` or `None`
+            What was deleted, or what would be. `None` when there is no such
+            target.
         """
         target = self.astrometrics.targets.get(target_id)
         if target is None:
-            return False
-        archive_record_before_delete(
-            self.config.get_library_path(), "target", target.id, target.model_dump(by_alias=True)
-        )
-        self.astrometrics.targets.delete(target)
-        return True
+            return None
+        library_path, record = self.config.get_library_path(), target.model_dump(by_alias=True)
+        if token is not None:
+            archive_record_before_delete(library_path, "target", target.id, record)
+        result = self.astrometrics.targets.delete(target, token=token)
+        if token is None and result.outcome == "deleted":
+            archive_record_before_delete(library_path, "target", target.id, record)
+        return delete_answer(result)
 
     def get_frame_stats(self, target_id: str) -> dict[str, list[dict[str, Any]]]:
         """Provide aggregated exposure statistics.
@@ -655,7 +673,7 @@ class TargetService:
         )
 
     def put_back_frames(self, target_id: str, paths: list[str]) -> dict:
-        """Move set-aside frames back into a target.
+        """Move set-aside frames back into a target, where they stay.
 
         Parameters
         ----------
@@ -672,7 +690,9 @@ class TargetService:
             A frame that could not be moved is not in the list.
 
         """
-        restored = self.astrometrics.targets.frames.restore(self.subjects.target(target_id), paths)
+        frames_api = self.astrometrics.targets.frames
+        excluded = frames_api.query(self.subjects.target(target_id), status="excluded")
+        restored = frames_api.restore([frame for frame in excluded if frame.path in set(paths)])
         if restored and self._review_rewarmer is not None:
             # The frame states and star-shape rows changed: read them again.
             self._review_rewarmer.request([target_id])
@@ -691,7 +711,7 @@ class TargetService:
         frames : `list` [`SetAsideFrameTransfer`]
             One entry per frame in the target's `_excluded` folders.
         """
-        frames = self.astrometrics.targets.frames.get_set_aside(self.subjects.target(target))
+        frames = self.astrometrics.targets.frames.query(self.subjects.target(target), status="excluded")
         return [set_aside_frame_to_transfer(frame) for frame in frames]
 
     def _existing_stack_path(self, recorded_path: str | None) -> str | None:
@@ -775,8 +795,7 @@ class TargetService:
     def get_frame_header(self, frame_path: str, target_id: str | None = None) -> dict[str, Any]:
         """Read a frame's FITS header and the turn that shows it as the stack.
 
-        The header is the library's (`targets.frames.get_header`), written
-        here as text cards.
+        The header is written here as text cards.
 
         Parameters
         ----------
@@ -794,13 +813,11 @@ class TargetService:
             ``key``, ``value`` and ``comment``), and ``displayTurn``, the
             quarter turn (0, 90, 180 or 270 degrees, clockwise) the viewer
             shows the frame with so it looks the same way round as the
-            target's stack (the library decides it,
-            `targets.frames.get_rotation`;
-            0 without a target). Empty entries and no turn when the file is
-            no longer on disk: a stack that was moved or deleted is a normal
-            state for a target record, not a server error (a server error
-            would be logged and shown as a failed request every time the
-            target is opened).
+            target's stack (`frame_display_turn`; 0 without a target). Empty
+            entries and no turn when the file is no longer on disk: a stack
+            that was moved or deleted is a normal state for a target record,
+            not a server error (a server error would be logged and shown as
+            a failed request every time the target is opened).
 
         Notes
         -----
@@ -812,11 +829,11 @@ class TargetService:
         if target_id is None:
             frame_path = resolve_allowed_image(frame_path, self.config)
         else:
-            target = self.astrometrics.targets.get(target_id, required=True)
+            target = self.subjects.target(target_id)
             _check_belongs(frame_path, target)
         try:
-            header = self.astrometrics.targets.frames.get_header(frame_path)
-        except NotFoundError:
+            header = fits.getheader(frame_path, memmap=False)
+        except FileNotFoundError:
             logger.debug("Frame file %s is missing, returning an empty header", frame_path)
             return {"entries": [], "displayTurn": 0}
         entries = [
@@ -824,7 +841,7 @@ class TargetService:
             for key in header.keys()
             if key
         ]
-        turn = 0 if target is None else self.astrometrics.targets.frames.get_rotation(target, frame_path)
+        turn = 0 if target is None else frame_display_turn(target, frame_path)
         return {"entries": entries, "displayTurn": turn}
 
     def refresh_target_images_by_id(self, target_id: str, prune_missing: bool = False) -> None:
@@ -838,7 +855,7 @@ class TargetService:
         target = self.astrometrics.targets.get(target_id)
         if target:
             old_count = len(target.frames)
-            self.astrometrics.targets.frames.scan(target, prune_missing=prune_missing)
+            self.astrometrics.targets.frames.reindex(target, prune_missing=prune_missing)
             new_count = len(target.frames)
             logger.info(
                 "Reindex complete for target '%s'. Frames before: %s, after: %s",

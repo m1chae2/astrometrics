@@ -12,7 +12,7 @@ other caller:
   plate solution and never run astrometry. When the solution they need is
   missing or out of date, the stage is skipped, with the reason
   ``needs astrometry on the current stack: <why>; run
-  processing.astrometry.run(target, stack) first`` (photometry, which reads
+  processing.astrometry.run(stack) first`` (photometry, which reads
   the stack's identification; ``needs a stack with current astrometry: ...``
   when there is no stack) or ``needs astrometry: ...`` (spectroscopy), one job
   warning and one INFO log line.
@@ -53,14 +53,13 @@ from astrometricslib.foundation.jobs.runner import JobHandle, registered_child_j
 from astrometricslib.foundation.jobs.store import write_job_inputs
 from astrometricslib.foundation.storage.process_locks import acquire_resource_slot
 from astrometricslib.foundation.version import __version__ as library_version
-from astrometricslib.models.job_queries import JobSummary
 from astrometricslib.models.processing_results import RunResult
 from astrometricslib.models.target import Stack, Target
 from astrometricslib.pipelines.pipeline_base import RERUN_REASON_KEY
 from astrometricslib.pipelines.shared.camera_passes import ProcessingFrameSelection, resolve_processing_frames
 from astrometricslib.pipelines.shared.catalog_status import get_status
 from astrometricslib.pipelines.shared.frame_choice import FrameChoice, check_frame_list, frames_from_choice
-from astrometricslib.pipelines.shared.job_history import get_job
+from astrometricslib.pipelines.shared.job_history import summarize_handle
 from astrometricslib.pipelines.shared.stack_entries import imaging_stacks_of, stack_entry_for_path
 from astrometricslib.pipelines.unchanged_input import (
     INPUTS_KEY,
@@ -133,40 +132,6 @@ class RunSteps:
     stack_path: str | None
     skip_reason: str = ""
     notes: tuple[str, ...] = ()
-
-
-def _job_summary(job: JobHandle, job_type: str, target_id: str) -> JobSummary:
-    """Read the record of the job a run was made in.
-
-    Parameters
-    ----------
-    job : `JobHandle`
-        The run's job.
-    job_type : `str`
-        The kind of job the run records.
-    target_id : `str`
-        The target.
-
-    Returns
-    -------
-    summary : `JobSummary`
-        The stored job. When the job could not be recorded (see
-        `registered_job`), a summary made from the handle, with no record
-        behind it.
-    """
-    if job.job_id:
-        try:
-            stored = get_job(get_configuration(), job.job_id)
-        except sqlite3.Error, OSError:
-            stored = None
-        if stored is not None:
-            return stored
-    return JobSummary(
-        id=job.job_id or "",
-        job_type=job.job_type or job_type,
-        target_id=target_id,
-        status=job.terminal_status or "completed",
-    )
 
 
 def _summaries(target: Target, pipeline: str) -> list[Any]:
@@ -322,7 +287,7 @@ def run_as_job(
             save()
             _record_inputs(job, target, pipeline, done, earlier)
     return RunResult(
-        job=_job_summary(job, job_type, target.id),
+        job=summarize_handle(get_configuration(), job, job_type, target.id),
         outcome="skipped" if done.skip_reason else "ran",
         stack=stack_entry_for_path(target, done.stack_path) if done.stack_path else None,
         reason=done.skip_reason,
@@ -693,7 +658,6 @@ def run_spectroscopy(
     target: Target,
     stack: StackChoice,
     *,
-    max_stars: int | None = None,
     force: bool = False,
     storage: Any,
     config: AppConfiguration,
@@ -716,9 +680,6 @@ def run_spectroscopy(
         The target. Its spectroscopy summary is replaced.
     stack : `StackChoice`
         The spectral stack or image.
-    max_stars : `int`, optional
-        The most stars to process, brightest first. Left out, every usable
-        identified star.
     force : `bool`, optional
         Run even when the stack's spectra are already up to date (see
         `unchanged_input.SpectroscopyCheck`). `False` by default.
@@ -738,23 +699,17 @@ def run_spectroscopy(
     result : `RunResult`
         The run. ``result.stack.quality.spectroscopy`` holds its summary.
     """
-    from astrometricslib.foundation.arguments import check_limit
-
-    check_limit(max_stars, 1, None, name="max_stars")
     path = _named_stack_path(stack)
-    spectroscopy: dict[str, Any] = {"path": path}
-    if max_stars is not None:
-        spectroscopy["limit"] = max_stars
     selection = resolve_processing_frames(
         target, config, stack_path=path if stack_entry_for_path(target, path) is not None else None
     )
     check = None
     if stack_entry_for_path(target, path) is not None:
-        check = SpectroscopyCheck(target, path, max_stars, config=config, storage=storage)
+        check = SpectroscopyCheck(target, path, config=config, storage=storage)
     return _run_stage(
         "spectroscopy",
         target,
-        {"spectroscopy": spectroscopy},
+        {"spectroscopy": {"path": path}},
         stack_path=path,
         save=save,
         storage=storage,

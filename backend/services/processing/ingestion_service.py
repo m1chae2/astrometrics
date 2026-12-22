@@ -6,20 +6,20 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from astrometricslib import AppConfiguration
+from astrometricslib.arguments import observing_night_id
 from astrometricslib.exceptions import (
-    FITS_READ_ERRORS,
     AstrometricsError,
     ConfigurationError,
     ExternalServiceError,
     NotFoundError,
 )
+from astrometricslib.jobs import run_as_background_job
 from backend.services.infrastructure.base_service import BaseBackgroundService
 from wayfindinglib import Wayfinder
 
 if TYPE_CHECKING:
     from backend.services.data.stellar_service import StellarService
     from backend.services.data.target_service import TargetService
-    from backend.services.processing.image_processing_service import ImageProcessingService
     from backend.services.processing.job_service import JobService
     from backend.services.processing.quality_measurement_service import QualityMeasurementPort
 
@@ -39,7 +39,6 @@ class IngestionService(BaseBackgroundService):
         calibration: Any = None,
         stellar_service: StellarService | None = None,
         job_service: JobService | None = None,
-        image_processing_service: ImageProcessingService | None = None,
         wayfinder: Wayfinder | None = None,
         quality_measurement_service: QualityMeasurementPort | None = None,
     ) -> None:
@@ -49,7 +48,6 @@ class IngestionService(BaseBackgroundService):
         self._config_service = config_service
         self._calibration = calibration
         self._stellar_service = stellar_service
-        self._image_processing_service = image_processing_service
         self._wayfinder = wayfinder
 
     def _resolve_remote_folder(self, folder_name: str | None) -> str | None:
@@ -396,17 +394,18 @@ class IngestionService(BaseBackgroundService):
                 report = self._target_service.reindex_library(prune_missing=True)
         else:
             report = self._target_service.reindex_library(prune_missing=True)
-        for change in report.targets:
-            if change.frames_after > change.frames_before:
-                self._start_measurement(job_id, change.target_id)
-        self._log(job_id, f"Light frames of {len(report.targets)} target folders indexed and saved.")
+        new_paths = set(report.added)
+        for target in self._target_service.get_targets() if new_paths else []:
+            if any(frame.path in new_paths for frame in target.frames):
+                self._start_measurement(job_id, target.id)
+        self._log(
+            job_id,
+            f"Light frames indexed and saved: {len(report.added)} new, {len(report.updated)} read again, "
+            f"{len(report.removed)} no longer there.",
+        )
 
         # 3. Refresh calibration frames
-        self._log(job_id, "Scanning dark, bias and flat frames...")
-        reports = self._calibration.frames.scan(prune_missing=True)
-        added_kinds = [report.kind for report in reports if report.added_count]
-        self._log(job_id, "Calibration frames indexed and saved.")
-        self._measure_new_calibration_frames(job_id, added_kinds)
+        self._reindex_calibration_frames(job_id, prune_missing=True)
 
         # 4. Migrate Stellar Objects to SQLite
         if hasattr(self._target_service, "stellar_service") and self._target_service.stellar_service:
@@ -418,6 +417,30 @@ class IngestionService(BaseBackgroundService):
 
         self._log(job_id, "Re-index complete.")
         return True
+
+    def _reindex_calibration_frames(self, job_id: str, *, prune_missing: bool = False) -> None:
+        """Read and measure the dark, bias and flat frames, in the background.
+
+        The library measures what is new, which takes minutes for a large set,
+        so the work goes on as its own job after the ingestion has ended. A
+        failure is logged and never fails the ingestion.
+
+        Parameters
+        ----------
+        job_id : `str`
+            The ingestion job, for the log.
+        prune_missing : `bool`, optional
+            Also drop the entries of files that no longer exist.
+        """
+        try:
+            run_as_background_job(
+                lambda: self._calibration.frames.reindex(prune_missing=prune_missing),
+                grace_period_seconds=0.0,
+            )
+        except Exception:  # the calibration frames must never fail the ingestion: log it
+            logger.exception("Could not read the calibration folders again")
+            return
+        self._log(job_id, "Reading and measuring the calibration frames in the background.")
 
     def _start_measurement(self, job_id: str, target_id: str) -> None:
         """Start measuring a target's new light frames, in the background.
@@ -440,33 +463,6 @@ class IngestionService(BaseBackgroundService):
             logger.exception("Could not start measuring the new frames of %s", target_id)
             return
         self._log(job_id, f"Measuring the new frames of {target_id} in the background.")
-
-    def _measure_new_calibration_frames(self, job_id: str, added_kinds: list[str]) -> None:
-        """Start measuring the dark and bias frames that were just added.
-
-        The library's rescan does not measure darks and biases, so a new set
-        would stay "not checked". This asks the image processing service to
-        measure them in the background. That service runs one measurement at
-        a time and the job reads only new or changed files. Flats are
-        measured by the rescan itself. A failure is logged and never fails
-        the ingestion.
-
-        Parameters
-        ----------
-        job_id : `str`
-            The ingestion job, for the log.
-        added_kinds : `list` [`str`]
-            The kinds of calibration frame the rescan found new files of.
-        """
-        if self._image_processing_service is None or not ({"dark", "bias"} & set(added_kinds)):
-            return
-        try:
-            started = self._image_processing_service.measure_new_calibration_frames(added_kinds)
-        except Exception:  # a trigger must never fail the ingestion: log it
-            logger.exception("Could not start measuring the new calibration frames")
-            return
-        if started:
-            self._log(job_id, "Measuring the new dark and bias frames in the background.")
 
     def _announce_measurements(self, job_id: str, measurement_results: list[dict[str, Any]]) -> None:
         """Announce what the frame sync measured.
@@ -668,7 +664,8 @@ class IngestionService(BaseBackgroundService):
                     # Run as this job: the library writes its progress
                     # messages (one "Downloading: <file>" line per file) to
                     # this job's log.
-                    library_target = self._wayfinder.astrometrics.targets.create(target_name)
+                    targets = self._wayfinder.astrometrics.targets
+                    library_target = targets.get(target_name) or targets.create(target_name)
                     with self._as_job(job_id, "ingestion", target_name):
                         sync_result = self._wayfinder.control.remote.sync_frames(
                             library_target, files=selected_files, force=False
@@ -690,16 +687,23 @@ class IngestionService(BaseBackgroundService):
         # --- 2. Ingestion Logic ---
         if ingest_type != "remote":
             # Local frames are added through the core library: it moves the
-            # files into the target's folder, indexes them and saves; the
-            # new frames are then measured like a copy's.
+            # files into the target's folder, indexes, saves and measures them.
             astrometrics = self._wayfinder.astrometrics
-            library_target = astrometrics.targets.create(target_name)
+            library_target = astrometrics.targets.get(target_name) or astrometrics.targets.create(target_name)
             added = astrometrics.targets.frames.add(library_target, [source_dir])
             if added:
-                summary = astrometrics.quality.frames.record(
-                    astrometrics.targets.get(target_name, required=True), frames=list(added)
-                )
-                measurement_results = [summary.model_dump(mode="json")]
+                nights = {
+                    observing_night_id(frame.capture.started_at.timestamp())
+                    for frame in added
+                    if frame.capture.started_at is not None
+                }
+                measurement_results = [
+                    {
+                        "target_id": library_target.id,
+                        "frames_measured": len(added),
+                        "observing_night_ids": sorted(nights),
+                    }
+                ]
             self._log(job_id, "Local frames added to the library.")
 
         # The sync already measured the frames it added. Announce that run's
@@ -713,14 +717,8 @@ class IngestionService(BaseBackgroundService):
         # Use the injected target_service directly
         if self._target_service:
             # 1. Update Calibration Library
-            try:
-                if self._calibration:
-                    added_kinds = [
-                        report.kind for report in self._calibration.frames.scan() if report.added_count
-                    ]
-                    self._measure_new_calibration_frames(job_id, added_kinds)
-            except (AstrometricsError, *FITS_READ_ERRORS) as e:
-                logger.warning("Failed to refresh calibration library in ingestion job: %s", e)
+            if self._calibration:
+                self._reindex_calibration_frames(job_id)
 
             # 2. Update Targets
 

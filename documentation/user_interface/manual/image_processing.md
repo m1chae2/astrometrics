@@ -32,10 +32,10 @@ Drag the image to move it. Scroll to zoom. Click a star label to open that star 
 | Optic picker | Appears when the target was imaged through more than one optic (a telescope or lens). Each choice shows the focal length in millimeters and its frame count. All optics shows everything |
 | Search box | Filters frames. The ? button explains the syntax. |
 | Header Info | Opens the [FITS Header dialog](window.md#fits-header-dialog) for the selected file |
-| Trash button with a count | Appears when frames are ticked. It deletes the ticked files after confirmation. Deleting cannot be undone |
+| Trash button with a count | Appears when frames are ticked. A dialog lists the ticked files before it deletes them. Deleting cannot be undone |
 | Check boxes | The header box ticks or clears every listed frame. A row box ticks one frame. Shift-click ticks a range |
 | Column headings | Click Filename, Date, Camera, Filter or Exp (s) to sort |
-| Status column | Included, Flagged, Not stacked yet or Set aside with the reason. A set-aside frame has a Put back button. An Outlier chip marks a frame flagged by hand, and an Unusual brightness chip marks a frame with odd brightness |
+| Status column | Included, Flagged, Not stacked yet or Set aside with the reason. A set-aside frame has a Put back button. Every later stack uses a frame you put back, even if it fails a quality check, which can make the stack worse. An Outlier chip marks a frame flagged by hand, and an Unusual brightness chip marks a frame with odd brightness |
 | Row click | Shows that frame in the FITS Viewer |
 | Row right-click | Turns the Outlier flag on or off. Use it for a frame with a satellite streak or cosmic ray hits |
 
@@ -57,7 +57,7 @@ The panel has two tabs, Analysis and Data.
 
 | Control | Action |
 | --- | --- |
-| Analyze Target | Measures the stars of the stack in use, or the spectra of a spectrum stack. The arrow opens a menu that runs one stage: Astrometry, Photometry or Spectroscopy. When the target has no stack of that kind, it uses the file shown in the FITS Viewer |
+| Analyze Target | Measures the stars of the stack in use, or the spectra of a spectrum stack. The arrow opens a menu that runs one stage: Astrometry, Photometry or Spectroscopy. A stage is skipped when the target has no stack of that kind |
 | Cancel | Replaces Analyze Target while an analysis runs |
 | Stack Frames | Calibrates, aligns and combines the ticked frames. With none ticked, it uses every listed frame. It is off when the frames come from more than one camera or optic. The label then states what to change. The arrow opens a menu. Check Frames shows which frames stacking would set aside and which calibration frames it would use, without stacking. Post Process Target makes the picture again from the existing stack |
 | Open Siril | Opens Siril for the target. Siril is the outside program that does the stacking |

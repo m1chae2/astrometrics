@@ -50,7 +50,7 @@ def resolve_target_coordinates(sky: SkyEngine, target_name: str) -> Target | Ste
         If SIMBAD returns coordinates that cannot be read.
     """
     # 1. Search local targets
-    targets = sky._astrometrics.targets.query(include_empty=True).items
+    targets = sky._astrometrics.targets.query().items
     for target in targets:
         is_name_match = target.id == target_name or (
             target.name and target.name.lower() == target_name.lower()

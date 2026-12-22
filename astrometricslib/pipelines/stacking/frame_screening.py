@@ -33,6 +33,7 @@ from astrometricslib.foundation.run_abandonment import (
 )
 from astrometricslib.models.quality.gate_result import GateResult, unchecked_gate
 from astrometricslib.models.target import Target
+from astrometricslib.pipelines.shared.frame_grouping import is_put_back
 from astrometricslib.pipelines.stacking.stage_progress import LoopProgress, stage_window
 from astrometricslib.utilities.exceptions import DATA_ERRORS
 
@@ -96,6 +97,9 @@ class FrameScreening:
     set_aside_report : `SetAsideReport` or `None`
         What the set-aside step found, when it ran: the session notes, the
         warnings and the frames it could not read.
+    put_back_failures : `list` [`ExcludedFrame`]
+        The frames a person put back that fail a check, each with what the
+        check found. They stay in the stack.
     """
 
     frames: list[Any]
@@ -104,6 +108,33 @@ class FrameScreening:
     background_split: dict | list[dict] | None = None
     flagged_frames: list[Any] = field(default_factory=list)
     set_aside_report: Any = None
+    put_back_failures: list[ExcludedFrame] = field(default_factory=list)
+
+
+def _note_put_back_failures(
+    screening: FrameScreening, target: Target, failures: list[tuple[Any, str]]
+) -> None:
+    """Record put-back frames that failed a check but stay in the stack.
+
+    Parameters
+    ----------
+    screening : `FrameScreening`
+        The screening state. Updated in place.
+    target : `Target`
+        The target being stacked, for the log.
+    failures : `list` [`tuple` [`Any`, `str`]]
+        Each frame and what the check found.
+    """
+    from astrometricslib.models.quality.quality_summary import ExcludedFrame
+
+    for frame, reason in failures:
+        logger.warning(
+            "%s of '%s' was put back by hand, so it stays although it fails a check: %s.",
+            frame.path,
+            target.id,
+            reason,
+        )
+        screening.put_back_failures.append(ExcludedFrame(path=frame.path, reason=reason))
 
 
 def screen_frames(
@@ -122,6 +153,11 @@ def screen_frames(
     that decide the groups are the final ones). The set-aside check
     step moves files and stores frame quality rows, so the order and timing
     of these steps must not change.
+
+    A frame a person put back (`is_put_back`) is never left out by these
+    checks. The other frames are judged as if it were not there, so it cannot
+    change what happens to them. What it fails is noted in
+    ``put_back_failures``.
 
     With ``dry_run`` the same checks make the same decisions but change
     nothing: no file is moved, no frame quality row is stored, and the
@@ -182,7 +218,8 @@ def _drop_minority_gain(target: Target, screening: FrameScreening, dry_run: bool
     Stacking frames with different gains messes up the noise calculation,
     because each gain setting has a different amount of read noise and dark
     current. To protect the final image, we find the most common gain setting
-    and throw out any frames that don't match it.
+    and throw out any frames that don't match it. A frame a person put back
+    stays: it gets an exposure group of its own gain.
 
     Parameters
     ----------
@@ -202,10 +239,28 @@ def _drop_minority_gain(target: Target, screening: FrameScreening, dry_run: bool
     from astrometricslib.pipelines.stacking.pre_processing.frame_homogeneity import (
         find_dominant_gain_subset,
         gain_homogeneity_gate,
+        has_same_gain,
     )
 
     frames_before_gain_check = screening.frames
-    screening.frames, excluded_by_gain = find_dominant_gain_subset(screening.frames)
+    put_back = [frame for frame in frames_before_gain_check if is_put_back(frame)]
+    others = [frame for frame in frames_before_gain_check if not is_put_back(frame)]
+    dominant, excluded_by_gain = find_dominant_gain_subset(others or put_back)
+    if put_back:
+        excluded_by_gain = [frame for frame in excluded_by_gain if not is_put_back(frame)]
+        _note_put_back_failures(
+            screening,
+            target,
+            [
+                (frame, f"its gain is {frame.capture.gain}, and most frames have {dominant[0].capture.gain}")
+                for frame in put_back
+                if not has_same_gain(frame, dominant[0])
+            ],
+        )
+        excluded_ids = {id(frame) for frame in excluded_by_gain}
+        screening.frames = [frame for frame in frames_before_gain_check if id(frame) not in excluded_ids]
+    else:
+        screening.frames = dominant
     screening.gate_results.append(gain_homogeneity_gate(frames_before_gain_check, excluded_by_gain))
     if excluded_by_gain:
         logger.warning(
@@ -283,9 +338,9 @@ def _set_aside_bad_frames(
     The background check that follows only catches one sudden jump in sky
     brightness, and the stacker's weighting only lowers the influence of a
     bad frame. Moving the frame aside keeps it out of this stack and every
-    later one, and the internal `restore_excluded_frames` function puts it
-    back. Spectral frames are skipped: their streaks are the spectra
-    themselves. The step also stores the frame quality rows.
+    later one, and `TargetFrames.restore` puts it back for good. Spectral
+    frames are skipped: their streaks are the spectra themselves. The step also
+    stores the frame quality rows.
 
     Parameters
     ----------
@@ -329,6 +384,7 @@ def _set_aside_bad_frames(
         return
 
     from astrometricslib.pipelines.stacking.pre_processing.frame_set_aside import (
+        PUT_BACK_REASON_PREFIX,
         find_frames_to_set_aside,
         set_aside_bad_frames,
         set_aside_gate,
@@ -358,7 +414,16 @@ def _set_aside_bad_frames(
                 quality_recording,
             )
     screening.set_aside_report = set_aside_report
-    screening.flagged_frames.extend(set_aside_report.flagged)
+    screening.flagged_frames.extend(
+        decision
+        for decision in set_aside_report.flagged
+        if decision.path not in set_aside_report.put_back_paths
+    )
+    screening.put_back_failures.extend(
+        ExcludedFrame(path=decision.path, reason=decision.reason.removeprefix(PUT_BACK_REASON_PREFIX))
+        for decision in set_aside_report.flagged
+        if decision.path in set_aside_report.put_back_paths
+    )
     screening.excluded_frames.extend(
         ExcludedFrame(path=path, reason=reason) for path, reason in set_aside_report.reasons_by_path().items()
     )
@@ -514,6 +579,7 @@ def _drop_background_outliers(target: Target, screening: FrameScreening, dry_run
         from astrometricslib.pipelines.stacking.pre_processing.background_homogeneity import (
             find_dominant_background_subset_by_exposure,
         )
+        from astrometricslib.pipelines.stacking.pre_processing.frame_homogeneity import has_same_gain
 
         _measure_frame_backgrounds(screening.frames, dry_run)
 
@@ -526,9 +592,33 @@ def _drop_background_outliers(target: Target, screening: FrameScreening, dry_run
         # frames of different lengths cannot be compared (all 14 of the 60 s
         # frames of NGC 2403 were once excluded because the 300 s frames were
         # brighter).
-        screening.frames, excluded_by_background, screening.background_split = (
-            find_dominant_background_subset_by_exposure(screening.frames)
+        put_back = [frame for frame in screening.frames if is_put_back(frame)]
+        others = [frame for frame in screening.frames if not is_put_back(frame)]
+        kept_others, excluded_by_background, screening.background_split = (
+            find_dominant_background_subset_by_exposure(others)
         )
+        if put_back:
+            # Each one is compared with the frames that stay, but only when
+            # its gain is theirs: counts at another gain say nothing about
+            # the sky.
+            _note_put_back_failures(
+                screening,
+                target,
+                [
+                    (frame, "its sky background differs from that of the other frames")
+                    for frame in put_back
+                    if kept_others
+                    and has_same_gain(frame, kept_others[0])
+                    and any(
+                        failed is frame
+                        for failed in find_dominant_background_subset_by_exposure([*kept_others, frame])[1]
+                    )
+                ],
+            )
+            excluded_ids = {id(frame) for frame in excluded_by_background}
+            screening.frames = [frame for frame in screening.frames if id(frame) not in excluded_ids]
+        else:
+            screening.frames = kept_others
         if screening.background_split:
             logger.warning(
                 "Background-homogeneity split detected for target '%s': %s",
@@ -565,7 +655,8 @@ def _drop_unfoldable_exposures(target: Target, screening: FrameScreening, dry_ru
     (`MAXIMUM_EXPOSURE_FOLD_RATIO`), because a folded frame's noise grows by
     the exposure ratio. A frame with no such group is not stacked. It is only
     left out of this stack: the file stays where it is, and the frame is
-    recorded with its reason so the warning is not lost.
+    recorded with its reason so the warning is not lost. A frame a person put
+    back makes a group of its own instead.
 
     Parameters
     ----------
@@ -588,7 +679,11 @@ def _drop_unfoldable_exposures(target: Target, screening: FrameScreening, dry_ru
         find_frames_left_out_of_exposure_groups,
     )
 
-    left_out = find_frames_left_out_of_exposure_groups(screening.frames)
+    without_group = find_frames_left_out_of_exposure_groups(screening.frames)
+    _note_put_back_failures(
+        screening, target, [(frame, reason) for frame, reason in without_group if is_put_back(frame)]
+    )
+    left_out = [(frame, reason) for frame, reason in without_group if not is_put_back(frame)]
     if left_out:
         left_out_paths = {frame.path for frame, _ in left_out}
         screening.frames = [frame for frame in screening.frames if frame.path not in left_out_paths]

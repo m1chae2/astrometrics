@@ -47,11 +47,11 @@ def test_signatures_show_short_type_names() -> None:
     import astrometricslib
     from backend.services.infrastructure.api_doc_generator import format_signature, short_type_names
 
-    signature = format_signature(astrometricslib.TargetFrames.delete)
+    signature = format_signature(astrometricslib.TargetFrames.add)
 
-    assert "-> ImageDeletionResult" in signature
-    assert "Target | None" in signature
-    assert "Sequence[str]" in signature
+    assert "-> Page[FrameRecord]" in signature
+    assert "ObservatoryConfiguration | None" in signature
+    assert "Sequence[str | Path]" in signature
     assert "astrometricslib." not in signature
     assert short_type_names("dict[str, numpy.ndarray] | pathlib.Path") == "dict[str, ndarray] | Path"
 

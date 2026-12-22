@@ -2,14 +2,11 @@
 
 Before a stack, the pipeline moves light frames with clouds or trailed
 stars into an `_excluded` folder next to them. These structures describe
-those frames, so a person or a tool can see what was moved and why, and put
-frames back:
-
-- `SetAsideFrame` describes one frame, moved or about to be moved.
-- `RestoreReport` says what a restore listed or moved back.
+those frames, so a person or a tool can see what was moved and why:
+`SetAsideFrame` describes one frame, moved or about to be moved.
 
 A frame that lies in an `_excluded` folder is a `FrameRecord` with an
-``exclusion`` (see `TargetFrames.get_set_aside`).
+``exclusion`` (see `TargetFrames.query` with ``status="excluded"``).
 """
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -49,17 +46,3 @@ class SetAsideFrame(BaseModel):
     moved_at: str | None = Field(default=None, alias="movedAt")
     # The `_excluded` folder the frame is in now. `None` before it is moved.
     folder: str | None = None
-
-
-class RestoreReport(BaseModel):
-    """What a restore listed, or moved back, for a target."""
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    target_id: str = Field(alias="targetId")
-    # False: the frames are only listed and nothing moved.
-    applied: bool
-    # The frames set aside for this target (before any restore).
-    frames: list[SetAsideFrame] = Field(default_factory=list)
-    # How many of them were moved back. Zero unless `applied`.
-    restored_count: int = Field(default=0, alias="restoredCount")

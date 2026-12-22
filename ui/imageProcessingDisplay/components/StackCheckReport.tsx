@@ -12,7 +12,7 @@ import type {
     PredictedCalibration,
     PredictedFrame,
     PredictedGroup,
-    StackPrediction,
+    FrameCheck,
 } from '../../common/types/backendTypes';
 import {
     calibrationFit,
@@ -26,7 +26,7 @@ import './stackCheckReport.css';
 
 interface StackCheckReportProps {
     /** The backend's prediction of what a stack would do. */
-    prediction: StackPrediction;
+    prediction: FrameCheck;
 }
 
 /** Said when every frame would be set aside, so a stack would fail. */

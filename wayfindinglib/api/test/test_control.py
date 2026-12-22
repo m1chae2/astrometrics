@@ -140,7 +140,7 @@ def test_the_active_configuration_round_trips(
     active = control.equipment.get_active()
     assert active is not None and active.id and active.telescope.id == "Rig A" and active.camera.id == "CamA"
     assert control.equipment.get_active() == active
-    configurations = control._context.astrometrics.observatories.configurations
+    configurations = control._context.astrometrics.equipment
     from astrometricslib import Telescope
 
     rig_b = configurations.create(

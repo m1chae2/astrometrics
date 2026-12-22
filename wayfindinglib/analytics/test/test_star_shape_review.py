@@ -357,7 +357,9 @@ def _library() -> SimpleNamespace:
     quality = _Quality(rows, set_aside)
     return SimpleNamespace(
         quality=quality,
-        targets=SimpleNamespace(frames=SimpleNamespace(get_set_aside=quality.set_aside_frames)),
+        targets=SimpleNamespace(
+            frames=SimpleNamespace(query=lambda target, status: quality.set_aside_frames(target))
+        ),
     )
 
 

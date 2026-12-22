@@ -4,9 +4,8 @@ Description: ``processing:remake_preview`` starts the library's enhancement
 run (``processing.enhancement.run``, always forced) as a background job, and
 ``quality:set_aside_frames`` reads the set-aside listing. The tests check
 that both are declared and routed, that a quick job gives back its result,
-that a slow job gives back a job id, that a quick failure reaches the caller
-as an error, and that the service never asks the library to skip keeping the
-old pictures. The science library is a stand-in.
+that a slow job gives back a job id, and that a quick failure reaches the
+caller as an error. The science library is a stand-in.
 """
 
 import asyncio
@@ -18,7 +17,7 @@ import pytest
 
 from astrometricslib import EnhancementSettings, Target
 from astrometricslib.arguments import Page
-from astrometricslib.exceptions import InvalidArgumentError
+from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from astrometricslib.models.target import FrameCapture, FrameExclusion, FrameRecord, Stack
 from backend.container import container
 from backend.public_interface import RPC_METHODS
@@ -74,15 +73,14 @@ def _library(run: Any, **processing: Any) -> SimpleNamespace:
                 stacked_image="/s/M_81_SPEC_Stacked.fits",
             )
         )
+        target.stacks.append(Stack(configuration_id="nikon", stacked_image="/s/M_81_Nikon_300mm.fits"))
         return target
 
     return SimpleNamespace(
         processing=SimpleNamespace(enhancement=SimpleNamespace(run=run), **processing),
         targets=SimpleNamespace(get=get),
-        observatories=SimpleNamespace(
-            configurations=SimpleNamespace(
-                get_default=lambda: None, query=lambda: [make_configuration("nikon", "Nikon D5300", 300.0)]
-            )
+        equipment=SimpleNamespace(
+            get_default=lambda: None, query=lambda: [make_configuration("nikon", "Nikon D5300", 300.0)]
         ),
     )
 
@@ -98,11 +96,11 @@ def test_the_methods_are_declared_and_routed() -> None:
     assert rpc_registry._handlers["quality:set_aside_frames"] == ("target_service", "get_set_aside_frames")
 
 
-def test_a_quick_remake_gives_its_result_and_keeps_the_old_pictures() -> None:
-    """The settings reach the library, forced, and keep_previous stays on."""
+def test_a_quick_remake_gives_its_result() -> None:
+    """The settings and the stack reach the library, forced."""
     calls: list[dict[str, Any]] = []
 
-    def run(target: Target, stack: Any = None, settings: Any = None, **options: Any) -> SimpleNamespace:
+    def run(stack: Stack, settings: Any = None, **options: Any) -> SimpleNamespace:
         """Record the call and give a result.
 
         Returns
@@ -110,7 +108,7 @@ def test_a_quick_remake_gives_its_result_and_keeps_the_old_pictures() -> None:
         result : `SimpleNamespace`
             A small result.
         """
-        calls.append({"target": target.id, "settings": settings, "stack": stack, **options})
+        calls.append({"settings": settings, "stack": stack.stacked_image, **options})
         return _result()
 
     service = StackReviewService(_library(run))
@@ -122,20 +120,18 @@ def test_a_quick_remake_gives_its_result_and_keeps_the_old_pictures() -> None:
     assert reply.result == {"target_id": "M 81", "stack_path": "/s/M_81_Stacked.fits"}
     assert calls == [
         {
-            "target": "M 81",
             "settings": EnhancementSettings(denoise=True, denoise_strength=0.4),
             "stack": "/s/M_81_SPEC_Stacked.fits",
             "force": True,
         }
     ]
-    assert "keep_previous" not in calls[0]
 
 
 def test_a_remake_of_one_configuration_names_its_stack() -> None:
     """The stack of a chosen camera and optic reaches the library."""
     calls: list[dict[str, Any]] = []
 
-    def run(target: Target, stack: Any = None, settings: Any = None, **options: Any) -> SimpleNamespace:
+    def run(stack: Stack, settings: Any = None, **options: Any) -> SimpleNamespace:
         """Record the call and give a result.
 
         Returns
@@ -143,7 +139,7 @@ def test_a_remake_of_one_configuration_names_its_stack() -> None:
         result : `SimpleNamespace`
             A small result.
         """
-        calls.append({"target": target.id, "stack": stack, **options})
+        calls.append({"stack": stack, **options})
         return _result()
 
     service = StackReviewService(_library(run))
@@ -151,7 +147,7 @@ def test_a_remake_of_one_configuration_names_its_stack() -> None:
     reply = service.start_preview_remake("M 81", stack_path="/s/M_81_Nikon_300mm.fits")
 
     assert reply.status == "completed"
-    assert calls[0]["stack"] == "/s/M_81_Nikon_300mm.fits"
+    assert calls[0]["stack"].stacked_image == "/s/M_81_Nikon_300mm.fits"
 
 
 def test_a_remake_by_camera_and_optic_asks_the_library_for_the_stack(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -160,7 +156,7 @@ def test_a_remake_by_camera_and_optic_asks_the_library_for_the_stack(monkeypatch
 
     calls: list[dict[str, Any]] = []
 
-    def run(target: Target, stack: Any = None, settings: Any = None, **options: Any) -> SimpleNamespace:
+    def run(stack: Stack, settings: Any = None, **options: Any) -> SimpleNamespace:
         """Record the call and give a result.
 
         Returns
@@ -168,7 +164,7 @@ def test_a_remake_by_camera_and_optic_asks_the_library_for_the_stack(monkeypatch
         result : `SimpleNamespace`
             A small result.
         """
-        calls.append({"target": target.id, "stack": stack, **options})
+        calls.append({"stack": stack, **options})
         return _result()
 
     record = SimpleNamespace(stacked_image="/s/M_81_Nikon_300mm.fits", configuration_id="nikon")
@@ -197,12 +193,19 @@ def test_a_remake_by_camera_and_optic_asks_the_library_for_the_stack(monkeypatch
         service.start_preview_remake("M 81", kind="spectral", camera_id="D5300")
 
 
+def test_a_remake_of_an_unknown_stack_is_refused() -> None:
+    """A path that names no stack of the target starts nothing."""
+    service = StackReviewService(_library(lambda *_, **__: pytest.fail("the picture was made")))
+    with pytest.raises(NotFoundError, match="not a stack"):
+        service.start_preview_remake("M 81", stack_path="/elsewhere/X.fits")
+
+
 def test_a_slow_remake_gives_back_to_the_caller_while_it_runs() -> None:
     """A job that outlasts the wait answers ``running``; it still finishes."""
     release = threading.Event()
     finished = threading.Event()
 
-    def run(target: Target, *arguments: Any, **options: Any) -> SimpleNamespace:
+    def run(stack: Stack, *arguments: Any, **options: Any) -> SimpleNamespace:
         """Wait until the test lets go.
 
         Returns
@@ -227,7 +230,7 @@ def test_a_slow_remake_gives_back_to_the_caller_while_it_runs() -> None:
 def test_a_quick_failure_reaches_the_caller() -> None:
     """A refused value is raised, not hidden in a job."""
 
-    def run(target: Target, *arguments: Any, **options: Any) -> SimpleNamespace:
+    def run(stack: Stack, *arguments: Any, **options: Any) -> SimpleNamespace:
         """Refuse the strength.
 
         Raises
@@ -259,7 +262,7 @@ def test_the_set_aside_reply_keeps_the_stored_kind_and_the_missing_reason(
     ]
     calls: list[str] = []
 
-    def get_set_aside(target: Target) -> Page[FrameRecord]:
+    def query(target: Target, *, status: str) -> Page[FrameRecord]:
         """Record the call and give the frames.
 
         Returns
@@ -267,11 +270,12 @@ def test_the_set_aside_reply_keeps_the_stored_kind_and_the_missing_reason(
         frames : `Page` [`FrameRecord`]
             The two frames.
         """
+        assert status == "excluded"
         calls.append(target.id)
         return Page.of(frames)
 
     monkeypatch.setattr(container.astrometrics.targets, "get", lambda target_id: Target(id=target_id))
-    monkeypatch.setattr(container.astrometrics.targets.frames, "get_set_aside", get_set_aside)
+    monkeypatch.setattr(container.astrometrics.targets.frames, "query", query)
 
     reply = asyncio.run(rpc_registry.execute("quality:set_aside_frames", {"target": "M 81"}))
 
@@ -358,7 +362,7 @@ def test_cancelling_a_running_remake_ends_it_cancelled_and_puts_the_old_picture_
     working = threading.Event()
     seen: dict[str, Any] = {}
 
-    def run(target: Target, *arguments: Any, **options: Any) -> SimpleNamespace:
+    def run(stack: Stack, *arguments: Any, **options: Any) -> SimpleNamespace:
         """Replace the picture, then wait for a cancel, as the library does.
 
         Returns
@@ -366,7 +370,7 @@ def test_cancelling_a_running_remake_ends_it_cancelled_and_puts_the_old_picture_
         result : `SimpleNamespace`
             Never returns: the cancel stops it.
         """
-        with registered_job(job_type="preview", target_id=target.id) as job:
+        with registered_job(job_type="preview", target_id="M 81") as job:
             seen["job_id"] = job.job_id
             picture.write_text("half-made picture")
             working.set()

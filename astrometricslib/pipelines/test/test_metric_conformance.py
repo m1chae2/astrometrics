@@ -226,6 +226,7 @@ def _with_notice_rows(pipeline: str, rows: list[QualityMeasurement]) -> list[Qua
             framesAccepted=1,
             framesSetAside=2,
             flatCalibrationIssues=["not smoothed: a test note"],
+            putBackNotes=["f001.fits: its gain is 200, and most frames have 100"],
             stackCropReason="cropped 120 px on the left: fewer than half the frames covered it",
             stackCropAreaFraction=0.04,
         ),
@@ -247,7 +248,7 @@ def _with_notice_rows(pipeline: str, rows: list[QualityMeasurement]) -> list[Qua
 
         notice_rows.append(
             needs_astrometry_measurement(
-                "needs astrometry: its result is missing; run processing.astrometry.run(target, stack) first",
+                "needs astrometry: its result is missing; run processing.astrometry.run(stack) first",
                 context,
                 context.run_subject(),
             )

@@ -15,7 +15,7 @@ from unittest.mock import create_autospec
 import pytest
 
 from astrometricslib import Camera, ObservatoryConfiguration, Telescope
-from astrometricslib.api.observatories import ObservatoryConfigurations
+from astrometricslib.api.equipment import Equipment
 from astrometricslib.exceptions import InvalidArgumentError
 from backend.services.observatory.equipment_service import EquipmentService
 from wayfindinglib.api.control.equipment import EquipmentControl
@@ -71,7 +71,7 @@ def _service(active: ObservatoryConfiguration | None) -> tuple[EquipmentService,
     equipment = create_autospec(EquipmentControl, instance=True)
     equipment.get_active.return_value = active
     everything = {item.id: item for item in (MONO_REFRACTOR, COLOR_REFRACTOR, COLOR_LENS)}
-    configurations = create_autospec(ObservatoryConfigurations, instance=True)
+    configurations = create_autospec(Equipment, instance=True)
     configurations.query.side_effect = lambda **arguments: list(everything.values())
     configurations.get.side_effect = everything.get
     return EquipmentService(SimpleNamespace(equipment=equipment), configurations=configurations), equipment

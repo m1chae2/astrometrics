@@ -1,4 +1,4 @@
-"""Purpose: The answers of the star catalog's counts, statistics and searches.
+"""Purpose: The answers of the star catalog's lists and searches.
 
 Description: `StellarCatalog.query` returns a `Page` of `StarSummary` rows,
 read from the catalog's indexed columns, and `StellarCatalog.get` returns the
@@ -7,18 +7,10 @@ models:
 
 - `StarSummary` from `StellarCatalog.query`: the few facts a list of stars
   needs about each star, without the star's full record.
-- `SpectralClassCount` from `StellarCatalog.count_by_class`: how many stars
-  have one catalog spectral class.
-- `StarCatalogStatistics` from `StellarCatalog.get_statistics`: how much the
-  whole catalog holds and how much of it has a name, a type or a
-  magnitude.
-- `PeriodicitySearch` from `StellarCatalog.measure_periodicity`: what the
-  period and transit searches found in one star's light curve.
+- `PeriodicitySearch`: what the period and transit searches of
+  `StellarCatalog.record_periodicity` found in one star's light curve.
 - `StarOverlay` from `Visualization.get_star_overlay`: a target's stars
   placed on an image (`OverlayStar` rows, from `catalog_queries`).
-
-The per-target counts of `StellarCatalog.count_by_target` are
-`TargetStarCount` rows, also from `catalog_queries`.
 """
 
 from functools import cached_property
@@ -30,7 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from astrometricslib.models.catalog_queries import OverlayStar
 from astrometricslib.models.light_curve import Periodogram, TransitCandidate
 
-__all__ = ["PeriodicitySearch", "SpectralClassCount", "StarCatalogStatistics", "StarOverlay", "StarSummary"]
+__all__ = ["PeriodicitySearch", "StarOverlay", "StarSummary"]
 
 
 class StarSummary(BaseModel):
@@ -103,56 +95,6 @@ class StarSummary(BaseModel):
         if self.ra_deg is None or self.dec_deg is None:
             return None
         return SkyCoord(ra=self.ra_deg * u.deg, dec=self.dec_deg * u.deg, frame="icrs")
-
-
-class SpectralClassCount(BaseModel):
-    """How many stars of the catalog have one spectral class.
-
-    Attributes
-    ----------
-    spectral_class : `str`
-        The class letter: O, B, A, F, G, K, M, C or W.
-    label : `str`
-        A short description of the class, such as ``"hot blue"``.
-    count : `int`
-        How many stars have that class as the first letter of their catalog
-        spectral type.
-    """
-
-    model_config = ConfigDict(populate_by_name=True, frozen=True)
-
-    spectral_class: str = Field(alias="spectralClass")
-    label: str = ""
-    count: int = 0
-
-
-class StarCatalogStatistics(BaseModel):
-    """How much the star catalog holds, single-frame detections included.
-
-    Attributes
-    ----------
-    total_objects : `int`
-        Every star record.
-    identified_objects : `int`
-        Stars with a name that is not a ``Star_<n>`` working id.
-    with_spectral_type : `int`
-        Stars with a known catalog spectral type.
-    with_magnitude : `int`
-        Stars with a magnitude.
-    spectral_coverage_pct : `float`
-        ``with_spectral_type`` as a percentage of ``total_objects``.
-    photometric_coverage_pct : `float`
-        ``with_magnitude`` as a percentage of ``total_objects``.
-    """
-
-    model_config = ConfigDict(frozen=True)
-
-    total_objects: int = 0
-    identified_objects: int = 0
-    with_spectral_type: int = 0
-    with_magnitude: int = 0
-    spectral_coverage_pct: float = 0.0
-    photometric_coverage_pct: float = 0.0
 
 
 class PeriodicitySearch(BaseModel):

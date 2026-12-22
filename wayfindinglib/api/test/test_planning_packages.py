@@ -122,7 +122,7 @@ def _library_target(planning: ObservationPlanning, target_id: str = "M 81") -> o
     target : `Target`
         The target.
     """
-    return planning._context.astrometrics.targets.get(target_id, required=True)
+    return planning._context.astrometrics.targets.get(target_id)
 
 
 def test_a_package_can_have_no_exposures(isolated_butler: DiskButler) -> None:

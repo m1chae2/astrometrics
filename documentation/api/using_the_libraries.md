@@ -22,13 +22,13 @@ from astrometricslib import Astrometrics
 
 astrometrics = Astrometrics()
 
-page = astrometrics.targets.query(include_empty=True)
+page = astrometrics.targets.query()
 print(page.total, [target.id for target in page.items])
 
 target = astrometrics.targets.get("M 13")
 ```
 
-A query returns a page with the fields `items` and `total`. A page holds at most `limit` items, so `len(page.items)` is the length of the page, and `page.total` is the number of matches in all. When a page is cut short, `page.next_offset` is the `offset` that gives the next page. The call `targets.get` returns `None` when the target does not exist. Create the target first with `astrometrics.targets.create("M 13")`.
+A query returns a page with the fields `items` and `total`. A page holds at most `limit` items, so `len(page.items)` is the length of the page, and `page.total` is the number of matches in all. When a page is cut short, `page.next_offset` is the `offset` that gives the next page. The call `targets.get` returns `None` when the target does not exist. Create it with `astrometrics.targets.create("M 13")`, which also looks up its place in the sky.
 
 A target holds its name, its place in the sky, what the catalogs say about it, its stacks and its frames. The part `catalog` is `None` when no catalog value is known, and `sky` is `None` when the position is not known.
 
@@ -40,12 +40,11 @@ if target.catalog is not None:
 
 ## Images
 
-Frames are the files of a target. Add new files to the library, then list them. Adding files changes the library, so it needs the app closed (see [Working with the running app](#working-with-the-running-app)).
+Frames are the files of a target. Add new files to the library, then list them. The library measures each new frame, which takes some seconds for each. Adding files changes the library, so it needs the app closed (see [Working with the running app](#working-with-the-running-app)).
 
 ```python
 astrometrics.targets.frames.add(target, ["/path/to/M_13_Light_001.fits"])
-frames = astrometrics.targets.frames.query(target, filter_name="V")
-header = astrometrics.targets.frames.get_header(frames.items[0].path)
+frames = astrometrics.targets.frames.query(target, filter="V")
 ```
 
 A frame keeps what the camera wrote in `capture`, where the telescope pointed in `pointing`, and what was measured from the image in `quality`. A value the file does not give is `None`. The start time is in UTC.
@@ -68,7 +67,7 @@ Stacking combines many frames into one image with less noise. The Stack Frames b
 
 ```python
 result = astrometrics.processing.stacking.run(target)
-astrometrics.processing.enhancement.run(target, result.stack)
+astrometrics.processing.enhancement.run(result.stack)
 print(result.stack.stacked_image)
 print(result.stack.quality.stacking.stacking_metrics.frames_stacked)
 ```
@@ -76,9 +75,11 @@ print(result.stack.quality.stacking.stacking_metrics.frames_stacked)
 A stack names its equipment only by its observatory configuration, which holds the camera and the telescope.
 
 ```python
-equipment = astrometrics.observatories.configurations.get(result.stack.configuration_id)
+equipment = astrometrics.equipment.get(result.stack.configuration_id)
 print(equipment.camera.name, equipment.telescope.name)
 ```
+
+The camera also holds what is known about its sensor, in `equipment.camera.profile`: the pixel value at which it saturates, and its gain and read noise for each setting that was measured.
 
 Pass a page from `frames.query` as the `frames` argument to stack only some frames.
 
@@ -92,7 +93,7 @@ if solution is not None:
     print(solution.ra_deg, solution.dec_deg, solution.pixel_scale_arcsec)
 ```
 
-The call returns `None` when the image has too few stars to try a solve. It raises `PlateSolveFailedError` when the star pattern does not match. To solve a whole stack and name its stars, call `astrometrics.processing.astrometry.run(target, stack)`, where `stack` is an entry of `target.stacks`. Every pipeline run saves its own results.
+The call returns `None` when the image has too few stars to try a solve. It raises `PlateSolveFailedError` when the star pattern does not match. To solve a whole stack and name its stars, call `astrometrics.processing.astrometry.run(stack)`, where `stack` is an entry of `target.stacks`. Every pipeline run saves its own results.
 
 ## Galaxies and nebulae in a stack
 
@@ -116,13 +117,15 @@ A light curve is the brightness of one star over time. Photometry needs a stack 
 
 ```python
 stack = target.stacks[-1]
-astrometrics.processing.astrometry.run(target, stack)
-astrometrics.processing.photometry.run(target, stack)
+astrometrics.processing.astrometry.run(stack)
+astrometrics.processing.photometry.run(stack)
 
 summary = astrometrics.stars.query(target=target).items[0]
 star = astrometrics.stars.get(summary.id)
-figure = astrometrics.visualization.plot_photometry(target, star=star)
+figure = astrometrics.visualization.plot_photometry(stack, star=star)
 ```
+
+To draw only the chart of one star, call `astrometrics.visualization.plot_light_curve(star)` or `plot_spectrum(star)`.
 
 A star keeps what the app measured apart from what a catalog says. The parts are `star.sky` (the measured position, an Astropy `SkyCoord` with its date), `star.catalog` (the catalog values, or `None`), `star.light_curve`, `star.photometry`, `star.variability` and `star.spectra`.
 
@@ -135,7 +138,7 @@ for result in star.variability:
     print(result.configuration_id, result.p_value, result.q_value, result.brightness_changes)
 ```
 
-The light curve is an Astropy `TimeSeries`, a table with one row for each frame. A column such as `flux` carries its unit, and `flux_err` is its 1σ error bar. The magnitude column `mag` is instrumental, not a catalog magnitude. A part with nothing stored is `None`, or an empty list for `spectra` and `variability`. A variability result's `brightness_changes` is `True` when the brightness changes by more than the noise, `False` when it stays steady and `None` when it was not judged. `stars.get` reads every part of a star at once. The call `astrometrics.stars.measure_periodicity(star)` searches the light curve for a repeating period.
+The light curve is an Astropy `TimeSeries`, a table with one row for each frame. A column such as `flux` carries its unit, and `flux_err` is its 1σ error bar. The magnitude column `mag` is instrumental, not a catalog magnitude. A part with nothing stored is `None`, or an empty list for `spectra` and `variability`. A variability result's `brightness_changes` is `True` when the brightness changes by more than the noise, `False` when it stays steady and `None` when it was not judged. `stars.get` reads every part of a star at once. The photometry run has already searched the light curve for a repeating change.
 
 ## Find stars
 
@@ -155,24 +158,24 @@ The spectral class is the letter our own best spectrum gave, and the catalog's t
 
 ## Spectra
 
-A spectrum is the light of a star spread by color. Stack the spectroscopy frames first. They are the frames whose filter is Star Analyzer 200, and `filter_name="SPEC"` is the library's short name for it.
+A spectrum is the light of a star spread by color. Stack the spectroscopy frames first. They are the frames whose filter is Star Analyzer 200, and `filter="SPEC"` is the library's short name for it.
 
 ```python
-spectral_frames = astrometrics.targets.frames.query(target, filter_name="SPEC")
+spectral_frames = astrometrics.targets.frames.query(target, filter="SPEC")
 astrometrics.processing.stacking.run(target, frames=spectral_frames)
 stack = target.stacks[-1]
-astrometrics.processing.astrometry.run(target, stack)
-astrometrics.processing.spectroscopy.run(target, stack)
+astrometrics.processing.astrometry.run(stack)
+astrometrics.processing.spectroscopy.run(stack)
 
-star = astrometrics.stars.get("Vega", required=True)  # use a star in your library
+star = astrometrics.stars.get("Vega")  # use a star in your library
 spectrum = star.spectrum
 print(spectrum.classification.spectral_type, spectrum.classification.class_probability)
 print(spectrum.data.wavelength[:3], spectrum.data.flux[:3])
 print(spectrum.features["name", "verdict"])
-figure = astrometrics.visualization.plot_spectroscopy(target)
+figure = astrometrics.visualization.plot_spectroscopy(stack)
 ```
 
-Replace `"Vega"` with a star your library holds, or `stars.get` raises `NotFoundError`. To find one, call `astrometrics.stars.query(has_spectra=True, limit=1)` and use the `id` of its first summary.
+Replace `"Vega"` with a star your library holds, or `stars.get` returns `None`. To find one, call `astrometrics.stars.query(has_spectra=True, limit=1)` and use the `id` of its first summary.
 
 `star.spectrum` is the spectrum of the star with the highest signal-to-noise ratio, and `star.spectra` lists every spectrum. The `data` of a spectrum is a specutils `Spectrum`: `data.wavelength` holds the wavelengths in air, in Å, `data.flux` the relative brightness and `data.uncertainty` the 1σ error bar. The type of the spectrum is the one measured from it, and the catalog type is `star.catalog.spectral_type`. A target with no spectral data is skipped, not reported as an error.
 
@@ -198,19 +201,27 @@ Without `until`, the report covers one moment, and each object gets its altitude
 
 A call that builds an answer returns a result object with named fields. The result classes are private, so they are not imported. Every pipeline run returns the same kind of result. `outcome` is `"ran"` or `"skipped"`, and `reason` says why a run was skipped. A run that has nothing new to do is skipped, and `force=True` runs it anyway. `stack` is the entry of `target.stacks` the run made or worked on, `notes` holds short remarks and `job` is the record of the run. A run that fails raises an error instead.
 
-Read what a run made from the place that keeps it. The stack holds its file (`stacked_image`), its quality summaries (`quality`), its pictures (`pictures`), its named stars (`field_stars`) and the moving objects found with it (`asteroids`). It names its equipment by an id (`configuration_id`); `astrometrics.observatories.configurations.get(stack.configuration_id)` gives the camera and the telescope. Stars are in `astrometrics.stars`.
+Read what a run made from the place that keeps it. The stack holds its file (`stacked_image`), its quality summaries (`quality`), its pictures (`pictures`), its named stars (`field_stars`) and the moving objects found with it (`asteroids`). It names its equipment by an id (`configuration_id`); `astrometrics.equipment.get(stack.configuration_id)` gives the camera and the telescope. Stars are in `astrometrics.stars`.
 
 ```python
 print(solution.rotation_deg, solution.width, solution.height)
-result = astrometrics.processing.spectroscopy.run(target, stack)
+result = astrometrics.processing.spectroscopy.run(stack)
 print(result.outcome, result.reason)
 print(result.stack.quality.spectroscopy)
 ```
 
-A pipeline call records a job and returns when the run ends. The function `run_as_background_job` in `astrometricslib.jobs` runs a slow call in a thread instead. The part `astrometrics.jobs` lists past runs and reads the log of one. Errors come from `astrometricslib.exceptions` and `wayfindinglib.exceptions`. A call such as `stars.get` returns `None` when there is no such star. Pass `required=True` to raise `NotFoundError` instead.
+A pipeline call records a job and returns when the run ends. The function `run_as_background_job` in `astrometricslib.jobs` runs a slow call in a thread instead. The part `astrometrics.jobs` lists past runs, reads the log of one and lists the checks it made on its results. A failed check is a warning.
 
 ```python
-from astrometricslib.exceptions import NotFoundError, PlateSolveFailedError
+for check in astrometrics.jobs.get_checks(result.job):
+    if check.outcome == "failed":
+        print(check.name, check.value, check.limit, check.reason)
+```
+
+Errors come from `astrometricslib.exceptions` and `wayfindinglib.exceptions`. A call such as `stars.get` returns `None` when there is no such star. A call that changes something raises `NotFoundError` instead, and `ConflictError` when the name is already used.
+
+```python
+from astrometricslib.exceptions import ConflictError, PlateSolveFailedError
 
 try:
     astrometrics.processing.astrometry.solve("/path/to/image.fits")
@@ -218,9 +229,9 @@ except PlateSolveFailedError:
     print("The star pattern did not match.")
 
 try:
-    star = astrometrics.stars.get("No such star", required=True)
-except NotFoundError:
-    print("The library has no such star.")
+    astrometrics.targets.create("M 13")
+except ConflictError:
+    print("The library already has M 13.")
 ```
 
 Learn more: [*Introduction to Python Programming*, 14.4 Handling exceptions](https://openstax.org/books/introduction-python-programming/pages/14-4-handling-exceptions).

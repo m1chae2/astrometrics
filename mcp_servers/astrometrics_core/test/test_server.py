@@ -12,15 +12,18 @@ import base64
 import json
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from astropy.io import fits
 from PIL import Image
 
-from astrometricslib import Visualization
-from mcp_servers.astrometrics_core.definition import MANIFEST_PATH, build_registry
+from astrometricslib import Camera, JobSummary, ObservatoryConfiguration, Telescope, Visualization
+from astrometricslib.arguments import Page
+from mcp_servers.astrometrics_core.definition import CLIENT_LIMITS, MANIFEST_PATH, build_registry
 from mcp_servers.common.profile import load_manifest
+from mcp_servers.common.reflection import register_reflected_tools
 from mcp_servers.common.tool_registry import MAXIMUM_REPLY_BYTES, ToolRegistry
 
 pytestmark = pytest.mark.anyio
@@ -58,7 +61,7 @@ def test_the_main_sub_apis_are_reflected(registry: ToolRegistry) -> None:
         "target_create",
         "visualization_render",
         "visualization_plot_image",
-        "jobs_get_warnings",
+        "jobs_get_checks",
         "star_query",
         "quality_stacks_measure",
         "quality_records_query",
@@ -101,7 +104,7 @@ def test_jobs_query_has_the_documented_arguments(registry: ToolRegistry) -> None
     """`jobs_query` takes the documented filters, none required."""
     schema = registry.tools["jobs_query"]["tool_def"].input_schema
     assert set(schema["properties"]) == {
-        "target_id",
+        "target",
         "job_type",
         "status",
         "active",
@@ -116,7 +119,7 @@ def test_jobs_tools_keep_ai_answers_small(registry: ToolRegistry) -> None:
     """`jobs_query` caps jobs and `jobs_get_log` caps log lines."""
     assert registry.tools["jobs_query"]["tool_def"].input_schema["properties"]["limit"]["maximum"] == 50
     log_schema = registry.tools["jobs_get_log"]["tool_def"].input_schema
-    assert log_schema["properties"]["lines"]["maximum"] == 200
+    assert log_schema["properties"]["limit"]["maximum"] == 200
     assert log_schema["required"] == ["job"]
 
 
@@ -172,10 +175,40 @@ def test_render_takes_the_image_as_a_path(registry: ToolRegistry) -> None:
 
 
 def test_a_large_jobs_request_is_refused_before_the_method_runs(registry: ToolRegistry) -> None:
-    """Too many jobs or a heavy part gets an error reply."""
-    for arguments in ({"limit": 51}, {"include": ["metrics"]}):
-        content = asyncio.run(registry.execute("jobs_query", arguments))
-        assert "invalid_argument" in content[0].text
+    """Too many jobs gets an error reply."""
+    content = asyncio.run(registry.execute("jobs_query", {"limit": 51}))
+    assert "invalid_argument" in content[0].text
+
+
+def test_a_jobs_list_leaves_out_the_stored_numbers() -> None:
+    """`jobs_query` empties the large fields; `jobs_get` keeps them."""
+    job = JobSummary(id="a", job_type="stacking", status="completed", output_metrics={"stars": 42})
+    api = SimpleNamespace(jobs=SimpleNamespace(query=lambda limit=None: Page.of([job]), get=lambda: job))
+    copy = ToolRegistry()
+    register_reflected_tools(copy, api, {"jobs": "jobs"}, limits=CLIENT_LIMITS)
+
+    listed = json.loads(asyncio.run(copy.execute("jobs_query", {}))[0].text)
+    whole = json.loads(asyncio.run(copy.execute("jobs_get", {}))[0].text)
+
+    assert listed["items"][0]["id"] == "a" and listed["items"][0]["output_metrics"] is None
+    assert whole["output_metrics"] == {"stars": 42}
+
+
+def test_an_equipment_list_can_read_each_cameras_profile() -> None:
+    """``fields`` with ``camera.profile`` gives the sensor facts as JSON."""
+    camera = Camera(
+        id="c", name="ZWO ASI 533MM Pro", pixel_size_um=3.76, sensor_width_px=3008, sensor_height_px=3008
+    )
+    telescope = Telescope(id="t", name="Lens", focal_length_mm=135)
+    configuration = ObservatoryConfiguration(id="setup", telescope=telescope, camera=camera)
+    api = SimpleNamespace(equipment=SimpleNamespace(query=lambda: Page.of([configuration])))
+    copy = ToolRegistry()
+    register_reflected_tools(copy, api, {"equipment": "equipment"}, limits=CLIENT_LIMITS)
+
+    reply = json.loads(asyncio.run(copy.execute("equipment_query", {"fields": ["camera.profile"]}))[0].text)
+
+    assert reply["items"][0]["id"] == "setup"
+    assert reply["items"][0]["camera"]["profile"]["is_generic_fallback"] is False
 
 
 def test_the_quality_root_replaces_the_diagnostics_tools(registry: ToolRegistry) -> None:

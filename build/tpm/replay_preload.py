@@ -92,7 +92,7 @@ def add_targets(sandbox: Path) -> dict[str, tuple[float, float]]:
     from astropy.coordinates import SkyCoord
     from seed_library import require_inside
 
-    from astrometricslib import Astrometrics, Target, get_configuration
+    from astrometricslib import Astrometrics, get_configuration
 
     config = get_configuration()
     require_inside(config.get_library_path(), sandbox, "image library")
@@ -101,8 +101,8 @@ def add_targets(sandbox: Path) -> dict[str, tuple[float, float]]:
     targets = night_targets(plan)
     astrometrics = Astrometrics()
     for name, (right_ascension, declination) in targets.items():
-        astrometrics.targets.add(
-            Target(id=name, sky=SkyCoord(right_ascension, declination, unit=("hourangle", "deg")))
+        astrometrics.targets.create(
+            name, sky=SkyCoord(right_ascension, declination, unit=("hourangle", "deg"))
         )
     return targets
 

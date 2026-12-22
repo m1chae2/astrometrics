@@ -122,7 +122,7 @@ def library_target_positions(context: ControlContext) -> list[tuple[str, float, 
     """
     return [
         (target.id, float(target.sky.ra.deg) % 360.0, float(target.sky.dec.deg))
-        for target in context.astrometrics.targets.query(include_empty=True).items
+        for target in context.astrometrics.targets.query().items
         if target.sky is not None
     ]
 

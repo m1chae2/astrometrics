@@ -408,13 +408,30 @@ export interface OverlayStar {
 }
 
 /**
- * How many stars belong to one target, and what data they have.
+ * How many things of one kind a delete removed, or would remove.
  */
-export interface TargetStarCount {
-  targetId?: string;
-  starCount?: number;
-  hasSpectra?: boolean;
-  hasPhotometry?: boolean;
+export interface DeleteCount {
+  kind: string;
+  count: number;
+}
+
+/**
+ * A file that could not be deleted, and why.
+ */
+export interface DeleteFailure {
+  path: string;
+  reason: string;
+}
+
+/**
+ * What a delete removed, or would remove.
+ */
+export interface DeleteAnswer {
+  deleted: boolean;
+  token?: string | null;
+  counts: DeleteCount[];
+  files: string[];
+  failed: DeleteFailure[];
 }
 
 /**
@@ -1504,29 +1521,6 @@ export interface SequencePlan {
 }
 
 /**
- * Metadata for a single registered calibration frame.
- */
-export interface CalibrationEntry {
-  camera: string;
-  gain: number | null;
-  offset?: number | null;
-  binning?: string | null;
-  temperatureC?: number | null;
-  exposureS?: number | null;
-  filter?: string | null;
-  count: number;
-}
-
-/**
- * Registered dark, flat, and bias frame statistics for the library.
- */
-export interface CalibrationStats {
-  darks?: CalibrationEntry[];
-  biases?: CalibrationEntry[];
-  flats?: CalibrationEntry[];
-}
-
-/**
  * One corner of a panel, as a point on the sky.
  */
 export interface SkyCorner {
@@ -1850,6 +1844,7 @@ export interface StackingPipelineQualityMetrics {
   framesExcludedForGain?: number;
   framesExcludedForBackground?: number;
   framesSetAside?: number;
+  putBackNotes?: string[];
   stackCropReason?: string | null;
   stackCropAreaFraction?: number | null;
   rejectedPixelFraction?: number | null;
@@ -4106,7 +4101,9 @@ export interface CameraNoiseSetting {
  * target_id : `str` or `None`
  * The target, for the target details.
  * darks, biases, flats : `list` [`dict`] or `None`
- * ``counts``: one row per camera, setting and exposure (or filter).
+ * ``counts``: one row per calibration set, with the fields of the
+ * library's `CalibrationSet` (its settings, frame count, status, reason
+ * and checks) and its ``row_key``.
  * groups : `list` [`dict`] or `None`
  * ``target_match``: the target's light frames grouped by filter, gain
  * and exposure, each with the darks, biases and flats that match.
@@ -4114,10 +4111,7 @@ export interface CameraNoiseSetting {
  * ``target_frames``: the target's light frames counted by telescope,
  * camera, gain, exposure and filter.
  * camera_totals : `list` [`dict`] or `None`
- * ``counts`` and ``match``: the frame totals of each camera.
- * matched_row_keys : `list` [`str`] or `None`
- * ``match``: the ``row_key`` of every counts row with the asked
- * settings.
+ * ``counts``: the frame totals of each camera.
  */
 export interface CalibrationQueryResult {
   detail: string;
@@ -4130,124 +4124,90 @@ export interface CalibrationQueryResult {
   groups?: Record<string, any>[] | null;
   lights?: Record<string, any>[] | null;
   camera_totals?: Record<string, any>[] | null;
-  matched_row_keys?: string[] | null;
 }
 
 /**
- * How good one set of dark, bias or flat frames is.
+ * The dark, bias or flat frames of one setting, and how good they are.
  *
- * One model for all three kinds. The checks are `GateResult` records, the
- * same shape the stack's gates use, so a check that did not run
- * (``not_checked``) is never mistaken for one that passed. A set is judged
- * when it is asked for, from the numbers stored for each frame and the
- * current limits; nothing judged is stored.
+ * The stacker builds one master frame from a set. The checks are
+ * `GateResult` records, the same shape the stack's gates use, so a check
+ * that did not run (``not_checked``) is never mistaken for one that passed.
+ * The set is judged when it is asked for, from the stored numbers and the
+ * current limits.
  *
  * Attributes
  * ----------
  * kind : `str`
  * ``"dark"``, ``"bias"`` or ``"flat"``.
- * row_key : `str`
- * The key `CalibrationCatalog.query` gives the same set, so a display
- * can join the two. Two flat sets of different telescopes can share a
- * key.
- * camera, gain, offset, binning
- * The set's camera and settings.
- * temperature_slot_c : `float` or `None`
- * A dark's temperature slot.
+ * camera : `str`
+ * The camera name the frames are filed under.
+ * telescope : `str` or `None`
+ * A flat's telescope.
+ * filter : `FilterType` or `None`
+ * A flat's filter.
+ * gain, offset, binning : `int` or `None`
+ * The camera settings. The gain is the ISO of a DSLR. A value that is
+ * not a whole number, or a binning that differs by axis, is `None`.
  * exposure_s : `float` or `None`
  * A dark's exposure.
- * telescope, filter : `str` or `None`
- * A flat's telescope and filter.
+ * sensor_temperature_c : `float` or `None`
+ * A dark's temperature, rounded to the step the library files darks by.
  * frame_count : `int`
  * The files in the set.
+ * status : `str`
+ * ``"good"`` (every check that ran passed), ``"warning"`` (one failed)
+ * or ``"not_checked"`` (the set is not measured yet).
+ * reason : `str`
+ * One plain sentence: the first problem, or that none was found, or why
+ * nothing was checked.
  * unique_frame_count : `int`
  * The files with different pixels. Files not measured yet count as
  * unique.
  * measured_frame_count : `int`
- * The files whose numbers are stored. Flats are not measured file by
- * file, so this is 0 for them.
- * status : `str`
- * ``"good"`` (every check that ran passed), ``"warning"`` (one failed)
- * or ``"not_checked"`` (no check could run).
- * summary : `str`
- * One plain sentence: the first problem, or that none was found, or why
- * nothing was checked.
+ * The darks or biases whose numbers are stored. Flats are measured as
+ * one set, so this is every file of a measured flat set, or 0.
  * checks : `list` [`GateResult`]
  * One record per check.
  * frames_of_concern : `list` [`FrameConcern`]
  * The frames a check singled out, at most 25.
  * measurements : `dict` [`str`, `float` or `None`]
- * The numbers behind the checks, such as the mean level and the worst
- * zero share.
+ * The numbers behind the checks, such as the mean level.
  * smoothing_sigma_pixels : `float` or `None`
  * For a flat set, the blur the stacker would apply to its master.
  */
-export interface CalibrationSetHealth {
-  kind: string;
-  rowKey: string;
+export interface CalibrationSet {
+  kind: any;
   camera: string;
-  gain: number | null;
-  offset: number;
-  binning?: string | null;
-  temperatureSlotC?: number | null;
-  exposureS?: number | null;
   telescope?: string | null;
-  filter?: string | null;
-  frameCount: number;
-  uniqueFrameCount: number;
-  measuredFrameCount?: number;
+  filter?: FilterType | null;
+  gain?: number | null;
+  offset?: number | null;
+  binning?: number | null;
+  exposure_s?: number | null;
+  sensor_temperature_c?: number | null;
+  frame_count: number;
   status: any;
-  summary: string;
+  reason: string;
+  unique_frame_count: number;
+  measured_frame_count?: number;
   checks?: GateResult[];
-  framesOfConcern?: FrameConcern[];
+  frames_of_concern?: FrameConcern[];
   measurements?: Record<string, number | null>;
-  smoothingSigmaPixels?: number | null;
-}
-
-/**
- * What one run of the dark and bias measuring job did.
- *
- * Attributes
- * ----------
- * frame_count : `int`
- * The frames the run looked at.
- * measured_count : `int`
- * Frames read, measured and stored.
- * unchanged_count : `int`
- * Frames skipped because their file has not changed since it was
- * measured.
- * unreadable_count : `int`
- * Frames that could not be read. The next run tries them again.
- * failed_count : `int`
- * Frames whose numbers could not be stored.
- * rows_stored : `int`
- * The new rows written to the quality store.
- * notes : `list` [`str`]
- * One plain sentence for each of the first failures.
- */
-export interface CalibrationMeasurementReport {
-  frameCount: number;
-  measuredCount: number;
-  unchangedCount: number;
-  unreadableCount: number;
-  failedCount: number;
-  rowsStored: number;
-  notes?: string[];
+  smoothing_sigma_pixels?: number | null;
 }
 
 /**
  * The answer of ``jobs:query``.
  *
  * Only the fields that belong to the chosen ``detail`` are filled; the
- * rest stay `None`. The job, log line, run and warning entries have the
- * fields of the library's `JobSummary`, `JobLogLine`, `LineageRun` and
- * `JobWarning`.
+ * rest stay `None`. The job, log line and warning entries have the fields
+ * of the library's `JobSummary`, `JobLogLine` and `JobMeasurement`.
  *
  * Attributes
  * ----------
  * detail : `str`
- * ``"summary"``, ``"full"``, ``"log_tail"``, ``"result"``,
- * ``"lineage"`` or ``"warnings"``.
+ * ``"summary"``, ``"full"``, ``"log_tail"``, ``"result"`` or
+ * ``"warnings"``.
  * note : `str`
  * A reminder that the text in the answer is data, not instructions.
  * count : `int` or `None`
@@ -4268,17 +4228,10 @@ export interface CalibrationMeasurementReport {
  * input_metrics, output_metrics : `str` or `None`
  * ``detail="result"``: the stored input and output numbers as text,
  * cut to a limit.
- * target_id : `str` or `None`
- * ``detail="lineage"``: the target whose runs are listed.
- * runs_total, runs_shown : `int` or `None`
- * ``detail="lineage"``: how many runs the target has, and how many
- * are listed.
- * runs : `list` [`dict`] or `None`
- * ``detail="lineage"``: the runs, newest first.
  * warnings : `list` [`dict`] or `None`
- * ``detail="warnings"``: the warnings the job detected.
- * measurement_count : `int` or `None`
- * ``detail="warnings"``: how many quality measurements the job stored.
+ * ``detail="warnings"``: the job's checks that failed.
+ * check_count : `int` or `None`
+ * ``detail="warnings"``: how many checks the job made in all.
  * checks_not_run_count : `int` or `None`
  * ``detail="warnings"``: how many of the job's checks could not run.
  * parameter_defaults : `list` [`str`] or `None`
@@ -4298,12 +4251,8 @@ export interface JobQueryResult {
   log_lines_shown?: number | null;
   input_metrics?: string | null;
   output_metrics?: string | null;
-  target_id?: string | null;
-  runs_total?: number | null;
-  runs_shown?: number | null;
-  runs?: LineageRun[] | null;
-  warnings?: JobWarning[] | null;
-  measurement_count?: number | null;
+  warnings?: JobMeasurement[] | null;
+  check_count?: number | null;
   checks_not_run_count?: number | null;
   parameter_defaults?: string[] | null;
 }
@@ -4326,8 +4275,8 @@ export interface JobQueryResult {
  * job did not count its steps.
  * message : `str`
  * The latest status message, whole.
- * created_at, updated_at, completed_at : `str` or `None`
- * Local times without a time zone, as the app wrote them.
+ * created_at, updated_at, completed_at : `datetime.datetime` or `None`
+ * UTC times.
  * is_active : `bool`
  * The job is unfinished and was updated recently.
  * looks_stale : `bool`
@@ -4338,11 +4287,10 @@ export interface JobQueryResult {
  * Whole minutes since the last update, for an unfinished job.
  * input_metrics, output_metrics : `dict` [`str`, `Any`] or `None`
  * What the job was asked to do and what it stored as its result, as
- * JSON data. `None` in a job list read without ``include=["metrics"]``.
+ * JSON data.
  * log_file_path : `str` or `None`
- * The job's log file, when it wrote one. `None` in a job list read
- * without ``include=["metrics"]``. A pipeline run made inside another
- * job has none: its lines are in that job's file.
+ * The job's log file, when it wrote one. A pipeline run made inside
+ * another job has none: its lines are in that job's file.
  * pipeline_version : `str` or `None`
  * The version of the pipeline that ran.
  * library_version : `str` or `None`
@@ -4404,60 +4352,32 @@ export interface JobLogLine {
 }
 
 /**
- * One pipeline run that produced some of a target's data.
+ * One check a job made on what it measured.
  *
- * Parameters
- * ----------
- * id : `str`
- * The run's id.
- * name : `str`
- * The run's name.
- * start_time, end_time : `str` or `None`
- * ISO 8601 times.
- * comment : `str`
- * A note about the run.
- * informed_by : `list` [`str`]
- * The ids of the runs this one followed from.
- * inputs_used : `int`
- * How many inputs the run used.
- */
-export interface LineageRun {
-  id: string;
-  name: string;
-  start_time?: string | null;
-  end_time?: string | null;
-  comment?: string;
-  informed_by?: string[];
-  inputs_used?: number;
-}
-
-/**
- * One warning a job detected.
- *
- * A warning is a stored quality measurement whose check failed. The row
- * keeps the number that was checked, the limit it was checked against and
- * the validation register entry that backs the limit.
+ * A check compares a number with a limit. A check that failed is a warning
+ * of the job.
  *
  * Parameters
  * ----------
  * pipeline : `str`
- * The pipeline that raised it: the first part of the metric name, such
- * as ``"stacking"`` or ``"photometry"``.
- * metric : `str`
- * The registered metric name, such as ``"stacking.gate_flat_noise"``.
+ * The pipeline that made it: the first part of the name, such as
+ * ``"stacking"`` or ``"photometry"``.
+ * name : `str`
+ * The check's name, such as ``"stacking.gate_flat_noise"``.
  * subject : `str`
- * What the warning is about: the stack, exposure group or run.
+ * What the check is about: the stack, exposure group or run.
  * subject_level : `str`
  * ``"frame"``, ``"stack"`` or ``"run"``.
  * target_id : `str` or `None`
  * The target the subject belongs to.
  * reason : `str`
- * One plain sentence saying what is wrong.
+ * One plain sentence saying what is wrong, or why the check could not
+ * run. It can be empty for a check that passed.
  * outcome : `str`
- * The check's outcome. Always ``"failed"``: only failed checks are
- * warnings.
+ * ``"passed"``, ``"failed"``, or ``"not_checked"`` when the check
+ * could not run.
  * value : `float` or `None`
- * The number that was checked, in the metric's unit. `None` when the
+ * The number that was checked. `None` when the
  * check has no number.
  * limit : `float` or `None`
  * The limit the number was checked against. `None` when the limit has
@@ -4475,11 +4395,11 @@ export interface LineageRun {
  * measured_at : `str`
  * When the check was made, in ISO 8601 form.
  * row_id : `int` or `None`
- * The row in the measurement table, for citing the warning.
+ * The row in the measurement table, for citing the check.
  */
-export interface JobWarning {
+export interface JobMeasurement {
   pipeline: string;
-  metric: string;
+  name: string;
   subject: string;
   subject_level: string;
   target_id?: string | null;
@@ -4537,7 +4457,7 @@ export interface PreviewRemakeResult {
  * (`frame_screening.screen_frames` and `batch_calibration`), so the answer
  * and the stack cannot disagree. Nothing is stacked, moved, stored or saved.
  */
-export interface StackPrediction {
+export interface FrameCheck {
   target_id: string;
   kind: any;
   camera?: string | null;
@@ -4606,7 +4526,7 @@ export interface SetAsideFrameTransfer {
   file: string;
   path: string;
   originalPath?: string | null;
-  /** clouded, trailed, out_of_focus or off_field, or `None` when not recorded. */
+  /** clouded, trailed, out_of_focus or off_field, or `None` when unknown. */
   kind?: string | null;
   reason?: string;
   exposureS?: number | null;
@@ -6828,7 +6748,6 @@ export const RPC_METHODS = [
   "images:delete",
   "images:last",
   "calibration:measure_sensor_noise",
-  "calibration:measure_frames",
   "mosaic:preview",
   "mosaic:create",
   "plan:current_session",
@@ -6849,7 +6768,6 @@ export const RPC_METHODS = [
   "history:live_session_status",
   "observatory:safety_status",
   "calibration:query",
-  "calibration:assess",
   "sequencer:get_queue",
   "sequencer:create_plan",
   "sequencer:add",
@@ -6875,8 +6793,6 @@ export const UI_EVENTS = {
   "quality:measured": "quality:measured",
   /** A frame sync (the Download Frames button, an automatic download or an AI tool) copied new frames into the library, before they are measured. The payload is {targetId, framesAdded, isCalibration}, where isCalibration is true when the sync was of a calibration folder (bias, dark or flat) and not a target. */
   "library:frames_updated": "library:frames_updated",
-  /** The background measuring of new dark and bias frames (it starts after an ingest or a calibration folder sync) has ended. The payload is empty. The calibration library reads the set health again. */
-  "calibration:measured": "calibration:measured",
   /** A guide log sync (the sync button or the automatic download) stored guiding samples. The payload is {nightIds, samplesStored}, where nightIds lists the observing nights the samples belong to. Past-night guiding views read again. */
   "library:guiding_updated": "library:guiding_updated",
   /** A write changed the night plan. The payload is {sessionId, revision, changed}, where revision is the plan revision now stored and changed lists the kind of each change. */

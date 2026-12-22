@@ -45,7 +45,7 @@ from wayfindinglib.analytics.test.library_version_helpers import attach_library_
 from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
 from wayfindinglib.models.planning.tonight_ranking import CandidateStatus, RankedUse
 from wayfindinglib.tasks.planning_tasks import tonight_ranking_tasks as tr
-from wayfindinglib.test.camera_profile_support import NO_CAMERAS, no_camera_profiles_calibration
+from wayfindinglib.test.camera_profile_support import NO_CAMERAS
 
 SITE = SiteProfile(id="site", name="Home", latitude_deg=40.0, longitude_deg=-105.0, elevation_m=1400.0)
 SETTING = CaptureSetting(
@@ -209,8 +209,7 @@ class FakeLibrary:
         """
         self.rows = rows
         self.targets = SimpleNamespace(query=lambda **_k: SimpleNamespace(items=tuple(targets)))
-        self.observatories = SimpleNamespace(configurations=SimpleNamespace(get_default=lambda: SETUP))
-        self.calibration = no_camera_profiles_calibration()
+        self.equipment = SimpleNamespace(get_default=lambda: SETUP)
         self.config = NO_CAMERAS
         settings = {1: SETTING, 2: SPECTRAL_SETTING}
         self.quality = SimpleNamespace(
@@ -330,7 +329,7 @@ def test_the_sky_comes_from_the_history_without_a_model_and_says_so() -> None:
 def test_a_fitted_sky_model_is_used_for_tonight() -> None:
     """With enough nights the sky model sets the sky rate of the new frames."""
     library = _library()
-    deep = next(t for t in library.targets.query(include_empty=True).items if t.id == "M 81")
+    deep = next(t for t in library.targets.query().items if t.id == "M 81")
 
     ranking = _rank(library)
     candidate = {c.target_id: c for c in ranking.lists[0].candidates}["M 81"]
@@ -434,7 +433,7 @@ def test_only_the_setup_in_use_is_ranked() -> None:
     assert "CamA on Scope" in candidate.reason
     assert any("CamA on Scope, the setup in use" in note for note in ranking.notes)
 
-    library.observatories.configurations.get_default = lambda: None
+    library.equipment.get_default = lambda: None
     assert _rank(library).lists[0].candidates[0].status == CandidateStatus.RANKED
 
 

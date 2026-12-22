@@ -442,9 +442,22 @@ class FlatGroup:
     paths: list[str]
     binning: str = UNBINNED
 
+    @property
+    def key(self) -> str:
+        """The set's name in `CalibrationLibrary.flat_measurements`.
+
+        Returns
+        -------
+        key : `str`
+            The telescope, camera, filter, gain, offset and binning.
+        """
+        return "|".join(
+            map(str, (self.telescope, self.camera, self.filter, self.gain, self.offset, self.binning))
+        )
+
 
 @dataclass(frozen=True)
-class CalibrationSet:
+class DarkOrBiasGroup:
     """The dark or bias frames filed under one set of settings.
 
     A set is the unit a master frame is built from: every frame of one camera
@@ -480,12 +493,12 @@ class CalibrationSet:
     temperature_c: float | None = None
     exposure_s: float | None = None
 
-    def has_setting_of(self, other: CalibrationSet) -> bool:
+    def has_setting_of(self, other: DarkOrBiasGroup) -> bool:
         """Tell whether another set has the same camera and settings.
 
         Parameters
         ----------
-        other : `CalibrationSet`
+        other : `DarkOrBiasGroup`
             The set to compare with, such as the dark set a bias is wanted for.
 
         Returns
@@ -845,9 +858,24 @@ class CalibrationLibrary(BaseModel):
     # puts the frame back.
     dark_defect_verdicts: dict[str, dict[str, str]] = Field(default_factory=dict)
 
+    # The darks a person put back with `calibration.frames.restore`. The
+    # defect job may warn about them but never leaves them out again.
+    darks_kept_by_hand: list[str] = Field(default_factory=list)
+
+    # What was measured on each set of flats, by the set's key (see
+    # `FlatGroup.key`). Each value holds ``assessment`` (the fields of
+    # `FlatSetAssessment`), ``basis`` (the limits it was judged by) and
+    # ``frames`` (each file's size and last-change time when it was read).
+    flat_measurements: dict[str, dict[str, Any]] = Field(default_factory=dict)
+
     # Internal config state, excluded from serialization
     app_config: Any = Field(default=None, exclude=True)
     _lock: threading.RLock = PrivateAttr(default_factory=threading.RLock)
+    # Held while the folders are read, so two runs do not mix up what is new.
+    _folder_lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
+    # Held while frames are measured, so two downloads that end together do
+    # not measure the same frames twice.
+    _measuring_lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
 
     def __init__(self, app_config=None, **data) -> None:  # ruff: ignore[missing-type-function-argument, missing-type-kwargs]
         """Initialize calibration library with optional shared config."""
@@ -918,90 +946,6 @@ class CalibrationLibrary(BaseModel):
         for property_id, value in object_info.items():
             if hasattr(self, property_id) and value:
                 setattr(self, property_id, value)
-
-    def get_stats(self) -> dict[str, Any]:
-        """Get aggregated statistics of calibration frames in the library.
-
-        Covers dark, bias, and flat frames.
-
-
-
-        Returns
-        -------
-        stats : `dict` [`str`, `Any`]
-            Dict with ``"darks"``, ``"biases"``, and ``"flats"`` keys,
-            each a list of per-group count summaries.
-        """
-        darks = []
-        biases = []
-        flats = []
-
-        with self._lock:
-            # 1. Dark frames stats
-            for camera, iso_dict in self.dark_frames.items():
-                if not isinstance(iso_dict, dict):
-                    continue
-                for iso, exp_dict in iso_dict.items():
-                    if not isinstance(exp_dict, dict):
-                        continue
-                    for exp, file_list in exp_dict.items():
-                        if not isinstance(file_list, list):
-                            continue
-                        try:
-                            exposure = float(exp)
-                        except ValueError, TypeError:
-                            exposure = None
-                        setting = parse_calibration_setting_key(iso)
-                        darks.append({
-                            "camera": camera,
-                            "gain": setting.gain,
-                            "offset": setting.offset,
-                            "binning": setting.binning,
-                            "temperature_c": setting.temperature_c,
-                            "exposure_s": exposure,
-                            "count": len(file_list),
-                        })
-
-            # 2. Bias frames stats
-            for camera, iso_dict in self.bias_frames.items():
-                if not isinstance(iso_dict, dict):
-                    continue
-                for iso, file_list in iso_dict.items():
-                    if not isinstance(file_list, list):
-                        continue
-                    setting = parse_calibration_setting_key(iso)
-                    biases.append({
-                        "camera": camera,
-                        "gain": setting.gain,
-                        "offset": setting.offset,
-                        "binning": setting.binning,
-                        "count": len(file_list),
-                    })
-
-            # 3. Flat frames stats
-            for _telescope, camera_dict in self.flat_frames.items():
-                if not isinstance(camera_dict, dict):
-                    continue
-                for camera, filter_dict in camera_dict.items():
-                    if not isinstance(filter_dict, dict):
-                        continue
-                    for filt, iso_dict in filter_dict.items():
-                        if not isinstance(iso_dict, dict):
-                            continue
-                        for iso, file_list in iso_dict.items():
-                            if not isinstance(file_list, list):
-                                continue
-                            setting = parse_calibration_setting_key(iso)
-                            flats.append({
-                                "camera": camera,
-                                "filter": filt,
-                                "gain": setting.gain,
-                                "offset": setting.offset,
-                                "binning": setting.binning,
-                                "count": len(file_list),
-                            })
-
-        return {"darks": darks, "biases": biases, "flats": flats}
 
     def _get_iso_gain(self, header) -> str:  # ruff: ignore[missing-type-function-argument]
         """Extract ISO or GAIN from header.
@@ -1868,23 +1812,60 @@ class CalibrationLibrary(BaseModel):
             for path in judged_paths:
                 self.dark_defect_verdicts.pop(path, None)
             self.dark_defect_verdicts.update(verdicts)
+            self._warn_about_kept_darks()
 
-    def clear_dark_defect_verdicts(self, paths: Iterable[str] | None = None) -> int:
-        """Remove dark defect verdicts, so the frames are used again.
+    def _warn_about_kept_darks(self) -> None:
+        """Turn ``omit`` into ``warn`` for the darks a person put back."""
+        for path in self.darks_kept_by_hand:
+            verdict = self.dark_defect_verdicts.get(path)
+            if verdict is not None and verdict.get("verdict") == "omit":
+                self.dark_defect_verdicts[path] = {**verdict, "verdict": "warn"}
+
+    def keep_darks(self, paths: Iterable[str]) -> None:
+        """Use darks again that the defect job left out, for good.
 
         Parameters
         ----------
-        paths : `Iterable` [`str`], optional
-            The frames to clear. Every verdict is cleared when omitted.
-
-        Returns
-        -------
-        removed : `int`
-            How many verdicts were removed.
+        paths : `Iterable` [`str`]
+            The darks. A stack that uses one still warns about its defect.
         """
         with self._lock:
-            wanted = list(self.dark_defect_verdicts) if paths is None else list(paths)
-            return sum(self.dark_defect_verdicts.pop(path, None) is not None for path in wanted)
+            self.darks_kept_by_hand = sorted({*self.darks_kept_by_hand, *paths})
+            self._warn_about_kept_darks()
+
+    def forget_frames(self, paths: Iterable[str], subject_ids: Iterable[str]) -> None:
+        """Drop everything the index holds about frames whose files are gone.
+
+        Parameters
+        ----------
+        paths : `Iterable` [`str`]
+            The deleted files.
+        subject_ids : `Iterable` [`str`]
+            The ids their measurement stamps are kept by.
+        """
+        gone = set(paths)
+
+        def without(node: Any) -> Any:
+            """Copy an index without the files, and without empty groups.
+
+            Returns
+            -------
+            kept : `Any`
+                The rest of the index.
+            """
+            if isinstance(node, dict):
+                return {name: kept for name, child in node.items() if (kept := without(child))}
+            return [path for path in node if path not in gone] if isinstance(node, list) else node
+
+        with self._lock:
+            self.dark_frames = without(self.dark_frames)
+            self.bias_frames = without(self.bias_frames)
+            self.flat_frames = without(self.flat_frames)
+            self.darks_kept_by_hand = [path for path in self.darks_kept_by_hand if path not in gone]
+            for path in gone:
+                self.dark_defect_verdicts.pop(path, None)
+            for subject_id in subject_ids:
+                self.measurement_stamps.pop(subject_id, None)
 
     def without_omitted_darks(self, paths: Iterable[str]) -> list[str]:
         """Drop the darks the defect job marked ``omit``.
@@ -1945,7 +1926,7 @@ class CalibrationLibrary(BaseModel):
 
     def list_calibration_sets(
         self, kind: str, camera: str | None = None, validate_paths: bool = True
-    ) -> list[CalibrationSet]:
+    ) -> list[DarkOrBiasGroup]:
         """List the dark or bias sets in the library.
 
         Parameters
@@ -1960,12 +1941,12 @@ class CalibrationLibrary(BaseModel):
 
         Returns
         -------
-        sets : `list` [`CalibrationSet`]
+        sets : `list` [`DarkOrBiasGroup`]
             One set per camera, setting key and (for darks) exposure, in the
             order the library holds them.
         """
         index = self.dark_frames if kind == "dark" else self.bias_frames
-        sets: list[CalibrationSet] = []
+        sets: list[DarkOrBiasGroup] = []
         with self._lock:
             camera_key = None if camera is None else self._find_camera_key(index, camera)
             if camera is not None and camera_key is None:
@@ -1991,7 +1972,7 @@ class CalibrationLibrary(BaseModel):
                         if not kept:
                             continue
                         sets.append(
-                            CalibrationSet(
+                            DarkOrBiasGroup(
                                 kind=kind,
                                 camera=camera_name,
                                 gain=setting.gain,

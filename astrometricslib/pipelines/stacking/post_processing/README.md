@@ -36,7 +36,7 @@ A sharp monochrome stack can also take its color from a color stack of the same 
 | `difference_noise.py`, `odd_even_apertures.py`, `half_pattern.py` | Compare two halves of the frames |
 | `stack_membership.py`, `field_rotation.py`, `registration_shifts.py` | Record the weight, turn and shift of each frame |
 | `stack_star_shape.py`, `background_gradient.py` | Measure the star shapes and the sky |
-| `stack_crop.py`, `quarter_turn.py`, `display_turn.py` | Trim and turn the stack, and turn a raw frame on screen to match |
+| `stack_crop.py`, `quarter_turn.py` | Trim and turn the stack |
 | `previous_stack.py`, `interrupted_jobs.py` | Keep the last stack and restore it after a failure |
 | `stack_measurement.py`, `stack_quality_report.py`, `stack_comparison.py` | Report on a stack and compare two |
 | `stack_preview.py`, `preview_remake.py`, `preview_settings.py`, `preview_steps.py`, `preview_notices.py`, `viewer_copy_check.py` | Make the picture, record how it was made and check it |

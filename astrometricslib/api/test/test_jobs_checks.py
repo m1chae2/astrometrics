@@ -1,8 +1,8 @@
-"""Tests for `Jobs.get_warnings` and its owner, `job_history.get_job_warnings`.
+"""Tests for `Jobs.get_checks` and its owner, `job_history.get_job_checks`.
 
-A warning is a stored quality measurement of the job whose check failed. The
-tests store rows with every outcome under two jobs and check what is listed,
-what is only counted, and how an empty list differs from an unknown job.
+A check is a stored quality measurement of the job that was compared with a
+limit. The tests store rows with every outcome under two jobs and check what
+is listed, and how an empty list differs from an unknown job.
 """
 
 from datetime import UTC, datetime
@@ -24,6 +24,7 @@ from astrometricslib.models.quality.measurement import (
     QualitySubject,
     SubjectLevel,
 )
+from astrometricslib.pipelines.shared.job_history import get_job_checks
 
 MEASURED_AT = datetime(2026, 11, 1, 3, 0, tzinfo=UTC)
 
@@ -108,48 +109,32 @@ def jobs(tmp_path: Path) -> Jobs:
     return Jobs(configuration, None)
 
 
-def test_a_failed_check_is_a_warning_and_a_passed_one_is_not(jobs: Jobs) -> None:
-    """List only the failed row, with value, limit and register entry."""
-    answer = jobs.get_warnings(jobs.get("job-a"))
-    assert [warning.metric for warning in answer.warnings] == ["stacking.gate_flat_noise"]
-    warning = answer.warnings[0]
+def test_every_check_is_listed_with_its_outcome(jobs: Jobs) -> None:
+    """Passed, failed and not-checked rows are listed; a plain value is not."""
+    checks = jobs.get_checks(jobs.get("job-a"))
+    assert checks.total == 3
+    assert {check.name: check.outcome for check in checks} == {
+        "stacking.gate_flat_noise": "failed",
+        "stacking.gate_flat_level": "passed",
+        "stacking.gate_dark_level": "not_checked",
+    }
+    warning = next(check for check in checks if check.outcome == "failed")
     assert warning.pipeline == "stacking"
-    assert warning.outcome == "failed"
     assert warning.value == pytest.approx(0.7)
     assert warning.limit == pytest.approx(0.5)
     assert warning.register_entry == "STK-05"
     assert warning.reason == "stacking.gate_flat_noise reason"
 
 
-def test_checks_that_did_not_run_are_counted_but_not_listed(jobs: Jobs) -> None:
-    """Count a not-checked row and all rows; list neither."""
-    answer = jobs.get_warnings(jobs.get("job-a"))
-    assert answer.checks_not_run_count == 1
-    assert answer.measurement_count == 4
-
-
-def test_a_job_with_rows_and_no_failure_has_an_empty_list(jobs: Jobs) -> None:
-    """An empty list with rows means checked, nothing failed."""
-    answer = jobs.get_warnings(jobs.get("job-b"))
-    assert answer.warnings == []
-    assert answer.measurement_count == 1
-
-
-def test_a_known_job_with_no_rows_is_distinct_from_an_unknown_job(jobs: Jobs) -> None:
-    """Give zero measurements for a quiet job and an error for a bad id."""
-    from astrometricslib.pipelines.shared.job_history import get_job_warnings
-
-    answer = jobs.get_warnings(jobs.get("job-c"))
-    assert answer.warnings == []
-    assert answer.measurement_count == 0
+def test_a_job_with_no_checks_is_distinct_from_an_unknown_job(jobs: Jobs) -> None:
+    """A quiet job has an empty list; a bad id is an error."""
+    assert jobs.get_checks(jobs.get("job-c")).total == 0
     with pytest.raises(NotFoundError):
-        get_job_warnings(jobs._config, "no-such-job")
+        get_job_checks(jobs._config, "no-such-job")
 
 
-def test_rows_of_a_job_missing_from_the_logs_are_still_listed(tmp_path: Path) -> None:
-    """The owner lists rows whose job the logs lost."""
-    from astrometricslib.pipelines.shared.job_history import get_job_warnings
-
+def test_checks_of_a_job_missing_from_the_logs_are_still_listed(tmp_path: Path) -> None:
+    """The owner lists the checks of a job whose record is gone."""
     (tmp_path / "library").mkdir()
     QualityStore(str(tmp_path / "library" / "astrometrics.db")).write_measurements([
         _row("stacking.gate_flat_noise", "job-lost", GateStatus.FAILED)
@@ -158,50 +143,16 @@ def test_rows_of_a_job_missing_from_the_logs_are_still_listed(tmp_path: Path) ->
         get_logs_db_path=lambda: str(tmp_path / "missing.db"),
         get_library_path=lambda: str(tmp_path / "library"),
     )
-    answer = get_job_warnings(configuration, "job-lost")
-    assert len(answer.warnings) == 1
-    assert answer.parameter_defaults == []
+    assert get_job_checks(configuration, "job-lost").total == 1
 
 
-def test_rows_with_no_job_are_not_listed_for_any_job(jobs: Jobs) -> None:
+def test_checks_with_no_job_are_not_listed_for_any_job(jobs: Jobs) -> None:
     """A row with no job id belongs to no job."""
-    answer = jobs.get_warnings(jobs.get("job-a"))
-    assert all(warning.pipeline != "photometry" for warning in answer.warnings)
+    assert all(check.pipeline != "photometry" for check in jobs.get_checks(jobs.get("job-a")))
 
 
-def test_the_defaults_a_job_used_are_listed(tmp_path: Path) -> None:
-    """Give the stored default notices, or an empty list if none."""
-    logs = tmp_path / "log.db"
-    job_store = JobStore(str(logs))
-    for job_id, metrics in (
-        ("job-d", {"parameter_defaults": ["a.value: no equipment profile value; using the default 1"]}),
-        ("job-e", {}),
-    ):
-        job_store.upsert_job(
-            ProcessingJob(
-                id=job_id,
-                target_id="M 13",
-                job_type="stacking",
-                status="completed",
-                progress_current=1,
-                progress_total=1,
-                created_at=MEASURED_AT.isoformat(),
-                updated_at=MEASURED_AT.isoformat(),
-                outputMetrics=metrics,
-            )
-        )
-    (tmp_path / "library").mkdir()
-    configuration = SimpleNamespace(
-        get_logs_db_path=lambda: str(logs), get_library_path=lambda: str(tmp_path / "library")
-    )
-    interface = Jobs(configuration, None)
-    answer = interface.get_warnings(interface.get("job-d"))
-    assert answer.parameter_defaults == ["a.value: no equipment profile value; using the default 1"]
-    assert interface.get_warnings(interface.get("job-e")).parameter_defaults == []
-
-
-def test_a_jobs_rows_of_removed_metrics_are_read_and_counted(tmp_path: Path) -> None:
-    """Old rows of names no longer declared do not break the listing."""
+def test_old_checks_of_removed_metrics_are_still_read(tmp_path: Path) -> None:
+    """Rows of names no longer declared do not break the listing."""
     QualityStore(str(tmp_path / "astrometrics.db")).write_measurements([
         _row("stacking.background_tilt_fraction", "job-old", None),
         _row("stacking.gate_no_longer_declared", "job-old", GateStatus.FAILED),
@@ -209,9 +160,7 @@ def test_a_jobs_rows_of_removed_metrics_are_read_and_counted(tmp_path: Path) -> 
     configuration = SimpleNamespace(
         get_logs_db_path=lambda: str(tmp_path / "log.db"), get_library_path=lambda: str(tmp_path)
     )
-    from astrometricslib.pipelines.shared.job_history import get_job_warnings
 
-    answer = get_job_warnings(configuration, "job-old")
-
-    assert answer.measurement_count == 2
-    assert [warning.metric for warning in answer.warnings] == ["stacking.gate_no_longer_declared"]
+    assert [check.name for check in get_job_checks(configuration, "job-old")] == [
+        "stacking.gate_no_longer_declared"
+    ]

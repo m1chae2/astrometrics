@@ -43,7 +43,7 @@ from wayfindinglib.models.session.observation_session import (
 from wayfindinglib.tasks.planning_tasks import target_report_tasks
 from wayfindinglib.tasks.planning_tasks.target_report_inputs import assign_stacks_to_settings
 from wayfindinglib.tasks.planning_tasks.target_report_tasks import build_target_dataset_report
-from wayfindinglib.test.camera_profile_support import NO_CAMERAS, no_camera_profiles_calibration
+from wayfindinglib.test.camera_profile_support import NO_CAMERAS, use_camera_profile
 
 NOW = datetime(2026, 10, 20, 22, 0, tzinfo=UTC)
 SETTING = CaptureSetting(
@@ -80,10 +80,10 @@ def _count_row(row: dict[str, Any]) -> SimpleNamespace:
         gain=row.get("gain"),
         offset=row.get("offset"),
         binning=row.get("binning"),
-        temperature_c=row.get("temperature_c"),
+        sensor_temperature_c=row.get("temperature_c"),
         exposure_s=row.get("exposure_s"),
-        filter_name=row.get("filter"),
-        count=row.get("count", 0),
+        filter=row.get("filter"),
+        frame_count=row.get("count", 0),
     )
 
 
@@ -207,7 +207,7 @@ class _Library:
         self.targets = SimpleNamespace(
             get=lambda target_id, required=False: self.target if target_id == "T" else None,
             frames=SimpleNamespace(
-                get_set_aside=lambda target: self.quality.records.set_aside_frames(
+                query=lambda target, status: self.quality.records.set_aside_frames(
                     getattr(target, "id", None)
                 )
             ),
@@ -216,12 +216,9 @@ class _Library:
         rows_by_kind = {"dark": darks or [], "flat": flats or []}
         self.calibration = SimpleNamespace(
             query=lambda kind=None, **_arguments: [_count_row(row) for row in rows_by_kind.get(kind, [])],
-            get_profile=no_camera_profiles_calibration().get_profile,
         )
         self.config = NO_CAMERAS
-        self.observatories = SimpleNamespace(
-            configurations=SimpleNamespace(get_default=lambda: SimpleNamespace(id="setup", name="My rig"))
-        )
+        self.equipment = SimpleNamespace(get_default=lambda: SimpleNamespace(id="setup", name="My rig"))
 
     def _row(
         self,
@@ -1042,9 +1039,8 @@ def test_the_clipping_note_uses_the_ceiling_when_the_threshold_cannot_be_reached
         saturation_threshold_can_be_reached=False,
         photometric_linearity_limit_adu=None,
     )
-    library = SimpleNamespace(
-        calibration=SimpleNamespace(get_profile=lambda camera=None: profile), config=NO_CAMERAS
-    )
+    use_camera_profile(monkeypatch, profile)
+    library = SimpleNamespace(config=NO_CAMERAS)
     note = target_report_tasks._clipping_note(library, "Nikon D5300", ScienceGoal.FAINT_POINT_SOURCE)
     assert "at or above 16383 ADU (measured: raw maximum)" in note
     assert "the ceiling is used instead" in note
@@ -1061,9 +1057,8 @@ def test_the_clipping_note_names_the_linearity_limit_when_there_is_one(
         saturation_threshold_can_be_reached=True,
         photometric_linearity_limit_adu=_provenanced(60000, "measured", "Antonov 2026"),
     )
-    library = SimpleNamespace(
-        calibration=SimpleNamespace(get_profile=lambda camera=None: profile), config=NO_CAMERAS
-    )
+    use_camera_profile(monkeypatch, profile)
+    library = SimpleNamespace(config=NO_CAMERAS)
     note = target_report_tasks._clipping_note(library, "ZWO ASI 533MM Pro", ScienceGoal.FAINT_POINT_SOURCE)
     assert "at or above 65000 ADU (assumed: default)" in note
     assert "the ceiling is used instead" not in note

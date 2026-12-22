@@ -277,7 +277,7 @@ def read_night_frames(context: Any) -> list[NightFrame]:
     try:
         astrometrics = context.astrometrics
         if document_signs is None:
-            targets = astrometrics.targets.query(include_empty=True).items
+            targets = astrometrics.targets.query().items
         else:
             changed = [
                 target_id
@@ -285,7 +285,7 @@ def read_night_frames(context: Any) -> list[NightFrame]:
                 if target_id not in memo.frames or memo.frames[target_id][0] != signs
             ]
             if len(changed) == len(document_signs):
-                targets = astrometrics.targets.query(include_empty=True).items
+                targets = astrometrics.targets.query().items
             else:
                 targets = [astrometrics.targets.get(target_id) for target_id in changed]
         targets = [target for target in targets if target is not None]

@@ -19,9 +19,10 @@ the sky; the circular mean is 0 degrees, which is right.
 from __future__ import annotations
 
 import sqlite3
+from collections import Counter
 from typing import TYPE_CHECKING, Any
 
-from astrometricslib.arguments import Page, TimeInput, check_include, to_epoch_seconds
+from astrometricslib.arguments import Page, TimeInput, check_include, observing_night_id, to_epoch_seconds
 from astrometricslib.exceptions import AstrometricsError, InvalidArgumentError
 from wayfindinglib.analytics.alignment_sessions import (
     group_alignment_attempts,
@@ -97,9 +98,14 @@ def _target_counts(context: ControlContext) -> dict[str, int]:
         Night id to target count. Empty if the catalog cannot be read.
     """
     try:
-        return dict(context.astrometrics.targets.count_by_night().targets_by_night)
+        targets = context.astrometrics.targets.query()
     except AstrometricsError, sqlite3.Error:
         return {}
+    counts: Counter[str] = Counter()
+    for target in targets:
+        starts = {frame.capture.started_at for frame in target.frames}
+        counts.update({observing_night_id(start.timestamp()) for start in starts if start is not None})
+    return dict(counts)
 
 
 def query_alignment_nights(
@@ -248,7 +254,7 @@ def query_alignment_records(
         rows = rows[-limit:]
     attempts = attempt_models(rows)
     if "tracking" in parts:
-        targets = context.astrometrics.targets.query(include_empty=True).items
+        targets = context.astrometrics.targets.query().items
         attempts.extend(
             AlignmentAttempt.model_validate(row)
             for row in records.get_session_target_telemetry(night, targets)

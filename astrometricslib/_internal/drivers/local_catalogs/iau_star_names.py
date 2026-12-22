@@ -86,6 +86,22 @@ class IauStarName:
     separation_arcsec: float = 0.0
 
 
+def _name_key(name: str) -> str:
+    """Write a name so that spelling differences do not matter.
+
+    Parameters
+    ----------
+    name : `str`
+        The name.
+
+    Returns
+    -------
+    key : `str`
+        The name in capital letters, without spaces and underscores.
+    """
+    return "".join(name.replace("_", " ").split()).upper()
+
+
 def _text_or_empty(value: str) -> str:
     """Turn the file's ``_`` for "none" into an empty string.
 
@@ -162,7 +178,7 @@ def parse_iau_star_names(text: str) -> list[IauStarName]:
 
 
 class IauStarNames:
-    """The approved star names, searched by position.
+    """The approved star names, searched by position or by name.
 
     Parameters
     ----------
@@ -177,6 +193,25 @@ class IauStarNames:
             np.array([name.ra_deg for name in names], dtype=np.float64),
             np.array([name.dec_deg for name in names], dtype=np.float64),
         )
+        self._by_name = {
+            _name_key(text): name for name in reversed(names) for text in (name.designation, name.proper_name)
+        }
+
+    def find(self, name: str) -> IauStarName | None:
+        """Find a star by its approved name or its designation.
+
+        Parameters
+        ----------
+        name : `str`
+            A name such as ``Vega`` or ``HR 7001``. Capital letters, spaces
+            and underscores do not matter.
+
+        Returns
+        -------
+        found : `IauStarName` or `None`
+            The star, or `None` when the name is not in the list.
+        """
+        return self._by_name.get(_name_key(name))
 
     def cone(self, ra_deg: float, dec_deg: float, radius_arcsec: float) -> list[IauStarName]:
         """Find the named stars within a radius of a position.

@@ -5,8 +5,12 @@ import logging
 import os
 import sqlite3
 import threading
+from collections.abc import Callable
 from datetime import datetime
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
+
+from astropy.io import fits
 
 from astrometricslib import AppConfiguration, Astrometrics, FilterType
 from astrometricslib.exceptions import (
@@ -102,6 +106,35 @@ class _CombinedOutcome:
             self.stages_skipped[stage] = run.reason
         else:
             self.stages_run.append(stage)
+
+
+def _run_on_stack(
+    target: Any, stack_path: str | None, run: Callable[..., Any], *args: Any, **options: Any
+) -> Any:
+    """Run one library pipeline on the stack a path names.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target.
+    stack_path : `str` or `None`
+        The stack's file.
+    run : `Callable`
+        The pipeline's ``run``, which takes the stack first.
+    *args, **options
+        The run's other arguments.
+
+    Returns
+    -------
+    result : `RunResult`
+        The library's answer, or a skipped run when the target has no such
+        stack.
+    """
+    stack = find_stack(target, stack_path) if stack_path else None
+    if stack is None:
+        reason = "needs a stack: stack the target's frames first"
+        return SimpleNamespace(outcome="skipped", reason=reason, stack=None, notes=[])
+    return run(stack, *args, **options)
 
 
 def _existing_file(path: str | None) -> bool:
@@ -211,7 +244,7 @@ def _read_header(astrometrics: Any, path: str) -> Any:
         The header, or `None` when the file is missing or cannot be read.
     """
     try:
-        return astrometrics.targets.frames.get_header(path)
+        return fits.getheader(path, memmap=False)
     except (NotFoundError, *FITS_READ_ERRORS):
         return None
 
@@ -947,7 +980,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         """
         checked = self._checked_stack_path(stack_path)
         try:
-            frame_count = int(self.astrometrics.targets.frames.get_header(checked).get("STACKCNT", 0) or 0)
+            frame_count = int(fits.getheader(checked, memmap=False).get("STACKCNT", 0) or 0)
         except (NotFoundError, *FITS_READ_ERRORS) as error:
             raise InvalidArgumentError(f"The stack could not be read: {error}") from error
         if frame_count <= 1:
@@ -1243,7 +1276,9 @@ class AnalysisOrchestrator(BaseBackgroundService):
                     raise NotFoundError(
                         f"No target {target_id!r} in the library.", details={"target": target_id}
                     )
-                run = self.astrometrics.processing.astrometry.run(target, stack=stack_path, force=force)
+                run = _run_on_stack(
+                    target, stack_path, self.astrometrics.processing.astrometry.run, force=force
+                )
                 # A skipped run (unchanged stack) says nothing new.
                 if run.outcome == "ran":
                     unsolved = any(NO_PLATE_SOLUTION in note for note in run.notes)
@@ -1374,9 +1409,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         logger.info("[%s] Analysis task for %s found %s files", target_id, target_id, len(paths))
 
         if stages is not None:
-            return self._run_chosen_stages(
-                job_id, target_id, paths, filter_name, stages, configuration, force
-            )
+            return self._run_chosen_stages(job_id, target_id, filter_name, stages, configuration, force)
 
         if not paths and type != "photometry":
             raise InvalidArgumentError(
@@ -1422,7 +1455,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
             and (not filter_name or filter_name.upper() in ["NONE", "UNKNOWN", "LUMINANCE", "L", "ALL"])
         ):
             try:
-                header = self.astrometrics.targets.frames.get_header(unmatched_paths[0])
+                header = fits.getheader(unmatched_paths[0], memmap=False)
                 fit_filter = header.get("FILTER")
                 if fit_filter and str(fit_filter).upper() in [
                     "SPEC",
@@ -1457,11 +1490,9 @@ class AnalysisOrchestrator(BaseBackgroundService):
                 len(spec_paths),
             )
             spectroscopy_result = self._run_chosen_stages(
-                job_id, target_id, spec_paths, filter_name or "SPEC", ["spectroscopy"]
+                job_id, target_id, filter_name or "SPEC", ["spectroscopy"]
             )
-            photometry_result = self._run_photometry_analysis(
-                job_id, target_id, light_paths, filter_name, logger=logger
-            )
+            photometry_result = self._run_photometry_analysis(job_id, target_id, filter_name, logger=logger)
             return {
                 "status": "finished",
                 "photometry": photometry_result,
@@ -1469,12 +1500,10 @@ class AnalysisOrchestrator(BaseBackgroundService):
             }
 
         if spec_paths:
-            return self._run_chosen_stages(
-                job_id, target_id, spec_paths, filter_name or "SPEC", ["spectroscopy"]
-            )
+            return self._run_chosen_stages(job_id, target_id, filter_name or "SPEC", ["spectroscopy"])
 
         if light_paths or type == "photometry":
-            return self._run_photometry_analysis(job_id, target_id, light_paths, filter_name, logger=logger)
+            return self._run_photometry_analysis(job_id, target_id, filter_name, logger=logger)
 
         raise InvalidArgumentError(
             f"The filter {filter_name!r} is not supported for analysis.",
@@ -1485,7 +1514,6 @@ class AnalysisOrchestrator(BaseBackgroundService):
         self,
         job_id: str,
         target_id: str,
-        paths: list[str],
         filter_name: str | None,
         stages: list[str],
         configuration: dict[str, Any] | None = None,
@@ -1500,8 +1528,7 @@ class AnalysisOrchestrator(BaseBackgroundService):
         reason ``needs astrometry: ...``, which lands in ``stagesSkipped``,
         the job's recorded steps (the Recent Jobs subtitle) and the job's
         warnings. Each stage uses the stack the client chose, else the newest
-        stack of its kind. A sent file takes the stack's place only for a stage
-        whose stack the target lacks.
+        stack of its kind. A stage whose stack the target lacks is skipped.
 
         Parameters
         ----------
@@ -1509,8 +1536,6 @@ class AnalysisOrchestrator(BaseBackgroundService):
             The analysis job.
         target_id : `str`
             The target.
-        paths : `list` [`str`]
-            The image files the app sent.
         filter_name : `str`, optional
             The filter for photometry.
         stages : `list` [`str`]
@@ -1532,13 +1557,6 @@ class AnalysisOrchestrator(BaseBackgroundService):
         if not target:
             target = self._target_service.create_target(target_id)
 
-        spectral_paths = set()
-        for frame in target.frames:
-            if frame.capture.filter == FilterType.SPEC:
-                spectral_paths.add(frame.path)
-        sent_light_paths = [path for path in paths if path not in spectral_paths]
-        sent_spectral_paths = [path for path in paths if path in spectral_paths]
-
         chosen_stack = (configuration or {}).get("stack_path")
         chosen_is_spectral = bool((configuration or {}).get("spectral"))
         # Every library run names its stack. A run with no chosen stack takes
@@ -1548,8 +1566,6 @@ class AnalysisOrchestrator(BaseBackgroundService):
             newest_imaging = self._newest_stack(target, spectral=False)
             if _existing_file(newest_imaging):
                 imaging_stack = newest_imaging
-            elif sent_light_paths:
-                imaging_stack = sent_light_paths[0]
 
         spectral_stack = None
         newest_spectral = self._newest_stack(target, spectral=True)
@@ -1557,18 +1573,19 @@ class AnalysisOrchestrator(BaseBackgroundService):
             spectral_stack = chosen_stack
         elif _existing_file(newest_spectral):
             spectral_stack = newest_spectral
-        elif sent_spectral_paths:
-            spectral_stack = sent_spectral_paths[0]
 
         processing = self.astrometrics.processing
         calls = {
-            "astrometry": lambda: processing.astrometry.run(
-                target, chosen_stack or imaging_stack, force=force
+            "astrometry": lambda: _run_on_stack(
+                target, chosen_stack or imaging_stack, processing.astrometry.run, force=force
             ),
-            "photometry": lambda: processing.photometry.run(
-                target, imaging_stack, self._photometry_frames(target, filter_name, imaging_stack)
+            "photometry": lambda: _run_on_stack(
+                target,
+                imaging_stack,
+                processing.photometry.run,
+                self._photometry_frames(target, filter_name, imaging_stack),
             ),
-            "spectroscopy": lambda: processing.spectroscopy.run(target, spectral_stack),
+            "spectroscopy": lambda: _run_on_stack(target, spectral_stack, processing.spectroscopy.run),
         }
 
         self._update_job_progress(job_id, target_id, 1, 2, filter_name=filter_name)
@@ -1674,9 +1691,9 @@ class AnalysisOrchestrator(BaseBackgroundService):
             None,
         )
         frames = self.astrometrics.targets.frames.query(
-            target, filter_name=filter_name, configuration=configuration
+            target, filter=filter_name, configuration=configuration
         )
-        return list(frames)
+        return [frame for frame in frames if frame.capture.started_at is not None]
 
     def _record_steps(self, job_id: str, **steps: Any) -> None:
         """Save the steps of a chosen-stages run on the job record.
@@ -1742,7 +1759,6 @@ class AnalysisOrchestrator(BaseBackgroundService):
         self,
         job_id: str,
         target_id: str,
-        paths: list[str],
         filter_name: str | None = None,
         logger: logging.Logger | None = None,
     ) -> dict[str, Any]:
@@ -1765,12 +1781,8 @@ class AnalysisOrchestrator(BaseBackgroundService):
         if not target:
             target = self._target_service.create_target(target_id)
 
-        # Photometry reads astrometry's solution of the stack it names (the
-        # newest image stack). A target with no stack uses the first image
-        # the app sent instead.
+        # Photometry reads astrometry's solution of the newest image stack.
         solve_path = self._newest_stack(target, spectral=False)
-        if not _existing_file(solve_path) and paths:
-            solve_path = paths[0]
 
         self._update_job_progress(job_id, target_id, 1, 2, filter_name=filter_name)
         try:
@@ -1778,8 +1790,11 @@ class AnalysisOrchestrator(BaseBackgroundService):
             # (job_id) for this exact call; it is the current job, so the
             # pipeline records its job as a child of it, which is not listed.
             with self._as_current_job(job_id, target_id):
-                run = self.astrometrics.processing.photometry.run(
-                    target, solve_path, self._photometry_frames(target, filter_name, solve_path)
+                run = _run_on_stack(
+                    target,
+                    solve_path,
+                    self.astrometrics.processing.photometry.run,
+                    self._photometry_frames(target, filter_name, solve_path),
                 )
             self._update_job_progress(job_id, target_id, 2, 2, filter_name=filter_name)
 

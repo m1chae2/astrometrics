@@ -245,7 +245,7 @@ class Container:
         # Reuse the library's one calibration catalog, and load its index
         # from disk now (the first question builds and loads it).
         self.calibration = self.astrometrics.calibration
-        self.calibration.query()
+        self.calibration.query(limit=0)
         from backend.services.processing.calibration_service import CalibrationService
 
         self.calibration_service = CalibrationService(self.astrometrics)
@@ -256,7 +256,7 @@ class Container:
 
         self.settings_service = SettingsService(
             self.config_service,
-            configurations=self.astrometrics.observatories.configurations,
+            configurations=self.astrometrics.equipment,
         )
 
         # 4. Initialize Infrastructure Services
@@ -310,19 +310,17 @@ class Container:
 
         self.equipment_service = EquipmentService(
             observatory_api=self.wayfinder.control,
-            configurations=self.astrometrics.observatories.configurations,
+            configurations=self.astrometrics.equipment,
         )
 
         self.image_processing_service = ImageProcessingService(
             processing_api=self.astrometrics.processing,
             job_repository=self.job_repository,
             target_service=self.target_service,
-            calibration=self.calibration,
             config_service=self.config_service,
             notification_service=self.notification_service,
             job_service=self.job_service,
             astrometrics_service=self.astrometrics_service,
-            socket_manager=self.socket_manager,
             review_trigger=self.target_review_rewarmer.request,
         )
 
@@ -365,7 +363,6 @@ class Container:
             measurement_announcer=self.quality_measurement_service,
             suggestion_trigger=self.suggestion_refresh_worker.request,
             socket_manager=self.socket_manager,
-            calibration_trigger=self.image_processing_service.measure_new_calibration_frames,
             targets=self.astrometrics.targets,
             review_trigger=self.target_review_rewarmer.request,
         )
@@ -429,7 +426,6 @@ class Container:
             calibration=self.calibration,
             stellar_service=self.stellar_object_service,
             job_service=self.job_service,
-            image_processing_service=self.image_processing_service,
             wayfinder=self.wayfinder,
             quality_measurement_service=self.quality_measurement_service,
         )

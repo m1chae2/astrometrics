@@ -182,8 +182,8 @@ class FrameExclusion(_FramePart):
     The file is never deleted: it lies in an ``_excluded`` folder.
     """
 
-    # "clouded", "trailed", "out_of_focus" or "off_field", or `None` when
-    # nothing records it (see `SetAsideFrame.kind`).
+    # "clouded", "trailed", "out_of_focus" or "off_field" when the stacker
+    # moved it (see `SetAsideFrame.kind`), or `None` when nothing records it.
     kind: str | None = None
     # One sentence saying what was measured. Empty when nothing records it.
     reason: str = ""
@@ -239,8 +239,8 @@ class FrameRecord(_FramePart):
     configuration_id: str | None = None
     capture: FrameCapture = Field(default_factory=FrameCapture)
     pointing: FramePointing = Field(default_factory=FramePointing)
-    # `None` for a usable frame. Only `TargetFrames.get_set_aside` gives
-    # frames that have one.
+    # `None` for a usable frame. Frames that have one come from
+    # ``frames.query(target, status="excluded")``.
     exclusion: FrameExclusion | None = None
     quality: FrameQuality = Field(default_factory=FrameQuality)
 
@@ -274,6 +274,9 @@ class FrameRecord(_FramePart):
     # it is measured again. None for a frame measured before this field
     # existed.
     _quality_measured_metric_set: str | None = PrivateAttr(default=None)
+    # True after a person put the frame back (`TargetFrames.restore`). The
+    # set-aside check of a stack then leaves it in the stack.
+    _kept_by_hand: bool = PrivateAttr(default=False)
 
     @property
     def status(self) -> str:
@@ -623,7 +626,7 @@ class Target(BaseModel):
     # filter it was shot through.
     stacks: list[Stack] = Field(default_factory=list, alias="stacks")
     # The usable frames. The ones that were set aside are not in this list
-    # (see `TargetFrames.get_set_aside`).
+    # (see `TargetFrames.query`).
     frames: list[FrameRecord] = Field(default_factory=list, alias="frames")
 
     @field_validator("sky")

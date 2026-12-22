@@ -7,7 +7,7 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 ## How it works
 
 1. **Choose the frames.** A stack holds frames of one kind (images or spectra), one camera, one optic and one filter, because other frames differ in scale and noise.
-2. **Check the frames.** Each frame is compared with the others of its session. Frames with clouds, trailed stars or a pointing off the target are moved to a folder beside the originals, with the reason. A frame can be put back as long as the record of where it came from exists.
+2. **Check the frames.** Each frame is compared with the others of its session. Frames with clouds, trailed stars or a pointing off the target are moved to a folder beside the originals, with the reason. A frame can be put back as long as the record of where it came from exists. A frame put back is used in every later stack, whatever a check finds on it. The stack's warnings name what it failed.
 3. **Skip a stack that would not change.** Each stack has a record of what it was made from. When nothing differs, the stack is kept.
 4. **Stack each exposure length.** Each length needs its own dark frames, so it forms a group with its own stack. Siril removes the flaws of the camera, lines up the frames and averages them. It rejects pixel values far from the rest, such as satellite streaks.
 5. **Combine the groups.** The group stacks are lined up, put on one brightness scale and averaged. A group that cannot be lined up, or whose brightness does not fit, is left out with a warning. Thinly covered edges are trimmed.
@@ -35,10 +35,11 @@ Some jobs stack only part of a target's frames. They show how the noise falls as
 | `stack_request.py`, `stage.py`, `stack_run_context.py` | Choose the frames and run the steps in order |
 | `stack_runner.py`, `stack_settings.py` | Run Siril on each group and combine the groups |
 | `stage_progress.py`, `notice_reasons.py`, `metrics.py` | Show progress, word the warnings and declare the measurements |
-| `frame_screening.py`, `stack_prediction.py`, `stack_weight_prediction.py` | Check the frames and say what a stack would do |
+| `frame_screening.py`, `stack_prediction.py` | Check the frames and say what a stack would do |
 | `frame_queries.py`, `frame_status.py` | List a target's frames and say what happened to each |
+| `frame_changes.py` | Add and measure frames, and put set-aside frames back |
 | `frame_measurement_run.py`, `folder_frame_measurement.py`, `frame_quality_report.py` | Measure light frames, in the library or in any folder |
-| `calibration_catalog.py`, `calibration_ingest.py`, `exact_bias_frames.py` | List, add and match calibration frames |
+| `calibration_catalog.py`, `calibration_changes.py`, `exact_bias_frames.py` | List, match, add, measure and delete calibration frames |
 | `calibration_measurement_run.py`, `dark_defect_run.py`, `sensor_noise_run.py` | Measure dark and bias frames and the noise of a camera |
 | `calibration_health.py`, `fwhm_sampling.py`, `registration_records.py` | Check a new stack for blank areas, sharpness and alignment |
 | `subset_stack.py`, `subset_noise_run.py`, `noise_records.py`, `target_stack_guard.py` | Make the subset stacks and keep them apart from the main stack |

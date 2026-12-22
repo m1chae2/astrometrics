@@ -138,7 +138,7 @@ def _astrometrics(
     Returns
     -------
     astrometrics : `FakeAstrometrics`
-        Offers ``targets.query(include_empty=True)`` and
+        Offers ``targets.query()`` and
         ``quality.records.query``.
     """
     values = _STORED if stored is None else stored

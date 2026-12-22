@@ -2,8 +2,7 @@
 
 Description: `match_calibration` groups light frames and runs the stacker's
 own calibration selection for each group, so its counts equal what a stack
-would use. `scan_calibration_frames` and `add_calibration_frames` rescan the
-library and save its index. The libraries are small and real, written under a
+would use. The libraries are small and real, written under a
 temporary folder.
 """
 

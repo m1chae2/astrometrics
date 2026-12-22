@@ -17,8 +17,8 @@ backend's own resources is blocked.
 What crosses the wire:
 
 * Arguments are JSON. Each is checked against the method's type hint, so a
-  model sent as a dictionary becomes the model, and a target or star sent as
-  an id becomes the object the id names.
+  model sent as a dictionary becomes the model, and a target, star or job
+  sent as an id, or a stack sent as its path, becomes the object it names.
 * The result is plain data (models become dictionaries, NumPy values lists
   and numbers), the same conversion every RPC result gets.
 * A call that may run long (a method marked ``background_job``, and every
@@ -38,7 +38,7 @@ from typing import Any
 from pydantic import TypeAdapter
 from pydantic.errors import PydanticSchemaGenerationError
 
-from astrometricslib import Camera, StellarObject, Target
+from astrometricslib import Camera, JobSummary, Stack, StellarObject, Target
 from astrometricslib.exceptions import InvalidArgumentError, PermissionDeniedError
 from astrometricslib.jobs import run_as_background_job
 from backend.library_paths import LIBRARIES, LibraryPathError, resolve_public_method
@@ -68,7 +68,7 @@ READ_NAME_PREFIXES = (
 """A method whose name starts with one of these only reads. Any other call
 tells the app that library data may have changed."""
 
-_SUBJECT_KINDS = (Target, StellarObject, Camera)
+_SUBJECT_KINDS = (Target, Stack, StellarObject, Camera, JobSummary)
 """The types a script may send as an id; `SubjectResolver` looks them up."""
 
 

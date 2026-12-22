@@ -35,6 +35,7 @@ from astrometricslib._internal.drivers.calibration_library import (
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS
 from astrometricslib._internal.drivers.interfaces.stacking_driver import (
+    PUT_BACK_NOTES_KEY,
     PipelineSteps,
     StackingDriver,
     StackSettings,
@@ -52,6 +53,7 @@ from astrometricslib.models.tuned_parameter import (
     ParameterSource,
     TunedParameter,
 )
+from astrometricslib.pipelines.shared.frame_grouping import is_put_back
 from astrometricslib.pipelines.stacking.pre_processing.flat_calibration import assess_flats
 from astrometricslib.pipelines.stacking.processing.group_flux_check import describe_group_too_empty_to_line_up
 from astrometricslib.pipelines.stacking.processing.spectral_frame_alignment import align_calibrated_frames
@@ -715,6 +717,9 @@ class GroupResult:
     stack_flux_warning : `str` or `None`
         A sentence about a kept group whose flux ratio is outside the warning
         range, or `None`.
+    put_back_note : `str` or `None`
+        What a check found on a group that was kept because it holds a frame a
+        person put back, or `None`.
     """
 
     group: Any
@@ -737,6 +742,24 @@ class GroupResult:
     kept_path: str | None = None
     stack_flux_ratio: float | None = None
     stack_flux_warning: str | None = None
+    put_back_note: str | None = None
+
+    @property
+    def holds_put_back_frames(self) -> bool:
+        """Whether a person put back a frame of this group.
+
+        Such a group is always combined: no brightness check leaves it out.
+        """
+        return any(is_put_back(frame) for frame in self.group.frames)
+
+    @property
+    def is_put_back(self) -> bool:
+        """Whether a person put back every frame of this group.
+
+        Such a group is not used to judge or line up the others, so it cannot
+        cost the stack its other frames.
+        """
+        return all(is_put_back(frame) for frame in self.group.frames)
 
 
 def used_groups(results: list[GroupResult]) -> list[GroupResult]:
@@ -777,6 +800,52 @@ class _GroupStackMeasurements:
     clipped_groups: list[dict[str, Any]]
     measured_zero_fractions: list[dict[str, Any]]
     frame_noises_read: bool
+
+
+def _reference_position(results: list[GroupResult]) -> int | None:
+    """Choose the reference when a put-back group could become it.
+
+    The reference is the group with the most weight. A group made only of
+    frames a person put back is passed over, because every other group is
+    lined up with the reference and judged against it.
+
+    Parameters
+    ----------
+    results : `list` [`GroupResult`]
+        The groups to combine, with ``weight`` set.
+
+    Returns
+    -------
+    position : `int` or `None`
+        The group's place in the list. `None` when there is no such group, so
+        the usual choice stands, and when every group is one.
+    """
+    candidates = [index for index, result in enumerate(results) if not result.is_put_back]
+    if not candidates or len(candidates) == len(results):
+        return None
+    return max(candidates, key=lambda index: results[index].weight)
+
+
+def _keep_put_back_group(result: GroupResult, reason: str, target_id: str) -> None:
+    """Note why a group would be left out, and keep it.
+
+    Parameters
+    ----------
+    result : `GroupResult`
+        A group that holds a frame a person put back. Updated in place.
+    reason : `str`
+        The sentence that says why the group fails, starting "was left out".
+    target_id : `str`
+        The target's name, for the log.
+    """
+    found = reason.removeprefix("was left out").lstrip(": ").removeprefix("because ")
+    result.put_back_note = f"the {result.exposure_s:g} s exposure group: {found}"
+    logger.warning(
+        "The %g s exposure group of '%s' holds a frame put back by hand, so it stays in the stack: %s.",
+        result.exposure_s,
+        target_id,
+        found,
+    )
 
 
 def _stack_exposure_groups(
@@ -858,6 +927,18 @@ def _stack_exposure_groups(
         stacked_fwhm,
         stack_options.get("stack_weight"),
     )
+    merged_diagnostics[PUT_BACK_NOTES_KEY] = [
+        note
+        for result in results
+        for note in (
+            *(
+                f"the {result.exposure_s:g} s exposure group: {n}"
+                for n in result.diagnostics.get(PUT_BACK_NOTES_KEY, [])
+            ),
+            result.put_back_note,
+        )
+        if note
+    ]
     return final_path, merged_diagnostics
 
 
@@ -994,6 +1075,10 @@ def _stack_each_group(
                 job_id=job_id,
                 **{**stack_options, "normalization": normalization},
             )
+        if len(group.frames) == 1 and path is not None and diagnostics.get("images_stacked") is None:
+            # Siril calibrates a lone frame and reports no count. A group of
+            # one exists only for a frame a person put back.
+            diagnostics["images_stacked"] = 1
         diagnostics["stack_normalization"] = normalization
         diagnostics["stack_normalization_zero_fraction"] = sampled_zero_fraction
         if path is None:
@@ -1173,7 +1258,9 @@ def _screen_stack_flux(results: list[GroupResult], target_id: str) -> None:
     for result, judgement in zip(results, judgements, strict=True):
         if judgement.ratio is None:
             continue
-        if judgement.left_out and not every_group_lost:
+        if judgement.left_out and not every_group_lost and result.holds_put_back_frames:
+            _keep_put_back_group(result, describe_flux_lost_group(judgement.ratio), target_id)
+        elif judgement.left_out and not every_group_lost:
             reason = describe_flux_lost_group(judgement.ratio)
             result.left_out_reason = reason
             logger.warning(
@@ -1690,7 +1777,12 @@ def _align_and_screen_groups(
 
     for result in results:
         result.weight = group_weight(result.count, result.exposure_s, result.frame_noise)
-    reference_index = int(np.argmax([result.weight for result in results]))
+    chosen_reference = _reference_position(results)
+    reference_index = (
+        int(np.argmax([result.weight for result in results]))
+        if chosen_reference is None
+        else chosen_reference
+    )
     reference = results[reference_index]
     aligned_images, covered_masks, alignments = _line_up_groups(
         results, reference_index, target_id, is_spectral, drivers
@@ -1728,6 +1820,7 @@ def _align_and_screen_groups(
             tolerance=get_configuration().get_exposure_group_gain_tolerance(),
             clip_ceiling_adu=measurements.clip_ceiling_adu,
             use_star_fluxes=not is_spectral,
+            reference_index=_reference_position(used),
         )
         # Groups of different ISO have raw skies that differ by the ISO ratio
         # alone, so the sky is compared per unit ISO.
@@ -1756,6 +1849,9 @@ def _align_and_screen_groups(
                 reason = describe_unbelievable_gain_group(gain_measurement, reference_exposure)
             else:
                 reason = describe_bright_sky_group(gain_measurement, reference_exposure)
+            if result.holds_put_back_frames:
+                _keep_put_back_group(result, reason, target_id)
+                continue
             result.left_out_reason = reason
             logger.warning("The %g s exposure group of '%s' %s.", result.exposure_s, target_id, reason)
 
@@ -1809,8 +1905,13 @@ def _write_combined_stack(
         covered_masks=[result.covered_mask for result in used],
         clip_ceiling_adu=measurements.clip_ceiling_adu,
         use_star_fluxes=not is_spectral,
+        reference_index=_reference_position(used),
+        always_combined=[result.holds_put_back_frames for result in used],
     )
     combined = combination.image
+    if any(result.put_back_note for result in used):
+        for result, weight in zip(used, combination.weights, strict=True):
+            result.weight = weight
 
     stacked_fwhm = None
     if not is_spectral:

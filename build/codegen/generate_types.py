@@ -24,10 +24,9 @@ from astrometricslib.exceptions import ErrorInfo
 from astrometricslib.foundation.jobs.models import ProcessingJob, ProcessStatus
 from astrometricslib.models.applied_camera_profile import AppliedCameraProfile
 from astrometricslib.models.astropy_fields import ASTROPY_JSON_SHAPES, json_shape_name
-from astrometricslib.models.calibration_ingest import CalibrationMeasurementReport, CalibrationSetHealth
-from astrometricslib.models.calibration_inventory import CalibrationEntry, CalibrationStats
-from astrometricslib.models.catalog_queries import OverlayStar, TargetStarCount
-from astrometricslib.models.job_queries import JobLogLine, JobSummary, JobWarning, LineageRun
+from astrometricslib.models.calibration_inventory import CalibrationSet
+from astrometricslib.models.catalog_queries import OverlayStar
+from astrometricslib.models.job_queries import JobLogLine, JobMeasurement, JobSummary
 from astrometricslib.models.measured_line_spread import MeasuredLineSpread
 from astrometricslib.models.moving_object import (
     AsteroidDetectionCandidate,
@@ -37,10 +36,10 @@ from astrometricslib.models.moving_object import (
     MovingObjectTrack,
 )
 from astrometricslib.models.processing_results import (
+    FrameCheck,
     PredictedCalibration,
     PredictedFrame,
     PredictedGroup,
-    StackPrediction,
 )
 from astrometricslib.models.quality.astrometry_quality import CatalogMatchQuality
 from astrometricslib.models.quality.blink_pair import BlinkPair
@@ -140,6 +139,7 @@ from astrometricslib.models.wavelength_scale import (
     WavelengthZeroPointRecord,
 )
 from backend.public_interface import DISPLAYS, ROUTES, RPC_METHODS, UI_EVENTS
+from backend.services.data.delete_answer import DeleteAnswer, DeleteCount, DeleteFailure
 from backend.services.data.image_service import TargetPicture, ViewerImage
 from backend.services.data.offline_catalog_status import OfflineCatalogEntry, OfflineCatalogReport
 from backend.services.data.star_transfer import StarTransfer
@@ -387,8 +387,7 @@ FIELD_TYPE_OVERRIDES: dict[str, dict[str, Any]] = {
         "jobs": list[JobSummary] | None,
         "job": JobSummary | None,
         "log_lines": list[JobLogLine] | None,
-        "runs": list[LineageRun] | None,
-        "warnings": list[JobWarning] | None,
+        "warnings": list[JobMeasurement] | None,
     },
 }
 """Fields whose TypeScript type is richer than the backend model's annotation.
@@ -396,7 +395,7 @@ FIELD_TYPE_OVERRIDES: dict[str, dict[str, Any]] = {
 The backend may only use the libraries' public names, so its reply models hold
 library records as plain dictionaries: `TelescopePulse` the grouped alignment
 sessions, the viewer's picture (`ViewerImage`, sent as ``RenderedImage``) its
-header cards and stretch, and `JobQueryResult` its jobs, log lines, runs and
+header cards and stretch, and `JobQueryResult` its jobs, log lines and
 warnings. The replies carry those records, and the UI wants their types.
 """
 
@@ -645,7 +644,9 @@ def render_types() -> str:
         generate_interface(StarTransfer, "Spectrum"),
         generate_interface(CatalogMatchQuality, "CatalogMatchQuality"),
         generate_interface(OverlayStar, "OverlayStar"),
-        generate_interface(TargetStarCount, "TargetStarCount"),
+        generate_interface(DeleteCount, "DeleteCount"),
+        generate_interface(DeleteFailure, "DeleteFailure"),
+        generate_interface(DeleteAnswer, "DeleteAnswer"),
         generate_interface(SpectralExtractionDiagnostics, "SpectralExtractionDiagnostics"),
         generate_interface(DifferentialRefractionRecord, "DifferentialRefractionRecord"),
         generate_interface(MeasuredLineSpread, "MeasuredLineSpread"),
@@ -701,8 +702,6 @@ def render_types() -> str:
         generate_interface(TargetPicture, "TargetPicture"),
         generate_interface(SequenceItem, "SequenceItem"),
         generate_interface(SequencePlan, "SequencePlan"),
-        generate_interface(CalibrationEntry, "CalibrationEntry"),
-        generate_interface(CalibrationStats, "CalibrationStats"),
         generate_interface(SkyCorner, "SkyCorner"),
         generate_interface(MosaicPanel, "MosaicPanel"),
         generate_interface(TimeSpan, "TimeSpan"),
@@ -802,16 +801,14 @@ def render_types() -> str:
                 SafetyStatus,
                 CameraNoiseSetting,
                 CalibrationQueryResult,
-                CalibrationSetHealth,
-                CalibrationMeasurementReport,
+                CalibrationSet,
                 JobQueryResult,
                 JobSummary,
                 JobLogLine,
-                LineageRun,
-                JobWarning,
+                JobMeasurement,
                 StackSummary,
                 PreviewRemakeResult,
-                StackPrediction,
+                FrameCheck,
                 PredictedGroup,
                 PredictedCalibration,
                 PredictedFrame,

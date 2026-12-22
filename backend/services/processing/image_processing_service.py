@@ -4,13 +4,13 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from typing import Any
 
-from astrometricslib import CaptureSetting, FrameRecord
-from astrometricslib.arguments import check_frames
+from astrometricslib import FrameRecord
+from astrometricslib.arguments import check_frame_choice
 from astrometricslib.exceptions import AstrometricsError, InvalidArgumentError, NotFoundError
-from astrometricslib.jobs import RunAbandonedError, RunAbandonment, bind_abandonment, run_as_background_job
+from astrometricslib.jobs import RunAbandonedError, RunAbandonment, bind_abandonment
 from backend.services.data.stack_kinds import newest_stack_path
 from backend.services.error_logging import log_failure
 from backend.services.infrastructure.base_service import BaseBackgroundService
@@ -21,17 +21,6 @@ logger = logging.getLogger(__name__)
 
 # Define stable log directory relative to this file
 LOG_DIR = None  # Will be initialized from config
-
-# How long a request to start the calibration measuring job waits for it to
-# finish, in seconds. A library that is already measured finishes at once, so
-# the answer carries the counts. A first pass takes tens of minutes, so the
-# request then returns the job's id and the work goes on in the background.
-CALIBRATION_MEASUREMENT_GRACE_SECONDS = 3.0
-
-# The kinds of calibration frame that are measured after they arrive. Flats
-# are measured when the library rescans them, so they are not listed.
-MEASURED_CALIBRATION_KINDS = ("dark", "bias")
-
 
 # The running stacking jobs of this process, by job id, so a cancel can stop
 # the job's slot wait and its next stage. A job is listed from the moment its
@@ -72,12 +61,10 @@ class ImageProcessingService(BaseBackgroundService):
         processing_api: Any = None,
         job_repository: Any = None,
         target_service: Any = None,
-        calibration: Any = None,
         config_service: Any = None,
         notification_service: Any = None,
         job_service: Any = None,
         astrometrics_service: Any = None,
-        socket_manager: Any = None,
         review_trigger: Callable[[list[str]], None] | None = None,
     ) -> None:
         """Initialize the image processing orchestration service.
@@ -91,8 +78,6 @@ class ImageProcessingService(BaseBackgroundService):
             The database that keeps the job log lines.
         target_service : `Any`, optional
             Service for fetching target metadata and frame sets.
-        calibration : `Any`, optional
-            The library's calibration catalog.
         config_service : `Any`, optional
             Provides filesystem paths and application settings.
         notification_service : `Any`, optional
@@ -101,9 +86,6 @@ class ImageProcessingService(BaseBackgroundService):
             Manages persistent state for long-running stacking jobs.
         astrometrics_service : `Any`, optional
             Maintains the global event bus.
-        socket_manager : `Any`, optional
-            Sends the ``calibration:measured`` event when the automatic
-            measurement of new dark and bias frames ends. None sends nothing.
         review_trigger : `Callable` [[`list` [`str`]], `None`], optional
             Called with the target id when a stacking job ends, so the
             target's Image Processing reviews (frame states, star shapes) are
@@ -111,136 +93,15 @@ class ImageProcessingService(BaseBackgroundService):
             must not raise; a failure is logged at debug level here too.
         """
         super().__init__(job_service=job_service, astrometrics_service=astrometrics_service)
-        self._socket_manager = socket_manager
         self._review_trigger = review_trigger
-        self._calibration_measurement_lock = threading.Lock()
-        self._calibration_measurement_running = False
-        self._calibration_kinds_waiting: set[str] = set()
         self._processing_api = processing_api
         self._job_repository = job_repository
 
         self._target_service = target_service
-        self._calibration = calibration
         self._config_service = config_service
         global LOG_DIR
         LOG_DIR = str(self._config_service.get_logs_path())
         self._notification_service = notification_service
-
-    def start_calibration_measurement(
-        self, kind: str | None = None, camera_id: str | None = None, force: bool = False
-    ) -> dict[str, Any]:
-        """Start the job that measures the dark and bias frames.
-
-        Parameters
-        ----------
-        kind : `str`, optional
-            ``"dark"`` or ``"bias"``. Leave it out for both.
-        camera_id : `str`, optional
-            Only this camera's frames.
-        force : `bool`, optional
-            Measure every frame again, even if its file has not changed.
-
-        Returns
-        -------
-        outcome : `dict` [`str`, `Any`]
-            ``{"jobId", "result"}`` when the job finished at once, else
-            ``{"status": "running", "jobId", ...}``. The job goes on in the
-            background and records its progress in the job list.
-        """
-        return run_as_background_job(
-            lambda: self._calibration.frames.record(
-                kind=kind,
-                setting=None if camera_id is None else CaptureSetting(camera=camera_id),
-                force=force,
-            ),
-            grace_period_seconds=CALIBRATION_MEASUREMENT_GRACE_SECONDS,
-        )
-
-    def measure_new_calibration_frames(self, kinds: Iterable[str]) -> bool:
-        """Measure newly added dark and bias frames in the background.
-
-        The library's rescan does not measure darks and biases, so without
-        this a new set would stay "Not checked" in the Calibration Library.
-        The ingest and the frame sync call this after they add frames. Only
-        one measurement runs at a time. If one is already running, this
-        remembers the kinds and the running job starts one more pass when it
-        ends, so frames that arrived late are not missed. A pass reads only
-        the new or changed files, so it is quick when nothing is new. The job
-        records its own log lines in the job list. When it ends, the
-        ``calibration:measured`` event tells the app to read the health
-        again. A failure is logged and never reaches the caller.
-
-        Parameters
-        ----------
-        kinds : `Iterable` [`str`]
-            The kinds of frame that were added (``"dark"``, ``"bias"`` or
-            ``"flat"``). Flats are ignored.
-
-        Returns
-        -------
-        started : `bool`
-            `True` when a job was started now, `False` when there was nothing
-            to measure or a job was already running.
-        """
-        wanted = {kind for kind in kinds if kind in MEASURED_CALIBRATION_KINDS}
-        if not wanted:
-            return False
-        with self._calibration_measurement_lock:
-            if self._calibration_measurement_running:
-                self._calibration_kinds_waiting |= wanted
-                return False
-            self._calibration_measurement_running = True
-        self._start_calibration_pass(wanted)
-        return True
-
-    def _start_calibration_pass(self, kinds: set[str]) -> None:
-        """Start one measuring job for `kinds`.
-
-        Parameters
-        ----------
-        kinds : `set` [`str`]
-            The kinds to measure, each ``"dark"`` or ``"bias"``.
-        """
-
-        def measure() -> Any:
-            """Measure the kinds, then announce and run any waiting pass.
-
-            Returns
-            -------
-            report : `Any`
-                The measuring report.
-            """
-            try:
-                only_kind = next(iter(kinds)) if len(kinds) == 1 else None
-                return self._calibration.frames.record(kind=only_kind, force=False)
-            finally:
-                self._finish_calibration_pass()
-
-        try:
-            run_as_background_job(measure, grace_period_seconds=0.0)
-        except Exception:  # the trigger must never fail an ingest or a sync: log it
-            # A failed job already cleared the running flag in its `finally`.
-            logger.exception("The measuring of the new calibration frames failed")
-
-    def _finish_calibration_pass(self) -> None:
-        """Announce the end of a pass, then run the pass that was waiting."""
-        self._announce_calibration_measured()
-        with self._calibration_measurement_lock:
-            waiting = set(self._calibration_kinds_waiting)
-            self._calibration_kinds_waiting.clear()
-            if not waiting:
-                self._calibration_measurement_running = False
-                return
-        self._start_calibration_pass(waiting)
-
-    def _announce_calibration_measured(self) -> None:
-        """Send the ``calibration:measured`` event."""
-        if self._socket_manager is None:
-            return
-        try:
-            self._socket_manager.broadcast_ui_event_sync("calibration:measured", {})
-        except Exception:  # an announcement must never fail the job: log it
-            logger.exception("Could not announce the calibration measurement")
 
     def get_processing_status(self, target_id: str) -> dict:
         """Verify if a target has any running stacking jobs.
@@ -362,9 +223,9 @@ class ImageProcessingService(BaseBackgroundService):
         The library checks an exact frame list when it chooses the frames
         (one camera, one optic, and not a mix of imaging and spectral
         frames). Its frame check alone
-        (`astrometricslib.arguments.check_frames`) reads no frame and writes
-        nothing, so a bad list is refused here as an error to the caller,
-        not as a job that fails.
+        (`astrometricslib.arguments.check_frame_choice`) reads no frame and
+        writes nothing, so a bad list is refused here as an error to the
+        caller, not as a job that fails.
 
         Parameters
         ----------
@@ -393,7 +254,7 @@ class ImageProcessingService(BaseBackgroundService):
         wanted = set(image_files)
         frames = [frame for frame in target.frames if frame.path in wanted]
         if frames and self._processing_api:
-            check_frames(frames, target)
+            check_frame_choice(frames, target)
         return frames
 
     def stack_target(
@@ -643,7 +504,7 @@ def _record_stack_kind(job_repository: Any, job_id: str, kind: str) -> None:
     job_repository.upsert_job(job)
 
 
-def _make_stack_picture(processing: Any, target: Any, settings: Any, stack_path: str | None) -> None:
+def _make_stack_picture(processing: Any, target: Any, settings: Any, stack: Any) -> None:
     """Make the picture of a stack just made, as the Stack button's last step.
 
     A picture that fails is a warning in the job log, not a failed stack:
@@ -659,7 +520,7 @@ def _make_stack_picture(processing: Any, target: Any, settings: Any, stack_path:
         The target that was stacked.
     settings : `EnhancementSettings` or `None`
         The picture choices the caller sent.
-    stack_path : `str` or `None`
+    stack : `Stack` or `None`
         The stack that was made. With none, no picture is made.
 
     Raises
@@ -667,10 +528,10 @@ def _make_stack_picture(processing: Any, target: Any, settings: Any, stack_path:
     RunAbandonedError
         If the job was cancelled: a cancelled job still stops here.
     """
-    if not stack_path:
+    if stack is None:
         return
     try:
-        processing.enhancement.run(target, stack_path, settings)
+        processing.enhancement.run(stack, settings)
     except RunAbandonedError:
         raise
     except AstrometricsError as error:
@@ -780,7 +641,7 @@ def start_siril_processing_task(
                 processing = target_service.astrometrics.processing
                 stack_result = processing.stacking.run(target, frames_to_stack, force=force)
                 stack_path = stack_result.stack.stacked_image if stack_result.stack else None
-                _make_stack_picture(processing, target, settings, stack_path)
+                _make_stack_picture(processing, target, settings, stack_result.stack)
             final_path = stack_path
         except RunAbandonedError:
             # The user cancelled the job. It never ran its stages if it was

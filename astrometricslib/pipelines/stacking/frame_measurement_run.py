@@ -2,7 +2,7 @@
 
 `measure_frame` (in `pipelines/shared/quality/frame_measurement.py`) measures
 one raw frame and writes nothing. This module is the glue around it, beside
-`sensor_noise_run.py` and `calibration_ingest.py`, the other code that reads
+`sensor_noise_run.py` and `calibration_changes.py`, the other code that reads
 the calibration library. It sits in the stacking folder and not under
 `pipelines/shared/quality/` because it passes in the Gaussian star width from
 the astrometry pipeline, and code under `shared/` may not import a pipeline.
@@ -1485,13 +1485,14 @@ def record_target_frame_measurements(
 
     with registered_job(job_type="quality", target_id=target.id) as job:
         # The run gets its own run id and reports progress only when it
-        # registered (or joined) a job of its own. Called from inside
+        # registered (or joined) a job of its own, or the one that added the
+        # frames. Called from inside
         # another job (stacking, ingestion), it leaves that job's progress
         # and id alone.
         session = FrameMeasurementSession(
             QualityStore.from_configuration(configuration),
             calibration_library,
-            progress_job=job if job.job_id is not None and job.job_type == "quality" else None,
+            progress_job=job if job.job_id is not None and job.job_type in ("quality", "frames") else None,
             measured_at=measured_at,
         )
         return record_frame_measurements_for_target(target, session, frames=frames, save_target=save_target)

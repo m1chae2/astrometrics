@@ -54,8 +54,8 @@ def run_pipeline(target_id: str = "M 13") -> None:
         raise ValueError(f"Target {target_id!r} has no image stack; stack the Luminance frames first.")
     if not spectral_stacks:
         raise ValueError(f"Target {target_id!r} has no spectral stack; stack the SPEC frames first.")
-    image_stack = image_stacks[-1].stacked_image
-    spectral_stack = spectral_stacks[-1].stacked_image
+    image_stack = image_stacks[-1]
+    spectral_stack = spectral_stacks[-1]
 
     l_frames = [
         frame
@@ -66,7 +66,7 @@ def run_pipeline(target_id: str = "M 13") -> None:
     logger.info("%s Luminance frames for photometry.", len(l_frames))
 
     logger.info("Running astrometry analysis...")
-    astrometry = astrometrics.processing.astrometry.run(target, image_stack)
+    astrometry = astrometrics.processing.astrometry.run(image_stack)
     logger.info(
         "Astrometry %s: solved %s; %s stars named.",
         astrometry.outcome,
@@ -75,11 +75,11 @@ def run_pipeline(target_id: str = "M 13") -> None:
     )
 
     logger.info("Running photometry analysis...")
-    photometry = astrometrics.processing.photometry.run(target, image_stack, frames=l_frames)
+    photometry = astrometrics.processing.photometry.run(image_stack, l_frames)
     logger.info("Photometry %s %s", photometry.outcome, photometry.reason)
 
     logger.info("Running spectroscopy analysis...")
-    spectroscopy = astrometrics.processing.spectroscopy.run(target, spectral_stack)
+    spectroscopy = astrometrics.processing.spectroscopy.run(spectral_stack)
     logger.info("Spectroscopy %s %s", spectroscopy.outcome, spectroscopy.reason)
     spectral_stars = list(astrometrics.stars.query(target=target, has_spectra=True))
     # A star counts as registered when the star database holds a spectrum for it.

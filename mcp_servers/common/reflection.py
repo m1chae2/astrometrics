@@ -31,6 +31,7 @@ from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal, Union
 
+from astrometricslib.arguments import Page
 from astrometricslib.exceptions import InvalidArgumentError
 from astrometricslib.jobs import run_as_background_job
 from mcp_servers.common.field_selection import (
@@ -81,6 +82,9 @@ class ClientLimits:
         ``list_offset`` (see `mcp_servers.common.field_selection`): the
         client picks the dotted paths each returned record holds. The
         library method never sees these three arguments.
+    left_out_fields : `tuple` [`str`, ...]
+        Large fields of the listed records, sent as `None`, so a list stays
+        small. The client reads one record whole with another tool.
     degree_circle : `bool`
         When set, the tool takes ``ra_deg``, ``dec_deg`` and ``radius_deg``
         (plain numbers, in degrees) and builds the method's ``near`` (a
@@ -92,6 +96,7 @@ class ClientLimits:
     maximums: Mapping[str, int] = field(default_factory=dict)
     defaults: Mapping[str, Any] = field(default_factory=dict)
     field_selection: FieldSelection | None = None
+    left_out_fields: tuple[str, ...] = ()
     degree_circle: bool = False
 
 
@@ -635,6 +640,27 @@ def register_reflected_tools(
     return count
 
 
+def _without_fields(result: Any, names: tuple[str, ...]) -> Any:
+    """Empty some fields of every record on a page.
+
+    Parameters
+    ----------
+    result : `Any`
+        What the library method returned.
+    names : `tuple` [`str`, ...]
+        The fields to empty. None leaves the result as it is.
+
+    Returns
+    -------
+    result : `Any`
+        The page with those fields set to `None`.
+    """
+    if not names or not isinstance(result, Page):
+        return result
+    items = tuple(record.model_copy(update=dict.fromkeys(names)) for record in result.items)
+    return result.model_copy(update={"items": items})
+
+
 def _make_executor(
     target_callable: Callable[..., Any],
     tool_name: str = "",
@@ -680,7 +706,8 @@ def _make_executor(
         """
         selection = limits.field_selection if limits is not None else None
         if selection is None:
-            return await run_method(kwargs)
+            left_out = limits.left_out_fields if limits is not None else ()
+            return _without_fields(await run_method(kwargs), left_out)
         paths, window = pop_selection_arguments(tool_name, kwargs)
         result = await run_method(kwargs)
         if paths is None:

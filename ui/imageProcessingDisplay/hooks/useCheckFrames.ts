@@ -8,7 +8,7 @@
  */
 import { useCallback } from 'react';
 import { startStackCheck, stackPredictionOf } from '../../common/services/imaging/stackReviewService';
-import type { StackPrediction } from '../../common/types/backendTypes';
+import type { FrameCheck } from '../../common/types/backendTypes';
 import { useReviewJob, type ReviewJobPhase } from './useReviewJob';
 
 /** What the hook reports to the screen. */
@@ -18,7 +18,7 @@ export interface CheckFrames {
     /** Where the check stands. */
     phase: ReviewJobPhase;
     /** The last prediction, or `null`. */
-    prediction: StackPrediction | null;
+    prediction: FrameCheck | null;
     /** Why the last check failed, or `null`. */
     errorMessage: string | null;
     /** Starts a check of the given frames (file paths). */
@@ -32,7 +32,7 @@ export interface CheckFrames {
  * @return The busy flag, the last prediction, the last error and the function that starts a check.
  */
 export function useCheckFrames(targetId: string | undefined): CheckFrames {
-    const { state, run } = useReviewJob<StackPrediction>({
+    const { state, run } = useReviewJob<FrameCheck>({
         targetId: targetId ?? '',
         jobType: 'diagnostics',
         readResult: stackPredictionOf,

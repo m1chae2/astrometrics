@@ -88,7 +88,7 @@ def make_service() -> StackReviewService:
 
     library = SimpleNamespace(
         targets=SimpleNamespace(get=get),
-        observatories=SimpleNamespace(configurations=SimpleNamespace(query=list)),
+        equipment=SimpleNamespace(query=list),
     )
     return StackReviewService(library, wait_seconds=0.1)
 

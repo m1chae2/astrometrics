@@ -19,6 +19,7 @@ import pytest
 from astrometricslib import Astrometrics
 from astrometricslib._internal.drivers.local_database import save_target
 from astrometricslib._internal.drivers.quality_store import QualityStore
+from astrometricslib.drivers import read_data_versions
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import InvalidArgumentError, StorageError
 from astrometricslib.foundation.storage import data_versions
@@ -127,6 +128,7 @@ def _texts(astrometrics: Astrometrics, tonight: str, groups: tuple[frozenset[str
         The texts, in the order of `_storage_versions`.
     """
     records = astrometrics.quality.records
+    counters = read_data_versions(str(astrometrics.config.get_library_path() / "astrometrics.db")) or {}
     return (
         tuple(astrometrics.targets.get_data_version(Target(id=target)) for target in TARGETS),
         tuple(
@@ -143,8 +145,8 @@ def _texts(astrometrics: Astrometrics, tonight: str, groups: tuple[frozenset[str
         astrometrics.targets.get_record_versions().versions,
         (
             records.get_data_version(),
-            astrometrics.stars.get_data_version(),
-            astrometrics.targets.get_data_version(),
+            counters.get("stars", 0),
+            counters.get("targets", 0),
         ),
     )
 
@@ -245,8 +247,6 @@ def test_the_texts_hold_no_storage_details(config: AppConfiguration) -> None:
         astrometrics.quality.stacks.get_data_version(),
         astrometrics.quality.records.get_data_version(metric=METRIC, subject_ids=["M 31/a"]),
         astrometrics.quality.records.get_data_version(),
-        astrometrics.stars.get_data_version(),
-        astrometrics.targets.get_data_version(),
     ]
     assert all(isinstance(text, str) and len(text) == 32 for text in texts)
     assert astrometrics.targets.get_record_versions().versions == {}

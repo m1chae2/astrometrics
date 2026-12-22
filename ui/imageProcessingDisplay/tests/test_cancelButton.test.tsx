@@ -15,7 +15,6 @@ const stacks = {
     stackIsSpectrum: false,
     stacks: [{ stackedImage: '/t/L_stack.fits', isSpectrum: false }],
     checkedFiles: new Set<string>(),
-    selectedFile: null,
     filteredFilePaths: [],
 };
 

@@ -27,6 +27,7 @@ from astrometricslib._internal.drivers.test.library_measurement_support import (
     put_stars,
     seed_measurement_targets,
 )
+from astrometricslib._internal.testing import add_target
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import ConflictError
 from astrometricslib.models.catalog_values import _SIMBAD_EPOCH, CatalogValues, _catalog_sky
@@ -326,7 +327,7 @@ def test_target_analyze_target(tmp_path: Any) -> None:
         image_path = str(tmp_path / "test_image.fits")
         _make_image_fits(image_path)
 
-        target = astrometrics.targets.create("Vega")
+        target = add_target(astrometrics, Target(id="Vega"))
         from astrometricslib import FrameRecord
 
         results = tasks.analyze_target(target, frames=[FrameRecord(path=image_path)])

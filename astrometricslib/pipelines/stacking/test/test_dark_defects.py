@@ -323,17 +323,19 @@ def test_a_dark_left_out_is_not_chosen_and_the_flags_say_why(library_with_darks:
     assert "Dark frame Dark_20.fits is used with a warning: a long particle track" in flags
 
 
-def test_clearing_the_verdicts_puts_the_darks_back(library_with_darks: tuple) -> None:
-    """Nothing is moved, so removing the marks restores the darks."""
+def test_a_dark_put_back_by_hand_is_kept_with_a_warning(library_with_darks: tuple) -> None:
+    """A later run of the defect check warns about it but still uses it."""
     library, store, roles = library_with_darks
     run_defects(library, store)
     assert library.without_omitted_darks(roles.values()) == [
         path for role, path in roles.items() if role not in ("line", "leak")
     ]
-    assert library.clear_dark_defect_verdicts() == 3
+    library.keep_darks([roles["line"], roles["leak"]])
+    run_defects(library, store)
     assert library.without_omitted_darks(roles.values()) == list(roles.values())
-    selection = CalibrationSelection(frames=list(roles.values()))
-    assert library.apply_dark_defect_verdicts(selection) is selection
+    chosen = library.apply_dark_defect_verdicts(CalibrationSelection(frames=list(roles.values())))
+    assert chosen.frames == list(roles.values())
+    assert sum("is used with a warning" in flag for flag in chosen.flags) == 3
 
 
 def test_the_warning_reaches_the_stack_prediction(library_with_darks: tuple) -> None:

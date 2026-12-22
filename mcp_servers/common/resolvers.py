@@ -1,13 +1,14 @@
 """Purpose: Turn the id a client sends into the library object a method takes.
 
-Description: A client sends only JSON, so it names a target, a star, an
-observing session, an observation package, an observatory configuration or a
-job by its id. The library's public methods work on the objects themselves
-(`Target`, `StellarObject`, `ObservationSession`, `ObservationPackage`,
-`ObservatoryConfiguration`, `JobSummary`). This module is the one place that
+Description: A client sends only JSON, so it names a target, a star, a stack
+(by the path of its file), an observing session, an observation package, an
+observatory configuration or a job by its id. The library's public methods
+work on the objects themselves (`Target`, `StellarObject`, `Stack`,
+`ObservationSession`, `ObservationPackage`, `ObservatoryConfiguration`,
+`JobSummary`). This module is the one place that
 turns an id into its object for the MCP tools. It looks the id up through the
 libraries' public API (``targets.get``, ``stars.get``,
-``observatories.configurations.get``, ``jobs.get``,
+``equipment.get``, ``jobs.get``,
 ``planning.sessions.query``, ``planning.packages.get``).
 
 `SUBJECT_KINDS` is the table: one row per object type, keyed by the type's
@@ -26,6 +27,7 @@ point with a known position. An id that names nothing raises
 `NotFoundError` with ``report="error"``, because the client asked for it.
 """
 
+import os
 import re
 import types
 import typing
@@ -76,6 +78,33 @@ def _find_target(api_root: Any, target_id: str) -> Any:
     return _astrometrics(api_root).targets.get(target_id)
 
 
+def _find_stack(api_root: Any, stack_path: str) -> Any:
+    """Look up a stack by the path of its file.
+
+    Parameters
+    ----------
+    api_root : `Astrometrics` or `Wayfinder`
+        The server's API object.
+    stack_path : `str`
+        The stacked file, as the ``stacks`` of ``target_query`` give it.
+
+    Returns
+    -------
+    stack : `Stack` or `None`
+        The stack, or `None` when no target has it.
+    """
+    wanted = os.path.realpath(stack_path)
+    return next(
+        (
+            stack
+            for target in _astrometrics(api_root).targets.query()
+            for stack in target.stacks
+            if stack.stacked_image and os.path.realpath(stack.stacked_image) == wanted
+        ),
+        None,
+    )
+
+
 def _find_configuration(api_root: Any, configuration_id: str) -> Any:
     """Look up a stored observatory configuration by id.
 
@@ -91,7 +120,7 @@ def _find_configuration(api_root: Any, configuration_id: str) -> Any:
     configuration : `ObservatoryConfiguration` or `None`
         The configuration, or `None`.
     """
-    return _astrometrics(api_root).observatories.configurations.get(configuration_id)
+    return _astrometrics(api_root).equipment.get(configuration_id)
 
 
 def _find_star(api_root: Any, star_id: str) -> Any:
@@ -270,13 +299,13 @@ def _find_camera(api_root: Any, name: str) -> Any:
     astrometrics = _astrometrics(api_root)
     wanted = _spelling(name)
     cameras = list(astrometrics.config.get_cameras())
-    for configuration in astrometrics.observatories.configurations.query():
+    for configuration in astrometrics.equipment.query():
         cameras.extend(camera for camera in (configuration.camera, configuration.guide_camera) if camera)
     for camera in cameras:
         if wanted in {_spelling(spelling) for spelling in (camera.name, *camera.aliases)}:
             return camera
     for camera in cameras:
-        profile = astrometrics.calibration.get_profile(camera)
+        profile = camera.profile
         if not profile.is_generic_fallback and wanted in {
             _spelling(spelling)
             for spelling in (profile.camera_name, profile.record_name, *profile.name_aliases)
@@ -302,6 +331,8 @@ class SubjectKind:
     from_mapping : `Callable` [[`dict`], `Any`] or `None`
         For a kind a client may also send as a JSON object, builds the
         object from it.
+    id_name : `str`
+        What the client sends to name one. Left empty, the kind's id.
     """
 
     library: str
@@ -309,12 +340,14 @@ class SubjectKind:
     noun: str
     lookup: Callable[[Any, str], Any]
     from_mapping: Callable[[dict[str, Any]], Any] | None = None
+    id_name: str = ""
 
 
 SUBJECT_KINDS: dict[tuple[str, str], SubjectKind] = {
     (kind.library, kind.class_name): kind
     for kind in (
         SubjectKind("astrometricslib", "Target", "target", _find_target),
+        SubjectKind("astrometricslib", "Stack", "stack", _find_stack, id_name="the path of its stacked file"),
         SubjectKind("astrometricslib", "StellarObject", "star", _find_star),
         SubjectKind(
             "astrometricslib", "ObservatoryConfiguration", "observatory configuration", _find_configuration
@@ -485,7 +518,7 @@ def subject_schema(parameter: SubjectParameter, description: str) -> dict[str, A
         if parameter.many:
             return {"type": "array", "items": item, "description": text}
         return {**item, "description": text}
-    text = f"{description} Give the {parameter.kind.noun}'s id."
+    text = f"{description} Give {parameter.kind.id_name or f"the {parameter.kind.noun}'s id"}."
     if parameter.many:
         return {"type": "array", "items": {"type": "string"}, "description": text}
     return {"type": "string", "description": text}

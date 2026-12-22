@@ -10,7 +10,7 @@ belongs in the observatory-control library rather than the science
 library (`Wayfinding_Library_Architecture.md` Section 2.1, rule 4, the
 litmus test). Frame
 indexing goes through astrometricslib's public API
-(`Astrometrics.targets.frames.add` and `scan`), never its internal modules.
+(`Astrometrics.targets.frames.add` and `reindex`), never its internal modules.
 """
 
 from __future__ import annotations
@@ -20,22 +20,22 @@ import os
 import sqlite3
 import threading
 import time
-from collections.abc import Generator
+from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Literal
 
+from astrometricslib.arguments import observing_night_id
 from astrometricslib.exceptions import AstrometricsError, InvalidArgumentError
-from astrometricslib.jobs import get_current_job
 
 if TYPE_CHECKING:
-    from astrometricslib import Target
+    from astrometricslib import FrameRecord, Target
     from wayfindinglib.api.control.context import ControlContext
 
-# The calibration kinds `astrometrics.calibration.frames.scan` accepts.
+# The calibration kinds `astrometrics.calibration.frames.query` accepts.
 CalibrationKind = Literal["dark", "bias", "flat"]
 
 # Remote folder name (case-insensitive) -> the calibration kind
-# `astrometrics.calibration.frames.scan` understands. These are
+# `astrometrics.calibration.frames.query` understands. These are
 # calibration-frame folders on the telescope, never astronomical targets.
 CALIBRATION_FOLDER_KINDS: dict[str, CalibrationKind] = {"bias": "bias", "dark": "dark", "flat": "flat"}
 
@@ -107,7 +107,7 @@ def download_remote_frames(
     if success and local_subfolder == "lights":
         # Reindexing finds the new files, recomputes the total exposure and
         # saves the target.
-        context.astrometrics.targets.frames.scan(target)
+        context.astrometrics.targets.frames.reindex(target)
         return True
     return success
 
@@ -170,13 +170,12 @@ def download_remote_targets(
     the local directory instead -- the unified entry point both remote
     downloads and local ingestion route through. After sorting, the
     pointing error of every new frame that holds a plate solve is
-    recorded as an alignment attempt (`frame_pointing`), and the new frames
-    (only those, not the target's older ones) are measured for the quality
-    database (`record_new_frame_measurements`). The measurement takes about
-    11 s per frame (real data: 61 frames of 3008 by 3008 pixels took about
-    650 s), so this call returns that long after the copy for a big sync. An
-    older, never-measured frame is left to an explicit run of
-    ``astrometrics.quality.frames.record`` or the backend's
+    recorded as an alignment attempt (`frame_pointing`). The library measures
+    the new frames (only those, not the target's older ones) as it adds
+    them. The measurement takes about 11 s per frame (real data: 61 frames of
+    3008 by 3008 pixels took about 650 s), so this call returns that long
+    after the copy for a big sync. An older, never-measured frame is left to
+    an explicit run of ``astrometrics.quality.frames.record`` or the backend's
     re-index.
 
     Parameters
@@ -210,10 +209,9 @@ def download_remote_targets(
         deletes anything; the app's own ingestion prunes in a separate,
         later step.
     measurement_summaries : `list`, optional
-        When given, the `FrameMeasurementSummary` of the measurement run that
-        this call started is appended to it (nothing is appended when no
-        frame was added or the measurement failed). The caller announces the
-        result from this one source.
+        When given, a summary of the frames added and measured is appended to
+        it (`summarize_new_frames`), and nothing when no frame was added. The
+        caller announces the result from this one source.
 
     Returns
     -------
@@ -329,68 +327,44 @@ def download_remote_targets(
     if success:
         from wayfindinglib.tasks.control_tasks.frame_pointing import record_frame_pointing_errors
 
-        added_paths = [frame.path for frame in astrometrics.targets.frames.add(target, scan_list)]
-        astrometrics.targets.frames.scan(target, prune_missing=prune_missing)
-        if added_paths:
-            job = get_current_job()
-            if job is not None:
-                job.info(f"Added {len(added_paths)} new frame(s) of {target_id} to the library.")
+        # The library measures the frames it adds.
+        added = astrometrics.targets.frames.add(target, scan_list)
+        added_paths = [frame.path for frame in added]
+        astrometrics.targets.frames.reindex(target, prune_missing=prune_missing)
         # After the copy: the new frames that hold a plate solve give the
         # mount's pointing error, for review.alignment.query.
         record_frame_pointing_errors(context, added_paths)
-        if added_paths:
-            summary = record_new_frame_measurements(context, target, added_paths)
-            if summary is not None and measurement_summaries is not None:
-                measurement_summaries.append(summary)
+        if added_paths and measurement_summaries is not None:
+            measurement_summaries.append(summarize_new_frames(target.id, added))
         return True
     return success
 
 
-def record_new_frame_measurements(
-    context: ControlContext, target: Target, added_paths: list[str]
-) -> Any | None:
-    """Measure the frames a sync just added and store the numbers.
-
-    Runs `astrometrics.quality.frames.record` on the frames
-    that were added (matched to the target's records by path), not on the
-    whole target. A frame whose file still matches its measurement stamp is
-    skipped. The run is guarded in the library: if the target is already
-    being measured, the call returns at once with a summary that says so. A
-    failure of any kind is logged and never fails the sync: the frames are
-    already in the library and an explicit run measures them later.
+def summarize_new_frames(target_id: str, frames: Iterable[FrameRecord]) -> dict[str, Any]:
+    """Describe the frames a sync added and measured, for the app's screens.
 
     Parameters
     ----------
-    context : `ControlContext`
-        Supplies the science library (`context.astrometrics`).
-    target : `Target`
-        The target whose frames were just added.
-    added_paths : `list` [`str`]
-        The paths of the frames the sync filed into the library.
+    target_id : `str`
+        The target the frames belong to.
+    frames : `~collections.abc.Iterable` [`FrameRecord`]
+        The frames `targets.frames.add` gave back.
 
     Returns
     -------
-    summary : `FrameMeasurementSummary` or `None`
-        What the measurement run did, or `None` if it failed.
+    summary : `dict` [`str`, `Any`]
+        ``target_id``, ``frames_measured`` and ``observing_night_ids`` (the
+        observing nights of the frames, sorted).
     """
-    added = {os.path.normpath(path) for path in added_paths}
-    added_frames = [frame for frame in target.frames if os.path.normpath(frame.path) in added]
-    try:
-        summary = context.astrometrics.quality.frames.record(target, frames=added_frames)
-    except Exception:  # a measurement failure must never fail the sync: log it
-        logger.exception("Could not measure the new frames of %s", getattr(target, "id", "?"))
-        return None
-    if summary.already_running:
-        logger.info("The new frames of %s were not measured now: %s", target.id, "; ".join(summary.notes))
-        return summary
-    logger.info(
-        "Measured %d new frame(s) of %s (%d row(s) stored, %d failed).",
-        summary.frames_measured,
-        target.id,
-        summary.rows_written,
-        summary.frames_failed,
-    )
-    return summary
+    records = list(frames)
+    starts = {frame.capture.started_at for frame in records}
+    return {
+        "target_id": target_id,
+        "frames_measured": len(records),
+        "observing_night_ids": sorted({
+            observing_night_id(start.timestamp()) for start in starts if start is not None
+        }),
+    }
 
 
 def matching_remote_folder(context: ControlContext, folder_name: str, folders: list[str]) -> str | None:
@@ -634,7 +608,7 @@ def sync_target_frames(
         **result,
         "success": bool(success),
         "transferred": plan["to_transfer"] if success else 0,
-        "measurements": [summary.model_dump(mode="json") for summary in measurement_summaries],
+        "measurements": list(measurement_summaries),
     }
 
 
@@ -753,7 +727,7 @@ def discover_unassociated_remote_targets(context: ControlContext) -> list[str]:
     except AstrometricsError, OSError:
         return []
 
-    local_targets = context.astrometrics.targets.query(include_empty=True).items
+    local_targets = context.astrometrics.targets.query().items
 
     def fuzzy_normalize(name: str) -> str:
         """Normalize a target name for fuzzy comparison.
@@ -887,8 +861,8 @@ def sync_calibration_folder(context: ControlContext, remote_folder_name: str) ->
     under the local ``lights`` tree, classifies each downloaded FITS
     file by its real header frame type into the calibration library's
     darks/biases/flats structure via
-    `astrometricslib.classify_and_sort_fits_files`, then reindexes and
-    saves the calibration library. Never calls
+    `astrometrics.calibration.frames.add`, which also indexes and measures
+    the new frames. Never calls
     `astrometrics.targets.create`/`.save`, so `remote_folder_name` is
     never registered as an astronomical target -- the `Target`
     instance passed to `context.download_remote_frames` is a throwaway,
@@ -981,8 +955,14 @@ def sync_calibration_folder(context: ControlContext, remote_folder_name: str) ->
 
     # The sorter reports where it put each new file, so the summary needs no
     # walk of the whole calibration library (slow on a network drive).
-    reports = astrometrics.calibration.frames.add([staging_dir], telescope=_DEFAULT_TELESCOPE_NAME)
-    added_paths = [path for report in reports for path in report.added_paths]
+    configuration = next(
+        (item for item in astrometrics.equipment.query() if item.telescope.name == _DEFAULT_TELESCOPE_NAME),
+        None,
+    )
+    staged = [staging_dir] if os.path.isdir(staging_dir) else []
+    added_paths = [
+        frame.path for frame in astrometrics.calibration.frames.add(staged, configuration=configuration)
+    ]
 
     added_by_folder: dict[str, int] = {}
     for added_path in added_paths:
@@ -1123,9 +1103,7 @@ def sync_all_remote_folders(
 
         astrometrics = context.astrometrics
         known_target_ids = [
-            target.id
-            for target in astrometrics.targets.query(include_empty=True).items
-            if not is_calibration_folder(target.id)
+            target.id for target in astrometrics.targets.query().items if not is_calibration_folder(target.id)
         ]
         new_target_ids = [
             folder_name
@@ -1174,5 +1152,5 @@ def sync_all_remote_folders(
         "succeeded": succeeded,
         "failed": failed,
         "job_id": job_id,
-        "measurements": [summary.model_dump(mode="json") for summary in measurement_summaries],
+        "measurements": list(measurement_summaries),
     }

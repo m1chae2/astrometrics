@@ -57,8 +57,13 @@ def attach_target_session_ids(session: ObservationSession, astrometrics: Any) ->
         target = astrometrics.targets.get(target_id)
         if target is None:
             continue
-        for target_session in astrometrics.targets.frames.get_nights(target, night=session.night_date):
-            session_ids.add(target_session.id)
+        for frame in astrometrics.targets.frames.query(target, night=session.night_date):
+            # An offset that is not known counts as 0, as the science library
+            # counts it, so an id stays the same.
+            capture = frame.capture
+            session_ids.add(
+                f"{target.id}:{session.night_date.isoformat()}:{capture.gain}:{capture.offset or 0}"
+            )
 
     session.target_session_ids = sorted(session_ids)
     return session

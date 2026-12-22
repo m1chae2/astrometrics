@@ -132,7 +132,7 @@ def known_configurations(astrometrics: Any) -> list[ObservatoryConfiguration]:
         Every stored configuration, or an empty list when they cannot be read.
     """
     try:
-        return list(astrometrics.observatories.configurations.query())
+        return list(astrometrics.equipment.query())
     except AstrometricsError, sqlite3.Error, OSError:
         return []
 
@@ -152,7 +152,7 @@ def default_configuration_id(astrometrics: Any) -> str | None:
         cannot be read.
     """
     try:
-        default = astrometrics.observatories.configurations.get_default()
+        default = astrometrics.equipment.get_default()
     except AstrometricsError, sqlite3.Error, OSError:
         return None
     return default.id if default is not None else None

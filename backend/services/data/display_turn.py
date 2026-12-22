@@ -7,18 +7,17 @@ stack. The turn is for display only: the file is never changed.
 
 The turn is the stack's rotation minus the frame's, rounded to the nearest
 quarter turn. The stack's rotation is where the top of its picture points on
-the sky (`up_angle_degrees`, from its plate solution). The frame's rotation
-comes from the capture program's ``CROTA2`` card. When the frame has no
-``CROTA2``, the side of the pier decides (``PIERSIDE``): a frame from the
+the sky (`stack_up_angle_degrees`, from its plate solution). The frame's
+rotation comes from the capture program's ``CROTA2`` card. When the frame has
+no ``CROTA2``, the side of the pier decides (``PIERSIDE``): a frame from the
 other side of the pier than the stack is turned half a turn.
 
 No turn is given for a stack without a plate solution, for a frame that has a
 plate solution of its own (it is a stack, or was solved, so its sky map is
 already right), or for a frame already turned to north (``QTURN``).
 
-`frame_rotation` is the owner of ``targets.frames.get_rotation``: it checks
-that the file is one of the target's frames or stacks and reads both
-headers.
+`frame_display_turn` picks the target's newest image stack and reads both
+files.
 
 Words used here: a picture is drawn with the file's first row at the top when
 the file says ``ROWORDER = TOP-DOWN`` and at the bottom otherwise.
@@ -28,13 +27,18 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
-from astrometricslib._internal.drivers.fits_access import header_is_plate_solved
-from astrometricslib.models.target import FrameRecord, Target
-from astrometricslib.pipelines.shared.header_wcs import celestial_wcs, up_angle_degrees
-from astrometricslib.pipelines.shared.stack_entries import newest_stack_path
-from astrometricslib.pipelines.stacking.post_processing.quarter_turn import QUARTER_TURN_KEYWORD
+import numpy as np
+from astropy.io import fits
 
-__all__ = ["display_turn_degrees", "frame_north_angle_degrees", "frame_rotation", "nearest_quarter_turn"]
+from astrometricslib import Target
+from astrometricslib.drivers import header_is_plate_solved
+from astrometricslib.exceptions import FITS_READ_ERRORS
+from backend.services.data.stack_kinds import find_stack, newest_stack_path
+
+__all__ = ["display_turn_degrees", "frame_display_turn", "frame_north_angle_degrees", "nearest_quarter_turn"]
+
+QUARTER_TURN_KEYWORD = "QTURN"
+"""The header card the library writes in a file it turned to north."""
 
 
 def nearest_quarter_turn(degrees: float) -> int:
@@ -105,32 +109,54 @@ def _pier_side(header: Mapping[str, Any]) -> str | None:
     return side if side in ("EAST", "WEST") else None
 
 
+def stack_up_angle_degrees(wcs: Any, *, top_down: bool) -> float:
+    """Say where the top of a stack's picture points on the sky.
+
+    This is the viewer's rule (`measurePlateGeometry` in
+    ``ui/common/fitsViewer/plateGeometry.ts``).
+
+    Parameters
+    ----------
+    wcs : `astropy.wcs.WCS`
+        The stack's plate solution (`Stack.wcs`).
+    top_down : `bool`
+        Whether the file's first row is drawn at the top.
+
+    Returns
+    -------
+    angle : `float`
+        Degrees from north toward east, 0 up to 360. 0 means north is at the
+        top.
+    """
+    matrix = np.asarray(wcs.pixel_scale_matrix, dtype=float)
+    row_step = -1.0 if top_down else 1.0
+    return math.degrees(math.atan2(matrix[0, 1] * row_step, matrix[1, 1] * row_step)) % 360.0
+
+
 def display_turn_degrees(
-    frame_header: Mapping[str, Any] | None, stack_header: Mapping[str, Any] | None
+    frame_header: Mapping[str, Any], stack_header: Mapping[str, Any], stack_wcs: Any | None
 ) -> int:
     """Decide how far to turn a frame on screen so it matches its stack.
 
     Parameters
     ----------
-    frame_header : `Mapping` or `None`
-        The frame's header cards, or `None` when it has none.
-    stack_header : `Mapping` or `None`
-        The header of the target's imaging stack, or `None` when there is no
-        stack.
+    frame_header : `Mapping`
+        The frame's header cards.
+    stack_header : `Mapping`
+        The header of the target's image stack.
+    stack_wcs : `astropy.wcs.WCS` or `None`
+        The stack's plate solution (`Stack.wcs`), or `None` when it has none.
 
     Returns
     -------
     turn : `int`
         The turn, clockwise in degrees: 0, 90, 180 or 270.
     """
-    if frame_header is None or stack_header is None or not header_is_plate_solved(stack_header):
-        return 0
-    stack_wcs = celestial_wcs(stack_header)
     if stack_wcs is None:
         return 0
     if QUARTER_TURN_KEYWORD in frame_header or header_is_plate_solved(frame_header):
         return 0
-    stack_up = up_angle_degrees(stack_wcs, top_down=_is_top_down(stack_header))
+    stack_up = stack_up_angle_degrees(stack_wcs, top_down=_is_top_down(stack_header))
     frame_north = frame_north_angle_degrees(frame_header)
     if frame_north is not None:
         return nearest_quarter_turn(stack_up - frame_north)
@@ -141,51 +167,49 @@ def display_turn_degrees(
     return 0
 
 
-def frame_rotation(target: Target, frame: FrameRecord | str) -> int:
-    """Say how far to turn a frame on screen to match the target's stack.
+def _read_image_header(path: str) -> fits.Header:
+    """Read the header of the part of a FITS file that holds the picture.
 
-    Frames taken on the two sides of a meridian flip are upside down from
-    each other. A viewer shows each raw frame turned by a quarter turn
-    (clockwise) so it looks the same way round as the target's newest
-    imaging stack: the stack's rotation from its plate solution minus the
-    frame's capture rotation (``CROTA2``), rounded to a quarter turn, or half
-    a turn for a frame from the other side of the pier (``PIERSIDE``) when it
-    has no ``CROTA2``. A stack with no plate solution, a frame with its own
-    plate solution, a frame already turned to north and a file that cannot
-    be read all give 0.
+    Parameters
+    ----------
+    path : `str`
+        The FITS file.
+
+    Returns
+    -------
+    header : `astropy.io.fits.Header`
+        The first header, or the second when the first has no picture.
+    """
+    with fits.open(path, memmap=False) as parts:
+        has_picture = parts[0].header.get("NAXIS", 0) != 0 or len(parts) == 1
+        return parts[0 if has_picture else 1].header.copy()
+
+
+def frame_display_turn(target: Target, path: str) -> int:
+    """Say how far to turn one of a target's files to match its stack.
+
+    The stack is the target's newest image stack.
 
     Parameters
     ----------
     target : `Target`
         The target.
-    frame : `FrameRecord` or `str`
-        The frame, or the path of one of the target's frames or stacks.
+    path : `str`
+        One of the target's frames or stacks.
 
     Returns
     -------
     turn_deg : `int`
-        0, 90, 180 or 270 degrees, clockwise.
-
-    Raises
-    ------
-    InvalidArgumentError
-        If the file is not one of the target's frames or stacks.
+        0, 90, 180 or 270 degrees, clockwise. 0 when the target has no image
+        stack or a file cannot be read.
     """
-    from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS, read_header
-    from astrometricslib.foundation.errors import InvalidArgumentError
-
-    path = frame if isinstance(frame, str) else frame.path
-    belongs = any(item.path == path for item in target.frames) or any(
-        path == stack.stacked_image for stack in target.stacks
-    )
-    if not belongs:
-        raise InvalidArgumentError(
-            f"Path {path} does not belong to target {target.id}", details={"path": path}
-        )
     stack_path = newest_stack_path(target, spectral=False)
-    if not stack_path:
+    stack = find_stack(target, stack_path) if stack_path else None
+    if stack is None:
         return 0
     try:
-        return display_turn_degrees(read_header(path), read_header(stack_path))
+        return display_turn_degrees(
+            _read_image_header(path), _read_image_header(stack.stacked_image), stack.wcs
+        )
     except FITS_READ_ERRORS:
         return 0

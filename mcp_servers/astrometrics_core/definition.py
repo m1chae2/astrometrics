@@ -47,7 +47,7 @@ BRANCH_PREFIXES = {
     "calibration.frames": "calibration_frames",
     "visualization": "visualization",
     "jobs": "jobs",
-    "observatories.configurations": "observatory_configuration",
+    "equipment": "equipment",
 }
 """Sub-API of `Astrometrics` -> the prefix of its tools' names."""
 
@@ -67,6 +67,13 @@ JOBS_QUERY_MAXIMUM_JOBS = 50
 
 JOBS_LOG_MAXIMUM_LINES = 200
 """Most log lines one ``jobs_get_log`` call returns to an AI client."""
+
+FRAMES_QUERY_DEFAULT_FRAMES = 50
+"""How many frames one ``target_frames_query`` call lists when the client
+gives no limit. The library lists every match by default."""
+
+FRAMES_QUERY_MAXIMUM_FRAMES = 200
+"""Most frames one ``target_frames_query`` call lists for an AI client."""
 
 RENDER_DEFAULT_SIDE = 1200
 """Longest side of a ``visualization_render`` picture when the client gives
@@ -88,9 +95,19 @@ read, each with its serializer: the ``field_stars``, ``field_objects``,
 of the list). Any other path that is not a field of the record is refused."""
 
 CLIENT_LIMITS = {
-    "target_query": ClientLimits(field_selection=FieldSelection(TARGET_READABLE_PROPERTIES)),
+    "target_query": ClientLimits(
+        field_selection=FieldSelection(TARGET_READABLE_PROPERTIES),
+        hidden_parameters=("near", "radius"),
+        degree_circle=True,
+    ),
+    "target_frames_query": ClientLimits(
+        maximums={"limit": FRAMES_QUERY_MAXIMUM_FRAMES},
+        defaults={"limit": FRAMES_QUERY_DEFAULT_FRAMES},
+    ),
     "visualization_render": ClientLimits(defaults={"max_dimensions": RENDER_DEFAULT_SIDE}),
-    "observatory_configuration_query": ClientLimits(hidden_parameters=("camera", "telescope")),
+    "equipment_query": ClientLimits(
+        field_selection=FieldSelection({"camera.profile": serialize_plain_property})
+    ),
     "star_query": ClientLimits(
         hidden_parameters=("near", "radius"),
         degree_circle=True,
@@ -98,24 +115,25 @@ CLIENT_LIMITS = {
         defaults={"limit": STAR_QUERY_DEFAULT_STARS},
     ),
     "jobs_query": ClientLimits(
-        hidden_parameters=("include",),
+        left_out_fields=("input_metrics", "output_metrics", "log_file_path"),
         maximums={"limit": JOBS_QUERY_MAXIMUM_JOBS},
         defaults={"limit": JOBS_QUERY_DEFAULT_JOBS},
     ),
-    "jobs_get_log": ClientLimits(maximums={"lines": JOBS_LOG_MAXIMUM_LINES}),
+    "jobs_get_log": ClientLimits(maximums={"limit": JOBS_LOG_MAXIMUM_LINES}),
 }
 """What an AI client may not send to a tool. A picture from
 `visualization_render` is 1200 pixels on its longest side unless the client
 asks; an image is sent as a path (an array of pixels cannot travel in JSON).
-`star_query` lists 50 stars unless asked for more, and at most 200; its
-sky circle is sent as plain numbers (``ra_deg``, ``dec_deg`` and
-``radius_deg``, in degrees, all three or none), from which the tool builds
-the library's ``near`` and ``radius``.
+`star_query` lists 50 stars unless asked for more, and at most 200. The sky
+circle of `star_query` and `target_query` is sent as plain numbers
+(``ra_deg``, ``dec_deg`` and ``radius_deg``, in degrees, all three or none),
+from which the tool builds the library's ``near`` and ``radius``.
+`target_frames_query` lists 50 frames unless asked for more, and at most 200.
 `jobs_query` lists 20 jobs unless asked, at most 50, without their stored
 numbers (`jobs_get` reads one job whole); `jobs_get_log` returns at most 200
-lines. A camera or telescope is an object that a client cannot send as JSON
-yet, so those filters are hidden until the server can build them from an id.
-An observatory configuration is named by its id. `target_query` also takes
+lines. An observatory configuration is named by its id, and
+`equipment_query` with ``fields=["camera.profile"]`` also reads each camera's
+sensor facts, gain and read noise. `target_query` also takes
 ``fields`` (dotted paths each returned target holds), ``list_limit`` and
 ``list_offset`` (paging of the nested star lists); the library's own query
 is unchanged."""

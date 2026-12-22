@@ -8,11 +8,11 @@ taken through "Test Scope".
 
 from types import SimpleNamespace
 
-__all__ = ["observatories_of"]
+__all__ = ["equipment_of"]
 
 
-def observatories_of(*telescope_names: str) -> SimpleNamespace:
-    """Build the ``observatories`` part of a stand-in library.
+def equipment_of(*telescope_names: str) -> SimpleNamespace:
+    """Build the ``equipment`` part of a stand-in library.
 
     Parameters
     ----------
@@ -21,12 +21,10 @@ def observatories_of(*telescope_names: str) -> SimpleNamespace:
 
     Returns
     -------
-    observatories : `types.SimpleNamespace`
-        Answers ``configurations.query()``; no configuration is the default.
+    equipment : `types.SimpleNamespace`
+        Answers ``query()``; no configuration is the default.
     """
     configurations = [
         SimpleNamespace(id=name, telescope=SimpleNamespace(name=name)) for name in telescope_names
     ]
-    return SimpleNamespace(
-        configurations=SimpleNamespace(query=lambda **_filters: configurations, get_default=lambda: None)
-    )
+    return SimpleNamespace(query=lambda **_filters: configurations, get_default=lambda: None)

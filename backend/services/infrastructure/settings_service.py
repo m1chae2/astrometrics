@@ -12,12 +12,15 @@ itself. A save that sends the same value back is not a change, because the
 settings page sends the whole configuration.
 """
 
+import logging
 from collections.abc import Callable
 from typing import Any
 
 from astrometricslib.drivers import LaunchIdentity, launch_identity_from_settings
-from astrometricslib.exceptions import ConfigurationError
+from astrometricslib.exceptions import ConfigurationError, LibraryInUseError
 from backend.services.infrastructure.static_mounts import static_mounts
+
+logger = logging.getLogger(__name__)
 
 
 def _comparable(value: object) -> str:
@@ -55,9 +58,10 @@ class SettingsService:
         launch_reader : `~collections.abc.Callable`, optional
             Gives the launch identity. Default: the configuration's own
             ``get_launch_identity``, or no identity if it has none.
-        configurations : `ObservatoryConfigurations`, optional
-            ``astrometrics.observatories.configurations``. A save scans it,
-            so new equipment in the settings gets a stored configuration.
+        configurations : `Equipment`, optional
+            ``astrometrics.equipment``. A save that changes the
+            equipment reindexes it, so new equipment gets a stored
+            configuration.
         """
         reader = launch_reader or getattr(config, "get_launch_identity", None)
         self._launch_reader: Callable[[], LaunchIdentity | None] = reader or (lambda: None)
@@ -78,12 +82,36 @@ class SettingsService:
             Always `True`. A failed save raises instead.
         """
         self._refuse_locked_changes(config)
+        equipment_before = self._equipment()
         self._config.update_config(config)
-        if self._configurations is not None:
+        if self._configurations is not None and self._equipment() != equipment_before:
             # New equipment in the settings gets its stored configuration
-            # now, so the screens can choose it at once.
-            self._configurations.scan()
+            # now, so the screens can choose it at once. This records a job,
+            # so it runs only when the equipment changed.
+            try:
+                self._configurations.reindex()
+            except LibraryInUseError as in_use:
+                # A setting is a file, so it is saved all the same. The program
+                # that holds the library adds the equipment when it starts.
+                logger.info("New equipment was not stored: %s", in_use)
         return True
+
+    def _equipment(self) -> tuple[Any, ...]:
+        """Read the equipment that the settings describe.
+
+        Returns
+        -------
+        equipment : `tuple`
+            The telescopes, the cameras, the setups and the active telescope.
+        """
+        if self._configurations is None:
+            return ()
+        return (
+            self._config.get_telescopes(),
+            self._config.get_cameras(),
+            self._config.get_observatory_setups(),
+            self._config.get_value("Observatory.Telescope", "active_telescope"),
+        )
 
     def _refuse_locked_changes(self, update: dict[str, Any]) -> None:
         """Refuse a save that changes a locked setting or the launch identity.

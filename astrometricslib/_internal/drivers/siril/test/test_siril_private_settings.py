@@ -3,7 +3,8 @@
 Every Siril run reads a private copy of the user's Siril settings, so a run
 never changes the user's own Siril. The tests make a stand-in for the user's
 settings folder and check that it is only read, that the copy turns off
-``update_default_scale`` and that the tool paths follow the user's file.
+``update_default_scale`` and saves ``.fits`` files, and that the tool paths
+follow the user's file.
 Siril is not started.
 """
 
@@ -107,6 +108,20 @@ def test_the_private_copy_never_changes_the_default_scale(tmp_path: Path, user_f
     assert sum(line.startswith("update_default_scale=") for line in lines) == 1
 
 
+def test_siril_always_saves_files_the_driver_finds(tmp_path: Path, user_folder: Path) -> None:
+    """Siril's built-in ending is .fit, and the driver looks for .fits."""
+    user_file = user_folder / "config.1.4.ini"
+    user_file.write_text(USER_SETTINGS.replace("[core]\n", "[core]\nextension=.fit\n"), encoding="utf-8")
+
+    lines = (
+        Path(prepare_private_settings("siril-cli", tmp_path / "private", user_folder))
+        .read_text()
+        .splitlines()
+    )
+
+    assert read_setting(lines, "core", "extension") == ".fits"
+
+
 def test_the_tool_paths_follow_the_users_file(tmp_path: Path, user_folder: Path) -> None:
     """A tool path the user changes later reaches the private copy."""
     private = tmp_path / "private"
@@ -138,11 +153,13 @@ def test_settings_siril_wrote_into_the_private_copy_are_kept(tmp_path: Path, use
     assert read_setting(lines, "astrometry", "update_default_scale") == "false"
 
 
-def test_without_user_settings_the_private_file_still_fixes_the_scale(tmp_path: Path) -> None:
+def test_without_user_settings_the_private_file_holds_the_fixed_settings(tmp_path: Path) -> None:
     """With no user settings, the copy holds only the fixed scale setting."""
     path = Path(prepare_private_settings("siril-cli", tmp_path / "private", tmp_path / "missing"))
 
-    assert path.read_text(encoding="utf-8") == "[astrometry]\nupdate_default_scale=false\n"
+    assert path.read_text(encoding="utf-8") == (
+        "[astrometry]\nupdate_default_scale=false\n\n[core]\nextension=.fits\n"
+    )
 
 
 def test_the_newest_versioned_settings_file_is_chosen(user_folder: Path, tmp_path: Path) -> None:

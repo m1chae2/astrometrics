@@ -49,7 +49,7 @@ The panel has two tabs, Analysis and Data.
 | Analysis tab, Recent Jobs | Lists earlier jobs for the target. Click a job to read its log. × dismisses the job after confirmation |
 | Data tab, Stack | Appears when the target has more than one stack. A choice shows that stack and sets the File Browser filters to match |
 | Data tab, Final Stack and Spectral Stack | One row for each stack that exists. Header Info opens its header. View shows it in the FITS Viewer. Below each row, a summary gives how many frames were stacked, the frames set aside or left out and why, and any warnings. Compare with the previous stack measures the new stack against the one before |
-| Data tab, Integration Goal | Quick look, Standard or Deep. The row states how close the stack is to that goal and how much more exposure time it needs |
+| Data tab, Integration Goal | Quick look, Standard or Deep. The row states how close the stack is to that goal and how much more exposure time it needs. "At least" marks the best case, when the noise may not keep falling. The row also says when more time barely helps, and when the stack was made with another setup than the one in use |
 | Data tab, Frame status timeline | Shows when each frame was taken and whether it was included, flagged or set aside |
 | Data tab, Calibration | Complete when every group of light frames has matching darks, flats and bias. Otherwise Frames missing. Hovering over the chip shows a table of the groups |
 

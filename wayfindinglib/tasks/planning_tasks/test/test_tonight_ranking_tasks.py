@@ -3,8 +3,9 @@
 Description: Builds a made-up science library (targets, frame measurements and
 stack runs) and checks the ranking: gain per clock hour with overheads, the
 tonight sky model, separate lists per use, targets with no data marked new, a
-stopped target ranked at zero, a note when a thin dataset leads, and targets
-that are never ranked or are not visible. The library is a small stand-in
+target that more time barely helps ranked at zero, best cases ranked last, a
+note when a thin dataset leads, and targets that are never ranked (stars, other
+setups) or are not visible. The library is a small stand-in
 with the same ``targets`` and ``quality`` calls the real one has.
 """
 
@@ -15,14 +16,13 @@ from typing import Any
 import pytest
 from astropy.coordinates import SkyCoord
 
-from astrometricslib import CaptureSetting, FilterType, FrameRecord, Stack, Target
+from astrometricslib import CaptureSetting, FrameRecord, Stack, Target
 from astrometricslib._internal.frames import frame_is_spectral, frame_subject_id
 from astrometricslib._internal.quality import MeasurementOrigin, QualitySubject, StoredCaptureSetting
 from astrometricslib.arguments import Page
 from astrometricslib.exceptions import ConfigurationError
-from astrometricslib.models.target import FrameCapture
+from astrometricslib.models.target import FrameCapture, TargetCatalogValues
 from astrometricslib.reports import MeasurementStatus, QualityMeasurement, SubjectLevel
-from wayfindinglib.analytics.result_quality import forecast as fc
 from wayfindinglib.analytics.result_quality.capture_overheads import CaptureOverheads
 from wayfindinglib.analytics.result_quality.efficiency import (
     PINNED_METRIC_VERSIONS,
@@ -33,16 +33,17 @@ from wayfindinglib.analytics.result_quality.efficiency import (
     baseline_key,
     frame_observations_from_measurements,
 )
-from wayfindinglib.analytics.result_quality.noise_growth import (
-    StackFrame,
-    StackGroup,
-    group_coefficients,
+from wayfindinglib.analytics.result_quality.noise_forecast import (
+    BEST_CASE_TEXT,
+    FRAME_WEIGHT_METRIC,
+    FRAMES_STACKED_METRIC,
+    NOISE_RATIO_METRIC,
+    StackDepth,
 )
 from wayfindinglib.analytics.result_quality.sky_model import SkyModel
 from wayfindinglib.analytics.test.library_version_helpers import attach_library_versions
 from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
-from wayfindinglib.models.planning.target_report import RecommendedAdditionalFramesStatus
-from wayfindinglib.models.planning.tonight_ranking import CandidateStatus, RankedCandidate, RankedUse
+from wayfindinglib.models.planning.tonight_ranking import CandidateStatus, RankedUse
 from wayfindinglib.tasks.planning_tasks import tonight_ranking_tasks as tr
 from wayfindinglib.test.camera_profile_support import NO_CAMERAS, no_camera_profiles_calibration
 
@@ -58,13 +59,13 @@ SETTING = CaptureSetting(
 )
 SPECTRAL_SETTING = SETTING.model_copy(update={"filter_name": "Star Analyzer 200"})
 """The same camera behind the grating: a spectroscopy setting (id 2)."""
-SHORT_SETTING = SETTING.model_copy(update={"exposure_s": 30.0})
-"""The same camera with 30 s frames: the short exposure group (id 3)."""
 TONIGHT = datetime(2026, 10, 10, 6, 0, tzinfo=UTC)
 FIRST_NIGHT = datetime(2026, 9, 28, 6, 0, tzinfo=UTC)
 M81 = ("M 81", "09h 55m 33s", "+69° 03′ 55″")
 NGC_7331 = ("NGC 7331", "22h 37m 04s", "+34° 24′ 56″")
 NGC_104 = ("NGC 104", "00h 24m 05s", "-72° 04′ 52″")
+SETUP = SimpleNamespace(id="setup", name="CamA on Scope")
+"""The setup in use, which every frame was taken with."""
 OVERHEADS = CaptureOverheads(
     download_seconds=5.0,
     dither_settle_seconds=20.0,
@@ -103,10 +104,17 @@ def _target(spec: tuple[str, str, str], frame_count: int, nights: int = 1, **ext
             frames.append(
                 FrameRecord(
                     path=f"/lib/lights/{target_id}/Scope/CamA/n{night}_{index:03d}.fits",
+                    configuration_id=SETUP.id,
                     capture=FrameCapture(started_at=moment.timestamp(), exposure_s=60),
                 )
             )
-    return Target(id=target_id, sky=SkyCoord(ra, dec, unit=("hourangle", "deg")), frames=frames, **extra)
+    return Target(
+        id=target_id,
+        sky=SkyCoord(ra, dec, unit=("hourangle", "deg")),
+        frames=frames,
+        stacks=[Stack(configuration_id=SETUP.id, stacked_image=f"/lib/stacks/lights/{target_id}/stack.fits")],
+        **extra,
+    )
 
 
 def _frame_rows(target: Target, sky: float = 0.5, width: float = 3.0) -> list[QualityMeasurement]:
@@ -147,59 +155,43 @@ def _frame_rows(target: Target, sky: float = 0.5, width: float = 3.0) -> list[Qu
     return rows
 
 
-def _stack_rows(target: Target, measured: list[float], expected: list[float]) -> list[QualityMeasurement]:
-    """Build stack runs holding every frame of a target.
+def _stack_rows(target: Target, noise_over_predicted: float | None = 1.2) -> list[QualityMeasurement]:
+    """Build the rows of one stack that holds every frame of a target.
 
     Parameters
     ----------
     target : `Target`
         The target.
-    measured, expected : `list` [`float`]
-        The measured and expected noise of each run.
+    noise_over_predicted : `float` or `None`, optional
+        The measured noise over the predicted noise. No row with ``None``.
 
     Returns
     -------
     rows : `list` [`QualityMeasurement`]
         The stack and weight rows.
     """
-    rows = []
-    members = [frame_subject_id(frame.path, target.id) for frame in target.frames]
-    for index, (noise, expect) in enumerate(zip(measured, expected, strict=True)):
-        when = FIRST_NIGHT + timedelta(days=index)
-        stack = QualitySubject(level=SubjectLevel.STACK, subject_id=f"{target.id}/stack", target_id=target.id)
-        for metric, version, value in (
-            (fc.NORMALIZED_NOISE_METRIC, 3, noise / 1000.0),
-            (fc.NOISE_METRIC, 3, noise),
-            (fc.EXPECTED_NOISE_METRIC, 2, expect),
-        ):
-            rows.append(
-                QualityMeasurement(
-                    metric=metric,
-                    definition_version=version,
-                    subject=stack,
-                    status=MeasurementStatus.MEASURED,
-                    value=value,
-                    sample_count=1000,
-                    origin=MeasurementOrigin.MEASURED,
-                    run_id=f"run{index}",
-                    measured_at=when,
-                    row_id=100 * (index + 1),
-                )
-            )
-        for member in members:
-            rows.append(
-                QualityMeasurement(
-                    metric=fc.FRAME_WEIGHT_METRIC,
-                    definition_version=1,
-                    subject=QualitySubject(level=SubjectLevel.FRAME, subject_id=member, target_id=target.id),
-                    status=MeasurementStatus.MEASURED,
-                    value=1.0,
-                    origin=MeasurementOrigin.MEASURED,
-                    run_id=f"run{index}",
-                    measured_at=when,
-                )
-            )
-    return rows
+    stack_id = target._frame_subject_id(target.stacks[0].stacked_image)
+    values = [(FRAMES_STACKED_METRIC, SubjectLevel.STACK, stack_id, float(len(target.frames)))]
+    if noise_over_predicted is not None:
+        values.append((NOISE_RATIO_METRIC, SubjectLevel.STACK, stack_id, noise_over_predicted))
+    values += [
+        (FRAME_WEIGHT_METRIC, SubjectLevel.FRAME, frame_subject_id(frame.path, target.id), 1.0)
+        for frame in target.frames
+    ]
+    return [
+        QualityMeasurement(
+            metric=metric,
+            definition_version=1,
+            subject=QualitySubject(level=level, subject_id=subject_id, target_id=target.id),
+            status=MeasurementStatus.MEASURED,
+            value=value,
+            origin=MeasurementOrigin.MEASURED,
+            run_id="stack-run",
+            measured_at=FIRST_NIGHT,
+            row_id=100,
+        )
+        for metric, level, subject_id, value in values
+    ]
 
 
 class FakeLibrary:
@@ -217,13 +209,13 @@ class FakeLibrary:
         """
         self.rows = rows
         self.targets = SimpleNamespace(query=lambda **_k: SimpleNamespace(items=tuple(targets)))
+        self.observatories = SimpleNamespace(configurations=SimpleNamespace(get_default=lambda: SETUP))
         self.calibration = no_camera_profiles_calibration()
         self.config = NO_CAMERAS
-        settings = {1: SETTING, 2: SPECTRAL_SETTING, 3: SHORT_SETTING}
+        settings = {1: SETTING, 2: SPECTRAL_SETTING}
         self.quality = SimpleNamespace(
             records=SimpleNamespace(
                 query=self._query,
-                get_calibration_identities=lambda target=None, **_k: [],
                 get_capture_settings=lambda ids=None: [
                     StoredCaptureSetting(id=key, setting=value) for key, value in settings.items()
                 ],
@@ -278,13 +270,7 @@ def _library() -> FakeLibrary:
     new = Target(id="NGC 6946", sky=SkyCoord("20h 34m 52s", "+60° 09′ 14″", unit=("hourangle", "deg")))
     planet = Target(id="Jupiter", sky=SkyCoord("05h 00m 00s", "+22° 00′ 00″", unit=("hourangle", "deg")))
     south = _target(NGC_104, 5)
-    rows = (
-        _frame_rows(deep)
-        + _frame_rows(thin)
-        + _frame_rows(south)
-        + _stack_rows(deep, [4.0], [3.0])
-        + _stack_rows(thin, [4.0], [3.0])
-    )
+    rows = _frame_rows(deep) + _frame_rows(thin) + _frame_rows(south) + _stack_rows(deep) + _stack_rows(thin)
     return FakeLibrary([deep, thin, new, planet, south], rows)
 
 
@@ -335,7 +321,7 @@ def test_the_sky_comes_from_the_history_without_a_model_and_says_so() -> None:
 
     candidate = ranking.lists[0].candidates[0]
     assert candidate.sky_source == "history"
-    assert "No sky model" in candidate.reason
+    assert "sky of its past frames" in candidate.reason
     assert ranking.sky.model_derived
     assert ranking.sky.confidence.value == "design_estimate"
     assert ranking.sky.unavailable
@@ -360,8 +346,14 @@ def test_a_brighter_sky_lowers_the_gain() -> None:
     """A brighter modeled sky gives the same target less gain per hour."""
     target = _target(M81, 30, nights=2)
     observations_rows = _frame_rows(target)
-    runs = fc.stack_runs_from_measurements(_stack_rows(target, [4.0], [3.0]))
     observations = frame_observations_from_measurements(observations_rows, {1: SETTING, 2: SPECTRAL_SETTING})
+    stack = StackDepth(
+        stack_subject_id="M 81/stack.fits",
+        exposure_s=3600.0,
+        usual_exposure_s=60.0,
+        usual_sky_e_per_s_per_px=0.5,
+        frame_ids=tuple(o.frame_id for o in observations),
+    )
     key = baseline_key(SETTING)
 
     def gain(constant: float) -> float:
@@ -387,7 +379,7 @@ def test_a_brighter_sky_lowers_the_gain() -> None:
             "M 81",
             RankedUse.IMAGING,
             observations,
-            runs,
+            stack,
             epoch_seconds=TONIGHT.timestamp(),
             direction=(148.89, 69.07),
             altitude_deg=50.0,
@@ -401,27 +393,60 @@ def test_a_brighter_sky_lowers_the_gain() -> None:
     assert gain(0.5) > gain(5.0)
 
 
-def test_a_target_past_its_stop_signal_is_ranked_at_zero() -> None:
-    """Fixed-pattern noise fitted over several stacks ranks at zero."""
-    stopped = _target(M81, 10)
-    healthy = _target(NGC_7331, 10)
-    expected = [8.0, 4.0, 2.0, 1.0]
-    measured = [(e**2 + 36.0) ** 0.5 for e in expected]
-    rows = (
-        _frame_rows(stopped)
-        + _frame_rows(healthy)
-        + _stack_rows(stopped, measured, expected)
-        + _stack_rows(healthy, [4.0], [3.0])
-    )
+def test_a_target_that_more_time_barely_helps_is_ranked_at_zero() -> None:
+    """Twice the predicted noise: the floor is most of it, so it is last."""
+    stopped, healthy = _target(M81, 10), _target(NGC_7331, 10)
+    rows = _frame_rows(stopped) + _frame_rows(healthy) + _stack_rows(stopped, 2.0) + _stack_rows(healthy)
 
-    ranking = _rank(FakeLibrary([stopped, healthy], rows))
+    first, second = _rank(FakeLibrary([stopped, healthy], rows)).lists[0].candidates
 
-    first, second = ranking.lists[0].candidates
     assert (first.target_id, first.status) == ("NGC 7331", CandidateStatus.RANKED)
     assert (second.target_id, second.status) == ("M 81", CandidateStatus.STOPPED)
     assert second.gain_per_hour_fraction == pytest.approx(0.0)
     assert second.rank == 2
-    assert "fixed-pattern noise" in second.reason
+    assert "only about 6%. Check the flats and darks." in second.reason
+
+
+def test_a_best_case_ranks_below_a_known_gain_and_says_so() -> None:
+    """A larger gain that rests on an unknown floor does not lead."""
+    known, unknown = _target(M81, 30, nights=4), _target(NGC_7331, 10)
+    rows = _frame_rows(known) + _frame_rows(unknown) + _stack_rows(known) + _stack_rows(unknown, None)
+
+    first, second = _rank(FakeLibrary([known, unknown], rows)).lists[0].candidates
+
+    assert (first.target_id, first.best_case) == ("M 81", False)
+    assert (second.target_id, second.best_case) == ("NGC 7331", True)
+    assert (second.gain_per_hour_fraction or 0.0) > (first.gain_per_hour_fraction or 0.0)
+    assert BEST_CASE_TEXT in second.reason and BEST_CASE_TEXT not in first.reason
+
+
+def test_only_the_setup_in_use_is_ranked() -> None:
+    """A target with frames of another setup only has no rank and says why."""
+    target = _target(M81, 10)
+    for item in (*target.frames, *target.stacks):
+        item.configuration_id = "old setup"
+    library = FakeLibrary([target], _frame_rows(target) + _stack_rows(target))
+
+    ranking = _rank(library)
+
+    (candidate,) = ranking.lists[0].candidates
+    assert (candidate.status, candidate.rank) == (CandidateStatus.NO_FORECAST, None)
+    assert "CamA on Scope" in candidate.reason
+    assert any("CamA on Scope, the setup in use" in note for note in ranking.notes)
+
+    library.observatories.configurations.get_default = lambda: None
+    assert _rank(library).lists[0].candidates[0].status == CandidateStatus.RANKED
+
+
+@pytest.mark.parametrize(("name", "object_type"), [("Vega", "dS*"), ("Navi", None)])
+def test_stars_are_not_ranked(name: str, object_type: str | None) -> None:
+    """A star is left out by its kind, or by its name when that is unknown."""
+    star = _target((name, *M81[1:]), 10, catalog=TargetCatalogValues(object_type=object_type))
+
+    ranking = _rank(FakeLibrary([star], _frame_rows(star) + _stack_rows(star)))
+
+    assert ranking.lists == []
+    assert "1 stars not ranked." in ranking.notes
 
 
 def test_a_target_with_frames_but_no_stack_is_forecast_from_its_frames() -> None:
@@ -435,14 +460,19 @@ def test_a_target_with_frames_but_no_stack_is_forecast_from_its_frames() -> None
     assert "no stack yet" in candidate.reason
 
 
-def test_a_frame_without_read_noise_gives_no_forecast_with_a_reason() -> None:
-    """Missing read noise makes a candidate with no forecast, not a guess."""
+def test_a_frame_without_an_exposure_gives_no_forecast_with_a_reason() -> None:
+    """Missing exposures make a candidate with no forecast, not a guess."""
     target = _target(M81, 10)
-    rows = [row for row in _frame_rows(target) if row.metric != READ_NOISE_METRIC]
+    library = FakeLibrary([target], _frame_rows(target))
+    no_exposure = SETTING.model_copy(update={"exposure_s": None})
+    library.quality.records.get_capture_settings = lambda ids=None: [
+        StoredCaptureSetting(id=1, setting=no_exposure)
+    ]
+    for frame in target.frames:
+        frame.capture.exposure_s = None
 
-    ranking = _rank(FakeLibrary([target], rows))
+    (candidate,) = _rank(library).lists[0].candidates
 
-    (candidate,) = ranking.lists[0].candidates
     assert candidate.status == CandidateStatus.NO_FORECAST
     assert candidate.rank is None
     assert candidate.reason
@@ -480,7 +510,6 @@ def test_asteroid_searches_are_never_ranked() -> None:
     """A target with asteroid-search results is left out."""
     target = _target(M81, 5)
     candidates: list[Any] = [SimpleNamespace(cascade_stage=SimpleNamespace(value="x"))]
-    target.stacks.append(Stack(filter=FilterType.L))
     target.stacks[0].asteroids = candidates
 
     assert tr.classify_use(target) is None
@@ -533,258 +562,3 @@ def test_the_hour_uses_the_cadence_of_the_capture_overheads_module() -> None:
 
     assert tr.DITHER_EVERY_FRAMES.default == capture_overheads.DITHER_EVERY_FRAMES.default
     assert tr.AUTOFOCUS_RUNS_PER_HOUR.default == capture_overheads.AUTOFOCUS_RUNS_PER_HOUR.default
-
-
-def _group_stack_library(measured: float, expected: float) -> FakeLibrary:
-    """Build a target whose stack was combined from a 30 s and a 60 s group.
-
-    Parameters
-    ----------
-    measured, expected : `float`
-        The stack's measured and expected noise, in stack units.
-
-    Returns
-    -------
-    library : `FakeLibrary`
-        One target with 12 frames of 30 s and 20 of 60 s, their frame
-        measurements, and one stack run with the part 2a rows: the frame
-        weights from the library's group rule, and the exposure, frame count
-        and gain of each group.
-    """
-    frames = []
-    for index in range(32):
-        short = index < 12
-        moment = FIRST_NIGHT + timedelta(minutes=2 * index)
-        frames.append(
-            FrameRecord(
-                path=f"/lib/lights/M 81/Scope/CamA/g_{index:03d}.fits",
-                capture=FrameCapture(started_at=moment.timestamp(), exposure_s="30" if short else "60"),
-            )
-        )
-    target = Target(id="M 81", sky=SkyCoord(M81[1], M81[2], unit=("hourangle", "deg")), frames=frames)
-    rows: list[QualityMeasurement] = []
-    model_groups = []
-    members_by_group: list[list[str]] = [[], []]
-    for index, frame in enumerate(frames):
-        short = index < 12
-        subject_id = frame_subject_id(frame.path, "M 81")
-        width = 2.5 + 0.05 * (index % 7)
-        sky = 0.5
-        exposure = 30.0 if short else 60.0
-        members_by_group[0 if short else 1].append(subject_id)
-        subject = QualitySubject(
-            level=SubjectLevel.FRAME,
-            subject_id=subject_id,
-            target_id="M 81",
-            capture_setting_id=3 if short else 1,
-        )
-        for metric, version, value in (
-            (STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC, 1, width),
-            (SKY_RATE_METRIC, PINNED_METRIC_VERSIONS[SKY_RATE_METRIC], sky),
-            (SKY_NOISE_METRIC, PINNED_METRIC_VERSIONS[SKY_NOISE_METRIC], (sky * exposure) ** 0.5),
-            (READ_NOISE_METRIC, PINNED_METRIC_VERSIONS[READ_NOISE_METRIC], 3.0),
-        ):
-            rows.append(
-                QualityMeasurement(
-                    metric=metric,
-                    definition_version=version,
-                    subject=subject,
-                    status=MeasurementStatus.MEASURED,
-                    value=value,
-                    origin=MeasurementOrigin.MEASURED,
-                    run_id="frames",
-                    measured_at=FIRST_NIGHT,
-                )
-            )
-        model_groups.append(
-            StackFrame(
-                frame_id=subject_id,
-                exposure_s=exposure,
-                sky_rate_e_per_s_per_px=sky,
-                read_noise_e=3.0,
-                star_width=width,
-            )
-        )
-    groups = [
-        StackGroup(frames=tuple(model_groups[:12]), frame_noise_adu=30.0),
-        StackGroup(frames=tuple(model_groups[12:]), frame_noise_adu=40.0),
-    ]
-    raw = group_coefficients(groups).raw_weights
-    assert raw is not None
-    stack = QualitySubject(level=SubjectLevel.STACK, subject_id="M 81/stack", target_id="M 81")
-
-    def stored(metric: str, version: int, subject: QualitySubject, value: float, **extra: Any) -> None:
-        """Add one stored row of the stack's run.
-
-        Parameters
-        ----------
-        metric : `str`
-            The metric.
-        version : `int`
-            Its definition version.
-        subject : `QualitySubject`
-            What the row is about.
-        value : `float`
-            The value.
-        **extra
-            Other fields of the row.
-        """
-        rows.append(
-            QualityMeasurement(
-                metric=metric,
-                definition_version=version,
-                subject=subject,
-                status=MeasurementStatus.MEASURED,
-                value=value,
-                origin=MeasurementOrigin.MEASURED,
-                run_id="run0",
-                measured_at=FIRST_NIGHT + timedelta(days=1),
-                **extra,
-            )
-        )
-
-    stored(fc.NORMALIZED_NOISE_METRIC, 3, stack, measured / 1000.0, sample_count=1000, row_id=1)
-    stored(fc.NOISE_METRIC, 3, stack, measured, sample_count=1000, row_id=2)
-    stored(fc.EXPECTED_NOISE_METRIC, 2, stack, expected)
-    for frame_model, weight in zip(model_groups, raw, strict=True):
-        stored(
-            fc.FRAME_WEIGHT_METRIC,
-            1,
-            QualitySubject(level=SubjectLevel.FRAME, subject_id=frame_model.frame_id, target_id="M 81"),
-            weight,
-        )
-    for length, count in ((30.0, 12), (60.0, 20)):
-        group_stack = QualitySubject(
-            level=SubjectLevel.STACK, subject_id=f"M 81/groups/g{length:g}.fits", target_id="M 81"
-        )
-        stored(fc.GROUP_EXPOSURE_METRIC, 1, group_stack, length)
-        stored(fc.GROUP_FRAMES_STACKED_METRIC, 1, group_stack, float(count))
-        stored(fc.GROUP_GAIN_METRIC, 1, group_stack, 1.0)
-    return FakeLibrary([target], rows)
-
-
-def test_a_group_stack_is_ranked_with_the_group_model() -> None:
-    """A target whose stack came from exposure groups gets a gain.
-
-    The 60 s setting has 20 frames; the hour's new frames join the 60 s group.
-    The stack is rebuilt from its stored group rows (no weight-mode remark).
-    """
-    ranking = _rank(_group_stack_library(measured=4.0, expected=4.0))
-
-    (candidate,) = ranking.lists[0].candidates
-
-    assert candidate.status == CandidateStatus.RANKED
-    assert (candidate.gain_per_hour_fraction or 0.0) > 0.0
-    assert "weights were not recorded" not in candidate.reason
-
-
-def test_a_fixed_pattern_noise_lowers_the_gain_of_a_group_stack() -> None:
-    """Fixed-pattern noise over expected noise lowers the gain per hour."""
-    without = _rank(_group_stack_library(measured=4.0, expected=4.0)).lists[0].candidates[0]
-    with_fixed_pattern = _rank(_group_stack_library(measured=5.5, expected=4.0)).lists[0].candidates[0]
-
-    assert (with_fixed_pattern.gain_per_hour_fraction or 0.0) < (without.gain_per_hour_fraction or 0.0)
-
-
-def _candidate(
-    target_id: str, gain: float, frames_status: RecommendedAdditionalFramesStatus
-) -> RankedCandidate:
-    """Build a ranked candidate with a given gain and count basis.
-
-    Parameters
-    ----------
-    target_id : `str`
-        The target.
-    gain : `float`
-        The gain per hour, as a fraction.
-    frames_status : `RecommendedAdditionalFramesStatus`
-        Whether the target's count is confirmed, provisional or not checked.
-
-    Returns
-    -------
-    candidate : `RankedCandidate`
-        The candidate.
-    """
-    return RankedCandidate(
-        target_id=target_id,
-        use=RankedUse.IMAGING,
-        status=CandidateStatus.RANKED,
-        gain_per_hour_fraction=gain,
-        recommended_additional_frames_status=frames_status,
-    )
-
-
-def test_an_provisional_count_ranks_below_a_confirmed_one_of_the_same_gain() -> None:
-    """Gains equal to the whole percent tie; the provisional one goes last."""
-    candidates = [
-        _candidate("A", 0.2040, RecommendedAdditionalFramesStatus.PROVISIONAL),
-        _candidate("B", 0.2010, RecommendedAdditionalFramesStatus.CONFIRMED),
-        _candidate("C", 0.2000, RecommendedAdditionalFramesStatus.NOT_CHECKED),
-    ]
-
-    lists, _notes = tr.build_lists(candidates)
-
-    order = [(c.target_id, c.rank) for c in lists[0].candidates]
-    assert order == [("B", 1), ("C", 2), ("A", 3)]
-
-
-def test_a_clearly_larger_gain_still_ranks_first_even_when_provisional() -> None:
-    """The provisional rule is a tie-break: a larger gain still wins."""
-    candidates = [
-        _candidate("A", 0.30, RecommendedAdditionalFramesStatus.PROVISIONAL),
-        _candidate("B", 0.10, RecommendedAdditionalFramesStatus.CONFIRMED),
-    ]
-
-    lists, _notes = tr.build_lists(candidates)
-
-    assert [c.target_id for c in lists[0].candidates] == ["A", "B"]
-
-
-def test_without_provisional_counts_the_order_is_by_gain_as_before() -> None:
-    """Targets with no provisional count keep the order of their gains."""
-    candidates = [
-        _candidate("B", 0.2000, RecommendedAdditionalFramesStatus.NOT_CHECKED),
-        _candidate("A", 0.2040, RecommendedAdditionalFramesStatus.CONFIRMED),
-    ]
-
-    lists, _notes = tr.build_lists(candidates)
-
-    assert [c.target_id for c in lists[0].candidates] == ["A", "B"]
-
-
-def test_the_ranking_marks_a_target_whose_count_is_provisional(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Each target's status is kept on its candidate and said in its reason."""
-    statuses = {
-        "M 81": RecommendedAdditionalFramesStatus.PROVISIONAL,
-        "NGC 7331": RecommendedAdditionalFramesStatus.CONFIRMED,
-    }
-    monkeypatch.setattr(
-        tr,
-        "recommended_additional_frames_status_of_target",
-        lambda _library, target_id, *_args, **_keywords: statuses.get(
-            target_id, RecommendedAdditionalFramesStatus.NOT_CHECKED
-        ),
-    )
-
-    ranking = _rank(_library())
-
-    by_id = {c.target_id: c for c in ranking.lists[0].candidates}
-    assert by_id["M 81"].recommended_additional_frames_status == RecommendedAdditionalFramesStatus.PROVISIONAL
-    assert tr.PROVISIONAL_RANKING_REMARK in by_id["M 81"].reason
-    assert (
-        by_id["NGC 7331"].recommended_additional_frames_status == RecommendedAdditionalFramesStatus.CONFIRMED
-    )
-    assert tr.PROVISIONAL_RANKING_REMARK not in by_id["NGC 7331"].reason
-    assert (
-        by_id["NGC 6946"].recommended_additional_frames_status
-        == RecommendedAdditionalFramesStatus.NOT_CHECKED
-    )
-
-
-def test_the_real_status_of_a_target_with_one_stack_is_not_checked() -> None:
-    """A target with one stack and no subset has no check: not checked."""
-    ranking = _rank(_library())
-
-    assert {c.recommended_additional_frames_status for c in ranking.lists[0].candidates} == {
-        RecommendedAdditionalFramesStatus.NOT_CHECKED
-    }

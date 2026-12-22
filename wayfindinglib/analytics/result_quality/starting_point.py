@@ -1,7 +1,7 @@
 """Purpose: A first exposure for a target that has no frames yet.
 
 Description: A target with no frames has no noise history, so the report
-cannot say "take N more". It gives a starting point instead,
+cannot say how many more frames to take. It gives a starting point instead,
 always labeled as one. The exposure comes from two limits:
 
 * **Sky-dominated exposure.** Long enough that the sky's photon noise

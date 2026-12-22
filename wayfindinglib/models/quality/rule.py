@@ -89,7 +89,7 @@ class QualityRule(BaseModel):
         Why the rule exists, in one plain sentence.
     computed_by : `str` or `None`
         The module that makes the statement when it is not a plain limit
-        comparison, such as ``"noise_growth"``. ``None`` for a plain
+        comparison, such as ``"report_rules"``. ``None`` for a plain
         comparison.
     """
 

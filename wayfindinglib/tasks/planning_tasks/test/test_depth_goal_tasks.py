@@ -1,9 +1,9 @@
 """Purpose: Tests for the depth goal status and the chosen level's storage.
 
-Description: Builds the status for a target with made-up stack rows and a
-stand-in report: below the goal with a time, at the goal, more frames will not
-help, no depth kind, no stack, no depth, and a hidden or provisional time. A
-round trip through a real isolated butler checks the stored level and the
+Description: Builds the status for a target with made-up depth rows and a
+made-up stack: below the goal with a time, at the goal, more frames will not
+help, a best case, another setup, no depth kind, no stack and no depth. A round
+trip through a real isolated butler checks the stored level and the
 default. Made-up numbers only.
 """
 
@@ -13,24 +13,14 @@ from typing import Any
 
 import pytest
 
-from astrometricslib import AppConfiguration, CaptureSetting
+from astrometricslib import AppConfiguration
 from astrometricslib._internal.quality import MeasurementOrigin, QualitySubject
 from astrometricslib.exceptions import InvalidArgumentError
 from astrometricslib.reports import MeasurementStatus, QualityMeasurement, SubjectLevel
-from wayfindinglib.analytics.result_quality.fixed_pattern_location import FixedPatternCause
+from wayfindinglib.analytics.result_quality.noise_forecast import BEST_CASE_TEXT, StackDepth
 from wayfindinglib.analytics.test.frame_counting_helpers import FakeLibrary
 from wayfindinglib.drivers.butler import DiskButler
 from wayfindinglib.models.planning.depth_goal import DepthGoalState, DepthLevel
-from wayfindinglib.models.planning.target_report import RecommendedAdditionalFramesStatus
-from wayfindinglib.models.quality.statements import (
-    ActionClass,
-    Confidence,
-    ExpectedEffect,
-    ProposedAction,
-    Severity,
-    StatementKind,
-    TargetStatement,
-)
 from wayfindinglib.tasks.planning_tasks import depth_goal_tasks as tasks
 
 SURFACE_METRIC = "stacking.surface_brightness_limit_3sigma_10arcsec_mag_per_arcsec2"
@@ -86,89 +76,35 @@ def row(
     )
 
 
-def statement(
-    rule: str, kind: StatementKind, *, seconds: float | None = None, frames: int = 30, values: Any = None
-) -> TargetStatement:
-    """Build a statement of the target report.
+class StackReader:
+    """Stands in for `read_stack`, and counts how often it is asked."""
 
-    Parameters
-    ----------
-    rule : `str`
-        The rule name.
-    kind : `StatementKind`
-        The kind.
-    seconds : `float`, optional
-        The wall-clock time of a recommendation.
-    frames : `int`, optional
-        The frames of a recommendation.
-    values : `dict`, optional
-        The statement's values.
-
-    Returns
-    -------
-    statement : `TargetStatement`
-        The statement.
-    """
-    if kind == StatementKind.RECOMMENDATION:
-        return TargetStatement(
-            rule=rule,
-            kind=kind,
-            action_class=ActionClass.CAPTURE_SETTINGS,
-            capture_setting=CaptureSetting(camera="Cam", telescope="Scope", filter_name="L"),
-            message="Take more.",
-            proposed_action=ProposedAction(exposure_s=120.0, frame_count=frames),
-            expected_effect=ExpectedEffect(description="Less noise.", wall_clock_s=seconds),
-            confidence=Confidence.DESIGN_ESTIMATE,
-            values=values or {},
+    def __init__(self) -> None:
+        """Start with one hour of 60 s frames whose noise is as predicted."""
+        self.stack: StackDepth | None = StackDepth(
+            stack_subject_id="NGC 7331/stack",
+            configuration_id="setup",
+            exposure_s=3600.0,
+            usual_exposure_s=60.0,
+            measured_over_predicted=1.0,
         )
-    if kind == StatementKind.WARNING:
-        return TargetStatement(
-            rule=rule,
-            kind=kind,
-            severity=Severity.ADVICE,
-            action_class=ActionClass.CAPTURE_SETTINGS,
-            message="A warning.",
-            confidence=Confidence.DESIGN_ESTIMATE,
-            values=values or {},
-        )
-    return TargetStatement(
-        rule=rule,
-        kind=kind,
-        message="Missing.",
-        reason="No forecast yet.",
-        confidence=Confidence.DESIGN_ESTIMATE,
-    )
+        self.calls = 0
 
-
-class Recorder:
-    """A report builder that records the noise ratio it was asked for."""
-
-    def __init__(self, statements: list[TargetStatement]) -> None:
-        """Hold the statements of the report to give.
-
-        Parameters
-        ----------
-        statements : `list` [`TargetStatement`]
-            The statements.
-        """
-        self.statements = statements
-        self.ratios: list[float] = []
-
-    def __call__(self, ratio: float) -> Any:
-        """Give the report and note the ratio.
-
-        Parameters
-        ----------
-        ratio : `float`
-            The noise ratio asked for.
+    def __call__(self, *_arguments: Any) -> StackDepth | None:
+        """Give the stack and count the call.
 
         Returns
         -------
-        report : `SimpleNamespace`
-            Statements and no forecast checks.
+        stack : `StackDepth` or `None`
+            The stack.
         """
-        self.ratios.append(ratio)
-        return SimpleNamespace(statements=self.statements, forecast_checks=[])
+        self.calls += 1
+        return self.stack
+
+    def change(self, **values: Any) -> None:
+        """Change some values of the stack."""
+        assert self.stack is not None
+        self.stack = self.stack.model_copy(update=values)
 
 
 @pytest.fixture
@@ -187,20 +123,19 @@ def butler(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> DiskButler:
     return DiskButler(app_config=config)
 
 
-@pytest.fixture
-def forecast_status(monkeypatch: pytest.MonkeyPatch) -> dict[str, RecommendedAdditionalFramesStatus]:
-    """Let a test choose the forecast status the report's checks give.
+@pytest.fixture(autouse=True)
+def reader(monkeypatch: pytest.MonkeyPatch) -> StackReader:
+    """Give the made-up stack to every status, made with the setup in use.
 
     Returns
     -------
-    holder : `dict`
-        Set ``holder["status"]``; it starts as confirmed.
+    reader : `StackReader`
+        Holds the stack, for a test to change.
     """
-    holder = {"status": RecommendedAdditionalFramesStatus.CONFIRMED}
-    monkeypatch.setattr(
-        tasks, "recommended_additional_frames_status_from_checks", lambda _checks: holder["status"]
-    )
-    return holder
+    made = StackReader()
+    monkeypatch.setattr(tasks, "read_stack", made)
+    monkeypatch.setattr(tasks, "setup_in_use", lambda _library: SimpleNamespace(id="setup", name="My rig"))
+    return made
 
 
 STORED_TYPES = {"NGC 7331": "LIN", "M 13": "GlC", "Vega": "*"}
@@ -210,7 +145,6 @@ STORED_TYPES = {"NGC 7331": "LIN", "M 13": "GlC", "Vega": "*"}
 def status_of(
     butler: DiskButler,
     rows: list[QualityMeasurement],
-    recorder: Recorder,
     target: str = "NGC 7331",
     object_type: str | None = None,
 ) -> Any:
@@ -222,8 +156,6 @@ def status_of(
         The storage.
     rows : `list` [`QualityMeasurement`]
         The stored rows.
-    recorder : `Recorder`
-        The report builder.
     target : `str`, optional
         The target.
     object_type : `str`, optional
@@ -240,173 +172,88 @@ def status_of(
         target,
         astrometrics=FakeLibrary({target: []}, rows, stored),
         butler=butler,
-        report_for_noise_ratio=recorder,
     )
 
 
-def test_below_goal_gives_the_forecast_time(butler: DiskButler, forecast_status: dict) -> None:
+def test_below_goal_gives_the_forecast_time(butler: DiskButler) -> None:
     """A quick-look image of a galaxy needs time to reach Standard."""
-    recorder = Recorder([statement("more_frames", StatementKind.RECOMMENDATION, seconds=4800.0, frames=40)])
-    result = status_of(butler, [row(SURFACE_METRIC, 24.2)], recorder)
+    result = status_of(butler, [row(SURFACE_METRIC, 24.2)])
     assert result.state == DepthGoalState.BELOW_GOAL
     assert result.reached_level == DepthLevel.QUICK_LOOK
     assert result.level == DepthLevel.GOOD
-    assert result.time_to_goal_s == pytest.approx(4800.0) and result.frames_to_goal == 40
-    assert result.message == "About 1 h 20 min more integration needed."
-    assert not result.provisional
-    # The forecast is aimed at the noise ratio of the missing 0.5 magnitude.
-    assert recorder.ratios == [pytest.approx(10 ** (-0.4 * 0.5))]
+    # The missing 0.5 mag needs 10^0.4 = 2.51 times the exposure: 91 more.
+    assert result.frames_to_goal == 91
+    assert result.exposure_s == pytest.approx(60.0)
+    assert result.time_to_goal_s > 91 * 60.0
+    assert result.message.startswith("About 1 h") and result.message.endswith("more integration needed.")
+    assert not result.best_case
 
 
-def test_a_provisional_forecast_is_marked(butler: DiskButler, forecast_status: dict) -> None:
-    """A provisional count says so."""
-    forecast_status["status"] = RecommendedAdditionalFramesStatus.PROVISIONAL
-    recorder = Recorder([statement("more_frames", StatementKind.RECOMMENDATION, seconds=4800.0)])
-    result = status_of(butler, [row(SURFACE_METRIC, 24.2)], recorder)
-    assert result.provisional
-    assert result.message.endswith("integration needed (provisional).")
+def test_an_unknown_floor_makes_the_time_a_best_case(butler: DiskButler, reader: StackReader) -> None:
+    """The row then says "at least" and that it is the best case."""
+    reader.change(measured_over_predicted=None)
+    result = status_of(butler, [row(SURFACE_METRIC, 24.2)])
+    assert result.best_case
+    assert result.message.startswith("At least 1 h") and result.message.endswith(BEST_CASE_TEXT)
 
 
-def test_an_unchecked_forecast_hides_the_time(butler: DiskButler, forecast_status: dict) -> None:
-    """With no checked forecast no time is shown."""
-    forecast_status["status"] = RecommendedAdditionalFramesStatus.NOT_CHECKED
-    recorder = Recorder([statement("more_frames", StatementKind.INSUFFICIENT_DATA)])
-    result = status_of(butler, [row(SURFACE_METRIC, 24.2)], recorder)
-    assert result.time_to_goal_s is None
-    assert result.message == "Image this target on another night to get a time estimate."
+def test_a_stack_of_another_setup_gives_no_time(butler: DiskButler, reader: StackReader) -> None:
+    """New frames would not go into that stack, and the row says so."""
+    reader.change(configuration_id="old setup")
+    result = status_of(butler, [row(SURFACE_METRIC, 24.2)])
+    assert result.state == DepthGoalState.BELOW_GOAL and result.time_to_goal_s is None
+    assert "not made with My rig" in result.message
 
 
-def test_an_image_below_every_level_names_no_level(butler: DiskButler, forecast_status: dict) -> None:
+def test_an_unknown_stack_gives_no_time(butler: DiskButler, reader: StackReader) -> None:
+    """A depth whose stack cannot be read has no forecast."""
+    reader.stack = None
+    result = status_of(butler, [row(SURFACE_METRIC, 24.2)])
+    assert result.time_to_goal_s is None and result.reason
+    assert result.message == "The time needed could not be forecast."
+
+
+def test_an_image_below_every_level_names_no_level(butler: DiskButler) -> None:
     """An image below the shallowest level gives the time and no level name."""
-    recorder = Recorder([statement("more_frames", StatementKind.RECOMMENDATION, seconds=3600.0)])
-    result = status_of(butler, [row(SURFACE_METRIC, 22.0)], recorder)
+    result = status_of(butler, [row(SURFACE_METRIC, 22.0)])
     assert result.reached_level is None
-    assert result.message == "About 1 h more integration needed."
+    assert result.message.startswith("About ")
 
 
-def test_at_the_goal_needs_no_forecast(butler: DiskButler) -> None:
-    """A depth that meets the level is done, and no report is built."""
-    recorder = Recorder([])
-    result = status_of(butler, [row(SURFACE_METRIC, 24.7)], recorder)
+@pytest.mark.parametrize(("depth", "level"), [(24.7, DepthLevel.GOOD), (25.6, DepthLevel.DEEP)])
+def test_at_the_goal_needs_no_forecast(
+    butler: DiskButler, reader: StackReader, depth: float, level: DepthLevel
+) -> None:
+    """A depth that meets the level is done, and its own level is kept."""
+    result = status_of(butler, [row(SURFACE_METRIC, depth)])
     assert result.state == DepthGoalState.REACHED
     assert result.message == "Integration goal reached."
-    assert recorder.ratios == []
-
-
-def test_a_deeper_image_reports_its_own_level(butler: DiskButler) -> None:
-    """A deep image of a Standard goal is reached; its own level is kept."""
-    result = status_of(butler, [row(SURFACE_METRIC, 25.6)], Recorder([]))
-    assert result.state == DepthGoalState.REACHED
-    assert result.message == "Integration goal reached."
-    assert result.reached_level == DepthLevel.DEEP
-
-
-def test_more_frames_will_not_help_names_what_to_fix(butler: DiskButler, forecast_status: dict) -> None:
-    """A stop rule and a flats rule give the plain advice."""
-    recorder = Recorder([
-        statement("more_frames_will_not_help", StatementKind.WARNING),
-        statement("retake_flats", StatementKind.WARNING),
-    ])
-    result = status_of(butler, [row(SURFACE_METRIC, 24.2)], recorder)
-    assert result.state == DepthGoalState.WILL_NOT_HELP
-    assert result.message == (
-        "Additional integration will reduce noise only slightly. "
-        "Part of the noise is fixed, from an unidentified source. Retake flats first."
-    )
-    assert result.time_to_goal_s is None
+    assert result.reached_level == level
+    assert reader.calls == 0
 
 
 @pytest.mark.parametrize(
-    ("cause", "sentence"),
+    ("ratio", "start"),
     [
-        (FixedPatternCause.FLATS, "The flats no longer match the optics. New flats should reduce it."),
-        (
-            FixedPatternCause.NEAR_TARGET,
-            "Faint light from the target fills the surrounding sky and does not average away.",
-        ),
-        (FixedPatternCause.BANDING, "The frames share a fixed stripe pattern."),
-        (
-            FixedPatternCause.GRADIENT,
-            "A sky brightness gradient is present in every frame.",
-        ),
-        (
-            FixedPatternCause.CALIBRATION_MASTERS,
-            "Noise from the calibration masters repeats in every frame.",
-        ),
-        (
-            FixedPatternCause.SKY_STRUCTURE,
-            "The sky has fixed structure, likely faint background light.",
-        ),
-        (FixedPatternCause.UNPLACED, "Part of the noise is fixed, from an unidentified source."),
+        (2.0, "Additional integration will reduce noise only slightly."),
+        (1.4, "Additional integration helps, but"),
     ],
 )
-def test_each_cause_gives_its_one_sentence(
-    butler: DiskButler, forecast_status: dict, cause: FixedPatternCause, sentence: str
+def test_more_frames_that_cannot_reach_the_goal_say_what_to_check(
+    butler: DiskButler, reader: StackReader, ratio: float, start: str
 ) -> None:
-    """The cause code picks the sentence, the same every time."""
-    statements = [
-        statement(
-            "more_frames_will_not_help", StatementKind.WARNING, values={"fixed_pattern_cause": cause.value}
-        )
-    ]
-    first = status_of(butler, [row(SURFACE_METRIC, 24.2)], Recorder(statements))
-    second = status_of(butler, [row(SURFACE_METRIC, 24.2)], Recorder(statements))
-    assert first.message == f"Additional integration will reduce noise only slightly. {sentence}"
-    assert first.message == second.message
-
-
-def test_the_practical_limit_statement_also_carries_the_cause(
-    butler: DiskButler, forecast_status: dict
-) -> None:
-    """With no stop statement, the "take more" statement gives the cause."""
-    recorder = Recorder([
-        statement(
-            "more_frames",
-            StatementKind.RECOMMENDATION,
-            seconds=900.0,
-            values={"practical_limit_applied": 1.0, "fixed_pattern_cause": "banding"},
-        )
-    ])
-    result = status_of(butler, [row(SURFACE_METRIC, 24.2)], recorder)
-    assert result.message.endswith("The frames share a fixed stripe pattern.")
-
-
-def test_the_practical_limit_also_means_frames_will_not_help(
-    butler: DiskButler, forecast_status: dict
-) -> None:
-    """A recommendation that fell back to one doubling is no way there."""
-    recorder = Recorder([
-        statement(
-            "more_frames",
-            StatementKind.RECOMMENDATION,
-            seconds=900.0,
-            values={"practical_limit_applied": 1.0},
-        )
-    ])
-    result = status_of(butler, [row(SURFACE_METRIC, 24.2)], recorder)
+    """A high floor stops the noise falling, or stops it short of the goal."""
+    reader.change(measured_over_predicted=ratio)
+    result = status_of(butler, [row(SURFACE_METRIC, 23.8)])
     assert result.state == DepthGoalState.WILL_NOT_HELP
+    assert result.message.startswith(start) and result.message.endswith("Check the flats and darks.")
+    assert result.time_to_goal_s is None
 
 
-def test_a_stop_signal_that_could_not_be_read_is_not_a_stop(
-    butler: DiskButler, forecast_status: dict
-) -> None:
-    """Missing data under the stop rule's name is not a stop."""
-    recorder = Recorder([
-        statement("more_frames_will_not_help", StatementKind.INSUFFICIENT_DATA),
-        statement("more_frames", StatementKind.RECOMMENDATION, seconds=1800.0),
-    ])
-    result = status_of(butler, [row(SURFACE_METRIC, 24.2)], recorder)
-    assert result.state == DepthGoalState.BELOW_GOAL
-    assert result.time_to_goal_s == pytest.approx(1800.0)
-
-
-def test_a_cluster_uses_the_point_source_depth(butler: DiskButler, forecast_status: dict) -> None:
+def test_a_cluster_uses_the_point_source_depth(butler: DiskButler) -> None:
     """M 13 is judged by the 5 sigma point-source depth."""
     rows = [row(POINT_METRIC, 19.0, target="M 13"), row(SURFACE_METRIC, 30.0, target="M 13")]
-    recorder = Recorder(
-        [statement("more_frames", StatementKind.RECOMMENDATION, seconds=1200.0)],
-    )
-    result = status_of(butler, rows, recorder, target="M 13")
+    result = status_of(butler, rows, target="M 13")
     assert result.depth_kind.value == "point_source" and result.depth_unit == "mag"
     assert result.goal_depth == pytest.approx(19.3)
     assert result.current_depth == pytest.approx(19.0)
@@ -414,7 +261,7 @@ def test_a_cluster_uses_the_point_source_depth(butler: DiskButler, forecast_stat
 
 def test_a_star_has_no_depth_goal(butler: DiskButler) -> None:
     """A star gets no goal and says why."""
-    result = status_of(butler, [], Recorder([]), target="Vega")
+    result = status_of(butler, [], target="Vega")
     assert result.state == DepthGoalState.NO_DEPTH_GOAL
     assert result.depth_kind is None and result.reason
     assert [option.goal_depth for option in result.options] == [None, None, None]
@@ -423,7 +270,7 @@ def test_a_star_has_no_depth_goal(butler: DiskButler) -> None:
 def test_an_unknown_type_uses_the_point_source_depth_and_says_so(butler: DiskButler) -> None:
     """A target with no stored type is judged by the point-source depth."""
     rows = [row(POINT_METRIC, 19.0, target="Mystery Field")]
-    result = status_of(butler, rows, Recorder([]), target="Mystery Field")
+    result = status_of(butler, rows, target="Mystery Field")
     assert result.depth_kind.value == "point_source"
     assert "object type is not known" in result.reason
     assert result.current_depth == pytest.approx(19.0)
@@ -431,24 +278,24 @@ def test_an_unknown_type_uses_the_point_source_depth_and_says_so(butler: DiskBut
 
 def test_no_stack_and_no_depth(butler: DiskButler) -> None:
     """Not stacked, and stacked without a depth, read differently."""
-    not_stacked = status_of(butler, [], Recorder([]))
+    not_stacked = status_of(butler, [])
     assert not_stacked.state == DepthGoalState.NOT_STACKED
     assert not_stacked.message == "Stack the frames to see the depth."
-    no_depth = status_of(butler, [row(NOISE_METRIC, 3e-4, version=3)], Recorder([]))
+    no_depth = status_of(butler, [row(NOISE_METRIC, 3e-4, version=3)])
     assert no_depth.state == DepthGoalState.DEPTH_NOT_MEASURED
     old_version = status_of(
-        butler, [row(NOISE_METRIC, 3e-4, version=3), row(SURFACE_METRIC, 24.9, version=2)], Recorder([])
+        butler, [row(NOISE_METRIC, 3e-4, version=3), row(SURFACE_METRIC, 24.9, version=2)]
     )
     assert old_version.state == DepthGoalState.DEPTH_NOT_MEASURED
     assert "older definition" in old_version.reason
-    not_measured = status_of(butler, [row(SURFACE_METRIC, None, reason="No zero point.")], Recorder([]))
+    not_measured = status_of(butler, [row(SURFACE_METRIC, None, reason="No zero point.")])
     assert not_measured.reason == "No zero point."
 
 
 def test_a_group_stack_depth_is_not_the_library_depth(butler: DiskButler) -> None:
     """Only the library stack's row counts."""
     rows = [row(SURFACE_METRIC, 25.9, subject_id="NGC 7331/groups/g1")]
-    assert status_of(butler, rows, Recorder([])).state == DepthGoalState.NOT_STACKED
+    assert status_of(butler, rows).state == DepthGoalState.NOT_STACKED
 
 
 def test_the_chosen_level_round_trips_and_defaults_to_good(butler: DiskButler) -> None:
@@ -459,7 +306,7 @@ def test_the_chosen_level_round_trips_and_defaults_to_good(butler: DiskButler) -
     assert tasks.read_chosen_level(butler, "M 81") == DepthLevel.GOOD
     tasks.store_chosen_level(butler, "NGC 7331", DepthLevel.QUICK_LOOK)
     assert tasks.read_chosen_level(butler, "NGC 7331") == DepthLevel.QUICK_LOOK
-    result = status_of(butler, [row(SURFACE_METRIC, 24.1)], Recorder([]))
+    result = status_of(butler, [row(SURFACE_METRIC, 24.1)])
     assert result.state == DepthGoalState.REACHED and result.level == DepthLevel.QUICK_LOOK
 
 
@@ -490,26 +337,26 @@ def _with_real_versions(library: Any, config: AppConfiguration) -> Any:
     Returns
     -------
     library : `Any`
-        The same stand-in, with ``targets.get_data_version`` and
-        ``quality.records.get_camera_data_version``.
+        The same stand-in, with ``targets.get_data_version``.
     """
     from astrometricslib import Astrometrics
 
     real = Astrometrics(config)
     library.targets.get_data_version = real.targets.get_data_version
-    library.quality.records.get_camera_data_version = real.quality.records.get_camera_data_version
     return library
 
 
 @pytest.fixture
-def cached(tmp_path: Any, butler: DiskButler, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+def cached(
+    tmp_path: Any, butler: DiskButler, reader: StackReader, monkeypatch: pytest.MonkeyPatch
+) -> SimpleNamespace:
     """Give a library folder, an empty cache and a way to ask for a status.
 
     Returns
     -------
     holder : `SimpleNamespace`
         ``config`` (its image library is a temporary folder), ``recorder``
-        (counts the reports built) and ``ask`` (asks for the status of
+        (counts the statuses built) and ``ask`` (asks for the status of
         NGC 7331 through the cache).
     """
     library = tmp_path / "library"
@@ -518,7 +365,6 @@ def cached(tmp_path: Any, butler: DiskButler, monkeypatch: pytest.MonkeyPatch) -
     config.update_config({"Image Library": {"path": str(library)}})
     monkeypatch.setattr(tasks, "_DEPTH_GOAL_CACHE", tasks.VersionedCache())
     monkeypatch.setattr("wayfindinglib.analytics.data_versions.equipment_signs", lambda _config: ("rig",))
-    recorder = Recorder([statement("more_frames", StatementKind.RECOMMENDATION, seconds=4800.0, frames=40)])
     fake_library = _with_real_versions(
         FakeLibrary({"NGC 7331": []}, [row(SURFACE_METRIC, 24.2)], {"NGC 7331": "LIN"}), config
     )
@@ -536,10 +382,9 @@ def cached(tmp_path: Any, butler: DiskButler, monkeypatch: pytest.MonkeyPatch) -
             config=config,
             astrometrics=fake_library,
             butler=butler,
-            report_for_noise_ratio=recorder,
         )
 
-    return SimpleNamespace(config=config, butler=butler, recorder=recorder, ask=ask, library=fake_library)
+    return SimpleNamespace(config=config, butler=butler, recorder=reader, ask=ask, library=fake_library)
 
 
 def _write_measurement(config: AppConfiguration, target: str) -> None:
@@ -553,16 +398,16 @@ def _write_measurement(config: AppConfiguration, target: str) -> None:
     ])
 
 
-def test_an_unchanged_target_is_built_once(cached: SimpleNamespace, forecast_status: dict) -> None:
+def test_an_unchanged_target_is_built_once(cached: SimpleNamespace) -> None:
     """The second request is answered from memory, as its own copy."""
     first = cached.ask()
     second = cached.ask()
-    assert len(cached.recorder.ratios) == 1
+    assert cached.recorder.calls == 1
     assert first == second and first is not second
-    assert second.time_to_goal_s == pytest.approx(4800.0)
+    assert second.time_to_goal_s is not None
 
 
-def test_a_change_to_the_target_builds_again(cached: SimpleNamespace, forecast_status: dict) -> None:
+def test_a_change_to_the_target_builds_again(cached: SimpleNamespace) -> None:
     """A new frame record, measurement or level gives a fresh status."""
     from astrometricslib import Target
     from astrometricslib._internal.drivers.local_database import save_target
@@ -570,25 +415,25 @@ def test_a_change_to_the_target_builds_again(cached: SimpleNamespace, forecast_s
     cached.ask()
     save_target(cached.config, Target(id="NGC 7331"))
     cached.ask()
-    assert len(cached.recorder.ratios) == 2
+    assert cached.recorder.calls == 2
     cached.ask()
-    assert len(cached.recorder.ratios) == 2
+    assert cached.recorder.calls == 2
 
     save_target(cached.config, Target(id="NGC 7331", name="Fireworks"))
     cached.ask()
-    assert len(cached.recorder.ratios) == 3
+    assert cached.recorder.calls == 3
 
     _write_measurement(cached.config, "NGC 7331")
     cached.ask()
-    assert len(cached.recorder.ratios) == 4
+    assert cached.recorder.calls == 4
 
     tasks.store_chosen_level(cached.butler, "NGC 7331", DepthLevel.DEEP)
     chosen = cached.ask()
-    assert len(cached.recorder.ratios) == 5
+    assert cached.recorder.calls == 5
     assert chosen.level == DepthLevel.DEEP
 
 
-def test_a_change_to_another_target_keeps_the_answer(cached: SimpleNamespace, forecast_status: dict) -> None:
+def test_a_change_to_another_target_keeps_the_answer(cached: SimpleNamespace) -> None:
     """A new frame or measurement of M 13 keeps the status of NGC 7331."""
     from astrometricslib import Target
     from astrometricslib._internal.drivers.local_database import save_target
@@ -597,146 +442,21 @@ def test_a_change_to_another_target_keeps_the_answer(cached: SimpleNamespace, fo
     save_target(cached.config, Target(id="M 13"))
     _write_measurement(cached.config, "M 13")
     cached.ask()
-    assert len(cached.recorder.ratios) == 1
+    assert cached.recorder.calls == 1
 
 
 def test_a_version_that_cannot_be_read_keeps_nothing(
-    cached: SimpleNamespace, forecast_status: dict, monkeypatch: pytest.MonkeyPatch
+    cached: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """When the data version is unknown, every request builds the status."""
     monkeypatch.setattr(tasks, "depth_goal_data_version", lambda *_arguments: None)
     cached.ask()
     cached.ask()
-    assert len(cached.recorder.ratios) == 2
+    assert cached.recorder.calls == 2
 
 
-def _write_camera_frame(
-    config: AppConfiguration, target: str, camera: str, run_id: str, night: str | None = None
-) -> None:
-    """Store one frame row of a target taken with a camera.
-
-    Parameters
-    ----------
-    config : `AppConfiguration`
-        The configuration whose library gets the row.
-    target : `str`
-        The target the frame belongs to.
-    camera : `str`
-        The camera of the row's capture setting.
-    run_id : `str`
-        The run that wrote it.
-    night : `str`, optional
-        The observing night of the frame. Defaults to none.
-    """
-    from astrometricslib._internal.drivers.quality_store import QualityStore
-
-    store = QualityStore.from_configuration(config)
-    setting_id = store.get_or_create_capture_setting(CaptureSetting(camera=camera))
-    store.write_measurements([
-        QualityMeasurement(
-            metric="frame.sky_rate_e_per_s_per_px",
-            definition_version=1,
-            subject=QualitySubject(
-                level=SubjectLevel.FRAME,
-                subject_id=f"{target}/{run_id}.fits",
-                target_id=target,
-                observing_night_id=night,
-                capture_setting_id=setting_id,
-            ),
-            status=MeasurementStatus.MEASURED,
-            value=1.0,
-            origin=MeasurementOrigin.MEASURED,
-            run_id=run_id,
-            measured_at=NOW,
-        )
-    ])
-
-
-def test_a_frame_of_the_same_camera_from_another_target_builds_again(
-    cached: SimpleNamespace, forecast_status: dict
-) -> None:
-    """The forecast compares with the camera's other frames, so they count."""
-    _write_camera_frame(cached.config, "NGC 7331", "CamA", "own")
-    cached.ask()
-    _write_camera_frame(cached.config, "M 13", "CamA", "other", night="2020-01-02")
-    cached.ask()
-    assert len(cached.recorder.ratios) == 2
-    cached.ask()
-    assert len(cached.recorder.ratios) == 2
-
-
-def test_a_same_camera_frame_tonight_keeps_the_camera_part(
-    cached: SimpleNamespace, forecast_status: dict
-) -> None:
-    """The camera-wide estimate counts finished nights only."""
-    import time
-
-    from astrometricslib.arguments import observing_night_id
-
-    tonight = observing_night_id(time.time())
-    _write_camera_frame(cached.config, "NGC 7331", "CamA", "own", night="2020-01-01")
-    cached.ask()
-
-    # Another target's frame tonight, with the same camera: a cache hit.
-    _write_camera_frame(cached.config, "M 13", "CamA", "other-tonight", night=tonight)
-    cached.ask()
-    assert len(cached.recorder.ratios) == 1
-
-    # A frame of a finished night builds again, once.
-    _write_camera_frame(cached.config, "M 13", "CamA", "other-old", night="2020-01-02")
-    cached.ask()
-    assert len(cached.recorder.ratios) == 2
-    cached.ask()
-    assert len(cached.recorder.ratios) == 2
-
-    # The target's own part still sees tonight's frame.
-    _write_camera_frame(cached.config, "NGC 7331", "CamA", "own-tonight", night=tonight)
-    cached.ask()
-    assert len(cached.recorder.ratios) == 3
-
-
-def test_the_depth_goal_version_changes_once_when_the_night_rolls_over(
-    cached: SimpleNamespace, forecast_status: dict
-) -> None:
-    """Tonight's frames join the camera part after the night ends."""
-    import time
-
-    from astrometricslib.arguments import observing_night_id
-    from wayfindinglib.analytics.data_versions import depth_goal_data_version
-
-    now = time.time()
-    _write_camera_frame(cached.config, "NGC 7331", "CamA", "own", night="2020-01-01")
-    _write_camera_frame(cached.config, "M 13", "CamA", "other", night=observing_night_id(now))
-
-    def version(moment: float) -> Any:
-        """Work out the depth goal version at a moment.
-
-        Returns
-        -------
-        version : `Any`
-            The version.
-        """
-        return depth_goal_data_version(cached.config, cached.butler, cached.library, "NGC 7331", moment)
-
-    assert version(now) == version(now + 60.0)
-    assert version(now + 86400.0) != version(now)
-    assert version(now + 86400.0) == version(now + 86460.0)
-
-
-def test_a_frame_of_another_camera_keeps_the_answer(cached: SimpleNamespace, forecast_status: dict) -> None:
-    """A frame of another target taken with another camera changes nothing."""
-    _write_camera_frame(cached.config, "NGC 7331", "CamA", "own")
-    cached.ask()
-    _write_camera_frame(cached.config, "M 13", "CamB", "other")
-    cached.ask()
-    assert len(cached.recorder.ratios) == 1
-
-
-def test_the_kept_status_equals_one_built_without_the_cache(
-    cached: SimpleNamespace, forecast_status: dict
-) -> None:
+def test_the_kept_status_equals_one_built_without_the_cache(cached: SimpleNamespace) -> None:
     """The cache gives the answer an uncached build gives."""
-    _write_camera_frame(cached.config, "NGC 7331", "CamA", "own")
     cached.ask()
     kept = cached.ask()
     fake_library = FakeLibrary({"NGC 7331": []}, [row(SURFACE_METRIC, 24.2)], {"NGC 7331": "LIN"})
@@ -744,6 +464,5 @@ def test_the_kept_status_equals_one_built_without_the_cache(
         "NGC 7331",
         astrometrics=fake_library,
         butler=cached.butler,
-        report_for_noise_ratio=cached.recorder,
     )
     assert kept == direct

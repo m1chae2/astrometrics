@@ -44,7 +44,6 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 # The modules that make the statements of the rules with ``computed_by`` set.
 # Each is built by the batch named here (issue 95).
 KNOWN_COMPUTING_MODULES = {
-    "noise_growth": "batch 2",
     "efficiency": "batch 2",
     "focus_drift": "batch 1",
     "target_report_tasks": "batch 6a",
@@ -156,14 +155,13 @@ UNUSED_DECISION_METRICS = {
 # The names are checked against the registry.
 READ_BY_LATER_BATCHES = {
     "frame.star_width_effective_arcsec": "batch 2: efficiency seeing factor and physical reference",
-    "frame.sky_rate_e_per_s_per_px": "batch 2: efficiency sky factor, noise growth and the sky model",
+    "frame.sky_rate_e_per_s_per_px": "batch 2: efficiency sky factor, noise forecast and the sky model",
     "frame.sky_noise_e": "batch 2: noise regime and starting point (batch 6a)",
     "frame.read_noise_e": "batch 2: noise regime and starting point (batch 6a)",
-    "stacking.empty_aperture_noise_stack_unit": "batches 6a and 6b: noise growth and the forecast check",
-    "stacking.empty_aperture_noise_normalized": "batches 6a and 6b: noise growth and the forecast check",
-    "stacking.effective_time_s": "batches 6a and 6b: noise growth and the forecast check",
-    "stacking.effective_frame_count": "batch 2: noise growth",
-    "stacking.frame_weight": "batch 2: noise growth weights",
+    "stacking.empty_aperture_noise_stack_unit": "the flat noise rule",
+    "stacking.empty_aperture_noise_normalized": "the noise goal of the suggestions",
+    "stacking.effective_time_s": "the setting summary of the target report",
+    "stacking.frame_weight": "the noise forecast: which frames a stack holds",
 }
 
 

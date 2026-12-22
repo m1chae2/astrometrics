@@ -66,7 +66,7 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         """
         state.builds += 1
         time.sleep(state.delay)
-        return {"target": target.id, "ratio": kwargs["target_noise_ratio"], "statements": [1, 2]}
+        return {"target": target.id, "statements": [1, 2]}
 
     monkeypatch.setattr(target_report_tasks, "_build_target_dataset_report", counted_build)
     monkeypatch.setattr(target_report_tasks, "_TARGET_REPORT_CACHE", target_report_tasks.VersionedCache())
@@ -265,14 +265,13 @@ def test_a_camera_profile_change_builds_again(setup: SimpleNamespace) -> None:
     assert setup.state.builds == 2
 
 
-def test_each_target_and_noise_ratio_has_its_own_report(setup: SimpleNamespace) -> None:
-    """Two targets, or two ratios of one target, are two reports."""
+def test_each_target_has_its_own_report(setup: SimpleNamespace) -> None:
+    """Two targets are two reports."""
     setup.ask(Target(id="M 81"))
     setup.ask(Target(id="M 13"))
-    setup.ask(Target(id="M 81"), target_noise_ratio=0.5)
-    setup.ask(Target(id="M 81"), target_noise_ratio=0.5)
+    setup.ask(Target(id="M 81"))
 
-    assert setup.state.builds == 3
+    assert setup.state.builds == 2
 
 
 def test_frames_the_held_target_gained_build_again(setup: SimpleNamespace) -> None:

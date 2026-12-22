@@ -6,13 +6,12 @@ fakes of the science library, and checks the report as a whole: the summary of
 the capture setting, the plain-rule statement for the stack (which needs the
 stack tied to its setting through the frame weights), the frames-lost warning
 with its set-aside evidence, the cost of low altitude, the missing calibration
-frames, "take N more", the explicit missing-data statements, the checklist
-return, the starting point for a target with no frames, and that nothing is
-stored.
+frames, how many more frames to take, the explicit missing-data statements, the
+checklist return, the starting point for a target with no frames, and that
+nothing is stored.
 """
 
 import json
-import re
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -20,11 +19,11 @@ from typing import Any
 import pytest
 from astropy.coordinates import SkyCoord
 
-from astrometricslib import AppConfiguration, Astrometrics, CaptureSetting, Target
+from astrometricslib import AppConfiguration, Astrometrics, CaptureSetting, Stack, Target
 from astrometricslib._internal.frames import frame_subject_id
 from astrometricslib._internal.quality import MeasurementOrigin, QualitySubject, StoredCaptureSetting
 from astrometricslib.arguments import Page
-from astrometricslib.models.target import FrameCapture, FramePointing, FrameRecord
+from astrometricslib.models.target import FrameCapture, FramePointing, FrameRecord, TargetCatalogValues
 from astrometricslib.reports import (
     MeasurementStatus,
     QualityMeasurement,
@@ -33,12 +32,6 @@ from astrometricslib.reports import (
 )
 from wayfindinglib.analytics.test.library_version_helpers import attach_library_versions
 from wayfindinglib.drivers.butler import DiskButler
-from wayfindinglib.models.planning.target_report import (
-    ForecastBasis,
-    ForecastCheck,
-    ForecastedChange,
-    ForecastOutcome,
-)
 from wayfindinglib.models.quality.efficiency import ScienceGoal
 from wayfindinglib.models.quality.statements import ActionClass, Confidence, Severity, StatementKind
 from wayfindinglib.models.session.observation_session import (
@@ -155,25 +148,6 @@ class _FakeQuality:
             ]
         return Page.of(list(rows))
 
-    def get_calibration_identities(
-        self, target: Any = None, *, run_ids: list[str] | None = None
-    ) -> list[Any]:
-        """Give the stored calibration records (none in this fake).
-
-        Parameters
-        ----------
-        target : `Target`, optional
-            Only this target's stacks.
-        run_ids : `list` [`str`], optional
-            Only these runs.
-
-        Returns
-        -------
-        records : `list`
-            Always empty, so every run counts as confounded.
-        """
-        return []
-
     def get_metrics(self, checkpoint: str | None = None) -> list[Any]:
         """Give the registered metrics, from the real registry.
 
@@ -211,7 +185,7 @@ class _Library:
         self,
         darks: list[dict] | None = None,
         flats: list[dict] | None = None,
-        runs: list[tuple[str, datetime, float, float]] | None = None,
+        noise_over_predicted: float | None = 1.1,
     ) -> None:
         """Build the library.
 
@@ -219,12 +193,12 @@ class _Library:
         ----------
         darks, flats : `list` [`dict`], optional
             The calibration library's rows. Empty by default.
-        runs : `list` [`tuple`], optional
-            The stack runs, each as run id, time, measured noise and expected
-            noise. One run by default.
+        noise_over_predicted : `float` or `None`, optional
+            The stack's measured noise over its predicted noise. No row with
+            ``None``.
         """
         self.rows: list[QualityMeasurement] = []
-        self.runs = runs or [("r1", NOW, 0.02, 0.018)]
+        self.noise_over_predicted = noise_over_predicted
         self._next_id = 0
         self.target = self._build_target()
         self.set_aside = self._set_aside_frames()
@@ -245,6 +219,9 @@ class _Library:
             get_profile=no_camera_profiles_calibration().get_profile,
         )
         self.config = NO_CAMERAS
+        self.observatories = SimpleNamespace(
+            configurations=SimpleNamespace(get_default=lambda: SimpleNamespace(id="setup", name="My rig"))
+        )
 
     def _row(
         self,
@@ -327,6 +304,7 @@ class _Library:
             frames.append(
                 FrameRecord(
                     path=self._path(index),
+                    configuration_id="setup",
                     capture=FrameCapture(
                         exposure_s=60,
                         started_at=start.timestamp(),
@@ -347,7 +325,13 @@ class _Library:
                 ("frame.star_elongation", 1.05, 1),
             ):
                 self.rows.append(self._row(metric, value, subject_id, version=version, night=night))
-        return Target(id="T", sky=SkyCoord("09:55:33", "+69:03:55", unit=("hourangle", "deg")), frames=frames)
+        return Target(
+            id="T",
+            sky=SkyCoord("09:55:33", "+69:03:55", unit=("hourangle", "deg")),
+            catalog=TargetCatalogValues(object_type="G"),
+            frames=frames,
+            stacks=[Stack(configuration_id="setup", stacked_image="/data/stacks/lights/T/T_stack.fits")],
+        )
 
     def _set_aside_frames(self) -> list[SetAsideFrame]:
         """Make the two set-aside frames and their set-aside rows.
@@ -387,49 +371,41 @@ class _Library:
         return moved
 
     def _stack_rows(self) -> list[QualityMeasurement]:
-        """Make the stack rows of each run.
+        """Make the rows of the one stack, which holds frames 0 to 29.
 
         Returns
         -------
         rows : `list` [`QualityMeasurement`]
-            The stack-level rows and the 30 frame weights of each run. A run
-            is a tuple of run id, time, measured noise and expected noise.
+            The stack-level rows and the 30 frame weights.
         """
-        rows = []
-        for run_id, at, noise, expected in self.runs:
-            for metric, value, version in (
-                ("stacking.group_brightest_star_peak_fraction", 2.0, 1),
-                ("stacking.empty_aperture_noise_stack_unit", noise, 3),
-                ("stacking.expected_empty_aperture_noise_stack_unit", expected, 2),
-                ("stacking.effective_time_s", 1800.0, 1),
-            ):
-                rows.append(
-                    self._row(
-                        metric,
-                        value,
-                        STACK_ID,
-                        level=SubjectLevel.STACK,
-                        version=version,
-                        setting_id=None,
-                        run_id=run_id,
-                        sample_count=2000
-                        if "noise_stack_unit" in metric and "expected" not in metric
-                        else None,
-                        at=at,
-                    )
-                )
-            for index in range(30):
-                rows.append(
-                    self._row(
-                        "stacking.frame_weight",
-                        1.0,
-                        frame_subject_id(self._path(index), "T"),
-                        setting_id=None,
-                        run_id=run_id,
-                        at=at,
-                    )
-                )
-        return rows
+        values: list[tuple[str, float | None, int]] = [
+            ("stacking.frames_stacked_count", 30.0, 2),
+            ("stacking.group_brightest_star_peak_fraction", 2.0, 1),
+            ("stacking.effective_time_s", 1800.0, 1),
+        ]
+        if self.noise_over_predicted is not None:
+            values.append(("stacking.measured_to_predicted_noise_ratio", self.noise_over_predicted, 1))
+        return [
+            self._row(
+                metric,
+                value,
+                STACK_ID,
+                level=SubjectLevel.STACK,
+                version=version,
+                setting_id=None,
+                run_id="r1",
+            )
+            for metric, value, version in values
+        ] + [
+            self._row(
+                "stacking.frame_weight",
+                1.0,
+                frame_subject_id(self._path(index), "T"),
+                setting_id=None,
+                run_id="r1",
+            )
+            for index in range(30)
+        ]
 
 
 @pytest.fixture
@@ -463,128 +439,6 @@ def _report(library: _Library, butler: DiskButler) -> Any:
         config=butler.config,
         at=NOW,
     )
-
-
-def _report_with_forecast_outcome(
-    library: _Library, butler: DiskButler, monkeypatch: pytest.MonkeyPatch, outcome: ForecastOutcome | None
-) -> Any:
-    """Build the report with a made-up forecast check of a given outcome.
-
-    The made-up library cannot produce a real agreeing check, so the check
-    function is replaced.
-
-    Parameters
-    ----------
-    library : `_Library`
-        The library (two stack runs, so a check is attempted).
-    butler : `DiskButler`
-        The storage.
-    monkeypatch : `pytest.MonkeyPatch`
-        Replaces the check function.
-    outcome : `ForecastOutcome` or `None`
-        The outcome of the one check, or `None` for no check at all.
-
-    Returns
-    -------
-    report : `TargetDatasetReport`
-        The report.
-    """
-    from wayfindinglib.analytics.result_quality import forecast
-
-    change = ForecastedChange(noiseChangeFraction=-0.2, tolerance=0.05)
-    checks = (
-        []
-        if outcome is None
-        else [
-            ForecastCheck(
-                stackRunId="r2",
-                forecastWhenPlanned=change,
-                forecastGivenFramesTaken=change,
-                measured=change,
-                weightingMode="equal",
-                paired=True,
-                outcome=outcome,
-                reason="" if outcome == ForecastOutcome.AS_FORECAST else "made up for the test",
-            )
-        ]
-    )
-    monkeypatch.setattr(forecast, "forecast_check", lambda *args, **keywords: checks)
-    return _report(library, butler)
-
-
-def _report_with_checks(
-    library: _Library,
-    butler: DiskButler,
-    monkeypatch: pytest.MonkeyPatch,
-    sequence: list[tuple[ForecastOutcome, ForecastBasis]],
-) -> Any:
-    """Build the report with made-up forecast checks, oldest first.
-
-    Parameters
-    ----------
-    library : `_Library`
-        The library (two stack runs, so a check is attempted).
-    butler : `DiskButler`
-        The storage.
-    monkeypatch : `pytest.MonkeyPatch`
-        Replaces the check function.
-    sequence : `list` [`tuple`]
-        The outcome and basis of each check.
-
-    Returns
-    -------
-    report : `TargetDatasetReport`
-        The report.
-    """
-    from wayfindinglib.analytics.result_quality import forecast
-
-    change = ForecastedChange(noiseChangeFraction=-0.2, tolerance=0.05)
-    checks = [
-        ForecastCheck(
-            stackRunId="r2",
-            forecastWhenPlanned=change,
-            forecastGivenFramesTaken=change,
-            measured=change,
-            weightingMode="equal",
-            paired=True,
-            outcome=outcome,
-            reason="" if outcome == ForecastOutcome.AS_FORECAST else "made up for the test",
-            basis=basis,
-        )
-        for outcome, basis in sequence
-    ]
-    monkeypatch.setattr(forecast, "forecast_check", lambda *args, **keywords: checks)
-    return _report(library, butler)
-
-
-TWO_RUNS = [("r1", NOW - timedelta(days=1), 0.0361, 0.0361), ("r2", NOW, 0.0283, 0.0283)]
-"""Two stack runs, so the report attempts a forecast check. Each stack's
-expected noise equals its measured noise: no fixed-pattern noise, so "take N
-more"
-gives a count."""
-
-CAMERA_GAIN = 0.783
-"""Electrons per ADU of the ZWO ASI533MM Pro at gain 0 (the camera profile's
-measured value). The made-up configuration holds no camera profile, so tests
-that need a gain patch it in."""
-
-
-@pytest.fixture
-def camera_gain(monkeypatch: pytest.MonkeyPatch) -> float:
-    """Give the report a camera gain, as the real camera profile does.
-
-    Parameters
-    ----------
-    monkeypatch : `pytest.MonkeyPatch`
-        Replaces the profile lookup.
-
-    Returns
-    -------
-    gain : `float`
-        The gain, in electrons per ADU.
-    """
-    monkeypatch.setattr(target_report_tasks, "camera_gain_for_setting", lambda _config, _setting: CAMERA_GAIN)
-    return CAMERA_GAIN
 
 
 def _of_rule(report: Any, rule: str) -> list[Any]:
@@ -687,146 +541,65 @@ def test_a_matching_calibration_library_gives_no_gap(isolated_butler: DiskButler
     assert _of_rule(report, "calibration_gap") == []
 
 
-def test_more_frames_proposes_a_count_and_says_it_is_tentative(
-    isolated_butler: DiskButler, monkeypatch: pytest.MonkeyPatch, camera_gain: float
-) -> None:
-    """With 30 frames and an agreeing forecast check, a count is proposed."""
-    report = _report_with_forecast_outcome(
-        _Library(runs=TWO_RUNS), isolated_butler, monkeypatch, ForecastOutcome.AS_FORECAST
-    )
-    more = _of_rule(report, "more_frames")
-    assert len(more) == 1
-    assert more[0].kind == StatementKind.RECOMMENDATION
-    assert more[0].confidence == Confidence.DESIGN_ESTIMATE
-    assert more[0].proposed_action.frame_count > 0
-    assert "which cuts the noise by about 31%" in more[0].message
-    assert more[0].expected_effect.noise_change_fraction == pytest.approx(-0.29, abs=0.02)
-    assert more[0].proposed_action.exposure_s > 60.0
-    assert "limited by read noise" in more[0].reason
-    assert more[0].expected_effect.wall_clock_s > 0.0
-    # A new exposure length makes a new group: at least 5 frames are asked for.
-    assert more[0].proposed_action.frame_count >= 5
-    assert "new exposure group" in more[0].reason
+def test_more_frames_proposes_as_much_exposure_again(isolated_butler: DiskButler) -> None:
+    """The stack holds 1800 s, so 1800 s more is proposed, in longer frames."""
+    (more,) = _of_rule(_report(_Library(), isolated_butler), "more_frames")
+
+    assert more.kind == StatementKind.RECOMMENDATION
+    assert more.confidence == Confidence.DESIGN_ESTIMATE
+    assert more.capture_setting == SETTING
+    assert "which cuts the noise by about 23%" in more.message
+    assert "best case" not in more.message
+    assert more.proposed_action.exposure_s == pytest.approx(170.0)
+    assert "limited by read noise" in more.reason
+    assert more.proposed_action.frame_count == 11
+    assert more.expected_effect.wall_clock_s > 11 * 170.0
+    assert [reference.row_id for reference in more.evidence]
 
 
-def test_a_lower_target_noise_ratio_asks_for_more_frames(
-    isolated_butler: DiskButler, monkeypatch: pytest.MonkeyPatch, camera_gain: float
-) -> None:
-    """The depth goal aims the same search at a deeper noise ratio."""
-    from wayfindinglib.analytics.result_quality import forecast
+def test_more_frames_says_when_it_is_the_best_case(isolated_butler: DiskButler) -> None:
+    """A stack whose noise floor is not known says so beside the number."""
+    (more,) = _of_rule(_report(_Library(noise_over_predicted=None), isolated_butler), "more_frames")
 
-    change = ForecastedChange(noiseChangeFraction=-0.2, tolerance=0.05)
-    checks = [
-        ForecastCheck(
-            stackRunId="r2",
-            forecastWhenPlanned=change,
-            forecastGivenFramesTaken=change,
-            measured=change,
-            weightingMode="equal",
-            paired=True,
-            outcome=ForecastOutcome.AS_FORECAST,
-        )
-    ]
-    monkeypatch.setattr(forecast, "forecast_check", lambda *args, **keywords: checks)
-    library = _Library(runs=TWO_RUNS)
-    (default,) = _of_rule(_report(library, isolated_butler), "more_frames")
-    deeper = build_target_dataset_report(
-        library.target,
-        astrometrics=attach_library_versions(library, isolated_butler.config),
-        butler=isolated_butler,
-        config=isolated_butler.config,
-        at=NOW,
-        target_noise_ratio=0.35,
-    )
-    (more,) = _of_rule(deeper, "more_frames")
-    assert more.proposed_action.frame_count > default.proposed_action.frame_count
-    assert more.expected_effect.wall_clock_s > default.expected_effect.wall_clock_s
+    assert more.kind == StatementKind.RECOMMENDATION
+    assert "This is the best case" in more.message
 
 
-@pytest.mark.parametrize(
-    "outcome",
-    [None, ForecastOutcome.SHORT_UNKNOWN_REASON, ForecastOutcome.NOT_CHECKABLE],
-)
-def test_take_more_is_hidden_until_a_forecast_check_agreed(
-    isolated_butler: DiskButler, monkeypatch: pytest.MonkeyPatch, outcome: ForecastOutcome | None
-) -> None:
-    """Decision U1: no agreeing check of this target, no count of frames."""
-    report = _report_with_forecast_outcome(_Library(runs=TWO_RUNS), isolated_butler, monkeypatch, outcome)
-
-    (more,) = _of_rule(report, "more_frames")
-
-    assert more.kind == StatementKind.INSUFFICIENT_DATA
-    assert more.proposed_action is None
-    assert "one check agrees" in more.reason
-    assert "Take more frames and stack them" in more.reason
-
-
-def test_a_fixed_pattern_noise_that_most_of_the_noise_is_made_of_replaces_the_count(
-    isolated_butler: DiskButler, monkeypatch: pytest.MonkeyPatch, camera_gain: float
-) -> None:
-    """Fixed-pattern noise above the random noise: no count reaches the goal.
-
-    Measured 0.01483 against expected 0.0100 is fixed-pattern noise that is 55%
-    of the noise variance. Doubling the data still cuts the noise by 13%, above
-    the stop limit, so the stop warning is not raised; the report says so in
-    place of a count and names the fixed-pattern noise.
-    """
-    runs = [("r1", NOW - timedelta(days=1), 0.01483, 0.0100), ("r2", NOW, 0.01483, 0.0100)]
-    report = _report_with_forecast_outcome(
-        _Library(runs=runs), isolated_butler, monkeypatch, ForecastOutcome.AS_FORECAST
-    )
+def test_a_high_noise_floor_warns_in_place_of_a_count(isolated_butler: DiskButler) -> None:
+    """More frames barely help a stack twice as noisy as predicted."""
+    report = _report(_Library(noise_over_predicted=2.0), isolated_butler)
 
     assert _of_rule(report, "more_frames") == []
-    (fixed_pattern,) = _of_rule(report, "more_frames_will_not_help")
-
-    assert fixed_pattern.kind == StatementKind.WARNING
-    assert "fixed-pattern noise" in fixed_pattern.message
-    assert "55% of the noise" in fixed_pattern.message
-    assert fixed_pattern.proposed_action is None
-    assert fixed_pattern.evidence
+    (stop,) = _of_rule(report, "more_frames_will_not_help")
+    assert stop.kind == StatementKind.WARNING
+    assert stop.proposed_action is None and stop.evidence
+    assert "Check the flats and darks" in stop.message
 
 
-def test_a_pair_with_no_aperture_identity_keeps_take_more_hidden(isolated_butler: DiskButler) -> None:
-    """Runs stored before the identity row give no checkable pair.
+def test_a_stack_of_another_setup_is_not_forecast(isolated_butler: DiskButler) -> None:
+    """The report says that nothing is known for the setup in use."""
+    library = _Library()
+    library.target.stacks[0].configuration_id = "old setup"
+    for frame in library.target.frames:
+        frame.configuration_id = "old setup"
 
-    The report's own check runs on the two made-up stacks. They have no
-    aperture identity and no calibration record, so the check says it could
-    not be made, no count is shown, and the hidden statement says why.
-    """
-    library = _Library(runs=TWO_RUNS)
-    for run_id, at, noise, _expected in TWO_RUNS:
-        library.rows.append(
-            library._row(
-                "stacking.empty_aperture_noise_normalized",
-                noise / 1000.0,
-                STACK_ID,
-                level=SubjectLevel.STACK,
-                version=3,
-                setting_id=None,
-                run_id=run_id,
-                sample_count=2000,
-                at=at,
-            )
-        )
     report = _report(library, isolated_butler)
 
-    (check,) = report.forecast_checks
     (more,) = _of_rule(report, "more_frames")
-
-    assert check.outcome == ForecastOutcome.NOT_CHECKABLE
-    assert "aperture-set identity" in check.reason
     assert more.kind == StatementKind.INSUFFICIENT_DATA
-    assert "aperture-set identity" in more.reason
+    assert "My rig" in more.reason
+    assert any("another setup than the one in use: 1." in note for note in report.notes)
 
 
-def test_take_more_is_hidden_for_a_target_with_one_stack(isolated_butler: DiskButler) -> None:
-    """A target with a single stack has no check, so no count is shown."""
-    report = _report(_Library(), isolated_butler)
+def test_a_star_is_not_asked_for_more_frames(isolated_butler: DiskButler) -> None:
+    """More exposure gives a star no deeper picture."""
+    library = _Library()
+    library.target.catalog = TargetCatalogValues(object_type="dS*")
 
-    (more,) = _of_rule(report, "more_frames")
+    report = _report(library, isolated_butler)
 
-    assert more.kind == StatementKind.INSUFFICIENT_DATA
-    assert "No stack has followed a forecast yet" in more.reason
+    assert _of_rule(report, "more_frames") == []
+    assert _of_rule(report, "more_frames_will_not_help") == []
 
 
 def test_each_setting_states_its_own_science_goal(isolated_butler: DiskButler) -> None:
@@ -1025,37 +798,6 @@ def test_a_stack_of_two_settings_goes_to_the_setting_with_most_frames() -> None:
     assert any("2 capture settings" in note for note in notes)
 
 
-def test_a_flat_fixed_pattern_noise_makes_the_stop_warning_and_drops_take_more(
-    isolated_butler: DiskButler,
-) -> None:
-    """Noise that levels off stops "take N more" and warns instead."""
-    # Variance = expected variance + 4e-4: the fixed-pattern noise is 0.02.
-    runs = [
-        ("r1", NOW - timedelta(days=2), 0.0361, 0.030),
-        ("r2", NOW - timedelta(days=1), 0.0283, 0.020),
-        ("r3", NOW, 0.0250, 0.015),
-    ]
-    report = _report(_Library(runs=runs), isolated_butler)
-    stop = _of_rule(report, "more_frames_will_not_help")
-    assert len(stop) == 1
-    assert stop[0].kind == StatementKind.WARNING
-    assert "Retake flats or dither" in stop[0].message
-    assert stop[0].evidence
-    assert _of_rule(report, "more_frames") == []
-
-
-def test_each_run_after_the_first_gets_a_forecast_check(isolated_butler: DiskButler) -> None:
-    """Three runs give two checks, in time order."""
-    runs = [
-        ("r1", NOW - timedelta(days=2), 0.0361, 0.030),
-        ("r2", NOW - timedelta(days=1), 0.0283, 0.020),
-        ("r3", NOW, 0.0250, 0.015),
-    ]
-    report = _report(_Library(runs=runs), isolated_butler)
-    assert len(report.forecast_checks) == 2
-    assert [check.stack_run_id for check in report.forecast_checks] == ["r2", "r3"]
-
-
 def test_the_starting_point_follows_the_equipments_own_sky_and_read_noise(
     isolated_butler: DiskButler, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1237,36 +979,6 @@ def test_a_busy_target_gives_a_full_report_longer_than_the_mcp_reply_limit(
         assert reading.capture_setting_id is None or reading.capture_setting_id in {1, 2, 3}
 
 
-def test_take_more_prices_dithers_and_refocusing_like_the_ranking(
-    isolated_butler: DiskButler, monkeypatch: pytest.MonkeyPatch, camera_gain: float
-) -> None:
-    """The time of "take N more" counts dithers and autofocus runs."""
-    from wayfindinglib.analytics.result_quality.capture_overheads import (
-        AUTOFOCUS_RUNS_PER_HOUR,
-        DITHER_EVERY_FRAMES,
-        estimate_capture_overheads,
-        wall_clock_estimate,
-    )
-
-    report = _report_with_forecast_outcome(
-        _Library(runs=TWO_RUNS), isolated_butler, monkeypatch, ForecastOutcome.AS_FORECAST
-    )
-    (more,) = _of_rule(report, "more_frames")
-    action, effect = more.proposed_action, more.expected_effect
-    overheads = estimate_capture_overheads([], action.exposure_s, SETTING.filter_name)
-    downloads_only = wall_clock_estimate(action.frame_count, action.exposure_s, overheads)
-    assert effect.wall_clock_s > downloads_only.total_seconds
-    without_focus = wall_clock_estimate(
-        action.frame_count,
-        action.exposure_s,
-        overheads,
-        dither_every_frames=DITHER_EVERY_FRAMES.default,
-    )
-    assert effect.wall_clock_s >= without_focus.total_seconds
-    assert AUTOFOCUS_RUNS_PER_HOUR.default >= 1
-    assert "dithers and refocusing" in more.message
-
-
 def test_the_report_states_both_references_and_never_stores_the_site(isolated_butler: DiskButler) -> None:
     """Notes name the reference in use and the unstored site."""
     report = _report(_Library(), isolated_butler)
@@ -1323,8 +1035,6 @@ def test_the_clipping_note_uses_the_ceiling_when_the_threshold_cannot_be_reached
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A threshold above the clip ceiling reports the ceiling instead."""
-    from wayfindinglib.tasks.planning_tasks import target_report_tasks
-
     ceiling = _provenanced(16383, "measured", "raw maximum")
     profile = SimpleNamespace(
         clip_ceiling_adu=ceiling,
@@ -1345,8 +1055,6 @@ def test_the_clipping_note_names_the_linearity_limit_when_there_is_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A ZWO-like profile keeps its threshold and adds the linearity limit."""
-    from wayfindinglib.tasks.planning_tasks import target_report_tasks
-
     profile = SimpleNamespace(
         clip_ceiling_adu=_provenanced(65532, "measured", "raw maximum"),
         pixel_saturation_level_adu=_provenanced(65000, "assumed", "default"),
@@ -1360,168 +1068,6 @@ def test_the_clipping_note_names_the_linearity_limit_when_there_is_one(
     assert "at or above 65000 ADU (assumed: default)" in note
     assert "the ceiling is used instead" not in note
     assert "above 60000 ADU (measured: Antonov 2026)" in note
-
-
-def test_an_agreeing_earlier_nights_check_shows_a_provisional_count(
-    isolated_butler: DiskButler, monkeypatch: pytest.MonkeyPatch, camera_gain: float
-) -> None:
-    """A subset check gives a provisional count."""
-    report = _report_with_checks(
-        _Library(runs=TWO_RUNS),
-        isolated_butler,
-        monkeypatch,
-        [(ForecastOutcome.AS_FORECAST, ForecastBasis.EARLIER_NIGHTS_SUBSET)],
-    )
-
-    (more,) = _of_rule(report, "more_frames")
-
-    assert more.kind == StatementKind.RECOMMENDATION
-    assert more.proposed_action.frame_count > 0
-    assert more.confidence == Confidence.DESIGN_ESTIMATE
-    assert more.values["count_basis"] == "provisional"
-    assert re.match(r"Recommended additional frames: \d+ \(provisional\) at ", more.message)
-    for text in (more.message, more.reason):
-        assert "check made from frames already taken" in text
-        assert "next real stack will confirm it or withdraw it" in text
-    assert report.forecast_checks[0].basis == ForecastBasis.EARLIER_NIGHTS_SUBSET
-
-
-def test_a_later_real_check_that_agrees_removes_the_provisional_mark(
-    isolated_butler: DiskButler, monkeypatch: pytest.MonkeyPatch, camera_gain: float
-) -> None:
-    """A real later stack that agrees confirms the count: no mark."""
-    report = _report_with_checks(
-        _Library(runs=TWO_RUNS),
-        isolated_butler,
-        monkeypatch,
-        [
-            (ForecastOutcome.AS_FORECAST, ForecastBasis.EARLIER_NIGHTS_SUBSET),
-            (ForecastOutcome.AS_FORECAST, ForecastBasis.LATER_STACK),
-        ],
-    )
-
-    (more,) = _of_rule(report, "more_frames")
-
-    assert more.kind == StatementKind.RECOMMENDATION
-    assert "provisional" not in more.message
-    assert "count_basis" not in more.values
-
-
-def test_a_later_real_check_that_disagrees_withdraws_a_provisional_count(
-    isolated_butler: DiskButler, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A real check that falls short hides the count again."""
-    report = _report_with_checks(
-        _Library(runs=TWO_RUNS),
-        isolated_butler,
-        monkeypatch,
-        [
-            (ForecastOutcome.AS_FORECAST, ForecastBasis.EARLIER_NIGHTS_SUBSET),
-            (ForecastOutcome.SHORT_UNKNOWN_REASON, ForecastBasis.LATER_STACK),
-        ],
-    )
-
-    (more,) = _of_rule(report, "more_frames")
-
-    assert more.kind == StatementKind.INSUFFICIENT_DATA
-    assert more.proposed_action is None
-    assert "1 of them were made from frames already taken" in more.reason
-
-
-def test_a_disagreeing_earlier_nights_check_keeps_the_count_hidden(
-    isolated_butler: DiskButler, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A subset check that falls short opens nothing and is named."""
-    report = _report_with_checks(
-        _Library(runs=TWO_RUNS),
-        isolated_butler,
-        monkeypatch,
-        [(ForecastOutcome.SHORT_UNKNOWN_REASON, ForecastBasis.EARLIER_NIGHTS_SUBSET)],
-    )
-
-    (more,) = _of_rule(report, "more_frames")
-
-    assert more.kind == StatementKind.INSUFFICIENT_DATA
-    assert "made from frames already taken" in more.reason
-
-
-def _fixed_pattern_statement(setting: CaptureSetting = SETTING) -> Any:
-    """Make the M 13 diminishing-returns "take N more" statement.
-
-    Parameters
-    ----------
-    setting : `CaptureSetting`, optional
-        The setting it is about.
-
-    Returns
-    -------
-    statement : `TargetStatement`
-        The recommendation for 44 more frames, with the fixed-pattern noise
-        sentences.
-    """
-    from wayfindinglib.analytics.result_quality.capture_overheads import CaptureOverheads
-    from wayfindinglib.analytics.result_quality.noise_growth import TakeMoreResult
-    from wayfindinglib.analytics.result_quality.report_rules import more_frames_statement
-
-    result = TakeMoreResult(
-        target_noise_ratio=0.707,
-        added_exposure_seconds=44 * 30.0,
-        new_exposure_seconds=30.0,
-        fixed_pattern_noise=0.583e-3,
-        fixed_pattern_variance_share=0.49,
-        practical_limit_applied=True,
-        doubling_frames=44,
-        doubling_noise_cut=0.137,
-        most_reachable_cut=0.296,
-    )
-    overheads = CaptureOverheads(
-        download_seconds=5.0,
-        dither_settle_seconds=20.0,
-        autofocus_seconds=120.0,
-        download_from_records=False,
-        dither_from_records=False,
-        autofocus_from_records=False,
-        gaps_used=0,
-    )
-    return more_frames_statement(result, setting, overheads, [])
-
-
-def test_the_fixed_pattern_sentence_points_at_calibration_advice_in_the_same_report() -> None:
-    """A calibration_gap statement for the setting swaps the last sentence."""
-    from wayfindinglib.analytics.result_quality.report_rules import (
-        FIXED_PATTERN_CALIBRATION_TEXT,
-        FIXED_PATTERN_NOT_REMOVED_TEXT,
-    )
-    from wayfindinglib.models.quality.statements import TargetStatement
-
-    fixed_pattern = _fixed_pattern_statement()
-    gap = TargetStatement(
-        rule="calibration_gap",
-        kind=StatementKind.RECOMMENDATION,
-        severity=None,
-        action_class=ActionClass.CALIBRATION,
-        capture_setting=SETTING,
-        message="Take flats.",
-        confidence=Confidence.DESIGN_ESTIMATE,
-    )
-
-    [with_gap, _] = target_report_tasks._point_fixed_pattern_at_calibration([fixed_pattern, gap])
-    [without_gap] = target_report_tasks._point_fixed_pattern_at_calibration([fixed_pattern])
-
-    assert with_gap.message.endswith(FIXED_PATTERN_CALIBRATION_TEXT)
-    assert FIXED_PATTERN_NOT_REMOVED_TEXT not in with_gap.message
-    assert "calibration recommendations" in with_gap.plain_message
-    assert without_gap.message.endswith(FIXED_PATTERN_NOT_REMOVED_TEXT)
-
-
-def test_a_provisional_status_keeps_its_sentence_on_the_doubling_statement() -> None:
-    """The provisional sentence and count basis go on the doubling one."""
-    [marked] = target_report_tasks._mark_provisional([_fixed_pattern_statement()])
-
-    assert target_report_tasks.PROVISIONAL_COUNT_SENTENCE in marked.message
-    assert marked.message.startswith("Recommended additional frames: 44 (provisional) at 30 s")
-    assert marked.values["count_basis"] == "provisional"
-    assert marked.proposed_action.frame_count == 44
 
 
 def test_the_moffat_widths_by_frame_equal_the_newest_row_of_each_frame() -> None:

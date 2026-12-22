@@ -599,6 +599,7 @@ astrometricslib/visualization/sky_placement.py,GRID_POINTS_PER_SIDE,Grid points 
 wayfindinglib/analytics/capture_history.py,PINNED_FRAME_METRICS,Display pin counts; plumbing
 wayfindinglib/analytics/data_versions.py,REPORT_COARSE_STEP,Plumbing: report step
 wayfindinglib/analytics/envelope_assembly.py,_SAMPLE_READ_LIMIT,Read limit never cuts a night; plumbing
+wayfindinglib/analytics/guider_calibration_check.py,_SAME_CALIBRATION_SHARE,Rounding of the logged speeds; decides which runs share a calibration
 wayfindinglib/analytics/guiding_spectrum.py,_FREQUENCY_POINTS,Frequency grid resolution; algorithm structure
 wayfindinglib/analytics/guiding_spectrum.py,_MAXIMUM_FREQUENCY_HZ,Nyquist-type upper frequency tied to 2 s guide cycle
 wayfindinglib/analytics/guiding_spectrum.py,_MAXIMUM_PEAKS,Count of peaks reported; display size

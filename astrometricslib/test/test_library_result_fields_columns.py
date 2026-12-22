@@ -11,7 +11,13 @@ from pathlib import Path
 from types import ModuleType
 from typing import ClassVar
 
+import pytest
+
 from astrometricslib.models.astropy_fields import AstropyRecord, QTableField, SkyCoordField, TimeSeriesField
+
+pytestmark = pytest.mark.linux_only(
+    reason="the documentation is built on Linux only, and its packages are not installed on Windows"
+)
 
 GENERATOR = Path(__file__).resolve().parents[2] / "build" / "documentation" / "library_result_fields.py"
 

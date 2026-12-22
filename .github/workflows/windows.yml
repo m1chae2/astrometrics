@@ -68,9 +68,11 @@ on:
   schedule:
     - cron: '17 4 * * 1'
 
+# A new push to a pull request cancels its older run. A run on main goes on to
+# its end, so quick merges cannot hide a failure of the whole suite.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The jobs only read the repository. The `changes` job also reads the pull
 # request's file list.

@@ -180,3 +180,29 @@ def test_the_result_dict_uses_camel_case_keys(make_samples: Any, make_run: Any, 
     assert data["sessionId"] == "2026-09-23"
     assert "inputQuality" in data
     assert "rmsPerAxisArcsec" in data["performance"]
+
+
+def test_a_wrong_calibration_is_judged_against_earlier_nights(
+    make_samples: Any, make_run: Any, make_envelope: Any
+) -> None:
+    """Verify earlier runs give the usual speed, and the bad run is named."""
+    earlier = [
+        make_run(index, start=index * 3600.0, ra_rate=rate, dec_rate=rate)
+        for index, rate in enumerate((7.2, 7.35, 7.5), start=1)
+    ]
+    for run in earlier:
+        run.declination_deg = 0.0
+    night = make_run(9, ra_rate=7.3, dec_rate=2.77, duration=1200.0)
+
+    analysis = analyze_guiding_session_request(
+        _request(
+            make_envelope(),
+            make_samples(pulse_dec_ms=40.0),
+            [night],
+            recorded_runs=[*earlier, night],
+        )
+    )
+
+    assert len(analysis.input_quality.calibration_problems) == 1
+    assert "2.77" in analysis.input_quality.calibration_problems[0]
+    assert analysis.performance.net_dec_correction_arcsec_per_min is None

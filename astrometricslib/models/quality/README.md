@@ -1,30 +1,35 @@
 # Quality models
 
-This folder holds the pydantic data structures (pydantic is a Python package for classes with typed, validated fields) that describe how well a pipeline run went: the gate results, the batch-wide quality summaries, the per-pipeline input and output quality assessments, and the report shapes that the quality tools return. Like the rest of [`models/`](../README.md), nothing here does any calculation.
+This folder defines the records that say how good a frame, a stack or a result is. They only hold numbers and outcomes. The pipelines make the measurements, and the observatory library gives the advice.
 
-Terms are defined in the [glossary](../../../documentation/Glossary.md). This document also defines each term the first time it appears.
+Terms are defined in the [glossary](../../../documentation/Glossary.md).
 
-## What each file is for
+## Files
 
-- `astrometry_quality.py`, `photometry_quality.py`, `spectroscopy_quality.py` — per-star quality judgments each of those three pipelines attaches to a star's result (for example, how confident a catalog match is, or how good the raw data behind a light curve was).
-- `detections.py` — `StarDetection` and `PointSourceScore`, one star of what `quality.blocks.measure_stars` returns: the 1-based pixel position, flux, whether two reports were merged and the point-source scores (probability, `qfit`, `cfit`, signal-to-noise ratio and status), as plain numbers.
-- `image_measurements.py` — what the building blocks of `quality.blocks` return: `SkyBackground` and `ChannelSky` (the sky's level and noise, in ADU or electrons, per channel too), `FoundStars` (a star finder's stars, with what `flux` means), `ChannelStarWidths` (the preview's channel-matching width and its estimator), `SkyGradient`, `ApertureFluxes` and `ApertureFlux` (aperture photometry with uncertainties) and `SkyCorners` (a plate-solved image's corners with `RADESYS` and `EQUINOX`).
-- `position_mapping.py` — `PositionMapping`, what `quality.frames.map_positions` returns: a pixel followed to another image, in 1-based pixels, with how it was found.
-- `star_profile.py` — `StarProfileMeasurement` and `ProfileFit`, what `quality.blocks.measure_profile` returns: one star's radial profile, its Moffat and Gaussian fits and a straight cut through it, as plain numbers and lists, with whether the click was snapped to a peak and whether it is a star.
-- `quality_entry.py` — `QualityEntry`, one metric's value in a product's `quality` group (value, `value_err`, unit, status, reason, check outcome, limit, job id).
-- `product_quality.py` — generated from the metric registry: `LightCurveQuality` and `SpectrumQuality`. Do not edit it by hand.
-- `quality_summary.py` — the batch-wide `*QualitySummary` classes each pipeline run produces, and the shared base class every one of them extends.
-- `gate_result.py` — `GateResult` and `GateStatus`, one record per run-level quality check (a gate): `passed`, `failed` or `not_checked`, with the measured value, the limit it was compared with, and where the limit came from. A check that could not run is `not_checked` with its reason, never `passed`. Each `*QualitySummary` keeps its gates in `gates`.
-- `measurement.py` — the shared shape of one stored quality measurement: `QualityMeasurement` (what was measured, with its uncertainty, status and origin), `QualitySubject` (the frame, stack or run it describes, as a `SubjectLevel`; its `variant` is the label of a subset stack and empty for a library stack), and `MeasurementReference` with `StarResultReference` (how a reader cites a measurement as evidence). A value that was not measured has the status `not_measured`, no value and a reason; it is never a default number. The value and uncertainty must be finite, an `assumed` value must name its source in `reason`, a passed or failed check must carry its `check_limit`, and `measured_at` must have a time zone.
-- `limit.py` — `QualityLimit` and `LimitTier`: a limit, its unit, how it was obtained, and, for a limit checked against real data, the entry that backs it. `limit_tier_for` maps a parameter's source to a tier, and `QualityLimit.from_parameter` builds a limit from a declared tuned parameter and its resolved value. It will replace the limit fields of `GateResult` in a later phase.
-- `metric_spec.py` — `MetricSpec`, the immutable declaration of one metric (meaning, estimator, unit, direction, uncertainty, purpose) with its enums `Checkpoint`, `Direction`, `UncertaintyKind` and `MetricPurpose`. Its `levels` are a sorted tuple, so the JSON is always the same. Its `defined_by` names the tuned parameters whose values define the measurement; changing one of those values means a new `definition_version`. `MetricSummary` is its short form for listings (name, unit, checkpoint, levels, purpose). Each pipeline lists its specs in the metric registry.
-- `capture_setting.py` — `CaptureSetting` (and `StoredCaptureSetting`, a stored setting with its id, which `quality.records.get_capture_settings` gives), the camera, telescope, focal length, pixel scale, filter, exposure, gain setting, offset and binning a measurement was made with. Only the camera is required, so a record from an older frame can be partial. The measurement store keeps each distinct setting once.
-- `calibration_identities.py` — `CalibrationIdentities` and `CalibrationFileIdentity`, the flat, bias and dark masters (path, size, modification time), optic, camera, Siril version and stacking algorithm version one library stacking run used. They are stored as identities, not a hash, so a reader can see which master changed.
-- `quality_reports.py` — what `astrometrics.quality` returns: `FrameQualityReport` (with its parts `RawFrameCheckReport` and `SpectralFrameCheckReport`), `StackQualityReport` and `StackSummary`. These only describe; they never change a target.
-- `gaia_xp_comparison.py` — the comparison of one calibrated spectrum with Gaia DR3's low-resolution XP spectrum (`GaiaXpComparison`, with per-band residuals), stored on `StellarSpectrum.quality.gaia_xp_comparison`, and the roll-up for a whole run (`GaiaXpRunSummary`). The calculation is in `pipelines/spectroscopy/post_processing/compare_to_gaia_xp.py`.
-- `frame_measurement_summary.py` — `FrameMeasurementSummary`, the counts from one run of the frame measurement job: frames considered, measured, skipped as unchanged, cut short by the CPU time budget (measured again next run) and failed, rows written, seconds and notes, and `already_running` (set when the run did not start because another run had the target).
-- `subset_stacks.py` — what the subset-stack jobs report: `SubsetStackResult` (one subset stack, its frame counts, effective count and time, the noise ratio they predict, and normalized noise or the reason there is none; `stack_error` says why the stacker failed), `NoiseGrowthResult` (the series of subsets, with the odd–even difference result when the series ran it), and `NightContribution` and `NightContributionResult` (each night's weight share and its leave-out stack), and `OddEvenDifferenceNoiseResult` (the odd–even difference noise job: the difference noise and the reference flux it divides by, the halves' effective frame counts, the shared frame's two weight shares, the variance factor and the variance ratio with each frame's modeled noise, the library stack's random noise the difference implies in both ways, or the reason there is none).
-- `excluded_frames.py` — the descriptions of light frames the stacker sets aside: `SetAsideFrame` (one frame, with the measurements behind the decision) and `RestoreReport` (what a restore listed or moved back).
-- `stack_comparison.py` — the result of comparing two stacks: `StackMeasurements` (sky level, noise in empty sky, fine-grain noise, large-scale flatness, star width, zero fraction of one stack, and the reason for each number that was not measured) and `StackComparison` (two of them, the change in each, and a sentence for each).
+| File | Purpose |
+| --- | --- |
+| `measurement.py` | One stored measurement: what was measured, on what, and how surely |
+| `metric_spec.py`, `check_spec.py`, `limit.py` | Declare what a measurement or a check means, and where a limit comes from |
+| `capture_setting.py`, `calibration_identities.py` | The camera settings of a measurement, and the calibration files behind a stack |
+| `gate_result.py`, `quality_summary.py` | The checks of one pipeline run, and its summary |
+| `astrometry_quality.py`, `photometry_quality.py`, `spectroscopy_quality.py` | The checks of one star |
+| `gaia_xp_comparison.py` | The comparison of a spectrum with Gaia's |
+| `quality_entry.py`, `product_quality.py` | The quality values kept with a light curve or a spectrum. The second file is generated, so do not edit it |
+| `quality_reports.py`, `folder_measurement.py`, `frame_measurement_summary.py` | Reports about frames and stacks, and the count of what a measuring run did |
+| `image_measurements.py`, `detections.py`, `star_profile.py`, `position_mapping.py` | Measurements of one image: the sky, the stars, one star's shape, and the same place in another image |
+| `frame_status.py`, `excluded_frames.py`, `blink_pair.py` | Whether a frame is in the stack, why it was set aside, and a normal frame to compare it with |
+| `subset_stacks.py`, `aperture_record.py`, `stack_comparison.py` | The noise of partial stacks, and the comparison of two stacks |
+| `row_frames.py` | The file behind a stored measurement |
 
-For exact behavior, read the code.
+## What to know
+
+- A value that was not measured is stored as not measured, with a reason. It is never replaced by a default number.
+- A check that could not run is "not checked", never "passed".
+- An assumed value must name its source.
+- The calibration files of a stack are stored by name and date, so a reader can see which one changed between two stacks.
+
+## Related pages
+
+- [Quality checks](../../../documentation/introduction/judging_quality.md)
+- [Models](../README.md)
+- [Quality models of the observatory library](../../../wayfindinglib/models/quality/README.md)

@@ -726,6 +726,10 @@ def aperture_flux_error_adu(
     parts. The result is converted back to ADU by dividing by
     the gain.
 
+    Checked against Siril on one M 13 session: Siril's own aperture
+    photometry with the same circle, ring and gain gave the same fluxes, and
+    the faint stars scattered about 16% more than this error predicts.
+
     The sky level is in the same units as the data. The equation assumes the
     data have had their bias level (the fixed offset the camera adds) and
     dark signal subtracted, as calibrated frames do. On a frame with a bias

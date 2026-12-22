@@ -12,6 +12,10 @@ per pixel the spread (standard deviation) is itself a noisy estimate. The
 low bound sits slightly looser than the high bound, because bad pixels
 (satellite trails, cosmic ray hits, hot pixels) are brighter than their
 neighbors, not darker.
+
+Siril applies the limits in a Winsorized form of sigma clipping: before it
+estimates the spread, it pulls extreme values in to a cut-off instead of
+dropping them, so one wild value cannot inflate the spread and hide itself.
 """
 
 import math

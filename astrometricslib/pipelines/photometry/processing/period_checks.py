@@ -561,6 +561,10 @@ def holdout_transit(
 def alias_check(time_days: np.ndarray, flux: np.ndarray, period_days: float) -> GateResult:
     """Say whether the period could be an alias of the observing schedule.
 
+    The length of the nights limits this check. A night of 4 hours cannot
+    separate two frequencies that differ by one cycle a day, so an alias
+    counts as a rival only when it is nearly as strong as the best peak.
+
     Parameters
     ----------
     time_days : `numpy.ndarray`

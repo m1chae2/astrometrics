@@ -144,7 +144,9 @@ def encode_rpc_success_body(result: Any, request_id: int | str | None) -> bytes:
 
     The conversion of models and NumPy values and the JSON encoding can take
     a few hundred milliseconds for a large result, so the caller runs this in
-    a worker thread. The bytes match what ``JSONResponse`` would send.
+    a worker thread. It uses the ordinary thread pool and not the heavy lane,
+    so a finished result never waits behind queued heavy work. The bytes match
+    what ``JSONResponse`` would send.
 
     Parameters
     ----------

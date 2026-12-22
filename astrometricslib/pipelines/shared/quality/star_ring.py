@@ -28,6 +28,11 @@ of the angle runs along x and ``cos`` along y. Inside the code, positions
 are 0-based array indices; the neighbors are converted to 1-based pixels at
 the end.
 
+How to read the numbers. The uncertainty of an order assumes independent
+pixels, which a resampled stack does not quite have. A slightly oval star, or
+a small error of its center, shows up strongly in the inner part of the ring,
+so an order is the ring's average and not a flare at one distance.
+
 The module reads pixel data that is already loaded and changes nothing.
 """
 

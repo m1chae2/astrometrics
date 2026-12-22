@@ -87,10 +87,9 @@ anything. Up to eight steps turn it into a picture.
 
 8. The masked stretch (see `masked_stretch`) protects a small bright smooth
    object, such as the ring of M 57. The normal stretch pushes such an object
-   to flat white. For a nebula or galaxy target with a smooth bright region,
-   a second stretch, set by the region's own brightness, replaces the picture
-   inside the region and fades out around it. The rest of the picture is left
-   as the earlier steps made it.
+   to flat white. For a nebula or galaxy target with a smooth bright region
+   that came out crushed, one curve spreads the highlights out again. Below
+   the curve's knee the picture is left as the earlier steps made it.
 
 A stack of a bright extended object, such as the Moon, takes a different
 route. The normal stretch would push the whole object to white (see

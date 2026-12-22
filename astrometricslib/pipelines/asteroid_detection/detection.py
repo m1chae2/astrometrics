@@ -12,7 +12,16 @@ Dots are only linked within one observing session (one observing night, as
 named by `observing_night_id`). Pictures from different nights are never
 chained together: with gaps of days, a search radius large enough to follow
 an asteroid would also link two unrelated stars. Joining a mover seen on
-different nights is a separate step that this module does not do.
+different nights is a separate step that this module does not do, because it
+needs an orbit-style fit over days. Such a mover comes out as one candidate
+for each night.
+
+Fast movers are left out on purpose. An object above the highest rate draws a
+streak in one exposure, and the finder keeps only round sources. Streaks that
+fast are mostly satellites (Starlink alone has thousands), so a streak fit, or
+adding the frames along a guessed motion, would find mostly satellites. Tests
+with planted movers cover round sources up to 150 arcsec per hour, not trailed
+ones.
 
 A straight-line track is judged by how far its dots miss the fitted line, in
 arcseconds, compared with the position error of one picture. R-squared is

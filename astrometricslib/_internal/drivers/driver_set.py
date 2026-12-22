@@ -5,7 +5,8 @@ solver, a stacking program, the SIMBAD database, the Gaia DR3 XP spectra
 and a catalog of interstellar reddening values. Each has an abstract base
 class in `drivers/interfaces/`. `Drivers` holds the instance a caller wants
 for each one. A field left as `None` means "use the built-in driver"
-(Astrometry.net, Siril, astroquery, and Gaia through astroquery), and the
+(Siril for plate solving and for stacking, and astroquery for SIMBAD and
+Gaia), and the
 `*_or_default` methods build that built-in driver on demand.
 
 `Astrometrics(...)` builds one `Drivers` (empty, so every driver is the

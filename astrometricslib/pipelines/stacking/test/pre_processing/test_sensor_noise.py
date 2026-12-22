@@ -8,9 +8,11 @@ give those numbers back.
 
 from dataclasses import replace
 from datetime import date
+from pathlib import Path
 
 import numpy as np
 import pytest
+from astropy.io import fits
 
 from astrometricslib.models.quality.measurement import MeasurementStatus
 from astrometricslib.pipelines.stacking.pre_processing.sensor_noise import (
@@ -18,6 +20,7 @@ from astrometricslib.pipelines.stacking.pre_processing.sensor_noise import (
     MINIMUM_BIAS_PAIRS,
     MINIMUM_FLAT_PAIRS,
     CalibrationFrame,
+    load_calibration_frame,
     measure_sensor_noise,
     pair_by_observation_time,
     pair_consecutive,
@@ -373,3 +376,42 @@ def test_only_the_bright_pairs_are_left_out_when_enough_remain() -> None:
     assert result.status == MeasurementStatus.MEASURED
     assert result.flat_pair_count == 8
     assert "2 flat pair(s) were left out" in result.notes[0]
+
+
+def _write_frame(path: Path, pixels: np.ndarray) -> str:
+    """Write a frame to a FITS file at one fixed camera setting.
+
+    Returns
+    -------
+    path : `str`
+        The file.
+    """
+    header = fits.Header({"GAIN": 0, "OFFSET": 10, "XBINNING": 1, "YBINNING": 1, "EXPTIME": 0.5})
+    fits.writeto(path, pixels, header)
+    return str(path)
+
+
+def test_a_file_is_read_without_its_edges(tmp_path: Path) -> None:
+    """Only the central region stays in memory, and it owns its pixels."""
+    whole = np.arange(1200 * 1100, dtype=np.int32).reshape(1200, 1100)
+
+    frame = load_calibration_frame(_write_frame(tmp_path / "flat.fits", whole))
+
+    assert frame is not None
+    assert np.array_equal(frame.pixels, whole[100:1100, 50:1050])
+    assert frame.pixels.dtype == np.float64
+    assert frame.pixels.base is None
+    assert frame.full_shape == (1200, 1100)
+
+
+def test_files_of_two_sizes_are_refused(tmp_path: Path) -> None:
+    """Frames of two sizes are told apart although their centers are alike."""
+    small = load_calibration_frame(_write_frame(tmp_path / "small.fits", np.ones((1100, 1100), np.int32)))
+    large = load_calibration_frame(_write_frame(tmp_path / "large.fits", np.ones((1200, 1100), np.int32)))
+    assert small is not None and large is not None
+    assert small.pixels.shape == large.pixels.shape
+
+    result = measure_sensor_noise([(small, small)] * 8, [(small, large)] * 5, measured_on=MEASURED_ON)
+
+    assert result.status == MeasurementStatus.NOT_MEASURED
+    assert "same size" in (result.reason or "")

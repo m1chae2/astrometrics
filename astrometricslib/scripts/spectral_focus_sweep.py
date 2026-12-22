@@ -10,20 +10,40 @@ one field at several focuser positions. That distance, the offset, belongs to
 the equipment, not to the star. After any later autofocus, move the focuser by
 the offset before taking spectra.
 
-Use it at the telescope with Ekos:
+Very blurred stars cause trouble too: the app then cannot line the frames up or
+match the stars to the star list. So the script advises less than the sharpest
+position when that is far from the star's focus. For an f/5.4 telescope with
+3.76 micrometer pixels it advises about 100 steps.
+
+On a night for spectra:
+
+1. Take normal frames without the grating at the star's focus. The app finds
+   the stars in them.
+2. Put the grating in place, run the autofocus and center the target. Get the
+   position for spectra, for example for an autofocus at 29931, and move there:
+
+       python -m astrometricslib.scripts.spectral_focus_sweep --advice 29931
+
+3. Take one test frame and check it. For a star field expose 10 seconds or
+   more:
+
+       python -m astrometricslib.scripts.spectral_focus_sweep \
+           --star-focus 29931 --check test.fits
+
+4. Take the spectra. Do not stack them with frames from another focus. The
+   check warns about that when it gets several frames.
+
+To measure the sharpest position of your own equipment, take a sweep:
 
 1. Point at a field with some bright stars, or at one bright star. Almost any
    type works. An O or B star has weak lines and needs more light. Put the
    grating in place, run the autofocus and write down the position it finds.
 2. Turn guiding on. Choose an exposure that keeps the spectrum of the brightest
    star below about 70% of full scale. The star's own dot may be saturated.
-3. Print the positions to take, for example for an autofocus at 29931:
-
-       python -m astrometricslib.scripts.spectral_focus_sweep --advice 29931
-
-   In the Ekos focus tab, turn off autofocus and enter each position by hand.
-   First go 100 steps above the highest one, then only move down. This keeps
-   the slack in the gears (the backlash) out of the result.
+3. Take the positions that ``--advice`` lists. In the Ekos focus tab, turn off
+   autofocus and enter each position by hand. First go 100 steps above the
+   highest one, then only move down. This keeps the slack in the gears (the
+   backlash) out of the result.
 4. At each position take one to three frames with the Ekos capture tab. Do not
    refocus, slew or change the exposure in between. Do not pause: the focus
    moves when the air cools.
@@ -32,12 +52,10 @@ Use it at the telescope with Ekos:
        python -m astrometricslib.scripts.spectral_focus_sweep \
            --star-focus 29931 sweep_*.fits
 
-6. Move the focuser to the position the script gives and take spectra.
-
 Each frame must carry the header cards ``FOCUSPOS``, ``FOCALLEN`` and
 ``APTDIA``. Ekos writes them.
 
-What it does:
+What it does with a sweep:
 
 1. It finds the brightest stars and extracts their spectra from every frame
    with the spectroscopy pipeline. Nothing is saved to the catalog.
@@ -60,6 +78,7 @@ from pathlib import Path
 
 import numpy as np
 from astropy.convolution import Gaussian1DKernel, convolve
+from astropy.io import fits
 from astropy.stats import sigma_clipped_stats
 from photutils.centroids import centroid_com, centroid_sources
 from skimage.measure import profile_line
@@ -67,8 +86,11 @@ from skimage.registration import phase_cross_correlation
 from skimage.transform import downscale_local_mean
 
 from astrometricslib._internal.drivers.image import AstrometricsImage
+from astrometricslib._internal.drivers.siril.stacking.star_count import count_stars
+from astrometricslib.foundation.config import get_configuration
 from astrometricslib.foundation.errors import AstrometricsError, ProcessingError
 from astrometricslib.pipelines.shared.applied_camera_profile import build_applied_camera_profile
+from astrometricslib.pipelines.shared.equipment import active_telescope_name
 from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline
 from astrometricslib.pipelines.spectroscopy.pre_processing.optics_physics import calculate_wavelength
 from astrometricslib.pipelines.spectroscopy.pre_processing.zero_order_placement import (
@@ -148,6 +170,31 @@ UNEXPECTED_OFFSET_SIGMA = 2.5
 # sweep starts above the star's focus and goes well past the expected offset.
 ADVISED_RANGE = (-0.25, 2.2)
 
+# How blurred the star dots may be for spectra, as the diameter in pixels of a
+# defocused dot: the advised size, and the largest. They stand for 100 and 135
+# steps on an f/5.4 telescope with 3.76 micrometer pixels. Simulated frames of
+# the M 57 field went through the whole pipeline at 0, 51, 100, 135 and 170
+# steps. 100 gave the most spectra (191 of a field, against 128 at the star's
+# focus and 165 at 135), with lines almost as deep as at 135. At 170 the stars
+# could not be matched to the star list.
+ADVISED_DOT_PX = 10.1
+LARGEST_DOT_PX = 13.6
+
+# How much the dot size may differ between frames of one stack, in pixels: the
+# width of the good range, 80 to 120 steps. In a simulated stack 2 sharp frames
+# among 8 at 100 steps cut the spectra from 190 to 84. Smaller differences were
+# not tested.
+LARGEST_DOT_DIFFERENCE_PX = 4.0
+
+# The fewest stars Siril must find in a frame to line it up with the others.
+# Simulated frames with 49 stars lined up and frames with 9 did not. Real
+# frames of single bright stars lined up with 10 to 21.
+MINIMUM_FRAME_STARS = 20
+
+# The shortest exposure for a star field, in seconds. At 100 steps simulated
+# 3 second frames of a field did not line up, and 10 second frames did.
+MINIMUM_FIELD_EXPOSURE_S = 10.0
+
 # How the focus drifts, in steps per degree Celsius. Measured on 44 autofocus
 # curves. Used only to warn.
 TYPICAL_STEPS_PER_DEGREE = 7.2
@@ -225,6 +272,122 @@ def expected_offset(wavelength_angstrom: float, pipeline: SpectroscopyPipeline) 
     sine = wavelength_angstrom * 1e-7 * pipeline.config.grating_lines_per_mm
     miss_micrometers = 1000.0 * pipeline.config.grating_distance_mm * (1.0 - (1.0 - sine**2) ** 1.5)
     return miss_micrometers / FOCUS_MICROMETERS_PER_STEP
+
+
+def dot_steps(dot_px: float, focal_ratio: float, pipeline: SpectroscopyPipeline) -> float:
+    """Give how many focuser steps blur a star into a dot of a given size.
+
+    Parameters
+    ----------
+    dot_px : `float`
+        The diameter of the dot, in pixels.
+    focal_ratio : `float`
+        The telescope's focal length divided by its aperture.
+    pipeline : `SpectroscopyPipeline`
+        The pipeline, whose settings describe the camera.
+
+    Returns
+    -------
+    steps : `float`
+        The distance from the star's focus, in steps. Always positive.
+    """
+    return dot_px * pipeline.config.camera.pixel_size_um * focal_ratio / abs(FOCUS_MICROMETERS_PER_STEP)
+
+
+def describe_night(star_focus: float, focal_ratio: float, pipeline: SpectroscopyPipeline) -> str:
+    """Write where to take spectra and how, for a star focus.
+
+    Parameters
+    ----------
+    star_focus : `float`
+        The star's best focus, from an autofocus run.
+    focal_ratio : `float`
+        The telescope's focal length divided by its aperture.
+    pipeline : `SpectroscopyPipeline`
+        The pipeline, whose settings describe the camera.
+
+    Returns
+    -------
+    text : `str`
+        The advice, ready to print.
+    """
+    steps = dot_steps(ADVISED_DOT_PX, focal_ratio, pipeline)
+    limit = star_focus - dot_steps(LARGEST_DOT_PX, focal_ratio, pipeline)
+    return "\n".join([
+        f"Take spectra at FOCUSPOS {star_focus - steps:.0f}, {steps:.0f} steps below the star's focus. "
+        f"Do not go below {limit:.0f}.",
+        "1. First take normal frames without the grating, at the star's focus.",
+        "2. Add the grating, run the autofocus and center the target. If the star's focus changed, ask again "
+        "with the new position. Then move the focuser.",
+        f"3. Take one test frame and check it with --check. It needs {MINIMUM_FRAME_STARS} stars or more. "
+        f"Expose a star field for {MINIMUM_FIELD_EXPOSURE_S:.0f} seconds or more.",
+        "4. Do not stack these frames with sharp ones.",
+    ])
+
+
+def check_frames(paths: list[str], pipeline: SpectroscopyPipeline, star_focus: float) -> list[str]:
+    """Check test frames before a night of spectra is taken like them.
+
+    Parameters
+    ----------
+    paths : `list` [`str`]
+        The frames' FITS files.
+    pipeline : `SpectroscopyPipeline`
+        The pipeline, whose settings describe the camera.
+    star_focus : `float`
+        The star's best focus, from an autofocus run.
+
+    Returns
+    -------
+    problems : `list` [`str`]
+        One sentence for each thing to change. Empty when the frames are good.
+
+    Raises
+    ------
+    ProcessingError
+        If no frame is given or a header card is missing.
+    """
+    if not paths:
+        raise ProcessingError("Give the test frame to check.")
+    headers = [_read_header(AstrometricsImage(path)) for path in paths]
+    focal_ratio = float(headers[0]["FOCALLEN"]) / float(headers[0]["APTDIA"])
+    advised, limit, difference = (
+        dot_steps(size, focal_ratio, pipeline)
+        for size in (ADVISED_DOT_PX, LARGEST_DOT_PX, LARGEST_DOT_DIFFERENCE_PX)
+    )
+    counts = count_stars(paths, get_configuration().get_siril_executable() or "")
+    problems = []
+    for path, header, count in zip(paths, headers, counts, strict=True):
+        name = Path(path).name
+        below = star_focus - float(header["FOCUSPOS"])
+        exposure_s = float(header.get("EXPTIME", header.get("EXPOSURE", 0.0)))
+        print(f"{name}: {count} stars, {exposure_s:g} s, {below:.0f} steps below the star's focus")
+        if below > limit:
+            problems.append(
+                f"{name}: the focus is too low. The app may not match the stars to the star list. Move to "
+                f"{star_focus - advised:.0f}."
+            )
+        elif below < advised - difference / 2:
+            problems.append(f"{name}: the lines are sharper lower down. Move to {star_focus - advised:.0f}.")
+        if count < MINIMUM_FRAME_STARS:
+            longer = max(MINIMUM_FIELD_EXPOSURE_S, 2.0 * exposure_s)
+            problems.append(
+                f"{name}: {count} stars are too few to line the frames up; {MINIMUM_FRAME_STARS} are needed. "
+                f"Expose {longer:g} seconds or more. If the target is one bright star, keep its spectrum "
+                "below about 70% of full scale instead."
+            )
+        elif 0.0 < exposure_s < MINIMUM_FIELD_EXPOSURE_S:
+            problems.append(
+                f"{name}: expose a star field for {MINIMUM_FIELD_EXPOSURE_S:.0f} seconds or more. One bright "
+                "star may need less."
+            )
+    positions = [float(header["FOCUSPOS"]) for header in headers]
+    if np.ptp(positions) > difference:
+        problems.append(
+            f"The frames were taken at different focuser positions, {min(positions):.0f} to "
+            f"{max(positions):.0f}. Do not stack them together."
+        )
+    return problems
 
 
 def advised_positions(star_focus: float, offset: float) -> list[int]:
@@ -490,6 +653,30 @@ def _find_centers(light: np.ndarray, dots: np.ndarray) -> np.ndarray:
     return centers
 
 
+def _read_header(image: AstrometricsImage) -> fits.Header:
+    """Read a frame's header and check the cards this script needs.
+
+    Parameters
+    ----------
+    image : `AstrometricsImage`
+        The frame.
+
+    Returns
+    -------
+    header : `astropy.io.fits.Header`
+        The header.
+
+    Raises
+    ------
+    ProcessingError
+        If a header card is missing.
+    """
+    for card in ("FOCUSPOS", "FOCALLEN", "APTDIA"):
+        if not image.header.get(card):
+            raise ProcessingError(f"{image.path} has no {card} header card.")
+    return image.header
+
+
 def read_sweep(paths: list[str], pipeline: SpectroscopyPipeline, star_focus: float) -> Sweep:
     """Extract the spectra of the same stars from every frame.
 
@@ -515,11 +702,7 @@ def read_sweep(paths: list[str], pipeline: SpectroscopyPipeline, star_focus: flo
         found.
     """
     images = [AstrometricsImage(path) for path in paths]
-    for image in images:
-        for card in ("FOCUSPOS", "FOCALLEN", "APTDIA"):
-            if not image.header.get(card):
-                raise ProcessingError(f"{image.path} has no {card} header card.")
-    positions = np.array([float(image.header["FOCUSPOS"]) for image in images])
+    positions = np.array([float(_read_header(image)["FOCUSPOS"]) for image in images])
     if np.unique(positions).size < MINIMUM_POSITIONS:
         raise ProcessingError(
             f"A focus sweep needs frames at {MINIMUM_POSITIONS} or more focuser positions; got "
@@ -652,7 +835,13 @@ def find_spectrum_focus(
     return SpectrumFocus(position, focus.position_error, focus.half_width_steps, focus.left_out_positions)
 
 
-def format_report(sweep: Sweep, focus: SpectrumFocus, star_focus: float, wavelength_angstrom: float) -> str:
+def format_report(
+    sweep: Sweep,
+    focus: SpectrumFocus,
+    pipeline: SpectroscopyPipeline,
+    star_focus: float,
+    wavelength_angstrom: float,
+) -> str:
     """Write the result as text.
 
     Parameters
@@ -661,6 +850,8 @@ def format_report(sweep: Sweep, focus: SpectrumFocus, star_focus: float, wavelen
         The spectra.
     focus : `SpectrumFocus`
         The best position.
+    pipeline : `SpectroscopyPipeline`
+        The pipeline, whose settings describe the camera.
     star_focus : `float`
         The star's best focus.
     wavelength_angstrom : `float`
@@ -671,15 +862,25 @@ def format_report(sweep: Sweep, focus: SpectrumFocus, star_focus: float, wavelen
     text : `str`
         The report, ready to print.
     """
-    offset = focus.position - star_focus
-    gain = 100.0 * (offset / focus.half_width_steps) ** 2
+    sharpest = focus.position - star_focus
+    offset = max(sharpest, -dot_steps(ADVISED_DOT_PX, sweep.focal_ratio, pipeline))
+    at_star, at_offset = (
+        1.0 / (1.0 + ((place - sharpest) / focus.half_width_steps) ** 2) for place in (0.0, offset)
+    )
     lines = [
-        f"Best focus for spectra at {wavelength_angstrom:.0f} A: "
-        f"FOCUSPOS {focus.position:.0f} +- {focus.position_error:.0f}",
-        f"OFFSET FROM STAR FOCUS: {offset:+.0f} +- {focus.position_error:.0f} steps",
+        f"Sharpest lines at {wavelength_angstrom:.0f} A: "
+        f"FOCUSPOS {focus.position:.0f} +- {focus.position_error:.0f}, "
+        f"{sharpest:+.0f} steps from the star's focus",
+        f"TAKE SPECTRA AT: FOCUSPOS {star_focus + offset:.0f}",
+        f"OFFSET FROM STAR FOCUS: {offset:+.0f} steps",
         "  After any autofocus, move the focuser by this many steps before you take spectra.",
-        f"  The lines become about {gain:.0f}% deeper than at star focus.",
+        f"  The lines become about {100.0 * (at_offset / at_star - 1.0):.0f}% deeper than at star focus.",
     ]
+    if offset > sharpest:
+        lines.append(
+            "  This is less than the sharpest position. Lower down the stars are too blurred for the app to "
+            "line the frames up safely."
+        )
     lines += [f"WARNING: {warning}" for warning in sweep.warnings]
     for name, position in zip(sweep.names, sweep.positions, strict=True):
         if position in focus.left_out_positions:
@@ -698,7 +899,8 @@ def run_script(argv: list[str] | None = None) -> int:
     Returns
     -------
     exit_code : `int`
-        0 when a best focus was found, 1 when the sweep cannot support one.
+        0 when a best focus was found or the checked frames are good, 1
+        otherwise.
     """
     parser = argparse.ArgumentParser(description="Find the focuser position that gives the sharpest spectra.")
     parser.add_argument(
@@ -712,6 +914,9 @@ def run_script(argv: list[str] | None = None) -> int:
         "--star-focus", type=float, metavar="POSITION", help="The star's best focus from an autofocus run."
     )
     parser.add_argument(
+        "--check", action="store_true", help="Check test frames instead of a sweep. Needs --star-focus."
+    )
+    parser.add_argument(
         "--wavelength",
         type=float,
         default=DEFAULT_WAVELENGTH_ANGSTROM,
@@ -723,15 +928,31 @@ def run_script(argv: list[str] | None = None) -> int:
     advice = advised_positions(star_focus, expected_offset(arguments.wavelength, pipeline))
     advice_text = f"Take these focuser positions in this order: {' '.join(map(str, advice))}"
     if arguments.advice is not None:
-        print(advice_text)
+        telescopes = {telescope.name: telescope for telescope in get_configuration().get_telescopes()}
+        telescope = telescopes.get(active_telescope_name(get_configuration()) or "")
+        if telescope is not None and telescope.focal_ratio:
+            print(describe_night(star_focus, telescope.focal_ratio, pipeline))
+        else:
+            print("The settings give no focal ratio for the telescope in use, so no position can be advised.")
+        print(f"To measure the sharpest position yourself: {advice_text[0].lower()}{advice_text[1:]}")
         return 0
     try:
+        if arguments.check:
+            problems = check_frames(arguments.frames, pipeline, star_focus)
+            print(
+                "\n".join(f"WARNING: {problem}" for problem in problems) or "The frames are good for spectra."
+            )
+            return int(bool(problems))
         sweep = read_sweep(arguments.frames, pipeline, star_focus)
         focus = find_spectrum_focus(sweep, pipeline, star_focus, arguments.wavelength)
     except AstrometricsError as error:
-        print(f"No best focus: {error}\n{advice_text}")
+        print(
+            f"The frames could not be checked: {error}"
+            if arguments.check
+            else f"No best focus: {error}\n{advice_text}"
+        )
         return 1
-    print(format_report(sweep, focus, star_focus, arguments.wavelength))
+    print(format_report(sweep, focus, pipeline, star_focus, arguments.wavelength))
     return 0
 
 

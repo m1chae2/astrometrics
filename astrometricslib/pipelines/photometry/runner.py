@@ -27,6 +27,7 @@ import numpy as np
 
 from astrometricslib._internal.drivers.fits_access import read_header
 from astrometricslib.foundation.config import get_configuration
+from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.errors import AstrometricsError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_abandonment import RunAbandonedError
@@ -351,15 +352,9 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
             if not filter_type:
                 image_paths.append(frame.path)
                 photometry_frames.append(frame)
-            elif frame.filter and (
-                frame.filter.name == filter_type.upper()
-                or (
-                    filter_type.upper() in ["L", "LUMINANCE"]
-                    and (
-                        frame.filter.name in ["L", "LUMINANCE", "NONE", "UNKNOWN"]
-                        or getattr(frame.filter, "value", "").upper() in ["L", "LUMINANCE", "NONE", "UNKNOWN"]
-                    )
-                )
+            elif frame.capture.filter.name == filter_type.upper() or (
+                filter_type.upper() in ["L", "LUMINANCE"]
+                and frame.capture.filter in (FilterType.L, FilterType.NONE)
             ):
                 image_paths.append(frame.path)
                 photometry_frames.append(frame)
@@ -390,8 +385,8 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
         # VariabilityAnalyzer run rather than one run spanning the
         # target's entire frame history (which corrupts tracking for
         # most stars once sessions mix).
-        photometry_frames_with_timestamp = [f for f in photometry_frames if f.timestamp is not None]
-        photometry_frames_without_timestamp = [f for f in photometry_frames if f.timestamp is None]
+        photometry_frames_with_timestamp = [f for f in photometry_frames if f.capture.started_at is not None]
+        photometry_frames_without_timestamp = [f for f in photometry_frames if f.capture.started_at is None]
         # What this run replaces the light-curve points of: every frame it was
         # given, the set-aside ones too.
         run_frame_paths = [f.path for f in photometry_frames]

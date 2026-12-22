@@ -13,8 +13,10 @@ from typing import Any
 
 import pytest
 
+from astrometricslib import FrameRecord
 from astrometricslib._internal.frames import derive_target_sessions
 from astrometricslib.exceptions import ConflictError
+from astrometricslib.models.test.frame_support import make_frame
 from wayfindinglib.drivers.butler import DiskButler
 from wayfindinglib.models.planning.observation_package import ExposureRequest, FrameType
 from wayfindinglib.models.session.observation_session import (
@@ -62,20 +64,10 @@ def _session(
 
 
 @dataclass
-class _FakeFrame:
-    """A stand-in frame record with the fields reconciliation reads."""
-
-    timestamp: float
-    gain: int | None = 800
-    offset: int = 0
-    path: str = "frame.fits"
-
-
-@dataclass
 class _FakeTarget:
     """A stand-in target holding only its frames."""
 
-    frames: list[_FakeFrame]
+    frames: list[FrameRecord]
 
 
 class _FakeTargetRegistry:
@@ -125,7 +117,7 @@ def test_attach_target_session_ids_derives_from_matching_target_frames() -> None
 
     # A frame timestamp at local noon on 2026-08-10 falls in that night.
     night_noon = time.mktime(datetime(2026, 8, 10, 13, 0, 0).timetuple())
-    frame = _FakeFrame(timestamp=night_noon)
+    frame = make_frame(started_at=night_noon, gain=800)
     astrometrics = _FakeAstrometrics({"M 81": _FakeTarget([frame])})
 
     entry = _entry("entry-1", "M 81", QueueEntryStatus.COMPLETED, [])
@@ -138,7 +130,7 @@ def test_attach_target_session_ids_derives_from_matching_target_frames() -> None
 
 def test_attach_target_session_ids_ignores_non_completed_entries() -> None:
     """Verify a target with only a FAILED entry contributes no ids."""
-    astrometrics = _FakeAstrometrics({"M 81": _FakeTarget([_FakeFrame(timestamp=0.0)])})
+    astrometrics = _FakeAstrometrics({"M 81": _FakeTarget([make_frame(started_at=0.0)])})
     entry = _entry("entry-1", "M 81", QueueEntryStatus.FAILED, [])
     session = _session("session-1", "cam-1", SessionStatus.COMPLETED, [entry])
 

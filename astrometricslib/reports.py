@@ -10,7 +10,6 @@ from the module where its code lives today.
 from astrometricslib.models.catalog_status import LocalCatalogStatus
 from astrometricslib.models.quality.excluded_frames import (
     SetAsideFrame,
-    SetAsideFrameRecord,
 )
 from astrometricslib.models.quality.limit import LimitTier, QualityLimit
 from astrometricslib.models.quality.measurement import (
@@ -48,7 +47,6 @@ __all__ = [
     "QualityMeasurement",
     "RawFrameCheckReport",
     "SetAsideFrame",
-    "SetAsideFrameRecord",
     "SpectralFrameCheckReport",
     "StackQualityReport",
     "StackSummary",

@@ -194,3 +194,17 @@ def test_a_stack_made_again_is_read_again(tmp_path: Path) -> None:
     _write_stack(tmp_path, "a.fits", [_star(10, 20, "1"), _star(11, 20, "2")])
 
     assert reader.read()["star_count"] == 2
+
+
+def test_a_stack_identified_again_is_counted_again(tmp_path: Path) -> None:
+    """A new star list for an unchanged stack gives a new count."""
+    path = _write_stack(tmp_path, "a.fits", [_star(10, 20, "1")])
+    reader = _reader({"A": [path]})
+    assert reader.read()["star_count"] == 1
+
+    saved = Path(identification_path(path))
+    record = json.loads(saved.read_text(encoding="utf-8"))
+    record["identification"]["stars"].append(_star(11, 20, "2"))
+    saved.write_text(json.dumps(record), encoding="utf-8")
+
+    assert reader.read()["star_count"] == 2

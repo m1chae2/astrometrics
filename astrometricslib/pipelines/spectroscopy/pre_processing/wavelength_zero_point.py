@@ -436,7 +436,9 @@ LINE_CHECK_ERROR_FLOOR_ANGSTROM = TunedParameter(
 # The limit on the size of a spectrum's offset: half a resolution element at
 # 5000 A. Designed, not measured. The resolution element is about 40 A there
 # (Vega: 38 to 43 A, see `spectral_resolution`), so the limit is about 20 A.
-# An offset this large moves a line by half its own blur.
+# An offset this large moves a line by half its own blur. That blur is the
+# trail-width figure; the stored line-spread profile is about 105 A there, so
+# the limit is stricter than half of the stored profile.
 # It stands for about half a resolution element (20 on the reference setup,
 # 0.46 × the spectral resolution), so it follows the spectral resolution the
 # run measures.

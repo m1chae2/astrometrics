@@ -40,6 +40,7 @@ from astrometricslib.pipelines.pipeline_base import RERUN_REASON_KEY
 from astrometricslib.pipelines.shared.analysis_configuration import (
     analysis_frames_and_configuration,
     analyzed_camera_name,
+    stack_equipment,
 )
 from astrometricslib.pipelines.shared.applied_camera_profile import most_common_camera_name
 from astrometricslib.pipelines.shared.frame_grouping import frame_is_spectral
@@ -48,6 +49,7 @@ from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path
 from astrometricslib.pipelines.shared.stack_sidecar import file_stamp
 from astrometricslib.pipelines.shared.target_center_hint import resolve_spectral_stack_solution
 from astrometricslib.utilities.exceptions import DATA_ERRORS
+from astrometricslib.utilities.target_object_category import catalog_major_axis_arcmin, catalog_object_type
 
 __all__ = [
     "INPUTS_KEY",
@@ -72,22 +74,22 @@ _SETTING_SECTION_PREFIXES = ("Observatory", "Processing", "Catalogs", "Spectrosc
 _SECTIONS_THAT_CHANGE_NO_RESULT = ("Processing.Parallelism",)
 """Sections under those names that only say how fast to work."""
 
-_FRAME_FIELDS = (
-    "path",
-    "filter",
-    "role",
-    "gain",
-    "offset",
-    "exposure_s",
-    "timestamp",
-    "camera",
-    "airmass",
-    "pier_side",
-    "focal_length_mm",
-    "binning",
-    "sensor_temperature_c",
-    "configuration_id",
-)
+_FRAME_FIELDS = {
+    "path": True,
+    "configuration_id": True,
+    "capture": {
+        "started_at",
+        "exposure_s",
+        "filter",
+        "gain",
+        "offset",
+        "binning",
+        "camera",
+        "focal_length_mm",
+        "sensor_temperature_c",
+    },
+    "pointing": {"airmass", "pier_side"},
+}
 """The parts of a frame record that a measurement can depend on."""
 
 _UNREADABLE = (AstrometricsError, AttributeError, OSError, sqlite3.Error, KeyError, *DATA_ERRORS)
@@ -187,7 +189,7 @@ def _astrometry_digest(entry: Any) -> str:
 
     Parameters
     ----------
-    entry : `StackConfigurationResult`
+    entry : `Stack`
         The stack.
 
     Returns
@@ -224,24 +226,27 @@ def _target_digest(target: Target) -> str:
     digest : `str`
         The fingerprint of its name, position, type and size.
     """
+    sky = target.sky
     return _digest([
         target.id,
-        target.common_name,
-        target.ra,
-        target.dec,
-        target.position_unverified,
-        target.simbad_object_type,
-        target.major_axis_arcmin,
+        target.name,
+        None if sky is None else float(sky.ra.deg),
+        None if sky is None else float(sky.dec.deg),
+        target.sky_unverified,
+        catalog_object_type(target),
+        catalog_major_axis_arcmin(target),
     ])
 
 
-def _stack_facts(entry: Any) -> str:
+def _stack_facts(entry: Any, config: AppConfiguration) -> str:
     """Fingerprint what the library records about one stack's equipment.
 
     Parameters
     ----------
-    entry : `StackConfigurationResult` or `None`
+    entry : `Stack` or `None`
         The stack, or `None` for an image that is no stack of the target.
+    config : `AppConfiguration`
+        The settings, to read the stack's observatory configuration.
 
     Returns
     -------
@@ -250,11 +255,10 @@ def _stack_facts(entry: Any) -> str:
     """
     if entry is None:
         return _digest(None)
+    equipment = stack_equipment(entry, config)
     return _digest([
-        entry.configuration_key,
         entry.configuration_id,
-        entry.camera,
-        entry.focal_length_mm,
+        None if equipment is None else [equipment.camera, equipment.focal_length_mm],
         entry.filter,
     ])
 
@@ -291,7 +295,7 @@ def _frames_digest(target: Target, frames: Sequence[FrameRecord], config: AppCon
         if frame.path in set_aside:
             described.append([frame.path, "set aside"])
             continue
-        values = frame.model_dump(mode="json", include=set(_FRAME_FIELDS))
+        values = frame.model_dump(mode="json", include=_FRAME_FIELDS)
         described.append([values, _file_digest(frame.path)])
     return _digest(described)
 
@@ -405,7 +409,7 @@ class StageCheck:
 
         Returns
         -------
-        entry : `StackConfigurationResult` or `None`
+        entry : `Stack` or `None`
             The entry, or `None` for an image that is no stack of the target.
         """
         return stack_entry_for_path(self.target, self.stack_path)
@@ -432,7 +436,7 @@ class StageCheck:
         return {
             "pipeline_version": self.version,
             "stack_file": _file_digest(self.stack_path),
-            "stack_equipment": _stack_facts(self._entry()),
+            "stack_equipment": _stack_facts(self._entry(), self.config),
             "settings": _settings_digest(self.config),
             "target": _target_digest(self.target),
         }
@@ -734,10 +738,11 @@ class SpectroscopyCheck(StageCheck):
 
         camera_name = self._camera_name()
         entry = self._entry()
+        equipment = stack_equipment(entry, self.config)
         setup = EquipmentSetup(
             camera_name=camera_name,
             grating=str(entry.filter or ""),
-            focal_length_mm=entry.focal_length_mm,
+            focal_length_mm=None if equipment is None else equipment.focal_length_mm,
         )
         response = load_instrument_response(camera_name)
         profile = load_line_spread_profile(camera_name)
@@ -804,23 +809,12 @@ class SpectroscopyCheck(StageCheck):
 class AsteroidCheck(StageCheck):
     """The up-to-date rule of the asteroid search.
 
-    The search keeps one summary on the target, so the stack it searched is
-    part of what is compared.
+    The search keeps its summary and its candidates on the stack it searched.
     """
 
     stage = "asteroids"
     label = "asteroid search"
     version = ASTEROID_DETECTION_PIPELINE_VERSION
-
-    def _summary(self) -> Any:
-        """Give the target's saved asteroid summary.
-
-        Returns
-        -------
-        summary : `AsteroidDetectionQualitySummary` or `None`
-            The summary, or `None` when no search was saved.
-        """
-        return self.target.asteroid_detection.quality_summary
 
     def _read_inputs(self) -> dict[str, str]:
         """Read the stack, its solution, the frames and the settings.
@@ -833,7 +827,7 @@ class AsteroidCheck(StageCheck):
         _configuration, kept, _left_out = analysis_frames_and_configuration(
             self.target, "asteroid_detection", None, self.stack_path, self.config
         )
-        searched = [frame for frame in kept or [] if frame.role == "LIGHT"]
+        searched = list(kept or [])
         entry = self._entry()
         solved = entry is not None and entry.quality.astrometry is not None
         record = registration_record_path(self.stack_path)
@@ -846,19 +840,20 @@ class AsteroidCheck(StageCheck):
         }
 
     def _read_outputs(self, job_id: str) -> dict[str, int]:
-        """Count the candidates saved on the target.
+        """Count the candidates saved on the stack.
 
         Parameters
         ----------
         job_id : `str`
-            The run's job (the candidates are on the target, not under it).
+            The run's job (the candidates are on the stack, not under it).
 
         Returns
         -------
         outputs : `dict` [`str`, `int`]
             The number of candidates.
         """
-        return {"candidates": len(self.target.asteroid_detection.candidates)}
+        entry = self._entry()
+        return {"candidates": 0 if entry is None else len(entry.asteroids)}
 
     def _could_improve(self, summary: Any) -> bool:
         """Say whether the known-asteroid database failed to answer.

@@ -14,7 +14,6 @@ from astrometricslib.drivers import get_simbad_driver, require_online
 from astrometricslib.exceptions import ExternalServiceError, NotFoundError, OfflineModeError, ProcessingError
 from wayfindinglib._internal.errors import ONLINE_QUERY_ERRORS
 from wayfindinglib.drivers.catalog.simbad_catalog_driver import (
-    format_target_coordinates,
     read_simbad_field,
     resolve_simbad_radec,
 )
@@ -54,13 +53,11 @@ def resolve_target_coordinates(sky: SkyEngine, target_name: str) -> Target | Ste
     targets = sky._astrometrics.targets.query(include_empty=True).items
     for target in targets:
         is_name_match = target.id == target_name or (
-            target.common_name and target.common_name.lower() == target_name.lower()
+            target.name and target.name.lower() == target_name.lower()
         )
-        if is_name_match:
-            # Only return if coordinates are initialized
-            has_dec = target.dec != "0° 0′ 0′′" and target.dec != "0d 0m 0s" and target.dec != "0° 0′ 0″"
-            if target.ra != "0h 0m 0s" or has_dec:
-                return target
+        # A target with no position is looked up further below.
+        if is_name_match and target.sky is not None:
+            return target
 
     # 2. Search local stellar objects
     # Only the summaries of the stars that match the name are read; the one
@@ -126,8 +123,9 @@ def resolve_target_coordinates(sky: SkyEngine, target_name: str) -> Target | Ste
                     catalog_source="simbad",
                 )
             else:
-                ra_text, dec_text = format_target_coordinates(ra_degrees_value, dec_degrees_value)
-                return Target(id=main_id, commonName=main_id, ra=ra_text, dec=dec_text)
+                return Target(
+                    id=main_id, name=main_id, sky=SkyCoord(ra_degrees_value, dec_degrees_value, unit="deg")
+                )
 
     except Exception as simbad_error:
         raise ExternalServiceError(

@@ -63,7 +63,7 @@ class EnhancementPipeline:
         ----------
         target : `Target`
             The target whose stack to make a picture of.
-        stack : `StackConfigurationResult` or `str`
+        stack : `Stack` or `str`
             The stack: one of ``target.stacks``, or the path of its file.
             Each stack gets its own pictures.
         settings : `EnhancementSettings`, optional

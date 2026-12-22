@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import numpy as np
 from astropy.io import fits
 
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.scripts.rebuild_stacks import (
     blank_stack_reason,
     main,
@@ -38,13 +39,13 @@ def test_a_normal_or_spectral_stack_is_not_blank() -> None:
 
 def test_only_sessions_with_two_large_exposure_groups_count_as_mixed() -> None:
     """Two lengths of five or more frames are mixed; a stray frame is not."""
-    frames = [SimpleNamespace(exposure_s=60.0)] * 14 + [SimpleNamespace(exposure_s=300.0)] * 20
-    stray = [*frames, SimpleNamespace(exposure_s=30.0)]
+    frames = [make_frame(exposure_s=60.0)] * 14 + [make_frame(exposure_s=300.0)] * 20
+    stray = [*frames, make_frame(exposure_s=30.0)]
 
     assert mixed_exposure_counts(frames) == {60.0: 14, 300.0: 20}
     assert mixed_exposure_counts(stray) == {60.0: 14, 300.0: 20}
-    assert mixed_exposure_counts([SimpleNamespace(exposure_s=30.0)] * 40) == {}
-    assert mixed_exposure_counts([SimpleNamespace(exposure_s=60.0)] * 3 + frames[14:]) == {}
+    assert mixed_exposure_counts([make_frame(exposure_s=30.0)] * 40) == {}
+    assert mixed_exposure_counts([make_frame(exposure_s=60.0)] * 3 + frames[14:]) == {}
 
 
 def test_the_zero_share_of_a_stack_file_is_measured(tmp_path: Path) -> None:

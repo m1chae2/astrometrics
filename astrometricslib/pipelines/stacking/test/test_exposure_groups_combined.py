@@ -16,6 +16,7 @@ import pytest
 
 from astrometricslib.models.quality.gate_result import GateStatus
 from astrometricslib.models.quality.quality_summary import StackingPipelineQualityMetrics
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.stacking import fwhm_sampling, stage
 from astrometricslib.pipelines.stacking.post_processing.exposure_group_report import (
     EXPOSURE_GROUPS_COMBINED_GATE_NAME,
@@ -36,8 +37,8 @@ def make_frames(prefix: str, count: int) -> list[SimpleNamespace]:
         The frames, named ``<prefix><index>``.
     """
     return [
-        SimpleNamespace(
-            path=f"{prefix}{index}", camera="cam", gain=800, offset="0", timestamp=1710540000.0 + index
+        make_frame(
+            path=f"{prefix}{index}", camera="cam", gain=800, offset="0", started_at=1710540000.0 + index
         )
         for index in range(count)
     ]

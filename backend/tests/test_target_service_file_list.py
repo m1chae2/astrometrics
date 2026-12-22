@@ -13,9 +13,10 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from astrometricslib import FrameRecord, Target
-from astrometricslib.models.quality.quality_summary import StackQualitySummary
-from astrometricslib.models.target import StackConfigurationResult
+from astrometricslib.models.quality.quality_summary import StackingPipelineQualityMetrics, StackQualitySummary
+from astrometricslib.models.target import Stack
 from backend.services.data.target_service import TargetService
+from backend.tests.equipment_stand_in import make_configuration
 
 _MADE = datetime(2026, 12, 1, 22, 0, tzinfo=UTC)
 
@@ -42,7 +43,9 @@ def _service(
     service = TargetService.__new__(TargetService)
     service.astrometrics = MagicMock()
     service.astrometrics.targets.get.return_value = target
-    service.astrometrics.observatories.configurations.query.return_value = configurations or []
+    service.astrometrics.observatories.configurations.query.return_value = configurations or [
+        make_configuration("zwo", "ZWO ASI 533MM Pro", 405.0)
+    ]
     default = None if default_id is None else SimpleNamespace(id=default_id)
     service.astrometrics.observatories.configurations.get_default.return_value = default
     service._existing_stack_path = lambda recorded: recorded or None  # type: ignore[method-assign]
@@ -51,7 +54,7 @@ def _service(
 
 def _stack(
     path: str, filter_name: str, made_at: datetime | None, configuration_id: str | None = "zwo"
-) -> StackConfigurationResult:
+) -> Stack:
     """Build a stack entry.
 
     Parameters
@@ -67,20 +70,18 @@ def _stack(
 
     Returns
     -------
-    stack : `StackConfigurationResult`
+    stack : `Stack`
         The entry.
     """
-    stack = StackConfigurationResult(
-        configuration_key="ASI533@405mm",
-        configuration_id=configuration_id,
-        camera="ASI533",
-        focal_length_mm=405.4,
-        frames_stacked=12,
-        filter=filter_name,
-        stacked_image=path,
-    )
+    stack = Stack(configuration_id=configuration_id, filter=filter_name, stacked_image=path)
     if made_at is not None:
-        stack.quality.stacking = StackQualitySummary.model_construct(created_at=made_at)
+        stack.quality.stacking = StackQualitySummary(
+            target_id="M 27",
+            created_at=made_at,
+            stacking_metrics=StackingPipelineQualityMetrics(
+                is_spectral=False, frames_submitted=20, frames_stacked=12
+            ),
+        )
     return stack
 
 
@@ -137,8 +138,9 @@ def test_only_stacks_of_the_default_configuration_are_flagged() -> None:
 def test_a_filter_the_configuration_marks_as_a_grating_makes_a_spectrum() -> None:
     """The configuration's filters decide, not the filter's name."""
     target = Target(id="M 27")
-    target.stacks = [_stack("/s/grating.fits", "Grating 100", _MADE)]
-    configuration = SimpleNamespace(id="zwo", filters=[SimpleNamespace(name="Grating 100", grating=True)])
+    target.stacks = [_stack("/s/grating.fits", "Luminance", _MADE)]
+    configuration = make_configuration("zwo", "ZWO ASI 533MM Pro", 405.0)
+    configuration.filters = [SimpleNamespace(name="Luminance", grating=True)]
 
     stack = _service(target, "zwo", [configuration]).get_file_list("M 27")["stacks"][0]
 
@@ -160,6 +162,7 @@ def test_a_stack_whose_file_is_gone_and_a_stack_with_no_time_are_handled() -> No
 
     assert [stack["stackedImage"] for stack in stacks] == ["/s/L.fits", "/s/undated.fits"]
     assert stacks[1]["createdAt"] is None
+    assert stacks[1]["framesStacked"] is None
 
 
 def test_the_target_list_names_each_stack_file_and_no_main_stack() -> None:

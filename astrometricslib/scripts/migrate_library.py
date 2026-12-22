@@ -1,16 +1,16 @@
 r"""One-time move of the library database (layout version 4) to version 5.
 
-Version 5 records, for each stacked image, the job that made it and the time
-its frames were taken. The move is
-never made when the library opens. Run this script at a time you choose, with
-the app and every other script that uses the library stopped.
+Version 5 records, for each stacked image, the job that made it, the time its
+frames were taken and the moving objects found with it. The move is never made
+when the library opens. Run this script at a time you choose, with the app and
+every other script that uses the library stopped.
 
 What it does, in order:
 
 1. Copies the database to the local backup folder
    (``~/.cache/astrometrics/backup``; nothing uploads it).
-2. Adds the job and the time to the stacks in one change. A failure leaves
-   the library as it was.
+2. Makes every change below in one transaction. A failure leaves the library
+   as it was.
 
 What it changes:
 
@@ -18,7 +18,30 @@ What it changes:
   its quality rows. A stack whose job is gone or unknown keeps an empty job.
 - Each stack gets the middle of the exposures of the frames the library
   recorded as stacked. When they are not all known, the time stays empty.
-- Nothing else is changed or removed.
+- Each stack names its equipment only by its observatory configuration. The
+  camera, focal length and frame count kept beside it go: the configuration
+  and the stacking summary have them.
+- Asteroid results move from the target to the stack that was searched. Old
+  candidates whose stack is not known are dropped.
+- Each target keeps its position in degrees. The copy of it as text, the
+  total exposure (it is added up from the frames), the image type, the field
+  of view, and the main camera and telescope go. A target whose position was
+  never set gets an empty one.
+- Galaxies and nebulae get their width and the direction they point, so the
+  app can draw their true shape. The values come from the offline catalogs on
+  the disk. Nothing is downloaded.
+- Each frame keeps its settings, its start time in UTC and what was measured
+  from it. The words "light frame", the telescope's name (the configuration
+  has it), the start in local time and six measured values that nothing reads
+  go. An unknown camera becomes empty.
+- The stored rows of the quality metrics that were removed are deleted.
+- Nothing else is changed or removed. The backup keeps everything.
+
+The shapes of nebulae come from Stellarium's catalog (12 MB). Without it the
+move still works, and nebulae are drawn as circles. To get it, run this before
+the move::
+
+    python -m astrometricslib.scripts.set_up_offline_catalogs --only stellarium
 
 Check first, then apply::
 
@@ -30,6 +53,10 @@ Check first, then apply::
 from ``astrometrics_log.db`` beside it, or from ``--logs-database PATH``.
 ``--backup-root PATH`` puts the backup somewhere other than the local backup
 folder. A database that is already in version 5 is reported and left alone.
+
+To go back, use the older version of the app, keep the app stopped, and copy
+``astrometrics.db`` from the backup folder over the library's. The last line
+that ``--apply`` prints names the backup folder.
 """
 
 import argparse
@@ -74,6 +101,20 @@ def _build_argument_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _print_missing_shapes(kind: str, catalog: str) -> None:
+    """Print that a catalog of shapes is missing, and how to get it.
+
+    Parameters
+    ----------
+    kind : `str`
+        The objects whose shapes it has, such as ``"nebulae"``.
+    catalog : `str`
+        The catalog's name for ``set_up_offline_catalogs --only``.
+    """
+    print(f"  no catalog of shapes for {kind} on this computer: they stay circles. To get it before the move:")
+    print(f"  python -m astrometricslib.scripts.set_up_offline_catalogs --only {catalog}")
+
+
 def _print_plan(plan: MigrationPlan, apply: bool) -> None:
     """Print what the move fills in, or would.
 
@@ -95,7 +136,23 @@ def _print_plan(plan: MigrationPlan, apply: bool) -> None:
         print("No job list was found, so every recorded job counts as gone.")
     print(f"  {'got' if apply else 'would get'} the time they were taken: {len(plan.stack_times)}")
     print(f"  frames not fully known, time left empty: {plan.stack_count - len(plan.stack_times)}")
-    print("No rows are removed.")
+    print(f"  setup found from its camera and focal length: {len(plan.found_configurations)}")
+    print(f"  no setup known, left empty: {plan.no_configuration_count}")
+    print(f"  {'got' if apply else 'would get'} asteroid results: {len(plan.asteroid_results)}")
+    for target_id, count in plan.dropped_candidates.items():
+        print(
+            f"{target_id}: {count} asteroid candidates name no stack; {'dropped' if apply else 'would drop'}"
+        )
+    emptied = ", ".join(plan.placeholder_targets) or "(none)"
+    print(f"Targets whose position was never set, {'now' if apply else 'would be'} empty: {emptied}")
+    print(f"Targets that {'got' if apply else 'would get'} their true shape: {plan.shape_count}")
+    if not plan.galaxy_shapes_found:
+        _print_missing_shapes("galaxies", "openngc")
+    if not plan.nebula_shapes_found:
+        _print_missing_shapes("nebulae", "stellarium")
+    print(f"Frames {'written' if apply else 'that would be written'} in the new form: {plan.frame_count}")
+    print(f"  camera unknown, left empty: {plan.unnamed_camera_count}")
+    print(f"Rows of removed metrics {'deleted' if apply else 'that would be deleted'}: {plan.cut_row_count}")
 
 
 def run_migration(argv: list[str] | None = None) -> int:

@@ -42,11 +42,11 @@ def find_dominant_gain_subset(frames: list[Any]) -> tuple[list[Any], list[Any]]:
 
     groups: dict[str, list[Any]] = {}
     for frame in frames:
-        groups.setdefault(canonical_iso_text(frame.gain), []).append(frame)
+        groups.setdefault(canonical_iso_text(frame.capture.gain), []).append(frame)
 
     dominant_gain = max(groups, key=lambda gain: len(groups[gain]))
     dominant_subset = groups[dominant_gain]
-    excluded = [f for f in frames if canonical_iso_text(f.gain) != dominant_gain]
+    excluded = [f for f in frames if canonical_iso_text(f.capture.gain) != dominant_gain]
     return dominant_subset, excluded
 
 
@@ -57,6 +57,11 @@ def gain_homogeneity_gate(frames: list[Any], excluded: list[Any]) -> GateResult:
     does not fail the gate. What would make the check meaningless is no frame
     recording its gain at all: every frame then falls in one "unknown" group
     and the check passes by default. That case is ``not_checked``.
+
+    One blind spot remains. A frame whose header holds no gain gets a
+    stand-in of 800 when it is scanned (`PLACEHOLDER_RECORD_ISO` in
+    ``pipelines/shared/frame_scanning.py``, logged as a warning), and this
+    check cannot tell it from a frame really taken at 800.
 
     Parameters
     ----------
@@ -72,7 +77,7 @@ def gain_homogeneity_gate(frames: list[Any], excluded: list[Any]) -> GateResult:
         with the number of frames set aside.
     """
     source = "frames of the most common gain are kept; the rest are set aside"
-    known = [frame for frame in frames if canonical_iso_text(frame.gain) not in _UNKNOWN_GAIN_TEXTS]
+    known = [frame for frame in frames if canonical_iso_text(frame.capture.gain) not in _UNKNOWN_GAIN_TEXTS]
     if not known:
         return unchecked_gate(
             GAIN_GATE_NAME, "no frame records its gain setting, so gains could not be compared", source

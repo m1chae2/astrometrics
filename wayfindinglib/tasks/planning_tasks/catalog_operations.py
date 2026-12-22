@@ -19,7 +19,7 @@ from astropy.coordinates import SkyCoord
 
 from astrometricslib import Astrometrics, StellarObject, Target
 from astrometricslib.drivers import get_simbad_driver, network_is_offline
-from astrometricslib.exceptions import AstrometricsError, ExternalServiceError, InvalidArgumentError
+from astrometricslib.exceptions import AstrometricsError, ExternalServiceError
 from wayfindinglib._internal.errors import DATA_ERRORS, ONLINE_QUERY_ERRORS
 from wayfindinglib.drivers.catalog import (
     CatalogDriver,
@@ -28,7 +28,6 @@ from wayfindinglib.drivers.catalog import (
     LocalBrightStarCatalogDriver,
 )
 from wayfindinglib.drivers.catalog.simbad_catalog_driver import (
-    format_target_coordinates,
     read_simbad_field,
     resolve_simbad_radec,
 )
@@ -142,42 +141,19 @@ def _database_version(astrometrics: Astrometrics) -> tuple[str, tuple[int, ...]]
     return str(library), tuple(modification_times)
 
 
-def _parse_target_positions(targets: list[Target]) -> list[tuple[str, float, float]]:
-    """Turn targets into ``(id, ra, dec)`` in degrees, skipping blank ones.
-
-    Coordinates are parsed once per candidate via the canonical
-    `parse_coordinate_string` (RA=hourangle, Dec=degrees, unit markers
-    stripped). A single malformed target cannot fail the whole batch: it is
-    skipped and logged individually.
+def _list_target_positions(targets: list[Target]) -> list[tuple[str, float, float]]:
+    """Turn targets into ``(id, ra, dec)`` in degrees.
 
     Returns
     -------
     positions : `list` of `tuple`
-        One entry per target that has a usable position.
+        One entry per target that has a position.
     """
-    positions: list[tuple[str, float, float]] = []
-    for target in targets:
-        # Skip default, empty, or uninitialized coordinates to speed
-        # up matching
-        is_blank = not target.ra or not target.dec or target.ra.isspace() or target.dec.isspace()
-        is_placeholder = target.ra in (None, "", "None", "0h 0m 0s") and target.dec in (
-            None,
-            "",
-            "None",
-            "0° 0′ 0′′",
-            "0d 0m 0s",
-            "0° 0′ 0″",
-        )
-        if is_blank or is_placeholder:
-            continue
-        try:
-            ra_deg = target.ra_deg
-            dec_deg = target.dec_deg
-        except InvalidArgumentError as parse_error:
-            logger.warning("Failed to parse coordinates for local target %s: %s", target.id, parse_error)
-            continue
-        positions.append((target.id, ra_deg, dec_deg))
-    return positions
+    return [
+        (target.id, float(target.sky.ra.deg), float(target.sky.dec.deg))
+        for target in targets
+        if target.sky is not None
+    ]
 
 
 def _targets_within_radius(astrometrics: Astrometrics, center: SkyCoord, radius_deg: float) -> list[Target]:
@@ -214,7 +190,7 @@ def _targets_within_radius(astrometrics: Astrometrics, center: SkyCoord, radius_
 
     if positions is None:
         loaded_targets = astrometrics.targets.query(include_empty=True).items
-        positions = _parse_target_positions(loaded_targets)
+        positions = _list_target_positions(loaded_targets)
         if version is not None:
             with _target_position_cache_lock:
                 _target_position_cache[version[0]] = (version[1], positions)
@@ -375,8 +351,13 @@ def global_catalog(
                     )
                 )
             else:
-                ra_text, dec_text = format_target_coordinates(ra_degrees_value, dec_degrees_value)
-                results.append(Target(id=main_id, commonName=main_id, ra=ra_text, dec=dec_text))
+                results.append(
+                    Target(
+                        id=main_id,
+                        name=main_id,
+                        sky=SkyCoord(ra_degrees_value, dec_degrees_value, unit="deg"),
+                    )
+                )
 
     except (*ONLINE_QUERY_ERRORS, ExternalServiceError, *DATA_ERRORS) as query_error:
         logger.warning("SIMBAD online query failed or timed out (offline mode): %s", query_error)

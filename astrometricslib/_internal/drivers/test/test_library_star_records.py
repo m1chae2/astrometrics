@@ -14,7 +14,7 @@ from typing import Any
 import astropy.units as u
 import numpy as np
 import pytest
-from astropy.coordinates import SkyCoord
+from astropy.coordinates import Angle, SkyCoord
 from astropy.table import QTable
 from astropy.time import Time
 
@@ -29,11 +29,11 @@ from astrometricslib.foundation.errors import StorageError
 from astrometricslib.models.catalog_values import _GAIA_EPOCH, CatalogValues, _catalog_sky
 from astrometricslib.models.light_curve import PhotometrySummary, SessionPhotometry, Variability
 from astrometricslib.models.stellar_source import StellarObject
-from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Stack, Target
 
 _FRAME_PATHS = [f"/frames/M 27/light_{index}.fits" for index in range(6)]
-_IMAGING_STACK = StackReference("M 27", "cam@405mm", "L")
-_SPECTRAL_STACK = StackReference("M 27", "cam@405mm", "Star Analyzer 200")
+_IMAGING_STACK = StackReference("M 27", "setup-1", "Luminance")
+_SPECTRAL_STACK = StackReference("M 27", "setup-1", "Star Analyzer 200")
 
 
 @pytest.fixture
@@ -49,30 +49,25 @@ def library(tmp_path: Path) -> str:
     database = str(tmp_path / "library" / "astrometrics.db")
     target = Target(
         id="M 27",
-        common_name="M 27",
-        ra="19h 59m 36s",
-        dec="22° 43′ 16′′",
-        major_axis_arcmin=8.0,
+        name="M 27",
+        sky=SkyCoord("19h 59m 36s", "22° 43′ 16″", unit=("hourangle", "deg")),
+        catalog={"major_axis": Angle(8.0, "arcmin")},
         frames=[
             FrameRecord(
                 path=path,
-                exposure_s=60.0,
-                timestamp=1_700_000_000.0 + 100.0 * index,
-                camera="cam",
-                configurationId="setup-1",
-                filter="Luminance",
+                configuration_id="setup-1",
+                capture=FrameCapture(
+                    exposure_s=60.0,
+                    started_at=1_700_000_000.0 + 100.0 * index,
+                    camera="cam",
+                    filter="Luminance",
+                ),
             )
             for index, path in enumerate(_FRAME_PATHS)
         ],
         stacks=[
-            StackConfigurationResult(
-                configuration_key="cam@405mm",
-                configuration_id="setup-1",
-                camera="cam",
-                filter=name,
-                stacked_image=f"/s/{name.replace(' ', '_')}.fits",
-            )
-            for name in ("L", "Star Analyzer 200")
+            Stack(configuration_id="setup-1", filter=name, stacked_image=f"/s/{name.replace(' ', '_')}.fits")
+            for name in ("Luminance", "Star Analyzer 200")
         ],
     )
     TargetStore(database).save([target])
@@ -322,9 +317,7 @@ def test_a_stack_saved_in_this_session_reads_its_later_detections(
     again, or photometry and spectroscopy would find them missing.
     """
     (target,) = TargetStore(library).load(["M 27"])
-    new_stack = StackConfigurationResult(
-        configuration_key="other@300mm", camera="other", filter="L", stacked_image="/s/other_L.fits"
-    )
+    new_stack = Stack(configuration_id="other@300mm", filter="Luminance", stacked_image="/s/other_L.fits")
     target.stacks.append(new_stack)
     assert len(new_stack.detections) == 0
     TargetStore(library).save([target])
@@ -332,7 +325,7 @@ def test_a_stack_saved_in_this_session_reads_its_later_detections(
     store.save([make_star("G1")])
 
     store.write_stack_detections(
-        StackReference("M 27", "other@300mm", "L"),
+        StackReference("M 27", "other@300mm", "Luminance"),
         QTable({
             "star_id": ["G1"],
             "xcentroid": [1.0] * u.pix,
@@ -393,7 +386,7 @@ def test_write_stack_detections_replaces_one_stack(
         radius = connection.execute(
             "SELECT d.radius_px FROM stack_detections d JOIN stellar_objects o USING (star_key) "
             "WHERE o.id = 'G2' AND d.stack_key = ?",
-            (connection.execute("SELECT stack_key FROM stacks WHERE filter = 'L'").fetchone()[0],),
+            (connection.execute("SELECT stack_key FROM stacks WHERE filter = 'Luminance'").fetchone()[0],),
         ).fetchone()[0]
     finally:
         connection.close()
@@ -401,7 +394,7 @@ def test_write_stack_detections_replaces_one_stack(
     with pytest.raises(StorageError, match="not saved"):
         store.write_stack_detections(_IMAGING_STACK, table(["unknown star"], 1.0))
     with pytest.raises(StorageError, match="no stack"):
-        store.write_stack_detections(StackReference("M 27", "cam@405mm", "R"), table(["G1"], 1.0))
+        store.write_stack_detections(StackReference("M 27", "setup-1", "R"), table(["G1"], 1.0))
 
 
 def test_a_catalog_with_proper_motion_survives_a_save(
@@ -445,21 +438,15 @@ def test_two_stacks_give_two_spectra(
     """Two stacks give two rows; `spectrum` is the best signal-to-noise."""
     target = TargetStore(library).load(["M 27"])[0]
     target.stacks.append(
-        StackConfigurationResult(
-            configuration_key="cam@405mm",
-            configuration_id="setup-1",
-            camera="cam",
-            filter="Star Analyzer 100",
-            stacked_image="/s/second.fits",
-        )
+        Stack(configuration_id="setup-2", filter="Star Analyzer 200", stacked_image="/s/second.fits")
     )
     TargetStore(library).save([target])
     store = StarStore(library, stacks)
     weak = make_spectrum(spectral_type="K0", signal_to_noise=5.0)
-    strong = make_spectrum(filter_name="Star Analyzer 100", spectral_type="G0", signal_to_noise=50.0)
+    strong = make_spectrum(configuration_id="setup-2", spectral_type="G0", signal_to_noise=50.0)
     store.save([make_star("T", spectra=[weak, strong])])
     (read,) = store.get_by_ids(["T"])
-    assert {spectrum.filter for spectrum in read.spectra} == {"Star Analyzer 200", "Star Analyzer 100"}
+    assert {spectrum.configuration_id for spectrum in read.spectra} == {"setup-1", "setup-2"}
     assert read.spectrum.classification.spectral_type == "G0"
     connection = open_library_database(library, read_only=True)
     try:

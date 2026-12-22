@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.foundation.config import _TomlSectionedConfig
 from astrometricslib.foundation.observatory_setups import ObservatorySetups, OpticConfig, SetupConfig
 from astrometricslib.pipelines.stacking.metrics import (
@@ -63,7 +64,7 @@ def make_target(target_id: str, *cameras: str) -> SimpleNamespace:
     return SimpleNamespace(
         id=target_id,
         frames=[
-            SimpleNamespace(camera=camera, path=f"{target_id}/light_{index}.fit", filter="L")
+            make_frame(camera=camera, path=f"{target_id}/light_{index}.fit", filter="Luminance")
             for index, camera in enumerate(cameras)
         ],
     )
@@ -781,7 +782,7 @@ def give_many_frames(fake: FakeAstrometrics, *target_ids: str, count: int = 9) -
         SimpleNamespace(
             id=target.id,
             frames=[
-                SimpleNamespace(camera=ASI, path=f"{target.id}/light_{index}.fit", filter="L")
+                make_frame(camera=ASI, path=f"{target.id}/light_{index}.fit", filter="Luminance")
                 for index in range(count)
             ]
             if target.id in target_ids

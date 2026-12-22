@@ -401,23 +401,27 @@ def match_calibration(library: CalibrationLibrary, frames: FrameChoice) -> list[
     holds paths (a path does not say which target it belongs to; give frame
     records).
     """
-    from astrometricslib._internal.drivers.batch_calibration import choose_batch_calibration
+    from astrometricslib._internal.drivers.batch_calibration import (
+        UNKNOWN_GAIN,
+        UNKNOWN_NAME,
+        choose_batch_calibration,
+    )
 
     records = frames_from_choice(frames)
     groups: dict[tuple[str, str, str, str, float, int | None], list[FrameRecord]] = {}
     for frame in records:
-        if frame.role != "LIGHT":
-            continue
-        filter_text = frame.filter.name if hasattr(frame.filter, "name") else str(frame.filter)
-        if filter_text == "NONE":
-            filter_text = "None"
-        try:
-            exposure_s = float(frame.exposure_s)
-        except ValueError, TypeError:
-            exposure_s = 1.0
-        focal_length = getattr(frame, "focal_length_mm", None)
-        optic = None if focal_length is None else round(float(focal_length))
-        key = (frame.camera, filter_text, str(frame.gain), str(frame.offset), exposure_s, optic)
+        capture = frame.capture
+        filter_text = "None" if capture.filter is FilterType.NONE else capture.filter.name
+        optic = None if capture.focal_length_mm is None else round(capture.focal_length_mm)
+        key = (
+            capture.camera or UNKNOWN_NAME,
+            filter_text,
+            UNKNOWN_GAIN if capture.gain is None else str(capture.gain),
+            # An offset that is not known counts as 0, as in the choice below.
+            str(capture.offset or 0),
+            capture.exposure_s or 0.0,
+            optic,
+        )
         groups.setdefault(key, []).append(frame)
 
     matches = []
@@ -429,7 +433,7 @@ def match_calibration(library: CalibrationLibrary, frames: FrameChoice) -> list[
         setting_text = f"gain {chosen.gain}, offset {chosen.offset}, binning {chosen.binning}"
         matches.append(
             CalibrationMatch(
-                camera=camera or "Unknown",
+                camera=camera,
                 focal_length_mm=optic,
                 filter_name=filter_text,
                 gain=gain,

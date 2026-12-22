@@ -15,6 +15,7 @@ import pytest
 from astrometricslib import FrameRecord, Target
 from astrometricslib.arguments import FrameChoice, observing_night_id
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
+from astrometricslib.models.target import FrameCapture
 from mcp_servers.common.frame_choice_form import build_frame_choice, is_frame_choice
 from mcp_servers.common.reflection import register_reflected_tools
 from mcp_servers.common.tool_registry import ToolRegistry
@@ -57,8 +58,8 @@ class _FakeFrames:
         return [
             frame
             for frame in target.frames
-            if (night is None or observing_night_id(frame.timestamp) == night)
-            and (gain is None or frame.gain == gain)
+            if (night is None or observing_night_id(frame.capture.started_at.timestamp()) == night)
+            and (gain is None or frame.capture.gain == gain)
         ]
 
 
@@ -70,9 +71,9 @@ class _FakeTargets:
         self.held = Target(
             id="M 31",
             frames=[
-                FrameRecord(path="/f/a.fits", timestamp=_FIRST, gain=100),
-                FrameRecord(path="/f/b.fits", timestamp=_FIRST, gain=200),
-                FrameRecord(path="/f/c.fits", timestamp=_SECOND, gain=100),
+                FrameRecord(path="/f/a.fits", capture=FrameCapture(started_at=_FIRST, gain=100)),
+                FrameRecord(path="/f/b.fits", capture=FrameCapture(started_at=_FIRST, gain=200)),
+                FrameRecord(path="/f/c.fits", capture=FrameCapture(started_at=_SECOND, gain=100)),
             ],
         )
         self.frames = _FakeFrames()

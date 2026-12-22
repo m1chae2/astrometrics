@@ -28,7 +28,7 @@ from backend.services.data.image_paths import (
     PROCESSED_PICTURE_ENDING,
     resolve_allowed_image,
 )
-from backend.services.data.stack_kinds import default_configuration_id
+from backend.services.data.stack_kinds import default_configuration_id, known_configurations, stack_setup
 
 logger = logging.getLogger(__name__)
 
@@ -387,7 +387,7 @@ class ImageService:
         A target can have several stacks for each camera and telescope
         setup, from the imaging pass and from the spectral pass, and each
         stack can have a black and white and a color picture (see
-        `StackConfigurationResult.pictures`). The Image Viewer opens on the
+        `Stack.pictures`). The Image Viewer opens on the
         first entry and lets the user switch to the others.
 
         Parameters
@@ -413,16 +413,18 @@ class ImageService:
         """
         target = self.target_service.subjects.target(target_id)
         default_id = default_configuration_id(self._astrometrics)
+        configurations = known_configurations(self._astrometrics)
         entries: list[TargetPicture] = []
         for stack in target.stacks:
+            setup = stack_setup(stack, configurations)
             for path in stack.pictures:
                 entries.append(
                     TargetPicture(
                         path=path,
                         kind=_picture_kind(path),
-                        configuration_key=stack.configuration_key,
-                        camera=stack.camera,
-                        focal_length_mm=stack.focal_length_mm,
+                        configuration_key=setup.key,
+                        camera=setup.camera,
+                        focal_length_mm=setup.focal_length_mm,
                         stack_path=stack.stacked_image,
                         is_default_configuration=bool(default_id) and stack.configuration_id == default_id,
                         modified_time=os.path.getmtime(path),

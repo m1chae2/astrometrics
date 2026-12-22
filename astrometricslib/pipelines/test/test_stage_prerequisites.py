@@ -37,7 +37,7 @@ from astrometricslib.models.quality.quality_summary import (
     SpectroscopyQualitySummary,
     StackQualitySummary,
 )
-from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target, _detection_table
+from astrometricslib.models.target import FrameCapture, FrameRecord, Stack, Target, _detection_table
 from astrometricslib.pipelines import tasks
 from astrometricslib.pipelines.shared.provenance_recording import stacked_image_entity_id
 from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path
@@ -148,7 +148,7 @@ def the_stacks_have_detections(monkeypatch: pytest.MonkeyPatch) -> None:
     detected star; the tests of missing detections put them back.
     """
     monkeypatch.setattr(
-        StackConfigurationResult,
+        Stack,
         "detections",
         property(lambda _stack: _detection_table(["HD 1"], [1.0], [2.0], [3.0], [4.0])),
     )
@@ -282,7 +282,7 @@ def _add_stack(
     made_at: datetime | None = None,
     astrometry: AstrometryQualitySummary | None = None,
     spectroscopy: SpectroscopyQualitySummary | None = None,
-) -> StackConfigurationResult:
+) -> Stack:
     """Add a stack entry to a target, with the summaries it holds.
 
     Parameters
@@ -303,11 +303,11 @@ def _add_stack(
 
     Returns
     -------
-    entry : `StackConfigurationResult`
+    entry : `Stack`
         The entry, already in ``target.stacks``.
     """
-    entry = StackConfigurationResult(
-        configuration_key="ZWO ASI533MM Pro@400mm",
+    entry = Stack(
+        configuration_id="ZWO ASI533MM Pro@400mm",
         filter="Star Analyzer 200" if spectral else "Luminance",
         stacked_image=path,
     )
@@ -319,12 +319,12 @@ def _add_stack(
     return entry
 
 
-def _first_stack(target: Target, *, spectral: bool) -> StackConfigurationResult | None:
+def _first_stack(target: Target, *, spectral: bool) -> Stack | None:
     """Find the first stack entry of a kind.
 
     Returns
     -------
-    entry : `StackConfigurationResult` or `None`
+    entry : `Stack` or `None`
         The entry, or `None` when the target has none of that kind.
     """
     for entry in target.stacks:
@@ -576,9 +576,7 @@ def test_a_stack_whose_detections_are_missing_skips_photometry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Verify a current result with no detected stars skips photometry."""
-    monkeypatch.setattr(
-        StackConfigurationResult, "detections", property(lambda _stack: _detection_table([], [], [], [], []))
-    )
+    monkeypatch.setattr(Stack, "detections", property(lambda _stack: _detection_table([], [], [], [], [])))
     target = _target_with_astrometry(_stack_file(tmp_path), _NOW + timedelta(hours=1))
 
     result = runner.run(target, ["photometry"])
@@ -736,9 +734,7 @@ def test_spectroscopy_is_skipped_when_the_stacks_detections_are_missing(
     runner: _StageRunner, recorder: _RecordingPipelineMatch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Verify spectroscopy needs the stack's detected stars."""
-    monkeypatch.setattr(
-        StackConfigurationResult, "detections", property(lambda _stack: _detection_table([], [], [], [], []))
-    )
+    monkeypatch.setattr(Stack, "detections", property(lambda _stack: _detection_table([], [], [], [], [])))
     target = _spectral_target(tmp_path, imaging_solved=True, spectral_solved=False)
 
     result = runner.run(target, ["spectroscopy"])
@@ -855,11 +851,7 @@ def test_a_spectral_only_target_is_told_to_solve_its_spectral_stack(
     spectral = _fits_file(tmp_path / "spectral_stack.fits")
     target = Target(
         id="SpectralOnly",
-        stacks=[
-            StackConfigurationResult(
-                configuration_key="main", filter="Star Analyzer 200", stacked_image=spectral
-            )
-        ],
+        stacks=[Stack(configuration_id="main", filter="Star Analyzer 200", stacked_image=spectral)],
     )
 
     result = runner.run(target, ["spectroscopy"])
@@ -908,11 +900,7 @@ def _bright_star_spectral_target(tmp_path: Path, name: str) -> Target:
     fits.PrimaryHDU(data=np.zeros((16, 16), dtype=np.float32), header=header).writeto(path)
     return Target(
         id=name,
-        stacks=[
-            StackConfigurationResult(
-                configuration_key="main", filter="Star Analyzer 200", stacked_image=str(path)
-            )
-        ],
+        stacks=[Stack(configuration_id="main", filter="Star Analyzer 200", stacked_image=str(path))],
     )
 
 
@@ -1106,7 +1094,7 @@ def test_the_batch_spectroscopy_stage_skips_without_a_solution(
 ) -> None:
     """Verify the batch spectroscopy step skips with no solution."""
     target = _spectral_target(tmp_path, imaging_solved=False, spectral_solved=False)
-    frames = [FrameRecord(path="/lib/raw_0.fits", role="LIGHT", filter="SPEC", timestamp=1000.0)]
+    frames = [FrameRecord(path="/lib/raw_0.fits", capture=FrameCapture(filter="SPEC", started_at=1000.0))]
 
     tasks._run_spectroscopy_stage(
         target, MagicMock(), MagicMock(), frames, 1, _first_stack(target, spectral=True).stacked_image, _NOW

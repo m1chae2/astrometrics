@@ -13,7 +13,7 @@ from astrometricslib.models.quality.quality_summary import (
     StackingPipelineQualityMetrics,
     StackQualitySummary,
 )
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Target
 from astrometricslib.pipelines.stacking import stage as stacking_tasks
 
 
@@ -29,14 +29,21 @@ def test_filter_stack_naming_and_target_properties() -> None:
     target = Target(
         id="M 13",
         frames=[
-            FrameRecord(path="/fake/l_1.fits", filter=FilterType.L, camera="ZWO ASI 533MM Pro"),
-            FrameRecord(path="/fake/l_2.fits", filter=FilterType.L, camera="ZWO ASI 533MM Pro"),
-            FrameRecord(path="/fake/spec_1.fits", filter=FilterType.SPEC, camera="ZWO ASI 533MM Pro"),
+            FrameRecord(
+                path="/fake/l_1.fits", capture=FrameCapture(filter=FilterType.L, camera="ZWO ASI 533MM Pro")
+            ),
+            FrameRecord(
+                path="/fake/l_2.fits", capture=FrameCapture(filter=FilterType.L, camera="ZWO ASI 533MM Pro")
+            ),
+            FrameRecord(
+                path="/fake/spec_1.fits",
+                capture=FrameCapture(filter=FilterType.SPEC, camera="ZWO ASI 533MM Pro"),
+            ),
         ],
     )
 
-    l_frames = [f for f in target.frames if f.filter == FilterType.L]
-    spec_frames = [f for f in target.frames if f.filter == FilterType.SPEC]
+    l_frames = [f for f in target.frames if f.capture.filter == FilterType.L]
+    spec_frames = [f for f in target.frames if f.capture.filter == FilterType.SPEC]
 
     dummy_summary = StackQualitySummary(
         pipeline_name="stacking",

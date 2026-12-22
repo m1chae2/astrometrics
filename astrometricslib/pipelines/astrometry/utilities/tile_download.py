@@ -15,7 +15,7 @@ import sqlite3
 import threading
 from typing import Any
 
-from astrometricslib.foundation.errors import AstrometricsError, InvalidArgumentError
+from astrometricslib.foundation.errors import AstrometricsError
 from astrometricslib.foundation.offline import network_is_offline
 
 logger = logging.getLogger(__name__)
@@ -75,16 +75,11 @@ def start_tile_download(config: Any, target: Any) -> bool:
     started : `bool`
         `False` when the target has no position or this launch is offline.
     """
-    try:
-        ra_deg, dec_deg = target.ra_deg, target.dec_deg
-    except InvalidArgumentError:
-        return False
-    # A target whose position is not known yet is stored at exactly 0, 0.
-    if (ra_deg, dec_deg) == (0.0, 0.0) or network_is_offline():
+    if target.sky is None or network_is_offline():
         return False
     threading.Thread(
         target=download_tiles_around,
-        args=(config, target.id, ra_deg, dec_deg),
+        args=(config, target.id, float(target.sky.ra.deg), float(target.sky.dec.deg)),
         name="star-tile-download",
         daemon=True,
     ).start()

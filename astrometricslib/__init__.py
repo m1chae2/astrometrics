@@ -40,13 +40,13 @@ settings by itself::
 - `catalogs`: say which offline catalogs are on the disk, with
   `catalogs.get_status()`.
 
-The sub-APIs work on three core records: a `Target` (a place on the sky,
-with its frames and stacks), the `FrameRecord`s that are part of it, and a
-`StellarObject` for each identified star.
+The sub-APIs work on four core records: a `Target` (a place on the sky,
+with its frames and stacks), the `FrameRecord`s and `Stack`s that are part
+of it, and a `StellarObject` for each identified star.
 
 What to import from where
 -------------------------
-The package root holds 29 names:
+The package root holds 30 names:
 
 - the entry point and setup: `Astrometrics`, `AppConfiguration`,
   `get_configuration` and `configure_logging`;
@@ -55,7 +55,7 @@ The package root holds 29 names:
   `StellarCatalog`, `ProcessingPipelines`, with its `StackingPipeline`,
   `CalibrationCatalog`, `QualityRecords`, `Visualization` and
   `Observatories`);
-- the core records: `Target`, `FrameRecord`, `StellarObject` and
+- the core records: `Target`, `FrameRecord`, `Stack`, `StellarObject` and
   `FilterType`;
 - the input models: `CaptureSetting`, which says which calibration sets a
   call means, `EnhancementSettings`, the picture choices of one
@@ -110,7 +110,7 @@ from astrometricslib.models.processing_results import EnhancementSettings
 from astrometricslib.models.quality.capture_setting import CaptureSetting
 from astrometricslib.models.sky_position import SkyPosition
 from astrometricslib.models.stellar_source import StellarObject
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameRecord, Stack, Target
 from astrometricslib.pipelines.stacking.post_processing.interrupted_jobs import restore_interrupted_stacks
 
 if TYPE_CHECKING:
@@ -320,6 +320,7 @@ __all__ = [
     "ProcessingPipelines",
     "QualityRecords",
     "SkyPosition",
+    "Stack",
     "StackingPipeline",
     "StellarCatalog",
     "StellarObject",

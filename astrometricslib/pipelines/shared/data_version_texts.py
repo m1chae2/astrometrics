@@ -305,7 +305,7 @@ def get_frame_group_data_version(config: AppConfiguration, metric: str, subject_
     metric : `str`
         The metric name.
     subject_ids : `~collections.abc.Collection` [`str`]
-        The frames' subject ids (see `Target.frame_subject_id`).
+        The frames' subject ids (see `frame_subject_id`).
 
     Returns
     -------

@@ -28,16 +28,20 @@ def most_common_camera_name(frames: Iterable[Any]) -> str | None:
     Parameters
     ----------
     frames : `Iterable`
-        Frame records, each with a ``camera`` attribute.
+        Frame records.
 
     Returns
     -------
     camera_name : `str` or `None`
-        The most common non-empty camera name, or `None` when no frame names
-        a camera.
+        The most common camera name, or `None` when there are no frames.
+        When no frame names a camera it is ``"Unknown"``, which has no
+        profile, so a run on such frames still gets the notice that says so.
     """
-    counts = collections.Counter(frame.camera for frame in frames if getattr(frame, "camera", None))
-    return counts.most_common(1)[0][0] if counts else None
+    counts = collections.Counter(frame.capture.camera or "" for frame in frames)
+    if not counts:
+        return None
+    named = [name for name, _count in counts.most_common() if name]
+    return named[0] if named else "Unknown"
 
 
 def camera_name_from_header(header: Any) -> str | None:

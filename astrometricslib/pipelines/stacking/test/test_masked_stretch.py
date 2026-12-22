@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from astropy.coordinates import Angle, SkyCoord
 from astropy.io import fits
 from scipy import ndimage
 
@@ -583,7 +584,11 @@ def test_the_anchor_for_a_target_is_its_catalog_position() -> None:
     from astrometricslib.models.target import Target
     from astrometricslib.pipelines.stacking.post_processing.masked_stretch import anchor_for_target
 
-    target = Target(id="M 52", ra="23h 24m 48s", dec="+61° 35′ 36′′", major_axis_arcmin=13.0)
+    target = Target(
+        id="M 52",
+        sky=SkyCoord("23h 24m 48s", "+61° 35′ 36″", unit=("hourangle", "deg")),
+        catalog={"major_axis": Angle(13.0, "arcmin")},
+    )
     anchor = anchor_for_target(target)
 
     assert anchor.mode == "auto"

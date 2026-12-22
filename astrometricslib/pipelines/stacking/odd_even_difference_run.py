@@ -27,7 +27,10 @@ what the halves share at the scale of a few pixels and how that differs along
 and across the pointing drift (`half_pattern.measure_half_pattern`, given in
 the job's result): the other side of the difference, which keeps what the
 difference cancels. The two half stacks are
-deleted after the measurement. It costs two stacks of half the frames each.
+deleted after the measurement. It costs two stacks of half the frames each,
+about the time of the library stack (55 and 67 s in two runs on 61 frames of
+M 57, against 69 s for the library stack), and Siril's scratch space for each
+half (about 0.27 GB a frame, freed after each half).
 The growth job (`subset_noise_run.run_noise_growth`) can run it too, in the
 same lock; no job starts by itself after a stack.
 
@@ -69,7 +72,6 @@ from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
 )
 from astrometricslib.pipelines.shared.registration_record import build_registration_record
 from astrometricslib.pipelines.shared.stack_entries import stacking_summary_for_path
-from astrometricslib.pipelines.shared.target_position import parse_target_position
 from astrometricslib.pipelines.stacking.metrics import (
     STACKING_METRICS,
     STACKING_ODD_EVEN_DIFFERENCE_APERTURE_RECORD_COUNT,
@@ -221,8 +223,8 @@ def split_into_halves(frames: Sequence[FrameRecord], shared_path: str) -> HalfSp
         If the shared frame is not among the dated frames.
     """
     dated = sorted(
-        (frame for frame in frames if frame.timestamp is not None),
-        key=lambda frame: (frame.timestamp or 0.0, frame.path),
+        (frame for frame in frames if frame.capture._started_unix is not None),
+        key=lambda frame: (frame.capture._started_unix or 0.0, frame.path),
     )
     shared = next((frame for frame in dated if frame.path == shared_path), None)
     if shared is None:
@@ -232,9 +234,9 @@ def split_into_halves(frames: Sequence[FrameRecord], shared_path: str) -> HalfSp
     odd = dated[0::2]
     even = dated[1::2]
     if shared not in odd:
-        odd = sorted([*odd, shared], key=lambda frame: (frame.timestamp or 0.0, frame.path))
+        odd = sorted([*odd, shared], key=lambda frame: (frame.capture._started_unix or 0.0, frame.path))
     if shared not in even:
-        even = sorted([*even, shared], key=lambda frame: (frame.timestamp or 0.0, frame.path))
+        even = sorted([*even, shared], key=lambda frame: (frame.capture._started_unix or 0.0, frame.path))
     return HalfSplit(
         odd=tuple(odd), even=tuple(even), shared_path=shared_path, left_out=len(frames) - len(dated)
     )
@@ -544,19 +546,13 @@ def _target_sky_degrees(target: Target) -> tuple[float, float] | None:
     Returns
     -------
     position : `tuple` [`float`, `float`] or `None`
-        (RA, Dec) in degrees, or `None` when the target has no usable
-        position. A position taken from the center of an image
-        (``position_unverified``) is still returned: it is where the camera
-        looked.
+        (RA, Dec) in degrees, or `None` when the target has no position.
+        A position taken from the center of an image (``sky_unverified``) is
+        still returned: it is where the camera looked.
     """
-    try:
-        coordinate = parse_target_position(target)
-    except Exception:  # a by-product: no position only drops one column of the record
-        logger.exception("The position of %s could not be read", target.id)
+    if target.sky is None:
         return None
-    if coordinate is None:
-        return None
-    return float(coordinate.ra.deg), float(coordinate.dec.deg)
+    return float(target.sky.ra.deg), float(target.sky.dec.deg)
 
 
 def _aperture_detail_safely(
@@ -867,7 +863,7 @@ def _half_pattern_safely(
             return HalfPatternOutcome(None, "a half stack file holds no pixels")
         drift = drift_of_runs(
             [build_registration_record(stack.diagnostics, (0, 0), None) for stack in (odd_stack, even_stack)],
-            {frame.path: frame.timestamp for frame in library.members},
+            {frame.path: frame.capture._started_unix for frame in library.members},
             (odd_plane.shape[1], odd_plane.shape[0]),
         )
         return measure_half_pattern(

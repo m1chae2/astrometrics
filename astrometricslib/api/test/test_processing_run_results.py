@@ -17,13 +17,13 @@ from astropy.io import fits
 
 from astrometricslib import Astrometrics, FrameRecord, Target
 from astrometricslib.foundation.storage import process_locks
-from astrometricslib.models.target import StackConfigurationResult
+from astrometricslib.models.target import FrameCapture, Stack
 from astrometricslib.pipelines import pipeline_runs, tasks
 from astrometricslib.pipelines.stacking import stage as stacking_stage
 from astrometricslib.pipelines.stacking.post_processing import preview_remake
 
-_WORKED = 7
-"""The number a faked step leaves on the stack it worked on."""
+_WORKED = "faked-job"
+"""The job id a faked step leaves on the stack it worked on."""
 
 
 @pytest.fixture(autouse=True)
@@ -45,7 +45,7 @@ def faked_stages(monkeypatch: pytest.MonkeyPatch) -> None:
         report : `dict`
             A completed report.
         """
-        target.stacks[0].frames_stacked = _WORKED
+        target.stacks[0].job_id = _WORKED
         return {"status": "completed"}
 
     monkeypatch.setattr(tasks, "_run_analysis_pipeline_match", stage)
@@ -76,18 +76,16 @@ def _saved_target(tmp_path: Path, name: str, filter_name: str = "Luminance") -> 
     for key in ("first", "second"):
         path = tmp_path / f"{name}_{key}.fits"
         fits.PrimaryHDU().writeto(path)
-        target.stacks.append(
-            StackConfigurationResult(
-                configuration_key=key, filter=filter_name, stacked_image=str(path), frames_stacked=1
-            )
-        )
-    target.frames = [FrameRecord(path=str(tmp_path / f"{name}.fits"), role="LIGHT", filter=filter_name)]
+        target.stacks.append(Stack(configuration_id=key, filter=filter_name, stacked_image=str(path)))
+    target.frames = [
+        FrameRecord(path=str(tmp_path / f"{name}.fits"), capture=FrameCapture(filter=filter_name))
+    ]
     astrometrics.targets.update(target)
     return astrometrics, target
 
 
-def _stored_counts(name: str) -> dict[str, int | None]:
-    """Read the frame counts of a target's stacks from a new library object.
+def _stored_jobs(name: str) -> dict[str, str | None]:
+    """Read the job of each of a target's stacks from a new library object.
 
     Parameters
     ----------
@@ -96,11 +94,11 @@ def _stored_counts(name: str) -> dict[str, int | None]:
 
     Returns
     -------
-    counts : `dict`
-        The count of each configuration.
+    jobs : `dict`
+        The job of each configuration's stack.
     """
     stored = Astrometrics().targets.get(name)
-    return {entry.configuration_key: entry.frames_stacked for entry in stored.stacks}
+    return {entry.configuration_id: entry.job_id for entry in stored.stacks}
 
 
 @pytest.mark.parametrize("pipeline", ["astrometry", "photometry", "spectroscopy", "asteroids"])
@@ -120,7 +118,7 @@ def test_an_analysis_run_returns_its_job_and_saves(tmp_path: Path, faked_stages:
         "completed",
     )
     assert astrometrics.jobs.get(result.job.id) is not None
-    assert _stored_counts(target.id)["first"] == _WORKED
+    assert _stored_jobs(target.id)["first"] == _WORKED
 
 
 def test_stacking_gives_the_entry_it_made_among_several(
@@ -137,7 +135,7 @@ def test_stacking_gives_the_entry_it_made_among_several(
         stacked_path : `str`
             The first setup's stack.
         """
-        subject.stacks[0].frames_stacked = _WORKED
+        subject.stacks[0].job_id = _WORKED
         return subject.stacks[0].stacked_image
 
     monkeypatch.setattr(stacking_stage, "stack_frames", restack_first)
@@ -147,7 +145,7 @@ def test_stacking_gives_the_entry_it_made_among_several(
     assert result.outcome == "ran"
     assert result.stack is target.stacks[0]
     assert (result.job.job_type, result.job.status) == ("stacking", "completed")
-    assert _stored_counts(target.id) == {"first": _WORKED, "second": 1}
+    assert _stored_jobs(target.id) == {"first": _WORKED, "second": None}
 
 
 def test_an_enhancement_run_returns_its_job_and_saves(
@@ -164,7 +162,7 @@ def test_an_enhancement_run_returns_its_job_and_saves(
         made : `SimpleNamespace`
             What was made, with a note on the color picture.
         """
-        subject.stacks[1].frames_stacked = _WORKED
+        subject.stacks[1].job_id = _WORKED
         return SimpleNamespace(color_preview_note="No color picture.")
 
     monkeypatch.setattr(preview_remake, "remake_stack_preview", remake)
@@ -175,7 +173,7 @@ def test_an_enhancement_run_returns_its_job_and_saves(
     assert result.stack is target.stacks[1]
     assert result.notes == ["No color picture."]
     assert (result.job.job_type, result.job.status) == ("preview", "completed")
-    assert _stored_counts(target.id)["second"] == _WORKED
+    assert _stored_jobs(target.id)["second"] == _WORKED
 
 
 def test_a_skipped_run_says_why_and_saves_nothing_new(tmp_path: Path) -> None:

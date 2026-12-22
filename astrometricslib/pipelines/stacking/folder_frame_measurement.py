@@ -81,12 +81,10 @@ def _frame_result(
     result, notices : `tuple`
         The frame's values, and the reasons of any notice rows.
     """
-    try:
-        exposure = float(frame.exposure_s)
-    except ValueError:
-        exposure = None
     result = FolderFrameMeasurement(
-        file_name=os.path.basename(frame.path), exposure_s=exposure, timestamp=frame.timestamp
+        file_name=os.path.basename(frame.path),
+        exposure_s=frame.capture.exposure_s,
+        timestamp=frame.capture._started_unix,
     )
     notices: set[str] = set()
     for row in rows:
@@ -185,7 +183,7 @@ def measure_frame_metrics(
                 FrameMeasurementTask(
                     frame=frame,
                     target_id=os.path.basename(os.path.dirname(os.path.abspath(path))),
-                    camera_profile=resolve_camera_profile(frame.camera),
+                    camera_profile=resolve_camera_profile(frame.capture.camera),
                     run_id=run_id,
                     job_id=None,
                     measured_at=measured_at,

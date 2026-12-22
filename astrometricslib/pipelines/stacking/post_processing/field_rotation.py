@@ -238,7 +238,7 @@ def field_rotation_measurements(
                     _SPEC,
                     angle,
                     context,
-                    frame_subject(frame.path, context.target_id, frame.timestamp),
+                    frame_subject(frame.path, context.target_id, frame.capture._started_unix),
                     provenance=provenance,
                     status=MeasurementStatus.MEASURED,
                 )
@@ -264,5 +264,9 @@ def _missing(frame: Any, context: PipelineRunContext, reason: str) -> QualityMea
         The row.
     """
     return build_measurement(
-        _SPEC, None, context, frame_subject(frame.path, context.target_id, frame.timestamp), reason=reason
+        _SPEC,
+        None,
+        context,
+        frame_subject(frame.path, context.target_id, frame.capture._started_unix),
+        reason=reason,
     )

@@ -27,7 +27,9 @@ its light curve and its numbers, and is marked "not judged" with the reason
   light curves are less reliable than the rest (see `coverage_reason` and
   `edge_reason`).
 
-M 52 is one field. The shifts of the
+M 52 is one field. The cause of the change of brightness at the steps was not
+found: it is not the placement of the aperture, its size or the flat field.
+The shifts of the
 frames are not stored with the light curves, so the step check runs only while
 the analyzer still holds them, which is during the photometry run.
 """

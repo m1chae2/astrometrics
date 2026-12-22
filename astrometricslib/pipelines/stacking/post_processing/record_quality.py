@@ -830,7 +830,8 @@ def membership_count_measurements(
         ]
     weights = normalized_weights(membership)
     exposures = [
-        float(member.frame.exposure_s) if member.frame.exposure_s else None for member in membership.members
+        float(member.frame.capture.exposure_s) if member.frame.capture.exposure_s else None
+        for member in membership.members
     ]
     count = effective_frame_count(weights)
     seconds = effective_exposure_seconds(weights, exposures)
@@ -896,7 +897,7 @@ def frame_weight_measurements(
     for member, weight in zip(membership.members, weights, strict=True):
         frame = member.frame
         if subject_for_frame is None:
-            subject = frame_subject(frame.path, context.target_id, frame.timestamp)
+            subject = frame_subject(frame.path, context.target_id, frame.capture._started_unix)
         else:
             subject = subject_for_frame(frame)
         if weight is None:

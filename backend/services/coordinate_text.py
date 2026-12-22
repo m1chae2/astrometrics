@@ -5,11 +5,13 @@ Description: The backend receives coordinates as text, such as
 and give degrees, so this module turns the text into a number
 (`parse_coordinate_text`, which `astropy` reads) and a number back into the
 text the screens show (`format_right_ascension`, `format_declination` and
-`format_angle`).
+`format_angle`). `parse_position` and `format_position` do the same for the
+position of a target.
 """
 
+import numpy as np
 from astropy import units
-from astropy.coordinates import Angle
+from astropy.coordinates import Angle, SkyCoord
 
 from astrometricslib.exceptions import InvalidArgumentError
 
@@ -115,6 +117,51 @@ def format_declination(dec_deg: float | None) -> str:
     sign = "-" if dec_deg < 0 else "+"
     degrees, minutes, seconds = _split_sexagesimal(abs(dec_deg), 1)
     return f"{sign}{degrees}° {minutes:02d}′ {seconds:04.1f}″"
+
+
+def format_position(sky: SkyCoord | None) -> tuple[str, str]:
+    """Write a target's position as the two texts the app shows and edits.
+
+    Parameters
+    ----------
+    sky : `astropy.coordinates.SkyCoord` or `None`
+        The position, or `None` when it is not known.
+
+    Returns
+    -------
+    ra, dec : `str`
+        Hours and signed degrees, such as ``"18 53 35.08"`` and
+        ``"+33 01 45.03"``. Both are empty when the position is not known.
+    """
+    if sky is None:
+        return "", ""
+    # Astropy's formatter raises a NumPy "invalid value" warning for ordinary
+    # angles. The text is correct, so the warning is silenced here only.
+    with np.errstate(invalid="ignore"):
+        ra = sky.ra.to_string(unit=units.hourangle, sep=" ", precision=2)
+        dec = sky.dec.to_string(unit=units.deg, sep=" ", precision=2, alwayssign=True)
+    return str(ra), str(dec)
+
+
+def parse_position(ra: str, dec: str) -> SkyCoord:
+    """Read the two texts of a position the app sends.
+
+    Parameters
+    ----------
+    ra, dec : `str`
+        The texts (see `parse_coordinate_text`, which also names the errors).
+
+    Returns
+    -------
+    sky : `astropy.coordinates.SkyCoord`
+        The position (ICRS).
+    """
+    return SkyCoord(
+        parse_coordinate_text(ra, is_right_ascension=True),
+        parse_coordinate_text(dec, is_right_ascension=False),
+        unit=units.deg,
+        frame="icrs",
+    )
 
 
 def format_angle(angle_deg: float | None) -> str:

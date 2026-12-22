@@ -61,6 +61,7 @@ from astrometricslib._internal.drivers.default_configuration import (
 )
 from astrometricslib._internal.drivers.observatory_configuration_store import ObservatoryConfigurationStore
 from astrometricslib.foundation.errors import (
+    ConfigurationError,
     ConflictError,
     InvalidArgumentError,
     NotFoundError,
@@ -76,6 +77,7 @@ from astrometricslib.models.observatory_configuration import (
 )
 from astrometricslib.models.page import Page
 from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.pipelines.shared.frame_optics import UNKNOWN_TELESCOPE_NAME, resolve_frame_telescope
 from astrometricslib.utilities.observing_night import observing_night_id
 
 logger = logging.getLogger(__name__)
@@ -99,9 +101,9 @@ def _night_of(frame: FrameRecord) -> date | None:
         The local date on which the night began, or `None` when the frame
         has no start time.
     """
-    if frame.timestamp is None:
+    if frame.capture._started_unix is None:
         return None
-    return date.fromisoformat(observing_night_id(frame.timestamp))
+    return date.fromisoformat(observing_night_id(frame.capture._started_unix))
 
 
 def _frame_group(frame: FrameRecord, identity: CameraIdentity) -> tuple[str, int] | None:
@@ -120,8 +122,8 @@ def _frame_group(frame: FrameRecord, identity: CameraIdentity) -> tuple[str, int
         The camera identity and focal length in whole millimeters, or `None`
         when the frame records no focal length or no camera.
     """
-    focal_length = frame.focal_length_mm
-    camera = (frame.camera or "").strip()
+    focal_length = frame.capture.focal_length_mm
+    camera = (frame.capture.camera or "").strip()
     if not focal_length or focal_length <= 0 or not camera or camera == "Unknown":
         return None
     return identity(camera), round(float(focal_length))
@@ -248,7 +250,7 @@ def find_stack_configuration_id(
     reason : `str`
         A short sentence saying how the id was found, or why there is none.
     """
-    frame_ids = {getattr(frame, "configuration_id", None) for frame in frames}
+    frame_ids = {frame.configuration_id for frame in frames}
     frame_ids.discard(None)
     if len(frame_ids) == 1:
         return next(iter(frame_ids)), "its frames all point at it"
@@ -610,7 +612,7 @@ def _camera_from_frames(frames: list[FrameRecord], config: Any) -> Camera | None
         ``NAXIS1`` and ``NAXIS2``; a binned frame's values are turned back
         into unbinned ones). `None` when neither says enough.
     """
-    name = frames[0].camera.strip()
+    name = (frames[0].capture.camera or "").strip()
     identity = _memoized_identity(config)
     listed = next(
         (camera for camera in config.get_cameras() if identity(camera.name) == identity(name)), None
@@ -625,10 +627,12 @@ def _camera_from_frames(frames: list[FrameRecord], config: Any) -> Camera | None
         except OSError, ValueError:
             continue
         pixel_size_um = header.get("XPIXSZ")
-        if not pixel_size_um and frame.pixel_scale_arcsec and frame.focal_length_mm:
-            pixel_size_um = frame.pixel_scale_arcsec * frame.focal_length_mm / PLATE_SCALE_CONSTANT
+        if not pixel_size_um and frame.capture.pixel_scale_arcsec and frame.capture.focal_length_mm:
+            pixel_size_um = (
+                frame.capture.pixel_scale_arcsec * frame.capture.focal_length_mm / PLATE_SCALE_CONSTANT
+            )
         width, height = header.get("NAXIS1"), header.get("NAXIS2")
-        binning = frame.binning or 1
+        binning = frame.capture.binning or 1
         try:
             return Camera(
                 id=name,
@@ -702,13 +706,20 @@ def seed_configurations(
             if group is not None and not index.covers(group):
                 groups.setdefault(group, []).append(frame)
     for frames in groups.values():
-        frames.sort(key=lambda frame: frame.timestamp or 0.0)
+        frames.sort(key=lambda frame: frame.capture._started_unix or 0.0)
         camera = _camera_from_frames(frames, config)
         if camera is None:
             continue
-        focal_length_mm = float(frames[0].focal_length_mm or 0.0)
-        telescope_name = frames[0].telescope.strip()
-        if not telescope_name or telescope_name == "Unknown":
+        oldest = frames[0]
+        focal_length_mm = float(oldest.capture.focal_length_mm or 0.0)
+        try:
+            telescope_name = resolve_frame_telescope(
+                oldest.capture.camera, focal_length_mm, oldest.path, config.get_observatory_setups(), config
+            ).telescope_name
+        except ConfigurationError:
+            # Settings without camera profiles cannot say.
+            telescope_name = UNKNOWN_TELESCOPE_NAME
+        if telescope_name == UNKNOWN_TELESCOPE_NAME:
             telescope_name = f"{round(focal_length_mm)} mm optic"
         first_night = next((night for night in map(_night_of, frames) if night is not None), None)
         add(

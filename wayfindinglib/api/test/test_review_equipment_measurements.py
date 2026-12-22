@@ -15,8 +15,10 @@ from typing import ClassVar
 import numpy as np
 import pytest
 
+from astrometricslib import FrameRecord
 from astrometricslib.arguments import observing_night_id
 from astrometricslib.exceptions import InvalidArgumentError
+from astrometricslib.models.test.frame_support import make_frame
 from wayfindinglib import ObservationReview, ObservatoryControl
 from wayfindinglib.analytics import capture_history
 from wayfindinglib.analytics.capture_history import normalize_name
@@ -317,22 +319,24 @@ def test_the_focus_fit_refuses_an_unknown_source(control: ObservatoryControl) ->
 def test_focus_pairs_from_frames_use_only_the_frames_where_the_position_changed() -> None:
     """Frames that repeat a position add no pair (it flattens the slope)."""
 
-    class Frame:
-        """A light-frame record with the focuser fields."""
+    def frame(time: float, position: int, temperature: float) -> FrameRecord:
+        """Build a light frame with the focuser fields.
 
-        def __init__(self, time: float, position: int, temperature: float) -> None:
-            """Fill the fields `pairs_from_frames` reads."""
-            self.timestamp = FIRST_NIGHT + time
-            self.focuser_position = position
-            self.focuser_temperature_c = temperature
-            self.filter = "L"
+        Returns
+        -------
+        frame : `FrameRecord`
+            The frame.
+        """
+        return make_frame(
+            started_at=FIRST_NIGHT + time, focuser_position=position, focuser_temperature_c=temperature
+        )
 
     frames = [
-        (None, Frame(0, 5000, 10.0)),
-        (None, Frame(600, 5000, 9.0)),
-        (None, Frame(1200, 5000, 8.0)),
-        (None, Frame(1800, 5012, 7.0)),
-        (None, Frame(2400, 5012, 6.0)),
+        (None, frame(0, 5000, 10.0)),
+        (None, frame(600, 5000, 9.0)),
+        (None, frame(1200, 5000, 8.0)),
+        (None, frame(1800, 5012, 7.0)),
+        (None, frame(2400, 5012, 6.0)),
     ]
     pairs = focus_model_tasks.pairs_from_frames(frames)
     assert [(pair.temperature_c, pair.position) for pair in pairs] == [(10.0, 5000.0), (7.0, 5012.0)]

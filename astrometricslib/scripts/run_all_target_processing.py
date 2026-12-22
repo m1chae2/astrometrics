@@ -198,10 +198,10 @@ def _resolve_focal_lengths(astrometrics: Astrometrics, targets: list, arguments:
         return [None]
 
     present = sorted({
-        round(float(frame.focal_length_mm))
+        round(float(frame.capture.focal_length_mm))
         for target in targets
         for frame in (target.frames or [])
-        if getattr(frame, "focal_length_mm", None)
+        if frame.capture.focal_length_mm
     })
     if not present:
         print("No frame records a focal length yet; run a reindex, or backfill_focal_length.")
@@ -1421,8 +1421,8 @@ def run_full_processing(argv: list[str] | None = None) -> None:
                     1
                     for t in targets
                     for f in (t.frames or [])
-                    if getattr(f, "focal_length_mm", None)
-                    and round(float(f.focal_length_mm)) == round(focal_length_mm)
+                    if f.capture.focal_length_mm
+                    and round(float(f.capture.focal_length_mm)) == round(focal_length_mm)
                 )
                 print(f"  optic {focal_length_mm:g}mm -> {matching} frame(s) in this selection")
         target_by_id = {target.id: target for target in targets}

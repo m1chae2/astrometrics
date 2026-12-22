@@ -10,10 +10,13 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
+from astropy.coordinates import SkyCoord
+
 from astrometricslib import CaptureSetting, FrameRecord, Target
 from astrometricslib._internal.frames import frame_subject_id
 from astrometricslib._internal.quality import MeasurementOrigin, QualitySubject, StoredCaptureSetting
 from astrometricslib.arguments import Page
+from astrometricslib.models.target import FrameCapture
 from astrometricslib.reports import MeasurementStatus, QualityMeasurement, SubjectLevel
 from wayfindinglib.analytics.result_quality.efficiency import (
     PINNED_METRIC_VERSIONS,
@@ -54,11 +57,10 @@ def make_target(spec: tuple[str, str, str], nights: int, frames_per_night: int =
             frames.append(
                 FrameRecord(
                     path=f"/lib/lights/{target_id}/Scope/CamA/n{night}_{index:03d}.fits",
-                    timestamp=moment.timestamp(),
-                    exposure_s=60,
+                    capture=FrameCapture(started_at=moment.timestamp(), exposure_s=60),
                 )
             )
-    return Target(id=target_id, ra=ra, dec=dec, frames=frames)
+    return Target(id=target_id, sky=SkyCoord(ra, dec, unit=("hourangle", "deg")), frames=frames)
 
 
 def make_row(
@@ -76,7 +78,7 @@ def make_row(
     row : `QualityMeasurement`
         The row.
     """
-    night = datetime.fromtimestamp(frame.timestamp or 0.0, tz=UTC).date().isoformat()
+    night = frame.capture.started_at.date().isoformat()
     return QualityMeasurement(
         metric=metric,
         definition_version=version,
@@ -120,7 +122,7 @@ def make_rows(
     """
     rows = []
     for frame in target.frames:
-        night = datetime.fromtimestamp(frame.timestamp or 0.0, tz=UTC).date().isoformat()
+        night = frame.capture.started_at.date().isoformat()
         bad = night == bad_night
         sky = 1.0 if bad else 0.5
         for metric, version, value in (

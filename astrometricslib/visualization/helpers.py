@@ -775,7 +775,7 @@ def plot_asteroid_detection(target: Any, figsize: tuple[int, int] = (10, 10)) ->
         title=f"{target.id} - Asteroid Detection Candidates",
     )
     if stacked_image.wcs is not None:
-        candidates = getattr(getattr(target, "asteroid_detection", None), "candidates", None) or []
+        candidates = [candidate for stack in target.stacks for candidate in stack.asteroids]
         TrackOverlay(ax, config).render(candidates, stacked_image.wcs)
 
     return fig
@@ -1110,8 +1110,8 @@ def plot_target_dashboard(
     )
     star_patches = star_layer.render(astrometry_stars, pixels, active_index=active_index)
 
-    asteroid_candidates = getattr(getattr(target, "asteroid_detection", None), "candidates", None)
-    if isinstance(asteroid_candidates, list) and asteroid_candidates and stacked_image.wcs is not None:
+    asteroid_candidates = [candidate for stack in target.stacks for candidate in stack.asteroids]
+    if asteroid_candidates and stacked_image.wcs is not None:
         from .layers import TrackOverlay
 
         TrackOverlay(ax_astrometry, config).render(asteroid_candidates, stacked_image.wcs)

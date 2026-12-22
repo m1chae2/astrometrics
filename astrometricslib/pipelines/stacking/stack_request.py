@@ -136,8 +136,7 @@ def choose_frames_to_stack(
     lights = [
         frame
         for frame in target.frames
-        if str(frame.role).upper() == "LIGHT"
-        and not any(word in frame.path.lower() for word in _STACK_PRODUCT_WORDS)
+        if not any(word in frame.path.lower() for word in _STACK_PRODUCT_WORDS)
         and frame_is_spectral(frame) == spectral
     ]
     if camera_id:

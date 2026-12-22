@@ -18,7 +18,7 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Sequence
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 
@@ -320,34 +320,34 @@ def pairs_from_frames(frames: Iterable[tuple[object, object]]) -> list[FocusPair
     ----------
     frames : `Iterable` [`tuple`]
         ``(target, frame)`` pairs as `equipment_light_frames` yields them. A
-        frame needs ``timestamp``, ``focuser_position`` and
-        ``focuser_temperature_c``.
+        frame with no focuser position or temperature is left out.
 
     Returns
     -------
     pairs : `list` [`FocusPair`]
         The pairs, with the filter named as the frame record names it.
     """
-    grouped: dict[tuple[str, str], list[object]] = defaultdict(list)
+    grouped: dict[tuple[str, str], list[Any]] = defaultdict(list)
     for _target, frame in frames:
-        if (
-            getattr(frame, "focuser_position", None) is None
-            or getattr(frame, "focuser_temperature_c", None) is None
-        ):
+        capture = frame.capture
+        if capture.focuser_position is None or capture.focuser_temperature_c is None:
             continue
-        filter_name = str(getattr(getattr(frame, "filter", ""), "value", getattr(frame, "filter", "")))
-        grouped[observing_night_id(frame.timestamp), filter_name].append(frame)
+        night = observing_night_id(capture.started_at.timestamp())
+        grouped[night, str(capture.filter.value)].append(frame)
     pairs = []
     for (night, filter_name), group in grouped.items():
         previous = None
-        for frame in sorted(group, key=lambda item: item.timestamp):
-            if previous is None or frame.focuser_position != previous:
+        for frame in sorted(group, key=lambda item: item.capture.started_at):
+            if previous is None or frame.capture.focuser_position != previous:
                 pairs.append(
                     FocusPair(
-                        night, filter_name, float(frame.focuser_temperature_c), float(frame.focuser_position)
+                        night,
+                        filter_name,
+                        float(frame.capture.focuser_temperature_c),
+                        float(frame.capture.focuser_position),
                     )
                 )
-            previous = frame.focuser_position
+            previous = frame.capture.focuser_position
     return pairs
 
 

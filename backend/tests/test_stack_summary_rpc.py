@@ -17,7 +17,7 @@ import pytest
 from astrometricslib import Target
 from astrometricslib.exceptions import InvalidArgumentError
 from astrometricslib.models.quality.quality_summary import StackingPipelineQualityMetrics, StackQualitySummary
-from astrometricslib.models.target import StackConfigurationResult
+from astrometricslib.models.target import Stack
 from astrometricslib.reports import StackSummary
 from backend.container import container
 from backend.public_interface import RPC_METHODS
@@ -76,16 +76,12 @@ def make_service() -> StackReviewService:
             The target.
         """
         target = Target(id=target_id)
-        image = StackConfigurationResult(
-            configuration_key="Cam@400mm", filter="Luminance", stacked_image=IMAGE_STACK
-        )
+        image = Stack(configuration_id="Cam@400mm", filter="Luminance", stacked_image=IMAGE_STACK)
         image.quality.stacking = _summary(36, "job-stack-7")
-        other = StackConfigurationResult(
-            configuration_key="Cam@400mm", filter="Red", stacked_image=OTHER_STACK
-        )
+        other = Stack(configuration_id="Cam@400mm", filter="Red", stacked_image=OTHER_STACK)
         other.quality.stacking = _summary(12)
-        spectral = StackConfigurationResult(
-            configuration_key="Cam@400mm", filter="Star Analyzer 200", stacked_image=SPECTRAL_STACK
+        spectral = Stack(
+            configuration_id="Cam@400mm", filter="Star Analyzer 200", stacked_image=SPECTRAL_STACK
         )
         target.stacks.extend([image, other, spectral])
         return target

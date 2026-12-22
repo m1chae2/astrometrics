@@ -16,8 +16,10 @@ import pytest
 from astropy.io import fits
 from astropy.wcs import WCS
 
+from astrometricslib._internal.drivers.observatory_configuration_store import ObservatoryConfigurationStore
 from astrometricslib.foundation.config import AppConfiguration
-from astrometricslib.models.target import StackConfigurationResult, Target
+from astrometricslib.models.observatory_configuration import Camera, ObservatoryConfiguration, Telescope
+from astrometricslib.models.target import Stack, Target
 from astrometricslib.pipelines.pipeline_base import PipelineRequest, Result
 from astrometricslib.pipelines.shared.target_center_hint import SpectralStackSolution
 from astrometricslib.pipelines.spectroscopy import pipeline as spectroscopy_pipeline
@@ -133,11 +135,7 @@ def test_the_spectral_stack_names_the_camera_with_no_default(tmp_path: Path, bui
     spectral = _write_spectral_stack(tmp_path / "spectral.fits")
     target = Target(
         id="Vega",
-        stacks=[
-            StackConfigurationResult(
-                configuration_key="main", filter="Star Analyzer 200", stacked_image=spectral
-            )
-        ],
+        stacks=[Stack(configuration_id="main", filter="Star Analyzer 200", stacked_image=spectral)],
     )
 
     request = PipelineRequest(target=target, catalog_access=None, path=spectral, options={})
@@ -147,19 +145,23 @@ def test_the_spectral_stack_names_the_camera_with_no_default(tmp_path: Path, bui
     _assert_camera_settings_loaded(built_pipelines[0])
 
 
-def test_the_stack_entry_names_the_camera_when_the_header_does_not(
-    tmp_path: Path, built_pipelines: list
+def test_the_stacks_equipment_names_the_camera_when_the_header_does_not(
+    tmp_path: Path, built_pipelines: list, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Verify the stack entry's camera is used when the header has none."""
+    """Verify the camera of the stack's configuration is used."""
+    equipment = ObservatoryConfiguration(
+        id="main",
+        camera=Camera(
+            id="camera", name=CAMERA, pixel_size_um=3.76, sensor_width_px=3008, sensor_height_px=3008
+        ),
+        telescope=Telescope(id="telescope", name="Refractor", focal_length_mm=405.0),
+    )
+    monkeypatch.setattr(ObservatoryConfigurationStore, "get", lambda self, _id: equipment)
     path = tmp_path / "spectral.fits"
     fits.PrimaryHDU(np.zeros((100, 100), dtype=np.float32)).writeto(path)
     target = Target(
         id="Vega",
-        stacks=[
-            StackConfigurationResult(
-                configuration_key="main", camera=CAMERA, filter="Star Analyzer 200", stacked_image=str(path)
-            )
-        ],
+        stacks=[Stack(configuration_id="main", filter="Star Analyzer 200", stacked_image=str(path))],
     )
 
     request = PipelineRequest(target=target, catalog_access=None, path=str(path), options={})

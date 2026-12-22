@@ -27,10 +27,9 @@ vi.mock('../../common/services/backendApi', () => ({
 }));
 
 const frame = (overrides: Record<string, unknown> = {}) => ({
-    file: 'M81_L_0001.fits', path: '/lib/_excluded/M81_L_0001.fits', subjectId: 'M 81/abc',
+    file: 'M81_L_0001.fits', path: '/lib/_excluded/M81_L_0001.fits',
     originalPath: '/lib/M81_L_0001.fits', kind: 'trailed', reason: 'star roundness 0.62, below 0.70',
-    reasonSource: 'stored_row', actionTaken: 'frame moved to _excluded/: trailed (secret internal text)',
-    exposureS: 30, captureSettingId: 4, movedAt: '2026-10-30T01:00:00+00:00',
+    exposureS: 30,
     restorable: true, restoreNote: '', ...overrides,
 });
 
@@ -71,13 +70,12 @@ describe('SetAsideFramesList', () => {
         failure.error = null;
     });
 
-    it('shows the sentence, the measurement, the file and the exposure, and hides internals', async () => {
+    it('shows the sentence, the measurement, the file and the exposure, and has no button', async () => {
         callBackendMock.mockResolvedValue([frame()]);
         const { container } = renderList();
         expect(await screen.findByText('Stars smeared, or far fewer stars than usual.')).toBeTruthy();
         expect(screen.getByText('star roundness 0.62, below 0.70')).toBeTruthy();
         expect(screen.getByText(/M81_L_0001\.fits, 30 s exposure/)).toBeTruthy();
-        expect(container.textContent).not.toMatch(/secret internal text|M 81\/abc|frame moved to/);
         expect(screen.queryByRole('button')).toBeNull();
         expect(callBackendMock).toHaveBeenCalledWith('quality:set_aside_frames', { target: 'M 81' }, { silent: true });
     });

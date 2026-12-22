@@ -1,8 +1,16 @@
 """Purpose: Public names of the synthetic truth-known frame generators.
 
 Description: Re-exports the generators that build artificial photometry
-and spectroscopy frames with known answers, for use in tests. See the
-README.md in this folder for what each one produces and how to extend it.
+and spectroscopy frames with known answers, for use in tests.
+
+Rules for every generator, also a new one:
+
+* It takes an integer ``seed`` and builds one ``numpy.random.default_rng``
+  from it, so the same arguments always give the same array. In an image the
+  Poisson draw (photon counting) comes first and the read noise second.
+* It has an ``add_noise`` switch, to test a measurement's bias without noise.
+* Its docstring gives the unit of every quantity, and a test in
+  ``test_synthetic_generators.py`` recovers the truth that went in.
 """
 
 from astrometricslib.test.synthetic.frame_solutions import drifted_frame_solves

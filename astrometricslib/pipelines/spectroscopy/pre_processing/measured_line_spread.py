@@ -34,7 +34,10 @@ fitted to line depths on other stars. It may include effects this measurement
 does not see, such as scattered light. The checkpoint reports the ratio of the
 two at H-alpha (`measured_vs_stored_line_spread_ratio_halpha`) so a reader can
 see how far apart they are. Nothing in the pipeline replaces one with the
-other unless the pipeline is built with `use_measured_line_spread=True`.
+other unless the pipeline is built with `use_measured_line_spread=True`. That
+switch is off for a reason: the instrument response was fitted with the stored
+profile, so with the switch on the two blurs disagree. Do not turn it on before
+the types with and without it have been compared on real stars of known type.
 """
 
 import numpy as np

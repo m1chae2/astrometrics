@@ -218,7 +218,7 @@ def test_the_target_version_sees_only_that_targets_changes(config: AppConfigurat
 
     # A changed document (a new frame record) changes that target's version.
     after_measurement = get_target_data_version(config, "M 31")
-    save_target(config, Target(id="M 31", common_name="Andromeda"))
+    save_target(config, Target(id="M 31", name="Andromeda"))
     assert get_target_data_version(config, "M 31") != after_measurement
     assert get_target_data_version(config, "M 13") == other_before
 

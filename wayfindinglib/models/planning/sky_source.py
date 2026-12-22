@@ -99,9 +99,6 @@ class SkySource(BaseModel):
         alias="stackedImage",
         description="A target's stacked image, or its longest light frame when it has no stack.",
     )
-    field_of_view: str | None = Field(
-        default=None, alias="fieldOfView", description="A target's field of view, as saved on the target."
-    )
     major_axis_arcmin: float | None = Field(
         default=None,
         alias="majorAxisArcmin",

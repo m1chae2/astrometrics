@@ -28,6 +28,7 @@ from astrometricslib._internal.drivers.siril.stacking import (
     imaging_stacker,
     spectral_stacker,
 )
+from astrometricslib.models.test.frame_support import make_frame
 
 
 def _fake_align_frames(paths: list[str], directory: str) -> tuple[list[str], dict[str, int]]:
@@ -141,7 +142,7 @@ def captured_calibration_script(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
         result = driver.process_target(
             SirilStackRequest(
                 id="PhaseCorrelation",
-                image_files=[{"path": "a.fits", "camera": "Cam"}],
+                image_files=[make_frame(path="a.fits", camera="Cam")],
                 is_spectral=True,
                 spectral_star_detection="phase_correlation",
                 steps=PipelineSteps(align_frames=align_frames if with_alignment_step else None),

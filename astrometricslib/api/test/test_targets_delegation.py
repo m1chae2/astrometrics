@@ -14,6 +14,7 @@ from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
+from astropy.coordinates import SkyCoord
 from astropy.io import fits
 
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS
@@ -21,7 +22,7 @@ from astrometricslib.api.targets import TargetCatalog
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
 from astrometricslib.models.catalog_queries import TargetCameraCounts
 from astrometricslib.models.page import Page
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Target
 from astrometricslib.pipelines.shared import target_overview, target_records
 from astrometricslib.pipelines.shared.quality import frame_statistics
 from astrometricslib.pipelines.stacking import frame_queries
@@ -161,17 +162,13 @@ def test_update_changes_fields_saves_and_returns_the_target(monkeypatch: pytest.
     catalog = _make_catalog()
     save = MagicMock()
     monkeypatch.setattr(target_records, "save_targets", save)
-    target = Target(id="M13", position_unverified=True)
+    target = Target(id="M13", sky_unverified=True)
     catalog._targets.append(target)
 
-    changed = catalog.update(target, common_name="Hercules Cluster", ra="16h 41m 41s")
+    changed = catalog.update(target, name="Hercules Cluster", sky=SkyCoord(250.42, 36.46, unit="deg"))
 
     assert changed is target
-    assert (target.common_name, target.ra, target.position_unverified) == (
-        "Hercules Cluster",
-        "16h 41m 41s",
-        False,
-    )
+    assert (target.name, target.sky.ra.deg, target.sky_unverified) == ("Hercules Cluster", 250.42, False)
     save.assert_called_once_with(catalog)
 
 
@@ -185,7 +182,7 @@ def test_update_refuses_an_unknown_field_or_target(monkeypatch: pytest.MonkeyPat
     with pytest.raises(InvalidArgumentError, match="no field"):
         catalog.update(target, colour="red")
     with pytest.raises(NotFoundError):
-        catalog.update(Target(id="M99"), common_name="x")
+        catalog.update(Target(id="M99"), name="x")
 
 
 def test_delete_removes_the_target_and_refuses_an_unknown_one() -> None:
@@ -255,10 +252,14 @@ def test_frame_query_filters_by_gain_exposure_and_order() -> None:
     """The query owner keeps the light frames that match every filter."""
     stamp = 1_791_000_000.0
     frames = [
-        FrameRecord(path="/a_001.fits", gain=100, exposure_s=300.0, timestamp=stamp),
-        FrameRecord(path="/a_002.fits", gain=200, exposure_s=300.0, timestamp=stamp + 60),
-        FrameRecord(path="/a_003.fits", gain=100, exposure_s=60, timestamp=stamp + 120),
-        FrameRecord(path="/a_004.fits", gain=100, exposure_s=300, timestamp=None),
+        FrameRecord(path="/a_001.fits", capture=FrameCapture(gain=100, exposure_s=300.0, started_at=stamp)),
+        FrameRecord(
+            path="/a_002.fits", capture=FrameCapture(gain=200, exposure_s=300.0, started_at=stamp + 60)
+        ),
+        FrameRecord(
+            path="/a_003.fits", capture=FrameCapture(gain=100, exposure_s=60, started_at=stamp + 120)
+        ),
+        FrameRecord(path="/a_004.fits", capture=FrameCapture(gain=100, exposure_s=300, started_at=None)),
     ]
     target = Target(id="M13", frames=frames)
 
@@ -274,9 +275,9 @@ def test_get_newest_gives_the_last_timed_light_frame() -> None:
     target = Target(
         id="M13",
         frames=[
-            FrameRecord(path="/a.fits", timestamp=10.0),
-            FrameRecord(path="/b.fits", timestamp=20.0),
-            FrameRecord(path="/c.fits", timestamp=None),
+            FrameRecord(path="/a.fits", capture=FrameCapture(started_at=10.0)),
+            FrameRecord(path="/b.fits", capture=FrameCapture(started_at=20.0)),
+            FrameRecord(path="/c.fits", capture=FrameCapture(started_at=None)),
         ],
     )
 
@@ -299,7 +300,10 @@ def test_get_rotation_is_zero_without_a_stack() -> None:
 
 def test_get_nights_groups_frames_by_night() -> None:
     """``get_nights`` gives one session per night and setting."""
-    frames = [FrameRecord(path=f"/f{index}.fits", timestamp=1_791_000_000.0 + index) for index in range(3)]
+    frames = [
+        FrameRecord(path=f"/f{index}.fits", capture=FrameCapture(started_at=1_791_000_000.0 + index))
+        for index in range(3)
+    ]
     target = Target(id="M13", frames=frames)
 
     nights = _make_catalog().frames.get_nights(target)
@@ -376,7 +380,10 @@ def test_frame_query_filters_by_stack_status(monkeypatch: pytest.MonkeyPatch) ->
     from astrometricslib.models.quality.frame_status import FrameStatus, FrameStatusReport
     from astrometricslib.pipelines.stacking import frame_status
 
-    frames = [FrameRecord(path=f"/f{index}.fits", timestamp=100.0 + index) for index in range(3)]
+    frames = [
+        FrameRecord(path=f"/f{index}.fits", capture=FrameCapture(started_at=100.0 + index))
+        for index in range(3)
+    ]
     target = Target(id="M13", frames=frames)
     report = FrameStatusReport(
         frames=[

@@ -26,7 +26,8 @@ from astrometricslib.models.camera_profile import (
 )
 from astrometricslib.models.quality.gate_result import GateStatus
 from astrometricslib.models.quality.measurement import MeasurementStatus, QualityMeasurement
-from astrometricslib.models.target import FrameRecord
+from astrometricslib.models.target import FrameCapture, FrameRecord
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.astrometry.pre_processing.fwhm import measure_fwhm_from_data
 from astrometricslib.pipelines.shared.quality.clipped_frames import CLIPPED_FRAME_ZERO_FRACTION
 from astrometricslib.pipelines.shared.quality.frame_measurement import (
@@ -159,13 +160,13 @@ def _frame_record(path: str, **overrides: object) -> FrameRecord:
         "offset": "0",
         "exposure_s": str(EXPOSURE_SECONDS),
         "binning": 1,
-        "timestamp": 1_792_000_000.0,
-        "pixelScaleArcsec": PIXEL_SCALE_ARCSEC,
-        "sensorTemperatureC": -10.0,
-        "focuserTemperatureC": 12.5,
+        "started_at": 1_792_000_000.0,
+        "pixel_scale_arcsec": PIXEL_SCALE_ARCSEC,
+        "sensor_temperature_c": -10.0,
+        "focuser_temperature_c": 12.5,
     }
     fields.update(overrides)
-    return FrameRecord(**fields)
+    return make_frame(**fields)
 
 
 def _draw_stars(
@@ -548,7 +549,7 @@ def test_no_bias_level_gives_not_measured_sky_but_still_the_read_noise(round_fra
 
 def test_no_pixel_scale_gives_not_measured_arcseconds_only(round_frame_path: str) -> None:
     """Without a pixel scale only the arcsecond width is not measured."""
-    frame = _frame_record(round_frame_path, pixelScaleArcsec=None)
+    frame = _frame_record(round_frame_path, pixel_scale_arcsec=None)
     rows = _by_metric(_run(round_frame_path, frame=frame))
     assert rows[FRAME_STAR_WIDTH_MOFFAT_PX][0].status == MeasurementStatus.MEASURED
     assert rows[FRAME_STAR_WIDTH_MOFFAT_ARCSEC][0].status == MeasurementStatus.NOT_MEASURED
@@ -557,7 +558,7 @@ def test_no_pixel_scale_gives_not_measured_arcseconds_only(round_frame_path: str
 
 def test_missing_temperatures_are_not_measured(round_frame_path: str) -> None:
     """A record without temperatures gives not_measured rows, not zero."""
-    frame = _frame_record(round_frame_path, sensorTemperatureC=None, focuserTemperatureC=None)
+    frame = _frame_record(round_frame_path, sensor_temperature_c=None, focuser_temperature_c=None)
     rows = _by_metric(_run(round_frame_path, frame=frame))
     for metric in (FRAME_SENSOR_TEMPERATURE, FRAME_FOCUSER_TEMPERATURE):
         assert rows[metric][0].status == MeasurementStatus.NOT_MEASURED
@@ -797,7 +798,8 @@ def test_the_clipped_mean_ignores_stars_and_hot_pixels() -> None:
 
 def test_a_frame_with_no_sensor_temperature_has_an_assumed_sky(round_frame_path: str) -> None:
     """No CCD-TEMP means no set-point cooling is known; the sky is assumed."""
-    rows = _by_metric(_run(round_frame_path, frame=_frame_record(round_frame_path, sensorTemperatureC=None)))
+    frame = _frame_record(round_frame_path, sensor_temperature_c=None)
+    rows = _by_metric(_run(round_frame_path, frame=frame))
 
     for metric in (FRAME_SKY_RATE_E_PER_S_PER_PX, FRAME_SKY_NOISE_E):
         assert rows[metric][0].status == MeasurementStatus.ASSUMED
@@ -909,14 +911,16 @@ def test_a_real_golden_frame_runs_and_returns_finite_values() -> None:
         header = hdul[0].header
     record = FrameRecord(
         path=str(GOLDEN_FRAME),
-        gain=0,
-        offset=0,
-        exposure_s=str(header["EXPTIME"]),
-        binning=1,
-        pixelScaleArcsec=float(header["SCALE"]),
-        sensorTemperatureC=float(header["CCD-TEMP"]),
-        focuserTemperatureC=float(header["FOCUSTEM"]),
-        timestamp=1_792_000_000.0,
+        capture=FrameCapture(
+            gain=0,
+            offset=0,
+            exposure_s=str(header["EXPTIME"]),
+            binning=1,
+            pixel_scale_arcsec=float(header["SCALE"]),
+            sensor_temperature_c=float(header["CCD-TEMP"]),
+            focuser_temperature_c=float(header["FOCUSTEM"]),
+            started_at=1_792_000_000.0,
+        ),
     )
     provenance = ValueProvenance(kind=ProvenanceKind.ASSUMED, source="test values, not the camera's")
     datasheet = ValueProvenance(kind=ProvenanceKind.DATASHEET, source="test")
@@ -992,7 +996,7 @@ def test_the_effective_width_row_carries_the_model_label_and_the_propagated_erro
 
 def test_the_effective_width_in_arcseconds_needs_a_pixel_scale(round_frame_path: str) -> None:
     """Without a pixel scale only the arcsecond row is not measured."""
-    rows = _by_metric(_run(round_frame_path, frame=_frame_record(round_frame_path, pixelScaleArcsec=None)))
+    rows = _by_metric(_run(round_frame_path, frame=_frame_record(round_frame_path, pixel_scale_arcsec=None)))
     assert rows[FRAME_STAR_WIDTH_MOFFAT_PX][0].status == MeasurementStatus.MEASURED
     assert rows[FRAME_STAR_WIDTH_EFFECTIVE_ARCSEC][0].status == MeasurementStatus.NOT_MEASURED
 

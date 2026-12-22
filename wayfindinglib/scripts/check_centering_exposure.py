@@ -182,7 +182,7 @@ def _spread(frames: list[Any], count: int) -> list[Any]:
     picked : `list`
         At most `count` frames, shortest exposure first.
     """
-    ordered = sorted(frames, key=lambda frame: float(frame.exposure_s))
+    ordered = sorted(frames, key=lambda frame: frame.capture.exposure_s)
     if len(ordered) <= count:
         return ordered
     step = (len(ordered) - 1) / max(count - 1, 1)
@@ -223,19 +223,17 @@ def compare_frames(wayfinder: Any, target_id: str, count: int) -> tuple[list[Fra
     lights = [
         frame
         for frame in target.frames
-        if str(frame.role).upper().endswith("LIGHT")
-        and frame.timestamp is not None
-        and frame_exposure_s(frame.exposure_s)
+        if frame.capture.started_at is not None and frame_exposure_s(frame.capture.exposure_s)
     ]
     rows: list[FrameComparison] = []
     notes: list[str] = []
     for frame in _spread(lights, count):
-        exposure = float(frame_exposure_s(frame.exposure_s))
+        exposure = float(frame_exposure_s(frame.capture.exposure_s))
         trials, _, missing = predict_star_counts(
             context,
             SkyPosition(ra_deg=direction[0], dec_deg=direction[1]),
             [exposure],
-            epoch_seconds=float(frame.timestamp) + exposure / 2.0,
+            epoch_seconds=frame.capture.started_at.timestamp() + exposure / 2.0,
             filter_name=None,
         )
         if missing is not None:

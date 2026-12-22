@@ -81,9 +81,9 @@ def run_ingestion() -> None:
         frame_record = added[0]
         print("Success! Registered Frame:")
         print(f"  Path: {frame_record.path}")
-        print(f"  Filter: {frame_record.filter.name if frame_record.filter else 'None'}")
-        print(f"  Exposure: {frame_record.exposure_s}s")
-        print(f"  Camera: {frame_record.camera or 'Unknown'}")
+        print(f"  Filter: {frame_record.capture.filter.name if frame_record.capture.filter else 'None'}")
+        print(f"  Exposure: {frame_record.capture.exposure_s}s")
+        print(f"  Camera: {frame_record.capture.camera or 'Unknown'}")
         print("Target metadata updated successfully.")
     except Exception as error:
         print(f"Error: Ingestion failed: {error}")

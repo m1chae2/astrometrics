@@ -14,6 +14,8 @@ single-optic target managed 0.031.
 
 import pytest
 
+from astrometricslib.models.target import FrameRecord
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.shared.frame_grouping import (
     frame_configuration_key,
     frames_missing_focal_length,
@@ -21,14 +23,15 @@ from astrometricslib.pipelines.shared.frame_grouping import (
 )
 
 
-class _Frame:
-    """A frame record stand-in carrying camera, optic, and role."""
+def _frame(camera: str = "Nikon D5300", focal_length_mm: float | None = 300.0) -> FrameRecord:
+    """Build a frame with a camera and an optic.
 
-    def __init__(self, camera="Nikon D5300", focal_length_mm=300.0, role="LIGHT", path="/f.fits") -> None:  # ruff: ignore[missing-type-function-argument]
-        self.camera = camera
-        self.focal_length_mm = focal_length_mm
-        self.role = role
-        self.path = path
+    Returns
+    -------
+    frame : `FrameRecord`
+        The frame.
+    """
+    return make_frame(camera=camera, focal_length_mm=focal_length_mm)
 
 
 class _Target:
@@ -41,28 +44,28 @@ class _Target:
 
 def test_a_configuration_names_both_camera_and_optic() -> None:
     """Either alone is insufficient to decide what may be stacked."""
-    assert frame_configuration_key(_Frame("Nikon D5300", 300.0)) == "Nikon D5300@300mm"
+    assert frame_configuration_key(_frame("Nikon D5300", 300.0)) == "Nikon D5300@300mm"
 
 
 def test_focal_length_is_keyed_to_whole_millimetres() -> None:
     """405 and 405.0 are one optic, not two."""
-    assert frame_configuration_key(_Frame("ASI533", 405.0)) == frame_configuration_key(_Frame("ASI533", 405))
+    assert frame_configuration_key(_frame("ASI533", 405.0)) == frame_configuration_key(_frame("ASI533", 405))
 
 
 def test_a_frame_without_a_focal_length_has_no_configuration() -> None:
     """Guessing an optic is exactly what must not happen."""
-    assert frame_configuration_key(_Frame("Nikon D5300", None)) is None
+    assert frame_configuration_key(_frame("Nikon D5300", None)) is None
 
 
 def test_a_nonsense_focal_length_has_no_configuration() -> None:
     """Zero is a missing value written badly, not a real optic."""
-    assert frame_configuration_key(_Frame("Nikon D5300", 0.0)) is None
+    assert frame_configuration_key(_frame("Nikon D5300", 0.0)) is None
 
 
 def test_two_optics_form_two_groups() -> None:
     """The regression: NGC 7023's two optics must not share a stack."""
-    frames = [_Frame(focal_length_mm=300.0) for _ in range(424)]
-    frames += [_Frame(focal_length_mm=405.0) for _ in range(111)]
+    frames = [_frame(focal_length_mm=300.0) for _ in range(424)]
+    frames += [_frame(focal_length_mm=405.0) for _ in range(111)]
 
     grouped = group_frames_by_configuration(_Target(frames))
 
@@ -73,22 +76,22 @@ def test_two_optics_form_two_groups() -> None:
 
 def test_the_same_optic_on_two_cameras_stays_separate() -> None:
     """A shared focal length does not make two cameras interchangeable."""
-    frames = [_Frame("ASI533", 405.0), _Frame("Nikon D5300", 405.0)]
+    frames = [_frame("ASI533", 405.0), _frame("Nikon D5300", 405.0)]
 
     assert len(group_frames_by_configuration(_Target(frames))) == 2
 
 
 def test_groups_are_ordered_largest_first() -> None:
     """The biggest group is the most useful default to reach for."""
-    frames = [_Frame(focal_length_mm=405.0) for _ in range(3)]
-    frames += [_Frame(focal_length_mm=300.0) for _ in range(9)]
+    frames = [_frame(focal_length_mm=405.0) for _ in range(3)]
+    frames += [_frame(focal_length_mm=300.0) for _ in range(9)]
 
     assert next(iter(group_frames_by_configuration(_Target(frames)))) == "Nikon D5300@300mm"
 
 
 def test_grouping_can_be_restricted_to_one_camera() -> None:
     """The camera filter still applies on top of the optic split."""
-    frames = [_Frame("ASI533", 405.0), _Frame("Nikon D5300", 405.0), _Frame("Nikon D5300", 300.0)]
+    frames = [_frame("ASI533", 405.0), _frame("Nikon D5300", 405.0), _frame("Nikon D5300", 300.0)]
 
     grouped = group_frames_by_configuration(_Target(frames), camera_name="Nikon")
 
@@ -97,7 +100,7 @@ def test_grouping_can_be_restricted_to_one_camera() -> None:
 
 def test_unassignable_frames_are_reported_not_hidden() -> None:
     """Frames with no FOCALLEN must be reported, never lost silently."""
-    frames = [_Frame(focal_length_mm=300.0), _Frame(focal_length_mm=None)]
+    frames = [_frame(focal_length_mm=300.0), _frame(focal_length_mm=None)]
 
     grouped = group_frames_by_configuration(_Target(frames))
 
@@ -107,7 +110,7 @@ def test_unassignable_frames_are_reported_not_hidden() -> None:
 
 def test_a_single_optic_target_forms_one_group() -> None:
     """Most targets are unaffected and must not be split."""
-    frames = [_Frame(focal_length_mm=405.0) for _ in range(20)]
+    frames = [_frame(focal_length_mm=405.0) for _ in range(20)]
 
     assert len(group_frames_by_configuration(_Target(frames))) == 1
 

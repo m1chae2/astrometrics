@@ -139,10 +139,10 @@ def choose_frames(astro: Any, targets: Sequence[str], per_setup: int, limit: int
         for frame in target.frames:
             if len(frames) >= limit:
                 return frames
-            key = (str(frame.camera), frame.focal_length_mm)
-            if str(frame.role).upper() != "LIGHT" or per_group[key] >= per_setup:
+            key = (str(frame.capture.camera), frame.capture.focal_length_mm)
+            if per_group[key] >= per_setup:
                 continue
-            if "SPEC" in str(getattr(frame.filter, "name", frame.filter)).upper():
+            if "SPEC" in str(getattr(frame.capture.filter, "name", frame.capture.filter)).upper():
                 continue
             try:
                 header = fits.getheader(frame.path, memmap=False)
@@ -238,7 +238,7 @@ def check_frame(frame: Any, shifts: Sequence[float]) -> list[str]:
             rows.append(
                 "\t".join([
                     os.path.basename(frame.path),
-                    str(frame.camera),
+                    str(frame.capture.camera),
                     f"{plate_scale:.3f}",
                     f"{shift:g}",
                     "unknown" if density is None else f"{density:.0f}",

@@ -16,14 +16,16 @@ types are generated from it.
 """
 
 import re
+from collections.abc import Iterable
 from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from astrometricslib import CaptureSetting
+from astrometricslib import CaptureSetting, ObservatoryConfiguration
 from astrometricslib.arguments import check_choice, reject_unused_arguments
 from astrometricslib.exceptions import InvalidArgumentError
 from astrometricslib.parameters import DEFAULT_DARK_TEMPERATURE_TOLERANCE_C, resolve_parameter
+from backend.services.data.stack_kinds import known_configurations
 from backend.services.subject_resolver import SubjectResolver
 
 CALIBRATION_DETAILS = ("counts", "target_match", "target_frames", "match")
@@ -204,13 +206,17 @@ def _group_row(match: Any) -> dict[str, Any]:
     }
 
 
-def light_frame_counts(target: Any) -> list[dict[str, Any]]:
+def light_frame_counts(
+    target: Any, configurations: Iterable[ObservatoryConfiguration]
+) -> list[dict[str, Any]]:
     """Count a target's light frames by equipment, gain, exposure and filter.
 
     Parameters
     ----------
     target : `Target`
         The target.
+    configurations : `Iterable` [`ObservatoryConfiguration`]
+        The stored configurations, which name each frame's telescope.
 
     Returns
     -------
@@ -218,11 +224,16 @@ def light_frame_counts(target: Any) -> list[dict[str, Any]]:
         One entry per combination, in the order first seen.
     """
     counts: dict[tuple, int] = {}
+    telescope_names = {item.id: item.telescope.name for item in configurations}
     for frame in target.frames:
-        if frame.role != "LIGHT":
-            continue
-        filter_text = frame.filter.value if hasattr(frame.filter, "value") else str(frame.filter)
-        key = (frame.telescope, frame.camera, frame.gain, frame.exposure_s, filter_text)
+        filter_text = frame.capture.filter.value
+        key = (
+            telescope_names.get(frame.configuration_id, ""),
+            frame.capture.camera,
+            frame.capture.gain,
+            frame.capture.exposure_s,
+            filter_text,
+        )
         counts[key] = counts.get(key, 0) + 1
     return [
         {
@@ -363,10 +374,10 @@ class CalibrationService:
             return CalibrationQueryResult(
                 detail=detail,
                 target_id=resolved.id,
-                lights=light_frame_counts(resolved),
+                lights=light_frame_counts(resolved, known_configurations(self._astrometrics)),
                 dark_temperature_tolerance_c=tolerance_c,
             )
-        frames = [frame for frame in resolved.frames if not camera_id or frame.camera == camera_id]
+        frames = [frame for frame in resolved.frames if not camera_id or frame.capture.camera == camera_id]
         return CalibrationQueryResult(
             detail=detail,
             target_id=resolved.id,
@@ -389,7 +400,7 @@ class CalibrationService:
         groups : `list` [`dict` [`str`, `Any`]]
             The groups, in the shape of the ``target_match`` detail.
         """
-        frames = [frame for frame in target.frames if not camera_id or frame.camera == camera_id]
+        frames = [frame for frame in target.frames if not camera_id or frame.capture.camera == camera_id]
         return [_group_row(match) for match in self._calibration.match(frames)]
 
     def assess(

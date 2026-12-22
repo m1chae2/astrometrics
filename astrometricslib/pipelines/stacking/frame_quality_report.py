@@ -141,7 +141,7 @@ def _check_trend_metrics(frames: Sequence[FrameRecord]) -> tuple[dict[str, str],
         Plain sentences saying what was left out and why.
     """
     metrics = {"fwhm_px": "rising", "star_count": "falling"}
-    if len({_exposure_seconds(frame.exposure_s) for frame in frames}) <= 1:
+    if len({_exposure_seconds(frame.capture.exposure_s) for frame in frames}) <= 1:
         metrics[SKY_LEVEL_KEY] = "either"
         return metrics, []
     return metrics, [
@@ -240,7 +240,9 @@ def measure_frame_quality(
         If the frames mix imaging and spectrum frames, or a section or
         option does not apply to their kind.
     """
-    lights = sorted(frames, key=lambda frame: (frame.timestamp is None, frame.timestamp or 0.0))
+    lights = sorted(
+        frames, key=lambda frame: (frame.capture._started_unix is None, frame.capture._started_unix or 0.0)
+    )
     spectral_count = sum(1 for frame in lights if frame_is_spectral(frame))
     if 0 < spectral_count < len(lights):
         raise InvalidArgumentError(

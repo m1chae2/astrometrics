@@ -30,6 +30,7 @@ from astrometricslib._internal.drivers.siril.stacking.script_builders import (
     build_master_calibration_commands,
 )
 from astrometricslib._internal.drivers.siril.stacking.staging import FLAT_MASTER_RECIPE, master_recipe
+from astrometricslib.models.test.frame_support import make_frame
 
 CAMERA = "ZWO ASI 533MM Pro"
 LIGHT_OFFSET = 0
@@ -119,16 +120,15 @@ def stage(
         CALIBRATION_MATCH_BLOCKING_FLAGS_KEY: [],
     }
     frames = [
-        {
-            "path": light,
-            "camera": CAMERA,
-            "telescope": "T",
-            "gain": "100",
-            "offset": str(LIGHT_OFFSET),
-            "exposure_s": 30.0,
-            "filter": light_filter,
-            "binning": 1,
-        }
+        make_frame(
+            path=light,
+            camera=CAMERA,
+            gain="100",
+            offset=str(LIGHT_OFFSET),
+            exposure_s=30.0,
+            filter=light_filter,
+            binning=1,
+        )
     ]
     processor.build_directories("target", frames)
     return processor

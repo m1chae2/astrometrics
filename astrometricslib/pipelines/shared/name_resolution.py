@@ -22,9 +22,6 @@ logger = logging.getLogger(__name__)
 
 __all__ = ["resolve_name"]
 
-_EMPTY_POSITIONS = frozenset({"0h 0m 0s", "0° 0′ 0′′", "0d 0m 0s", "0° 0′ 0″", ""})
-"""The position texts of a target whose position was never set."""
-
 
 def _target_resolution(catalog: Any, name: str) -> Resolution | None:
     """Look a name up among the library's targets.
@@ -44,18 +41,17 @@ def _target_resolution(catalog: Any, name: str) -> Resolution | None:
     """
     wanted = name.strip().casefold()
     for target in target_records.list_targets(catalog):
-        if target.id.casefold() != wanted and (target.common_name or "").casefold() != wanted:
+        if target.id.casefold() != wanted and target.name.casefold() != wanted:
             continue
-        if target.ra.strip() in _EMPTY_POSITIONS and target.dec.strip() in _EMPTY_POSITIONS:
+        if target.sky is None:
             continue
-        try:
-            return Resolution(
-                name=target.id, ra_deg=target.ra_deg, dec_deg=target.dec_deg, source="target", target=target
-            )
-        except InvalidArgumentError:
-            logger.warning(
-                "Target %r has a position that cannot be read: %s %s", target.id, target.ra, target.dec
-            )
+        return Resolution(
+            name=target.id,
+            ra_deg=float(target.sky.ra.deg),
+            dec_deg=float(target.sky.dec.deg),
+            source="target",
+            target=target,
+        )
     return None
 
 

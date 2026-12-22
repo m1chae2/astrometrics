@@ -340,7 +340,7 @@ def _set_aside_bad_frames(
         len(screening.frames),
     )
     if dry_run:
-        light_frames = [frame for frame in screening.frames if str(frame.role).upper() == "LIGHT"]
+        light_frames = list(screening.frames)
         set_aside_report = find_frames_to_set_aside(light_frames, None, target.id)
         moved_paths = {decision.path for decision in set_aside_report.moved}
         screening.frames = [frame for frame in screening.frames if frame.path not in moved_paths]
@@ -389,10 +389,8 @@ def _background_is_current(frame: Any) -> bool:
     """
     from astrometricslib.pipelines.shared.quality.background_measurement import BACKGROUND_LEVEL_METHOD
 
-    measurements = frame.measurements
     return (
-        measurements.background_level is not None
-        and measurements.background_level_method == BACKGROUND_LEVEL_METHOD
+        frame.quality.sky_level_adu is not None and frame.quality._sky_level_method == BACKGROUND_LEVEL_METHOD
     )
 
 
@@ -426,8 +424,8 @@ def _measure_one_frame_background(frame: Any, dry_run: bool) -> None:
     raise_if_abandoned()
     try:
         if not _background_is_current(frame):
-            frame.measurements.background_level = measure_frame_background_level(frame.path)
-            frame.measurements.background_level_method = BACKGROUND_LEVEL_METHOD
+            frame.quality.sky_level_adu = measure_frame_background_level(frame.path)
+            frame.quality._sky_level_method = BACKGROUND_LEVEL_METHOD
         if not dry_run:
             refresh_saturated_pixel_fraction(frame)
     except RunAbandonedError:
@@ -435,8 +433,8 @@ def _measure_one_frame_background(frame: Any, dry_run: bool) -> None:
     except (AstrometricsError, *FITS_READ_ERRORS, *DATA_ERRORS) as exc:
         logger.debug("Skipping background/saturation measurement for '%s': %s", frame.path, exc)
         if not _background_is_current(frame):
-            frame.measurements.background_level = None
-            frame.measurements.background_level_method = None
+            frame.quality.sky_level_adu = None
+            frame.quality._sky_level_method = None
 
 
 def _measure_frame_backgrounds(frames: list[Any], dry_run: bool) -> None:
@@ -614,8 +612,8 @@ def refresh_saturated_pixel_fraction(frame: Any) -> bool:
     """Measure a frame's saturated pixel fraction when the stored one is stale.
 
     The fraction is stored with the level it was counted at
-    (`saturated_pixel_fraction_limit_adu`). It is measured again when it is
-    missing, when no level was stored (a record from before the level was
+    (`FrameQuality._saturated_fraction_limit_adu`). It is measured again when
+    it is missing, when no level was stored (a record from before the level was
     kept), or when the level differs from the camera profile's current
     `pixel_saturation_level_adu`. That way a fix to a profile, such as a
     clip ceiling that lowers the level, reaches frames measured earlier.
@@ -635,17 +633,17 @@ def refresh_saturated_pixel_fraction(frame: Any) -> bool:
         measure_frame_saturated_pixel_fraction,
     )
 
-    saturation_level_adu = float(resolve_camera_profile(frame.camera).pixel_saturation_level_adu.value)
-    measurements = frame.measurements
+    saturation_level_adu = float(
+        resolve_camera_profile(frame.capture.camera).pixel_saturation_level_adu.value
+    )
+    quality = frame.quality
     if (
-        measurements.saturated_pixel_fraction is not None
-        and measurements.saturated_pixel_fraction_limit_adu == saturation_level_adu
+        quality.saturated_fraction is not None
+        and quality._saturated_fraction_limit_adu == saturation_level_adu
     ):
         return False
-    measurements.saturated_pixel_fraction = measure_frame_saturated_pixel_fraction(
-        frame.path, saturation_level_adu
-    )
-    measurements.saturated_pixel_fraction_limit_adu = saturation_level_adu
+    quality.saturated_fraction = measure_frame_saturated_pixel_fraction(frame.path, saturation_level_adu)
+    quality._saturated_fraction_limit_adu = saturation_level_adu
     return True
 
 

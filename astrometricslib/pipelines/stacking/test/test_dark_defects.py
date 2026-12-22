@@ -20,7 +20,7 @@ from astropy.io import fits
 from astrometricslib._internal.drivers.batch_calibration import choose_batch_calibration
 from astrometricslib._internal.drivers.calibration_library import CalibrationLibrary, CalibrationSelection
 from astrometricslib._internal.drivers.quality_store import QualityStore
-from astrometricslib.models.target import FrameRecord
+from astrometricslib.models.target import FrameCapture, FrameRecord
 from astrometricslib.pipelines.shared.quality.dark_defect_measurement import (
     build_set_reference,
     choose_reference_paths,
@@ -302,15 +302,15 @@ def test_a_dark_left_out_is_not_chosen_and_the_flags_say_why(library_with_darks:
     run_defects(library, store)
     light = FrameRecord(
         path="light.fits",
-        role="LIGHT",
-        filter="Luminance",
-        exposure_s=30.0,
-        timestamp=1000.0,
-        camera=CAMERA,
-        telescope="T",
-        gain=0,
-        offset=10,
-        sensor_temperature_c=-10.0,
+        capture=FrameCapture(
+            filter="Luminance",
+            exposure_s=30.0,
+            started_at=1000.0,
+            camera=CAMERA,
+            gain=0,
+            offset=10,
+            sensor_temperature_c=-10.0,
+        ),
     )
     chosen = choose_batch_calibration(library, [light], [])
     assert roles["line"] not in chosen.dark.frames
@@ -342,15 +342,15 @@ def test_the_warning_reaches_the_stack_prediction(library_with_darks: tuple) -> 
     run_defects(library, store)
     light = FrameRecord(
         path="light.fits",
-        role="LIGHT",
-        filter="Luminance",
-        exposure_s=30.0,
-        timestamp=1000.0,
-        camera=CAMERA,
-        telescope="T",
-        gain=0,
-        offset=10,
-        sensor_temperature_c=-10.0,
+        capture=FrameCapture(
+            filter="Luminance",
+            exposure_s=30.0,
+            started_at=1000.0,
+            camera=CAMERA,
+            gain=0,
+            offset=10,
+            sensor_temperature_c=-10.0,
+        ),
     )
     group = SimpleNamespace(frames=[light], exposure_s=30.0, night="2026-11-22")
     predicted = stack_prediction._predicted_group(group, library)

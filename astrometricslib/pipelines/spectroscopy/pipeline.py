@@ -191,6 +191,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.spectroscopy_instrume
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_calibrator import SpectrumCalibrator
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_extractor import SpectrumExtractor
+from astrometricslib.pipelines.spectroscopy.pre_processing.unlisted_dots import find_unlisted_dots
 from astrometricslib.pipelines.spectroscopy.pre_processing.wavelength_zero_point import (
     measure_wavelength_zero_point,
     shift_wavelengths,
@@ -3016,7 +3017,14 @@ class SpectroscopyPipeline:
             self._subtract_neighbor_wings(image, [result for _, _, result in extracted])
         # A sample under another star's dot is left out of every later step.
         # This comes after the wing step, which reads the readings as they are.
-        self._mask_samples_under_other_dots(extracted, placed_positions, dispersion_vector, image.data)
+        # The dots of stars the run did not place come from the offline Gaia
+        # tiles, through the same sky map.
+        unlisted_dots = find_unlisted_dots(
+            image.data, self._sky_map, [position for _, position in placed_positions]
+        )
+        self._mask_samples_under_other_dots(
+            extracted, placed_positions, dispersion_vector, image.data, unlisted_dots
+        )
         # A sample whose error bar leaps over its neighbors' is spoiled in a
         # way the dot check did not see (the sky strip held something else).
         self._mask_error_jumps(extracted)
@@ -3681,6 +3689,7 @@ class SpectroscopyPipeline:
         placed_positions: list[tuple[int, tuple[float, float]]],
         dispersion_vector: np.ndarray,
         image_data: np.ndarray,
+        unlisted_dots: Sequence[tuple[float, float, float]] = (),
     ) -> None:
         """Make the samples a bright other-star dot spoils not-a-number.
 
@@ -3707,6 +3716,9 @@ class SpectroscopyPipeline:
             The unit vector along the trail.
         image_data : `numpy.ndarray`
             The image, to measure each dot's light.
+        unlisted_dots : `Sequence` [`tuple`], optional
+            The ``(x, y, flux)`` of the dots of stars the run did not place
+            (see `unlisted_dots.find_unlisted_dots`).
         """
         vector = (float(dispersion_vector[0]), float(dispersion_vector[1]))
         share_limit = float(resolve(NEIGHBOR_CONTAMINATION_MINIMUM_FLUX_RATIO).value)
@@ -3722,7 +3734,19 @@ class SpectroscopyPipeline:
                 if identity not in dot_fluxes:
                     dot_fluxes[identity] = zero_order_flux(image_data, position_y, position_x)
                 others.append((position_x, position_y, dot_fluxes[identity]))
-            found = find_samples_under_other_dots(trace, vector, others, share_limit, image_data)
+            errors = result.get("intensity_errors")
+            found = find_samples_under_other_dots(
+                trace,
+                vector,
+                others,
+                share_limit,
+                image_data,
+                unlisted_dots,
+                np.asarray(errors, dtype=float)
+                if errors is not None and len(errors) == trace.x_px.size
+                else None,
+                result.get("sample_correlation", ()),
+            )
             if found.dots_below_limit:
                 result.setdefault("masked_samples", []).append({
                     "reason": "another_star_dot_below_limit",

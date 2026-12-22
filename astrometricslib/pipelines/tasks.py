@@ -40,13 +40,13 @@ import logging
 import os
 import threading
 import time
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib.foundation.config import get_configuration
 from astrometricslib.foundation.errors import (
-    AstrometricsError,
     ConflictError,
     InvalidArgumentError,
     ProcessingError,
@@ -65,7 +65,6 @@ from astrometricslib.foundation.run_abandonment import (
 )
 from astrometricslib.foundation.run_tally import RunTally
 from astrometricslib.foundation.storage.process_locks import acquire_resource_slot
-from astrometricslib.models.processing_results import ProcessTargetResult
 from astrometricslib.models.quality.quality_summary import (
     PHOTOMETRY_PIPELINE_VERSION,
     SPECTROSCOPY_PIPELINE_VERSION,
@@ -99,7 +98,6 @@ from astrometricslib.pipelines.shared.stack_entries import (
     imaging_stacks_of,
     newest_stack_of,
     newest_stack_path,
-    photometry_stack_of,
     spectral_stacks_of,
     stack_entry_for_path,
     stack_made_at,
@@ -109,8 +107,6 @@ from astrometricslib.pipelines.spectroscopy.runner import run_spectroscopy_analy
 from astrometricslib.utilities.exceptions import DATA_ERRORS
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from astrometricslib.pipelines.stacking.frame_measurement_run import FrameQualityRecording
 
 logger = logging.getLogger(__name__)
@@ -568,6 +564,27 @@ def _run_analysis_pipeline_match(
 
 # -- Running chosen analysis stages for one target ----------------------
 
+
+@dataclass
+class StageOutcome:
+    """What the stages of one run reported.
+
+    Parameters
+    ----------
+    stages_run : `list` [`str`]
+        The stages that ran, in the order they ran.
+    stages_skipped : `dict` [`str`, `str`]
+        The stages that did not run, with the reason.
+    results : `dict` [`str`, `Any`]
+        Each stage's result, as its pipeline returned it. A skipped stage
+        has ``{"status": "skipped", "reason": ...}``.
+    """
+
+    stages_run: list[str] = field(default_factory=list)
+    stages_skipped: dict[str, str] = field(default_factory=dict)
+    results: dict[str, Any] = field(default_factory=dict)
+
+
 STAGE_OPTIONS = {
     "astrometry": frozenset({"path", "skip_if_unchanged"}),
     "photometry": frozenset({"frames", "filter_name", "max_workers"}),
@@ -582,26 +599,6 @@ _PIPELINE_TYPES = {
     "spectroscopy": "spectroscopy",
     "asteroids": "asteroid_detection",
 }
-
-STAGE_PREREQUISITES: dict[str, tuple[str, ...]] = {
-    # Astrometry needs only a stack to solve.
-    "astrometry": (),
-    # Photometry and spectroscopy read astrometry's plate solution but never
-    # run astrometry: astrometry is the core layer (issue 182). Without a
-    # usable solution they are skipped (see `STAGES_THAT_READ_ASTROMETRY`
-    # and `missing_astrometry_reason`), so they have no stage to add here.
-    "photometry": (),
-    "spectroscopy": (),
-    # The asteroid search works on a stack and needs no solution.
-    "asteroids": (),
-}
-"""The stages each stage needs first, by stage name.
-
-A prerequisite runs before the stage that needs it only when its result is
-missing or out of date (see `stage_staleness_reason`). Astrometry is never
-added: the stages that need it only read its result. Each stage appears as a
-key, so a missing key is a coding error.
-"""
 
 STAGES_THAT_READ_ASTROMETRY = frozenset({"photometry", "spectroscopy"})
 """The stages that read astrometry's plate solution and never run astrometry.
@@ -951,34 +948,6 @@ def _detections_time(target: Target, entry: Any) -> datetime:
     return _as_utc(summary.created_at)
 
 
-def _prerequisite_blocker(target: Target, stage: str, options: dict[str, Any]) -> str | None:
-    """Say why a prerequisite stage cannot run, or `None` when it can.
-
-    Spectroscopy, the only stage ever added as a prerequisite, runs on the
-    image the caller names (``path`` in its options) or on the spectral
-    stack.
-
-    Parameters
-    ----------
-    target : `Target`
-        The target the stage would run on.
-    stage : `str`
-        The prerequisite stage.
-    options : `dict`
-        The stage's options.
-
-    Returns
-    -------
-    reason : `str` or `None`
-        Why the stage cannot run, or `None`.
-    """
-    if stage != "spectroscopy":
-        return None
-    if options.get("path") or newest_stack_path(target, spectral=True):
-        return None
-    return "the target has no spectral stack to extract from and no image was given"
-
-
 def _file_is_plate_solved(path: str) -> bool:
     """Say whether an image's header holds a plate solution.
 
@@ -1241,51 +1210,6 @@ def _has_spectral_input(
     )
 
 
-def _stages_to_add(
-    target: Target,
-    requested: tuple[str, ...],
-    skipped_for_no_input: set[str],
-    stage_options: dict[str, dict[str, Any]],
-) -> tuple[str, ...]:
-    """List the prerequisite stages to add to a run.
-
-    Parameters
-    ----------
-    target : `Target`
-        The target.
-    requested : `tuple` [`str`, ...]
-        The stages the caller asked for.
-    skipped_for_no_input : `set` [`str`]
-        Requested stages that will be skipped for lack of input. They need
-        no prerequisites.
-    stage_options : `dict` [`str`, `dict`]
-        Each stage's options. An astrometry ``path`` is the image to solve.
-
-    Returns
-    -------
-    added : `tuple` [`str`, ...]
-        The prerequisites that are not requested and whose result is
-        missing or out of date, in `ANALYSIS_STAGES` order.
-    """
-    wanted: set[str] = set()
-    pending = [stage for stage in requested if stage not in skipped_for_no_input]
-    while pending:
-        stage = pending.pop()
-        for prerequisite in STAGE_PREREQUISITES[stage]:
-            image_path = (stage_options.get(prerequisite) or {}).get("path")
-            if prerequisite in requested or prerequisite in wanted:
-                continue
-            reason = stage_staleness_reason(target, prerequisite, image_path)
-            if reason is not None:
-                logger.info(
-                    "[%s] Running %s first: %s needs it and %s", target.id, prerequisite, stage, reason
-                )
-                wanted.add(prerequisite)
-                # The added stage has prerequisites of its own.
-                pending.append(prerequisite)
-    return tuple(stage for stage in ANALYSIS_STAGES if stage in wanted)
-
-
 _STACK_OPTION_STAGES = {
     "astrometry": "astrometry",
     "photometry": "astrometry",
@@ -1441,9 +1365,7 @@ def run_target_stages(
     drivers: Drivers | None = None,
     frame_selection: ProcessingFrameSelection | None = None,
     measured_at: datetime | None = None,
-    run_prerequisites: bool = True,
-    on_stages_planned: Callable[[tuple[str, ...], tuple[str, ...]], None] | None = None,
-) -> ProcessTargetResult:
+) -> StageOutcome:
     """Run the chosen analysis stages for one target, always in the same order.
 
     The order is astrometry, photometry, spectroscopy, asteroids, whatever
@@ -1472,13 +1394,6 @@ def run_target_stages(
     `report_needs_astrometry`). Asked for together, astrometry runs first,
     since the order is fixed, and the later stages read its new result.
 
-    With ``run_prerequisites``, a stage's prerequisites (see
-    `STAGE_PREREQUISITES`) are added before it when their result is missing
-    or out of date (see `stage_staleness_reason`). An added stage that cannot
-    run, is skipped for want of astrometry, or fails, blocks the stage that
-    needs it: that stage is skipped with the reason ``needs <stage>: <why>``,
-    and is not run on a guess. No stage has a prerequisite at present.
-
     Parameters
     ----------
     target : `Target`
@@ -1503,43 +1418,20 @@ def run_target_stages(
         The time stamped on the quality measurements each stage stores,
         with a time zone. The caller supplies it because pipeline code does
         not read the clock. `None` (for tests only) stores no measurements.
-    run_prerequisites : `bool`, optional
-        Whether to add the prerequisite stages that are missing or out of
-        date. Pass `False` only when a stage is meant to run alone. It never
-        adds astrometry.
-    on_stages_planned : `Callable`, optional
-        Called once before the first stage runs, as ``(requested, added)``:
-        the stages asked for and the prerequisites that will be added, both
-        in running order. A caller uses it to show the plan while the run is
-        under way.
 
     Returns
     -------
-    result : `ProcessTargetResult`
-        One result per stage that ran, keyed by stage name, the prerequisites
-        added (``prerequisites_run``), the stages skipped because astrometry's
-        solution was missing or a prerequisite could not run
-        (``stages_skipped``), and the target's quality summaries afterwards.
-
+    result : `StageOutcome`
+        One result per stage that ran, keyed by stage name, and the stages
+        skipped.
     """
     requested = tuple(stage for stage in ANALYSIS_STAGES if stage in stages)
     runs = _per_stack_runs(target, requested, stage_options)
     if runs is None:
         return _run_stages(
-            target,
-            stages,
-            stage_options,
-            catalog_access,
-            drivers,
-            frame_selection,
-            measured_at,
-            run_prerequisites,
-            on_stages_planned,
+            target, stages, stage_options, catalog_access, drivers, frame_selection, measured_at
         )
-    if on_stages_planned is not None:
-        added = _stages_to_add(target, requested, set(), stage_options) if run_prerequisites else ()
-        on_stages_planned(requested, added)
-    merged = ProcessTargetResult(target_id=target.id)
+    merged = StageOutcome()
     for stage, options, reason in runs:
         if reason is not None:
             merged.results[stage] = {"status": "skipped", "reason": reason}
@@ -1547,25 +1439,10 @@ def run_target_stages(
             logger.info("[%s] Skipping %s: %s", target.id, stage, reason)
             continue
         raise_if_abandoned()
-        one = _run_stages(
-            target,
-            (stage,),
-            options,
-            catalog_access,
-            drivers,
-            frame_selection,
-            measured_at,
-            run_prerequisites,
-            None,
-        )
+        one = _run_stages(target, (stage,), options, catalog_access, drivers, frame_selection, measured_at)
         merged.results.update(one.results)
         merged.stages_skipped.update(one.stages_skipped)
         merged.stages_run.extend(name for name in one.stages_run if name not in merged.stages_run)
-        merged.prerequisites_run.extend(
-            name for name in one.prerequisites_run if name not in merged.prerequisites_run
-        )
-        if one.quality is not None:
-            merged.quality = one.quality
     return merged
 
 
@@ -1577,9 +1454,7 @@ def _run_stages(
     drivers: Drivers | None,
     frame_selection: ProcessingFrameSelection | None,
     measured_at: datetime | None,
-    run_prerequisites: bool,
-    on_stages_planned: Callable[[tuple[str, ...], tuple[str, ...]], None] | None,
-) -> ProcessTargetResult:
+) -> StageOutcome:
     """Run the chosen stages once, each on the stack its options name.
 
     This is the body of `run_target_stages` for stages whose stack is named
@@ -1601,57 +1476,22 @@ def _run_stages(
         The frames to work on.
     measured_at : `datetime` or `None`
         The time stamped on the quality measurements.
-    run_prerequisites : `bool`
-        Whether to add the prerequisite stages.
-    on_stages_planned : `Callable` or `None`
-        Called once with the stages asked for and those added.
 
     Returns
     -------
-    result : `ProcessTargetResult`
+    result : `StageOutcome`
         The result for the stages, as `run_target_stages` gives it.
-
-    Raises
-    ------
-    RunAbandonedError
-        If the run was given up on while a prerequisite was running.
     """
-    result = ProcessTargetResult(target_id=target.id)
+    result = StageOutcome()
     requested = tuple(stage for stage in ANALYSIS_STAGES if stage in stages)
     skipped_for_no_input: set[str] = set()
     if "spectroscopy" in requested and not _has_spectral_input(
         target, dict(stage_options.get("spectroscopy") or {}), frame_selection
     ):
         skipped_for_no_input.add("spectroscopy")
-    added = (
-        _stages_to_add(target, requested, skipped_for_no_input, stage_options) if run_prerequisites else ()
-    )
-    if on_stages_planned is not None:
-        on_stages_planned(requested, added)
-    # The reason each prerequisite that cannot run gives, by stage.
-    blocked: dict[str, str] = {}
-    # The stack photometry analyzes, which keeps its summary.
-    photometry_stack_path: str | None = None
-    for stage in ANALYSIS_STAGES:
-        if stage not in requested and stage not in added:
-            continue
+    for stage in requested:
         # A cancelled job stops before the next stage starts.
         raise_if_abandoned()
-        prerequisite_failures = [
-            f"needs {prerequisite}: {blocked[prerequisite]}"
-            for prerequisite in STAGE_PREREQUISITES[stage]
-            if prerequisite in blocked
-        ]
-        if prerequisite_failures and stage in added:
-            # An added stage whose own prerequisite failed is blocked too.
-            blocked[stage] = "; ".join(prerequisite_failures)
-            continue
-        if prerequisite_failures and stage in requested:
-            reason = "; ".join(prerequisite_failures)
-            result.results[stage] = {"status": "skipped", "reason": reason}
-            result.stages_skipped[stage] = reason
-            logger.info("[%s] Skipping %s: %s", target.id, stage, reason)
-            continue
         options = dict(stage_options.get(stage) or {})
         skip_if_unchanged = bool(options.pop("skip_if_unchanged", False))
         if stage == "astrometry" and skip_if_unchanged:
@@ -1676,17 +1516,10 @@ def _run_stages(
             )
             if analyzed:
                 options.setdefault("analyzed_stack", analyzed)
-            photometry_stack_path = options.get("analyzed_stack")
         if stage == "spectroscopy" and stage in skipped_for_no_input:
             result.results[stage] = {"status": "skipped", "reason": "target has no spectral data"}
             result.stages_run.append(stage)
             continue
-        if stage in added:
-            blocker = _prerequisite_blocker(target, stage, options)
-            if blocker is not None:
-                blocked[stage] = blocker
-                logger.info("[%s] Could not run %s first: %s", target.id, stage, blocker)
-                continue
         # Photometry and spectroscopy only read astrometry's solution; they
         # never run astrometry. Without one the stage is skipped.
         missing_astrometry = (
@@ -1696,32 +1529,8 @@ def _run_stages(
         )
         if missing_astrometry is not None:
             report_needs_astrometry(target, stage, missing_astrometry, measured_at)
-            if stage in added:
-                blocked[stage] = missing_astrometry
-            else:
-                result.results[stage] = {"status": "skipped", "reason": missing_astrometry}
-                result.stages_skipped[stage] = missing_astrometry
-            continue
-        if stage in added:
-            try:
-                stage_result = analyze_target(
-                    target,
-                    pipeline_type=_PIPELINE_TYPES[stage],
-                    catalog_access=catalog_access,
-                    measured_at=measured_at,
-                    **options,
-                )
-            except RunAbandonedError:
-                raise
-            except (AstrometricsError, OSError, *DATA_ERRORS) as error:
-                logger.warning(
-                    "[%s] The %s stage added as a prerequisite failed: %s", target.id, stage, error
-                )
-                blocked[stage] = f"it failed ({error})"
-                continue
-            result.results[stage] = stage_result
-            result.stages_run.append(stage)
-            result.prerequisites_run.append(stage)
+            result.results[stage] = {"status": "skipped", "reason": missing_astrometry}
+            result.stages_skipped[stage] = missing_astrometry
             continue
         result.results[stage] = analyze_target(
             target,
@@ -1731,9 +1540,6 @@ def _run_stages(
             **options,
         )
         result.stages_run.append(stage)
-    if "photometry" in result.stages_run:
-        stack = photometry_stack_of(target, photometry_stack_path)
-        result.quality = stack.quality.model_copy() if stack is not None else None
     return result
 
 

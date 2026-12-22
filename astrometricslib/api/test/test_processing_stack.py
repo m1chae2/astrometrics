@@ -17,6 +17,7 @@ from astrometricslib.arguments import Page, check_frames
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.storage import process_locks
+from astrometricslib.models.target import StackConfigurationResult
 from astrometricslib.pipelines.stacking import stack_prediction
 from astrometricslib.pipelines.stacking import stage as stacking_stage
 
@@ -67,18 +68,27 @@ def library(monkeypatch: pytest.MonkeyPatch) -> tuple[ProcessingPipelines, Simpl
         record.stacked_with = [frame.path for frame in frames_to_stack]
         record.forced = force
         record.made_preview = make_preview
+        spectral = all(frame.is_spectral for frame in frames_to_stack)
+        target.stacks.append(
+            StackConfigurationResult(
+                configuration_key="main",
+                filter="Star Analyzer 200" if spectral else "Luminance",
+                stacked_image="/stacks/T.fits",
+            )
+        )
         return "/stacks/T.fits"
 
-    def save() -> None:
+    def save(*_arguments: object) -> None:
         """Count a save."""
         record.saved += 1
 
     monkeypatch.setattr(stacking_stage, "stack_frames", stack_frames)
     monkeypatch.setattr(process_locks, "acquire_resource_slot", lambda *_args, **_kwargs: nullcontext())
     config = AppConfiguration()
-    pipelines = ProcessingPipelines(
-        config, None, targets=SimpleNamespace(_save=save, _config=config, get=lambda *_: None)
+    catalog = SimpleNamespace(
+        _catalog_access=SimpleNamespace(put=save), _targets=[], _config=config, get=lambda *_: None
     )
+    pipelines = ProcessingPipelines(config, None, targets=catalog)
     return pipelines, record
 
 
@@ -135,14 +145,16 @@ def test_without_frames_one_filter_is_needed_for_one_stack(library: tuple) -> No
 def test_without_frames_every_imaging_frame_is_stacked_and_saved(library: tuple) -> None:
     """The spectrum is left out; the stack is saved and makes no picture."""
     pipelines, record = library
-    result = pipelines.stacking.run(make_luminance_target())
+    target = make_luminance_target()
+    result = pipelines.stacking.run(target)
     assert record.stacked_with == [
         "/lights/T_Light_Luminance_001.fits",
         "/lights/T_Light_Luminance_002.fits",
         "/lights/T_Light_Luminance_003.fits",
     ]
-    assert result.stacked_path == "/stacks/T.fits"
-    assert result.kind == "imaging"
+    assert result.stack is target.stacks[0]
+    assert result.stack.stacked_image == "/stacks/T.fits"
+    assert result.outcome == "ran"
     assert record.saved == 1
     assert record.made_preview is False
 
@@ -162,7 +174,7 @@ def test_spectral_frames_make_a_spectral_stack(library: tuple) -> None:
     target = make_target()
     result = pipelines.stacking.run(target, frames=[target.frames[4]])
     assert record.stacked_with == ["/lights/T_Light_Spectroscopy_001.fits"]
-    assert result.kind == "spectral"
+    assert result.stack.filter == "Star Analyzer 200"
 
 
 def test_frames_given_as_paths_are_matched_to_the_target(library: tuple) -> None:

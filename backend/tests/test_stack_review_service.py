@@ -17,7 +17,6 @@ from typing import Any
 import pytest
 
 from astrometricslib import EnhancementSettings, Target
-from astrometricslib._internal.results import PreviewRemakeResult
 from astrometricslib.arguments import Page
 from astrometricslib.exceptions import InvalidArgumentError
 from astrometricslib.models.target import StackConfigurationResult
@@ -29,17 +28,15 @@ from backend.services.processing.stack_review_service import StackReviewService
 from backend.services.rpc_protocol import serialize_rpc_result
 
 
-def _result() -> PreviewRemakeResult:
-    """Make a small preview remake result.
+def _result() -> SimpleNamespace:
+    """Make a stand-in for a finished enhancement run.
 
     Returns
     -------
-    result : `PreviewRemakeResult`
-        A result for a target called ``M 81``.
+    result : `SimpleNamespace`
+        A run on the main stack of a target called ``M 81``.
     """
-    return PreviewRemakeResult(
-        target_id="M 81", stack_path="/s/M_81_Stacked.fits", preview_path="/s/M_81_Stacked_preview.jpg"
-    )
+    return SimpleNamespace(stack=SimpleNamespace(stacked_image="/s/M_81_Stacked.fits"))
 
 
 def _library(run: Any, **processing: Any) -> SimpleNamespace:
@@ -102,12 +99,12 @@ def test_a_quick_remake_gives_its_result_and_keeps_the_old_pictures() -> None:
     """The settings reach the library, forced, and keep_previous stays on."""
     calls: list[dict[str, Any]] = []
 
-    def run(target: Target, stack: Any = None, settings: Any = None, **options: Any) -> PreviewRemakeResult:
+    def run(target: Target, stack: Any = None, settings: Any = None, **options: Any) -> SimpleNamespace:
         """Record the call and give a result.
 
         Returns
         -------
-        result : `PreviewRemakeResult`
+        result : `SimpleNamespace`
             A small result.
         """
         calls.append({"target": target.id, "settings": settings, "stack": stack, **options})
@@ -119,7 +116,7 @@ def test_a_quick_remake_gives_its_result_and_keeps_the_old_pictures() -> None:
 
     assert reply.status == "completed"
     assert reply.result is not None
-    assert reply.result["preview_path"].endswith("_preview.jpg")
+    assert reply.result == {"target_id": "M 81", "stack_path": "/s/M_81_Stacked.fits"}
     assert calls == [
         {
             "target": "M 81",
@@ -135,12 +132,12 @@ def test_a_remake_of_one_configuration_names_its_stack() -> None:
     """The stack of a chosen camera and optic reaches the library."""
     calls: list[dict[str, Any]] = []
 
-    def run(target: Target, stack: Any = None, settings: Any = None, **options: Any) -> PreviewRemakeResult:
+    def run(target: Target, stack: Any = None, settings: Any = None, **options: Any) -> SimpleNamespace:
         """Record the call and give a result.
 
         Returns
         -------
-        result : `PreviewRemakeResult`
+        result : `SimpleNamespace`
             A small result.
         """
         calls.append({"target": target.id, "stack": stack, **options})
@@ -160,12 +157,12 @@ def test_a_remake_by_camera_and_optic_asks_the_library_for_the_stack(monkeypatch
 
     calls: list[dict[str, Any]] = []
 
-    def run(target: Target, stack: Any = None, settings: Any = None, **options: Any) -> PreviewRemakeResult:
+    def run(target: Target, stack: Any = None, settings: Any = None, **options: Any) -> SimpleNamespace:
         """Record the call and give a result.
 
         Returns
         -------
-        result : `PreviewRemakeResult`
+        result : `SimpleNamespace`
             A small result.
         """
         calls.append({"target": target.id, "stack": stack, **options})
@@ -202,12 +199,12 @@ def test_a_slow_remake_gives_back_to_the_caller_while_it_runs() -> None:
     release = threading.Event()
     finished = threading.Event()
 
-    def run(target: Target, *arguments: Any, **options: Any) -> PreviewRemakeResult:
+    def run(target: Target, *arguments: Any, **options: Any) -> SimpleNamespace:
         """Wait until the test lets go.
 
         Returns
         -------
-        result : `PreviewRemakeResult`
+        result : `SimpleNamespace`
             A small result.
         """
         release.wait(timeout=10)
@@ -227,7 +224,7 @@ def test_a_slow_remake_gives_back_to_the_caller_while_it_runs() -> None:
 def test_a_quick_failure_reaches_the_caller() -> None:
     """A refused value is raised, not hidden in a job."""
 
-    def run(target: Target, *arguments: Any, **options: Any) -> PreviewRemakeResult:
+    def run(target: Target, *arguments: Any, **options: Any) -> SimpleNamespace:
         """Refuse the strength.
 
         Raises
@@ -358,12 +355,12 @@ def test_cancelling_a_running_remake_ends_it_cancelled_and_puts_the_old_picture_
     working = threading.Event()
     seen: dict[str, Any] = {}
 
-    def run(target: Target, *arguments: Any, **options: Any) -> PreviewRemakeResult:
+    def run(target: Target, *arguments: Any, **options: Any) -> SimpleNamespace:
         """Replace the picture, then wait for a cancel, as the library does.
 
         Returns
         -------
-        result : `PreviewRemakeResult`
+        result : `SimpleNamespace`
             Never returns: the cancel stops it.
         """
         with registered_job(job_type="preview", target_id=target.id) as job:

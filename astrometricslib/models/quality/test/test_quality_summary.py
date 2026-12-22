@@ -185,20 +185,3 @@ def test_a_stored_stacking_summary_with_the_removed_yes_no_fields_still_loads() 
     assert metrics.negative_pixel_max_pct == 70
     for removed in ("rejected_fraction_flagged", "saturation_flagged", "fwhm_degraded", "timed_out"):
         assert not hasattr(metrics, removed)
-
-
-def test_older_stack_results_and_target_reports_with_the_removed_keys_load() -> None:
-    """`flagged`, `flag_reasons` and `flaggedPipelines` are ignored on load."""
-    from astrometricslib.models.processing_results import StackResult
-
-    result = StackResult.model_validate({
-        "target_id": "M 81",
-        "kind": "imaging",
-        "frames_selected": 3,
-        "first_file": "a",
-        "last_file": "c",
-        "flagged": True,
-        "flag_reasons": ["x"],
-    })
-    assert result.frames_selected == 3
-    assert not hasattr(result, "flagged")

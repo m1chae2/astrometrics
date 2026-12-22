@@ -252,16 +252,27 @@ def test_the_astrometry_stage_uses_the_injected_solver_and_simbad(
 ) -> None:
     """The stage uses the fake solver and the fake SIMBAD."""
     solver, simbad = FakePlateSolver(), field_simbad()
+    saved_stars: list[Any] = []
+
+    def keep_stars(stars: list[Any], **_: Any) -> tuple[list[Any], None]:
+        """Keep the stars the run would save.
+
+        Returns
+        -------
+        saved : `tuple`
+            The stars, and no breakdown.
+        """
+        saved_stars.extend(stars)
+        return stars, None
+
     # Saving stars to the shared test database is not under test here.
-    monkeypatch.setattr(
-        "astrometricslib.pipelines.astrometry.runner.record_pipeline_stars", lambda stars, **_: (stars, None)
-    )
+    monkeypatch.setattr("astrometricslib.pipelines.astrometry.runner.record_pipeline_stars", keep_stars)
     astrometrics = astrometrics_with_drivers(
         AppConfiguration(), MagicMock(), plate_solve_driver=solver, simbad_driver=simbad
     )
     target = Target(id="Injection Field")
 
-    result = astrometrics.processing.astrometry.run(target, stack=field_image)
+    astrometrics.processing.astrometry.run(target, stack=field_image)
 
     assert len(solver.calls) == 1
     assert solver.calls[0]["image_path"] == field_image
@@ -270,10 +281,10 @@ def test_the_astrometry_stage_uses_the_injected_solver_and_simbad(
     # The object lookup and the target-position fill both ask for the
     # target's name; astroquery caches a successful answer for the process.
     assert set(simbad.object_calls) == {"Injection Field"}
-    astrometry_result = result.results["astrometry"]
-    assert astrometry_result["wcs"] is not None
-    assert astrometry_result["wcs"].wcs.crval[0] == pytest.approx(FIELD_RA_DEG)
-    names = {star.name for star in astrometry_result["stellar_objects"]}
+    # The run writes its sky map into the image it solved.
+    solved = WCS(fits.getheader(field_image))
+    assert solved.wcs.crval[0] == pytest.approx(FIELD_RA_DEG)
+    names = {star.name for star in saved_stars}
     assert names == {f"Fake Star {index}" for index in range(len(STAR_PIXELS))}
 
 
@@ -315,11 +326,21 @@ def test_the_photometry_stage_solves_nothing_and_asks_no_online_catalog(
         for index, frame_path in enumerate(frame_paths)
     ]
     solver, simbad = FakePlateSolver(), field_simbad()
+    saved_stars: list[Any] = []
+
+    def keep_stars(stars: list[Any], **_: Any) -> tuple[list[Any], SimpleNamespace]:
+        """Keep the stars the run would save.
+
+        Returns
+        -------
+        saved : `tuple`
+            The stars, and an empty breakdown.
+        """
+        saved_stars.extend(stars)
+        return stars, SimpleNamespace(catalog_matched=0, position_only=0, unresolved=0)
+
     # Saving stars to the shared test database is not under test here.
-    monkeypatch.setattr(
-        "astrometricslib.pipelines.photometry.runner.record_pipeline_stars",
-        lambda stars, **_: (stars, SimpleNamespace(catalog_matched=0, position_only=0, unresolved=0)),
-    )
+    monkeypatch.setattr("astrometricslib.pipelines.photometry.runner.record_pipeline_stars", keep_stars)
     monkeypatch.setattr("astrometricslib.pipelines.photometry.runner.clear_stale_light_curves", lambda *_a: 0)
     stars = [(f"Fake Star {index}", f"Fake Star {index}", pixel) for index, pixel in enumerate(STAR_PIXELS)]
     _use_a_synthetic_stack(monkeypatch, frame_paths, stars)
@@ -332,8 +353,8 @@ def test_the_photometry_stage_solves_nothing_and_asks_no_online_catalog(
 
     result = astrometrics.processing.photometry.run(target, frames=frames, stack=frame_paths[0])
 
-    assert "photometry" in result.results
-    assert result.results["photometry"]["starsFound"] == len(STAR_PIXELS)
+    assert result.outcome == "ran"
+    assert len(saved_stars) == len(STAR_PIXELS)
     assert solver.calls == []
     assert simbad.region_calls == []
 
@@ -400,7 +421,7 @@ def test_processing_stack_uses_the_injected_stacking_driver(tmp_path: Path) -> N
         result = astrometrics.processing.stacking.run(target, frames=list(target.frames))
 
     assert stacker.stacked_frame_paths == [[frame.path for frame in target.frames]]
-    assert result.stacked_path == stacker.output_path
+    assert result.stack.stacked_image == stacker.output_path
 
 
 def record_pipeline_drivers(monkeypatch: pytest.MonkeyPatch, pipeline_class: type) -> list[Drivers | None]:

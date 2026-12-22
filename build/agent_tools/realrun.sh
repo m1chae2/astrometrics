@@ -7,7 +7,8 @@
 # ASTROMETRICS_CONFIG_PATH set to ASTROMETRICS_COPY_CONFIG and PYTHONPATH set to the checkout, in
 # a heavy-work slot. The run is refused when the copy config's library or stacks folder lies
 # outside ASTROMETRICS_SCRATCH, or when the copy databases store absolute paths outside it (other
-# than under frames_path), so a mistaken copy cannot reach the real library.
+# than frames under frames_path; stack files there are refused), so a mistaken copy cannot reach
+# the real library.
 #
 # The copy library lists the REAL frame files, and stacking's set-aside step moves cloudy or
 # trailed frames into an `_excluded` folder beside them. So the script never reads the copy config

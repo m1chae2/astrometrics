@@ -425,6 +425,9 @@ CENTER_SEARCH_TOLERANCE_ANGSTROM = TunedParameter(
 # for a Gaussian error. A design estimate: no real spectrum has been used to
 # check it. The search never goes narrower than one candidate step (see
 # `_candidate_step`) and never wider than `CENTER_SEARCH_TOLERANCE_ANGSTROM`.
+# For a shift borrowed from other stars (uncertainty near 17 A) the cap rules.
+# A search out to the full 51 A was measured on 1,137 such spectra and refused:
+# it found fewer lines, and its new ones were chance dips.
 ZERO_POINT_SEARCH_TOLERANCE_UNCERTAINTIES = TunedParameter(
     name="spectroscopy.zero_point_search_tolerance_uncertainties",
     default=3.0,

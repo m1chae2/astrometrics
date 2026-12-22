@@ -25,7 +25,7 @@ class FrameStatus(BaseModel):
         One of `FRAME_STATES`.
     kind : `str` or `None`
         The kind the stacker recorded for a set-aside frame, such as
-        ``clouded``, ``trailed``, ``off_field`` or ``by_hand``. `None`
+        ``clouded``, ``trailed``, ``out_of_focus`` or ``off_field``. `None`
         when none is recorded.
     reason : `str`
         The stacker's own words for a set-aside frame, or why a flagged

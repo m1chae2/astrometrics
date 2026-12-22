@@ -50,6 +50,17 @@ def find_dominant_gain_subset(frames: list[Any]) -> tuple[list[Any], list[Any]]:
     return dominant_subset, excluded
 
 
+def has_same_gain(first: Any, second: Any) -> bool:
+    """Say whether two images were taken at the same gain setting.
+
+    Returns
+    -------
+    has_same_gain : `bool`
+        `True` when the gains are the same number.
+    """
+    return canonical_iso_text(first.capture.gain) == canonical_iso_text(second.capture.gain)
+
+
 def gain_homogeneity_gate(frames: list[Any], excluded: list[Any]) -> GateResult:
     """Record whether the gain check had a gain to compare.
 

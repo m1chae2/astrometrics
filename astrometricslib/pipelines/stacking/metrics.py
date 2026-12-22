@@ -196,6 +196,7 @@ STACKING_MEDIAN_INPUT_FWHM_PX = "stacking.median_input_fwhm_px"
 STACKING_EXPECTED_STACK_FWHM_PX = "stacking.expected_stack_fwhm_px"
 STACKING_ABANDONED_AFTER_S = "stacking.abandoned_after_s"
 STACKING_NOTICE_FRAMES_MOVED_TO_EXCLUDED = "stacking.notice_frames_moved_to_excluded"
+STACKING_NOTICE_PUT_BACK_FRAMES_KEPT = "stacking.notice_put_back_frames_kept"
 STACKING_NOTICE_SINGLE_FRAME_STACK = "stacking.notice_single_frame_stack"
 STACKING_NOTICE_STACK_CROPPED = "stacking.notice_stack_cropped"
 STACKING_NOTICE_STACK_TURNED = "stacking.notice_stack_turned"
@@ -1625,6 +1626,12 @@ _NOTICE_CHECKS: tuple[CheckSpec, ...] = (
         SubjectLevel.STACK,
         "count",
         "Whether the set-aside step moved frames with clouds or trailed stars out of the stack.",
+    ),
+    notice_spec(
+        STACKING_NOTICE_PUT_BACK_FRAMES_KEPT,
+        SubjectLevel.STACK,
+        "count",
+        "Whether frames that a person put back failed a quality check and were stacked all the same.",
     ),
     notice_spec(
         STACKING_NOTICE_SINGLE_FRAME_STACK,

@@ -384,9 +384,6 @@ DECISIONS = {
         "with target_frames_query and status excluded.",
         "change-data",
     ),
-    "target_frames_exclude": ToolDecision(
-        "withhold", "Moves frames into a target's _excluded folder, and the AI is read-only.", "change-data"
-    ),
     # ---- Records: dropped ----
     # ---- No use, empty, or cannot be called through MCP ----
     # ---- Not wanted by the user ----

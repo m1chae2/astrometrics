@@ -167,7 +167,7 @@ export const useTargetFilesLogic = (selectedTarget: string, reloadKey: number, s
         try {
             const restored = await putBackFrames(selectedTarget, [path]);
             if (restored.length > 0) {
-                emitToast('Put the frame back. The next stack keeps it.', 'success');
+                emitToast('Put the frame back. Every later stack uses it.', 'success');
             } else {
                 emitToast('The frame could not be put back: its old place is taken or it has no record.', 'warning');
             }

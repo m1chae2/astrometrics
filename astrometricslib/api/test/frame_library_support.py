@@ -2,8 +2,8 @@
 
 Description: `Library` writes a library with one target, M 57, to a temporary
 folder: three light frames, a frame the stacker set aside, a dark frame, and
-the files a stack leaves. The tests of the calls that delete, exclude and
-restore use it to look at what is on the disk afterwards.
+the files a stack leaves. The tests of the calls that delete and restore
+use it to look at what is on the disk afterwards.
 """
 
 from pathlib import Path

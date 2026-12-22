@@ -2,7 +2,7 @@
 
 Description: `TargetFrames` is ``Astrometrics.targets.frames``. It lists a
 target's frames, adds and measures new files, reads the folders again,
-excludes and restores frames, deletes frame files and reports the frames'
+restores frames, deletes frame files and reports the frames'
 place in the stack. Each method is a thin wrapper of one owner function, which
 it names: the ones that only keep the records in
 `astrometricslib.pipelines.shared.target_frames`, and the ones that measure
@@ -55,7 +55,7 @@ def _check_target(target: Target) -> Target:
 
 
 class TargetFrames:
-    """List, add, reindex, delete, exclude and restore a target's frames.
+    """List, add, reindex, delete and restore a target's frames.
 
     Parameters
     ----------
@@ -109,7 +109,7 @@ class TargetFrames:
             ``astrometrics.equipment``).
         status : `str`, optional
             ``"included"`` (the default), the frames the target uses, or
-            ``"excluded"``, the frames the stacker or a person set aside. An
+            ``"excluded"``, the frames the stacker set aside. An
             excluded frame says why in its ``exclusion``: the ``kind``, the
             ``reason`` and the ``original_path``, which is `None` for a frame
             that cannot be put back.
@@ -277,44 +277,15 @@ class TargetFrames:
 
         return delete_frames(self._catalog, frames, token=token)
 
-    def exclude(self, frames: Sequence[FrameRecord], reason: str) -> Page[FrameRecord]:
-        """Set frames aside by hand, so no stack uses them.
-
-        Each file is moved into an ``_excluded`` folder beside it and is never
-        deleted. The choice lasts until `restore` puts the frame back.
-
-        Owner: astrometricslib.pipelines.stacking.frame_changes.exclude_frames
-
-        Parameters
-        ----------
-        frames : `Sequence` [`FrameRecord`]
-            Frames the target uses, as `query` gives them.
-        reason : `str`
-            Why, in your own words, such as ``"a satellite trail"``.
-
-        Returns
-        -------
-        excluded : `Page` [`FrameRecord`]
-            The excluded frames, each with an ``exclusion`` of the kind
-            ``"by_hand"``. A frame whose file could not be moved is left out
-            and stays in use.
-
-        Notes
-        -----
-        Raises `InvalidArgumentError` if the reason is empty, and
-        `NotFoundError` if a frame is not one its target uses. No frame is
-        moved then.
-        """
-        from astrometricslib.pipelines.stacking.frame_changes import exclude_frames
-
-        return exclude_frames(self._catalog, frames, reason)
-
     def restore(self, frames: Sequence[FrameRecord]) -> Page[FrameRecord]:
-        """Put excluded frames back, whoever excluded them.
+        """Put excluded frames back, for good.
 
-        The choice lasts: the next stack uses the frames even if they fail its
-        check for clouds and trailed stars. A frame whose original place is
-        taken, or that has no record of where it came from, stays where it is.
+        Every later stack uses the frames, even if they fail a quality check
+        such as the one for clouds and trailed stars. That can make the stack
+        worse. The stack's warnings name the checks they failed. A frame that
+        cannot be read or lined up with the others is still left out. A frame
+        whose original place is taken, or that has no record of where it came
+        from, stays where it is.
 
         Owner: astrometricslib.pipelines.stacking.frame_changes.restore_frames
 

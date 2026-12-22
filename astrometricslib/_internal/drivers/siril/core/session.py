@@ -628,7 +628,10 @@ class SirilSession:
                         )
                     if status_queue is not None and ("status: success" in line or "status: error" in line):
                         status_queue.put(line)
-                    if "status: success stack" in line:
+                    # A single light is not stacked: its script ends by saving
+                    # it under the stack's name
+                    # (`build_single_light_commands`).
+                    if "status: success stack" in line or "status: success save" in line:
                         stacked_file = os.path.join(target_folder, "process", "result_stacked.fits")
                         if not os.path.exists(stacked_file):
                             stacked_file = os.path.join(target_folder, "process", "result_stacked.fit")

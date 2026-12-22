@@ -71,7 +71,7 @@ from astrometricslib.models.tuned_parameter import (
     ParameterSource,
     TunedParameter,
 )
-from astrometricslib.pipelines.shared.frame_grouping import frame_exposure_s, frame_gain_value
+from astrometricslib.pipelines.shared.frame_grouping import frame_exposure_s, frame_gain_value, is_put_back
 from astrometricslib.pipelines.shared.target_sessions import compute_session_night
 
 # The fewest frames a group of one exposure length may have and still be
@@ -377,6 +377,52 @@ def exposure_group_holds_folded_frames(frames: list[Any]) -> bool:
     return len(keys) > 1
 
 
+def _plan_frames(
+    frames: list[Any], minimum_frames_per_group: int | None, maximum_fold_ratio: float | None
+) -> ExposureFolding:
+    """Plan the exposure groups of some frames (see `plan_exposure_folding`).
+
+    Frames a person put back cannot cost the others their place: a frame that
+    has a group without them has one with them. When the others alone are too
+    few for any group of their own, everything stays in one group, even if the
+    put-back frames would make a group.
+
+    Returns
+    -------
+    folding : `ExposureFolding`
+        The plan.
+    """
+
+    def plan(chosen: list[Any]) -> ExposureFolding:
+        """Plan the groups of the chosen frames.
+
+        Returns
+        -------
+        folding : `ExposureFolding`
+            The plan.
+        """
+        return plan_exposure_folding(
+            [frame_exposure_s(frame) for frame in chosen],
+            minimum_frames_per_group,
+            maximum_fold_ratio,
+            [frame_gain_value(frame) for frame in chosen],
+        )
+
+    folding = plan(frames)
+    others = [frame for frame in frames if not is_put_back(frame)]
+    if not others or len(others) == len(frames):
+        return folding
+    plan_of_others = plan(others)
+    if plan_of_others.group_lengths[0] is None:
+        return ExposureFolding([None] * len(frames), [None] * len(frames))
+    reasons_of_others = iter(plan_of_others.left_out_reasons)
+    reasons = [
+        reason if is_put_back(frame) or next(reasons_of_others) is not None else None
+        for frame, reason in zip(frames, folding.left_out_reasons, strict=True)
+    ]
+    return ExposureFolding(folding.group_lengths, reasons, folding.group_isos)
+
+
 def split_frames_by_exposure(
     frames: list[Any],
     minimum_frames_per_group: int | None = None,
@@ -396,6 +442,12 @@ def split_frames_by_exposure(
     everything stays in one group, which is the same as stacking the frames
     together as before. The folding itself is `plan_exposure_folding`.
 
+    A frame a person put back (`is_put_back`) always has a group. Where the
+    plan would leave it out, it makes a group of its own length and ISO,
+    however small, so it still gets the calibration frames that match it. When
+    everything would stay in one group, a put-back frame at another ISO makes
+    the split by ISO.
+
     Parameters
     ----------
     frames : `list`
@@ -412,11 +464,26 @@ def split_frames_by_exposure(
     """
     exposures = [frame_exposure_s(frame) for frame in frames]
     isos = [frame_gain_value(frame) for frame in frames]
-    folding = plan_exposure_folding(exposures, minimum_frames_per_group, maximum_fold_ratio, isos)
+    folding = _plan_frames(frames, minimum_frames_per_group, maximum_fold_ratio)
     group_lengths = folding.group_lengths
     if not frames or group_lengths[0] is None:
+        if len(set(isos)) > 1 and any(is_put_back(frame) for frame in frames):
+            by_iso: dict[float | None, list[Any]] = defaultdict(list)
+            for frame, iso in zip(frames, isos, strict=True):
+                by_iso[iso].append(frame)
+            groups = [
+                ExposureGroup(
+                    _mean_exposure([frame_exposure_s(frame) for frame in members]), members, gain=iso
+                )
+                for iso, members in by_iso.items()
+            ]
+            return sorted(groups, key=lambda group: (group.exposure_s, group.gain or 0.0))
         return [ExposureGroup(_mean_exposure(exposures), list(frames), gain=exposure_group_iso(frames))]
-    kept = [index for index, reason in enumerate(folding.left_out_reasons) if reason is None]
+    kept = [
+        index
+        for index, reason in enumerate(folding.left_out_reasons)
+        if reason is None or is_put_back(frames[index])
+    ]
     group_keys = {(group_lengths[index], folding.group_isos[index]) for index in kept}
     if len(group_keys) == 1:
         members = [frames[index] for index in kept]
@@ -446,9 +513,9 @@ def find_frames_left_out_of_exposure_groups(
     """List the frames that no exposure group would take, with the reason.
 
     These are the frames `split_frames_by_exposure` leaves out of every
-    group: their exposure length and ISO have too few frames to stack on
-    their own and no group of that ISO is within the fold ratio limit
-    (`MAXIMUM_EXPOSURE_FOLD_RATIO`).
+    group, unless a person put them back: their exposure length and ISO have
+    too few frames to stack on their own and no group of that ISO is within
+    the fold ratio limit (`MAXIMUM_EXPOSURE_FOLD_RATIO`).
     The stacking stage records each one with its reason, so a left-out frame
     is never lost without a trace. The frame files are not touched.
 
@@ -467,12 +534,7 @@ def find_frames_left_out_of_exposure_groups(
         Each left-out frame and the sentence that says why, in the order of
         the frames. Empty when every frame has a group.
     """
-    folding = plan_exposure_folding(
-        [frame_exposure_s(frame) for frame in frames],
-        minimum_frames_per_group,
-        maximum_fold_ratio,
-        [frame_gain_value(frame) for frame in frames],
-    )
+    folding = _plan_frames(frames, minimum_frames_per_group, maximum_fold_ratio)
     return [
         (frame, reason)
         for frame, reason in zip(frames, folding.left_out_reasons, strict=True)

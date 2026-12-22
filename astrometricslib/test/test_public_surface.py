@@ -321,7 +321,6 @@ SUB_API_MEMBERS = {
     "targets.frames": {
         "add",
         "delete",
-        "exclude",
         "get_statuses",
         "query",
         "reindex",

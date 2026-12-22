@@ -851,7 +851,7 @@ export interface FrameCopyPulse {
  * One of `FRAME_STATES`.
  * kind : `str` or `None`
  * The kind the stacker recorded for a set-aside frame, such as
- * ``clouded``, ``trailed``, ``off_field`` or ``by_hand``. `None`
+ * ``clouded``, ``trailed``, ``out_of_focus`` or ``off_field``. `None`
  * when none is recorded.
  * reason : `str`
  * The stacker's own words for a set-aside frame, or why a flagged
@@ -1867,6 +1867,7 @@ export interface StackingPipelineQualityMetrics {
   framesExcludedForGain?: number;
   framesExcludedForBackground?: number;
   framesSetAside?: number;
+  putBackNotes?: string[];
   stackCropReason?: string | null;
   stackCropAreaFraction?: number | null;
   rejectedPixelFraction?: number | null;
@@ -4588,7 +4589,7 @@ export interface SetAsideFrameTransfer {
   file: string;
   path: string;
   originalPath?: string | null;
-  /** clouded, trailed, out_of_focus, off_field, by_hand, or `None` when unknown. */
+  /** clouded, trailed, out_of_focus or off_field, or `None` when unknown. */
   kind?: string | null;
   reason?: string;
   exposureS?: number | null;

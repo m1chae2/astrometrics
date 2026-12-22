@@ -38,7 +38,6 @@ export const describeSetAsideKind = (kind: string | null | undefined): string =>
     if (kind === 'clouded') return 'Clouds: far fewer stars than usual and a brighter sky.';
     if (kind === 'trailed') return 'Stars smeared, or far fewer stars than usual.';
     if (kind === 'out_of_focus') return 'Out of focus: the stars are wider than usual for this target.';
-    if (kind === 'by_hand') return 'Set aside by hand.';
     return NO_RECORD_OF_WHY;
 };
 

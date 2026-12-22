@@ -769,12 +769,12 @@ def compare_flag_reasons_to_warnings(
 
 
 def gates_without_rule(gate_metric_names: Iterable[str], index: RuleIndex) -> list[str]:
-    """List the declared gate metrics that no rule reads.
+    """List the gate checks that no rule reads.
 
     Parameters
     ----------
     gate_metric_names : iterable of `str`
-        Registered metric names that hold a ``.gate_``.
+        Check names that hold a ``.gate_``.
     index : `RuleIndex`
         The rules by the metrics they read.
 
@@ -803,7 +803,7 @@ def build_report(
     targets_checked : `int`
         How many targets were compared.
     unruled_gates : `list` [`str`]
-        Registered gate metrics that no rule reads.
+        Stored gate checks that no rule reads.
     gate_counts : `dict` [`str`, `dict` [`str`, `int`]]
         For each gate metric seen in stored summaries, how many times it was
         ``passed``, ``failed`` and ``not_checked``.
@@ -883,7 +883,7 @@ def build_report(
                 f"{counts.get('not_checked', 0)} |"
             )
     else:
-        lines.append("Every registered gate is read by at least one rule.")
+        lines.append("Every stored gate is read by at least one rule.")
     lines += ["", "## Every difference, by target", ""]
     for target in sorted({difference.target for difference in differences}):
         lines.append(f"### {target}")
@@ -931,8 +931,6 @@ def run_comparison(
 
     index = build_rule_index(ALL_RULES)
     astrometrics = wayfinder.astrometrics
-    registered = [spec.name for spec in astrometrics.quality.records.get_metrics() if ".gate_" in spec.name]
-    unruled = gates_without_rule(registered, index)
     differences: list[Difference] = []
     gate_counts: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     targets_checked = 0
@@ -966,6 +964,7 @@ def run_comparison(
             differences.append(
                 Difference(target.id, UNATTRIBUTED, COULD_NOT_JUDGE, repr(error)[:120], "quality report")
             )
+    unruled = gates_without_rule(gate_counts, index)
     text = build_report(differences, targets_checked, unruled, gate_counts, warning_counts, new_rows_since)
     return text, differences
 

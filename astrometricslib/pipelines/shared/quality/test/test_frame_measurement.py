@@ -49,7 +49,6 @@ from astrometricslib.pipelines.shared.quality.metrics import (
     FRAME_STAR_ELONGATION_ANGLE_DEG,
     FRAME_STAR_ELONGATION_COHERENCE,
     FRAME_STAR_WIDTH_EFFECTIVE_ARCSEC,
-    FRAME_STAR_WIDTH_EFFECTIVE_PX,
     FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX,
     FRAME_STAR_WIDTH_MOFFAT_ARCSEC,
     FRAME_STAR_WIDTH_MOFFAT_PX,
@@ -975,27 +974,26 @@ def test_the_effective_width_adds_the_pixel_blur_in_quadrature() -> None:
     assert effective_star_width_px(2.0) / 2.0 == pytest.approx(1.0562, abs=1e-3)
 
 
-def test_the_effective_width_rows_carry_the_model_label_and_the_propagated_error(
+def test_the_effective_width_row_carries_the_model_label_and_the_propagated_error(
     round_frame_result: dict[str, list[QualityMeasurement]],
 ) -> None:
-    """Both effective-width rows follow from the Moffat width and say so."""
+    """The effective-width row follows from the Moffat width and says so."""
     moffat = round_frame_result[FRAME_STAR_WIDTH_MOFFAT_PX][0]
-    effective_px = round_frame_result[FRAME_STAR_WIDTH_EFFECTIVE_PX][0]
-    effective_arcsec = round_frame_result[FRAME_STAR_WIDTH_EFFECTIVE_ARCSEC][0]
+    effective = round_frame_result[FRAME_STAR_WIDTH_EFFECTIVE_ARCSEC][0]
     expected = effective_star_width_px(moffat.value)
-    assert effective_px.value == pytest.approx(expected)
-    assert effective_px.uncertainty == pytest.approx(moffat.uncertainty * moffat.value / expected)
-    assert effective_arcsec.value == pytest.approx(expected * PIXEL_SCALE_ARCSEC)
-    assert effective_arcsec.uncertainty == pytest.approx(effective_px.uncertainty * PIXEL_SCALE_ARCSEC)
-    assert "model-derived" in effective_px.reason
-    assert "not fitted" in effective_px.reason
-    assert effective_px.sample_count == moffat.sample_count
+    assert effective.value == pytest.approx(expected * PIXEL_SCALE_ARCSEC)
+    assert effective.uncertainty == pytest.approx(
+        moffat.uncertainty * moffat.value / expected * PIXEL_SCALE_ARCSEC
+    )
+    assert "model-derived" in effective.reason
+    assert "not fitted" in effective.reason
+    assert effective.sample_count == moffat.sample_count
 
 
 def test_the_effective_width_in_arcseconds_needs_a_pixel_scale(round_frame_path: str) -> None:
     """Without a pixel scale only the arcsecond row is not measured."""
     rows = _by_metric(_run(round_frame_path, frame=_frame_record(round_frame_path, pixelScaleArcsec=None)))
-    assert rows[FRAME_STAR_WIDTH_EFFECTIVE_PX][0].status == MeasurementStatus.MEASURED
+    assert rows[FRAME_STAR_WIDTH_MOFFAT_PX][0].status == MeasurementStatus.MEASURED
     assert rows[FRAME_STAR_WIDTH_EFFECTIVE_ARCSEC][0].status == MeasurementStatus.NOT_MEASURED
 
 

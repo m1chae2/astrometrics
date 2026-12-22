@@ -2532,9 +2532,11 @@ def _build_target_dataset_report(
     metric_summaries = {spec.name: spec for spec in astrometrics.quality.records.get_metrics()}
     # Each statement lists its most extreme evidence first, so a shortened
     # reply (the MCP tools shorten it) keeps the references that matter most.
-    statements = order_statements_evidence(
-        statements, [*rows, *stack_rows], {name: summary.unit for name, summary in metric_summaries.items()}
-    )
+    # Rows of job checks are not registered metrics, so their unit comes from
+    # the row itself.
+    units = {row.metric: row.unit for row in [*rows, *stack_rows] if row.unit is not None}
+    units.update({name: summary.unit for name, summary in metric_summaries.items()})
+    statements = order_statements_evidence(statements, [*rows, *stack_rows], units)
     ordered = order_statements(statements)
     report = TargetDatasetReport(
         targetId=target.id,

@@ -291,9 +291,6 @@ class GaiaFieldMatching:
     astrometry_flags: list[str]
     gaia_match: GaiaMatch | None
     gaia_match_note: str
-    gaia_match_peak_over_noise: tuple[float, ...]
-    gaia_match_signal_reason: str
-    _detected_on_binned_copy: bool
     gaia_depth_prediction: GaiaDepthPrediction | None
     field_gaia_stars: FieldGaiaStars | None
     field_catalog_density_per_square_degree: float | None

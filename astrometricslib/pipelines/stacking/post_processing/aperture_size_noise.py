@@ -18,11 +18,10 @@ same at the positions of the target's stored empty apertures:
    size only.
 3. The noise at each radius is the robust spread of the sums, as for the
    stack's noise. The slope of log(noise) against log(pixels in the aperture)
-   is the stored exponent: 0.5 for independent pixels, 1.0 for fully
+   is the noise exponent: 0.5 for independent pixels, 1.0 for fully
    correlated pixels.
 
-The prediction is not changed by the exponent. The estimator and the numbers
-are declared in `pipelines/stacking/metrics.py`.
+The exponent is used for the depth limits (`depth_limits.py`).
 """
 
 import logging

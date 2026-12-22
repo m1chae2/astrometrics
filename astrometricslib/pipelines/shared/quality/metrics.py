@@ -42,7 +42,6 @@ FRAME_STAR_WIDTH_MOFFAT_ARCSEC = "frame.star_width_moffat_arcsec"
 FRAME_STAR_ELONGATION = "frame.star_elongation"
 FRAME_STAR_ELONGATION_ANGLE_DEG = "frame.star_elongation_angle_deg"
 FRAME_STAR_ELONGATION_COHERENCE = "frame.star_elongation_coherence"
-FRAME_STAR_WIDTH_EFFECTIVE_PX = "frame.star_width_effective_px"
 FRAME_STAR_WIDTH_EFFECTIVE_ARCSEC = "frame.star_width_effective_arcsec"
 FRAME_STAR_WIDTH_CENTER_PX = "frame.star_width_center_px"
 # The names of the five regions of the field. A corner is named by whether it
@@ -548,37 +547,6 @@ FRAME_METRICS: tuple[MetricSpec, ...] = (
         ),
     ),
     MetricSpec(
-        name=FRAME_STAR_WIDTH_EFFECTIVE_PX,
-        definition_version=1,
-        unit="px",
-        checkpoint=Checkpoint.FRAME,
-        levels=_FRAME_ONLY,
-        better=Direction.LOWER,
-        meaning=(
-            "The width (FWHM) of the stars as the sensor records them: the fitted width with the blur of "
-            "the square pixel added. Model-derived."
-        ),
-        decisions=("seeing", "undersampling"),
-        estimator=_EFFECTIVE_WIDTH_ESTIMATOR,
-        sample_definition=_MOFFAT_SAMPLE,
-        band=_PER_PLANE_BAND,
-        computed_by="pipelines.shared.quality.star_profile_fitting.effective_star_width_px",
-        uncertainty_kind=UncertaintyKind.MODEL_DERIVED,
-        uncertainty_method=(
-            "The bootstrap error of `frame.star_width_moffat_px` carried through the formula (times "
-            "FWHM / FWHM_eff). The value adds a theoretical term, and that term's own error (the Gaussian "
-            "core assumption) is not in the uncertainty. That error is a bias, not a scatter: the formula "
-            "reads low for a star with wings, by about 3 percent at 2 px for a Moffat beta of 3 and up to "
-            "6 percent at 1.6 px for a beta of 2 (validation register AST-18)."
-        ),
-        register_entry="AST-18",
-        purpose=MetricPurpose.CONTEXT,
-        purpose_reason=(
-            "The efficiency model's seeing factor (phase 4) reads the width in this form, and the "
-            "pixel scale it was recorded at travels with it."
-        ),
-    ),
-    MetricSpec(
         name=FRAME_STAR_WIDTH_EFFECTIVE_ARCSEC,
         definition_version=1,
         unit="arcsec",
@@ -591,7 +559,7 @@ FRAME_METRICS: tuple[MetricSpec, ...] = (
         ),
         decisions=("seeing", "undersampling"),
         estimator=(
-            "`frame.star_width_effective_px` times the frame's pixel scale "
+            "The effective width in pixels times the frame's pixel scale "
             "(`FrameRecord.pixel_scale_arcsec`). " + _EFFECTIVE_WIDTH_ESTIMATOR
         ),
         sample_definition=_MOFFAT_SAMPLE,
@@ -599,7 +567,8 @@ FRAME_METRICS: tuple[MetricSpec, ...] = (
         computed_by="pipelines.shared.quality.star_profile_fitting.effective_star_width_px",
         uncertainty_kind=UncertaintyKind.MODEL_DERIVED,
         uncertainty_method=(
-            "The error of `frame.star_width_effective_px` times the pixel scale. The pixel scale is taken "
+            "The bootstrap error of `frame.star_width_moffat_px` carried through the formula (times "
+            "FWHM / FWHM_eff), times the pixel scale. The pixel scale is taken "
             "as exact, and the theoretical term's own error is not included. That error is a bias of "
             "about -3 percent at 2 px for a Moffat beta of 3 and up to -6 percent at 1.6 px for a beta "
             "of 2 (validation register AST-18)."

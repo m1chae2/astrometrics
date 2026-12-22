@@ -194,8 +194,6 @@ class AstrometryPipeline:
             plate_solve_fit_residual_rms_arcsec=self.star_identifier.plate_solve_fit_residual_rms_arcsec,
             plate_solve_matched_star_count=self.star_identifier.plate_solve_matched_star_count,
             gaia_match=self.star_identifier.gaia_match,
-            gaia_match_peak_over_noise=self.star_identifier.gaia_match_peak_over_noise,
-            gaia_match_signal_reason=self.star_identifier.gaia_match_signal_reason,
             astrometry_flags=list(self.star_identifier.astrometry_flags),
             extended_detections_dropped_count=self.star_identifier.extended_detections_dropped_count,
             point_source_warnings=list(self.star_identifier.point_source_warnings),

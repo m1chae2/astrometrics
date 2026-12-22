@@ -17,7 +17,7 @@ is positive (the transform does not mirror the image).
 
 The angle is in Siril's image coordinates: x counts along the columns and y
 counts up from the last row of the array (y = height - 1 - row; checked on real
-frames, see `pipelines/astrometry/post_processing/target_clipping.py`). A
+frames). A
 positive angle turns the frame's x axis toward +y, which is counterclockwise
 when the array is drawn with its first row at the top. It is the angle of the
 transform that moves the frame onto the reference, so the orientation of the

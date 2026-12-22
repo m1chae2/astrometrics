@@ -9,8 +9,8 @@ Two stacks measured in the same apertures can also be compared aperture by
 aperture. A library stack's per-aperture sums are kept in a small file beside
 the stack (`save_noise_sums`, `load_noise_sums`, `discard_noise_sums`), so a
 later job can pair them with the sums of a subset stack without measuring the
-library stack again. `paired_noise_difference` and `paired_noise_ratio`
-resample the apertures together for both stacks, which gives a smaller error
+library stack again. `paired_noise_ratio`
+resamples the apertures together for both stacks, which gives a smaller error
 than the two separate errors give. Two stacks are paired only when their
 aperture sets have the same identity.
 
@@ -59,7 +59,6 @@ __all__ = [
     "load_noise_sums",
     "measure_difference_noise",
     "noise_sums_path",
-    "paired_noise_difference",
     "paired_noise_ratio",
     "save_noise_sums",
 ]
@@ -402,7 +401,7 @@ def _paired_scaled_sums(
     return full_sums[usable] / full_flux, other_sums[usable] / other_flux
 
 
-def paired_noise_difference(
+def paired_noise_ratio(
     full_sums: np.ndarray,
     full_flux: float,
     full_identity: str,
@@ -410,13 +409,16 @@ def paired_noise_difference(
     other_flux: float,
     other_identity: str,
 ) -> tuple[float, float, int] | None:
-    """Compare the noise of two stacks measured in the same apertures.
+    """Give the other stack's noise over the full stack's noise.
 
-    The two stacks share most of their frames, so the same apertures are high
-    or low in both. Comparing their separate errors would overstate how
-    uncertain the difference is. The apertures are resampled together
-    (the same draw for both stacks), the difference of the two noises is found
-    for each draw, and the spread of those differences is the error.
+    This is the test of the noise forecast: a subset's noise over the library
+    stack's should equal the square root of the ratio of their effective frame
+    counts. The two stacks share most of their frames, so the same apertures
+    are high or low in both, and comparing their separate errors would
+    overstate how uncertain the ratio is. The apertures are resampled together
+    (the same draw for both stacks), and the spread of the ratios is the
+    error. Frames are not resampled, so the error does not include which
+    frames the subset holds.
 
     Parameters
     ----------
@@ -432,58 +434,10 @@ def paired_noise_difference(
     Returns
     -------
     comparison : `tuple` or `None`
-        The noise of the other stack minus the noise of the full stack, both
-        as fractions of their reference flux; its error; and the number of
-        apertures usable in both. `None` when the arrays differ in length,
-        fewer than `MINIMUM_USABLE_APERTURES` apertures are usable in both, or
-        a flux is not positive.
-
-    Raises
-    ------
-    ApertureSetMismatchError
-        If the identities are empty or differ.
-    """
-    if not full_identity or full_identity != other_identity:
-        raise ApertureSetMismatchError(_different_apertures_message(full_identity, other_identity))
-    scaled = _paired_scaled_sums(full_sums, full_flux, other_sums, other_flux)
-    if scaled is None:
-        return None
-    first, second = scaled
-    difference = float(_robust_spread(second) - _robust_spread(first))
-    draws = np.random.default_rng(PAIRED_BOOTSTRAP_SEED).integers(
-        0, first.size, size=(resolve(PAIRED_BOOTSTRAP_COUNT).value, first.size)
-    )
-    error = float(np.std(_robust_spread(second[draws]) - _robust_spread(first[draws]), ddof=1))
-    return difference, error, int(first.size)
-
-
-def paired_noise_ratio(
-    full_sums: np.ndarray,
-    full_flux: float,
-    full_identity: str,
-    other_sums: np.ndarray,
-    other_flux: float,
-    other_identity: str,
-) -> tuple[float, float, int] | None:
-    """Give the other stack's noise over the full stack's noise.
-
-    This is the test of the noise forecast: a subset's noise over the library
-    stack's should equal the square root of the ratio of their effective frame
-    counts. The ratio of two spreads that share apertures has a smaller error
-    than the two separate errors give, so the apertures are resampled together
-    as in `paired_noise_difference`. Frames are not resampled, so the error
-    does not include which frames the subset holds.
-
-    Parameters
-    ----------
-    full_sums, other_sums, full_flux, other_flux, full_identity, other_identity
-        As for `paired_noise_difference`.
-
-    Returns
-    -------
-    comparison : `tuple` or `None`
         The ratio, its bootstrap error, and the number of apertures usable in
-        both; `None` under the same conditions as `paired_noise_difference`.
+        both. `None` when the arrays differ in length, fewer than
+        `MINIMUM_USABLE_APERTURES` apertures are usable in both, or a flux is
+        not positive.
 
     Raises
     ------

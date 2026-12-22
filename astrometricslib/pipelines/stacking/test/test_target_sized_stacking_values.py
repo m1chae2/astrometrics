@@ -1,9 +1,9 @@
 """Tests for the stacking values sized to the target (#175, Phase E).
 
-The flat-match disc set aside for the target and the smoothing width used to
-find an extended target are each the larger of a smallest value and a share
-of the target's catalog size (the run's target-size basis). A target with no
-catalog size keeps the value chosen on the reference setup.
+The smoothing width used to find an extended target is the larger of a
+smallest value and a share of the target's catalog size (the run's
+target-size basis). A target with no catalog size keeps the value chosen on
+the reference setup.
 """
 
 from collections.abc import Callable
@@ -13,7 +13,6 @@ import pytest
 from astrometricslib.foundation.parameter_context import parameter_context, record_basis
 from astrometricslib.foundation.run_bases import REFERENCE_SETUP_BASES
 from astrometricslib.models.tuned_parameter import RunBasis
-from astrometricslib.pipelines.stacking.post_processing.flat_match import target_mask_radius_cells
 from astrometricslib.pipelines.stacking.processing.group_alignment import (
     extended_target_smoothing_sigma_pixels,
 )
@@ -40,29 +39,6 @@ def _with_target_size(size_arcmin: float | None, function: Callable[[], float]) 
         if size_arcmin is not None:
             record_basis(RunBasis.TARGET_SIZE_ARCSEC, size_arcmin * ARCSEC_PER_ARCMIN)
         return function()
-
-
-def test_disc_with_no_target_size_is_the_smallest_disc() -> None:
-    """A star (no catalog size) keeps the 25-cell disc chosen on M 57."""
-    assert _with_target_size(None, target_mask_radius_cells) == pytest.approx(25.0)
-
-
-def test_disc_for_a_small_target_is_the_smallest_disc() -> None:
-    """M 57 (1.15 arcmin) is well inside the smallest disc, which stands."""
-    assert _with_target_size(1.153, target_mask_radius_cells) == pytest.approx(25.0)
-
-
-def test_disc_grows_with_a_large_target() -> None:
-    """M 13 (33 arcmin) gets a disc of 1.25 times its radius, in cells."""
-    scale = REFERENCE_SETUP_BASES[RunBasis.PLATE_SCALE_ARCSEC_PER_PX]
-    expected = 1.25 * 33.0 * ARCSEC_PER_ARCMIN / 2.0 / scale / 8.0
-    assert _with_target_size(33.0, target_mask_radius_cells) == pytest.approx(expected)
-
-
-def test_disc_for_a_target_larger_than_the_frame_is_held_to_half_the_field() -> None:
-    """M 31 (200 arcmin) is held to half of half the image's short side."""
-    expected = 0.5 * REFERENCE_SETUP_BASES[RunBasis.IMAGE_SHORT_SIDE_PX] / 2.0 / 8.0
-    assert _with_target_size(199.53, target_mask_radius_cells) == pytest.approx(expected)
 
 
 def test_smoothing_with_no_target_size_is_the_m13_width() -> None:

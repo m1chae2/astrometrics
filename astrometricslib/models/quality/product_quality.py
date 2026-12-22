@@ -43,19 +43,6 @@ class LightCurveQuality(BaseModel):
     made from it is weak.
     """
 
-    variability_call_margin: QualityEntry | None = None
-    """How far the star's scatter sits from the cutoff that makes it a variable
-    candidate.
-
-    Metric ``photometry.variability_call_margin``, no unit.
-
-    The star's coefficient of variation minus the run's adaptive cutoff,
-    divided by the median absolute deviation of the run's coefficients of
-    variation. Positive means the star is flagged variable. A value near
-    zero means the call could go either way. The cutoff is the entry's
-    limit.
-    """
-
     @computed_field
     @property
     def headline(self) -> QualityEntry | None:
@@ -74,52 +61,6 @@ class SpectrumQuality(BaseModel):
 
     # The field that `headline` returns.
     HEADLINE_METRIC: ClassVar[str] = "signal_to_noise"
-
-    raw_frame_dar_along_dispersion_angstrom: QualityEntry | None = None
-    """How far atmospheric refraction stretches the wavelengths along the
-    trail, before correction.
-
-    Metric ``spectroscopy.raw_frame_dar_along_dispersion_angstrom``, unit
-    angstrom. Lower is better.
-
-    Span of the refraction-induced wavelength error between the blue and red
-    report wavelengths. The limit is `DAR_ALONG_DISPERSION_LIMIT_ANGSTROM`;
-    above it the flag ``dar_large`` is raised.
-    """
-
-    raw_frame_target_altitude_deg: QualityEntry | None = None
-    """How high the target stood above the horizon.
-
-    Metric ``spectroscopy.raw_frame_target_altitude_deg``, unit deg. Higher
-    is better.
-
-    The altitude the refraction model used. The limit is
-    `MINIMUM_ALTITUDE_DEGREES`; below it the flag ``target_altitude_low`` is
-    raised.
-    """
-
-    raw_frame_zero_order_saturated_fraction: QualityEntry | None = None
-    """The share of the star's zero-order image at the camera's saturation
-    level in the raw frame.
-
-    Metric ``spectroscopy.raw_frame_zero_order_saturated_fraction``, unit
-    fraction. Lower is better.
-
-    Saturated pixels divided by pixels in the zero-order box. The limit is
-    `DEFAULT_SATURATION_FLAG_THRESHOLD`; at or above it the flag
-    ``zero_order_saturated`` is raised.
-    """
-
-    valid_sample_fraction: QualityEntry | None = None
-    """The share of the spectrum's samples that lie on the image and in the
-    camera's wavelength range.
-
-    Metric ``spectroscopy.valid_sample_fraction``, unit fraction. Higher is
-    better.
-
-    Usable samples divided by all samples along the trail. Below 1 the flag
-    ``trail_partly_off_image`` is raised.
-    """
 
     sky_contamination_fraction: QualityEntry | None = None
     """The share of sky readings in which a sky strip beside the trail was
@@ -154,35 +95,9 @@ class SpectrumQuality(BaseModel):
     `uncertainty`): the flux divided by its error bar, over the usable
     samples. Its check compares this value with
     `MINIMUM_SPECTRUM_SIGNAL_TO_NOISE`. The gate that skips classification
-    and the flag ``low_signal_to_noise`` read the post-hoc estimate
-    (``signal_to_noise_post_hoc``), not this value. When the gain or read
-    noise was assumed, the entry's status is ``assumed`` and its reason says
-    which.
-    """
-
-    signal_to_noise_post_hoc: QualityEntry | None = None
-    """The spectrum's signal-to-noise per resolution element, from its own
-    scatter.
-
-    Metric ``spectroscopy.signal_to_noise_post_hoc``, no unit. Higher is
-    better.
-
-    The post-hoc estimate: the finished spectrum is averaged into resolution
-    elements, the noise is the robust spread of each element's second
-    difference, and the signal is the middle element. The limit is
-    `MINIMUM_SPECTRUM_SIGNAL_TO_NOISE`; below it the spectrum is not
-    classified and the flag ``low_signal_to_noise`` is raised. The feature-
-    analysis cut reads this number too.
-    """
-
-    resolution_measured: QualityEntry | None = None
-    """Whether the spectrum's resolution came from its own trail (1) or from a
-    fixed fallback (0).
-
-    Metric ``spectroscopy.resolution_measured``, no unit. Higher is better.
-
-    1 when the resolution was measured from this spectrum's trail width,
-    else 0. A fallback raises the flag ``resolution_assumed``.
+    and the flag ``low_signal_to_noise`` read the post-hoc estimate, not
+    this value. When the gain or read noise was assumed, the entry's status
+    is ``assumed`` and its reason says which.
     """
 
     classification_rms: QualityEntry | None = None
@@ -209,38 +124,6 @@ class SpectrumQuality(BaseModel):
     letter is uncertain.
     """
 
-    synthetic_colour_measured: QualityEntry | None = None
-    """Whether a B-V color could be measured from the spectrum (1) or not (0).
-
-    Metric ``spectroscopy.synthetic_colour_measured``, no unit. Higher is
-    better.
-
-    1 when a synthetic B-V color was measured. The limit is 1.
-    """
-
-    second_order_risky_fraction: QualityEntry | None = None
-    """The share of samples where second-order light could add a tenth of the
-    signal.
-
-    Metric ``spectroscopy.second_order_risky_fraction``, unit fraction.
-    Lower is better.
-
-    Samples whose blue-to-red brightness ratio is risky, divided by all
-    samples. Above 0 the flag ``second_order_risk`` is raised.
-    """
-
-    catalog_type_steps_apart: QualityEntry | None = None
-    """How far the spectrum's type is from the catalog's, in class letters (ten
-    subtype steps each).
-
-    Metric ``spectroscopy.catalog_type_steps_apart``, no unit. Lower is
-    better.
-
-    Steps between the measured and the catalog class. The limit is
-    `DIFFERS_FROM_CATALOG_LETTER_STEPS`; above it the flag
-    ``catalog_disagrees`` is raised and the entry's reason says why.
-    """
-
     rms_gap_to_second_best: QualityEntry | None = None
     """How much better the best reference fits than the second best, in
     relative RMS.
@@ -251,58 +134,6 @@ class SpectrumQuality(BaseModel):
     Relative RMS of the second best reference minus that of the best. The
     limit is `AMBIGUOUS_RMS_GAP`; below it the flag ``subtype_ambiguous`` is
     raised.
-    """
-
-    colour_difference_mag: QualityEntry | None = None
-    """How far the spectrum's B-V color is from the catalog's, in magnitudes.
-
-    Metric ``spectroscopy.colour_difference_mag``, unit mag. Lower is
-    better.
-
-    The size of the spectrum's B-V minus the catalog B-V. The limit is
-    `COLOUR_DISAGREEMENT_MAGNITUDES`; above it the flag ``colour_disagrees``
-    is raised.
-    """
-
-    luminosity_class_uncertain: QualityEntry | None = None
-    """Whether the catalog calls the star a giant, so its luminosity class is
-    not confirmed (1).
-
-    Metric ``spectroscopy.luminosity_class_uncertain``, no unit. Lower is
-    better.
-
-    1 when the catalog calls the star a giant or supergiant. The classifier
-    compares only with dwarf references, so its type is then the dwarf that
-    looks most alike.
-    """
-
-    gaia_xp_residual_rms_fraction: QualityEntry | None = None
-    """How far the spectrum is from the star's Gaia XP spectrum.
-
-    Metric ``spectroscopy.gaia_xp_residual_rms_fraction``, unit fraction.
-    Lower is better.
-
-    RMS of observed divided by Gaia XP, minus 1, over 4200 to 8000 A.
-    """
-
-    gaia_xp_slope_percent_per_kiloangstrom: QualityEntry | None = None
-    """How much the observed over Gaia XP ratio tilts, in percent of the flux
-    at 5500 A per 1000 A.
-
-    Metric ``spectroscopy.gaia_xp_slope_percent_per_kiloangstrom``, no unit.
-    Lower is better.
-
-    The absolute slope of a straight-line fit to the ratio. Above the Gaia
-    XP limit the flag ``gaia_xp_disagrees`` is raised.
-    """
-
-    gaia_xp_wavelength_shift_angstrom: QualityEntry | None = None
-    """How far the spectrum's features are shifted from Gaia XP's.
-
-    Metric ``spectroscopy.gaia_xp_wavelength_shift_angstrom``, unit
-    angstrom. Lower is better.
-
-    The absolute feature shift that best matches the two spectra.
     """
 
     @computed_field

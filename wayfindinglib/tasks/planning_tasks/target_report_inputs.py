@@ -66,18 +66,13 @@ GROUP_EXPOSURE_PATTERN = re.compile(r"#group-\d+-([0-9.]+)s$")
 """Reads the exposure from the subject id of a group with no stack file."""
 
 SET_ASIDE_METRICS = (
-    "frame.set_aside_roundness",
     "frame.set_aside_sky_median_adu",
     "frame.sky_unevenness",
     "frame.pointing_offset_fraction",
     "frame.star_elongation",
     "frame.detected_region_count",
 )
-"""The frame rows that the stacker's set-aside step stores, or judges on.
-
-``frame.set_aside_roundness`` is retired: the step no longer writes it, and
-it stays here so rows written earlier are still cited as evidence.
-"""
+"""The frame rows that the stacker's set-aside step stores, or judges on."""
 
 FRAME_WEIGHT_METRIC = "stacking.frame_weight"
 GROUP_EXPOSURE_METRIC = "stacking.group_exposure_s"

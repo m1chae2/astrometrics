@@ -18,16 +18,14 @@ from astrometricslib.models.quality.limit import LimitTier
 from astrometricslib.models.quality.measurement import MeasurementOrigin, MeasurementStatus, SubjectLevel
 from astrometricslib.models.quality.quality_summary import AstrometryPipelineQualityMetrics
 from astrometricslib.pipelines.astrometry.metrics import (
-    ASTROMETRY_FRAME_TARGET_CLIPPED_FRACTION,
-    ASTROMETRY_FRAME_TARGET_NONLINEAR_FRACTION,
+    ASTROMETRY_CHECKS,
+    ASTROMETRY_GAIA_MATCH_RMS_ARCSEC,
+    ASTROMETRY_GAIA_MATCH_STAR_COUNT,
     ASTROMETRY_GATE_ASTROMETRIC_RESIDUAL,
     ASTROMETRY_GATE_CATALOG_LOOKUP,
     ASTROMETRY_GATE_CATALOG_MATCHES,
     ASTROMETRY_GATE_PLATE_SOLVE,
     ASTROMETRY_METRICS,
-    ASTROMETRY_PLATE_SCALE_ARCSEC_PER_PIXEL,
-    ASTROMETRY_PLATE_SOLVE_ATTEMPTS,
-    ASTROMETRY_STAR_WIDTH_GAUSSIAN_PX,
 )
 from astrometricslib.pipelines.astrometry.post_processing import record_quality as rg
 from astrometricslib.pipelines.astrometry.test.conformance_fixture import astrometry_emitted_measurements
@@ -264,27 +262,16 @@ def test_a_good_gaia_match_passes_even_when_the_catalog_separation_is_large() ->
 MEASURED_AT = datetime(2026, 10, 22, tzinfo=UTC)
 
 
-# The two target-clipping metrics have their own record step
-# (`record_target_clipping_quality`), tested in test_target_clipping.py.
-_FRAME_TARGET_METRICS = {
-    ASTROMETRY_FRAME_TARGET_CLIPPED_FRACTION,
-    ASTROMETRY_FRAME_TARGET_NONLINEAR_FRACTION,
-    # The expected residual also has its own record step, tested in
-    # test_expected_residual.py.
-    *(spec.name for spec in ASTROMETRY_METRICS if spec.name.startswith("astrometry.expected_")),
-}
-
-
 def _declared_names() -> set[str]:
-    """Name every metric the main record step stores.
+    """Name every metric and check the record step stores.
 
     Returns
     -------
     names : `set` [`str`]
-        The declared metric names, less the notice metric, whose row is
-        stored only when the condition occurs (see `test_notices.py`).
+        The declared names, less the notices, whose rows are stored only when
+        the condition occurs (see `test_notices.py`).
     """
-    return {spec.name for spec in ASTROMETRY_METRICS if ".notice_" not in spec.name} - _FRAME_TARGET_METRICS
+    return {spec.name for spec in (*ASTROMETRY_METRICS, *ASTROMETRY_CHECKS) if ".notice_" not in spec.name}
 
 
 def _context(job_id: str | None = "job-1") -> PipelineRunContext:
@@ -316,16 +303,15 @@ def _all_gates(metrics: AstrometryPipelineQualityMetrics) -> list:
 
 def test_the_record_step_emits_every_declared_metric_once() -> None:
     """A fully measured run gives one measurement per declared metric."""
-    measurements = [m for m in astrometry_emitted_measurements() if m.metric not in _FRAME_TARGET_METRICS]
+    measurements = astrometry_emitted_measurements()
 
     assert [m.metric for m in measurements].count(ASTROMETRY_GATE_PLATE_SOLVE) == 1
     assert {m.metric for m in measurements} == _declared_names()
     assert len(measurements) == len(_declared_names())
     assert {m.origin for m in measurements} == {MeasurementOrigin.MEASURED}
     level_by_metric = {m.metric: m.subject.level for m in measurements}
-    assert level_by_metric[ASTROMETRY_PLATE_SCALE_ARCSEC_PER_PIXEL] is SubjectLevel.STACK
-    assert level_by_metric[ASTROMETRY_STAR_WIDTH_GAUSSIAN_PX] is SubjectLevel.STACK
-    assert level_by_metric[ASTROMETRY_PLATE_SOLVE_ATTEMPTS] is SubjectLevel.RUN
+    assert level_by_metric[ASTROMETRY_GAIA_MATCH_RMS_ARCSEC] is SubjectLevel.STACK
+    assert level_by_metric[ASTROMETRY_GAIA_MATCH_STAR_COUNT] is SubjectLevel.STACK
     assert level_by_metric[ASTROMETRY_GATE_PLATE_SOLVE] is SubjectLevel.RUN
     stack_ids = {m.subject.subject_id for m in measurements if m.subject.level is SubjectLevel.STACK}
     assert stack_ids == {"M 99/M99_Stacked.fits"}
@@ -337,21 +323,21 @@ def test_a_run_with_no_stack_file_name_stores_no_stack_values() -> None:
     measurements = rg.astrometry_run_measurements(metrics, _all_gates(metrics), _context(), None)
 
     assert {m.subject.level for m in measurements} == {SubjectLevel.RUN}
-    assert ASTROMETRY_PLATE_SCALE_ARCSEC_PER_PIXEL not in {m.metric for m in measurements}
+    assert ASTROMETRY_GAIA_MATCH_RMS_ARCSEC not in {m.metric for m in measurements}
 
 
 def test_an_unsolved_run_leaves_missing_values_not_measured_with_a_reason() -> None:
-    """No solve means no scale, no residual and a failed plate-solve gate."""
+    """No solve means no match residual and a failed plate-solve gate."""
     metrics = make_metrics(plate_solve_succeeded=False, plate_scale_arcsec_per_pixel=None)
     by_metric = {
         m.metric: m
         for m in rg.astrometry_run_measurements(metrics, _all_gates(metrics), _context(), "M99_Stacked.fits")
     }
 
-    scale = by_metric[ASTROMETRY_PLATE_SCALE_ARCSEC_PER_PIXEL]
-    assert scale.status is MeasurementStatus.NOT_MEASURED
-    assert scale.value is None
-    assert scale.reason
+    residual = by_metric[ASTROMETRY_GAIA_MATCH_RMS_ARCSEC]
+    assert residual.status is MeasurementStatus.NOT_MEASURED
+    assert residual.value is None
+    assert residual.reason
     solve = by_metric[ASTROMETRY_GATE_PLATE_SOLVE]
     assert solve.check_outcome is GateStatus.FAILED
     assert solve.value == pytest.approx(0.0)
@@ -441,11 +427,7 @@ def test_validate_output_records_the_run_and_a_storage_failure_does_not_fail_it(
     rows = store.query(target_id=Target(id="Test Target").id, latest_only=False)
 
     assert summary.gates
-    # The run also stores the expected-residual rows (its own record step).
-    expected_residual_names = {
-        spec.name for spec in ASTROMETRY_METRICS if spec.name.startswith("astrometry.expected_")
-    }
-    assert {row.metric for row in rows} == _declared_names() | expected_residual_names
+    assert {row.metric for row in rows} == _declared_names()
     stack_subjects = {row.subject.subject_id for row in rows if row.subject.level is SubjectLevel.STACK}
     assert stack_subjects == {"Test Target/Test Target_Stacked.fits"}
 
@@ -457,34 +439,9 @@ def test_validate_output_records_the_run_and_a_storage_failure_does_not_fail_it(
     assert broken.gates
 
 
-# Summary fields that are not measurements, with the reason each is left out.
-_NOT_MEASUREMENT_FIELDS = {
-    "solve_attempted": "a yes/no verdict; the plate-solve gate and the attempt count hold the facts",
-    "plate_solve_succeeded": "a yes/no verdict; the plate-solve gate holds it as a 0 or 1",
-    "astrometry_flags": "a list of flag sentences; the gates carry them",
-    "remote_catalog_circuit_breaker_tripped": "a yes/no verdict; the catalog-lookup gate holds it",
-    "gaia_tiles_count": "the tile count; the missing-tiles notice states it",
-    "gaia_tiles_missing_count": "the missing-tile count; the missing-tiles notice holds it",
-    "extended_detections_dropped_count": "the dropped count; the extended-detections notice holds it",
-    "point_source_warnings": "a list of warning sentences; the point-source-limited notice carries them",
-}
-
-
-def test_every_summary_field_is_a_measurement_or_listed_as_not_one() -> None:
-    """A new summary field needs a metric or a reason."""
-    from astrometricslib.models.quality.quality_summary import AstrometryPipelineQualityMetrics
-
-    fields = set(AstrometryPipelineQualityMetrics.model_fields)
-    mapped = set(rg._VALUE_METRIC_BY_FIELD)
-    assert fields == mapped | set(_NOT_MEASUREMENT_FIELDS)
-    assert not mapped & set(_NOT_MEASUREMENT_FIELDS)
-    declared = {spec.name for spec in ASTROMETRY_METRICS}
-    assert set(rg._VALUE_METRIC_BY_FIELD.values()) <= declared
-
-
 def test_the_gate_limit_table_covers_every_gate_and_uses_registered_metrics() -> None:
-    """Each gate has a registered metric; no limit is validated."""
-    declared = {spec.name for spec in ASTROMETRY_METRICS}
+    """Each gate has a declared check; no limit is validated."""
+    declared = {spec.name for spec in ASTROMETRY_CHECKS}
     assert {source.metric_name for source in rg.GATE_LIMIT_SOURCES.values()} <= declared
     assert set(rg.GATE_LIMIT_SOURCES) == {
         rg.PLATE_SOLVE_GATE_NAME,

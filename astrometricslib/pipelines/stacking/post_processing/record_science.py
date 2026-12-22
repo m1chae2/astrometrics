@@ -59,25 +59,12 @@ from astrometricslib.pipelines.shared.quality.sky_electrons import look_up_frame
 from astrometricslib.pipelines.stacking.metrics import (
     STACKING_EXPECTED_EMPTY_APERTURE_NOISE_STACK_UNIT,
     STACKING_EXPECTED_MASTER_DARK_NOISE_STACK_UNIT,
-    STACKING_EXPECTED_NOISE_APERTURE_AREA_PX,
-    STACKING_EXPECTED_NOISE_SCALE_STACK_UNIT_PER_ADU,
-    STACKING_EXPECTED_READ_NOISE_STACK_UNIT,
-    STACKING_EXPECTED_SKY_LEVEL_STACK_UNIT,
-    STACKING_EXPECTED_SKY_NOISE_STACK_UNIT,
-    STACKING_FLAT_NOISE_AFTER_SMOOTHING_FRACTION,
     STACKING_FLAT_NOISE_IN_APERTURE_STACK_UNIT,
-    STACKING_GROUP_CLIP_CEILING_ADU,
-    STACKING_GROUP_CLIPPED_FRAME_COUNT,
-    STACKING_GROUP_LINEARITY_LIMIT_ADU,
-    STACKING_GROUP_PEAK_ABOVE_SKY_ADU,
-    STACKING_GROUP_PEAK_ESTIMATED_FRAME_COUNT,
     STACKING_GROUP_PEAK_FRACTION,
-    STACKING_GROUP_RAW_SKY_LEVEL_ADU,
     STACKING_GROUP_REFERENCE_EXPOSURE_S,
     STACKING_MEASURED_TO_PREDICTED_NOISE_RATIO,
     STACKING_METRICS,
     STACKING_NORMALIZATION_SCALE,
-    STACKING_STACK_SKY_LEVEL_STACK_UNIT,
 )
 from astrometricslib.pipelines.stacking.post_processing.expected_noise import (
     ExpectedNoiseOutcome,
@@ -129,15 +116,11 @@ __all__ = [
     "resolve_stack_sky_level",
     "scale_expected_noise",
     "science_measurements",
-    "stack_sky_level_measurements",
 ]
 
 _SPEC_BY_NAME = {spec.name: spec for spec in STACKING_METRICS}
 
 _NO_PEAK_REASON = "no sampled frame of the group gave a star peak above the sky"
-_NO_SKY_LEVEL_REASON = (
-    "the stack's sky level was not read (no finite pixel above zero, or the file was unreadable)"
-)
 SPECTRAL_STACK_REASON = (
     "a spectral stack's measured empty-aperture noise is not stored, so no expected noise is stored beside it"
 )
@@ -164,8 +147,6 @@ class StackScience:
         The noise the stack's frames predict, or the reason there is none.
     flat_noise : `FlatNoiseOutcome`
         The master flat's contribution, or the reason there is none.
-    stack_sky_level : `float` or `None`
-        The stack's sky level, in the stack's units.
     normalization_scale : `NormalizationScaleOutcome`
         The scale Siril gave the stack, or the reason there is none. The
         expected noise in `expected_noise` has already been multiplied by it.
@@ -182,7 +163,6 @@ class StackScience:
 
     expected_noise: ExpectedNoiseOutcome
     flat_noise: FlatNoiseOutcome
-    stack_sky_level: float | None
     normalization_scale: NormalizationScaleOutcome = _SCALE_NOT_MEASURED
     group_references: tuple[GroupReference, ...] = ()
     measured_noise: StackNoiseOutcome | None = None
@@ -546,7 +526,7 @@ def compute_stack_science(
     noise: StackNoiseOutcome | None = None,
     is_spectral: bool = False,
 ) -> StackScience:
-    """Gather the expected noise, flat noise and sky level of a stack.
+    """Gather the expected noise, flat noise and dark noise of a stack.
 
     Parameters
     ----------
@@ -610,7 +590,6 @@ def compute_stack_science(
     return StackScience(
         expected,
         flat,
-        sky_level,
         scale,
         membership.group_references if membership is not None else (),
         measured_noise=noise,
@@ -733,7 +712,7 @@ def master_dark_noise_measurements(
 def expected_noise_measurements(
     outcome: ExpectedNoiseOutcome, context: PipelineRunContext, subject: QualitySubject
 ) -> list[QualityMeasurement]:
-    """Build the six expected-noise measurements of a stack.
+    """Build the expected-noise measurement of a stack.
 
     Parameters
     ----------
@@ -747,56 +726,31 @@ def expected_noise_measurements(
     Returns
     -------
     measurements : `list` of `QualityMeasurement`
-        The sky part, the read part, the total, the aperture's pixel count,
-        the unit scale and the sky level the frames predict. All not
-        measured, with the reason, when there is no result. A result built on
-        a gain or sky that is not measured, or on an uncertain member list,
-        makes every row ``assumed``. A result built only on measured inputs
-        stays ``measured``; the metric's estimator says it is a model
-        prediction from measured inputs (a measured row keeps no reason).
+        One row: the noise the frames predict in an empty aperture (sky and
+        read parts together), or not measured with the reason. A result built
+        on a gain or sky that is not measured, or on an uncertain member list,
+        is ``assumed``. A result built only on measured inputs stays
+        ``measured``; the metric's estimator says it is a model prediction
+        from measured inputs (a measured row keeps no reason).
     """
-    names = (
-        STACKING_EXPECTED_SKY_NOISE_STACK_UNIT,
-        STACKING_EXPECTED_READ_NOISE_STACK_UNIT,
-        STACKING_EXPECTED_EMPTY_APERTURE_NOISE_STACK_UNIT,
-        STACKING_EXPECTED_NOISE_APERTURE_AREA_PX,
-        STACKING_EXPECTED_NOISE_SCALE_STACK_UNIT_PER_ADU,
-        STACKING_EXPECTED_SKY_LEVEL_STACK_UNIT,
-    )
+    spec = _SPEC_BY_NAME[STACKING_EXPECTED_EMPTY_APERTURE_NOISE_STACK_UNIT]
     result = outcome.result
     if result is None:
         reason = outcome.reason or "the expected noise was not worked out"
-        return [
-            build_measurement(_SPEC_BY_NAME[name], None, context, subject, reason=reason) for name in names
-        ]
-    values = (
-        result.sky_noise,
-        result.read_noise,
-        result.total_noise,
-        result.aperture_area_px,
-        result.stack_units_per_adu,
-        result.predicted_sky_level,
-    )
-    status = MeasurementStatus.ASSUMED if result.assumed_reason else MeasurementStatus.MEASURED
+        return [build_measurement(spec, None, context, subject, reason=reason)]
     # An assumed row keeps its reason; a measured row keeps the scale note as
-    # its provenance. Only the three noise rows were multiplied by the scale.
-    scaled_names = names[:3]
+    # its provenance.
     return [
         build_measurement(
-            _SPEC_BY_NAME[name],
-            value,
+            spec,
+            result.total_noise,
             context,
             subject,
-            reason=" ".join(
-                part
-                for part in (result.assumed_reason, result.scale_note if name in scaled_names else "")
-                if part
-            ),
-            provenance=result.scale_note if name in scaled_names else "",
+            reason=" ".join(part for part in (result.assumed_reason, result.scale_note) if part),
+            provenance=result.scale_note,
             sample_count=result.frame_count,
-            status=status,
+            status=MeasurementStatus.ASSUMED if result.assumed_reason else MeasurementStatus.MEASURED,
         )
-        for name, value in zip(names, values, strict=True)
     ]
 
 
@@ -844,50 +798,15 @@ def normalization_scale_measurements(
     ]
 
 
-def stack_sky_level_measurements(
-    stack_sky_level: float | None, context: PipelineRunContext, subject: QualitySubject
-) -> list[QualityMeasurement]:
-    """Build the stack's sky level measurement.
-
-    Parameters
-    ----------
-    stack_sky_level : `float` or `None`
-        The stack's sky level, in the stack's units.
-    context : `PipelineRunContext`
-        The run's shared facts.
-    subject : `QualitySubject`
-        The stack (a subset stack too).
-
-    Returns
-    -------
-    measurements : `list` of `QualityMeasurement`
-        One row: the level, or not measured with the reason.
-    """
-    return [
-        build_measurement(
-            _SPEC_BY_NAME[STACKING_STACK_SKY_LEVEL_STACK_UNIT],
-            stack_sky_level,
-            context,
-            subject,
-            reason=_NO_SKY_LEVEL_REASON,
-        )
-    ]
-
-
 def flat_noise_measurements(
-    outcome: FlatNoiseOutcome,
-    stack_sky_level: float | None,
-    context: PipelineRunContext,
-    subject: QualitySubject,
+    outcome: FlatNoiseOutcome, context: PipelineRunContext, subject: QualitySubject
 ) -> list[QualityMeasurement]:
-    """Build the stack's sky level and the master flat's two noise values.
+    """Build the row of the noise the master flat adds.
 
     Parameters
     ----------
     outcome : `FlatNoiseOutcome`
         The flat's contribution or the reason there is none.
-    stack_sky_level : `float` or `None`
-        The stack's sky level, in the stack's units.
     context : `PipelineRunContext`
         The run's shared facts.
     subject : `QualitySubject`
@@ -896,66 +815,21 @@ def flat_noise_measurements(
     Returns
     -------
     measurements : `list` of `QualityMeasurement`
-        The sky level, the master's noise after any blur, and the noise it
-        adds to an aperture sum.
+        One row: the noise the flat adds to an aperture sum, or not measured
+        with the reason.
     """
-    sky_rows = stack_sky_level_measurements(stack_sky_level, context, subject)
+    spec = _SPEC_BY_NAME[STACKING_FLAT_NOISE_IN_APERTURE_STACK_UNIT]
     result = outcome.result
     if result is None:
         reason = outcome.reason or "the master flat's noise was not worked out"
-        return [
-            *sky_rows,
-            *(
-                build_measurement(_SPEC_BY_NAME[name], None, context, subject, reason=reason)
-                for name in (
-                    STACKING_FLAT_NOISE_AFTER_SMOOTHING_FRACTION,
-                    STACKING_FLAT_NOISE_IN_APERTURE_STACK_UNIT,
-                )
-            ),
-        ]
-    return [
-        *sky_rows,
-        build_measurement(
-            _SPEC_BY_NAME[STACKING_FLAT_NOISE_AFTER_SMOOTHING_FRACTION],
-            result.noise_after_smoothing_fraction,
-            context,
-            subject,
-        ),
-        build_measurement(
-            _SPEC_BY_NAME[STACKING_FLAT_NOISE_IN_APERTURE_STACK_UNIT],
-            result.aperture_noise,
-            context,
-            subject,
-        ),
-    ]
-
-
-def _provenance_note(label: str, kind: str | None) -> str:
-    """Say that a camera profile value is not a measured one.
-
-    Parameters
-    ----------
-    label : `str`
-        The value's name, such as ``"clip ceiling"``.
-    kind : `str` or `None`
-        How the profile obtained it (``measured``, ``datasheet``, ``assumed``)
-        or `None` when unknown.
-
-    Returns
-    -------
-    note : `str`
-        A sentence for the row's reason, or an empty string when the value is
-        measured.
-    """
-    if kind == "measured":
-        return ""
-    return f"the camera profile's {label} is {kind or 'of unknown origin'}, not measured"
+        return [build_measurement(spec, None, context, subject, reason=reason)]
+    return [build_measurement(spec, result.aperture_noise, context, subject)]
 
 
 def group_peak_measurements(
     group: ExposureGroupSummary, context: PipelineRunContext, subject: QualitySubject
 ) -> list[QualityMeasurement]:
-    """Build the brightest-star peak measurements of one exposure group.
+    """Build the brightest-star peak measurement of one exposure group.
 
     Parameters
     ----------
@@ -970,21 +844,17 @@ def group_peak_measurements(
     Returns
     -------
     measurements : `list` of `QualityMeasurement`
-        The fraction, the peak, the sky, the clip ceiling, the linearity
-        limit, the count of estimated peaks and the count of clipped frames.
+        One row: the peak as a fraction of the ceiling.
 
         A peak estimated from the wings of a clipped star is ``assumed``, with
         the error of the check that backs the estimate in the reason, when the
         estimate lies within the range the check covered
         (`checked_estimate_range`, kept on the group). Beyond that range the
-        fraction and the peak are not measured, and the reason gives the size
-        of the estimate. The clip ceiling and the linearity limit are
-        ``assumed`` when the camera profile's number is a datasheet or generic
-        value; the sky and the counts are read as they are.
+        fraction is not measured, and the reason gives the size of the
+        estimate.
     """
     with_peak = group.peak_frames_with_peak
     estimated = group.peak_frames_estimated
-    sampled = group.peak_frames_sampled
     largest_ratio = group.peak_largest_estimate_to_room_ratio
     checked_range = group.peak_checked_range_room_multiples
     beyond_range = estimated > 0 and largest_ratio is not None and largest_ratio > checked_range
@@ -1008,111 +878,19 @@ def group_peak_measurements(
         )
     )
 
-    def row(
-        name: str,
-        value: float | None,
-        reason: str,
-        *,
-        status: MeasurementStatus = MeasurementStatus.MEASURED,
-        sample_count: int | None = None,
-    ) -> QualityMeasurement:
-        """Build one row of the group.
-
-        Parameters
-        ----------
-        name : `str`
-            The metric name.
-        value : `float` or `None`
-            The value, or `None` for not measured.
-        reason : `str`
-            The reason that goes with an assumed or missing value.
-        status : `MeasurementStatus`, optional
-            ``measured`` or ``assumed``.
-        sample_count : `int`, optional
-            How many frames are behind the value.
-
-        Returns
-        -------
-        measurement : `QualityMeasurement`
-            The row.
-        """
-        return build_measurement(
-            _SPEC_BY_NAME[name],
-            value,
-            context,
-            subject,
-            reason=reason,
-            sample_count=sample_count,
-            status=status,
+    spec = _SPEC_BY_NAME[STACKING_GROUP_PEAK_FRACTION]
+    value: float | None = group.brightest_star_peak_fraction
+    reason = _NO_PEAK_REASON
+    status = MeasurementStatus.MEASURED
+    if beyond_range:
+        value, reason = None, beyond_note
+    elif estimated > 0:
+        reason, status = estimate_note, MeasurementStatus.ASSUMED
+    return [
+        build_measurement(
+            spec, value, context, subject, reason=reason, sample_count=with_peak or None, status=status
         )
-
-    rows = []
-    for name, value in (
-        (STACKING_GROUP_PEAK_FRACTION, group.brightest_star_peak_fraction),
-        (STACKING_GROUP_PEAK_ABOVE_SKY_ADU, group.brightest_star_peak_above_sky_adu),
-    ):
-        if beyond_range:
-            rows.append(row(name, None, beyond_note, sample_count=with_peak or None))
-        elif estimated > 0:
-            rows.append(
-                row(
-                    name,
-                    value,
-                    estimate_note,
-                    status=MeasurementStatus.ASSUMED,
-                    sample_count=with_peak or None,
-                )
-            )
-        else:
-            rows.append(row(name, value, _NO_PEAK_REASON, sample_count=with_peak or None))
-    rows.append(
-        row(
-            STACKING_GROUP_RAW_SKY_LEVEL_ADU,
-            group.peak_sky_adu,
-            _NO_PEAK_REASON,
-            sample_count=with_peak or None,
-        )
-    )
-    ceiling_note = (
-        _provenance_note("clip ceiling", group.peak_clip_ceiling_provenance)
-        if group.peak_frames_on_profile_ceiling > 0
-        else ""
-    )
-    rows.append(
-        row(
-            STACKING_GROUP_CLIP_CEILING_ADU,
-            group.peak_clip_ceiling_adu,
-            ceiling_note or _NO_PEAK_REASON,
-            status=MeasurementStatus.ASSUMED if ceiling_note else MeasurementStatus.MEASURED,
-            sample_count=with_peak or None,
-        )
-    )
-    limit_note = _provenance_note("linearity limit", group.peak_linearity_limit_provenance)
-    rows.append(
-        row(
-            STACKING_GROUP_LINEARITY_LIMIT_ADU,
-            group.peak_linearity_limit_adu,
-            limit_note or "the camera profile has no photometric linearity limit, or could not be read",
-            status=MeasurementStatus.ASSUMED if limit_note else MeasurementStatus.MEASURED,
-        )
-    )
-    rows.append(
-        row(
-            STACKING_GROUP_PEAK_ESTIMATED_FRAME_COUNT,
-            float(estimated) if with_peak else None,
-            _NO_PEAK_REASON,
-            sample_count=with_peak or None,
-        )
-    )
-    rows.append(
-        row(
-            STACKING_GROUP_CLIPPED_FRAME_COUNT,
-            float(group.peak_frames_clipped) if sampled else None,
-            "no frame of the group could be read",
-            sample_count=sampled or None,
-        )
-    )
-    return rows
+    ]
 
 
 def group_reference_exposure_measurements(
@@ -1166,13 +944,11 @@ def expected_noise_row_sequence(
     expected: ExpectedNoiseOutcome,
     measured_noise: StackNoiseOutcome | None,
     normalization_scale: NormalizationScaleOutcome,
-    stack_sky_level: float | None,
     context: PipelineRunContext,
     subject: QualitySubject,
     *,
     master_dark_noise: MasterDarkNoiseOutcome | None = None,
     flat_noise: FlatNoiseOutcome | None = None,
-    write_sky_level: bool = True,
 ) -> list[QualityMeasurement]:
     """Build the expected-noise rows of one stack, in their stored order.
 
@@ -1188,8 +964,6 @@ def expected_noise_row_sequence(
         The measured empty-aperture noise, for the measured-to-predicted ratio.
     normalization_scale : `NormalizationScaleOutcome`
         The scale Siril gave the stack, or the reason there is none.
-    stack_sky_level : `float` or `None`
-        The stack's sky level, in the stack's units.
     context : `PipelineRunContext`
         The run's shared facts.
     subject : `QualitySubject`
@@ -1198,17 +972,13 @@ def expected_noise_row_sequence(
         When given, its rows go between the ratio and the scale (the library
         path). A subset stack leaves it out.
     flat_noise : `FlatNoiseOutcome`, optional
-        When given, the sky level and the flat's two rows close the sequence
-        (the library path), and `write_sky_level` is not used.
-    write_sky_level : `bool`, optional
-        Without `flat_noise`: whether to close the sequence with the sky level
-        row. A subset stack with no stack file writes none.
+        When given, the flat's row closes the sequence (the library path).
 
     Returns
     -------
     rows : `list` of `QualityMeasurement`
-        Expected noise, ratio, master dark (if asked), scale, then the sky
-        level (with the flat's rows if `flat_noise` is given).
+        Expected noise, ratio, master dark (if asked), scale, then the flat's
+        noise (if asked).
     """
     rows = expected_noise_measurements(expected, context, subject)
     rows.extend(noise_ratio_measurements(measured_noise, expected, context, subject))
@@ -1216,9 +986,7 @@ def expected_noise_row_sequence(
         rows.extend(master_dark_noise_measurements(master_dark_noise, context, subject))
     rows.extend(normalization_scale_measurements(normalization_scale, context, subject))
     if flat_noise is not None:
-        rows.extend(flat_noise_measurements(flat_noise, stack_sky_level, context, subject))
-    elif write_sky_level:
-        rows.extend(stack_sky_level_measurements(stack_sky_level, context, subject))
+        rows.extend(flat_noise_measurements(flat_noise, context, subject))
     return rows
 
 
@@ -1248,20 +1016,18 @@ def science_measurements(
     Returns
     -------
     measurements : `list` of `QualityMeasurement`
-        The expected noise, the sky level and flat noise, and each group's
-        peak values.
+        The expected noise, the flat and dark noise, and each group's
+        peak and reference exposure.
     """
     if science is None:
         science = StackScience(
             ExpectedNoiseOutcome(None, "the caller did not work out the expected noise"),
             FlatNoiseOutcome(None, "the caller did not work out the flat's noise"),
-            None,
         )
     rows = expected_noise_row_sequence(
         science.expected_noise,
         science.measured_noise,
         science.normalization_scale,
-        science.stack_sky_level,
         context,
         stack_subject,
         master_dark_noise=science.master_dark_noise,

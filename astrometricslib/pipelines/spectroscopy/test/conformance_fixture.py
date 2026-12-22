@@ -1,9 +1,9 @@
 """A fixed spectroscopy run for the metric conformance test.
 
 The conformance test (`pipelines/test/test_metric_conformance.py`) asks each
-pipeline that has reached phase 3 to emit every metric it declares. This
-module builds one fixed, healthy run (its summary numbers, its roll-ups and
-its nine gates) and runs the pipeline's record step on it.
+pipeline that has reached phase 3 to emit every check it declares. This
+module builds one fixed, healthy run (its summary numbers and its nine
+gates) and runs the pipeline's record step on it.
 
 `healthy_summary_metrics` and `healthy_gates` are also used by this folder's
 own tests, so both read the same run.
@@ -11,18 +11,11 @@ own tests, so both read the same run.
 
 from datetime import UTC, datetime
 
-from astrometricslib.models.quality.gaia_xp_comparison import GaiaXpBandSummary, GaiaXpRunSummary
 from astrometricslib.models.quality.gate_result import GateResult, passed_gate
 from astrometricslib.models.quality.measurement import QualityMeasurement
 from astrometricslib.models.quality.quality_summary import SpectroscopyPipelineQualityMetrics
-from astrometricslib.models.quality.spectroscopy_quality import StageQualityRollup
 from astrometricslib.models.wavelength_scale import WavelengthScaleSummary
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
-from astrometricslib.pipelines.spectroscopy.metrics import (
-    GAIA_XP_BAND_EDGES_ANGSTROM,
-    STAGE_METRIC_KEYS,
-    STAGE_NAMES,
-)
 from astrometricslib.pipelines.spectroscopy.post_processing import record_quality
 from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_gaia_xp import GAIA_XP_GATE_NAME
 
@@ -36,28 +29,8 @@ def healthy_summary_metrics() -> SpectroscopyPipelineQualityMetrics:
     Returns
     -------
     metrics : `SpectroscopyPipelineQualityMetrics`
-        Every field filled: totals, identification counts, a median for
-        every checkpoint metric, the Gaia XP bands and the wavelength scale.
+        Totals, identification counts and the wavelength scale.
     """
-    rollups = [
-        StageQualityRollup(
-            stage=stage,
-            spectrum_count=4,
-            failed_spectrum_count=0,
-            metric_medians={key: 1.5 for rollup_stage, key in STAGE_METRIC_KEYS if rollup_stage == stage},
-        )
-        for stage in STAGE_NAMES
-    ]
-    bands = [
-        GaiaXpBandSummary(
-            start_angstrom=float(start),
-            end_angstrom=float(end),
-            median_ratio=1.02,
-            scatter=0.03,
-            star_count=4,
-        )
-        for start, end in GAIA_XP_BAND_EDGES_ANGSTROM
-    ]
     return SpectroscopyPipelineQualityMetrics(
         zero_order_saturated_pixel_fraction=0.0,
         dispersion_angle_deg=-1.5,
@@ -67,13 +40,6 @@ def healthy_summary_metrics() -> SpectroscopyPipelineQualityMetrics:
         unresolved_star_count=0,
         poor_match_classification_count=0,
         ambiguous_classification_count=1,
-        stage_quality_summary=rollups,
-        gaia_xp_summary=GaiaXpRunSummary(
-            compared_star_count=4,
-            bands=bands,
-            median_slope_pct_per_1000_angstrom=0.4,
-            median_absolute_slope_pct_per_1000_angstrom=0.9,
-        ),
         wavelength_scale_summary=WavelengthScaleSummary(
             spectrum_count=4,
             applied_count=3,

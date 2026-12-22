@@ -558,6 +558,8 @@ const FEATURE_SHORT_NAMES: Record<string, string> = {
     'G band (CH)': 'G band',
     // Stored results keep the old name until spectroscopy is rerun.
     'CH and iron blend (G band)': 'G band',
+    'Titanium oxide band (6231)': 'TiO 6231',
+    // The five narrow bands of older results, kept until spectroscopy is rerun.
     'Titanium oxide band (4955)': 'TiO 4955',
     'Titanium oxide band (5167)': 'TiO 5167',
     'Titanium oxide band (5448)': 'TiO 5448',
@@ -593,6 +595,8 @@ const FEATURE_PLAIN_NAMES: Record<string, string> = {
     'G band (CH)': 'G band (CH molecule)',
     // Stored results keep the old name until spectroscopy is rerun.
     'CH and iron blend (G band)': 'G band (CH molecule)',
+    'Titanium oxide band (6231)': 'Titanium oxide (6231 Å)',
+    // The five narrow bands of older results, kept until spectroscopy is rerun.
     'Titanium oxide band (4955)': 'Titanium oxide (4955 Å)',
     'Titanium oxide band (5167)': 'Titanium oxide (5167 Å)',
     'Titanium oxide band (5448)': 'Titanium oxide (5448 Å)',

@@ -109,7 +109,7 @@ def test_analysis_recovers_the_type_of_a_spectrum_the_instrument_would_record() 
     assert analysis.classification["spectral_type"] == "K2"
     assert analysis.classification["classification_rms"] <= poor_fit_limit(0.0)
     # A point source is tested for hydrogen emission and the two helium lines.
-    assert len(analysis.features) == len(NAMED_FEATURES) + len(HOT_STAR_EMISSION_LINE_TYPES)
+    assert len(analysis.features) == len(NAMED_FEATURES) + len(HOT_STAR_EMISSION_LINE_TYPES) + 1  # the band
 
 
 def test_analysis_without_a_response_does_not_classify_but_still_tests_features() -> None:
@@ -121,7 +121,7 @@ def test_analysis_without_a_response_does_not_classify_but_still_tests_features(
     assert analysis.response_applied is False
     assert analysis.classification["spectral_type"] == "Unknown"
     # A point source is tested for hydrogen emission and the two helium lines.
-    assert len(analysis.features) == len(NAMED_FEATURES) + len(HOT_STAR_EMISSION_LINE_TYPES)
+    assert len(analysis.features) == len(NAMED_FEATURES) + len(HOT_STAR_EMISSION_LINE_TYPES) + 1  # the band
 
 
 def test_the_fit_range_can_be_widened_to_the_full_reference_range() -> None:

@@ -20,9 +20,9 @@ from astrometricslib.pipelines.spectroscopy.processing.spectral_feature_detector
     measure_template_feature_depth,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import analyze_spectrum
+from astrometricslib.pipelines.spectroscopy.processing.titanium_oxide_band import TITANIUM_OXIDE_BAND_NAME
 
 H_BETA = "Hydrogen Balmer series (H-beta)"
-TIO_BAND = "Titanium oxide band (7054)"
 
 
 def _template_on_instrument_grid(spectral_type: str) -> tuple[np.ndarray, np.ndarray]:
@@ -57,7 +57,7 @@ def test_an_a_star_is_expected_to_show_balmer_lines_and_not_tio() -> None:
 
     expected = _expected_by_name(analysis.features, "feature")
     assert expected[H_BETA] is True
-    assert expected[TIO_BAND] is False
+    assert expected[TITANIUM_OXIDE_BAND_NAME] is False
     assert all(isinstance(value, bool) or value is None for value in expected.values())
 
 

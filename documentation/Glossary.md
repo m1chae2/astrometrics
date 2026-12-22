@@ -72,6 +72,7 @@ This glossary defines the terms used on more than one page of the site. Each ent
 | Spectrum | The amount of light of a star at each wavelength. See [Spectrum](basics/spectra.md#spectrum). |
 | Spectrum trail | The spread-out spectrum of a star in a frame taken through the grating. See [Spectroscopy](pipelines/spectroscopy.md). |
 | Star Analyzer 200 | A grating with 200 lines per millimeter. See [Grating](basics/spectra.md#grating). |
+| Titanium oxide band | A broad dark band that the molecule titanium oxide makes in the red light of the coolest stars, mostly class M. See [Spectroscopy](pipelines/spectroscopy.md). Learn more: [*Astronomy 2e*, 17.3 The Spectra of Stars (and Brown Dwarfs)](https://openstax.org/books/astronomy-2e/pages/17-3-the-spectra-of-stars-and-brown-dwarfs). |
 | Template | A reference spectrum of a star of known type, to which a measured spectrum is compared. See [Spectroscopy](pipelines/spectroscopy.md). |
 | Wavelength zero point | A constant shift of every wavelength of one spectrum, caused by an error in the position of the zero order. The pipeline measures it from the lines of the spectrum. See [Spectroscopy](pipelines/spectroscopy.md). |
 | Zero order | The point image of a star that the grating does not bend, beside its spectrum trail. Wavelengths are counted from it. See [Grating](basics/spectra.md#grating). Learn more: [*University Physics Volume 3*, 4.4 Diffraction Gratings](https://openstax.org/books/university-physics-volume-3/pages/4-4-diffraction-gratings). |

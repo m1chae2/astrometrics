@@ -637,7 +637,8 @@ def test_detector_matches_outputs_stored_from_real_m13_spectra(tag: str) -> None
     goes in, the per-line `reason`, expected depth, probability and
     one-sided p-value are gone, `flags` and the titanium oxide bands are new,
     and the p-values moved a little because the new bands take control
-    positions away. The comparison is to a relative 1e-12.
+    positions away. The five titanium oxide rows were dropped for #286 and no
+    other number moved. The comparison is to a relative 1e-12.
     """
     data_directory = pathlib.Path(__file__).parent / "data"
     spectra = np.load(data_directory / "feature_detector_m13_spectra.npz")

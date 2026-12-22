@@ -18,6 +18,7 @@ from astrometricslib._internal.drivers.local_catalogs import (
     iau_star_names,
     openngc_objects,
     skiff_types,
+    stellarium_objects,
     vsx_variables,
 )
 from astrometricslib._internal.drivers.local_catalogs.catalog_files import CatalogFile
@@ -39,6 +40,7 @@ from astrometricslib._internal.drivers.local_catalogs.test.test_openngc_objects 
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.scripts import set_up_offline_catalogs
 
+STELLARIUM_TEXT = "\n".join([*stellarium_objects.HEADER_LINES, "1\t0\t0", "2\t0\t0", ""])
 PAYLOAD = b"fixture catalog bytes\n" * 20
 PINNED = CatalogFile(
     key="fixture",
@@ -168,10 +170,11 @@ def test_the_real_pins_describe_every_file() -> None:
         "vsx",
         "openngc",
         "openngc_addendum",
+        "stellarium",
         "hipparcos",
         "bsc",
     ]
-    assert len({file.relative_path for file in catalog_files.CATALOG_FILES}) == 7
+    assert len({file.relative_path for file in catalog_files.CATALOG_FILES}) == 8
     assert catalog_files.HIPPARCOS_FILE.relative_path == "hipparcos/hip_main.dat"
     assert catalog_files.BRIGHT_STAR_FILE.relative_path == "bsc/catalog.gz"
     assert catalog_files.OPENNGC_FILE.size_bytes == 3_876_288 and catalog_files.HIPPARCOS_FILE.size_bytes
@@ -194,6 +197,7 @@ def _write_all_fixture_catalogs(folder: Path) -> None:
         (vsx_variables.VSX_RELATIVE_PATH, "\n".join([VSX_HEADER, *VSX_ROWS]) + "\n"),
         (openngc_objects.OPENNGC_RELATIVE_PATH, NGC_TEXT),
         (openngc_objects.OPENNGC_ADDENDUM_RELATIVE_PATH, ADDENDUM_TEXT),
+        (stellarium_objects.STELLARIUM_RELATIVE_PATH, STELLARIUM_TEXT),
         (catalog_files.HIPPARCOS_RELATIVE_PATH, "H|        1|\n"),
     ):
         path = folder / relative_path
@@ -212,6 +216,7 @@ def test_status_reports_present_missing_dates_and_counts(tmp_path: Path) -> None
         ("vsx", False, None, None),
         ("openngc", False, None, None),
         ("openngc_addendum", False, None, None),
+        ("stellarium", False, None, None),
         ("hipparcos", False, None, None),
         ("bsc", False, None, None),
     ]
@@ -225,6 +230,7 @@ def test_status_reports_present_missing_dates_and_counts(tmp_path: Path) -> None
     vsx_variables.get_vsx_catalog(tmp_path)
     after = {s.key: s for s in local_catalog_status(tmp_path)}
     assert before["openngc"].row_count == 5 and before["openngc_addendum"].row_count == 1
+    assert before["stellarium"].row_count == 2
     assert after["skiff"].row_count == len(SKIFF_ROWS) and after["vsx"].row_count == 3
 
 
@@ -356,3 +362,12 @@ def test_a_cache_build_that_cannot_import_is_reported_not_raised(tmp_path: Path)
     downloader = FakeDownloader({PINNED.urls[0]: PAYLOAD})
     assert catalog_files.set_up_catalogs([broken_cache], tmp_path, downloader) == {}
     assert (tmp_path / PINNED.relative_path).exists()
+
+
+def test_a_stellarium_copy_must_be_the_pinned_version(tmp_path: Path) -> None:
+    """Another version of Stellarium's file is refused."""
+    path = tmp_path / "catalog.txt"
+    path.write_text(STELLARIUM_TEXT, encoding="utf-8")
+    assert catalog_files._stellarium_problem(path) is None
+    path.write_text(STELLARIUM_TEXT.replace("3.23", "3.22"), encoding="utf-8")
+    assert "3.23" in str(catalog_files._stellarium_problem(path))

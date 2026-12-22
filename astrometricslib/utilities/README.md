@@ -23,5 +23,6 @@ Terms are defined in the [glossary](../../documentation/Glossary.md). This docum
 - `spectroscopy_models.py` — pydantic models for spectroscopy camera and session configuration.
 - `target_classification.py`, `solar_system_targets.py` — read a target's kind from its name alone, with no file or database access. `classify_target_name` returns a `TargetObjectType`. The kinds are a solar-system body; a Messier, NGC or IC number (an entry in one of the standard catalogs of galaxies, clusters and nebulae, such as M 13 or NGC 2244); a comet or asteroid; a calibration folder; or a star. `is_solar_system_target` tells whether a name is a planet, the Moon, the Sun, Pluto or Ceres. Code that names the star at the center of a frame skips these targets, because they have no star-catalog entry. Both live here so the `models/` package can use them without importing pipeline code.
 - `target_object_category.py`, `target_kind.py` — sort a target by its SIMBAD type into a broad category (galaxy, nebula, cluster, star, solar system), and name it in plain words. When SIMBAD calls a nebula a star cluster, the plain name comes from the OpenNGC file.
+- `target_shape.py` — the true shape of a target on the sky (length, width and angle), all from one catalog: OpenNGC for a galaxy, Stellarium for a nebula. It is for drawing only.
 
 For exact behavior, read the code.

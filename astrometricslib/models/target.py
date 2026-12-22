@@ -39,6 +39,7 @@ from astrometricslib.models.quality.quality_summary import (
 
 if TYPE_CHECKING:
     from astrometricslib.utilities.stack_labels import FieldObject, FieldStar
+    from astrometricslib.utilities.target_shape import TargetShape
 
 # Declares this module's own public surface. Without it, sphinx-automodapi
 # documents every imported name too, which is what produced the
@@ -525,9 +526,12 @@ class TargetCatalogValues(AstropyRecord):
     # target-size basis (issue #175), so the values sized to the target follow
     # it.
     major_axis: AngleField | None = Field(default=None, alias="majorAxis")
-    # The object's full width on the sky.
+    # The object's full width on the sky, for drawing. It comes from OpenNGC
+    # for a galaxy and from Stellarium's catalog for a nebula, so it can belong
+    # to a slightly different length than `major_axis`.
     minor_axis: AngleField | None = Field(default=None, alias="minorAxis")
-    # The direction of the major axis, measured from north toward east.
+    # The direction of the length, measured from north toward east. It comes
+    # from the same catalog as `minor_axis`.
     position_angle: AngleField | None = Field(default=None, alias="positionAngle")
 
 
@@ -632,6 +636,23 @@ class Target(BaseModel):
         from astrometricslib.utilities.target_classification import classify_target_name
 
         return classify_target_name(self.id)
+
+    @property
+    def _shape(self) -> TargetShape | None:
+        """The ellipse to draw the object as, all from one catalog.
+
+        Its length can differ from `catalog.major_axis`, which is SIMBAD's.
+        It is for drawing only; no measurement may use it.
+
+        Returns
+        -------
+        shape : `TargetShape` or `None`
+            The length, width and angle, or `None` for an object to draw as
+            a circle.
+        """
+        from astrometricslib.utilities.target_shape import target_shape
+
+        return target_shape(self)
 
     @property
     def _category(self) -> str | None:

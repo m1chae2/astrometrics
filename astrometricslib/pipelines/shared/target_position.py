@@ -44,6 +44,7 @@ from astrometricslib.pipelines.shared.simbad_object_types import (
 from astrometricslib.utilities.exceptions import DATA_ERRORS, ONLINE_QUERY_ERRORS
 from astrometricslib.utilities.target_classification import classify_target_name
 from astrometricslib.utilities.target_object_category import catalog_major_axis_arcmin, catalog_object_type
+from astrometricslib.utilities.target_shape import fill_target_shape
 
 logger = logging.getLogger(__name__)
 
@@ -543,6 +544,7 @@ def fill_target_position(
         target.sky = catalog.coordinate
         target.sky_unverified = False
         target.catalog = catalog_values(catalog, target.catalog)
+        fill_target_shape(target)
         if old_position is not None:
             logger.warning(
                 "Replaced the unverified position of target %s (%s) with its catalog position (%s).",
@@ -624,5 +626,6 @@ def _fill_missing_object_type(
     if catalog_major_axis_arcmin(target):
         catalog = replace(catalog, major_axis_arcmin=None)
     target.catalog = catalog_values(catalog, target.catalog)
+    fill_target_shape(target)
     logger.info("Set the object type of target %s to %s from SIMBAD.", target.id, catalog.object_type)
     return FILL_TYPE_ONLY

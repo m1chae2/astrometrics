@@ -17,6 +17,7 @@ from astropy.coordinates import SkyCoord
 
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
 from astrometricslib.models.target import Target, TargetCatalogValues
+from astrometricslib.utilities.target_shape import fill_target_shape
 
 logger = logging.getLogger(__name__)
 
@@ -883,6 +884,7 @@ def create_target(
         return existing
 
     new_target = Target(id=normalized_id, sky=sky, catalog=catalog)
+    fill_target_shape(new_target)
 
     # Scan filesystem for frames matching the new target ID
     reindex_frames(new_target)

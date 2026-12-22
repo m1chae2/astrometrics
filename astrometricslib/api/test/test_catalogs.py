@@ -29,6 +29,7 @@ def test_missing_catalogs_are_reported_as_not_present(tmp_path: Path) -> None:
         "vsx",
         "openngc",
         "openngc_addendum",
+        "stellarium",
         "hipparcos",
         "bsc",
         "siril_gaia",

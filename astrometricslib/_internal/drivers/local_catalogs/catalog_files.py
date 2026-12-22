@@ -1,19 +1,19 @@
 """Purpose: Download the local catalog files, check them and keep them current.
 
-Description: Seven files make the offline catalogs (see `README.md`): the
+Description: Eight files make the offline catalogs (see `README.md`): the
 Skiff MK types, the IAU star names, the AAVSO variable star index, the two
-OpenNGC files (galaxies and nebulae), the Hipparcos main catalog and the
-Bright Star Catalogue. Each is described by one `CatalogFile`: where it is
-downloaded from, where it goes in the catalogs folder, and how to tell that a
-copy is good.
+OpenNGC files (galaxies and nebulae), Stellarium's deep-sky catalog (the
+shapes of nebulae), the Hipparcos main catalog and the Bright Star Catalogue.
+Each is described by one `CatalogFile`: where it is downloaded from, where it
+goes in the catalogs folder, and how to tell that a copy is good.
 
 - Skiff (VizieR B/mk, 97 MB) never changes, so its exact size and SHA-256
   checksum are pinned. Pinned 2026-12-17 from the file in use.
-- The OpenNGC files come from a tagged release, so they never change; their
-  exact sizes and SHA-256 checksums are pinned. The Hipparcos main catalog
-  (53 MB) never changes either, so its exact size is pinned. The Bright Star
-  Catalogue (574 kB) is kept as the gzip file it is served as; its reader opens
-  it with `gzip`, and the check unpacks it to count its rows.
+- The OpenNGC and Stellarium files come from tagged releases, so they never
+  change; their exact sizes and SHA-256 checksums are pinned. The Hipparcos
+  main catalog (53 MB) never changes either, so its exact size is pinned. The
+  Bright Star Catalogue (574 kB) is kept as the gzip file it is served as; its
+  reader opens it with `gzip`, and the check unpacks it to count its rows.
 - The IAU list (about 70 kB) and VSX (about 1 GB) are updated by their
   owners, so no checksum is pinned. A copy is good when it is at least a
   minimum size and its content has the expected layout: the IAU list parses
@@ -46,6 +46,7 @@ from astrometricslib._internal.drivers.local_catalogs import (
     iau_star_names,
     openngc_objects,
     skiff_types,
+    stellarium_objects,
     vsx_variables,
 )
 from astrometricslib.foundation.errors import ExternalServiceError
@@ -235,6 +236,26 @@ def _openngc_addendum_problem(path: Path) -> str | None:
     return _openngc_problem(path, MINIMUM_ADDENDUM_ROWS)
 
 
+def _stellarium_problem(path: Path) -> str | None:
+    """Say what is wrong with a copy of Stellarium's catalog.
+
+    Parameters
+    ----------
+    path : `pathlib.Path`
+        The file.
+
+    Returns
+    -------
+    problem : `str` or `None`
+        A message, or `None` when the first lines name the expected version.
+    """
+    try:
+        first = tuple(line.strip() for line in _first_lines(path, 2))
+    except OSError as error:
+        return f"cannot be read ({error})"
+    return None if first == stellarium_objects.HEADER_LINES else "is not version 3.23 of Stellarium's catalog"
+
+
 def _hipparcos_problem(path: Path) -> str | None:
     """Say what is wrong with a copy of the Hipparcos main catalog.
 
@@ -319,7 +340,8 @@ class CatalogFile:
     ----------
     key : `str`
         Short name used on the command line: ``skiff``, ``iau``, ``vsx``,
-        ``openngc``, ``openngc_addendum``, ``hipparcos`` or ``bsc``.
+        ``openngc``, ``openngc_addendum``, ``stellarium``, ``hipparcos`` or
+        ``bsc``.
     label : `str`
         The catalog's name, for messages.
     relative_path : `str`
@@ -417,6 +439,18 @@ OPENNGC_ADDENDUM_FILE = CatalogFile(
     content_problem=_openngc_addendum_problem,
 )
 
+STELLARIUM_FILE = CatalogFile(
+    key="stellarium",
+    label="Stellarium deep-sky catalog 3.23 (shapes of nebulae)",
+    relative_path=stellarium_objects.STELLARIUM_RELATIVE_PATH,
+    urls=("https://raw.githubusercontent.com/Stellarium/stellarium/v26.3/nebulae/default/catalog.txt",),
+    approximate_size="12 MB",
+    minimum_size_bytes=10_000_000,
+    size_bytes=11_727_610,
+    sha256="38a7c8c19b07bb3b2a659769acf4e5611a261732727d8e541c52ce691ab607aa",
+    content_problem=_stellarium_problem,
+)
+
 HIPPARCOS_FILE = CatalogFile(
     key="hipparcos",
     label="Hipparcos main catalog (VizieR I/239)",
@@ -452,6 +486,7 @@ CATALOG_FILES = (
     VSX_FILE,
     OPENNGC_FILE,
     OPENNGC_ADDENDUM_FILE,
+    STELLARIUM_FILE,
     HIPPARCOS_FILE,
     BRIGHT_STAR_FILE,
 )

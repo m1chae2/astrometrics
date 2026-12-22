@@ -272,8 +272,8 @@ def test_sorting_reports_the_new_path_of_each_added_file(tmp_path: Path) -> None
     assert added_paths == [str(folder / "dark.fits")]
 
 
-def test_sorting_does_not_report_a_file_that_replaced_one_of_the_same_name(tmp_path: Path) -> None:
-    """Check that `added_paths` counts only new files."""
+def test_sorting_never_replaces_a_calibration_frame_of_the_same_name(tmp_path: Path) -> None:
+    """Check that both files stay where they are, and none is reported."""
     incoming = tmp_path / "incoming"
     incoming.mkdir()
     write_frame(
@@ -287,8 +287,10 @@ def test_sorting_does_not_report_a_file_that_replaced_one_of_the_same_name(tmp_p
 
     moved = classify_and_sort_fits_files([str(incoming)], "M31", config, "Apertura 75Q", added_paths)
 
-    assert moved == 1
+    assert moved == 0
     assert added_paths == []
+    assert (folder / "dark.fits").read_bytes() == b"old"
+    assert (incoming / "dark.fits").exists()
 
 
 def test_sorting_refuses_and_moves_nothing_when_the_frames_drive_is_missing(tmp_path: Path) -> None:

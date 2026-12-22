@@ -534,6 +534,37 @@ def _unique_files(paths: list[str]) -> list[str]:
     return unique
 
 
+def assessment_basis(camera: str) -> str:
+    """Name everything besides the frames that decides an assessment.
+
+    A stored assessment holds only while this stays the same, so a changed
+    limit or camera profile makes the stored one out of date.
+
+    Parameters
+    ----------
+    camera : `str`
+        The camera that took the flats.
+
+    Returns
+    -------
+    basis : `str`
+        The limits `assess_flats` uses and the camera's full-scale value.
+    """
+    profile = resolve_camera_profile(camera)
+    ceiling = None if profile.is_generic_fallback else float(profile.clip_ceiling_adu.value)
+    limits = (
+        MINIMUM_FLAT_LEVEL_FRACTION,
+        MAXIMUM_FLAT_LEVEL_FRACTION,
+        MAXIMUM_FLAT_NOISE_FRACTION,
+        MAXIMUM_FRAMES_AVERAGED,
+        MINIMUM_SMOOTHING_SIGMA_PIXELS,
+        MAXIMUM_SMOOTHING_SIGMA_PIXELS,
+        _SATURATED_FRACTION_OF_FULL_SCALE,
+        _CLIPPED_SHARE_LIMIT,
+    )
+    return " ".join(f"{value:g}" for value in (resolve(limit).value for limit in limits)) + f" {ceiling}"
+
+
 def assess_flats(flat_paths: list[str], camera: str | None = None) -> FlatAssessment:
     """Measure a set of flat frames and list what is wrong with it.
 

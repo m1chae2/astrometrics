@@ -144,7 +144,7 @@ def _run(astrometrics: Astrometrics, target: Target, pipeline: str, **options: A
         The run's result.
     """
     stack = target.stacks[1 if pipeline == "spectroscopy" else 0]
-    return getattr(astrometrics.processing, pipeline).run(target, stack, **options)
+    return getattr(astrometrics.processing, pipeline).run(stack, **options)
 
 
 def _summary(target: Target, pipeline: str) -> Any:
@@ -168,7 +168,7 @@ def test_a_second_run_is_skipped_and_writes_nothing(tmp_path: Path, ran: list[st
     skipped = _run(Astrometrics(), stored, pipeline)
 
     assert (skipped.outcome, skipped.reason) == ("skipped", f"the {_LABELS[pipeline]} is already up to date")
-    assert skipped.stack is stored.stacks[1 if pipeline == "spectroscopy" else 0]
+    assert skipped.stack == stored.stacks[1 if pipeline == "spectroscopy" else 0]
     assert len(ran) == 1
     after = Astrometrics().targets.get(target.id)
     assert after.model_dump(mode="json") == stored.model_dump(mode="json")
@@ -271,16 +271,6 @@ def test_a_change_of_the_frames_makes_it_run_again(
         os.remove(frame.path)
 
     assert _run(astrometrics, target, pipeline).outcome == "ran"
-    assert len(ran) == 2
-
-
-def test_another_star_limit_makes_spectroscopy_run_again(tmp_path: Path, ran: list[str]) -> None:
-    """A different ``max_stars`` runs; the same one is skipped."""
-    astrometrics, target = _saved_target(tmp_path)
-    _run(astrometrics, target, "spectroscopy", max_stars=5)
-
-    assert _run(astrometrics, target, "spectroscopy", max_stars=5).outcome == "skipped"
-    assert _run(astrometrics, target, "spectroscopy").outcome == "ran"
     assert len(ran) == 2
 
 

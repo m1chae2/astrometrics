@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from astrometricslib import EnhancementSettings, ProcessingPipelines, Target
+from astrometricslib._internal.testing import stack_to_run
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError, ProcessingError
 from astrometricslib.models.target import Stack
 from astrometricslib.pipelines.shared.stack_preview_path import (
@@ -246,7 +247,7 @@ def test_the_method_passes_the_stack_and_saves_the_target(
     target = make_target(stacked)
     other = add_configuration_stack(target, stacked.parent)
 
-    result = pipelines.enhancement.run(target, str(other), force=True)
+    result = pipelines.enhancement.run(stack_to_run(pipelines, target, str(other)), force=True)
 
     assert result.stack is target.stacks[1]
     assert result.job.job_type == "preview"
@@ -288,12 +289,15 @@ def test_the_method_checks_its_inputs_and_saves_the_target(
     pipelines = make_pipelines(saved, monkeypatch)
     target = make_target(stacked)
     with pytest.raises(InvalidArgumentError, match="between 0 and 1"):
-        pipelines.enhancement.run(target, str(stacked), EnhancementSettings(denoise_strength=1.5))
+        pipelines.enhancement.run(
+            stack_to_run(pipelines, target, str(stacked)), EnhancementSettings(denoise_strength=1.5)
+        )
     assert saved == []
 
     seen = fake_preview(monkeypatch)
     result = pipelines.enhancement.run(
-        target, str(stacked), EnhancementSettings(denoise=False, denoise_strength=0.4, star_toning=True)
+        stack_to_run(pipelines, target, str(stacked)),
+        EnhancementSettings(denoise=False, denoise_strength=0.4, star_toning=True),
     )
 
     assert seen == [PreviewSettings(denoise=False, denoise_strength=0.4, star_toning=True)]
@@ -311,7 +315,7 @@ def test_an_up_to_date_picture_is_kept_unless_forced(stacked: Path, monkeypatch:
     os.utime(stacked, (1_000_000, 1_000_000))
     os.utime(picture, (2_000_000, 2_000_000))
 
-    kept = pipelines.enhancement.run(target, str(stacked))
+    kept = pipelines.enhancement.run(stack_to_run(pipelines, target, str(stacked)))
 
     assert kept.outcome == "skipped"
     assert kept.reason == "the picture is already up to date"
@@ -319,7 +323,7 @@ def test_an_up_to_date_picture_is_kept_unless_forced(stacked: Path, monkeypatch:
     assert picture.read_bytes() == b"old jpeg"
     assert seen == []
 
-    remade = pipelines.enhancement.run(target, str(stacked), force=True)
+    remade = pipelines.enhancement.run(stack_to_run(pipelines, target, str(stacked)), force=True)
 
     assert remade.outcome == "ran"
     assert seen == [PreviewSettings()]
@@ -333,22 +337,7 @@ def test_a_picture_older_than_its_stack_is_made_again(stacked: Path, monkeypatch
     os.utime(Path(preview_path_for(str(stacked))), (1_000_000, 1_000_000))
     os.utime(stacked, (2_000_000, 2_000_000))
 
-    result = pipelines.enhancement.run(make_target(stacked), str(stacked))
+    result = pipelines.enhancement.run(stack_to_run(pipelines, make_target(stacked)))
 
     assert result.outcome == "ran"
     assert seen == [PreviewSettings()]
-
-
-def test_a_run_without_a_stack_is_refused(stacked: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """``enhancement.run`` needs a stack of the target and refuses others."""
-    pipelines = make_pipelines([], monkeypatch)
-    seen = fake_preview(monkeypatch)
-    target = make_target(stacked)
-
-    with pytest.raises(TypeError, match="stack"):
-        pipelines.enhancement.run(target)  # type: ignore[call-arg]
-    with pytest.raises(InvalidArgumentError, match="needs a stack"):
-        pipelines.enhancement.run(target, "")
-    with pytest.raises(InvalidArgumentError, match="is not a stack"):
-        pipelines.enhancement.run(target, "/elsewhere/X.fits", force=True)
-    assert seen == []

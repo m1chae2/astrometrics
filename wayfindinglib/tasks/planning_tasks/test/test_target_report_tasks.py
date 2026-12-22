@@ -80,10 +80,10 @@ def _count_row(row: dict[str, Any]) -> SimpleNamespace:
         gain=row.get("gain"),
         offset=row.get("offset"),
         binning=row.get("binning"),
-        temperature_c=row.get("temperature_c"),
+        sensor_temperature_c=row.get("temperature_c"),
         exposure_s=row.get("exposure_s"),
-        filter_name=row.get("filter"),
-        count=row.get("count", 0),
+        filter=row.get("filter"),
+        frame_count=row.get("count", 0),
     )
 
 

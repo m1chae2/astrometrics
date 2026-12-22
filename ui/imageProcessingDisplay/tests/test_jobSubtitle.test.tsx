@@ -42,7 +42,7 @@ describe('jobStepsSubtitle', () => {
         expect(jobStepsSubtitle(analysis({
             requested: ['spectroscopy'], run: [], finished: true,
             skipped: {
-                spectroscopy: 'needs astrometry: its result is missing; run processing.astrometry.run(target, stack) first',
+                spectroscopy: 'needs astrometry: its result is missing; run processing.astrometry.run(stack) first',
             },
         }))).toBe('Spectroscopy (skipped: needs astrometry)');
         expect(jobStepsSubtitle(analysis({

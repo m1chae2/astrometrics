@@ -14,7 +14,7 @@ The steps of asteroid detection, in order. A dashed box holds what a step sets a
 :::{admonition} In Python
 :class: python-call
 
-- {py:attr}`astrometrics.processing.asteroids.run(target, stack) <astrometricslib.ProcessingPipelines.asteroids>` runs every step below. The stack is an entry of `target.stacks` with a plate solution.
+- {py:attr}`astrometrics.processing.asteroids.run(stack) <astrometricslib.ProcessingPipelines.asteroids>` runs every step below. The stack is an entry of `target.stacks` with a plate solution.
 :::
 
 1. **Gather inputs.** The search uses the individual frames, because a stack smears a moving object. The stack supplies the plate solution, the mapping from pixel positions to sky positions.
@@ -54,7 +54,7 @@ The steps of asteroid detection, in order. A dashed box holds what a step sets a
 :::{admonition} In Python
 :class: python-call
 
-- {py:meth}`astrometrics.visualization.plot_asteroids(target) <astrometricslib.Visualization.plot_asteroids>` draws the stack with the detected tracks.
+- {py:meth}`astrometrics.visualization.plot_asteroids(stack) <astrometricslib.Visualization.plot_asteroids>` draws the stack with the detected tracks.
 :::
 
 ## In the desktop app

@@ -13,8 +13,8 @@ way.
   it works with ``for``, ``len`` and indexing.
 * `FrameChoice`: the ``frames=`` argument, a `Page` of frame records, a list
   of frame records or a list of paths. A page cut short is refused.
-  `check_frames` checks one as a pipeline run would (one camera, one optic,
-  one kind), without reading a frame.
+  `check_frame_choice` checks one as a pipeline run would (one camera, one
+  optic, one kind), without reading a frame.
 * `SettingNumber`: a model field type for a camera gain, ISO or offset
   setting, a whole number (text such as ``"800"`` is read as the number).
 * `check_choice`, `check_include`, `check_limit` and
@@ -34,7 +34,7 @@ from astrometricslib.foundation.arguments import (
     to_epoch_seconds,
 )
 from astrometricslib.models.page import Page
-from astrometricslib.pipelines.shared.frame_choice import FrameChoice, check_frames
+from astrometricslib.pipelines.shared.frame_choice import FrameChoice, check_frame_choice
 from astrometricslib.utilities.iso_text import SettingNumber
 from astrometricslib.utilities.observing_night import observing_night_id
 
@@ -44,7 +44,7 @@ __all__ = [
     "SettingNumber",
     "TimeInput",
     "check_choice",
-    "check_frames",
+    "check_frame_choice",
     "check_include",
     "check_limit",
     "observing_night_id",

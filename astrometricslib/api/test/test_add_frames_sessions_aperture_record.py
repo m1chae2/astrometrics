@@ -96,13 +96,10 @@ def test_calibration_frames_add_leaves_lights_and_moves_and_indexes_darks(tmp_pa
     _write_frame(incoming / "dark.fits", "Dark")
     catalog = CalibrationCatalog(_library_config(tmp_path / "library"), MagicMock())
 
-    reports = catalog.frames.add([str(incoming)], telescope="Scope")
+    added = catalog.frames.add([str(incoming)])
 
-    assert [report.kind for report in reports] == ["dark", "bias", "flat"]
-    added = [path for report in reports for path in report.added_paths]
-    assert len(added) == 1
-    assert "darks" in Path(added[0]).parts
-    assert reports[0].added_count == 1
+    assert [frame.kind for frame in added] == ["dark"]
+    assert "darks" in Path(added[0].path).parts
     assert Path(light).exists()
 
 

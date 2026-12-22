@@ -5,6 +5,7 @@ the basic information saved inside them (like camera temperature or exposure
 time).
 """
 
+import filecmp
 import logging
 import os
 import re
@@ -604,7 +605,8 @@ def classify_and_sort_fits_files(
 
     This reads new images, figures out what kind they are (like a dark frame,
     flat frame, or regular light frame), and moves them into the organized
-    folder structure based on the camera and telescope used.
+    folder structure based on the camera and telescope used. A dark, bias or
+    flat never replaces another frame of the same name: it stays where it is.
 
     Parameters
     ----------
@@ -690,6 +692,17 @@ def classify_and_sort_fits_files(
                 library_files.make_folder(dest_path, exist_ok=True)
                 destination_file = os.path.join(dest_path, file)
                 is_new_file = not os.path.exists(destination_file)
+                if (
+                    not is_new_file
+                    and any(kind in frame_type for kind in ("dark", "bias", "flat"))
+                    and not filecmp.cmp(file_path, destination_file, shallow=False)
+                ):
+                    logger.warning(
+                        "%s was not moved: the library already holds another frame at %s.",
+                        file_path,
+                        destination_file,
+                    )
+                    continue
                 library_files.move(file_path, destination_file)
                 processed_count += 1
                 if added_paths is not None and is_new_file:

@@ -21,7 +21,7 @@ from unittest.mock import MagicMock
 import pytest
 from astropy.io import fits
 
-from astrometricslib import FilterType, Target
+from astrometricslib import FilterType, Stack, Target
 from astrometricslib.exceptions import InvalidArgumentError
 from astrometricslib.jobs import JobStore, get_current_job, raise_if_abandoned
 from astrometricslib.utilities.stack_labels import (
@@ -249,7 +249,7 @@ def test_the_job_is_an_analysis_job_with_progress_and_a_result(tmp_path: Path) -
     stack = _write_stack(tmp_path, STAR_NAMES)
     calls: list[tuple[Any, ...]] = []
 
-    def run(target: Target, stack: str | None = None, force: bool = False) -> SimpleNamespace:
+    def run(stack_record: Stack, *, force: bool = False) -> SimpleNamespace:
         """Report half way to the current job, wait, then finish.
 
         Returns
@@ -257,7 +257,7 @@ def test_the_job_is_an_analysis_job_with_progress_and_a_result(tmp_path: Path) -
         outcome : `SimpleNamespace`
             The run result.
         """
-        calls.append((target.id, stack, force))
+        calls.append((stack_record.stacked_image, force))
         get_current_job().mark("running", 50, message="Downloading Gaia sky tiles")
         release.wait(5)
         return _outcome()
@@ -276,7 +276,7 @@ def test_the_job_is_an_analysis_job_with_progress_and_a_result(tmp_path: Path) -
 
     release.set()
     _wait_until(lambda: orchestrator._job_service.get_job(job_id).status == "completed")
-    assert calls == [("M 99", stack, False)]
+    assert calls == [(stack, False)]
     # The library run saves the target itself.
     orchestrator._target_service.save_target.assert_not_called()
     answer = orchestrator.get_stack_identification("M 99", stack)
@@ -305,7 +305,9 @@ def test_force_reaches_the_library_run(tmp_path: Path) -> None:
     job_id = orchestrator.identify_stack("M 99", stack, force=True)["jobId"]
 
     _wait_until(lambda: orchestrator._job_service.get_job(job_id).status == "completed")
-    assert run.call_args.kwargs == {"stack": stack, "force": True}
+    (stack_record,) = run.call_args.args
+    assert stack_record.stacked_image == stack
+    assert run.call_args.kwargs == {"force": True}
 
 
 def test_force_reaches_the_analysis_astrometry_stage(tmp_path: Path) -> None:
@@ -314,7 +316,7 @@ def test_force_reaches_the_analysis_astrometry_stage(tmp_path: Path) -> None:
     run = MagicMock(return_value=_outcome())
     orchestrator = _orchestrator(tmp_path, run, target=_target(stack))
 
-    orchestrator._run_chosen_stages("job-1", "M 99", [stack], None, ["astrometry"], None, True)
+    orchestrator._run_chosen_stages("job-1", "M 99", None, ["astrometry"], None, True)
 
     assert run.call_args.kwargs["force"] is True
 
@@ -487,7 +489,7 @@ def test_the_photometry_set_is_not_rebuilt_while_a_job_runs(
     release = threading.Event()
     stack = _write_stack(tmp_path, STAR_NAMES)
 
-    def run(target: Target, stack: str | None = None, force: bool = False) -> SimpleNamespace:
+    def run(stack_record: Stack, *, force: bool = False) -> SimpleNamespace:
         """Wait for the test, then finish.
 
         Returns
@@ -565,7 +567,7 @@ def test_the_analysis_cancel_stops_the_identification(tmp_path: Path) -> None:
     stopped = threading.Event()
     stack = _write_stack(tmp_path, STAR_NAMES)
 
-    def run(target: Target, stack: str | None = None, force: bool = False) -> SimpleNamespace:
+    def run(stack_record: Stack, *, force: bool = False) -> SimpleNamespace:
         """Check for a cancel, then stop as the library does.
 
         A run given up on stops with `RunAbandonedError`.

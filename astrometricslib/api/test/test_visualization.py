@@ -4,7 +4,7 @@ Description: Each method is a thin wrapper that hands the work to one owner
 in `pipelines.shared.image_conversions` or the `visualization` package. The
 drawing code has its own tests. These tests check the hand-off: each method
 reaches its owner with the catalog storage and its arguments, the result
-comes back unchanged, and a bad star count is refused.
+comes back unchanged, and a stack chart refuses anything but a stack.
 """
 
 from unittest.mock import MagicMock
@@ -14,9 +14,12 @@ import pytest
 from astrometricslib.api.visualization import Visualization
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.models.stellar_source import StellarObject
-from astrometricslib.models.target import Target
+from astrometricslib.models.target import Stack, Target
 from astrometricslib.pipelines.shared import image_conversions
 from astrometricslib.visualization import focus_plots, helpers, image_display, sky_placement
+
+STACK = Stack(target_id="M13", stacked_image="/fake.fits")
+"""The stack the charts are given."""
 
 
 def _make_visualization() -> Visualization:
@@ -50,7 +53,8 @@ def test_plot_image_delegates_with_the_storage(monkeypatch: pytest.MonkeyPatch) 
     owner = MagicMock(return_value="figure")
     monkeypatch.setattr(image_display, "plot_image", owner)
 
-    assert visualization.plot_image("/fake.fits", overlays=["stars"], crop=(5, 5, 10)) == "figure"
+    # A stack is drawn from its file.
+    assert visualization.plot_image(STACK, overlays=["stars"], crop=(5, 5, 10)) == "figure"
     owner.assert_called_once_with(
         "/fake.fits",
         storage=visualization._storage,
@@ -70,23 +74,41 @@ def test_plot_image_delegates_with_the_storage(monkeypatch: pytest.MonkeyPatch) 
         ("plot_astrometry", "plot_astrometry", False),
     ],
 )
-def test_target_charts_delegate_with_the_storage(
+def test_charts_delegate_with_the_storage(
     monkeypatch: pytest.MonkeyPatch, method: str, owner_name: str, takes_star: bool
 ) -> None:
-    """Verify each target chart reaches its owner with the storage."""
-    target = Target(id="M13")
+    """Verify each chart reaches its owner with the storage."""
+    subject = Target(id="M13") if method == "plot_target" else STACK
     star = StellarObject(id="a")
     visualization = _make_visualization()
     owner = MagicMock(return_value="figure")
     monkeypatch.setattr(helpers, owner_name, owner)
 
-    if takes_star:
-        result = getattr(visualization, method)(target, star=star, limit=5)
-        owner.assert_called_once_with(target, visualization._storage, limit=5, selected_star=star)
-    else:
-        result = getattr(visualization, method)(target, limit=5)
-        owner.assert_called_once_with(target, visualization._storage, limit=5)
-    assert result == "figure"
+    options = {"star": star} if takes_star else {}
+    assert getattr(visualization, method)(subject, **options) == "figure"
+    passed = {"selected_star": star} if takes_star else {}
+    owner.assert_called_once_with(subject, visualization._storage, **passed)
+
+
+@pytest.mark.parametrize(
+    "method", ["plot_photometry", "plot_spectroscopy", "plot_astrometry", "plot_asteroids"]
+)
+def test_a_stack_chart_takes_only_a_stack(method: str) -> None:
+    """A target or a path does not say which stack is meant."""
+    draw = getattr(_make_visualization(), method)
+    for wrong in (Target(id="M13"), "/fake/stack.fits"):
+        with pytest.raises(InvalidArgumentError, match="Pass the stack itself"):
+            draw(wrong)
+
+
+def test_the_one_panel_star_charts_delegate(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The light curve and the spectrum each have a chart of their own."""
+    star = StellarObject(id="a")
+    monkeypatch.setattr(helpers, "plot_stellar_photometry", lambda subject: ("light curve", subject))
+    monkeypatch.setattr(helpers, "plot_stellar_spectroscopy", lambda subject: ("spectrum", subject))
+    visualization = _make_visualization()
+    assert visualization.plot_light_curve(star) == ("light curve", star)
+    assert visualization.plot_spectrum(star) == ("spectrum", star)
 
 
 def test_star_focus_and_asteroid_charts_delegate(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -103,17 +125,10 @@ def test_star_focus_and_asteroid_charts_delegate(monkeypatch: pytest.MonkeyPatch
 
     assert visualization.plot_star(star) == "star figure"
     assert visualization.plot_focus(target) == "focus figure"
-    assert visualization.plot_asteroids(target) == "asteroid figure"
+    assert visualization.plot_asteroids(STACK) == "asteroid figure"
     stellar.assert_called_once_with(star)
     focus.assert_called_once_with(target)
-    asteroids.assert_called_once_with(target)
-
-
-def test_a_star_count_below_one_is_refused() -> None:
-    """Verify a chart refuses a limit below 1 instead of drawing nothing."""
-    visualization = _make_visualization()
-    with pytest.raises(InvalidArgumentError):
-        visualization.plot_astrometry(Target(id="M13"), limit=0)
+    asteroids.assert_called_once_with(STACK)
 
 
 def test_get_sky_picture_delegates_to_its_owner(monkeypatch: pytest.MonkeyPatch) -> None:

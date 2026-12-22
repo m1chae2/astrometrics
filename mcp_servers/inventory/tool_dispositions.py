@@ -194,6 +194,8 @@ DECISIONS = {
     "quality_stacks_measure": ToolDecision("keep"),
     "visualization_plot_target": ToolDecision("keep"),
     "visualization_plot_star": ToolDecision("keep"),
+    "visualization_plot_light_curve": ToolDecision("drop", "visualization_plot_star draws it.", "compute"),
+    "visualization_plot_spectrum": ToolDecision("drop", "visualization_plot_star draws it.", "compute"),
     "visualization_plot_astrometry": ToolDecision("keep"),
     "visualization_plot_photometry": ToolDecision("keep"),
     "visualization_plot_spectroscopy": ToolDecision("keep"),
@@ -319,14 +321,21 @@ DECISIONS = {
         "Sets a raw INDI property, which commands a device. Belongs to the dropped control side.",
         "actuate",
     ),
-    "calibration_assess": ToolDecision("keep"),
-    "calibration_frames_record": ToolDecision(
-        "withhold",
-        "Writes the measured numbers of dark and bias frames to the quality store and their "
-        "stamps to the calibration index. The AI is read-only.",
-        tool_class="compute",
+    "calibration_frames_query": ToolDecision(
+        "drop",
+        "Lists calibration files one by one. calibration_query gives an AI client each set with its health "
+        "and the files a check found fault with.",
+        tool_class="observe",
     ),
-    "calibration_record_sensor_noise": ToolDecision(
+    "calibration_frames_reindex": ToolDecision(
+        "withhold",
+        "Writes the calibration index and the measured numbers. The AI is read-only.",
+        "change-data",
+    ),
+    "calibration_frames_restore": ToolDecision(
+        "withhold", "Changes which darks a stack uses, and the AI is read-only.", "change-data"
+    ),
+    "processing_stacking_record_sensor_noise": ToolDecision(
         "withhold",
         "It writes a measured gain and read noise into the camera profile in the configuration file. "
         "The AI is read-only.",
@@ -344,13 +353,10 @@ DECISIONS = {
         "Reads a file from any path and returns every aperture, which can overflow the reply. "
         "Scripts and wayfindinglib use it.",
     ),
-    "processing_stacking_predict": ToolDecision(
+    "processing_stacking_check_frames": ToolDecision(
         "drop",
         "Reads every frame of the target and takes minutes, so the app runs it as a background job;"
         " an AI lists set-aside frames with target_frames_query.",
-    ),
-    "processing_stacking_predict_weights": ToolDecision(
-        "drop", "Takes per-frame lists that only forecast code holds. An AI client has no way to supply them."
     ),
     "docs_get": ToolDecision("keep"),
     "ui_run_tests": ToolDecision("keep"),
@@ -394,7 +400,6 @@ DECISIONS = {
     # ---- Writers with no read-only form ----
     **dict.fromkeys(
         (
-            "calibration_frames_scan",
             "star_update",
             "target_create",
             "target_update",

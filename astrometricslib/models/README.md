@@ -15,7 +15,7 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 | `catalog_values.py`, `known_variability.py` | What the catalogs say about a star |
 | `observatory_configuration.py` | The telescope, camera and other equipment, and sets of them used together |
 | `camera_profile.py`, `applied_camera_profile.py`, `sensor_noise_measurement.py` | The properties of a camera, the copy that a result keeps, and a measurement of its noise |
-| `calibration_inventory.py`, `calibration_ingest.py`, `spectroscopy_calibration.py` | The calibration frames in the library, their checks, and the calibration of the grating |
+| `calibration_inventory.py`, `spectroscopy_calibration.py` | The calibration frames in the library, their checks, and the calibration of the grating |
 | `moving_object.py`, `moving_object_config.py` | A possible asteroid, and the settings of the search |
 | `processing_results.py`, `plate_solution.py`, `stack_identification.py` | What a pipeline run returns, where an image points, and the star names of a stack |
 | `catalog_queries.py`, `star_catalog.py`, `job_queries.py`, `resolution.py`, `field_centers.py`, `image_deletion.py`, `catalog_status.py`, `delete_result.py`, `reindex_report.py`, `page.py` | The answers to searches and other questions |

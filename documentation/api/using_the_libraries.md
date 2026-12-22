@@ -67,7 +67,7 @@ Stacking combines many frames into one image with less noise. The Stack Frames b
 
 ```python
 result = astrometrics.processing.stacking.run(target)
-astrometrics.processing.enhancement.run(target, result.stack)
+astrometrics.processing.enhancement.run(result.stack)
 print(result.stack.stacked_image)
 print(result.stack.quality.stacking.stacking_metrics.frames_stacked)
 ```
@@ -93,7 +93,7 @@ if solution is not None:
     print(solution.ra_deg, solution.dec_deg, solution.pixel_scale_arcsec)
 ```
 
-The call returns `None` when the image has too few stars to try a solve. It raises `PlateSolveFailedError` when the star pattern does not match. To solve a whole stack and name its stars, call `astrometrics.processing.astrometry.run(target, stack)`, where `stack` is an entry of `target.stacks`. Every pipeline run saves its own results.
+The call returns `None` when the image has too few stars to try a solve. It raises `PlateSolveFailedError` when the star pattern does not match. To solve a whole stack and name its stars, call `astrometrics.processing.astrometry.run(stack)`, where `stack` is an entry of `target.stacks`. Every pipeline run saves its own results.
 
 ## Galaxies and nebulae in a stack
 
@@ -117,13 +117,15 @@ A light curve is the brightness of one star over time. Photometry needs a stack 
 
 ```python
 stack = target.stacks[-1]
-astrometrics.processing.astrometry.run(target, stack)
-astrometrics.processing.photometry.run(target, stack)
+astrometrics.processing.astrometry.run(stack)
+astrometrics.processing.photometry.run(stack)
 
 summary = astrometrics.stars.query(target=target).items[0]
 star = astrometrics.stars.get(summary.id)
-figure = astrometrics.visualization.plot_photometry(target, star=star)
+figure = astrometrics.visualization.plot_photometry(stack, star=star)
 ```
+
+To draw only the chart of one star, call `astrometrics.visualization.plot_light_curve(star)` or `plot_spectrum(star)`.
 
 A star keeps what the app measured apart from what a catalog says. The parts are `star.sky` (the measured position, an Astropy `SkyCoord` with its date), `star.catalog` (the catalog values, or `None`), `star.light_curve`, `star.photometry`, `star.variability` and `star.spectra`.
 
@@ -162,15 +164,15 @@ A spectrum is the light of a star spread by color. Stack the spectroscopy frames
 spectral_frames = astrometrics.targets.frames.query(target, filter="SPEC")
 astrometrics.processing.stacking.run(target, frames=spectral_frames)
 stack = target.stacks[-1]
-astrometrics.processing.astrometry.run(target, stack)
-astrometrics.processing.spectroscopy.run(target, stack)
+astrometrics.processing.astrometry.run(stack)
+astrometrics.processing.spectroscopy.run(stack)
 
 star = astrometrics.stars.get("Vega")  # use a star in your library
 spectrum = star.spectrum
 print(spectrum.classification.spectral_type, spectrum.classification.class_probability)
 print(spectrum.data.wavelength[:3], spectrum.data.flux[:3])
 print(spectrum.features["name", "verdict"])
-figure = astrometrics.visualization.plot_spectroscopy(target)
+figure = astrometrics.visualization.plot_spectroscopy(stack)
 ```
 
 Replace `"Vega"` with a star your library holds, or `stars.get` returns `None`. To find one, call `astrometrics.stars.query(has_spectra=True, limit=1)` and use the `id` of its first summary.
@@ -203,7 +205,7 @@ Read what a run made from the place that keeps it. The stack holds its file (`st
 
 ```python
 print(solution.rotation_deg, solution.width, solution.height)
-result = astrometrics.processing.spectroscopy.run(target, stack)
+result = astrometrics.processing.spectroscopy.run(stack)
 print(result.outcome, result.reason)
 print(result.stack.quality.spectroscopy)
 ```

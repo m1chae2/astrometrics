@@ -287,7 +287,7 @@ describe('CalibrationLibraryPanel', () => {
                     if (reads > 1) await new Promise((resolve) => setTimeout(resolve, 5000));
                     return libraryReply;
                 }
-                return { detail: 'match', matched_row_keys: [], camera_totals: [] };
+                throw new Error(`unexpected ${method}`);
             });
             renderWithQuery(<CalibrationLibraryPanel />);
             await screen.findByRole('tab', { name: /^Darks/ });

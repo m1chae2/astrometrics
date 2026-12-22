@@ -7,8 +7,8 @@ Description: `processing.photometry.run`, `processing.spectroscopy.run` and
 A run that does its work keeps a short fingerprint of everything its result
 depends on in ``resolved_parameters`` of its own quality summary, under
 `INPUTS_KEY`: the stack file, the plate solution, the frames, the settings,
-the camera profile, the pipeline version and, for spectroscopy,
-``max_stars`` and the equipment correction in force. It also keeps how much it
+the camera profile, the pipeline version and, for spectroscopy, the equipment
+correction in force. It also keeps how much it
 saved (`OUTPUTS_KEY`). A later run is skipped only when all of this is the same
 and the saved results are still there.
 
@@ -655,8 +655,6 @@ class SpectroscopyCheck(StageCheck):
         The target.
     stack_path : `str`
         The spectral stack.
-    max_stars : `int` or `None`
-        The most stars the run processes.
     **kwargs
         The arguments of `StageCheck`.
     """
@@ -664,11 +662,6 @@ class SpectroscopyCheck(StageCheck):
     stage = "spectroscopy"
     label = "spectroscopy"
     version = SPECTROSCOPY_PIPELINE_VERSION
-
-    def __init__(self, target: Target, stack_path: str, max_stars: int | None, **kwargs: Any) -> None:
-        """Keep the star limit too."""
-        super().__init__(target, stack_path, **kwargs)
-        self.max_stars = max_stars
 
     def _camera_name(self) -> str:
         """Name the camera the run reads its settings for.
@@ -708,7 +701,9 @@ class SpectroscopyCheck(StageCheck):
             "astrometry": _astrometry_digest(solving),
             "photometry": _digest(None if photometry is None else photometry.created_at.isoformat()),
             "camera_profile": _camera_digest(self._camera_name(), self.config),
-            "max_stars": _digest(self.max_stars),
+            # A run has no star limit any more. The entry stays, so that a
+            # result saved while there was one still counts as up to date.
+            "max_stars": _digest(None),
         }
 
     def _inputs_after_run(self) -> dict[str, str]:

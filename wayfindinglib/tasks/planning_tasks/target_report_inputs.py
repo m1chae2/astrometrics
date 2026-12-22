@@ -307,12 +307,12 @@ def assign_stacks_to_settings(
 
 
 def _calibration_row(row: Any) -> dict[str, Any]:
-    """Write one library counts row as the calibration rule reads it.
+    """Write one calibration set as the calibration rule reads it.
 
     Parameters
     ----------
-    row : `CalibrationSetCount`
-        A row of ``calibration.query``.
+    row : `CalibrationSet`
+        A set of ``calibration.query``.
 
     Returns
     -------
@@ -325,10 +325,10 @@ def _calibration_row(row: Any) -> dict[str, Any]:
         "gain": row.gain,
         "offset": row.offset,
         "binning": row.binning,
-        "temperature_c": row.temperature_c,
+        "temperature_c": row.sensor_temperature_c,
         "exposure_s": row.exposure_s,
-        "filter": row.filter_name,
-        "count": row.count,
+        "filter": row.filter,
+        "count": row.frame_count,
     }
 
 

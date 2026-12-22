@@ -69,7 +69,7 @@ export interface ImageDetailsManagerProps {
   onAnalyze?: () => void;
   /** When set, the main Analyze Target click is off and this is why. */
   analyzeDisabledReason?: string;
-  /** What the menu needs to know about stacks and the selected file, to turn stages on or off. */
+  /** What the menu needs to know about the stacks, to turn stages on or off. */
   analysisSelectionInput?: AnalysisSelectionInput;
   /** Callback to run one named stage from the Analyze Target menu. */
   onAnalyzeStage?: (stage: AnalysisStage) => void;
@@ -159,7 +159,7 @@ export const ImageDetailsManager: React.FC<ImageDetailsManagerProps> = ({
     }
   };
 
-  // Each menu stage is on or off depending on the stacks and the selected file.
+  // Each menu stage is on or off depending on the stacks.
   const stageAvailability = analysisSelectionInput ? describeStageAvailability(analysisSelectionInput) : null;
   const stageOptions: SplitButtonOption[] = ANALYSIS_STAGE_MENU.map((stage) => {
     const availability = stageAvailability?.[stage.id];

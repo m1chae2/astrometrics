@@ -1,21 +1,40 @@
 # Local catalogs
 
-Terms are defined in the [glossary](../../../../documentation/Glossary.md). This document also defines each term the first time it appears.
+This folder reads star and object catalogs that are stored on this computer. With them the pipelines can name a star, find a known variable star or name a galaxy without the network. Catalog values are used for names and comparisons. They never enter a star's measured type or lines.
 
-Readers for star and object catalogs that sit on the disk, so a pipeline can name a star, give a comparison spectral type, find a known variable star or name a galaxy or nebula with no network call. The files live in the catalogs folder (`~/.cache/astrometrics/catalogs`), outside the repository and the library, and can be downloaded again. Catalog values feed only comparisons under quality, never a star's own type, dust or lines.
+The catalogs are kept in the app's cache folder, outside the library, and can be downloaded again at any time. A missing catalog is a status, not an error.
 
-Each reader loads its file once per process, finds the rows near a position with `cone(ra_deg, dec_deg, radius_arcsec)` (nearest first) and returns plain records. A missing file gives `None`, never an error.
+Terms are defined in the [glossary](../../../../documentation/Glossary.md).
 
-- `skiff_types.py` — Skiff MK spectral types (`skiff/mktypes.dat`, VizieR B/mk, 1.06 million rows). Rows within 0.2 arcsecond are one star. The type is the newest MK-standard row, else the newest row with a luminosity class, else the newest row. It keeps every name of the star and its V magnitude.
-- `iau_star_names.py` — the IAU Working Group on Star Names list (`iau/IAU-CSN.txt`, about 450 names). The IAU web page has no machine-readable file; this text list from the group's secretary is the one it points to.
-- `vsx_variables.py` — the AAVSO variable star index (`vsx/vsx_csv.dat`, VizieR B/vsx, about 10 million rows). Constant and duplicate entries are dropped.
-- `openngc_objects.py` — OpenNGC galaxies and nebulae (`openngc/NGC.csv` and `openngc/addendum.csv`, about 14,000 objects, CC BY-SA 4.0). Types are turned into SIMBAD-style codes; `cone(ra_deg, dec_deg, radius_deg)` takes degrees.
-- Hipparcos main catalog (`hipparcos/hip_main.dat`, VizieR I/239) and Bright Star Catalog (`bsc/catalog.gz`, VizieR V/50, kept gzip-compressed): downloaded and checked by `catalog_files.py`; their paths are `HIPPARCOS_RELATIVE_PATH` and `BRIGHT_STAR_CATALOG_RELATIVE_PATH`.
-- `sky_index.py` — positions sorted by declination, for the cone search.
-- `column_cache.py` — the compact cache each large reader saves beside its file (`<file>.cache/`), opened as memory maps. It is rebuilt when the file's size or time changes, and is safe to delete.
-- `catalog_files.py` — the sources, checks, download and setup of the seven files.
-- `status.py` — `local_catalog_status`: for each catalog, present or missing, file date and record count.
+## Files
 
-Set up with `build/linux/setup_offline_catalogs.sh` (Windows: `setup_windows.ps1`), or `python -m astrometricslib.scripts.set_up_offline_catalogs [--check] [--force] [--only skiff|iau|vsx|openngc|openngc_addendum|hipparcos|bsc]`.
+| File | Purpose |
+| --- | --- |
+| `skiff_types.py` | Spectral types collected by Skiff (VizieR B/mk) |
+| `iau_star_names.py` | The official star names of the International Astronomical Union |
+| `vsx_variables.py` | The AAVSO index of variable stars (VizieR B/vsx) |
+| `openngc_objects.py` | Galaxies, clusters and nebulae from OpenNGC (license CC BY-SA 4.0) |
+| `hipparcos_stars.py` | Bright stars from the Hipparcos catalog (VizieR I/239) |
+| `bright_star_names.py` | Names from the Yale Bright Star Catalog (VizieR V/50) |
+| `catalog_files.py` | Says where each file comes from, and downloads and checks it |
+| `status.py` | Says which catalogs are present |
+| `sky_index.py`, `column_cache.py` | Find stars near a position quickly. The saved search files are safe to delete |
 
-For exact behavior, read the code.
+## Setup
+
+```bash
+build/linux/setup_offline_catalogs.sh           # download what is missing
+build/linux/setup_offline_catalogs.sh --check   # only report
+```
+
+On Windows the setup script does this. To download one catalog again, use the Python script directly:
+
+```bash
+.venv/bin/python -m astrometricslib.scripts.set_up_offline_catalogs --only vsx --force
+```
+
+## Related pages
+
+- [Sky positions](../../../../documentation/basics/sky_positions.md)
+- [Third-party notices](../../../../THIRD_PARTY_NOTICES.md)
+- [Drivers](../README.md)

@@ -34,7 +34,9 @@ compare the correlation of the halves at one lag along the drift with the
 correlation at the same lag across it. A smeared sensor pattern is correlated
 along the drift and not across it. Sky structure is correlated the same way in
 both directions, except that stars elongated along the drift (a trail) are also
-correlated more along it and add a positive excess.
+correlated more along it and add a positive excess. The grain that a flat is
+expected to leave is about 25 times below what this test can see, so a result
+near zero says little about the flat.
 
 Steps. Both halves are put through a Gaussian high-pass filter of
 `FINE_SCALE_SIGMA_PX`. Pixels near a faint source, near the empty edge, or

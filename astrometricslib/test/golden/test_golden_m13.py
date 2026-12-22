@@ -37,6 +37,12 @@ def test_raw_frame_quality_matches_pins(
 ) -> None:
     """Star count, FWHM, sky, noise and saturation of a light match the pins.
 
+    Light 020 is pinned with 934 stars, against 602 to 635 in the other four,
+    and with two flags. That is correct. A faint straight streak (a satellite
+    or an aircraft) crosses the frame. It is too faint to count as a region of
+    its own, but it lifts about 360 faint stars under it above the check's
+    cut-off. No star of the photometry pins lies within 25 pixels of it.
+
     Parameters
     ----------
     golden : `GoldenStore`
@@ -100,6 +106,10 @@ def test_photometry_pre_s2_matches_pins(
     golden: Any, detection_frame: tuple[np.ndarray, fits.Header], detected_sources: list[dict[str, Any]]
 ) -> None:
     """Aperture fluxes on whole-pixel centres match the whole-pixel pins.
+
+    The pipeline places apertures on the exact positions. These pins keep
+    whole-pixel centres, so the effect of exact placement stays visible: it is
+    the difference from the sub-pixel pins of the same ten stars.
 
     Parameters
     ----------

@@ -87,7 +87,7 @@ MEASURED_CLASSES = ("O", "B", "A", "F", "G", "K", "M", "C", "W")
 
 # The spectral lines the Planetarium's By feature list offers, in order shown.
 # These are the names `astrometrics.stars.query(feature=...)` accepts; see the
-# stars query in astrometricslib/api/README.md for what each match means.
+# docstring of that method for what each match means.
 SPECTRAL_LINE_NAMES = ("H-alpha", "H-beta", "H-gamma", "H-delta", "Ca H&K", "Mg b", "Na D", "G band (CH)")
 
 # Most stars one Astronomy Manager page lists, also when it asks for all.

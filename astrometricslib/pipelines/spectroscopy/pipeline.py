@@ -1940,8 +1940,7 @@ class SpectroscopyPipeline:
             fitted with the stored profile and is not changed, so switching
             this on makes the classification blur and the response
             disagree. Do not switch it on until it has been checked on real
-            spectra (see "Measured line spread" in the spectroscopy
-            pre_processing README).
+            spectra (see `pre_processing/measured_line_spread.py`).
         camera_name : `str`, optional
             The camera of the image being analyzed, used when `config` is
             left blank. Left out too, the default observatory

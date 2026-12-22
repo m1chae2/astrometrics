@@ -9,7 +9,13 @@ reference session before the light curves are joined. A single star's own
 change survives, because the factor is the middle value of hundreds of
 other stars' ratios and one star cannot move it. The method follows the
 idea of inhomogeneous ensemble photometry (Honeycutt 1992, PASP 104, 435):
-tie every night to the same field of stars before comparing nights.
+tie every night to the same field of stars before comparing nights. Scaling a
+session to one star's own median instead would remove that star's change.
+
+The uncertainty of the factor is kept for the session and is not added to the
+error of each point. It is the same for every point of the session, so it is
+not independent noise. The search for changes between sessions adds it to the
+error of a session's median.
 
 The module holds the rules (`measure_session_tie`) and the changes to a
 session's stars (`scale_session_stars`). The matching of stars by sky

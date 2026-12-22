@@ -1,157 +1,75 @@
 # Scripts
 
-This folder holds standalone command-line scripts: batch processing over the whole catalog, one-time data migrations and cleanups, backups, and empirical validation and analysis of pipeline behavior against real stored data. Each script is meant to be run directly (`python <script>.py [args]`), not imported by the library or the backend.
+This folder holds scripts that a person runs by hand: processing many targets, care of the library, backups, and checks of the pipelines against real data. The library itself never uses them. Code that two scripts need belongs in the library, because a script never imports another script.
 
-Terms are defined in the [glossary](../../documentation/Glossary.md). This document also defines each term the first time it appears.
+Terms are defined in the [glossary](../../documentation/Glossary.md).
 
-## Import rule
+Run a script by its name. The text at the top of each file explains its options:
 
-A script here may import astrometricslib's internal modules. It never imports another script: code that two scripts share lives in the library. For example, `backup_catalog_database` lives in `drivers/local_database.py`. The import-linter contract "a library script never imports another script" in `pyproject.toml` checks this rule.
+```bash
+.venv/bin/python -m astrometricslib.scripts.<name>
+```
 
-## Batch processing
+**Safety.** Close the app before a script changes the library. Scripts marked † change nothing unless you add `--apply`.
 
-- `run_all_target_processing.py` — runs the full pipeline (stacking, astrometry, photometry, spectroscopy, asteroid detection) on every target in the catalog. A stack whose frames, calibration frames and settings are unchanged since it was made is skipped; `--force-restack` rebuilds every stack.
-  - For a forced restack of one camera's targets, it takes these options (all optional):
-    - `--stack-only` stacks each target's imaging frames and records the stack's quality rows. It runs no astrometry, photometry or spectroscopy and makes no spectral stack. Targets run one at a time, with the same camera and optic choice as a full run: each target's imaging frames are measured first through `quality.frames.record`, with no limit, because a stack measures at most 40 new frames and its predicted noise needs every frame's sky. Then `processing.stacking.run` makes the stack and `processing.enhancement.run` its picture.
-    - With `--stack-only`, a target with fewer than `MINIMUM_IMAGING_FRAMES_TO_STACK` (2) imaging frames is recorded as `skipped` with the reason "Only N imaging frame(s); at least 2 are needed to make a stack", not as `failed`. One frame is not a stack. Not a tuned value. Like the other skipped targets, it is not run again on resume.
-    - `--no-earlier-nights` leaves out a step that `--stack-only` does otherwise. After a target's stack is made, if the frame weights it stored name two or more observing nights, the script picks the frames of all nights but the last (from those weight rows, joined to the target's frames with `frame_subject_id`) and calls the internal function `stack_subset(pipelines, target, frames, label=EARLIER_NIGHTS_VARIANT, record_forecast_rows=True)` (from `astrometricslib._internal.processing_scripts`), which stacks them into `_subsets/earlier-nights/` (the earlier member of the forecast check's pair). A failure of that stack is added to the progress line's error text and does not change the status (`success`) or stop the run. A stack of one night, or a stack skipped as unchanged, makes no earlier-nights stack. A subset of fewer than `MINIMUM_EARLIER_NIGHTS_FRAMES` (8) frames is not made either (a smaller first stack is too noisy a check, and wayfindinglib refuses such a check too); the script prints a line and the review list says so. The general subset minimum in `subset_stack.py` (4 frames) is unchanged.
-    - `--no-odd-even-difference` leaves out a second extra step of `--stack-only`. After a target's stack (and its earlier-nights stack) is made, the script calls `quality.stacks.record_odd_even_noise(target)` for every target. The library refuses it, with a stored reason, when a half would hold fewer than 8 frames. The measurement costs about one library stack per target. The script prints one line per target with the stack's measured-to-predicted noise ratio, read from `stacking.measured_to_predicted_noise_ratio` (found from the two noise rows when a stack has no such row). A failure is added to the progress line's error text and does not change the status (`success`) or stop the run.
-    - `--camera NAME` limits the run to one camera's pass (any spelling of the name, or part of it). A target imaged by two cameras still goes to the earlier camera of the config's setups, as in a full run.
-    - `--progress-file PATH` appends one JSON line per finished target: `target`, `camera`, `optic_mm`, `status` (`success`, `skipped`, `failed` or `refused`), `error`, `time` and `run_started_at`. Each line is flushed and synced to disk. On the next start, targets marked `success` or `skipped` are not run again. A `failed` target is run again only with `--retry-failed`. A `refused` target is checked again every run. An unreadable line, such as one cut short by a kill, is skipped with a warning.
-    - `--review-list PATH` writes a CSV at the end of the run, one row per target in the progress file: whether frame weights, the predicted noise and the aperture-set row (`stacking.aperture_set_number`) were recorded since the run began (`yes`, `assumed` or `no`), whether the earlier-nights stack's frame weights and predicted noise were recorded (`earlier_nights_present`: `yes` or `no`, `skipped (N frames, fewer than 8)` when the subset would hold fewer than `MINIMUM_EARLIER_NIGHTS_FRAMES` frames, and `n/a` for a stack of one night or a refused target), what happened to the odd–even difference measurement (`odd_even_difference`: `run` when a measured `stacking.odd_even_difference_noise_stack_unit` row was recorded since the run began, `not run (fewer than 8 frames per half)` when the library refused for too few frames, `failed: <reason>` with the stored reason for any other not-measured row or when no row exists, `skipped (--no-odd-even-difference)` when the run was told not to make it, and `n/a` for a refused target or a stack that was not made; the run's choice is stored in each progress line as `odd_even_difference_enabled`), any refusal and its reason, and the frames the set-aside check moved. `--review-only` writes the same list from an existing progress file and processes nothing. The list reads the quality table through `astrometrics.quality.records.query`.
-    - A Nikon D5300 target is refused (and recorded as `refused` with the reason) unless the camera profile has a sensor-noise entry for ISO 800, offset 0 and binning 1, and a saturation level at or below the clip ceiling. A ZWO target runs regardless.
-    - `--dry-run` lists the targets, the frame count of each, the refusals and what resume would skip. It writes nothing: no progress file line, no review list and no scratch-folder cleanup.
-- `measure_odd_even_bias.py` — measures the bias of the odd–even difference for one target by injection: it replaces every frame of the target's library stack with a simulated frame that keeps the real stars and calibration and holds Gaussian noise of the frame's predicted size, stacks the two halves and the whole with the target's settings, and prints the noise the difference implies over the noise that was injected (below 1: the difference reads low), with its uncertainty. The reference is the injected noise, not the noise measured on the whole simulated stack, which also holds the fixed pattern of the smoothed real sky; a stack of several exposure groups is refused. `--repeats N` simulates N times with new noise; `--seed` fixes the random numbers; `--work-folder` says where the simulated frames go (about the size of the real frames); `--json PATH` also writes the result. It writes no quality rows. Run it on the library copy (`build/agent_tools/realrun.sh`) once for each camera and again when the stacker's rejection settings change; the value then goes into `ODD_EVEN_DIFFERENCE_NOISE_BIAS`. How it works is in `pipelines/stacking/odd_even_bias.py`.
-- `reindex_all_targets.py` — cycles through every target and re-scans its frames from disk.
-- `rebuild_stacks.py` — finds stacks that should be rebuilt (for example, after a calibration change) and rebuilds them only when asked.
+## Processing targets
 
-## One-time migrations and cleanups
+| Script | When to use it |
+| --- | --- |
+| `run_all_target_processing` | To run every pipeline on all targets. See the options below |
+| `rebuild_stacks` † | To find outdated stacks and make them again |
+| `backfill_stack_previews` † | To make pictures for stacks that have none |
+| `reindex_all_targets` | After moving files. It starts at once and drops the records of missing files, so attach the frames drive first |
+| `recompute_spectral_analysis` † | After a change to the spectral analysis, to update stored spectra |
 
-- `migrate_library.py` — the one-time move of the library database from layout version 4 to version 5, which records the job that made each stack and when its frames were taken. It is a dry run unless given `--apply`, and never runs on open. Run it with the app stopped. It backs up the database to the local backup folder and makes the change in one step. It removes nothing. A stack whose job is gone or unknown keeps an empty job. `--database`, `--logs-database` and `--backup-root` work on another copy.
-- The scripts that read stars (`measure_variability_cutoff.py`, `validate_photometry_injection.py`, `validate_emission_line_detector.py`, `recompute_headline_numbers.py`, `compare_spectra_with_gaia_xp.py`, `calibrate_class_gap_against_snr.py` and `recompute_spectral_analysis.py`) read the star's records (position, catalog values, light curve, variability, spectra) through the star store. A star's light curve and spectra are kept outside its row and load when first used. Nothing here reads a removed field. There is no backfill or repair script for old star records: a rerun of astrometry, photometry and spectroscopy builds them again.
-- `backfill_focal_length.py` — fills in a missing `FOCALLEN` header value on frames that lack it.
-- `restore_excluded_frames.py` — a command-line wrapper around the internal function `restore_excluded_frames` (from `astrometricslib._internal.processing_scripts`). It lists the frames the stacking pipeline moved into `_excluded` folders because of clouds or trailed stars (stars smeared into short lines). With `--apply`, it moves them back and re-scans their targets. Dry run by default.
-- `calibrate_class_gap_against_snr.py` — builds the table of the spectral-class gap against signal-to-noise (`pipelines/spectroscopy/data/class_gap_against_snr_zwo_asi_533mm_pro.json`). It takes stored response-corrected spectra of stars with a catalog type on the O-to-M ladder and a signal-to-noise of at least 30 (the catalog type is the reference the copies are compared with, not an input of the classifier), degrades each with white noise to each grid value, classifies each copy and records the gaps (partly measured). `--skiff` gives a star with no catalog type the type the offline Skiff catalog lists for it, for a library whose stars were matched through Gaia only.
-- `calibrate_type_probability_temperature.py` — fits the type-probability temperature (`TYPE_PROBABILITY_TEMPERATURE`) on the stored spectra and reports it; it writes nothing. It classifies every stored response-corrected spectrum again with the current classifier and keeps the typed ones whose star has a well-graded catalog type (class letter, numeric subtype, at most a luminosity class and one note letter). It picks the temperature whose 68% type range holds the reference nearest the catalog type 68% of the time, with each target held out, and reports coverage with a Wilson interval, the calibration of the class probability in four bins and the Brier score. `--maximum-wavelength 8000` reproduces the fit on the old comparison range; `--skiff` as above (measured).
-  - It reads the library's catalog and writes nothing there.
-  - It prints the table and writes nothing without `--apply`. `--draws` sets the noise draws per spectrum (5) and `--bootstrap` the resamples of star fields (400); both are design estimates.
-- `calibrate_template_systematic.py` — measures the systematic error of the template shift fit (`pre_processing/template_shift_fit.py`): it makes synthetic spectra from each bundled reference with a known wavelength shift, response and noise, fits them with that reference left out, and prints the RMS bias by noise level and spectral class, the value behind `TEMPLATE_SYSTEMATIC_ERROR_ANGSTROM`. It takes no arguments and reads nothing from the library or the network.
-- `backfill_stack_previews.py` — makes the stretched JPEG and FITS images for stacks that have no saved previews. (A stretched image has its brightness scale rescaled for display, so faint detail shows.) It never restacks. It records the FITS as the target's processed image, replacing an image a person attached unless `--keep-attached-pictures` is given; the attached file stays where it is.
-- `audit_target_positions.py` — lists the targets whose stored RA/Dec is farther from the SIMBAD position of their name than a tolerance, with the separation. The tolerance is the larger of 15 arcmin (about one sixth of the 1.60 degree field) and the object's radius when SIMBAD gives its size. It also lists the targets SIMBAD could not resolve, those whose id and common name resolve to different places, and the moving or calibration targets it did not compare. It opens the database read-only, creates no file (even for a database in WAL mode) and changes nothing; it takes the database path as an argument (`python -m astrometricslib.scripts.audit_target_positions /path/to/astrometrics.db`). A listed extended object needs a human look, since large objects are framed away from their center on purpose. A listed target can be fixed by setting its position by hand.
-- `report_equipment_disagreements.py` — reports stored telescope and ISO values that a fresh re-scan of the frame would change, without changing anything itself. ISO is a consumer camera's sensitivity setting (the header's `ISOSPEED`).
+```bash
+.venv/bin/python -m astrometricslib.scripts.run_all_target_processing --dry-run
+.venv/bin/python -m astrometricslib.scripts.run_all_target_processing --stack-only --force-restack \
+  --progress-file progress.jsonl --review-list review.csv
+```
+
+The first command only lists the work. The second stacks everything again and can be stopped and continued. `--skip-targets-from` reads a list such as `skip_targets.txt`, which names targets that cannot be stacked.
+
+## Care of the library
+
+| Script | When to use it |
+| --- | --- |
+| `migrate_library` † | Once, after an update that needs a new [library layout](../../documentation/Installation.md#move-the-library-to-the-new-layout) |
+| `restore_excluded_frames` † | To put back frames that stacking set aside |
+| `backfill_focal_length` † | To write a missing focal length into old frames |
+| `backfill_target_object_types` †, `backfill_target_sizes` † | To fill in the type and size of old targets |
+| `audit_target_positions`, `report_equipment_disagreements`, `stellar_catalog_audit` | To look for wrong or missing records. They only report |
 
 ## Backups
 
-The database backups are a safety net for changes to the app (a migration or restack that goes wrong). By default they stay on this computer. Set `backup_path` in `[Image Library]` to keep them in a folder a sync program copies off the computer, such as a Google Drive folder; the scripts never upload anything themselves. The frames are copied to Google Drive separately by `upload_library.py`.
-
-### `backup_library_databases.py`
-
-Makes a safe copy of the databases.
-
-- **What it copies.** It copies `astrometrics.db`, `astrometrics_log.db` and `wayfinding.db` with SQLite's online backup (a consistent copy even while the backend writes), then checks each copy's integrity. It adds `calibration_frames.json` and the configuration file. It works with the backend running or stopped.
-- **Where it goes.** Into `<destination>/<timestamp>/`. The destination is `--backup-root`, else `backup_path`, else the local backup folder (`~/.cache/astrometrics/backup` on Linux, `%LOCALAPPDATA%\astrometrics\Cache\backup` on Windows). The copy is always made in the local backup folder first and moved to the destination only when complete, so a sync program never uploads a half-written database. A destination that cannot be reached (Drive not running) makes the run fail with exit code 1 and leaves no partial copy; the next run tries again.
-- **One at a time.** A lock file (`.lock` in the local backup folder) allows one backup at a time. It stays local because a synced or network folder may not support file locks. A second run logs that another is running and exits at once.
-- **When it skips.** It does nothing when no source file changed since the last snapshot (`--force` overrides) and logs "Backup unchanged, skipped".
-- **What it keeps.** The newest 5 snapshots (`KEEP_SNAPSHOTS`, about 1.5 GB each). It deletes older ones after a good run, never the one it just made, and prints the space freed.
-- **Throwaway libraries.** A launch that sets `disposable_library = true` in the `[Launch]` section of the settings file (a simulator's temporary copy, for example) is skipped, with a log line. The switch is in the settings file the backup reads (`--config-path`), so the script needs no guess from a folder name. It reuses the launch identity instead of a second `[Backup]` key, because that section already says which libraries can be thrown away.
-- **Options.** `--dry-run` prints the actions only; `--backup-root` chooses another folder.
-- **When it runs.** `build/linux/install_backup_timer.sh` sets it up to run every 4 h. `run_backend.sh stop` also starts it in the background, because with the backend stopped the databases are quiet. That backup can never make `stop` fail or wait. When `backup_path` is set, the backend also runs it (`backend/services/infrastructure/library_backup_service.py`): 10 minutes after start, every 4 h, and once at a normal shutdown. This is how Windows, which has no systemd timer, gets its backups. A packaged backend has no Python to run the script with, so it skips the schedule.
-- **Restoring.** `restore_library_databases.py` lists and copies out snapshots from the same destination (`backup_path`, else the local folder).
-
-### `upload_library.py`
-
-Makes the Google Drive copy (`drive:Library`) match the local library (`frames_path`) with `rclone sync`.
-
-- **Deleted and renamed files.** A file deleted or replaced locally moves into `drive:Library_deleted/<timestamp>/`. Recycle folders older than 90 days are removed after each good run (`--keep-deleted-days`). A renamed or moved file is moved on Drive, not uploaded again (`--track-renames`).
-- **Safety limits.** One run deletes at most 100 files (`--max-delete`). The run is refused (exit code 2) when the library is missing, empty, or holds fewer than half the files of the last good run (`--accept-file-count` overrides). A file lock stops two runs at once.
-- **What it leaves out.** `_backup` (old database snapshots from before backups became local), hidden files and half-written temporary files.
-- **Exit codes.** Exit code 1 and a desktop notice mean rclone failed. `--dry-run` reports only.
-- **When it runs.** `build/linux/watch_library_uploads.sh` (the `astrometrics-library-watch` user service) starts it once the library has been quiet for 5 min, and a timer runs it every 4 h.
-
-### `restore_library_databases.py`
-
-`--list` shows the local snapshots. `--snapshot NAME --destination DIR` copies one into a new folder, checks each database, and prints how to put the files in place. It never writes to the live library.
-
-### `check_drive_integrity.py`
-
-Read-only. Checks that no raw frame on Drive has gone missing or changed.
-
-- **What it records.** It lists every file under `drive:Library` with `rclone lsjson` (size, MD5 checksum, modification time). It saves the list as a gzipped manifest in `~/.cache/astrometrics/integrity` (newest 10 kept) and compares it with the previous one. The first run records a baseline.
-- **Serious problems.** A raw frame under `lights/`, `darks/`, `biases/` or `flats/` that is missing, or has a different checksum or size, gives exit code 2, plus a `notify-send` desktop notice unless `--no-notify`.
-- **Moves.** A file whose checksum and size reappear at a new path (such as a frame moved into `_excluded`) is reported as moved, not missing.
-- **Information only.** Derived files (stacks, rejection maps, processed images, JPEGs, `.seq` files, the frame set-aside record `excluded_frames.json`, `stacks/` folders) are listed but never count as problems. The `_backup` folder (old database snapshots from before backups became local) is skipped.
-- **Other exit codes and output.** Exit code 1 means `rclone` failed. `--json` prints a machine-readable summary.
-
-## Empirical validation and analysis
-
-These scripts measure how well the pipelines work on real stored data. Unless an entry says otherwise, they read only.
-
-### Whole-pipeline checks
-
-- `run_empirical_validation.py` — the master script that runs astrometricslib's pipelines against real stored data to validate their design against actual results, not synthetic test cases.
-- `report_gate_limits.py` — read-only. For every numeric quality limit, it reports the spread of the saved values across all targets and how many targets are beyond the limit. It also reports the spread of numbers with no limit yet (such as the astrometric residual), which a limit would have to be derived from.
-- `recompute_headline_numbers.py` — read-only. An independent re-check of saved headline numbers. It recomputes from the files the light-curve variability (CV, the coefficient of variation: standard deviation divided by mean), the mean brightness and the best period, and the stacks' zero and saturated pixel shares and star widths. It then lists every saved value that disagrees. Star widths are checked twice: by re-running the pipeline method and by a separate half-maximum method.
-
-### Photometry and variability
-
-- `measure_variability_cutoff.py` — read-only. Checks the photometry pipeline's variable-star cutoff against the catalogs. It reads each star's variability results (one for each setup and filter) and its catalog verdict, and builds the cutoff for each star field (target, setup and filter).
-  - **The cutoff.** A star is flagged when the CV of its light curve is above `median + k x MAD` of the CVs of all stars in the field. MAD, the median absolute deviation, is a spread measure that a few wild values cannot inflate. The pipeline uses k = 7.4, chosen to flag roughly the top 3% of stars and set slightly low on purpose so that a new supernova is not missed.
-  - **What it measures.** For each multiplier k it tries (3 to 16, including 7.4), it reports the share of stars the catalogs list as variable that the cutoff flags, and the share of unlisted stars it flags. It also reports an AUC (area under the ROC curve) against catalog labels for how well a star's CV separates listed from unlisted stars, overall and between stars of similar brightness. An AUC of 0.5 means no better than chance, 1 means perfect separation.
-- `validate_photometry_injection.py` — read-only. Measures which variability signals the pipeline's variable-candidate rule finds. That rule flags a star when its variability score is above 1 and its false-discovery q-value is below 0.01 (see `pipelines/photometry/processing/variability_indices.py`).
-  - **Method.** In each of many random draws, it picks about 8% of a target's stars as hosts (stars that receive an injected signal), leaving out stars the rule already flags and stars the catalogs list as variable. It reads the stars of one setup and filter (the one with the most stars unless `--setup` and `--filter` name another) into the photometry run's own working arrays, so the rule runs on them as it does in a run. It adds a signal of known depth to each host's real light curve: a sinusoid or a box transit (a flat-bottomed dip like a planet passing in front of its star), 0.005 to 0.16 mag deep. A magnitude difference of 0.01 is about a 1% change in brightness. It then runs the rule on the whole field.
-  - **Output.** The share of injected stars flagged, by depth and star brightness, and how many untouched stars are flagged.
-  - **Scope.** It measures the rule and the noise of the photometry, not the aperture photometry itself, because the signals are added to light curves, not pixels.
-- `validate_spectral_and_period_analysis.py` — checks that the spectral and period-search analyses actually tell a real signal from noise. The check on real standard stars extracts each one's spectrum (nothing is saved) and compares the type and the Balmer lines with what is expected, then compares the stored spectra's types with the catalog.
-
-### Stacking
-
-Stacking groups a target's frames by exposure length, makes one stack per group (a group stack), lines the group stacks up with each other (group alignment), and combines them.
-
-- `compare_group_steps_with_siril.py` — compares Siril's star-matching registration and stacking with the pipeline's shift alignment (kept for spectral groups Siril cannot solve and for the Moon) and group combining, on the group stacks a target already has. It shows whether replacing one of the pipeline's steps with Siril's would lose quality. It changes nothing in the library..
-- `rejection_threshold_analysis.py` — a grid search over two stacking settings, measuring the stacked image's star width and the share of rejected pixels for each pair. The settings are the rejection limit in standard deviations (sigma, 2 to 4) and Siril's sharpness filter percentile (keep the sharpest 80% or 90% of frames, or all)..
-- `rejection_small_n_check.py` — simulates pure noise at 5, 8, 15 and 40 frames per pixel and reports how many good samples each rejection rule throws out and how often it catches an injected outlier. Needs no library data..
-- `benchmark_siril_concurrency.py` — measures how many Siril stacking runs a given machine should be allowed to run at once.
-
-### Spectroscopy
-
-The spectroscopy scripts use these terms:
-
-- A standard star is a star of known spectrum (Vega, type A0V, by default) observed to calibrate the instrument.
-- The instrument response is how sensitive the telescope, grating and camera together are at each wavelength. A response-corrected spectrum has been divided by it.
-- A master stack is the stacked image of all of a target's spectral frames.
-- An emission line is a narrow bump in a spectrum where hot gas gives off light at one wavelength.
-
-The scripts are:
-
-- `derive_instrument_response.py` — derives a camera's instrument response curve from a standard star's master stack and stores it, with the standard star's airmass (`reference_airmass`), as a JSON file. It finds the dots of the spectral image, takes the one nearest the frame center (or `--star-position`), extracts it without saving, and fits the response to the spectrum's private `QE_FLUX` array, the brightness before any response is divided out.
-- `compare_instrument_responses.py` — compares two instrument-response JSON files over their common wavelength range after scaling both to 1 at 5500 Å. It prints the largest and RMS fractional difference and the difference in red-to-blue tilt (the response at 7000 Å divided by the response at 4500 Å). It exits non-zero when either exceeds `--tolerance`. The default is 0.02 (design estimate). Use it to check that two standard stars observed in the same session give the same response.
-- `compare_spectra_with_gaia_xp.py` — read-only. For every star of a processed target, compares each stored response-corrected spectrum with the star's Gaia DR3 XP spectrum. A spectrum with no response correction is listed as not compared.
-  - Per star, it prints one line: the tilt (the straight-line slope of the ratio observed / XP, in % per 1000 Å), the RMS residual, the wavelength shift, and the median ratio observed / XP in four bands.
-  - It then prints the run summary: the median ratio and scatter per band, which is the residual instrument response, and the `gaia_xp_agreement` gate verdict.
-  - XP spectra are downloaded once and cached in `~/.cache/astrometrics/catalogs/gaia_xp`.
-- `recompute_spectral_analysis.py` — re-runs the current spectral analysis over every already-stored spectrum, without re-extracting from the raw frames. It starts from the spectrum's private `QE_FLUX` array, so a changed instrument response is applied once, and it rebuilds the classification, the line table, the catalog comparison and the quality entries that depend on them. The new spectrum keeps its stack, so `--apply` (after a backup) saves it to the same stack row. It applies the same airmass extinction correction as the pipeline, using the airmass stored with each spectrum. That correction removes the dimming by the atmosphere, which grows with airmass, the amount of atmosphere the light passed through. It weights the wavelength zero-point fit with the extraction errors, exactly when the spectrum stored its private `RAW_FLUX_ERR` array, and otherwise from the stored errors (then without the samples outside the instrument response's range). It also measures an emission-line source's redshift.
-- `validate_emission_line_detector.py` — read-only. Measures how often the emission-line detector reports a line that is not there, and how often it misses one.
-  - **False lines.** It runs the detector on every stored spectrum of a star whose catalog object types are not of a kind that emits or is extended (the label only picks the sample; nothing in the analysis reads it). Most are ordinary stars with no emission lines, so a detected line counts as false. Some stars may truly emit, so the rate is an upper bound.
-  - **Recovery.** It adds a line of known height to the same spectra and reports the share recovered at each height.
-- `spectral_registration_quality_analysis.py` — checks spectral frame registration quality for the SA200 grating (the Star Analyser 200, a grating with 200 lines per millimeter)..
-- `spectral_focus_sweep.py` — the tool for choosing the focuser position at the telescope.
-  - **Input.** Spectral frames of one bright star taken at several focuser positions (the `FOCUSPOS` header card). Take at least five frames that straddle the best focus. Pass `--star-position X Y` when the star is not the source nearest the frame center.
-  - **Method.** It extracts each spectrum with the normal pipeline extractor and measures the spectrum trail's FWHM (full width at half maximum, the width where brightness falls to half its peak) in 400 Å (ångström, 0.1 nm) bands. It fits a parabola of FWHM against focuser position for each band.
-  - **Output.** A table of the best focus per band, the position that minimizes the FWHM at 5500 Å, and the FWHM that position gives at 4500 and 6500 Å. Nothing is saved to the catalog.
-
-### Asteroids
-
-- `validate_asteroid_detection.py` — measures the asteroid detector. It reports the share of injected synthetic movers it recovers at each brightness and speed, and the tracks it confirms in fields with no mover. Read-only, it also counts the confirmed movers on real frames of targets far from the ecliptic (the band of sky around the plane of the Earth's orbit, where most asteroids appear). There, almost all of them are false..
+| Script | When to use it |
+| --- | --- |
+| `backup_library_databases` | To copy the databases now. A timer also runs it |
+| `restore_library_databases` | To list the copies (`--list`) or take one out. It never touches the library in use |
+| `upload_library` | To copy the library to Google Drive. Try `--dry-run` first |
+| `check_drive_integrity` | To check that no raw frame on Google Drive is missing or changed |
 
 ## Setup
 
-- `set_up_programs.py` — sets up Siril (stacking) and GraXpert (gradient removal) on Windows. `build/windows/setup_windows.ps1` runs it, the way it installs the Python and Node packages. For each program it downloads one pinned release from the project's own site (`PINNED_RELEASES` in `_internal/drivers/program_setup.py`), checks the file against the recorded size and SHA-256 checksum (a mismatch is deleted and nothing is unpacked), unpacks it into `%LOCALAPPDATA%\astrometrics\<program>\<version>` and sets `siril_executable` or `graxpert_executable`. Siril comes as a zip; GraXpert comes as a Windows Installer package, unpacked with `msiexec /a` (a copy of its files; nothing is registered in Windows). No administrator rights are needed. A setting that names a program installed elsewhere is kept (`--force` replaces it). A setting that names an older copy this script made is moved to the pinned release, so running setup again after an update sets up a newly pinned version. GraXpert downloads its AI model on first use. On Linux it does nothing: the programs come from the package manager. To move to a newer version, change that program's version, address, size and checksum together.
-- `set_up_offline_catalogs.py` — downloads the offline star catalogs into the catalogs folder: the Skiff MK spectral types (pinned by size and checksum), the IAU star names and the AAVSO variable star index (about 1 GB), then builds their compact search caches. A file that is already good is kept; `--check` changes nothing, `--force` downloads again, `--only` picks catalogs. `build/linux/setup_offline_catalogs.sh` wraps it and `build/windows/setup_windows.ps1` runs it.
+`set_up_offline_catalogs`, `set_up_siril_catalog` and `seed_local_star_catalog` download star catalogs. `set_up_programs` installs Siril and GraXpert on Windows.
 
-## Demos and one-off tools
+## Calibrating the equipment
 
-- `seed_local_star_catalog.py` — fills the local Gaia DR3 cache so later batch runs need no network access.
-- `stellar_catalog_audit.py` — a demo script showing how to audit stellar catalog quality: the star counts and the share with a name, a catalog spectral type and a catalog magnitude.
-- `skip_targets.txt` — a plain-text list of target IDs the batch scripts above skip, not a Python module.
+| Script | When to use it |
+| --- | --- |
+| `spectral_focus_sweep` | At the telescope, to find the best focus for spectra |
+| `derive_instrument_response` | After a change of equipment. It replaces the stored response file |
+| `compare_instrument_responses` | To check that two stars give the same response |
+| `calibrate_class_gap_against_snr` †, `calibrate_type_probability_temperature`, `calibrate_template_systematic` | After a change to how spectra are typed |
+| `measure_odd_even_bias` | Once for each camera, to correct a noise measurement |
 
-For exact behavior, read the code.
+## Checking the pipelines
+
+These only read: `measure_variability_cutoff`, `recompute_headline_numbers`, `report_gate_limits`, `compare_spectra_with_gaia_xp`, `compare_group_steps_with_siril`, `rejection_small_n_check` and the four `validate_` scripts.
+
+These run the real pipelines and replace results, so use a [copy of the library](../../build/agent_tools/README.md#working-on-real-data): `run_empirical_validation`, `rejection_threshold_analysis`, `benchmark_siril_concurrency`, and `spectral_registration_quality_analysis` with `--sweep-filters`.
+
+## Related pages
+
+- [Linux scripts](../../build/linux/README.md)
+- [Scripts of the observatory library](../../wayfindinglib/scripts/README.md)

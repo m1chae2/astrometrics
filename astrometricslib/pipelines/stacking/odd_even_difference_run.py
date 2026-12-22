@@ -27,7 +27,10 @@ what the halves share at the scale of a few pixels and how that differs along
 and across the pointing drift (`half_pattern.measure_half_pattern`, given in
 the job's result): the other side of the difference, which keeps what the
 difference cancels. The two half stacks are
-deleted after the measurement. It costs two stacks of half the frames each.
+deleted after the measurement. It costs two stacks of half the frames each,
+about the time of the library stack (55 and 67 s in two runs on 61 frames of
+M 57, against 69 s for the library stack), and Siril's scratch space for each
+half (about 0.27 GB a frame, freed after each half).
 The growth job (`subset_noise_run.run_noise_growth`) can run it too, in the
 same lock; no job starts by itself after a stack.
 

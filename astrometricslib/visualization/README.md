@@ -1,20 +1,21 @@
 # Visualization
 
-This folder renders a target's or star's stored data as plots and interactive image views: light curves, spectra, star fields, and focus history. Nothing here computes new science results. It only displays results the pipelines already produced. A light curve is a star's brightness plotted against time. A spectrum is the star's light spread out by wavelength.
+This folder draws pictures and charts of stored results: star fields, light curves (brightness over time), spectra, asteroid tracks and the focus of the telescope. Scripts and notebooks use it. It shows what the pipelines measured and works out no new science results. Values come from our own measurements, and the catalog is used only to recognize a star cluster.
 
-Terms are defined in the [glossary](../../documentation/Glossary.md). This document also defines each term the first time it appears.
+Terms are defined in the [glossary](../../documentation/Glossary.md).
 
-## What each file is for
+| Folder or file | Purpose |
+| --- | --- |
+| `helpers.py` | Draws the charts of a target or a star |
+| `image_display.py` | Draws one image, with the found or named stars marked on it |
+| `focus_plots.py` | Draws how sharp the stars were against the focuser's temperature and position |
+| `sky_placement.py` | Finds where a stack picture lies on the sky, for the Planetarium. The picture must have a plate solution, because the telescope's own pointing is too rough |
+| `star_field_visualization.py`, `interaction_handler.py` | The star field that reacts to the mouse |
+| [`layers/`](layers/README.md) | The things drawn on top of the star field |
+| `star_values.py` | Reads the values to draw from a star's records |
+| `geometry.py`, `visualization_config.py` | Turned boxes and lines, and the shared colors and sizes |
 
-- `helpers.py` — the owners of the chart methods of `astrometrics.visualization`: one function per chart (astrometry star field, photometry light curve, spectroscopy spectrum, asteroid detection tracks, one star's analysis and a combined target dashboard). A target chart reads the target's stars from the catalog storage with the star query owner (`pipelines/shared/star_catalog_queries.py`), never through the public star catalog, and can start on a chosen star. A star is drawn only where the newest imaging stack detected it. A star the catalog lists as a cluster is not drawn (its object types are used only as that label).
-- `image_display.py` — the owner of `astrometrics.visualization.plot_image`, which draws one image as a Matplotlib figure for scripts and notebooks, with axes that count pixels from 1. Its overlays find the stars the astrometry run's star finder detects and the stack's named stars that have photometry (by each star's `library_id` from the saved identification), labeled with the library record's name so they read as in the Astronomy Manager's lists, as Image Processing's Astrometry overlay does.
-- `sky_placement.py` — places a target's stack picture on the sky for a sky chart; `get_sky_picture` is the owner of `astrometrics.visualization.get_sky_picture`. It chooses the picture (the color picture, else the preview) and the stretched stack, reads only the stretched stack's header, and maps a 17 x 17 grid of picture points to right ascension and declination with the full plate solution, including the SIP distortion terms. A picture pixel is the same pixel of the stretched stack, first row at the top. A header with only the mount's pointing is not a plate solution, so that stack is not placed. Each answer is kept until either file's modification time changes, so a sky chart that asks again reads no header.
-- `focus_plots.py` — the owner of `astrometrics.visualization.plot_focus`: plots showing how well the telescope stayed in focus over a session. They use each frame's focuser temperature and position. The focuser is the motor that moves the camera along the optical axis to bring stars into focus. Each frame record keeps the focuser's position and temperature at the time of the exposure.
-- `star_field_visualization.py` — the internal orchestrator for the interactive 2D star field view. It coordinates the overlay layers below.
-- `interaction_handler.py` — manages mouse events and interactive state for the star field view.
-- `layers/` — one file per overlay drawn on the star field. The overlays show detected stars, photometry markers, spectroscopy dispersion traces and extracted spectra, moving-object tracks, the underlying image itself, and the selected star. A dispersion trace is a line along which a grating spreads each star's light. `star_selection_overlay.py` draws crosshair markers on the star the user picked. See [layers/README.md](layers/README.md).
-- `geometry.py` — geometry helpers for rotated visualization elements, such as a box or line drawn at an arbitrary angle.
-- `star_values.py` — reads what the charts draw from a star's records. A star's pixel center and circle size come from the `detections` table of the stack the image shows (`StarPixels`; dragging a star in the interactive view writes the new center back to that table). The type beside a name is the type our own best spectrum gives, the light curve is `star.light_curve`, and the spectrum and its extraction box are `star.spectrum`. The catalog is not used for any of these.
-- `visualization_config.py` — shared configuration tokens (colors, sizes, default percentiles) for the whole suite. The percentiles set the display stretch. Pixel values below the 1st percentile show as black. Values above the upper percentile (default 99.5) show as white. A few very bright stars therefore do not leave the rest of the image dark.
+## Related pages
 
-For exact behavior, read the code.
+- [Using the libraries](../../documentation/api/using_the_libraries.md)
+- [Public interface](../api/README.md)

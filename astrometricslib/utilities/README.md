@@ -1,26 +1,26 @@
 # Utilities
 
-This folder holds small, generic helpers that several parts of the library use and that belong to no one pipeline: parsing, domain-independent algorithms, and the library's own error subclasses. The infrastructure both libraries share (configuration, enums, camera names, logging, storage, jobs) lives in `astrometricslib/foundation/` instead.
+This folder holds small helpers that several parts of the image library use and that belong to no single pipeline. Tools that both libraries share are in the [foundation](../foundation/README.md) folder.
 
-Terms are defined in the [glossary](../../documentation/Glossary.md). This document also defines each term the first time it appears.
+Terms are defined in the [glossary](../../documentation/Glossary.md).
 
-## What each file is for
+| File | Purpose |
+| --- | --- |
+| `exceptions.py` | The errors that only this library raises, and lists of the errors that bad data or an online service can cause |
+| `coordinate_parsing.py` | Reads a sky position written as text |
+| `observing_night.py` | Names the night a moment belongs to. A night that passes midnight keeps one name |
+| `iso_text.py`, `camera_setting_text.py` | Write camera settings the same way every time, so equal settings compare as equal |
+| `target_classification.py`, `solar_system_targets.py`, `target_object_category.py` | Tell what kind of object a target is, from its name or its SIMBAD type |
+| `frame_identity.py` | Names a frame and tells whether it was taken through the grating |
+| `stack_labels.py`, `stack_preview_path.py` | Find the star names and the pictures that belong to a stack |
+| `gaia_record_ids.py`, `table_cells.py` | Write a Gaia star's id, and read a number from a catalog table |
+| `robust_statistics.py` | Measures the spread of values so that a few wild ones hardly matter |
+| `rejection_thresholds.py`, `stack_filter_floor.py` | Keep a small stack from throwing out good pixels or too many frames |
+| `concurrency.py`, `parallel_batch.py` | Decide how many processes the computer can carry, and share the work among them |
+| `garbage_collection.py` | Pauses Python's memory clean-up during a step that makes millions of objects, where it only costs time |
+| `spectroscopy_models.py` | The settings of the camera and grating for spectroscopy |
 
-- `exceptions.py` — the error subclasses only astrometricslib raises, such as `PlateSolveFailedError`. It also names `DATA_ERRORS`, the built-in errors that measuring unusable data can raise, and `ONLINE_QUERY_ERRORS`, the errors an online catalog query (SIMBAD, Gaia or VizieR, whose `RemoteServiceError` it includes) can raise. Code that measures data catches those tuples instead of every exception.
-- `coordinate_parsing.py` — parses astronomical coordinate strings (right ascension and declination, the sky's equivalents of longitude and latitude) into decimal degrees.
-- `observing_night.py` — names the observing night a moment belongs to: the local date on which the night began, found by subtracting 12 hours from the moment. A night that crosses midnight keeps one name, so records written before and after midnight group together. The SQL queries of wayfindinglib's `ControlRecordStore` use the same rule.
-- `iso_text.py` — helpers for reading and writing a frame's ISO and gain setting. ISO is a consumer camera's sensitivity setting (the header's `ISOSPEED`), named after the film-speed standard; the gain setting is the same idea on an astronomy camera (the `GAIN` card). The helpers write an ISO the same way every time (`800`, not `800.0`), so frames taken at one setting are not split into two groups. `setting_number` reads a gain, ISO or offset as a whole number, and `SettingNumber` is the model field type that does so (public as `astrometricslib.arguments.SettingNumber`), so a record that stored `"800"` as text loads as 800.
-- `camera_setting_text.py` — writes a camera's gain, offset and binning as standard text (`0`, `10`, `1x1`), so a setting stored in a camera profile and the setting a frame's header states compare equal. The calibration library has no binning rule of its own: its `normalize_binning` is this module's function.
-- `concurrency.py`, `parallel_batch.py` — decide how many worker processes a batch job may run, and run the batch. `concurrency.py` takes the configured (or automatic) worker count and lowers it to what the computer's CPU count and free memory allow. `parallel_batch.py` is the engine that fans the work out. Any pipeline stage that spreads work across several processes uses them. Each worker is bound to the camera and optic of the run that started the batch, so it reads that equipment's parameter values and not the active setup's. A run with several batches can start a `WorkerPool` early and hand it to each batch, so the workers start once.
-- `garbage_collection.py` — `garbage_collection_paused`, a ``with`` block that stops Python's automatic cleanup of reference cycles while a step builds and keeps millions of objects. A photometry run uses it: the cleanup scanned all those objects again and again and took 15 s of a 115 s run on M 27, and none of them was garbage. Objects no one uses are still freed at once; only reference cycles wait until the block ends.
-- `rejection_thresholds.py`, `stack_filter_floor.py` — two generic rules for small stacks.
-  - `rejection_thresholds.py` sets the pixel-rejection threshold (the limit, in standard deviations, beyond which stacking throws out a pixel's value in one frame) from the number of frames. `rejection_bounds` adds a floor, because with only a handful of values per pixel the standard deviation is itself a noisy estimate. It also sets the low limit slightly looser than the high one, because bad pixels (satellite streaks, cosmic-ray hits, hot pixels) are brighter than their neighbors, not darker. The floor and the looser low limit are partly measured.
-  - `stack_filter_floor.py` keeps the sharpness filter from discarding too many frames. Siril can drop the blurriest frames before stacking and keep a set percentage of the sharpest. On a small batch that can leave too few frames, so this file loosens the percentage step by step until at least five frames survive (partly measured).
-- `robust_statistics.py` — the library's one robust spread, `robust_sigma`: 1.4826 times the median absolute deviation about the median, which equals the standard deviation for numbers on a bell curve but is hardly moved by a few stray values. Missing values (NaN) are left out. `per_axis_sigma_from_distances` gives the error of one axis from the lengths of two-dimensional misses (a star's distance from where a fit puts it): the median length divided by 1.1774. `smooth_median_and_sigma` gives the median and the same spread for numbers that sit on a grid (raw camera pixels, or means of a few of them): it spreads each value over its grid cell first, so the answer is not stuck on the grid; for numbers off a grid it equals the ordinary median and `robust_sigma`. It lives here so the drivers and every pipeline can use it.
-- `gaia_record_ids.py` — the one spelling of a Gaia star's library id, `gaia_record_id(source_id)` (`Gaia DR3 <number>`), and its prefix `GAIA_DR3_PREFIX`. The Gaia drivers, the local Gaia cache and the star pipelines all write ids through it.
-- `table_cells.py` — `optional_float`, the one reader of a number from a catalog table cell. A masked, empty, non-numeric or infinite cell gives `None`.
-- `stack_labels.py` — reads and writes the small file of matched star names beside a stack, and gives a stack entry its `field_stars`, `field_objects` and `wcs`.
-- `spectroscopy_models.py` — pydantic models for spectroscopy camera and session configuration.
-- `target_classification.py`, `solar_system_targets.py` — read a target's kind from its name alone, with no file or database access. `classify_target_name` returns a `TargetObjectType`. The kinds are a solar-system body; a Messier, NGC or IC number (an entry in one of the standard catalogs of galaxies, clusters and nebulae, such as M 13 or NGC 2244); a comet or asteroid; a calibration folder; or a star. `Target.object_type` calls it. `is_solar_system_target` tells whether a name is a planet, the Moon, the Sun, Pluto or Ceres. Code that names the star at the center of a frame skips these targets, because they have no star-catalog entry. Both live here so the `models/` package can use them without importing pipeline code.
+## Related pages
 
-For exact behavior, read the code.
+- [Foundation](../foundation/README.md)
+- [Shared pipeline code](../pipelines/shared/README.md)

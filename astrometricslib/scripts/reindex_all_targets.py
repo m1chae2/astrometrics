@@ -2,6 +2,9 @@
 
 Performs reindexing on all targets to ensure file pointers are up to
 date.
+
+It takes no options and starts at once, so even ``--help`` runs it. It drops
+the records of frames whose files are gone, so attach the frames drive first.
 """
 
 import logging

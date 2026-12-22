@@ -20,7 +20,9 @@ are no longer gated to standard-imaging-only in the Siril driver.
 The sweep measures the stacked zero-order star's own FWHM
 specifically -- not a whole-field median FWHM across many stars,
 which is what rejection_threshold_analysis.py uses and which doesn't
-capture what matters for a spectral target.
+capture what matters for a spectral target. The sweep stacks through the
+normal pipeline, so it replaces the target's spectral stack in the library.
+Run it on a copy of the library (``build/agent_tools/realrun.sh``).
 """
 
 import argparse

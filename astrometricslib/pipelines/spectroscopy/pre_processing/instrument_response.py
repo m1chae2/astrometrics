@@ -17,6 +17,12 @@ spectrum by it removes the tilt and leaves the star's own shape.
 A response belongs to one instrument setup (this camera, grating and
 telescope). It is stored as a small JSON file next to the reference
 spectra and used only for the camera it was derived for.
+
+A K star that looks too red or too blue against its reference is not evidence
+of a wrong response. The response fits F, G, A and cool dwarf stars, and the
+K stars that were checked agree with their Gaia XP spectra, while their catalog
+colors are redder than their catalog types. Compare a star with Gaia XP before
+changing the response.
 """
 
 import json

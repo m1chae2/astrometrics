@@ -11,6 +11,9 @@ comes from `calibration_subject_id`: the kind and the path below the kind's
 folder (``darks`` or ``biases``) of the frames root. The id does not change
 when the frames root moves to another mount.
 
+Why the pixels are read at all: the header cannot show a bad calibration
+frame. A frame labeled as a dark can be a picture of a star field.
+
 What is measured, in plain words:
 
 - The level: the sigma-clipped median (the light frames' background metric)

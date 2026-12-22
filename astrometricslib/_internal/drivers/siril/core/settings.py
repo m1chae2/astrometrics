@@ -17,7 +17,10 @@ So every Siril run the driver starts reads a private settings file instead
    by the user or by the GPU setup step after the first copy, so they are
    read again from the user's file.
 3. Every time, it sets ``update_default_scale=false`` in the
-   ``[astrometry]`` section, so a plate solve never changes the defaults.
+   ``[astrometry]`` section, so a plate solve never changes the defaults,
+   and ``extension=.fits`` in the ``[core]`` section. Siril's built-in ending
+   is ``.fit``, and the driver looks for ``.fits`` files. Without this, a
+   solve on a computer with fresh Siril settings seems to fail.
 
 The file is edited line by line, so every other line stays as Siril wrote it.
 It lives in the app's data folder (``siril/siril_settings.ini``). A Flatpak
@@ -50,9 +53,13 @@ PRIVATE_SETTINGS_FILE_NAME = "siril_settings.ini"
 # They are copied from the user's file on every run.
 COPIED_TOOL_SETTINGS = (("core", "starnet_exe"), ("core", "graxpert_path"))
 
-# The setting that stops a plate solve from changing Siril's default focal
-# length and pixel size, as (section, key, value).
-FIXED_SCALE_SETTING = ("astrometry", "update_default_scale", "false")
+# The settings every run needs, as (section, key, value). The first stops a
+# plate solve from changing Siril's default focal length and pixel size. The
+# second is the ending of the files Siril saves, which the driver looks for.
+FIXED_SETTINGS = (
+    ("astrometry", "update_default_scale", "false"),
+    ("core", "extension", ".fits"),
+)
 
 # One thread at a time edits the file in this process. Separate processes
 # are safe too: each writes a whole new file and swaps it in at once.
@@ -304,9 +311,9 @@ def prepare_private_settings(
             value = read_setting(user_lines, section, key)
             if value is not None and value.strip() and read_setting(lines, section, key) != value:
                 lines = write_setting(lines, section, key, value)
-        section, key, value = FIXED_SCALE_SETTING
-        if read_setting(lines, section, key) != value:
-            lines = write_setting(lines, section, key, value)
+        for section, key, value in FIXED_SETTINGS:
+            if read_setting(lines, section, key) != value:
+                lines = write_setting(lines, section, key, value)
         if lines != old_lines or not os.path.isfile(path):
             _write_lines(path, lines)
     return path

@@ -161,7 +161,7 @@ SESSION_RULES: tuple[QualityRule, ...] = (
         _WARNING,
         Severity.WARNING,
         ActionClass.SESSION_PROCEDURE,
-        "The guider's calibration measured a mount speed that cannot be right. Recalibrate it.",
+        "The guider's calibration measured a mount speed that is impossible or unusual. Recalibrate it.",
         "Corrections from a wrong calibration move the mount the wrong amount.",
         plain_wording=(
             "The guider's calibration looks wrong, so its corrections were off. Recalibrate it under a clear "

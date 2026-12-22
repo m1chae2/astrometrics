@@ -1,24 +1,62 @@
 """Mount controller for INDI devices.
 
-Handles slewing, parking, and tracking.
+Turns a slew, sync, park, tracking change or hand move into INDI property
+writes. Whether a write may go out is decided by the client that sends it
+(see `motion_gate`), which raises `UnsafeMotionError` for one that is not
+known to be safe. A slew and a sync take several writes, so they ask first
+and send nothing when the answer is no.
 """
 
-import logging
-from typing import TYPE_CHECKING, Any
+import time
+from typing import TYPE_CHECKING
 
-import astropy.units as u
-from astropy.coordinates import EarthLocation
-from astropy.time import Time
+from astrometricslib.exceptions import HardwareError
+from wayfindinglib.drivers.request_time import asked_at
 
-from astrometricslib.exceptions import ConflictError
-
-from .property_wait import wait_for_switch_state
-from .pyindi_compatibility import INDI_ERRORS, PyIndi
+from .mount_writes import StoppedBeforeSendError
+from .property_readings import PropertyReading, read_elements
+from .property_wait import wait_for_report
+from .pyindi_compatibility import PyIndi
 
 if TYPE_CHECKING:
     from wayfindinglib.drivers.indi_interface import IndiInterface
 
-logger = logging.getLogger(__name__)
+_ANSWER_SECONDS = 2.0
+"""How long a mount gets to answer a command it acts on at once."""
+
+_SLEW_ANSWER_SECONDS = 4.0
+"""How long a mount gets to say that it slews. INDI drivers answer as soon as
+the motors have their orders, however slowly the mount then turns."""
+
+_EARLIEST_ANSWER_SECONDS = 0.3
+"""Wait at least this long for a refusal of a sync. A report that comes sooner
+may have been on its way before the sync."""
+
+_AGREEMENT_DEG = 1.0
+"""How close the reported position has to be to the one that was sent."""
+
+_DIRECTION_LETTERS = {"NORTH": "N", "SOUTH": "S", "EAST": "E", "WEST": "W"}
+"""The words for the directions, to the letters the hand move uses."""
+
+
+def _points_at(reading: PropertyReading, ra_hours: float, dec_deg: float) -> bool:
+    """Say whether a report shows the mount at a position.
+
+    Parameters
+    ----------
+    reading : `PropertyReading`
+        The mount's coordinates.
+    ra_hours, dec_deg : `float`
+        The position.
+
+    Returns
+    -------
+    is_there : `bool`
+        `True` within `_AGREEMENT_DEG` on both axes.
+    """
+    ra_error = (float(reading.values.get("RA", 0.0)) - ra_hours + 12.0) % 24.0 - 12.0
+    dec_error = float(reading.values.get("DEC", 0.0)) - dec_deg
+    return abs(ra_error) * 15.0 < _AGREEMENT_DEG and abs(dec_error) < _AGREEMENT_DEG
 
 
 class MountController:
@@ -28,7 +66,7 @@ class MountController:
         self.client = client
         self.config = client.config
 
-    def slew(self, telescope: PyIndi.BaseDevice, ra: float, dec: float) -> bool:
+    def slew(self, telescope: PyIndi.BaseDevice, ra: float, dec: float, asked: int | None = None) -> bool:
         """Slews the telescope to the specified coordinates.
 
         Parameters
@@ -39,37 +77,76 @@ class MountController:
             Target right ascension, in hours.
         dec : float
             Target declination, in degrees.
+        asked : `int`, optional
+            When it was asked for. A later stop ends it. Now when omitted.
 
         Returns
         -------
         bool
-            True if the slew command was sent, False otherwise.
+            True if the slew command was sent, False if there is no mount
+            or it takes no equatorial coordinates.
+
+        Raises
+        ------
+        HardwareError
+            If the mount does not unpark, refuses the slew, or does not
+            confirm it.
         """
-        if not telescope:
+        if not telescope or not telescope.getNumber("EQUATORIAL_EOD_COORD"):
             return False
+        name = telescope.getDeviceName()
+        asked = asked or asked_at()
 
-        # ENFORCE: Altitude and hour-angle constraints
-        self.validate_altitude_limits(telescope, ra, dec)
-        self.validate_hour_angle_limits(telescope, ra)
+        # Ask before anything is sent, so a refused slew leaves the mount
+        # parked. The coordinates are checked again when they go out.
+        self.client.motion_gate.check_slew(name, ra, dec)
 
-        # Auto-unpark if necessary
-        self.unpark(telescope)
-
-        # Ensure we are in TRACK mode
+        has_park = telescope.getSwitch("TELESCOPE_PARK") or telescope.getSwitch("PARK")
+        if has_park and not self.unpark(telescope, asked=asked):
+            raise HardwareError("The mount did not say that it is unparked, so the slew was not sent.")
         self._set_coord_mode(telescope, "TRACK")
 
-        ra_dec = telescope.getNumber("EQUATORIAL_EOD_COORD")
-        if not ra_dec:
-            ra_dec = telescope.getNumber("HORIZONTAL_COORD")
+        sent_at = time.monotonic()
+        self.client.send_values(name, "EQUATORIAL_EOD_COORD", {"RA": ra, "DEC": dec}, asked)
 
-        if ra_dec:
-            ra_dec[0].value = ra
-            ra_dec[1].value = dec
-            self.client.sendNewNumber(ra_dec)
-            return True
-        return False
+        def was_aborted() -> bool:
+            """Say whether the mount was stopped since the slew began.
 
-    def park(self, telescope: PyIndi.BaseDevice, timeout: float = 5.0) -> bool:
+            Returns
+            -------
+            is_aborted : `bool`
+                `True` after an abort.
+            """
+            return self.client.stop_times.abort > asked
+
+        def shows_the_slew(reading: PropertyReading) -> bool:
+            """Say whether a report shows that the mount took the slew.
+
+            Returns
+            -------
+            is_taken : `bool`
+                `True` for a mount on its way, and for one that is there
+                already: a very short slew can end before its first report.
+                Also after an abort, because then nothing is left to confirm.
+            """
+            return reading.state == PyIndi.IPS_BUSY or _points_at(reading, ra, dec) or was_aborted()
+
+        is_confirmed = wait_for_report(
+            self.client.motion_gate.readings,
+            name,
+            "EQUATORIAL_EOD_COORD",
+            sent_at,
+            shows_the_slew,
+            _SLEW_ANSWER_SECONDS,
+        )
+        if not is_confirmed and not was_aborted():
+            raise HardwareError(
+                "The mount did not confirm the slew. It may move all the same: look at it, and stop it if "
+                "needed, before you send another command."
+            )
+        return True
+
+    def park(self, telescope: PyIndi.BaseDevice, timeout: float = 5.0, asked: int | None = None) -> bool:
         """Parks the telescope, waiting for the driver to confirm the change.
 
         Parameters
@@ -79,6 +156,8 @@ class MountController:
         timeout : float
             Maximum number of seconds to wait for the driver to confirm
             the park switch state.
+        asked : `int`, optional
+            When it was asked for. A later stop ends it. Now when omitted.
 
         Returns
         -------
@@ -91,20 +170,14 @@ class MountController:
         park_switch = telescope.getSwitch("TELESCOPE_PARK") or telescope.getSwitch("PARK")
         if not park_switch:
             return False
+        name = telescope.getDeviceName()
+        reading = self.client.motion_gate.readings.get(name, park_switch.getName())
+        if reading is not None and reading.state == PyIndi.IPS_BUSY and reading.values.get("PARK") is True:
+            # INDI takes a second park during a park as "abort it".
+            return True
+        return self._switch_and_confirm(name, park_switch, "PARK", timeout, asked)
 
-        for i in range(len(park_switch)):
-            name = park_switch[i].getName().upper()
-            if "PARK" in name and "UNPARK" not in name:
-                park_switch[i].s = PyIndi.ISS_ON
-            else:
-                park_switch[i].s = PyIndi.ISS_OFF
-
-        self.client.sendNewSwitch(park_switch)
-        return wait_for_switch_state(
-            telescope, "TELESCOPE_PARK", "PARK", PyIndi.ISS_ON, timeout=timeout, fallback_name="PARK"
-        )
-
-    def unpark(self, telescope: PyIndi.BaseDevice, timeout: float = 5.0) -> bool:
+    def unpark(self, telescope: PyIndi.BaseDevice, timeout: float = 5.0, asked: int | None = None) -> bool:
         """Unparks the telescope, waiting for the driver to confirm the change.
 
         Parameters
@@ -114,6 +187,8 @@ class MountController:
         timeout : float
             Maximum number of seconds to wait for the driver to confirm
             the unpark switch state.
+        asked : `int`, optional
+            When it was asked for. A later stop ends it. Now when omitted.
 
         Returns
         -------
@@ -126,31 +201,65 @@ class MountController:
         park_switch = telescope.getSwitch("TELESCOPE_PARK") or telescope.getSwitch("PARK")
         if not park_switch:
             return False
-
-        is_parked = False
-        unpark_idx = -1
-        for i in range(len(park_switch)):
-            name = park_switch[i].getName().upper()
-            if "PARK" in name and "UNPARK" not in name:
-                if park_switch[i].s == PyIndi.ISS_ON:
-                    is_parked = True
-            elif "UNPARK" in name:
-                unpark_idx = i
-
-        if not is_parked:
+        states = read_elements(park_switch)
+        if not states.get("PARK"):
             return True
-        if unpark_idx == -1:
+        if "UNPARK" not in states:
             return False
+        return self._switch_and_confirm(telescope.getDeviceName(), park_switch, "UNPARK", timeout, asked)
 
-        for i in range(len(park_switch)):
-            park_switch[i].s = PyIndi.ISS_OFF
-        park_switch[unpark_idx].s = PyIndi.ISS_ON
-        self.client.sendNewSwitch(park_switch)
-        return wait_for_switch_state(
-            telescope, "TELESCOPE_PARK", "UNPARK", PyIndi.ISS_ON, timeout=timeout, fallback_name="PARK"
+    def _switch_and_confirm(
+        self,
+        device_name: str,
+        switch: PyIndi.PropertySwitch,
+        element: str,
+        timeout: float,
+        asked: int | None = None,
+    ) -> bool:
+        """Turn one element of a switch on and wait for the mount's answer.
+
+        Parameters
+        ----------
+        device_name : `str`
+            The mount.
+        switch : `PyIndi.PropertySwitch`
+            The switch, for its name and elements.
+        element : `str`
+            The element to turn on. The others go off.
+        timeout : `float`
+            The longest wait, in seconds.
+        asked : `int`, optional
+            When it was asked for. A later stop ends it. Now when omitted.
+
+        Returns
+        -------
+        is_confirmed : `bool`
+            `True` when the mount reported it after the command. Raises
+            `HardwareError` when it refused.
+        """
+        sent_at = time.monotonic()
+        self.client.send_values(
+            device_name,
+            switch.getName(),
+            {name: name == element for name in read_elements(switch)},
+            asked,
+        )
+        return wait_for_report(
+            self.client.motion_gate.readings,
+            device_name,
+            switch.getName(),
+            sent_at,
+            lambda reading: reading.values.get(element) is True,
+            timeout,
         )
 
-    def set_tracking(self, telescope: PyIndi.BaseDevice, enabled: bool, timeout: float = 5.0) -> bool:
+    def set_tracking(
+        self,
+        telescope: PyIndi.BaseDevice,
+        enabled: bool,
+        timeout: float = 5.0,
+        asked: int | None = None,
+    ) -> bool:
         """Set the tracking state and confirm the change with the driver.
 
         Parameters
@@ -162,6 +271,8 @@ class MountController:
         timeout : float
             Maximum number of seconds to wait for the driver to confirm
             the tracking state.
+        asked : `int`, optional
+            When it was asked for. A later stop ends it. Now when omitted.
 
         Returns
         -------
@@ -196,18 +307,8 @@ class MountController:
         if track_on_idx == -1 or track_off_idx == -1:
             return False
 
-        track_switch[track_on_idx].s = PyIndi.ISS_ON if enabled else PyIndi.ISS_OFF
-        track_switch[track_off_idx].s = PyIndi.ISS_OFF if enabled else PyIndi.ISS_ON
-        self.client.sendNewSwitch(track_switch)
-
-        # Poll for the actual matched element name (which may be a
-        # fallback like "ON"/"IDLE" rather than the literal
-        # "TRACK_ON"/"TRACK_OFF").
-        expected_idx = track_on_idx if enabled else track_off_idx
-        expected_name = track_switch[expected_idx].getName()
-        return wait_for_switch_state(
-            telescope, "TELESCOPE_TRACK_STATE", expected_name, PyIndi.ISS_ON, timeout=timeout
-        )
+        wanted = track_switch[track_on_idx if enabled else track_off_idx].getName()
+        return self._switch_and_confirm(telescope.getDeviceName(), track_switch, wanted, timeout, asked)
 
     def set_slew_rate(self, telescope: PyIndi.BaseDevice, rate_index: int, timeout: float = 5.0) -> bool:
         """Set the manual-slew rate by indexed switch element.
@@ -239,160 +340,15 @@ class MountController:
         if not rate_switch or not (0 <= rate_index < len(rate_switch)):
             return False
 
-        for i in range(len(rate_switch)):
-            rate_switch[i].s = PyIndi.ISS_ON if i == rate_index else PyIndi.ISS_OFF
-        self.client.sendNewSwitch(rate_switch)
-
-        expected_name = rate_switch[rate_index].getName()
-        return wait_for_switch_state(
-            telescope, "TELESCOPE_SLEW_RATE", expected_name, PyIndi.ISS_ON, timeout=timeout
-        )
-
-    def _resolve_altitude_envelope(self) -> tuple[float, float, bool]:
-        """Resolve the altitude envelope slews are validated against.
-
-        Prefers the active per-rig `Telescope`'s configured envelope
-        when one is configured; falls back to the global
-        `[Observatory.Constraints]` section otherwise, per
-        `Wayfinding_Library_Implementation.md` Section 6.2 (the
-        architecture's rule is Section 6.10, "Configured envelope
-        respected") -- a rig that
-        has not yet been given its own section does not silently
-        change behavior. Reading a `Telescope` model here is legal
-        (models are Foundation, same as this driver); the observer
-        position this envelope is evaluated at, below, is a separate,
-        deliberately deferred concern.
-
-        Returns
-        -------
-        min_altitude_deg, max_altitude_deg, limits_enabled : `tuple`
-            The envelope bounds, and whether limit checking is enabled
-            for the active rig (always `True` for the global fallback,
-            which has no such toggle).
-        """
-        from wayfindinglib.data_access.equipment_catalog_reader import get_equipment_catalog
-
-        active_telescope = get_equipment_catalog(self.config).active_telescope()
-        if active_telescope is not None:
-            return (
-                active_telescope.min_altitude_deg,
-                active_telescope.max_altitude_deg,
-                active_telescope.altitude_limits_enabled,
-            )
-        return self.config.get_min_altitude(), self.config.get_max_altitude(), True
-
-    def validate_altitude_limits(self, telescope: Any, ra: float, dec: float) -> None:
-        """Calculate and validate the altitude of a slew destination.
-
-        Parameters
-        ----------
-        telescope : `Any`
-            INDI device handle for the mount.
-        ra : `float`
-            Destination Right Ascension in hours, in the current-epoch
-            frame (JNow) the mount takes.
-        dec : `float`
-            Destination Declination in degrees, in the same frame.
-
-        Raises
-        ------
-        ConflictError
-            If the target altitude falls outside the configured
-            minimum/maximum safe operating envelope.
-        """
-        min_altitude, max_altitude, limits_enabled = self._resolve_altitude_envelope()
-        if not limits_enabled:
-            return
-
-        geographic_coordinates = telescope.getNumber("GEOGRAPHIC_COORD")
-        if not geographic_coordinates:
-            logger.warning("Cannot validate altitude limits (Mount GEOGRAPHIC_COORD property missing)")
-            return
-
-        latitude = geographic_coordinates[0].value
-        longitude = geographic_coordinates[1].value
-        elevation = geographic_coordinates[2].value if len(geographic_coordinates) > 2 else 0
-
-        observation_time = Time.now()
-        location = EarthLocation(lat=latitude * u.deg, lon=longitude * u.deg, height=elevation * u.m)
-
-        from wayfindinglib.astronomy.coordinate_transforms import compute_altaz, current_epoch_to_icrs
-
-        # ra is in hours and in the current-epoch frame (INDI convention);
-        # compute_altaz takes ICRS degrees.
-        icrs_ra_deg, icrs_dec_deg = current_epoch_to_icrs((ra * 15.0) % 360.0, dec, observation_time)
-        target_altitude, _target_azimuth = compute_altaz(
-            icrs_ra_deg, icrs_dec_deg, location, observation_time
-        )
-
-        if target_altitude < min_altitude or target_altitude > max_altitude:
-            raise ConflictError(
-                f"Slew rejected: Target altitude ({target_altitude:.1f}°) is outside safe operating "
-                f"envelope ({min_altitude}° to {max_altitude}°)"
-            )
-
-    def _resolve_hour_angle_envelope(self) -> tuple[float, bool]:
-        """Resolve the hour-angle envelope slews are validated against.
-
-        Reads the active per-rig `Telescope`'s configured envelope;
-        disabled with no active telescope, since
-        `hour_angle_limits_enabled` is a
-        per-rig field with no documented global fallback (unlike
-        altitude's `[Observatory.Constraints]` section).
-
-        Returns
-        -------
-        max_hour_angle_hours, limits_enabled : `tuple`
-            The envelope bound, and whether limit checking is enabled
-            for the active rig.
-        """
-        from wayfindinglib.data_access.equipment_catalog_reader import get_equipment_catalog
-
-        active_telescope = get_equipment_catalog(self.config).active_telescope()
-        if active_telescope is not None:
-            return active_telescope.max_hour_angle_hours, active_telescope.hour_angle_limits_enabled
-        return 0.0, False
-
-    def validate_hour_angle_limits(self, telescope: PyIndi.BaseDevice, ra: float) -> None:
-        """Calculate and validate hour angle for a target right ascension.
-
-        Raises
-        ------
-        ConflictError
-            If the target's hour angle falls outside the configured
-            maximum east/west bound.
-        """
-        max_hour_angle_hours, limits_enabled = self._resolve_hour_angle_envelope()
-        if not limits_enabled:
-            return
-
-        geographic_coordinates = telescope.getNumber("GEOGRAPHIC_COORD")
-        if not geographic_coordinates:
-            logger.warning("Cannot validate hour angle limits (Mount GEOGRAPHIC_COORD property missing)")
-            return
-
-        longitude = geographic_coordinates[1].value
-
-        observation_time = Time.now()
-        local_sidereal_time = observation_time.sidereal_time("mean", longitude=longitude * u.deg).hour
-
-        hour_angle = local_sidereal_time - ra
-        hour_angle = ((hour_angle + 12.0) % 24.0) - 12.0
-
-        if abs(hour_angle) > max_hour_angle_hours:
-            raise ConflictError(
-                f"Slew rejected: Target hour angle ({hour_angle:.2f}h) is outside safe operating "
-                f"envelope (±{max_hour_angle_hours}h)"
-            )
+        wanted = rate_switch[rate_index].getName()
+        return self._switch_and_confirm(telescope.getDeviceName(), rate_switch, wanted, timeout)
 
     def sync_coordinates(self, telescope: PyIndi.BaseDevice, ra: float, dec: float) -> bool:
-        """Sync the telescope to the specified coordinates.
+        """Tell the mount that it points at the specified coordinates.
 
-        This is a recalibration, not a movement. Uses ON_COORD_SET = SYNC.
-        Fire-and-forget: sync is an instantaneous re-registration of the
-        driver's internal position, not physical motion, so it doesn't
-        need the wait-for-confirmation treatment park/unpark/set_tracking
-        use.
+        This is a correction, not a movement. Uses ON_COORD_SET = SYNC.
+        Some drivers refuse it, for example while the mount does not track,
+        so the mount's next report has to show the new position.
 
         Parameters
         ----------
@@ -406,22 +362,47 @@ class MountController:
         Returns
         -------
         bool
-            True if the sync command was sent, False otherwise.
+            True if the mount took the position over, False if it cannot
+            sync or did not answer.
         """
-        if not telescope:
+        if not telescope or not telescope.getNumber("EQUATORIAL_EOD_COORD"):
             return False
+        name = telescope.getDeviceName()
 
-        self._set_coord_mode(telescope, "SYNC")
+        # Ask first, so a refused sync does not leave the mount in sync mode.
+        self.client.motion_gate.check_sync(name, ra, dec)
+        if not self._set_coord_mode(telescope, "SYNC"):
+            return False
+        sent_at = time.monotonic()
+        self.client.send_values(name, "EQUATORIAL_EOD_COORD", {"RA": ra, "DEC": dec})
 
-        ra_dec = telescope.getNumber("EQUATORIAL_EOD_COORD")
-        if ra_dec:
-            ra_dec[0].value = ra
-            ra_dec[1].value = dec
-            self.client.sendNewNumber(ra_dec)
-            return True
-        return False
+        def shows_the_position(reading: PropertyReading) -> bool:
+            """Say whether a report shows the new position.
 
-    def move(self, telescope: PyIndi.BaseDevice, direction: str, start: bool = True) -> bool:
+            Returns
+            -------
+            is_there : `bool`
+                `False` for the first moments, in which a refusal may still
+                come after a report that was already on its way.
+            """
+            return time.monotonic() - sent_at >= _EARLIEST_ANSWER_SECONDS and _points_at(reading, ra, dec)
+
+        return wait_for_report(
+            self.client.motion_gate.readings,
+            name,
+            "EQUATORIAL_EOD_COORD",
+            sent_at,
+            shows_the_position,
+            _ANSWER_SECONDS + 2.0,
+        )
+
+    def move(
+        self,
+        telescope: PyIndi.BaseDevice,
+        direction: str,
+        start: bool = True,
+        asked: int | None = None,
+    ) -> bool:
         """Start or stop manual jogging in a direction.
 
         Fire-and-forget: this drives interactive jog controls (mouse down/up),
@@ -429,86 +410,63 @@ class MountController:
         make manual control feel laggy. Unlike park/unpark/set_tracking, no
         wait-for-confirmation is applied here.
 
+        A stop is always sent, even when this client believes that the axis
+        stands still, because that belief may be wrong.
+
         Parameters
         ----------
         telescope
             INDI device handle for the mount.
         direction : str
-            One of 'N', 'S', 'E', 'W', 'NW', 'NE', 'SW', 'SE', or 'STOP'.
+            One of 'N', 'S', 'E', 'W', 'NW', 'NE', 'SW', 'SE', the words
+            'north', 'south', 'east', 'west', or 'STOP' for both axes.
         start : bool
             True to start jogging in the given direction, False to stop.
+        asked : `int`, optional
+            When it was asked for. A later stop ends it. Now when omitted.
 
         Returns
         -------
         bool
-            True if a motion switch was sent, False otherwise.
+            True if a motion switch was sent, or if the move was stopped
+            before it began. False otherwise.
         """
         if not telescope:
             return False
 
-        if direction == "STOP":
-            north_south_motion = telescope.getSwitch("TELESCOPE_MOTION_NS")
-            if north_south_motion and any(s.s == PyIndi.ISS_ON for s in north_south_motion):
-                for i in range(len(north_south_motion)):
-                    north_south_motion[i].s = PyIndi.ISS_OFF
-                self.client.sendNewSwitch(north_south_motion)
-            west_east_motion = telescope.getSwitch("TELESCOPE_MOTION_WE")
-            if west_east_motion and any(s.s == PyIndi.ISS_ON for s in west_east_motion):
-                for i in range(len(west_east_motion)):
-                    west_east_motion[i].s = PyIndi.ISS_OFF
-                self.client.sendNewSwitch(west_east_motion)
-            return True
+        letters = direction.strip().upper()
+        letters = _DIRECTION_LETTERS.get(letters, letters)
+        if letters == "STOP":
+            letters, start = "NW", False
 
+        asked = asked or asked_at()
         success = False
-        if any(direction_char in direction for direction_char in ("N", "S")):
-            north_south_motion = telescope.getSwitch("TELESCOPE_MOTION_NS")
-            if north_south_motion:
-                needs_update = False
-                for i in range(len(north_south_motion)):
-                    name = north_south_motion[i].getName()
-                    desired_state = PyIndi.ISS_OFF
-                    if "N" in direction and name == "MOTION_NORTH" and start:
-                        desired_state = PyIndi.ISS_ON
-                    elif "S" in direction and name == "MOTION_SOUTH" and start:
-                        desired_state = PyIndi.ISS_ON
-
-                    if north_south_motion[i].s != desired_state:
-                        north_south_motion[i].s = desired_state
-                        needs_update = True
-
-                if needs_update:
-                    self.client.sendNewSwitch(north_south_motion)
-                    success = True
-
-        if any(direction_char in direction for direction_char in ("E", "W")):
-            west_east_motion = telescope.getSwitch("TELESCOPE_MOTION_WE")
-            if west_east_motion:
-                needs_update = False
-                for i in range(len(west_east_motion)):
-                    name = west_east_motion[i].getName()
-                    desired_state = PyIndi.ISS_OFF
-                    if "E" in direction and name == "MOTION_EAST" and start:
-                        desired_state = PyIndi.ISS_ON
-                    elif "W" in direction and name == "MOTION_WEST" and start:
-                        desired_state = PyIndi.ISS_ON
-
-                    if west_east_motion[i].s != desired_state:
-                        west_east_motion[i].s = desired_state
-                        needs_update = True
-
-                if needs_update:
-                    self.client.sendNewSwitch(west_east_motion)
-                    success = True
-
+        for property_name, elements in (
+            ("TELESCOPE_MOTION_NS", {"N": "MOTION_NORTH", "S": "MOTION_SOUTH"}),
+            ("TELESCOPE_MOTION_WE", {"W": "MOTION_WEST", "E": "MOTION_EAST"}),
+        ):
+            wanted = next((elements[letter] for letter in letters if letter in elements), None)
+            motion = telescope.getSwitch(property_name) if wanted is not None else None
+            if not motion:
+                continue
+            values = {name: start and name == wanted for name in read_elements(motion)}
+            try:
+                self.client.send_values(telescope.getDeviceName(), property_name, values, asked)
+            except StoppedBeforeSendError:
+                # A quick tap: the release overtook the press.
+                return True
+            success = True
         return success
 
-    def abort(self, telescope: PyIndi.BaseDevice) -> bool:
+    def abort(self, telescope: PyIndi.BaseDevice, asked: int | None = None) -> bool:
         """Abort all telescope mount motion immediately.
 
         Parameters
         ----------
         telescope
             INDI device handle for the mount.
+        asked : `int`, optional
+            When it was asked for. Now when omitted.
 
         Returns
         -------
@@ -520,11 +478,10 @@ class MountController:
 
         abort_switch = telescope.getSwitch("TELESCOPE_ABORT_MOTION") or telescope.getSwitch("ABORT")
         if abort_switch:
-            for i in range(len(abort_switch)):
-                abort_switch[i].s = PyIndi.ISS_ON
-            self.client.sendNewSwitch(abort_switch)
+            values = dict.fromkeys(read_elements(abort_switch), True)
+            self.client.send_values(telescope.getDeviceName(), abort_switch.getName(), values, asked)
             return True
-        return self.move(telescope, "STOP", False)
+        return self.move(telescope, "STOP", False, asked)
 
     def _set_coord_mode(self, telescope: PyIndi.BaseDevice, mode: str) -> bool:
         """Set ON_COORD_SET mode (SLEW, TRACK, SYNC) by name or label.
@@ -539,29 +496,28 @@ class MountController:
         Returns
         -------
         bool
-            True if a matching switch element was found and sent, False
-            otherwise.
+            True when the mount is in the mode, False if it has no modes.
+
+        Raises
+        ------
+        HardwareError
+            If the mount has modes and does not take this one over. In the
+            wrong mode, coordinates for a slew would be a sync.
         """
-        try:
-            coordinate_set_switch = telescope.getSwitch("ON_COORD_SET")
-            if not coordinate_set_switch:
-                return False
-
-            target_name = mode.upper()
-            found = False
-            for i in range(len(coordinate_set_switch)):
-                coordinate_set_switch[i].s = PyIndi.ISS_OFF
-            for i in range(len(coordinate_set_switch)):
-                element_name = coordinate_set_switch[i].getName().upper()
-                element_label = coordinate_set_switch[i].getLabel().upper()
-                if element_name == target_name or element_label == target_name:
-                    coordinate_set_switch[i].s = PyIndi.ISS_ON
-                    found = True
-                    break
-
-            if found:
-                self.client.sendNewSwitch(coordinate_set_switch)
-                return True
-        except INDI_ERRORS as coord_mode_error:
-            logger.warning("Failed to set coord mode %s: %s", mode, coord_mode_error)
-        return False
+        mode_switch = telescope.getSwitch("ON_COORD_SET")
+        if not mode_switch:
+            return False
+        element = next(
+            (
+                mode_switch[index].getName()
+                for index in range(len(mode_switch))
+                if mode.upper()
+                in (mode_switch[index].getName().upper(), mode_switch[index].getLabel().upper())
+            ),
+            None,
+        )
+        if element is None or not self._switch_and_confirm(
+            telescope.getDeviceName(), mode_switch, element, _ANSWER_SECONDS
+        ):
+            raise HardwareError(f"The mount did not change to {mode.lower()} mode, so nothing more was sent.")
+        return True

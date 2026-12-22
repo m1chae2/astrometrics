@@ -26,10 +26,12 @@ logic of its own; it is the state machine that Table 4 of
 hardware behind each step.
 """
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
+from wayfindinglib.drivers.unsafe_motion import UnsafeMotionError
 from wayfindinglib.models.policy.delegation import DelegationPolicy, DelegationState, ObservatoryCapability
 from wayfindinglib.models.policy.device_state import DeviceState, DeviceSummaryState
 from wayfindinglib.models.policy.safety import SafetyAssessment
@@ -45,6 +47,8 @@ from wayfindinglib.tasks.execution_tasks.divergence_recording import (
     UNCOMPARABLE_CAPABILITIES,
     record_divergence,
 )
+
+logger = logging.getLogger(__name__)
 
 _TERMINAL_ENTRY_STATUSES = (QueueEntryStatus.COMPLETED, QueueEntryStatus.FAILED, QueueEntryStatus.SKIPPED)
 
@@ -197,9 +201,19 @@ def advance_session(session: ObservationSession, deps: SessionRunnerDependencies
             return session
 
     for disposition in deps.compute_actions(entry):
-        record = dispose_action(
-            disposition, deps.delegation_policy, session.id, entry.id, deps.record_id_factory()
-        )
+        try:
+            record = dispose_action(
+                disposition, deps.delegation_policy, session.id, entry.id, deps.record_id_factory()
+            )
+        except UnsafeMotionError as refusal:
+            # The mount did not move, so there is nothing to photograph. The
+            # reason stays on the entry, and the queue goes on with the next.
+            logger.warning("Entry %s (%s) not started: %s", entry.id, entry.target_id, refusal.message)
+            entry.status = QueueEntryStatus.FAILED
+            entry.status_detail = refusal.message
+            entry.actual_end_time = deps.now()
+            deps.checkpoint(session)
+            return session
         if record is not None:
             session.divergence_records.append(record)
 

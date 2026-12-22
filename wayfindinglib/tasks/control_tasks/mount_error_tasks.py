@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from astrometricslib.arguments import observing_night_id
+from wayfindinglib.analytics.guider_calibration_check import find_bad_calibrations
 from wayfindinglib.analytics.guiding_spectrum import analyze_guiding_telemetry
 from wayfindinglib.analytics.unguided_mount_error import GuideRunSeries, measure_run, summarize_runs
 from wayfindinglib.models.session.telemetry import MEASURED_GUIDING_SAMPLE_SOURCES, GuidingSpectrumAnalysis
@@ -104,10 +105,13 @@ def measure_unguided_mount_error(
     -------
     result : `UnguidedMountError`
         One entry per run that has guide rates and samples, and the pooled
-        summary.
+        summary. Runs whose calibration is refused (see
+        `analytics.guider_calibration_check`) are left out, because their
+        pulses cannot be turned into mount motion.
     """
     excluded = sorted(set(exclude_nights or ()))
     runs: list[GuidingRunSummary] = sorted(context.butler.get_all("guiding_run"), key=lambda r: r.started_at)
+    refused = {run.id for calibration in find_bad_calibrations(runs) for run in calibration.runs}
     runs = [
         run
         for run in runs
@@ -121,7 +125,7 @@ def measure_unguided_mount_error(
         if run.session_id not in cache:
             cache[run.session_id] = _night_samples(context, run.session_id)
         series = _run_series(run, cache[run.session_id], run_end)
-        if series.times.size == 0:
+        if series.times.size == 0 or run.id in refused:
             continue
         measured.append(measure_run(series))
     summary = summarize_runs(measured)

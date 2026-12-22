@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from wayfindinglib.analytics.capture_history import exposure_lengths_in_use
+from wayfindinglib.models.session.guiding_run import GuidingRunSummary
 from wayfindinglib.models.session.session_quality import (
     GuidingInputQuality,
     GuidingPerformance,
@@ -121,6 +122,25 @@ def _analysis(night: str, match: str = "exact", **quality: Any) -> GuidingSessio
     )
 
 
+def _calibrated_run(night: str, dec_rate: float) -> GuidingRunSummary:
+    """Build one run of a night with a calibrated declination speed.
+
+    Returns
+    -------
+    run : `GuidingRunSummary`
+        A run that stored samples.
+    """
+    return GuidingRunSummary(
+        id=f"{night}#0",
+        sessionId=night,
+        sourceFileName="log",
+        writtenByEkos=True,
+        startedAt=0.0,
+        decRateArcsecPerS=dec_rate,
+        samplesStored=100,
+    )
+
+
 def test_a_trustworthy_nights_runs_become_guiding_error_samples() -> None:
     """Verify runs with an error and a position are used, others counted."""
     samples, without_position, excluded = sky_samples_from_guiding([_analysis("2026-01-01")])
@@ -137,10 +157,19 @@ def test_nights_with_bad_guiding_data_are_left_out() -> None:
         _analysis("2026-01-03"),
     ]
 
-    samples, _, excluded = sky_samples_from_guiding(analyses)
+    samples, _, excluded = sky_samples_from_guiding(analyses, [_calibrated_run("2026-01-01", 908.0)])
 
     assert excluded == 2
     assert {s.night for s in samples} == {"2026-01-03"}
+
+
+def test_a_night_with_an_unusual_calibration_is_kept() -> None:
+    """Verify a speed far from usual does not make guiding error unreliable."""
+    analyses = [_analysis("2026-01-01", calibration_problems=["x"])]
+
+    _, _, excluded = sky_samples_from_guiding(analyses, [_calibrated_run("2026-01-01", 2.77)])
+
+    assert excluded == 0
 
 
 def test_a_night_on_other_equipment_is_skipped_quietly() -> None:

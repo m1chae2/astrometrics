@@ -18,6 +18,7 @@ synchronous calls.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
 import re
 import time
@@ -44,6 +45,7 @@ from wayfindinglib.astronomy.coordinate_transforms import current_epoch_to_icrs,
 from wayfindinglib.data_access.safety_policy_reader import get_safety_rule_set
 from wayfindinglib.data_access.site_profile_reader import configured_observer_location
 from wayfindinglib.drivers.indi.pyindi_compatibility import INDI_ERRORS
+from wayfindinglib.drivers.request_time import keeps_request_time
 from wayfindinglib.models.control_status import MountControlStatus
 from wayfindinglib.models.planning.star_values import star_position_degrees
 from wayfindinglib.models.policy.delegation import ObservatoryCapability
@@ -74,7 +76,9 @@ def _run_sync(coroutine: Coroutine[Any, Any, Any]) -> Any:
 
     ``asyncio.run`` cannot start while this thread already runs an event loop,
     as it does in a Jupyter notebook. The call then runs on its own loop in a
-    short-lived worker thread, and this thread waits for the result.
+    short-lived worker thread, and this thread waits for the result. The thread
+    gets a copy of the context, which holds the time the command was given
+    (`wayfindinglib.drivers.request_time`).
 
     Parameters
     ----------
@@ -91,7 +95,7 @@ def _run_sync(coroutine: Coroutine[Any, Any, Any]) -> Any:
     except RuntimeError:
         return asyncio.run(coroutine)
     with ThreadPoolExecutor(max_workers=1) as executor:
-        return executor.submit(asyncio.run, coroutine).result()
+        return executor.submit(contextvars.copy_context().run, asyncio.run, coroutine).result()
 
 
 def require_authoritative(context: ControlContext, capability: ObservatoryCapability) -> None:
@@ -393,6 +397,7 @@ def resolve_destination(
     return SkyPosition(ra_deg=float(target.sky.ra.deg) % 360.0, dec_deg=float(target.sky.dec.deg))
 
 
+@keeps_request_time
 def slew(context: ControlContext, position: SkyPosition) -> None:
     """Slew the mount to a sky position.
 
@@ -414,6 +419,7 @@ def slew(context: ControlContext, position: SkyPosition) -> None:
     """
     require_authoritative(context, ObservatoryCapability.MOUNT_CONTROL)
     stop_own_capture(context)
+    context.mount_commands += 1
     _require_accepted(_run_sync(context.mount_driver.slew(*_mount_frame_position(position))), "slew")
 
 
@@ -428,7 +434,9 @@ SLEW_POLL_SECONDS = 0.5
 comes this long after the command, so the mount has set itself to slewing."""
 
 
-def wait_for_slew_end(context: ControlContext, timeout_s: float = SLEW_WAIT_TIMEOUT_SECONDS) -> bool:
+def wait_for_slew_end(
+    context: ControlContext, timeout_s: float = SLEW_WAIT_TIMEOUT_SECONDS, stops_before: int | None = None
+) -> bool:
     """Wait until the mount says its slew is done.
 
     Looks at the mount every `SLEW_POLL_SECONDS`, and takes the slew as done
@@ -440,9 +448,12 @@ def wait_for_slew_end(context: ControlContext, timeout_s: float = SLEW_WAIT_TIME
     Parameters
     ----------
     context : `ControlContext`
-        Supplies the mount driver and the stop flag.
+        Supplies the mount driver and the count of stops.
     timeout_s : `float`, optional
         The longest wait, in seconds.
+    stops_before : `int`, optional
+        The count of stops when the slew began. A later one ends the wait.
+        The count now when omitted.
 
     Returns
     -------
@@ -452,7 +463,9 @@ def wait_for_slew_end(context: ControlContext, timeout_s: float = SLEW_WAIT_TIME
     """
     deadline = time.monotonic() + timeout_s
     still_looks = 0
-    while not context.motion_stop.is_set():
+    if stops_before is None:
+        stops_before = context.motion_stop.count
+    while not context.motion_stop.is_set(stops_before):
         time.sleep(SLEW_POLL_SECONDS)
         still_looks = 0 if _run_sync(context.mount_driver.is_slewing()) else still_looks + 1
         if still_looks >= SLEW_DONE_LOOKS:
@@ -483,9 +496,11 @@ def sync_mount(context: ControlContext, position: SkyPosition) -> None:
     Raises `HardwareError` if the mount does not accept the sync.
     """
     require_authoritative(context, ObservatoryCapability.PLATE_SOLVE_ALIGNMENT)
+    context.mount_commands += 1
     _require_accepted(_run_sync(context.mount_driver.sync(*_mount_frame_position(position))), "sync")
 
 
+@keeps_request_time
 def park(context: ControlContext) -> None:
     """Park the mount. Requires `MOUNT_CONTROL` to be `AUTHORITATIVE`.
 
@@ -503,9 +518,11 @@ def park(context: ControlContext) -> None:
     """
     require_authoritative(context, ObservatoryCapability.MOUNT_CONTROL)
     stop_own_capture(context)
+    context.mount_commands += 1
     _require_accepted(_run_sync(context.mount_driver.park()), "park")
 
 
+@keeps_request_time
 def unpark(context: ControlContext) -> None:
     """Unpark the mount. Requires `MOUNT_CONTROL` to be `AUTHORITATIVE`.
 
@@ -519,9 +536,11 @@ def unpark(context: ControlContext) -> None:
     Raises `HardwareError` if the mount does not accept the unpark command.
     """
     require_authoritative(context, ObservatoryCapability.MOUNT_CONTROL)
+    context.mount_commands += 1
     _require_accepted(_run_sync(context.mount_driver.unpark()), "unpark")
 
 
+@keeps_request_time
 def set_tracking(context: ControlContext, on: bool) -> None:
     """Turn mount tracking on or off. Requires `MOUNT_CONTROL`.
 
@@ -538,9 +557,11 @@ def set_tracking(context: ControlContext, on: bool) -> None:
     command.
     """
     require_authoritative(context, ObservatoryCapability.MOUNT_CONTROL)
+    context.mount_commands += 1
     _require_accepted(_run_sync(context.mount_driver.set_tracking(on)), "tracking")
 
 
+@keeps_request_time
 def manual_move(context: ControlContext, direction: str, start: bool = True) -> None:
     """Start or stop a manual mount move. Requires `MOUNT_CONTROL`.
 
@@ -558,9 +579,11 @@ def manual_move(context: ControlContext, direction: str, start: bool = True) -> 
     Raises `HardwareError` if the mount does not accept the move command.
     """
     require_authoritative(context, ObservatoryCapability.MOUNT_CONTROL)
+    context.mount_commands += 1
     _require_accepted(_run_sync(context.mount_driver.move(direction, start)), "move")
 
 
+@keeps_request_time
 def stop_mount(context: ControlContext) -> None:
     """Stop all mount motion and any centering run. Needs `MOUNT_CONTROL`.
 
@@ -582,6 +605,7 @@ def stop_mount(context: ControlContext) -> None:
     """
     require_authoritative(context, ObservatoryCapability.MOUNT_CONTROL)
     context.motion_stop.set()
+    context.mount_commands += 1
     _require_accepted(_run_sync(context.mount_driver.abort_motion()), "stop")
 
 
@@ -1113,6 +1137,7 @@ def refresh_safety_assessment(context: ControlContext) -> SafetyAssessment:
     return assess_safety(context, readings)
 
 
+@keeps_request_time
 def set_device_property(
     context: ControlContext,
     device_name: str,

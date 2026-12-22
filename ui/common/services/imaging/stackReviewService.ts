@@ -11,7 +11,7 @@ import { BackendError } from '../backendError';
 import { toProcessingJob } from './jobRecords';
 import { GateStatus, SubjectLevel } from '../../types/backendTypes';
 import type {
-    JobCheck,
+    JobMeasurement,
     PreviewRemakeResult,
     ProcessingJob,
     QualityMeasurement,
@@ -130,7 +130,7 @@ export interface StackWarning {
  * @param warning The failed check, as `jobs:query` sends it.
  * @return The same warning in panel form.
  */
-const stackWarningFromJob = (warning: JobCheck): StackWarning => ({
+const stackWarningFromJob = (warning: JobMeasurement): StackWarning => ({
     metric: warning.name,
     value: warning.value ?? null,
     limit: warning.limit ?? null,

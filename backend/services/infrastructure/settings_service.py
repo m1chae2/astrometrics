@@ -59,8 +59,9 @@ class SettingsService:
             Gives the launch identity. Default: the configuration's own
             ``get_launch_identity``, or no identity if it has none.
         configurations : `Equipment`, optional
-            ``astrometrics.equipment``. A save reindexes it,
-            so new equipment in the settings gets a stored configuration.
+            ``astrometrics.equipment``. A save that changes the
+            equipment reindexes it, so new equipment gets a stored
+            configuration.
         """
         reader = launch_reader or getattr(config, "get_launch_identity", None)
         self._launch_reader: Callable[[], LaunchIdentity | None] = reader or (lambda: None)
@@ -81,10 +82,12 @@ class SettingsService:
             Always `True`. A failed save raises instead.
         """
         self._refuse_locked_changes(config)
+        equipment_before = self._equipment()
         self._config.update_config(config)
-        if self._configurations is not None:
+        if self._configurations is not None and self._equipment() != equipment_before:
             # New equipment in the settings gets its stored configuration
-            # now, so the screens can choose it at once.
+            # now, so the screens can choose it at once. This records a job,
+            # so it runs only when the equipment changed.
             try:
                 self._configurations.reindex()
             except LibraryInUseError as in_use:
@@ -92,6 +95,23 @@ class SettingsService:
                 # that holds the library adds the equipment when it starts.
                 logger.info("New equipment was not stored: %s", in_use)
         return True
+
+    def _equipment(self) -> tuple[Any, ...]:
+        """Read the equipment that the settings describe.
+
+        Returns
+        -------
+        equipment : `tuple`
+            The telescopes, the cameras, the setups and the active telescope.
+        """
+        if self._configurations is None:
+            return ()
+        return (
+            self._config.get_telescopes(),
+            self._config.get_cameras(),
+            self._config.get_observatory_setups(),
+            self._config.get_value("Observatory.Telescope", "active_telescope"),
+        )
 
     def _refuse_locked_changes(self, update: dict[str, Any]) -> None:
         """Refuse a save that changes a locked setting or the launch identity.

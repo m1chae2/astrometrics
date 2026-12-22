@@ -25,7 +25,7 @@ Terms are defined in the [glossary](../../documentation/Glossary.md). This docum
 - `catalog_queries.py` — what the catalog reads return: `TargetNightCounts` from `TargetCatalog.count_by_night`, `OverlayStar` (one star placed on an image), `TargetStarCount` (`StellarCatalog.count_by_target`), and `TargetReindexReport` from `TargetFrames.scan`.
 - `resolution.py` — what `TargetCatalog.resolve` returns: `Resolution`, a name's position and who knew it.
 - `star_catalog.py` — the answers of the star catalog's other reads: `SpectralClassCount`, `StarCatalogStatistics`, `PeriodicitySearch` and `StarOverlay`.
-- `job_queries.py` — what the `Jobs` methods return: `JobSummary`, `JobLog` with its `JobLogLine`s, and `JobCheck`.
+- `job_queries.py` — what the `Jobs` methods return: `JobSummary`, `JobLog` with its `JobLogLine`s, and `JobMeasurement`.
 - `delete_result.py` — `DeleteResult` and its `DeleteItem`s, what a delete removed.
 - `image_deletion.py` — what `TargetFrames.delete` returns: `ImageDeletionResult`, with `FailedDeletion`.
 - `field_centers.py` — what `TargetCatalog.measure_field_centers` returns: `ImagedFieldCenters`, a list of `FieldCenter`.

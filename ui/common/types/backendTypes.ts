@@ -4246,7 +4246,7 @@ export interface CalibrationMeasurementReport {
  *
  * Only the fields that belong to the chosen ``detail`` are filled; the
  * rest stay `None`. The job, log line and warning entries have the fields
- * of the library's `JobSummary`, `JobLogLine` and `JobCheck`.
+ * of the library's `JobSummary`, `JobLogLine` and `JobMeasurement`.
  *
  * Attributes
  * ----------
@@ -4296,7 +4296,7 @@ export interface JobQueryResult {
   log_lines_shown?: number | null;
   input_metrics?: string | null;
   output_metrics?: string | null;
-  warnings?: JobCheck[] | null;
+  warnings?: JobMeasurement[] | null;
   check_count?: number | null;
   checks_not_run_count?: number | null;
   parameter_defaults?: string[] | null;
@@ -4442,7 +4442,7 @@ export interface JobLogLine {
  * row_id : `int` or `None`
  * The row in the measurement table, for citing the check.
  */
-export interface JobCheck {
+export interface JobMeasurement {
   pipeline: string;
   name: string;
   subject: string;

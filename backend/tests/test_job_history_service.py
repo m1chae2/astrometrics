@@ -15,7 +15,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from astrometricslib import JobSummary
-from astrometricslib._internal.jobs import JobCheck
+from astrometricslib._internal.jobs import JobMeasurement
 from astrometricslib.api.jobs import Jobs
 from astrometricslib.arguments import Page
 from astrometricslib.exceptions import ConflictError, InvalidArgumentError, NotFoundError
@@ -141,7 +141,7 @@ def test_times_are_sent_in_utc_and_page_back(service: JobHistoryService) -> None
 def test_the_warnings_are_the_checks_that_failed() -> None:
     """Only failed checks are listed; the others are counted."""
     checks = [
-        JobCheck(
+        JobMeasurement(
             pipeline="stacking",
             name=name,
             subject="s",

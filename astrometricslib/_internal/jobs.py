@@ -7,12 +7,12 @@ moving the code later changes this file only.
 """
 
 from astrometricslib.foundation.logging import get_log_context
-from astrometricslib.models.job_queries import JobCheck, JobLog, JobLogLine, JobSummary
+from astrometricslib.models.job_queries import JobLog, JobLogLine, JobMeasurement, JobSummary
 
 __all__ = [
-    "JobCheck",
     "JobLog",
     "JobLogLine",
+    "JobMeasurement",
     "JobSummary",
     "get_log_context",
 ]

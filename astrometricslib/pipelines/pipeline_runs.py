@@ -98,7 +98,7 @@ _CATALOGS_READ = {
         "skiff",
         "vsx",
     ),
-    "photometry": ("vsx",),
+    "photometry": ("gaia_tiles", "vsx"),
     "spectroscopy": ("skiff",),
     "asteroids": (),
 }

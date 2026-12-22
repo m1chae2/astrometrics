@@ -33,6 +33,7 @@ __all__ = ["find_expired_jobs", "owning_job_ids"]
 logger = logging.getLogger(__name__)
 
 _OWNER_QUERIES = (
+    "SELECT DISTINCT job_id FROM stacks",
     "SELECT job_id FROM photometry_measurements",
     "SELECT generated_by_job_id FROM spectra",
     "SELECT json_extract(result_json, '$.job_id') FROM spectra",
@@ -71,11 +72,7 @@ def owning_job_ids(library_database: str) -> set[str] | None:
             f"{Path(library_database).resolve().as_uri()}?mode=ro", uri=True, timeout=30.0
         )
         try:
-            queries = list(_OWNER_QUERIES)
-            # integration: drop this check once stacks.job_id is merged
-            if any(row[1] == "job_id" for row in connection.execute("PRAGMA table_info(stacks)")):
-                queries.append("SELECT DISTINCT job_id FROM stacks")
-            return {row[0] for query in queries for row in connection.execute(query) if row[0]}
+            return {row[0] for query in _OWNER_QUERIES for row in connection.execute(query) if row[0]}
         finally:
             connection.close()
     except sqlite3.Error, OSError:

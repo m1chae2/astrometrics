@@ -875,7 +875,7 @@ astrometricslib/pipelines/shared/airmass.py,_MAXIMUM_HEADER_AIRMASS,Physical lim
 astrometricslib/pipelines/shared/quality/quality_class_generator.py,_DOCSTRING_LINE_LENGTH,Formatting width of generated docstrings; not a tuned value
 astrometricslib/pipelines/spectroscopy/pre_processing/wavelength_zero_point.py,LEFT_OUT_HALF_WIDTH_WIDTHS,"Geometry: the 3.5 sigma wing of a blurred line is 1.5 widths, as for SIDE_BAND_GAP_WIDTHS; not tuned"
 astrometricslib/pipelines/spectroscopy/processing/spectral_feature_detector.py,_DEPTH_BOUND_TOLERANCE,Floating-point tolerance for a depth sitting on the bound of 1; not tuned
-astrometricslib/_internal/drivers/library_migration_v4.py,SOURCE_LAYOUT_VERSIONS,Storage layout versions the migration reads; not a tuned value
+astrometricslib/_internal/drivers/library_migration.py,SOURCE_LAYOUT_VERSION,Storage layout version the migration reads; not a tuned value
 astrometricslib/conftest.py,make_light_curve.make.first_jd,"Default of a test fixture; synthetic data, not a tuned value"
 astrometricslib/conftest.py,make_light_curve.make.base_flux,"Default of a test fixture; synthetic data, not a tuned value"
 astrometricslib/conftest.py,make_light_curve.make.exposure_s,"Default of a test fixture; synthetic data, not a tuned value"

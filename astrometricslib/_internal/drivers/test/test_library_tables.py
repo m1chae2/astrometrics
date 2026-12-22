@@ -1,4 +1,4 @@
-"""Tests for the version 4 tables of the library database.
+"""Tests for the version 5 tables of the library database.
 
 They check that targets and stars read back exactly as saved (NaN, a value
 that is not finite, `None` against an empty list, times without a zone,
@@ -18,6 +18,7 @@ import math
 import os
 import sqlite3
 from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -25,15 +26,21 @@ import pytest
 
 from astrometricslib._internal.drivers.fits_access import read_table_file
 from astrometricslib._internal.drivers.library_tables import (
+    LIBRARY_SCHEMA_VERSION,
     LibrarySchemaError,
     StarStore,
     TargetStore,
     forget_checked_databases,
     list_missing_spectrum_files,
+    open_library_database,
     resolve_spectrum_path,
     sweep_orphan_spectrum_files,
     unmapped_model_fields,
     write_spectrum_file,
+)
+from astrometricslib.models.quality.quality_summary import (
+    AstrometryPipelineQualityMetrics,
+    AstrometryQualitySummary,
 )
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.stellar_spectrum import SpectrumClassification
@@ -163,6 +170,34 @@ def test_target_round_trip_is_exact(database: str) -> None:
     assert loaded.frames[0].model_fields_set >= target.frames[0].model_fields_set
     assert math.isnan(loaded.frames[1].airmass)
     assert loaded.frames[0].focuser_position == 1200
+
+
+def test_a_stacks_job_and_time_are_saved_and_left_alone(database: str) -> None:
+    """A stack keeps its job and time whatever else is saved on it."""
+    target = _target()
+    target.stacks[0].job_id = "job-1"
+    target.stacks[0]._mid_exposure_timestamp = 1_700_000_100.5
+    store = TargetStore(database)
+    store.save([target])
+
+    (loaded,) = store.load()
+    assert [stack.job_id for stack in loaded.stacks] == ["job-1", ""]
+
+    # Another pipeline writes its summary on the stack.
+    loaded.stacks[0].quality.astrometry = AstrometryQualitySummary(
+        target_id=loaded.id,
+        astrometry_metrics=AstrometryPipelineQualityMetrics(
+            sources_detected=1, solve_attempted=True, plate_solve_succeeded=True, simbad_matched_count=0
+        ),
+    )
+    store.save([loaded])
+    assert [stack.job_id for stack in store.load()[0].stacks] == ["job-1", ""]
+
+    assert [stack._mid_exposure_timestamp for stack in store.load()[0].stacks] == [1_700_000_100.5, None]
+
+    loaded.stacks[0].job_id = "job-2"
+    store.save([loaded])
+    assert [stack.job_id for stack in store.load()[0].stacks] == ["job-2", ""]
 
 
 def test_target_with_unreadable_position_saves(database: str) -> None:
@@ -452,6 +487,17 @@ def test_old_layout_is_refused(database: str) -> None:
         TargetStore(database).save([_target()])
     with pytest.raises(LibrarySchemaError):
         StarStore(database, None).get_by_ids(["x"])
+
+
+@pytest.mark.parametrize("for_read", [True, False])
+def test_the_previous_layout_is_refused_with_the_script_name(database: str, for_read: bool) -> None:
+    """A library that can be moved is refused, naming the script."""
+    TargetStore(database).save([_target()])
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("UPDATE library_schema SET version = ?", (LIBRARY_SCHEMA_VERSION - 1,))
+    forget_checked_databases()
+    with pytest.raises(LibrarySchemaError, match=r"astrometricslib\.scripts\.migrate_library"):
+        open_library_database(database, for_read=for_read)
 
 
 def test_removed_bright_object_column_is_dropped(database: str) -> None:

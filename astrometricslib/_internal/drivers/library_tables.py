@@ -1,22 +1,25 @@
-"""The tables of the library database (``astrometrics.db``), version 4.
+"""The tables of the library database (``astrometrics.db``), version 5.
 
 This module owns how targets, their frames and stacks, and the star catalog
 are laid out in the library database, and how they are read and saved.
 
-Layout (``library_schema`` version 4):
+Layout (``library_schema`` version 5):
 
 - ``targets``: one row per target. Each scalar field of `Target` has its own
   column; the asteroid-detection result is a small JSON text. A library
   made before the preview's protected-object choice was removed has a
   ``preview_bright_object_json`` column too; opening it drops that column
-  (`_drop_removed_columns`), so the layout stays version 4. A library made
+  (`_drop_removed_columns`), which keeps the layout version. A library made
   before the star query columns gets ``variable``, ``emission`` and the
   ``star_targets`` rows when it is opened (`_add_star_query_columns`); that
-  also keeps layout version 4.
+  also keeps the layout version.
 - ``frames``: one row per frame record of a target, keyed by
   ``(target_key, path)``, with a ``position`` that keeps the target's order.
 - ``stacks``: one row per stack of a target, keyed by
-  ``(target_key, configuration_key, filter)``.
+  ``(target_key, configuration_key, filter)``. ``job_id`` names the job that
+  made the stacked image, and is empty when that is not known.
+  ``mid_exposure_timestamp`` is the exposure-weighted middle of the stacked
+  frames' exposures (Unix seconds, UTC), or NULL when that is not known.
 - ``stellar_objects``: one row per star we detected. The query columns are
   the targets, the name, our measured position (``ra`` and ``dec`` from the
   star's ``sky``), the catalog magnitude, the data flags and the spectral
@@ -34,13 +37,13 @@ Layout (``library_schema`` version 4):
   `STAR_FEATURE_NAMES`, ``verdict`` the stored verdict). An index on
   ``(feature, star_key)`` answers the star query's ``feature`` filter. A
   library made before it gets the table and its rows when it is opened
-  (`_add_star_query_columns`), which also keeps layout version 4.
+  (`_add_star_query_columns`), which also keeps the layout version.
 - ``equipment_corrections``, ``equipment_a_star_checks`` and
   ``equipment_detection_limits``: the spectroscopy pipeline's own record of the
   instrument shape built from typed stars, its A-star checks and its detection
   limits, per equipment setup (internal; the spectroscopy pipeline's
   `equipment_correction_store` reads and writes them). An older library
-  gets the empty tables when it is opened, which keeps layout version 4.
+  gets the empty tables when it is opened, which keeps the layout version.
 - ``photometry_measurements``: one row per star and frame
   (``UNIQUE(star_key, frame_key)``), one for each row of the star's light
   curve. A rerun replaces only the rows of the frames it measured.
@@ -71,9 +74,9 @@ in this session gets its reader at the save, so it reads the stars that
 astrometry detects on it later without the target being read again.
 
 A database in any other layout is refused with a `LibrarySchemaError`. The
-library reads and writes only the version 4 tables. The move from version 3
-is made by `astrometricslib._internal.drivers.library_migration_v4`, never
-on open.
+library reads and writes only the version 5 tables. The move from version 4
+is made by `astrometricslib._internal.drivers.library_migration`, never on
+open.
 """
 
 import hashlib
@@ -121,7 +124,7 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-LIBRARY_SCHEMA_VERSION = 4
+LIBRARY_SCHEMA_VERSION = 5
 """The layout version this library reads and writes."""
 
 
@@ -182,9 +185,12 @@ _SCHEMA_STATEMENTS = (
   frames_stacked INTEGER NOT NULL, stacked_image TEXT NOT NULL,
   quality_json TEXT NOT NULL,
   extra_json TEXT,
+  job_id TEXT NOT NULL DEFAULT '',
+  mid_exposure_timestamp REAL,
   UNIQUE (target_key, configuration_key, filter)
 ) STRICT""",
     "CREATE INDEX IF NOT EXISTS stacks_stacked_image ON stacks(stacked_image)",
+    "CREATE INDEX IF NOT EXISTS stacks_job_id ON stacks(job_id)",
     """CREATE TABLE IF NOT EXISTS stellar_objects (
   star_key INTEGER PRIMARY KEY,
   id TEXT NOT NULL UNIQUE,
@@ -282,7 +288,7 @@ _SCHEMA_STATEMENTS = (
   PRIMARY KEY (setup_key, version)
 ) STRICT, WITHOUT ROWID""",
 )
-"""The version 4 tables and indexes. Every statement can run again safely.
+"""The version 5 tables and indexes. Every statement can run again safely.
 
 The ``equipment_*`` tables hold the instrument correction of the spectroscopy
 pipeline (the spectroscopy pipeline's `equipment_correction_store` reads and
@@ -395,7 +401,7 @@ def forget_checked_databases() -> None:
 
 
 def ensure_library_schema(connection: sqlite3.Connection, database_path: str) -> None:
-    """Make sure the database uses the version 4 layout, creating it if new.
+    """Make sure the database uses the version 5 layout, creating it if new.
 
     The check runs once per database file in a process.
 
@@ -409,8 +415,9 @@ def ensure_library_schema(connection: sqlite3.Connection, database_path: str) ->
     Raises
     ------
     LibrarySchemaError
-        If the database holds the old layout or a newer one. The message
-        says which layout it found.
+        If the database holds an older layout or a newer one. The message
+        says which layout it found and, when the library can be moved, names
+        the script that moves it.
     """
     identity = _file_identity(database_path)
     if identity is not None and _ENSURED_DATABASES.get(database_path) == identity:
@@ -418,9 +425,7 @@ def ensure_library_schema(connection: sqlite3.Connection, database_path: str) ->
     version = library_schema_version(connection)
     if version is not None and version != LIBRARY_SCHEMA_VERSION:
         raise LibrarySchemaError(
-            f"The library database {database_path} uses storage layout version {version}; this "
-            f"library reads and writes version {LIBRARY_SCHEMA_VERSION} only.",
-            details={"database": database_path, "version": version},
+            _layout_message(database_path, version), details={"database": database_path, "version": version}
         )
     create_library_tables(connection)
     identity = _file_identity(database_path)
@@ -429,8 +434,36 @@ def ensure_library_schema(connection: sqlite3.Connection, database_path: str) ->
             _ENSURED_DATABASES[database_path] = identity
 
 
+def _layout_message(database_path: str, version: int | None) -> str:
+    """Make the message for a database in a layout this library does not read.
+
+    Parameters
+    ----------
+    database_path : `str`
+        The database file.
+    version : `int` or `None`
+        The layout version found.
+
+    Returns
+    -------
+    message : `str`
+        The message. For the layout just before this one, it names the script
+        that moves the library.
+    """
+    message = (
+        f"The library database {database_path} uses storage layout version {version}; this "
+        f"library reads and writes version {LIBRARY_SCHEMA_VERSION} only."
+    )
+    if version == LIBRARY_SCHEMA_VERSION - 1:
+        message += (
+            " Stop the app, then run `python -m astrometricslib.scripts.migrate_library` to see what "
+            "the move changes, and again with --apply to make it."
+        )
+    return message
+
+
 def create_library_tables(connection: sqlite3.Connection) -> None:
-    """Create the version 4 tables and record the version, then commit.
+    """Create the version 5 tables and record the version, then commit.
 
     A library made before the star query columns also gets them here (see
     `_add_star_query_columns`).
@@ -646,7 +679,7 @@ _TABLE_NAME = re.compile(r"CREATE TABLE IF NOT EXISTS (\w+)")
 def _layout_is_current(connection: sqlite3.Connection) -> bool:
     """Tell whether the database needs no change before it is read.
 
-    The version number alone is not enough: a version 4 library made before
+    The version number alone is not enough: a version 5 library made before
     the star query columns, the star-to-target links or the spectral-line
     table still needs `create_library_tables` to add and fill them, and that
     is a write.
@@ -659,7 +692,7 @@ def _layout_is_current(connection: sqlite3.Connection) -> bool:
     Returns
     -------
     current : `bool`
-        `True` when the version is 4, every table exists, the star query
+        `True` when the version is 5, every table exists, the star query
         columns exist and no removed column is left.
     """
     if library_schema_version(connection) != LIBRARY_SCHEMA_VERSION:
@@ -678,16 +711,16 @@ def _layout_is_current(connection: sqlite3.Connection) -> bool:
 def open_library_database(
     database_path: str, *, read_only: bool = False, for_read: bool = False
 ) -> sqlite3.Connection:
-    """Open the library database, checked to be in the version 4 layout.
+    """Open the library database, checked to be in the version 5 layout.
 
     Parameters
     ----------
     database_path : `str`
         The database file.
     read_only : `bool`, optional
-        Open the file read-only. The layout must then already be version 4.
+        Open the file read-only. The layout must then already be version 5.
     for_read : `bool`, optional
-        The caller only reads. A database already in the version 4 layout
+        The caller only reads. A database already in the version 5 layout
         opens without taking the library claim (read-only while another
         process holds it). A new or old database must be created or
         migrated, which is a write: that takes the claim, or, when another
@@ -712,6 +745,11 @@ def open_library_database(
         version = library_schema_version(connection)
         connection.close()
         holder = library_holder()
+        if version is not None and version != LIBRARY_SCHEMA_VERSION:
+            raise LibrarySchemaError(
+                _layout_message(database_path, version),
+                details={"database": database_path, "version": version},
+            )
         if holder is not None:
             raise LibrarySchemaError(
                 f"The library database {database_path} is not in storage layout version "
@@ -729,8 +767,7 @@ def open_library_database(
         if version != LIBRARY_SCHEMA_VERSION:
             connection.close()
             raise LibrarySchemaError(
-                f"The library database {database_path} is not in storage layout version "
-                f"{LIBRARY_SCHEMA_VERSION}.",
+                _layout_message(database_path, version),
                 details={"database": database_path, "version": version},
             )
         return connection
@@ -872,9 +909,16 @@ _STACK_COLUMNS = _ColumnMap((
     ("focal_length_mm", "focal_length_mm", _REAL),
     ("frames_stacked", "frames_stacked", _INT),
     ("stacked_image", "stacked_image", _TEXT),
+    ("job_id", "job_id", _TEXT),
     ("quality_json", "quality", _JSON),
 ))
-"""The stack record's columns."""
+"""The stack record's columns that are fields of the model."""
+
+_STACK_TIME_COLUMN = "mid_exposure_timestamp"
+"""The stack column kept in a private attribute, not a model field."""
+
+_STACK_COLUMN_NAMES = (*_STACK_COLUMNS.column_names, _STACK_TIME_COLUMN)
+"""Every column of a stack row that a save writes."""
 
 
 def _dump_json(value: Any) -> str:
@@ -1143,6 +1187,22 @@ def _stack_key(stack: Any) -> tuple[str, str]:
     return (stack.configuration_key, stack.filter)
 
 
+def _stack_values(stack: Any) -> dict[str, Any]:
+    """Give the column values of one stack.
+
+    Parameters
+    ----------
+    stack : `StackConfigurationResult`
+        The stack.
+
+    Returns
+    -------
+    values : `dict` [`str`, `Any`]
+        The value of each column of `_STACK_COLUMN_NAMES`.
+    """
+    return {**_row_values(stack, _STACK_COLUMNS), _STACK_TIME_COLUMN: stack._mid_exposure_timestamp}
+
+
 def _unique_stacks(target: Any) -> list[Any]:
     """Give the target's stacks with each key once, warning on a repeat.
 
@@ -1205,7 +1265,7 @@ def _baseline_of(target: Any, target_key: int, revision: int) -> TargetBaseline:
         target=_target_values(target),
         frames={frame.path: _row_values(frame, _FRAME_COLUMNS) for frame in frames},
         frame_order=[frame.path for frame in frames],
-        stacks={_stack_key(stack): _row_values(stack, _STACK_COLUMNS) for stack in stacks},
+        stacks={_stack_key(stack): _stack_values(stack) for stack in stacks},
         stack_order=[_stack_key(stack) for stack in stacks],
     )
 
@@ -1400,7 +1460,7 @@ class TargetStore:
         Parameters
         ----------
         connection : `sqlite3.Connection`
-            An open connection to a version 4 database.
+            An open connection to a version 5 database.
         ids : `Sequence` [`str`] or `None`, optional
             The ids to read. Every target when `None`.
 
@@ -1461,6 +1521,7 @@ class TargetStore:
             target = Target.model_validate(payload)
             for stack, stack_row in zip(target.stacks, stacks_by_target[key], strict=True):
                 stack._detection_reader = _StackDetectionReader(database_file, int(stack_row["stack_key"]))
+                stack._mid_exposure_timestamp = stack_row[_STACK_TIME_COLUMN]
             _set_baseline(target, _baseline_of(target, key, int(row["revision"])))
             targets.append(target)
         return targets
@@ -1682,16 +1743,13 @@ class TargetStore:
                 for position, frame in enumerate(frames)
             ),
         )
-        stack_columns = list(_STACK_COLUMNS.column_names)
+        stack_columns = list(_STACK_COLUMN_NAMES)
         stack_update = ", ".join(f"{column} = excluded.{column}" for column in (*stack_columns, "position"))
         connection.executemany(
             f"INSERT INTO stacks (target_key, position, {', '.join(stack_columns)}) "
             f"VALUES (?, ?, {', '.join('?' * len(stack_columns))}) "
             f"ON CONFLICT(target_key, configuration_key, filter) DO UPDATE SET {stack_update}",
-            (
-                [target_key, position, *_row_values(stack, _STACK_COLUMNS).values()]
-                for position, stack in enumerate(stacks)
-            ),
+            ([target_key, position, *_stack_values(stack).values()] for position, stack in enumerate(stacks)),
         )
         return target_key, revision
 
@@ -1780,12 +1838,10 @@ class TargetStore:
             table="stacks",
             key_columns=("configuration_key", "filter"),
             target_key=target_key,
-            items=[
-                (_stack_key(stack), _row_values(stack, _STACK_COLUMNS)) for stack in _unique_stacks(target)
-            ],
+            items=[(_stack_key(stack), _stack_values(stack)) for stack in _unique_stacks(target)],
             stored=baseline.stacks,
             stored_order=baseline.stack_order,
-            column_names=_STACK_COLUMNS.column_names,
+            column_names=_STACK_COLUMN_NAMES,
         )
         return target_key, stored_revision + 1
 
@@ -3160,7 +3216,7 @@ class StarStore:
         Parameters
         ----------
         connection : `sqlite3.Connection`
-            An open connection to a version 4 database.
+            An open connection to a version 5 database.
         ids : `Sequence` [`str`]
             The ids, each once.
         eager : `bool`, optional

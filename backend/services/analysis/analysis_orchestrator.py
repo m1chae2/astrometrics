@@ -1812,8 +1812,10 @@ class AnalysisOrchestrator(BaseBackgroundService):
             self._update_job_progress(job_id, target_id, 2, 2, filter_name=filter_name)
 
             if run.outcome == "skipped":
-                # Astrometry could not run, so photometry did not run.
-                log.warning("[%s] Photometry was skipped: %s", target_id, run.reason)
+                # A result that is already up to date is normal. Any other
+                # reason (astrometry could not run) is worth a warning.
+                level = logging.INFO if run.reason.endswith("already up to date") else logging.WARNING
+                log.log(level, "[%s] Photometry was skipped: %s", target_id, run.reason)
                 if self._job_service:
                     self._job_service.update_job(
                         job_id, status_message=skipped_stage_text("photometry", run.reason)

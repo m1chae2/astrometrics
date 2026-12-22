@@ -92,6 +92,7 @@ from astrometricslib.pipelines.photometry.run_warnings import (
 )
 from astrometricslib.pipelines.photometry.working_light_curve import StarRunState
 from astrometricslib.pipelines.pipeline_base import (
+    RERUN_REASON_KEY,
     AnalysisPipeline,
     PipelineRequest,
     Result,
@@ -400,6 +401,9 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
         # most stars once sessions mix).
         photometry_frames_with_timestamp = [f for f in photometry_frames if f.timestamp is not None]
         photometry_frames_without_timestamp = [f for f in photometry_frames if f.timestamp is None]
+        # What this run replaces the light-curve points of: every frame it was
+        # given, the set-aside ones too.
+        run_frame_paths = [f.path for f in photometry_frames]
         # Leave out the frames the stack's own set-aside check already moved
         # into an `_excluded` folder (stacking's frame quality is the source
         # of truth; no frame is measured again here), before any session or
@@ -437,6 +441,7 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                 "image_paths": image_paths,
                 "photometry_frames_without_timestamp": photometry_frames_without_timestamp,
                 "set_aside_skipped_frames": set_aside_skipped_frames,
+                "run_frame_paths": run_frame_paths,
                 "input_logged_warnings": input_logged_warnings,
                 "photometry_sessions": photometry_sessions,
                 "stack_path": stack_path,
@@ -848,6 +853,10 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
             id(star): state for star, state in zip(stored_objects, stars_with_state, strict=True)
         }
         saved_states: list[StarRunState] = []
+        # Why a new run could give more than this one, when it could.
+        rerun_reason = (
+            "a Gaia star tile under the frames was missing" if star_list.missing_gaia_tile_count else None
+        )
         if every_solution_wrong:
             # No session has a sky map to trust, so no star is saved.
             _, star_id_breakdown = drop_unresolved_stars(
@@ -871,9 +880,15 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                 meta=light_curve_meta,
                 target_id=target.id,
             )
-            # A rerun replaces the target's light curves: the earlier ones of
-            # stars that were not measured again, or fell below the floor, go.
-            clear_stale_light_curves(catalog_access, target.id, {star.id for star in stored_objects})
+            # A rerun replaces what it measured: stars that were not saved
+            # again, or fell below the floor, lose their points of these
+            # frames. Points of other cameras, optics and filters stay.
+            clear_stale_light_curves(
+                catalog_access,
+                target.id,
+                {star.id for star in stored_objects},
+                result.payload["run_frame_paths"],
+            )
             saved_ids = {star.id for star in stored_objects}
             saved_states = [state for state in states_to_store if state.star_id in saved_ids]
 
@@ -887,6 +902,7 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                 raise
             except (AstrometricsError, sqlite3.Error, *DATA_ERRORS) as search_error:
                 logger.warning("[%s] Period search step failed: %s", target.id, search_error)
+                rerun_reason = "the period search failed"
 
         # Why each star of the target in the stack's field has no light curve.
         # A report only: it changes no measurement, and one line per cause
@@ -943,6 +959,7 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                 "sessions_with_reused_header_wcs": sessions_with_reused_header_wcs,
                 "sessions_with_replaced_header_wcs": [],
                 "frames_processed": frames_processed,
+                "rerun_reason": rerun_reason,
                 "candidates_formatted": candidates_formatted,
                 "long_term_candidates_formatted": long_term_candidates_formatted,
                 "image_paths": image_paths,
@@ -1106,6 +1123,8 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
         )
         for gate in gates:
             summary.record_gate(gate)
+        if payload.get("rerun_reason"):
+            summary.resolved_parameters[RERUN_REASON_KEY] = payload["rerun_reason"]
 
         # The same counts, measurements and gates, stored as measurements
         # next to the summary. The context is None when the caller gave no

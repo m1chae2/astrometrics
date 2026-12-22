@@ -59,6 +59,7 @@ from astrometricslib.models.tuned_parameter import (
 )
 from astrometricslib.pipelines.photometry.processing.target_amplitude import MAXIMUM_TARGET_DISTANCE_ARCSEC
 from astrometricslib.pipelines.pipeline_base import (
+    RERUN_REASON_KEY,
     AnalysisPipeline,
     PipelineRequest,
     Result,
@@ -623,7 +624,7 @@ def _equipment_setup(spectroscopy: Any, target: Any, path: str | None) -> Equipm
     )
 
 
-def _choose_equipment_response(spectroscopy: Any, catalog_access: Any, setup: EquipmentSetup | None) -> None:
+def _choose_equipment_response(spectroscopy: Any, catalog_access: Any, setup: EquipmentSetup | None) -> bool:
     """Pick the instrument response of the run, rebuilding the shape when due.
 
     The fixed equipment shape of the setup is read from the library, and
@@ -641,9 +642,14 @@ def _choose_equipment_response(spectroscopy: Any, catalog_access: Any, setup: Eq
         The library access of the run.
     setup : `EquipmentSetup` or `None`
         The run's camera, grating and focal length, or `None` for none.
+
+    Returns
+    -------
+    chosen : `bool`
+        `False` when the library's correction could not be read or built.
     """
     if setup is None:
-        return
+        return True
     try:
         choice = prepare_equipment_response(
             store_for_catalog_access(catalog_access),
@@ -655,7 +661,7 @@ def _choose_equipment_response(spectroscopy: Any, catalog_access: Any, setup: Eq
         logger.warning(
             "The equipment correction could not be chosen; the stored response is used.", exc_info=True
         )
-        return
+        return False
     spectroscopy.instrument_response = choice.response
     spectroscopy.detection_limits = choice.detection_limits
     spectroscopy.last_run_equipment_rejection_reasons.extend(choice.rejections)
@@ -669,6 +675,7 @@ def _choose_equipment_response(spectroscopy: Any, catalog_access: Any, setup: Eq
             if choice.response.version is None
             else f"library version {choice.response.version}",
         )
+    return True
 
 
 def _store_a_star_checks(spectroscopy: Any, catalog_access: Any, setup: EquipmentSetup | None) -> None:
@@ -821,7 +828,7 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
         # The fixed equipment shape is chosen (and rebuilt when due) before any
         # star is read; the worker pool below then carries it to the workers.
         equipment_setup = _equipment_setup(spectroscopy, target, request.path)
-        _choose_equipment_response(spectroscopy, catalog_access, equipment_setup)
+        equipment_chosen = _choose_equipment_response(spectroscopy, catalog_access, equipment_setup)
         # The worker processes that read and analyze the stars start now, so
         # they are ready when the placement below (single-process work)
         # ends; they are stopped when the stars are done.
@@ -967,6 +974,7 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
             context=AnalysisContext(image=image, stellar_objects=stellar_objects),
             stellar_objects=stellar_objects,
             payload={
+                "equipment_correction_failed": not equipment_chosen,
                 "star_id_breakdown": star_id_breakdown,
                 "spectroscopy": spectroscopy,
                 "flagged_spectral_classifications": flagged_spectral_classifications,
@@ -1075,6 +1083,8 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
         from astrometricslib.pipelines.shared.applied_camera_profile import record_camera_profile
 
         record_camera_profile(summary, spectroscopy.config.camera.name, measurement_context)
+        if result.payload.get("equipment_correction_failed"):
+            summary.resolved_parameters[RERUN_REASON_KEY] = "the equipment correction could not be read"
         return summary
 
     def to_result_dict(

@@ -17,7 +17,7 @@ import pytest
 from astropy.table import QTable
 from astropy.wcs import WCS
 
-from astrometricslib.models.target import StackConfigurationResult, Target
+from astrometricslib.models.target import Stack, Target
 from astrometricslib.pipelines.spectroscopy import runner
 from astrometricslib.pipelines.spectroscopy.runner import REFERENCE_FAINT_LIMIT_G, _reference_stars
 
@@ -205,17 +205,15 @@ def _request(target: Target) -> Any:
     )
 
 
-def _spectral_stack() -> StackConfigurationResult:
+def _spectral_stack() -> Stack:
     """Give the target's entry for the spectral stack the requests name.
 
     Returns
     -------
-    stack : `StackConfigurationResult`
+    stack : `Stack`
         The entry for ``spectral.fits``.
     """
-    return StackConfigurationResult(
-        configuration_key="cam", filter="Star Analyzer 200", stacked_image="spectral.fits"
-    )
+    return Stack(configuration_id="cam", filter="Star Analyzer 200", stacked_image="spectral.fits")
 
 
 def test_the_adapter_refuses_a_stack_with_no_detections(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -228,7 +226,7 @@ def test_the_adapter_refuses_a_stack_with_no_detections(monkeypatch: pytest.Monk
     target = Target(
         id="Albireo",
         stacks=[
-            StackConfigurationResult(configuration_key="cam", stacked_image="imaging.fits"),
+            Stack(configuration_id="cam", stacked_image="imaging.fits"),
             _spectral_stack(),
         ],
     )
@@ -249,9 +247,7 @@ def test_the_adapter_refuses_an_image_that_is_no_stack_of_the_target(monkeypatch
 
     solution_lookup = MagicMock()
     monkeypatch.setattr(runner, "resolve_spectral_stack_solution", solution_lookup)
-    target = Target(
-        id="Albireo", stacks=[StackConfigurationResult(configuration_key="cam", stacked_image="imaging.fits")]
-    )
+    target = Target(id="Albireo", stacks=[Stack(configuration_id="cam", stacked_image="imaging.fits")])
 
     with pytest.raises(ProcessingError, match="must be a stack of the target"):
         runner.SpectroscopyPipelineAdapter().process_input(_request(target))
@@ -263,7 +259,7 @@ def test_the_adapter_reads_the_detections_of_the_solutions_stack(monkeypatch: py
     from astrometricslib.pipelines.shared.target_center_hint import SpectralStackSolution
 
     solution = SpectralStackSolution(wcs=_wcs(FIELD_CENTER), stack_path="imaging.fits", borrowed=True)
-    stack = StackConfigurationResult(configuration_key="cam", stacked_image="imaging.fits")
+    stack = Stack(configuration_id="cam", stacked_image="imaging.fits")
     detections = _detections(["A", "B"])
     stack._detection_reader = lambda: detections
     target = Target(id="Albireo", stacks=[stack, _spectral_stack()])

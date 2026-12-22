@@ -22,7 +22,7 @@ import {
     SequenceItem,
     SequencePlan,
     MosaicPanel,
-    FrameRecord,
+    FrameTransfer,
     AlignmentAttempt,
     PolarAlignmentStatus,
     AlignmentSessionSummary,
@@ -195,7 +195,7 @@ export interface ActionRegistry {
     "target:get_frame_statuses": { payload: { target_id: string }; response: import('../types/backendTypes').FrameStatusReport };
     "target:put_back_frames": { payload: { target_id: string; paths: string[] }; response: { restored: string[] } };
     "target:get_camera_index": { payload: Record<string, never>; response: TargetCameraIndex };
-    "target:get_frames": { payload: { target_id: string }; response: FrameRecord[] };
+    "target:get_frames": { payload: { target_id: string }; response: FrameTransfer[] };
     "target:get_frames_grouped": { payload: { target_id: string; camera?: string }; response: GroupedFrameStat[] };
     "target:add_data": { payload: { target_id: string; image_file: string }; response: boolean };
     "target:send_to_phone": { payload: { target_id: string; picture_path?: string }; response: { path: string; method: string; device?: string } };

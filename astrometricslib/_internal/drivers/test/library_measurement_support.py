@@ -18,7 +18,7 @@ from astropy.timeseries import TimeSeries
 from astrometricslib._internal.drivers.library_tables import TargetStore
 from astrometricslib.models.light_curve import build_light_curve
 from astrometricslib.models.stellar_source import StellarObject
-from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
+from astrometricslib.models.target import FrameRecord, Stack, Target
 
 FRAMES_PER_TARGET = 40
 """Frames of each seeded target: as many as the longest test light curve has
@@ -70,12 +70,8 @@ def seed_measurement_targets(database_path: str, target_ids: Sequence[str] = ("M
                 for index in range(FRAMES_PER_TARGET)
             ],
             stacks=[
-                StackConfigurationResult(
-                    configuration_key="cam@405mm", filter="L", stacked_image="/s/l.fits"
-                ),
-                StackConfigurationResult(
-                    configuration_key="cam@405mm", filter="Star Analyzer 200", stacked_image="/s/spec.fits"
-                ),
+                Stack(configuration_id="cam@405mm", filter="Luminance", stacked_image="/s/l.fits"),
+                Stack(configuration_id="cam@405mm", filter="Star Analyzer 200", stacked_image="/s/spec.fits"),
             ],
         )
         for target_id in target_ids

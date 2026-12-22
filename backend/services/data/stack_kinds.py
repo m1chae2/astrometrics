@@ -1,4 +1,4 @@
-"""Purpose: Tell a target's image stacks from its spectral stacks.
+"""Purpose: Tell image stacks from spectral ones, and name a stack's setup.
 
 Description: A target keeps every stack, images and spectra, in
 ``target.stacks``. A stack is a spectrum when its filter is a grating. This
@@ -6,11 +6,15 @@ module reads that from the stack's filter: the library's spectroscopy filter
 (``Star Analyzer 200``) is a grating, and so is any filter a configuration's
 ``filters`` mark as one. Screens that show only the target's images use it to
 leave the spectra out.
+
+A stack names its equipment only by the id of an observatory configuration.
+`stack_setup` looks up the camera and the focal length the screens show.
 """
 
 import os
 import sqlite3
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -25,7 +29,7 @@ def is_spectrum(stack: Any, configurations: Iterable[ObservatoryConfiguration] =
 
     Parameters
     ----------
-    stack : `StackConfigurationResult`
+    stack : `Stack`
         The stack entry.
     configurations : `iterable` [`ObservatoryConfiguration`], optional
         The configurations that mark which filters are gratings. A filter no
@@ -42,7 +46,71 @@ def is_spectrum(stack: Any, configurations: Iterable[ObservatoryConfiguration] =
             for known in configuration.filters:
                 if known.name == stack.filter:
                     return known.grating
-    return stack.filter.upper() in {name.upper() for name in _GRATING_NAMES}
+    return (stack.filter or "").upper() in {name.upper() for name in _GRATING_NAMES}
+
+
+@dataclass(frozen=True)
+class StackSetup:
+    """The equipment a stack was made with, as the screens show it.
+
+    Attributes
+    ----------
+    key : `str`
+        The setup's short name, such as ``"ASI533MM@405mm"``, or
+        ``"unknown setup"``.
+    camera : `str`
+        The camera's name, or an empty string when it is not known.
+    focal_length_mm : `float` or `None`
+        The telescope's focal length, or `None` when it is not known.
+    """
+
+    key: str
+    camera: str
+    focal_length_mm: float | None
+
+
+def stack_setup(stack: Any, configurations: Iterable[ObservatoryConfiguration]) -> StackSetup:
+    """Look up the equipment a stack was made with.
+
+    Parameters
+    ----------
+    stack : `Stack`
+        The stack entry.
+    configurations : `iterable` [`ObservatoryConfiguration`]
+        The stored configurations.
+
+    Returns
+    -------
+    setup : `StackSetup`
+        The equipment. A stack that names no stored configuration has an
+        unknown setup.
+    """
+    for configuration in configurations:
+        if configuration.id == stack.configuration_id:
+            return StackSetup(
+                configuration.configuration_key,
+                configuration.camera.name,
+                configuration.telescope.focal_length_mm,
+            )
+    return StackSetup("unknown setup", "", None)
+
+
+def frames_in_stack(stack: Any) -> int | None:
+    """Count the frames a stack holds, from its stacking summary.
+
+    Parameters
+    ----------
+    stack : `Stack`
+        The stack entry.
+
+    Returns
+    -------
+    count : `int` or `None`
+        The frames that went into the stack, or `None` for a stack with no
+        summary.
+    """
+    summary = stack.quality.stacking
+    return None if summary is None else summary.stacking_metrics.frames_stacked
 
 
 def known_configurations(astrometrics: Any) -> list[ObservatoryConfiguration]:
@@ -90,7 +158,7 @@ def stack_created_at(stack: Any) -> datetime | None:
 
     Parameters
     ----------
-    stack : `StackConfigurationResult`
+    stack : `Stack`
         The stack entry.
 
     Returns
@@ -118,7 +186,7 @@ def imaging_stacks(target: Any, configurations: Iterable[ObservatoryConfiguratio
 
     Returns
     -------
-    stacks : `list` [`StackConfigurationResult`]
+    stacks : `list` [`Stack`]
         The stack entries that are not spectra.
     """
     known = list(configurations)
@@ -205,27 +273,30 @@ def find_stack(target: Any, stack_path: str) -> Any | None:
 
     Returns
     -------
-    stack : `StackConfigurationResult` or `None`
+    stack : `Stack` or `None`
         The entry, or `None` when no stack of the target has that file.
     """
     return next((stack for stack in target.stacks if _same_path(stack.stacked_image, stack_path)), None)
 
 
-def stack_listing(target: Any) -> list[str]:
+def stack_listing(target: Any, configurations: Iterable[ObservatoryConfiguration]) -> list[str]:
     """List a target's stacks as short text, to name them in a message.
 
     Parameters
     ----------
     target : `Target`
         The target.
+    configurations : `iterable` [`ObservatoryConfiguration`]
+        The stored configurations, to name each stack's setup.
 
     Returns
     -------
     listing : `list` [`str`]
         One line per stack: its configuration, filter and file.
     """
+    known = list(configurations)
     return [
-        f"{stack.configuration_key} {stack.filter}: {stack.stacked_image}"
+        f"{stack_setup(stack, known).key} {stack.filter or 'mixed filters'}: {stack.stacked_image}"
         for stack in target.stacks
         if stack.stacked_image
     ]

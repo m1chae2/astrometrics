@@ -33,7 +33,7 @@ from astrometricslib.models.catalog_values import _SIMBAD_EPOCH, CatalogValues, 
 from astrometricslib.models.moving_object import CascadeStage
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.stellar_spectrum import StellarSpectrum, build_stellar_spectrum
-from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
+from astrometricslib.models.target import FrameRecord, Stack, Target
 from astrometricslib.pipelines import tasks
 from astrometricslib.pipelines.shared.frame_grouping import add_frame
 from astrometricslib.pipelines.shared.star_recording import (
@@ -425,16 +425,16 @@ def test_target_add_frame_validation(tmp_path: Path) -> None:
     assert len(target.frames) == 2
 
 
-def _spectral_stack() -> StackConfigurationResult:
+def _spectral_stack() -> Stack:
     """Make the spectral stack that a saved spectrum of the target belongs to.
 
     Returns
     -------
-    stack : `StackConfigurationResult`
+    stack : `Stack`
         A Star Analyzer stack entry.
     """
-    return StackConfigurationResult(
-        configuration_key="cam@405mm", filter="Star Analyzer 200", stacked_image="/library/spectrum.fits"
+    return Stack(
+        configuration_id="cam@405mm", filter="Star Analyzer 200", stacked_image="/library/spectrum.fits"
     )
 
 
@@ -630,7 +630,7 @@ def _write_asteroid_detection_stack_fits(path) -> None:  # ruff: ignore[missing-
 def test_target_analyze_target_asteroid_detection(tmp_path: Path, mocker: MockerFixture) -> None:
     """Verify analyze_target wires the asteroid detection pipeline.
 
-    Candidates are populated on the Target, and the quality summary
+    Candidates are populated on the searched stack, and the quality summary
     reflects the pipeline's own metrics and session provenance.
     """
     mocker.patch("astroquery.imcce.Skybot.cone_search", return_value=None)
@@ -647,16 +647,16 @@ def test_target_analyze_target_asteroid_detection(tmp_path: Path, mocker: Mocker
     _write_asteroid_detection_stack_fits(stack_path)
 
     target = Target(id="AsteroidDetectionTestTarget", frames=frames)
-    target.stacks.append(StackConfigurationResult(configuration_key="main", stacked_image=str(stack_path)))
+    target.stacks.append(Stack(configuration_id="main", stacked_image=str(stack_path)))
 
     result = tasks.analyze_target(target, pipeline_type="asteroid_detection")
 
     assert_result_keys(result, "asteroid_detection")
     assert result["status"] == "completed"
-    assert len(target.asteroid_detection.candidates) == 1
-    assert target.asteroid_detection.candidates[0].cascade_stage == CascadeStage.RATE_LINEARITY_CONFIRMED
+    assert len(target.stacks[0].asteroids) == 1
+    assert target.stacks[0].asteroids[0].cascade_stage == CascadeStage.RATE_LINEARITY_CONFIRMED
 
-    summary = target.asteroid_detection.quality_summary
+    summary = target.stacks[0].quality.asteroids
     assert summary is not None
     assert summary.upstream_quality_summary_reference == "astrometry"
     assert summary.asteroid_detection_metrics.frames_with_wcs_estimate == 4
@@ -670,15 +670,15 @@ def test_target_analyze_target_asteroid_detection(tmp_path: Path, mocker: Mocker
 def test_target_analyze_target_asteroid_detection_drops_rejected_candidates(
     tmp_path: Path, mocker: MockerFixture
 ) -> None:
-    """Verify only surviving candidates are recorded onto the target.
+    """Verify only surviving candidates are recorded onto the stack.
 
     A cosmic-ray-like point source appearing in a single frame only
     chains into its own single-detection candidate alongside the
     genuine moving-object track. `analyze_target` should still report
     it in the run's metrics (the full discrimination-cascade audit
-    trail), but must not record it onto `target.asteroid_detection.candidates`
+    trail), but must not record it onto the stack's `asteroids`
     -- otherwise a dense field's rejected noise chains bloat the
-    target's recorded record without limit.
+    stack's record without limit.
     """
     mocker.patch("astroquery.imcce.Skybot.cone_search", return_value=None)
 
@@ -695,24 +695,24 @@ def test_target_analyze_target_asteroid_detection_drops_rejected_candidates(
     _write_asteroid_detection_stack_fits(stack_path)
 
     target = Target(id="AsteroidDetectionMixedTestTarget", frames=frames)
-    target.stacks.append(StackConfigurationResult(configuration_key="main", stacked_image=str(stack_path)))
+    target.stacks.append(Stack(configuration_id="main", stacked_image=str(stack_path)))
 
     result = tasks.analyze_target(target, pipeline_type="asteroid_detection")
 
     assert_result_keys(result, "asteroid_detection")
     assert result["status"] == "completed"
     # Only the confirmed track is recorded -- the single-frame cosmic
-    # ray is dropped, not carried onto the target.
-    assert len(target.asteroid_detection.candidates) == 1
-    assert target.asteroid_detection.candidates[0].cascade_stage == CascadeStage.RATE_LINEARITY_CONFIRMED
+    # ray is dropped, not carried onto the stack.
+    assert len(target.stacks[0].asteroids) == 1
+    assert target.stacks[0].asteroids[0].cascade_stage == CascadeStage.RATE_LINEARITY_CONFIRMED
 
     # But the pipeline's own metrics still account for both candidates
     # it evaluated, proving the drop happens at recording time, not
     # inside the discrimination cascade itself.
-    summary = target.asteroid_detection.quality_summary
+    summary = target.stacks[0].quality.asteroids
     assert summary.asteroid_detection_metrics.candidates_detected == 2
     assert summary.asteroid_detection_metrics.candidates_rate_linearity_confirmed == 1
-    assert result["candidates"] == target.asteroid_detection.candidates
+    assert result["candidates"] == target.stacks[0].asteroids
 
 
 def _grid_star_positions(count, spacing=30.0, margin=30.0, per_row=6):  # ruff: ignore[missing-return-type-private-function, missing-type-function-argument]
@@ -834,15 +834,15 @@ def _use_a_synthetic_stack(
     monkeypatch.setattr(batch, "merge_blended_stars", lambda *_arguments: 0)
 
 
-def _photometry_stack() -> StackConfigurationResult:
+def _photometry_stack() -> Stack:
     """Make the image stack a photometry run keeps its summary on.
 
     Returns
     -------
-    stack : `StackConfigurationResult`
+    stack : `Stack`
         A stack entry with no camera, so no frame is left out for it.
     """
-    return StackConfigurationResult(configuration_key="Test", stacked_image="/library/stack.fits")
+    return Stack(configuration_id="Test", stacked_image="/library/stack.fits")
 
 
 def test_target_analyze_target_photometry_runs_each_session_independently(

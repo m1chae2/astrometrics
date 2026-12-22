@@ -36,7 +36,7 @@ from astrometricslib.models.quality.quality_summary import (
     AstrometryPipelineQualityMetrics,
     AstrometryQualitySummary,
 )
-from astrometricslib.models.target import StackConfigurationResult, Target
+from astrometricslib.models.target import Stack, Target
 from astrometricslib.pipelines import pipeline_runs
 from astrometricslib.pipelines.shared import job_history
 
@@ -80,7 +80,7 @@ def _target() -> Target:
     target : `Target`
         The target.
     """
-    return Target(id="M 1", stacks=[StackConfigurationResult(configuration_key="a", stacked_image=STACK)])
+    return Target(id="M 1", stacks=[Stack(configuration_id="a", stacked_image=STACK)])
 
 
 def _solve(target: Target, sigma: int) -> Callable[[JobHandle], pipeline_runs.RunSteps]:

@@ -129,15 +129,10 @@ from astrometricslib.models.stellar_source import (
     VariableCandidate,
 )
 from astrometricslib.models.target import (
-    AsteroidDetectionResult,
     FitsHeaderEntry,
-    FrameMeasurements,
-    FrameRecord,
     ImageType,
-    StackConfigurationResult,
     StackQualitySummaries,
     StretchParameters,
-    Target,
     TargetObjectType,
 )
 from astrometricslib.models.wavelength_scale import (
@@ -151,6 +146,7 @@ from backend.services.data.image_service import TargetPicture, ViewerImage
 from backend.services.data.offline_catalog_status import OfflineCatalogEntry, OfflineCatalogReport
 from backend.services.data.star_transfer import StarTransfer
 from backend.services.data.target_service import ListedFile, ListedStack, TargetFileList
+from backend.services.data.target_transfer import TargetTransfer
 from backend.services.infrastructure.system_status_service import (
     FrameCopyPulse,
     IndiStatus,
@@ -636,15 +632,11 @@ def render_types() -> str:
         generate_enum(TargetObjectType, "TargetObjectType"),
         generate_enum(QualityProduct, "QualityProduct"),
         generate_interface(ErrorInfo, "ErrorInfo"),
-        generate_interface(FrameMeasurements, "FrameMeasurements"),
-        generate_interface(FrameRecord, "FrameRecord"),
         generate_interface(TelescopeStatus, "TelescopeStatus"),
         generate_interface(StackConfigurationRef, "StackConfigurationRef"),
         generate_interface(ListedStack, "ListedStack"),
         generate_interface(StackQualitySummaries, "StackQualitySummaries"),
-        generate_interface(StackConfigurationResult, "StackConfigurationResult"),
-        generate_interface(AsteroidDetectionResult, "AsteroidDetectionResult"),
-        generate_interface(Target, "TargetObject"),
+        generate_interface(TargetTransfer, "TargetObject"),
         generate_interface(FileItem, "FileItem"),
         generate_interface(ListedFile, "ListedFile"),
         generate_interface(TargetFileList, "TargetFileList"),
@@ -831,6 +823,7 @@ def render_types() -> str:
                 # `StarTransfer` is written above as `Spectrum`; the transfer
                 # models and enums its fields name follow here.
                 *nested_types(StarTransfer),
+                *nested_types(TargetTransfer),
             ],
             written,
         )

@@ -519,15 +519,23 @@ class EquipmentCorrectionStore:
         rows : `list` [`sqlite3.Row`]
             Each spectrum row whose stack matches the setup, with a catalog
             type, a signal-to-noise and no emission that pass
-            `is_calibration_star`. No spectrum file is opened.
+            `is_calibration_star`. A stack's camera and focal length are its
+            observatory configuration's; a stack that names no stored one is
+            left out. No spectrum file is opened.
         """
         connection = self._connect()
         try:
+            if not connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'observatory_configurations'"
+            ).fetchone():
+                return []
             rows = connection.execute(
                 "SELECT p.stack_key, p.file_path, p.signal_to_noise, p.is_emission_line_source, "
-                "p.result_json, s.id AS star_id, s.name, s.data_json, k.camera, "
-                "k.filter AS stack_filter, k.focal_length_mm "
+                "p.result_json, s.id AS star_id, s.name, s.data_json, "
+                "k.filter AS stack_filter, json_extract(c.data_json, '$.camera.name') AS camera, "
+                "json_extract(c.data_json, '$.telescope.focal_length_mm') AS focal_length_mm "
                 "FROM spectra p JOIN stellar_objects s USING (star_key) JOIN stacks k USING (stack_key) "
+                "JOIN observatory_configurations c ON c.id = k.configuration_id "
                 "WHERE p.file_path IS NOT NULL AND p.signal_to_noise IS NOT NULL"
             ).fetchall()
         finally:

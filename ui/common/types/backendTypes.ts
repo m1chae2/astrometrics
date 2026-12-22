@@ -98,68 +98,6 @@ export interface ErrorInfo {
 }
 
 /**
- * Per-frame statistics our own code computed from the pixels.
- *
- * Unlike `FrameRecord`'s other fields, which are recorded straight
- * from the camera at capture time with zero analysis, every field
- * here is the output of some pipeline stage (frame scanning,
- * registration) running our own code against the pixels. Split out so
- * "what the instrument wrote down" and "what we calculated" are two
- * distinct, separately named things rather than fields interleaved in
- * one flat model.
- */
-export interface FrameMeasurements {
-  backgroundLevel?: number | null;
-  backgroundLevelMethod?: number | null;
-  saturatedPixelFraction?: number | null;
-  saturatedPixelFractionLimitAdu?: number | null;
-  measuredFwhmPx?: number | null;
-  registrationFwhmXPx?: number | null;
-  registrationWeightedFwhmPx?: number | null;
-  registrationRoundness?: number | null;
-  registrationQuality?: number | null;
-  registrationBackgroundLevel?: number | null;
-  registrationRotationDeg?: number | null;
-  registrationStarCount?: number | null;
-  registrationDxPx?: number | null;
-  registrationDyPx?: number | null;
-}
-
-/**
- * A single raw photograph and its settings (like gain and exposure).
- */
-export interface FrameRecord {
-  path: string;
-  filter?: FilterType;
-  role?: string;
-  gain?: number | null;
-  offset?: number;
-  exposureS?: number;
-  timestamp?: number | null;
-  camera?: string;
-  telescope?: string;
-  date?: string;
-  pierSide?: string | null;
-  airmass?: number | null;
-  altitudeDeg?: number | null;
-  azimuthDeg?: number | null;
-  pixelScaleArcsec?: number | null;
-  focalLengthMm?: number | null;
-  configurationId?: string | null;
-  binning?: number | null;
-  sensorTemperatureC?: number | null;
-  focuserPosition?: number | null;
-  focuserTemperatureC?: number | null;
-  fileSize?: number | null;
-  fileModifiedNs?: number | null;
-  headerFieldsVersion?: number | null;
-  qualityMeasuredFileSize?: number | null;
-  qualityMeasuredFileModifiedNs?: number | null;
-  qualityMeasuredMetricSet?: string | null;
-  measurements?: FrameMeasurements;
-}
-
-/**
  * Represents the current status and telemetry of the telescope.
  *
  * Uses aliases to provide camelCase names for the frontend.
@@ -236,7 +174,7 @@ export interface ListedStack {
   camera?: string;
   focalLengthMm?: number | null;
   filter?: string;
-  framesStacked?: number;
+  framesStacked?: number | null;
   stackedImage: string;
   isSpectrum?: boolean;
   createdAt?: string | null;
@@ -253,44 +191,16 @@ export interface StackQualitySummaries {
   astrometry?: AstrometryQualitySummary | null;
   spectroscopy?: SpectroscopyQualitySummary | null;
   photometry?: PhotometryQualitySummary | null;
-}
-
-/**
- * The final stacked image for a specific telescope/camera setup.
- *
- * If a target was shot with two different telescopes, it will produce
- * two different stacked images. This structure tracks one of them.
- */
-export interface StackConfigurationResult {
-  configurationKey: string;
-  configurationId?: string | null;
-  camera?: string;
-  focalLengthMm?: number | null;
-  framesStacked?: number;
-  filter?: string;
-  stackedImage?: string;
-  jobId?: string;
-  quality?: StackQualitySummaries;
-}
-
-/**
- * One asteroid-detection run's candidates and quality assessment.
- */
-export interface AsteroidDetectionResult {
-  candidates?: AsteroidDetectionCandidate[];
-  qualitySummary?: AsteroidDetectionQualitySummary | null;
+  asteroids?: AsteroidDetectionQualitySummary | null;
 }
 
 /**
  * The main record for an astronomical target (like a galaxy or nebula).
- *
- * This class only stores data. If stacking images or analyzing
- * the target, use the tools in the `TargetCatalog`.
  */
 export interface TargetObject {
   id?: string;
   commonName?: string;
-  imageType?: ImageType;
+  imageType?: string;
   ra?: string;
   dec?: string;
   positionUnverified?: boolean;
@@ -299,12 +209,11 @@ export interface TargetObject {
   fieldOfView?: string;
   mainCamera?: string;
   mainScope?: string;
-  stacks?: StackConfigurationResult[];
-  asteroidDetection?: AsteroidDetectionResult;
+  stacks?: StackTransfer[];
   exposureS?: number;
-  frames?: FrameRecord[];
+  frames?: FrameTransfer[];
   /** The kind of sky object this is, read from the target's id. */
-  objectType?: TargetObjectType;
+  objectType?: string;
   /** Flexible index to accommodate additional data from the backend. */
   [key: string]: any;
 }
@@ -4919,6 +4828,60 @@ export interface StarSpectroscopyTransfer {
 }
 
 /**
+ * One stacked image of a target, with the equipment it was made with.
+ */
+export interface StackTransfer {
+  /** The setup's short name, such as ASI533MM@405mm. */
+  configurationKey: string;
+  configurationId?: string | null;
+  camera?: string;
+  focalLengthMm?: number | null;
+  /** The frames in the stack, or `None` for a stack with no summary. */
+  framesStacked?: number | null;
+  filter?: string;
+  stackedImage?: string;
+  jobId?: string;
+  /** The moving objects found with this stack. */
+  asteroids?: Record<string, any>[];
+  /** The saved summary of each run made on the stack, by pipeline, or `None` where none was. */
+  quality?: Record<string, any>;
+}
+
+/**
+ * One raw photograph and its settings (like gain and exposure).
+ */
+export interface FrameTransfer {
+  path: string;
+  filter?: string;
+  role?: string;
+  gain?: number | null;
+  offset?: number;
+  exposureS?: number;
+  timestamp?: number | null;
+  camera?: string;
+  telescope?: string;
+  date?: string;
+  pierSide?: string | null;
+  airmass?: number | null;
+  altitudeDeg?: number | null;
+  azimuthDeg?: number | null;
+  pixelScaleArcsec?: number | null;
+  focalLengthMm?: number | null;
+  configurationId?: string | null;
+  binning?: number | null;
+  sensorTemperatureC?: number | null;
+  focuserPosition?: number | null;
+  focuserTemperatureC?: number | null;
+  fileSize?: number | null;
+  fileModifiedNs?: number | null;
+  headerFieldsVersion?: number | null;
+  qualityMeasuredFileSize?: number | null;
+  qualityMeasuredFileModifiedNs?: number | null;
+  qualityMeasuredMetricSet?: string | null;
+  measurements?: FrameMeasurementsTransfer;
+}
+
+/**
  * One observation session's overall lifecycle state.
  *
  * `SUSPENDED` means an unsafe verdict halted advancement without ending
@@ -6270,6 +6233,28 @@ export interface StarReferenceSpectrumTransfer {
   type: string;
   wavelengthsAngstrom?: number[];
   flux?: number[];
+}
+
+/**
+ * What the library measured from one frame's pixels.
+ *
+ * A value that was not measured is `None`.
+ */
+export interface FrameMeasurementsTransfer {
+  backgroundLevel?: number | null;
+  backgroundLevelMethod?: number | null;
+  saturatedPixelFraction?: number | null;
+  saturatedPixelFractionLimitAdu?: number | null;
+  measuredFwhmPx?: number | null;
+  registrationFwhmXPx?: number | null;
+  registrationWeightedFwhmPx?: number | null;
+  registrationRoundness?: number | null;
+  registrationQuality?: number | null;
+  registrationBackgroundLevel?: number | null;
+  registrationRotationDeg?: number | null;
+  registrationStarCount?: number | null;
+  registrationDxPx?: number | null;
+  registrationDyPx?: number | null;
 }
 
 /**

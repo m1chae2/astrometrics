@@ -79,6 +79,7 @@ EXPECTED_PUBLIC_NAMES = frozenset({
     "ProcessingPipelines",
     "QualityRecords",
     "SkyPosition",
+    "Stack",
     "StackingPipeline",
     "StellarCatalog",
     "StellarObject",
@@ -454,7 +455,6 @@ TARGET_FIELDS = {
     "main_camera",
     "main_scope",
     "stacks",
-    "asteroid_detection",
     "exposure_s",
     "frames",
 }
@@ -471,13 +471,13 @@ def test_target_pins_its_public_fields_and_has_no_results() -> None:
 
 
 def test_stack_wcs_field_stars_and_pictures_are_properties_not_fields() -> None:
-    """`StackConfigurationResult` reads these from files; none is stored."""
-    from astrometricslib.models.target import StackConfigurationResult
+    """`Stack` reads these from files; none is stored."""
+    from astrometricslib.models.target import Stack
 
-    result = StackConfigurationResult(configuration_key="Cam@300mm")
+    result = Stack(configuration_id="Cam@300mm")
     for name in ("wcs", "field_stars", "field_objects", "pictures", "detections"):
-        assert name not in StackConfigurationResult.model_fields
-        assert isinstance(StackConfigurationResult.__dict__[name], property)
+        assert name not in Stack.model_fields
+        assert isinstance(Stack.__dict__[name], property)
         assert name not in result.model_dump()
         assert name not in result.model_dump(by_alias=True)
         assert name not in result.__dict__
@@ -751,7 +751,7 @@ def test_a_target_has_no_main_stack() -> None:
     from astrometricslib.models import target as target_module
     from astrometricslib.models.quality import quality_summary
     from astrometricslib.models.target import (
-        StackConfigurationResult,
+        Stack,
         StackQualitySummaries,
         Target,
     )
@@ -762,8 +762,14 @@ def test_a_target_has_no_main_stack() -> None:
     assert not hasattr(Target(id="Test"), "stacking")
     assert not hasattr(Target(id="Test"), "spectral_stacking")
     assert "quality" not in Target.model_fields
-    assert "is_preferred" not in StackConfigurationResult.model_fields
-    assert set(StackQualitySummaries.model_fields) == {"stacking", "astrometry", "spectroscopy", "photometry"}
+    assert "is_preferred" not in Stack.model_fields
+    assert set(StackQualitySummaries.model_fields) == {
+        "stacking",
+        "astrometry",
+        "spectroscopy",
+        "photometry",
+        "asteroids",
+    }
     assert StackQualitySummaries.model_fields["photometry"].alias == "photometry"
     assert "stacks_used" not in quality_summary.PhotometryQualitySummary.model_fields
     assert "stacks_used" not in quality_summary.SpectroscopyQualitySummary.model_fields
@@ -799,12 +805,12 @@ def test_enhancement_run_needs_a_stack() -> None:
 def test_target_stacks_hold_every_stack_with_its_filter() -> None:
     """`Target.stacks` lists images and spectra; each stack has a `filter`."""
     from astrometricslib.models.observatory_configuration import Filter
-    from astrometricslib.models.target import StackConfigurationResult, Target
+    from astrometricslib.models.target import Stack, Target
 
     assert Target.model_fields["stacks"].alias == "stacks"
-    assert StackConfigurationResult.model_fields["filter"].alias == "filter"
-    assert StackConfigurationResult.model_fields["filter"].default == ""
-    assert "kind" not in StackConfigurationResult.model_fields
+    assert Stack.model_fields["filter"].alias == "filter"
+    assert Stack.model_fields["filter"].default is None
+    assert "kind" not in Stack.model_fields
     assert set(Filter.model_fields) == {"name", "grating"}
     assert Filter(name="Luminance").grating is False
 

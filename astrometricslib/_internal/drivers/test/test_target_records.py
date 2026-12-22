@@ -23,7 +23,7 @@ from astrometricslib import Astrometrics, Target
 from astrometricslib._internal.drivers import local_database
 from astrometricslib._internal.testing import read_saved_target
 from astrometricslib.foundation.config import AppConfiguration
-from astrometricslib.models.target import FrameRecord, StackConfigurationResult
+from astrometricslib.models.target import FrameRecord, Stack
 
 
 def _make_isolated_config(tmp_path: Path) -> AppConfiguration:
@@ -296,15 +296,13 @@ def test_a_listing_during_a_long_edit_does_not_orphan_the_edit(tmp_path: Path) -
     old_stack = "/stacks/lights/Stacked Target/Stacked_Target_Stacked.fits"
     new_stack = "/stacks/lights/Stacked Target/Stacked_Target_L_Stacked.fits"
     target = Target(id="Stacked Target")
-    target.stacks.append(StackConfigurationResult(configuration_key="main", stacked_image=old_stack))
+    target.stacks.append(Stack(configuration_id="main", stacked_image=old_stack))
     local_database.save_target(app_config=config, target=target)
 
     astrometrics = Astrometrics(config=config)
     # What the service hands the stacking stage.
     stage_target = astrometrics.targets.get("Stacked Target")
-    stage_target.stacks.append(
-        StackConfigurationResult(configuration_key="main", filter="L", stacked_image=new_stack)
-    )
+    stage_target.stacks.append(Stack(configuration_id="main", filter="Luminance", stacked_image=new_stack))
 
     # The viewer asks for the target list while the stack is still running.
     astrometrics.targets.query(include_empty=True)
@@ -360,9 +358,7 @@ def test_a_target_fetched_before_a_listing_is_still_the_one_the_catalog_holds(tm
 
     assert listed[0] is stage_target
     stage_target.stacks.append(
-        StackConfigurationResult(
-            configuration_key="main", stacked_image="/stacks/Stacked_Target_L_Stacked.fits"
-        )
+        Stack(configuration_id="main", stacked_image="/stacks/Stacked_Target_L_Stacked.fits")
     )
     astrometrics.targets._save()
     saved = Astrometrics(config=config).targets.get("Stacked Target")
@@ -484,9 +480,7 @@ def test_read_saved_returns_what_is_stored_not_what_is_in_memory(tmp_path: Path)
     local_database.save_target(app_config=config, target=Target(id="Target Alpha"))
     astrometrics = Astrometrics(config=config)
     target = astrometrics.targets.get("Target Alpha")
-    target.stacks.append(
-        StackConfigurationResult(configuration_key="main", stacked_image="/stacks/Alpha_L_Stacked.fits")
-    )
+    target.stacks.append(Stack(configuration_id="main", stacked_image="/stacks/Alpha_L_Stacked.fits"))
 
     assert read_saved_target(astrometrics, "Target Alpha").stacks == []
     astrometrics.targets._save()

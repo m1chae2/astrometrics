@@ -28,7 +28,7 @@ from astrometricslib.models.stellar_spectrum import (
     SpectrumExtraction,
     build_stellar_spectrum,
 )
-from astrometricslib.models.target import StackConfigurationResult, _detection_table
+from astrometricslib.models.target import Stack, _detection_table
 from astrometricslib.visualization.helpers import (
     plot_stellar_analyses,
     plot_stellar_analysis,
@@ -181,10 +181,10 @@ def _stack(path: str, centers: dict[str, tuple[float, float]] | None = None, **f
 
     Returns
     -------
-    stack : `StackConfigurationResult`
+    stack : `Stack`
         The stack.
     """
-    stack = StackConfigurationResult(configuration_key="main", stacked_image=path, **fields)
+    stack = Stack(configuration_id="main", stacked_image=path, **fields)
     ids = list(centers or {})
     stack._detections = _detection_table(
         ids,
@@ -365,8 +365,8 @@ def test_plot_target_spectroscopy_renders_raw_and_calibrated_panels_side_by_side
     mock_target = MagicMock()
     mock_target.id = "Navi"
     mock_target.stacks = [
-        StackConfigurationResult(
-            configuration_key="spectral",
+        Stack(
+            configuration_id="spectral",
             filter="Star Analyzer 200",
             stacked_image="/fake/path/spectral_stack.fits",
         )
@@ -423,9 +423,7 @@ def test_plot_target_spectroscopy_needs_only_the_spectral_stack(tmp_path: Path) 
     target = SimpleNamespace(
         id="Alcor",
         stacks=[
-            StackConfigurationResult(
-                configuration_key="spectral", filter="Star Analyzer 200", stacked_image=str(spectral_path)
-            )
+            Stack(configuration_id="spectral", filter="Star Analyzer 200", stacked_image=str(spectral_path))
         ],
     )
 
@@ -487,9 +485,8 @@ def test_plot_target_dashboard_draws_asteroid_candidates_on_the_star_field(tmp_p
 
     mock_target = MagicMock()
     mock_target.id = "M 13"
-    mock_target.asteroid_detection.candidates = [candidate]
-
     mock_target.stacks = [_stack(str(stack_path), {"Gaia DR3 88888": (20.0, 20.0)})]
+    mock_target.stacks[0].asteroids = [candidate]
     bare = _star("Gaia DR3 88888", magnitude=12.0)
 
     fig = plot_target_dashboard(mock_target, _storage(bare))

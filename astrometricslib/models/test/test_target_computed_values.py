@@ -12,7 +12,7 @@ import pytest
 
 from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.errors import InvalidArgumentError
-from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
+from astrometricslib.models.target import FrameRecord, Stack, Target
 from astrometricslib.pipelines.shared.frame_grouping import frame_is_spectral
 from astrometricslib.utilities.coordinate_parsing import parse_coordinate_string
 from astrometricslib.utilities.target_object_category import target_object_category
@@ -57,7 +57,7 @@ def test_bad_coordinates_raise_invalid_argument() -> None:
 def test_stack_pictures_list_the_existing_fits_pictures_processed_first(tmp_path: Path) -> None:
     """Only the files on disk are listed: processed first, then color."""
     stack = tmp_path / "M13_L.fits"
-    result = StackConfigurationResult(configuration_key="Cam@300mm", stacked_image=str(stack))
+    result = Stack(configuration_id="Cam@300mm", stacked_image=str(stack))
     assert result.pictures == []
     color = tmp_path / "M13_L_color_preview.fits"
     color.write_bytes(b"x")
@@ -65,7 +65,7 @@ def test_stack_pictures_list_the_existing_fits_pictures_processed_first(tmp_path
     processed = tmp_path / "M13_L_processed.fits"
     processed.write_bytes(b"x")
     assert result.pictures == [str(processed), str(color)]
-    assert StackConfigurationResult(configuration_key="none").pictures == []
+    assert Stack(configuration_id="none").pictures == []
 
 
 def test_the_values_are_not_saved() -> None:
@@ -95,9 +95,9 @@ def test_a_record_in_the_new_form_keeps_its_stacks_and_filters() -> None:
     """A record that already has `stacks` loads them unchanged."""
     target = Target.model_validate({
         "id": "M 13",
-        "stacks": [{"configurationKey": "A@2mm", "filter": "Star Analyzer 200"}],
+        "stacks": [{"configurationId": "A@2mm", "filter": "Star Analyzer 200"}],
     })
 
-    assert [(stack.configuration_key, stack.filter) for stack in target.stacks] == [
-        ("A@2mm", "Star Analyzer 200")
+    assert [(stack.target_id, stack.configuration_id, stack.filter) for stack in target.stacks] == [
+        ("M 13", "A@2mm", "Star Analyzer 200")
     ]

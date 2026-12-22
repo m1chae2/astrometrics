@@ -12,11 +12,12 @@ from typing import TYPE_CHECKING, Any
 
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib.foundation.config import get_configuration
+from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.errors import AstrometricsError, ConflictError
 from astrometricslib.foundation.jobs.runner import current_job_id
 from astrometricslib.foundation.run_abandonment import raise_if_abandoned
 from astrometricslib.models.quality.gate_result import GateResult
-from astrometricslib.models.target import Target
+from astrometricslib.models.target import Stack, Target
 from astrometricslib.pipelines.shared.filter_selection import frame_filter_name
 from astrometricslib.pipelines.shared.header_wcs import celestial_wcs
 from astrometricslib.pipelines.shared.stack_entries import stack_entry_for_path
@@ -1517,60 +1518,61 @@ def _record_configuration_stack(
         When the frames of a new stack were taken (Unix seconds, UTC), or
         `None` when that is not known. Not used for a kept stack.
     """
-    from astrometricslib.models.target import StackConfigurationResult
     from astrometricslib.pipelines.shared.frame_grouping import frame_configuration_key
 
     keys = {frame_configuration_key(frame) for frame in target_frames}
     keys.discard(None)
-    camera = (target_frames[0].camera or "") if target_frames else ""
-    focal_length = next((frame.focal_length_mm for frame in target_frames if frame.focal_length_mm), None)
     if len(keys) == 1:
-        configuration_key = str(next(iter(keys)))
+        camera = target_frames[0].camera or ""
+        focal_length = next((frame.focal_length_mm for frame in target_frames if frame.focal_length_mm), None)
         configuration_id = _stack_configuration_id(target_frames, camera, focal_length)
     else:
         # Either no frame carried a focal length, or the stack blended
         # several optics. Naming one setup would assert something untrue, so
-        # the stack is recorded with no setup key and no configuration.
+        # the stack is recorded with no configuration.
         logger.debug(
             "Recording the stack of '%s' with no configuration: %d configurations present.",
             getattr(target, "id", "?"),
             len(keys),
         )
-        configuration_key = ""
         configuration_id = None
 
     filter_name = _stack_filter_name(target_frames)
     _check_stack_filter(target.id, configuration_id, filter_name)
-    new_stack = StackConfigurationResult(
-        configuration_key=configuration_key,
+    new_stack = Stack(
+        target_id=target.id,
         configuration_id=configuration_id,
-        camera=camera,
-        focal_length_mm=focal_length,
-        frames_stacked=len(target_frames),
-        filter=filter_name,
+        filter=FilterType(filter_name) if filter_name else None,
         stacked_image=stacked_path,
-        job_id=job_id or "",
+        job_id=job_id or None,
     )
     new_stack._mid_exposure_timestamp = mid_exposure_time
-    # A new stack of a setup and filter replaces its earlier entry in place.
+    # A new stack replaces the earlier entry of its setup and filter in place,
+    # or else the entry whose file it wrote over (a setup that was not known
+    # before, for example).
+    key = (new_stack.configuration_id, new_stack.filter)
     stacks = target.stacks
-    for index, earlier in enumerate(stacks):
-        if earlier.configuration_key == configuration_key and earlier.filter == filter_name:
-            if os.path.realpath(earlier.stacked_image or "") == os.path.realpath(stacked_path):
-                # The same file kept as it was: keep the summaries of the
-                # runs made on it.
-                new_stack.quality = earlier.quality
-                if job_id is None:
-                    new_stack.job_id = earlier.job_id
-                    new_stack._mid_exposure_timestamp = earlier._mid_exposure_timestamp
-            # The library keeps the setup and filter's stack row, and with it
-            # the stars astrometry detected on the stack, so the new entry
-            # reads them as the earlier one did (as a fresh read would).
-            new_stack._detection_reader = earlier._detection_reader
-            stacks[index] = new_stack
-            break
-    else:
+    file_path = os.path.realpath(stacked_path)
+    same_setup = [i for i, entry in enumerate(stacks) if (entry.configuration_id, entry.filter) == key]
+    same_file = [i for i, entry in enumerate(stacks) if os.path.realpath(entry.stacked_image) == file_path]
+    place = next(iter(same_setup + same_file), None)
+    if place is None:
         stacks.append(new_stack)
+        return
+    earlier = stacks[place]
+    if place in same_file:
+        if job_id is None:
+            # The stack was kept as it was, and so is its entry.
+            return
+        # Keep the results of the runs made on the file until they run again.
+        new_stack.quality = earlier.quality
+        new_stack.asteroids = earlier.asteroids
+    if same_setup:
+        # The library keeps the setup and filter's stack row, and with it the
+        # stars astrometry detected on the stack, so the new entry reads them
+        # as the earlier one did (as a fresh read would).
+        new_stack._detection_reader = earlier._detection_reader
+    stacks[place] = new_stack
 
 
 def _stack_configuration_id(target_frames: list[Any], camera: str, focal_length: float | None) -> str | None:

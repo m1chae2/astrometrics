@@ -676,7 +676,7 @@ def _stack_to_check(
 
     Returns
     -------
-    entry : `StackConfigurationResult` or `None`
+    entry : `Stack` or `None`
         The stack entry, or `None` when there is none to check.
     reason : `str` or `None`
         Why there is none (an image that is no stack of the target, or no
@@ -699,7 +699,7 @@ def _stack_time(entry: Any) -> datetime:
 
     Parameters
     ----------
-    entry : `StackConfigurationResult`
+    entry : `Stack`
         The stack entry, whose file exists.
 
     Returns
@@ -927,7 +927,7 @@ def _detections_time(target: Target, entry: Any) -> datetime:
     ----------
     target : `Target`
         The target.
-    entry : `StackConfigurationResult`
+    entry : `Stack`
         The spectral stack, whose file exists.
 
     Returns
@@ -1245,7 +1245,7 @@ def _photometry_is_out_of_date(stack: Any) -> bool:
 
     Parameters
     ----------
-    stack : `StackConfigurationResult`
+    stack : `Stack`
         The image stack.
 
     Returns
@@ -1272,7 +1272,7 @@ def _stack_is_due(target: Target, stage: str, stack: Any, stage_options: dict[st
         The target.
     stage : `str`
         ``"astrometry"`` or ``"spectroscopy"``.
-    stack : `StackConfigurationResult`
+    stack : `Stack`
         The stack.
     stage_options : `dict` [`str`, `dict`]
         Each stage's options. Astrometry with ``skip_if_unchanged`` turned off

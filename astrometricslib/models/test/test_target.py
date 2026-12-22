@@ -10,7 +10,7 @@ import pytest
 
 from astrometricslib.models.target import (
     FrameRecord,
-    StackConfigurationResult,
+    Stack,
     Target,
 )
 
@@ -58,7 +58,6 @@ def test_target_results_default_to_empty_not_none() -> None:
     """
     target = Target(id="Fresh")
     assert target.stacks == []
-    assert target.asteroid_detection.candidates == []
     assert not hasattr(target, "quality")
     assert not hasattr(target, "stacking")
     assert not hasattr(target, "spectral_stacking")
@@ -67,9 +66,7 @@ def test_target_results_default_to_empty_not_none() -> None:
 def test_target_nested_fields_round_trip_through_save_and_load() -> None:
     """Check the new tiered shape saves and reloads correctly."""
     target = Target(id="M13")
-    target.stacks = [
-        StackConfigurationResult(configuration_key="Cam@400mm", stacked_image="/library/M13/stack.fits")
-    ]
+    target.stacks = [Stack(configuration_id="Cam@400mm", stacked_image="/library/M13/stack.fits")]
 
     saved = target.serialize()
     reloaded = Target.model_validate(saved)

@@ -27,7 +27,7 @@ def stack_is_spectrum(stack: Any, configuration: Any | None = None) -> bool:
 
     Parameters
     ----------
-    stack : `StackConfigurationResult`
+    stack : `Stack`
         The stack entry.
     configuration : `ObservatoryConfiguration`, optional
         The stack's configuration, with its ``filters``.
@@ -58,7 +58,7 @@ def imaging_stacks_of(target: Any, configurations: Iterable[Any] = ()) -> list[A
 
     Returns
     -------
-    stacks : `list` [`StackConfigurationResult`]
+    stacks : `list` [`Stack`]
         The entries that are not spectra.
     """
     return _stacks_of_kind(target, configurations, spectral=False)
@@ -77,7 +77,7 @@ def spectral_stacks_of(target: Any, configurations: Iterable[Any] = ()) -> list[
 
     Returns
     -------
-    stacks : `list` [`StackConfigurationResult`]
+    stacks : `list` [`Stack`]
         The entries that are spectra.
     """
     return _stacks_of_kind(target, configurations, spectral=True)
@@ -97,7 +97,7 @@ def _stacks_of_kind(target: Any, configurations: Iterable[Any], *, spectral: boo
 
     Returns
     -------
-    stacks : `list` [`StackConfigurationResult`]
+    stacks : `list` [`Stack`]
         The matching entries, in their recorded order.
     """
     by_id = {configuration.id: configuration for configuration in configurations}
@@ -120,7 +120,7 @@ def stack_entry_for_path(target: Any, path: str | None) -> Any | None:
 
     Returns
     -------
-    entry : `StackConfigurationResult` or `None`
+    entry : `Stack` or `None`
         The entry naming the same file, or `None` when there is none.
     """
     if not path:
@@ -157,7 +157,7 @@ def stack_made_at(stack: Any) -> datetime | None:
 
     Parameters
     ----------
-    stack : `StackConfigurationResult`
+    stack : `Stack`
         The stack entry.
 
     Returns
@@ -191,7 +191,7 @@ def newest_stack_of(target: Any, *, spectral: bool, configurations: Iterable[Any
 
     Returns
     -------
-    stack : `StackConfigurationResult` or `None`
+    stack : `Stack` or `None`
         The newest stack with a ``stacked_image``, or `None` when there is
         none.
     """
@@ -241,7 +241,7 @@ def photometry_stack_of(target: Any, stack_path: str | None = None) -> Any | Non
 
     Returns
     -------
-    entry : `StackConfigurationResult` or `None`
+    entry : `Stack` or `None`
         The entry whose file is ``stack_path``, or the newest image stack
         when no stack is named. `None` when a named file is no entry of the
         target, or the target has no image stack.

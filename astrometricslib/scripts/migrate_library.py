@@ -1,16 +1,16 @@
 r"""One-time move of the library database (layout version 4) to version 5.
 
-Version 5 records, for each stacked image, the job that made it and the time
-its frames were taken. The move is
-never made when the library opens. Run this script at a time you choose, with
-the app and every other script that uses the library stopped.
+Version 5 records, for each stacked image, the job that made it, the time its
+frames were taken and the moving objects found with it. The move is never made
+when the library opens. Run this script at a time you choose, with the app and
+every other script that uses the library stopped.
 
 What it does, in order:
 
 1. Copies the database to the local backup folder
    (``~/.cache/astrometrics/backup``; nothing uploads it).
-2. Adds the job and the time to the stacks in one change. A failure leaves
-   the library as it was.
+2. Makes every change below in one transaction. A failure leaves the library
+   as it was.
 
 What it changes:
 
@@ -18,7 +18,13 @@ What it changes:
   its quality rows. A stack whose job is gone or unknown keeps an empty job.
 - Each stack gets the middle of the exposures of the frames the library
   recorded as stacked. When they are not all known, the time stays empty.
-- Nothing else is changed or removed.
+- Each stack names its equipment only by its observatory configuration. The
+  camera, focal length and frame count kept beside it go: the configuration
+  and the stacking summary have them.
+- Asteroid results move from the target to the stack that was searched. Old
+  candidates whose stack is not known are dropped.
+- The stored rows of the quality metrics that were removed are deleted.
+- Nothing else is changed or removed. The backup keeps everything.
 
 Check first, then apply::
 
@@ -95,7 +101,14 @@ def _print_plan(plan: MigrationPlan, apply: bool) -> None:
         print("No job list was found, so every recorded job counts as gone.")
     print(f"  {'got' if apply else 'would get'} the time they were taken: {len(plan.stack_times)}")
     print(f"  frames not fully known, time left empty: {plan.stack_count - len(plan.stack_times)}")
-    print("No rows are removed.")
+    print(f"  setup found from its camera and focal length: {len(plan.found_configurations)}")
+    print(f"  no setup known, left empty: {plan.no_configuration_count}")
+    print(f"  {'got' if apply else 'would get'} asteroid results: {len(plan.asteroid_results)}")
+    for target_id, count in plan.dropped_candidates.items():
+        print(
+            f"{target_id}: {count} asteroid candidates name no stack; {'dropped' if apply else 'would drop'}"
+        )
+    print(f"Rows of removed metrics {'deleted' if apply else 'that would be deleted'}: {plan.cut_row_count}")
 
 
 def run_migration(argv: list[str] | None = None) -> int:

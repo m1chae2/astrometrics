@@ -373,7 +373,7 @@ def enhance_target(
     ----------
     target : `Target`
         The target that owns the stack.
-    stack : `StackConfigurationResult` or `str`
+    stack : `Stack` or `str`
         The stack: one of the target's ``stacks``, or the path of its file.
     settings : `EnhancementSettings`, optional
         Picture choices for this run. Left out, the configured values.

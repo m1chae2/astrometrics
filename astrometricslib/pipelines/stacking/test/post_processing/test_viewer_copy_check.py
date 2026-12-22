@@ -237,7 +237,7 @@ def test_a_moved_copy_makes_the_picture_out_of_date(tmp_path: Path) -> None:
 
 def test_a_moved_copy_is_left_off_the_sky(tmp_path: Path) -> None:
     """The sky chart places a true copy's picture and not a moved copy's."""
-    from astrometricslib.models.target import StackConfigurationResult, Target
+    from astrometricslib.models.target import Stack, Target
     from astrometricslib.visualization.sky_placement import get_sky_picture
 
     placements = {}
@@ -257,11 +257,7 @@ def test_a_moved_copy_is_left_off_the_sky(tmp_path: Path) -> None:
         Path(preview_path_for(stack)).write_bytes(b"jpeg")
         target = Target(
             id=f"M {label}",
-            stacks=[
-                StackConfigurationResult(
-                    configuration_key="ZWO@405mm", stacked_image=resolve_mounted_path(stack)
-                )
-            ],
+            stacks=[Stack(configuration_id="ZWO@405mm", stacked_image=resolve_mounted_path(stack))],
         )
         placements[label] = get_sky_picture(target)
 

@@ -28,7 +28,7 @@ from astrometricslib.models.quality.quality_summary import (
     AstrometryQualitySummary,
 )
 from astrometricslib.models.stellar_source import StellarObject
-from astrometricslib.models.target import StackConfigurationResult, Target
+from astrometricslib.models.target import Stack, Target
 from astrometricslib.pipelines import tasks
 from astrometricslib.pipelines.astrometry import pipeline as astrometry_pipeline
 from astrometricslib.pipelines.astrometry import runner
@@ -493,8 +493,8 @@ def _stack_target(tmp_path: Path) -> tuple[Target, str, str]:
     os.utime(main_stack, (old_time, old_time))
     target = Target(id="Test Target")
     target.stacks = [
-        StackConfigurationResult(configurationKey="Main@300mm", stackedImage=str(main_stack)),
-        StackConfigurationResult(configurationKey="Other@800mm", stackedImage=str(other_stack)),
+        Stack(configurationId="Main@300mm", stackedImage=str(main_stack)),
+        Stack(configurationId="Other@800mm", stackedImage=str(other_stack)),
     ]
     target.stacks[0].quality.astrometry = _summary()
     return target, str(main_stack), str(other_stack)
@@ -684,7 +684,7 @@ def test_the_detections_are_written_once_for_the_stack_the_run_solved(tmp_path: 
 def test_a_file_that_is_no_stack_uses_the_targets_only_imaging_stack(tmp_path: Path) -> None:
     """A frame of a target with one imaging stack goes to that stack."""
     target = Target(id="Test Target")
-    target.stacks = [StackConfigurationResult(configurationKey="Main@300mm", filter="Luminance")]
+    target.stacks = [Stack(configurationId="Main@300mm", filter="Luminance")]
     access = _FakeAccess()
 
     count = runner._write_stack_detections(

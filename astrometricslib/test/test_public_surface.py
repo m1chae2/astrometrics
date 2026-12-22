@@ -444,7 +444,7 @@ def _public_members(instance: object) -> set[str]:
 TARGET_FIELDS = {"id", "name", "sky", "sky_unverified", "catalog", "stacks", "frames"}
 
 
-TARGET_INTERNAL_MEMBERS = {"_category", "_designation", "_frame_subject_id"}
+TARGET_INTERNAL_MEMBERS = {"_category", "_designation", "_frame_subject_id", "_shape"}
 """What only the app, the MCP servers and wayfindinglib use on a `Target`.
 
 These are not public. The list grows only by an approved change (#214)."""

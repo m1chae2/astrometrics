@@ -46,8 +46,13 @@ def _is_spectrum(stack: Any) -> bool:
     -------
     is_spectrum : `bool`
         `True` when the stack's filter is the library's spectroscopy filter.
+        A stack whose filter is not known counts as an image.
     """
-    return stack.filter.upper() in {FilterType.SPEC.value.upper(), FilterType.SPEC.name, "SPECTROSCOPY"}
+    return (stack.filter or "").upper() in {
+        FilterType.SPEC.value.upper(),
+        FilterType.SPEC.name,
+        "SPECTROSCOPY",
+    }
 
 
 def _newest_stack(target: Target, *, spectral: bool) -> Any | None:

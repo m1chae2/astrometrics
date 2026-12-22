@@ -22,6 +22,7 @@ from pydantic.alias_generators import to_camel
 
 from astrometricslib import FrameRecord, ObservatoryConfiguration, Stack, Target
 from backend.services.coordinate_text import format_position, parse_position
+from backend.services.data.kind_links import KindLink, link_for_kind
 from backend.services.data.stack_kinds import frames_in_stack, stack_setup
 
 
@@ -87,6 +88,12 @@ class TargetTransfer(_CamelCaseTransfer):
     position_unverified: bool = False
     simbad_object_type: str | None = None
     major_axis_arcmin: float | None = None
+    kind: str | None = Field(
+        default=None, description="What the object is, in plain words. Absent when it is not known."
+    )
+    kind_link: KindLink | None = Field(
+        default=None, description="The textbook section that explains the kind, when there is one."
+    )
     stacks: list[StackTransfer] = Field(default_factory=list)
     exposure_s: float = 0.0
     frames: list[FrameTransfer] = Field(default_factory=list)
@@ -213,6 +220,7 @@ def target_to_transfer(
     """
     ra, dec = format_position(target.sky)
     catalog = target.catalog
+    kind = target.kind
     major_axis = catalog.major_axis if catalog is not None else None
     return TargetTransfer(
         id=target.id,
@@ -222,6 +230,8 @@ def target_to_transfer(
         position_unverified=target.sky_unverified,
         simbad_object_type=catalog.object_type if catalog is not None else None,
         major_axis_arcmin=None if major_axis is None else float(major_axis.arcmin),
+        kind=kind,
+        kind_link=link_for_kind(kind),
         stacks=[stack_to_transfer(stack, configurations) for stack in target.stacks],
         exposure_s=target.exposure_s,
         frames=[frame_to_transfer(frame) for frame in target.frames] if with_frames else [],

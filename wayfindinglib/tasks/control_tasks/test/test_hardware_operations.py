@@ -7,7 +7,6 @@ the right driver; each read calls its driver with no check.
 """
 
 import asyncio
-import threading
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
@@ -25,6 +24,7 @@ from astrometricslib.exceptions import (
     NotFoundError,
     PermissionDeniedError,
 )
+from wayfindinglib.api.control.context import MotionStop
 from wayfindinglib.astronomy.coordinate_transforms import icrs_to_current_epoch
 from wayfindinglib.data_access.site_profile_reader import configured_observer_location
 from wayfindinglib.models.equipment_and_site.enclosure import Enclosure, EnclosureState, EnclosureType
@@ -91,7 +91,8 @@ class _FakeManager:
         astrometrics: Any = None,
     ) -> None:
         """Hold the given drivers, configuration and policy."""
-        self.motion_stop = threading.Event()
+        self.motion_stop = MotionStop()
+        self.mount_commands = 0
         self.capture_runs = CaptureRuns()
         self.astrometrics = astrometrics if astrometrics is not None else MagicMock()
         self.driver = driver
@@ -468,7 +469,7 @@ def test_stop_mount_delegates_to_mount_driver_and_ends_centering(mocker: MockerF
 
     assert ops.stop_mount(manager) is None
     mount_driver.abort_motion.assert_called_once()
-    assert manager.motion_stop.is_set(), "a stop must also end a centering loop"
+    assert manager.motion_stop.count == 1, "a stop must also end a centering loop"
 
 
 def test_stop_mount_is_refused_without_authority_and_changes_nothing(mocker: MockerFixture) -> None:
@@ -480,7 +481,7 @@ def test_stop_mount_is_refused_without_authority_and_changes_nothing(mocker: Moc
     with pytest.raises(PermissionDeniedError):
         ops.stop_mount(delegated)
     mount_driver.abort_motion.assert_not_called()
-    assert not delegated.motion_stop.is_set()
+    assert delegated.motion_stop.count == 0
 
 
 def test_a_refused_device_command_raises_a_hardware_error(mocker: MockerFixture) -> None:
@@ -1052,3 +1053,48 @@ def test_run_sync_inside_a_running_event_loop() -> None:
         return ops._run_sync(_answer())
 
     assert asyncio.run(caller()) == 42
+
+
+def test_run_sync_in_a_notebook_keeps_the_time_of_the_command() -> None:
+    """In its own thread too, a command keeps the time it was asked for.
+
+    Otherwise a stop given while the command was being prepared would look
+    older than the command, and the motion would go out after it.
+    """
+    from wayfindinglib.drivers.request_time import asked_at, keeps_request_time
+
+    async def read_time() -> int:
+        """Read the command's time where a driver would.
+
+        Returns
+        -------
+        asked : `int`
+            The time, in nanoseconds.
+        """
+        await asyncio.sleep(0)
+        return asked_at()
+
+    @keeps_request_time
+    def command() -> tuple[int, int]:
+        """Read the time directly and through the helper.
+
+        Returns
+        -------
+        times : `tuple` [`int`, `int`]
+            Both times.
+        """
+        return asked_at(), ops._run_sync(read_time())
+
+    async def caller() -> tuple[int, int]:
+        """Give the command while a loop is running.
+
+        Returns
+        -------
+        times : `tuple` [`int`, `int`]
+            Both times.
+        """
+        await asyncio.sleep(0)
+        return command()
+
+    direct, through_helper = asyncio.run(caller())
+    assert through_helper == direct

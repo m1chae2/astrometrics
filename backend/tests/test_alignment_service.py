@@ -22,6 +22,7 @@ from backend.services.observatory.alignment_service import CENTERING_MAX_ITERATI
 from wayfindinglib import ObservatoryControl
 from wayfindinglib.api.control.mount import MountControl
 from wayfindinglib.api.review import ObservationReview, ReviewAlignment
+from wayfindinglib.drivers.unsafe_motion import UnsafeMotionError
 from wayfindinglib.models.session.telemetry import AlignmentSessionSummary
 
 
@@ -115,7 +116,9 @@ def test_start_then_cancel_alignment_runs_and_stops_the_centering() -> None:
     """The centering call runs on a thread, and cancel stops the mount."""
     observatory = _autospec_control()
     released = threading.Event()
-    observatory.mount.slew.side_effect = lambda *args, **kwargs: released.wait(timeout=5.0)
+    observatory.mount.slew.side_effect = lambda *args, center=False, **kwargs: (
+        released.wait(timeout=5.0) if center else None
+    )
     observatory.mount.stop.side_effect = lambda: released.set()
     service = AlignmentService(observatory_api=observatory, review=_real_review(_Logs()))
 
@@ -130,6 +133,52 @@ def test_start_then_cancel_alignment_runs_and_stops_the_centering() -> None:
     assert position.ra_deg == pytest.approx(10.0)
     assert position.dec_deg == pytest.approx(20.0)
     assert options == {"center": True, "max_iterations": CENTERING_MAX_ITERATIONS}
+
+
+def test_a_refused_first_slew_reaches_the_user_and_starts_nothing() -> None:
+    """The refusal is raised to the caller, not only logged on the thread."""
+    observatory = _autospec_control()
+    observatory.mount.slew.side_effect = UnsafeMotionError(
+        "The target is 5.0 degrees below the horizon now.", details={"reason": "below_altitude_limit"}
+    )
+    service = AlignmentService(observatory_api=observatory)
+
+    with pytest.raises(UnsafeMotionError, match="below the horizon"):
+        service.start_alignment(target_ra="0h 40m 00s", target_dec="-80d 00m 00s")
+
+    assert service.is_active() is False
+    observatory.mount.slew.assert_called_once()
+
+
+def test_a_cancel_during_the_first_slew_prevents_the_centering() -> None:
+    """The run has no thread yet, but it is already active."""
+    observatory = _autospec_control()
+    service = AlignmentService(observatory_api=observatory)
+    observatory.mount.slew.side_effect = lambda *args, **kwargs: service.cancel_alignment()
+
+    service.start_alignment("12h 00m 00s", "+45d 00m 00s")
+    service._alignment_thread.join(timeout=5.0)
+
+    observatory.mount.slew.assert_called_once()
+    observatory.mount.stop.assert_called()
+    assert not service.is_active()
+
+
+def test_a_cancel_during_a_plate_solve_sends_one_stop() -> None:
+    """A second one would end the motion the user starts next."""
+    observatory = _autospec_control()
+    solved = threading.Event()
+    observatory.mount.slew.side_effect = lambda *args, center=False, **kwargs: (
+        solved.wait(timeout=10.0) if center else None
+    )
+    service = AlignmentService(observatory_api=observatory)
+    service.start_alignment("12h 00m 00s", "+45d 00m 00s")
+    threading.Timer(1.5, solved.set).start()
+
+    assert service.cancel_alignment() is True
+
+    observatory.mount.stop.assert_called_once_with()
+    assert not service.is_active()
 
 
 def test_cancel_without_a_run_reports_false() -> None:
@@ -208,7 +257,9 @@ def test_the_attempts_are_read_again_when_a_run_starts_and_ends_and_solving_is_l
     service, alignment = _kept_read_service()
     observatory = service._observatory
     released = threading.Event()
-    observatory.mount.slew.side_effect = lambda *args, **kwargs: released.wait(timeout=5.0)
+    observatory.mount.slew.side_effect = lambda *args, center=False, **kwargs: (
+        released.wait(timeout=5.0) if center else None
+    )
     service.get_attempts()
 
     service.start_alignment(target_ra="0h 40m 00s", target_dec="+20d 00m 00s")

@@ -1,60 +1,28 @@
-"""Live-hardware characterization tests for indi_interface.
+"""Purpose: Live tests of the INDI interface on the INDI simulators.
 
-Unlike the rest of the wayfindinglib suite, these tests connect to a
-*real* running INDI server (simulator drivers are sufficient) instead
-of SimulatorIndiInterface, which overrides IndiInterface entirely and
-therefore never exercises its actual PyIndi protocol code paths. The
-whole module is skipped when no INDI server is reachable.
-
-Written for the IndiInterface God Class reconciliation. Phase 0 pinned
-down current behavior (including a known async-confirmation gap)
-before any consolidation. Phase 2 consolidated
-park()/unpark()/set_tracking() into MountController with a
-wait-for-confirmation step (drivers/indi/property_wait.py), closing
-that gap -- the tests below assert the fixed behavior directly rather
-than xfail-documenting it.
+Description: The in-process `SimulatorIndiInterface` replaces the whole
+INDI client, so it never runs the client's own protocol code. These tests
+connect the real `IndiInterface` to an ``indiserver`` they start themselves,
+with the telescope simulator (see `indi_server_support`). They check that a
+command returns only after the driver has confirmed the change: park, unpark
+and tracking once returned too early about half of the time.
 """
 
-import os
-import socket
 import time
 from collections.abc import Iterator
 
 import pytest
+from astropy.time import Time
 
 from astrometricslib import AppConfiguration
+from simulator.test import indi_server_support as support
+from wayfindinglib.astronomy.coordinate_transforms import earth_location, local_sidereal_time_hours
 from wayfindinglib.drivers.indi.pyindi_compatibility import PyIndi
 from wayfindinglib.drivers.indi_interface import IndiInterface
 
-INDI_HOST = "localhost"
-INDI_PORT = 7624
 CONVERGENCE_TIMEOUT_S = 20.0
 
-
-def _indi_server_reachable(host: str, port: int) -> bool:
-    """Best-effort check for a live INDI server, to skip the module cleanly.
-
-    Returns
-    -------
-    reachable : `bool`
-        `True` if a TCP connection to ``host:port`` succeeded.
-    """
-    try:
-        probe_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        probe_socket.settimeout(1.5)
-        probe_socket.connect((host, port))
-        probe_socket.close()
-        return True
-    except OSError:
-        return False
-
-
-pytestmark = pytest.mark.skipif(
-    os.environ.get("ASTROMETRICS_FAST_TEST") == "1" or not _indi_server_reachable(INDI_HOST, INDI_PORT),
-    reason=(
-        "No live hardware available or ASTROMETRICS_FAST_TEST is set; skipping live characterization tests."
-    ),
-)
+pytestmark = support.needs_indi_simulators
 
 
 def _switch_state(device: PyIndi.BaseDevice, property_name: str, fallback_name: str | None = None) -> dict:
@@ -105,49 +73,75 @@ def _wait_for_switch_state(
 
 
 @pytest.fixture(scope="module")
-def live_interface() -> Iterator[IndiInterface]:
-    """Yield a real IndiInterface connected to the live server.
+def live_interface(tmp_path_factory: pytest.TempPathFactory) -> Iterator[IndiInterface]:
+    """Yield a real `IndiInterface` on a mount simulator of its own.
+
+    The mount's site is set, and its park position is moved up from the
+    horizon, because the app does not start to track there.
 
     Yields
     ------
     indi_interface : `IndiInterface`
-        A connected interface with at least one device discovered.
+        Connected, with the mount pointing high in the east.
     """
-    config = AppConfiguration()
-
-    indi_interface = IndiInterface(config=config)
-    indi_interface.connect_to_server()
-
-    deadline = time.time() + 10.0
-    while time.time() < deadline and not indi_interface.deviceMap:
-        indi_interface._ensure_connection()
-        time.sleep(0.5)
-
-    assert indi_interface.deviceMap, "No INDI devices discovered from the live server within timeout"
-    yield indi_interface
-
-    # PyIndi's BaseClient runs a background C++ thread reading the server
-    # socket. Leaving it connected when the interpreter starts tearing
-    # down objects at process exit intermittently segfaults inside the
-    # native extension. Close it explicitly so the thread stops before
-    # Python object teardown begins.
-    if indi_interface.isServerConnected():
+    root = tmp_path_factory.mktemp("interface")
+    with (
+        pytest.MonkeyPatch.context() as patch,
+        support.running_simulators(root, support.MOUNT_DRIVER) as port,
+    ):
+        config_path = support.write_settings(root, port)
+        patch.setattr(AppConfiguration, "_find_config_file", lambda self: config_path)
+        indi_interface = IndiInterface(config=AppConfiguration())
+        indi_interface.connect_to_server()
+        deadline = time.time() + 20.0
+        while time.time() < deadline and indi_interface.status["CONNECTION_STATUS"] != "Connected":
+            indi_interface.connect_to_telescope()
+            time.sleep(0.5)
+        assert indi_interface.status["CONNECTION_STATUS"] == "Connected"
+        support.set_property(port, f"{support.MOUNT_DEVICE}.GEOGRAPHIC_COORD.LAT;LONG;ELEV=40.0;255.0;1500")
+        support.set_property(port, f"{support.MOUNT_DEVICE}.TELESCOPE_PARK_POSITION.PARK_HA;PARK_DEC=-3;40")
+        time.sleep(1.0)
+        location = earth_location(40.0, -105.0, 1500.0)
+        assert indi_interface.slew((local_sidereal_time_hours(location, Time.now()) + 3.0) % 24.0, 40.0)
+        time.sleep(1.0)
+        while indi_interface.is_mount_slewing():
+            time.sleep(0.5)
+        yield indi_interface
+        # The client's own thread reads the socket. Closed before Python takes
+        # its objects apart, it cannot call into a half-deleted one.
+        indi_interface.close_callbacks()
         indi_interface.disconnectServer()
         time.sleep(0.3)
 
 
 @pytest.fixture()
-def telescope(live_interface: IndiInterface) -> Iterator[PyIndi.BaseDevice]:
-    """Yield the telescope device, park state reset to a known baseline.
+def telescope(live_interface: IndiInterface) -> PyIndi.BaseDevice:
+    """Return the mount simulator's device.
 
-    Yields
-    ------
+    Returns
+    -------
     device : `PyIndi.BaseDevice`
-        The discovered telescope device.
+        The mount.
     """
     device = live_interface.connect_to_telescope()
-    assert device is not None, "Telescope Simulator device not found on live INDI server"
-    yield device
+    assert device is not None
+    return device
+
+
+def _wait_until_parked(telescope: PyIndi.BaseDevice) -> None:
+    """Wait until the mount is no longer on its way to the park position.
+
+    INDI takes an unpark on the way there as "abort it", and answers with a
+    refusal.
+
+    Parameters
+    ----------
+    telescope : `PyIndi.BaseDevice`
+        The simulated mount.
+    """
+    deadline = time.time() + CONVERGENCE_TIMEOUT_S
+    while telescope.getSwitch("TELESCOPE_PARK").getState() == PyIndi.IPS_BUSY and time.time() < deadline:
+        time.sleep(0.1)
 
 
 def test_park_then_unpark_eventually_converges(
@@ -166,6 +160,7 @@ def test_park_then_unpark_eventually_converges(
         f"Telescope did not reach PARK=1 within {CONVERGENCE_TIMEOUT_S}s: {parked}"
     )
 
+    _wait_until_parked(telescope)
     live_interface.unpark()
     unparked = _wait_for_switch_state(telescope, "TELESCOPE_PARK", "UNPARK", 1, fallback_name="PARK")
     assert unparked.get("UNPARK") == 1, (
@@ -205,6 +200,7 @@ def test_unpark_return_value_implies_confirmed_state(
     live_interface.park()
     _wait_for_switch_state(telescope, "TELESCOPE_PARK", "PARK", 1, fallback_name="PARK")
 
+    _wait_until_parked(telescope)
     result = live_interface.unpark()
     # No wait here on purpose: this is checking whether the return
     # value alone (without polling) can be trusted as an immediate
@@ -250,6 +246,7 @@ def test_park_unpark_repeated_trials_are_reliable(
         assert park_result is True and parked_state.get("PARK") == 1, (
             f"trial {trial}: park() returned {park_result} but state was {parked_state}"
         )
+        _wait_until_parked(telescope)
 
         unpark_result = live_interface.unpark()
         unparked_state = _switch_state(telescope, "TELESCOPE_PARK", fallback_name="PARK")

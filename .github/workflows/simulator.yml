@@ -1,5 +1,6 @@
 # ==============================================================================
-# Purpose: GitHub Actions workflow for simulator unit testing and code coverage reporting.
+# Purpose: GitHub Actions workflow for simulator unit testing and code coverage reporting,
+#          and for the live tests that drive INDI's simulated mount, camera and dome.
 # ==============================================================================
 
 name: simulator CI
@@ -77,3 +78,42 @@ jobs:
           SUBPROJECT_ID: "simulator"
           MINIMUM_GREEN: 70
           MINIMUM_ORANGE: 50
+
+  # The tests above skip everything that needs a running device
+  # (ASTROMETRICS_FAST_TEST). This job runs the live tests of the mount: each
+  # starts its own INDI server on a free port, with simulated devices only.
+  # They run one after another, because each times how fast the mount answers.
+  live:
+    name: Run Live Mount Tests
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          lfs: true
+
+      - name: Setup Python Environment
+        uses: ./.github/actions/setup-python-env
+
+      # A live test is skipped where the INDI programs are missing. Here they
+      # must be present, so a skipped test fails the job instead of passing
+      # without having checked anything.
+      - name: Run the Live Tests
+        env:
+          PYTHONPATH: .
+          ASTROMETRICS_TESTING: "1"
+        run: |
+          set -o pipefail
+          .venv/bin/python -m pytest -o addopts="" -v -rfEs --durations=15 \
+            simulator/test/test_motion_gate_live.py \
+            simulator/test/test_centering_live.py \
+            simulator/test/test_indi_interface_live.py \
+            simulator/test/test_world_setup.py | tee live_tests.log
+          if grep -q '^SKIPPED' live_tests.log; then
+            echo "::error::A live test was skipped, so the mount was not fully checked."
+            exit 1
+          fi

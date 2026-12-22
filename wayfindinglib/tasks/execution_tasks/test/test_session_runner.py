@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 
+from wayfindinglib.drivers.unsafe_motion import UnsafeMotionError
 from wayfindinglib.models.policy.delegation import (
     CapabilityDelegation,
     DelegationPolicy,
@@ -311,6 +312,36 @@ def test_authoritative_issues_exactly_what_shadowed_would_have_recorded() -> Non
     assert shadowed_record.intended_value == pytest.approx(5000.0)
     assert issued == [5000.0]
     assert shadowed_record.intended_value == pytest.approx(issued[0])
+
+
+def test_a_refused_slew_fails_the_entry_and_takes_no_frames() -> None:
+    """The reason stays on the entry, and the camera is not started."""
+
+    def refuse() -> None:
+        """Refuse as the motion gate does.
+
+        Raises
+        ------
+        UnsafeMotionError
+            Always.
+        """
+        raise UnsafeMotionError("The target is below the horizon.")
+
+    captured, saved = [], []
+    session = _session([_entry()])
+    deps = _deps(
+        delegation_policy=_policy(MOUNT_CONTROL=DelegationState.AUTHORITATIVE),
+        compute_actions=lambda entry: [ActionDisposition(ObservatoryCapability.MOUNT_CONTROL, issue=refuse)],
+        capture_outcome=lambda entry: captured.append(entry) or (1, ""),
+        checkpoint=saved.append,
+    )
+
+    advance_session(session, deps)
+
+    assert session.queue[0].status == QueueEntryStatus.FAILED
+    assert session.queue[0].status_detail == "The target is below the horizon."
+    assert captured == []
+    assert saved == [session]
 
 
 def test_abort_session_skips_pending_entries_and_closes() -> None:

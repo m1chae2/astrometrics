@@ -6,9 +6,13 @@ instantiated once per role (main/guide), per
 """
 
 import asyncio
+import time
 from typing import Any
 
 from wayfindinglib.drivers.interfaces.camera_driver import CameraDriver, CameraRole
+
+_IMAGE_WAIT_SLICE_SECONDS = 0.5
+"""How long one call waits for an image before the next call has its turn."""
 
 
 class IndiCameraDriver(CameraDriver):
@@ -141,7 +145,16 @@ class IndiCameraDriver(CameraDriver):
         """
         if self._role == "guide":
             return None
-        return await asyncio.to_thread(self._session.wait_for_new_main_image, timeout_seconds)
+        # Many short calls, because a worker process serves one at a time: a
+        # single long one would hold up every other call to the devices.
+        deadline = time.monotonic() + timeout_seconds
+        while True:
+            remaining = deadline - time.monotonic()
+            image = await asyncio.to_thread(
+                self._session.wait_for_new_main_image, max(0.0, min(_IMAGE_WAIT_SLICE_SECONDS, remaining))
+            )
+            if image is not None or remaining <= _IMAGE_WAIT_SLICE_SECONDS:
+                return image
 
     async def get_last_image(self) -> Any:
         """Retrieve the last image this camera sent.

@@ -3,9 +3,9 @@
 Description: Programs such as KStars and Ekos plate solve and sync the
 mount, and run the Polar Alignment Assistant, without asking this app. The
 INDI session sees these as property changes and queues them as records.
-This module empties those queues into the stored alignment records, and
-reports the polar alignment, live if one is running and from the last
-stored run if not.
+This module empties those queues into the stored alignment records, stores
+the guide samples of another guider with them, and reports the polar
+alignment, live if one is running and from the last stored run if not.
 
 The work used to sit in the backend's alignment service. It lives here so
 the backend needs neither the INDI session nor the record store.
@@ -17,8 +17,9 @@ import logging
 import time
 from typing import TYPE_CHECKING
 
-from astrometricslib.exceptions import StorageError
+from astrometricslib.exceptions import AstrometricsError, StorageError
 from wayfindinglib.models.session.telemetry import ExternalAlignmentPoll, PolarAlignmentStatus
+from wayfindinglib.tasks.control_tasks import live_guiding
 
 if TYPE_CHECKING:
     from wayfindinglib.api.control.context import ControlContext
@@ -31,10 +32,13 @@ logger = logging.getLogger(__name__)
 def poll_external_alignment(context: ControlContext) -> ExternalAlignmentPoll:
     """Store the plate-solve syncs and polar alignment runs queued by INDI.
 
+    It also stores the guide samples of another guider, such as PHD2. The
+    status reads only show those.
+
     Parameters
     ----------
     context : `ControlContext`
-        Supplies the INDI session and the record store.
+        Supplies the INDI session, the guiding driver and the record store.
 
     Returns
     -------
@@ -42,6 +46,10 @@ def poll_external_alignment(context: ControlContext) -> ExternalAlignmentPoll:
         How many syncs and whether a polar alignment run were stored. A
         session without these queues (or a storage error) stores nothing.
     """
+    try:
+        live_guiding.record_new_samples(context)
+    except AstrometricsError as error:
+        logger.debug("Could not take in the guide samples: %s", error)
     driver = context.driver
     if not driver:
         return ExternalAlignmentPoll()

@@ -22,7 +22,7 @@ The Execution Queue runs across the top. Below it, the left column holds the Obs
 
 | Control | Action |
 | --- | --- |
-| Suggested, Planned and Complete tabs | Three lists, each with a count. Suggested packages come from the library. Planned packages are those created or kept by the user. A package is Complete when enough good frames have arrived for all its rows |
+| Suggested, Planned and Complete tabs | Three lists, each with a count. Suggested packages come from the library, for the targets that gain most from more time tonight. Planned packages are those created or kept by the user. A package is Complete when enough good frames have arrived for all its rows |
 | New package | Opens a search box over the targets in the library. Selecting a target opens its planned or suggested package. Only a target with neither gets a new, empty package |
 | Add Target | Opens the [Add New Target dialog](window.md#add-new-target-dialog), for a target not yet in the library |
 | Refresh suggestions | At the top of the Suggested tab. Asks the library to re-evaluate which targets need more frames |

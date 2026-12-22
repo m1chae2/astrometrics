@@ -784,20 +784,12 @@ def get_depth_goal(context: PlanningContext, target: Target) -> DepthGoalStatus:
         the time to reach the chosen level.
     """
     from wayfindinglib.tasks.planning_tasks.depth_goal_tasks import cached_depth_goal_status
-    from wayfindinglib.tasks.planning_tasks.target_report_tasks import build_target_dataset_report
 
     return cached_depth_goal_status(
         target.id,
         config=context.config,
         astrometrics=context.astrometrics,
         butler=context.butler,
-        report_for_noise_ratio=lambda ratio: build_target_dataset_report(
-            target,
-            astrometrics=context.astrometrics,
-            butler=context.butler,
-            config=context.config,
-            target_noise_ratio=ratio,
-        ),
     )
 
 

@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from astrometricslib import AppConfiguration
-from astrometricslib.exceptions import HardwareError
+from astrometricslib.exceptions import HardwareError, PermissionDeniedError
 from wayfindinglib.drivers.indi import motion_gate
 from wayfindinglib.drivers.indi.mount_writes import WriteKind
 from wayfindinglib.drivers.indi.property_readings import read_elements
@@ -33,9 +33,15 @@ class SharedDevice:
         """Build the properties a mount has."""
         self.coordinates = PyIndi.PropertyNumber(2)
         self.abort = PyIndi.PropertySwitch(1)
+        self.motion_ns = PyIndi.PropertySwitch(2)
+        self.motion_we = PyIndi.PropertySwitch(2)
+        self.tracking = PyIndi.PropertySwitch(2)
         for vector, name, elements in (
             (self.coordinates, "EQUATORIAL_EOD_COORD", ("RA", "DEC")),
             (self.abort, "TELESCOPE_ABORT_MOTION", ("ABORT",)),
+            (self.motion_ns, "TELESCOPE_MOTION_NS", ("MOTION_NORTH", "MOTION_SOUTH")),
+            (self.motion_we, "TELESCOPE_MOTION_WE", ("MOTION_WEST", "MOTION_EAST")),
+            (self.tracking, "TELESCOPE_TRACK_STATE", ("TRACK_ON", "TRACK_OFF")),
         ):
             vector.setDeviceName(support.MOUNT)
             vector.setName(name)
@@ -50,7 +56,10 @@ class SharedDevice:
         vector : `Any`
             The shared copy.
         """
-        return next((vector for vector in (self.coordinates, self.abort) if vector.getName() == name), None)
+        vectors = (self.coordinates, self.abort, self.motion_ns, self.motion_we, self.tracking)
+        return next((vector for vector in vectors if vector.getName() == name), None)
+
+    getSwitch = getProperty  # ruff: ignore[mixed-case-variable-in-class-scope] (PyIndi's own name)
 
 
 class Client(IndiInterface):
@@ -192,3 +201,124 @@ def test_a_stop_finds_the_mount_without_testing_the_connection(
         ),
     ):
         assert stop() == "the mount"
+
+
+NORTH = ("TELESCOPE_MOTION_NS", {"MOTION_NORTH": True})
+STOP_NS = {"MOTION_NORTH": False, "MOTION_SOUTH": False}
+STOP_WE = {"MOTION_WEST": False, "MOTION_EAST": False}
+
+
+@pytest.fixture
+def modes(client: Client, monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    """Connect the client, and note the mode at each write.
+
+    Returns
+    -------
+    modes : `list` [`bool`]
+        For each entry of ``client.sent``, whether monitor mode was on.
+    """
+    modes: list[bool] = []
+
+    def send(self: Client, vector: Any) -> None:
+        """Note the write and the mode."""
+        client.sent.append(read_elements(vector))
+        modes.append(client.in_monitor_mode)
+
+    monkeypatch.setattr(client, "isServerConnected", lambda: True)
+    for method in ("sendNewNumber", "sendNewSwitch"):
+        monkeypatch.setattr(PyIndi.BaseClient, method, send)
+    return modes
+
+
+@pytest.mark.parametrize("any_device", [False, True], ids=["monitor", "camera only"])
+def test_a_hand_move_ends_before_the_app_gives_up_the_mount(
+    client: Client, modes: list[bool], any_device: bool
+) -> None:
+    """The stop goes out first, then the mode changes, and once only."""
+    client.send_values(support.MOUNT, *NORTH)
+    client.set_commands_allowed(False, any_device)
+    assert client.sent[1:] == [STOP_NS, STOP_WE]
+    assert modes == [False] * 3
+    assert client.in_monitor_mode is not any_device
+    client.set_commands_allowed(False, False)
+    assert len(client.sent) == 3
+
+
+@pytest.mark.parametrize("motion", ["nothing", "ended hand move", "tracking", "slew"])
+def test_without_a_hand_move_no_stop_is_sent(client: Client, modes: list[bool], motion: str) -> None:
+    """Tracking and slews go on, and an idle mount is left alone."""
+    if motion == "tracking":
+        client.send_values(support.MOUNT, "TELESCOPE_TRACK_STATE", {"TRACK_ON": True})
+    elif motion == "slew":
+        client.send_values(support.MOUNT, "EQUATORIAL_EOD_COORD", coordinates())
+    elif motion == "ended hand move":
+        client.send_values(support.MOUNT, *NORTH)
+        client.stop_hand_move(support.MOUNT)
+    sent = len(client.sent)
+    assert sent or motion == "nothing"
+    client.set_commands_allowed(False, False)
+    assert len(client.sent) == sent
+    assert client.in_monitor_mode is True
+
+
+@pytest.mark.parametrize("problem", ["no connection", "send fails", "no such switch"])
+def test_a_stop_that_cannot_be_sent_does_not_keep_the_mode_from_changing(
+    client: Client,
+    modes: list[bool],
+    problem: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The log names the mount, because it may still turn."""
+
+    def fail(self: Client, vector: Any) -> None:
+        """Fail as the client library does.
+
+        Raises
+        ------
+        RuntimeError
+            Always.
+        """
+        raise RuntimeError("no answer")
+
+    client.send_values(support.MOUNT, *NORTH)
+    if problem == "no connection":
+        monkeypatch.setattr(client, "isServerConnected", lambda: False)
+    elif problem == "send fails":
+        monkeypatch.setattr(PyIndi.BaseClient, "sendNewSwitch", fail)
+    else:
+        monkeypatch.setattr(client.device, "getSwitch", lambda name: None)
+    client.set_commands_allowed(False, False)
+    assert client.in_monitor_mode is True
+    assert client.motion_watch.followed() == ()
+    warnings = [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]
+    assert any(support.MOUNT in text and "could not be ended" in text for text in warnings)
+
+
+def test_no_press_slips_in_between_the_stop_and_the_change(
+    client: Client, modes: list[bool], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second press arrives right after the stop, before the mode flips."""
+    stop = client.stop_hand_move
+    refused: list[Exception] = []
+
+    def stop_then_press(name: str) -> None:
+        """Send the stop, then try to move again."""
+        stop(name)
+        with pytest.raises(PermissionDeniedError) as caught:
+            client.send_values(support.MOUNT, *NORTH)
+        refused.append(caught.value)
+
+    client.send_values(support.MOUNT, *NORTH)
+    monkeypatch.setattr(client, "stop_hand_move", stop_then_press)
+    client.set_commands_allowed(False, False)
+    assert len(refused) == 1
+    assert client.sent[1:] == [STOP_NS, STOP_WE]
+
+
+def test_the_mount_can_be_moved_again_once_the_app_has_it_back(client: Client, modes: list[bool]) -> None:
+    """Controller mode takes hand moves again."""
+    client.set_commands_allowed(False, False)
+    client.set_commands_allowed(True, True)
+    client.send_values(support.MOUNT, *NORTH)
+    assert len(client.sent) == 1

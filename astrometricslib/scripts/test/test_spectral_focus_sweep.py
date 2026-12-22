@@ -1,13 +1,11 @@
 """Purpose: Tests for the spectral focus-sweep script.
 
-Description: The script reads spectral frames of one star taken at several
-focuser positions, measures the trail width in wavelength bands, fits a
-parabola of width against focuser position for each band, and names the
-position that gives the sharpest spectrum at 5500 A. These tests check the
-parabola fit on exact data, the handling of data that cannot be fitted, and the
-whole script on synthetic frames, written as FITS files with a fake
-``FOCUSPOS`` card, whose trail width depends quadratically on the focuser
-position and whose best position changes with wavelength.
+Description: The script reads spectral frames of one field taken at several
+focuser positions and finds the position with the sharpest spectral lines. The
+tests make spectra whose lines blur by a known amount at each position, so the
+best position is known. They check the position, the sign of the offset from
+the star's focus, one bad frame, and each reason to refuse. One test runs the
+whole script on synthetic FITS frames with the real extractor.
 """
 
 from pathlib import Path
@@ -15,299 +13,268 @@ from pathlib import Path
 import numpy as np
 import pytest
 from astropy.io import fits
+from scipy.ndimage import shift as shift_image
 
 from astrometricslib.foundation.errors import ProcessingError
-from astrometricslib.models.measured_line_spread import MeasuredLineSpread
-from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution import FWHM_PER_SIGMA
+from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline
+from astrometricslib.pipelines.spectroscopy.pre_processing.optics_physics import calculate_wavelength
 from astrometricslib.pipelines.spectroscopy.test.pre_processing.test_measured_line_spread import (
     build_line_spread_pipeline,
 )
-from astrometricslib.pipelines.spectroscopy.test.test_result_diagnostics import (
-    FRAME_SHAPE,
-    ZERO_ORDER_XY,
-)
+from astrometricslib.scripts import spectral_focus_sweep
 from astrometricslib.scripts.spectral_focus_sweep import (
-    FOCUS_TARGET_ANGSTROM,
-    FrameProfile,
-    analyse_sweep,
-    fit_focus_curve,
+    DEFAULT_WAVELENGTH_ANGSTROM,
+    RECOMMENDED_POSITIONS,
+    Sweep,
+    advised_positions,
+    expected_offset,
+    find_spectrum_focus,
     format_report,
-    measure_frame,
-    read_focuser_position,
-    run_focus_sweep,
+    read_sweep,
+    run_script,
 )
 from astrometricslib.test.synthetic import make_spectral_frame
 
-# The fake focuser positions of the sweep, and the shape of the width.
-POSITIONS = (960, 980, 1000, 1020, 1040)
-MINIMUM_SIGMA_PX = 1.8
-CURVATURE_PX_PER_STEP_SQUARED = 0.0006
-# The best focuser position is 1000 at 5500 A and moves by this many steps per
-# Angstrom: 985 at 4500 A and 1015 at 6500 A, a red end that focuses
-# farther out.
-BEST_POSITION_SLOPE_STEPS_PER_ANGSTROM = 0.015
-BEST_POSITION_AT_5500 = 1000.0
-# How far the recovered positions may sit from the injected ones, in steps. The
-# generator's straight-line wavelengths differ from the instrument's grating
-# equation by under 1 percent, which moves the best position by about 1 step.
-POSITION_TOLERANCE_STEPS = 3.0
+STAR_FOCUS = 30000.0
+# The best focus for H-beta in the synthetic sweeps, as an offset from the
+# star's focus, in steps.
+TRUE_OFFSET = -120.0
+# How far a found position may lie from the true one, in steps: about 3% of the
+# line strength is lost at this distance.
+TOLERANCE_STEPS = 20.0
+ADVISED_OFFSETS = np.array(advised_positions(0.0, TRUE_OFFSET), dtype=float)
+
+HOT_STAR_LINES = ((4340.0, 0.6), (4861.0, 0.6), (6563.0, 0.5))
+COOL_STAR_LINES = ((4305.0, 0.5), (4770.0, 0.2), (5175.0, 0.6), (5893.0, 0.5), (6200.0, 0.3), (6880.0, 0.3))
 
 
-def true_best_position(wavelength_angstrom: float) -> float:
-    """Give the injected best focuser position at a wavelength.
-
-    Parameters
-    ----------
-    wavelength_angstrom : `float`
-        The wavelength, in Angstroms.
+@pytest.fixture(scope="module")
+def pipeline() -> SpectroscopyPipeline:
+    """Build a pipeline for a 200 lines/mm grating.
 
     Returns
     -------
-    position : `float`
-        The focuser position where the trail is narrowest at that wavelength.
+    pipeline : `SpectroscopyPipeline`
+        The pipeline.
     """
-    return BEST_POSITION_AT_5500 + BEST_POSITION_SLOPE_STEPS_PER_ANGSTROM * (wavelength_angstrom - 5500.0)
+    return build_line_spread_pipeline()
 
 
-def true_sigma(position: float, wavelength_angstrom: float) -> float:
-    """Give the injected trail sigma at a focuser position and wavelength.
+def make_sweep(
+    pipeline: SpectroscopyPipeline,
+    offsets: np.ndarray,
+    stars: tuple[tuple[tuple[tuple[float, float], ...], float], ...] = ((HOT_STAR_LINES, 1e5),),
+    blurred_frame: int | None = None,
+) -> Sweep:
+    """Make the spectra of a whole sweep.
 
     Parameters
     ----------
-    position : `float`
-        The focuser position.
-    wavelength_angstrom : `float`
-        The wavelength, in Angstroms.
+    pipeline : `SpectroscopyPipeline`
+        The pipeline, for the focus of each line.
+    offsets : `numpy.ndarray`
+        The focuser positions, relative to the star's focus.
+    stars : `tuple`, optional
+        The lines (wavelength and depth) and the brightness of each star.
+    blurred_frame : `int`, optional
+        A frame to blur as if it were 320 steps from the best focus.
 
     Returns
     -------
-    sigma_px : `float`
-        The sigma, in pixels: a floor plus a parabola in the distance from
-        that wavelength's best position.
+    sweep : `Sweep`
+        The spectra.
     """
-    offset = position - true_best_position(wavelength_angstrom)
-    return MINIMUM_SIGMA_PX + CURVATURE_PX_PER_STEP_SQUARED * offset**2
+    random = np.random.default_rng(1)
+    distance = np.arange(330.5, 660.5)
+    wavelength = 10.0 * np.asarray(calculate_wavelength(distance, 16.5, 200.0, 3.76))
+    offsets = np.asarray(offsets, dtype=float)
+    intensity = np.zeros((len(stars), offsets.size, distance.size))
+    error = np.zeros_like(intensity)
+    for star, (lines, peak) in enumerate(stars):
+        for frame, offset in enumerate(offsets):
+            spectrum = np.exp(-0.5 * np.square((wavelength - 5500.0) / 1500.0))
+            for line, depth in lines:
+                color_offset = expected_offset(line, pipeline) - expected_offset(
+                    DEFAULT_WAVELENGTH_ANGSTROM, pipeline
+                )
+                miss = 320.0 if frame == blurred_frame else offset - TRUE_OFFSET - color_offset
+                sigma = np.hypot(2.0, miss / 40.0)
+                center = np.interp(line, wavelength, distance)
+                spectrum *= 1.0 - depth * 2.0 / sigma * np.exp(-0.5 * np.square((distance - center) / sigma))
+            error[star, frame] = np.sqrt(peak * spectrum + 300.0)
+            intensity[star, frame] = peak * spectrum + random.normal(0.0, error[star, frame])
+    names = [f"frame_{frame}.fits" for frame in range(offsets.size)]
+    return Sweep(names, STAR_FOCUS + offsets, 5.4, wavelength, intensity, error)
 
 
-def write_sweep(directory: Path) -> list[str]:
-    """Write one synthetic frame for each focuser position.
+@pytest.mark.parametrize(
+    "stars",
+    [
+        ((HOT_STAR_LINES, 1e5),),
+        ((COOL_STAR_LINES, 1e5),),
+        tuple((lines, 4e3) for lines in (COOL_STAR_LINES, HOT_STAR_LINES) * 3),
+    ],
+    ids=["hot star", "cool star", "faint field"],
+)
+def test_the_offset_is_found_on_any_field(pipeline: SpectroscopyPipeline, stars: tuple) -> None:
+    """The same offset comes out for all stars, below the star's focus."""
+    focus = find_spectrum_focus(make_sweep(pipeline, ADVISED_OFFSETS, stars), pipeline, STAR_FOCUS)
+
+    assert focus.position - STAR_FOCUS == pytest.approx(TRUE_OFFSET, abs=TOLERANCE_STEPS)
+    assert focus.position_error < TOLERANCE_STEPS
+    assert not focus.left_out_positions
+
+
+def test_one_bad_frame_is_left_out(pipeline: SpectroscopyPipeline) -> None:
+    """A frame with blurred lines near the best position does not move it."""
+    sweep = make_sweep(pipeline, ADVISED_OFFSETS, blurred_frame=5)
+
+    focus = find_spectrum_focus(sweep, pipeline, STAR_FOCUS)
+
+    assert focus.left_out_positions == [sweep.positions[5]]
+    assert focus.position == pytest.approx(STAR_FOCUS + TRUE_OFFSET, abs=TOLERANCE_STEPS)
+    assert "left out frame_5.fits" in format_report(sweep, focus, STAR_FOCUS, DEFAULT_WAVELENGTH_ANGSTROM)
+
+
+def test_h_alpha_focuses_lower_than_h_beta(pipeline: SpectroscopyPipeline) -> None:
+    """The position follows the wavelength that is asked for."""
+    expected = TRUE_OFFSET + expected_offset(6563.0, pipeline) - expected_offset(4861.0, pipeline)
+
+    focus = find_spectrum_focus(
+        make_sweep(pipeline, np.linspace(30.0, -450.0, 13)), pipeline, STAR_FOCUS, 6563.0
+    )
+
+    assert expected < TRUE_OFFSET - 50.0
+    assert focus.position - STAR_FOCUS == pytest.approx(expected, abs=TOLERANCE_STEPS)
+
+
+@pytest.mark.parametrize(
+    ("offsets", "direction"),
+    [(np.linspace(100.0, -80.0, 9), "below"), (np.linspace(-160.0, -340.0, 9), "above")],
+)
+def test_a_best_focus_outside_the_sweep_is_refused(
+    pipeline: SpectroscopyPipeline, offsets: np.ndarray, direction: str
+) -> None:
+    """The refusal says on which side to add positions."""
+    with pytest.raises(ProcessingError, match=f"Add positions {direction}"):
+        find_spectrum_focus(make_sweep(pipeline, offsets), pipeline, STAR_FOCUS)
+
+
+def test_lines_that_do_not_follow_the_focus_are_refused(pipeline: SpectroscopyPipeline) -> None:
+    """Equal spectra at all positions give a flat curve."""
+    sweep = make_sweep(pipeline, np.full(9, TRUE_OFFSET))
+    sweep.positions[:] = STAR_FOCUS + ADVISED_OFFSETS
+
+    with pytest.raises(ProcessingError, match="does not change"):
+        find_spectrum_focus(sweep, pipeline, STAR_FOCUS)
+
+
+@pytest.mark.parametrize("star", [(HOT_STAR_LINES, 20.0), ((), 1e4)], ids=["faint", "no lines"])
+def test_a_star_that_shows_no_lines_is_refused(pipeline: SpectroscopyPipeline, star: tuple) -> None:
+    """The refusal asks for more light."""
+    with pytest.raises(ProcessingError, match="brighter star or a longer exposure"):
+        find_spectrum_focus(make_sweep(pipeline, ADVISED_OFFSETS, (star,)), pipeline, STAR_FOCUS)
+
+
+def test_too_few_usable_frames_are_refused(pipeline: SpectroscopyPipeline) -> None:
+    """The refusal names what spoiled the spectra, here saturation."""
+    sweep = make_sweep(pipeline, ADVISED_OFFSETS)
+    sweep.intensity[:, :4] = np.nan
+    sweep.warnings.append("1 star(s) have saturated spectra. Take a shorter exposure.")
+
+    with pytest.raises(ProcessingError, match="shorter exposure"):
+        find_spectrum_focus(sweep, pipeline, STAR_FOCUS)
+
+
+def test_an_offset_against_the_geometry_is_refused(pipeline: SpectroscopyPipeline) -> None:
+    """A spectrum focus above the star's focus cannot be right."""
+    with pytest.raises(ProcessingError, match="unexpected"):
+        find_spectrum_focus(
+            make_sweep(pipeline, ADVISED_OFFSETS), pipeline, star_focus=STAR_FOCUS + 2 * TRUE_OFFSET
+        )
+
+
+def test_a_wavelength_outside_the_spectrum_is_refused(pipeline: SpectroscopyPipeline) -> None:
+    """Only wavelengths that the sweep measures can be asked for."""
+    with pytest.raises(ProcessingError, match="wavelength must lie between"):
+        find_spectrum_focus(make_sweep(pipeline, ADVISED_OFFSETS), pipeline, STAR_FOCUS, 9000.0)
+
+
+def test_the_advised_sweep_goes_down_from_above_the_star_focus(
+    pipeline: SpectroscopyPipeline, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The list starts above the star's focus and brackets the offset."""
+    positions = advised_positions(STAR_FOCUS, expected_offset(DEFAULT_WAVELENGTH_ANGSTROM, pipeline))
+
+    assert len(positions) == RECOMMENDED_POSITIONS
+    assert positions == sorted(positions, reverse=True)
+    assert positions[0] > STAR_FOCUS > STAR_FOCUS + TRUE_OFFSET > positions[-1]
+    assert run_script(["--advice", "30000"]) == 0
+    assert "Take these focuser positions in this order: 30" in capsys.readouterr().out
+
+
+def write_frames(directory: Path, pipeline: SpectroscopyPipeline, **header_changes: float) -> list[str]:
+    """Write frames whose line depths peak at the true offset.
+
+    The field moves by a few pixels between the frames.
 
     Parameters
     ----------
     directory : `pathlib.Path`
         The folder to write into.
+    pipeline : `SpectroscopyPipeline`
+        The pipeline, for the focus of each line.
+    **header_changes : `float`
+        Header cards to change in every frame.
 
     Returns
     -------
     paths : `list` [`str`]
-        The frames' paths, in a shuffled order (the script must not depend
-        on the order).
+        The frames' paths.
     """
     paths = []
-    for position in POSITIONS:
-        nodes = tuple((float(w), true_sigma(position, float(w))) for w in range(3000, 9500, 100))
+    for index, offset in enumerate(ADVISED_OFFSETS):
+        lines = []
+        for line in (4340.0, 4861.0, 5175.0, 5893.0, 6563.0):
+            best = TRUE_OFFSET + expected_offset(line, pipeline) - expected_offset(4861.0, pipeline)
+            lines.append((line, 0.6 / (1.0 + ((offset - best) / 160.0) ** 2)))
         frame = make_spectral_frame(
-            zero_order_xy=ZERO_ORDER_XY,
-            angle_deg=2.0,
-            dispersion_a_per_px=11.4,
-            trail_length_px=800,
-            lines=(),
-            shape=FRAME_SHAPE,
-            trace_sigma_by_wavelength=nodes,
-            seed=position,
+            lines=tuple(lines), continuum_adu=2e4, zero_order_flux_adu=2e5, seed=index
         )
-        path = directory / f"sweep_{position}.fits"
-        header = fits.Header()
-        header["FOCUSPOS"] = position
-        fits.PrimaryHDU(frame.image.astype(np.float32), header=header).writeto(path)
-        paths.append(str(path))
-    return [paths[index] for index in (3, 0, 4, 2, 1)]
+        cards = {"FOCUSPOS": int(STAR_FOCUS + offset), "FOCALLEN": 405.0, "APTDIA": 75.0, "FOCUSTEM": 10.0}
+        header = fits.Header(cards | header_changes)
+        paths.append(str(directory / f"sweep_{index}.fits"))
+        moved = shift_image(frame.image, (index % 3, index % 4), order=1, mode="nearest")
+        fits.PrimaryHDU(moved.astype(np.float32), header=header).writeto(paths[-1])
+    return paths
 
 
-def profile_from(position: float, fwhm_px: list[float], centres: list[float]) -> FrameProfile:
-    """Build a frame profile from given band widths.
+def test_the_whole_script_finds_the_offset_on_synthetic_frames(
+    tmp_path: Path,
+    pipeline: SpectroscopyPipeline,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """FITS frames go through the real extractor and give the offset."""
+    monkeypatch.setattr(spectral_focus_sweep, "SpectroscopyPipeline", lambda: pipeline)
+    # The synthetic trail starts at the star, so its near end looks like a
+    # second star.
+    monkeypatch.setattr(spectral_focus_sweep, "MAXIMUM_STARS", 1)
 
-    Parameters
-    ----------
-    position : `float`
-        The focuser position.
-    fwhm_px : `list` [`float`]
-        The FWHM of each band, in pixels.
-    centres : `list` [`float`]
-        The band centres, in Angstroms.
+    assert run_script(["--star-focus", str(STAR_FOCUS), *write_frames(tmp_path, pipeline)]) == 0
 
-    Returns
-    -------
-    frame : `FrameProfile`
-        The profile, with 11.4 Angstroms per pixel.
-    """
-    profile = MeasuredLineSpread(
-        wavelength_angstrom=centres,
-        fwhm_angstrom=[value * 11.4 for value in fwhm_px],
-        fwhm_px=fwhm_px,
-        scatter_px=[0.0] * len(centres),
-        sample_count=[30] * len(centres),
-    )
-    return FrameProfile(path=f"frame_{position}.fits", focuser_position=position, profile=profile)
+    text = capsys.readouterr().out
+    offset = float(text.split("OFFSET FROM STAR FOCUS: ")[1].split()[0])
+    assert offset == pytest.approx(TRUE_OFFSET, abs=TOLERANCE_STEPS)
+    assert "deeper than at star focus" in text
 
 
-def test_the_fit_finds_the_vertex_of_an_exact_parabola() -> None:
-    """Exact parabola data give its vertex, its minimum and its values."""
-    positions = np.array([100.0, 110.0, 120.0, 130.0, 140.0])
-    fwhm = 3.0 + 0.002 * (positions - 123.0) ** 2
+def test_frames_that_cannot_make_a_sweep_are_refused(tmp_path: Path, pipeline: SpectroscopyPipeline) -> None:
+    """Too few positions and a missing header card each give their reason."""
+    paths = write_frames(tmp_path, pipeline)
+    fits.PrimaryHDU(np.zeros((8, 8))).writeto(tmp_path / "bare.fits")
 
-    fit = fit_focus_curve(positions, fwhm)
-
-    assert fit is not None
-    assert fit.best_position == pytest.approx(123.0)
-    assert fit.minimum_fwhm_px == pytest.approx(3.0)
-    assert fit.is_inside_sweep is True
-    assert fit.fwhm_at(100.0) == pytest.approx(3.0 + 0.002 * 23.0**2)
-
-
-def test_the_fit_reports_a_minimum_outside_the_sweep() -> None:
-    """A vertex beyond the sampled positions is marked as an extrapolation."""
-    positions = np.array([100.0, 110.0, 120.0])
-    fwhm = 3.0 + 0.002 * (positions - 150.0) ** 2
-
-    fit = fit_focus_curve(positions, fwhm)
-
-    assert fit is not None
-    assert fit.best_position == pytest.approx(150.0)
-    assert fit.is_inside_sweep is False
-
-
-def test_the_fit_works_with_large_position_numbers() -> None:
-    """Focuser positions near 30000 lose no accuracy."""
-    positions = np.array([29900.0, 29950.0, 30000.0, 30050.0, 30100.0])
-    fwhm = 2.5 + 1e-5 * (positions - 29987.0) ** 2
-
-    fit = fit_focus_curve(positions, fwhm)
-
-    assert fit is not None
-    assert fit.best_position == pytest.approx(29987.0, abs=1e-6)
-
-
-@pytest.mark.parametrize(
-    ("positions", "fwhm"),
-    [
-        ([100.0, 110.0], [3.0, 3.2]),
-        ([100.0, 100.0, 100.0, 110.0], [3.0, 3.1, 3.2, 3.3]),
-        ([100.0, 110.0, 120.0, 130.0], [2.0, 3.0, 3.0, 2.0]),
-        ([100.0, 110.0, 120.0], [5.0, 4.0, 3.0]),
-        ([100.0, 110.0, np.nan], [3.0, 2.0, 3.0]),
-    ],
-)
-def test_data_without_a_minimum_gives_no_fit(positions: list[float], fwhm: list[float]) -> None:
-    """Too few positions, a hill, a straight line or NaN data give `None`."""
-    assert fit_focus_curve(positions, fwhm) is None
-
-
-def test_a_valley_shaped_set_of_points_gives_a_fit() -> None:
-    """Four points forming a valley fit a parabola, vertex in the middle."""
-    fit = fit_focus_curve([100.0, 110.0, 120.0, 130.0], [3.0, 2.0, 2.0, 3.0])
-
-    assert fit is not None
-    assert fit.best_position == pytest.approx(115.0)
-
-
-def test_the_analysis_picks_the_position_for_5500_and_reports_the_ends() -> None:
-    """Profiles built from known parabolas give the known recommendation."""
-    centres = [4400.0, 4800.0, 5200.0, 5600.0, 6000.0, 6400.0, 6800.0]
-    frames = [
-        profile_from(
-            position,
-            [FWHM_PER_SIGMA * true_sigma(position, centre) for centre in centres],
-            centres,
-        )
-        for position in POSITIONS
-    ]
-
-    result = analyse_sweep(frames)
-
-    assert result.recommended_position == pytest.approx(true_best_position(5500.0), abs=0.5)
-    assert result.band_fits[4400.0].best_position == pytest.approx(true_best_position(4400.0), abs=1e-6)
-    assert result.band_fits[6800.0].best_position == pytest.approx(true_best_position(6800.0), abs=1e-6)
-    for wavelength in (4500.0, 6500.0):
-        expected = FWHM_PER_SIGMA * true_sigma(result.recommended_position, wavelength)
-        assert result.check_fwhm_px[wavelength] == pytest.approx(expected, rel=0.03)
-    # The red end is wider than the blue end at the chosen position, or the
-    # opposite, but the two differ because the best positions differ.
-    assert result.probe_fits[6500.0].best_position > result.probe_fits[4500.0].best_position
-
-
-def test_the_report_lists_frames_bands_and_the_recommendation() -> None:
-    """The text names the recommended position and the end FWHM values."""
-    centres = [4400.0, 4800.0, 5200.0, 5600.0, 6000.0, 6400.0, 6800.0]
-    frames = [
-        profile_from(position, [FWHM_PER_SIGMA * true_sigma(position, c) for c in centres], centres)
-        for position in POSITIONS
-    ]
-
-    report = format_report(frames, analyse_sweep(frames))
-
-    assert "Focus position that minimizes the FWHM at 5500 A: 1000.0" in report
-    assert "FWHM at 4500 A" in report
-    assert "FWHM at 6500 A" in report
-    assert "FOCUSPOS     960.0" in report
-
-
-def test_the_whole_script_recovers_the_best_focus_from_synthetic_frames(tmp_path: Path) -> None:
-    """Five FITS frames with FOCUSPOS give the injected best focus."""
-    paths = write_sweep(tmp_path)
-    pipeline = build_line_spread_pipeline()
-
-    frames, result = run_focus_sweep(paths, pipeline, star_position=ZERO_ORDER_XY)
-
-    assert sorted(frame.focuser_position for frame in frames) == [float(p) for p in POSITIONS]
-    assert result.recommended_position == pytest.approx(
-        true_best_position(FOCUS_TARGET_ANGSTROM), abs=POSITION_TOLERANCE_STEPS
-    )
-    assert result.probe_fits[4500.0].best_position == pytest.approx(
-        true_best_position(4500.0), abs=POSITION_TOLERANCE_STEPS
-    )
-    assert result.probe_fits[6500.0].best_position == pytest.approx(
-        true_best_position(6500.0), abs=POSITION_TOLERANCE_STEPS
-    )
-    # At the recommended position the ends are off their own best by the
-    # injected amount.
-    for wavelength in (4500.0, 6500.0):
-        expected = FWHM_PER_SIGMA * true_sigma(result.recommended_position, wavelength)
-        assert result.check_fwhm_px[wavelength] == pytest.approx(expected, rel=0.08)
-    # Each band's best position grows with wavelength.
-    best = [fit.best_position for fit in result.band_fits.values() if fit is not None]
-    assert len(best) >= 8
-    assert np.all(np.diff(best) > 0)
-
-
-def test_the_focuser_position_is_read_from_the_focuspos_card(tmp_path: Path) -> None:
-    """The header card is read as a number, and a missing card is an error."""
-    with_card = tmp_path / "with.fits"
-    without_card = tmp_path / "without.fits"
-    header = fits.Header()
-    header["FOCUSPOS"] = 29936
-    fits.PrimaryHDU(np.zeros((8, 8), dtype=np.float32), header=header).writeto(with_card)
-    fits.PrimaryHDU(np.zeros((8, 8), dtype=np.float32)).writeto(without_card)
-
-    assert read_focuser_position(str(with_card)) == pytest.approx(29936.0)
+    with pytest.raises(ProcessingError, match="more focuser positions; got 5"):
+        read_sweep(paths[:5] * 2, pipeline, STAR_FOCUS)
     with pytest.raises(ProcessingError, match="FOCUSPOS"):
-        read_focuser_position(str(without_card))
-
-
-def test_fewer_than_three_frames_are_refused(tmp_path: Path) -> None:
-    """A parabola needs three positions, so two frames are an error."""
-    paths = write_sweep(tmp_path)[:2]
-
-    with pytest.raises(ProcessingError, match="at least 3"):
-        run_focus_sweep(paths, build_line_spread_pipeline(), star_position=ZERO_ORDER_XY)
-
-
-def test_a_frame_with_no_trail_width_is_refused(tmp_path: Path) -> None:
-    """A frame without a star at the given position cannot give a profile."""
-    path = tmp_path / "blank.fits"
-    header = fits.Header()
-    header["FOCUSPOS"] = 1000
-    fits.PrimaryHDU(np.full(FRAME_SHAPE, 150.0, dtype=np.float32), header=header).writeto(path)
-
-    with pytest.raises(ProcessingError):
-        measure_frame(str(path), build_line_spread_pipeline(), ZERO_ORDER_XY)
+        read_sweep([*paths, str(tmp_path / "bare.fits")], pipeline, STAR_FOCUS)

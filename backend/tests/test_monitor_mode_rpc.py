@@ -1,9 +1,9 @@
 """Purpose: Prove that monitor mode sends no command through the backend's RPC.
 
-Description: The user decided on 2026-10-24 (issue #95, settled decision
-S10) that, in monitor mode, every motion and capture command stays
-refused, while device settings and the app's own INDI connect stay
-allowed.
+Description: In monitor mode another program, such as Ekos, runs the
+telescope and the app sends nothing: no command, no stop and no device
+setting (owner's decision of 2026-12-22, issue #185). The app's own INDI
+connect is not refused, because it only opens the connection to listen.
 The library test (`wayfindinglib/test/test_monitor_mode_sends_no_commands.py`)
 proves it through the library. This file proves it through the backend's
 RPC dispatch, the door the desktop app uses.
@@ -21,8 +21,8 @@ includes the stop methods (``guiding:stop``, ``telescope:alignment_stop``,
 ``telescope:abort_motion``): the user decided on 2026-10-24 (issue #95,
 decision U4) that monitor mode refuses a stop too.
 
-The allowed methods (``telescope:connect``, ``telescope:set_indi_property``)
-are checked to still work.
+The one method that is not refused (``telescope:connect``) is checked to
+still answer.
 
 Every method in the RPC table must also be named in one of the lists below
 (read-only, local writes, allowed, or command-tested).
@@ -46,6 +46,12 @@ pytestmark = pytest.mark.anyio
 
 SERVICE_COMMANDS: dict[str, dict[str, Any]] = {
     "telescope:park": {},
+    "telescope:set_indi_property": {
+        "device_name": "Telescope Simulator",
+        "property_name": "TELESCOPE_TRACK_MODE",
+        "value": True,
+        "element": "TRACK_SIDEREAL",
+    },
     "telescope:unpark": {},
     "telescope:abort_motion": {},
     "telescope:set_tracking": {"enabled": True},
@@ -364,31 +370,16 @@ async def test_background_command_rpcs_send_nothing_in_monitor_mode(
     assert monitor_mode.commands_sent() == []
 
 
-async def test_connect_and_device_settings_stay_allowed_in_monitor_mode(
-    monitor_mode: support.RecordingDrivers,
-) -> None:
-    """``telescope:connect`` and ``telescope:set_indi_property`` work (S10).
+async def test_connect_is_not_refused_in_monitor_mode(monitor_mode: support.RecordingDrivers) -> None:
+    """``telescope:connect`` answers, and no command goes out.
 
-    The connect call reaches the recording drivers, so the "no command"
-    results above are not a broken test rig.
+    The call reaches the recording drivers, so the "no command" results above
+    are not a broken test rig.
     """
     await _enter_monitor_mode()
 
-    connect_reply = await _call("telescope:connect", {})
-    setting_reply = await _call(
-        "telescope:set_indi_property",
-        {
-            "device_name": "Telescope Simulator",
-            "property_name": "TELESCOPE_TRACK_MODE",
-            "value": True,
-            "element": "TRACK_SIDEREAL",
-        },
-    )
-
-    assert "error" not in connect_reply
-    assert "error" not in setting_reply
+    assert "error" not in await _call("telescope:connect", {})
     assert monitor_mode.calls_to("connect") > 0
-    assert monitor_mode.indi_session.set_property.call_count == 1
     assert monitor_mode.commands_sent() == []
 
 

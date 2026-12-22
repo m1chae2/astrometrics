@@ -7,6 +7,8 @@ import './IndiPropertyInspector.css';
 export interface IndiPropertyInspectorProps {
     properties: Record<string, IndiPropertyData>;
     selectedDevice: string;
+    /** Whether the values can only be read. */
+    disabled?: boolean;
     onApply: (device: string, prop: string, val: string, element?: string) => void;
 }
 
@@ -19,6 +21,7 @@ export interface IndiPropertyInspectorProps {
 export const IndiPropertyInspector: React.FC<IndiPropertyInspectorProps> = ({
     properties,
     selectedDevice,
+    disabled,
     onApply,
 }) => {
     const propKeys = Object.keys(properties);
@@ -44,6 +47,7 @@ export const IndiPropertyInspector: React.FC<IndiPropertyInspectorProps> = ({
                         value={p.value}
                         elements={p.elements}
                         perm={p.perm}
+                        disabled={disabled}
                         onApply={(val, element) => onApply(selectedDevice, key, val, element)}
                     />
                 );

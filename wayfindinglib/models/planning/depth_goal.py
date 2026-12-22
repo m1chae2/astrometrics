@@ -16,8 +16,6 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from wayfindinglib.models.planning.target_report import RecommendedAdditionalFramesStatus
-
 
 class DepthLevel(StrEnum):
     """The plain depth levels a person can choose."""
@@ -121,17 +119,15 @@ class DepthGoalStatus(BaseModel):
     reached_level_label : `str` or `None`
         That level in words.
     time_to_goal_s : `float` or `None`
-        Clock time to reach the chosen level, with downloads, when below it
+        Clock time to reach the chosen level, with overheads, when below it
         and a forecast could be made.
     frames_to_goal : `int` or `None`
         The frames behind that time.
     exposure_s : `float` or `None`
         The exposure of each of those frames.
-    forecast_status : `RecommendedAdditionalFramesStatus`
-        Whether the forecast behind the time was checked. ``not_checked``
-        hides the time.
-    provisional : `bool`
-        True when the time rests on a provisional forecast.
+    best_case : `bool`
+        True when the time is the shortest it could be, because it is not
+        known whether the noise still falls.
     message : `str`
         The sentence for a novice.
     reason : `str`
@@ -154,9 +150,6 @@ class DepthGoalStatus(BaseModel):
     time_to_goal_s: float | None = Field(default=None, alias="timeToGoalS")
     frames_to_goal: int | None = Field(default=None, alias="framesToGoal")
     exposure_s: float | None = Field(default=None, alias="exposureS")
-    forecast_status: RecommendedAdditionalFramesStatus = Field(
-        default=RecommendedAdditionalFramesStatus.NOT_CHECKED, alias="forecastStatus"
-    )
-    provisional: bool = False
+    best_case: bool = Field(default=False, alias="bestCase")
     message: str
     reason: str = ""

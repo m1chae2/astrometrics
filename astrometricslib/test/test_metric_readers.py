@@ -1,7 +1,8 @@
 """Tests that every registered metric has a reader.
 
 A metric is stored for each run, so it must be worth something: a file that
-reads it, or a place in the approved starting set. To register a new metric,
+reads it, or a place in the approved starting set. A metric that lost its last
+reader waits in `WITHOUT_READER` until it is removed. To register a new metric,
 add it here with the file that reads it.
 """
 
@@ -25,6 +26,26 @@ STARTING_SET = frozenset({
     "spectroscopy.zero_order_saturated_fraction",
     "stacking.frames_set_aside_count",
     "stacking.median_input_fwhm_px",
+})
+
+# Stored by stacking, but read by nothing. They are to be removed (#214).
+WITHOUT_READER = frozenset({
+    "stacking.effective_frame_count",
+    "stacking.expected_master_dark_noise_stack_unit",
+    "stacking.group_frames_stacked_count",
+    "stacking.group_gain_applied",
+    "stacking.group_reference_exposure_s",
+    "stacking.noise_reference_flux_stack_unit",
+    "stacking.normalization_scale",
+    "stacking.odd_even_difference_aperture_record_count",
+    "stacking.odd_even_difference_aperture_set_number",
+    "stacking.odd_even_difference_column_average_scatter_stack_unit",
+    "stacking.odd_even_difference_model_variance_ratio",
+    "stacking.odd_even_difference_noise_normalized",
+    "stacking.odd_even_difference_row_average_scatter_stack_unit",
+    "stacking.odd_even_difference_variance_factor",
+    "stacking.odd_even_sum_column_average_scatter_stack_unit",
+    "stacking.odd_even_sum_row_average_scatter_stack_unit",
 })
 
 # The file that reads each other metric.
@@ -53,42 +74,23 @@ READERS: dict[str, tuple[str, ...]] = {
         "frame.dark_outlier_pixel_count",
     ),
     "astrometricslib/scripts/run_all_target_processing.py": (
-        "stacking.measured_to_predicted_noise_ratio",
+        "stacking.aperture_set_number",
+        "stacking.expected_empty_aperture_noise_stack_unit",
         "stacking.odd_even_difference_noise_stack_unit",
     ),
     "wayfindinglib/analytics/capture_history.py": (
         "frame.background_level_adu",
         "frame.saturated_pixel_fraction",
     ),
-    "wayfindinglib/analytics/result_quality/forecast.py": (
-        "frame.star_width_effective_arcsec",
-        "stacking.aperture_set_number",
-        "stacking.effective_frame_count",
+    "wayfindinglib/analytics/result_quality/efficiency.py": ("frame.star_width_effective_arcsec",),
+    "wayfindinglib/analytics/result_quality/noise_forecast.py": (
         "stacking.empty_aperture_noise_normalized",
-        "stacking.empty_aperture_noise_stack_unit",
-        "stacking.expected_empty_aperture_noise_stack_unit",
-        "stacking.expected_master_dark_noise_stack_unit",
-        "stacking.flat_noise_in_aperture_stack_unit",
         "stacking.frame_weight",
         "stacking.frames_stacked_count",
-        "stacking.group_exposure_s",
-        "stacking.group_frames_stacked_count",
-        "stacking.group_gain_applied",
-        "stacking.group_reference_exposure_s",
-        "stacking.noise_reference_flux_stack_unit",
-        "stacking.odd_even_difference_aperture_record_count",
-        "stacking.odd_even_difference_aperture_set_number",
-        "stacking.odd_even_difference_column_average_scatter_stack_unit",
-        "stacking.odd_even_difference_model_variance_ratio",
-        "stacking.odd_even_difference_noise_normalized",
-        "stacking.odd_even_difference_row_average_scatter_stack_unit",
-        "stacking.odd_even_difference_variance_factor",
-        "stacking.odd_even_sum_column_average_scatter_stack_unit",
-        "stacking.odd_even_sum_row_average_scatter_stack_unit",
+        "stacking.measured_to_predicted_noise_ratio",
         "stacking.point_source_depth_5sigma_mag",
         "stacking.surface_brightness_limit_3sigma_10arcsec_mag_per_arcsec2",
     ),
-    "wayfindinglib/analytics/result_quality/noise_growth.py": ("stacking.normalization_scale",),
     "wayfindinglib/analytics/result_quality/observing_values.py": (
         "stacking.frame_registration_rotation_deg",
     ),
@@ -102,10 +104,11 @@ READERS: dict[str, tuple[str, ...]] = {
         "frame.star_elongation",
         "frame.star_width_moffat_arcsec",
         "frame.star_width_moffat_px",
-        "stacking.effective_time_s",
+        "stacking.empty_aperture_noise_stack_unit",
         "stacking.expected_stack_fwhm_px",
         "stacking.flat_frame_count",
         "stacking.flat_noise_fraction",
+        "stacking.flat_noise_in_aperture_stack_unit",
         "stacking.group_brightest_star_peak_fraction",
         "stacking.rejected_pixel_fraction",
         "stacking.stacked_fwhm_px",
@@ -131,11 +134,13 @@ READERS: dict[str, tuple[str, ...]] = {
     "wayfindinglib/tasks/planning_tasks/target_report_inputs.py": (
         "frame.pointing_offset_fraction",
         "frame.sky_unevenness",
+        "stacking.group_exposure_s",
     ),
     "wayfindinglib/tasks/planning_tasks/target_report_tasks.py": (
         "frame.sensor_temperature_degc",
         "photometry.target_catalog_amplitude_mag",
         "photometry.variable_candidate_count",
+        "stacking.effective_time_s",
     ),
 }
 
@@ -162,7 +167,7 @@ def _constant_names(metric: str) -> list[str]:
 
 def test_the_table_lists_exactly_the_registered_metrics() -> None:
     """A metric added or removed must be added to or removed from here."""
-    listed = [*STARTING_SET, *(metric for metrics in READERS.values() for metric in metrics)]
+    listed = [*STARTING_SET, *WITHOUT_READER, *(metric for metrics in READERS.values() for metric in metrics)]
 
     assert sorted(listed) == sorted(get_metric_registry().names())
 

@@ -6,6 +6,9 @@ telescope below the horizon, past a limit, or somewhere that cannot be
 checked. It is a `ConflictError`: the request was understood, but the state
 of the mount forbids it. It is not one of the errors in ``INDI_ERRORS``, so
 code that catches those never hides it.
+
+The text of the other refusal, for monitor mode, is here too. That one is a
+`PermissionDeniedError`: the app may not command anything then.
 """
 
 from enum import StrEnum
@@ -13,7 +16,13 @@ from typing import Any
 
 from astrometricslib.exceptions import ConflictError
 
-__all__ = ["UnsafeMotionError", "UnsafeMotionReason", "refusal_details"]
+__all__ = ["MONITOR_MODE_REFUSAL", "UnsafeMotionError", "UnsafeMotionReason", "refusal_details"]
+
+MONITOR_MODE_REFUSAL = (
+    "In monitor mode this app sends nothing to the equipment. "
+    "Use the program that runs the telescope, such as Ekos."
+)
+"""What the user reads when monitor mode refuses a write to a device."""
 
 
 class UnsafeMotionReason(StrEnum):

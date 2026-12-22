@@ -49,6 +49,20 @@ The share of one dot at one sample:
 * The share is the dot's added light divided by the star's own light in the
   box at that sample. The shares of all dots at a sample add up.
 
+The dots of stars the run did not place (`unlisted_dots`) follow three more
+rules, because their light comes from a catalog magnitude:
+
+* Only their light in the box counts. On 1,562 readings with such a dot 8 to
+  17 pixels to the side (Navi, Schedar and M 57), the spectrum changed by
+  0 to 14 percent of the dot's light, because the sky level ignores a few
+  bright pixels. In the box, 80 to 113 percent of the predicted light was
+  there.
+* The dot must stand out: its light must reach
+  `UNLISTED_DOT_MINIMUM_SIGNIFICANCE` times the noise of the samples under it.
+* A bump that holds more than `UNEXPLAINED_BUMP_RATIO` times the light the
+  dots can give is not theirs. It is the star's own, such as an emission line,
+  and is kept.
+
 When no image is given, every dot is a uniform square
 ``2 * _ZERO_ORDER_BOX_HALF_WIDTH_PX + 1`` pixels wide, as before.
 
@@ -57,10 +71,11 @@ This module changes no pixel and no brightness. The caller marks the samples
 """
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.ndimage import map_coordinates
+from scipy.ndimage import map_coordinates, maximum_filter1d
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import (
@@ -122,6 +137,56 @@ DOT_PROFILE_HALF_LENGTH_PX = TunedParameter(
     kind=HardcodedKind.METHOD_CHOICE,
     register_entry="SPE-D45",
 )
+
+# A bump on the trail that holds more than this many times the light predicted
+# for the unlisted dots there is the star's own light. The prediction from a
+# magnitude is good to 0.10 to 0.17 magnitudes (Navi, 2026-12-21), so a factor
+# of 2 (0.75 magnitudes) is more than 4 times its scatter.
+UNEXPLAINED_BUMP_RATIO = TunedParameter(
+    name="spectroscopy.unexplained_bump_ratio",
+    default=2.0,
+    unit="ratio",
+    description="A bump with more than this many times an unlisted dot's light is the star's own.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.STATISTICS,
+    register_entry="SPE-D45",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Navi",),
+)
+
+# An unlisted dot blanks samples only when its light in the box is at least
+# this many times the noise of that sum. Measured on 2026-12-22 by adding dots
+# to stored spectra. On 211 places with no found line, the line test called
+# 1.4% of the dots of 1 times the noise a bump, 9.0% at 5 and 9 to 13% above.
+# So from 5 on a dot is taken for a line as often as a much brighter one. A dot
+# below 5 stays in: right on a found dip it moves the depth by about 4 times
+# its error or less (the median of 331 dips). On 650 spectra of 5 stacks a
+# limit of 3 blanks 45% more samples than 5 and changes 4 more verdicts of
+# found lines. These numbers need error bars that match the real noise.
+UNLISTED_DOT_MINIMUM_SIGNIFICANCE = TunedParameter(
+    name="spectroscopy.unlisted_dot_minimum_significance",
+    default=5.0,
+    unit="signal-to-noise",
+    description="The least light, over its noise, for which an unlisted dot blanks samples.",
+    role=ParameterRole.EXCLUSION_CRITERIA,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.STATISTICS,
+    register_entry="SPE-D45",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("Albireo", "M 13", "M 57", "Navi", "Schedar"),
+)
+
+# How many times its own noise a bump must reach to be called real light.
+_BUMP_MINIMUM_SIGNIFICANCE = 3.0
+
+# A measured profile that puts less than this share of an unlisted dot's light
+# in the 7 by 7 box has followed something else, such as the trail or a line.
+_MINIMUM_DOT_BOX_SHARE = 0.5
+
+# How far the sky map can put an unlisted dot from its true place. The median
+# distance was 1.3 pixels for the 378 placed stars of Navi (2026-12-21).
+_UNLISTED_DOT_POSITION_ERROR_PX = 1.3
 
 # The strip the profile is averaged over, as pixels on each side of the line
 # through the dot's center. Three pixels wide (1 each side) keeps the profile
@@ -325,7 +390,12 @@ def _cumulative_profile(excess: np.ndarray, threshold: float) -> tuple[np.ndarra
 
 
 def measure_dot_profile(
-    image_data: np.ndarray, x: float, y: float, dispersion_vector: tuple[float, float]
+    image_data: np.ndarray,
+    x: float,
+    y: float,
+    dispersion_vector: tuple[float, float],
+    *,
+    is_on_trail: bool = False,
 ) -> DotProfile:
     """Measure how far a dot reaches along the trail and across it.
 
@@ -343,6 +413,10 @@ def measure_dot_profile(
         The dot's center, in pixels.
     dispersion_vector : `tuple` [`float`, `float`]
         The unit vector ``(x, y)`` along the trail.
+    is_on_trail : `bool`, optional
+        Take the light of the trail under the dot off the profile along the
+        trail (the median of that profile), so the walk outward does not
+        follow the trail.
 
     Returns
     -------
@@ -367,9 +441,10 @@ def measure_dot_profile(
     along_x, along_y = float(dispersion_vector[0]), float(dispersion_vector[1])
     along = (along_x, along_y)
     across = (-along_y, along_x)
-    along_profile = _cumulative_profile(
-        _profile_through(image_data, (x, y), along, across, half_length) - sky, threshold
-    )
+    along_light = _profile_through(image_data, (x, y), along, across, half_length) - sky
+    if is_on_trail:
+        along_light = along_light - max(float(np.nanmedian(along_light)), 0.0)
+    along_profile = _cumulative_profile(along_light, threshold)
     across_profile = _cumulative_profile(
         _profile_through(image_data, (x, y), across, along, half_length) - sky, threshold
     )
@@ -383,12 +458,125 @@ def measure_dot_profile(
     return DotProfile(*along_profile, *across_profile, max(box_share, 0.0), True)
 
 
+def _unlisted_dots_near(
+    trace: StarTrace,
+    dispersion_vector: tuple[float, float],
+    unlisted_dots: Sequence[tuple[float, float, float]],
+    image_data: np.ndarray | None,
+) -> list[tuple[tuple[float, float, float], DotProfile]]:
+    """Pick the unlisted dots that can reach the box, with their profiles.
+
+    Parameters
+    ----------
+    trace : `StarTrace`
+        Where each sample was read.
+    dispersion_vector : `tuple` [`float`, `float`]
+        The unit vector ``(x, y)`` along the trail.
+    unlisted_dots : `Sequence` [`tuple`]
+        The ``(x, y, flux)`` of each dot.
+    image_data : `numpy.ndarray` or `None`
+        The image.
+
+    Returns
+    -------
+    near : `list` [`tuple`]
+        Each near dot and its profile: the measured one when it reaches past
+        the flux box and still holds most of its light there, else the
+        uniform square.
+    """
+    if not len(unlisted_dots) or not trace.x_px.size:
+        return []
+    dots = np.asarray(unlisted_dots, dtype=float)
+    margin = float(held_value(DOT_PROFILE_HALF_LENGTH_PX)) + float(np.max(trace.box_half_width_px)) + 1.0
+    is_near = (
+        (dots[:, 0] > trace.x_px.min() - margin)
+        & (dots[:, 0] < trace.x_px.max() + margin)
+        & (dots[:, 1] > trace.y_px.min() - margin)
+        & (dots[:, 1] < trace.y_px.max() + margin)
+    )
+    near = []
+    for dot_x, dot_y, dot_flux in dots[is_near].tolist():
+        profile = _uniform_profile()
+        if image_data is not None:
+            measured = measure_dot_profile(image_data, dot_x, dot_y, dispersion_vector, is_on_trail=True)
+            if _MINIMUM_DOT_BOX_SHARE <= measured.box_share < 1.0:
+                profile = measured
+        near.append(((dot_x, dot_y, dot_flux), profile))
+    return near
+
+
+def _light_over_noise(
+    light: np.ndarray, sample_errors: np.ndarray, sample_correlation: Sequence[float]
+) -> float:
+    """Give a dot's light in the box over the noise of the samples under it.
+
+    Parameters
+    ----------
+    light : `numpy.ndarray`
+        The light the dot adds at each sample.
+    sample_errors : `numpy.ndarray`
+        The error of each sample's brightness.
+    sample_correlation : `Sequence` [`float`]
+        How much noise samples 1, 2, ... apart share (empty for none).
+
+    Returns
+    -------
+    ratio : `float`
+        The summed light over the error of that sum, 0.0 for no light and
+        infinity when no error is known.
+    """
+    under = np.flatnonzero((light > 0) & np.isfinite(sample_errors))
+    if not under.size:
+        return math.inf if (light > 0).any() else 0.0
+    shared = np.concatenate(([1.0], np.asarray(sample_correlation, dtype=float), [0.0]))
+    apart = np.minimum(np.abs(under[:, None] - under), shared.size - 1)
+    errors = sample_errors[under]
+    noise = math.sqrt(float(errors @ shared[apart] @ errors))
+    return float(light[under].sum()) / noise if noise > 0 else math.inf
+
+
+def _has_unexplained_bump(box_flux: np.ndarray, is_under_dot: np.ndarray, dot_light: np.ndarray) -> bool:
+    """Say whether a bump is too bright to be the light of the dots there.
+
+    Parameters
+    ----------
+    box_flux : `numpy.ndarray`
+        The star's light at each sample.
+    is_under_dot : `numpy.ndarray`
+        Boolean: the samples one dot would blank.
+    dot_light : `numpy.ndarray`
+        The light all unlisted dots add at each sample.
+
+    Returns
+    -------
+    has_bump : `bool`
+        `True` when the light above the samples on both sides is more than
+        `UNEXPLAINED_BUMP_RATIO` times the dots' light and stands clear of the
+        noise. `False` when a side has no samples to compare with.
+    """
+    under = np.flatnonzero(is_under_dot)
+    first, last = int(under[0]), int(under[-1])
+    side = last - first + 1
+    before, after = box_flux[max(first - side, 0) : first], box_flux[last + 1 : last + 1 + side]
+    if not np.isfinite(before).any() or not np.isfinite(after).any():
+        return False
+    beside = np.concatenate((before, after))
+    level, scatter = float(np.nanmedian(beside)), float(robust_sigma(beside[np.isfinite(beside)]))
+    bump = float(np.nansum(box_flux[under] - level))
+    return bump > float(held_value(UNEXPLAINED_BUMP_RATIO)) * float(
+        dot_light[under].sum()
+    ) and bump > _BUMP_MINIMUM_SIGNIFICANCE * scatter * math.sqrt(under.size)
+
+
 def find_samples_under_other_dots(
     trace: StarTrace,
     dispersion_vector: tuple[float, float],
     other_dots: list[tuple[float, float, float]],
     share_limit: float,
     image_data: np.ndarray | None = None,
+    unlisted_dots: Sequence[tuple[float, float, float]] = (),
+    sample_errors: np.ndarray | None = None,
+    sample_correlation: Sequence[float] = (),
 ) -> SamplesUnderOtherDots:
     """Find the samples of one trail that another star's dot spoils.
 
@@ -410,6 +598,15 @@ def find_samples_under_other_dots(
         The image, to measure each dot's size and profile
         (`measure_dot_profile`). Without it every dot is a uniform square of
         7 by 7 pixels.
+    unlisted_dots : `Sequence` [`tuple`], optional
+        The ``(x, y, flux)`` of the dots of stars the run did not place (see
+        `unlisted_dots.find_unlisted_dots`). One that blanks nothing is not
+        recorded.
+    sample_errors : `numpy.ndarray`, optional
+        The error of each sample of `trace.box_flux`, to leave out unlisted
+        dots that are lost in the noise. Without it none is left out.
+    sample_correlation : `Sequence` [`float`], optional
+        How much noise samples 1, 2, ... apart share.
 
     Returns
     -------
@@ -433,12 +630,19 @@ def find_samples_under_other_dots(
     share = np.zeros(trace.x_px.size, dtype=float)
     touched_by_dot: list[tuple[float, float, float, DotProfile, np.ndarray, np.ndarray]] = []
     along_x, along_y = float(dispersion_vector[0]), float(dispersion_vector[1])
-    for dot_x, dot_y, dot_flux in other_dots:
-        profile = (
+    listed = [
+        (
+            dot,
             _uniform_profile()
             if image_data is None
-            else measure_dot_profile(image_data, dot_x, dot_y, (along_x, along_y))
+            else measure_dot_profile(image_data, dot[0], dot[1], (along_x, along_y)),
         )
+        for dot in other_dots
+    ]
+    unlisted = _unlisted_dots_near(trace, (along_x, along_y), unlisted_dots, image_data)
+    unlisted_light = np.zeros(trace.x_px.size, dtype=float)
+    touched_by_unlisted_dot: list[tuple[float, float, float, DotProfile, np.ndarray, np.ndarray]] = []
+    for dot_index, ((dot_x, dot_y, dot_flux), profile) in enumerate([*listed, *unlisted]):
         offset_x = dot_x - trace.x_px
         offset_y = dot_y - trace.y_px
         along = offset_x * along_x + offset_y * along_y
@@ -474,18 +678,37 @@ def find_samples_under_other_dots(
         # more.
         total_light = max(float(dot_flux), 0.0) / profile.box_share if profile.box_share > 0 else 0.0
         light_in_box = total_light * along_fraction * in_box
+        if dot_index >= len(listed):
+            # An unlisted dot: only its light in the box counts.
+            unlisted_light += light_in_box
+            if sample_errors is not None and _light_over_noise(
+                light_in_box, sample_errors, sample_correlation
+            ) < float(held_value(UNLISTED_DOT_MINIMUM_SIGNIFICANCE)):
+                continue
+            # The dot may sit a little to either side of its mapped place.
+            shift = round(_UNLISTED_DOT_POSITION_ERROR_PX / step)
+            dot_share = maximum_filter1d(light_in_box / own_light, 2 * shift + 1)
+            touched_by_unlisted_dot.append((dot_x, dot_y, dot_flux, profile, touched, dot_share))
+            continue
         light_in_strips = total_light * along_fraction * in_strips
         # Half, because the sky is the mean of the two strips' medians.
         added = light_in_box + 0.5 * light_in_strips * box_width / band_width
         dot_share = np.where(touched, added / own_light, 0.0)
         share += dot_share
         touched_by_dot.append((float(dot_x), float(dot_y), float(dot_flux), profile, touched, dot_share))
+    for dot in touched_by_unlisted_dot:
+        is_under_dot = dot[5] >= share_limit
+        if is_under_dot.any() and not _has_unexplained_bump(
+            np.asarray(trace.box_flux, dtype=float), is_under_dot, unlisted_light
+        ):
+            share += dot[5]
+            touched_by_dot.append(dot)
     is_bad = share >= share_limit
     dots: list[dict[str, float]] = []
     dots_below_limit: list[dict[str, float]] = []
     radius = 0.0
     for dot_x, dot_y, dot_flux, profile, touched, dot_share in touched_by_dot:
-        responsible = touched & is_bad & (dot_share > 0)
+        responsible = is_bad & (dot_share > 0)
         along_extent = max(abs(edge) for edge in profile.along_range)
         across_extent = max(abs(edge) for edge in profile.across_range)
         radius = max(radius, along_extent, across_extent)

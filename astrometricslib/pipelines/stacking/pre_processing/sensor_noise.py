@@ -50,7 +50,9 @@ variances both contain that rounding, and the subtraction in step 3 removes
 it.
 
 The pure functions work on frames already in memory. `load_calibration_frame`
-reads a file and the facts the checks need from its header.
+reads a file and the facts the checks need from its header. It keeps only the
+central region, so that a library with hundreds of flats and biases fits in
+memory.
 """
 
 import logging
@@ -203,7 +205,8 @@ class CalibrationFrame:
     Attributes
     ----------
     pixels : `numpy.ndarray`
-        The pixel values in ADU, as a 2-D float array.
+        The pixel values in ADU, as a 2-D float array. A frame read from a
+        file holds only its central region.
     gain : `str`
         The camera gain setting (or ISO), in standard form.
     offset : `str`
@@ -221,6 +224,9 @@ class CalibrationFrame:
         When the exposure started, in seconds since 1970 (UTC), from the
         header's ``DATE-OBS``. `None` when the header gives none or it cannot
         be read.
+    full_shape : `tuple` [`int`, `int`] or `None`
+        The height and width of the whole frame, when `pixels` holds only its
+        central region. `None` when `pixels` is the whole frame.
     """
 
     pixels: np.ndarray
@@ -231,6 +237,7 @@ class CalibrationFrame:
     temperature_c: float | None = None
     path: str = ""
     observed_at: float | None = None
+    full_shape: tuple[int, int] | None = None
 
     @property
     def setting(self) -> tuple[str, str, str]:
@@ -270,7 +277,10 @@ def _parse_observation_time(value: object) -> float | None:
 
 
 def load_calibration_frame(path: str) -> CalibrationFrame | None:
-    """Read a calibration frame and its setting from a FITS file.
+    """Read the center of a calibration frame, and its setting, from a file.
+
+    Only the region of `CENTRAL_REGION_SHAPE_PIXELS` is kept, because the
+    measurement reads nothing else.
 
     Parameters
     ----------
@@ -285,7 +295,7 @@ def load_calibration_frame(path: str) -> CalibrationFrame | None:
     """
     try:
         image = AstrometricsImage(path)
-        pixels = np.asarray(image.data, dtype=np.float64)
+        pixels = np.asarray(image.data)
         header = image.header
     except (OSError, ValueError, KeyError, NotFoundError, StorageError) as error:
         logger.debug("Could not read calibration frame '%s': %s", path, error)
@@ -294,6 +304,10 @@ def load_calibration_frame(path: str) -> CalibrationFrame | None:
         pixels = pixels[0]
     if pixels.ndim != 2 or pixels.size == 0:
         return None
+    full_shape = (pixels.shape[0], pixels.shape[1])
+    # `np.array` copies the region, so the whole frame is let go.
+    region = _central_slices(full_shape, resolve(CENTRAL_REGION_SHAPE_PIXELS).value)
+    pixels = np.array(pixels[region], dtype=np.float64)
     # The same card order the calibration library files frames under.
     gain = header.get("ISOSPEED", header.get("GAIN", "800"))
     offset = header.get("OFFSET", header.get("BLKLEVEL"))
@@ -311,6 +325,7 @@ def load_calibration_frame(path: str) -> CalibrationFrame | None:
         temperature_c=header_temperature_c(header),
         path=path,
         observed_at=_parse_observation_time(header.get("DATE-OBS")),
+        full_shape=full_shape,
     )
 
 
@@ -451,7 +466,7 @@ def _find_condition_problem(
     if len(settings) > 1:
         listed = ", ".join(f"gain {g} / offset {o} / {b}" for g, o, b in sorted(settings))
         return f"the frames were taken at more than one camera setting ({listed})"
-    if len({frame.pixels.shape for frame in every_frame}) > 1:
+    if len({frame.full_shape or frame.pixels.shape for frame in every_frame}) > 1:
         return "the frames do not all have the same size"
     exposures = [frame.exposure_s for frame in flat_frames if frame.exposure_s is not None]
     if exposures and any(

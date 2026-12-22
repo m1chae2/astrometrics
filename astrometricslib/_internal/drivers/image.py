@@ -64,8 +64,12 @@ def read_header_with_fixes(path: str) -> fits.Header | None:
             header["RADESYSa"] = value
 
         if "DATE-OBS" in header and "MJD-OBS" not in header:
+            observed = str(header["DATE-OBS"])
+            # With no format named, astropy tries one after another, and the
+            # errors of the failed tries keep the caller's image in memory.
+            time_format = "fits" if "T" in observed else None
             try:
-                header["MJD-OBS"] = (Time(header["DATE-OBS"]).mjd, "MJD of observation")
+                header["MJD-OBS"] = (Time(observed, format=time_format).mjd, "MJD of observation")
             except (ValueError, TypeError) as exc:
                 logger.debug("Could not derive MJD-OBS from DATE-OBS: %s", exc)
 

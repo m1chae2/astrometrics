@@ -13,9 +13,9 @@ from typing import Any
 
 import pytest
 
-from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.foundation.config import _TomlSectionedConfig
 from astrometricslib.foundation.observatory_setups import ObservatorySetups, OpticConfig, SetupConfig
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.stacking.metrics import (
     STACKING_EMPTY_APERTURE_NOISE_STACK_UNIT,
     STACKING_EXPECTED_EMPTY_APERTURE_NOISE_STACK_UNIT,
@@ -193,7 +193,7 @@ class FakeAstrometrics:
         Returns
         -------
         result : `types.SimpleNamespace`
-            A stack result with no stack entry.
+            A result with the stack that was made.
 
         Raises
         ------
@@ -203,9 +203,9 @@ class FakeAstrometrics:
         self.stack_calls.append({"target": target.id, **keywords})
         if target.id in self.stack_failures:
             raise RuntimeError(f"stacking {target.id} broke")
-        return SimpleNamespace(stack=None)
+        return SimpleNamespace(stack=SimpleNamespace(target_id=target.id))
 
-    def make_picture(self, target: Any, *arguments: Any, **keywords: Any) -> SimpleNamespace:
+    def make_picture(self, stack: Any) -> SimpleNamespace:
         """Record one picture request.
 
         Returns
@@ -213,7 +213,7 @@ class FakeAstrometrics:
         result : `types.SimpleNamespace`
             An empty picture result.
         """
-        self.picture_calls.append(target.id)
+        self.picture_calls.append(stack.target_id)
         return SimpleNamespace()
 
     def stack_subset(self, target: Any, frames: list[Any], **keywords: Any) -> SimpleNamespace:

@@ -25,7 +25,7 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 
 | File | Purpose |
 | --- | --- |
-| `runner.py` | Runs a search for one target and saves the result |
+| `runner.py` | Runs a search for one target and saves the result with the stack it used |
 | `pipeline.py` | Runs the steps and corrects the pointing |
 | `frame_wcs_composer.py` | Estimates where each frame points |
 | `detection.py` | Links the points and tests the tracks |

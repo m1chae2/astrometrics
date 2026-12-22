@@ -11,6 +11,8 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 | `observing_night.py` | Names the night a moment belongs to. A night that passes midnight keeps one name |
 | `iso_text.py`, `camera_setting_text.py` | Write camera settings the same way every time, so equal settings compare as equal |
 | `target_classification.py`, `solar_system_targets.py`, `target_object_category.py` | Tell what kind of object a target is, from its name or its SIMBAD type |
+| `target_kind.py` | Names the kind of a target in plain words, such as "Planetary nebula" |
+| `target_shape.py` | Gives the length, width and direction of a galaxy or nebula, only for drawing it |
 | `frame_identity.py` | Names a frame and tells whether it was taken through the grating |
 | `stack_labels.py`, `stack_preview_path.py` | Find the star names and the pictures that belong to a stack |
 | `gaia_record_ids.py`, `table_cells.py` | Write a Gaia star's id, and read a number from a catalog table |

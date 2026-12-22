@@ -358,7 +358,7 @@ def _science_outcomes(target: Target, rows: Sequence[QualityMeasurement]) -> Sci
         variable star candidates from the stored photometry count (0 when the
         photometry run stored none).
     """
-    candidates = target.asteroid_detection.candidates
+    candidates = [candidate for stack in target.stacks for candidate in stack.asteroids]
     variable_row = _newest(rows, VARIABLE_CANDIDATE_METRIC)
     return ScienceOutcomeSummary(
         variable_star_candidate_count=(
@@ -2341,7 +2341,7 @@ def _build_target_dataset_report(
     target_rows = read_target_rows(astrometrics, target.id)
     rows = target_rows.rows
     # The goal is chosen for each capture setting (user decision, issue #95).
-    lights = [frame for frame in target.frames if str(frame.role).upper().endswith("LIGHT")]
+    lights = list(target.frames)
 
     def goal_for_setting(setting: CaptureSetting) -> ScienceGoal:
         """Give the science goal of one capture setting of this target.

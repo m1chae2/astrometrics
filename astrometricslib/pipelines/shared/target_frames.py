@@ -40,6 +40,7 @@ from astrometricslib.models.page import Page
 from astrometricslib.models.target import FrameRecord, Target
 from astrometricslib.pipelines.shared import target_records
 from astrometricslib.pipelines.shared.target_sessions import TargetSession, derive_target_sessions
+from astrometricslib.utilities.frame_identity import frame_subject_id
 
 logger = logging.getLogger(__name__)
 
@@ -110,10 +111,8 @@ def newest_frame(target: Target) -> FrameRecord | None:
         The light frame with the latest start time, or `None` when the
         target has no timed light frame.
     """
-    timed = [
-        frame for frame in target.frames if str(frame.role).upper() == "LIGHT" and frame.timestamp is not None
-    ]
-    return max(timed, key=lambda frame: frame.timestamp or 0.0) if timed else None
+    timed = [frame for frame in target.frames if frame.capture._started_unix is not None]
+    return max(timed, key=lambda frame: frame.capture._started_unix or 0.0) if timed else None
 
 
 def _default_telescope_name(config: Any, configuration: ObservatoryConfiguration | None) -> str:
@@ -286,7 +285,7 @@ def add_frame_files(
         )
         lights = os.path.join(frames_folder, "lights")
         to_index.extend(path for path in moved if _is_inside(path, lights))
-    records = [add_frame(target, path, "LIGHT", None, camera) for path in dict.fromkeys(to_index)]
+    records = [add_frame(target, path, camera) for path in dict.fromkeys(to_index)]
     target_records.assign_configurations(catalog, target)
     target_records.mark_touched(catalog, target.id)
     target_records.save_targets(catalog)
@@ -509,7 +508,7 @@ def delete_frames(
         if owner is None:
             continue
         changed[owner.id] = owner
-        subject_ids.append(owner.frame_subject_id(path))
+        subject_ids.append(frame_subject_id(path, owner.id))
     gone = set(deleted)
     for owner in changed.values():
         owner.frames = [frame for frame in owner.frames if frame.path not in gone]

@@ -18,6 +18,7 @@ import pytest
 from astrometricslib import FrameRecord, Target
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from astrometricslib.models.processing_results import StackPrediction
+from astrometricslib.models.target import FrameCapture
 from backend.public_interface import RPC_METHODS
 from backend.routers.rpc_router import rpc_registry
 from backend.services.processing import stack_review_service
@@ -33,10 +34,10 @@ def make_target() -> Target:
         The target.
     """
     frames = [
-        FrameRecord(path=f"/lights/L_{number}.fits", role="LIGHT", filter="Luminance", camera="Cam")
+        FrameRecord(path=f"/lights/L_{number}.fits", capture=FrameCapture(filter="Luminance", camera="Cam"))
         for number in (1, 2, 3)
     ]
-    frames.append(FrameRecord(path="/lights/SPEC_1.fits", role="LIGHT", filter="SPEC", camera="Cam"))
+    frames.append(FrameRecord(path="/lights/SPEC_1.fits", capture=FrameCapture(filter="SPEC", camera="Cam")))
     return Target(id="M 57", frames=frames)
 
 
@@ -84,7 +85,7 @@ def test_ticked_frames_reach_the_library_as_the_targets_records() -> None:
     calls: list[dict[str, Any]] = []
     service = make_service(calls)
 
-    reply = service.start_stack_check("M 57", image_files=["/lights/L_3.fits", {"path": "/lights/L_1.fits"}])
+    reply = service.start_stack_check("M 57", image_files=["/lights/L_3.fits", "/lights/L_1.fits"])
 
     assert reply.status == "completed"
     assert reply.result is not None

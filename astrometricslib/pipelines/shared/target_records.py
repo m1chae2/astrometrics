@@ -13,8 +13,11 @@ import sqlite3
 import threading
 from typing import Any
 
+from astropy.coordinates import SkyCoord
+
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
-from astrometricslib.models.target import Target
+from astrometricslib.models.target import Target, TargetCatalogValues
+from astrometricslib.utilities.target_shape import fill_target_shape
 
 logger = logging.getLogger(__name__)
 
@@ -134,7 +137,14 @@ def _fingerprint(target: Target) -> str:
     fingerprint : `str`
         A short code for the target's current contents.
     """
-    return hashlib.blake2b(target.model_dump_json().encode("utf-8"), digest_size=16).hexdigest()
+    # The private values of the frames (when a file was read and measured, and
+    # how) are saved too, but they are not in the JSON text of the target.
+    private = [
+        (frame.path, frame.__pydantic_private__, frame.quality.__pydantic_private__)
+        for frame in target.frames
+    ]
+    contents = f"{target.model_dump_json()}{private}"
+    return hashlib.blake2b(contents.encode("utf-8"), digest_size=16).hexdigest()
 
 
 def _saved_fingerprints(api: Any) -> dict[str, str]:
@@ -300,6 +310,9 @@ def _refresh_frames_in_place(held_frames: list[Any], stored_frames: list[Any]) -
             refreshed.append(stored_frame)
             continue
         held_frame.__dict__.update(stored_frame.__dict__)
+        # The private values are kept apart from the fields. Those of the
+        # quality came over with the quality itself.
+        held_frame.__pydantic_private__ = dict(stored_frame.__pydantic_private__)
         held_frame.__pydantic_fields_set__ = set(stored_frame.__pydantic_fields_set__)
         refreshed.append(held_frame)
     return refreshed
@@ -830,8 +843,8 @@ def reindex_frames(
 ) -> None:
     """Update the saved list of images from the actual files on disk.
 
-    This function adds any new image files it finds and updates the
-    total exposure time. If `refresh_headers` is True, it will also
+    This function adds any new image files it finds and updates
+    the frame list. If `refresh_headers` is True, it will also
     re-read the FITS header data for files already known.
     """
     from astrometricslib.pipelines.shared import frame_scanning
@@ -854,7 +867,9 @@ def reindex_frames(
     )
 
 
-def create_target(api: Any, target_id: str, ra: str | None = None, dec: str | None = None) -> Any:
+def create_target(
+    api: Any, target_id: str, sky: SkyCoord | None = None, catalog: TargetCatalogValues | None = None
+) -> Any:
     """Create a new target and look for its image files on the hard drive.
 
     Parameters
@@ -863,28 +878,23 @@ def create_target(api: Any, target_id: str, ra: str | None = None, dec: str | No
         The system that manages the targets.
     target_id : `str`
         The name for the new target.
-    ra : `str`, optional
-        The right ascension (horizontal coordinate) in the sky.
-    dec : `str`, optional
-        The declination (vertical coordinate) in the sky.
+    sky : `astropy.coordinates.SkyCoord`, optional
+        The new target's position.
+    catalog : `TargetCatalogValues`, optional
+        What the catalogs say about it.
 
     Returns
     -------
     target : `Any`
         The newly created target (or the existing one if it already was there).
     """
-    from astrometricslib.models.target import Target
-
     normalized_id = target_id.replace("_", " ")
     existing = get_target(api, normalized_id)
     if existing:
         return existing
 
-    new_target = Target(id=normalized_id)
-    if ra:
-        new_target.ra = ra
-    if dec:
-        new_target.dec = dec
+    new_target = Target(id=normalized_id, sky=sky, catalog=catalog)
+    fill_target_shape(new_target)
 
     # Scan filesystem for frames matching the new target ID
     reindex_frames(new_target)
@@ -923,7 +933,7 @@ def create_target_from_catalog(api: Any, target_id: str, simbad: Any) -> Any:
     """
     from astrometricslib.foundation.errors import NotFoundError
     from astrometricslib.pipelines.shared.target_position import (
-        format_position,
+        catalog_values,
         has_no_fixed_position,
         resolve_catalog_position,
     )
@@ -937,24 +947,15 @@ def create_target_from_catalog(api: Any, target_id: str, simbad: Any) -> Any:
     position = resolve_catalog_position(normalized_id, simbad)
     if position is None:
         raise NotFoundError(f"The catalog does not know {target_id!r}.", details={"target_id": target_id})
-    ra_text, dec_text = format_position(position.coordinate)
-    new_target = create_target(api, normalized_id, ra=ra_text, dec=dec_text)
-    if position.object_type:
-        new_target.simbad_object_type = position.object_type
-    if position.major_axis_arcmin:
-        new_target.major_axis_arcmin = position.major_axis_arcmin
-    if position.object_type or position.major_axis_arcmin:
-        mark_touched(api, new_target.id)
-        save_targets(api)
-    return new_target
+    return create_target(api, normalized_id, sky=position.coordinate, catalog=catalog_values(position))
 
 
 def update_target(api: Any, target: Target, changes: dict[str, Any]) -> Target:
     """Change fields of a target, save it, and give it back.
 
     A new id has its underscores turned into spaces. A position typed in by
-    a person is trusted: changing ``ra`` or ``dec`` clears
-    ``position_unverified`` unless it is given too.
+    a person is trusted: changing ``sky`` clears ``sky_unverified`` unless
+    it is given too.
 
     Parameters
     ----------
@@ -997,11 +998,11 @@ def update_target(api: Any, target: Target, changes: dict[str, Any]) -> Target:
             raise InvalidArgumentError(
                 f"Cannot update {target.id!r}: {error}", details={"target": target.id}
             ) from error
-        if ("ra" in changes or "dec" in changes) and "position_unverified" not in changes:
-            held.position_unverified = False
+        if "sky" in changes and "sky_unverified" not in changes:
+            held.sky_unverified = False
         mark_touched(api, held.id)
         save_targets(api)
-    if "ra" in changes or "dec" in changes:
+    if "sky" in changes:
         api._download_star_tiles(held)
     return held
 
@@ -1098,9 +1099,9 @@ def merge_quality_stamps(existing_target: Target | None, updated_target: Target)
     """Copy only the measurement stamps of the frames onto the stored target.
 
     The frame measurement job stamps each frame it measures with the size and
-    change time its file had (``quality_measured_file_size`` and
-    ``quality_measured_file_modified_ns``) and with the fingerprint of the
-    frame metrics it covered (``quality_measured_metric_set``). Another
+    change time its file had (``_quality_measured_file_size`` and
+    ``_quality_measured_file_modified_ns``) and with the fingerprint of the
+    frame metrics it covered (``_quality_measured_metric_set``). Another
     program, or another part of this one, may have changed the stored target
     since the job loaded it: new frames, a new stack, edited settings. Saving
     the whole in-memory target would overwrite those changes. This merge
@@ -1125,14 +1126,14 @@ def merge_quality_stamps(existing_target: Target | None, updated_target: Target)
     if existing_target is None:
         return updated_target
     stamped_by_path = {
-        frame.path: frame for frame in updated_target.frames if frame.quality_measured_file_size is not None
+        frame.path: frame for frame in updated_target.frames if frame._quality_measured_file_size is not None
     }
     for frame in existing_target.frames:
         stamped = stamped_by_path.get(frame.path)
         if stamped is not None:
-            frame.quality_measured_file_size = stamped.quality_measured_file_size
-            frame.quality_measured_file_modified_ns = stamped.quality_measured_file_modified_ns
-            frame.quality_measured_metric_set = stamped.quality_measured_metric_set
+            frame._quality_measured_file_size = stamped._quality_measured_file_size
+            frame._quality_measured_file_modified_ns = stamped._quality_measured_file_modified_ns
+            frame._quality_measured_metric_set = stamped._quality_measured_metric_set
     return existing_target
 
 

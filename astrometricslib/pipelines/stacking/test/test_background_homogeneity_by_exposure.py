@@ -8,28 +8,24 @@ compared only with themselves, and that a real change of sky inside one length
 is still found.
 """
 
-from types import SimpleNamespace
-
+from astrometricslib.models.target import FrameRecord
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.stacking.pre_processing.background_homogeneity import (
     find_dominant_background_subset,
     find_dominant_background_subset_by_exposure,
 )
 
 
-def frames(exposure: str, levels: list[float]) -> list[SimpleNamespace]:
+def frames(exposure: str, levels: list[float]) -> list[FrameRecord]:
     """Build frames of one exposure length with the given background levels.
 
     Returns
     -------
-    frames : `list` [`types.SimpleNamespace`]
+    frames : `list` [`FrameRecord`]
         Frames with an exposure and a measured background level.
     """
     return [
-        SimpleNamespace(
-            exposure_s=exposure,
-            measurements=SimpleNamespace(background_level=level),
-            name=f"{exposure}_{index}",
-        )
+        make_frame(path=f"{exposure}_{index}", exposure_s=exposure, sky_level_adu=level)
         for index, level in enumerate(levels)
     ]
 
@@ -64,7 +60,7 @@ def test_a_cloud_inside_one_exposure_length_is_still_found() -> None:
 
     kept, excluded, splits = find_dominant_background_subset_by_exposure(short + long)
 
-    assert {frame.name for frame in excluded} == {"300.0_17", "300.0_18", "300.0_19"}
+    assert {frame.path for frame in excluded} == {"300.0_17", "300.0_18", "300.0_19"}
     assert len(kept) == 31
     assert [split["exposure_s"] for split in splits] == [300.0]
 
@@ -75,7 +71,7 @@ def test_the_kept_frames_keep_their_original_order() -> None:
 
     kept, _, _ = find_dominant_background_subset_by_exposure(mixed)
 
-    assert [frame.name for frame in kept] == [frame.name for frame in mixed]
+    assert [frame.path for frame in kept] == [frame.path for frame in mixed]
 
 
 def test_no_frames_gives_empty_results() -> None:
@@ -113,5 +109,5 @@ def test_a_cloud_in_a_five_frame_bucket_is_still_found() -> None:
 
     kept, excluded, _ = find_dominant_background_subset_by_exposure(main)
 
-    assert [frame.name for frame in excluded] == ["60.0_5"]
+    assert [frame.path for frame in excluded] == ["60.0_5"]
     assert len(kept) == 5

@@ -1,4 +1,4 @@
-"""Unit tests for the light target list (`TargetService.get_targets`).
+"""Unit tests for the light target list (`TargetService.send_targets`).
 
 The target list of the app shows each target by name and picture, so it does
 not need the thousands of frame records. ``detail="summary"`` returns every
@@ -9,11 +9,13 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from astropy.coordinates import SkyCoord
 
 from astrometricslib import FrameRecord, Target
 from astrometricslib.exceptions import InvalidArgumentError
-from astrometricslib.models.target import StackConfigurationResult
+from astrometricslib.models.target import FrameCapture, Stack
 from backend.services.data.target_service import TargetService
+from backend.tests.equipment_stand_in import make_configuration
 
 
 def _service_with(*targets: Target) -> TargetService:
@@ -48,46 +50,33 @@ def _target(target_id: str) -> Target:
     """
     target = Target(
         id=target_id,
-        ra="01 33 50.9",
-        dec="+30 39 37",
-        frames=[FrameRecord(path="/a.fits"), FrameRecord(path="/b.fits")],
+        sky=SkyCoord("01 33 50.9", "+30 39 37", unit=("hourangle", "deg")),
+        frames=[
+            FrameRecord(path="/a.fits", capture=FrameCapture(exposure_s=60.0)),
+            FrameRecord(path="/b.fits", capture=FrameCapture(exposure_s=60.0)),
+        ],
     )
-    target.exposure_s = 120.0
-    target.stacks.append(
-        StackConfigurationResult(configuration_key="main", stacked_image=f"/stacks/{target_id}.fits")
-    )
+    target.stacks.append(Stack(configuration_id="main", stacked_image=f"/stacks/{target_id}.fits"))
     return target
 
 
 def test_the_full_list_is_the_default() -> None:
-    """With no detail the targets come back as they are, frames and all."""
-    first = _target("M 33")
-    result = _service_with(first).get_targets()
+    """With no detail the targets are sent with all their frames."""
+    (sent,) = _service_with(_target("M 33")).send_targets()
 
-    assert result == [first]
-    assert len(result[0].frames) == 2
+    assert (sent.id, len(sent.frames)) == ("M 33", 2)
 
 
 def test_the_summary_list_has_no_frames_and_the_same_everything_else() -> None:
     """The summary keeps id, position, exposure and stack paths."""
     original = _target("M 33")
-    summary = _service_with(original, _target("M 31")).get_targets(detail="summary")
+    service = _service_with(original, _target("M 31"))
+    summary = service.send_targets(detail="summary")
 
     assert [target.id for target in summary] == ["M 33", "M 31"]
     assert summary[0].frames == []
-    assert summary[0].ra == original.ra
     assert summary[0].exposure_s == pytest.approx(120.0)
-    assert [stack.stacked_image for stack in summary[0].stacks] == ["/stacks/M 33.fits"]
-    dumped = summary[0].model_dump(mode="json", by_alias=True)
-    expected = original.model_dump(mode="json", by_alias=True)
-    assert dumped == {**expected, "frames": []}
-
-
-def test_the_summary_leaves_the_held_target_alone() -> None:
-    """The copy has no frames; the held target keeps its frames."""
-    original = _target("M 33")
-    _service_with(original).get_targets(detail="summary")
-
+    assert summary[0].model_dump() == {**service.send_targets()[0].model_dump(), "frames": []}
     assert len(original.frames) == 2
 
 
@@ -95,23 +84,22 @@ def test_one_target_can_be_asked_for_as_a_summary() -> None:
     """A single target by id, or `None` for an unknown one."""
     service = _service_with(_target("M 33"))
 
-    assert service.get_targets("M 33", detail="summary").frames == []
-    assert len(service.get_targets("M 33").frames) == 2
-    assert service.get_targets("M 99", detail="summary") is None
+    assert service.send_targets("M 33", detail="summary").frames == []
+    assert service.send_targets("M 99", detail="summary") is None
 
 
 def test_an_unknown_detail_is_refused() -> None:
     """Only ``full`` and ``summary`` are offered."""
     with pytest.raises(InvalidArgumentError, match="detail"):
-        _service_with(_target("M 33")).get_targets(detail="frames")
+        _service_with(_target("M 33")).send_targets(detail="frames")
 
 
 def test_the_file_list_sends_each_frames_focal_length() -> None:
     """Each file carries its focal length as a float, or None if unknown."""
     target = _target("M 27")
     target.frames = [
-        FrameRecord(path="/lens.fits", focalLengthMm=300.0),
-        FrameRecord(path="/scope.fits", focalLengthMm=405.2),
+        FrameRecord(path="/lens.fits", capture=FrameCapture(focal_length_mm=300.0)),
+        FrameRecord(path="/scope.fits", capture=FrameCapture(focal_length_mm=405.2)),
         FrameRecord(path="/unknown.fits"),
     ]
     files = _service_with(target).get_file_list("M 27")["files"]
@@ -129,12 +117,10 @@ def test_file_list_reports_only_stacks_that_exist(tmp_path: Path) -> None:
     target.stacks = target.model_validate({
         "stacks": [
             {
-                "configurationKey": "ZWO@405mm",
                 "filter": "Star Analyzer 200",
                 "stackedImage": str(tmp_path / "lights" / "Mars" / "Mars_SPEC_Stacked.fits"),
             },
             {
-                "configurationKey": "ZWO@405mm",
                 "filter": "Luminance",
                 "stackedImage": str(tmp_path / "lights" / "Mars" / "Mars_L_Stacked.fits"),
             },
@@ -163,41 +149,38 @@ def test_file_list_lists_each_stack_on_disk_newest_first(tmp_path: Path) -> None
     target.stacks = target.model_validate({
         "stacks": [
             {
-                "configurationKey": "Nikon@300mm",
-                "camera": "Nikon D5300",
-                "focalLengthMm": 300.0,
-                "framesStacked": 40,
+                "configurationId": "nikon-300",
                 "stackedImage": str(nikon_stack),
             },
             {
-                "configurationKey": "Nikon@405mm",
-                "camera": "Nikon D5300",
-                "focalLengthMm": 405.0,
+                "configurationId": "nikon-405",
                 "stackedImage": str(tmp_path / "missing.fits"),
             },
             {
-                "configurationKey": "ZWO@405mm",
                 "configurationId": "zwo-405",
-                "camera": "ZWO ASI 533MM Pro",
-                "focalLengthMm": 405.2,
-                "framesStacked": 90,
                 "filter": "Luminance",
                 "stackedImage": str(asi_stack),
             },
         ],
     }).stacks
 
-    stacks = _service_with(target).get_file_list("M 27")["stacks"]
+    service = _service_with(target)
+    service.astrometrics.observatories.configurations.query.return_value = [
+        make_configuration("zwo-405", "ZWO ASI 533MM Pro", 405.2),
+        make_configuration("nikon-300", "Nikon D5300", 300.0),
+    ]
+
+    stacks = service.get_file_list("M 27")["stacks"]
 
     # Neither has a stacking time, so the one recorded later comes first.
-    assert [stack["configurationKey"] for stack in stacks] == ["ZWO@405mm", "Nikon@300mm"]
+    assert [stack["configurationKey"] for stack in stacks] == ["ZWO ASI 533MM Pro@405mm", "Nikon D5300@300mm"]
     assert stacks[0] == {
-        "configurationKey": "ZWO@405mm",
+        "configurationKey": "ZWO ASI 533MM Pro@405mm",
         "configurationId": "zwo-405",
         "camera": "ZWO ASI 533MM Pro",
         "focalLengthMm": 405,
         "filter": "Luminance",
-        "framesStacked": 90,
+        "framesStacked": None,
         "stackedImage": str(asi_stack),
         "isSpectrum": False,
         "createdAt": None,
@@ -216,8 +199,8 @@ def test_file_list_includes_the_spectral_stacks_and_says_which_they_are(tmp_path
     target = _target("M 27")
     target.stacks = target.model_validate({
         "stacks": [
-            {"configurationKey": "ZWO@405mm", "filter": "Luminance", "stackedImage": str(image)},
-            {"configurationKey": "ZWO@405mm", "filter": "Star Analyzer 200", "stackedImage": str(spectrum)},
+            {"filter": "Luminance", "stackedImage": str(image)},
+            {"filter": "Star Analyzer 200", "stackedImage": str(spectrum)},
         ],
     }).stacks
 

@@ -8,7 +8,7 @@ Terms are defined in the [glossary](../../../../documentation/Glossary.md).
 
 1. **Place the stars.** The plate solution of a normal stack is lined up with the bright dots of the spectral image. Each dot is a zero order, the part of a star's light that the grating does not bend. Every known star is then looked for at its predicted place. A star finder is not used, because it judges a dot by its shape and the dots of bright stars are flattened by saturation.
 2. **Extract the light.** At each step along the spectrum trail, the light in a box is added up and the sky on both sides is subtracted. A sky strip that holds a neighbor's light is left out. The width of the trail, not a catalog, decides whether an object is extended, such as a nebula.
-3. **Blank spoiled samples.** Samples under another star's dot, or with a sudden jump in their error, are left empty.
+3. **Blank spoiled samples.** Samples under another star's dot, or with a sudden jump in their error, are left empty. The dots of stars that the run did not place are predicted from the stored Gaia stars.
 4. **Set the wavelengths.** Distance from the zero order gives the wavelength. The bending of light by the air is corrected first. A misplaced zero order shifts the whole spectrum, so that shift is measured from the spectrum's own lines and removed when the evidence agrees.
 5. **Remove the instrument.** The pipeline corrects for the sensor's sensitivity, the color tilt of the equipment and the difference in air between this image and the reference. The tilt is measured on many stars of known type, and again when the equipment changes. The dark bands that oxygen and water in the air add near 6900, 7200 and 7600 Å stay in the spectrum.
 6. **Carry the errors.** Each error bar comes from a model of the camera, plus the noise that the model misses. That extra noise is measured on empty sky in the same image. The error then follows the sample through every correction. Neighboring samples share some of their noise, and the error of a line's strength allows for that.
@@ -25,7 +25,7 @@ A correction for the light of close neighbors is switched off, because its check
 | `spectrum_extractor.py`, `_extractor_c.c` | Extract the spectra. The C part must be compiled |
 | `extended_trail.py` | Recognizes extended objects |
 | `sky_neighbor_mask.py`, `neighbor_trail_deblending.py`, `neighbor_wing_correction.py` | Deal with the light of close neighbors |
-| `other_dot_samples.py`, `error_jump_samples.py` | Find the samples to blank |
+| `other_dot_samples.py`, `unlisted_dots.py`, `error_jump_samples.py` | Find the samples to blank |
 | `spectrum_calibrator.py` | Turns pixels into wavelengths |
 | `atmospheric_refraction.py`, `differential_refraction.py` | Correct for the bending of light by the air |
 | `wavelength_zero_point.py`, `template_shift_fit.py`, `neighbor_zero_point.py` | Measure and remove the shift of the wavelengths |

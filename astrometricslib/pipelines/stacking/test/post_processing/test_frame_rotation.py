@@ -16,6 +16,7 @@ from astropy.io import fits
 
 from astrometricslib._internal.drivers.quality_store import QualityStore
 from astrometricslib.models.quality.measurement import MeasurementStatus, QualityMeasurement
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.shared.quality.frame_measurement import frame_subject, frame_subject_id
 from astrometricslib.pipelines.shared.quality.metric_registry import get_metric_registry
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
@@ -65,10 +66,10 @@ def _frames(count: int) -> list[SimpleNamespace]:
         Records with a path, camera and timestamp.
     """
     return [
-        SimpleNamespace(
+        make_frame(
             path=f"/frames/lights/M 99/Scope/Cam/f{index:03d}.fits",
             camera="Cam",
-            timestamp=1_792_000_000.0 + 60.0 * index,
+            started_at=1_792_000_000.0 + 60.0 * index,
         )
         for index in range(count)
     ]
@@ -559,4 +560,4 @@ def test_the_rotation_row_uses_the_one_frame_subject_builder() -> None:
     rows = field_rotation_measurements(
         [frame], _record_of(_diagnostics([frame], [_turned(0.004)])), CONTEXT, is_spectral=False
     )
-    assert rows[0].subject == frame_subject(frame.path, "M 99", frame.timestamp)
+    assert rows[0].subject == frame_subject(frame.path, "M 99", frame.capture._started_unix)

@@ -8,12 +8,12 @@ A target is one object in the sky, such as a galaxy or a star cluster. It is mad
 
 | Property | What it holds |
 | --- | --- |
-| Name and position | The name, the sky position, and whether the position was confirmed by a catalog. |
-| Description | The object type and size from the SIMBAD database, and the bright objects in the field. |
-| Equipment | The main camera, telescope and field of view used for the target. |
-| Frames | One record per frame: file, type (light, dark, bias or flat), filter, exposure, gain, offset, time, camera, telescope, pointing, sensor temperature and the frame's quality measurements. |
+| Name and position | The name, the sky position, and whether the position was confirmed by a catalog. A target whose position is not known, such as a planet, has none. |
+| Catalog | What the catalogs say about the object: its type, its length and width on the sky, and the direction it points. The width and the direction are used only to draw the object. They come from a different catalog than the length, so they can belong to a slightly different outline. An object with no known width or direction is drawn as a circle. |
+| Total exposure | The exposure times of the frames added together. The app adds them up each time, so the total always fits the frames. |
+| Frames | One record per frame: the file, the equipment setup (which names the telescope), the start time in UTC, the exposure, the filter, the camera and its settings, where the telescope pointed, and the frame's quality measurements. A value the file does not give stays empty. A frame that was set aside is not in this list. Its file stays in a folder of its own, with the reason. |
 | Stacks | One record per equipment setup and filter: the stack file, the number of frames stacked, the quality of the stack and its detections (the stars found in it, with pixel position and flux). The plate solution is written into the header of the stack file. |
-| Asteroid detection | The moving objects found in the frames. |
+| Asteroid detection | The moving objects found in the frames, kept with the stack that was searched. |
 
 ## Star
 
@@ -31,7 +31,7 @@ A star is one point source that the app detected in a stack. A star exists only 
 
 A catalog value is never mixed into a measured one. A comparison between the two, such as the distance between the measured and the catalog position, is stored under the quality of the part. Every result records the job that made it.
 
-The library data layout has a version, and the library refuses a database with an older one. The [Update section of the installation page](../Installation.md#move-the-library-to-the-new-layout) explains how to move a library to the new layout. The move saves a backup first and keeps everything in the library. A result whose job is no longer known keeps an empty job.
+The library data layout has a version, and the library refuses a database with an older one. The [Update section of the installation page](../Installation.md#move-the-library-to-the-new-layout) explains how to move a library to the new layout. The move saves a backup first and keeps the targets, frames, stacks, light curves and spectra. It deletes the quality measurements the app no longer makes, and old moving-object results that do not say which stack they came from. The backup keeps both. A result whose job is no longer known keeps an empty job.
 
 ## Link between targets and stars
 

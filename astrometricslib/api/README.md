@@ -18,7 +18,7 @@ One object, `Astrometrics`, opens the library and holds the parts. They all shar
 | `visualization.py` | Pictures of images and charts of results |
 | `jobs.py` | The history, logs and warnings of the jobs |
 | `observatories.py` | The equipment, as sets that were used together |
-| `catalogs.py` | Which offline star catalogs are on the disk |
+| `catalogs.py` | Which offline catalogs are on the disk |
 | `script_calls.py` | A few private calls for the library's own scripts and tests |
 
 ## What to know
@@ -28,6 +28,7 @@ One object, `Astrometrics`, opens the library and holds the parts. They all shar
 - Reading and measuring change nothing in the library, unless the name of the call says that it records.
 - A pixel position counts from 1, as in FITS files. The table of stars detected in a stack is the exception and counts from 0.
 - A value outside its allowed range is refused, never changed to fit.
+- A value that is not known, such as the gain of a frame whose file does not give it, is `None`.
 
 ## What a program may import
 

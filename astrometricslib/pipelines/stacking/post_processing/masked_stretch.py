@@ -13,7 +13,7 @@ This module protects the patch with a second stretch that applies only
 inside it.
 
 1. *Is the target the right kind?* Only a nebula or a galaxy qualifies (the
-   target's `object_category`). A cluster, a star, a solar system object or an
+   target's `target_category`). A cluster, a star, a solar system object or an
    unknown kind never does. The kind decides first because a cluster of
    bright stars also makes bright regions, and the measure in step 2 cannot
    tell those apart (M 13 reads 0.26, a galaxy 0.2 to 0.3). When the target's
@@ -65,7 +65,7 @@ from scipy import ndimage
 
 from astrometricslib._internal.drivers.fits_access import read_data, read_header, write_image
 from astrometricslib._internal.drivers.image import AstrometricsImage
-from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError, StorageError
+from astrometricslib.foundation.errors import NotFoundError, StorageError
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.run_bases import factor_for
 from astrometricslib.models.tuned_parameter import (
@@ -84,11 +84,12 @@ from astrometricslib.pipelines.shared.image_scaling import (
 from astrometricslib.pipelines.stacking.post_processing.bright_object import WHITE_POINT_PERCENTILE
 from astrometricslib.pipelines.stacking.post_processing.stack_image import pixel_scale_arcsec
 from astrometricslib.utilities.stack_labels import read_field_objects
+from astrometricslib.utilities.target_object_category import catalog_major_axis_arcmin
 
 logger = logging.getLogger(__name__)
 
 MASKED_STRETCH_CATEGORIES = frozenset({"nebula", "galaxy"})
-"""The target kinds (`Target.object_category`) that may get the step."""
+"""The target kinds (`target_category`) that may get the step."""
 
 # The most a region's light may sit in point-like peaks for it to count as a
 # smooth object. On the library's stacks (survey of 2026-11-22) the regions
@@ -415,14 +416,12 @@ def anchor_for_target(target: Any) -> TargetAnchor:
     Returns
     -------
     anchor : `TargetAnchor`
-        The position and size. A position that cannot be read is `None`.
+        The position and size. Each is `None` when it is not known.
     """
-    try:
-        ra_deg, dec_deg = float(target.ra_deg), float(target.dec_deg)
-    except ValueError, TypeError, AttributeError, InvalidArgumentError:
-        ra_deg = dec_deg = None
-    axis = getattr(target, "major_axis_arcmin", None)
-    return TargetAnchor(ra_deg, dec_deg, float(axis) if axis else None)
+    axis = catalog_major_axis_arcmin(target)
+    if target.sky is None:
+        return TargetAnchor(major_axis_arcmin=axis)
+    return TargetAnchor(float(target.sky.ra.deg), float(target.sky.dec.deg), axis)
 
 
 def anchor_for_seen_object(stack_path: str) -> TargetAnchor | None:
@@ -443,7 +442,7 @@ def anchor_for_seen_object(stack_path: str) -> TargetAnchor | None:
         The object's position and size, with mode ``"seen"``; `None` when the
         stack has no current labels file or no galaxy or nebula was seen.
     """
-    seen = [item for item in read_field_objects(stack_path) if item.kind in MASKED_STRETCH_CATEGORIES]
+    seen = [item for item in read_field_objects(stack_path) if item.category in MASKED_STRETCH_CATEGORIES]
     if not seen:
         return None
     largest = max(seen, key=lambda item: item.major_axis_arcmin)
@@ -658,7 +657,7 @@ def plan_masked_stretch(
     data : `numpy.ndarray`
         The linear stack. A colour stack is averaged across its channels.
     category : `str` or `None`
-        The target's kind (`Target.object_category`). Only ``"nebula"`` and
+        The target's kind (`target_category`). Only ``"nebula"`` and
         ``"galaxy"`` qualify, unless the anchor is a galaxy or nebula seen on
         the stack (then the kind is not checked).
     anchor : `TargetAnchor`, optional

@@ -151,16 +151,16 @@ def find_dominant_background_subset(
     if not frames:
         return [], [], None
 
-    measured = [frame for frame in frames if frame.measurements.background_level is not None]
+    measured = [frame for frame in frames if frame.quality.sky_level_adu is not None]
     split_summary = detect_background_split(
-        [frame.measurements.background_level for frame in measured], gap_ratio_threshold
+        [frame.quality.sky_level_adu for frame in measured], gap_ratio_threshold
     )
     if not split_summary:
         return frames, [], None
 
     threshold = split_summary["split_threshold"]
-    low_group = [frame for frame in measured if frame.measurements.background_level < threshold]
-    high_group = [frame for frame in measured if frame.measurements.background_level >= threshold]
+    low_group = [frame for frame in measured if frame.quality.sky_level_adu < threshold]
+    high_group = [frame for frame in measured if frame.quality.sky_level_adu >= threshold]
 
     keep_low = len(low_group) >= len(high_group)
     excluded = high_group if keep_low else low_group
@@ -245,7 +245,7 @@ def find_dominant_background_subset_by_exposure(
     excluded: list[Any] = []
     split_summaries: list[dict[str, Any]] = []
     for length, bucket in _frames_by_exact_exposure(frames):
-        measured = [f for f in bucket if f.measurements.background_level is not None]
+        measured = [f for f in bucket if f.quality.sky_level_adu is not None]
         if len(measured) < minimum_measured:
             kept_ids.update(id(frame) for frame in bucket)
             continue
@@ -322,7 +322,7 @@ def background_homogeneity_gate(
         )
     judged = 0
     for _, bucket in _frames_by_exact_exposure(frames) if frames else []:
-        measured = [f for f in bucket if f.measurements.background_level is not None]
+        measured = [f for f in bucket if f.quality.sky_level_adu is not None]
         if len(measured) >= minimum_measured_frames_to_judge:
             judged += 1
     if judged == 0:

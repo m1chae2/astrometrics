@@ -109,15 +109,13 @@ def test_script_reindex_all_targets(tmp_path: Path) -> None:
     seed_script = textwrap.dedent(f"""
         from astrometricslib import FrameRecord, Target
         from astrometricslib._internal.drivers.local_database import save_target
+        from astrometricslib.models.target import FrameCapture
 
         frame = FrameRecord(
             path={str(frame_path)!r},
-            filter="Luminance",
-            role="LIGHT",
-            camera="ZWO ASI 533MM Pro",
-            date="2026-05-01 00:00:00",
-            timestamp=1777507200.0,
-            exposure="30.0",
+            capture=FrameCapture(
+                filter="Luminance", camera="ZWO ASI 533MM Pro", started_at=1777507200.0, exposure_s=30.0
+            ),
         )
         target = Target(id="ReindexScriptTestTarget", frames=[frame])
         save_target(target=target)

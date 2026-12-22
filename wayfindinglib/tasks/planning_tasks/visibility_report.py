@@ -367,25 +367,22 @@ def _object_coordinates(sky_object: Target | StellarObject | SkySource) -> tuple
     Parameters
     ----------
     sky_object : `Target`, `StellarObject` or `SkySource`
-        A library target (coordinates as text), a library star, or a sky
-        source (numbers).
+        A library target, a library star, or a sky source.
 
     Returns
     -------
     coordinates : `tuple` [`float`, `float`] or `None`
         Right ascension and declination, in degrees, or `None` when the
         object has no usable position (a star that was never plate
-        solved, or a target whose text cannot be read).
+        solved, or a target with no position).
     """
     try:
         if isinstance(sky_object, SkySource):
             return sky_object.ra, sky_object.dec
         if isinstance(sky_object, StellarObject):
             return star_position_degrees(sky_object)
-        return (
-            sky_object.ra_deg,
-            sky_object.dec_deg,
-        )
+        sky = sky_object.sky
+        return None if sky is None else (float(sky.ra.deg), float(sky.dec.deg))
     except (TypeError, ValueError, InvalidArgumentError) as error:  # float() or the coordinate parser
         logger.debug("Skipping %s, which has no usable position: %s", sky_object.id, error)
         return None
@@ -406,7 +403,7 @@ def _object_name(sky_object: Target | StellarObject | SkySource) -> str | None:
     """
     if isinstance(sky_object, StellarObject | SkySource):
         return getattr(sky_object, "name", None) or None
-    return sky_object.common_name or None
+    return sky_object.name or None
 
 
 def _check_span_arguments(

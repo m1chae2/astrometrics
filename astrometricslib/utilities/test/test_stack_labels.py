@@ -16,7 +16,7 @@ from pydantic import ValidationError
 
 from astrometricslib.models.stack_identification import NamedDetection as StackStar
 from astrometricslib.models.stack_identification import StackIdentification
-from astrometricslib.models.target import StackConfigurationResult, Target
+from astrometricslib.models.target import Stack, Target
 from astrometricslib.pipelines.astrometry.processing import stack_identification
 from astrometricslib.pipelines.shared.stack_sidecar import file_stamp
 from astrometricslib.utilities import stack_labels
@@ -195,17 +195,15 @@ def test_holding_a_stack_entry_reads_no_file(tmp_path: Path, monkeypatch: pytest
     monkeypatch.setattr(stack_labels.json, "load", fail)
     monkeypatch.setattr(stack_labels, "read_stack_wcs", fail)
     target = Target(id="Test")
-    target.stacks = [
-        StackConfigurationResult(configurationKey="A@300mm", stackedImage=str(tmp_path / "a.fits"))
-    ]
-    assert [stack.configuration_key for stack in target.stacks] == ["A@300mm"]
+    target.stacks = [Stack(configurationId="A@300mm", stackedImage=str(tmp_path / "a.fits"))]
+    assert [stack.configuration_id for stack in target.stacks] == ["A@300mm"]
 
 
 def test_an_entry_reads_its_stars_and_solution_when_asked(tmp_path: Path) -> None:
     """`stars` and `wcs` come from the files, fresh on every read."""
     stack = _make_stack(tmp_path)
     target = Target(id="Test")
-    target.stacks = [StackConfigurationResult(configurationKey="A@300mm", stackedImage=stack)]
+    target.stacks = [Stack(configurationId="A@300mm", stackedImage=stack)]
     entry = target.stacks[0]
     assert entry.field_stars == []
 
@@ -230,11 +228,11 @@ def test_a_pointing_guess_in_the_header_is_not_a_plate_solution(tmp_path: Path) 
 
 def test_the_stack_readers_are_properties_outside_the_stored_record() -> None:
     """`wcs` and `field_stars` are in no dump and no field list."""
-    entry = StackConfigurationResult(configurationKey="A@300mm")
+    entry = Stack(configurationId="A@300mm")
 
     for name in ("wcs", "field_stars"):
-        assert name not in StackConfigurationResult.model_fields
-        assert isinstance(StackConfigurationResult.__dict__[name], property)
+        assert name not in Stack.model_fields
+        assert isinstance(Stack.__dict__[name], property)
         assert name not in entry.model_dump()
 
 

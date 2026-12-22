@@ -15,6 +15,7 @@ from astrometricslib._internal.frames import frame_subject_id
 from astrometricslib._internal.quality import MeasurementOrigin, QualitySubject
 from astrometricslib.arguments import Page
 from astrometricslib.exceptions import NotFoundError
+from astrometricslib.models.target import FrameCapture
 from astrometricslib.reports import (
     LimitTier,
     MeasurementStatus,
@@ -24,11 +25,17 @@ from astrometricslib.reports import (
 )
 from wayfindinglib.analytics.frame_counting import EquipmentNames
 from wayfindinglib.test.camera_profile_support import NO_CAMERAS, no_camera_profiles_calibration
+from wayfindinglib.test.observatory_support import observatories_of
 
 NIGHT_START = datetime(2026, 10, 24, 22, 0, tzinfo=UTC)
 """A time during the night of 2026-10-24, used as frame time zero."""
 
-EQUIPMENT = EquipmentNames.from_names(["cam1", "Test Camera"], ["scope1", "Test Scope"])
+TELESCOPE_BY_CONFIGURATION = {"Test Scope": "Test Scope", "scope1": "scope1", "Other Scope": "Other Scope"}
+"""The telescope of each fake configuration. Its id is the telescope's name."""
+
+EQUIPMENT = EquipmentNames.from_names(
+    ["cam1", "Test Camera"], ["scope1", "Test Scope"], TELESCOPE_BY_CONFIGURATION
+)
 """The names the fake session's camera and telescope go by."""
 
 
@@ -43,7 +50,6 @@ def make_frame(
     binning: int | None = 1,
     camera: str = "Test Camera",
     telescope: str = "Test Scope",
-    role: str = "LIGHT",
     taken: datetime | None = None,
     folder: str = "",
 ) -> FrameRecord:
@@ -66,10 +72,10 @@ def make_frame(
         The offset.
     binning : `int` or `None`, optional
         The binning factor.
-    camera, telescope : `str`, optional
-        The names in the record.
-    role : `str`, optional
-        ``"LIGHT"``, ``"DARK"``, and so on.
+    camera : `str`, optional
+        The camera's name in the record.
+    telescope : `str`, optional
+        The telescope of the frame's configuration, which has the same id.
     taken : `datetime`, optional
         When the frame was taken.
     folder : `str`, optional
@@ -92,15 +98,16 @@ def make_frame(
     ]
     return FrameRecord(
         path="/".join(parts),
-        filter=filter_value,
-        role=role,
-        gain=gain,
-        offset=offset,
-        exposure_s=exposure_s,
-        timestamp=when.timestamp(),
-        camera=camera,
-        telescope=telescope,
-        binning=binning,
+        configuration_id=telescope,
+        capture=FrameCapture(
+            filter=filter_value,
+            gain=gain,
+            offset=offset,
+            exposure_s=exposure_s,
+            started_at=when.timestamp(),
+            camera=camera,
+            binning=binning,
+        ),
     )
 
 
@@ -177,6 +184,7 @@ class FakeLibrary:
         )
         self.calibration = no_camera_profiles_calibration()
         self.config = NO_CAMERAS
+        self.observatories = observatories_of("Test Scope", "scope1", "Other Scope", "t1")
         self.quality = SimpleNamespace(
             records=SimpleNamespace(
                 query=self._query,
@@ -222,7 +230,7 @@ class FakeLibrary:
         return Target(
             id=target_id,
             frames=list(self.frames_by_target[target_id]),
-            simbad_object_type=self.object_types.get(target_id),
+            catalog={"object_type": self.object_types.get(target_id)},
         )
 
     def _list_targets(self) -> list[Target]:

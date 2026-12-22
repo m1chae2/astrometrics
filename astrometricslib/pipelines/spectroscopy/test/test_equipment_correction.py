@@ -1060,6 +1060,7 @@ def test_the_store_counts_only_the_spectra_of_the_same_setup(store: EquipmentCor
     """Other gratings, focal lengths and old error bars are not counted."""
     connection = open_library_database(store.database_path)
     connection.execute("PRAGMA foreign_keys = OFF")
+    connection.execute("CREATE TABLE observatory_configurations (id TEXT PRIMARY KEY, data_json TEXT)")
     stacks = [
         (1, "ZWO ASI 533MM Pro", "Star Analyzer 200", 405.0),
         (2, "ZWO ASI 533MM Pro", "Star Analyzer 200", 300.0),
@@ -1068,10 +1069,14 @@ def test_the_store_counts_only_the_spectra_of_the_same_setup(store: EquipmentCor
     ]
     for stack_key, camera, grating, focal_length in stacks:
         connection.execute(
-            "INSERT INTO stacks (stack_key, target_key, position, configuration_key, filter, camera, "
-            "focal_length_mm, frames_stacked, stacked_image, quality_json) "
-            "VALUES (?, ?, 0, 'c', ?, ?, ?, 1, 'x', '{}')",
-            (stack_key, stack_key, grating, camera, focal_length),
+            "INSERT INTO stacks (stack_key, target_key, position, configuration_id, filter, stacked_image, "
+            "quality_json) VALUES (?, ?, 0, ?, ?, 'x', '{}')",
+            (stack_key, stack_key, f"setup-{stack_key}", grating),
+        )
+        equipment = {"camera": {"name": camera}, "telescope": {"focal_length_mm": focal_length}}
+        connection.execute(
+            "INSERT INTO observatory_configurations VALUES (?, ?)",
+            (f"setup-{stack_key}", json.dumps(equipment)),
         )
         connection.execute(
             "INSERT INTO stellar_objects (star_key, id, name, has_spectra, has_photometry, data_json) "

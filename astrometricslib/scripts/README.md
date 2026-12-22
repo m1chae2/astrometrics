@@ -34,11 +34,11 @@ The first command only lists the work. The second stacks everything again and ca
 
 | Script | When to use it |
 | --- | --- |
-| `migrate_library` † | Once, after an update that needs a new [library layout](../../documentation/Installation.md#move-the-library-to-the-new-layout) |
+| `migrate_library` † | Once, after an update that needs a new [library layout](../../documentation/Installation.md#move-the-library-to-the-new-layout). It makes a backup, then deletes stored values the app no longer uses and old asteroid candidates that name no stack |
 | `restore_excluded_frames` † | To put back frames that stacking set aside |
 | `backfill_focal_length` † | To write a missing focal length into old frames |
 | `backfill_target_object_types` †, `backfill_target_sizes` † | To fill in the type and size of old targets |
-| `audit_target_positions`, `report_equipment_disagreements`, `stellar_catalog_audit` | To look for wrong or missing records. They only report |
+| `audit_target_positions`, `report_equipment_disagreements`, `stellar_catalog_audit` | To look for wrong positions, wrong ISO values (camera sensitivity) and missing star data. They only report |
 
 ## Backups
 
@@ -51,7 +51,7 @@ The first command only lists the work. The second stacks everything again and ca
 
 ## Setup
 
-`set_up_offline_catalogs`, `set_up_siril_catalog` and `seed_local_star_catalog` download star catalogs. `set_up_programs` installs Siril and GraXpert on Windows.
+`set_up_offline_catalogs`, `set_up_siril_catalog` and `seed_local_star_catalog` download catalogs of stars, galaxies and nebulae. `set_up_programs` installs Siril and GraXpert on Windows.
 
 ## Calibrating the equipment
 

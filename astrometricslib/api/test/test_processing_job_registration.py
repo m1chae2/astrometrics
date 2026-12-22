@@ -18,7 +18,7 @@ from astrometricslib.foundation import config as config_loader
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import ProcessingError
 from astrometricslib.foundation.storage import process_locks
-from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Stack, Target
 from astrometricslib.pipelines.stacking import stage as stacking_tasks
 
 
@@ -66,10 +66,10 @@ def _target(target_id: str) -> Target:
     target : `Target`
         The target.
     """
-    target = Target(id=target_id, frames=[FrameRecord(path="/frames/a.fits", role="LIGHT", camera="Cam")])
-    target.stacks.append(
-        StackConfigurationResult(configuration_key="main", stacked_image="/stacks/a_Stacked.fits")
+    target = Target(
+        id=target_id, frames=[FrameRecord(path="/frames/a.fits", capture=FrameCapture(camera="Cam"))]
     )
+    target.stacks.append(Stack(configuration_id="main", stacked_image="/stacks/a_Stacked.fits"))
     return target
 
 
@@ -107,7 +107,7 @@ def _stack_to(path: str | None) -> Callable[..., str | None]:
             The path.
         """
         if path:
-            target.stacks.append(StackConfigurationResult(configuration_key="new", stacked_image=path))
+            target.stacks.append(Stack(configuration_id="new", stacked_image=path))
         return path
 
     return stage

@@ -19,6 +19,7 @@ from astrometricslib.models.quality.quality_summary import (
     StackingPipelineQualityMetrics,
     StackQualitySummary,
 )
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.stacking import stack_runner
 from astrometricslib.pipelines.stacking.post_processing.exposure_group_report import build_group_summary
 from astrometricslib.pipelines.stacking.processing.group_flux_check import (
@@ -57,7 +58,7 @@ def write_frames(folder: Path, count: int, zero_sky: bool) -> list[dict[str, str
     for index in range(count):
         path = folder / f"frame_{index}.fits"
         fits.PrimaryHDU(trail_image(TRAIL_ADU, zero_sky).astype(np.float32)).writeto(path)
-        frames.append({"path": str(path)})
+        frames.append(make_frame(path=str(path)))
     return frames
 
 
@@ -79,7 +80,7 @@ def test_a_group_with_a_sky_keeps_addscale(tmp_path: Path) -> None:
 
 def test_a_group_whose_frames_cannot_be_read_keeps_addscale(tmp_path: Path) -> None:
     """Missing files do not stop the stack."""
-    mode, fraction = choose_group_normalization([{"path": str(tmp_path / "missing.fits")}])
+    mode, fraction = choose_group_normalization([make_frame(path=str(tmp_path / "missing.fits"))])
 
     assert mode == "addscale"
     assert fraction is None

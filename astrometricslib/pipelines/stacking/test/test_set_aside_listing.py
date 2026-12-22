@@ -83,8 +83,8 @@ def test_set_aside_frames_show_the_same_values_as_frame_records(tmp_path: Path) 
     """Verify camera, filter, time and exposure match the frame record's.
 
     The frames cover a plain file, a file with the image in HDU 1, a file
-    with no capture time in its header but one in its name, a file that
-    names no camera, and a file that is not a FITS file at all.
+    with no capture time in its header, a file that names no camera, and a
+    file that is not a FITS file at all.
     """
     folder = _excluded_folder(tmp_path)
     _write_frame(
@@ -108,7 +108,7 @@ def test_set_aside_frames_show_the_same_values_as_frame_records(tmp_path: Path) 
 
     records = build_set_aside_records("M 1", [str(folder)], [], {})
 
-    assert [record.file for record in records] == [
+    assert [os.path.basename(record.path) for record in records] == [
         "M_1_Light_2026-09-24T21-14-05.fits",
         "a.fits",
         "b.fits",
@@ -117,12 +117,9 @@ def test_set_aside_frames_show_the_same_values_as_frame_records(tmp_path: Path) 
     ]
     for record in records:
         frame = create_frame_record_from_fits(record.path)
-        expected_camera = "" if frame.camera == "Unknown" else frame.camera
-        expected_filter = "None" if frame.filter.name == "NONE" else frame.filter.name
-        assert record.camera == expected_camera, record.file
-        assert record.filter == expected_filter, record.file
-        assert record.date == frame.date, record.file
-    exposures = {record.file: record.exposure_s for record in records}
+        assert (record.capture, record.pointing) == (frame.capture, frame.pointing), record.path
+        assert (record.status, record.target_id) == ("excluded", "M 1")
+    exposures = {os.path.basename(record.path): record.capture.exposure_s for record in records}
     assert exposures == {
         "M_1_Light_2026-09-24T21-14-05.fits": 60.0,
         "a.fits": 120.0,
@@ -130,7 +127,7 @@ def test_set_aside_frames_show_the_same_values_as_frame_records(tmp_path: Path) 
         "d.fits": None,
         "e.fits": None,
     }
-    assert records[0].date == "2026-09-24 21:14:05"
+    assert records[0].capture.started_at is None
 
 
 def test_an_unchanged_folder_is_not_read_again(tmp_path: Path, mocker: MockerFixture) -> None:
@@ -160,12 +157,14 @@ def test_adding_removing_or_touching_a_file_reads_the_folder_again(
     _write_frame(folder / "a.fits", EXPTIME=10.0)
     fits_opens = mocker.spy(fits, "open")
 
-    assert [record.file for record in build_set_aside_records("M 1", [str(folder)], [], {})] == ["a.fits"]
+    assert [
+        os.path.basename(record.path) for record in build_set_aside_records("M 1", [str(folder)], [], {})
+    ] == ["a.fits"]
     opens_after_first = fits_opens.call_count
 
     _write_frame(folder / "b.fits", EXPTIME=20.0)
     added = build_set_aside_records("M 1", [str(folder)], [], {})
-    assert [record.file for record in added] == ["a.fits", "b.fits"]
+    assert [os.path.basename(record.path) for record in added] == ["a.fits", "b.fits"]
     assert fits_opens.call_count > opens_after_first
 
     opens_before_touch = fits_opens.call_count
@@ -176,4 +175,4 @@ def test_adding_removing_or_touching_a_file_reads_the_folder_again(
 
     (folder / "b.fits").unlink()
     removed = build_set_aside_records("M 1", [str(folder)], [], {})
-    assert [record.file for record in removed] == ["a.fits"]
+    assert [os.path.basename(record.path) for record in removed] == ["a.fits"]

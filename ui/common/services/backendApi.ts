@@ -22,7 +22,7 @@ import {
     SequenceItem,
     SequencePlan,
     MosaicPanel,
-    FrameRecord,
+    FrameTransfer,
     AlignmentAttempt,
     PolarAlignmentStatus,
     AlignmentSessionSummary,
@@ -195,7 +195,7 @@ export interface ActionRegistry {
     "target:get_frame_statuses": { payload: { target_id: string }; response: import('../types/backendTypes').FrameStatusReport };
     "target:put_back_frames": { payload: { target_id: string; paths: string[] }; response: { restored: string[] } };
     "target:get_camera_index": { payload: Record<string, never>; response: TargetCameraIndex };
-    "target:get_frames": { payload: { target_id: string }; response: FrameRecord[] };
+    "target:get_frames": { payload: { target_id: string }; response: FrameTransfer[] };
     "target:get_frames_grouped": { payload: { target_id: string; camera?: string }; response: GroupedFrameStat[] };
     "target:add_data": { payload: { target_id: string; image_file: string }; response: boolean };
     "target:send_to_phone": { payload: { target_id: string; picture_path?: string }; response: { path: string; method: string; device?: string } };
@@ -379,7 +379,7 @@ export interface ActionRegistry {
     // Compares a stack with the previous one (a background job): the answer is the report, or the job to follow.
     "quality:measure_stack": { payload: { target_id: string; stack_path?: string }; response: import('../types/backendTypes').StackReviewStart };
     // The frames the stacker set aside for a target, each with the reason it has on record.
-    "quality:set_aside_frames": { payload: { target: string }; response: import('../types/backendTypes').SetAsideFrameRecord[] };
+    "quality:set_aside_frames": { payload: { target: string }; response: import('../types/backendTypes').SetAsideFrameTransfer[] };
     // A typical frame of a frame's session and one reference star in both, for the Blink button (a read; nothing is stored).
     "quality:choose_blink_pair": { payload: { target: string; path: string }; response: import('../types/backendTypes').BlinkPair };
 

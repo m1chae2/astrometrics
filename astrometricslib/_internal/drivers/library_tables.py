@@ -5,19 +5,32 @@ are laid out in the library database, and how they are read and saved.
 
 Layout (``library_schema`` version 5):
 
-- ``targets``: one row per target. Each scalar field of `Target` has its own
-  column; the asteroid-detection result is a small JSON text. A library
-  made before the preview's protected-object choice was removed has a
-  ``preview_bright_object_json`` column too; opening it drops that column
+- ``targets``: one row per target. ``ra_deg`` and ``dec_deg`` hold its
+  position (ICRS), and are NULL when it is not known. The catalog values have
+  a column each. The total exposure is not stored: it is added up from the
+  frames. A library made before the preview's protected-object choice was
+  removed has a ``preview_bright_object_json`` column too; opening it drops
+  that column
   (`_drop_removed_columns`), which keeps the layout version. A library made
   before the star query columns gets ``variable``, ``emission`` and the
   ``star_targets`` rows when it is opened (`_add_star_query_columns`); that
   also keeps the layout version.
-- ``frames``: one row per frame record of a target, keyed by
+- ``frames``: one row per usable frame of a target, keyed by
   ``(target_key, path)``, with a ``position`` that keeps the target's order.
+  ``started_at`` is the start of the exposure in Unix seconds (UTC). The
+  camera's settings and the pointing have a column each, NULL when the file
+  does not hold the value. ``quality_json`` holds what we measured from the
+  pixels, with the notes that say how it was measured. The ``file_*``,
+  ``header_*`` and ``quality_measured_*`` columns only say whether the file
+  must be read or measured again; they are private in `FrameRecord`. A frame
+  that was set aside has no row: its file lies in an ``_excluded`` folder.
 - ``stacks``: one row per stack of a target, keyed by
-  ``(target_key, configuration_key, filter)``. ``job_id`` names the job that
-  made the stacked image, and is empty when that is not known.
+  ``(target_key, configuration_id, filter)``. ``configuration_id`` is empty
+  for a stack whose frames mix setups or whose setup is not known (SQLite
+  would let two ``NULL`` values share a key), so a target has at most one
+  such stack for each filter. ``job_id`` names the job that made the stacked
+  image, and is empty when that is not known. ``asteroids_json`` lists the
+  moving objects found with the stack.
   ``mid_exposure_timestamp`` is the exposure-weighted middle of the stacked
   frames' exposures (Unix seconds, UTC), or NULL when that is not known.
 - ``stellar_objects``: one row per star we detected. The query columns are
@@ -94,6 +107,7 @@ from typing import Any
 
 import astropy.units as u
 import numpy as np
+from astropy.coordinates import Angle, SkyCoord
 from astropy.time import Time
 from pydantic import Field
 
@@ -107,12 +121,15 @@ from astrometricslib.models.catalog_values import CatalogValues
 from astrometricslib.models.light_curve import PhotometrySummary, Variability
 
 __all__ = [
+    "FRAME_QUALITY_KEYS",
     "LIBRARY_SCHEMA_VERSION",
     "STAR_RECORD_COLUMNS",
     "LibrarySchemaError",
     "StackReference",
     "StarStore",
     "TargetStore",
+    "create_frames_table",
+    "create_stacks_table",
     "ensure_library_schema",
     "library_schema_version",
     "list_missing_spectrum_files",
@@ -142,52 +159,49 @@ _SCHEMA_STATEMENTS = (
   target_key INTEGER PRIMARY KEY,
   id TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL DEFAULT '',
-  image_type TEXT NOT NULL,
-  ra TEXT NOT NULL, dec TEXT NOT NULL,
   ra_deg REAL, dec_deg REAL,
   position_unverified INTEGER NOT NULL,
   simbad_object_type TEXT, major_axis_arcmin REAL,
-  field_of_view TEXT NOT NULL, main_camera TEXT NOT NULL, main_scope TEXT NOT NULL,
-  exposure_s REAL NOT NULL,
-  asteroid_detection_json TEXT NOT NULL,
   extra_json TEXT,
   revision INTEGER NOT NULL DEFAULT 0,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  minor_axis_arcmin REAL,
+  position_angle_deg REAL
 ) STRICT""",
     """CREATE TABLE IF NOT EXISTS frames (
   frame_key INTEGER PRIMARY KEY,
   target_key INTEGER NOT NULL REFERENCES targets(target_key) ON DELETE CASCADE,
   position INTEGER NOT NULL,
-  path TEXT NOT NULL, role TEXT NOT NULL, filter TEXT NOT NULL,
-  gain INTEGER, "offset" INTEGER NOT NULL, exposure_s REAL NOT NULL, timestamp REAL,
-  camera TEXT NOT NULL, telescope TEXT NOT NULL, date TEXT NOT NULL, pier_side TEXT,
-  airmass REAL, altitude_deg REAL, azimuth_deg REAL, pixel_scale_arcsec REAL, focal_length_mm REAL,
-  configuration_id TEXT, binning INTEGER, sensor_temperature_c REAL,
-  focuser_position INTEGER, focuser_temperature_c REAL,
+  path TEXT NOT NULL,
+  configuration_id TEXT,
+  started_at REAL, exposure_s REAL, filter TEXT NOT NULL,
+  gain INTEGER, "offset" INTEGER, binning INTEGER,
+  camera TEXT, focal_length_mm REAL, pixel_scale_arcsec REAL,
+  sensor_temperature_c REAL, focuser_position INTEGER, focuser_temperature_c REAL,
+  altitude_deg REAL, azimuth_deg REAL, airmass REAL, pier_side TEXT,
   file_size INTEGER, file_modified_ns INTEGER, header_fields_version INTEGER,
   quality_measured_file_size INTEGER, quality_measured_file_modified_ns INTEGER,
   quality_measured_metric_set TEXT,
-  measurements_json TEXT NOT NULL,
+  quality_json TEXT NOT NULL,
   extra_json TEXT,
   UNIQUE (target_key, path)
 ) STRICT""",
     "CREATE INDEX IF NOT EXISTS frames_path ON frames(path)",
-    "CREATE INDEX IF NOT EXISTS frames_date_target ON frames(date, target_key)",
-    "CREATE INDEX IF NOT EXISTS frames_camera_time ON frames(camera, target_key, timestamp)",
+    "CREATE INDEX IF NOT EXISTS frames_camera_start ON frames(camera, target_key, started_at)",
     "CREATE INDEX IF NOT EXISTS frames_configuration ON frames(configuration_id) "
     "WHERE configuration_id IS NOT NULL",
     """CREATE TABLE IF NOT EXISTS stacks (
   stack_key INTEGER PRIMARY KEY,
   target_key INTEGER NOT NULL REFERENCES targets(target_key) ON DELETE CASCADE,
   position INTEGER NOT NULL,
-  configuration_key TEXT NOT NULL, filter TEXT NOT NULL,
-  configuration_id TEXT, camera TEXT NOT NULL, focal_length_mm REAL,
-  frames_stacked INTEGER NOT NULL, stacked_image TEXT NOT NULL,
+  configuration_id TEXT NOT NULL DEFAULT '', filter TEXT NOT NULL,
+  stacked_image TEXT NOT NULL,
+  asteroids_json TEXT NOT NULL DEFAULT '[]',
   quality_json TEXT NOT NULL,
   extra_json TEXT,
   job_id TEXT NOT NULL DEFAULT '',
   mid_exposure_timestamp REAL,
-  UNIQUE (target_key, configuration_key, filter)
+  UNIQUE (target_key, configuration_id, filter)
 ) STRICT""",
     "CREATE INDEX IF NOT EXISTS stacks_stacked_image ON stacks(stacked_image)",
     "CREATE INDEX IF NOT EXISTS stacks_job_id ON stacks(job_id)",
@@ -460,6 +474,37 @@ def _layout_message(database_path: str, version: int | None) -> str:
             "the move changes, and again with --apply to make it."
         )
     return message
+
+
+def create_stacks_table(connection: sqlite3.Connection) -> None:
+    """Create the ``stacks`` table and its indexes, when they are missing.
+
+    The move from an older layout builds the table again with this.
+
+    Parameters
+    ----------
+    connection : `sqlite3.Connection`
+        An open connection.
+    """
+    for statement in _SCHEMA_STATEMENTS:
+        if "EXISTS stacks " in statement or " ON stacks(" in statement:
+            connection.execute(statement)
+
+
+def create_frames_table(connection: sqlite3.Connection) -> None:
+    """Create the ``frames`` table and its indexes, where missing.
+
+    `astrometricslib._internal.drivers.library_migration` uses it to build the
+    table again, inside its own transaction.
+
+    Parameters
+    ----------
+    connection : `sqlite3.Connection`
+        An open connection.
+    """
+    for statement in _SCHEMA_STATEMENTS:
+        if " frames (" in statement or " ON frames(" in statement:
+            connection.execute(statement)
 
 
 def create_library_tables(connection: sqlite3.Connection) -> None:
@@ -809,9 +854,12 @@ def _same_value(first: Any, second: Any) -> bool:
 # Mapping models to columns
 # ---------------------------------------------------------------------------
 
-#: How a model field is kept in a column: as text, an enum's text, a 0/1
-#: number, a floating-point number, a whole number, or JSON text.
-_TEXT, _ENUM, _BOOL, _REAL, _INT, _JSON = "text", "enum", "bool", "real", "int", "json"
+#: How a model field is kept in a column: as text, as text (or an enum's
+#: text) that is empty for `None`, an enum's text, a 0/1 number, a
+#: floating-point number, a whole number, JSON text, or a moment as Unix
+#: seconds (UTC).
+_TEXT, _TEXT_OR_EMPTY, _ENUM = "text", "text_or_empty", "enum"
+_BOOL, _REAL, _INT, _JSON, _TIME = "bool", "real", "int", "json", "time"
 
 
 @dataclass(frozen=True)
@@ -851,68 +899,103 @@ class _ColumnMap:
 
 _TARGET_COLUMNS = _ColumnMap((
     ("id", "id", _TEXT),
-    ("name", "common_name", _TEXT),
-    ("image_type", "image_type", _ENUM),
-    ("ra", "ra", _TEXT),
-    ("dec", "dec", _TEXT),
-    ("position_unverified", "position_unverified", _BOOL),
-    ("simbad_object_type", "simbad_object_type", _TEXT),
-    ("major_axis_arcmin", "major_axis_arcmin", _REAL),
-    ("field_of_view", "field_of_view", _TEXT),
-    ("main_camera", "main_camera", _TEXT),
-    ("main_scope", "main_scope", _TEXT),
-    ("exposure_s", "exposure_s", _REAL),
-    ("asteroid_detection_json", "asteroid_detection", _JSON),
+    ("name", "name", _TEXT),
+    ("position_unverified", "sky_unverified", _BOOL),
 ))
-"""The target's own columns. ``frames`` and ``stacks`` have tables."""
+"""The target's own columns. ``frames`` and ``stacks`` have tables, and
+``sky`` and ``catalog`` are spread over the columns named below."""
 
-_TARGET_CHILD_FIELDS = frozenset({"frames", "stacks"})
-"""Target fields kept in tables of their own."""
+_TARGET_SKY_COLUMNS = ("ra_deg", "dec_deg")
+"""The columns of ``Target.sky``."""
 
-_FRAME_COLUMNS = _ColumnMap((
+_TARGET_CATALOG_ANGLES = (
+    ("major_axis_arcmin", "major_axis", u.arcmin),
+    ("minor_axis_arcmin", "minor_axis", u.arcmin),
+    ("position_angle_deg", "position_angle", u.deg),
+)
+"""The angles of ``Target.catalog``: column, field and the column's unit."""
+
+_TARGET_WRITE_COLUMNS = (
+    *_TARGET_COLUMNS.column_names,
+    *_TARGET_SKY_COLUMNS,
+    "simbad_object_type",
+    *(column for column, _, _ in _TARGET_CATALOG_ANGLES),
+)
+"""The target columns a save writes (besides revision and update time)."""
+
+_TARGET_CHILD_FIELDS = frozenset({"frames", "stacks", "sky", "catalog"})
+"""Target fields kept in tables of their own, or in several columns."""
+
+_FRAME_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("path", "path", _TEXT),
-    ("role", "role", _TEXT),
-    ("filter", "filter", _ENUM),
-    ("gain", "gain", _INT),
-    ('"offset"', "offset", _INT),
-    ("exposure_s", "exposure_s", _REAL),
-    ("timestamp", "timestamp", _REAL),
-    ("camera", "camera", _TEXT),
-    ("telescope", "telescope", _TEXT),
-    ("date", "date", _TEXT),
-    ("pier_side", "pier_side", _TEXT),
-    ("airmass", "airmass", _REAL),
-    ("altitude_deg", "altitude_deg", _REAL),
-    ("azimuth_deg", "azimuth_deg", _REAL),
-    ("pixel_scale_arcsec", "pixel_scale_arcsec", _REAL),
-    ("focal_length_mm", "focal_length_mm", _REAL),
     ("configuration_id", "configuration_id", _TEXT),
-    ("binning", "binning", _INT),
-    ("sensor_temperature_c", "sensor_temperature_c", _REAL),
-    ("focuser_position", "focuser_position", _INT),
-    ("focuser_temperature_c", "focuser_temperature_c", _REAL),
-    ("file_size", "file_size", _INT),
-    ("file_modified_ns", "file_modified_ns", _INT),
-    ("header_fields_version", "header_fields_version", _INT),
-    ("quality_measured_file_size", "quality_measured_file_size", _INT),
-    ("quality_measured_file_modified_ns", "quality_measured_file_modified_ns", _INT),
-    ("quality_measured_metric_set", "quality_measured_metric_set", _TEXT),
-    ("measurements_json", "measurements", _JSON),
-))
-"""The frame record's columns."""
+    ("started_at", "capture.started_at", _TIME),
+    ("exposure_s", "capture.exposure_s", _REAL),
+    ("filter", "capture.filter", _ENUM),
+    ("gain", "capture.gain", _INT),
+    ('"offset"', "capture.offset", _INT),
+    ("binning", "capture.binning", _INT),
+    ("camera", "capture.camera", _TEXT),
+    ("focal_length_mm", "capture.focal_length_mm", _REAL),
+    ("pixel_scale_arcsec", "capture.pixel_scale_arcsec", _REAL),
+    ("sensor_temperature_c", "capture.sensor_temperature_c", _REAL),
+    ("focuser_position", "capture.focuser_position", _INT),
+    ("focuser_temperature_c", "capture.focuser_temperature_c", _REAL),
+    ("altitude_deg", "pointing.altitude_deg", _REAL),
+    ("azimuth_deg", "pointing.azimuth_deg", _REAL),
+    ("airmass", "pointing.airmass", _REAL),
+    ("pier_side", "pointing.pier_side", _TEXT),
+)
+"""The frame record's columns that are fields: column, field and kind. A
+field inside a group is written ``group.field``."""
+
+_FRAME_PRIVATE_COLUMNS = (
+    ("file_size", "_file_size"),
+    ("file_modified_ns", "_file_modified_ns"),
+    ("header_fields_version", "_header_fields_version"),
+    ("quality_measured_file_size", "_quality_measured_file_size"),
+    ("quality_measured_file_modified_ns", "_quality_measured_file_modified_ns"),
+    ("quality_measured_metric_set", "_quality_measured_metric_set"),
+)
+"""The frame columns kept in private attributes: column and attribute."""
+
+FRAME_QUALITY_KEYS = (
+    ("starWidthPx", "star_width_px"),
+    ("starRoundness", "star_roundness"),
+    ("skyLevelAdu", "sky_level_adu"),
+    ("saturatedFraction", "saturated_fraction"),
+    ("skyLevelMethod", "_sky_level_method"),
+    ("saturatedFractionLimitAdu", "_saturated_fraction_limit_adu"),
+    ("registrationDxPx", "_registration_dx_px"),
+    ("registrationDyPx", "_registration_dy_px"),
+)
+"""The keys of ``frames.quality_json``, with the attribute of `FrameQuality`
+each one holds. A value that is not known has no key."""
+
+_FRAME_FIELDS_NOT_STORED = frozenset({"target_id", "exclusion"})
+"""Frame fields with no column: the row points at its target, and only a
+usable frame has a row."""
+
+_FRAME_COLUMN_NAMES = (
+    *(column for column, _, _ in _FRAME_COLUMNS),
+    *(column for column, _ in _FRAME_PRIVATE_COLUMNS),
+    "quality_json",
+    "extra_json",
+)
+"""Every column of a frame row that a save writes."""
 
 _STACK_COLUMNS = _ColumnMap((
-    ("configuration_key", "configuration_key", _TEXT),
-    ("filter", "filter", _TEXT),
-    ("configuration_id", "configuration_id", _TEXT),
-    ("camera", "camera", _TEXT),
-    ("focal_length_mm", "focal_length_mm", _REAL),
-    ("frames_stacked", "frames_stacked", _INT),
+    ("configuration_id", "configuration_id", _TEXT_OR_EMPTY),
+    ("filter", "filter", _TEXT_OR_EMPTY),
     ("stacked_image", "stacked_image", _TEXT),
-    ("job_id", "job_id", _TEXT),
+    ("job_id", "job_id", _TEXT_OR_EMPTY),
+    ("asteroids_json", "asteroids", _JSON),
     ("quality_json", "quality", _JSON),
 ))
 """The stack record's columns that are fields of the model."""
+
+_STACK_FIELDS_NOT_STORED = frozenset({"target_id"})
+"""Stack fields worked out on read: the row already points at its target."""
 
 _STACK_TIME_COLUMN = "mid_exposure_timestamp"
 """The stack column kept in a private attribute, not a model field."""
@@ -922,7 +1005,7 @@ _STACK_COLUMN_NAMES = (*_STACK_COLUMNS.column_names, _STACK_TIME_COLUMN)
 
 
 def _dump_json(value: Any) -> str:
-    """Write a field value (a model or plain data) as JSON text.
+    """Write a field value (a model, a list of models or a dict) as JSON text.
 
     Parameters
     ----------
@@ -936,6 +1019,8 @@ def _dump_json(value: Any) -> str:
     """
     if hasattr(value, "model_dump"):
         value = value.model_dump(mode="python", by_alias=True)
+    elif isinstance(value, list):
+        value = [item.model_dump(mode="python", by_alias=True) for item in value]
     return safe_json_dumps(value)
 
 
@@ -956,6 +1041,8 @@ def _to_column(value: Any, kind: str) -> Any:
     """
     if kind == _JSON:
         return _dump_json(value)
+    if kind == _TEXT_OR_EMPTY:
+        return "" if value is None else str(value)
     if value is None:
         return None
     if kind == _ENUM:
@@ -966,6 +1053,8 @@ def _to_column(value: Any, kind: str) -> Any:
         return float(value)
     if kind == _INT:
         return int(value)
+    if kind == _TIME:
+        return value.timestamp()
     return str(value)
 
 
@@ -986,10 +1075,14 @@ def _from_column(value: Any, kind: str) -> Any:
     """
     if kind == _JSON:
         return json.loads(value)
+    if kind == _TEXT_OR_EMPTY:
+        return value or None
     if value is None:
         return None
     if kind == _BOOL:
         return bool(value)
+    if kind == _TIME:
+        return datetime.fromtimestamp(value, UTC)
     return value
 
 
@@ -1061,7 +1154,7 @@ def _payload(row: Any, column_map: _ColumnMap, model_class: type) -> dict[str, A
 def unmapped_model_fields() -> dict[str, list[str]]:
     """List the model fields that have neither a column nor a JSON column.
 
-    A new field of `Target`, `FrameRecord` or `StackConfigurationResult` is
+    A new field of `Target`, `FrameRecord` or `Stack` is
     kept in ``extra_json`` until a column is added for it. The unit tests call
     this so a new field is noticed.
 
@@ -1071,14 +1164,20 @@ def unmapped_model_fields() -> dict[str, list[str]]:
         For each model class name, the fields with no mapping. Empty lists
         when every field is mapped.
     """
-    from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
+    from astrometricslib.models.target import FrameQuality, FrameRecord, Stack, Target
 
+    mapped = {name for _, name, _ in _FRAME_COLUMNS} | _FRAME_FIELDS_NOT_STORED
+    frame_fields = set(FrameRecord.model_fields) - {"capture", "pointing", "quality"}
+    for group in ("capture", "pointing"):
+        group_fields = FrameRecord.model_fields[group].annotation.model_fields
+        frame_fields |= {f"{group}.{name}" for name in group_fields}
+    frame_fields |= {
+        name for name in FrameQuality.model_fields if name not in dict(FRAME_QUALITY_KEYS).values()
+    }
     return {
         "Target": sorted(set(Target.model_fields) - _TARGET_COLUMNS.field_names - _TARGET_CHILD_FIELDS),
-        "FrameRecord": sorted(set(FrameRecord.model_fields) - _FRAME_COLUMNS.field_names),
-        "StackConfigurationResult": sorted(
-            set(StackConfigurationResult.model_fields) - _STACK_COLUMNS.field_names
-        ),
+        "FrameRecord": sorted(frame_fields - mapped),
+        "Stack": sorted(set(Stack.model_fields) - _STACK_COLUMNS.field_names - _STACK_FIELDS_NOT_STORED),
     }
 
 
@@ -1110,7 +1209,7 @@ class TargetBaseline:
     frame_order : `list` [`str`]
         The frame paths in order.
     stacks : `dict` [`tuple` [`str`, `str`], `dict` [`str`, `Any`]]
-        The column values of each stack, by (configuration key, filter).
+        The column values of each stack, by (configuration id, filter).
     stack_order : `list` [`tuple` [`str`, `str`]]
         The stack keys in order.
     """
@@ -1176,15 +1275,95 @@ def _unique_frames(target: Any) -> list[Any]:
     return frames
 
 
+def _frame_values(frame: Any) -> dict[str, Any]:
+    """Give the column values of one frame.
+
+    A NaN number goes into ``extra_json``, because SQLite stores NaN as
+    ``NULL``, which would read back as `None`.
+
+    Parameters
+    ----------
+    frame : `FrameRecord`
+        The frame.
+
+    Returns
+    -------
+    values : `dict` [`str`, `Any`]
+        The value of each column of `_FRAME_COLUMN_NAMES`, in that order.
+    """
+    parts = {"capture": frame.capture, "pointing": frame.pointing}
+    values: dict[str, Any] = {}
+    extra: dict[str, float] = {}
+    for column, name, kind in _FRAME_COLUMNS:
+        group, _, own_name = name.rpartition(".")
+        value = _to_column(getattr(parts[group] if group else frame, own_name), kind)
+        if kind == _REAL and value is not None and math.isnan(value):
+            extra[name] = value
+            value = None
+        values[column.strip('"')] = value
+    for column, name in _FRAME_PRIVATE_COLUMNS:
+        values[column] = getattr(frame, name)
+    values["quality_json"] = safe_json_dumps({
+        key: value for key, name in FRAME_QUALITY_KEYS if (value := getattr(frame.quality, name)) is not None
+    })
+    values["extra_json"] = _dump_json(extra) if extra else None
+    return values
+
+
+def _frame_payload(row: Any) -> dict[str, Any]:
+    """Build the dictionary a `FrameRecord` validates from.
+
+    Parameters
+    ----------
+    row : `sqlite3.Row`
+        The stored row.
+
+    Returns
+    -------
+    payload : `dict` [`str`, `Any`]
+        The field values, without the private ones (see
+        `_fill_private_frame_values`).
+    """
+    payload: dict[str, Any] = {"capture": {}, "pointing": {}}
+    extra = json.loads(row["extra_json"]) if row["extra_json"] else {}
+    for column, name, kind in _FRAME_COLUMNS:
+        group, _, own_name = name.rpartition(".")
+        place = payload[group] if group else payload
+        place[own_name] = extra.get(name, _from_column(row[column.strip('"')], kind))
+    quality = json.loads(row["quality_json"])
+    payload["quality"] = {
+        name: quality.get(key) for key, name in FRAME_QUALITY_KEYS if not name.startswith("_")
+    }
+    return payload
+
+
+def _fill_private_frame_values(frame: Any, row: Any) -> None:
+    """Give a frame just read the private values of its row.
+
+    Parameters
+    ----------
+    frame : `FrameRecord`
+        The frame.
+    row : `sqlite3.Row`
+        The stored row.
+    """
+    for column, name in _FRAME_PRIVATE_COLUMNS:
+        setattr(frame, name, row[column])
+    quality = json.loads(row["quality_json"])
+    for key, name in FRAME_QUALITY_KEYS:
+        if name.startswith("_"):
+            setattr(frame.quality, name, quality.get(key))
+
+
 def _stack_key(stack: Any) -> tuple[str, str]:
     """Give the key that names a stack within its target.
 
     Returns
     -------
     key : `tuple` [`str`, `str`]
-        (configuration key, filter).
+        (configuration id, filter), each empty when the stack names none.
     """
-    return (stack.configuration_key, stack.filter)
+    return (stack.configuration_id or "", stack.filter or "")
 
 
 def _stack_values(stack: Any) -> dict[str, Any]:
@@ -1192,7 +1371,7 @@ def _stack_values(stack: Any) -> dict[str, Any]:
 
     Parameters
     ----------
-    stack : `StackConfigurationResult`
+    stack : `Stack`
         The stack.
 
     Returns
@@ -1200,7 +1379,8 @@ def _stack_values(stack: Any) -> dict[str, Any]:
     values : `dict` [`str`, `Any`]
         The value of each column of `_STACK_COLUMN_NAMES`.
     """
-    return {**_row_values(stack, _STACK_COLUMNS), _STACK_TIME_COLUMN: stack._mid_exposure_timestamp}
+    values = _row_values(stack, _STACK_COLUMNS, skip=_STACK_FIELDS_NOT_STORED)
+    return {**values, _STACK_TIME_COLUMN: stack._mid_exposure_timestamp}
 
 
 def _unique_stacks(target: Any) -> list[Any]:
@@ -1208,7 +1388,7 @@ def _unique_stacks(target: Any) -> list[Any]:
 
     Returns
     -------
-    stacks : `list` [`StackConfigurationResult`]
+    stacks : `list` [`Stack`]
         The stacks in order, the first of each key kept.
     """
     seen: set[tuple[str, str]] = set()
@@ -1224,20 +1404,51 @@ def _unique_stacks(target: Any) -> list[Any]:
 
 
 def _target_values(target: Any) -> dict[str, Any]:
-    """Give a target's own column values, the numeric position included.
+    """Give a target's own column values.
 
     Returns
     -------
     values : `dict` [`str`, `Any`]
-        The value of each target column.
+        The value of each column of `_TARGET_WRITE_COLUMNS`.
     """
     values = _row_values(target, _TARGET_COLUMNS, skip=_TARGET_CHILD_FIELDS)
-    for column, attribute in (("ra_deg", "ra_deg"), ("dec_deg", "dec_deg")):
-        try:
-            values[column] = float(getattr(target, attribute))
-        except InvalidArgumentError, ValueError, TypeError:  # an unreadable position stays text only
-            values[column] = None
+    sky, catalog = target.sky, target.catalog
+    values["ra_deg"] = None if sky is None else float(sky.ra.deg)
+    values["dec_deg"] = None if sky is None else float(sky.dec.deg)
+    values["simbad_object_type"] = None if catalog is None else catalog.object_type
+    for column, name, unit in _TARGET_CATALOG_ANGLES:
+        angle = None if catalog is None else getattr(catalog, name)
+        values[column] = None if angle is None else float(angle.to_value(unit))
     return values
+
+
+def _target_payload(row: Any) -> dict[str, Any]:
+    """Build the dictionary a `Target` validates from, without its children.
+
+    Parameters
+    ----------
+    row : `sqlite3.Row`
+        The stored row.
+
+    Returns
+    -------
+    payload : `dict` [`str`, `Any`]
+        The field values. ``catalog`` is `None` when no catalog value is
+        stored.
+    """
+    from astrometricslib.models.target import Target
+
+    payload = _payload(row, _TARGET_COLUMNS, Target)
+    if row["ra_deg"] is not None and row["dec_deg"] is not None:
+        payload["sky"] = SkyCoord(row["ra_deg"], row["dec_deg"], unit=u.deg, frame="icrs")
+    catalog = {
+        name: None if row[column] is None else Angle(row[column], unit)
+        for column, name, unit in _TARGET_CATALOG_ANGLES
+    }
+    catalog["object_type"] = row["simbad_object_type"]
+    if any(value is not None for value in catalog.values()):
+        payload["catalog"] = catalog
+    return payload
 
 
 def _baseline_of(target: Any, target_key: int, revision: int) -> TargetBaseline:
@@ -1263,15 +1474,11 @@ def _baseline_of(target: Any, target_key: int, revision: int) -> TargetBaseline:
         target_key=target_key,
         revision=revision,
         target=_target_values(target),
-        frames={frame.path: _row_values(frame, _FRAME_COLUMNS) for frame in frames},
+        frames={frame.path: _frame_values(frame) for frame in frames},
         frame_order=[frame.path for frame in frames],
         stacks={_stack_key(stack): _stack_values(stack) for stack in stacks},
         stack_order=[_stack_key(stack) for stack in stacks],
     )
-
-
-_TARGET_WRITE_COLUMNS = (*_TARGET_COLUMNS.column_names, "ra_deg", "dec_deg")
-"""The target columns a save writes (besides revision and update time)."""
 
 
 @dataclass(frozen=True)
@@ -1366,9 +1573,9 @@ def _missing_detection_readers(
     if not stacks:
         return []
     keys = {
-        (row["configuration_key"], row["filter"]): int(row["stack_key"])
+        (row["configuration_id"], row["filter"]): int(row["stack_key"])
         for row in connection.execute(
-            "SELECT stack_key, configuration_key, filter FROM stacks WHERE target_key = ?", (target_key,)
+            "SELECT stack_key, configuration_id, filter FROM stacks WHERE target_key = ?", (target_key,)
         )
     }
     database_file = _database_file(connection)
@@ -1469,7 +1676,7 @@ class TargetStore:
         targets : `list` [`Target`]
             The targets found, in key order.
         """
-        from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
+        from astrometricslib.models.target import Stack, Target
 
         if ids is None:
             target_rows = connection.execute("SELECT * FROM targets ORDER BY target_key").fetchall()
@@ -1510,15 +1717,14 @@ class TargetStore:
         database_file = _database_file(connection)
         for row in target_rows:
             key = row["target_key"]
-            payload = _payload(row, _TARGET_COLUMNS, Target)
-            payload["frames"] = [
-                _payload(frame_row, _FRAME_COLUMNS, FrameRecord) for frame_row in frames_by_target[key]
-            ]
+            payload = _target_payload(row)
+            payload["frames"] = [_frame_payload(frame_row) for frame_row in frames_by_target[key]]
             payload["stacks"] = [
-                _payload(stack_row, _STACK_COLUMNS, StackConfigurationResult)
-                for stack_row in stacks_by_target[key]
+                _payload(stack_row, _STACK_COLUMNS, Stack) for stack_row in stacks_by_target[key]
             ]
             target = Target.model_validate(payload)
+            for frame, frame_row in zip(target.frames, frames_by_target[key], strict=True):
+                _fill_private_frame_values(frame, frame_row)
             for stack, stack_row in zip(target.stacks, stacks_by_target[key], strict=True):
                 stack._detection_reader = _StackDetectionReader(database_file, int(stack_row["stack_key"]))
                 stack._mid_exposure_timestamp = stack_row[_STACK_TIME_COLUMN]
@@ -1729,26 +1935,23 @@ class TargetStore:
             connection,
             "stacks",
             target_key,
-            ("configuration_key", "filter"),
+            ("configuration_id", "filter"),
             [_stack_key(stack) for stack in stacks],
         )
-        frame_columns = list(_FRAME_COLUMNS.column_names)
+        frame_columns = list(_FRAME_COLUMN_NAMES)
         frame_update = ", ".join(f"{column} = excluded.{column}" for column in (*frame_columns, "position"))
         connection.executemany(
             f"INSERT INTO frames (target_key, position, {', '.join(frame_columns)}) "
             f"VALUES (?, ?, {', '.join('?' * len(frame_columns))}) "
             f"ON CONFLICT(target_key, path) DO UPDATE SET {frame_update}",
-            (
-                [target_key, position, *_row_values(frame, _FRAME_COLUMNS).values()]
-                for position, frame in enumerate(frames)
-            ),
+            ([target_key, position, *_frame_values(frame).values()] for position, frame in enumerate(frames)),
         )
         stack_columns = list(_STACK_COLUMN_NAMES)
         stack_update = ", ".join(f"{column} = excluded.{column}" for column in (*stack_columns, "position"))
         connection.executemany(
             f"INSERT INTO stacks (target_key, position, {', '.join(stack_columns)}) "
             f"VALUES (?, ?, {', '.join('?' * len(stack_columns))}) "
-            f"ON CONFLICT(target_key, configuration_key, filter) DO UPDATE SET {stack_update}",
+            f"ON CONFLICT(target_key, configuration_id, filter) DO UPDATE SET {stack_update}",
             ([target_key, position, *_stack_values(stack).values()] for position, stack in enumerate(stacks)),
         )
         return target_key, revision
@@ -1828,22 +2031,80 @@ class TargetStore:
             table="frames",
             key_columns=("path",),
             target_key=target_key,
-            items=[(frame.path, _row_values(frame, _FRAME_COLUMNS)) for frame in _unique_frames(target)],
+            items=[(frame.path, _frame_values(frame)) for frame in _unique_frames(target)],
             stored=baseline.frames,
             stored_order=baseline.frame_order,
-            column_names=_FRAME_COLUMNS.column_names,
+            column_names=_FRAME_COLUMN_NAMES,
         )
+        stored_stacks, stored_stack_order = cls._rename_kept_stacks(connection, target, baseline)
         cls._write_child_changes(
             connection,
             table="stacks",
-            key_columns=("configuration_key", "filter"),
+            key_columns=("configuration_id", "filter"),
             target_key=target_key,
             items=[(_stack_key(stack), _stack_values(stack)) for stack in _unique_stacks(target)],
-            stored=baseline.stacks,
-            stored_order=baseline.stack_order,
+            stored=stored_stacks,
+            stored_order=stored_stack_order,
             column_names=_STACK_COLUMN_NAMES,
         )
         return target_key, stored_revision + 1
+
+    @staticmethod
+    def _rename_kept_stacks(
+        connection: sqlite3.Connection, target: Any, baseline: TargetBaseline
+    ) -> tuple[dict[tuple[str, str], dict[str, Any]], list[tuple[str, str]]]:
+        """Give a stack that learned its setup or filter its new key.
+
+        The key of a stack is its setup and filter, so without this step the
+        save would delete the stack's row, and with it the spectra and the
+        detections made on it, and add a new one. A stack is the same one
+        when its file and the job that made it are the same.
+
+        Parameters
+        ----------
+        connection : `sqlite3.Connection`
+            The connection whose transaction holds the write.
+        target : `Target`
+            The target.
+        baseline : `TargetBaseline`
+            What the target held when it was read or last saved.
+
+        Returns
+        -------
+        stacks, order : `dict`, `list`
+            The baseline's stacks and their order, under the new keys. The
+            baseline itself is not changed, since the save may be undone.
+        """
+        stacks, order = dict(baseline.stacks), list(baseline.stack_order)
+        current = {_stack_key(stack): stack for stack in _unique_stacks(target)}
+        for new_key, stack in current.items():
+            if new_key in stacks:
+                continue
+            old_key = next(
+                (
+                    key
+                    for key, values in stacks.items()
+                    if key not in current
+                    and values["stacked_image"] == stack.stacked_image
+                    and values["job_id"] == (stack.job_id or "")
+                ),
+                None,
+            )
+            if old_key is None:
+                continue
+            renamed = connection.execute(
+                "UPDATE OR IGNORE stacks SET configuration_id = ?, filter = ? "
+                "WHERE target_key = ? AND configuration_id = ? AND filter = ?",
+                (*new_key, baseline.target_key, *old_key),
+            )
+            if renamed.rowcount == 1:
+                stacks[new_key] = {
+                    **stacks.pop(old_key),
+                    "configuration_id": new_key[0],
+                    "filter": new_key[1],
+                }
+                order[order.index(old_key)] = new_key
+        return stacks, order
 
     @staticmethod
     def _write_child_changes(
@@ -1997,15 +2258,15 @@ class StackReference:
     ----------
     target_id : `str`
         The target's id.
-    configuration_key : `str`
-        The stack's configuration key (camera and optic).
-    filter : `str`
-        The stack's filter.
+    configuration_id : `str` or `None`
+        The stack's observatory configuration, or `None` when it names none.
+    filter : `str` or `None`
+        The stack's filter, or `None` when it names none.
     """
 
     target_id: str
-    configuration_key: str
-    filter: str
+    configuration_id: str | None
+    filter: str | None
 
 
 # ---------------------------------------------------------------------------
@@ -2659,7 +2920,7 @@ def write_spectrum_file(
     *,
     star_id: str,
     target_id: str | None,
-    configuration_key: str | None,
+    configuration_id: str | None,
     job_id: str | None,
 ) -> str:
     """Write a spectrum FITS file safely and give its SHA-256.
@@ -2675,7 +2936,7 @@ def write_spectrum_file(
         The columns (FITS name -> values), all the same length.
     empty_columns : `Sequence` [`str`]
         Present-but-empty arrays, listed in the ``EMPTYCOL`` card.
-    star_id, target_id, configuration_key, job_id : `str` or `None`
+    star_id, target_id, configuration_id, job_id : `str` or `None`
         Written into the primary header.
 
     Returns
@@ -2689,7 +2950,7 @@ def write_spectrum_file(
     header = {
         "STARID": _ascii_card(star_id),
         "TARGET": _ascii_card(target_id or ""),
-        "CONFKEY": _ascii_card(configuration_key or ""),
+        "CONFID": _ascii_card(configuration_id or ""),
         "JOBID": _ascii_card(job_id or ""),
         "DATE": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S"),
         "SCHEMA": SPECTRUM_FILE_SCHEMA,
@@ -2715,7 +2976,7 @@ def write_spectrum_file(
 
 
 def _write_spectrum_arrays(
-    path: str, spectrum: Any, star_id: str, target_id: str, configuration_key: str, job_id: str
+    path: str, spectrum: Any, star_id: str, target_id: str, configuration_id: str, job_id: str
 ) -> tuple[str, int]:
     """Write one spectrum's arrays to its FITS file.
 
@@ -2725,7 +2986,7 @@ def _write_spectrum_arrays(
         Where the file goes.
     spectrum : `StellarSpectrum`
         The spectrum.
-    star_id, target_id, configuration_key, job_id : `str`
+    star_id, target_id, configuration_id, job_id : `str`
         Written into the file's header.
 
     Returns
@@ -2759,7 +3020,7 @@ def _write_spectrum_arrays(
         [],
         star_id=star_id,
         target_id=target_id,
-        configuration_key=configuration_key,
+        configuration_id=configuration_id,
         job_id=job_id,
     )
     return sha256, len(arrays["WAVELENGTH"])
@@ -2835,10 +3096,9 @@ def _spectrum_digest(star_id: str, stack_key: int, spectrum: Any) -> str:
 def _spectrum_stack(connection: sqlite3.Connection, star_id: str, spectrum: Any) -> tuple[int, str, str]:
     """Find the stack a spectrum came from.
 
-    The stack is named by the spectrum's target, setup and filter. A setup
-    that matches the stack's ``configuration_id`` or its ``configuration_key``
-    names it. A spectrum that names no setup and no filter belongs to the
-    target's one spectral stack.
+    The stack is named by the spectrum's target, setup and filter. A
+    spectrum that names no setup and no filter belongs to the target's one
+    spectral stack.
 
     Parameters
     ----------
@@ -2852,7 +3112,7 @@ def _spectrum_stack(connection: sqlite3.Connection, star_id: str, spectrum: Any)
     Returns
     -------
     stack : `tuple` [`int`, `str`, `str`]
-        The stack's key, target id and configuration key.
+        The stack's key, target id and configuration id.
 
     Raises
     ------
@@ -2861,22 +3121,21 @@ def _spectrum_stack(connection: sqlite3.Connection, star_id: str, spectrum: Any)
         the target does not have exactly one spectral stack.
     """
     base = (
-        "SELECT s.stack_key, t.id, s.configuration_key, s.filter FROM stacks s "
+        "SELECT s.stack_key, t.id, s.configuration_id, s.filter FROM stacks s "
         "JOIN targets t USING (target_key) WHERE t.id = ? "
     )
     if spectrum.configuration_id or spectrum.filter:
         rows = connection.execute(
-            base + "AND s.filter = ? AND (s.configuration_id = ? OR s.configuration_key = ?) "
-            "ORDER BY s.position",
-            (spectrum.target_id, spectrum.filter, spectrum.configuration_id, spectrum.configuration_id),
+            base + "AND s.filter = ? AND s.configuration_id = ?",
+            (spectrum.target_id, spectrum.filter, spectrum.configuration_id or ""),
         ).fetchall()
     else:
-        from astrometricslib.utilities.frame_identity import frame_is_spectral
+        from astrometricslib.utilities.frame_identity import filter_is_spectral
 
         rows = [
             row
             for row in connection.execute(base + "ORDER BY s.position", (spectrum.target_id,))
-            if frame_is_spectral({"filter": row[3]})
+            if filter_is_spectral(row[3])
         ]
         if len(rows) != 1:
             rows = []
@@ -3782,12 +4041,12 @@ class StarStore:
         """
         found = connection.execute(
             "SELECT s.stack_key FROM stacks s JOIN targets t USING (target_key) "
-            "WHERE t.id = ? AND s.configuration_key = ? AND s.filter = ?",
-            (stack.target_id, stack.configuration_key, stack.filter),
+            "WHERE t.id = ? AND s.configuration_id = ? AND s.filter = ?",
+            (stack.target_id, stack.configuration_id or "", stack.filter or ""),
         ).fetchone()
         if found is None:
             raise StorageError(
-                f"The library has no stack {stack.configuration_key!r} / {stack.filter!r} of target "
+                f"The library has no stack {stack.configuration_id!r} / {stack.filter!r} of target "
                 f"{stack.target_id!r}.",
                 details={"stack": str(stack)},
             )
@@ -3806,7 +4065,7 @@ class StarStore:
         missing = [star_id for star_id in star_ids if star_id not in keys]
         if missing:
             raise StorageError(
-                f"Cannot save the detections of stack {stack.configuration_key!r} / {stack.filter!r}: "
+                f"Cannot save the detections of stack {stack.configuration_id!r} / {stack.filter!r}: "
                 f"{len(missing)} stars are not saved (for example {missing[0]!r}).",
                 details={"missing_star_ids": missing[:20]},
             )
@@ -3952,7 +4211,7 @@ class StarStore:
             If the spectrum names no stack of the library, or the library has
             no stacks folder.
         """
-        stack_key, target_id, configuration_key = _spectrum_stack(connection, star.id, spectrum)
+        stack_key, target_id, configuration_id = _spectrum_stack(connection, star.id, spectrum)
         if not self.stacks_path:
             raise StorageError(
                 f"Cannot save the spectrum of star {star.id!r}: the library has no stacks folder.",
@@ -3970,7 +4229,7 @@ class StarStore:
             point_count = len(spectrum.data.spectral_axis)
         else:
             file_sha256, point_count = _write_spectrum_arrays(
-                path, spectrum, star.id, target_id, configuration_key, spectrum.job_id
+                path, spectrum, star.id, target_id, configuration_id, spectrum.job_id
             )
             if written_files is not None:
                 written_files.append(relative_path)

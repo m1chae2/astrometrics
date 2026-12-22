@@ -112,6 +112,7 @@ This glossary defines the terms used on more than one page of the site. Each ent
 | Nebula | A cloud of gas and dust in space. A glowing nebula shines because hot young stars heat its gas. Learn more: [*Astronomy 2e*, 20.2 Interstellar Gas](https://openstax.org/books/astronomy-2e/pages/20-2-interstellar-gas). |
 | Open cluster | A loose group of a few dozen to a thousand or more stars that formed together, much younger than a globular cluster. Learn more: [*Astronomy 2e*, 22.2 Star Clusters](https://openstax.org/books/astronomy-2e/pages/22-2-star-clusters). |
 | Planetary nebula | A shell of gas thrown off by a dying star like the Sun, such as M 27 and M 57. It has nothing to do with planets. Learn more: [*Astronomy 2e*, 22.4 Further Evolution of Stars](https://openstax.org/books/astronomy-2e/pages/22-4-further-evolution-of-stars). |
+| Supernova remnant | The gas thrown out by an exploded star, such as M 1. Learn more: [*Astronomy 2e*, 23.3 Supernova Observations](https://openstax.org/books/astronomy-2e/pages/23-3-supernova-observations). |
 
 ## Observing and the app
 
@@ -119,6 +120,7 @@ This glossary defines the terms used on more than one page of the site. Each ent
 | --- | --- |
 | Observation package | The plan for one target, independent of any night. See [Planning](observatory/planning_control_review.md#planning). |
 | Observing session | The planned, ordered list of observation packages for one night. See [Planning](observatory/planning_control_review.md#planning). |
+| Position angle | The direction an object points on the sky, in degrees from north toward east. An object that points north has 0 degrees, and one that points east has 90. |
 | Quality check | A pass or fail test that a pipeline runs on its own result. See [Quality checks](introduction/judging_quality.md). |
 | View | One screen of the desktop app, such as Image Processing or the Observatory Manager. See [Window and views](user_interface/manual/window.md). |
 

@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 from astropy.io import fits
 
-from astrometricslib.models.target import FrameRecord
+from astrometricslib.models.target import FrameCapture, FrameRecord
 from astrometricslib.pipelines.shared.quality.frame_selection import (
     FrameSelection,
     file_in_range,
@@ -56,9 +56,7 @@ def _frames() -> list[FrameRecord]:
     return [
         FrameRecord(
             path=f"/lights/M_57_{number:03d}.fits",
-            role="LIGHT",
-            filter=name,
-            timestamp=1000.0 + number,
+            capture=FrameCapture(filter=name, started_at=1000.0 + number),
         )
         for number, name in enumerate(filters)
     ]
@@ -74,11 +72,11 @@ def test_spectroscopy_is_left_out_unless_asked_for() -> None:
 def test_filter_range_and_time_narrow_together() -> None:
     """The filter, the number range and the time bound all apply."""
     only_l = select_library_frames(_frames(), FrameSelection(filter_name="L"))
-    assert [frame.timestamp for frame in only_l] == [1000.0, 1001.0, 1003.0, 1005.0]
+    assert [frame.capture._started_unix for frame in only_l] == [1000.0, 1001.0, 1003.0, 1005.0]
     ranged = select_library_frames(_frames(), FrameSelection(filter_name="L", first_file="1", last_file="3"))
-    assert [frame.timestamp for frame in ranged] == [1001.0, 1003.0]
+    assert [frame.capture._started_unix for frame in ranged] == [1001.0, 1003.0]
     timed = select_library_frames(_frames(), FrameSelection(since=1003.0, until=1005.0))
-    assert [frame.timestamp for frame in timed] == [1003.0, 1005.0]
+    assert [frame.capture._started_unix for frame in timed] == [1003.0, 1005.0]
 
 
 def test_the_folder_reader_uses_header_filter_and_time(tmp_path: Path) -> None:

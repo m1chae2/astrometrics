@@ -33,6 +33,7 @@ from astrometricslib._internal.drivers.siril.stacking import (
     imaging_stacker,
 )
 from astrometricslib.foundation.config import AppConfiguration
+from astrometricslib.models.test.frame_support import make_frame
 
 MINIMUM_FRAMES = 3
 
@@ -375,7 +376,7 @@ def run_with_staged_frames(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> C
         driver.process_target(
             SirilStackRequest(
                 id="MasterScripts",
-                image_files=[{"path": "a.fits", "camera": "Cam"}],
+                image_files=[make_frame(path="a.fits", camera="Cam")],
                 is_spectral=False,
                 rejection_sigma=rejection_sigma,
             )

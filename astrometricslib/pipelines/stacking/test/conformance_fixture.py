@@ -15,7 +15,6 @@ stage.
 
 import math
 from datetime import UTC, datetime
-from types import SimpleNamespace
 
 from astrometricslib.models.quality.gate_result import passed_gate
 from astrometricslib.models.quality.measurement import QualityMeasurement
@@ -24,7 +23,8 @@ from astrometricslib.models.quality.quality_summary import (
     StackingPipelineQualityMetrics,
     StackQualitySummary,
 )
-from astrometricslib.models.target import FrameRecord
+from astrometricslib.models.target import FrameCapture, FrameRecord
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.stacking.frame_measurement_run import set_aside_measurements_for_frame
 from astrometricslib.pipelines.stacking.metrics import GATE_METRIC_BY_NAME
@@ -218,12 +218,8 @@ def fixture_membership() -> StackMembership:
         Two frames of 60 s and 120 s, the second weighted twice as much.
     """
     frames = [
-        SimpleNamespace(
-            path="/frames/lights/M 99/Scope/Cam/a.fits", exposure_s=60.0, timestamp=1_792_000_000.0
-        ),
-        SimpleNamespace(
-            path="/frames/lights/M 99/Scope/Cam/b.fits", exposure_s=120.0, timestamp=1_792_000_100.0
-        ),
+        make_frame(path="/frames/lights/M 99/Scope/Cam/a.fits", exposure_s=60.0, started_at=1_792_000_000.0),
+        make_frame(path="/frames/lights/M 99/Scope/Cam/b.fits", exposure_s=120.0, started_at=1_792_000_100.0),
     ]
     return StackMembership((StackMember(frames[0], 1.0), StackMember(frames[1], 2.0)))
 
@@ -247,11 +243,11 @@ def fixture_frame_geometry_rows(context: PipelineRunContext) -> list[QualityMeas
     """
     names = [f"{letter}.fits" for letter in "abcdefgh"]
     frames = [
-        SimpleNamespace(
+        make_frame(
             path=f"/frames/lights/M 99/Scope/Cam/{name}",
             camera="Cam",
             exposure_s=60.0,
-            timestamp=1_792_000_000.0 + 120.0 * index,
+            started_at=1_792_000_000.0 + 120.0 * index,
         )
         for index, name in enumerate(names)
     ]
@@ -303,7 +299,9 @@ def stacking_emitted_measurements() -> list[QualityMeasurement]:
         fixture_membership(),
         science=fixture_science(),
     )
-    frame = FrameRecord(path="/frames/lights/M 99/Scope/Cam/a.fits", camera="Cam", exposure_s=60)
+    frame = FrameRecord(
+        path="/frames/lights/M 99/Scope/Cam/a.fits", capture=FrameCapture(camera="Cam", exposure_s=60)
+    )
     measurements.extend(fixture_frame_geometry_rows(context))
     measurements.extend(abandoned_stack_measurements(context, 3600.5, 3600))
     measurements.extend(

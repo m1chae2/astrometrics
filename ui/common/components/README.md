@@ -29,6 +29,7 @@ ESLint and Stylelint, the tools that check the code, enforce most of these rules
 | A long list to pick from | `SelectableList` |
 | A small label or a status | `Badge`, `StatusChip` |
 | An explanation | `InfoButton` |
+| A link to a web page | `ExternalLink` |
 
 ## Other parts
 

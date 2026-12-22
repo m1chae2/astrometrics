@@ -6,12 +6,12 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 
 ## Rules
 
-- **Online services.** Every request passes one gateway. It limits how often a server is asked, pauses a server that is in trouble, and falls back to a second one. All programs on this computer share the limits. The answers of catalogs are stored and reused, so a question is asked again only when its answer is old. A service that cannot be reached is a status, not an error, and the work goes on without it.
+- **Online services.** Every request passes one gateway. It limits how often a server is asked, pauses a server that is in trouble, and falls back to a second one. All programs on this computer share the limits. Catalog answers are stored and asked for again only when they are old. A service that cannot be reached is a status, not an error, and the work goes on without it.
 - **Catalogs on the disk first.** When the offline catalogs are installed, an analysis does not ask SIMBAD over the network unless the settings say so.
 - **Siril.** Only one folder starts Siril, the stacking program. Siril changes its own settings while it runs, so each run gets a private copy and the user's settings stay untouched. A stack waits for a free slot. A plate solve does not wait, so centering the telescope is never held up by a stack.
 - **Calibration frames.** Dark, bias and flat frames are stored by camera settings, and frames with different settings are never mixed. If nothing matches the images exactly, the closest frames are used and the stack is flagged. Frames with another binning (merged pixels) are never used.
 - **Reading never changes a frame.** An old or incomplete header is corrected in memory only, so the file stays as it was taken.
-- **The library database.** A save writes only what changed, so two edits of one target do not undo each other. Quality measurements are only added. They are removed only when their frame is deleted.
+- **The library database.** A save writes only what changed, so two edits of one target do not undo each other. Quality measurements are only added. They are removed only when their frame is deleted, or when a move to a new library layout drops them. A stack is found by its target, equipment and filter, and the moving objects found with it are kept with it.
 
 ## Files
 
@@ -25,7 +25,8 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 | `gaia_cone_driver.py`, `gaia_xp_driver.py`, `astroquery_gaia_reddening_driver.py` | Get stars, spectra and dust values from Gaia |
 | `astrometry_net_client.py` | Asks the online plate solver about an image with no rough position |
 | `catalog_cache.py`, `catalog_answer_store.py`, `catalog_store.py`, `sky_tiles.py` | Store the answers of the catalogs, by piece of sky |
-| `library_tables.py`, `catalog_access.py`, `local_database.py`, `library_migration.py` | Read, save, back up and convert the library database |
+| `library_tables.py`, `catalog_access.py`, `local_database.py` | Read, save and back up the library database |
+| `library_migration.py`, `target_shape_fill.py` | Move an older library to the new layout and fill in the shapes of its objects |
 | `quality_store.py`, `provenance_store.py`, `job_ownership.py` | Store quality measurements and the history of each result, and protect the jobs behind them |
 | `calibration_library.py`, `batch_calibration.py` | Keep the calibration frames and choose them for a stack |
 | `camera_profile_store.py`, `observatory_configuration_store.py`, `default_configuration.py` | Keep the properties of cameras and sets of equipment |

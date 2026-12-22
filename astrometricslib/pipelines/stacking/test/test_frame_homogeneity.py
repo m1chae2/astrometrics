@@ -4,7 +4,7 @@ Description: Verifies find_dominant_gain_subset's dominant-subset
 selection.
 """
 
-from astrometricslib.models.target import FrameRecord
+from astrometricslib.models.target import FrameCapture, FrameRecord
 from astrometricslib.pipelines.stacking.pre_processing.frame_homogeneity import find_dominant_gain_subset
 
 
@@ -23,7 +23,7 @@ def _frame(gain: int | str = 100, path: str = "frame.fits") -> FrameRecord:
     frame : `FrameRecord`
         The frame record.
     """
-    return FrameRecord(path=path, gain=gain)
+    return FrameRecord(path=path, capture=FrameCapture(gain=gain))
 
 
 def test_find_dominant_gain_subset_all_same_gain() -> None:
@@ -39,9 +39,9 @@ def test_find_dominant_gain_subset_excludes_minority() -> None:
     frames = [_frame(gain=100) for _ in range(8)] + [_frame(gain=200) for _ in range(2)]
     dominant, excluded = find_dominant_gain_subset(frames)
     assert len(dominant) == 8
-    assert all(f.gain == 100 for f in dominant)
+    assert all(f.capture.gain == 100 for f in dominant)
     assert len(excluded) == 2
-    assert all(f.gain == 200 for f in excluded)
+    assert all(f.capture.gain == 200 for f in excluded)
 
 
 def test_find_dominant_gain_subset_empty_input() -> None:

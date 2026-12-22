@@ -12,6 +12,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from astropy.coordinates import SkyCoord
 from astropy.table import Table
 
 from astrometricslib._internal.drivers.library_tables import TargetStore
@@ -53,7 +54,7 @@ class FakeSimbad:
 def make_database(path: Path, rows: list[tuple[str, str, str, dict]]) -> None:
     """Save (id, ra, dec, extra fields) targets through the target store."""
     TargetStore(str(path)).save([
-        Target.model_validate({"id": target_id, "ra": ra, "dec": dec, **extra})
+        Target(id=target_id, sky=SkyCoord(ra, dec, unit=("hourangle", "deg")) if ra else None, **extra)
         for target_id, ra, dec, extra in rows
     ])
 
@@ -64,16 +65,16 @@ def test_planted_offset_is_flagged(tmp_path: Path) -> None:
     make_database(
         database,
         [
-            ("M 57", "18 55 54.17", "32 37 45.85", {"positionUnverified": True}),
+            ("M 57", "18 55 54.17", "32 37 45.85", {"sky_unverified": True}),
             ("Unknown thing", "1 00 00", "10 00 00", {}),
-            ("Empty", "0h 0m 0s", "0° 0′ 0′′", {}),
+            ("Empty", "", "", {}),
         ],
     )
     findings = audit.audit_positions(audit.load_stored_targets(database), FakeSimbad(), 15.0)
     by_id = {finding.target_id: finding for finding in findings}
     assert by_id["M 57"].status == audit.STATUS_OFFSET
     assert by_id["M 57"].separation_arcmin == pytest.approx(37.8, abs=1.0)
-    assert by_id["M 57"].position_unverified
+    assert by_id["M 57"].sky_unverified
     assert by_id["Unknown thing"].status == audit.STATUS_UNRESOLVED
     assert by_id["Empty"].status == audit.STATUS_NO_STORED_POSITION
     report = audit.format_findings(findings, 15.0, show_all=False)
@@ -120,7 +121,7 @@ def test_extended_object_gets_a_wider_tolerance(tmp_path: Path) -> None:
 def test_moving_and_calibration_targets_are_not_compared(tmp_path: Path) -> None:
     """Mars and a calibration folder are listed as not compared."""
     database = tmp_path / "astrometrics.db"
-    make_database(database, [("Mars", "1 00 00", "10 00 00", {}), ("flat", "0h 0m 0s", "0", {})])
+    make_database(database, [("Mars", "1 00 00", "10 00 00", {}), ("flat", "", "", {})])
     findings = audit.audit_positions(audit.load_stored_targets(database), FakeSimbad())
     assert {finding.status for finding in findings} == {audit.STATUS_MOVING}
     assert "Not compared: moving or calibration (2)" in audit.format_findings(findings, 15.0, show_all=False)

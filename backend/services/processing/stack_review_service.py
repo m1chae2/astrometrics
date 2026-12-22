@@ -43,6 +43,7 @@ from backend.services.data.stack_kinds import (
     known_configurations,
     newest_stack_path,
     stack_listing,
+    stack_setup,
 )
 from backend.services.processing.equipment_choice import frames_for_selection, stack_for_equipment
 from backend.services.processing.stack_summary import summarize_stack
@@ -183,16 +184,17 @@ class _QuickReads:
             If the file is no stack of the target. The message lists them.
         """
         subject = self._subjects.target(target)
+        configurations = known_configurations(self._astrometrics)
         stack = find_stack(subject, stack_path)
         if stack is None:
-            listing = stack_listing(subject)
+            listing = stack_listing(subject, configurations)
             raise InvalidArgumentError(
                 f"{stack_path!r} is not a stack of {subject.id!r}. Its stacks: "
                 + ("; ".join(listing) or "none")
                 + ".",
                 details={"target_id": subject.id, "stacks": listing},
             )
-        spectral = is_spectrum(stack, known_configurations(self._astrometrics))
+        spectral = is_spectrum(stack, configurations)
         return summarize_stack(subject.id, stack, spectral=spectral)
 
 
@@ -312,7 +314,7 @@ class StackReviewService(_QuickReads):
                     details={"target_id": target_id, "kind": kind},
                 )
             stack = stack_for_equipment(self._astrometrics, target, camera_id, focal_length_mm)
-            configuration_key = stack.configuration_key
+            configuration_key = stack_setup(stack, known_configurations(self._astrometrics)).key
         elif not stack_path:
             stack = newest_stack_path(target, spectral=kind == "spectral")
             if not stack:
@@ -407,7 +409,7 @@ class StackReviewService(_QuickReads):
     def start_stack_check(
         self,
         target_id: str,
-        image_files: list | None = None,
+        image_files: list[str] | None = None,
         kind: str | None = None,
         filter_name: str | None = None,
         first_file: str | None = None,
@@ -494,15 +496,15 @@ class StackReviewService(_QuickReads):
         stacking = self._astrometrics.processing.stacking
         return self._start(lambda: stacking.predict(target, frames))
 
-    def _frames_from_list(self, target_id: str, image_files: list) -> list[Any]:
-        """Find the target's frame records for a list of paths or dictionaries.
+    def _frames_from_list(self, target_id: str, image_files: list[str]) -> list[Any]:
+        """Find the target's frame records for a list of paths.
 
         Parameters
         ----------
         target_id : `str`
             The target the frames belong to.
-        image_files : `list`
-            Paths, or dictionaries with a ``path``.
+        image_files : `list` [`str`]
+            The frames' paths.
 
         Returns
         -------
@@ -519,12 +521,11 @@ class StackReviewService(_QuickReads):
         if target is None:
             raise NotFoundError(f"No target {target_id!r} in the library.", details={"target": target_id})
         by_path = {frame.path: frame for frame in target.frames}
-        paths = [item.get("path") if isinstance(item, dict) else item for item in image_files]
-        missing = [path for path in paths if path not in by_path]
+        missing = [path for path in image_files if path not in by_path]
         if missing:
             raise NotFoundError(
                 f"{len(missing)} of the listed frames are not frames of {target_id!r} "
                 f"(first: {missing[0]!r}).",
                 details={"target": target_id},
             )
-        return [by_path[path] for path in paths]
+        return [by_path[path] for path in image_files]

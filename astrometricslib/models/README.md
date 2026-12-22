@@ -8,7 +8,7 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 
 | Folder or file | Purpose |
 | --- | --- |
-| `target.py` | A target with its frames and stacks |
+| `target.py` | A target with its position, its catalog values, its frames and its stacks |
 | `stellar_source.py` | A star, and the limits that decide how well its spectrum fits a type |
 | `light_curve.py` | A star's brightness over time, and whether it varies |
 | `stellar_spectrum.py`, `spectrum_records.py`, `spectral_cross_checks.py`, `measured_line_spread.py`, `wavelength_scale.py` | A star's spectrum, how it was read and corrected, and how good its wavelengths are |
@@ -27,6 +27,8 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 ## What to know
 
 - Catalog values are kept apart from what we measured, and are never mixed into it.
+- A value that the file or the catalogs do not give stays empty. It is never replaced by a usual value.
+- A frame and a stack name their set of equipment. The telescope is read from there. The total exposure of a target is added up from its frames.
 - "Unknown" is not the same as "not variable". Unknown means that no catalog was asked.
 - Large parts of a star, such as its light curve and spectra, are read from the library when they are first used.
 - The gain and read noise of a camera belong to one exact setting. A frame with another setting uses them only where that is known to be safe, and the record says so.

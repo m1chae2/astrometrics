@@ -226,14 +226,14 @@ class AnalysisPipeline(ABC):
 
 
 def _record_summary_on_stack(pipeline_name: str, request: PipelineRequest, summary: Any) -> None:
-    """Keep an astrometry, spectroscopy or photometry summary on its stack.
+    """Keep a run's summary on the stack the run worked on.
 
-    For astrometry and spectroscopy the stack is the entry of
+    For every pipeline but photometry the stack is the entry of
     ``target.stacks`` whose file is ``request.path``. For photometry it is
     the entry of the stack the run analyzed (the ``analyzed_stack`` option),
     or the newest image stack when the run named none (see
-    `photometry_stack_of`). A run on an image that is no entry's file, and
-    every other pipeline, keeps nothing here.
+    `photometry_stack_of`). A run on an image that is no entry's file keeps
+    nothing here.
 
     Parameters
     ----------
@@ -248,12 +248,11 @@ def _record_summary_on_stack(pipeline_name: str, request: PipelineRequest, summa
 
     if pipeline_name == "photometry":
         entry = photometry_stack_of(request.target, request.options.get("analyzed_stack"))
-    elif pipeline_name in ("astrometry", "spectroscopy"):
-        entry = stack_entry_for_path(request.target, request.path)
     else:
-        return
+        entry = stack_entry_for_path(request.target, request.path)
     if entry is not None:
-        setattr(entry.quality, pipeline_name, summary)
+        field_name = "asteroids" if pipeline_name == "asteroid_detection" else pipeline_name
+        setattr(entry.quality, field_name, summary)
 
 
 def run_pipeline(adapter: AnalysisPipeline, request: PipelineRequest) -> dict[str, Any]:
@@ -262,9 +261,8 @@ def run_pipeline(adapter: AnalysisPipeline, request: PipelineRequest) -> dict[st
     This is the one place that calls all four `AnalysisPipeline` methods
     in order, so no pipeline's caller has to know the sequence -- or,
     critically, remember that `validate_output` does not assign the
-    summary itself (`stack.quality.<pipeline_name>` for astrometry,
-    spectroscopy and photometry, `target.asteroid_detection.quality_summary`
-    for asteroid detection).
+    summary itself (`stack.quality.<pipeline_name>`, or
+    `stack.quality.asteroids` for asteroid detection).
 
     Parameters
     ----------
@@ -286,8 +284,6 @@ def run_pipeline(adapter: AnalysisPipeline, request: PipelineRequest) -> dict[st
 
     summary = adapter.validate_output(request, result)
     _record_summary_on_stack(adapter.pipeline_name, request, summary)
-    if adapter.pipeline_name == "asteroid_detection":
-        request.target.asteroid_detection.quality_summary = summary
 
     from astrometricslib.pipelines.shared.provenance_recording import record_pipeline_run
 

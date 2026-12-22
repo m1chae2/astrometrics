@@ -23,7 +23,7 @@ from types import SimpleNamespace
 import pytest
 from astropy.table import Table
 
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Target
 from astrometricslib.pipelines.photometry import runner
 from astrometricslib.pipelines.photometry.pre_processing import skip_set_aside_frames as skip_module
 from astrometricslib.pipelines.photometry.pre_processing.skip_set_aside_frames import (
@@ -46,7 +46,10 @@ def make_frames(count: int = FRAME_COUNT) -> list[FrameRecord]:
         Frames named ``frame_000.fits`` and so on.
     """
     return [
-        FrameRecord(path=f"/lights/M 99/frame_{index:03d}.fits", timestamp=NIGHT_START + 120.0 * index)
+        FrameRecord(
+            path=f"/lights/M 99/frame_{index:03d}.fits",
+            capture=FrameCapture(started_at=NIGHT_START + 120.0 * index),
+        )
         for index in range(count)
     ]
 
@@ -137,7 +140,7 @@ def test_a_restored_frame_with_a_file_in_place_is_kept(
     """A frame the manifest lists, with its file back in place, is measured."""
     real_file = tmp_path / "frame.fits"
     real_file.write_bytes(b"")
-    frames = [FrameRecord(path=str(real_file), timestamp=NIGHT_START)]
+    frames = [FrameRecord(path=str(real_file), capture=FrameCapture(started_at=NIGHT_START))]
     monkeypatch.setattr(
         frame_set_aside,
         "list_set_aside_frames",

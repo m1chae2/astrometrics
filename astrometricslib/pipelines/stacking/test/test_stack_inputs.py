@@ -17,6 +17,8 @@ from typing import Any
 
 import pytest
 
+from astrometricslib.models.target import FrameRecord
+from astrometricslib.models.test.frame_support import make_frame as make_record
 from astrometricslib.pipelines.stacking.pre_processing import stack_inputs as si
 
 DEFAULT_SETTINGS: dict[str, Any] = {
@@ -128,17 +130,15 @@ def make_files(folder: Path, names: list[str]) -> list[str]:
     return paths
 
 
-def make_frame(path: str) -> SimpleNamespace:
+def make_frame(path: str) -> FrameRecord:
     """Build a frame record that only carries what the record reads.
 
     Returns
     -------
-    frame : `SimpleNamespace`
+    frame : `FrameRecord`
         A frame at `path` taken with one camera, gain, offset and exposure.
     """
-    return SimpleNamespace(
-        path=path, telescope="Apertura 75Q", camera="ZWO", gain=0, offset="10", filter="L", exposure_s=60.0
-    )
+    return make_record(path=path, camera="ZWO", gain=0, offset="10", filter="Luminance", exposure_s=60.0)
 
 
 @pytest.fixture

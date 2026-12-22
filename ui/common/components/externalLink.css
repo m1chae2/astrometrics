@@ -1,0 +1,11 @@
+/* ExternalLink: a link to a web page outside the app. */
+
+.external-link {
+    color: var(--accent-sky);
+    font-size: var(--control-font-size);
+    text-decoration: underline;
+}
+
+.external-link:hover {
+    color: var(--white);
+}

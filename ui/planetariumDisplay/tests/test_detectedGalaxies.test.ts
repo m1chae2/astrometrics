@@ -196,6 +196,15 @@ describe('library targets that are detected galaxies', () => {
     expect(untouched).toBe(other);
   });
 
+  /** The library's own shape wins, so every screen draws the target the same way. */
+  it('keeps the shape the target already has', () => {
+    const target: PlanetariumTarget = {
+      id: 'NGC 7331', ra: 10, dec: 20, majorAxisArcmin: 9.27, minorAxisArcmin: 3.76, positionAngleDeg: 170,
+    };
+
+    expect(withDetectedGalaxyShapes([target], [detected()])[0]).toBe(target);
+  });
+
   /** An assumed shape is only a circle, so it must not replace the target's own shape. */
   it('leaves the target alone when the galaxy shape was assumed', () => {
     const target: PlanetariumTarget = { id: 'NGC 7335', ra: 10, dec: 20 };

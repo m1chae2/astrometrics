@@ -20,6 +20,8 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, TypeVar
 
+from pydantic.alias_generators import to_camel
+
 from astrometricslib import Astrometrics, StellarObject, Target
 from astrometricslib.arguments import Page
 from astrometricslib.drivers import (
@@ -37,6 +39,7 @@ from backend.services.data.star_transfer import (
     StarTransfer,
     star_to_transfer,
 )
+from backend.services.data.target_transfer import drawn_axes
 from backend.services.infrastructure.heavy_read_limiter import DEFAULT_SHARED_WAIT_SECONDS, HeavyReadLimiter
 
 logger = logging.getLogger(__name__)
@@ -926,7 +929,7 @@ class StellarService:
         ids = {
             entry.id
             for entry in self.astrometrics.targets.query(include_empty=True)
-            if entry.object_category == "galaxy"
+            if entry._category == "galaxy"
         }
         for item in self._detected_field_objects.read()["objects"]:
             if item["kind"] in ("galaxy", "group"):
@@ -1530,9 +1533,11 @@ class StellarService:
         """List every library target that has coordinates, for the sky map.
 
         A target with no stack shows its longest LIGHT frame instead. Each
-        target also carries its catalog size (``majorAxisArcmin``, SIMBAD's
-        major axis), when the library has one, so the map can draw a marker
-        the size of the object.
+        target also carries its size, so the map can draw a marker the size
+        of the object. A target whose shape is known has its length, width
+        and angle, all from one catalog (``majorAxisArcmin``,
+        ``minorAxisArcmin`` and ``positionAngleDeg``, from north toward
+        east). Any other has only SIMBAD's length, when the library has it.
 
         Returns
         -------
@@ -1544,7 +1549,15 @@ class StellarService:
         result = self.wayfinder.planning.catalogs.query_sources(
             0.0, 0.0, whole_sky_radius_deg, source=["targets"]
         )
-        return [source.model_dump(by_alias=True) for source in result.sources]
+        axes = {
+            target.id: drawn_axes(target) for target in self.astrometrics.targets.query(include_empty=True)
+        }
+        rows = []
+        for source in result.sources:
+            row = source.model_dump(by_alias=True)
+            row.update({to_camel(name): value for name, value in axes.get(source.id, {}).items()})
+            rows.append(row)
+        return rows
 
     def get_online_catalog_sources(
         self,

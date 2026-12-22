@@ -10,7 +10,8 @@ import pytest
 from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
 from astrometricslib.models.page import Page
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Target
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.shared.frame_choice import check_frame_list, frames_from_choice
 
 
@@ -29,7 +30,7 @@ def _frame(path: str, **fields: object) -> FrameRecord:
     frame : `FrameRecord`
         The record.
     """
-    return FrameRecord(path=path, camera="ZWO ASI533MM Pro", **fields)
+    return make_frame(path=path, camera="ZWO ASI533MM Pro", **fields)
 
 
 def _target(*frames: FrameRecord) -> Target:
@@ -105,14 +106,17 @@ def test_the_frame_list_check_refuses_an_empty_list() -> None:
 
 def test_the_frame_list_check_refuses_two_cameras() -> None:
     """Frames of two cameras are never one set."""
-    frames = [_frame("/lib/a.fits"), FrameRecord(path="/lib/b.fits", camera="Nikon DSLR DSC D5300")]
+    frames = [
+        _frame("/lib/a.fits"),
+        FrameRecord(path="/lib/b.fits", capture=FrameCapture(camera="Nikon DSLR DSC D5300")),
+    ]
     with pytest.raises(InvalidArgumentError, match="more than one camera"):
         check_frame_list(frames, target_id="M 13")
 
 
 def test_the_frame_list_check_refuses_two_optics() -> None:
     """Frames at two focal lengths are never one set."""
-    frames = [_frame("/lib/a.fits", focalLengthMm=300.0), _frame("/lib/b.fits", focalLengthMm=405.0)]
+    frames = [_frame("/lib/a.fits", focal_length_mm=300.0), _frame("/lib/b.fits", focal_length_mm=405.0)]
     with pytest.raises(InvalidArgumentError):
         check_frame_list(frames, target_id="M 13")
 

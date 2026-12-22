@@ -4,6 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from astrometricslib.models.target import FrameRecord
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.shared.target_camera_index import (
     build_target_camera_index,
 )
@@ -23,15 +25,15 @@ def _identity(name: str) -> str:
     return "nikond5300" if "d5300" in lowered else lowered
 
 
-def _frame(camera: str, timestamp: float | None, role: str = "LIGHT") -> SimpleNamespace:
+def _frame(camera: str, timestamp: float | None) -> FrameRecord:
     """Build a minimal frame record.
 
     Returns
     -------
-    frame : `SimpleNamespace`
-        A frame with ``camera``, ``timestamp`` and ``role``.
+    frame : `FrameRecord`
+        A frame with a camera and a start time.
     """
-    return SimpleNamespace(camera=camera, timestamp=timestamp, role=role)
+    return make_frame(camera=camera, started_at=timestamp)
 
 
 def test_header_spelling_matches_configured_name() -> None:
@@ -49,10 +51,9 @@ def test_header_spelling_matches_configured_name() -> None:
     ]
 
 
-def test_calibration_frames_and_unknown_cameras_are_ignored() -> None:
-    """Only light frames count; an unlisted camera adds a time only."""
+def test_unknown_cameras_are_ignored() -> None:
+    """An unlisted camera adds a time only."""
     frames = [
-        _frame("ZWO", 5.0, role="FLAT"),
         _frame("Other", 8.0),
         _frame("Unknown", None),
     ]

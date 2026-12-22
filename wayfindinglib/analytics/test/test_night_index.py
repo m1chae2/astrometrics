@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from astrometricslib.models.test.frame_support import make_frame
 from wayfindinglib.analytics import night_index
 from wayfindinglib.analytics.night_index import NightFrame, NightIndex, TargetFrameMemo
 
@@ -89,10 +90,10 @@ class _Library:
         return SimpleNamespace(
             id=target_id,
             frames=[
-                SimpleNamespace(timestamp=stamp, name=f"{stamp}", exposure_s=60.0, is_spectral=False)
+                make_frame(path=f"{stamp}", started_at=stamp, exposure_s=60.0)
                 for stamp in self.frames[target_id]
             ],
-            frame_subject_id=lambda frame: f"{target_id}/{frame.name}",
+            _frame_subject_id=lambda frame: f"{target_id}/{frame.path}",
         )
 
     def _list(self) -> list[SimpleNamespace]:

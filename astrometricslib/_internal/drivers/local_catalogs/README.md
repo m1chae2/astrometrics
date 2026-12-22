@@ -1,6 +1,6 @@
 # Local catalogs
 
-This folder reads star and object catalogs that are stored on this computer. With them the pipelines can name a star, find a known variable star or name a galaxy without the network. Catalog values are used for names and comparisons. They never enter a star's measured type or lines.
+This folder reads star and object catalogs that are stored on this computer. With them the pipelines can name a star, find a known variable star or name a galaxy without the network. Catalog values are used for names, for comparisons and to draw the shape of an object. They never enter a star's measured type or lines.
 
 The catalogs are kept in the app's cache folder, outside the library, and can be downloaded again at any time. A missing catalog is a status, not an error.
 
@@ -14,6 +14,7 @@ Terms are defined in the [glossary](../../../../documentation/Glossary.md).
 | `iau_star_names.py` | The official star names of the International Astronomical Union |
 | `vsx_variables.py` | The AAVSO index of variable stars (VizieR B/vsx) |
 | `openngc_objects.py` | Galaxies, clusters and nebulae from OpenNGC (license CC BY-SA 4.0) |
+| `stellarium_objects.py` | The shapes of nebulae from the catalog of the program Stellarium (license GPL-2.0 or later). They are only for drawing |
 | `hipparcos_stars.py` | Bright stars from the Hipparcos catalog (VizieR I/239) |
 | `bright_star_names.py` | Names from the Yale Bright Star Catalog (VizieR V/50) |
 | `catalog_files.py` | Says where each file comes from, and downloads and checks it |

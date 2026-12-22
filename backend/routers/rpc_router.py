@@ -201,8 +201,8 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "analysis:get_stack_identification": ("analysis_orchestrator", "get_stack_identification"),
     # Target library
     "target:list": ("target_service", "get_all_targets_list"),
-    "target:get": ("target_service", "get_targets"),
-    "target:create": ("target_service", "create_target"),
+    "target:get": ("target_service", "send_targets"),
+    "target:create": ("target_service", "send_new_target"),
     "target:update": ("target_service", "update_target"),
     "target:delete": ("target_service", "delete_target"),
     "target:add_data": ("target_service", "add_target_data"),

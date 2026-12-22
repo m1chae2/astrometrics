@@ -210,7 +210,7 @@ FRAME_METRICS: tuple[MetricSpec, ...] = (
             "The frame's own filter. A color image is first collapsed to the mean of its color planes; "
             "an undebayered one-shot-color mosaic is measured as it is, with its color pixels mixed."
         ),
-        # The stacking check's own level (`FrameMeasurements.background_level`)
+        # The stacking check's own level (`FrameQuality.sky_level_adu`)
         # is a different estimator for a raw color mosaic: 2 x 2 super-pixels
         # (`background_measurement.measure_frame_background_level`).
         computed_by="pipelines.shared.quality.frame_measurement._clipped_median",
@@ -428,8 +428,8 @@ FRAME_METRICS: tuple[MetricSpec, ...] = (
         decisions=("focus", "guiding", "seeing"),
         estimator=(
             "The pixel width of `frame.star_width_moffat_px` times the frame's pixel scale "
-            "(`FrameRecord.pixel_scale_arcsec`, which comes from the header's SCALE card or the focal "
-            "length and pixel size). The measurement's reason names the scale used."
+            "(`FrameRecord.capture.pixel_scale_arcsec`, which comes from the header's SCALE card or the "
+            "focal length and pixel size). The measurement's reason names the scale used."
         ),
         sample_definition=_MOFFAT_SAMPLE,
         band=_PER_PLANE_BAND,
@@ -560,7 +560,7 @@ FRAME_METRICS: tuple[MetricSpec, ...] = (
         decisions=("seeing", "undersampling"),
         estimator=(
             "The effective width in pixels times the frame's pixel scale "
-            "(`FrameRecord.pixel_scale_arcsec`). " + _EFFECTIVE_WIDTH_ESTIMATOR
+            "(`FrameRecord.capture.pixel_scale_arcsec`). " + _EFFECTIVE_WIDTH_ESTIMATOR
         ),
         sample_definition=_MOFFAT_SAMPLE,
         band=_PER_PLANE_BAND,

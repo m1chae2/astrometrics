@@ -67,7 +67,7 @@ class StarPixels:
 
         Parameters
         ----------
-        stack : `StackConfigurationResult` or `None`
+        stack : `Stack` or `None`
             The stack whose image is drawn.
         storage : `AbstractCatalogAccess`, optional
             The catalog storage, to read each star's circle radius from. Left

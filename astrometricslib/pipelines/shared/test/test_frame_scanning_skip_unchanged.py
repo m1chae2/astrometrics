@@ -35,7 +35,9 @@ def header_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
             A bare record.
         """
         reads.append(path)
-        return FrameRecord(path=path, headerFieldsVersion=frame_scanning.HEADER_FIELDS_VERSION)
+        record = FrameRecord(path=path)
+        record._header_fields_version = frame_scanning.HEADER_FIELDS_VERSION
+        return record
 
     def fake_refresh(frame: FrameRecord) -> bool:
         """Count the read.
@@ -46,7 +48,7 @@ def header_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
             Always `True`.
         """
         reads.append(frame.path)
-        frame.header_fields_version = frame_scanning.HEADER_FIELDS_VERSION
+        frame._header_fields_version = frame_scanning.HEADER_FIELDS_VERSION
         return True
 
     monkeypatch.setattr(frame_scanning, "create_frame_record_from_fits", fake_create)
@@ -80,7 +82,7 @@ def test_unchanged_frames_are_not_opened_again(tmp_path: Path, header_reads: lis
     target = Target(id="M 1")
     _scan(target, tmp_path)
     assert len(header_reads) == 1
-    assert target.frames[0].file_size == 4
+    assert target.frames[0]._file_size == 4
     header_reads.clear()
     _scan(target, tmp_path)
     assert header_reads == []
@@ -97,7 +99,7 @@ def test_changed_file_is_read_again(tmp_path: Path, header_reads: list[str]) -> 
     frame_file.write_bytes(b"aaaaaa")
     _scan(target, tmp_path)
     assert header_reads == [str(frame_file)]
-    assert target.frames[0].file_size == 6
+    assert target.frames[0]._file_size == 6
 
 
 def test_modification_time_change_alone_is_read_again(tmp_path: Path, header_reads: list[str]) -> None:
@@ -153,21 +155,13 @@ def test_old_record_is_read_once_then_reused(tmp_path: Path, header_reads: list[
     frame_file = folder / "a.fits"
     frame_file.write_bytes(b"aaaa")
     old_record = FrameRecord.model_validate({"path": str(frame_file)})
-    assert old_record.file_size is None
+    assert old_record._file_size is None
     target = Target(id="M 1", frames=[old_record])
     _scan(target, tmp_path)
     assert header_reads == [str(frame_file)]
     header_reads.clear()
     _scan(target, tmp_path)
     assert header_reads == []
-
-
-def test_new_fields_survive_a_round_trip() -> None:
-    """The size and time are saved under camelCase names and load back."""
-    record = FrameRecord(path="x", fileSize=7, fileModifiedNs=9)
-    dumped = record.model_dump(by_alias=True)
-    assert dumped["fileSize"] == 7
-    assert FrameRecord.model_validate(dumped).file_modified_ns == 9
 
 
 def test_a_record_read_before_the_current_header_fields_is_read_again(
@@ -178,7 +172,7 @@ def test_a_record_read_before_the_current_header_fields_is_read_again(
     (folder / "a.fits").write_bytes(b"aaaa")
     target = Target(id="M 1")
     _scan(target, tmp_path)
-    target.frames[0].header_fields_version = None
+    target.frames[0]._header_fields_version = None
     header_reads.clear()
     _scan(target, tmp_path)
     assert header_reads == [str(folder / "a.fits")]

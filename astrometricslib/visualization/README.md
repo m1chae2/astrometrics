@@ -1,6 +1,6 @@
 # Visualization
 
-This folder draws pictures and charts of stored results: star fields, light curves (brightness over time), spectra, asteroid tracks and the focus of the telescope. Scripts and notebooks use it. It shows what the pipelines measured and works out no new science results. Values come from our own measurements, and the catalog is used only to recognize a star cluster.
+This folder draws pictures and charts of stored results: star fields, light curves (brightness over time), spectra, asteroid tracks and the focus of the telescope. Scripts and notebooks use it. It shows what the pipelines measured and works out no new science results. The values drawn come from our own measurements. The catalog only helps to choose the stars: the brightest come first, and star clusters are left out.
 
 Terms are defined in the [glossary](../../documentation/Glossary.md).
 

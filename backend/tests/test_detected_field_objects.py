@@ -38,7 +38,7 @@ def _object(name: str, kind: str = "galaxy", **changes: Any) -> SimpleNamespace:
     values = {
         "name": name,
         "simbad_id": "* " + name,
-        "kind": kind,
+        "category": kind,
         "x": 100.0,
         "y": 100.0,
         "angle_deg": 0.0,

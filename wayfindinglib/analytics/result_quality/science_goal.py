@@ -70,12 +70,12 @@ def science_goal_for_target(target: Target) -> ScienceGoal:
     goal : `ScienceGoal`
         The goal its efficiency is judged for.
     """
-    lights = [frame for frame in target.frames if str(frame.role).upper().endswith("LIGHT")]
+    lights = list(target.frames)
     if lights and sum(frame.is_spectral for frame in lights) > len(lights) / 2:
         return ScienceGoal.SLITLESS_SPECTRAL_RESOLUTION
     if _has_photometry(target):
         return ScienceGoal.BRIGHT_STAR_PHOTOMETRY
-    if target.object_type.value in EXTENDED_OBJECT_TYPES:
+    if target._designation.value in EXTENDED_OBJECT_TYPES:
         return ScienceGoal.EXTENDED_OBJECT
     return ScienceGoal.FAINT_POINT_SOURCE
 
@@ -175,7 +175,7 @@ def science_goal_for_setting(
         return ScienceGoal.SLITLESS_SPECTRAL_RESOLUTION
     if _has_photometry(target):
         return ScienceGoal.BRIGHT_STAR_PHOTOMETRY
-    if target.object_type.value in EXTENDED_OBJECT_TYPES:
+    if target._designation.value in EXTENDED_OBJECT_TYPES:
         return ScienceGoal.EXTENDED_OBJECT
     return ScienceGoal.FAINT_POINT_SOURCE
 

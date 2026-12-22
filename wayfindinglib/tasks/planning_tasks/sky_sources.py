@@ -32,26 +32,11 @@ import astropy.units as u
 from astropy.coordinates import SkyCoord
 
 from astrometricslib import FilterType, Target
-from astrometricslib.exceptions import InvalidArgumentError
 from wayfindinglib.models.planning.sky_source import SkySource
 
 logger = logging.getLogger(__name__)
 
 __all__ = ["collect_sky_sources", "online_catalog_sources", "target_source"]
-
-
-def _frame_seconds(frame: Any) -> float:
-    """Read a frame's exposure time as a number.
-
-    Returns
-    -------
-    float
-        The exposure in seconds, or 0 when it is missing or not a number.
-    """
-    try:
-        return float(getattr(frame, "exposure_s", 0) or 0.0)
-    except ValueError, TypeError:
-        return 0.0
 
 
 def _is_spectrum(stack: Any) -> bool:
@@ -61,8 +46,13 @@ def _is_spectrum(stack: Any) -> bool:
     -------
     is_spectrum : `bool`
         `True` when the stack's filter is the library's spectroscopy filter.
+        A stack whose filter is not known counts as an image.
     """
-    return stack.filter.upper() in {FilterType.SPEC.value.upper(), FilterType.SPEC.name, "SPECTROSCOPY"}
+    return (stack.filter or "").upper() in {
+        FilterType.SPEC.value.upper(),
+        FilterType.SPEC.name,
+        "SPECTROSCOPY",
+    }
 
 
 def _newest_stack(target: Target, *, spectral: bool) -> Any | None:
@@ -77,7 +67,7 @@ def _newest_stack(target: Target, *, spectral: bool) -> Any | None:
 
     Returns
     -------
-    stack : `StackConfigurationResult` or `None`
+    stack : `Stack` or `None`
         The stack whose stacking summary is the latest (a stack with no
         summary counts as oldest, and of two equal ones the later entry
         wins), or `None` when there is none.
@@ -104,16 +94,14 @@ def _display_image(target: Target) -> str | None:
     Returns
     -------
     path : `str` or `None`
-        The newest image stack, else the longest LIGHT frame (or the longest
-        frame of any kind when there are no LIGHT frames), else `None`.
+        The newest image stack, else the longest frame, else `None`.
     """
     stack = _newest_stack(target, spectral=False)
     if stack is not None:
         return stack.stacked_image
     if not target.frames:
         return None
-    light_frames = [frame for frame in target.frames if frame.role == "LIGHT"]
-    longest = max(light_frames or target.frames, key=_frame_seconds)
+    longest = max(target.frames, key=lambda frame: frame.capture.exposure_s or 0.0)
     return longest.path or None
 
 
@@ -130,23 +118,17 @@ def target_source(target: Target, is_global: bool = False) -> SkySource | None:
     Returns
     -------
     source : `SkySource` or `None`
-        The target, or `None` when its coordinates cannot be read or are
-        not set.
+        The target, or `None` when its position is not known.
     """
-    if not target.ra or not target.dec:
-        return None
-    try:
-        ra_deg = target.ra_deg
-        dec_deg = target.dec_deg
-    except (InvalidArgumentError, ValueError, TypeError) as error:
-        logger.warning("Failed to parse coordinates for target '%s': %s", target.id, error)
+    if target.sky is None:
         return None
     stacked_image = _display_image(target)
-    name = target.common_name or target.id
+    name = target.name or target.id
+    major_axis = target.catalog.major_axis if target.catalog is not None else None
     return SkySource(
         id=target.id,
-        ra=ra_deg,
-        dec=dec_deg,
+        ra=float(target.sky.ra.deg),
+        dec=float(target.sky.dec.deg),
         name=name,
         common_name=name,
         has_spectra=_newest_stack(target, spectral=True) is not None,
@@ -154,8 +136,7 @@ def target_source(target: Target, is_global: bool = False) -> SkySource | None:
         type="target",
         is_global=is_global,
         stacked_image=stacked_image,
-        field_of_view=target.field_of_view,
-        major_axis_arcmin=target.major_axis_arcmin,
+        major_axis_arcmin=None if major_axis is None else float(major_axis.arcmin),
     )
 
 

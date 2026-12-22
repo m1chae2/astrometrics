@@ -414,8 +414,8 @@ def test_deleting_a_targets_frames_forgets_their_measurements(tmp_path: Path) ->
     catalog = TargetCatalog(configuration, storage)
     store = QualityStore(str(tmp_path / "astrometrics.db"))
     store.write_measurements([
-        _frame_measurement(target.frame_subject_id(str(gone))),
-        _frame_measurement(target.frame_subject_id(str(kept))),
+        _frame_measurement(target._frame_subject_id(str(gone))),
+        _frame_measurement(target._frame_subject_id(str(kept))),
     ])
 
     result = catalog.frames.delete(target, [str(gone)])

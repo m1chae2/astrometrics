@@ -200,13 +200,15 @@ async def periodic_telemetry_loop(on_library_claimed: Callable[[], None] | None 
 def warm_start_up_caches() -> None:
     """Fill the caches the first screens need, all at once, before first use.
 
-    Three independent pieces of start-up work run side by side instead of one
+    Four independent pieces of start-up work run side by side instead of one
     after another, so the splash waits for the slowest (about 2.6 s on the
     real library) rather than their sum (about 3.6 s):
 
     * the Planetarium's star catalog, which the first `planetarium:get_sources`
       request would otherwise load while the user waits on an empty sky;
     * the Astronomy Manager's stellar summary cache;
+    * the target list, with the offline catalogs that give each target its
+      kind and its shape;
     * the list of quality metrics. Building it imports every pipeline's
       metric list and SciPy's statistics module, which otherwise costs about
       half a second on the first star-shape or quality request.
@@ -237,6 +239,17 @@ def warm_start_up_caches() -> None:
                 "Stellar summary warm-up failed; first Astronomy Manager load will be slow", exc_info=True
             )
 
+    def warm_target_list() -> None:
+        """Build the target list once, which reads the catalogs of shapes."""
+        try:
+            targets_started_at = time.monotonic()
+            container.target_service.send_targets(detail="summary")
+            logger.info("Target list warmed in %.1fs", time.monotonic() - targets_started_at)
+        except Exception:
+            # Only the first target list gets slower, so this is not a
+            # warning the user needs.
+            logger.debug("Target list not loaded at start-up", exc_info=True)
+
     def warm_quality_metrics() -> None:
         """Build the list of quality metrics once, through the public API."""
         try:
@@ -251,7 +264,7 @@ def warm_start_up_caches() -> None:
     try:
         steps = [
             threading.Thread(target=step, name=step.__name__, daemon=True)
-            for step in (warm_sky, warm_stellar_summaries, warm_quality_metrics)
+            for step in (warm_sky, warm_stellar_summaries, warm_target_list, warm_quality_metrics)
         ]
         for step_thread in steps:
             step_thread.start()
@@ -340,7 +353,7 @@ def _depth_goal_warmup_targets(count: int) -> list[str]:
     pointed_at = telescope_state.get("targetName")
     if pointed_at:
         # The telescope reports a name; the library may spell the id otherwise.
-        pointed_target = container.target_service.get_targets(str(pointed_at), detail="summary")
+        pointed_target = container.target_service.get_targets(str(pointed_at))
         if pointed_target is not None:
             chosen.append(str(pointed_target.id))
         else:
@@ -349,7 +362,7 @@ def _depth_goal_warmup_targets(count: int) -> list[str]:
     imaged_at = container.target_service.get_camera_index()["targets"]
     with_picture = {
         str(target.id)
-        for target in container.target_service.get_targets(detail="summary")
+        for target in container.target_service.get_targets()
         if newest_stack_path(target, spectral=False)
     }
     newest_first = sorted(

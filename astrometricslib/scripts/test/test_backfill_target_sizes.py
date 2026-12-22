@@ -5,21 +5,22 @@ stored position; an answer too far away, a missing size or an unknown name
 gives no size.
 """
 
-from types import SimpleNamespace
+from astropy.coordinates import SkyCoord
 
+from astrometricslib.models.target import Target
 from astrometricslib.pipelines.shared.simbad_object_types import normalize_name
 from astrometricslib.scripts.backfill_target_sizes import SizeOutcome, decide_size
 
 
-def _target(ra: str = "18h53m35s", dec: str = "+33d01m45s") -> SimpleNamespace:
+def _target(ra: str = "18h53m35s", dec: str = "+33d01m45s") -> Target:
     """Build a target with a verified stored position.
 
     Returns
     -------
-    target : `SimpleNamespace`
-        The stand-in target.
+    target : `Target`
+        The target.
     """
-    return SimpleNamespace(id="M 57", common_name="", ra=ra, dec=dec, position_unverified=False)
+    return Target(id="M 57", sky=SkyCoord(ra, dec))
 
 
 def test_a_size_near_the_stored_position_is_taken() -> None:

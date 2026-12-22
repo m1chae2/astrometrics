@@ -21,10 +21,14 @@ sorted like the code without the question mark, unless the code is listed on
 its own below (for example "C?*", a candidate star cluster).
 """
 
+from typing import Any
+
+from astropy import units as u
+
 from astrometricslib.models.target import TargetObjectType
 from astrometricslib.utilities.target_classification import classify_target_name
 
-__all__ = ["target_object_category"]
+__all__ = ["catalog_major_axis_arcmin", "catalog_object_type", "target_category", "target_object_category"]
 
 GALAXY_CODES = frozenset({
     "G", "GiC", "GiG", "GiP", "BiC", "IG", "PaG", "SBG", "PoG", "H2G", "LSB", "EmG", "bCG", "rG", "SmG",
@@ -95,3 +99,54 @@ def target_object_category(simbad_object_type: str | None, target_id: str | None
         # star code "LP*".
         return target_object_category(code[:-1]) or target_object_category(code[:-1] + "*")
     return None
+
+
+def catalog_object_type(target: Any) -> str | None:
+    """Read the SIMBAD type code a target keeps.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target.
+
+    Returns
+    -------
+    object_type : `str` or `None`
+        The code without outer spaces, or `None` when none is stored.
+    """
+    code = target.catalog.object_type if target.catalog is not None else None
+    return (code or "").strip() or None
+
+
+def catalog_major_axis_arcmin(target: Any) -> float | None:
+    """Read the catalog size a target keeps.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target.
+
+    Returns
+    -------
+    major_axis_arcmin : `float` or `None`
+        The object's full length in arcminutes, or `None` when none is
+        stored.
+    """
+    axis = target.catalog.major_axis if target.catalog is not None else None
+    return None if axis is None else float(axis.to_value(u.arcmin))
+
+
+def target_category(target: Any) -> str | None:
+    """Sort a target into a broad kind of sky object from what it stores.
+
+    Parameters
+    ----------
+    target : `Target`
+        The target.
+
+    Returns
+    -------
+    category : `str` or `None`
+        See `target_object_category`.
+    """
+    return target_object_category(catalog_object_type(target), target.id)

@@ -58,13 +58,14 @@ from astrometricslib.pipelines.shared.star_recording import (
 from astrometricslib.pipelines.shared.stored_variability import fill_known_variability, vizier_time_budget
 from astrometricslib.pipelines.shared.target_center_hint import (
     resolve_known_target,
+    resolve_target_center_hint,
 )
 from astrometricslib.pipelines.shared.target_position import (
     fill_target_position,
     has_no_fixed_position,
-    parse_target_position,
 )
 from astrometricslib.utilities.exceptions import DATA_ERRORS, ONLINE_QUERY_ERRORS
+from astrometricslib.utilities.target_object_category import catalog_object_type
 
 logger = logging.getLogger(__name__)
 
@@ -99,16 +100,14 @@ def _footprint_radius_arcmin(wcs: Any) -> float | None:
 def _fill_target_position(target: Any, context: Any, drivers: Any = None) -> None:
     """Give a target with no position the position of its object.
 
-    A target created before its position was known starts with empty or
-    all-zero coordinates. The position is looked up from the target's name
-    in SIMBAD. The solved image's center is only a fallback for a name
-    SIMBAD cannot resolve or whose answer lies outside the image, and the
-    target is then marked unverified (see `fill_target_position`). A
-    position already set is never changed, but a target with a set position
-    and no SIMBAD object type gets that type (and a missing major axis)
-    from the same lookup. Moving bodies and calibration
-    targets never get a fixed position. A SIMBAD failure never stops the
-    run: it is logged and the fallback applies.
+    The position is looked up from the target's name in SIMBAD. The solved
+    image's center is only a fallback for a name SIMBAD cannot resolve or
+    whose answer lies outside the image, and the target is then marked
+    unverified (see `fill_target_position`). A position already set is never
+    changed, but a target with a set position and no SIMBAD object type gets
+    that type (and a missing major axis) from the same lookup. Moving bodies
+    and calibration targets never get a fixed position. A SIMBAD failure
+    never stops the run: it is logged and the fallback applies.
 
     Parameters
     ----------
@@ -122,11 +121,7 @@ def _fill_target_position(target: Any, context: Any, drivers: Any = None) -> Non
     """
     if has_no_fixed_position(target.id):
         return
-    if (
-        parse_target_position(target) is not None
-        and not target.position_unverified
-        and (target.simbad_object_type or "").strip()
-    ):
+    if target.sky is not None and not target.sky_unverified and catalog_object_type(target):
         return
     frame_center = None
     footprint_radius = None
@@ -399,7 +394,7 @@ def _write_stack_detections(
         entry = imaging_stacks[0] if len(imaging_stacks) == 1 else None
     if entry is None or star_identifier is None or request.catalog_access is None:
         return None
-    stack = StackReference(target.id, entry.configuration_key, entry.filter)
+    stack = StackReference(target.id, entry.configuration_id, entry.filter)
     return request.catalog_access.write_stack_detections(
         stack, star_identifier.detection_table(stellar_objects)
     )
@@ -581,10 +576,11 @@ class AstrometryPipelineAdapter(AnalysisPipeline):
         if star_identifier is not None:
             star_identifier.find_viewing_stars = True
         with bind_plate_solve_attempts(plate_solve_attempt_tally):
+            target_ra, target_dec = resolve_target_center_hint(target)
             context = pipeline.process(
                 path,
-                target_ra=target.ra,
-                target_dec=target.dec,
+                target_ra=target_ra,
+                target_dec=target_dec,
                 known_target=resolve_known_target(target),
                 on_step=lambda share, message: _report_step(_PROCESS_SHARE * share, message),
             )

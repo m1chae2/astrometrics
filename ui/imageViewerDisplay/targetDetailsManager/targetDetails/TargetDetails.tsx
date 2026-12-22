@@ -1,5 +1,7 @@
 import React from 'react';
+import { ExternalLink } from '../../../common/components/ExternalLink';
 import { TextInput } from '../../../common/components/TextInput';
+import type { KindLink } from '../../../common/types/backendTypes';
 
 export interface FrameFilterGroup {
   filterName: string;
@@ -9,6 +11,10 @@ export interface FrameFilterGroup {
 export interface TargetDetailsProps {
   catalogId?: string;
   commonName?: string;
+  /** What the object is, in plain words. Nothing is shown when it is not known. */
+  kind?: string | null;
+  /** The textbook section that explains the kind, when there is one. */
+  kindLink?: KindLink | null;
   camera?: string;
   telescope?: string;
   expTime?: string;
@@ -93,6 +99,8 @@ export function formatDecString(val: string | number | null | undefined): string
 export const TargetDetails: React.FC<TargetDetailsProps> = ({
   catalogId = '',
   commonName = '',
+  kind,
+  kindLink,
   camera,
   telescope,
   expTime,
@@ -140,6 +148,21 @@ export const TargetDetails: React.FC<TargetDetailsProps> = ({
           )}
         </div>
 
+        {kind && (
+          <div className="target-details__tree-row">
+            <span className="tree-branch">└─</span>
+            <span className="tree-label">Kind:</span>
+            <span className="tree-value">{kind}</span>
+          </div>
+        )}
+
+        {kind && kindLink && (
+          <div className="target-details__tree-row target-details__tree-row--sub">
+            <span className="tree-branch">└─</span>
+            <ExternalLink href={kindLink.url}>Learn more: Astronomy 2e, {kindLink.title}</ExternalLink>
+          </div>
+        )}
+
         <div className="target-details__tree-row">
           <span className="tree-branch">└─</span>
           <span className="tree-label">Coordinates:</span>
@@ -170,13 +193,13 @@ export const TargetDetails: React.FC<TargetDetailsProps> = ({
         <div className="target-details__tree-row">
           <span className="tree-branch">└─</span>
           <span className="tree-label">Camera:</span>
-          <span className="tree-value">{camera || 'ZWO ASI 533MM Pro'}</span>
+          <span className="tree-value">{camera || '—'}</span>
         </div>
 
         <div className="target-details__tree-row">
           <span className="tree-branch">└─</span>
           <span className="tree-label">Telescope:</span>
-          <span className="tree-value">{telescope || 'Apertura 75Q'}</span>
+          <span className="tree-value">{telescope || '—'}</span>
         </div>
       </div>
 

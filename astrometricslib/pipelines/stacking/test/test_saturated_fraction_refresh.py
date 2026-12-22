@@ -10,7 +10,7 @@ from unittest.mock import patch
 import pytest
 
 from astrometricslib.models.camera_profile import CameraProfile
-from astrometricslib.models.target import FrameMeasurements, FrameRecord
+from astrometricslib.models.target import FrameCapture, FrameQuality, FrameRecord
 from astrometricslib.pipelines.stacking.frame_screening import refresh_saturated_pixel_fraction
 
 MEASURE = (
@@ -50,13 +50,13 @@ def _frame(fraction: float | None, limit: float | None) -> FrameRecord:
     frame : `FrameRecord`
         The frame.
     """
-    return FrameRecord(
+    frame = FrameRecord(
         path="/fake/frame.fits",
-        camera="Test Nikon",
-        measurements=FrameMeasurements(
-            saturated_pixel_fraction=fraction, saturated_pixel_fraction_limit_adu=limit
-        ),
+        capture=FrameCapture(camera="Test Nikon"),
+        quality=FrameQuality(saturated_fraction=fraction),
     )
+    frame.quality._saturated_fraction_limit_adu = limit
+    return frame
 
 
 @pytest.mark.parametrize(("stored_limit"), [65000.0, None])
@@ -66,8 +66,8 @@ def test_a_fraction_counted_at_another_level_or_none_is_measured_again(stored_li
     with patch(RESOLVE, return_value=_nikon_like_profile()), patch(MEASURE, return_value=0.25) as measure:
         assert refresh_saturated_pixel_fraction(frame) is True
     measure.assert_called_once_with("/fake/frame.fits", 16383.0)
-    assert frame.measurements.saturated_pixel_fraction == pytest.approx(0.25)
-    assert frame.measurements.saturated_pixel_fraction_limit_adu == pytest.approx(16383.0)
+    assert frame.quality.saturated_fraction == pytest.approx(0.25)
+    assert frame.quality._saturated_fraction_limit_adu == pytest.approx(16383.0)
 
 
 def test_a_fraction_counted_at_the_current_level_is_kept() -> None:
@@ -76,7 +76,7 @@ def test_a_fraction_counted_at_the_current_level_is_kept() -> None:
     with patch(RESOLVE, return_value=_nikon_like_profile()), patch(MEASURE) as measure:
         assert refresh_saturated_pixel_fraction(frame) is False
     measure.assert_not_called()
-    assert frame.measurements.saturated_pixel_fraction == pytest.approx(0.1)
+    assert frame.quality.saturated_fraction == pytest.approx(0.1)
 
 
 def test_a_missing_fraction_is_measured() -> None:
@@ -84,13 +84,4 @@ def test_a_missing_fraction_is_measured() -> None:
     frame = _frame(None, None)
     with patch(RESOLVE, return_value=_nikon_like_profile()), patch(MEASURE, return_value=0.0):
         assert refresh_saturated_pixel_fraction(frame) is True
-    assert frame.measurements.saturated_pixel_fraction_limit_adu == pytest.approx(16383.0)
-
-
-def test_an_old_record_without_the_level_field_still_loads() -> None:
-    """A record from before the level was kept loads with it empty."""
-    measurements = FrameMeasurements.model_validate({"saturatedPixelFraction": 0.05})
-    assert measurements.saturated_pixel_fraction == pytest.approx(0.05)
-    assert measurements.saturated_pixel_fraction_limit_adu is None
-    stored = FrameMeasurements(saturated_pixel_fraction_limit_adu=16383.0).model_dump(by_alias=True)
-    assert stored["saturatedPixelFractionLimitAdu"] == pytest.approx(16383.0)
+    assert frame.quality._saturated_fraction_limit_adu == pytest.approx(16383.0)

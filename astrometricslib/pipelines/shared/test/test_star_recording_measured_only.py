@@ -422,14 +422,14 @@ def test_an_astrometry_rerun_replaces_the_detection_rows_of_its_own_stack_only(
         merge_function=merge_astrometry_stellar_object,
         already_dropped=True,
     )
-    for filter_name, x_centroid, flux in (("L", 10.0, 100.0), ("Star Analyzer 200", 50.0, 500.0)):
+    for filter_name, x_centroid, flux in (("Luminance", 10.0, 100.0), ("Star Analyzer 200", 50.0, 500.0)):
         count = catalog_access.write_stack_detections(
             StackReference("M 13", "cam@405mm", filter_name),
             _detection_table(["Gaia DR3 1"], x_centroid, flux),
         )
         assert count == 1
     assert _stored_detections(catalog_access) == {
-        "L": (10.0, 100.0, 1.0),
+        "Luminance": (10.0, 100.0, 1.0),
         "Star Analyzer 200": (50.0, 500.0, 5.0),
     }
 
@@ -441,13 +441,13 @@ def test_an_astrometry_rerun_replaces_the_detection_rows_of_its_own_stack_only(
         already_dropped=True,
     )
     catalog_access.write_stack_detections(
-        StackReference("M 13", "cam@405mm", "L"),
+        StackReference("M 13", "cam@405mm", "Luminance"),
         _detection_table(["Gaia DR3 1", "Gaia DR3 2"], 12.0, 120.0),
     )
 
     assert _saved_ids(catalog_access) == ["Gaia DR3 1", "Gaia DR3 2"]
     stored = _stored_detections(catalog_access)
-    assert stored["L"] == (12.0, 120.0, pytest.approx(1.2))
+    assert stored["Luminance"] == (12.0, 120.0, pytest.approx(1.2))
     assert stored["Star Analyzer 200"] == (50.0, 500.0, 5.0)
 
 

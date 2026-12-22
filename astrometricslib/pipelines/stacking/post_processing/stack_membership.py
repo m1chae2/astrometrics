@@ -1000,12 +1000,7 @@ def _single_group_scales(
     readable = [length for length in lengths if length is not None]
     # A 0 s frame is a length of its own for the fold rule, though it has no
     # usable ratio, so the folded test reads the lengths without that check.
-    stated = []
-    for frame in candidates:
-        try:
-            stated.append(float(frame.exposure_s))
-        except AttributeError, TypeError, ValueError:
-            continue
+    stated = [frame.capture.exposure_s for frame in candidates if frame.capture.exposure_s is not None]
     folded = len({exposure_group_key(length) for length in stated if math.isfinite(length)}) > 1
     if not folded:
         if not readable:

@@ -12,7 +12,7 @@ Terms are defined in the [glossary](../../../../documentation/Glossary.md).
 4. **Set the wavelengths.** Distance from the zero order gives the wavelength. The bending of light by the air is corrected first. A misplaced zero order shifts the whole spectrum, so that shift is measured from the spectrum's own lines and removed when the evidence agrees.
 5. **Remove the instrument.** The pipeline corrects for the sensor's sensitivity, the color tilt of the equipment and the difference in air between this image and the reference. The tilt is measured on many stars of known type, and again when the equipment changes. The dark bands that oxygen and water in the air add near 6900, 7200 and 7600 Å stay in the spectrum.
 6. **Carry the errors.** Each error bar comes from a model of the camera, plus the noise that the model misses. That extra noise is measured on empty sky in the same image. The error then follows the sample through every correction. Neighboring samples share some of their noise, and the error of a line's strength allows for that.
-7. **Judge the input.** The blur, saturation, coverage and signal are recorded for the raw image and for the finished spectrum.
+7. **Judge the input.** The blur, saturation, coverage and signal are recorded for the raw image and for the finished spectrum. Much of the blur comes from the focus: when the star is sharp, its spectrum is not. The `spectral_focus_sweep` [script](../../../scripts/README.md) finds the better focuser position.
 
 A correction for the light of close neighbors is switched off, because its check could not tell a good correction from a bad one. The pipeline only estimates the neighbors' share of the light.
 

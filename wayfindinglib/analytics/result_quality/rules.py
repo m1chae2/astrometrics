@@ -55,18 +55,13 @@ SKY_RATE_METRIC = "frame.sky_rate_e_per_s_per_px"
 ELONGATION_METRIC = "frame.star_elongation"
 RAW_FRAME_CLIPPING_METRIC = "stacking.gate_raw_frame_clipping"
 FLAT_NOISE_IN_APERTURE_METRIC = "stacking.flat_noise_in_aperture_stack_unit"
+NOISE_RATIO_METRIC = "stacking.measured_to_predicted_noise_ratio"
 EMPTY_APERTURE_NOISE_METRIC = "stacking.empty_aperture_noise_stack_unit"
-ODD_EVEN_APERTURE_RECORD_COUNT_METRIC = "stacking.odd_even_difference_aperture_record_count"
-ODD_EVEN_DIFFERENCE_ROW_SCATTER_METRIC = "stacking.odd_even_difference_row_average_scatter_stack_unit"
-ODD_EVEN_DIFFERENCE_COLUMN_SCATTER_METRIC = "stacking.odd_even_difference_column_average_scatter_stack_unit"
-ODD_EVEN_SUM_ROW_SCATTER_METRIC = "stacking.odd_even_sum_row_average_scatter_stack_unit"
-ODD_EVEN_SUM_COLUMN_SCATTER_METRIC = "stacking.odd_even_sum_column_average_scatter_stack_unit"
 FLAT_NOISE_FRACTION_METRIC = "stacking.flat_noise_fraction"
 FLAT_FRAME_COUNT_METRIC = "stacking.flat_frame_count"
 REJECTED_PIXEL_FRACTION_METRIC = "stacking.rejected_pixel_fraction"
 STACKED_STAR_WIDTH_METRIC = "stacking.stacked_fwhm_px"
 EXPECTED_STACK_STAR_WIDTH_METRIC = "stacking.expected_stack_fwhm_px"
-EFFECTIVE_TIME_METRIC = "stacking.effective_time_s"
 STAR_WIDTH_PIXELS_METRIC = "frame.star_width_moffat_px"
 STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC = "frame.star_width_effective_arcsec"
 FOCUSER_TEMPERATURE_METRIC = "frame.focuser_temperature_degc"
@@ -624,8 +619,7 @@ RESULT_QUALITY_RULES: tuple[QualityRule, ...] = (
         statement_kind=StatementKind.RECOMMENDATION,
         action_class=ActionClass.CAPTURE_SETTINGS,
         requires=[
-            MetricRequirement(name=EMPTY_APERTURE_NOISE_METRIC, definition_version=3),
-            MetricRequirement(name=EFFECTIVE_TIME_METRIC, definition_version=1),
+            MetricRequirement(name=NOISE_RATIO_METRIC, definition_version=1),
             MetricRequirement(name=SKY_RATE_METRIC, definition_version=3),
             MetricRequirement(name=READ_NOISE_METRIC, definition_version=2),
         ],
@@ -642,7 +636,7 @@ RESULT_QUALITY_RULES: tuple[QualityRule, ...] = (
         ),
         produces="package_row",
         purpose=(
-            "Noise falls as the square root of the effective time, so the next step shows how much "
+            "Noise falls as the square root of the exposure, so the next step shows how much "
             "more data is worth."
         ),
         computed_by="report_rules",
@@ -652,22 +646,20 @@ RESULT_QUALITY_RULES: tuple[QualityRule, ...] = (
         statement_kind=StatementKind.WARNING,
         action_class=ActionClass.CAPTURE_SETTINGS,
         severity=Severity.ADVICE,
-        requires=[
-            MetricRequirement(name=EMPTY_APERTURE_NOISE_METRIC, definition_version=3),
-            MetricRequirement(name=EFFECTIVE_TIME_METRIC, definition_version=1),
-        ],
+        requires=[MetricRequirement(name=NOISE_RATIO_METRIC, definition_version=1)],
         limits=[],
         register_entry="WAY-D62",
         confidence=Confidence.DESIGN_ESTIMATE,
-        wording="Noise stopped falling after about {effective_time_text}. {advice_text}",
+        wording=(
+            "More frames will barely help: as much exposure again would cut the noise by only about "
+            "{noise_percent:.0f}%. Check the flats and darks."
+        ),
         plain_wording=(
-            "More frames probably will not help: the noise stopped falling after about "
-            "{effective_time_text}. "
-            "{plain_advice_text}"
+            "More frames probably will not help: as much exposure again would cut the noise by only about "
+            "{noise_percent:.0f}%. Check the flats and darks."
         ),
         purpose=(
-            "Fixed-pattern noise means more frames do not help until the cause (flats, dither, a fixed "
-            "pattern) is fixed."
+            "Noise that is the same in every frame does not fall with more frames, so its cause comes first."
         ),
         computed_by="report_rules",
     ),
@@ -723,29 +715,6 @@ RESULT_QUALITY_RULES: tuple[QualityRule, ...] = (
             "remove it."
         ),
         computed_by=None,
-    ),
-    QualityRule(
-        name="retake_flats",
-        statement_kind=StatementKind.RECOMMENDATION,
-        action_class=ActionClass.CALIBRATION,
-        requires=[MetricRequirement(name=ODD_EVEN_APERTURE_RECORD_COUNT_METRIC, definition_version=1)],
-        limits=[],
-        register_entry="WAY-D32",
-        confidence=Confidence.DESIGN_ESTIMATE,
-        wording=(
-            "Retake flats: the stack's fixed-pattern noise changes with the distance from the image center "
-            "({statistic}; {sigmas:.1f} standard errors), as a flat-field or vignetting residual does."
-        ),
-        plain_wording=(
-            "Take new flat frames. The extra noise in the combined picture follows the distance from the "
-            "center, which is what a flat that no longer matches the optics looks like."
-        ),
-        produces="checklist_item",
-        purpose=(
-            "A trend of the fixed pattern with the distance from the center points to a flat-field residual, "
-            "which new flats can remove and more light frames cannot."
-        ),
-        computed_by="report_rules",
     ),
     QualityRule(
         name="focus_drift",
@@ -836,8 +805,8 @@ RESULT_QUALITY_RULES: tuple[QualityRule, ...] = (
         plain_wording=(
             "Using only your sharpest {keep_percent:.0f}% of frames makes stars about {sharper_percent:.0f}% "
             "sharper "
-            "but the picture roughly {noisier_percent:.0f}% noisier (a forecast). You choose which "
-            "matters more."
+            "but the picture roughly {noisier_percent:.0f}% noisier (a forecast{limit_text}). You choose "
+            "which matters more."
         ),
         purpose=(
             "Stacking only the sharpest frames trades noise for sharper stars, so the user can choose "

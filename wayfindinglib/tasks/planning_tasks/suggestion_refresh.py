@@ -55,6 +55,7 @@ def _refresh_rule_package_of(
     reading: Any,
     noise: Any,
     depth_met: bool | None,
+    may_create: bool,
     held_keys: Callable[[], set[str]],
     writer: Any,
     packages: list[ObservationPackage],
@@ -74,6 +75,8 @@ def _refresh_rule_package_of(
     depth_met : `bool` or `None`
         Whether the target reached its chosen depth level, or `None` when it
         has no depth goal.
+    may_create : `bool`
+        Whether a new package may be made for the target.
     held_keys : `Callable`
         Gives the source keys no suggestion may take now.
     writer : `PackageWriter`
@@ -91,6 +94,7 @@ def _refresh_rule_package_of(
         noise,
         resolve_parameter(DEFAULT_NOISE_GOAL).value,
         held_keys(),
+        may_create=may_create,
         depth_goal_met=depth_met,
     )
 
@@ -257,6 +261,21 @@ def _record_suggestions(context: PlanningContext, targets: Sequence[Target] | No
                 continue
         change.notes.append(f"{label}: a package kept changing, so it was left for the next refresh.")
 
+    ranking = None
+    if targets is None:
+        try:
+            ranking = rank_tonight(now, astrometrics=astrometrics, butler=butler, config=context.config)
+        except (AstrometricsError, OSError, sqlite3.Error, ValueError) as error:
+            logger.warning("Suggestions: no ranking: %s", error)
+            change.notes.append(
+                f"No ranking for tonight ({error}). Ranking suggestions were left as they are."
+            )
+    ranking_suggestions_per_use = resolve_parameter(RANKING_SUGGESTIONS_PER_USE).value
+    # Asking for more frames of every target at once would bury the few that
+    # gain most, so a new package needs a place near the top of the ranking.
+    top_targets = tasks.top_target_ids(
+        ranking, butler.get_all("observation_package"), night_id, ranking_suggestions_per_use
+    )
     checklist_statements: list[TargetStatement] = []
     for target_id in target_ids:
         if exposure_request_from_statement is None:
@@ -282,22 +301,13 @@ def _record_suggestions(context: PlanningContext, targets: Sequence[Target] | No
                 reading,
                 noise_for(target_id),
                 depth_met,
+                target_id in top_targets,
                 held_keys,
             ),
             target_id,
         )
     _add_calibration_items(context, tonight_session, checklist_statements, change)
-    ranking = None
-    if targets is None:
-        try:
-            ranking = rank_tonight(now, astrometrics=astrometrics, butler=butler, config=context.config)
-        except (AstrometricsError, OSError, sqlite3.Error, ValueError) as error:
-            logger.warning("Suggestions: no ranking: %s", error)
-            change.notes.append(
-                f"No ranking for tonight ({error}). Ranking suggestions were left as they are."
-            )
     queued_targets = {entry.target_id for entry in tonight_session.queue} if tonight_session else set()
-    ranking_suggestions_per_use = resolve_parameter(RANKING_SUGGESTIONS_PER_USE).value
     retrying(
         lambda writer, packages: tasks.refresh_ranking_packages(
             writer, packages, ranking, night_id, ranking_suggestions_per_use, held_keys(), queued_targets

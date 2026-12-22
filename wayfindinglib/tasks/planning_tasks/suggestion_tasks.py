@@ -9,7 +9,8 @@ here. They do five jobs:
 * Create, update or delete the one suggested package of a target
   (`refresh_rule_package`), only while the target has not reached its goal
   (its chosen depth level, or the default noise goal when it has no depth
-  goal), and never because data is missing.
+  goal), and never because data is missing. A new one is made only for a
+  target near the top of tonight's ranking (`top_target_ids`).
 * Turn tonight's ranking into suggested packages with no rows, and remove
   the ones that fell out of the top few or whose night ended
   (`refresh_ranking_packages`).
@@ -52,6 +53,7 @@ from wayfindinglib.analytics.package_suggestions import (
     ranking_source_key,
     row_source_key,
 )
+from wayfindinglib.analytics.result_quality.noise_forecast import BEST_CASE_TEXT
 from wayfindinglib.drivers.butler import DiskButler
 from wayfindinglib.models.planning.observation_package import (
     ExposureRequest,
@@ -61,8 +63,12 @@ from wayfindinglib.models.planning.observation_package import (
     PackageSuggestion,
 )
 from wayfindinglib.models.planning.suggestion_log import PackageChange, SuggestionEvent, SuggestionLogEntry
-from wayfindinglib.models.planning.target_report import RecommendedAdditionalFramesStatus
-from wayfindinglib.models.planning.tonight_ranking import CandidateStatus, TonightRanking
+from wayfindinglib.models.planning.tonight_ranking import (
+    CandidateStatus,
+    RankedCandidate,
+    RankedList,
+    TonightRanking,
+)
 from wayfindinglib.models.quality.rule import QualityRule
 from wayfindinglib.models.quality.statements import Confidence, StatementKind, TargetStatement
 from wayfindinglib.models.session.observation_session import (
@@ -481,6 +487,7 @@ def refresh_rule_package(
     noise_goal: float,
     held_keys: Collection[str],
     *,
+    may_create: bool,
     depth_goal_met: bool | None = None,
 ) -> None:
     """Create, update or delete a target's suggested package of rule rows.
@@ -510,6 +517,9 @@ def refresh_rule_package(
     held_keys : `Collection` [`str`]
         Source keys held by a planned package, a complete one or a queue
         entry. They are not suggested.
+    may_create : `bool`
+        Whether a new package may be made. An existing one is brought up to
+        date either way.
     depth_goal_met : `bool` or `None`, optional
         Whether the target's image has reached its chosen depth level. ``None``
         when the target has no depth kind or no measured depth; the noise goal
@@ -541,7 +551,7 @@ def refresh_rule_package(
     desired = [row for row in reading.rows if row.key not in held_keys]
     all_fingerprint = package_fingerprint(row.fingerprint for row in desired)
     if keeper is None:
-        if not desired:
+        if not desired or not may_create:
             return
         _create_rule_package(writer, target_id, desired, all_fingerprint, noise_rows, values)
         return
@@ -687,6 +697,65 @@ def _update_rule_package(
     writer.change.updated.append(package.id)
 
 
+def top_candidates(ranked_list: RankedList, count: int) -> list[RankedCandidate]:
+    """Pick the best ranked targets of one list.
+
+    Parameters
+    ----------
+    ranked_list : `RankedList`
+        The list.
+    count : `int`
+        How many to pick at most.
+
+    Returns
+    -------
+    candidates : `list` [`RankedCandidate`]
+        The first ones. A target that more time barely helps is not picked.
+    """
+    return [
+        candidate
+        for candidate in sorted(ranked_list.candidates, key=lambda item: item.rank or 10**9)
+        if candidate.status == CandidateStatus.RANKED and candidate.rank is not None
+    ][:count]
+
+
+def top_target_ids(
+    ranking: TonightRanking | None, packages: Iterable[ObservationPackage], night_id: str, per_use: int
+) -> set[str]:
+    """Name the targets that gain most from more frames tonight.
+
+    Parameters
+    ----------
+    ranking : `TonightRanking` or `None`
+        Tonight's ranking. With ``None``, the targets that an earlier ranking
+        of tonight suggested are named.
+    packages : `Iterable` [`ObservationPackage`]
+        Every package.
+    night_id : `str`
+        The current observing night.
+    per_use : `int`
+        How many targets of each use to name.
+
+    Returns
+    -------
+    target_ids : `set` [`str`]
+        The targets.
+    """
+    if ranking is not None:
+        return {
+            candidate.target_id
+            for ranked_list in ranking.lists
+            for candidate in top_candidates(ranked_list, per_use)
+        }
+    return {
+        package.target_id
+        for package in packages
+        if package.suggestion is not None
+        and package.suggestion.source_kind == "ranking"
+        and package.suggestion.observing_night_id == night_id
+    }
+
+
 def refresh_ranking_packages(
     writer: PackageWriter,
     packages: list[ObservationPackage],
@@ -700,8 +769,7 @@ def refresh_ranking_packages(
 
     The top `per_use` ranked targets of each use get a suggested package with
     no rows, labeled as a design estimate, tied to tonight. The order is the
-    ranking's: a target whose count is only provisional (issue #134) sits
-    below one of about the same gain, and its reason says so. A ranking package
+    ranking's. A gain that is only the best case says so. A ranking package
     whose night has ended is deleted. When the ranking is known and a package
     of tonight fell out of the top, it is deleted. When the ranking could not
     be made (`ranking` is `None`), nothing but the expiry changes.
@@ -739,12 +807,7 @@ def refresh_ranking_packages(
         return
     wanted: dict[str, tuple[str, str, str]] = {}
     for ranked_list in ranking.lists:
-        picked = [
-            candidate
-            for candidate in sorted(ranked_list.candidates, key=lambda item: item.rank or 10**9)
-            if candidate.status == CandidateStatus.RANKED and candidate.rank is not None
-        ][:per_use]
-        for candidate in picked:
+        for candidate in top_candidates(ranked_list, per_use):
             key = ranking_source_key(candidate.target_id, ranked_list.use.value, night_id)
             if key in held_keys or candidate.target_id in queued_target_ids:
                 continue
@@ -754,14 +817,8 @@ def refresh_ranking_packages(
                 if gain is not None
                 else ""
             )
-            if (
-                candidate.recommended_additional_frames_status
-                == RecommendedAdditionalFramesStatus.PROVISIONAL
-            ):
-                reason += (
-                    " Its count of recommended additional frames is provisional, "
-                    "so it ranks below a confirmed one."
-                )
+            if candidate.best_case:
+                reason += f" {BEST_CASE_TEXT}"
             wanted[key] = (candidate.target_id, ranked_list.use.value, reason)
             _store_ranking_package(
                 writer, existing.get(key), key, candidate, ranked_list.use.value, night_id, reason

@@ -157,11 +157,11 @@ def _rule(**overrides: object) -> QualityRule:
 
 def test_a_rule_round_trips_and_uses_aliases() -> None:
     """The rule dumps with camelCase aliases and loads back equal."""
-    rule = _rule(computed_by="noise_growth")
+    rule = _rule(computed_by="report_rules")
     dumped = rule.model_dump(by_alias=True, mode="json")
     assert dumped["statementKind"] == "recommendation"
     assert dumped["requires"][0]["definitionVersion"] == 1
-    assert dumped["computedBy"] == "noise_growth"
+    assert dumped["computedBy"] == "report_rules"
     assert QualityRule.model_validate(dumped) == rule
 
 

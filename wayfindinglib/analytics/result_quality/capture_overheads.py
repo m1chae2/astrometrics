@@ -382,3 +382,30 @@ def wall_clock_estimate(
         total_seconds=total,
         overhead_fraction=fraction,
     )
+
+
+def imaging_clock_seconds(frame_count: int, exposure_s: float, overheads: CaptureOverheads) -> float:
+    """Give the clock time of a run with its usual dithers and refocusing.
+
+    The dithers follow `DITHER_EVERY_FRAMES`. There are
+    `AUTOFOCUS_RUNS_PER_HOUR` for each hour, and at least one.
+
+    Parameters
+    ----------
+    frame_count : `int`
+        Number of frames.
+    exposure_s : `float`
+        Exposure time of one frame, in seconds.
+    overheads : `CaptureOverheads`
+        The overheads (`estimate_capture_overheads`).
+
+    Returns
+    -------
+    seconds : `float`
+        The clock time.
+    """
+    unfocused = wall_clock_estimate(
+        frame_count, exposure_s, overheads, dither_every_frames=resolve_parameter(DITHER_EVERY_FRAMES).value
+    ).total_seconds
+    runs = max(1, math.ceil(unfocused / 3600.0 * resolve_parameter(AUTOFOCUS_RUNS_PER_HOUR).value))
+    return unfocused + runs * overheads.autofocus_seconds

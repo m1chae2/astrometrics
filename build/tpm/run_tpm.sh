@@ -34,11 +34,11 @@ set -euo pipefail
 #     --headless          run Electron in xvfb-run instead of on your display: WAYLAND_DISPLAY is unset and Electron is forced
 #                         to the X11 backend, so no window opens and the page uses software graphics. For quick smoke
 #                         checks only. The setup key names it electron-headless, so it is never a baseline
-#     --visible           the default for Electron: the window opens on your real display without taking focus
+#     --visible           the default for Electron: a window on your real display, without focus. Keep it uncovered, or frames may be skipped
 #     --ozone P           Electron's --ozone-platform-hint on the real display (auto, x11 or wayland; default auto)
 #     --idle-minutes M    idle minutes before the Electron flow starts (default 3; 0 skips the wait)
 #     --gpu CHOICE        graphics card for Electron or the browser flow: auto (default), intel or nvidia.
-#                         The run stops if the WebGL renderer does not show the card asked for (see README.md)
+#                         The run stops if the WebGL renderer does not show the card asked for
 #     --require-power-profile NAME  refuse to run unless `powerprofilesctl get` prints NAME and AC power is online
 #                         (never changes the profile; set it with `powerprofilesctl set performance`)
 #     --library MODE     simulation (the default): a read-only copy of your real library (your databases, targets,
@@ -48,10 +48,10 @@ set -euo pipefail
 #                         never a baseline (every TPM is a trend)
 #     --observatory P     observatory profile: simulated (the default with --library simulation: a telescope that
 #                         is "on": a local INDI server with simulators, a stand-in PHD2, a folder that plays the telescope
-#                         computer, automatic downloads on; every piece is local, see README.md)
+#                         computer, automatic downloads on; every piece is local, see simulator/README.md)
 #                         offline (the default with --library synthetic; no telescope connection)
 #                         replay: the same stand-ins as simulated, but they play the last minutes of a real night (see
-#                         README.md). Offline and replay need --library synthetic
+#                         simulator/night_replay.py). Offline and replay need --library synthetic
 #     --sim-exposure-seconds S  with --observatory simulated: seconds per simulated exposure (default 60)
 #     --replay-night DATE with --observatory replay: the night to play (default 2026-10-03)
 #     --replay-speed N    with --observatory replay: pack N times as much of the night into the same minutes (default 1)
@@ -67,7 +67,7 @@ set -euo pipefail
 #     --cold              drop the Linux page cache for the files the run reads (fadvise, no root) after the library copy
 #                         is made and before the flow, so the
 #                         run is a cold start. Tags the results cold: true and gives the run its own baseline key.
-#                         On a memory-backed /tmp the throwaway folder is made in /var/tmp instead (see README.md)
+#                         On a memory-backed /tmp the throwaway folder is made on a disk instead (see the comment further down)
 #     --after-reboot      say that the computer was just restarted: records boot_age_seconds and cold_source: reboot
 #                         (with --cold; without it, cold_source is fadvise). Use it for the first run after a reboot
 #     --preflight         only check that no rclone upload, no database backup and no real backend (port 5000) runs;
@@ -124,7 +124,7 @@ REPLAY_NIGHT=2026-10-03
 REPLAY_SPEED=1
 REPLAY_WINDOW_SECONDS=300
 REPLAY_PRELOAD_FRAMES=16
-#: 1 seals the run in its own network namespace with only loopback (see README.md).
+#: 1 seals the run in its own network namespace with only loopback (see the comment at the seal below).
 SEAL=1
 #: The processing scenario (empty for the display flow): the target to stack and analyze.
 PROCESSING_TARGET=""
@@ -337,7 +337,7 @@ seal_display_binds() {
 
 # The simulation library is made BEFORE the seal. Its overlay of your real library is a FUSE mount, which only an
 # ordinary process can make (the network seal is a user namespace, where the system refuses it). The sealed run
-# then reaches the mount, because a bind of the folder that holds it carries the mount along (README.md). So in this
+# then reaches the mount, because a bind of the folder that holds it carries the mount along. So in this
 # mode the outer script owns the throwaway folder: it makes the copy, runs the sealed script as a child, checks that
 # your real library did not change, and unmounts the overlay and deletes the folder at the end.
 if [ "$LIBRARY" = "simulation" ] && [ -z "${TPM_SEALED:-}" ]; then
@@ -425,6 +425,7 @@ fi
 # inside too. --unshare-pid makes every process of the run end when the script ends. The whole computer is bound
 # read only; only the throwaway folder's parent (TMPDIR, /var/tmp for --cold), the results folder, Vite's cache
 # folders and the display sockets (X11, Wayland) are writable, so a visible window works and the run cannot change your files.
+# To look inside a running sealed run: nsenter --preserve-credentials -U -n -t <pid of a process in the run> <command>
 if [ "$SEAL" = "1" ] && [ -z "${TPM_SEALED:-}" ]; then
   command -v bwrap >/dev/null || { echo "ERROR: sealing the run needs bwrap (bubblewrap)." >&2; exit 1; }
   echo "== Sealing the run in its own loopback-only network (bwrap --unshare-net, read-only computer)"

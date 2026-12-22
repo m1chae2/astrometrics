@@ -1,15 +1,16 @@
-# Post-processing: what should change?
+# Sky position: what should change?
 
-`recommend_for_sky.py` reads the coverage and the comparisons and says what, if anything, to change about where the telescope observes. The result is a list of `TargetStatement` records, most serious first, with the same fields as the guiding statements. Confidence is `design_estimate`: the data is observational, and altitude is linked to time of night.
+This stage turns the comparison into advice, with the most serious statement first. It looks at these points in order:
 
-## Rules
+1. Too few nights to judge. The analysis stops here.
+2. Parts of the sky that are clearly worse, and by how much.
+3. Wide stars low in the sky, with a higher minimum altitude to use.
+4. Parts that could not be judged, with a way to get the data, such as observing one target early and late in the same night.
 
-Applied in this order:
+If parts were judged and none is poor, a statement says so.
 
-1. Fewer than five nights with a known position: say so and stop.
-2. Each part of the sky that is measurably worse than the rest of the same nights: advise, naming the metric and how much worse it is. For altitude the message adds that a poor band may be a poor hour.
-3. Star width poor in the low altitude bands, and the suggested minimum altitude above the configured one: advise raising the minimum altitude.
-4. Parts of the sky reached on fewer than three nights, and dimensions along which no comparison was possible: say they were not judged, and say how to get the comparison (the same target early and late in one night, or on both sides of the meridian).
-5. Parts were judged and none is poor: say so.
+| File | Purpose |
+| --- | --- |
+| `recommend_for_sky.py` | Applies the rules and writes the statements |
 
-For exact behavior, read the code. The code is the source of truth.
+Overview: [Sky-position analysis](../README.md).

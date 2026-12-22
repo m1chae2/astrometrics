@@ -1,47 +1,42 @@
 # Analytics
 
-This folder holds the pure calculations that `wayfindinglib` runs on data it has already read. Each function takes its inputs as arguments and returns a result. It reads no files and talks to no device, so a test can run it on small made-up data. The task modules under `wayfindinglib/tasks/` do the reading and call these functions.
+This folder holds the calculations that turn records of the observatory into numbers and answers. The records are frames, guide logs, plate solves and Ekos sessions. The answers are, for example, how far a night plan got, how well the mount tracked, and what a normal night looks like for this equipment. The folder is separate from the code that runs the telescope, so the same calculation works on an old night and on the night in progress.
 
-Terms are defined in the [glossary](../../documentation/Glossary.md). This file also explains each term when it first appears.
+Terms are defined in the [glossary](../../documentation/Glossary.md).
 
-The judging of a target's data quality has its own README: [result_quality](result_quality/README.md).
+## What the calculations do
 
-## Planning: packages, suggestions and progress
+1. **Count frames.** One rule decides which captured frames count toward a planned exposure. The package status, the next plan and the progress cards all use it, so they always agree. A frame that the stacking pipeline set aside does not count.
+2. **Suggest packages.** The library suggests more exposures when a target's data is still noisy. A dismissed suggestion stays away until the evidence changes.
+3. **Measure the mount.** Guide logs and plate solves show how the mount moves without guiding, how it points across the sky and where it is likely to trail.
+4. **Set the limits.** The performance envelope holds the limits that separate a normal night from an unusual one. They come from the equipment and its earlier nights, so they follow a change of equipment.
+5. **Judge the data.** The [result quality](result_quality/README.md) folder turns measurements into advice.
 
-An *observation package* is the plan for one target: exposure rows (a count, a filter, an exposure time and so on), a dither setting and a framing. An *observation session* is one night's ordered list of packages.
+## Files
 
-- `frame_counting.py` decides which captured frames count toward an exposure row. One function does this, so four things always agree: whether a package is complete, which rows a later session still has to ask for, the progress on the queue cards and whether a past session ran at all. A frame counts when all of these hold:
-  1. It is a light frame taken with the session's camera and telescope.
-  2. Its filter matches the row's filter after the names are normalized ("L", "Lum" and "Luminance" are one filter).
-  3. Its gain, offset and binning equal the row's. A row that leaves one unset matches any value.
-  4. Its exposure time is within 0.5 s of the row's. This is the match width that calibration frames use (Design estimate).
-  5. It is not set aside. The stacker moves cloudy and trailed frames to an `_excluded` folder and drops them from the target record.
-  6. It was taken at or after the row's `counted_from` time, so frames from before the row last changed do not count.
+| File | Purpose |
+| --- | --- |
+| `frame_counting.py` | Decides which frames count toward a planned exposure |
+| `session_progress.py` | Works out how far a night plan got |
+| `package_suggestions.py` | Holds what the two kinds of package suggestion share |
+| `depth_goal.py` | Turns a chosen depth, such as Quick look or Deep, into a number for the kind of object |
+| `capture_history.py` | Reads the light frames of the equipment and their stored measurements |
+| `camera_profiles.py` | Finds the noise profile of a camera from any spelling of its name |
+| `performance_envelope.py`, `envelope_assembly.py` | Work out the limits of the equipment, and gather the records they need |
+| `alignment_sessions.py` | Groups plate solves by target and measures drift and jitter |
+| `pointing_model.py` | Finds the causes of the mount's pointing error |
+| `unguided_mount_error.py` | Rebuilds the error the mount would have without guiding |
+| `guiding_spectrum.py` | Finds repeating errors that guiding left behind |
+| `guide_exposure_ladder.py` | Finds the shortest useful exposure of the guide camera |
+| `guide_pulses.py`, `line_fit.py` | Hold small shared calculations for guiding and drift |
+| `tracking_risk.py` | Scores how risky each part of the sky is for tracking |
+| `star_shape_review.py` | Says whether stars are round and what may stretch them |
+| `night_index.py`, `data_versions.py` | List the recorded nights and tell when a kept result is out of date |
+| `alignment_tuning.py`, `basis_tuning.py`, `tuning_support.py` | Work out tuned values from the observatory's own records |
+| `result_quality/` | Judges the data of a target |
 
-  A frame with a quality flag still counts and carries the flag. A frame with no stored quality judgment yet counts as captured but does not make the row met: only judged frames complete it. `TargetFrameReader` is the one place that reads the science library for the frames.
-- `session_progress.py` works out how far a night plan got. For each queue entry it reports how many frames were requested and captured, which entry is being imaged now and a run state. Ekos runs the queue, so "imaging now" is read from the frames: an entry is being imaged when its newest counted frame arrived within a short window (Design estimate). A night is over once the current observing night is a later one. The observing night changes at local noon.
-- `package_suggestions.py` holds what the two kinds of package suggestion share: the noise goal, the number of ranking suggestions, the source key, the evidence fingerprint and the reading of a target's noise.
-  - A quality rule that asks for more frames becomes an exposure row of a suggested package while the target's noise is above one default goal (Design estimate).
-  - Tonight's ranking puts its top few targets in suggested packages that have no rows (Design estimate).
-  - The *evidence fingerprint* is a short code of the evidence behind a suggestion. A dismissal lasts until the fingerprint changes.
-  - The refresh that creates, updates and deletes the packages is in `wayfindinglib/tasks/planning_tasks/suggestion_tasks.py`.
+## Related pages
 
-## Session and equipment analysis
-
-- `alignment_sessions.py`, `capture_history.py`, `guide_exposure_ladder.py`, `guide_pulses.py`, `guiding_spectrum.py` and `tracking_risk.py` analyze guiding, alignment and tracking records.
-- `capture_history.py` reads four stored metrics of every frame (`read_frame_measurements`, one quality query per metric, with the rule `merge_frame_row` that the star-shape review shares). The science library keeps those reads and brings them up to date with only the rows written since, so a read after a new frame is quick. A cache keeps the numbers with `frame_measurement_version`, the science library's opaque data version of each metric's frame rows (`quality.records.get_data_version`); this module keeps no stored rows and reads no row numbers of its own. `roundness_baseline_signature` lists only the frames that can change a night's median roundness (not spectral, with a usable width and elongation, on nights with at least the minimum of them), so the roundness limit's version ignores a frame that is indexed but not measured yet.
-- `camera_profiles.py` finds a camera's noise profile from a camera name in any spelling: the camera the settings list under that name, alias or profile name, or else a camera known only by its name. The capture history, the envelope, the forecast, the allowed capture values, the centering exposure and the target report read profiles through it.
-- The alignment attempts those modules read are kept by the control record store (`drivers/control_record_store.py`). An attempt that came from a frame names that frame in `source_frame`. Bringing in or solving the same frame again then updates its one row instead of adding a second.
-- `performance_envelope.py` and `envelope_assembly.py` build the performance envelope: the range of results the equipment has reached on earlier nights. `envelope_assembly.py` reads only guide samples whose source is in `MEASURED_GUIDING_SAMPLE_SOURCES` (`models/session/telemetry.py`): the PHD2 guide log, PHD2 live, the Ekos guide log and the Ekos analyze log. A sample that is a pulse estimate or unverified never counts, because the envelope is built from measured drift only. Each night's guiding baseline is worked out on its own (`night_guiding_baseline`) and kept in a `NightBaselineTable` with the session windows and guiding runs it came from. `update_night_baseline_table` works out again only the nights that are new, whose windows or runs changed, or whose guide samples grew, so a live night recomputes only tonight and the answer (and the median guide cadence over all nights) equals a full read. The night analyses key it on the wayfinding records only (`data_versions.guiding_baseline_data_version`: the session, run and guide log sync counters, the configuration and the newest guide sample row), not on the library, so a new frame does not rebuild it.
-- `unguided_mount_error.py` rebuilds the mount's unguided error from a guiding run's signed pulses and guide rates, then fits the periodic error in right ascension (period, amplitude, phase, each with an uncertainty), the drift and the random terms. Units are arcseconds, seconds, radians and arcseconds per minute. Runs are pooled by median, with a robust spread (1.4826 times the median absolute deviation), so a few wild runs do not set the pooled period, drift or jitter; the pooled jitter to use for a frame-to-frame simulator is the median step divided by the square root of 2. `guiding_spectrum.py` shows what the guider left uncorrected; this module shows what the mount does on its own.
-- `pointing_model.py` fits the mount's pointing error. It takes each solve's true hour angle from the local sidereal time at the site's longitude and the time of the solve, not from the right ascension alone. It also measures how well the solves separate the six terms: solves too close together on the sky are refused (confidence `insufficient_data`, every term zero), a weak fit is `low`, and both are shown as a status, never raised. The pointing correction does not feed a `low` or refused model forward.
-- `star_shape_review.py` turns a target's stored star-shape measurements (elongation, the long axis over the short axis; its direction; and the star widths at the center and corners) into plain verdicts. `read_stored_shape_rows` reads the stored numbers once: one quality query for each frame metric it uses, and one query for all of the target's stack rows. The result holds plain numbers and does not depend on the night or frames asked about. The review task (`tasks/control_tasks/star_shape_tasks.py`) keeps it in the control context's `star_shape_cache` until the science library's opaque data version of the target's quality rows changes (`quality.records.get_data_version`). It then reads them again; the science library reads only the rows written since its last read, so the answer is the same as reading everything again. The task keeps the frame roundness limit and the stack baseline the same way, each with the data version of its own inputs. The roundness limit's version follows the measured frames of the nights the limit uses (`roundness_baseline_signature`: each frame's night, exposure time, spectral flag and elongation, from the night index and the kept frame measurements), so a newly indexed frame does not rebuild the limit and its measurement rows do, and the session and guiding records as a target report does: live guiding samples count only in coarse steps (Design estimate), so live guiding does not rebuild the limit on every call. The task keeps that signature too, with the frames and the data version of the frame measurements (`capture_history.frame_measurement_version`, a few short queries), so while neither changes the version reads no frame rows, even when the shared review cache has dropped the kept measurements.
-- `night_index.py` and `data_versions.py` keep the list of nights in two parts, so a new frame tonight does not rebuild the finished nights. `night_index.py` finds which night and target each frame belongs to, and which nights have an Ekos record or a guiding run. It reads again only the targets whose stored document changed. Each indexed frame also carries its exposure time and spectral flag, which the roundness limit's version reads. `data_versions.py` gives each part its own version: the finished nights are versioned by their own frames, sessions and sky rows, and the night in progress by its own..
-
-## Measures that these modules produce
-
-- *Frames captured of frames requested* (`session_progress.py`): counts for each queue entry and each light row, with how many captured frames carry a quality flag and how many are not judged yet. The queue cards draw these counts as they are.
-- *Run state* (`session_progress.py`): Imaging now, Not imaging, Done, Partly done, Not run or Progress unknown. The user interface shows it as a word.
-- *Package completion* (`frame_counting.py`): a package is complete when the judged frames reach the requested count for every light row.
-
-For exact behavior, read the code.
+- [Monitoring, control and planning](../../documentation/observatory/planning_control_review.md)
+- [Quality checks](../../documentation/introduction/judging_quality.md)
+- [Session analysis](../session_analysis/README.md)

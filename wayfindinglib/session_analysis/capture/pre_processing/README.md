@@ -1,19 +1,18 @@
-# Pre-processing: is the capture data good?
+# Capture: is the data good?
 
-`assess_capture_input_quality.py` looks at how the night's frames were gathered. It runs before anyone interprets the frames, because a night whose exposures never reached the frame library describes only part of the night. The result is a `CaptureInputQuality`.
+This stage checks how the frames of a night were gathered. A night with missing frames tells only part of the story, so this comes first.
 
-## What it measures
+It checks:
 
-- **Coverage** (`lightFrames`, `spectralFrames`, `imagingFrames`). Light frames in the library for this night and this equipment. `hasEnoughFrames` is false below 10, and then the later stages are skipped.
-- **Captures without a frame** (`capturesWithoutFrame`). Light exposures Ekos finished that have no frame in the library. The frame was not downloaded, not sorted into a target, or deleted. Ekos logs the time an exposure ends, and each frame records when it began, so the two are matched by time: each exposure takes the nearest frame within 30 seconds, and a frame is used once. Real nights show them 2 seconds apart. Ekos saves each kind of exposure in its own folder, so the saved path tells a light from a dark, bias or flat. Calibration exposures are not expected among the lights and are counted in `ekosCalibrationCaptures`.
-- **Unclassified captures** (`capturesWithoutFrameOfUnknownKind`). Exposures with no frame whose saved path Ekos did not log. They may be calibration frames, or shots that were never saved, such as focusing and alignment exposures. They are reported and never counted as missing.
-- **Frames without a capture** (`framesWithoutCapture`). Library frames no Ekos exposure accounts for. A high number means the Ekos log is incomplete, not that the frames are bad.
-- **Cancelled exposures** (`abortedCaptures`, `abortFraction`, a share from 0 to 1). Exposures Ekos cancelled divided by all it started. `hasFrequentAborts` is true when the share exceeds the level that 90 percent of this equipment's earlier nights stayed under.
-- **Missing measurements** (`framesMissingMeasurements`). For each measurement later steps use (saturated-pixel fraction, background, pixel scale, altitude, sensor temperature), how many frames lack it. Star width and roundness are not counted, because the measurement job may find too few stars in a frame.
-- **Sensor temperature** (`sensorTemperatureSpreadC`, `framesOutsideDarkTolerance`). The spread in degrees Celsius between the coldest and warmest frame, and how many frames differ from the night's median by more than the dark tolerance. A dark frame calibrates a light well only within that range.
+- **Missing frames.** Each light exposure that Ekos finished should have a frame in the library. The two are matched by time. Dark, bias and flat exposures are counted apart. An exposure of unknown kind is reported but never counted as missing.
+- **Cancelled exposures.** The share of cancelled exposures is compared with earlier nights.
+- **Missing measurements.** A frame that lacks a measurement cannot be judged on it.
+- **Sensor temperature.** Dark frames fit only light frames taken at about the same temperature, so the spread over the night matters.
 
-## Who reads it
+With too few light frames, the later stages do not run.
 
-Post-processing turns the verdicts into advice. Processing reads `hasEnoughFrames` to decide whether to run.
+| File | Purpose |
+| --- | --- |
+| `assess_capture_input_quality.py` | Runs these checks |
 
-For exact behavior, read the code. The code is the source of truth.
+Next stage: [Processing](../processing/README.md). Overview: [Capture analysis](../README.md).

@@ -7,7 +7,8 @@
  * records every in-app toast (`emitToast` dispatches a `window` CustomEvent named `astrometrics:toast`).
  *
  * A request that the browser cancelled (`net::ERR_ABORTED`, for example an image that scrolled away or a page that
- * was left) is kept apart as an aborted request and does not count as failed.
+ * was left) is kept apart as an aborted request and does not count as failed. An image that fails to load is
+ * recorded twice: as a failed request, and as the console error the browser prints for it.
  */
 
 /** The longest message text kept for one record. */

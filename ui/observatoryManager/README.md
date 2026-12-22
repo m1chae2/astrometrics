@@ -1,62 +1,43 @@
 # Observatory Manager
 
-This folder holds the Observatory Manager display. It is where you set up and watch the equipment: the mount, the camera profiles, the safety limits, guiding, the calibration library and the INDI devices. INDI is the open standard that lets software talk to astronomy hardware. The user manual describes every control: see [Observatory Manager](../../documentation/user_interface/manual/observatory_manager.md).
+This folder holds the Observatory Manager display, where the user sets up and watches the equipment: the mount, the cameras, guiding, the calibration frames and the connected devices. It can also show a past night.
 
-Terms are defined in the [glossary](../../documentation/Glossary.md). This file also explains each term when it first appears.
+Terms are defined in the [glossary](../../documentation/Glossary.md). This document also defines each term the first time it appears.
 
 ## Who controls the equipment
 
-Ekos (the KStars imaging program) captures the frames for now, and this app only watches. The rule that blocks commands lives in `wayfindinglib`, which refuses a command to any capability that it handed to Ekos. The display adds a clear message on top of that rule:
+Ekos, the imaging program of KStars, normally takes the frames, and the app only watches. The observatory library refuses a command to any equipment that Ekos controls. The display adds a clear message to that rule: it grays out the controls and gives the reason behind a Why unavailable? button.
 
-- `ui/common/hooks/useCommandAvailability.ts` (shared with the Observation Manager and the Planetarium) reads the delegation state (`observatory:safety_status`). Until the library says the app may command a capability, the answer is no. The one exception is the simulator: when `observatory:get_source` (read once, by the shared `useObservatorySourceQuery`) says the source is `simulated` and ready, commands are on, with the reason text "Simulator: commands go to the simulated devices on this computer." The real telescope, a starting simulator and an unknown source stay off.
-- `CommandGate.tsx` greys the controls that send commands and shows the reason when you hover over them. Its `WhyUnavailableButton` adds a Why unavailable? info button to the panel title, so keyboard and touch users can read the reason too.
+Commands stay off until the library says that the app may send them. If the answer is missing, they stay off. With the simulated observatory they are on, because they reach only simulated devices.
 
-Controls that do not command a device, such as Add Target, stay on while Ekos is in control. They are greyed while a past night is shown (see below).
+## How it works
 
-## Night mode
+1. **Choose live or a past night.** The choice at the top applies to every panel. For a past night, the controls are off and the panels show what was recorded.
+2. **Choose a target.** The buttons that slew, align or download frames use the selected target.
+3. **Control and watch.** The center panels command the mount, the camera and the focuser, and show guiding, alignment and the calibration frames.
+4. **Set the limits.** The display shows and saves the safety limits. The library checks and applies them. Ekos keeps its own copy of a session, so the user must copy the session into Ekos again after a change.
 
-The Session panel, at the top of the left column, holds the shared session picker (`ui/common/components/SessionPicker.tsx`, the same component the Planetarium toolbar uses). It starts on Live. Its other entries are the observing nights from `history:nights`: the date, with the targets imaged as the detail. The choice lives in `hooks/useObservatoryNightPicker.ts`, which reads the list again when the backend sends `library:guiding_updated`. The panel also holds the banner (`data-testid="night-banner"`, `role="status"`) that says a past night is shown. `ObservatoryNightContext.tsx` hands the choice to every panel. Without a provider the context says Live, so a panel used alone works as before.
+A frame download continues when the display is hidden, because another part of the app follows it.
 
-With a night picked, a `role="status"` line beside the picker reads "Viewing the night of <date>. Controls are live-only; pick Live to use them." The panels change like this:
+## Files
 
-- The controls that command equipment or change the library are disabled, not hidden, with that sentence as their tooltip: Telescope Control (every tab, including the Manual tab), Slew to Target, Add Target, both Download Frames buttons, Measure noise and the Device Properties edits.
-- Guiding Trends shows that night's summary (`GuidingNightSummaryView`, from `history:night_quality`).
-- Alignment and Guiding lists that night's attempts. `hooks/useNightAlignmentAttempts.ts` finds the night's session in `telescope:list_alignment_sessions` (the Planetarium's list) and reads it with `telescope:get_session_alignment`. A night with no session shows an empty message. The Guiding target tab plots live samples only, so for a night it says so.
-- The Targets panel shows only the targets in the night's `targetsImaged`, each with the frame count and warning count from `history:night_quality`.  Live shows the full list.
+| Path | What it holds |
+| --- | --- |
+| `ObservatoryManager.tsx` | The display and its left column |
+| `ControlPanel.tsx` | The layout of the center column |
+| `IndiStatusPanel.tsx` | The right column, with the devices and their properties |
+| `CommandGate.tsx` | Grays out controls and gives the reason |
+| `ObservatoryNightContext.tsx` | Tells every panel which night is shown |
+| `panels/` | Telescope control, limits, focuser, alignment, guiding and device properties |
+| `equipment/` | The camera profiles and the noise measurement |
+| `calibration/` | The calibration library and the health of each set |
+| `hooks/` | The control actions, the night choice and past alignment data |
+| `observatoryManager.css` | The layout. A comment in it explains how the panels share the height |
+| `tests/` | The tests |
 
-## What each file is for
+## Links
 
-- `ObservatoryManager.tsx` puts the display together. Its left column has three panels, top to bottom: Session (the night picker and banner), Targets and Controls (Add Target, Download Frames, Slew to Target). Targets is one panel with two tabs, in the same compact style as the Telescope Control tabs. The List tab is the one shown at the start: a small muted line that names the filter in use (for example "Messier Catalog · Newest"), the search box (`RadioListFiltering`) and the target list (`SelectableList`), which takes the rest of the panel height and scrolls. The Filter tab holds the By catalog and By camera toggle with its option list and the A-Z and Newest sort (`TargetListFilterPanel`). A filter choice is kept, so the user switches back to List to see the result. The same pieces are shared with the other views; only this view puts them in tabs. The Session panel is as tall as its content, with no scrollbar, and its picker menu opens over the panels below it. `ControlPanel.tsx` lays out the center column in rows.
-- `panels/` holds the control and information panels: `TelescopeControlPanel.tsx` (the whole Telescope Control panel, with three tabs), `TelescopeControl.tsx` (the alignment, tracking, park and capture buttons of the Mount tab; its direction pad is `DirectionalControl.tsx`, below), `TrackingSettings.tsx` (the Alignment or the Guiding section of the Limits tab, chosen by its `section` prop), `FocuserControl.tsx` (the Focuser section of the Manual tab), `DirectionalControl.tsx` (the manual-slew direction pad and Slew Speed slider, in the Telescope section of the Manual tab; the pad scales with the tab, and the slider wraps below it when the tab is narrow), `LimitSettings.tsx` (the Altitude and Hour angle sections of the Limits tab, which share one form), `AlignmentGuidingTabs.tsx` (Alignment and Guiding Target tabs, using `AlignmentStatus.tsx`, whose table shows each attempt's time, target, status word and deltas as the library records them), `GuidingStatusPanel.tsx` (the whole Guiding Trends panel. With no live samples it shows the summary of the newest night that `history:nights` says has guiding data, titled "Last night with guiding: <date>", and switches back to the plot when samples arrive; the short message stays only when no night has guiding data, plus the target plot, which fills its tab and redraws when the tab is shown or resized) and the `Indi*` files for devices and their properties.
-- `equipment/` holds `CameraProfilesPanel.tsx` (profiles, recorded noise and Measure noise).
-- `calibration/` holds `CalibrationLibraryPanel.tsx`. It sits at the right of the top block and spans both of its rows, so its table is tall. Line 1 is the camera picker (a `PopoverSelect`) and a small refresh button. Line 2 is three compact `Tabs` that pick the table below. Each tab carries the count for that camera, such as "Darks (25)". The table of the chosen kind keeps room for four rows, grows into any extra row height and scrolls inside the panel. Darks show Exposure, Offset, Temp, Count and Health. Biases show Gain, Offset, Count and Health. Flats show Filter, Gain, Offset, Count and Health. The Health column comes from `calibration:assess`, a separate query that is joined to the rows by `row_key` and is not part of the 10-second poll of `calibration:query`. The table paints from the counts at once and shows a dash in each Health cell until the answer arrives. The backend keeps the dark and bias answers until the sets, their stored numbers, the camera profile or the fewest-frames setting change, so a repeat visit with unchanged files answers in a few milliseconds. A set reads OK, Warning or Not checked, with a shape as well as the word. Not checked is a different answer from OK. Choosing a health chip opens the plain reason, each check and the files to look at (`calibrationHealth.tsx`). There is no button to measure the sets: the backend starts that job (`calibration:measure_frames`) by itself after a frame download or a calibration folder sync adds dark or bias frames, and sends the `calibration:measured` event when it ends, which makes the panel read the health again. `formatExposure` writes sub-second exposures in milliseconds. Download Frames is a header button, like the other panels' header buttons. A match on a dark row scrolls the table to the row. The camera list and the totals come from the library's `camera_totals`, in the order returned. A frame download is followed and finished by `IngestionJobsContext`, not by this display, so it goes on while the display is hidden.
-- `IndiStatusPanel.tsx` is the right column. `hooks/useObservatoryControl.ts` holds the control handlers.
-- `tests/` holds the Vitest tests.
-
-## Telescope Control
-
-Telescope Control is the one panel for starting alignment, tracking, guiding or parking, and for the limits that can affect them. It has three tabs, in this order, on one row at the normal window width:
-
-- Clicking a target in the list selects it at once (`handleTargetSelect` sets both the selected and the pending target, as the Image Viewer does), so Download Frames, Slew to Target and Start Alignment all use the clicked target. Slew to Target calls `telescope:slew_target` with the target id (the backend looks up the coordinates). Start Alignment reads the target's `ra` and `dec` text with `target:get` and passes them to `telescope:alignment_start`. Both are greyed, with a reason, when no target is picked.
-- A Telescope Control button shows "pending" until the telescope state follows. It stops at once when its command resolves to false or fails, and after `PENDING_ACTION_TIMEOUT_MS` (15 s) if the state never changes.
-- **Mount** holds Start Alignment and Stop Alignment, Tracking ON and OFF, PARK and UNPARK, and Start Capture and Stop Capture. Start Capture calls `imaging:capture` through `captureService.ts` with fixed settings (60 s, luminance, LIGHT) and a backstop of `OPEN_ENDED_CAPTURE_FRAME_COUNT` frames, on the target the telescope points at (`telemetry.targetName`); it is greyed with a reason when there is none. Stop Capture calls `imaging:stop_capture` and is on only while a `capture` job is in the shared active-job list (`useAstrometrics().activeJobs`, so there is no polling of its own). Both follow the camera capability (`CAPTURE_ORCHESTRATION`). A slew or park also stops the app's own capture.
-- **Manual** has two side-by-side sections with small uppercase headings, like the Limits tab. **Telescope** holds the manual-slew direction pad (with STOP) and the Slew Speed slider. **Focuser** shows the focuser position (read with `telescope:get_focuser_position` every 3 seconds while the tab is visible, and again after each move; a dash when there is no focuser or commands are off), a step size picker (10, 50, 100 or 500 steps) and the In and Out buttons, which call `telescope:focus_move`. A positive step count moves the focuser out and a negative count moves it in (the sign gives the direction, as in the library's `focus_move`). The step size is a picker, not a number field, because every choice is already a valid whole number. A failed move shows one short error toast; a move that works shows none.
-- **Limits** holds four short sections in two columns: **Alignment** (Accuracy and Settle), **Guiding** (Exposure (s) and Gain), **Altitude** (Enable altitude limits, Minimum altitude and Maximum altitude) and **Hour angle** (Enable hour angle limit, Maximum hour angle and Meridian flip after transit). The flip point is stored in degrees (`flip_hour_angle_deg`), so its unit is degrees past transit. The four sections sit in a 2 by 2 grid with no scrollbars, and one Apply safety limits button at the bottom right.
-
-The Limits tab shows the active telescope's name and one Apply safety limits button. The altitude and hour angle values share one form, so an edit is kept while you switch tabs, and one Apply saves both through `observatory:set_active_telescope` with a `limits` value. The library checks the numbers, such as a minimum altitude above the maximum, and refuses to create a configuration section for a telescope that has none. The tab shows the library's reason. After a save, a message reminds you to copy the session into Ekos again, because Ekos keeps its own copy.
-
-One Why unavailable? button in the panel header explains why the controls are greyed, including the direction pad. Every tab greys its live controls with the same reason, whether commands are off or a past night is shown. The three tabs fit on one row; the tab row wraps instead of scrolling when the panel is very narrow. This panel only shows and saves the limits. How the library applies them is tracked in issue #156.
-
-## Camera Profiles
-
-The panel shows a compact table with one row per camera setting: the camera name, with the setting (gain, offset, binning and temperature) on a second line. It gives the gain (electrons per analog-to-digital unit, one step of the stored pixel value) and the read noise (electrons) for each camera setting. A small chip under each number tells how far to trust it: Measured, Partly measured or Tentative (a datasheet or assumed value). Cameras with no recorded noise are listed on one line that starts with Not measured. Measure noise asks the library to measure on flat and bias frames (`calibration:measure_sensor_noise`). Measure noise in the panel header opens the measurement form; focus moves into it, and Close or Escape shuts it and returns focus to the button. It saves nothing until you confirm.
-
-## Layout note
-
-The page does not scroll. A panel that is too small for its content scrolls inside itself. At a window of 1024 by 700 pixels, the middle row shrinks to its title, and you scroll inside them.
-
-The row budget is in a comment in `observatoryManager.css`. The top block is a grid with two rows. Row 1 holds Telescope Control, which spans the first two columns (the same width as the old Telescope Control and Manual Guide together, so the Calibration Library keeps its width). Its height follows the window height, 260 to 350 pixels, enough for every tab, including Limits, to show without scrolling at 1920 by 1080. Row 2 holds Camera Profiles under it (90 to 160 pixels). The Calibration Library takes the right-hand column and spans both rows. Telescope Control scrolls inside itself if a tab is taller. The guiding row takes the rest, shared three to two by Guiding Trends (the trace check boxes and History slider are in its header) and the tabbed Alignment and Guiding panel, which is wide enough for target names; on a narrow panel the Alignment table drops its Time column first.
-
-Every button, text box, number box, check box and slider here comes from the shared parts in `ui/common/components/` (`Button`, `TextInput`, `NumberInput`, `Checkbox`, `Slider`). This folder's CSS only places them; it does not restyle them.
-
-For exact behavior, read the code.
+- [Observatory Manager in the user guide](../../documentation/user_interface/manual/observatory_manager.md)
+- [Monitoring, control and planning](../../documentation/observatory/planning_control_review.md)
+- [Observation Manager](../observationManager/README.md)
+- [Simulator](../../simulator/README.md)

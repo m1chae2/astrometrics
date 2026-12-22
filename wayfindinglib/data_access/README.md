@@ -1,19 +1,23 @@
 # Data access
 
-This folder holds the code that reads the configuration and records the rest of `wayfindinglib` depends on. Each module reads one kind of data and hands back a typed model. Code that needs a telescope list, the delegation policy or the site profile calls the matching module here instead of opening the configuration itself.
+This folder reads the settings that describe the observatory: its equipment, its site and its safety rules. The rest of the library asks this folder instead of opening the settings file, so every part works from the same values.
 
-Terms are defined in the [glossary](../../documentation/Glossary.md). This file also explains each term when it first appears.
+Terms are defined in the [glossary](../../documentation/Glossary.md).
 
-## What each file is for
+A missing setting is never taken as permission. Without a delegation policy, Ekos keeps control of every device. Without safety rules, the safety status is unknown.
 
-- `equipment_catalog_reader.py` builds the equipment catalog: the telescopes, cameras and guide scopes the core library reads from the configuration (`AppConfiguration.get_telescopes` and the like), which of each is active, and a check that each device protocol has a driver. The section that holds a telescope's limits comes from `AppConfiguration.get_telescope_limits_section`.
-- `equipment_catalog_writer.py` builds the configuration change that stores a telescope's safety limits. It is the write side of the reader. It targets exactly the section the reader resolves for that telescope, so what it writes is what the reader reads back.
-  - It checks the limits through the `Telescope` model first. For example, the minimum altitude cannot exceed the maximum.
-  - It never creates a section. If the telescope has no section to write to, it refuses.
-  - A per-telescope minimum or maximum altitude takes precedence over the global `[Observatory.Constraints]` section.
-  - It only builds the change. The caller saves it, so the limits and the active-telescope choice are stored in one save.
-- `delegation_policy_reader.py` reads the recorded delegation policy: which system, this app or Ekos, performs each hardware capability. A capability that is not configured defaults to delegated, the safe choice.
-- `safety_policy_reader.py` reads the recorded safety rule set. It returns nothing when none is configured, so the safety monitor reports an unknown verdict instead of assuming safety.
-- `site_profile_reader.py` reads the observatory site (latitude, longitude and elevation) from the configuration.
+## Files
 
-For exact behavior, read the code.
+| File | Purpose |
+| --- | --- |
+| `equipment_catalog_reader.py` | Reads the telescopes, cameras and guide scopes, and which of them are active |
+| `equipment_catalog_writer.py` | Checks new safety limits for a telescope and prepares the change to the settings; the caller saves it |
+| `delegation_policy_reader.py` | Reads which program, this app or Ekos, may command each device |
+| `safety_policy_reader.py` | Reads the weather and safety rules |
+| `site_profile_reader.py` | Reads the latitude, longitude and elevation of the observatory |
+
+## Related pages
+
+- [Settings](../../documentation/user_interface/manual/settings.md)
+- [Monitoring, control and planning](../../documentation/observatory/planning_control_review.md)
+- [Models](../models/README.md)

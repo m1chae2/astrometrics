@@ -740,18 +740,20 @@ def test_enter_monitoring_mode_always_fully_succeeds(control: ObservatoryControl
     assert len(outcome.applied) == len(ObservatoryCapability)
 
 
-def test_the_session_hears_whether_the_app_may_command_the_mount(
+def test_the_session_hears_what_the_app_may_command(
     control: ObservatoryControl, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Its motion watch stops the mount by itself, except in monitor mode."""
-    heard: list[bool] = []
-    session = SimpleNamespace(set_mount_commands_allowed=heard.append)
+    """The mount and "anything at all" are two facts: a camera may be ours."""
+    heard: list[tuple[bool, bool]] = []
+    session = SimpleNamespace(set_commands_allowed=lambda *facts: heard.append(facts))
     monkeypatch.setattr(control._context, "_driver", session)
 
     control.safety.set_mode("controller")
+    policy = control.safety.get_status(include=["delegation_policy"]).delegation_policy
+    control.safety.update(policy, {ObservatoryCapability.MOUNT_CONTROL: DelegationState.DELEGATED})
     control.safety.set_mode("monitor")
 
-    assert heard == [True, False]
+    assert heard == [(True, True), (False, True), (False, False)]
 
 
 def test_enter_controller_mode_reports_partial_success(control: ObservatoryControl) -> None:

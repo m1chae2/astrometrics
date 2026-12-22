@@ -111,8 +111,10 @@ tools:
   - mcp__astrometrics-backend__docs_get
   - mcp__astrometrics-backend__observatory_equipment_get_status
   - mcp__astrometrics-backend__observatory_guiding_get_status
+  - mcp__astrometrics-backend__observatory_mount_get_status
   - mcp__astrometrics-backend__observatory_remote_sync_frames
   - mcp__astrometrics-backend__observatory_remote_sync_logs
+  - mcp__astrometrics-backend__observatory_safety_get_status
   - mcp__astrometrics-backend__processing_astrometry_run
   - mcp__astrometrics-backend__processing_cancel
   - mcp__astrometrics-backend__processing_enhancement_run

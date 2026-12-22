@@ -4,7 +4,8 @@ Description: `control.equipment`, `control.imaging`, `control.guiding` and
 `control.safety` each offer one `get_status(include=[...])` read. These are
 the functions behind them. Each one checks the asked-for sections, fills
 only those, and leaves the others as `None`. A section that touches a
-device reads it now; the others read saved records. `control.mount` has
+device reads it now; the others read saved records. No section switches a
+device on, sends a command or writes to the database. `control.mount` has
 one fixed reply, `hardware_operations.mount_status`.
 """
 
@@ -177,7 +178,7 @@ def read_guiding_status(context: ControlContext, include: list[str] | None = Non
     include : `list` [`str`], optional
         Sections to read (`GUIDING_SECTIONS`). The three saved ones when
         omitted. ``live`` first reads what the guider measured since the
-        last read (`live_guiding.poll`) and records those samples.
+        last read (`live_guiding.poll`). It stores nothing.
 
     Returns
     -------

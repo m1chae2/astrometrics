@@ -5,6 +5,7 @@ get_status) and drain_guiding_samples against a fake PHD2Client, so no real
 PHD2 connection is needed.
 """
 
+import socket
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -12,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from wayfindinglib.drivers.phd2.phd2_client import PHD2Client
 from wayfindinglib.drivers.phd2.phd2_guiding_service import PHD2GuidingService
 
 
@@ -179,3 +181,19 @@ def test_polls_at_the_same_moment_start_only_one_reader() -> None:
 
     assert len(started) == 1
     service.close()
+
+
+def test_reading_the_guiding_sends_nothing_to_phd2() -> None:
+    """The reader only listens: PHD2 gets no command, not even a question."""
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        server.settimeout(5.0)
+        service = PHD2GuidingService(PHD2Client(host="127.0.0.1", port=server.getsockname()[1]))
+        service.poll_external_telemetry()
+        connection, _ = server.accept()
+        with connection:
+            connection.sendall(b'{"Event": "GuideStep", "Timestamp": 1000.0, "RADuration": 10}\r\n')
+            assert _wait_until(lambda: len(service.drain_guiding_samples()) == 1)
+            connection.settimeout(0.3)
+            with pytest.raises(TimeoutError):
+                connection.recv(1)
+            service.close()

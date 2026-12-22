@@ -23,7 +23,9 @@ started, each mount on its own. When the connection is lost it asks for a new
 one.
 
 In monitor mode the app sends no command, not even a stop. When the mode is
-switched on, `set_commands_allowed` makes the watch let go: it only logs when
+switched on, the client first ends a hand move that still runs (`hand_moves`),
+because nobody could end it afterwards. Then `set_commands_allowed` makes the
+watch let go: it only logs when
 a mount it was following nears the horizon, and it does not take that mount
 back when the mode is switched off again.
 """
@@ -239,6 +241,23 @@ class MotionWatch:
             state = self._followed.get(device_name)
             return state is not None and bool(state.jog_started)
 
+    def hand_moves(self) -> list[str]:
+        """Return the mounts that this client still moves by hand.
+
+        Returns
+        -------
+        names : `list` [`str`]
+            Their names. A mount that was let go is left out. For one taken
+            over from an earlier client, the mount's own report counts too.
+        """
+        with self._lock:
+            states = {name: state for name, state in self._followed.items() if not state.released}
+        return sorted(
+            name
+            for name, state in states.items()
+            if state.jog_started or (state.resumed and self._gate.hand_moves_reported(name))
+        )
+
     def notice_position(self, device_name: str) -> None:
         """Look at once, because the mount reported a new position.
 
@@ -263,6 +282,11 @@ class MotionWatch:
         """
         with self._lock:
             return tuple(sorted(name for name, state in self._followed.items() if not state.released))
+
+    @property
+    def commands_allowed(self) -> bool:
+        """Whether the app may command the mount; `False` in monitor mode."""
+        return self._commands_allowed
 
     def set_commands_allowed(self, allowed: bool) -> None:
         """Take over whether the app may command the mount.

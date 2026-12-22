@@ -112,6 +112,7 @@ jobs:
             simulator/test/test_motion_gate_live.py \
             simulator/test/test_centering_live.py \
             simulator/test/test_indi_interface_live.py \
+            simulator/test/test_status_reads_live.py \
             simulator/test/test_world_setup.py | tee live_tests.log
           if grep -q '^SKIPPED' live_tests.log; then
             echo "::error::A live test was skipped, so the mount was not fully checked."

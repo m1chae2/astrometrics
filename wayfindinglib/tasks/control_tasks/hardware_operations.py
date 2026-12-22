@@ -46,6 +46,7 @@ from wayfindinglib.data_access.safety_policy_reader import get_safety_rule_set
 from wayfindinglib.data_access.site_profile_reader import configured_observer_location
 from wayfindinglib.drivers.indi.pyindi_compatibility import INDI_ERRORS
 from wayfindinglib.drivers.request_time import keeps_request_time
+from wayfindinglib.drivers.unsafe_motion import MONITOR_MODE_REFUSAL
 from wayfindinglib.models.control_status import MountControlStatus
 from wayfindinglib.models.planning.star_values import star_position_degrees
 from wayfindinglib.models.policy.delegation import ObservatoryCapability
@@ -119,6 +120,23 @@ def require_authoritative(context: ControlContext, capability: ObservatoryCapabi
             "Promote this capability (or call control.safety.set_mode('controller')) before "
             "commanding hardware."
         )
+
+
+def _require_not_monitor_mode(context: ControlContext) -> None:
+    """Refuse a write that belongs to no capability while the app only watches.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the saved delegation policy.
+
+    Raises
+    ------
+    PermissionDeniedError
+        If no capability at all is `AUTHORITATIVE`.
+    """
+    if not any(map(context.delegation_policy().is_authoritative, ObservatoryCapability)):
+        raise PermissionDeniedError(MONITOR_MODE_REFUSAL)
 
 
 def _require_accepted(accepted: object, command: str) -> None:
@@ -957,9 +975,10 @@ def drain_external_pulses(context: ControlContext) -> list[dict[str, Any]]:
 def connect(context: ControlContext) -> None:
     """Connect every device driver.
 
-    The mount driver's `connect` opens the shared INDI session; the other
-    drivers share that session, so their own `connect` only reports. Each
-    driver connects on a best-effort basis.
+    The mount driver's `connect` opens the shared INDI session and switches
+    on every device; the other drivers share that session, so their own
+    `connect` only reports. Each driver connects on a best-effort basis. In
+    monitor mode the session only listens and switches nothing on.
 
     Parameters
     ----------
@@ -1157,10 +1176,13 @@ def set_device_property(
 ) -> None:
     """Set one raw INDI property element on a device, for diagnosis.
 
+    Needs at least one capability to be `AUTHORITATIVE`. In monitor mode the
+    app sends nothing (owner's decision of 2026-12-22, issue #185).
+
     Parameters
     ----------
     context : `ControlContext`
-        Supplies the INDI session.
+        Supplies the INDI session and the policy.
     device_name : `str`
         The INDI device.
     property_name : `str`
@@ -1177,7 +1199,12 @@ def set_device_property(
         ``"status"``.
     NotFoundError
         If the device, the property or the element was not found.
+
+    Notes
+    -----
+    Raises `PermissionDeniedError` in monitor mode.
     """
+    _require_not_monitor_mode(context)
     diagnostics = context.indi_diagnostics
     if diagnostics is None:
         raise ConfigurationError(

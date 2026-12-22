@@ -30,9 +30,11 @@ def test_profile_gets_only_the_reviewed_backend_tools() -> None:
         "terminal_add_script",
         "observatory_equipment_get_status",
         "observatory_guiding_get_status",
+        "observatory_mount_get_status",
+        "observatory_safety_get_status",
         "review_nights_get_live_status",
         *APP_JOB_TOOLS,
     }
-    # The interim blocks of the status reads still hold.
-    assert {"observatory_mount_get_status", "observatory_safety_get_status"} <= set(registry.withheld)
+    # The interim block of the imaging status still holds.
+    assert "observatory_imaging_get_status" in registry.withheld
     assert "backend_call_rpc" in registry.withheld

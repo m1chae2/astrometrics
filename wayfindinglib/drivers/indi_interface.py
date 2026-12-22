@@ -22,7 +22,7 @@ from astropy.time import Time
 from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib import AppConfiguration
-from astrometricslib.exceptions import AstrometricsError, HardwareError
+from astrometricslib.exceptions import AstrometricsError, HardwareError, PermissionDeniedError
 from astrometricslib.parameters import (
     EquipmentKind,
     ParameterRole,
@@ -50,7 +50,7 @@ from .indi.property_state import get_property_state, property_state_name
 from .indi.pyindi_compatibility import INDI_ERRORS, PyIndi
 from .indi.switch_controller import SwitchController
 from .indi.weather_controller import WeatherController
-from .unsafe_motion import UnsafeMotionError, UnsafeMotionReason, refusal_details
+from .unsafe_motion import MONITOR_MODE_REFUSAL, UnsafeMotionError, UnsafeMotionReason, refusal_details
 
 # Declares this module's own public surface. Without it, sphinx-automodapi
 # documents every imported name too, which is what produced the
@@ -62,6 +62,13 @@ __all__ = [
 ]
 
 logger = logging.getLogger(__name__)
+
+_DEVICE_ANNOUNCEMENT_SECONDS = 3.0
+"""How long after a new connection `connect_to_telescope` waits for devices.
+Design estimate: a server announces what it has within a second or so."""
+
+_DEVICES_SETTLED_SECONDS = 0.5
+"""The list of devices counts as complete when it did not change this long."""
 
 # How far (seconds) the camera's reported remaining time may fall below the
 # countdown clock before the clock is moved to match. About one poll interval
@@ -158,6 +165,15 @@ class IndiClient(PyIndi.BaseClient):
     """When each kind of stop was last asked for. A command that was asked for
     earlier is not sent any more."""
 
+    in_monitor_mode = False
+    """Whether another program runs the equipment, so nothing at all is sent.
+    Written while `_send_lock` is held."""
+
+    has_mount = True
+    """Whether the app may move the mount by hand. Turned off before the last
+    hand move is ended, so that no new one starts after it. Written while
+    `_send_lock` is held."""
+
     _image_arrivals = 0
     """How many image (BLOB) updates this client has received."""
 
@@ -204,6 +220,9 @@ class IndiClient(PyIndi.BaseClient):
 
         Raises
         ------
+        PermissionDeniedError
+            If the app is in monitor mode, or starts a hand move without
+            having the mount.
         UnsafeMotionError
             If the write may not be sent.
         StoppedBeforeSendError
@@ -216,6 +235,8 @@ class IndiClient(PyIndi.BaseClient):
                 details=refusal_details(UnsafeMotionReason.CANNOT_BE_CHECKED),
             )
         name = write.device_name
+        if self.in_monitor_mode:
+            raise PermissionDeniedError(MONITOR_MODE_REFUSAL)
         asked = asked or asked_at()
         try:
             kind = gate.check(write)
@@ -238,6 +259,13 @@ class IndiClient(PyIndi.BaseClient):
             vector = private_copy(vector, write.values)
         # Held only while one message goes out, so a stop never waits long.
         with self._send_lock:
+            # The mode can change while the command is being prepared.
+            if self.in_monitor_mode:
+                raise PermissionDeniedError(MONITOR_MODE_REFUSAL)
+            if kind is WriteKind.JOG and not self.has_mount:
+                raise PermissionDeniedError(
+                    "This app has no control of the mount, so it did not start to move it."
+                )
             if self.stop_times.cancels(kind, asked):
                 raise StoppedBeforeSendError(
                     "The mount was stopped before this command went out, so it was not sent."
@@ -435,7 +463,7 @@ class IndiClient(PyIndi.BaseClient):
                 if switch:
                     values = {name: name == element_name for name in read_elements(switch)}
                     self.send_values(device_name, property_name, values)
-            except (HardwareError, *INDI_ERRORS) as stop_error:
+            except (HardwareError, PermissionDeniedError, *INDI_ERRORS) as stop_error:
                 logger.warning("Could not send %s to %s: %s", property_name, device_name, stop_error)
 
     def stop_hand_move(self, device_name: str) -> None:
@@ -677,23 +705,63 @@ class IndiInterface(IndiClient):
         # watch that stops the mount before it points too low.
         self._send_lock = threading.Lock()
         self._connect_lock = threading.RLock()
+        self._server_connected_at = float("-inf")
         self.motion_gate = MotionGate(vars(self).get("config"), PropertyReadings())
         self.motion_watch = MotionWatch(self.motion_gate, self)
 
-    def set_mount_commands_allowed(self, allowed: bool) -> None:
-        """Take over whether the app may command the mount.
+    def set_commands_allowed(self, mount: bool, any_device: bool) -> None:
+        """Take over what the app may command.
 
-        The library hands this down when monitor mode is switched on or off.
-        It only concerns the motion watch: whether a command may be given is
-        decided above, where the command starts.
+        The library hands this down when the delegation policy changes. When
+        the app gives the mount up, a hand move that still runs ends first,
+        because the release of the button could not end it any more. Tracking
+        and slews go on. When this returns after a change to monitor mode,
+        nothing more is sent.
 
         Parameters
         ----------
-        allowed : `bool`
-            `False` in monitor mode.
+        mount : `bool`
+            Whether the app has the mount. If not, the motion watch lets go
+            and `connect_to_telescope` switches nothing on. Whether another
+            command may be given is decided above, where it starts.
+        any_device : `bool`
+            Whether the app has anything at all. `False` is monitor mode:
+            every write to a device is refused.
         """
-        if self.motion_watch is not None:
-            self.motion_watch.set_commands_allowed(allowed)
+        # From here on no hand move starts. One that is going out now holds the
+        # lock, so the watch knows it when the lock is free.
+        with self._send_lock:
+            self.has_mount = mount
+        # The watch lets go before the writes are refused, and takes over
+        # after they are allowed, so it never sends a stop that is refused.
+        if self.motion_watch is not None and not mount:
+            self._end_hand_moves(self.motion_watch)
+            self.motion_watch.set_commands_allowed(False)
+        with self._send_lock:
+            self.in_monitor_mode = not any_device
+        if self.motion_watch is not None and mount:
+            self.motion_watch.set_commands_allowed(True)
+
+    def _end_hand_moves(self, watch: MotionWatch) -> None:
+        """End each hand move that this client started and that still runs.
+
+        Parameters
+        ----------
+        watch : `MotionWatch`
+            Knows the hand moves. One that could not be ended is logged with
+            the name of its mount, and the change goes on.
+        """
+        for name in watch.hand_moves():
+            if self.isServerConnected():
+                self.stop_hand_move(name)
+                if not watch.hand_move_is_on(name):
+                    logger.info("Ended the hand move of %s, because the app gives up the mount.", name)
+                    continue
+            logger.warning(
+                "The hand move of %s could not be ended before the app gave up the mount. It may still "
+                "turn: stop it in the program that runs the telescope, or at the mount.",
+                name,
+            )
 
     def resume_motion_watch(self, device_names: list[str]) -> None:
         """Follow mounts that a client before this one had set in motion.
@@ -911,6 +979,7 @@ class IndiInterface(IndiClient):
             self._reset_status()
             return None
 
+        self._server_connected_at = time.monotonic()
         if self._server_unreachable_logged:
             self._server_unreachable_logged = False
             logger.info("The indiserver on %s:%s is reachable again.", self.getHost(), self.getPort())
@@ -1086,8 +1155,12 @@ class IndiInterface(IndiClient):
             "TRACK_MODE": None,
         }
 
-    def connect_to_telescope(self) -> PyIndi.BaseDevice | None:
-        """Connect to a telescope and grab key parameters.
+    def read_telescope(self) -> PyIndi.BaseDevice | None:
+        """Find the mount and read its state. A read: it sends nothing.
+
+        It opens the connection to the INDI server when there is none, and
+        then only listens. A device that is off stays off and shows as
+        ``"Disconnected"``. `connect_to_telescope` switches devices on.
 
         Returns
         -------
@@ -1100,70 +1173,77 @@ class IndiInterface(IndiClient):
             self.status["CONNECTION_STATUS"] = "Disconnected"
             return None
 
-        if not self.isServerConnected():
-            self.status["CONNECTION_STATUS"] = "Disconnected"
-            return None
-
         device_telescope = self._find_telescope_device()
-        # Note: We iterate all devices to ensure everything is
-        # connected (Filter wheels, Focusers, etc.)
-        if self.deviceMap:
-            for device_name, device in self.deviceMap.items():
-                try:
-                    connect_switch = device.getSwitch("CONNECTION")
-                    if connect_switch and connect_switch[0].getState() != PyIndi.ISS_ON:
-                        connect_switch[0].setState(PyIndi.ISS_ON)
-                        self.sendNewSwitch(connect_switch)
-                except INDI_ERRORS as connect_error:
-                    # Ignore connection errors for individual devices,
-                    # keep trying others
-                    logger.warning("Error connecting device '%s': %s", device_name, connect_error)
-
         connection_status = "Disconnected"
         tracking_status = "Not Tracking"
-
-        # Handle Telescope Status
-        if device_telescope:
-            telescope_connect = device_telescope.getSwitch("CONNECTION")
-
-            # Re-check state
-            if telescope_connect and telescope_connect[0].getState() == PyIndi.ISS_ON:
+        telescope_connect = device_telescope.getSwitch("CONNECTION") if device_telescope else None
+        if telescope_connect and telescope_connect[0].getState() == PyIndi.ISS_ON:
+            # A mount without coordinates is not ready yet: its properties
+            # can arrive a moment after it is switched on.
+            if device_telescope.getNumber("EQUATORIAL_EOD_COORD") or device_telescope.getNumber(
+                "HORIZONTAL_COORD"
+            ):
                 connection_status = "Connected"
+            self.status.update(self._read_mount_switches(device_telescope))
+            tracking_status = self._read_tracking_status(device_telescope)
 
-                # Double check capability after connection
-                if not (
-                    device_telescope.getNumber("EQUATORIAL_EOD_COORD")
-                    or device_telescope.getNumber("HORIZONTAL_COORD")
-                ):
-                    # Could allow pass if we are sure it is the
-                    # telescope but just doesn't have coords yet?
-                    # But user requested stricter check.
-                    # However, if we just connected, properties might
-                    # lag slightly.
-                    # For now, let's strictly require it for
-                    # "Connected" status.
-                    connection_status = "Disconnected"
+        # Mark defaults initialized without forcibly altering
+        # hardware tracking state
+        if connection_status == "Connected" and not self._has_initialized_defaults:
+            self._has_initialized_defaults = True
 
-                # Get telescope status
-                self.status.update(self._read_mount_switches(device_telescope))
-                tracking_status = self._read_tracking_status(device_telescope)
-            else:
-                connection_status = (
-                    "Disconnecting..."
-                    if telescope_connect[0].getState() == PyIndi.ISS_OFF
-                    else "Connecting..."
-                )
-
-            # Mark defaults initialized without forcibly altering
-            # hardware tracking state
-            if connection_status == "Connected" and not self._has_initialized_defaults:
-                self._has_initialized_defaults = True
-
-        # Save statuses to status dictionary
         self.status["TRACKING_STATUS"] = tracking_status
         self.status["CONNECTION_STATUS"] = connection_status
-
         return device_telescope
+
+    def connect_to_telescope(self) -> PyIndi.BaseDevice | None:
+        """Switch on every device that is off, and return the mount.
+
+        A command, never part of a read. While another program, such as
+        Ekos, has the mount, this only connects to the server and listens.
+
+        Returns
+        -------
+        device : `PyIndi.BaseDevice` or `None`
+            The telescope device if found, `None` if the server is
+            unreachable.
+        """
+        self._ensure_connection()
+        may_connect = self.motion_watch is not None and self.motion_watch.commands_allowed
+        if may_connect and self.isServerConnected():
+            self._wait_for_devices()
+            for device_name, device in list(self.deviceMap.items()):
+                try:
+                    switch = device.getSwitch("CONNECTION")
+                    is_off = switch and switch[0].getState() != PyIndi.ISS_ON
+                    # Busy: the device is already on its way.
+                    if is_off and get_property_state(switch) != PyIndi.IPS_BUSY:
+                        self.send_values(device_name, "CONNECTION", {"CONNECT": True})
+                except (HardwareError, *INDI_ERRORS) as connect_error:
+                    # Best effort: one device does not keep the others off.
+                    logger.warning("Could not switch on device '%s': %s", device_name, connect_error)
+        return self.read_telescope()
+
+    def _wait_for_devices(self) -> None:
+        """Wait, right after a new connection, until the devices are known.
+
+        The server announces them one by one. One that is not known yet would
+        be left off. There is no wait on a connection that is older than
+        `_DEVICE_ANNOUNCEMENT_SECONDS`.
+        """
+        deadline = self._server_connected_at + _DEVICE_ANNOUNCEMENT_SECONDS
+        known: list[str] = []
+        unchanged_since = time.monotonic()
+        while time.monotonic() < deadline:
+            self.device_discovery.refresh_device_map()
+            names = sorted(
+                name for name, device in list(self.deviceMap.items()) if device.getSwitch("CONNECTION")
+            )
+            if names != known or len(names) < len(self.deviceMap):
+                known, unchanged_since = names, time.monotonic()
+            elif names and time.monotonic() - unchanged_since >= _DEVICES_SETTLED_SECONDS:
+                return
+            time.sleep(0.05)
 
     @staticmethod
     def _read_tracking_status(device_telescope: Any) -> str:
@@ -1690,16 +1770,15 @@ class IndiInterface(IndiClient):
             `True` while the coordinates property is ``Busy``. `False` when
             the mount or the property is not there.
         """
-        telescope = self.connect_to_telescope()
+        telescope = self.read_telescope()
         if not telescope:
             return False
         coordinates = telescope.getNumber("EQUATORIAL_EOD_COORD")
         return bool(coordinates) and coordinates.getState() == PyIndi.IPS_BUSY
 
     def get_coordinates(self) -> None:
-        """Get the coordinates the telescope is pointing at."""
-        # Connect to telescope device
-        telescope = self.connect_to_telescope()
+        """Get the coordinates the telescope is pointing at. A read."""
+        telescope = self.read_telescope()
 
         if self.status.get("CONNECTION_STATUS") == "Connected":
             # Get coordinates and save to status dictionary
@@ -1800,7 +1879,7 @@ class IndiInterface(IndiClient):
         return latitude, longitude, elevation
 
     def get_status(self) -> TelescopeStatus:
-        """Get current telescope status.
+        """Get current telescope status. A read: no device is switched on.
 
         Returns
         -------
@@ -1815,7 +1894,7 @@ class IndiInterface(IndiClient):
         self._refresh_camera_status()
 
         # Check for disconnection signal from get_coordinates (which
-        # calls connect_to_telescope -> _ensure_connection). If
+        # calls read_telescope -> _ensure_connection). If
         # get_coordinates failed to populate 'RA' properly or
         # connection_status indicates disconnect:
         if self.status.get("CONNECTION_STATUS") == "Disconnected":

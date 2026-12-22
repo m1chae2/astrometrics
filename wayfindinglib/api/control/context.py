@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sqlite3
 import threading
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, cast
@@ -280,23 +281,44 @@ class ControlContext:
                     from wayfindinglib.drivers.indi_interface import IndiInterface
 
                     self._driver = IndiInterface(config=self.config)
+                # A new session has to know the mode before it is used.
+                self._tell_mount_authority(self._driver)
             return self._driver
 
     def hand_down_mount_authority(self) -> None:
-        """Tell the INDI session whether this app may command the mount.
+        """Tell the INDI session what this app may command.
 
-        The session's motion watch stops the mount by itself, so it has to
-        know about monitor mode, in which the app sends nothing. Called when
-        the policy changes. A session that was not built yet follows no
-        mount and needs no word.
+        The session is where every write goes out, and its motion watch stops
+        the mount by itself, so it has to know. Called when the policy
+        changes. A session that was not built yet is told when it is built.
         """
         with self._driver_lock:
             driver = self._driver
-        hand_down = getattr(driver, "set_mount_commands_allowed", None)
-        if hand_down is not None:
-            from wayfindinglib.models.policy.delegation import ObservatoryCapability
+        self._tell_mount_authority(driver)
 
-            hand_down(self.delegation_policy().is_authoritative(ObservatoryCapability.MOUNT_CONTROL))
+    def _tell_mount_authority(self, driver: Any) -> None:
+        """Tell one session what this app may command.
+
+        Parameters
+        ----------
+        driver : `Any`
+            The session, or `None`. One that cannot be told is left alone.
+        """
+        hand_down = getattr(driver, "set_commands_allowed", None)
+        if hand_down is None:
+            return
+        from astrometricslib.exceptions import StorageError
+        from wayfindinglib.models.policy.delegation import ObservatoryCapability
+
+        try:
+            policy = self.delegation_policy()
+            mount = policy.is_authoritative(ObservatoryCapability.MOUNT_CONTROL)
+            any_device = any(map(policy.is_authoritative, ObservatoryCapability))
+        except (StorageError, sqlite3.Error) as error:
+            # A read of the devices still works; it is treated as monitor mode.
+            logger.info("The delegation policy could not be read, so nothing is commanded: %s", error)
+            mount = any_device = False
+        hand_down(mount, any_device)
 
     @driver.setter
     def driver(self, driver: Any) -> None:

@@ -13,6 +13,7 @@ from typing import Any, cast
 
 from pydantic import BaseModel
 
+from wayfindinglib.analytics.guider_calibration_check import find_bad_calibrations
 from wayfindinglib.models.session.guiding_run import GuidingRunSummary
 from wayfindinglib.models.session.session_quality import (
     GuidingInputQuality,
@@ -55,6 +56,9 @@ class GuidingAnalysisRequest(SessionAnalysisRequest):
         The night's measured guide samples.
     runs : `list` [`GuidingRunSummary`]
         The night's guiding runs.
+    recorded_runs : `list` [`GuidingRunSummary`]
+        Every recorded run, to judge the night's calibrations against
+        earlier ones.
     guide_scale_matches_configuration : `bool` or `None`
         Whether the guide log's plate scale agrees with the configured guide
         optics.
@@ -69,6 +73,7 @@ class GuidingAnalysisRequest(SessionAnalysisRequest):
 
     samples: list[dict[str, Any]] = field(default_factory=list)
     runs: list[GuidingRunSummary] = field(default_factory=list)
+    recorded_runs: list[GuidingRunSummary] = field(default_factory=list)
     guide_scale_matches_configuration: bool | None = None
     logged_guide_scale: float | None = None
     configured_guide_scale: float | None = None
@@ -104,6 +109,7 @@ class GuidingSessionPipeline(SessionAnalysisPipeline):
             request.envelope,
             request.limits_equipment_match,
             request.guide_scale_matches_configuration,
+            request.recorded_runs,
         )
         return SessionAnalysisResult(has_work=input_quality.has_enough_samples, input_quality=input_quality)
 
@@ -121,6 +127,11 @@ class GuidingSessionPipeline(SessionAnalysisPipeline):
             request.envelope,
             request.limits_equipment_match,
             request.exposure_lengths_seconds,
+            refused_run_ids={
+                run.id
+                for calibration in find_bad_calibrations(request.recorded_runs or request.runs)
+                for run in calibration.runs
+            },
         )
         return result
 

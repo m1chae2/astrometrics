@@ -12,7 +12,6 @@ loop.
 """
 
 import math
-import threading
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -21,6 +20,7 @@ import pytest
 
 from astrometricslib import SkyPosition
 from astrometricslib.exceptions import PlateSolveFailedError
+from wayfindinglib.api.control.context import MotionStop
 from wayfindinglib.models.session.centering_exposure import CenteringExposure
 from wayfindinglib.models.session.correction_config import CorrectionConfig
 from wayfindinglib.tasks.control_tasks import centering, hardware_operations
@@ -52,8 +52,12 @@ def mount_calls(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[SkyPosition]]
     monkeypatch.setattr(
         hardware_operations, "sync_mount", lambda context, position: calls["sync"].append(position)
     )
-    monkeypatch.setattr(hardware_operations, "wait_for_slew_end", lambda context: True)
-    monkeypatch.setattr(centering, "time", SimpleNamespace(sleep=lambda seconds: None, time=lambda: 1000.0))
+    monkeypatch.setattr(hardware_operations, "wait_for_slew_end", lambda context, **_options: True)
+    monkeypatch.setattr(
+        centering,
+        "time",
+        SimpleNamespace(sleep=lambda seconds: None, time=lambda: 1000.0, monotonic=lambda: 1000.0),
+    )
     monkeypatch.setattr(
         centering,
         "choose_centering_exposure",
@@ -80,7 +84,9 @@ def _context(tolerance_arcsec: float = 30.0, from_equipment: bool = False) -> Si
             alignment_convergence_tolerance_arcsec=tolerance_arcsec,
             alignment_exposure_from_equipment=from_equipment,
         ),
-        motion_stop=threading.Event(),
+        motion_stop=MotionStop(),
+        mount_commands=0,
+        last_plain_slew=None,
         records=_RecordingLogs(),
         observer_latitude_deg=lambda: 45.0,
         observer_longitude_deg=lambda: -111.0,
@@ -338,6 +344,88 @@ def test_no_new_frame_gives_none_and_turns_reception_off(
     assert camera.calls == ["reception_True", "wait", "reception_False"]
 
 
+@pytest.mark.parametrize(("other_commands", "age_s", "slews"), [(0, 5.0, 0), (1, 5.0, 1), (0, 100.0, 1)])
+def test_centering_goes_on_from_the_slew_just_made(
+    monkeypatch: pytest.MonkeyPatch, mount_calls: dict, other_commands: int, age_s: float, slews: int
+) -> None:
+    """The same slew is not sent twice, unless something came between."""
+    _solving_to(monkeypatch, (180.0, 45.0))
+    monkeypatch.setattr(centering, "_capture_frame", lambda context, seconds: Path("frame.fits"))
+    position = SkyPosition(ra_deg=180.0, dec_deg=45.0)
+    context = _context()
+    context.mount_commands = 1 + other_commands
+    context.last_plain_slew = (position, 1, 1000.0 - age_s, 0)
+
+    centering.center_on(context, position)
+
+    assert len(mount_calls["slew"]) == slews
+
+
+def test_a_stop_while_the_exposure_is_chosen_prevents_the_first_slew(
+    monkeypatch: pytest.MonkeyPatch, mount_calls: dict
+) -> None:
+    """Choosing it can take seconds, and the loop has cleared the flag."""
+    context = _context(from_equipment=True)
+    choose = centering.choose_centering_exposure
+
+    def stop_and_choose(context: SimpleNamespace, position: SkyPosition) -> CenteringExposure:
+        """Stop the mount, then answer.
+
+        Returns
+        -------
+        choice : `CenteringExposure`
+            The usual stand-in.
+        """
+        context.motion_stop.set()
+        return choose(context, position)
+
+    monkeypatch.setattr(centering, "choose_centering_exposure", stop_and_choose)
+
+    assert centering.center_on(context, SkyPosition(ra_deg=180.0, dec_deg=45.0)) is False
+    assert mount_calls["slew"] == []
+
+
+def test_a_stop_between_the_slew_and_its_centering_ends_both(mount_calls: dict) -> None:
+    """The app calls them one after the other, on two threads."""
+    context = _context()
+    position = SkyPosition(ra_deg=180.0, dec_deg=45.0)
+    centering.slew_to(context, position)
+    context.motion_stop.set()
+    context.mount_commands += 1
+
+    centering.slew_to(context, position, center=True)
+
+    assert len(mount_calls["slew"]) == 1
+
+
+def test_a_new_slew_does_not_revive_a_loop_that_was_stopped(
+    monkeypatch: pytest.MonkeyPatch, mount_calls: dict
+) -> None:
+    """The user stops during a plate solve, then slews somewhere else."""
+    context = _context()
+    elsewhere = SkyPosition(ra_deg=100.0, dec_deg=20.0)
+    monkeypatch.setattr(centering, "_capture_frame", lambda context, seconds: Path("frame.fits"))
+
+    def stop_and_slew(context: SimpleNamespace, path: Path) -> tuple[float, float]:
+        """Stop, start something new, then solve far from the target.
+
+        Returns
+        -------
+        ra_deg, dec_deg : `tuple` [`float`, `float`]
+            The solved position.
+        """
+        context.motion_stop.set()
+        centering.slew_to(context, elsewhere)
+        return 181.0, 45.0
+
+    monkeypatch.setattr(centering, "_solve", stop_and_slew)
+    first = SkyPosition(ra_deg=180.0, dec_deg=45.0)
+    centering.slew_to(context, first, center=True)
+
+    assert mount_calls["slew"] == [first, elsewhere]
+    assert mount_calls["sync"] == []
+
+
 def test_the_chosen_exposure_is_used_for_every_frame(
     monkeypatch: pytest.MonkeyPatch, mount_calls: dict
 ) -> None:
@@ -430,7 +518,7 @@ def test_wait_for_slew_end_returns_when_the_mount_says_done(monkeypatch: pytest.
             """
             return next(answers)
 
-    context = SimpleNamespace(mount_driver=_Mount(), motion_stop=threading.Event())
+    context = SimpleNamespace(mount_driver=_Mount(), motion_stop=MotionStop())
 
     assert hardware_operations.wait_for_slew_end(context) is True
     assert next(answers, "used up") == "used up"
@@ -451,6 +539,6 @@ def test_wait_for_slew_end_times_out_as_a_status_not_an_error(monkeypatch: pytes
             """
             return True
 
-    context = SimpleNamespace(mount_driver=_Mount(), motion_stop=threading.Event())
+    context = SimpleNamespace(mount_driver=_Mount(), motion_stop=MotionStop())
 
     assert hardware_operations.wait_for_slew_end(context, timeout_s=0.05) is False

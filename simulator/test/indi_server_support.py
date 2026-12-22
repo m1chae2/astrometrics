@@ -1,0 +1,206 @@
+"""Purpose: Start an INDI server with simulators, for the live tests.
+
+Description: A live test drives whatever answers on a port, so it must never
+use a server it did not start. `running_simulators` starts one on a free
+port, with its own home folder, and stops it afterwards. Before anything
+connects to a device it reads which program drives each device and refuses
+any that is not an INDI simulator. The ports of a real INDI server, PHD2 and
+the app are refused as well.
+
+The settings the tests use are written into the temporary folder, so the
+user's own are not read or changed.
+"""
+
+import os
+import shutil
+import subprocess
+import time
+from collections.abc import Generator
+from contextlib import contextmanager
+from pathlib import Path
+
+import pytest
+
+from simulator.errors import GuardError
+from simulator.observatory import (
+    choose_free_port,
+    indi_home,
+    indi_socket_name,
+    indiserver_environment,
+    is_listening,
+)
+from simulator.observatory_guard import FORBIDDEN_PORTS
+from simulator.settings import simulator_config_text
+
+MOUNT_DRIVER = "indi_simulator_telescope"
+DOME_DRIVER = "indi_simulator_dome"
+CAMERA_DRIVER = "indi_simulator_ccd"
+MOUNT_DEVICE = "Telescope Simulator"
+DOME_DEVICE = "Dome Simulator"
+SIMULATOR_PREFIX = "indi_simulator_"
+
+_PROGRAMS = ("indiserver", "indi_getprop", "indi_setprop", MOUNT_DRIVER, DOME_DRIVER, CAMERA_DRIVER)
+
+needs_indi_simulators = pytest.mark.skipif(
+    os.environ.get("ASTROMETRICS_FAST_TEST") == "1" or any(shutil.which(name) is None for name in _PROGRAMS),
+    reason="The INDI server and simulators are not installed, or ASTROMETRICS_FAST_TEST is set.",
+)
+"""Skips a live test where the INDI programs are missing."""
+
+
+def refuse_guarded_port(port: int) -> None:
+    """Refuse a port that belongs to a real service.
+
+    Parameters
+    ----------
+    port : `int`
+        The port.
+
+    Raises
+    ------
+    GuardError
+        If a real INDI server, PHD2 or the app uses it.
+    """
+    if port in FORBIDDEN_PORTS:
+        raise GuardError(f"Port {port} belongs to a real service; a live test may not use it.")
+
+
+def driver_programs(port: int) -> dict[str, str]:
+    """Read which program drives each device of a local INDI server.
+
+    Reading ``DRIVER_INFO`` does not connect to the devices themselves.
+
+    Parameters
+    ----------
+    port : `int`
+        The server's port on this computer.
+
+    Returns
+    -------
+    programs : `dict` [`str`, `str`]
+        Device name to the name of its driver program.
+    """
+    refuse_guarded_port(port)
+    reply = subprocess.run(
+        ["indi_getprop", "-h", "127.0.0.1", "-p", str(port), "-t", "2", "*.DRIVER_INFO.DRIVER_EXEC"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    programs = {}
+    for line in reply.stdout.splitlines():
+        name, _, program = line.partition("=")
+        programs[name.split(".")[0]] = program.strip()
+    return programs
+
+
+def require_simulators(port: int, expected_count: int) -> None:
+    """Refuse a server that has any device that is not a simulator.
+
+    Parameters
+    ----------
+    port : `int`
+        The server's port on this computer.
+    expected_count : `int`
+        How many devices it should have. The check waits for them.
+
+    Raises
+    ------
+    GuardError
+        If a device is missing or its driver is not an INDI simulator.
+    """
+    deadline = time.monotonic() + 20.0
+    programs = driver_programs(port)
+    while len(programs) < expected_count and time.monotonic() < deadline:
+        programs = driver_programs(port)
+    others = {name: program for name, program in programs.items() if not program.startswith(SIMULATOR_PREFIX)}
+    if others or len(programs) < expected_count:
+        raise GuardError(f"The INDI server on port {port} has other devices than simulators: {programs}.")
+
+
+@contextmanager
+def running_simulators(root: Path, *drivers: str) -> Generator[int]:
+    """Run an INDI server with simulator drivers, and stop it at the end.
+
+    Parameters
+    ----------
+    root : `pathlib.Path`
+        A temporary folder.
+    *drivers : `str`
+        The driver programs. Each must be an INDI simulator.
+
+    Yields
+    ------
+    port : `int`
+        The server's port on this computer.
+
+    Raises
+    ------
+    GuardError
+        If a driver is not a simulator.
+    """
+    if any(not driver.startswith(SIMULATOR_PREFIX) for driver in drivers):
+        raise GuardError(f"Only INDI simulators may be started, not {drivers}.")
+    port = choose_free_port()
+    refuse_guarded_port(port)
+    (indi_home(root) / ".indi").mkdir(parents=True)
+    with (root / "indiserver.log").open("wb") as log:
+        server = subprocess.Popen(
+            ["indiserver", "-p", str(port), "-u", indi_socket_name(root), *drivers],
+            env={**os.environ, **indiserver_environment(root)},
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
+    try:
+        deadline = time.monotonic() + 20.0
+        while not is_listening(port):
+            if server.poll() is not None or time.monotonic() > deadline:
+                raise GuardError(f"The INDI server did not start; see {root / 'indiserver.log'}.")
+            time.sleep(0.1)
+        require_simulators(port, len(drivers))
+        yield port
+    finally:
+        server.terminate()
+        try:
+            server.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.wait()
+
+
+def set_property(port: int, setting: str) -> None:
+    """Set a property of a simulator from outside the app.
+
+    For the state a test needs before the app takes over, which the app
+    itself may refuse to set.
+
+    Parameters
+    ----------
+    port : `int`
+        The port of a server that `running_simulators` started.
+    setting : `str`
+        ``device.property.element=value``, as ``indi_setprop`` takes it.
+    """
+    refuse_guarded_port(port)
+    subprocess.run(["indi_setprop", "-h", "127.0.0.1", "-p", str(port), setting], check=True, timeout=20)
+
+
+def write_settings(root: Path, port: int) -> Path:
+    """Write settings that name the test's own server and folders.
+
+    Parameters
+    ----------
+    root : `pathlib.Path`
+        A temporary folder.
+    port : `int`
+        The INDI server's port.
+
+    Returns
+    -------
+    config_path : `pathlib.Path`
+        The settings file.
+    """
+    refuse_guarded_port(port)
+    config_path = root / "astrometrics.config.toml"
+    config_path.write_text(simulator_config_text(root, port, choose_free_port()), encoding="utf-8")
+    return config_path

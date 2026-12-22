@@ -12,6 +12,7 @@ import logging
 import math
 import threading
 import time
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Any
 
@@ -21,6 +22,7 @@ from astropy.time import Time
 from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib import AppConfiguration
+from astrometricslib.exceptions import AstrometricsError, HardwareError
 from astrometricslib.parameters import (
     EquipmentKind,
     ParameterRole,
@@ -28,6 +30,7 @@ from astrometricslib.parameters import (
     TunedParameter,
     resolve_parameter,
 )
+from wayfindinglib.drivers.request_time import asked_at
 from wayfindinglib.models.equipment_and_site.enclosure import EnclosureState
 
 from .indi import coordinate_utils
@@ -38,11 +41,16 @@ from .indi.enclosure_controller import EnclosureController
 from .indi.filter_wheel_controller import FilterWheelController
 from .indi.focuser_controller import FocuserController
 from .indi.hardware_lock import hold_hardware
+from .indi.motion_gate import MotionGate
+from .indi.motion_watch import MotionWatch, SafetyStop
 from .indi.mount_controller import MountController
+from .indi.mount_writes import PendingWrite, StoppedBeforeSendError, StopTimes, WriteKind, classify_write
+from .indi.property_readings import PropertyReadings, private_copy, read_elements, typed_property
 from .indi.property_state import get_property_state, property_state_name
 from .indi.pyindi_compatibility import INDI_ERRORS, PyIndi
 from .indi.switch_controller import SwitchController
 from .indi.weather_controller import WeatherController
+from .unsafe_motion import UnsafeMotionError, UnsafeMotionReason, refusal_details
 
 # Declares this module's own public surface. Without it, sphinx-automodapi
 # documents every imported name too, which is what produced the
@@ -133,7 +141,22 @@ class IndiClient(PyIndi.BaseClient):
     subclass reads the same either way, and works on a 1.x client
     library too, where PyIndi calls them directly and `updateProperty`
     is never invoked.
+
+    It is also the only way out to the devices. The ``sendNew...`` methods
+    ask the motion gate first (see `wayfindinglib.drivers.indi.motion_gate`)
+    and raise `UnsafeMotionError` instead of sending a command that is not
+    known to be safe. A client without a gate sends nothing.
     """
+
+    motion_gate: MotionGate | None = None
+    """Decides whether a write may be sent."""
+
+    motion_watch: MotionWatch | None = None
+    """Stops the mount before motion this client started goes too low."""
+
+    stop_times = StopTimes()
+    """When each kind of stop was last asked for. A command that was asked for
+    earlier is not sent any more."""
 
     _image_arrivals = 0
     """How many image (BLOB) updates this client has received."""
@@ -144,6 +167,313 @@ class IndiClient(PyIndi.BaseClient):
     def __init__(self) -> None:
         """Initialize the INDI client."""
         super().__init__()
+
+    # ------------------------------------------------------------------
+    # Sending: every command passes the motion gate
+    # ------------------------------------------------------------------
+
+    def _send_checked(
+        self,
+        send: Callable[..., Any],
+        write: PendingWrite,
+        vector: Any,
+        asked: int | None = None,
+    ) -> Any:
+        """Ask the gate about one write, then send exactly what it saw.
+
+        The client library keeps one copy of each property for all threads,
+        and a report from the mount can overwrite it at any moment. So what
+        goes out is a new object with the checked values.
+
+        Parameters
+        ----------
+        send : `Callable`
+            The client library's own send method.
+        write : `PendingWrite`
+            What would be sent.
+        vector : `Any`
+            The property.
+        asked : `int`, optional
+            When the operation was asked for. A stop asked for later keeps
+            a motion from going out after it. Now when omitted.
+
+        Returns
+        -------
+        result : `Any`
+            What the client library returned.
+
+        Raises
+        ------
+        UnsafeMotionError
+            If the write may not be sent.
+        StoppedBeforeSendError
+            If the mount was stopped while the command was being prepared.
+        """
+        gate, watch = self.motion_gate, self.motion_watch
+        if gate is None or watch is None:
+            raise UnsafeMotionError(
+                "This connection has no safety check, so it sends no commands.",
+                details=refusal_details(UnsafeMotionReason.CANNOT_BE_CHECKED),
+            )
+        name = write.device_name
+        asked = asked or asked_at()
+        try:
+            kind = gate.check(write)
+        except UnsafeMotionError as refusal:
+            logger.warning(
+                "Refused %s on %s (%s): %s",
+                write.property_name,
+                name,
+                refusal.details.get("reason"),
+                refusal.message,
+            )
+            if classify_write(write, is_mount=True) is WriteKind.PARK:
+                self.stop_all_motion(name)
+            raise
+        if kind is WriteKind.COORDINATES and watch.hand_move_is_on(name):
+            # The path of the slew was checked for a mount that does nothing
+            # else, so the hand move ends first.
+            self.stop_hand_move(name)
+        if write.values:
+            vector = private_copy(vector, write.values)
+        # Held only while one message goes out, so a stop never waits long.
+        with self._send_lock:
+            if self.stop_times.cancels(kind, asked):
+                raise StoppedBeforeSendError(
+                    "The mount was stopped before this command went out, so it was not sent."
+                )
+            if kind is WriteKind.STOP:
+                self.stop_times = self.stop_times.after(write.property_name, asked)
+            watch.before_send(write, kind)
+            result = send(vector)
+            gate.note_sent(write, kind)
+        watch.after_send(write, kind)
+        return result
+
+    def _note_stop_request(self, property_name: str, asked: int | None) -> int:
+        """Remember a stop before the search for the mount begins.
+
+        So it also ends an operation when no mount is found for the stop
+        itself.
+
+        Parameters
+        ----------
+        property_name : `str`
+            The property that the stop goes to.
+        asked : `int` or `None`
+            When it was asked for, `None` for now.
+
+        Returns
+        -------
+        asked : `int`
+            The time that was noted.
+        """
+        asked = asked or asked_at()
+        with self._send_lock:
+            self.stop_times = self.stop_times.after(property_name, asked)
+        return asked
+
+    def send_values(
+        self,
+        device_name: str,
+        property_name: str,
+        values: Mapping[str, float | bool | str],
+        asked: int | None = None,
+    ) -> Any:
+        """Send values to a property, after the motion gate allowed it.
+
+        Nothing is written into the client library's own copy, so a refused
+        command leaves no trace and two threads cannot mix their values.
+
+        Parameters
+        ----------
+        device_name, property_name : `str`
+            Where to send them.
+        values : `~collections.abc.Mapping`
+            The new values. An element that is left out keeps its present
+            value, except in a switch where only one may be on.
+        asked : `int`, optional
+            When the operation was asked for. Now when omitted.
+
+        Returns
+        -------
+        result : `Any`
+            What the client library returned.
+
+        Raises
+        ------
+        HardwareError
+            If the device does not have the property.
+        """
+        device = self.getDevice(device_name)
+        general = device.getProperty(property_name) if device else None
+        vector = typed_property(general) if general else None
+        if vector is None:
+            raise HardwareError(f"{device_name} has no property {property_name}.")
+        complete = read_elements(vector)
+        is_switch = vector.getType() == PyIndi.INDI_SWITCH
+        if is_switch and any(values.values()) and vector.getRule() != PyIndi.ISR_NOFMANY:
+            complete = dict.fromkeys(complete, False)
+        complete.update(values)
+        write = PendingWrite(device_name, property_name, complete)
+        if is_switch:
+            return self._send_checked(super().sendNewSwitch, write, vector, asked)
+        if vector.getType() == PyIndi.INDI_NUMBER:
+            return self._send_checked(super().sendNewNumber, write, vector, asked)
+        return self._send_checked(super().sendNewText, write, vector, asked)
+
+    @staticmethod
+    def _pending_vector(vector: Any) -> PendingWrite:
+        """Describe a whole property that is about to be sent.
+
+        Parameters
+        ----------
+        vector : `Any`
+            The property.
+
+        Returns
+        -------
+        write : `PendingWrite`
+            Its device, name and element values.
+        """
+        return PendingWrite(vector.getDeviceName(), vector.getName(), read_elements(vector))
+
+    def sendNewNumber(self, *arguments: Any) -> Any:
+        """Send a number property, after the motion gate allowed it.
+
+        Parameters
+        ----------
+        *arguments
+            The property, or device name, property name, element name and
+            value.
+
+        Returns
+        -------
+        result : `Any`
+            What the client library returned.
+        """
+        if len(arguments) > 1:
+            device_name, property_name, element, value = arguments
+            return self.send_values(device_name, property_name, {element: float(value)})
+        (vector,) = arguments
+        return self._send_checked(super().sendNewNumber, self._pending_vector(vector), vector)
+
+    def sendNewSwitch(self, *arguments: Any) -> Any:
+        """Send a switch property, after the motion gate allowed it.
+
+        Parameters
+        ----------
+        *arguments
+            The property, or device name, property name and the element to
+            turn on.
+
+        Returns
+        -------
+        result : `Any`
+            What the client library returned.
+        """
+        if len(arguments) > 1:
+            device_name, property_name, element = arguments
+            return self.send_values(device_name, property_name, {element: True})
+        (vector,) = arguments
+        return self._send_checked(super().sendNewSwitch, self._pending_vector(vector), vector)
+
+    def sendNewText(self, *arguments: Any) -> Any:
+        """Send a text property, after the motion gate allowed it.
+
+        Parameters
+        ----------
+        *arguments
+            The property, or device name, property name, element name and
+            text.
+
+        Returns
+        -------
+        result : `Any`
+            What the client library returned.
+        """
+        if len(arguments) > 1:
+            device_name, property_name, element, value = arguments
+            return self.send_values(device_name, property_name, {element: str(value)})
+        (vector,) = arguments
+        return self._send_checked(super().sendNewText, self._pending_vector(vector), vector)
+
+    def sendNewProperty(self, property: PyIndi.Property) -> Any:
+        """Send a property of any type, after the motion gate allowed it.
+
+        Parameters
+        ----------
+        property : `PyIndi.Property`
+            The property.
+
+        Returns
+        -------
+        result : `Any`
+            What the client library returned.
+        """
+        typed = typed_property(property)
+        values = read_elements(typed) if typed is not None else {}
+        write = PendingWrite(property.getDeviceName(), property.getName(), values)
+        return self._send_checked(super().sendNewProperty, write, typed if typed is not None else property)
+
+    def _stop_switches(self, device_name: str, properties: tuple[tuple[str, str | None], ...]) -> None:
+        """Send stop switches to a mount, each on its own.
+
+        Parameters
+        ----------
+        device_name : `str`
+            The mount.
+        properties : `tuple` [`tuple` [`str`, `str` or `None`], ...]
+            Each property with the element to turn on, or `None` to turn all
+            of them off. One the mount does not have is left out, and one
+            that fails does not keep the others from being sent.
+        """
+        device = self.getDevice(device_name)
+        for property_name, element_name in properties:
+            try:
+                switch = device.getSwitch(property_name) if device else None
+                if switch:
+                    values = {name: name == element_name for name in read_elements(switch)}
+                    self.send_values(device_name, property_name, values)
+            except (HardwareError, *INDI_ERRORS) as stop_error:
+                logger.warning("Could not send %s to %s: %s", property_name, device_name, stop_error)
+
+    def stop_hand_move(self, device_name: str) -> None:
+        """End a hand move on both axes; tracking goes on.
+
+        Parameters
+        ----------
+        device_name : `str`
+            The mount.
+        """
+        self._stop_switches(device_name, (("TELESCOPE_MOTION_NS", None), ("TELESCOPE_MOTION_WE", None)))
+
+    def stop_all_motion(self, device_name: str) -> None:
+        """End every motion of a mount and turn its tracking off.
+
+        Tracking is turned off last, because an abort alone puts some mounts
+        back to tracking.
+
+        Parameters
+        ----------
+        device_name : `str`
+            The mount.
+        """
+        self.stop_hand_move(device_name)
+        self._stop_switches(
+            device_name, (("TELESCOPE_ABORT_MOTION", "ABORT"), ("TELESCOPE_TRACK_STATE", "TRACK_OFF"))
+        )
+
+    def _readings(self) -> PropertyReadings | None:
+        """Return where device reports are kept.
+
+        Returns
+        -------
+        readings : `PropertyReadings` or `None`
+            `None` while the client is being built or torn down.
+        """
+        gate = vars(self).get("motion_gate")
+        return gate.readings if gate is not None else None
 
     @property
     def image_arrivals(self) -> int:
@@ -178,27 +508,36 @@ class IndiClient(PyIndi.BaseClient):
     def removeDevice(self, device: PyIndi.BaseDevice) -> None:
         """Handle a removed INDI device.
 
-        No-op hook; override in a subclass to react to a device leaving
-        the server.
+        The motion gate forgets what it reported. Extend it in a subclass to
+        react to a device leaving the server.
         """
-        pass
+        readings = self._readings()
+        if readings is None or device is None:
+            return
+        try:
+            readings.forget(device.getDeviceName())
+        except INDI_ERRORS as name_error:
+            logger.debug("Failed to query device name on removeDevice: %s", name_error)
 
     def newProperty(self, property: PyIndi.Property) -> None:
         """Handle an INDI property being created.
 
-        No-op hook; override in a subclass to react to a property
-        appearing for the first time. Value *changes* to an existing
-        property arrive through `updateProperty` instead.
+        Keeps its first values for the motion gate. Value *changes* to an
+        existing property arrive through `updateProperty` instead.
         """
-        pass
+        readings = self._readings()
+        if readings is not None:
+            readings.record(property)
 
     def removeProperty(self, property: PyIndi.Property) -> None:
         """Handle a removed INDI property.
 
-        No-op hook; override in a subclass to react to a property being
-        withdrawn.
+        The motion gate forgets it: a mount that was disconnected has no
+        known position.
         """
-        pass
+        readings = self._readings()
+        if readings is not None:
+            readings.forget(property.getDeviceName(), property.getName())
 
     def updateProperty(self, property: PyIndi.Property) -> None:
         """Route an updated INDI property to its per-type callback.
@@ -214,6 +553,11 @@ class IndiClient(PyIndi.BaseClient):
         property : `PyIndi.Property`
             The property whose value the server just changed.
         """
+        readings = self._readings()
+        if readings is not None:
+            readings.record(property)
+            if self.motion_watch is not None and property.getName() == "EQUATORIAL_EOD_COORD":
+                self.motion_watch.notice_position(property.getDeviceName())
         property_type = property.getType()
         if property_type == getattr(PyIndi, "INDI_BLOB", None):
             self._count_image_arrival()
@@ -329,6 +673,49 @@ class IndiInterface(IndiClient):
         self._expected_disconnect: bool = False
         self._has_initialized_defaults = False
 
+        # What the devices reported, the check every command passes, and the
+        # watch that stops the mount before it points too low.
+        self._send_lock = threading.Lock()
+        self._connect_lock = threading.RLock()
+        self.motion_gate = MotionGate(vars(self).get("config"), PropertyReadings())
+        self.motion_watch = MotionWatch(self.motion_gate, self)
+
+    def set_mount_commands_allowed(self, allowed: bool) -> None:
+        """Take over whether the app may command the mount.
+
+        The library hands this down when monitor mode is switched on or off.
+        It only concerns the motion watch: whether a command may be given is
+        decided above, where the command starts.
+
+        Parameters
+        ----------
+        allowed : `bool`
+            `False` in monitor mode.
+        """
+        if self.motion_watch is not None:
+            self.motion_watch.set_commands_allowed(allowed)
+
+    def resume_motion_watch(self, device_names: list[str]) -> None:
+        """Follow mounts that a client before this one had set in motion.
+
+        Parameters
+        ----------
+        device_names : `list` [`str`]
+            The mounts.
+        """
+        if self.motion_watch is not None:
+            self.motion_watch.resume(device_names)
+
+    def last_safety_stop(self) -> SafetyStop | None:
+        """Return the last stop the motion watch sent.
+
+        Returns
+        -------
+        stop : `SafetyStop` or `None`
+            `None` when it never had to stop the mount.
+        """
+        return self.motion_watch.last_stop if self.motion_watch is not None else None
+
     def __init__(self, config: AppConfiguration) -> None:
         """Initialize the interface to an INDI server.
 
@@ -392,6 +779,7 @@ class IndiInterface(IndiClient):
         device : `Any`
             The removed INDI device object.
         """
+        super().removeDevice(device)
         if hasattr(self, "deviceMap") and self.deviceMap and device is not None:
             try:
                 name = device.getDeviceName()
@@ -457,6 +845,46 @@ class IndiInterface(IndiClient):
 
         If another program already holds the telescope connection, this
         raises `DeviceInUseError`.
+        """
+        # A stop or the motion watch may need the connection while another
+        # thread is already making it. They wait for that one.
+        others_connect = not self._connect_lock.acquire(blocking=False)
+        if others_connect:
+            self._connect_lock.acquire()
+        try:
+            if others_connect and self.isServerConnected():
+                return self
+            return self._open_connection()
+        finally:
+            self._connect_lock.release()
+
+    def reconnect_for_watch(self) -> bool:
+        """Say whether the server is connected, and connect if it is not.
+
+        The motion watch asks this while it follows a mount. In a worker
+        process the owner swaps in a new client instead (`RebuildingSession`).
+
+        Returns
+        -------
+        is_connected : `bool`
+            Whether the server is connected now.
+        """
+        if self.isServerConnected():
+            return True
+        if not self.supports_rebuild:
+            try:
+                self.connect_to_server_if_due()
+            except AstrometricsError as refusal:
+                logger.debug("The motion watch could not connect: %s", refusal)
+        return self.isServerConnected()
+
+    def _open_connection(self) -> IndiInterface | None:
+        """Do the work of `connect_to_server`, for one thread at a time.
+
+        Returns
+        -------
+        client : `IndiInterface` or `None`
+            As for `connect_to_server`.
         """
         # One program at a time connects to the telescope. The lock is held
         # until this process exits.
@@ -621,6 +1049,9 @@ class IndiInterface(IndiClient):
         else:
             logger.debug("INDI Server disconnected again (code %s)", code)
         self._reset_status()
+        gate = vars(self).get("motion_gate")
+        if gate is not None:
+            gate.forget_connection()
 
     def _note_server_unreachable(self) -> None:
         """Log once, at info level, that the indiserver cannot be reached.
@@ -1346,11 +1777,6 @@ class IndiInterface(IndiClient):
         self.status["ALTITUDE"] = self.coordinate_decimal_to_dms(alt_deg)
         self.status["AZIMUTH"] = self.coordinate_decimal_to_dms(az_deg)
 
-    def _validate_altitude_limits(
-        self, telescope: PyIndi.BaseDevice, ra: float, dec: float
-    ) -> tuple[float, float, float] | None:
-        return self.mount_controller.validate_altitude_limits(telescope, ra, dec)
-
     def get_observer_location(self) -> tuple[float, float, float] | None:
         """Retrieve observer geographic coordinates from the telescope.
 
@@ -1434,7 +1860,7 @@ class IndiInterface(IndiClient):
             self.status["FILTER"] = filter_name
         return success
 
-    def slew(self, ra: float, dec: float) -> bool:
+    def slew(self, ra: float, dec: float, asked: int | None = None) -> bool:
         """Slew the telescope to the given RA/Dec coordinates.
 
         Returns
@@ -1442,9 +1868,10 @@ class IndiInterface(IndiClient):
         success : `bool`
             `True` if the slew command was accepted.
         """
-        return self.mount_controller.slew(self.connect_to_telescope(), ra, dec)
+        asked = asked or asked_at()
+        return self.mount_controller.slew(self.connect_to_telescope(), ra, dec, asked)
 
-    def park(self) -> bool:
+    def park(self, asked: int | None = None) -> bool:
         """Park the telescope mount.
 
         Returns
@@ -1452,9 +1879,33 @@ class IndiInterface(IndiClient):
         success : `bool`
             `True` if the park command was accepted.
         """
-        return self.mount_controller.park(self.connect_to_telescope())
+        asked = asked or asked_at()
+        return self.mount_controller.park(self.connect_to_telescope(), asked=asked)
 
-    def abort_motion(self) -> bool:
+    def _telescope_to_stop(self) -> PyIndi.BaseDevice | None:
+        """Find the mount for a stop, as fast as possible.
+
+        `connect_to_telescope` first tests the server and connects devices,
+        which can take seconds. A stop does not wait for that while there is
+        a connection. Right after a new connection the mount needs a moment
+        to show up.
+
+        Returns
+        -------
+        device : `PyIndi.BaseDevice` or `None`
+            The mount, `None` when there is none.
+        """
+        if not self.isServerConnected():
+            return self.connect_to_telescope()
+        deadline = time.monotonic() + 3.0
+        while self.isServerConnected():
+            device = self._find_telescope_device()
+            if device is not None or time.monotonic() >= deadline:
+                return device
+            time.sleep(0.1)
+        return None
+
+    def abort_motion(self, asked: int | None = None) -> bool:
         """Abort all telescope mount motion immediately.
 
         Returns
@@ -1462,7 +1913,8 @@ class IndiInterface(IndiClient):
         success : `bool`
             `True` if the abort command was accepted.
         """
-        return self.mount_controller.abort(self.connect_to_telescope())
+        asked = self._note_stop_request("TELESCOPE_ABORT_MOTION", asked)
+        return self.mount_controller.abort(self._telescope_to_stop(), asked)
 
     def drain_external_syncs(self) -> list[dict[str, Any]]:
         """Drain and return queued external alignment sync events.
@@ -1538,6 +1990,8 @@ class IndiInterface(IndiClient):
         from the client library's thread do no work.
         """
         self._callbacks_closed = True
+        if self.motion_watch is not None:
+            self.motion_watch.close()
 
     def newSwitch(self, switch_vector: Any) -> None:
         """Handle a switch property update from the INDI server.
@@ -1936,7 +2390,12 @@ class IndiInterface(IndiClient):
         return result
 
     def set_property(
-        self, device_name: str, property_name: str, element_name: str, value: float | str | bool
+        self,
+        device_name: str,
+        property_name: str,
+        element_name: str,
+        value: float | str | bool,
+        asked: int | None = None,
     ) -> bool:
         """Set a specific element of an INDI property.
 
@@ -1953,40 +2412,20 @@ class IndiInterface(IndiClient):
         if not target_property:
             return False
 
-        property_type = target_property.getType()
+        vector = typed_property(target_property)
+        if vector is None or element_name not in read_elements(vector):
+            return False
+        new_value: float | bool | str = str(value)
         try:
-            if property_type == PyIndi.INDI_NUMBER:
-                property_vector = device.getNumber(property_name)
-                for i in range(len(property_vector)):
-                    if property_vector[i].name == element_name:
-                        property_vector[i].value = float(value)
-                        self.sendNewNumber(property_vector)
-                        return True
-            elif property_type == PyIndi.INDI_TEXT:
-                property_vector = device.getText(property_name)
-                for i in range(len(property_vector)):
-                    if property_vector[i].name == element_name:
-                        property_vector[i].text = value
-                        self.sendNewText(property_vector)
-                        return True
-            elif property_type == PyIndi.INDI_SWITCH:
-                property_vector = device.getSwitch(property_name)
-                found = False
-                for i in range(len(property_vector)):
-                    if property_vector[i].name == element_name:
-                        is_on = value.lower() in ["on", "true", "1"]
-                        property_vector[i].s = PyIndi.ISS_ON if is_on else PyIndi.ISS_OFF
-                        found = True
-                    # If it's a "One of Many" switch, we might need to
-                    # turn others off, but usually sendNewSwitch
-                    # handles the vector state we send.
-                if found:
-                    self.sendNewSwitch(property_vector)
-                    return True
+            if vector.getType() == PyIndi.INDI_NUMBER:
+                new_value = float(value)
+            elif vector.getType() == PyIndi.INDI_SWITCH:
+                new_value = str(value).lower() in ("on", "true", "1")
+            self.send_values(device_name, property_name, {element_name: new_value}, asked)
         except INDI_ERRORS as property_error:
             logger.warning("Error setting property %s: %s", property_name, property_error)
-
-        return False
+            return False
+        return True
 
     def _enforce_default_tracking_off(self, telescope_device: PyIndi.BaseDevice) -> None:
         """Force tracking OFF.
@@ -2001,7 +2440,7 @@ class IndiInterface(IndiClient):
         except INDI_ERRORS as tracking_error:
             logger.warning("Error enforcing default tracking: %s", tracking_error)
 
-    def unpark(self) -> bool:
+    def unpark(self, asked: int | None = None) -> bool:
         """Unparks the telescope.
 
         Returns
@@ -2009,12 +2448,13 @@ class IndiInterface(IndiClient):
         success : `bool`
             `True` if the unpark command was accepted.
         """
+        asked = asked or asked_at()
         telescope = self.connect_to_telescope()
         if not telescope or self.status.get("CONNECTION_STATUS") != "Connected":
             return False
-        return self.mount_controller.unpark(telescope)
+        return self.mount_controller.unpark(telescope, asked=asked)
 
-    def set_tracking(self, enabled: bool) -> bool:
+    def set_tracking(self, enabled: bool, asked: int | None = None) -> bool:
         """Set the tracking state.
 
         Returns
@@ -2022,10 +2462,14 @@ class IndiInterface(IndiClient):
         success : `bool`
             `True` if the tracking command was accepted.
         """
+        if not enabled:
+            asked = self._note_stop_request("TELESCOPE_TRACK_STATE", asked)
+            return self.mount_controller.set_tracking(self._telescope_to_stop(), False, asked=asked)
+        asked = asked or asked_at()
         telescope = self.connect_to_telescope()
         if not telescope or self.status.get("CONNECTION_STATUS") != "Connected":
             return False
-        return self.mount_controller.set_tracking(telescope, enabled)
+        return self.mount_controller.set_tracking(telescope, enabled, asked=asked)
 
     def set_slew_rate(self, rate_index: int) -> bool:
         """Set the manual-slew rate.
@@ -2259,7 +2703,7 @@ class IndiInterface(IndiClient):
         device = self._find_guide_camera_device()
         return self.camera_controller.abort(device)
 
-    def move(self, direction: str, start: bool = True) -> bool:
+    def move(self, direction: str, start: bool = True, asked: int | None = None) -> bool:
         """Start or stops manual movement in a direction.
 
         direction: 'N', 'S', 'E', 'W', 'NW', 'NE', 'SW', 'SE' or 'STOP'
@@ -2269,7 +2713,11 @@ class IndiInterface(IndiClient):
         success : `bool`
             `True` if the move command was accepted.
         """
-        device = self.connect_to_telescope()
+        is_stop = not start or direction.strip().upper() == "STOP"
+        if is_stop:
+            asked = self._note_stop_request("TELESCOPE_MOTION_NS", asked)
+        asked = asked or asked_at()
+        device = self._telescope_to_stop() if is_stop else self.connect_to_telescope()
         if not device:
             return False
-        return self.mount_controller.move(device, direction, start)
+        return self.mount_controller.move(device, direction, start, asked)

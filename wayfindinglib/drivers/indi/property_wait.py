@@ -9,8 +9,68 @@ property confirms, rather than assume success after a fixed sleep.
 """
 
 import time
+from collections.abc import Callable
 
+from astrometricslib.exceptions import HardwareError
+from wayfindinglib.drivers.indi.property_readings import PropertyReading, PropertyReadings
 from wayfindinglib.drivers.indi.pyindi_compatibility import PyIndi
+
+
+def wait_for_report(
+    readings: PropertyReadings,
+    device_name: str,
+    property_name: str,
+    sent_at: float,
+    is_done: Callable[[PropertyReading], bool],
+    timeout: float,
+    poll_interval: float = 0.05,
+) -> bool:
+    """Wait until a device reports that it carried out a command.
+
+    Only a report that came after the command counts.
+
+    Parameters
+    ----------
+    readings : `PropertyReadings`
+        What the devices reported.
+    device_name, property_name : `str`
+        The property the command went to.
+    sent_at : `float`
+        When it went out, on the clock that only counts forward.
+    is_done : `~collections.abc.Callable`
+        Says whether a report shows the wanted state.
+    timeout : `float`
+        The longest wait, in seconds.
+    poll_interval : `float`, optional
+        Seconds between two looks.
+
+    Returns
+    -------
+    is_done : `bool`
+        `False` when the wanted state did not come in time.
+
+    Raises
+    ------
+    HardwareError
+        If the device refused the command: INDI drivers answer with the state
+        "alert".
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        reading = readings.get(device_name, property_name)
+        if reading is not None and reading.monotonic >= sent_at:
+            if reading.state == PyIndi.IPS_ALERT:
+                raise HardwareError(
+                    f"{device_name} refused the command ({property_name}). Its driver's log says why. "
+                    "Some mounts refuse a command while they slew, park or do not track.",
+                    details={"device": device_name, "property": property_name},
+                    retryable=False,
+                )
+            if is_done(reading):
+                return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(poll_interval)
 
 
 def wait_for_switch_state(

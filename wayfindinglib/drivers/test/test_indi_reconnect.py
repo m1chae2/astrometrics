@@ -30,6 +30,7 @@ class _FakeNetworkInterface(IndiInterface):
         self.stale_client = False
         self._connection_loss_reported = False
         self._expected_disconnect = False
+        self._connect_lock = threading.RLock()
         self.connection_manager = ConnectionManager("localhost", 7624)
         self.device_names = device_names
         self.server_up = server_up

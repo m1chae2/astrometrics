@@ -27,12 +27,21 @@ What it changes:
   total exposure (it is added up from the frames), the image type, the field
   of view, and the main camera and telescope go. A target whose position was
   never set gets an empty one.
+- Galaxies and nebulae get their width and the direction they point, so the
+  app can draw their true shape. The values come from the offline catalogs on
+  the disk. Nothing is downloaded.
 - Each frame keeps its settings, its start time in UTC and what was measured
   from it. The words "light frame", the telescope's name (the configuration
   has it), the start in local time and six measured values that nothing reads
   go. An unknown camera becomes empty.
 - The stored rows of the quality metrics that were removed are deleted.
 - Nothing else is changed or removed. The backup keeps everything.
+
+The shapes of nebulae come from Stellarium's catalog (12 MB). Without it the
+move still works, and nebulae are drawn as circles. To get it, run this before
+the move::
+
+    python -m astrometricslib.scripts.set_up_offline_catalogs --only stellarium
 
 Check first, then apply::
 
@@ -44,6 +53,10 @@ Check first, then apply::
 from ``astrometrics_log.db`` beside it, or from ``--logs-database PATH``.
 ``--backup-root PATH`` puts the backup somewhere other than the local backup
 folder. A database that is already in version 5 is reported and left alone.
+
+To go back, use the older version of the app, keep the app stopped, and copy
+``astrometrics.db`` from the backup folder over the library's. The last line
+that ``--apply`` prints names the backup folder.
 """
 
 import argparse
@@ -88,6 +101,20 @@ def _build_argument_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _print_missing_shapes(kind: str, catalog: str) -> None:
+    """Print that a catalog of shapes is missing, and how to get it.
+
+    Parameters
+    ----------
+    kind : `str`
+        The objects whose shapes it has, such as ``"nebulae"``.
+    catalog : `str`
+        The catalog's name for ``set_up_offline_catalogs --only``.
+    """
+    print(f"  no catalog of shapes for {kind} on this computer: they stay circles. To get it before the move:")
+    print(f"  python -m astrometricslib.scripts.set_up_offline_catalogs --only {catalog}")
+
+
 def _print_plan(plan: MigrationPlan, apply: bool) -> None:
     """Print what the move fills in, or would.
 
@@ -118,6 +145,11 @@ def _print_plan(plan: MigrationPlan, apply: bool) -> None:
         )
     emptied = ", ".join(plan.placeholder_targets) or "(none)"
     print(f"Targets whose position was never set, {'now' if apply else 'would be'} empty: {emptied}")
+    print(f"Targets that {'got' if apply else 'would get'} their true shape: {plan.shape_count}")
+    if not plan.galaxy_shapes_found:
+        _print_missing_shapes("galaxies", "openngc")
+    if not plan.nebula_shapes_found:
+        _print_missing_shapes("nebulae", "stellarium")
     print(f"Frames {'written' if apply else 'that would be written'} in the new form: {plan.frame_count}")
     print(f"  camera unknown, left empty: {plan.unnamed_camera_count}")
     print(f"Rows of removed metrics {'deleted' if apply else 'that would be deleted'}: {plan.cut_row_count}")

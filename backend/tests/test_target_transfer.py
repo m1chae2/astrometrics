@@ -16,6 +16,7 @@ from astrometricslib import FilterType, FrameRecord, Stack, Target
 from astrometricslib.exceptions import InvalidArgumentError
 from astrometricslib.models.quality.quality_summary import StackingPipelineQualityMetrics, StackQualitySummary
 from astrometricslib.models.target import FrameCapture
+from astrometricslib.utilities.target_shape import TargetShape
 from backend.services.data.target_service import TargetService
 from backend.services.data.target_transfer import FrameTransfer, TargetTransfer, target_to_transfer
 from backend.services.rpc_protocol import serialize_rpc_result
@@ -82,6 +83,21 @@ def test_the_app_gets_its_own_names() -> None:
     (frame,) = sent["frames"]
     assert (frame["path"], frame["filter"], frame["exposureS"]) == ("/f/a.fits", "Luminance", 30.0)
     assert set(frame) == {"path", "filter", "exposureS"}
+
+
+def test_the_app_gets_the_shape_the_screens_draw(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A known shape is sent whole, and an unknown one leaves only a length."""
+    monkeypatch.setattr(Target, "_shape", None)
+    circle = target_to_transfer(_target(), _EQUIPMENT)
+    assert (circle.major_axis_arcmin, circle.minor_axis_arcmin, circle.position_angle_deg) == (
+        pytest.approx(1.153),
+        None,
+        None,
+    )
+
+    monkeypatch.setattr(Target, "_shape", TargetShape("M 57", "nebula", None, 1.4, 1.0, 60.0))
+    sent = serialize_rpc_result(target_to_transfer(_target(), _EQUIPMENT))
+    assert (sent["majorAxisArcmin"], sent["minorAxisArcmin"], sent["positionAngleDeg"]) == (1.4, 1.0, 60.0)
 
 
 def test_a_target_with_no_position_sends_empty_texts() -> None:

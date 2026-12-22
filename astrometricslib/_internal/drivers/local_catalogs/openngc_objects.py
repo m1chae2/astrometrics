@@ -422,21 +422,25 @@ def get_openngc_catalog(folder: str | Path | None = None) -> OpenNgcCatalog | No
         optional.
     """
     root = Path(folder if folder is not None else catalog_cache_directory())
-    key = []
-    texts = []
+    files = []
     for relative_path in (OPENNGC_RELATIVE_PATH, OPENNGC_ADDENDUM_RELATIVE_PATH):
         path = root / relative_path
         try:
             stat = path.stat()
-            text = path.read_text(encoding="utf-8")
-        except OSError, UnicodeDecodeError:
+        except OSError:
             if relative_path == OPENNGC_RELATIVE_PATH:
                 return None
             continue
-        key.append((str(path), stat.st_size, stat.st_mtime_ns))
-        texts.append(text)
-    cache_key = tuple(key)
+        files.append((str(path), stat.st_size, stat.st_mtime_ns))
+    key = tuple(files)
     with _load_lock:
-        if cache_key not in _loaded:
-            _loaded[cache_key] = OpenNgcCatalog([item for text in texts for item in parse_openngc(text)])
-        return _loaded[cache_key]
+        if key not in _loaded:
+            objects: list[OpenNgcObject] = []
+            for index, (file_path, _, _) in enumerate(files):
+                try:
+                    objects.extend(parse_openngc(Path(file_path).read_text(encoding="utf-8")))
+                except OSError, UnicodeDecodeError:
+                    if index == 0:
+                        return None
+            _loaded[key] = OpenNgcCatalog(objects)
+        return _loaded[key]

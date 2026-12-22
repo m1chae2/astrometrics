@@ -20,6 +20,8 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, TypeVar
 
+from pydantic.alias_generators import to_camel
+
 from astrometricslib import Astrometrics, StellarObject, Target
 from astrometricslib.arguments import Page
 from astrometricslib.drivers import (
@@ -37,6 +39,7 @@ from backend.services.data.star_transfer import (
     StarTransfer,
     star_to_transfer,
 )
+from backend.services.data.target_transfer import drawn_axes
 from backend.services.infrastructure.heavy_read_limiter import DEFAULT_SHARED_WAIT_SECONDS, HeavyReadLimiter
 
 logger = logging.getLogger(__name__)
@@ -1546,15 +1549,13 @@ class StellarService:
         result = self.wayfinder.planning.catalogs.query_sources(
             0.0, 0.0, whole_sky_radius_deg, source=["targets"]
         )
-        shapes = {target.id: target._shape for target in self.astrometrics.targets.query(include_empty=True)}
+        axes = {
+            target.id: drawn_axes(target) for target in self.astrometrics.targets.query(include_empty=True)
+        }
         rows = []
         for source in result.sources:
             row = source.model_dump(by_alias=True)
-            shape = shapes.get(source.id)
-            if shape is not None:
-                row["majorAxisArcmin"] = shape.major_axis_arcmin
-                row["minorAxisArcmin"] = shape.minor_axis_arcmin
-                row["positionAngleDeg"] = shape.position_angle_deg
+            row.update({to_camel(name): value for name, value in axes.get(source.id, {}).items()})
             rows.append(row)
         return rows
 

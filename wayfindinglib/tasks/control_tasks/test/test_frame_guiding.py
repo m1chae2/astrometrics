@@ -13,6 +13,7 @@ import pytest
 from astrometricslib import FrameRecord, Target
 from astrometricslib.arguments import Page
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
+from astrometricslib.models.target import FrameCapture
 from astrometricslib.pipelines.stacking.frame_queries import query_frames
 from wayfindinglib.tasks.control_tasks.frame_guiding import link_frames_to_guiding
 
@@ -94,10 +95,7 @@ def _frame(number: int, start: float) -> FrameRecord:
     """
     return FrameRecord(
         path=f"/lights/T_1_{number:03d}.fits",
-        role="LIGHT",
-        filter="Luminance",
-        exposure_s=60,
-        timestamp=start,
+        capture=FrameCapture(filter="Luminance", exposure_s=60, started_at=start),
     )
 
 

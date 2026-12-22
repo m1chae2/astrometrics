@@ -142,7 +142,10 @@ def build_bias_master_commands(
     One bias frame is used as it is, because Siril's ``convert`` writes no
     sequence for a single frame and there is nothing to reject. Several are
     stacked with sigma rejection (``rej 3 3``), without normalisation, since
-    a bias level is an absolute number. A master from fewer frames than the
+    a bias level is an absolute number. The darks use the median instead (see
+    `build_dark_master_commands`), but the bias keeps rejection: a frame of
+    zero length is hit by almost no cosmic rays, and a changed master bias
+    would also rebuild every master flat. A master from fewer frames than the
     configured minimum is reported by `calibration_count_flags`, not changed
     here.
 

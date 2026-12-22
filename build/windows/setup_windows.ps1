@@ -111,7 +111,8 @@ Write-Host "Setting up Siril's Gaia astrometry catalog (about 1.5 GB)..." -Foreg
 if ($LASTEXITCODE -ne 0) { throw "Setting up Siril's Gaia astrometry catalog failed." }
 
 # 5c. The offline star catalogs the pipelines read before asking the internet: Skiff MK spectral
-# types (97 MB), the IAU star names (70 kB) and the AAVSO variable star index VSX (about 1 GB).
+# types (97 MB), the IAU star names (70 kB), the AAVSO variable star index VSX (about 1 GB) and
+# lists of galaxies, nebulae and bright stars (about 70 MB).
 # A file already installed and good is kept. A source that cannot be reached is a warning, not a
 # stop: the pipelines then ask the online services for what they lack.
 Write-Host "Setting up the offline star catalogs (about 1.1 GB)..." -ForegroundColor Yellow

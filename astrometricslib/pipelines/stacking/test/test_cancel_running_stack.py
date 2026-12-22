@@ -234,7 +234,7 @@ def test_cancel_during_a_preview_remake_puts_the_old_pictures_back(
     monkeypatch.setattr(preview_remake, "anchor_for_target", lambda _target: None)
     target = SimpleNamespace(
         id="T 1",
-        object_category=None,
+        catalog=None,
         stacks=[
             SimpleNamespace(
                 stacked_image=stack_path,

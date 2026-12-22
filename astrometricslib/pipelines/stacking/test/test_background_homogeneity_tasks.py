@@ -5,8 +5,7 @@ two-condition split from ordinary gradual drift or noise, using
 patterns modeled on real sessions.
 """
 
-from dataclasses import dataclass
-
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.stacking.pre_processing.background_homogeneity import (
     detect_background_split,
     find_dominant_background_subset,
@@ -57,40 +56,14 @@ def test_detect_background_split_handles_too_few_frames() -> None:
     assert detect_background_split([500.0]) is None
 
 
-@dataclass
-class _Measurements:
-    """Minimal stand-in for `FrameMeasurements`."""
-
-    background_level: float | None
-
-
-@dataclass
-class _Frame:
-    """Minimal stand-in for a FrameRecord's background fields."""
-
-    path: str
-    background_level: float | None
-
-    @property
-    def measurements(self) -> _Measurements:
-        """Wrap `background_level` as a `FrameMeasurements` stand-in.
-
-        Returns
-        -------
-        measurements : `_Measurements`
-            A stand-in carrying this frame's `background_level`.
-        """
-        return _Measurements(background_level=self.background_level)
-
-
 def test_a_lone_washed_out_frame_is_excluded_not_stacked() -> None:
     """Verify a lone washed-out frame is excluded.
 
     Simulates a mostly good session with one bad frame to ensure the
     bad frame is dropped and the rest are kept.
     """
-    frames = [_Frame(f"good_{i}.fits", 236 + i) for i in range(22)]
-    outlier = _Frame("washed_out.fits", 2324.0)
+    frames = [make_frame(f"good_{i}.fits", sky_level_adu=236 + i) for i in range(22)]
+    outlier = make_frame("washed_out.fits", sky_level_adu=2324.0)
     kept, excluded, summary = find_dominant_background_subset([*frames, outlier])
 
     assert [f.path for f in excluded] == ["washed_out.fits"]
@@ -102,7 +75,7 @@ def test_a_lone_washed_out_frame_is_excluded_not_stacked() -> None:
 
 def test_a_homogeneous_session_keeps_every_frame() -> None:
     """Verify no frames are dropped when there is no split to act on."""
-    frames = [_Frame(f"f_{i}.fits", 300 + i * 4) for i in range(15)]
+    frames = [make_frame(f"f_{i}.fits", sky_level_adu=300 + i * 4) for i in range(15)]
     kept, excluded, summary = find_dominant_background_subset(frames)
 
     assert kept == frames
@@ -116,8 +89,8 @@ def test_the_cloudy_majority_wins_over_a_clean_minority() -> None:
     Homogeneity is the goal, not the lowest background -- a session that
     clouded over and stayed there should still stack its majority.
     """
-    clean = [_Frame(f"clean_{i}.fits", 240 + i) for i in range(4)]
-    cloudy = [_Frame(f"cloudy_{i}.fits", 2300 + i) for i in range(20)]
+    clean = [make_frame(f"clean_{i}.fits", sky_level_adu=240 + i) for i in range(4)]
+    cloudy = [make_frame(f"cloudy_{i}.fits", sky_level_adu=2300 + i) for i in range(20)]
     kept, excluded, summary = find_dominant_background_subset([*clean, *cloudy])
 
     assert len(kept) == 20
@@ -131,9 +104,9 @@ def test_unmeasured_frames_are_never_excluded() -> None:
     background_level is None only when measurement raised, which is not
     evidence the frame itself is bad.
     """
-    frames = [_Frame(f"good_{i}.fits", 236 + i) for i in range(22)]
-    unmeasured = _Frame("unmeasured.fits", None)
-    outlier = _Frame("washed_out.fits", 2324.0)
+    frames = [make_frame(f"good_{i}.fits", sky_level_adu=236 + i) for i in range(22)]
+    unmeasured = make_frame("unmeasured.fits", sky_level_adu=None)
+    outlier = make_frame("washed_out.fits", sky_level_adu=2324.0)
     kept, excluded, _ = find_dominant_background_subset([*frames, unmeasured, outlier])
 
     assert unmeasured in kept

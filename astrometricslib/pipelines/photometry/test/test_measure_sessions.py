@@ -27,6 +27,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from astrometricslib.models.target import Target
 from astrometricslib.pipelines.photometry import batch
 from astrometricslib.pipelines.photometry.pre_processing import run_frame_measurement
 from astrometricslib.pipelines.photometry.pre_processing.frame_mapping import wcs_from_solved_header
@@ -144,7 +145,7 @@ def _measure(paths_by_session: list[list[str]], max_workers: int) -> list:
     ]
     return batch.measure_sessions(
         sessions,
-        target=SimpleNamespace(id="M 99", ra=None, dec=None),
+        target=Target(id="M 99"),
         star_list=star_list,
         frame_maps=frame_maps,
         id_prefix_enabled=len(sessions) > 1,
@@ -331,7 +332,7 @@ def test_a_stars_own_centroid_is_decided_once_from_the_reference_frame(tmp_path:
     star_list.dec_deg[:2] = sky[:, 1]
     (analyzer,) = batch.measure_sessions(
         [SimpleNamespace(id="night-0", frame_paths=session)],
-        target=SimpleNamespace(id="M 99", ra=None, dec=None),
+        target=Target(id="M 99"),
         star_list=star_list,
         frame_maps=frame_maps,
         id_prefix_enabled=False,
@@ -395,7 +396,7 @@ def test_a_stars_decision_is_made_once_for_the_run(tmp_path: Path) -> None:
             SimpleNamespace(id="night-0", frame_paths=first),
             SimpleNamespace(id="night-1", frame_paths=second),
         ],
-        target=SimpleNamespace(id="M 99", ra=None, dec=None),
+        target=Target(id="M 99"),
         star_list=star_list,
         frame_maps=frame_maps,
         id_prefix_enabled=True,

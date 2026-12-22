@@ -389,9 +389,9 @@ def frame_altitudes(target: Target) -> dict[str, float]:
         frame with none is left out.
     """
     return {
-        target.frame_subject_id(frame): float(frame.altitude_deg)
+        target._frame_subject_id(frame): float(frame.pointing.altitude_deg)
         for frame in target.frames
-        if frame.altitude_deg is not None and str(frame.role).upper().endswith("LIGHT")
+        if frame.pointing.altitude_deg is not None
     }
 
 
@@ -409,9 +409,9 @@ def frame_sensor_temperatures(target: Target) -> dict[str, float]:
         The temperature in degrees Celsius. A frame with none is left out.
     """
     return {
-        target.frame_subject_id(frame): float(frame.sensor_temperature_c)
+        target._frame_subject_id(frame): float(frame.capture.sensor_temperature_c)
         for frame in target.frames
-        if frame.sensor_temperature_c is not None and str(frame.role).upper().endswith("LIGHT")
+        if frame.capture.sensor_temperature_c is not None
     }
 
 

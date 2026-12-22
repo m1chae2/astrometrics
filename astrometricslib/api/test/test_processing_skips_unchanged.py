@@ -32,7 +32,7 @@ from astrometricslib.models.quality.quality_summary import (
     SpectroscopyPipelineQualityMetrics,
     SpectroscopyQualitySummary,
 )
-from astrometricslib.models.target import StackConfigurationResult
+from astrometricslib.models.target import FrameCapture, Stack
 from astrometricslib.pipelines import pipeline_runs, tasks, unchanged_input
 from astrometricslib.pipelines.pipeline_base import RERUN_REASON_KEY
 from astrometricslib.pipelines.stacking.pre_processing import frame_set_aside
@@ -45,7 +45,7 @@ _LABELS = {"photometry": "photometry", "spectroscopy": "spectroscopy", "asteroid
 def _write_summary(target: Target, pipeline: str) -> None:
     """Write the quality summary a run of a pipeline leaves."""
     if pipeline == "asteroid_detection":
-        target.asteroid_detection.quality_summary = AsteroidDetectionQualitySummary(
+        target.stacks[0].quality.asteroids = AsteroidDetectionQualitySummary(
             target_id=target.id,
             asteroid_detection_metrics=AsteroidDetectionPipelineQualityMetrics(
                 frames_with_wcs_estimate=1,
@@ -120,9 +120,7 @@ def _saved_target(tmp_path: Path) -> tuple[Astrometrics, Target]:
     for key, filter_name in (("first", "Luminance"), ("second", "Star Analyzer 200")):
         path = tmp_path / f"{key}.fits"
         fits.PrimaryHDU().writeto(path)
-        target.stacks.append(
-            StackConfigurationResult(configuration_key=key, filter=filter_name, stacked_image=str(path))
-        )
+        target.stacks.append(Stack(configuration_id=key, filter=filter_name, stacked_image=str(path)))
     target.stacks[0].quality.astrometry = AstrometryQualitySummary(
         target_id=target.id,
         astrometry_metrics=AstrometryPipelineQualityMetrics(
@@ -131,7 +129,7 @@ def _saved_target(tmp_path: Path) -> tuple[Astrometrics, Target]:
     )
     frame = tmp_path / "light.fits"
     fits.PrimaryHDU().writeto(frame)
-    target.frames = [FrameRecord(path=str(frame), role="LIGHT", filter="Luminance", timestamp=1.7e9)]
+    target.frames = [FrameRecord(path=str(frame), capture=FrameCapture(filter="Luminance", started_at=1.7e9))]
     astrometrics.targets.update(target)
     return astrometrics, target
 
@@ -156,8 +154,6 @@ def _summary(target: Target, pipeline: str) -> Any:
     summary : `PipelineQualitySummaryBase`
         The summary.
     """
-    if pipeline == "asteroids":
-        return target.asteroid_detection.quality_summary
     return getattr(target.stacks[1 if pipeline == "spectroscopy" else 0].quality, pipeline)
 
 

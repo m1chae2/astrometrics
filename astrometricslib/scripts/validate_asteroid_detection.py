@@ -385,7 +385,7 @@ def real_field_counts(database: str, target_id: str, maximum_frames: int | None 
         if row is None:
             raise ValueError(f"No target named {target_id!r}.")
         frame_rows = connection.execute(
-            "SELECT path, timestamp, role FROM frames WHERE target_key = ? ORDER BY position, frame_key",
+            "SELECT path, started_at FROM frames WHERE target_key = ? ORDER BY position, frame_key",
             (row[0],),
         ).fetchall()
         stacks = [
@@ -399,9 +399,9 @@ def real_field_counts(database: str, target_id: str, maximum_frames: int | None 
     finally:
         connection.close()
     frames = [
-        (path, float(timestamp))
-        for path, timestamp, role in frame_rows
-        if str(role or "").upper() == "LIGHT" and timestamp is not None and os.path.exists(path or "")
+        (path, float(started_at))
+        for path, started_at in frame_rows
+        if started_at is not None and os.path.exists(path or "")
     ]
     frames.sort(key=lambda item: item[1])
     if maximum_frames:

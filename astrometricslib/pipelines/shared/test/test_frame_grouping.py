@@ -11,61 +11,50 @@ from types import SimpleNamespace
 import pytest
 
 from astrometricslib.foundation.enums import FilterType
-from astrometricslib.models.target import FrameRecord
+from astrometricslib.models.target import FrameCapture, FrameRecord
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.shared.frame_grouping import (
     frame_exposure_s,
     frame_is_spectral,
     split_standard_and_spectral_frames,
 )
+from astrometricslib.utilities.frame_identity import filter_is_spectral
 
 
 def test_frame_is_spectral_with_objects() -> None:
     """Verify frame_is_spectral with FrameRecord object instances."""
-    spec_frame = FrameRecord(path="/path/spec.fits", filter=FilterType.SPEC)
+    spec_frame = FrameRecord(path="/path/spec.fits", capture=FrameCapture(filter=FilterType.SPEC))
     assert frame_is_spectral(spec_frame) is True
 
-    l_frame = FrameRecord(path="/path/lum.fits", filter=FilterType.L)
+    l_frame = FrameRecord(path="/path/lum.fits", capture=FrameCapture(filter=FilterType.L))
     assert frame_is_spectral(l_frame) is False
 
 
-def test_frame_is_spectral_with_dictionaries() -> None:
-    """Verify frame_is_spectral with dictionary frame representations."""
-    dict_spec = {"path": "/path/spec.fits", "filter": "SPEC"}
-    assert frame_is_spectral(dict_spec) is True
-
-    dict_sa200 = {"path": "/path/sa200.fits", "filter": "Star Analyzer 200"}
-    assert frame_is_spectral(dict_sa200) is True
-
-    dict_spectroscopy = {"path": "/path/spec2.fits", "filter": "Spectroscopy"}
-    assert frame_is_spectral(dict_spectroscopy) is True
-
-    dict_lum = {"path": "/path/lum.fits", "filter": "Luminance"}
-    assert frame_is_spectral(dict_lum) is False
-
-    dict_empty = {"path": "/path/unknown.fits"}
-    assert frame_is_spectral(dict_empty) is False
+@pytest.mark.parametrize("name", ["SPEC", "Star Analyzer 200", "Spectroscopy", FilterType.SPEC])
+def test_every_spelling_of_the_grating_is_spectral(name: str) -> None:
+    """The filter's name, its value and its other name are one filter."""
+    assert filter_is_spectral(name) is True
+    assert filter_is_spectral("Luminance") is False
+    assert filter_is_spectral(None) is False
 
 
 @pytest.mark.parametrize(
     ("frame", "expected"),
     [
-        (SimpleNamespace(exposure_s=0.5), 0.5),
-        (SimpleNamespace(exposure_s=5), 5.0),
-        ({"exposure": "2.0"}, 2.0),
-        (SimpleNamespace(exposure_s=0.0), None),
-        (SimpleNamespace(exposure_s=-3.0), None),
-        (SimpleNamespace(exposure_s="nan"), None),
-        (SimpleNamespace(exposure_s="inf"), None),
-        (SimpleNamespace(exposure_s="abc"), None),
-        (SimpleNamespace(exposure_s=None), None),
-        (SimpleNamespace(), None),
-        ({}, None),
+        (make_frame(exposure_s=0.5), 0.5),
+        (make_frame(exposure_s=5), 5.0),
+        (make_frame(exposure_s=0.0), None),
+        (make_frame(exposure_s=-3.0), None),
+        (make_frame(exposure_s="nan"), None),
+        (make_frame(exposure_s="inf"), None),
+        (make_frame(exposure_s=None), None),
+        (make_frame(), None),
     ],
 )
-def test_frame_exposure_seconds_reads_one_way_for_every_kind_of_frame(
-    frame: object, expected: float | None
+def test_frame_exposure_seconds_gives_only_a_usable_length(
+    frame: FrameRecord, expected: float | None
 ) -> None:
-    """Records and dictionaries give the length; unusable ones give `None`."""
+    """A length that cannot be used gives `None`."""
     assert frame_exposure_s(frame) == (pytest.approx(expected) if expected is not None else None)
 
 

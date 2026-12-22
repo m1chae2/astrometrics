@@ -15,7 +15,7 @@ from typing import Any
 
 from astrometricslib._internal.drivers import fits_access
 from astrometricslib.foundation.errors import InvalidArgumentError
-from astrometricslib.pipelines.shared.frame_grouping import frame_is_spectral
+from astrometricslib.utilities.frame_identity import filter_is_spectral
 
 
 @dataclass(frozen=True)
@@ -218,7 +218,7 @@ def frame_passes(
     passes : `bool`
         Whether the frame is kept. A frame with no time fails a time bound.
     """
-    if not selection.include_spectra and frame_is_spectral({"filter": frame_filter}):
+    if not selection.include_spectra and filter_is_spectral(frame_filter):
         if not (selection.filter_name and filter_matches(frame_filter, selection.filter_name)):
             return False
     if not filter_matches(frame_filter, selection.filter_name):
@@ -248,9 +248,11 @@ def select_library_frames(frames: list[Any], selection: FrameSelection) -> list[
     kept = [
         frame
         for frame in frames
-        if frame_passes(os.path.basename(frame.path), frame.filter, frame.timestamp, selection)
+        if frame_passes(
+            os.path.basename(frame.path), frame.capture.filter, frame.capture._started_unix, selection
+        )
     ]
-    kept.sort(key=lambda frame: frame.timestamp or 0.0)
+    kept.sort(key=lambda frame: frame.capture._started_unix or 0.0)
     return kept
 
 
@@ -301,8 +303,10 @@ def select_target_light_frames(
     )
     if limit is not None and limit < 1:
         raise InvalidArgumentError("limit must be at least 1.")
-    lights = [frame for frame in frames if str(frame.role).upper() == "LIGHT"]
-    chosen = [frame for frame in select_library_frames(lights, selection) if frame.timestamp is not None]
+    lights = list(frames)
+    chosen = [
+        frame for frame in select_library_frames(lights, selection) if frame.capture._started_unix is not None
+    ]
     if limit is None:
         return chosen
     return chosen[:limit] if selection.has_bounds else chosen[-limit:]

@@ -22,6 +22,7 @@ from astrometricslib._internal.drivers import camera_profile_store
 from astrometricslib.api.quality import QualityRecords
 from astrometricslib.foundation.config import AppConfiguration, _TomlSectionedConfig
 from astrometricslib.foundation.errors import ConfigurationError
+from astrometricslib.models.target import FrameCapture
 from astrometricslib.pipelines.shared.quality import raw_frame_check
 from astrometricslib.test.golden import measurements as golden_frames
 from astrometricslib.test.synthetic.photometry_frame import SyntheticStar, make_photometry_frame
@@ -189,7 +190,7 @@ def test_the_diagnostics_api_runs_the_check_on_a_targets_frames(tmp_path: Path) 
 
     _write_batch(tmp_path, _clean_batch(3))
     frames = [
-        FrameRecord(path=str(path), role="LIGHT", camera="ZWO ASI533", timestamp=float(number))
+        FrameRecord(path=str(path), capture=FrameCapture(camera="ZWO ASI533", started_at=float(number)))
         for number, path in enumerate(sorted(tmp_path.glob("*.fits")))
     ]
 

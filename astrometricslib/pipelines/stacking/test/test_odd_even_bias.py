@@ -7,13 +7,13 @@ tested on small synthetic files.
 
 import math
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from astropy.io import fits
 
 from astrometricslib.foundation.errors import InvalidArgumentError
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.stacking.odd_even_bias import (
     KEEP_RADIUS_PX,
     BiasMeasurement,
@@ -324,9 +324,7 @@ def test_the_injected_stack_noise_follows_the_weights_and_the_injected_sizes() -
         StackMembership,
     )
 
-    members = tuple(
-        StackMember(SimpleNamespace(path=f"f{index}.fits"), raw_weight=2.0) for index in range(16)
-    )
+    members = tuple(StackMember(make_frame(path=f"f{index}.fits"), raw_weight=2.0) for index in range(16))
     membership = StackMembership(members, "", "")
     sigmas = {member.frame.path: 12.0 for member in members}
 

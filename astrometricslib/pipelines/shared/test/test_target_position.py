@@ -11,6 +11,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from astropy.coordinates import SkyCoord
 from astropy.table import Table
 
 from astrometricslib.foundation.errors import ExternalServiceError
@@ -23,8 +24,9 @@ from astrometricslib.pipelines.shared.target_position import (
     FILL_NONE,
     FILL_TYPE_ONLY,
     fill_target_position,
-    parse_target_position,
+    format_position,
 )
+from astrometricslib.utilities.target_object_category import catalog_object_type
 
 # Ring Nebula (M 57) in decimal degrees, and a frame center 38 arcmin away.
 RING_RA_DEG = 283.396
@@ -90,8 +92,8 @@ def test_catalog_position_beats_frame_center() -> None:
         target, FakeSimbad({"M 57": (RING_RA_DEG, RING_DEC_DEG)}), OFFSET_FRAME_CENTER
     )
     assert action == FILL_CATALOG
-    assert not target.position_unverified
-    position = parse_target_position(target)
+    assert not target.sky_unverified
+    position = target.sky
     assert position is not None
     assert (
         position.separation(target_position.SkyCoord(ra=RING_RA_DEG, dec=RING_DEC_DEG, unit="deg")).arcsec < 1
@@ -102,40 +104,46 @@ def test_unresolved_name_falls_back_and_is_marked() -> None:
     """An unknown name takes the frame center and is marked unverified."""
     target = Target(id="Mystery")
     assert fill_target_position(target, FakeSimbad({}), OFFSET_FRAME_CENTER) == FILL_FRAME_CENTER
-    assert target.position_unverified
-    assert parse_target_position(target) is not None
+    assert target.sky_unverified
+    assert target.sky is not None
 
 
 def test_lookup_failure_falls_back() -> None:
     """A SIMBAD outage is treated as an unresolved name."""
     target = Target(id="M 57")
     assert fill_target_position(target, FakeSimbad({}, fail=True), OFFSET_FRAME_CENTER) == FILL_FRAME_CENTER
-    assert target.position_unverified
+    assert target.sky_unverified
 
 
 def test_no_catalog_and_no_frame_leaves_target_empty() -> None:
     """No answer and no frame center leaves the target empty."""
     target = Target(id="Mystery")
     assert fill_target_position(target, FakeSimbad({}), None) == FILL_NONE
-    assert parse_target_position(target) is None
+    assert target.sky is None
 
 
 def test_existing_position_is_never_overwritten() -> None:
     """A set, verified position is left alone; SIMBAD is not asked."""
-    target = Target(id="M 57", ra="18 53 35.08", dec="+33 01 45.03", simbad_object_type="PN")
+    target = Target(
+        id="M 57",
+        sky=SkyCoord("18 53 35.08", "+33 01 45.03", unit=("hourangle", "deg")),
+        catalog={"object_type": "PN"},
+    )
     simbad = FakeSimbad({"M 57": (1.0, 2.0)})
     assert fill_target_position(target, simbad, OFFSET_FRAME_CENTER) == FILL_NONE
-    assert target.ra == "18 53 35.08"
+    assert format_position(target.sky)[0] == "18 53 35.08"
     assert simbad.asked == []
 
 
 def test_unverified_position_is_replaced_only_by_a_catalog_answer() -> None:
     """An unverified position is upgraded by a catalog answer only."""
-    target = Target(id="M 57", ra="18 55 54.17", dec="+32 37 45.85", position_unverified=True)
+    target = Target(
+        id="M 57", sky=SkyCoord("18 55 54.17", "+32 37 45.85", unit=("hourangle", "deg")), sky_unverified=True
+    )
     assert fill_target_position(target, FakeSimbad({}), OFFSET_FRAME_CENTER) == FILL_NONE
-    assert target.ra == "18 55 54.17"
+    assert format_position(target.sky)[0] == "18 55 54.17"
     assert fill_target_position(target, FakeSimbad({"M 57": (RING_RA_DEG, RING_DEC_DEG)})) == FILL_CATALOG
-    assert not target.position_unverified
+    assert not target.sky_unverified
 
 
 def test_runner_fill_uses_catalog_not_wcs_center() -> None:
@@ -144,10 +152,10 @@ def test_runner_fill_uses_catalog_not_wcs_center() -> None:
     target = Target(id="M 57")
     drivers = SimpleNamespace(simbad_or_default=lambda: FakeSimbad({"M 57": (RING_RA_DEG, RING_DEC_DEG)}))
     runner._fill_target_position(target, SimpleNamespace(wcs=wcs), drivers)
-    position = parse_target_position(target)
+    position = target.sky
     assert position is not None
     assert abs(position.dec.deg - RING_DEC_DEG) < 0.001
-    assert not target.position_unverified
+    assert not target.sky_unverified
 
 
 @pytest.mark.parametrize("target_id", ["Mars", "Moon", "C 2023 A3 Tsuchinshan", "flat"])
@@ -157,11 +165,11 @@ def test_moving_and_calibration_targets_get_no_position(target_id: str) -> None:
     simbad = FakeSimbad({target_id: (RING_RA_DEG, RING_DEC_DEG)})
     assert fill_target_position(target, simbad, OFFSET_FRAME_CENTER) == FILL_NONE
     assert simbad.asked == []
-    assert parse_target_position(target) is None
+    assert target.sky is None
     drivers = SimpleNamespace(simbad_or_default=lambda: simbad)
     runner._fill_target_position(target, SimpleNamespace(wcs=None), drivers)
     assert simbad.asked == []
-    assert parse_target_position(target) is None
+    assert target.sky is None
 
 
 def test_network_error_never_fails_the_run() -> None:
@@ -170,8 +178,8 @@ def test_network_error_never_fails_the_run() -> None:
     target = Target(id="M 57")
     drivers = SimpleNamespace(simbad_or_default=lambda: FakeSimbad({}, error=OSError("no network")))
     runner._fill_target_position(target, SimpleNamespace(wcs=wcs), drivers)
-    assert target.position_unverified
-    assert parse_target_position(target) is not None
+    assert target.sky_unverified
+    assert target.sky is not None
 
 
 def test_catalog_position_outside_the_frame_is_distrusted(caplog: pytest.LogCaptureFixture) -> None:
@@ -181,7 +189,7 @@ def test_catalog_position_outside_the_frame_is_distrusted(caplog: pytest.LogCapt
     with caplog.at_level(logging.WARNING):
         action = fill_target_position(target, simbad, OFFSET_FRAME_CENTER, footprint_radius_arcmin=5.0)
     assert action == FILL_FRAME_CENTER
-    assert target.position_unverified
+    assert target.sky_unverified
     assert "outside the frame" in caplog.text
     inside = Target(id="M 57")
     assert (
@@ -192,35 +200,37 @@ def test_catalog_position_outside_the_frame_is_distrusted(caplog: pytest.LogCapt
 
 def test_id_and_common_name_that_disagree_are_not_trusted() -> None:
     """The M 52 / Bubble Nebula case: neither place is accepted."""
-    target = Target(id="M 52", common_name="Bubble Nebula")
+    target = Target(id="M 52", name="Bubble Nebula")
     simbad = FakeSimbad({"M 52": (351.2, 61.6), "Bubble Nebula": (350.2, 61.2)})
     assert fill_target_position(target, simbad, OFFSET_FRAME_CENTER) == FILL_FRAME_CENTER
-    assert target.position_unverified
+    assert target.sky_unverified
     assert simbad.asked == ["M 52", "Bubble Nebula"]
-    assert fill_target_position(Target(id="M 52", common_name="Bubble Nebula"), simbad) == FILL_NONE
+    assert fill_target_position(Target(id="M 52", name="Bubble Nebula"), simbad) == FILL_NONE
 
 
 def test_id_and_common_name_that_agree_take_the_id() -> None:
     """Two names for one object resolve to the id's position."""
-    target = Target(id="M 57", common_name="Ring Nebula")
+    target = Target(id="M 57", name="Ring Nebula")
     simbad = FakeSimbad({
         "M 57": (RING_RA_DEG, RING_DEC_DEG),
         "Ring Nebula": (RING_RA_DEG + 0.001, RING_DEC_DEG),
     })
     assert fill_target_position(target, simbad) == FILL_CATALOG
-    assert not target.position_unverified
+    assert not target.sky_unverified
 
 
 def test_hand_entered_position_clears_the_unverified_flag(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Setting ra or dec by hand clears the unverified flag."""
+    """Setting the position by hand clears the unverified flag."""
     from astrometricslib.pipelines.shared import target_records
 
-    target = Target(id="M 57", ra="18 55 54.17", dec="+32 37 45.85", position_unverified=True)
+    target = Target(
+        id="M 57", sky=SkyCoord("18 55 54.17", "+32 37 45.85", unit=("hourangle", "deg")), sky_unverified=True
+    )
     monkeypatch.setattr(target_records, "get_target", lambda _api, _target_id: target)
     monkeypatch.setattr(target_records, "save_targets", lambda _api: None)
     catalog = SimpleNamespace(_download_star_tiles=lambda _target: None)
-    target_records.update_target(catalog, target, {"ra": "18 53 35.08"})
-    assert not target.position_unverified
+    target_records.update_target(catalog, target, {"sky": SkyCoord(1, 2, unit="deg")})
+    assert not target.sky_unverified
 
 
 CONFIRMED_RA = "18 53 35.08"
@@ -229,59 +239,63 @@ CONFIRMED_DEC = "+33 01 45.03"
 
 def test_missing_type_is_filled_and_position_kept() -> None:
     """A confirmed position with no type gets only the type from SIMBAD."""
-    target = Target(id="M 57", ra=CONFIRMED_RA, dec=CONFIRMED_DEC)
+    target = Target(id="M 57", sky=SkyCoord(CONFIRMED_RA, CONFIRMED_DEC, unit=("hourangle", "deg")))
     simbad = FakeSimbad({"M 57": (RING_RA_DEG, RING_DEC_DEG)}, object_type="PN")
     assert fill_target_position(target, simbad, OFFSET_FRAME_CENTER) == FILL_TYPE_ONLY
-    assert target.simbad_object_type == "PN"
-    assert (target.ra, target.dec) == (CONFIRMED_RA, CONFIRMED_DEC)
-    assert not target.position_unverified
+    assert catalog_object_type(target) == "PN"
+    assert format_position(target.sky) == (CONFIRMED_RA, CONFIRMED_DEC)
+    assert not target.sky_unverified
 
 
 def test_present_type_is_not_looked_up() -> None:
     """A target that already has a type does not query SIMBAD."""
-    target = Target(id="M 57", ra=CONFIRMED_RA, dec=CONFIRMED_DEC, simbad_object_type="PN")
+    target = Target(
+        id="M 57",
+        sky=SkyCoord(CONFIRMED_RA, CONFIRMED_DEC, unit=("hourangle", "deg")),
+        catalog={"object_type": "PN"},
+    )
     simbad = FakeSimbad({"M 57": (RING_RA_DEG, RING_DEC_DEG)}, object_type="G")
     assert fill_target_position(target, simbad, None) == FILL_NONE
     assert simbad.asked == []
-    assert target.simbad_object_type == "PN"
+    assert catalog_object_type(target) == "PN"
 
 
 def test_type_from_catalog_outside_the_frame_is_not_taken(caplog: pytest.LogCaptureFixture) -> None:
     """A catalog position far outside the solved frame gives no type."""
-    target = Target(id="M 57", ra=CONFIRMED_RA, dec=CONFIRMED_DEC)
+    target = Target(id="M 57", sky=SkyCoord(CONFIRMED_RA, CONFIRMED_DEC, unit=("hourangle", "deg")))
     simbad = FakeSimbad({"M 57": (RING_RA_DEG, RING_DEC_DEG)}, object_type="PN")
     with caplog.at_level(logging.WARNING):
         action = fill_target_position(target, simbad, OFFSET_FRAME_CENTER, footprint_radius_arcmin=5.0)
     assert action == FILL_NONE
-    assert target.simbad_object_type is None
+    assert catalog_object_type(target) is None
     assert "Not taking its object type" in caplog.text
 
 
 def test_type_lookup_failure_does_not_fail_astrometry() -> None:
     """A SIMBAD outage while filling the type leaves the target unchanged."""
-    target = Target(id="M 57", ra=CONFIRMED_RA, dec=CONFIRMED_DEC)
+    target = Target(id="M 57", sky=SkyCoord(CONFIRMED_RA, CONFIRMED_DEC, unit=("hourangle", "deg")))
     assert fill_target_position(target, FakeSimbad({}, fail=True), None) == FILL_NONE
     drivers = SimpleNamespace(simbad_or_default=lambda: FakeSimbad({}, error=OSError("no network")))
     runner._fill_target_position(target, SimpleNamespace(wcs=None), drivers)
-    assert target.simbad_object_type is None
-    assert (target.ra, target.dec) == (CONFIRMED_RA, CONFIRMED_DEC)
+    assert catalog_object_type(target) is None
+    assert format_position(target.sky) == (CONFIRMED_RA, CONFIRMED_DEC)
 
 
 def test_unresolvable_name_leaves_type_empty() -> None:
     """A name SIMBAD cannot resolve changes nothing."""
-    target = Target(id="Mystery", ra=CONFIRMED_RA, dec=CONFIRMED_DEC)
+    target = Target(id="Mystery", sky=SkyCoord(CONFIRMED_RA, CONFIRMED_DEC, unit=("hourangle", "deg")))
     assert fill_target_position(target, FakeSimbad({}), None) == FILL_NONE
-    assert target.simbad_object_type is None
+    assert catalog_object_type(target) is None
 
 
 def test_runner_fills_missing_type_of_confirmed_target() -> None:
     """The runner fills the type of a target with a confirmed position."""
-    target = Target(id="M 57", ra=CONFIRMED_RA, dec=CONFIRMED_DEC)
+    target = Target(id="M 57", sky=SkyCoord(CONFIRMED_RA, CONFIRMED_DEC, unit=("hourangle", "deg")))
     simbad = FakeSimbad({"M 57": (RING_RA_DEG, RING_DEC_DEG)}, object_type="PN")
     runner._fill_target_position(
         target, SimpleNamespace(wcs=None), SimpleNamespace(simbad_or_default=lambda: simbad)
     )
-    assert target.simbad_object_type == "PN"
+    assert catalog_object_type(target) == "PN"
 
 
 class FakeTapSimbad(FakeSimbad):

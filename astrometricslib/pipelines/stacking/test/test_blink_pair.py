@@ -5,7 +5,6 @@ few pixels, as a frame that drifted, and one is turned half a revolution, as a
 frame after a meridian flip.
 """
 
-from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
@@ -13,12 +12,12 @@ import pytest
 from astropy.io import fits
 
 from astrometricslib.models.target import FrameRecord
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.stacking.pre_processing import blink_pair
 from astrometricslib.pipelines.stacking.pre_processing.blink_pair import (
     choose_blink_pair,
     choose_reference_stars,
     choose_typical_path,
-    frame_record_for_set_aside,
     match_frame_positions,
 )
 
@@ -174,12 +173,9 @@ def make_record(path: str, timestamp: float, exposure: str = "60.0") -> FrameRec
     frame : `FrameRecord`
         The record.
     """
-    return FrameRecord.model_validate({
-        "path": path,
-        "timestamp": timestamp,
-        "exposure_s": exposure,
-        "camera": "Cam",
-    })
+    return FrameRecord.model_validate(
+        make_frame(path=path, started_at=timestamp, exposure_s=exposure, camera="Cam")
+    )
 
 
 def test_the_pair_uses_the_session_of_the_frame_and_the_star_in_both_frames(
@@ -249,16 +245,3 @@ def test_a_frame_alone_in_its_session_says_why(tmp_path: Path) -> None:
     pair = choose_blink_pair("T", only, [make_record(only, 0.0)])
 
     assert not pair.found and "No other frame" in pair.reason
-
-
-def test_a_set_aside_frame_takes_the_setup_of_a_frame_in_the_stack() -> None:
-    """The record copies the stack's setup spelling and takes its own time."""
-    lights = [make_record("/x/a.fits", 0.0, exposure="60")]
-
-    record = frame_record_for_set_aside(lights, "/x/_excluded/b.fits", "Cam", "", 60.0, "2026-10-03 08:15:30")
-
-    assert record is not None
-    assert record.exposure_s == pytest.approx(60.0) and record.path == "/x/_excluded/b.fits"
-    assert record.timestamp == pytest.approx(datetime(2026, 10, 3, 8, 15, 30, tzinfo=UTC).timestamp())
-    assert frame_record_for_set_aside(lights, "/x/c.fits", "Cam", "", 30.0, "2026-10-03 08:15:30") is None
-    assert frame_record_for_set_aside(lights, "/x/c.fits", "Cam", "", 60.0, "not a date") is None

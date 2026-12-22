@@ -18,12 +18,13 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from astropy.coordinates import SkyCoord
 
 from astrometricslib import AppConfiguration, Astrometrics, CaptureSetting, Target
 from astrometricslib._internal.frames import frame_subject_id
 from astrometricslib._internal.quality import MeasurementOrigin, QualitySubject, StoredCaptureSetting
 from astrometricslib.arguments import Page
-from astrometricslib.models.target import FrameRecord
+from astrometricslib.models.target import FrameCapture, FramePointing, FrameRecord
 from astrometricslib.reports import (
     MeasurementStatus,
     QualityMeasurement,
@@ -326,13 +327,14 @@ class _Library:
             frames.append(
                 FrameRecord(
                     path=self._path(index),
-                    exposure_s=60,
-                    timestamp=start.timestamp(),
-                    camera="ASI533MM Pro",
-                    telescope="RC8",
-                    altitudeDeg=25.0 if night_index == 0 else 55.0,
-                    sensorTemperatureC=-10.0,
-                    binning=1,
+                    capture=FrameCapture(
+                        exposure_s=60,
+                        started_at=start.timestamp(),
+                        camera="ASI533MM Pro",
+                        sensor_temperature_c=-10.0,
+                        binning=1,
+                    ),
+                    pointing=FramePointing(altitude_deg=25.0 if night_index == 0 else 55.0),
                 )
             )
             width = 4.5 if night_index == 0 else 3.0
@@ -345,7 +347,7 @@ class _Library:
                 ("frame.star_elongation", 1.05, 1),
             ):
                 self.rows.append(self._row(metric, value, subject_id, version=version, night=night))
-        return Target(id="T", ra="09:55:33", dec="+69:03:55", frames=frames)
+        return Target(id="T", sky=SkyCoord("09:55:33", "+69:03:55", unit=("hourangle", "deg")), frames=frames)
 
     def _set_aside_frames(self) -> list[SetAsideFrame]:
         """Make the two set-aside frames and their set-aside rows.
@@ -863,8 +865,8 @@ def _store_guide_samples(library: _Library, butler: DiskButler, error_arcsec: fl
     """
     by_night: dict[str, list[float]] = {}
     for frame in library.target.frames:
-        night = datetime.fromtimestamp(frame.timestamp, UTC).strftime("%Y-%m-%d")
-        by_night.setdefault(night, []).append(frame.timestamp)
+        night = frame.capture.started_at.strftime("%Y-%m-%d")
+        by_night.setdefault(night, []).append(frame.capture.started_at.timestamp())
     samples = []
     for night, starts in by_night.items():
         for second in range(int(min(starts)) - 10, int(max(starts)) + 70, 2):
@@ -1000,7 +1002,7 @@ def test_a_target_with_no_frames_gets_a_starting_point_that_says_why_it_is_empty
     library = _Library()
     library.rows.clear()
     library.set_aside = []
-    library.target = Target(id="T", ra="09:55:33", dec="+69:03:55")
+    library.target = Target(id="T", sky=SkyCoord("09:55:33", "+69:03:55", unit=("hourangle", "deg")))
     report = _report(library, isolated_butler)
     assert report.capture_settings == []
     assert report.starting_point is not None
@@ -1073,7 +1075,7 @@ def test_the_starting_point_follows_the_equipments_own_sky_and_read_noise(
     )
     library = _Library()
     library.set_aside = []
-    new_target = Target(id="NEW", ra="09:55:33", dec="+69:03:55")
+    new_target = Target(id="NEW", sky=SkyCoord("09:55:33", "+69:03:55", unit=("hourangle", "deg")))
     report = build_target_dataset_report(
         new_target,
         astrometrics=attach_library_versions(library, isolated_butler.config),
@@ -1107,7 +1109,10 @@ def _framed_target(target_id: str, filters: list[str]) -> Target:
         The target.
     """
     frames = [
-        FrameRecord(path=f"/data/lights/{target_id}/RC8/Cam/f{index}.fits", filter=name, exposure_s=30)
+        FrameRecord(
+            path=f"/data/lights/{target_id}/RC8/Cam/f{index}.fits",
+            capture=FrameCapture(filter=name, exposure_s=30),
+        )
         for index, name in enumerate(filters)
     ]
     return Target(id=target_id, frames=frames)
@@ -1171,13 +1176,14 @@ def _busy_library() -> _Library:
         frames.append(
             FrameRecord(
                 path=path,
-                exposure_s=str(int(settings[setting_id].exposure_s)),
-                timestamp=start.timestamp(),
-                camera="ASI533MM Pro",
-                telescope="RC8",
-                altitudeDeg=45.0,
-                sensorTemperatureC=-10.0,
-                binning=1,
+                capture=FrameCapture(
+                    exposure_s=str(int(settings[setting_id].exposure_s)),
+                    started_at=start.timestamp(),
+                    camera="ASI533MM Pro",
+                    sensor_temperature_c=-10.0,
+                    binning=1,
+                ),
+                pointing=FramePointing(altitude_deg=45.0),
             )
         )
         for summary in registered:
@@ -1205,7 +1211,11 @@ def _busy_library() -> _Library:
                     setting_id=None,
                 )
             )
-    library.target = Target(id="T", ra="09:55:33", dec="+69:03:55", frames=[*library.target.frames, *frames])
+    library.target = Target(
+        id="T",
+        sky=SkyCoord("09:55:33", "+69:03:55", unit=("hourangle", "deg")),
+        frames=[*library.target.frames, *frames],
+    )
     return library
 
 

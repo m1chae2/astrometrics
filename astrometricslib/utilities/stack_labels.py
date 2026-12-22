@@ -12,7 +12,7 @@ galaxies, nebulae and groups of galaxies the run saw on the stack (see
 
 This module reads the small file and the stack's plate solution. A stack
 entry of a target gives them as its ``field_stars``, ``field_objects`` and
-``wcs`` properties (see `StackConfigurationResult`). It
+``wcs`` properties (see `Stack`). It
 imports no pipeline code, so reading a target stays cheap. The pipeline code
 that writes the file lives in
 `astrometricslib.pipelines.astrometry.processing.stack_identification`.
@@ -107,7 +107,7 @@ class FieldObject(BaseModel):
         The text drawn: the object's most familiar catalog name.
     simbad_id : `str`
         SIMBAD's main identifier of the object.
-    kind : `str`
+    category : `str`
         ``"galaxy"``, ``"nebula"`` or ``"group"`` (a group of galaxies).
     x, y : `float`
         The center in 1-based pixels of the stack, as for `FieldStar`.
@@ -137,7 +137,7 @@ class FieldObject(BaseModel):
 
     name: str
     simbad_id: str
-    kind: str
+    category: str
     x: float
     y: float
     major_axis_px: float
@@ -266,8 +266,12 @@ def read_field_objects(stack_path: str) -> list[FieldObject]:
     if record is None:
         return []
     try:
-        return [FieldObject.model_validate(entry) for entry in record.get("objects", [])]
-    except (ValueError, TypeError) as error:
+        # The file calls the category ``kind``.
+        return [
+            FieldObject.model_validate({**entry, "category": entry.get("kind")})
+            for entry in record.get("objects", [])
+        ]
+    except (ValueError, TypeError, AttributeError) as error:
         logger.debug("The labels file of %s holds a bad object: %s", stack_path, error)
         return []
 

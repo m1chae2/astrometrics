@@ -46,7 +46,6 @@ from astrometricslib.models.quality.astrometry_quality import CatalogMatchQualit
 from astrometricslib.models.quality.blink_pair import BlinkPair
 from astrometricslib.models.quality.capture_setting import CaptureSetting
 from astrometricslib.models.quality.detections import PointSourceScore, StarDetection
-from astrometricslib.models.quality.excluded_frames import SetAsideFrameRecord
 from astrometricslib.models.quality.frame_status import FrameStatus, FrameStatusReport
 from astrometricslib.models.quality.gaia_xp_comparison import (
     GaiaXpBandResidual,
@@ -129,15 +128,9 @@ from astrometricslib.models.stellar_source import (
     VariableCandidate,
 )
 from astrometricslib.models.target import (
-    AsteroidDetectionResult,
     FitsHeaderEntry,
-    FrameMeasurements,
-    FrameRecord,
-    ImageType,
-    StackConfigurationResult,
     StackQualitySummaries,
     StretchParameters,
-    Target,
     TargetObjectType,
 )
 from astrometricslib.models.wavelength_scale import (
@@ -151,6 +144,7 @@ from backend.services.data.image_service import TargetPicture, ViewerImage
 from backend.services.data.offline_catalog_status import OfflineCatalogEntry, OfflineCatalogReport
 from backend.services.data.star_transfer import StarTransfer
 from backend.services.data.target_service import ListedFile, ListedStack, TargetFileList
+from backend.services.data.target_transfer import SetAsideFrameTransfer, TargetTransfer
 from backend.services.infrastructure.system_status_service import (
     FrameCopyPulse,
     IndiStatus,
@@ -630,21 +624,18 @@ def render_types() -> str:
 """
 
     USED_ASTROPY_SHAPES.clear()
+    # A new model that the user interface reads must be added to this list.
+    # Without it the types are not written and `npm run type-check` fails.
     interfaces = [
         generate_enum(FilterType, "FilterType"),
-        generate_enum(ImageType, "ImageType"),
         generate_enum(TargetObjectType, "TargetObjectType"),
         generate_enum(QualityProduct, "QualityProduct"),
         generate_interface(ErrorInfo, "ErrorInfo"),
-        generate_interface(FrameMeasurements, "FrameMeasurements"),
-        generate_interface(FrameRecord, "FrameRecord"),
         generate_interface(TelescopeStatus, "TelescopeStatus"),
         generate_interface(StackConfigurationRef, "StackConfigurationRef"),
         generate_interface(ListedStack, "ListedStack"),
         generate_interface(StackQualitySummaries, "StackQualitySummaries"),
-        generate_interface(StackConfigurationResult, "StackConfigurationResult"),
-        generate_interface(AsteroidDetectionResult, "AsteroidDetectionResult"),
-        generate_interface(Target, "TargetObject"),
+        generate_interface(TargetTransfer, "TargetObject"),
         generate_interface(FileItem, "FileItem"),
         generate_interface(ListedFile, "ListedFile"),
         generate_interface(TargetFileList, "TargetFileList"),
@@ -824,13 +815,14 @@ def render_types() -> str:
                 PredictedGroup,
                 PredictedCalibration,
                 PredictedFrame,
-                SetAsideFrameRecord,
+                SetAsideFrameTransfer,
                 BlinkPair,
                 StackReviewStart,
                 StackQualityReport,
                 # `StarTransfer` is written above as `Spectrum`; the transfer
                 # models and enums its fields name follow here.
                 *nested_types(StarTransfer),
+                *nested_types(TargetTransfer),
             ],
             written,
         )

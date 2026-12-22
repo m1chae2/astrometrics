@@ -17,9 +17,9 @@ from typing import Any
 
 import pytest
 
-from astrometricslib import AppConfiguration
-from astrometricslib._internal.frames import frame_is_spectral
+from astrometricslib import AppConfiguration, FrameRecord
 from astrometricslib.arguments import observing_night_id
+from astrometricslib.models.test.frame_support import make_frame
 from wayfindinglib.analytics import envelope_assembly
 from wayfindinglib.analytics.capture_history import STAR_WIDTH_METRIC
 from wayfindinglib.analytics.envelope_assembly import (
@@ -65,38 +65,38 @@ _frame_counter = {"next": 0}
 """Gives each fake frame its own path, since stored rows are joined by path."""
 
 
-class _Frame:
-    """A minimal light-frame record."""
+def _frame(
+    camera: str = "ZWO ASI 533MM Pro",
+    telescope: str = "Apertura 75Q",
+    exposure: float = 60.0,
+    width_arcsec: float | None = 6.0,
+    filter_name: str = "Luminance",
+) -> tuple[FrameRecord, float | None]:
+    """Build a light frame and the star width stored for it.
 
-    def __init__(
-        self,
-        camera: str = "ZWO ASI 533MM Pro",
-        telescope: str = "Apertura 75Q",
-        exposure: float = 60.0,
-        width_arcsec: float | None = 6.0,
-        role: str = "LIGHT",
-        filter_name: str = "Luminance",
-    ) -> None:
-        """Store the fields a capture frame reads."""
-        _frame_counter["next"] += 1
-        self.path = f"/lib/lights/Target/x/frame_{_frame_counter['next']}.fits"
-        self.stored_width_arcsec = width_arcsec
-        self.timestamp = 1_700_000_000.0
-        self.sensor_temperature_c = None
-        self.altitude_deg = None
-        self.azimuth_deg = None
-        self.pier_side = None
-        self.binning = 1
-        self.camera = camera
-        self.telescope = telescope
-        self.exposure_s = exposure
-        self.pixel_scale_arcsec = 2.0
-        self.role = role
-        self.filter = filter_name
-        self.is_spectral = frame_is_spectral({"filter": filter_name})
+    Returns
+    -------
+    frame, width_arcsec : `tuple`
+        The frame, whose configuration has the telescope's name as its id, and
+        its stored width.
+    """
+    _frame_counter["next"] += 1
+    frame = make_frame(
+        path=f"/lib/lights/Target/x/frame_{_frame_counter['next']}.fits",
+        configuration_id=telescope,
+        started_at=1_700_000_000.0,
+        exposure_s=exposure,
+        filter=filter_name,
+        binning=1,
+        camera=camera,
+        pixel_scale_arcsec=2.0,
+    )
+    return frame, width_arcsec
 
 
-def _fake_astrometrics(frames: list[_Frame], config: AppConfiguration) -> FakeAstrometrics:
+def _fake_astrometrics(
+    frames: list[tuple[FrameRecord, float | None]], config: AppConfiguration
+) -> FakeAstrometrics:
     """Build a science-library stand-in whose frames have stored star widths.
 
     Returns
@@ -105,8 +105,8 @@ def _fake_astrometrics(frames: list[_Frame], config: AppConfiguration) -> FakeAs
         Holds the frames and a stored star-width row for each with a width.
     """
     return FakeAstrometrics(
-        frames,
-        {frame.path: {STAR_WIDTH_METRIC: frame.stored_width_arcsec} for frame in frames},
+        [frame for frame, _width in frames],
+        {frame.path: {STAR_WIDTH_METRIC: width} for frame, width in frames},
         camera_config=config,
     )
 
@@ -126,7 +126,7 @@ def test_star_width_is_the_median_of_the_stored_widths(
     camera_profile_config: AppConfiguration,
 ) -> None:
     """Verify the star width is the median of the stored arcsecond widths."""
-    frames = [_Frame(width_arcsec=6.0), _Frame(width_arcsec=4.0), _Frame(width_arcsec=8.0)]
+    frames = [_frame(width_arcsec=6.0), _frame(width_arcsec=4.0), _frame(width_arcsec=8.0)]
 
     quality = _measure(_fake_astrometrics(frames, camera_profile_config))
 
@@ -143,8 +143,8 @@ def test_short_exposures_are_left_out(camera_profile_config: AppConfiguration) -
     median star width from 5.6 to 8.0 arcseconds, which loosened every
     guiding limit.
     """
-    long_frames = [_Frame(width_arcsec=6.0, exposure=60.0) for _ in range(5)]
-    short_saturated_frames = [_Frame(width_arcsec=16.0, exposure=2.0) for _ in range(20)]
+    long_frames = [_frame(width_arcsec=6.0, exposure=60.0) for _ in range(5)]
+    short_saturated_frames = [_frame(width_arcsec=16.0, exposure=2.0) for _ in range(20)]
 
     quality = measure_image_quality(
         _fake_astrometrics(long_frames + short_saturated_frames, camera_profile_config),
@@ -160,9 +160,9 @@ def test_short_exposures_are_left_out(camera_profile_config: AppConfiguration) -
 def test_frames_of_other_equipment_are_left_out(camera_profile_config: AppConfiguration) -> None:
     """Verify only this telescope and camera's frames are measured."""
     frames = [
-        _Frame(width_arcsec=6.0),
-        _Frame(width_arcsec=40.0, camera="Nikon DSLR DSC D5300"),
-        _Frame(width_arcsec=40.0, telescope="Nikkor 300mm"),
+        _frame(width_arcsec=6.0),
+        _frame(width_arcsec=40.0, camera="Nikon DSLR DSC D5300"),
+        _frame(width_arcsec=40.0, telescope="Nikkor 300mm"),
     ]
 
     quality = _measure(_fake_astrometrics(frames, camera_profile_config))
@@ -172,7 +172,7 @@ def test_frames_of_other_equipment_are_left_out(camera_profile_config: AppConfig
 
 def test_a_cameras_other_spellings_are_accepted(camera_profile_config: AppConfiguration) -> None:
     """Verify the FITS-header spelling matches the library one."""
-    frames = [_Frame(camera="ZWO CCD ASI533MM Pro", width_arcsec=6.0)]
+    frames = [_frame(camera="ZWO CCD ASI533MM Pro", width_arcsec=6.0)]
 
     quality = _measure(_fake_astrometrics(frames, camera_profile_config))
 
@@ -183,9 +183,8 @@ def test_a_cameras_other_spellings_are_accepted(camera_profile_config: AppConfig
 def test_spectroscopy_and_calibration_frames_are_left_out(camera_profile_config: AppConfiguration) -> None:
     """Verify dispersed stars and non-light frames are not measured."""
     frames = [
-        _Frame(width_arcsec=6.0),
-        _Frame(width_arcsec=60.0, filter_name="Star Analyzer 200"),
-        _Frame(width_arcsec=60.0, role="DARK"),
+        _frame(width_arcsec=6.0),
+        _frame(width_arcsec=60.0, filter_name="Star Analyzer 200"),
     ]
 
     quality = _measure(_fake_astrometrics(frames, camera_profile_config))
@@ -195,7 +194,7 @@ def test_spectroscopy_and_calibration_frames_are_left_out(camera_profile_config:
 
 def test_frames_with_no_measured_width_are_left_out(camera_profile_config: AppConfiguration) -> None:
     """Verify an unmeasured frame is skipped, not counted as zero."""
-    frames = [_Frame(width_arcsec=6.0), _Frame(width_arcsec=None)]
+    frames = [_frame(width_arcsec=6.0), _frame(width_arcsec=None)]
 
     quality = _measure(_fake_astrometrics(frames, camera_profile_config))
 

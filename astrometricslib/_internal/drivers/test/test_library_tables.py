@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from astropy.coordinates import Angle, SkyCoord
 
 from astrometricslib._internal.drivers.fits_access import read_table_file
 from astrometricslib._internal.drivers.library_tables import (
@@ -44,7 +45,7 @@ from astrometricslib.models.quality.quality_summary import (
 )
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.stellar_spectrum import SpectrumClassification
-from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
+from astrometricslib.models.target import FrameCapture, FramePointing, FrameRecord, Stack, Target
 
 
 @pytest.fixture
@@ -96,9 +97,7 @@ def library(database: str) -> str:
     """
     target = _target("M 27", frames=4)
     target.stacks.append(
-        StackConfigurationResult(
-            configuration_key="cam@405mm", filter="Star Analyzer 200", stacked_image="/s/spec.fits"
-        )
+        Stack(configuration_id="cam@405mm", filter="Star Analyzer 200", stacked_image="/s/spec.fits")
     )
     TargetStore(database).save([target])
     return database
@@ -131,32 +130,33 @@ def _target(target_id: str = "M 27", frames: int = 3) -> Target:
     """
     return Target(
         id=target_id,
-        common_name="Dumbbell",
-        ra="19h 59m 36s",
-        dec="22° 43′ 16′′",
-        major_axis_arcmin=8.0,
+        name="Dumbbell",
+        sky=SkyCoord("19h 59m 36s", "22° 43′ 16″", unit=("hourangle", "deg")),
+        catalog={"major_axis": Angle(8.0, "arcmin")},
         frames=[
             FrameRecord(
                 path=f"/frames/{target_id}/light_{index}.fits",
-                gain=100,
-                exposure_s=60.0,
-                timestamp=1_700_000_000.0 + index,
-                camera="ZWO ASI533MM Pro",
-                airmass=math.nan if index == 1 else 1.2,
-                focuserPosition=1200,
+                capture=FrameCapture(
+                    gain=100,
+                    exposure_s=60.0,
+                    started_at=1_700_000_000.0 + index,
+                    camera="ZWO ASI533MM Pro",
+                    focuser_position=1200,
+                ),
+                pointing=FramePointing(airmass=math.nan if index == 1 else 1.2),
             )
             for index in range(frames)
         ],
         stacks=[
-            StackConfigurationResult(configuration_key="cam@405mm", filter="L", stacked_image="/s/a.fits"),
-            StackConfigurationResult(configuration_key="cam@405mm", filter="R", stacked_image="/s/b.fits"),
+            Stack(configuration_id="cam@405mm", filter="Luminance", stacked_image="/s/a.fits"),
+            Stack(configuration_id="cam@405mm", filter="R", stacked_image="/s/b.fits"),
         ],
     )
 
 
 def test_every_model_field_has_a_column_or_json() -> None:
     """Every field of the target, frame and stack models has a column."""
-    assert unmapped_model_fields() == {"Target": [], "FrameRecord": [], "StackConfigurationResult": []}
+    assert unmapped_model_fields() == {"Target": [], "FrameRecord": [], "Stack": []}
 
 
 def test_target_round_trip_is_exact(database: str) -> None:
@@ -168,8 +168,8 @@ def test_target_round_trip_is_exact(database: str) -> None:
     # A loaded target has every field set, as a full stored record gave.
     assert loaded.model_fields_set == set(Target.model_fields)
     assert loaded.frames[0].model_fields_set >= target.frames[0].model_fields_set
-    assert math.isnan(loaded.frames[1].airmass)
-    assert loaded.frames[0].focuser_position == 1200
+    assert math.isnan(loaded.frames[1].pointing.airmass)
+    assert loaded.frames[0].capture.focuser_position == 1200
 
 
 def test_a_stacks_job_and_time_are_saved_and_left_alone(database: str) -> None:
@@ -181,7 +181,7 @@ def test_a_stacks_job_and_time_are_saved_and_left_alone(database: str) -> None:
     store.save([target])
 
     (loaded,) = store.load()
-    assert [stack.job_id for stack in loaded.stacks] == ["job-1", ""]
+    assert [stack.job_id for stack in loaded.stacks] == ["job-1", None]
 
     # Another pipeline writes its summary on the stack.
     loaded.stacks[0].quality.astrometry = AstrometryQualitySummary(
@@ -191,23 +191,64 @@ def test_a_stacks_job_and_time_are_saved_and_left_alone(database: str) -> None:
         ),
     )
     store.save([loaded])
-    assert [stack.job_id for stack in store.load()[0].stacks] == ["job-1", ""]
+    assert [stack.job_id for stack in store.load()[0].stacks] == ["job-1", None]
 
     assert [stack._mid_exposure_timestamp for stack in store.load()[0].stacks] == [1_700_000_100.5, None]
 
     loaded.stacks[0].job_id = "job-2"
     store.save([loaded])
-    assert [stack.job_id for stack in store.load()[0].stacks] == ["job-2", ""]
+    assert [stack.job_id for stack in store.load()[0].stacks] == ["job-2", None]
 
 
-def test_target_with_unreadable_position_saves(database: str) -> None:
-    """A position that is not an angle is kept as text with no number."""
-    target = Target(id="Odd", ra="nowhere", dec="also nowhere")
-    TargetStore(database).save([target])
-    (loaded,) = TargetStore(database).load()
-    assert loaded.ra == "nowhere"
+def test_target_parts_that_are_not_known_stay_none(database: str) -> None:
+    """A target with no position and no catalog values reads back so."""
+    store = TargetStore(database)
+    store.save([Target(id="Odd"), Target(id="Sized", catalog={"minor_axis": Angle(90, "arcsec")})])
+    odd, sized = store.load()
+    assert (odd.sky, odd.catalog) == (None, None)
+    assert (sized.catalog.minor_axis.arcmin, sized.catalog.object_type) == (1.5, None)
+
+    odd.sky, odd.sky_unverified = SkyCoord(1.25, -2.5, unit="deg"), True
+    odd.catalog = {"object_type": "G", "position_angle": Angle(35, "deg")}
+    sized.catalog = None
+    store.save([odd, sized])
+    odd, sized = store.load()
+    assert (odd.sky.ra.deg, odd.sky.dec.deg, odd.sky_unverified) == (1.25, -2.5, True)
+    assert (odd.catalog.object_type, odd.catalog.position_angle.deg) == ("G", 35.0)
+    assert sized.catalog is None
+
+
+def test_a_kept_stack_that_learns_its_setup_keeps_its_row(database: str) -> None:
+    """The row's key changes, not the row, so what points at it stays."""
+    target = _target()
+    target.stacks = [
+        Stack(stacked_image="/s/a.fits", job_id="job-1"),
+        Stack(configuration_id="cam", filter="R", stacked_image="/s/b.fits"),
+    ]
+    rows = "SELECT stack_key, stacked_image FROM stacks ORDER BY 1"
+    store = TargetStore(database)
+    store.save([target])
     with sqlite3.connect(database) as connection:
-        assert connection.execute("SELECT ra_deg FROM targets").fetchone()[0] is None
+        before = connection.execute(rows).fetchall()
+
+    (loaded,) = store.load()
+    loaded.stacks[0].configuration_id, loaded.stacks[0].filter = "cam", "Luminance"
+    store.save([loaded])
+    store.save([loaded])
+
+    with sqlite3.connect(database) as connection:
+        assert connection.execute(rows).fetchall() == before
+    assert [(stack.configuration_id, stack.filter) for stack in store.load()[0].stacks] == [
+        ("cam", "Luminance"),
+        ("cam", "R"),
+    ]
+
+    # A new stack over the same file, made by another job, is another stack.
+    loaded.stacks[0].configuration_id, loaded.stacks[0].job_id = "other cam", "job-2"
+    store.save([loaded])
+    with sqlite3.connect(database) as connection:
+        after = connection.execute(rows).fetchall()
+    assert dict(after).keys() != dict(before).keys()
 
 
 def test_disjoint_concurrent_frame_saves_both_survive(database: str) -> None:
@@ -215,15 +256,15 @@ def test_disjoint_concurrent_frame_saves_both_survive(database: str) -> None:
     TargetStore(database).save([_target()])
     (first,) = TargetStore(database).load()
     (second,) = TargetStore(database).load()
-    first.frames[0].quality_measured_file_size = 111
-    second.frames[2].quality_measured_file_size = 333
-    second.common_name = "Apple Core"
+    first.frames[0]._quality_measured_file_size = 111
+    second.frames[2]._quality_measured_file_size = 333
+    second.name = "Apple Core"
     TargetStore(database).save([second])
     TargetStore(database).save([first])
     (stored,) = TargetStore(database).load()
-    assert stored.frames[0].quality_measured_file_size == 111
-    assert stored.frames[2].quality_measured_file_size == 333
-    assert stored.common_name == "Apple Core"
+    assert stored.frames[0]._quality_measured_file_size == 111
+    assert stored.frames[2]._quality_measured_file_size == 333
+    assert stored.name == "Apple Core"
 
 
 def test_concurrent_field_changes_combine_column_by_column(database: str) -> None:
@@ -231,12 +272,12 @@ def test_concurrent_field_changes_combine_column_by_column(database: str) -> Non
     TargetStore(database).save([_target()])
     (first,) = TargetStore(database).load()
     (second,) = TargetStore(database).load()
-    first.main_camera = "ASI533"
-    second.simbad_object_type = "PN"
+    first.name = "Dumbbell Nebula"
+    second.catalog.object_type = "PN"
     TargetStore(database).save([first])
     TargetStore(database).save([second])
     (stored,) = TargetStore(database).load()
-    assert (stored.main_camera, stored.simbad_object_type) == ("ASI533", "PN")
+    assert (stored.name, stored.catalog.object_type) == ("Dumbbell Nebula", "PN")
 
 
 def test_concurrently_added_frames_are_kept(database: str) -> None:
@@ -280,7 +321,7 @@ def test_merge_function_sees_stored_target(database: str) -> None:
     """A merge rule receives the stored target and its result is saved."""
     TargetStore(database).save([_target()])
     stale = _target()
-    stale.frames[0].quality_measured_file_size = 5
+    stale.frames[0]._quality_measured_file_size = 5
 
     def keep_stamp(existing: Target | None, updated: Target) -> Target:
         """Copy one stamp onto the stored target.
@@ -291,12 +332,12 @@ def test_merge_function_sees_stored_target(database: str) -> None:
             The stored target with the stamp.
         """
         assert existing is not None
-        existing.frames[0].quality_measured_file_size = updated.frames[0].quality_measured_file_size
+        existing.frames[0]._quality_measured_file_size = updated.frames[0]._quality_measured_file_size
         return existing
 
     TargetStore(database).save([stale], keep_stamp)
     (stored,) = TargetStore(database).load()
-    assert stored.frames[0].quality_measured_file_size == 5
+    assert stored.frames[0]._quality_measured_file_size == 5
 
 
 def test_delete_removes_children(database: str) -> None:
@@ -313,7 +354,7 @@ def test_revision_signs_change_on_save(database: str) -> None:
     TargetStore(database).save([_target()])
     before = TargetStore(database).signs()
     (target,) = TargetStore(database).load()
-    target.frames[0].camera = "Nikon"
+    target.frames[0].capture.camera = "Nikon"
     TargetStore(database).save([target])
     after = TargetStore(database).signs()
     assert after["M 27"][0] == before["M 27"][0] + 1
@@ -412,7 +453,7 @@ def test_spectrum_fits_round_trip_is_bit_exact(tmp_path: Path) -> None:
         [],
         star_id="Vega",
         target_id="Vega",
-        configuration_key=None,
+        configuration_id=None,
         job_id="job-1",
     )
     _, columns = read_table_file(path, "SPECTRUM")

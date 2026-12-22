@@ -10,6 +10,8 @@ whether it is built directly or through the Control entry point.
 
 import pytest
 
+from astrometricslib import FrameRecord
+from astrometricslib.models.test.frame_support import make_frame
 from wayfindinglib import ObservatoryControl
 from wayfindinglib.analytics import capture_history
 from wayfindinglib.analytics.capture_history import STAR_WIDTH_METRIC, normalize_name
@@ -28,25 +30,28 @@ def _spell_cameras_plainly(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-class _LightFrame:
-    """A minimal light-frame record of the active equipment."""
+def _light_frame(index: int, telescope: str, camera: str) -> FrameRecord:
+    """Build a light frame of the active equipment.
 
-    def __init__(self, index: int, telescope: str, camera: str) -> None:
-        """Fill the fields a capture frame reads."""
-        self.path = f"/lib/lights/Target/x/frame_{index}.fits"
-        self.role = "LIGHT"
-        self.timestamp = FIRST_NIGHT + 60.0 * index
-        self.exposure_s = 60.0
-        self.filter = "Luminance"
-        self.is_spectral = False
-        self.camera = camera
-        self.telescope = telescope
-        self.sensor_temperature_c = -10.0
-        self.altitude_deg = 50.0
-        self.azimuth_deg = 180.0
-        self.pier_side = "East"
-        self.pixel_scale_arcsec = 2.0
-        self.binning = 1
+    Returns
+    -------
+    frame : `FrameRecord`
+        The frame, whose configuration has the telescope's name as its id.
+    """
+    return make_frame(
+        path=f"/lib/lights/Target/x/frame_{index}.fits",
+        configuration_id=telescope,
+        started_at=FIRST_NIGHT + 60.0 * index,
+        exposure_s=60.0,
+        filter="Luminance",
+        camera=camera,
+        sensor_temperature_c=-10.0,
+        altitude_deg=50.0,
+        azimuth_deg=180.0,
+        pier_side="East",
+        pixel_scale_arcsec=2.0,
+        binning=1,
+    )
 
 
 def test_the_star_width_in_the_limits_comes_from_the_stored_measurements(control: ObservatoryControl) -> None:
@@ -54,7 +59,7 @@ def test_the_star_width_in_the_limits_comes_from_the_stored_measurements(control
     record_good_history(control)
     catalog = get_equipment_catalog(control._context.config)
     telescope, camera = catalog.active_telescope(), catalog.active_camera()
-    frames = [_LightFrame(index, telescope.name, camera.name) for index in range(30)]
+    frames = [_light_frame(index, telescope.name, camera.name) for index in range(30)]
     astrometrics = FakeAstrometrics(frames, {frame.path: {STAR_WIDTH_METRIC: 5.0} for frame in frames})
 
     envelope = assemble_performance_envelope(
@@ -77,7 +82,7 @@ def test_the_control_entry_point_gives_the_same_envelope(
     record_good_history(control)
     catalog = get_equipment_catalog(control._context.config)
     telescope, camera = catalog.active_telescope(), catalog.active_camera()
-    frames = [_LightFrame(index, telescope.name, camera.name) for index in range(30)]
+    frames = [_light_frame(index, telescope.name, camera.name) for index in range(30)]
     astrometrics = FakeAstrometrics(frames, {frame.path: {STAR_WIDTH_METRIC: 5.0} for frame in frames})
     monkeypatch.setattr(control._context, "_astrometrics", astrometrics)
 

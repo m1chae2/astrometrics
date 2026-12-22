@@ -241,8 +241,9 @@ class DetectedStars:
         # and the identification file's stamps it was read at.
         self._by_stack_path: dict[str, tuple[Any, Any, _StackStars | None]] = {}
         # The last count for each scope (the sorted target ids, or `None` for
-        # the library), with the stamps of the stacks it used. The oldest
-        # scope is dropped past `_MAXIMUM_KEPT_SCOPES`.
+        # the library), with the stamps of the stacks it used and of their
+        # identification files. The oldest scope is dropped past
+        # `_MAXIMUM_KEPT_SCOPES`.
         self._counts: dict[tuple[str, ...] | None, tuple[tuple[Any, ...], int]] = {}
 
     def _read_stack(self, stack_path: str) -> _StackStars | None:
@@ -327,7 +328,7 @@ class DetectedStars:
                     continue
                 seen.add(path)
                 found.append(stars)
-                keys.append((path, _file_stamp(path)))
+                keys.append((path, _file_stamp(path), _file_stamp(identification_path(path))))
         signature = tuple(keys)
         with self._lock:
             kept = self._counts.get(scope)

@@ -6,26 +6,12 @@
 import { PlanetariumTarget } from '../../common/types/planetariumTypes';
 import type { ProjectionContext } from './overlayTypes';
 
-/** Default target field-of-view used when the metadata string is absent, in arcminutes. */
-export const TARGET_DEFAULT_FOV_ARCMIN = 18;
+/** The size a target is drawn at when the catalog gives none, in arcminutes. */
+export const TARGET_DEFAULT_SIZE_ARCMIN = 18;
 
 /**
- * Parses a target's field-of-view metadata string into degrees, falling back to
- * {@link TARGET_DEFAULT_FOV_ARCMIN} when the string is absent or unparsable.
- *
- * @param {PlanetariumTarget} target - The target whose fieldOfView string to parse.
- * @returns {number} Field of view in degrees.
- */
-export function parseTargetFovDegrees(target: PlanetariumTarget): number {
-  const fieldOfViewText = target.fieldOfView || '';
-  const fieldOfViewArcmin =
-    parseFloat(fieldOfViewText.replace(/[′']/g, '')) || TARGET_DEFAULT_FOV_ARCMIN;
-  return fieldOfViewArcmin / 60.0;
-}
-
-/**
- * The size of a target on the sky: its catalog major axis when the library has one, else its
- * field-of-view string (see {@link parseTargetFovDegrees}). The target markers are drawn at
+ * The size of a target on the sky: its catalog major axis when the library has one, else
+ * {@link TARGET_DEFAULT_SIZE_ARCMIN}. The target markers are drawn at
  * this size and the click test uses it, so a click anywhere on a marker picks its target.
  *
  * @param {PlanetariumTarget} target - The target.
@@ -36,7 +22,7 @@ export function targetExtentDegrees(target: PlanetariumTarget): number {
   if (typeof majorAxisArcmin === 'number' && Number.isFinite(majorAxisArcmin) && majorAxisArcmin > 0) {
     return majorAxisArcmin / 60.0;
   }
-  return parseTargetFovDegrees(target);
+  return TARGET_DEFAULT_SIZE_ARCMIN / 60.0;
 }
 
 /**

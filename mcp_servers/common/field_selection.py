@@ -601,14 +601,14 @@ def serialize_field_objects(objects: list[Any], window: ListWindow, label: str) 
     -------
     serialized : `list` [`dict`]
         The objects in the window, each with ``name``, ``simbad_id``,
-        ``kind``, ``x``, ``y`` (1-based pixels of the stack),
+        ``category``, ``x``, ``y`` (1-based pixels of the stack),
         ``major_axis_px``, ``minor_axis_px``, ``angle_deg``, ``ra_deg``,
         ``dec_deg``, ``major_axis_arcmin``, ``minor_axis_arcmin``,
         ``shape_assumed`` and ``members``, all plain Python values.
     """
     kept, _next_offset = window.take(label, list(objects or []))
     names = (
-        "name", "simbad_id", "kind", "x", "y", "major_axis_px", "minor_axis_px", "angle_deg",
+        "name", "simbad_id", "category", "x", "y", "major_axis_px", "minor_axis_px", "angle_deg",
         "ra_deg", "dec_deg", "major_axis_arcmin", "minor_axis_arcmin", "shape_assumed",
     )  # fmt: skip
     return [

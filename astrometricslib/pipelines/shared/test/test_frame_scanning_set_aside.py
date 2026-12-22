@@ -30,7 +30,7 @@ def test_scan_target_directory_skips_the_set_aside_folder(
     monkeypatch.setattr(
         frame_scanning, "create_frame_record_from_fits", lambda path: SimpleNamespace(path=path)
     )
-    target = SimpleNamespace(id="M 1", frames=[], recalculate_total_exposure=lambda: None)
+    target = SimpleNamespace(id="M 1", frames=[])
 
     frame_scanning.scan_target_directory(target, str(tmp_path))
 
@@ -51,7 +51,7 @@ def test_scan_target_directory_skips_the_previous_stack_folder(
     monkeypatch.setattr(
         frame_scanning, "create_frame_record_from_fits", lambda path: SimpleNamespace(path=path)
     )
-    target = SimpleNamespace(id="M 1", frames=[], recalculate_total_exposure=lambda: None)
+    target = SimpleNamespace(id="M 1", frames=[])
 
     frame_scanning.scan_target_directory(target, str(tmp_path))
 

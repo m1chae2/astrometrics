@@ -119,7 +119,7 @@ def run_photometry_validation(astrometrics: Astrometrics, camera_name: str) -> d
             zwo_frames = [
                 f
                 for f in astrometrics.targets.frames.query(target, filter_name="Luminance")
-                if not camera_name or f.camera.upper() == camera_name.upper() or f.camera == "Unknown"
+                if not camera_name or not f.capture.camera or f.capture.camera.upper() == camera_name.upper()
             ]
             print(f"Running Photometry Analysis on target: {target.id} ({len(zwo_frames)} matching frames)")
             try:
@@ -181,9 +181,10 @@ def run_asteroid_detection_validation(astrometrics: Astrometrics, camera_name: s
         if target and newest_stack_path(target, spectral=False):
             print(f"Running Asteroid Detection Analysis on target: {target.id}")
             try:
-                astrometrics.processing.asteroids.run(target, newest_stack_of(target, spectral=False), force=True)
-                candidates = target.asteroid_detection.candidates
-                summary = target.asteroid_detection.quality_summary
+                stack = newest_stack_of(target, spectral=False)
+                astrometrics.processing.asteroids.run(target, stack, force=True)
+                candidates = stack.asteroids
+                summary = stack.quality.asteroids
                 metrics = summary.asteroid_detection_metrics.model_dump() if summary is not None else {}
                 det = metrics.get("candidates_detected", 0)
                 lin = metrics.get("candidates_rate_linearity_confirmed", 0)
@@ -225,9 +226,7 @@ def run_astrometry_validation(astrometrics: Astrometrics, camera_name: str) -> d
         if target and newest_stack_path(target, spectral=False):
             print(f"Running Astrometry WCS Plate-Solve on target: {target.id}")
             try:
-                run = astrometrics.processing.astrometry.run(
-                    target, newest_stack_of(target, spectral=False)
-                )
+                run = astrometrics.processing.astrometry.run(target, newest_stack_of(target, spectral=False))
                 wcs_found = run.stack.wcs is not None
                 stars_count = len(run.stack.field_stars)
                 print(f"  Target {target.id} Solve Succeeded: {wcs_found}, Named Stars: {stars_count}")

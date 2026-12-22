@@ -19,6 +19,8 @@ import pytest
 from astropy.io import fits
 
 from astrometricslib._internal import stacking as stacking_group
+from astrometricslib.models.target import FrameRecord
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.stacking import stack_runner
 from astrometricslib.pipelines.stacking.post_processing.aperture_placement import (
     edge_margin_px,
@@ -50,7 +52,7 @@ from astrometricslib.pipelines.stacking.test.test_exposure_group_linearity impor
 )
 
 
-def _frames(prefix: str, count: int, exposure: str) -> list[SimpleNamespace]:
+def _frames(prefix: str, count: int, exposure: str) -> list[FrameRecord]:
     """Make frame stand-ins that share an exposure length.
 
     Returns
@@ -59,12 +61,12 @@ def _frames(prefix: str, count: int, exposure: str) -> list[SimpleNamespace]:
         Frames with a path, an exposure and a timestamp.
     """
     return [
-        SimpleNamespace(path=f"/frames/{prefix}{index}.fits", exposure_s=exposure, timestamp=1.0e9 + index)
+        make_frame(path=f"/frames/{prefix}{index}.fits", exposure_s=exposure, started_at=1.0e9 + index)
         for index in range(count)
     ]
 
 
-def _entry(frames: list[SimpleNamespace], exposure: float, **overrides: object) -> dict:
+def _entry(frames: list[FrameRecord], exposure: float, **overrides: object) -> dict:
     """Build one ``exposure_group_weights`` entry for a group of frames.
 
     The group has a frame noise of 10 counts, a measured gain of 1 and equal
@@ -151,7 +153,7 @@ def test_the_rule_has_no_gain_in_it() -> None:
     assert [member.raw_weight for member in first.members] == [member.raw_weight for member in second.members]
 
 
-def _single_group(frames: list[SimpleNamespace], entry: dict) -> dict:
+def _single_group(frames: list[FrameRecord], entry: dict) -> dict:
     """Make the diagnostics of a stack with one group entry.
 
     Returns
@@ -216,7 +218,7 @@ def _folded_group(
         group's exposure the way the stacker reports it.
     """
     frames = _frames("f", 5, "120")
-    frames[long_frame_position].exposure_s = long_exposure
+    frames[long_frame_position].capture.exposure_s = float(long_exposure)
     mean_exposure = (4 * 120.0 + float(long_exposure)) / 5
     entry = _entry(frames, mean_exposure, holds_folded_frames=True)
     for index, facts in enumerate(entry["registration_frames"]):
@@ -265,7 +267,7 @@ def test_a_folded_group_whose_reference_is_the_long_frame_scales_the_others_up()
 def test_an_unfolded_group_has_scale_one_for_every_frame_even_with_slightly_different_lengths() -> None:
     """Frames that share a rounded length are not scaled."""
     frames = _frames("u", 4, "120")
-    frames[2].exposure_s = 120.4
+    frames[2].capture.exposure_s = 120.4
     entry = _entry(frames, 120.1)
 
     membership = determine_stack_members(frames, _single_group(frames, entry), None)
@@ -538,10 +540,10 @@ EXPOSURE_LISTS = [
 def test_the_fold_rule_matches_how_frames_are_split(exposures: list[float]) -> None:
     """Each frame lands in the group `split_frames_by_exposure` puts it in."""
     frames = [
-        SimpleNamespace(path=f"/f/{index}.fits", exposure_s=str(exposure))
+        make_frame(path=f"/f/{index}.fits", exposure_s=str(exposure))
         for index, exposure in enumerate(exposures)
     ]
-    folding = plan_exposure_folding([float(frame.exposure_s) for frame in frames])
+    folding = plan_exposure_folding([float(frame.capture.exposure_s) for frame in frames])
     group_lengths = folding.group_lengths
     kept = [index for index, reason in enumerate(folding.left_out_reasons) if reason is None]
     groups = split_frames_by_exposure(frames)
@@ -556,7 +558,7 @@ def test_the_fold_rule_matches_how_frames_are_split(exposures: list[float]) -> N
         assert len(landed) == 1
     # A group holds folded frames when the rule sent a length there.
     for group in groups:
-        keys = {float(f"{float(frame.exposure_s):.3g}") for frame in group.frames}
+        keys = {float(f"{float(frame.capture.exposure_s):.3g}") for frame in group.frames}
         assert exposure_group_holds_folded_frames(group.frames) is (len(keys) > 1)
 
 
@@ -663,12 +665,8 @@ def _run_two_group_stack(tmp_path: Path, read_noise_fails: bool = False) -> tupl
         The combined stack's path and the run's diagnostics.
     """
     group_a_image = make_group_a()
-    frames_a = [
-        SimpleNamespace(path=f"/raw/a{index}.fits", camera=None, exposure_s=1.0) for index in range(20)
-    ]
-    frames_b = [
-        SimpleNamespace(path=f"/raw/b{index}.fits", camera=None, exposure_s=0.9) for index in range(10)
-    ]
+    frames_a = [make_frame(path=f"/raw/a{index}.fits", camera=None, exposure_s=1.0) for index in range(20)]
+    frames_b = [make_frame(path=f"/raw/b{index}.fits", camera=None, exposure_s=0.9) for index in range(10)]
     groups = [ExposureGroup(1.0, frames_a), ExposureGroup(0.9, frames_b)]
     stack_paths = {
         "a0": write_fits(tmp_path / "stack_a.fits", group_a_image),
@@ -804,7 +802,7 @@ def test_the_runner_group_stack_membership_follows_the_rule_and_names_the_refere
     """The runner's diagnostics give rule weights and the reference."""
     _, diagnostics = _run_two_group_stack(tmp_path)
     frames = [
-        SimpleNamespace(path=path, exposure_s="1" if "/a" in path else "0.9", timestamp=1.0e9)
+        make_frame(path=path, exposure_s="1" if "/a" in path else "0.9", started_at=1.0e9)
         for entry in diagnostics["exposure_group_weights"]
         for path in entry["paths"]
     ]
@@ -837,7 +835,7 @@ def test_an_unread_frame_noise_makes_the_weights_unknown_with_a_reason(tmp_path:
 
     assert all(entry["frame_noise_counts"] is None for entry in diagnostics["exposure_group_weights"])
     frames = [
-        SimpleNamespace(path=path, exposure_s="1" if "/a" in path else "0.9", timestamp=1.0e9)
+        make_frame(path=path, exposure_s="1" if "/a" in path else "0.9", started_at=1.0e9)
         for entry in diagnostics["exposure_group_weights"]
         for path in entry["paths"]
     ]

@@ -14,7 +14,7 @@ from typing import Any
 
 import astropy.units as u
 import pytest
-from astropy.coordinates import SkyCoord
+from astropy.coordinates import Angle, SkyCoord
 from pytest_mock import MockerFixture
 
 from astrometricslib._internal.drivers.catalog_access import CatalogAccess
@@ -23,7 +23,7 @@ from astrometricslib.api.stars import StellarCatalog
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.models.catalog_values import CatalogValues
 from astrometricslib.models.stellar_source import StellarObject, has_catalog_magnitude
-from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Stack, Target
 from astrometricslib.pipelines.shared.star_catalog_queries import is_unresolved_detection
 
 
@@ -40,28 +40,20 @@ def _seed_targets(database_path: str, target_ids: list[str]) -> None:
     TargetStore(database_path).save([
         Target(
             id=target_id,
-            common_name=target_id,
-            ra="16h 41m 41s",
-            dec="+36d 27m 36s",
-            major_axis_arcmin=1.0,
+            name=target_id,
+            sky=SkyCoord("16h 41m 41s", "+36d 27m 36s", unit=("hourangle", "deg")),
+            catalog={"major_axis": Angle(1.0, "arcmin")},
             frames=[
                 FrameRecord(
                     path=f"/frames/{target_id}/light_0.fits",
-                    exposure_s=60.0,
-                    timestamp=1_700_000_000.0,
-                    camera="cam",
-                    configurationId="setup-1",
-                    filter="Luminance",
+                    configuration_id="setup-1",
+                    capture=FrameCapture(
+                        exposure_s=60.0, started_at=1_700_000_000.0, camera="cam", filter="Luminance"
+                    ),
                 )
             ],
             stacks=[
-                StackConfigurationResult(
-                    configuration_key="cam@405mm",
-                    configuration_id="setup-1",
-                    camera="cam",
-                    filter="Star Analyzer 200",
-                    stacked_image="/s/spec.fits",
-                )
+                Stack(configuration_id="setup-1", filter="Star Analyzer 200", stacked_image="/s/spec.fits")
             ],
         )
         for target_id in target_ids

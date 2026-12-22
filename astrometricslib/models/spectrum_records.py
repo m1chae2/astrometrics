@@ -29,6 +29,8 @@ class SpectralExtractionDiagnostics(BaseModel):
     dominant_sky_mode: str | None = Field(default=None, alias="dominantSkyMode")
     # The share of sky readings (0 to 1) that had to drop one sky band
     # because a neighbouring star's light fell in it. 0.0 when no sky was read.
+    # A share well above a few percent means a neighbour's light lies beside
+    # the trail, so the spectrum deserves a closer look.
     contaminated_sky_fraction: float = Field(default=0.0, alias="contaminatedSkyFraction")
     # The median half-width of the reading box, in pixels. A box reaches this
     # far each side of its centre. `None` for an extraction that does not

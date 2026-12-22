@@ -17,11 +17,13 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from astrometricslib._internal.drivers.observatory_configuration_store import ObservatoryConfigurationStore
 from astrometricslib.api.processing import ProcessingPipelines
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.foundation.observatory_setups import ObservatorySetups, OpticConfig, SetupConfig
-from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
+from astrometricslib.models.observatory_configuration import Camera, ObservatoryConfiguration, Telescope
+from astrometricslib.models.target import FrameCapture, FrameRecord, Stack, Target
 from astrometricslib.pipelines import pipeline_runs, tasks
 
 
@@ -104,7 +106,7 @@ def test_astrometry_solves_the_stack_or_the_image_given(
     """Verify the stack to solve reaches the dispatch call, entry or path."""
     pipelines, recorder = recording_pipelines
     target = Target(id="AstrometryParamsTarget")
-    entry = StackConfigurationResult(configuration_key="cam@400mm", stacked_image="/fake/stack.fits")
+    entry = Stack(configuration_id="cam@400mm", stacked_image="/fake/stack.fits")
 
     pipelines.astrometry.run(target, entry)
     pipelines.astrometry.run(target, stack="/override.fits")
@@ -119,7 +121,7 @@ def test_photometry_measures_the_frames_given(
 ) -> None:
     """Verify the frames given reach the photometry dispatch."""
     pipelines, recorder = recording_pipelines
-    frame = FrameRecord(path="/frame1.fits", filter="Luminance", camera="Cam")
+    frame = FrameRecord(path="/frame1.fits", capture=FrameCapture(filter="Luminance", camera="Cam"))
     target = Target(id="PhotometryParamsTarget", frames=[frame])
 
     result = pipelines.photometry.run(target, frames=[frame], stack="/fake/stack.fits")
@@ -182,7 +184,7 @@ def test_a_run_with_no_stack_file_is_refused(
     """Verify an empty stack record or `None` is refused, not guessed."""
     pipelines, recorder = recording_pipelines
     target = Target(id="EmptyStack")
-    empty = StackConfigurationResult(configuration_key="cam@400mm")
+    empty = Stack(configuration_id="cam@400mm")
 
     with pytest.raises(InvalidArgumentError, match="needs a stack"):
         pipelines.astrometry.run(target, empty)
@@ -270,10 +272,20 @@ def _mixed_target() -> Target:
         The target. Its frames are named for their camera, optic and kind.
     """
     frames = [
-        FrameRecord(path="/nikon405.fits", camera=_NIKON, filter="Luminance", focalLengthMm=405.0),
-        FrameRecord(path="/nikon300.fits", camera=_NIKON, filter="Luminance", focalLengthMm=300.0),
-        FrameRecord(path="/asi405.fits", camera=_ASI, filter="Luminance", focalLengthMm=405.0),
-        FrameRecord(path="/asi_spec.fits", camera=_ASI, filter="SPEC", focalLengthMm=405.0),
+        FrameRecord(
+            path="/nikon405.fits",
+            capture=FrameCapture(camera=_NIKON, filter="Luminance", focal_length_mm=405.0),
+        ),
+        FrameRecord(
+            path="/nikon300.fits",
+            capture=FrameCapture(camera=_NIKON, filter="Luminance", focal_length_mm=300.0),
+        ),
+        FrameRecord(
+            path="/asi405.fits", capture=FrameCapture(camera=_ASI, filter="Luminance", focal_length_mm=405.0)
+        ),
+        FrameRecord(
+            path="/asi_spec.fits", capture=FrameCapture(camera=_ASI, filter="SPEC", focal_length_mm=405.0)
+        ),
     ]
     return Target(id="MixedOpticsTarget", frames=frames)
 
@@ -329,24 +341,14 @@ def _two_stack_target() -> Target:
     """
     target = _mixed_target()
     target.stacks = [
-        StackConfigurationResult(
-            configuration_key="asi@405mm",
-            camera=_ASI,
-            focal_length_mm=405.0,
-            stacked_image="/no/such/asi405_Stacked.fits",
-        ),
-        StackConfigurationResult(
-            configuration_key="nikon@300mm",
-            camera=_NIKON,
-            focal_length_mm=300.0,
-            stacked_image="/no/such/nikon300_Stacked.fits",
-        ),
+        Stack(configuration_id="asi@405mm", stacked_image="/no/such/asi405_Stacked.fits"),
+        Stack(configuration_id="nikon@300mm", stacked_image="/no/such/nikon300_Stacked.fits"),
     ]
     return target
 
 
 def test_a_run_analyzes_the_stack_of_the_configuration_given(
-    setups_pipelines: tuple[ProcessingPipelines, _RecordingPipelineMatch],
+    setups_pipelines: tuple[ProcessingPipelines, _RecordingPipelineMatch], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Verify another configuration's stack is solved and its frames measured.
 
@@ -355,8 +357,16 @@ def test_a_run_analyzes_the_stack_of_the_configuration_given(
     not put them aside as another camera's frames.
     """
     pipelines, recorder = setups_pipelines
+    equipment = ObservatoryConfiguration(
+        id="nikon@300mm",
+        camera=Camera(
+            id="camera", name=_NIKON, pixel_size_um=3.9, sensor_width_px=6000, sensor_height_px=4000
+        ),
+        telescope=Telescope(id="telescope", name="Lens", focal_length_mm=300.0),
+    )
+    monkeypatch.setattr(ObservatoryConfigurationStore, "get", lambda self, _id: equipment)
     target = _two_stack_target()
-    nikon_stack = next(stack for stack in target.stacks if stack.configuration_key == "nikon@300mm")
+    nikon_stack = next(stack for stack in target.stacks if stack.configuration_id == "nikon@300mm")
 
     pipelines.astrometry.run(target, nikon_stack)
     pipelines.photometry.run(target, stack=nikon_stack)

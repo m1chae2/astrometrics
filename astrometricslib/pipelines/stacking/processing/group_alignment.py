@@ -19,7 +19,9 @@ How a group is moved depends on what the group shows:
   leaves in place) lands where the reference's does
   (`find_zero_order_position`).
 - A stack with no stars at all, such as the Moon, is shifted by the offset that
-  phase correlation finds (`measure_alignment`).
+  phase correlation finds (`measure_alignment`). Siril has nothing for this
+  case: its registration and plate-solve commands (Siril 1.4.5) all failed on
+  the three Moon groups they were tried on.
 
 This module holds the shift measurements and the shift itself, the finder of
 the zero-order star and the finder of bright star centers that other steps

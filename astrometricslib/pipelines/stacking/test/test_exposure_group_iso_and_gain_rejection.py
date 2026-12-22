@@ -14,6 +14,8 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
+from astrometricslib.models.target import FrameRecord
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.stacking import stack_runner
 from astrometricslib.pipelines.stacking.processing.exposure_groups import (
     plan_exposure_folding,
@@ -35,16 +37,15 @@ from astrometricslib.pipelines.stacking.stack_runner import (
 from astrometricslib.pipelines.stacking.test.test_exposure_group_star_gains import make_image
 
 
-def _frames(exposure: float, iso: str | None, count: int) -> list[SimpleNamespace]:
+def _frames(exposure: float, iso: str | None, count: int) -> list[FrameRecord]:
     """Build frame records of one exposure length and ISO.
 
     Returns
     -------
     frames : `list`
-        `count` frames. A frame with an ISO of `None` has no ``gain`` field.
+        `count` frames. An ISO of `None` is not known.
     """
-    fields = {"exposure_s": exposure} if iso is None else {"exposure_s": exposure, "gain": iso}
-    return [SimpleNamespace(**fields) for _ in range(count)]
+    return [make_frame(exposure_s=exposure, gain=iso) for _ in range(count)]
 
 
 def test_groups_at_different_iso_stay_apart_like_the_ic_1805_600_s_group() -> None:
@@ -52,7 +53,8 @@ def test_groups_at_different_iso_stay_apart_like_the_ic_1805_600_s_group() -> No
     frames = _frames(600.0, "800", 13) + _frames(600.0, "100", 1) + _frames(360.0, "200", 20)
     frames += _frames(300.0, "800", 10)
     folding = plan_exposure_folding(
-        [float(frame.exposure_s) for frame in frames], isos=[float(frame.gain) for frame in frames]
+        [float(frame.capture.exposure_s) for frame in frames],
+        isos=[float(frame.capture.gain) for frame in frames],
     )
     reasons = [reason for reason in folding.left_out_reasons if reason]
     assert len(reasons) == 1
@@ -66,7 +68,8 @@ def test_a_short_list_is_never_folded_across_iso() -> None:
     """Three 300 s frames at ISO 800 stay out of a 360 s ISO 200 group."""
     frames = _frames(360.0, "200", 20) + _frames(300.0, "800", 3)
     folding = plan_exposure_folding(
-        [float(frame.exposure_s) for frame in frames], isos=[float(frame.gain) for frame in frames]
+        [float(frame.capture.exposure_s) for frame in frames],
+        isos=[float(frame.capture.gain) for frame in frames],
     )
     assert folding.left_out_reasons[:20] == [None] * 20
     assert all("no group of that ISO" in reason for reason in folding.left_out_reasons[20:])

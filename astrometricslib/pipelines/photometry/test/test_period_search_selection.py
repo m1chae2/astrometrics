@@ -9,7 +9,6 @@ that one star's failed search does not stop the others.
 
 import zlib
 from pathlib import Path
-from types import SimpleNamespace
 
 import astropy.units as u
 import numpy as np
@@ -25,6 +24,7 @@ from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.run_abandonment import RunAbandonedError
 from astrometricslib.models.catalog_values import CatalogValues
 from astrometricslib.models.stellar_source import MINIMUM_POINTS_FOR_PERIOD_SEARCH
+from astrometricslib.models.target import Target
 from astrometricslib.pipelines.photometry import batch
 from astrometricslib.pipelines.photometry.batch import (
     MAXIMUM_BRIGHTEST_STARS_FOR_PERIOD_SEARCH,
@@ -39,7 +39,7 @@ from astrometricslib.pipelines.photometry.working_light_curve import FrameTable,
 _CENTER_RA = 250.4225
 _CENTER_DEC = 36.4603
 # The same spot written the way a target stores it.
-_TARGET = SimpleNamespace(id="M 13", ra="16h 41m 41.4s", dec="+36° 27′ 37″")
+_TARGET = Target(id="M 13", sky=SkyCoord("16h41m41.4s", "+36d27m37s"))
 _POINTS = 12
 
 

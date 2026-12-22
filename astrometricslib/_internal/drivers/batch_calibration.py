@@ -7,7 +7,7 @@ Those choices were made inline while the Siril work folder was built, so
 nothing else could ask "what would stacking use?" without staging files.
 `choose_batch_calibration` and `choose_flat_bias` now make the choices and
 change nothing on disk. The Siril staging code and the stack check
-(`Astrometrics.processing.check_stack`) both call them, so the two can
+(`processing.stacking.predict`) both call them, so the two can
 never disagree.
 """
 
@@ -23,8 +23,17 @@ from astrometricslib._internal.drivers.calibration_library import (
     header_binning,
 )
 from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS, read_header
+from astrometricslib._internal.drivers.observatory_configuration_store import frame_telescope_name
 
 logger = logging.getLogger(__name__)
+
+UNKNOWN_NAME = "Unknown"
+"""What the calibration library is asked for when a light frame does not say
+which camera or telescope took it."""
+
+UNKNOWN_GAIN = "unknown"
+"""What the calibration library is asked for when the gain is not known. No
+calibration frame has it, so the choice is made and flagged."""
 
 __all__ = [
     "BatchCalibration",
@@ -36,19 +45,6 @@ __all__ = [
     "representative_light_binning",
     "representative_light_temperature_c",
 ]
-
-
-def _field(frame: Any, name: str, default: Any) -> Any:
-    """Read one field of a frame record or of its dictionary form.
-
-    Returns
-    -------
-    value : `Any`
-        The field, or ``default`` when the frame has none.
-    """
-    if isinstance(frame, dict):
-        return frame.get(name, default)
-    return getattr(frame, name, default)
 
 
 def describe_bias_settings(selection: CalibrationSelection) -> str:
@@ -81,7 +77,7 @@ def dominant_exposure(frames: list[Any]) -> float:
     Parameters
     ----------
     frames : `list`
-        Frame records or dictionaries of them, with an ``exposure_s``.
+        The frame records.
 
     Returns
     -------
@@ -91,14 +87,10 @@ def dominant_exposure(frames: list[Any]) -> float:
     """
     counts: dict[float, int] = {}
     for frame in frames:
-        value = _field(frame, "exposure_s", None)
+        value = frame.capture.exposure_s
         if value is None:
             continue
-        try:
-            key = float(value)
-        except TypeError, ValueError:
-            continue
-        counts[key] = counts.get(key, 0) + 1
+        counts[float(value)] = counts.get(float(value), 0) + 1
     if not counts:
         return 0.0
     return max(counts, key=counts.__getitem__)
@@ -111,21 +103,14 @@ def representative_light_temperature_c(frames: list[Any]) -> float | None:
     slot nearest this value (see `CalibrationLibrary.select_dark_frames`), so
     this is where a batch's actual sensor temperature enters the match.
 
-    A dict frame here is always a plain ``model_dump()`` (see
-    `_stack_one_batch`), which uses the Python field name
-    (``sensor_temperature_c``), not the camelCase JSON alias
-    (``sensorTemperatureC``) -- confirmed against a real incident where
-    checking the alias silently found no temperature on every dict
-    frame, so Arcturus's dark-temperature mismatch (a dark master at
-    ~0C applied to light frames that drifted from -2.9C to -10.7C,
-    which Siril reported as 57-64% negative pixels after dark
-    subtraction) went undetected even after this check was added.
+    A mismatch does real harm: Arcturus was calibrated with a dark master at
+    about 0 C while its light frames drifted from -2.9 C to -10.7 C, and
+    Siril reported 57-64% negative pixels after dark subtraction.
 
     Parameters
     ----------
     frames : `list`
-        Frame records or dictionaries of them, with a
-        ``sensor_temperature_c``.
+        The frame records.
 
     Returns
     -------
@@ -133,14 +118,7 @@ def representative_light_temperature_c(frames: list[Any]) -> float | None:
         The mean of every frame's recorded temperature, or `None` if
         none of them have one.
     """
-    temperatures = [
-        (
-            frame.get("sensor_temperature_c")
-            if isinstance(frame, dict)
-            else getattr(frame, "sensor_temperature_c", None)
-        )
-        for frame in frames
-    ]
+    temperatures = [frame.capture.sensor_temperature_c for frame in frames]
     temperatures = [t for t in temperatures if t is not None]
     return sum(temperatures) / len(temperatures) if temperatures else None
 
@@ -160,7 +138,7 @@ def representative_light_binning(frames: list[Any], light_paths: list[str]) -> s
     Parameters
     ----------
     frames : `list`
-        Frame records or dictionaries of them, with a ``binning``.
+        The frame records.
     light_paths : `list` [`str`]
         The light frame paths that can be read, in the order to try them.
 
@@ -176,7 +154,7 @@ def representative_light_binning(frames: list[Any], light_paths: list[str]) -> s
             continue
     counts: dict[int, int] = {}
     for frame in frames:
-        value = frame.get("binning") if isinstance(frame, dict) else getattr(frame, "binning", None)
+        value = frame.capture.binning
         if value is not None:
             counts[int(value)] = counts.get(int(value), 0) + 1
     return format_binning(max(counts, key=counts.__getitem__)) if counts else format_binning()
@@ -189,7 +167,8 @@ class BatchCalibration:
     Attributes
     ----------
     camera, telescope, filter_name, gain, offset, binning : `str`
-        The lights' settings the choice was made for.
+        The lights' settings the choice was made for. A camera or telescope
+        that is not known is ``"Unknown"`` and a gain ``"unknown"``.
     exposure_s : `float`
         The exposure length the darks were chosen for (the batch's most
         common one), in seconds.
@@ -242,8 +221,9 @@ def choose_batch_calibration(
 ) -> BatchCalibration:
     """Choose the darks, bias and flats for one batch of light frames.
 
-    The choice uses the first frame's camera, telescope, filter, gain and
-    offset, the batch's most common exposure, its mean sensor temperature
+    The choice uses the first frame's camera, telescope (from its observatory
+    configuration), filter, gain and offset, the batch's most common
+    exposure, its mean sensor temperature
     and the binning in its first readable light. Nothing is staged or
     written.
 
@@ -252,7 +232,7 @@ def choose_batch_calibration(
     library : `CalibrationLibrary`
         The library of calibration frames.
     frames : `list`
-        The batch's frame records (or dictionaries of them), not empty.
+        The batch's frame records, not empty.
     light_paths : `list` [`str`]
         The batch's readable light file paths, in the order to try them for
         the binning (see `representative_light_binning`). It may be empty
@@ -267,12 +247,16 @@ def choose_batch_calibration(
     choice : `BatchCalibration`
         The three selections and the settings they were made for.
     """
-    first = frames[0]
-    telescope = _field(first, "telescope", "Unknown")
-    camera = _field(first, "camera", "Unknown")
-    gain = _field(first, "gain", 800)
-    offset = _field(first, "offset", 0)
-    filter_type = _field(first, "filter", "None")
+    first = frames[0].capture
+    telescope = frame_telescope_name(frames[0], library.app_config) or UNKNOWN_NAME
+    camera = first.camera or UNKNOWN_NAME
+    # The library takes a gain of `None` as "any gain, and no flag". Lights
+    # whose gain is not known must be flagged, so they get a gain no
+    # calibration frame has. An offset that is not known counts as 0, the way
+    # the library files a frame with no ``OFFSET`` card.
+    gain = UNKNOWN_GAIN if first.gain is None else first.gain
+    offset = first.offset or 0
+    filter_type = first.filter
     # Take the length most of the batch has, not the first frame's: a batch
     # can hold a few frames of another length (small exposure groups are
     # folded into their nearest neighbour).
@@ -281,7 +265,7 @@ def choose_batch_calibration(
     binning = representative_light_binning(frames, light_paths)
     # With no light paths (a query that reads no files), the frame records
     # name the lights, so a flag never says "the 0 light frame(s)".
-    named_paths = light_paths or sorted(str(_field(frame, "path", "")) for frame in frames)
+    named_paths = light_paths or sorted(frame.path for frame in frames)
     light_label = f"the {len(named_paths)} light frame(s) starting with {os.path.basename(named_paths[0])}"
     dark = library.select_dark_frames(
         camera=camera,

@@ -17,7 +17,7 @@ from astrometricslib.models.quality.quality_summary import (
     AstrometryPipelineQualityMetrics,
     AstrometryQualitySummary,
 )
-from astrometricslib.models.target import FrameRecord, StackConfigurationResult, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Stack, Target
 from astrometricslib.pipelines.astrometry.runner import AstrometryPipelineAdapter
 from astrometricslib.pipelines.pipeline_base import PipelineRequest, Result, run_pipeline
 from astrometricslib.pipelines.shared.stack_entries import photometry_stack_of, stack_entry_for_path
@@ -42,12 +42,8 @@ def _two_stack_target(tmp_path: Path) -> Target:
         path.write_bytes(b"")
     target = Target(id="M 31")
     target.stacks = [
-        StackConfigurationResult(
-            configuration_key="CamA@300mm", configuration_id="a", stacked_image=str(first)
-        ),
-        StackConfigurationResult(
-            configuration_key="CamB@400mm", configuration_id="b", stacked_image=str(second)
-        ),
+        Stack(configuration_id="a", stacked_image=str(first)),
+        Stack(configuration_id="b", stacked_image=str(second)),
     ]
     return target
 
@@ -128,11 +124,11 @@ def _no_provenance(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_new_stack_fields_round_trip_and_an_old_record_loads_with_them_empty() -> None:
     """The new fields survive a save; an old record has them empty."""
-    entry = StackConfigurationResult(configuration_key="Cam@300mm", stacked_image="/s.fits")
+    entry = Stack(configuration_id="Cam@300mm", stacked_image="/s.fits")
 
-    loaded = StackConfigurationResult.model_validate(entry.model_dump(by_alias=True, mode="json"))
-    old = StackConfigurationResult.model_validate({
-        "configurationKey": "Cam@300mm",
+    loaded = Stack.model_validate(entry.model_dump(by_alias=True, mode="json"))
+    old = Stack.model_validate({
+        "configurationId": "Cam@300mm",
         "stackedImage": "/s.fits",
     })
 
@@ -149,9 +145,9 @@ def test_stacking_sets_the_entry_stacked_image(monkeypatch: pytest.MonkeyPatch) 
         "astrometricslib._internal.drivers.default_configuration.default_configuration", lambda config: None
     )
     target = Target(id="M 31")
-    frames = [FrameRecord(path=f"/f{index}.fits", camera="Mono") for index in range(2)]
+    frames = [FrameRecord(path=f"/f{index}.fits", capture=FrameCapture(camera="Mono")) for index in range(2)]
     for frame in frames:
-        frame.focal_length_mm = 400.0
+        frame.capture.focal_length_mm = 400.0
 
     stacking_stage._record_configuration_stack(target, frames, "/stack.fits")
 

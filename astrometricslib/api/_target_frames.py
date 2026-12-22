@@ -22,7 +22,6 @@ from astrometricslib.models.catalog_queries import ReindexReport
 from astrometricslib.models.image_deletion import ImageDeletionResult
 from astrometricslib.models.observatory_configuration import ObservatoryConfiguration
 from astrometricslib.models.page import Page
-from astrometricslib.models.quality.excluded_frames import SetAsideFrameRecord
 from astrometricslib.models.quality.frame_status import FrameStatusReport
 from astrometricslib.models.target import FrameRecord, Target
 from astrometricslib.pipelines.shared.target_sessions import TargetSession
@@ -458,13 +457,13 @@ class TargetFrames:
 
         return report_frame_statuses(_check_target(target), self._catalog._config)
 
-    def get_set_aside(self, target: Target) -> Page[SetAsideFrameRecord]:
+    def get_set_aside(self, target: Target) -> Page[FrameRecord]:
         """List the frames the stacker set aside, and why.
 
         The reason comes from the frame's stored quality rows when they
         record the action taken, else from the folder's
-        `excluded_frames.json` file, else it is empty; ``reason_source``
-        says which. Nothing is moved, measured or written.
+        `excluded_frames.json` file, else it is empty. Nothing is moved,
+        measured or written.
 
         Owner:
             astrometricslib.pipelines.stacking.frame_status.list_set_aside_frames_with_reasons
@@ -476,8 +475,11 @@ class TargetFrames:
 
         Returns
         -------
-        frames : `Page` [`SetAsideFrameRecord`]
-            One entry per frame file in an `_excluded` folder.
+        frames : `Page` [`FrameRecord`]
+            One record per frame file in an `_excluded` folder. Its
+            ``exclusion`` has the ``kind``, the ``reason`` and the
+            ``original_path``, which is `None` for a frame that cannot be put
+            back automatically.
         """
         from astrometricslib.pipelines.stacking.frame_status import list_set_aside_frames_with_reasons
 

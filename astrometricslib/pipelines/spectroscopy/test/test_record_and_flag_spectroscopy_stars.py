@@ -239,15 +239,13 @@ def test_a_rerun_that_drops_a_star_removes_its_record_and_keeps_the_file(
 def test_a_spectrum_on_another_stack_is_untouched(catalog_access: CatalogAccess) -> None:
     """A rerun of one stack leaves a star's spectrum on another stack."""
     from astrometricslib._internal.drivers.library_tables import TargetStore
-    from astrometricslib.models.target import StackConfigurationResult
+    from astrometricslib.models.target import Stack
 
     database_path = catalog_access._database_path()
     store = TargetStore(database_path)
     (target,) = store.load(["TestTarget"])
     target.stacks.append(
-        StackConfigurationResult(
-            configuration_key="cam@200mm", filter="Star Analyzer 200", stacked_image="/s/other.fits"
-        )
+        Stack(configuration_id="cam@200mm", filter="Star Analyzer 200", stacked_image="/s/other.fits")
     )
     store.save([target])
     both = StellarObject(

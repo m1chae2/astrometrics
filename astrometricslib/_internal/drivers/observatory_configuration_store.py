@@ -17,6 +17,7 @@ from typing import Any
 from astrometricslib.foundation.errors import ConflictError, NotFoundError
 from astrometricslib.foundation.storage.butler import Butler, DatasetSpec
 from astrometricslib.models.observatory_configuration import ObservatoryConfiguration
+from astrometricslib.models.target import FrameRecord
 
 DATASET_TYPE = "observatory_configuration"
 """The dataset name the table is registered under."""
@@ -55,6 +56,66 @@ def _columns(configuration: ObservatoryConfiguration) -> dict[str, Any]:
         ``configuration_key``, the camera-and-focal-length key.
     """
     return {"configuration_key": configuration.configuration_key}
+
+
+def frame_telescope_name(frame: FrameRecord, config: Any = None) -> str | None:
+    """Name the telescope a frame was taken with.
+
+    A frame does not name it: its observatory configuration does.
+
+    Parameters
+    ----------
+    frame : `FrameRecord`
+        The frame.
+    config : `AppConfiguration`, optional
+        The settings, to find the library. Left out, the loaded settings are
+        used.
+
+    Returns
+    -------
+    telescope_name : `str` or `None`
+        The name, or `None` when the frame's configuration is not known.
+    """
+    return TelescopeNames(config).of(frame)
+
+
+class TelescopeNames:
+    """Name the telescope of many frames, reading each configuration once.
+
+    Parameters
+    ----------
+    config : `AppConfiguration`, optional
+        The settings, to find the library. Left out, the loaded settings are
+        used.
+    """
+
+    def __init__(self, config: Any = None) -> None:
+        self._config = config
+        self._names: dict[str, str | None] = {}
+
+    def of(self, frame: FrameRecord) -> str | None:
+        """Name the telescope of one frame.
+
+        Parameters
+        ----------
+        frame : `FrameRecord`
+            The frame.
+
+        Returns
+        -------
+        telescope_name : `str` or `None`
+            The name, or `None` when the frame's configuration is not known.
+        """
+        configuration_id = frame.configuration_id
+        if not configuration_id:
+            return None
+        if configuration_id not in self._names:
+            from astrometricslib.foundation.config import get_configuration
+
+            store = ObservatoryConfigurationStore(self._config or get_configuration())
+            configuration = store.get(configuration_id)
+            self._names[configuration_id] = None if configuration is None else configuration.telescope.name
+        return self._names[configuration_id]
 
 
 class ObservatoryConfigurationStore:

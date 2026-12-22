@@ -55,26 +55,6 @@ INGEST_TIMEOUT_SECONDS = 1800
 POLL_SECONDS = 3.0
 
 
-def _sexagesimal(value: float, is_right_ascension: bool) -> str:
-    """Write a coordinate the way the app's targets hold it.
-
-    Parameters
-    ----------
-    value : `float`
-        Hours for a right ascension, degrees for a declination.
-    is_right_ascension : `bool`
-        Which of the two it is.
-
-    Returns
-    -------
-    text : `str`
-        ``HH:MM:SS`` or ``+DD:MM:SS``.
-    """
-    sign = "-" if value < 0 else ("" if is_right_ascension else "+")
-    total = round(abs(value) * 3600)
-    return f"{sign}{total // 3600:02d}:{total % 3600 // 60:02d}:{total % 60:02d}"
-
-
 def night_targets(plan: dict) -> dict[str, tuple[float, float]]:
     """Find the targets of the staged frames and where they are.
 
@@ -109,6 +89,7 @@ def add_targets(sandbox: Path) -> dict[str, tuple[float, float]]:
         The targets added (see `night_targets`). A library outside the
         throwaway folder stops the run (`seed_library.require_inside`).
     """
+    from astropy.coordinates import SkyCoord
     from seed_library import require_inside
 
     from astrometricslib import Astrometrics, Target, get_configuration
@@ -121,7 +102,7 @@ def add_targets(sandbox: Path) -> dict[str, tuple[float, float]]:
     astrometrics = Astrometrics()
     for name, (right_ascension, declination) in targets.items():
         astrometrics.targets.add(
-            Target(id=name, ra=_sexagesimal(right_ascension, True), dec=_sexagesimal(declination, False))
+            Target(id=name, sky=SkyCoord(right_ascension, declination, unit=("hourangle", "deg")))
         )
     return targets
 

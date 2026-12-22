@@ -2,13 +2,12 @@
 
 import logging
 import os
-import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from astrometricslib import CaptureSetting
+from astrometricslib import CaptureSetting, FrameRecord
 from astrometricslib.arguments import check_frames
 from astrometricslib.exceptions import AstrometricsError, InvalidArgumentError, NotFoundError
 from astrometricslib.jobs import RunAbandonedError, RunAbandonment, bind_abandonment, run_as_background_job
@@ -160,6 +159,8 @@ class ImageProcessingService(BaseBackgroundService):
     def measure_new_calibration_frames(self, kinds: Iterable[str]) -> bool:
         """Measure newly added dark and bias frames in the background.
 
+        The library's rescan does not measure darks and biases, so without
+        this a new set would stay "Not checked" in the Calibration Library.
         The ingest and the frame sync call this after they add frames. Only
         one measurement runs at a time. If one is already running, this
         remembers the kinds and the running job starts one more pass when it
@@ -341,9 +342,7 @@ class ImageProcessingService(BaseBackgroundService):
             # Fallback: if no stacked image, try to find the first
             # frame to at least open Siril in the right spot
             if target.frames and len(target.frames) > 0:
-                # Check if frames is a list of dicts or objects
-                first_frame = target.frames[0]
-                path = first_frame.path if hasattr(first_frame, "path") else first_frame.get("path")
+                path = target.frames[0].path
             else:
                 # Just open the executable without a specific file
                 path = ""
@@ -357,8 +356,8 @@ class ImageProcessingService(BaseBackgroundService):
             log_failure(logger, error, "Failed to launch Siril for %s", target_id)
             return False
 
-    def _refuse_unusable_frame_list(self, target_id: str, image_files: list | None) -> None:
-        """Refuse a frame list the library will not stack, before a job starts.
+    def _listed_frames(self, target_id: str, image_files: list[str] | None) -> list[FrameRecord]:
+        """Find the frame records of a list, and refuse a list that is wrong.
 
         The library checks an exact frame list when it chooses the frames
         (one camera, one optic, and not a mix of imaging and spectral
@@ -371,9 +370,14 @@ class ImageProcessingService(BaseBackgroundService):
         ----------
         target_id : `str`
             The target.
-        image_files : `list` or `None`
-            The listed frames, as paths or frame dictionaries with a
-            ``path`` key.
+        image_files : `list` [`str`] or `None`
+            The paths of the listed frames.
+
+        Returns
+        -------
+        frames : `list` [`FrameRecord`]
+            The target's records of the listed frames, in the target's order.
+            Empty when the target is not in the library or has none of them.
 
         Notes
         -----
@@ -381,20 +385,21 @@ class ImageProcessingService(BaseBackgroundService):
         mix imaging and spectral frames, or come from more than one camera
         or optic.
         """
-        if not image_files or not self._processing_api or not self._target_service:
-            return
+        if not image_files or not self._target_service:
+            return []
         target = self._target_service.get_targets(target_id)
         if target is None:
-            return
-        wanted = {item if isinstance(item, str) else item.get("path") for item in image_files}
+            return []
+        wanted = set(image_files)
         frames = [frame for frame in target.frames if frame.path in wanted]
-        if frames:
+        if frames and self._processing_api:
             check_frames(frames, target)
+        return frames
 
     def stack_target(
         self,
         target_id: str,
-        image_files: list | None = None,
+        image_files: list[str] | None = None,
         kind: str | None = None,
         filter_name: str | None = None,
         first_file: str | None = None,
@@ -423,9 +428,9 @@ class ImageProcessingService(BaseBackgroundService):
         ----------
         target_id : `str`
             The target to stack.
-        image_files : `list`, optional
-            The frames to stack, as paths or frame dictionaries. Cannot be
-            combined with the frame choices below.
+        image_files : `list` [`str`], optional
+            The paths of the frames to stack. Cannot be combined with the
+            frame choices below.
         kind : `str`, optional
             ``"imaging"`` (default) or ``"spectral"`` frames, when the frames
             are chosen here.
@@ -501,40 +506,16 @@ class ImageProcessingService(BaseBackgroundService):
             target = self._target_service.get_targets(target_id) if self._target_service else None
             if target is None:
                 raise NotFoundError(f"Cannot stack '{target_id}': the target is not in the library.")
-            chosen = frames_for_selection(
+            frames = frames_for_selection(
                 self._target_service.astrometrics, target, kind=kind or "imaging", **selection
             )
-            image_files = [frame.path for frame in chosen]
         elif selection or kind is not None:
             raise InvalidArgumentError(
                 "Pass image_files, or choose the frames with kind, filter_name, first_file, last_file, "
                 "since, until, camera_id and focal_length_mm, not both."
             )
         else:
-            self._refuse_unusable_frame_list(target_id, image_files)
-
-        # Rehydrate metadata if image_files is a flat list
-        if image_files and isinstance(image_files, list) and self._target_service:
-            try:
-                target = self._target_service.get_targets(target_id)
-                if target and target.frames:
-                    # Check if first item is a path string
-                    first = image_files[0] if image_files else None
-                    if isinstance(first, str):
-                        logger.info(
-                            "Rehydrating metadata for %s paths using Target %s frames list",
-                            len(image_files),
-                            target_id,
-                        )
-                        path_map = {f.path: f.model_dump(by_alias=True) for f in target.frames}
-                        rehydrated = [path_map[p] for p in image_files if p in path_map]
-                        if rehydrated:
-                            image_files = rehydrated
-                    elif hasattr(first, "model_dump"):
-                        # Already models, convert to dicts for processors
-                        image_files = [f.model_dump(by_alias=True) for f in image_files]
-            except (AstrometricsError, sqlite3.Error) as e:
-                logger.warning("Failed to rehydrate metadata for target %s: %s", target_id, e)
+            frames = self._listed_frames(target_id, image_files)
 
         # Create a unique log path for this job
         safe_target_id = target_id.replace(" ", "_")
@@ -555,7 +536,7 @@ class ImageProcessingService(BaseBackgroundService):
             target_id,
             "stacking",
             start_siril_processing_task,
-            image_files,
+            frames,
             log_file_path=log_file,
             target_service=self._target_service,
             job_repository=self._job_repository,
@@ -699,7 +680,7 @@ def _make_stack_picture(processing: Any, target: Any, settings: Any, stack_path:
 def start_siril_processing_task(
     job_id: str,
     target_id: str,
-    image_files: list[Any],
+    frames: list[FrameRecord],
     log_file_path: str | None = None,
     target_service: Any = None,
     job_repository: Any = None,
@@ -744,13 +725,12 @@ def start_siril_processing_task(
     with capture_job_logs(job_id=job_id, log_file_path=log_file_path, job_store=job_repository):
         logger.info("Starting new processing task for %s (Job: %s)", target_id, job_id)
 
-        # The stacking stage works on the target's own frame records, so
-        # the frames the viewer sent (as paths or as dicts) are matched back
-        # to them.
+        # The job may have waited, so the chosen frames are looked up again:
+        # the stack uses the target and its frame records as they are now.
         target = target_service.get_targets(target_id) if target_service else None
         if target is None:
             raise NotFoundError(f"Cannot stack '{target_id}': the target is not in the library.")
-        requested_paths = {frame if isinstance(frame, str) else frame.get("path") for frame in image_files}
+        requested_paths = {frame.path for frame in frames}
         frames_to_stack = [frame for frame in target.frames if frame.path in requested_paths]
 
         # `processing.stacking.run` runs the whole stacking stage, the same

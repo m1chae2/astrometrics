@@ -4,8 +4,7 @@ Description: A job owns results when a current result names it:
 
 * a stack (``stacks.job_id``) and the saved summary of each stage made on it
   (``quality_json``: ``provenanceActivityId`` of stacking, astrometry,
-  photometry and spectroscopy);
-* a target's asteroid search (``asteroid_detection_json``);
+  photometry, spectroscopy and the asteroid search);
 * a light-curve point (``photometry_measurements.job_id``), and a star's
   light-curve record and its quality entries;
 * a spectrum (``spectra.generated_by_job_id``), its record and its quality
@@ -46,7 +45,6 @@ _OWNER_QUERIES = (
     "json_each(stellar_objects.data_json, '$.photometry.quality') AS entry WHERE entry.type = 'object'",
     "SELECT json_extract(summary.value, '$.provenanceActivityId') FROM stacks, "
     "json_each(stacks.quality_json) AS summary WHERE summary.type = 'object'",
-    "SELECT json_extract(asteroid_detection_json, '$.qualitySummary.provenanceActivityId') FROM targets",
 )
 """Each query gives one column of job ids that current results name."""
 

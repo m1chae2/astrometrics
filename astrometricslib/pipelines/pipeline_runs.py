@@ -29,7 +29,7 @@ what the run used: the pipeline and library versions, the parameters, the
 camera profile and the catalogs.
 
 A run works on one stack, and the caller always names it. ``stack`` is a
-stack of ``target.stacks`` (a `StackConfigurationResult`) or the path of its
+stack of ``target.stacks`` (a `Stack`) or the path of its
 stacked file; there is no default. The frames come from the camera and optic
 of the stack analyzed, unless the caller passes ``frames``; a frame list from
 more than one camera or optic is refused with the groups and their counts.
@@ -55,7 +55,7 @@ from astrometricslib.foundation.storage.process_locks import acquire_resource_sl
 from astrometricslib.foundation.version import __version__ as library_version
 from astrometricslib.models.job_queries import JobSummary
 from astrometricslib.models.processing_results import RunResult
-from astrometricslib.models.target import StackConfigurationResult, Target
+from astrometricslib.models.target import Stack, Target
 from astrometricslib.pipelines.pipeline_base import RERUN_REASON_KEY
 from astrometricslib.pipelines.shared.camera_passes import ProcessingFrameSelection, resolve_processing_frames
 from astrometricslib.pipelines.shared.catalog_status import get_status
@@ -111,7 +111,7 @@ records for skipping unchanged input, not settings of the run."""
 _GAIA_RELEASE = "Gaia DR3"
 """The Gaia release the star tile cache holds."""
 
-StackChoice = StackConfigurationResult | str | os.PathLike[str]
+StackChoice = Stack | str | os.PathLike[str]
 """The stack a run works on: an entry of ``target.stacks``, or the path of a
 stack or image."""
 
@@ -182,8 +182,8 @@ def _summaries(target: Target, pipeline: str) -> list[Any]:
     Returns
     -------
     summaries : `list`
-        Each stack's summary of the pipeline. Empty for enhancement and the
-        asteroid search, which keep none on a stack.
+        Each stack's summary of the pipeline. Empty for enhancement,
+        which keeps none.
     """
     found = (getattr(stack.quality, pipeline, None) for stack in target.stacks)
     return [summary for summary in found if summary is not None]
@@ -242,11 +242,8 @@ def _record_inputs(job: JobHandle, target: Target, pipeline: str, done: RunSteps
         used: dict[str, Any] = {"library_version": library_version}
         if not done.skip_reason:
             used["catalogs"] = _catalogs_used(pipeline, config)
-            if pipeline == "asteroids":
-                summary = target.asteroid_detection.quality_summary
-            else:
-                entry = stack_entry_for_path(target, done.stack_path) if done.stack_path else None
-                summary = None if entry is None else getattr(entry.quality, pipeline, None)
+            entry = stack_entry_for_path(target, done.stack_path) if done.stack_path else None
+            summary = None if entry is None else getattr(entry.quality, pipeline, None)
             if summary is not None and all(summary is not old for old in earlier):
                 profile = summary.camera_profile
                 used["pipeline_version"] = summary.pipeline_version
@@ -312,8 +309,6 @@ def run_as_job(
     # The job is recorded first, so a run waiting for a slot shows in the job
     # list and has its job id. The stages it runs join this job.
     earlier = _summaries(target, pipeline)
-    if pipeline == "asteroids":
-        earlier = [target.asteroid_detection.quality_summary]
     with registered_child_job(
         job_type=job_type,
         target_id=target.id,
@@ -340,7 +335,7 @@ def stack_choice_path(stack: StackChoice | None) -> str | None:
 
     Parameters
     ----------
-    stack : `StackConfigurationResult`, `str`, `os.PathLike` or `None`
+    stack : `Stack`, `str`, `os.PathLike` or `None`
         The stack record or path.
 
     Returns
@@ -350,7 +345,7 @@ def stack_choice_path(stack: StackChoice | None) -> str | None:
     """
     if stack is None:
         return None
-    if isinstance(stack, StackConfigurationResult):
+    if isinstance(stack, Stack):
         return stack.stacked_image or None
     return os.fspath(stack)
 
@@ -360,7 +355,7 @@ def _named_stack_path(stack: StackChoice) -> str:
 
     Parameters
     ----------
-    stack : `StackConfigurationResult`, `str` or `os.PathLike`
+    stack : `Stack`, `str` or `os.PathLike`
         The stack record or the path of its file.
 
     Returns
@@ -808,7 +803,7 @@ def run_asteroid_search(
     Returns
     -------
     result : `RunResult`
-        The run. ``target.asteroid_detection`` holds what was found.
+        The run. Its stack's ``asteroids`` holds what was found.
     """
     path = _named_stack_path(stack)
     return _run_stage(

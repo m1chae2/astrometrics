@@ -27,7 +27,7 @@ from astrometricslib._internal.drivers.local_catalogs.test.test_openngc_objects 
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.paths import catalog_cache_directory
 from astrometricslib.models.stack_identification import NamedDetection, StackIdentification
-from astrometricslib.models.target import StackConfigurationResult, Target
+from astrometricslib.models.target import Stack, Target
 from astrometricslib.pipelines.astrometry.processing import field_objects, stack_identification
 from astrometricslib.pipelines.astrometry.processing.field_objects import (
     METHOD_FILLS_FRAME,
@@ -693,7 +693,7 @@ def test_simbad_objects_record_their_source() -> None:
     search = _search(simbad)
     assert {result.source for result in search.results} == {"SIMBAD"}
     old_record = {key: value for key, value in search.results[0].to_record().items() if key != "source"}
-    assert stack_labels.FieldObject.model_validate(old_record).source == "SIMBAD"
+    assert stack_labels.FieldObject.model_validate({**old_record, "category": "galaxy"}).source == "SIMBAD"
 
 
 def test_a_spectral_stack_is_skipped_without_asking_simbad() -> None:
@@ -857,11 +857,11 @@ def test_labels_version_two_keeps_the_seen_objects_and_the_entry_reads_them(tmp_
     assert stack_identification.labels_are_current(stack) is True
 
     target = Target(id="Test")
-    target.stacks = [StackConfigurationResult(configurationKey="A@300mm", stackedImage=stack)]
+    target.stacks = [Stack(configurationId="A@300mm", stackedImage=stack)]
     entry = target.stacks[0]
     objects = {item.name: item for item in entry.field_objects}
     assert set(objects) == {"NGC 7318", "HCG 92"}
-    assert objects["NGC 7318"].kind == "galaxy"
+    assert objects["NGC 7318"].category == "galaxy"
     assert objects["HCG 92"].members == ["NGC 7318"]
     assert objects["NGC 7318"].major_axis_px > objects["NGC 7318"].minor_axis_px > 0.0
     assert "field_objects" not in entry.__dict__

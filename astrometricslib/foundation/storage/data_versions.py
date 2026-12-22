@@ -442,7 +442,7 @@ def get_frame_metric_signs(
     metric : `str`
         The metric's name, for example ``"frame.background_level_adu"``.
     subject_groups : `~collections.abc.Sequence`
-        The subject ids (see `Target.frame_subject_id`) of each group, each
+        The subject ids (see `frame_subject_id`) of each group, each
         group a collection of `str`.
 
     Returns

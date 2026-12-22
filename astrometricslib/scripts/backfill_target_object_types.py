@@ -1,6 +1,6 @@
 r"""Fill in the SIMBAD object type of targets saved before it was recorded.
 
-A target now keeps SIMBAD's main object type code (``simbad_object_type``,
+A target now keeps SIMBAD's main object type code (``catalog.object_type``,
 such as "G" for a galaxy or "GlC" for a globular cluster). The planner uses it
 to pick the right depth goal. Targets saved earlier have none, and read as
 "unknown". This script looks them up and fills them in, without touching any
@@ -31,7 +31,7 @@ Check first, then apply::
 
 The first command asks SIMBAD but writes nothing. ``--apply`` copies the
 catalog database to a timestamped ``.bak`` file in the same directory before
-writing anything. Only the ``simbad_object_type`` field of each target is
+writing anything. Only the ``catalog.object_type`` field of each target is
 changed.
 """
 
@@ -48,7 +48,7 @@ from astrometricslib import Astrometrics, configure_logging
 from astrometricslib._internal.drivers.local_database import backup_catalog_database
 from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.foundation.parameters import resolve
-from astrometricslib.models.target import Target
+from astrometricslib.models.target import Target, TargetCatalogValues
 from astrometricslib.pipelines.shared.simbad_object_types import (
     CONSECUTIVE_FAILURE_LIMIT,
     TARGETS_PER_REQUEST,
@@ -62,9 +62,8 @@ from astrometricslib.pipelines.shared.simbad_object_types import (
 from astrometricslib.pipelines.shared.target_position import (
     POSITION_TOLERANCE_FLOOR_ARCMIN,
     has_no_fixed_position,
-    parse_target_position,
 )
-from astrometricslib.utilities.target_object_category import target_object_category
+from astrometricslib.utilities.target_object_category import catalog_object_type, target_object_category
 
 logger = logging.getLogger(__name__)
 
@@ -162,8 +161,8 @@ def decide_outcome(target: Target, rows: dict[str, list[Any]]) -> tuple[Outcome,
     candidates = next((rows[key] for key in map(normalize_name, names_to_try(target)) if key in rows), None)
     if candidates is None:
         return Outcome.NOT_IN_SIMBAD, ""
-    stored = parse_target_position(target)
-    checkable = stored is not None and not target.position_unverified
+    stored = target.sky
+    checkable = stored is not None and not target.sky_unverified
     chosen = candidates[0]
     if checkable:
         stored_degrees = (float(stored.ra.deg), float(stored.dec.deg))
@@ -206,7 +205,7 @@ def select_targets_to_look_up(targets: Sequence[Target]) -> list[Target]:
     return [
         target
         for target in targets
-        if not target.simbad_object_type and not has_no_fixed_position(target.id) and target.id
+        if catalog_object_type(target) is None and not has_no_fixed_position(target.id) and target.id
     ]
 
 
@@ -228,7 +227,9 @@ def copy_object_type(existing: Target | None, updated: Target) -> Target:
     """
     if existing is None:
         return updated
-    existing.simbad_object_type = updated.simbad_object_type
+    existing.catalog = (existing.catalog or TargetCatalogValues()).model_copy(
+        update={"object_type": catalog_object_type(updated)}
+    )
     return existing
 
 
@@ -297,7 +298,9 @@ def run_backfill(
             report.outcomes[outcome] += 1
             report.decisions.append((target.id, outcome, object_type, target_object_category(object_type)))
             if outcome in (Outcome.FILLED, Outcome.FILLED_UNCHECKED):
-                target.simbad_object_type = object_type
+                target.catalog = (target.catalog or TargetCatalogValues()).model_copy(
+                    update={"object_type": object_type}
+                )
                 to_save.append(target)
         if apply and to_save:
             backup_path = make_backup() if report.saved == 0 else True

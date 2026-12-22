@@ -967,7 +967,7 @@ def pointing_measurements(
         record.light_paths,
         record.homographies,
         record.included,
-        {frame.path: frame.timestamp for frame in target_frames},
+        {frame.path: frame.capture._started_unix for frame in target_frames},
         size,
     )
     where = (

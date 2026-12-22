@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from astrometricslib._internal.drivers.library_tables import TargetStore, open_library_database
-from astrometricslib.models.target import StackConfigurationResult, Target
+from astrometricslib.models.target import Stack, Target
 from astrometricslib.scripts import report_gate_limits as report
 
 
@@ -135,9 +135,7 @@ def test_targets_are_read_from_the_library_tables(tmp_path: Path) -> None:
     TargetStore(database).save([
         Target(
             id="M 27",
-            stacks=[
-                StackConfigurationResult(configuration_key="cam@405mm", filter="L", stacked_image="/s/a.fits")
-            ],
+            stacks=[Stack(configuration_id="cam@405mm", filter="Luminance", stacked_image="/s/a.fits")],
         ),
         Target(id="M 57"),
     ])

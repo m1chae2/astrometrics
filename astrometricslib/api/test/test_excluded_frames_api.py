@@ -17,7 +17,7 @@ from astrometricslib.api.processing import ProcessingPipelines
 from astrometricslib.api.quality import QualityRecords
 from astrometricslib.foundation.enums import FilterType
 from astrometricslib.foundation.errors import InvalidArgumentError
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Target
 from astrometricslib.pipelines.shared.set_aside_path import SET_ASIDE_FOLDER_NAME
 from astrometricslib.pipelines.stacking.pre_processing import frame_set_aside
 from astrometricslib.pipelines.stacking.pre_processing.frame_set_aside import MANIFEST_FILE_NAME
@@ -97,11 +97,12 @@ def make_target(folder: Path, count: int, role: str = "LIGHT") -> Target:
         frames.append(
             FrameRecord(
                 path=str(path),
-                filter=FilterType.L,
-                camera="ZWO ASI 533MM Pro",
-                exposure_s=120.0,
-                timestamp=float(index) * 120.0,
-                role=role,
+                capture=FrameCapture(
+                    filter=FilterType.L,
+                    camera="ZWO ASI 533MM Pro",
+                    exposure_s=120.0,
+                    started_at=float(index) * 120.0,
+                ),
             )
         )
     return Target(id="M 1", frames=frames)

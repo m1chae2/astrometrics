@@ -13,7 +13,7 @@ from typing import Any
 from astrometricslib._internal.drivers.driver_set import Drivers
 from astrometricslib._internal.drivers.image import AstrometricsImage
 from astrometricslib.foundation.config import AppConfiguration
-from astrometricslib.foundation.errors import ExternalServiceError, InvalidArgumentError
+from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.pipelines.astrometry.processing.extended_catalog_entry import is_extended_object_type
 from astrometricslib.pipelines.astrometry.processing.star_identifier import StarIdentifier
 from astrometricslib.pipelines.shared.analysis_context import (
@@ -21,7 +21,6 @@ from astrometricslib.pipelines.shared.analysis_context import (
     ExtendedSourceHint,
     KnownTarget,
 )
-from astrometricslib.pipelines.shared.target_center_hint import resolve_center_hint
 from astrometricslib.utilities.exceptions import DATA_ERRORS
 
 logger = logging.getLogger(__name__)
@@ -262,8 +261,7 @@ class AstrometryPipeline:
         """Figure out the RA/Dec hint to seed star identification with.
 
         Explicit `target_ra`/`target_dec` arguments take priority; when
-        absent (or blank-default zeros), the image's own FITS header is
-        used instead.
+        absent, the image's own FITS header is used instead.
 
         Returns
         -------
@@ -271,23 +269,8 @@ class AstrometryPipeline:
             The resolved coordinate hint, or `None` if none could be
             determined.
         """
-        # If specific coordinates are provided, they are used instead of
-        # looking in the image's FITS header. Any hour/minute/second
-        # strings are converted into plain decimal degrees for math.
-        ra_hint = None
-        dec_hint = None
-        if target_ra is not None and target_dec is not None:
-            try:
-                if isinstance(target_ra, str) and ("h" in target_ra or "°" in target_ra or " " in target_ra):
-                    ra_hint, dec_hint = resolve_center_hint(target_ra, target_dec)
-                else:
-                    if float(target_ra) != 0.0 or float(target_dec) != 0.0:  # ruff: ignore[float-equality-comparison] -- 0.0 placeholder sentinel, not measured
-                        ra_hint = float(target_ra)
-                        dec_hint = float(target_dec)
-            except (InvalidArgumentError, ValueError, TypeError) as e:
-                logger.warning(
-                    "Could not parse target coordinate strings '%s', '%s': %s", target_ra, target_dec, e
-                )
+        # Given coordinates are used instead of the image's FITS header.
+        ra_hint, dec_hint = target_ra, target_dec
 
         if ra_hint is None or dec_hint is None:
             header_ra = image.header.get("RA") or image.header.get("OBJCTRA")

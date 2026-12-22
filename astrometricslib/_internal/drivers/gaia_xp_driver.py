@@ -31,6 +31,11 @@ of every frame.
 link service takes a list of ids), `BATCH_SIZE` at a time, and caches each
 answer. A pipeline calls it once, before its per-star loop, so a crowded field
 is a few requests and not one per star.
+
+The spectroscopy pipeline does not download at present. The archive builds each
+spectrum in about 28 seconds, so a request for a whole field always ran out of
+time. The pipeline asks `has_cached_spectrum` and reads only what is on disk;
+the download code is kept for when the archive can be asked another way.
 """
 
 import logging

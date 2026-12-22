@@ -716,8 +716,7 @@ def capture_setting_key(frame: Any) -> tuple[str, ...]:
     Parameters
     ----------
     frame : `Any`
-        A frame record with ``camera``, ``filter`` and ``exposure_s``, and
-        optionally ``focal_length_mm`` and ``gain``.
+        A frame record.
 
     Returns
     -------
@@ -725,13 +724,13 @@ def capture_setting_key(frame: Any) -> tuple[str, ...]:
         Equal for two frames taken the same way. Gains are compared as
         numbers, so "800" and "800.0" match.
     """
-    focal_length = getattr(frame, "focal_length_mm", None)
+    focal_length = frame.capture.focal_length_mm
     return (
-        str(frame.camera),
+        str(frame.capture.camera),
         str(round(float(focal_length))) if focal_length else "",
-        str(getattr(frame.filter, "value", frame.filter)),
-        str(frame.exposure_s),
-        canonical_iso_text(getattr(frame, "gain", None)),
+        str(frame.capture.filter.value),
+        str(frame.capture.exposure_s),
+        canonical_iso_text(frame.capture.gain),
     )
 
 
@@ -747,10 +746,7 @@ def split_into_batches(frames: Sequence[Any]) -> list[list[Any]]:
     Parameters
     ----------
     frames : `Sequence`
-        Frame records with ``camera``, ``filter``, ``exposure_s`` and
-        ``timestamp``, and optionally ``gain`` and
-        ``focal_length_mm`` (the optic). A frame with no timestamp is placed
-        by file name.
+        Frame records. A frame with no start time is placed by file name.
 
     Returns
     -------
@@ -764,14 +760,14 @@ def split_into_batches(frames: Sequence[Any]) -> list[list[Any]]:
 
     batches: list[list[Any]] = []
     for setup_frames in by_setup.values():
-        ordered = sorted(setup_frames, key=lambda frame: (frame.timestamp or 0.0, frame.path))
+        ordered = sorted(setup_frames, key=lambda frame: (frame.capture._started_unix or 0.0, frame.path))
         current = [ordered[0]]
         for frame in ordered[1:]:
-            previous_time = current[-1].timestamp
+            previous_time = current[-1].capture._started_unix
             if (
-                frame.timestamp is not None
+                frame.capture._started_unix is not None
                 and previous_time is not None
-                and frame.timestamp - previous_time > session_gap_seconds
+                and frame.capture._started_unix - previous_time > session_gap_seconds
             ):
                 batches.append(current)
                 current = []
@@ -1050,11 +1046,11 @@ def width_comparison_key(frame: Any) -> tuple[str, str, str]:
         Camera, focal length in millimeters (rounded, or an empty string) and
         filter. Equal for frames compared with each other.
     """
-    focal_length = getattr(frame, "focal_length_mm", None)
+    focal_length = frame.capture.focal_length_mm
     return (
-        str(frame.camera),
+        str(frame.capture.camera),
         str(round(float(focal_length))) if focal_length else "",
-        str(getattr(frame.filter, "value", frame.filter)),
+        str(frame.capture.filter.value),
     )
 
 
@@ -1928,7 +1924,7 @@ def set_aside_bad_frames(
     report : `SetAsideReport`
         What was moved and what was left alone.
     """
-    light_frames = [frame for frame in frames if str(frame.role).upper() == "LIGHT"]
+    light_frames = list(frames)
     report = find_frames_to_set_aside(light_frames, measure, getattr(target, "id", None))
 
     moved_paths: set[str] = set()
@@ -1952,7 +1948,6 @@ def set_aside_bad_frames(
             getattr(target, "id", "?"),
         )
         target.frames = [frame for frame in target.frames if frame.path not in moved_paths]
-        target.recalculate_total_exposure()
     kept_frames = [frame for frame in frames if frame.path not in moved_paths]
     return kept_frames, report
 
@@ -1992,7 +1987,6 @@ def drop_frames_already_set_aside(
         return list(frames), []
     dropped_paths = {frame.path for frame in set_aside_frames}
     target.frames = [frame for frame in target.frames if frame.path not in dropped_paths]
-    target.recalculate_total_exposure()
     kept_frames = [frame for frame in frames if frame.path not in dropped_paths]
     return kept_frames, set_aside_frames
 

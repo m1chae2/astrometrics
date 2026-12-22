@@ -182,7 +182,7 @@ def run_stack(
     engine : `StackingDriver`
         The program that stacks each batch of frames.
     frames : `list`
-        The frame records to stack (or dictionaries of them).
+        The frame records to stack.
     target_id : `str`
         The target's name, used for Siril's working folder.
     output_file : `str` or `None`
@@ -315,7 +315,6 @@ def _stack_one_batch(
         spectral frames.
     """
     minimum_registered_fraction = resolve(MINIMUM_REGISTERED_FRACTION).value
-    image_files = [frame.model_dump() if hasattr(frame, "model_dump") else frame for frame in frames]
     modes = SPECTRAL_STAR_DETECTION_ORDER if is_spectral else (None,)
     settings = StackSettings(**stack_options)
     attempts = []
@@ -323,7 +322,7 @@ def _stack_one_batch(
         attempt_output = output_file if attempt_index == 0 else _with_suffix(output_file, f"_{mode}")
         attempt_log = log_file if attempt_index == 0 else _with_suffix(log_file, f"_{mode}")
         result = engine.stack_batch(
-            image_files,
+            frames,
             target_id,
             attempt_output,
             attempt_log,
@@ -1243,12 +1242,7 @@ def _first_camera_name(groups: list[Any]) -> str | None:
         The camera's name, or `None` if no frame names one.
     """
     return next(
-        (
-            getattr(frame, "camera", None)
-            for group in groups
-            for frame in group.frames
-            if getattr(frame, "camera", None)
-        ),
+        (frame.capture.camera for group in groups for frame in group.frames if frame.capture.camera),
         None,
     )
 
@@ -1396,7 +1390,7 @@ def _group_pier_sides(group: Any) -> str:
     Parameters
     ----------
     group : `ExposureGroup`
-        The group; its frames carry ``pier_side`` (or a dictionary key).
+        The group.
 
     Returns
     -------
@@ -1404,10 +1398,7 @@ def _group_pier_sides(group: Any) -> str:
         The distinct sides, such as ``"EAST"``, joined by ``"/"``, or
         ``"unknown"`` when the frames record none.
     """
-    sides = {
-        str(frame.get("pier_side") if isinstance(frame, dict) else getattr(frame, "pier_side", None))
-        for frame in group.frames
-    } - {"None", ""}
+    sides = {frame.pointing.pier_side for frame in group.frames if frame.pointing.pier_side}
     return "/".join(sorted(sides)) or "unknown"
 
 
@@ -2182,11 +2173,7 @@ def _exposure_group_weight_entries(
     for position, group in enumerate(groups):
         entries.append({
             "summary_index": position if summary_indices is None else int(summary_indices[position]),
-            "paths": [
-                str(path)
-                for frame in group.frames
-                if (path := frame.get("path") if isinstance(frame, dict) else getattr(frame, "path", None))
-            ],
+            "paths": [frame.path for frame in group.frames],
             "frame_paths": list(artifacts[position].get("symlinked_light_paths") or []),
             "registration_frames": list(artifacts[position].get("registration_frames") or []),
             "registration_included": list(artifacts[position].get("registration_included") or []),
@@ -2294,12 +2281,7 @@ def _merge_diagnostics(results: list[tuple[Any, str, dict[str, Any]]]) -> dict[s
     merged["registered_fraction"] = _registered_fraction(merged)
     # The frames that really went into the combined stack, so the quality
     # summary counts and samples only these and not the groups left out.
-    merged["combined_frame_paths"] = [
-        str(path)
-        for group, _, _ in results
-        for frame in group.frames
-        if (path := frame.get("path") if isinstance(frame, dict) else getattr(frame, "path", None))
-    ]
+    merged["combined_frame_paths"] = [frame.path for group, _, _ in results for frame in group.frames]
     merged["exposure_groups"] = [
         {
             "exposure_s": group.exposure_s,

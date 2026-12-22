@@ -105,6 +105,7 @@ from astrometricslib.pipelines.shared.stack_entries import (
 from astrometricslib.pipelines.shared.target_center_hint import resolve_spectral_stack_solution
 from astrometricslib.pipelines.spectroscopy.runner import run_spectroscopy_analysis
 from astrometricslib.utilities.exceptions import DATA_ERRORS
+from astrometricslib.utilities.target_object_category import catalog_major_axis_arcmin
 
 if TYPE_CHECKING:
     from astrometricslib.pipelines.stacking.frame_measurement_run import FrameQualityRecording
@@ -288,9 +289,9 @@ def _record_target_size(target: Target) -> None:
     target : `Target`
         The target being stacked or analyzed.
     """
-    major_axis_arcmin = getattr(target, "major_axis_arcmin", None)
+    major_axis_arcmin = catalog_major_axis_arcmin(target)
     if major_axis_arcmin:
-        record_basis(RunBasis.TARGET_SIZE_ARCSEC, float(major_axis_arcmin) * 60.0)
+        record_basis(RunBasis.TARGET_SIZE_ARCSEC, major_axis_arcmin * 60.0)
 
 
 def stack_frames_with_timeout(
@@ -676,7 +677,7 @@ def _stack_to_check(
 
     Returns
     -------
-    entry : `StackConfigurationResult` or `None`
+    entry : `Stack` or `None`
         The stack entry, or `None` when there is none to check.
     reason : `str` or `None`
         Why there is none (an image that is no stack of the target, or no
@@ -699,7 +700,7 @@ def _stack_time(entry: Any) -> datetime:
 
     Parameters
     ----------
-    entry : `StackConfigurationResult`
+    entry : `Stack`
         The stack entry, whose file exists.
 
     Returns
@@ -927,7 +928,7 @@ def _detections_time(target: Target, entry: Any) -> datetime:
     ----------
     target : `Target`
         The target.
-    entry : `StackConfigurationResult`
+    entry : `Stack`
         The spectral stack, whose file exists.
 
     Returns
@@ -1245,7 +1246,7 @@ def _photometry_is_out_of_date(stack: Any) -> bool:
 
     Parameters
     ----------
-    stack : `StackConfigurationResult`
+    stack : `Stack`
         The image stack.
 
     Returns
@@ -1272,7 +1273,7 @@ def _stack_is_due(target: Target, stage: str, stack: Any, stage_options: dict[st
         The target.
     stage : `str`
         ``"astrometry"`` or ``"spectroscopy"``.
-    stack : `StackConfigurationResult`
+    stack : `Stack`
         The stack.
     stage_options : `dict` [`str`, `dict`]
         Each stage's options. Astrometry with ``skip_if_unchanged`` turned off

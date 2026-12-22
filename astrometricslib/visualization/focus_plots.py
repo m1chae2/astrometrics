@@ -59,8 +59,8 @@ MINIMUM_TEMPERATURE_SPAN_FOR_TREND_C = TunedParameter(
 def _collect_focus_samples(target: Any) -> dict[str, np.ndarray]:
     """Read the focuser readings out of a target's light frames.
 
-    Frames that are not light frames, or that have no focuser temperature,
-    are skipped. The rest are put in time order.
+    Frames that have no focuser temperature are skipped. The rest are put in
+    time order.
 
     Parameters
     ----------
@@ -80,20 +80,16 @@ def _collect_focus_samples(target: Any) -> dict[str, np.ndarray]:
     temperatures = []
     positions = []
     widths = []
-    for frame in getattr(target, "frames", None) or []:
-        if str(getattr(frame, "role", "LIGHT")).upper() != "LIGHT":
-            continue
-        temperature = getattr(frame, "focuser_temperature_c", None)
+    for frame in target.frames:
+        temperature = frame.capture.focuser_temperature_c
         if temperature is None:
             continue
-        measurements = getattr(frame, "measurements", None)
-        width_x = getattr(measurements, "registration_fwhm_x_px", None)
-        timestamps.append(np.nan if getattr(frame, "timestamp", None) is None else float(frame.timestamp))
+        width_x = frame.quality.star_width_px
+        started = frame.capture._started_unix
+        timestamps.append(np.nan if started is None else started)
         temperatures.append(float(temperature))
-        position = getattr(frame, "focuser_position", None)
+        position = frame.capture.focuser_position
         positions.append(np.nan if position is None else float(position))
-        # Siril reports one FWHM per frame. The old "y" width was really the
-        # weighted FWHM, so it is no longer averaged in.
         widths.append(np.nan if width_x is None else float(width_x))
     samples = {
         "timestamp": np.array(timestamps, dtype=float),

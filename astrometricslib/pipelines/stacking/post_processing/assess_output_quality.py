@@ -221,6 +221,8 @@ def output_quality_gates(
             passed_gate(ZERO_FRACTION_GATE_NAME, metrics.zero_pixel_fraction, zero_limit, zero_source)
         )
 
+    # No warning counts as a pass. The gate trusts that Siril's output was
+    # read: a log that could not be read would pass too.
     negative_source = "Siril's own 'many negative pixels' warning"
     if metrics.negative_pixel_max_pct is not None and is_negative_pixel_percent_significant(
         metrics.negative_pixel_max_pct

@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.shared.target_records import merge_quality_stamps, save_quality_stamps
 
 
@@ -21,11 +22,11 @@ def _frame(path: str, size: int | None = None, modified_ns: int | None = None, *
     frame : `FrameRecord`
         The record.
     """
-    frame = FrameRecord(path=path, **fields)
-    frame.quality_measured_file_size = size
-    frame.quality_measured_file_modified_ns = modified_ns
+    frame = make_frame(path=path, **fields)
+    frame._quality_measured_file_size = size
+    frame._quality_measured_file_modified_ns = modified_ns
     if size is not None:
-        frame.quality_measured_metric_set = "abc123abc123"
+        frame._quality_measured_metric_set = "abc123abc123"
     return frame
 
 
@@ -48,12 +49,12 @@ def test_only_the_stamps_are_copied_onto_the_stored_target() -> None:
 
     assert merged is stored
     by_path = {frame.path: frame for frame in merged.frames}
-    assert by_path["/a.fits"].quality_measured_file_size == 10
-    assert by_path["/a.fits"].quality_measured_file_modified_ns == 111
-    assert by_path["/a.fits"].quality_measured_metric_set == "abc123abc123"
+    assert by_path["/a.fits"]._quality_measured_file_size == 10
+    assert by_path["/a.fits"]._quality_measured_file_modified_ns == 111
+    assert by_path["/a.fits"]._quality_measured_metric_set == "abc123abc123"
     # Not overwritten by the in-memory copy's stale value.
-    assert by_path["/a.fits"].camera == "Stored Camera"
-    assert by_path["/b.fits"].quality_measured_file_size is None
+    assert by_path["/a.fits"].capture.camera == "Stored Camera"
+    assert by_path["/b.fits"]._quality_measured_file_size is None
     # A frame only the stored target holds is kept; one only memory holds
     # is not added.
     assert "/new_elsewhere.fits" in by_path
@@ -67,7 +68,7 @@ def test_an_empty_stamp_in_memory_leaves_the_stored_stamp_alone() -> None:
 
     merged = merge_quality_stamps(stored, in_memory)
 
-    assert merged.frames[0].quality_measured_file_size == 7
+    assert merged.frames[0]._quality_measured_file_size == 7
 
 
 def test_with_nothing_stored_the_in_memory_target_is_the_result() -> None:

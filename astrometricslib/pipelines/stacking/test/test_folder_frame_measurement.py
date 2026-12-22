@@ -22,7 +22,7 @@ from astrometricslib.api.quality import QualityRecords
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
 from astrometricslib.foundation.run_bases import StarWidthEstimator, star_width_on_scale
 from astrometricslib.models.quality.folder_measurement import FolderMeasurementReport
-from astrometricslib.models.target import FrameRecord
+from astrometricslib.models.target import FrameCapture, FrameRecord
 from astrometricslib.pipelines.shared import frame_scanning
 from astrometricslib.pipelines.shared.quality import raw_frame_check
 from astrometricslib.pipelines.stacking import folder_frame_measurement
@@ -90,12 +90,9 @@ def stand_in_header_reading(monkeypatch: pytest.MonkeyPatch) -> None:
         """
         return FrameRecord(
             path=path,
-            camera="Test Camera",
-            telescope="Test Scope",
-            gain=100,
-            offset=0,
-            exposure_s=str(EXPOSURE_SECONDS),
-            timestamp=1.78e9,
+            capture=FrameCapture(
+                camera="Test Camera", gain=100, offset=0, exposure_s=str(EXPOSURE_SECONDS), started_at=1.78e9
+            ),
         )
 
     monkeypatch.setattr(frame_scanning, "create_frame_record_from_fits", fake_record)

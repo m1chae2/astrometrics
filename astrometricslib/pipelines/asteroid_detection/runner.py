@@ -134,10 +134,9 @@ class AsteroidDetectionPipelineAdapter(AnalysisPipeline):
         Returns
         -------
         result : `Result`
-            `candidates` is the surviving subset, already written onto
-            `request.target.asteroid_detection.candidates` -- this
-            pipeline's one genuine output side effect, since its result
-            has no catalog counterpart to record through the catalog_access.
+            `candidates` is the surviving subset, already written onto the
+            `asteroids` of the target's stack whose file was searched. An
+            image that is no stack of the target keeps none.
         """
         from astrometricslib.pipelines.asteroid_detection.pipeline import (
             AsteroidDetectionPipeline,
@@ -148,9 +147,9 @@ class AsteroidDetectionPipelineAdapter(AnalysisPipeline):
             config=moving_object_config_from_options(request.options.get("moving_object_config"))
         )
         light_frames = [
-            (frame.path, frame.timestamp)
+            (frame.path, frame.capture._started_unix)
             for frame in (request.frames if request.frames is not None else target.frames)
-            if frame.role == "LIGHT" and frame.timestamp is not None
+            if frame.capture._started_unix is not None
         ]
         all_candidates = pipeline.process(target.id, _searched_stack(request), light_frames)
         metrics = pipeline.last_run_metrics
@@ -159,17 +158,21 @@ class AsteroidDetectionPipelineAdapter(AnalysisPipeline):
         # deliberately returns every rejected chain too (cosmic
         # rays, hot pixels, missed stars) so `metrics` above can
         # summarize them, but writing all of those into the
-        # target's recorded record is unbounded: a single dense
+        # stack's record is unbounded: a single dense
         # field can produce tens of thousands of single-frame noise
         # chains, each carrying its own frame-detection payload.
-        target.asteroid_detection.candidates = [
+        candidates = [
             candidate
             for candidate in all_candidates
             if candidate.cascade_stage
             in (CascadeStage.RATE_LINEARITY_CONFIRMED, CascadeStage.EPHEMERIS_MATCHED)
         ]
 
-        return Result(candidates=target.asteroid_detection.candidates, payload={"metrics": metrics})
+        searched = stack_entry_for_path(target, request.path)
+        if searched is not None:
+            searched.asteroids = candidates
+
+        return Result(candidates=candidates, payload={"metrics": metrics})
 
     def validate_output(self, request: PipelineRequest, result: Result) -> AsteroidDetectionQualitySummary:
         """Build the quality summary and flag anything worth a look.
@@ -189,11 +192,7 @@ class AsteroidDetectionPipelineAdapter(AnalysisPipeline):
         target = request.target
         metrics = result.payload["metrics"]
 
-        light_frames = [
-            frame
-            for frame in (request.frames if request.frames is not None else target.frames)
-            if frame.role == "LIGHT"
-        ]
+        light_frames = list(target.frames if request.frames is None else request.frames)
         asteroid_detection_sessions = derive_target_sessions(target.id, light_frames)
         # Per-session frame-exclusion identity isn't tracked by the
         # pipeline today (only the aggregate
@@ -271,7 +270,7 @@ def run_asteroid_detection_analysis(
     target,  # ruff: ignore[missing-type-function-argument]
     frames: Any,  # the frames of the stack's camera and optic; `None` means every frame of the target
     filter_type: Any,  # unused; asteroid detection has no filter concept
-    catalog_access: Any,  # unused; candidates record on the target record, not via the catalog_access
+    catalog_access: Any,  # unused; candidates record on the stack, not via the catalog_access
     path: Any,  # the stack to search; the newest imaging stack when left out
     **kwargs,  # ruff: ignore[missing-type-kwargs]
 ) -> dict[str, Any]:
@@ -285,8 +284,8 @@ def run_asteroid_detection_analysis(
     Parameters
     ----------
     target : `Target`
-        The target to search. Its `asteroid_detection.candidates` and
-        `asteroid_detection.quality_summary` are set by this call.
+        The target to search. The searched stack's `asteroids` and
+        `quality.asteroids` are set by this call.
     frames : `list` [`FrameRecord`] or `None`
         The frames to search. `None` means every frame of the target. The
         analysis run passes only the frames of the stack's camera and optic.
@@ -303,7 +302,7 @@ def run_asteroid_detection_analysis(
         Has ``"status"``, ``"targetId"``, ``"analysisMode"``, candidate
         counts at each stage of the discrimination cascade, and
         ``"candidates"`` (the surviving candidates, same list as
-        `target.asteroid_detection.candidates`).
+        the searched stack's `asteroids`).
     """
     from astrometricslib.pipelines.shared.provenance_recording import note_stacked_image_upstream
 

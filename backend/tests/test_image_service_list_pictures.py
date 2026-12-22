@@ -15,11 +15,15 @@ import pytest
 from astropy.io import fits
 
 from astrometricslib import Target
-from astrometricslib.models.target import StackConfigurationResult
+from astrometricslib.models.target import Stack
 from backend.services.data.image_service import ImageService
+from backend.tests.equipment_stand_in import make_configuration
+
+_EQUIPMENT = [make_configuration("ASI533@1000mm", "ASI533", 1000.0)]
+"""The stored configurations; the other stacks' equipment is not known."""
 
 
-def _stack(folder: Path, name: str, key: str, camera: str, focal_mm: float) -> StackConfigurationResult:
+def _stack(folder: Path, name: str, key: str) -> Stack:
     """Make a stack record whose file name is ``name`` in ``folder``.
 
     Parameters
@@ -29,20 +33,14 @@ def _stack(folder: Path, name: str, key: str, camera: str, focal_mm: float) -> S
     name : `str`
         The stack file's name.
     key : `str`
-        The configuration key.
-    camera : `str`
-        The camera name.
-    focal_mm : `float`
-        The focal length.
+        The id of its configuration.
 
     Returns
     -------
-    stack : `StackConfigurationResult`
+    stack : `Stack`
         The record. No file is created.
     """
-    return StackConfigurationResult(
-        configuration_key=key, camera=camera, focal_length_mm=focal_mm, stacked_image=str(folder / name)
-    )
+    return Stack(configuration_id=key, stacked_image=str(folder / name))
 
 
 def _write(path: Path, planes: int, modified: float, date: str | None = None) -> None:
@@ -85,16 +83,18 @@ def _service(target: Target, default_configuration_id: str | None = None) -> Ima
     subjects = SimpleNamespace(target=lambda _id: target)
     default = None if default_configuration_id is None else SimpleNamespace(id=default_configuration_id)
     astrometrics = SimpleNamespace(
-        observatories=SimpleNamespace(configurations=SimpleNamespace(get_default=lambda: default))
+        observatories=SimpleNamespace(
+            configurations=SimpleNamespace(get_default=lambda: default, query=lambda: _EQUIPMENT)
+        )
     )
     return ImageService(SimpleNamespace(subjects=subjects, config=None, astrometrics=astrometrics))
 
 
 def test_list_pictures_is_newest_first_across_both_stackings_and_reads_the_kind(tmp_path: Path) -> None:
     """Imaging and spectral pictures come back newest first, with kinds."""
-    imaging = _stack(tmp_path, "M_57_L.fits", "ASI533@1000mm", "ASI533", 1000.0)
-    other = _stack(tmp_path, "M_57_RGB.fits", "D5600@400mm", "D5600", 400.0)
-    spectral = _stack(tmp_path, "M_57_S.fits", "ASI120@300mm", "ASI120", 300.0)
+    imaging = _stack(tmp_path, "M_57_L.fits", "ASI533@1000mm")
+    other = _stack(tmp_path, "M_57_RGB.fits", "D5600@400mm")
+    spectral = _stack(tmp_path, "M_57_S.fits", "ASI120@300mm")
     _write(tmp_path / "M_57_L_processed.fits", 1, 1000.0)
     _write(tmp_path / "M_57_L_color_preview.fits", 3, 3000.0)
     _write(tmp_path / "M_57_RGB_processed.fits", 3, 2000.0)
@@ -121,8 +121,8 @@ def test_list_pictures_is_newest_first_across_both_stackings_and_reads_the_kind(
 
 def test_list_pictures_orders_by_header_date_not_file_time(tmp_path: Path) -> None:
     """A picture with a newer file time but an older DATE sorts after."""
-    stack = _stack(tmp_path, "M_57_L.fits", "ASI533@1000mm", "ASI533", 1000.0)
-    other = _stack(tmp_path, "M_57_S.fits", "ASI120@300mm", "ASI120", 300.0)
+    stack = _stack(tmp_path, "M_57_L.fits", "ASI533@1000mm")
+    other = _stack(tmp_path, "M_57_S.fits", "ASI120@300mm")
     _write(tmp_path / "M_57_L_processed.fits", 1, 9000.0, "2026-01-01T00:00:00")
     _write(tmp_path / "M_57_S_processed.fits", 1, 1000.0, "2026-06-01T00:00:00")
     target = Target(id="M 57")
@@ -138,7 +138,7 @@ def test_list_pictures_orders_by_header_date_not_file_time(tmp_path: Path) -> No
 def test_list_pictures_is_empty_when_no_picture_file_exists(tmp_path: Path) -> None:
     """A stack with no picture files, or no stacks, lists nothing."""
     target = Target(id="M 57")
-    stack = _stack(tmp_path, "M_57_L.fits", "ASI533@1000mm", "ASI533", 1000.0)
+    stack = _stack(tmp_path, "M_57_L.fits", "ASI533@1000mm")
     target.stacks = [stack]
 
     assert _service(target).list_pictures("M 57") == []
@@ -147,9 +147,9 @@ def test_list_pictures_is_empty_when_no_picture_file_exists(tmp_path: Path) -> N
 
 def test_list_pictures_marks_the_pictures_of_the_default_configuration(tmp_path: Path) -> None:
     """Only pictures of a default-configuration stack carry the flag."""
-    default_stack = _stack(tmp_path, "M_57_L.fits", "ASI533@1000mm", "ASI533", 1000.0)
+    default_stack = _stack(tmp_path, "M_57_L.fits", "ASI533@1000mm")
     default_stack.configuration_id = "asi533-1000"
-    other_stack = _stack(tmp_path, "M_57_RGB.fits", "D5600@400mm", "D5600", 400.0)
+    other_stack = _stack(tmp_path, "M_57_RGB.fits", "D5600@400mm")
     other_stack.configuration_id = "d5600-400"
     target = Target(id="M 57", stacks=[default_stack, other_stack])
     _write(tmp_path / "M_57_L_processed.fits", 1, 1000.0, "2026-12-01T00:00:00")
@@ -163,7 +163,7 @@ def test_list_pictures_marks_the_pictures_of_the_default_configuration(tmp_path:
 
 def test_list_pictures_marks_none_when_there_is_no_default_configuration(tmp_path: Path) -> None:
     """With no default configuration no picture is flagged."""
-    stack = _stack(tmp_path, "M_57_L.fits", "ASI533@1000mm", "ASI533", 1000.0)
+    stack = _stack(tmp_path, "M_57_L.fits", "ASI533@1000mm")
     target = Target(id="M 57", stacks=[stack])
     _write(tmp_path / "M_57_L_processed.fits", 1, 1000.0)
 

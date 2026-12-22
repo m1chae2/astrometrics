@@ -10,6 +10,7 @@ import pytest
 
 from astrometricslib._internal.drivers import tuning_support
 from astrometricslib._internal.drivers.tuning_support import camera_is_colour, finite_values, widest_gap
+from astrometricslib.models.test.frame_support import make_frame
 
 
 def test_widest_gap_finds_the_biggest_stretch() -> None:
@@ -48,7 +49,7 @@ def _frame(camera: str, path: str, role: str = "LIGHT") -> SimpleNamespace:
     frame : `SimpleNamespace`
         A frame with a camera, a path and a role.
     """
-    return SimpleNamespace(camera=camera, path=path, role=role)
+    return make_frame(camera=camera, path=path)
 
 
 def test_camera_is_colour_reads_the_first_readable_frame(monkeypatch: pytest.MonkeyPatch) -> None:

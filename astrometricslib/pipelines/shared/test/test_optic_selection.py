@@ -10,7 +10,8 @@ from types import SimpleNamespace
 import pytest
 
 from astrometricslib.foundation.errors import ConflictError, InvalidArgumentError, NotFoundError
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import FrameCapture, FrameRecord, Target
+from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.shared.optic_selection import (
     choose_optic_frames,
     ensure_single_optic,
@@ -32,7 +33,7 @@ def make_frames(*focal_lengths: float | None) -> list[SimpleNamespace]:
         Frames with a ``focal_length_mm`` and a numbered ``path``.
     """
     return [
-        SimpleNamespace(focal_length_mm=focal_length, path=f"/f/{index}.fits")
+        make_frame(focal_length_mm=focal_length, path=f"/f/{index}.fits")
         for index, focal_length in enumerate(focal_lengths)
     ]
 
@@ -48,11 +49,9 @@ def make_mixed_target() -> Target:
     frames = [
         FrameRecord(
             path=f"/f/{name}.fits",
-            role="LIGHT",
-            camera=NIKON,
-            exposure_s=300,
-            timestamp=float(index),
-            focalLengthMm=focal_length,
+            capture=FrameCapture(
+                camera=NIKON, exposure_s=300, started_at=float(index), focal_length_mm=focal_length
+            ),
         )
         for index, (name, focal_length) in enumerate([("a", 405.0), ("b", 405.0), ("c", 300.0)])
     ]
@@ -99,7 +98,7 @@ def test_a_focal_length_picks_its_frames() -> None:
     chosen, problem = choose_optic_frames(frames, 405)
 
     assert problem is None
-    assert [frame.focal_length_mm for frame in chosen] == [405.0, 405.0]
+    assert [frame.capture.focal_length_mm for frame in chosen] == [405.0, 405.0]
 
 
 def test_a_focal_length_with_no_frames_is_reported_with_the_optics_there() -> None:

@@ -7,7 +7,16 @@ This tutorial turns frames taken through a Star Analyzer 200 grating into a spec
 - Frames of the target taken through the Star Analyzer 200. The [grating](../basics/spectra.md#grating) spreads the light of each star into a spectrum. The frames must be in the image library, with the filter listed as Star Analyzer 200.
 - A plate-solved stack of the same target from the same camera and optic, made without the grating. See [Stacking images](stacking_images.md) and [Identifying stars](identifying_stars.md). The grating image is matched to this plate solution.
 - Matching dark frames in the library.
+- Frames focused for spectra. See [Focus for spectra](#focus-for-spectra).
 - Siril, set in Settings > Processing > Siril Executable.
+
+## Focus for spectra
+
+The sharpest star image and the sharpest spectrum are at different focuser positions. The grating bends each color to the side, so the light of a spectrum travels a longer, slanted path to the camera than the light of the star's point image. When the point image is sharp, the spectrum has already passed its best focus, and its dark lines are blurred and shallow.
+
+The distance between the two positions is called the focus offset. It depends on the telescope, the grating and the focuser, not on the star. It is measured once, with a focus sweep: a series of grating frames of the same stars at evenly spaced focuser positions, from just above the best star focus to well below it. The repository includes a focus sweep script that reads the frames and reports the offset in focuser steps. The field can be any that holds a bright star or several fainter ones. Very hot stars are a poor choice, because their spectra have only weak lines.
+
+At the telescope, autofocus on the stars first, then move the focuser by the offset before taking frames through the grating. Each star's point image then looks like a small disk, which is expected. Measure the offset again after the grating is moved to a different distance from the camera.
 
 ## Steps
 

@@ -134,10 +134,10 @@ The scripts are:
   - **False lines.** It runs the detector on every stored spectrum of a star whose catalog object types are not of a kind that emits or is extended (the label only picks the sample; nothing in the analysis reads it). Most are ordinary stars with no emission lines, so a detected line counts as false. Some stars may truly emit, so the rate is an upper bound.
   - **Recovery.** It adds a line of known height to the same spectra and reports the share recovered at each height.
 - `spectral_registration_quality_analysis.py` — checks spectral frame registration quality for the SA200 grating (the Star Analyser 200, a grating with 200 lines per millimeter)..
-- `spectral_focus_sweep.py` — the tool for choosing the focuser position at the telescope.
-  - **Input.** Spectral frames of one bright star taken at several focuser positions (the `FOCUSPOS` header card). Take at least five frames that straddle the best focus. Pass `--star-position X Y` when the star is not the source nearest the frame center.
-  - **Method.** It extracts each spectrum with the normal pipeline extractor and measures the spectrum trail's FWHM (full width at half maximum, the width where brightness falls to half its peak) in 400 Å (ångström, 0.1 nm) bands. It fits a parabola of FWHM against focuser position for each band.
-  - **Output.** A table of the best focus per band, the position that minimizes the FWHM at 5500 Å, and the FWHM that position gives at 4500 and 6500 Å. Nothing is saved to the catalog.
+- `spectral_focus_sweep.py` — finds the focuser position that gives the sharpest spectra, and its offset from the star's best focus.
+  - **Input.** Spectral frames of one field at 6 or more focuser positions (the `FOCUSPOS` header card), best 9. `--advice POSITION` prints the positions to take. The field needs one bright star or several fainter ones, of almost any type.
+  - **Method.** It extracts the spectra with the normal pipeline extractor. It compares the lines of each star with the same star's lines in the other frames, combines the stars, and fits a curve of line strength against position.
+  - **Output.** The best position for H-beta (or `--wavelength`), the offset in steps to use after each autofocus, and the strength at other wavelengths. It gives no position, and says why, when the sweep cannot support one. Nothing is saved to the catalog.
 
 ### Asteroids
 

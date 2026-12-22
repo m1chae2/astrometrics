@@ -224,11 +224,11 @@ The result is stored in the spectrum's `extraction` group, a `MeasuredLineSpread
 
 The field is `None` when the trail width is missing (the fixed-box extraction does not fit one; the extraction paths are defined in the [pipeline README](../README.md#what-the-pipeline-does-in-order)) or fewer than two bands have enough fits.
 
-The method assumes that a star's image is round, so the width across the dispersion equals the blur along it. Tracking errors, coma (a comet-shaped blur toward the edge of the field) and a bright neighbor all break this. The stored line-spread profile (`data/line_spread_*.json`) was fitted to line depths on other stars, so it may include scattered light that the trail width does not see. `measured_vs_stored_line_spread_ratio_halpha` shows how far the two disagree on one spectrum.
+The method assumes that a star's image is round, so the width across the dispersion equals the blur along it. Focus away from the best position for spectra, tracking errors, coma (a comet-shaped blur toward the edge of the field) and a bright neighbor all break this. The stored line-spread profile (`data/line_spread_*.json`) was fitted to line depths on other stars, so it may include scattered light that the trail width does not see. `measured_vs_stored_line_spread_ratio_halpha` shows how far the two disagree on one spectrum.
 
-**Why the pipeline compares the red end with the blue end.** A grating in a converging beam (it sits in the cone of light that the telescope is bringing to a focus, not in parallel light) does not put the first-order spectrum (the main rainbow) in a flat plane. If the camera is focused on the zero order, the red end can be out of focus. That widens the red lines and limits how well the classifier can separate nearby spectral types there.
+**Why the pipeline compares the red end with the blue end.** A grating in a converging beam (it sits in the cone of light that the telescope is bringing to a focus, not in parallel light) does not put the first-order spectrum (the main rainbow) in a flat plane. If the camera is focused on the zero order, every color focuses before the sensor, and the red end is the farthest out of focus. The blur along the spectrum is then larger than the blur across it, because the two directions focus at different distances. That widens the red lines and limits how well the classifier can separate nearby spectral types there.
 
-**What "in focus" looks like.** A spectrum that is in focus changes width with wavelength only through seeing (the blur from the air), which makes the red end slightly sharper (a ratio of about 0.92). The limit sits well above that, and no real focus sweep has set it. The focus-sweep script (below) is the tool to check it.
+**What "in focus" looks like.** A spectrum that is in focus changes width with wavelength only through seeing (the blur from the air), which makes the red end slightly sharper (a ratio of about 0.92). The limit sits well above that, and no real focus sweep has set it. The focus-sweep script (below) finds the focuser position to check it at.
 
 **The option to blur with the measured profile.** The classifier blurs its reference spectra to the instrument's resolution before it compares them with a spectrum. By default it uses the stored profile. Build the pipeline with `SpectroscopyPipeline(config, use_measured_line_spread=True)` to blur with this spectrum's own measured profile instead.
 
@@ -236,7 +236,7 @@ The option is off by default. It changes only the profile that the classificatio
 
 Two scripts support this work (see the [scripts README](../../../scripts/README.md)):
 
-- `scripts/spectral_focus_sweep.py` reads spectral frames of one star taken at several focuser positions and reports the best focus for each wavelength band and the position that suits mid-spectrum.
+- `scripts/spectral_focus_sweep.py` reads spectral frames of one field taken at several focuser positions and reports the position with the sharpest lines and its offset from the star's best focus. It measures the lines themselves, not the trail width.
 - `scripts/compare_instrument_responses.py` compares two instrument-response files. Use it to check that two standard stars from the same night give the same response.
 
 ## What this stage produces

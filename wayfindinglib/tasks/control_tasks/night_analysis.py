@@ -382,7 +382,7 @@ def guiding_night_analysis(
     """Analyse one night's guiding in three stages.
 
     Pre-processing asks whether the guiding data is good: lost frames, a
-    weak guide star, jumps to the wrong star, impossible calibrations.
+    weak guide star, jumps to the wrong star, wrong calibrations.
     Processing measures the guiding error, what it does to star width, and
     the declination drift. Post-processing turns those into
     recommendations, each with the evidence and limit behind it.
@@ -433,6 +433,7 @@ def guiding_night_analysis(
         limits_equipment_match=match,
         samples=samples,
         runs=night_runs,
+        recorded_runs=runs,
         guide_scale_matches_configuration=tasks.guide_scale_agreement(night_contexts),
         logged_guide_scale=tasks.logged_guide_scale(night_runs),
         configured_guide_scale=context.guider_plate_scale_arcsec_per_px(),
@@ -547,7 +548,7 @@ def sky_coverage_analysis(context: ControlContext) -> SkyAnalysis | None:
         if (analysis := guiding_night_analysis(context, night, contexts, runs, library_cache)) is not None
     ]
     run_samples, runs_without_position, nights_excluded = sky_analysis_tasks.sky_samples_from_guiding(
-        guiding_analyses
+        guiding_analyses, runs
     )
     samples = [*frame_samples, *run_samples]
     nights = sorted({sample.night for sample in samples})

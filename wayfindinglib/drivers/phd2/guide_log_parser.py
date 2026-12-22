@@ -23,13 +23,16 @@ Two details of the format matter for correctness:
   ``section RA rate`` is about ``calibration RA guide speed`` times
   ``cos(Cal Dec)``, and the two Dec numbers match without a factor. The
   tests check this on the PHD2 contract fixture, within 10 percent.
-* The calibration's RA and Dec guide speeds (arcseconds per second, the
-  speed the mount moves for a guide pulse) are on a "Calibration guide
-  speeds: RA = ... a-s/s, Dec = ... a-s/s" line in Ekos logs and on a
-  "RA Guide Speed = ... a-s/s, Dec Guide Speed = ... a-s/s" line in PHD2
-  logs. These are the guide speed **the mount reports**, not a speed
-  measured from the calibration steps. PHD2 also writes "West calibration
-  complete. Angle = ... deg"; that angle is the guide camera angle in
+* A calibration block states RA and Dec guide speeds in arcseconds per
+  second, and the two writers mean different things. PHD2's "RA Guide Speed
+  = ... a-s/s, Dec Guide Speed = ... a-s/s" line is the speed **the mount
+  reports**. The Ekos "Calibration guide speeds: RA = ... a-s/s, Dec = ...
+  a-s/s" line is the speed the calibration **measured**: it equals the
+  ``xRate`` and ``yRate`` of the guiding section that follows (in a log of
+  2026-10-03, 7.4 and 2.8 against 7.434 and 2.770, while the mount's speed
+  setting had not changed).
+  PHD2 also writes "West calibration complete. Angle = ... deg"; that angle
+  is the guide camera angle in
   **PHD2's image-axis convention** (the angle of the mount's west axis in
   the guide image, measured by PHD2 from its own x axis and y axis). It is
   stored as read. Do not compare it with a sky position angle or with the

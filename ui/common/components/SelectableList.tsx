@@ -94,7 +94,8 @@ const OVERSCAN_ROWS = 8;
  * thread at 100%+ CPU for minutes rather than seconds, which is
  * indistinguishable from the application being frozen. Windowing
  * keeps the mounted node count bounded by viewport height, not by how
- * many stars are in the catalog.
+ * many stars are in the catalog. Each row is a bare native radio input, not a
+ * shared control, for the same reason: it keeps every row as light as possible.
  */
 export const SelectableList: React.FC<SelectableListProps> = ({
     items,

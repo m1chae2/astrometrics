@@ -1,34 +1,29 @@
 # Quality models
 
-This folder holds the shared shapes of quality judgment: what a statement is, what a rule is, and how efficiency and the loss account are written down. Planning (the per-target view) and Control (the per-night view) both use them, so they sit in Foundation. They are plain Pydantic models with field checks and no other behavior. Nothing here is ever stored. The code that fills them is in `wayfindinglib/analytics/result_quality/` (see its README).
+This folder defines the shape of a quality judgment. Planning and review share these records, so advice about a target and advice about a night look the same. The records check their fields and do nothing else. The [result quality](../../analytics/result_quality/README.md) folder fills them.
 
-Terms are defined in the [glossary](../../../documentation/Glossary.md). This document also defines each term the first time it appears.
+Terms are defined in the [glossary](../../../documentation/Glossary.md).
 
-The rules that use these models are in `wayfindinglib/analytics/result_quality/`.
+A *statement* is one sentence about the data. It is one of five kinds:
 
-## Layering rule
+- **Warning.** Something is wrong with frames already taken. Every warning has a severity.
+- **Recommendation.** Something to change in the next session.
+- **Constraint.** A limit of the equipment, with no advice.
+- **Not enough data.** What is missing, and why.
+- **Result.** What a star's result is, with the number behind it.
 
-These models import `astrometricslib` only from its package root. They import nothing from Control, Planning or Execution.
+A warning or recommendation names the one kind of change it asks for, such as scheduling or calibration. No kind stands for buying equipment, because the library never advises that. The confidence of a statement says how well its rule is supported. It is not a probability.
 
-## What each file holds
+## Files
 
-- `statements.py` defines the words used to classify a statement and the statement itself.
-  - `StatementKind` is `warning` (about frames already taken), `recommendation` (for the next session), `constraint` (a limit of the equipment, with no advice) `insufficient_data` (what is missing and how to get it) or `result` (what a star's science result is, with the number behind it, and no advice).
-  - `ActionClass` is the kind of change a warning or recommendation asks for: capture settings, scheduling, calibration, data selection, session procedure, or adjustment of equipment the operator already owns. The library never advises new hardware.
-  - `Severity` is `info`, `advice` or `warning`. A warning must have one.
-  - `Confidence` is `measured`, `partly_measured` or `design_estimate`. It is the evidence status of the rule, and it is not a probability.
-  - `TargetStatement` is one statement. It lists the exact measurement rows it used (`evidence`), the limits it was compared with (`limits`), any other numbers (`values`), a plain-language version of its message (`plain_message`, empty in older stored statements), a proposed action and its expected effect. `NeedsAttention` counts the warnings of a target or night.
-- `rule.py` defines `QualityRule`, one row of a rule table, and `MetricRequirement`, which pins a metric name to one definition version. A row also holds a plain wording and a `produces` value (package row, checklist item or nothing). A rule that finds a row of another version asks for a remeasure and does not read the old number.
-- `efficiency.py` defines the efficiency shapes: `ScienceGoal`, `NoiseRegime`, `EfficiencyReference`, `EfficiencyFactor`, `EfficiencyResult`, `LossShare` and `LossAccount`. A frame better than its reference is capped at a factor of 1.
-- `capture_summary.py` defines `CaptureSettingSummary`: the counts, times and loss account for one capture setting (one camera and telescope with one filter, exposure length, gain setting, offset and binning).
+| File | Purpose |
+| --- | --- |
+| `statements.py` | A statement, with its evidence, limits, confidence and proposed action |
+| `rule.py` | One row of a rule table |
+| `efficiency.py` | What a frame is worth against a reference, and the account of lost time |
+| `capture_summary.py` | The summary of one capture setting: one camera and telescope with one filter, exposure and gain |
 
-## Rules the models enforce
+## Related pages
 
-- A warning has a severity.
-- A warning or recommendation names exactly one action class.
-- A constraint, an insufficient-data statement or a result names no action class and proposes no action.
-- An insufficient-data statement gives a reason.
-
-The tests in `test/` check these rules.
-
-For exact behavior, read the code.
+- [Quality checks](../../../documentation/introduction/judging_quality.md)
+- [Models](../README.md)

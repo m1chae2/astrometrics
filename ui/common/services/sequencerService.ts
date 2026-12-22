@@ -1,6 +1,8 @@
 /**
  * @fileoverview Service for managing telescope sequence planning and execution queues.
  * Interacts with backend JSON-RPC methods.
+ * Ekos runs the observing sessions for now. The app's own queue is kept so that the app can run a
+ * session without Ekos.
  * Aligns with the Google TypeScript Style Guide.
  */
 

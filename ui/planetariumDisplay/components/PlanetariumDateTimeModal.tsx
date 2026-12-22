@@ -5,6 +5,8 @@
  * Provides two input modes: a Gregorian date/time spinner and a Julian Day
  * number input. Styled to match the Stellarium Web interface.
  *
+ * No control opens it for now: its button is left out of `PlanetariumToolbar`
+ * until the planning workflow is defined.
  */
 
 import React, { useState, useEffect } from 'react';

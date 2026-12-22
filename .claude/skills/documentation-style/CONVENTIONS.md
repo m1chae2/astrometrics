@@ -18,7 +18,7 @@ This file, kept with the `documentation-style` skill for AI assistants, is the r
 | Project tutorials | `documentation/tutorials/` |
 | Using the libraries page with examples, generated reference | `documentation/api/` |
 | Tuned values, their `status` and `measured_on` | The `TunedParameter` declarations in the code |
-| How a module or pipeline stage works | `README.md` next to the code |
+| What a folder of code is for, its parts, and why | `README.md` next to the code |
 
 Rules:
 
@@ -38,12 +38,12 @@ A pipeline step can carry two kinds of box directly below it. A blue "Tools used
 
 ## 2. Status
 
-The three values of `status` are Measured, Partly measured and Design estimate. Use no others. In a README, a value may be given with its status, for example "the floor is 2.5σ (partly measured)". The code is the source for both.
+The three values of `status` are Measured, Partly measured and Design estimate. Use no others. They belong to the `TunedParameter` declarations in the code. A README states neither the value nor its status.
 
 ## 3. Voice and reading level
 
 - Neutral, formal tone. No superfluous words.
-- Reading level: first-year college engineering or science for the libraries, high school for `ui/`, `backend/`, `electron/` and the app pages. Vale checks the Flesch-Kincaid grade of each page (about grade 10).
+- Reading level: high school for the site and for every README. READMEs use the same level of detail as the site, usually 150 to 400 words. Vale checks the Flesch-Kincaid grade of each page (about grade 10).
 - Sentences do one job. Aim for 25 words; rewrite any sentence over 40.
 - Active voice, with the module or pipeline as the subject.
 - No first person.
@@ -127,7 +127,7 @@ The link text names the book, then gives the section number and title exactly, s
 
 Near the top of every README:
 
-> Terms are defined in the [glossary](<relative path>/documentation/Glossary.md). This document also defines each term the first time it appears.
+> Terms are defined in the [glossary](<relative path>/documentation/Glossary.md).
 
 ## 7. Diagrams
 

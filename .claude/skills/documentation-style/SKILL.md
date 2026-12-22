@@ -20,7 +20,7 @@ The site has seven navigation groups: Introduction, Astronomy basics, Pipelines,
 ## Style
 
 - Tone: neutral, formal and direct. No superfluous words, filler or marketing speak.
-- Reading level: first-year college for library topics; high school for the desktop-app pages.
+- Reading level: high school, for every page.
 - Sentences do one job. Explain why before how.
 - Define a term at first use and keep `documentation/Glossary.md` current.
 - Describe current behavior only. No history narration.

@@ -25,6 +25,12 @@ UTC with the zone the analyze log names. It reports how far the log's
 "frame saved" times are from the headers' end-of-exposure times, so a wrong
 zone shows up as an hour-sized number.
 
+What differs from the real night. Only a spread of the earlier frames is
+loaded, so the app measures a part of the night. The simulated camera takes a
+short exposure for each frame, not the real length. The live guiding samples
+carry the time of the replay, while the logs the app pulls carry the date of
+the real night.
+
 Safety: the user's real files are only read (opened for reading, never
 renamed, touched or linked). Frames are copied, never hard-linked, so a
 later write in the throwaway folder cannot reach a real file. All output

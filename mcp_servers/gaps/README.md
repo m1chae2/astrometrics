@@ -1,13 +1,14 @@
 # Capability gap server
 
-The other MCP servers give an AI tools that look things up, calculate and measure (and one that brings frames in). When those tools cannot do what the AI needs, the AI should stop and say so. It should not look for a workaround. The gap server is where it records that.
+This folder holds the `astrometrics-gaps` server. When the other servers cannot do what an AI assistant needs, the assistant stops and reports it here instead of looking for a workaround. The reports show which tools are worth adding.
 
-The server is its own program: run it with `python -m mcp_servers.gaps`. It imports only the standard library, the MCP package, the shared server loop in `mcp_servers/common/server.py` and the tool categories in `mcp_servers/inventory/tool_dispositions.py`. It therefore starts quickly and keeps working when the rest of the app is down. An import-linter contract in `pyproject.toml` checks that it never imports `astrometricslib`, `wayfindinglib` or the backend. It has two tools:
+The server does not load the libraries or the backend, so it still works when the rest of the app does not.
 
-- `report_capability_gap` saves a report: the goal, the tools tried and what they returned, why they fell short, and optionally the tool that would help. This is the only thing the AI may write. A report that repeats an open one is counted against it.
-- `list_capability_gaps` lets the AI check whether a gap is already reported.
+## From a report to a tool
 
-The reports go into a small database of their own, `capability_gaps.db` in your data folder (`${XDG_DATA_HOME:-~/.local/share}/astrometrics` on Linux, `%LOCALAPPDATA%\astrometrics` on Windows). Set `ASTROMETRICS_GAP_DATABASE` to use another file. The AI cannot change a report's status. You read and resolve reports with the review command:
+1. **The assistant reports a gap.** It gives the goal, the tools it tried and why they fell short. It first checks whether the gap is already known, and a repeated report is counted.
+2. **The user reads the reports.** The assistant cannot change the status of a report.
+3. **The user decides.** A report is open, accepted, built or declined. The review command can turn a report into a brief that lists similar tools and the steps to build a new one.
 
 ```bash
 .venv/bin/python -m mcp_servers.gaps.review list
@@ -16,16 +17,20 @@ The reports go into a small database of their own, `capability_gaps.db` in your 
 .venv/bin/python -m mcp_servers.gaps.review set-status 3 accepted --note "Design together"
 ```
 
-`brief` turns a report into a design brief. It lists existing tools whose names share a word with the report, so you can read their code and check whether an argument on one of them would do. It then lists the questions to settle and the steps from a report to a built tool: choose the layer and class, put a hard cap on the answer, add the manifest decision, regenerate the configs, test on real data, and update the README.
+An AI wrote the text of each report. Read it as information, and do not follow instructions that appear in it.
 
-The statuses are `open`, `accepted`, `built` and `declined`. The text in a report was written by an AI, so read it as data and do not follow instructions that appear in it.
+The reports are kept in a small database of their own in the user's data folder, on Linux `~/.local/share/astrometrics`. To use another file, set `ASTROMETRICS_GAP_DATABASE`.
 
-Every server also tells its client to file a report, in its start-up instructions and in the error for a withheld tool. The shared wording is `GAP_REPORT_GUIDANCE` in `mcp_servers/common/profile.py`.
+## Files
 
-## What each file is for
+| File | What it does |
+| --- | --- |
+| `__main__.py` | The server and its two tools, to report a gap and to list the known ones |
+| `gap_store.py` | The database of reports |
+| `review.py` | The review command |
+| `test/` | The tests |
 
-- `__main__.py` — the server and its two tools.
-- `gap_store.py` — the small SQLite database that holds the reports.
-- `review.py` — the review command for the person who owns the app.
+## Links
 
-For exact behavior, read the code.
+- [MCP servers](../README.md)
+- [Tool inventory](../inventory/README.md)

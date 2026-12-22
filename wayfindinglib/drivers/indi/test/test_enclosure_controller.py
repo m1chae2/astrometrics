@@ -66,6 +66,16 @@ class _FakeEnclosureDevice:
     def __init__(self, shutter_switch: _FakeSwitchVector | None) -> None:
         self._shutter_switch = shutter_switch
 
+    def getDeviceName(self) -> str:
+        """Return the enclosure's name.
+
+        Returns
+        -------
+        name : `str`
+            A fixed name.
+        """
+        return "Dome Simulator"
+
     def getSwitch(self, name: str) -> _FakeSwitchVector | None:
         """Return the fixed `DOME_SHUTTER` switch, or `None`.
 
@@ -78,15 +88,18 @@ class _FakeEnclosureDevice:
 
 
 class _FakeClient:
-    """A fake INDI client recording sent switch vectors."""
+    """A fake INDI client whose enclosure obeys at once."""
 
-    def __init__(self) -> None:
-        """Initialize with no switch vector sent yet."""
-        self.sent_switch = None
+    def __init__(self, switch: _FakeSwitchVector | None = None) -> None:
+        """Set the shutter switch that the enclosure reports."""
+        self.switch = switch
+        self.sent: list[tuple[str, dict[str, bool]]] = []
 
-    def sendNewSwitch(self, switch_vector: object) -> None:
-        """Record the switch vector that was sent."""
-        self.sent_switch = switch_vector
+    def send_values(self, device_name: str, property_name: str, values: dict[str, bool]) -> None:
+        """Record what was sent, and show it as the enclosure's new state."""
+        self.sent.append((property_name, values))
+        for element in self.switch:
+            element.s = PyIndi.ISS_ON if values[element.getName()] else PyIndi.ISS_OFF
 
 
 def _shutter(open_state: int, close_state: int, vector_state: int = PyIndi.IPS_OK) -> _FakeSwitchVector:
@@ -154,34 +167,27 @@ def test_get_state_returns_fault_on_alert() -> None:
 
 
 def test_open_sends_shutter_open_and_confirms() -> None:
-    """Verify open() sends SHUTTER_OPEN=ON and confirms against the device.
-
-    `EnclosureController._set_shutter` mutates the element states
-    in-place before calling `sendNewSwitch` -- a real INDI driver would
-    apply the change asynchronously, but `_FakeClient` (like the real
-    property vector) already reflects the sent state immediately, which
-    is enough to exercise the confirmation poll.
-    """
-    client = _FakeClient()
-    controller = EnclosureController(client)
+    """Verify open() sends SHUTTER_OPEN=ON and confirms against the device."""
     switch = _shutter(PyIndi.ISS_OFF, PyIndi.ISS_ON)
+    client = _FakeClient(switch)
+    controller = EnclosureController(client)
     device = _FakeEnclosureDevice(switch)
 
     assert controller.open(device, timeout=1.0) is True
-    assert client.sent_switch is switch
+    assert client.sent == [("DOME_SHUTTER", {"SHUTTER_OPEN": True, "SHUTTER_CLOSE": False})]
     assert switch[0].getState() == PyIndi.ISS_ON
     assert switch[1].getState() == PyIndi.ISS_OFF
 
 
 def test_close_sends_shutter_close_and_confirms() -> None:
     """Verify close() sends SHUTTER_CLOSE=ON and confirms the device."""
-    client = _FakeClient()
-    controller = EnclosureController(client)
     switch = _shutter(PyIndi.ISS_ON, PyIndi.ISS_OFF)
+    client = _FakeClient(switch)
+    controller = EnclosureController(client)
     device = _FakeEnclosureDevice(switch)
 
     assert controller.close(device, timeout=1.0) is True
-    assert client.sent_switch is switch
+    assert client.sent == [("DOME_SHUTTER", {"SHUTTER_OPEN": False, "SHUTTER_CLOSE": True})]
     assert switch[0].getState() == PyIndi.ISS_OFF
     assert switch[1].getState() == PyIndi.ISS_ON
 

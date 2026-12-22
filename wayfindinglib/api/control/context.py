@@ -36,7 +36,7 @@ from wayfindinglib.tasks.control_tasks.live_guiding import LiveGuidingMonitor
 from wayfindinglib.tasks.control_tasks.safety_monitor import SafetyMonitor
 
 if TYPE_CHECKING:
-    from astrometricslib import AppConfiguration, Astrometrics, Camera, GuideScope, Telescope
+    from astrometricslib import AppConfiguration, Astrometrics, Camera, GuideScope, SkyPosition, Telescope
     from wayfindinglib.drivers.control_record_store import ControlRecordStore
     from wayfindinglib.drivers.indi.diagnostics import IndiDiagnostics
     from wayfindinglib.drivers.indi_worker import IndiWorkerClient
@@ -63,6 +63,37 @@ if TYPE_CHECKING:
 __all__ = ["ControlChild", "ControlContext", "require_text"]
 
 logger = logging.getLogger(__name__)
+
+
+class MotionStop:
+    """Counts the stops, so a centering loop knows of each one after it began.
+
+    A flag would have to be cleared by the next loop, and could then hide a
+    stop from the loop it was meant for.
+    """
+
+    def __init__(self) -> None:
+        """Start with no stop."""
+        self.count = 0
+
+    def set(self) -> None:
+        """Count one stop."""
+        self.count += 1
+
+    def is_set(self, since: int) -> bool:
+        """Say whether the mount was stopped after some moment.
+
+        Parameters
+        ----------
+        since : `int`
+            The count at that moment.
+
+        Returns
+        -------
+        is_set : `bool`
+            `True` when there was another stop.
+        """
+        return self.count != since
 
 
 class ControlContext:
@@ -159,8 +190,16 @@ class ControlContext:
         self.night_frame_memo = TargetFrameMemo()
         """Each target's frames in their nights, for the list of nights."""
         self._indi_diagnostics: IndiDiagnostics | None = None
-        self.motion_stop = threading.Event()
-        """Set by `control.mount.stop` to stop a centering loop."""
+        self.motion_stop = MotionStop()
+        """Counts the calls of `control.mount.stop`, which end a centering
+        loop that began before them."""
+        self.mount_commands = 0
+        """How many commands this app gave the mount."""
+        self.last_plain_slew: tuple[SkyPosition, int, float, int] | None = None
+        """The last slew that was not part of a centering loop: where to, the
+        count of commands with it, when it was accepted, on the clock that
+        only counts forward, and the count of stops before it. A centering
+        loop for the same place goes on from it."""
         self.guide_loop_lock = threading.Lock()
         """Lets one caller at a time start or stop this app's guide loop."""
         self.guide_loop_thread: threading.Thread | None = None
@@ -242,6 +281,22 @@ class ControlContext:
 
                     self._driver = IndiInterface(config=self.config)
             return self._driver
+
+    def hand_down_mount_authority(self) -> None:
+        """Tell the INDI session whether this app may command the mount.
+
+        The session's motion watch stops the mount by itself, so it has to
+        know about monitor mode, in which the app sends nothing. Called when
+        the policy changes. A session that was not built yet follows no
+        mount and needs no word.
+        """
+        with self._driver_lock:
+            driver = self._driver
+        hand_down = getattr(driver, "set_mount_commands_allowed", None)
+        if hand_down is not None:
+            from wayfindinglib.models.policy.delegation import ObservatoryCapability
+
+            hand_down(self.delegation_policy().is_authoritative(ObservatoryCapability.MOUNT_CONTROL))
 
     @driver.setter
     def driver(self, driver: Any) -> None:

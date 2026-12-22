@@ -91,8 +91,10 @@ class MountControl(ControlChild):
         Raises `InvalidArgumentError` if `tolerance_arcsec` or
         `max_iterations` is given without ``center=True``, or the
         destination has no coordinates; `PermissionDeniedError` in monitor
-        mode; and `HardwareError` if the mount refuses the slew or centering
-        does not reach the tolerance.
+        mode; `UnsafeMotionError`, with the reason in ``details``, if the slew
+        is not known to be safe, such as a target below the horizon; and
+        `HardwareError` if the mount refuses the slew or centering does not
+        reach the tolerance.
         """
         from wayfindinglib.tasks.control_tasks.centering import slew_to
 
@@ -179,7 +181,10 @@ class MountControl(ControlChild):
 
         Notes
         -----
-        Raises `HardwareError` if the mount refuses the move.
+        Raises `HardwareError` if the mount refuses the move. The start of a
+        move raises `UnsafeMotionError`, with the reason in ``details``, if it
+        is not known to be safe. A move that is not stopped ends by itself
+        before the telescope can reach the horizon.
         """
         from wayfindinglib.tasks.control_tasks import hardware_operations
 
@@ -193,7 +198,9 @@ class MountControl(ControlChild):
 
         Notes
         -----
-        Raises `HardwareError` if the mount refuses the park command.
+        Raises `HardwareError` if the mount refuses the park command, and
+        `UnsafeMotionError` if its park position is below the horizon or the
+        app cannot work out where it is. The mount is then stopped where it is.
         """
         from wayfindinglib.tasks.control_tasks import hardware_operations
 
@@ -207,7 +214,9 @@ class MountControl(ControlChild):
 
         Notes
         -----
-        Raises `HardwareError` if the mount refuses the unpark command.
+        Raises `HardwareError` if the mount refuses the unpark command, and
+        `UnsafeMotionError`, with the reason in ``details``, if the mount may
+        not track where it is parked. A slew unparks it as well.
         """
         from wayfindinglib.tasks.control_tasks import hardware_operations
 
@@ -226,7 +235,10 @@ class MountControl(ControlChild):
 
         Notes
         -----
-        Raises `HardwareError` if the mount refuses the command.
+        Raises `HardwareError` if the mount refuses the command. Turning
+        tracking on raises `UnsafeMotionError`, with the reason in
+        ``details``, if it is not known to be safe. Tracking ends by itself
+        when the target reaches the lowest altitude.
         """
         from wayfindinglib.tasks.control_tasks import hardware_operations
 

@@ -236,9 +236,6 @@ class InstrumentResponseRecord(BaseModel):
     is_stack_tilt_applied : `bool` or `None`
         Whether the stack's own tilt correction was applied. `None` for a
         record made before the correction.
-    is_stack_telluric_applied : `bool` or `None`
-        Whether the stack's air-band correction was applied. `None` for a
-        record made before the correction.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -251,7 +248,6 @@ class InstrumentResponseRecord(BaseModel):
     version: int | None = None
     detection_limits_version: int | None = None
     is_stack_tilt_applied: bool | None = None
-    is_stack_telluric_applied: bool | None = None
 
 
 class SpectrumCalibration(BaseModel):

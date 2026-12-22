@@ -256,8 +256,6 @@ def _stored_spectrum(own_rms: float | None, own_rms_limit: float | None) -> Stor
         catalog_type="A0V",
         catalog_b_minus_v=None,
         own_rms=own_rms,
-        gaia_residual_rms=None,
-        gaia_slope_percent=None,
         own_rms_limit=own_rms_limit,
     )
 

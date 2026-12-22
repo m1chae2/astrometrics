@@ -280,16 +280,9 @@ class SpectroscopyConfig(BaseModel):
         Radius for spectrum extraction box. By default it is the value of
         `EXTRACTION_RADIUS_PX` (10 on the reference setup), which follows
         the trail width the run measures.
-    extraction_method : {"fixed", "traced"}
-        "traced" (default) fits a per-position Gaussian cross-section,
-        smoothed into a trail-centerline polynomial, with an aperture
-        adaptive to the locally measured width (rung 3). "fixed" is the
-        original fixed-width/fixed-offset box-sum extraction (rung 1),
-        kept as an escape hatch/comparison mode.
     centerline_polynomial_degree : `int`
         Degree of the polynomial fit to the traced extraction's per-step
-        raw centers, by default 2. Unused when extraction_method is
-        "fixed".
+        raw centers, by default 2.
     subtract_sky_background : `bool`
         Whether extraction measures the night-sky glow in strips beside
         the spectrum and subtracts it from every reading, by default
@@ -298,41 +291,19 @@ class SpectroscopyConfig(BaseModel):
         against the raw, un-subtracted spectrum.
     reject_narrow_contaminants : `bool`
         Whether extraction replaces narrow bright spikes in the reading box
-        (other stars' trails and zero orders) by the smooth level, by
-        default `False`. The pipeline turns it on for a nebula's wide box
-        only. Turning it on for ordinary point-source extraction was tried
-        on 2026-09-27 and reverted the same day: a normal star's own reading
-        box (about 20 px wide) is narrower than the spike detector's
-        baseline window (`CONTAMINANT_BASELINE_WIDTH_PX`, 31 px), so the
-        star's own trace reads as a "narrow spike" against that wider
-        baseline and gets replaced with the background level -- confirmed
-        by a real regression
-        (``test_flare_mask_extraction_follows_a_real_tilted_trace``, 8
-        cases, extracted intensity fell to background). It is safe for a
-        nebula's box specifically because that box is much wider than the
-        crossing trails it is meant to catch; it is not safe for a star's
-        own narrow box without a different detection width or a
-        box-local (not margin-extended) baseline.
-    subtract_neighbor_wings : `bool`
-        Whether to take a bright neighbour's light out of a star's box, by
-        default `False`. Two stars close together give side-by-side streaks,
-        and the bright one's blur reaches into the faint one's box (see
-        ``neighbor_trail_deblending``). It needs a stored blur profile for
-        the camera (``neighbor_wing_correction``); with none, nothing is
-        changed. It has an effect only when the module constant
-        ``NEIGHBOR_WING_CORRECTION_IS_ON`` is also ``True``, and that
-        constant is ``False``: the correction is turned off.
-        Each star with a neighbor gets a rough estimate of
-        the neighbor's share instead.
-    use_flare_mask_extraction : `bool`
-        Whether to extract starting from an offset anchored past the
-        star's own position, to avoid a bright flare/astigmatism
-        overlapping the spectrum near zero order, by default `False`
-        (extract along the instrument's default dispersion line
-        instead). Calculated from a calibration frame by
-        ``SpectroscopyCalibrationTuner.tune_calibration()``, which
-        checks whether the star's own light still saturates the pixels
-        where extraction would begin, rather than hand-set.
+        (other stars' trails and zero orders) by the smooth level, by default
+        `False`. The pipeline turns it on for a nebula's wide box only. Turning
+        it on for ordinary point-source extraction was tried on 2026-09-27 and
+        reverted the same day: a normal star's own reading box (about 20 px
+        wide) is narrower than the spike detector's baseline window
+        (`CONTAMINANT_BASELINE_WIDTH_PX`, 31 px), so the star's own trace reads
+        as a "narrow spike" against that wider baseline and gets replaced with
+        the background level -- confirmed by a real regression (extracted
+        intensity fell to background). It is safe for a nebula's box
+        specifically because that box is much wider than the crossing trails it
+        is meant to catch; it is not safe for a star's own narrow box without a
+        different detection width or a box-local (not margin-extended)
+        baseline.
     max_extraction_length_px : `float` or `None`
         A hard cap, in pixels, on how far along the dispersion axis
         from the zero-order anchor extraction may reach, by default
@@ -378,9 +349,6 @@ class SpectroscopyConfig(BaseModel):
         default_factory=default_extraction_radius,
         description="Radius for spectrum extraction box (follows the trail width unless set)",
     )
-    extraction_method: Literal["fixed", "traced"] = Field(
-        "traced", description="Traced (rung 3, adaptive) or fixed (rung 1, original) extraction"
-    )
     centerline_polynomial_degree: int = Field(
         resolve(CENTERLINE_POLYNOMIAL_DEGREE).value,
         description="Polynomial degree for the traced-extraction trail centerline fit",
@@ -392,20 +360,6 @@ class SpectroscopyConfig(BaseModel):
     reject_narrow_contaminants: bool = Field(
         False,
         description="Replace narrow bright spikes (other stars' trails) in the box by the smooth level",
-    )
-    subtract_neighbor_wings: bool = Field(
-        False,
-        description=(
-            "Take a bright neighbour's blurred light out of each star's box (needs a stored blur; "
-            "has no effect while NEIGHBOR_WING_CORRECTION_IS_ON is False)"
-        ),
-    )
-    use_flare_mask_extraction: bool = Field(
-        False,
-        description=(
-            "Extract from an anchor offset past the star to avoid its own flare/astigmatism "
-            "(calculated by SpectroscopyCalibrationTuner.tune_calibration())"
-        ),
     )
     max_extraction_length_px: float | None = Field(
         None,
@@ -612,14 +566,11 @@ class ConfigLoader:
                 "extraction_start_wavelength_nm", resolve(DEFAULT_EXTRACTION_START_WAVELENGTH_NM).value
             ),
             extraction_radius=int(get_f("extraction_radius", default_extraction_radius())),
-            extraction_method=get_s("extraction_method", "traced"),
             centerline_polynomial_degree=int(
                 get_f("centerline_polynomial_degree", resolve(CENTERLINE_POLYNOMIAL_DEGREE).value)
             ),
             subtract_sky_background=get_bool("subtract_sky_background", True),
             reject_narrow_contaminants=get_bool("reject_narrow_contaminants", False),
-            use_flare_mask_extraction=get_bool("use_flare_mask_extraction", False),
-            subtract_neighbor_wings=get_bool("subtract_neighbor_wings", False),
             max_extraction_length_px=(
                 get_f("max_extraction_length_px", None) if "max_extraction_length_px" in cam_data else None
             ),

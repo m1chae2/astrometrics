@@ -17,11 +17,8 @@ a smooth response and white noise. They check that:
   and a Be star's bright peaks, unrelated dips and shared noise alone are
   still refused;
 * a spectrum sampled more coarsely than half its blur is refused;
-* a stretched wavelength scale shows in the scale check, not as a wrong
-  offset;
+* a stretched wavelength scale gives an offset inside its range;
 * the hydrogen lines fitted together count as one independent line;
-* the leave-one-line-out check predicts each line within a small scatter,
-  and each line's recorded error carries the measured error floor;
 * the type found is only recorded as a nuisance parameter.
 """
 
@@ -37,7 +34,6 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.template_shift_fit im
     prepare_templates,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.wavelength_zero_point import (
-    LINE_CHECK_ERROR_FLOOR_ANGSTROM,
     measure_wavelength_zero_point,
 )
 from astrometricslib.pipelines.spectroscopy.processing.spectral_classifier import blurred_reference_spectrum
@@ -226,21 +222,6 @@ def test_a_shift_beyond_the_search_range_is_not_well_measured() -> None:
     assert fit.is_well_measured is False
 
 
-def test_an_excluded_window_removes_its_samples_from_the_fit() -> None:
-    """Leaving a range out changes the number of samples compared."""
-    wavelengths, brightness, errors = make_spectrum("A2V", 5.0, 0.01, seed=2)
-    templates = templates_without("A2V")
-
-    whole = fit_template_shift(wavelengths, brightness, templates, BLUR_ANGSTROM, errors)
-    partial = fit_template_shift(
-        wavelengths, brightness, templates, BLUR_ANGSTROM, errors, [(4700.0, 5000.0)]
-    )
-
-    assert whole is not None
-    assert partial is not None
-    assert partial.sample_count < whole.sample_count
-
-
 def test_the_record_gives_the_template_offset_and_the_type_only_as_a_nuisance() -> None:
     """The record holds the template offset, its error and the reference."""
     wavelengths, brightness, errors = make_spectrum("A2V", 14.0, 0.005, seed=4)
@@ -291,12 +272,11 @@ def test_hydrogen_lines_fitted_together_count_as_one_independent_line() -> None:
     assert record.lines_are_sufficient is (record.independent_line_count >= 2)
 
 
-def test_a_stretched_scale_shows_in_the_scale_check_not_as_a_wrong_offset() -> None:
-    """A 0.4% stretch gives a slope near 0.004 and an offset near the middle.
+def test_a_stretched_scale_gives_an_offset_inside_its_range() -> None:
+    """A 0.4% stretch gives an offset near the middle of the scale.
 
     The stretch adds 17 A at H-gamma and 26 A at H-alpha. The zero point stays
-    one number, inside that range. The stretch is reported per line and
-    never applied.
+    one number, inside that range.
     """
     stretch = 0.004
     wavelengths, brightness, errors = make_spectrum("A2V", 0.0, 0.002, seed=7, stretch=stretch)
@@ -305,67 +285,8 @@ def test_a_stretched_scale_shows_in_the_scale_check_not_as_a_wrong_offset() -> N
         wavelengths, brightness, BLUR_ANGSTROM, PROFILE, intensity_error=errors
     )
 
-    assert record.scale_slope is not None
-    assert record.scale_slope_err is not None
-    assert record.scale_slope == pytest.approx(stretch, abs=3.0 * record.scale_slope_err)
-    assert record.scale_slope > 2.0 * record.scale_slope_err
     assert record.offset_angstrom is not None
     assert 0.0 < record.offset_angstrom < stretch * 6600.0 + 8.0
-    residuals = {check.name: check.scale_residual_angstrom for check in record.line_checks}
-    assert residuals["H-gamma"] is not None
-    assert residuals["H-alpha"] is not None
-    # The stretch is bigger at the red end.
-    assert residuals["H-alpha"] - residuals["H-gamma"] == pytest.approx(
-        stretch * (6562.8 - 4340.5), abs=3.0 * record.scale_slope_err * (6562.8 - 4340.5)
-    )
-
-
-def test_a_pure_shift_gives_no_scale_residual_beyond_its_error() -> None:
-    """With no stretch the slope is zero within its error."""
-    wavelengths, brightness, errors = make_spectrum("A2V", 15.0, 0.002, seed=8)
-
-    record = measure_wavelength_zero_point(
-        wavelengths, brightness, BLUR_ANGSTROM, PROFILE, intensity_error=errors
-    )
-
-    assert record.scale_slope is not None
-    assert record.scale_slope_err is not None
-    assert abs(record.scale_slope) < 3.0 * record.scale_slope_err
-
-
-def test_each_single_line_is_predicted_within_a_small_scatter() -> None:
-    """The leave-one-line-out check gives a residual for every single line."""
-    wavelengths, brightness, errors = make_spectrum("A2V", 12.0, 0.002, seed=9)
-
-    record = measure_wavelength_zero_point(
-        wavelengths, brightness, BLUR_ANGSTROM, PROFILE, intensity_error=errors
-    )
-
-    residuals = {
-        check.name: check.left_out_residual_angstrom
-        for check in record.line_checks
-        if check.left_out_residual_angstrom is not None
-    }
-    assert record.left_out_scatter_angstrom is not None
-    # The hydrogen lines are predicted by the rest of the spectrum. Mg b and
-    # Na D, which an A star barely has, are found at the wrong place by the
-    # single-line search, and the check shows it as a large residual.
-    hydrogen = [residual for name, residual in residuals.items() if name.startswith("H-")]
-    assert len(hydrogen) >= 2
-    assert all(abs(residual) < 5.0 for residual in hydrogen)
-
-
-def test_each_line_check_error_carries_the_measured_floor() -> None:
-    """Each line's recorded error is at least the leave-one-line-out floor."""
-    wavelengths, brightness, errors = make_spectrum("A2V", 12.0, 0.002, seed=9)
-
-    record = measure_wavelength_zero_point(
-        wavelengths, brightness, BLUR_ANGSTROM, PROFILE, intensity_error=errors
-    )
-
-    assert record.line_checks
-    floor = LINE_CHECK_ERROR_FLOOR_ANGSTROM.default
-    assert all(check.offset_angstrom_err > floor for check in record.line_checks)
 
 
 def test_the_template_fit_alone_applies_without_any_line() -> None:

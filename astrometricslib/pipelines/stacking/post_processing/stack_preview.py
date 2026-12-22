@@ -110,11 +110,10 @@ the result of the step before it, and if Siril fails, there is no picture.
 
 This module runs the steps in order and saves the result. The steps live in
 their own modules: the Siril driver's preview part (``siril.preview``, the
-Siril scripts, run with ``siril.core.script_run``), `preview_graxpert`
-(the gradient removal), `preview_cosmic_clarity` (the denoise),
-`starnet_stretch` (the StarNet stretch) and `preview_color` (the color
-steps). `preview_steps` runs one optional step, and `preview_settings` holds
-the per-run choices and the settings record.
+Siril scripts, run with ``siril.core.script_run``), `preview_graxpert` (the
+gradient removal), `preview_cosmic_clarity` (the denoise) and `preview_color`
+(the color steps). `preview_steps` runs one optional step, and
+`preview_settings` holds the per-run choices and the settings record.
 """
 
 import logging
@@ -162,10 +161,6 @@ from astrometricslib.pipelines.stacking.post_processing.background_gradient impo
 from astrometricslib.pipelines.stacking.post_processing.bright_object import (
     choose_bright_object_stretch_for_file,
 )
-from astrometricslib.pipelines.stacking.post_processing.cluster_nebula import (
-    CategoryVerdict,
-    refine_object_category,
-)
 from astrometricslib.pipelines.stacking.post_processing.masked_stretch import (
     MASKED_STRETCH_CATEGORIES,
     MaskedStretchPlan,
@@ -198,7 +193,6 @@ from astrometricslib.pipelines.stacking.post_processing.sky_level import choose_
 from astrometricslib.pipelines.stacking.post_processing.sky_plane import choose_background_method_for_file
 from astrometricslib.pipelines.stacking.post_processing.stack_crop import CropBox, crop_file, turn_box
 from astrometricslib.pipelines.stacking.post_processing.star_tone import tone_stars_in_file
-from astrometricslib.pipelines.stacking.post_processing.starnet_stretch import stretch_with_starnet
 from astrometricslib.pipelines.stacking.post_processing.stretch_sky import (
     choose_sky_stretch,
     sky_background_for_file,
@@ -273,12 +267,10 @@ def _picture_script(
         configured value where the run did not override it, and `False`
         where a step was skipped (a bright object skips the denoise and the
         star toning). The keys are ``denoise``, ``denoise_strength``
-        (`None` when the denoise did not run), ``star_toning``, ``starnet``
+        (`None` when the denoise did not run), ``star_toning``
         and ``bright_object``, and ``masked_stretch``: whether the masked
         stretch was used, the number and area of its regions, its white
-        point and, when it was not used, the reason. ``object_category`` says
-        which kind the masked stretch used and, for a cluster inside a nebula,
-        the nebula (see `cluster_nebula`). ``background`` says
+        point and, when it was not used, the reason. ``background`` says
         which background removal ran (``plane``, ``graxpert`` or ``none``),
         the sky tilt that was measured, the limit it was compared with, the
         number of sky bins and the reason, and for the plane whether the
@@ -331,7 +323,6 @@ def _picture_script(
                 denoise=False,
                 denoise_strength=None,
                 star_toning=False,
-                starnet=False,
                 bright_object=True,
                 background={
                     "method": "none",
@@ -453,42 +444,17 @@ def _picture_script(
     )
     if settings_used is not None:
         settings_used["remove_green_noise"] = {"ran": remove_green, "reason": green_reason}
-    stretched_by_starnet = False
     linear_name = name
-    if settings.starnet:
-        starnet_name = stretch_with_starnet(
-            scratch, name, siril_executable, remove_green, linked, settings, skipped_steps
-        )
-        if starnet_name is not None:
-            name, stretched_by_starnet = starnet_name, True
-            steps.append("StarNet done: starless and stars stretched on their own")
-        else:
-            steps.append("StarNet failed: the normal stretch is used")
     stretch_record: dict[str, Any] = {}
     choice = choose_sky_level_for_file(os.path.join(scratch, name))
     logger.info("Preview sky level %.2f: %s.", choice.sky_level, choice.reason)
-    if stretched_by_starnet:
-        category_verdict = CategoryVerdict(
-            object_category, object_category, None, "StarNet stretched the picture, so the kind is not used"
-        )
-        masked = MaskedStretchPlan(
-            used=False, reason="StarNet stretched the picture", category=object_category
-        )
-    else:
-        # A cluster that lies inside a nebula is treated as a nebula (see
-        # `cluster_nebula`); any other kind is kept.
-        category_verdict = refine_object_category(
-            object_category, target_anchor, os.path.join(scratch, linear_name)
-        )
-        # A target whose kind does not qualify, such as the cluster M 52,
-        # hands the step to the largest galaxy or nebula seen on the stack
-        # (the Bubble Nebula), when astrometry has seen one.
-        anchor = target_anchor
-        if category_verdict.category not in MASKED_STRETCH_CATEGORIES and seen_anchor is not None:
-            anchor = seen_anchor
-        masked = plan_masked_stretch_for_file(
-            os.path.join(scratch, linear_name), category_verdict.category, anchor
-        )
+    # A target whose kind does not qualify, such as the cluster M 52, hands the
+    # step to the largest galaxy or nebula seen on the stack (the Bubble
+    # Nebula), when astrometry has seen one.
+    anchor = target_anchor
+    if object_category not in MASKED_STRETCH_CATEGORIES and seen_anchor is not None:
+        anchor = seen_anchor
+    masked = plan_masked_stretch_for_file(os.path.join(scratch, name), object_category, anchor)
     logger.info("Masked stretch: %s.", masked.step_sentence())
     denoise_executable = configuration.get_cosmic_clarity_denoise_executable()
     denoise_note = "Cosmic Clarity not configured"
@@ -505,10 +471,6 @@ def _picture_script(
     tone_stars = configuration.get_preview_star_tone_enabled()
     if settings.star_toning is not None:
         tone_stars = settings.star_toning
-    if stretched_by_starnet:
-        # The stars were stretched apart already, so the formula that dims
-        # stars would act twice.
-        tone_stars = False
     # A color stack's sky is leveled after the stretch and the denoise (see
     # `sky_levelling`); the stretch is then saved as FITS first.
     level_sky = bool(colour)
@@ -524,20 +486,12 @@ def _picture_script(
             denoise=bool(denoise_executable),
             denoise_strength=strength_used,
             star_toning=bool(tone_stars),
-            starnet=stretched_by_starnet,
             bright_object=False,
             background=background_record,
-            object_category=category_verdict.record(),
             masked_stretch=masked.record(),
             stretch_sky=stretch_record,
         )
-    if (
-        not stretched_by_starnet
-        and not denoise_executable
-        and not tone_stars
-        and not masked.used
-        and not level_sky
-    ):
+    if not denoise_executable and not tone_stars and not masked.used and not level_sky:
         steps.extend(["Siril stretch done in the final script", denoise_note, "Star toning off"])
         logger.info("Preview steps: %s.", "; ".join(steps))
         if steps_log is not None:
@@ -552,28 +506,27 @@ def _picture_script(
             ),
             remove_green,
         )
-    if not stretched_by_starnet:
-        sky_background = sky_background_for_file(
-            os.path.join(scratch, name), remove_green, linked, stretch_record
-        )
-        stretched = run_siril_script(
-            scratch,
-            build_stretch_script(
-                name,
-                "stretched",
-                choose_sky_stretch(choice.sky_level, linked, sky_background),
-                remove_green,
-            ),
-            siril_executable,
-        )
-        if not stretched or not os.path.isfile(os.path.join(scratch, "stretched.fits")):
-            steps.append("Siril stretch failed")
-            logger.info("Preview steps: %s.", "; ".join(steps))
-            if steps_log is not None:
-                steps_log.extend(steps)
-            return None
-        name = "stretched.fits"
-        steps.append("Siril stretch done")
+    sky_background = sky_background_for_file(
+        os.path.join(scratch, name), remove_green, linked, stretch_record
+    )
+    stretched = run_siril_script(
+        scratch,
+        build_stretch_script(
+            name,
+            "stretched",
+            choose_sky_stretch(choice.sky_level, linked, sky_background),
+            remove_green,
+        ),
+        siril_executable,
+    )
+    if not stretched or not os.path.isfile(os.path.join(scratch, "stretched.fits")):
+        steps.append("Siril stretch failed")
+        logger.info("Preview steps: %s.", "; ".join(steps))
+        if steps_log is not None:
+            steps_log.extend(steps)
+        return None
+    name = "stretched.fits"
+    steps.append("Siril stretch done")
     if denoise_executable:
         strength = (
             settings.denoise_strength

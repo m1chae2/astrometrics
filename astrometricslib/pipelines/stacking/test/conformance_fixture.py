@@ -225,7 +225,7 @@ def fixture_membership() -> StackMembership:
 
 
 def fixture_frame_geometry_rows(context: PipelineRunContext) -> list[QualityMeasurement]:
-    """Run the rotation and pointing steps on eight small frame records.
+    """Run the rotation step on eight small frame records.
 
     Parameters
     ----------
@@ -235,7 +235,7 @@ def fixture_frame_geometry_rows(context: PipelineRunContext) -> list[QualityMeas
     Returns
     -------
     measurements : `list` of `QualityMeasurement`
-        The rotation row of each of eight frames and the two step rows.
+        The rotation row of each of eight frames.
         Siril's transform for the first frame is the identity and the others
         are turned by 0.004 degrees and move by 0.4 px along the columns and
         0.2 px along the rows from one frame to the next, with a 0.1 px jitter,
@@ -275,10 +275,7 @@ def fixture_frame_geometry_rows(context: PipelineRunContext) -> list[QualityMeas
             for homography in homographies
         ],
     }
-    geometry = frame_geometry_measurements(
-        fixture_summary(), context, frames, diagnostics, "M99_Stacked.fits"
-    )
-    return [*geometry.rotation, *geometry.pointing]
+    return frame_geometry_measurements(fixture_summary(), context, frames, diagnostics, "M99_Stacked.fits")
 
 
 def stacking_emitted_measurements() -> list[QualityMeasurement]:

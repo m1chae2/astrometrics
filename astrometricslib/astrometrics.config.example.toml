@@ -304,9 +304,6 @@ quantum_efficiency = { wavelength_nm = [400.0, 420.0, 440.0, 460.0, 480.0, 500.0
 # result, kept as a working starting point.
 grating_distance_mm = "16.49"
 dispersion_start_px = "334.4"
-# True if the calibration frame showed the star's own flare/astigmatism
-# still saturating the pixels where extraction begins.
-use_flare_mask_extraction = "true"
 # Only present when the calibration frame showed the physics-derived
 # extraction length running past the usable sensor area; absent means
 # uncapped.
@@ -477,9 +474,9 @@ preview_colour_calibration_method = "pcc"
 # Set "false" to overwrite stacks in place.
 keep_previous_stack_enabled = "true"
 # "true" (the default): after an imaging stack is made, trim its edges back to
-# where the pixel noise is within 15% of the middle's. Frames shift between
+# the area that at least half of the frames cover. Frames shift between
 # nights, so the edges of a stack of several nights are covered by fewer
-# frames and are noisier. A stack with clean edges is not changed. The
+# frames and are noisier. A stack with well covered edges is not changed. The
 # rejection map is trimmed the same way. Set "false" to keep every edge.
 trim_noisy_stack_edges_enabled = "true"
 # "true" (the default): skip stacking a stack that would come out the same.

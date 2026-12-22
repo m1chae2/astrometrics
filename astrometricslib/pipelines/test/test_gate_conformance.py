@@ -106,13 +106,10 @@ GATE_REGISTRY: dict[str, dict[str, frozenset[str]]] = {
     "spectroscopy": {
         "spectra_extracted": frozenset({PASSED, FAILED}),
         "zero_order_saturation": ALL_THREE,
-        "spectral_classification": ALL_THREE,
         "catalog_agreement": ALL_THREE,
         "feature_significance": ALL_THREE,
-        "resolution_measured": frozenset({PASSED, NOT_CHECKED}),
         "processing_quality": ALL_THREE,
         # Not checked with fewer than three compared stars.
-        "gaia_xp_agreement": ALL_THREE,
         "wavelength_scale": ALL_THREE,
     },
     "asteroid_detection": {

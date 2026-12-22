@@ -43,6 +43,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_extractor im
     measure_sky,
     sky_band_ranges,
 )
+from astrometricslib.pipelines.spectroscopy.test.straight_box import read_straight_box
 from astrometricslib.pipelines.spectroscopy.test.test_parallel_star_extraction import (
     _ArrayImage,
     _build_pipeline,
@@ -173,8 +174,8 @@ def test_a_bright_neighbor_nine_pixels_away_leaves_the_sky_unbiased() -> None:
     image = SimpleNamespace(data=data)
 
     start = (60.0, float(TARGET_ROW_PX))
-    extractor.extract_line(image, start, np.array(HORIZONTAL_VECTOR), 200)
-    plain.extract_line(image, start, np.array(HORIZONTAL_VECTOR), 200)
+    read_straight_box(extractor, image, start, np.array(HORIZONTAL_VECTOR), 200)
+    read_straight_box(plain, image, start, np.array(HORIZONTAL_VECTOR), 200)
 
     # The sky level read at each of those columns, against the true pedestal.
     # (The reading box itself holds the neighbor's wing, which is not sky.)
@@ -216,8 +217,8 @@ def test_a_neighbor_below_the_gate_gives_the_output_of_no_mask() -> None:
     with_none = SpectrumExtractor(radius=BOX_HALF_WIDTH_PX, neighbor_trails=below)
     without = SpectrumExtractor(radius=BOX_HALF_WIDTH_PX)
     assert np.array_equal(
-        with_none.extract_line(image, start, np.array(HORIZONTAL_VECTOR), 200),
-        without.extract_line(image, start, np.array(HORIZONTAL_VECTOR), 200),
+        read_straight_box(with_none, image, start, np.array(HORIZONTAL_VECTOR), 200),
+        read_straight_box(without, image, start, np.array(HORIZONTAL_VECTOR), 200),
     )
     assert with_none.last_diagnostics.as_dict() == without.last_diagnostics.as_dict()
 
@@ -226,8 +227,8 @@ def test_a_neighbor_below_the_gate_gives_the_output_of_no_mask() -> None:
     assert far is not None
     far_extractor = SpectrumExtractor(radius=BOX_HALF_WIDTH_PX, neighbor_trails=far)
     assert np.array_equal(
-        far_extractor.extract_line(image, start, np.array(HORIZONTAL_VECTOR), 200),
-        without.extract_line(image, start, np.array(HORIZONTAL_VECTOR), 200),
+        read_straight_box(far_extractor, image, start, np.array(HORIZONTAL_VECTOR), 200),
+        read_straight_box(without, image, start, np.array(HORIZONTAL_VECTOR), 200),
     )
     assert far_extractor.last_diagnostics.sky_mask_counts["masked_reads"] == 0
     assert far_extractor.last_diagnostics.sky_mode_counts == without.last_diagnostics.sky_mode_counts
@@ -244,8 +245,8 @@ def test_a_neighbor_covering_both_bands_falls_back_and_is_counted() -> None:
     masked = SpectrumExtractor(radius=BOX_HALF_WIDTH_PX, neighbor_trails=neighbors)
     plain = SpectrumExtractor(radius=BOX_HALF_WIDTH_PX)
 
-    masked_profile = masked.extract_line(image, start, np.array(HORIZONTAL_VECTOR), 150)
-    plain_profile = plain.extract_line(image, start, np.array(HORIZONTAL_VECTOR), 150)
+    masked_profile = read_straight_box(masked, image, start, np.array(HORIZONTAL_VECTOR), 150)
+    plain_profile = read_straight_box(plain, image, start, np.array(HORIZONTAL_VECTOR), 150)
 
     assert np.array_equal(masked_profile, plain_profile)
     assert masked.last_diagnostics.sky_mode_counts == plain.last_diagnostics.sky_mode_counts
@@ -306,8 +307,8 @@ def test_the_target_own_trail_is_never_left_out() -> None:
     masked = SpectrumExtractor(radius=BOX_HALF_WIDTH_PX, neighbor_trails=on_streak)
     plain = SpectrumExtractor(radius=BOX_HALF_WIDTH_PX)
     assert np.array_equal(
-        masked.extract_line(image, start, np.array(HORIZONTAL_VECTOR), 100),
-        plain.extract_line(image, start, np.array(HORIZONTAL_VECTOR), 100),
+        read_straight_box(masked, image, start, np.array(HORIZONTAL_VECTOR), 100),
+        read_straight_box(plain, image, start, np.array(HORIZONTAL_VECTOR), 100),
     )
     assert masked.last_diagnostics.sky_mask_counts["masked_reads"] == 0
 

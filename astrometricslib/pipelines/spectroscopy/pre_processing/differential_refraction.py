@@ -52,7 +52,7 @@ Conventions
   displacement in pixels times the Angstroms per pixel. It is the labelled
   wavelength minus the true wavelength.
 
-The along-dispersion correction needs the plane-parallel model, so it is
+The along-dispersion correction needs the refraction formula, so it is
 skipped below an altitude of `MINIMUM_ALTITUDE_DEGREES`. It is also skipped
 when the observatory site, the frame's WCS or the exposure time is missing.
 The record says which.
@@ -136,7 +136,7 @@ REASON_NO_WCS = "the frame has no sky coordinate system (WCS)"
 REASON_NO_TIME = "the frame header has no usable DATE-OBS with a time"
 REASON_NO_SPECTRUM = "the spectrum has no usable samples"
 REASON_ASTROPY = "astropy could not convert the sky position to altitude and azimuth"
-REASON_LOW_ALTITUDE = "the target is below the minimum altitude of the plane-parallel model"
+REASON_LOW_ALTITUDE = "the target is below the minimum altitude of the refraction formula"
 
 # The number of fixed-point passes the wavelength correction makes. The
 # displacement changes by under 0.01 pixel per 100 A, so two passes already
@@ -189,7 +189,7 @@ class RefractionGeometry:
 
     @property
     def is_usable(self) -> bool:
-        """`bool`: Whether the plane-parallel model may be used."""
+        """`bool`: Whether the refraction formula may be used."""
         return self.altitude_deg >= resolve(MINIMUM_ALTITUDE_DEGREES).value
 
     def displacement_arcsec(self, wavelength_angstrom: np.ndarray | float) -> tuple[np.ndarray, np.ndarray]:

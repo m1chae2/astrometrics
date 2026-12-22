@@ -50,13 +50,8 @@ class _ArrayImage(AstrometricsImage):
         return self._header
 
 
-def _build_pipeline(extraction_method: str) -> SpectroscopyPipeline:
+def _build_pipeline() -> SpectroscopyPipeline:
     """Build a `SpectroscopyPipeline` for the ASI533 camera.
-
-    Parameters
-    ----------
-    extraction_method : `str`
-        The pipeline's extraction method, such as "traced".
 
     Returns
     -------
@@ -77,19 +72,12 @@ def _build_pipeline(extraction_method: str) -> SpectroscopyPipeline:
         dispersion_orientation="horizontal",
         dispersion_direction="positive",
         dispersion_start_px=200.0,
-        extraction_method=extraction_method,
-        use_flare_mask_extraction=True,
     )
     return SpectroscopyPipeline(config=config)
 
 
-def _build_result(extraction_method: str) -> AppliedSpectrum:
+def _build_result() -> AppliedSpectrum:
     """Extract a synthetic star and build its saved result.
-
-    Parameters
-    ----------
-    extraction_method : `str`
-        The pipeline's extraction method, such as "traced".
 
     Returns
     -------
@@ -100,15 +88,14 @@ def _build_result(extraction_method: str) -> AppliedSpectrum:
         zero_order_xy=ZERO_ORDER_XY, angle_deg=2.0, lines=(), shape=FRAME_SHAPE, add_noise=False
     )
     image = _ArrayImage(frame.image, header={"AIRMASS": TARGET_AIRMASS})
-    pipeline = _build_pipeline(extraction_method)
+    pipeline = _build_pipeline()
     extraction = pipeline._process_single_star(image, ZERO_ORDER_XY, auto_detect_angle=False)
     return apply_result(pipeline, extraction, image)
 
 
-@pytest.mark.parametrize("extraction_method", ["traced", "fixed"])
-def test_a_pipeline_built_result_carries_both_records(extraction_method: str) -> None:
+def test_a_pipeline_built_result_carries_both_records() -> None:
     """The saved result holds the diagnostics and the extinction record."""
-    result = _build_result(extraction_method)
+    result = _build_result()
 
     diagnostics = result.extraction.extraction_diagnostics
     assert diagnostics is not None
@@ -125,7 +112,7 @@ def test_a_pipeline_built_result_carries_both_records(extraction_method: str) ->
 
 def test_a_traced_extraction_reports_the_box_half_width() -> None:
     """A traced extraction records the median and spread of the half-width."""
-    diagnostics = _build_result("traced").extraction.extraction_diagnostics
+    diagnostics = _build_result().extraction.extraction_diagnostics
 
     assert diagnostics is not None
     assert diagnostics.aperture_half_width_median_px is not None

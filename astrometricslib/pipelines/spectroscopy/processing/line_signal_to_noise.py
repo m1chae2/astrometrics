@@ -197,7 +197,7 @@ def line_window_signal_to_noise(
     """Find the signal-to-noise per resolution element at the type lines.
 
     This is on the **scatter scale**, the same scale as
-    `estimate_spectrum_signal_to_noise` and the class-gap table: the noise is
+    `estimate_spectrum_signal_to_noise`: the noise is
     the scatter the spectrum shows between neighboring resolution elements,
     not the error the extractor reported for each sample. The extractor's
     per-sample errors read about five times higher in signal-to-noise on the

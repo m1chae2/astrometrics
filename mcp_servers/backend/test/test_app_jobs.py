@@ -222,10 +222,10 @@ async def test_remake_preview_starts_the_apps_preview_job(monkeypatch: pytest.Mo
         monkeypatch, {"processing:remake_preview": {"status": "running", "job_id": "job-11"}}
     )
 
-    reply = await app_jobs.tool_processing_enhancement_run("M 13", denoise=False, starnet=True)
+    reply = await app_jobs.tool_processing_enhancement_run("M 13", denoise=False, star_toning=True)
 
     assert requests[0]["method"] == "processing:remake_preview"
-    assert requests[0]["params"] == {"target_id": "M 13", "denoise": False, "starnet": True}
+    assert requests[0]["params"] == {"target_id": "M 13", "denoise": False, "star_toning": True}
     assert reply["job_id"] == "job-11"
 
 

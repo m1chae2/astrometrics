@@ -1,6 +1,6 @@
 """Purpose: Unit tests for saving spectroscopy stars and flagging shaky ones.
 
-Description: `record_and_flag_spectroscopy_stars` is the one place the
+Description: `record_spectroscopy_stars` is the one place the
 spectroscopy runner goes through to reconcile, save, and flag its
 extracted stars -- these
 tests confirm it actually does both halves (drops an unresolved
@@ -19,19 +19,14 @@ from astropy.coordinates import SkyCoord
 
 from astrometricslib._internal.drivers.catalog_access import CatalogAccess
 from astrometricslib._internal.drivers.test.library_measurement_support import seed_measurement_targets
-from astrometricslib.models.quality.spectroscopy_quality import StageQualityCheckpoint, metric
-from astrometricslib.models.stellar_source import StellarObject, poor_fit_limit
+from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.stellar_spectrum import (
     SpectrumClassification,
     StellarSpectrum,
     build_stellar_spectrum,
 )
-from astrometricslib.pipelines.spectroscopy.post_processing.assess_output_quality import (
-    build_spectral_classification_concerns,
-)
-from astrometricslib.pipelines.spectroscopy.post_processing.spectrum_record import SpectrumRunRecord
-from astrometricslib.pipelines.spectroscopy.record_and_flag_spectroscopy_stars import (
-    record_and_flag_spectroscopy_stars,
+from astrometricslib.pipelines.spectroscopy.record_spectroscopy_stars import (
+    record_spectroscopy_stars,
 )
 
 
@@ -90,9 +85,8 @@ def test_an_unresolved_star_is_dropped_and_the_rest_are_saved(catalog_access: Ca
     identified = StellarObject(id="HD 1", sky=_sky(10.0, 20.0), spectra=[spectrum])
     without_spectrum = StellarObject(id="HD 3", sky=_sky(50.0, 20.0))
 
-    saved, breakdown, _concerns = record_and_flag_spectroscopy_stars(
+    saved, breakdown = record_spectroscopy_stars(
         [unresolved, identified, without_spectrum],
-        records=[],
         catalog_access=catalog_access,
         target_id="TestTarget",
     )
@@ -105,41 +99,6 @@ def test_an_unresolved_star_is_dropped_and_the_rest_are_saved(catalog_access: Ca
     stored = catalog_access.get_by_ids("stellar_catalog", ["HD 1"])
     assert len(stored) == 1
     assert "Star_1" not in [row.id for row in catalog_access.get_by_ids("stellar_catalog", ["Star_1"])]
-
-
-def test_concerns_are_built_from_the_saved_stars_not_the_raw_input(catalog_access: CatalogAccess) -> None:
-    """A shaky classification among the saved stars is flagged.
-
-    Confirms the concerns come from calling
-    `build_spectral_classification_concerns` on the same list that got
-    saved (after reconciliation), not on whatever was passed in --
-    exercised here by including an unresolved star that must not appear
-    in the concerns list either, since it never gets saved at all.
-    """
-    unresolved = StellarObject(id="Star_2")
-    poor_match = StellarObject(id="HD 2", sky=_sky(30.0, 40.0))
-    record = SpectrumRunRecord(
-        star_id="HD 2",
-        self_determined_spectral_type="O5V",
-        self_determined_spectral_type_rms=0.4,
-        self_determined_spectral_type_candidates=[
-            {"spectral_type": "O5V", "rms": 0.4, "correlation": 0.33},
-            {"spectral_type": "B0V", "rms": 0.6, "correlation": 0.32},
-        ],
-        stage_quality=[
-            StageQualityCheckpoint(
-                stage="processing",
-                metrics=[metric("classification_rms", 0.4, "relative RMS", poor_fit_limit(0.01), False)],
-            )
-        ],
-    )
-
-    _saved, _breakdown, concerns = record_and_flag_spectroscopy_stars(
-        [unresolved, poor_match], records=[record], catalog_access=catalog_access, target_id="TestTarget"
-    )
-
-    assert concerns == build_spectral_classification_concerns([record])
-    assert {concern["star_id"] for concern in concerns} == {"HD 2"}
 
 
 def _spectrum(
@@ -216,18 +175,14 @@ def test_a_rerun_that_drops_a_star_removes_its_record_and_keeps_the_file(
         StellarObject(id="HD 1", sky=_sky(10.0, 20.0), spectra=[_spectrum(job_id="old")]),
         StellarObject(id="HD 2", sky=_sky(30.0, 20.0), spectra=[_spectrum(job_id="old")]),
     ]
-    record_and_flag_spectroscopy_stars(
-        first, records=[], catalog_access=catalog_access, target_id="TestTarget"
-    )
+    record_spectroscopy_stars(first, catalog_access=catalog_access, target_id="TestTarget")
     ((_stack_key, dropped_path),) = _spectrum_rows(catalog_access, "HD 2")
     stacks_path = Path(catalog_access._stacks_path())
     assert (stacks_path / dropped_path).exists() or any(stacks_path.rglob(Path(dropped_path).name))
     assert _star_columns(catalog_access, "HD 2")[:2] == (1, "A0e")
 
     rerun = [StellarObject(id="HD 1", sky=_sky(10.0, 20.0), spectra=[_spectrum(job_id="new")])]
-    record_and_flag_spectroscopy_stars(
-        rerun, records=[], catalog_access=catalog_access, target_id="TestTarget"
-    )
+    record_spectroscopy_stars(rerun, catalog_access=catalog_access, target_id="TestTarget")
 
     assert _spectrum_rows(catalog_access, "HD 2") == []
     assert _star_columns(catalog_access, "HD 2") == (0, "", 0, 0)
@@ -254,15 +209,11 @@ def test_a_spectrum_on_another_stack_is_untouched(catalog_access: CatalogAccess)
         spectra=[_spectrum(job_id="old"), _spectrum(configuration_id="cam@200mm", job_id="other")],
     )
     keeper = StellarObject(id="HD 1", sky=_sky(10.0, 20.0), spectra=[_spectrum(job_id="old")])
-    record_and_flag_spectroscopy_stars(
-        [both, keeper], records=[], catalog_access=catalog_access, target_id="TestTarget"
-    )
+    record_spectroscopy_stars([both, keeper], catalog_access=catalog_access, target_id="TestTarget")
     assert len(_spectrum_rows(catalog_access, "HD 2")) == 2
 
     rerun = [StellarObject(id="HD 1", sky=_sky(10.0, 20.0), spectra=[_spectrum(job_id="new")])]
-    record_and_flag_spectroscopy_stars(
-        rerun, records=[], catalog_access=catalog_access, target_id="TestTarget"
-    )
+    record_spectroscopy_stars(rerun, catalog_access=catalog_access, target_id="TestTarget")
 
     assert len(_spectrum_rows(catalog_access, "HD 2")) == 1
     assert _star_columns(catalog_access, "HD 2")[:2] == (1, "A0e")
@@ -271,9 +222,7 @@ def test_a_spectrum_on_another_stack_is_untouched(catalog_access: CatalogAccess)
 def test_a_failed_run_removes_nothing(catalog_access: CatalogAccess, monkeypatch: pytest.MonkeyPatch) -> None:
     """When the save raises, no earlier spectrum record is removed."""
     first = [StellarObject(id="HD 2", sky=_sky(30.0, 20.0), spectra=[_spectrum(job_id="old")])]
-    record_and_flag_spectroscopy_stars(
-        first, records=[], catalog_access=catalog_access, target_id="TestTarget"
-    )
+    record_spectroscopy_stars(first, catalog_access=catalog_access, target_id="TestTarget")
 
     def fail(*_arguments: object, **_keywords: object) -> None:
         """Stand in for a save that fails.
@@ -288,9 +237,7 @@ def test_a_failed_run_removes_nothing(catalog_access: CatalogAccess, monkeypatch
     monkeypatch.setattr(catalog_access, "merge_and_record", fail)
     rerun = [StellarObject(id="HD 1", sky=_sky(10.0, 20.0), spectra=[_spectrum(job_id="new")])]
     with pytest.raises(RuntimeError):
-        record_and_flag_spectroscopy_stars(
-            rerun, records=[], catalog_access=catalog_access, target_id="TestTarget"
-        )
+        record_spectroscopy_stars(rerun, catalog_access=catalog_access, target_id="TestTarget")
 
     assert len(_spectrum_rows(catalog_access, "HD 2")) == 1
     assert _star_columns(catalog_access, "HD 2")[:2] == (1, "A0e")
@@ -299,13 +246,11 @@ def test_a_failed_run_removes_nothing(catalog_access: CatalogAccess, monkeypatch
 def test_a_limited_run_removes_nothing(catalog_access: CatalogAccess) -> None:
     """A run capped to the brightest stars keeps the other stars' records."""
     first = [StellarObject(id="HD 2", sky=_sky(30.0, 20.0), spectra=[_spectrum(job_id="old")])]
-    record_and_flag_spectroscopy_stars(
-        first, records=[], catalog_access=catalog_access, target_id="TestTarget"
-    )
+    record_spectroscopy_stars(first, catalog_access=catalog_access, target_id="TestTarget")
 
     rerun = [StellarObject(id="HD 1", sky=_sky(10.0, 20.0), spectra=[_spectrum(job_id="new")])]
-    record_and_flag_spectroscopy_stars(
-        rerun, records=[], catalog_access=catalog_access, target_id="TestTarget", remove_stale=False
+    record_spectroscopy_stars(
+        rerun, catalog_access=catalog_access, target_id="TestTarget", remove_stale=False
     )
 
     assert len(_spectrum_rows(catalog_access, "HD 2")) == 1

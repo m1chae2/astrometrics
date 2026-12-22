@@ -22,7 +22,6 @@ formats are not quality measurements; they live in the Siril driver
 """
 
 from astrometricslib._internal.drivers.catalog_access import AbstractCatalogAccess, CatalogAccess
-from astrometricslib._internal.drivers.interfaces.gaia_xp_driver import GaiaXpDriver
 from astrometricslib._internal.drivers.interfaces.plate_solve_driver import PlateSolveDriver, PlateSolveHeader
 from astrometricslib._internal.drivers.interfaces.reddening_driver import ReddeningDriver, ReddeningEstimate
 from astrometricslib._internal.drivers.interfaces.simbad_driver import SimbadDriver
@@ -36,7 +35,6 @@ from astrometricslib._internal.drivers.siril.stacking import ImageProcessing
 __all__ = [
     "AbstractCatalogAccess",
     "CatalogAccess",
-    "GaiaXpDriver",
     "ImageProcessing",
     "PlateSolveDriver",
     "PlateSolveHeader",

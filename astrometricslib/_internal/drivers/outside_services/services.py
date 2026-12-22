@@ -81,7 +81,6 @@ SIMBAD_TIMEOUT_SECONDS = 30.0
 SIMBAD_REGION_TIMEOUT_SECONDS = 90.0
 VIZIER_TIMEOUT_SECONDS = 60.0
 ESA_TIMEOUT_SECONDS = 20.0
-GAIA_XP_TIMEOUT_SECONDS = 60.0
 SKYBOT_TIMEOUT_SECONDS = 60.0
 # A solve on Astrometry.net's servers can run for minutes.
 ASTROMETRY_NET_TIMEOUT_SECONDS = 300.0
@@ -137,13 +136,6 @@ SIMBAD = OutsideService(
 )
 VIZIER = OutsideService("VizieR", VIZIER_SERVER_CHOICES, CDS_REQUESTS_PER_SECOND, VIZIER_TIMEOUT_SECONDS)
 ESA_GAIA = OutsideService("ESA Gaia archive", ("gea.esac.esa.int",), timeout_seconds=ESA_TIMEOUT_SECONDS)
-# The XP download (the archive's data server) and the TAP query service share
-# a machine but are separate endpoints. They get separate host keys, so a hung
-# XP download pauses XP only. The "host" is a key for rate limits and pauses;
-# the astroquery client ignores it and uses its own address.
-GAIA_XP = OutsideService(
-    "Gaia XP", ("gea.esac.esa.int/data-server",), timeout_seconds=GAIA_XP_TIMEOUT_SECONDS
-)
 SKYBOT = OutsideService("SkyBoT", ("vo.imcce.fr",), timeout_seconds=SKYBOT_TIMEOUT_SECONDS)
 ASTROMETRY_NET = OutsideService(
     "Astrometry.net", ("nova.astrometry.net",), timeout_seconds=ASTROMETRY_NET_TIMEOUT_SECONDS
@@ -158,5 +150,5 @@ SIRIL_GAIA_CATALOG = OutsideService(
 #: Every service by name.
 SERVICES: dict[str, OutsideService] = {
     service.name: service
-    for service in (SIMBAD, VIZIER, ESA_GAIA, GAIA_XP, SKYBOT, ASTROMETRY_NET, DOWNLOADS, SIRIL_GAIA_CATALOG)
+    for service in (SIMBAD, VIZIER, ESA_GAIA, SKYBOT, ASTROMETRY_NET, DOWNLOADS, SIRIL_GAIA_CATALOG)
 }

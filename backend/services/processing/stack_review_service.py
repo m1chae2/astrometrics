@@ -246,9 +246,6 @@ class StackReviewService(_QuickReads):
         denoise: bool | None = None,
         denoise_strength: float | None = None,
         star_toning: bool | None = None,
-        starnet: bool = False,
-        star_strength: float | None = None,
-        star_stretch: float | None = None,
         stack_path: str | None = None,
         camera_id: str | None = None,
         focal_length_mm: float | None = None,
@@ -272,13 +269,6 @@ class StackReviewService(_QuickReads):
             Cosmic Clarity's strength for this run, from 0 to 1.
         star_toning : `bool`, optional
             Turn the star toning on or off for this run.
-        starnet : `bool`, optional
-            Stretch the stars and the rest of the picture on their own, with
-            StarNet. Off by default.
-        star_strength : `float`, optional
-            With ``starnet``, how much of the stars layer is blended, 0 to 1.
-        star_stretch : `float`, optional
-            With ``starnet``, the strength of the stars' own stretch.
         stack_path : `str`, optional
             The stack to make the picture of, as the target's ``stacks``
             records it. Left out, the newest stack of the kind.
@@ -326,9 +316,6 @@ class StackReviewService(_QuickReads):
             denoise=denoise,
             denoise_strength=denoise_strength,
             star_toning=star_toning,
-            starnet=bool(starnet),
-            star_strength=star_strength,
-            star_stretch=star_stretch,
         )
 
         def remake() -> Any:

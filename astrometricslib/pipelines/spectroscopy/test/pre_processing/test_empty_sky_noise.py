@@ -21,6 +21,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.intensity_variance im
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_extractor import SpectrumExtractor
 from astrometricslib.pipelines.spectroscopy.processing.equivalent_width import measure_equivalent_width
+from astrometricslib.pipelines.spectroscopy.test.straight_box import read_straight_box
 
 READ_NOISE = 10.0
 SKY = 50.0
@@ -93,7 +94,7 @@ def _read_trails(image: np.ndarray, model: PixelNoiseModel) -> tuple[np.ndarray,
         with_trail[:, column - 1 : column + 2] += TRAIL_LIGHT / 3.0
         extractor = SpectrumExtractor(radius=3, noise_model=model)
         start = (float(column), 100.0 + 0.05 * number)
-        fluxes.append(extractor.extract_line(_ArrayImage(with_trail), start, direction, TRAIL_LENGTH))
+        fluxes.append(read_straight_box(extractor, _ArrayImage(with_trail), start, direction, TRAIL_LENGTH))
         errors.append(np.sqrt(extractor.last_diagnostics.sample_variance))
     return np.array(fluxes), np.array(errors)
 

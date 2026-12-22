@@ -86,7 +86,7 @@ from astrometricslib.models.tuned_parameter import (
     TunedParameter,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.held_parameter_values import held_value
-from astrometricslib.pipelines.spectroscopy.pre_processing.neighbor_wing_correction import (
+from astrometricslib.pipelines.spectroscopy.pre_processing.neighbor_light_share import (
     _ZERO_ORDER_BOX_HALF_WIDTH_PX,
     StarTrace,
 )

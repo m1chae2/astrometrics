@@ -1,24 +1,17 @@
-"""Purpose: Build and apply the two-layer equipment correction of a spectrum.
+"""Purpose: Build and apply the equipment correction of a spectrum.
 
-Description: A slitless spectrum carries the tilt and ripple of the instrument
-and the night. This module measures them on stars whose true type is known
-from a catalog, and removes them in two layers (issue #269):
-
-1. The fixed shape: the colors the grating, optics and sensor favor. It is the
-   median of many typed stars' spectra, divided by the matching blurred
-   reference spectra, from every stack of one equipment setup. It changes only
-   when the setup changes or when typed spectra have grown by about 20%.
-2. The stack tilt: a straight-line correction from the other typed stars of
-   the same stack (the night's air and focus). At least five others are
-   needed (`MINIMUM_STARS_FOR_SCREEN`), because with three or four an odd star
-   cannot be told from the rest, and at least three of them must agree.
+Description: A slitless spectrum carries the tilt and ripple of the
+instrument. This module measures them on stars whose true type is known from a
+catalog, and removes them (issue #269). The shape holds the colors the grating,
+optics and sensor favor. It is the median of many typed stars' spectra, divided
+by the matching blurred reference spectra, from every stack of one equipment
+setup. It changes only when the setup changes or when typed spectra have grown
+by about 20%.
 
 The oxygen and water bands of the air stay in the spectrum. The fits here skip
 them (`_TELLURIC_BANDS`).
 
-A star never calibrates its own spectrum: each star's correction is built
-from the other stars only (leave-one-out). The functions here are plain
-numbers in and out. The library tables are in
+The functions here are plain numbers in and out. The library tables are in
 `equipment_correction_store` (same folder), and the pipeline wiring is in
 `pipeline.py` and `runner.py`.
 
@@ -71,8 +64,6 @@ __all__ = [
     "EquipmentSetup",
     "ScoreComparison",
     "ShapeFit",
-    "StackCorrection",
-    "StackSpectrum",
     "TypedSpectrum",
     "a_star_drift",
     "a_star_drift_with_reason",
@@ -82,7 +73,6 @@ __all__ = [
     "is_calibration_star",
     "measure_tilt_and_ripple",
     "median_scores",
-    "plan_stack_corrections",
     "should_rebuild",
 ]
 
@@ -158,21 +148,6 @@ MINIMUM_CALIBRATION_SIGNAL_TO_NOISE = TunedParameter(
     register_entry="SPE-D55",
     status=EvidenceStatus.PARTLY_MEASURED,
     measured_on=("1,295 stored spectra", "15 stacks", "2026-12-21"),
-)
-
-# The fewest other typed stars a stack needs before its tilt is corrected. With
-# one or two stars the median followed single stars' own ripple (2026-12-18).
-MINIMUM_STACK_STARS = TunedParameter(
-    name="spectroscopy.equipment_minimum_stack_stars",
-    default=3,
-    unit="count",
-    description="The fewest other typed stars a stack needs for its own tilt correction.",
-    role=ParameterRole.EXCLUSION_CRITERIA,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.STATISTICS,
-    register_entry="SPE-D55",
-    status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=_MEASURED_ON,
 )
 
 # The degree of the polynomial under the fixed shape, and the width of the
@@ -300,23 +275,6 @@ OUTLIER_SIGMA = TunedParameter(
     register_entry="SPE-D55",
     status=EvidenceStatus.PARTLY_MEASURED,
     measured_on=("Mirfak stack", "2026-12-18"),
-)
-# A stack's tilt is the median line slope of its calibrators. It is applied
-# only when it stands clear of the spread of those slopes: the standard error
-# of the median is estimated from the agreeing calibrators, and a tilt within
-# this many standard errors of zero is left alone, since correcting by noise
-# adds noise. Two is the usual rough 95% limit, the same choice as
-# `REBUILD_NOISE_ALLOWANCE_FACTOR`; it was chosen by judgment, not tuned.
-STACK_TILT_NOISE_FACTOR = TunedParameter(
-    name="spectroscopy.equipment_stack_tilt_noise_factor",
-    default=2.0,
-    unit="standard errors",
-    description="How many standard errors from zero a stack's tilt must be before it is applied.",
-    role=ParameterRole.JUDGMENT,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.STATISTICS,
-    register_entry="SPE-D55",
-    status=EvidenceStatus.DESIGN_ESTIMATE,
 )
 MINIMUM_STARS_FOR_SCREEN = TunedParameter(
     name="spectroscopy.equipment_minimum_stars_for_screen",
@@ -532,72 +490,6 @@ class ShapeFit:
     log_shape: np.ndarray
     star_ids: tuple[str, ...]
     night_count: int
-
-
-@dataclass(frozen=True)
-class StackSpectrum:
-    """One star of a stack, after the fixed shape and the air's extinction.
-
-    Attributes
-    ----------
-    index : `int`
-        The star's place in the run.
-    catalog_type : `str` or `None`
-        The catalog type, `None` when the star has none.
-    signal_to_noise : `float` or `None`
-        The estimated signal-to-noise per resolution element.
-    reddening_ebv : `float` or `None`
-        Gaia's E(B-V), when stored.
-    name : `str`
-        The star's name, for the exclusion of stars that cannot calibrate.
-    wavelength_angstrom : `numpy.ndarray`
-        The wavelengths, in Angstroms.
-    flux : `numpy.ndarray`
-        The brightness after layer 1 and the extinction scaling.
-    """
-
-    index: int
-    catalog_type: str | None
-    signal_to_noise: float | None
-    reddening_ebv: float | None
-    name: str
-    wavelength_angstrom: np.ndarray
-    flux: np.ndarray
-
-
-@dataclass(frozen=True)
-class StackCorrection:
-    """What layer 2 does to one star's spectrum.
-
-    Attributes
-    ----------
-    wavelength_angstrom : `numpy.ndarray`
-        The grid the correction is sampled on.
-    log_divisor : `numpy.ndarray`
-        The natural log of what the spectrum is divided by.
-    is_tilt_applied : `bool`
-        Whether layer 2 was applied.
-    """
-
-    wavelength_angstrom: np.ndarray
-    log_divisor: np.ndarray
-    is_tilt_applied: bool
-
-    def factor_at(self, wavelength_angstrom: np.ndarray) -> np.ndarray:
-        """Give what the spectrum is multiplied by.
-
-        Parameters
-        ----------
-        wavelength_angstrom : `numpy.ndarray`
-            The wavelengths, in Angstroms. Outside the grid the nearest
-            value holds.
-
-        Returns
-        -------
-        factor : `numpy.ndarray`
-            One over the divisor at each wavelength.
-        """
-        return np.exp(-np.interp(wavelength_angstrom, self.wavelength_angstrom, self.log_divisor))
 
 
 def _grid() -> np.ndarray:
@@ -1353,176 +1245,6 @@ def should_rebuild(
     if typed_count >= last_typed_count * (1.0 + growth) and typed_count > last_typed_count:
         return f"typed spectra grew from {last_typed_count} to {typed_count}"
     return None
-
-
-def _spectrum_ratio(star: StackSpectrum, profile: ResolutionProfile | None) -> np.ndarray | None:
-    """Give a stack star's log ratio on the grid.
-
-    Parameters
-    ----------
-    star : `StackSpectrum`
-        The star.
-    profile : `ResolutionProfile` or `None`
-        The instrument's line spread.
-
-    Returns
-    -------
-    log_ratio : `numpy.ndarray` or `None`
-        See `_log_ratio_on_grid`, or `None` for a star with no type.
-    """
-    if star.catalog_type is None:
-        return None
-    return _log_ratio_on_grid(
-        star.wavelength_angstrom, star.flux, star.catalog_type, star.reddening_ebv, profile
-    )
-
-
-def _tilt_decision(rows: np.ndarray, masked: np.ndarray) -> tuple[np.ndarray | None, np.ndarray, str | None]:
-    """Decide whether a set of calibrators gives a tilt worth applying.
-
-    The calibrators are screened against each other only (`_agreeing`), and
-    that screen needs `MINIMUM_STARS_FOR_SCREEN` of them: with fewer it cannot
-    tell an outlier from the rest, so no tilt is applied. The count is of the
-    set given, so a star in a stack of exactly that many calibrators, whose
-    own set is one short, gets no tilt. After the screen at least
-    `MINIMUM_STACK_STARS` calibrators must agree. The tilt is the median of
-    their line slopes. Its noise is the standard error of that median, taken
-    from the spread of the agreeing slopes. The tilt is applied only when it is
-    more than `STACK_TILT_NOISE_FACTOR` standard errors from zero.
-
-    Parameters
-    ----------
-    rows : `numpy.ndarray`
-        The calibrators' log ratios, one row each, on the grid.
-    masked : `numpy.ndarray`
-        Grid points left out of the fits.
-
-    Returns
-    -------
-    curve, keep, reason : `tuple`
-        The tilt line (`None` when it is not applied), `True` for each row
-        that agrees, and a plain sentence saying why no tilt is applied
-        (`None` when it is).
-    """
-    screen_minimum = int(resolve(MINIMUM_STARS_FOR_SCREEN).value)
-    if len(rows) < screen_minimum:
-        return (
-            None,
-            np.ones(len(rows), dtype=bool),
-            f"{len(rows)} calibrator(s), {screen_minimum} needed to screen them against each other",
-        )
-    keep = _agreeing(rows, masked)
-    agreeing = rows[keep]
-    agree_minimum = int(resolve(MINIMUM_STACK_STARS).value)
-    if len(agreeing) < agree_minimum:
-        return None, keep, f"{len(agreeing)} calibrator(s) agree, {agree_minimum} needed"
-    grid = _grid()
-    slopes = []
-    for row in agreeing:
-        points = np.isfinite(row) & ~masked
-        slopes.append(np.polynomial.polynomial.polyfit((grid[points] - 6000.0) / 1000.0, row[points], 1)[1])
-    tilt = float(np.median(slopes))
-    # The standard error of a median is about 1.25 times that of the mean.
-    allowance = (
-        float(resolve(STACK_TILT_NOISE_FACTOR).value) * 1.2533 * np.std(slopes, ddof=1) / np.sqrt(len(slopes))
-    )
-    if abs(tilt) <= allowance:
-        return (
-            None,
-            keep,
-            f"tilt {100 * tilt:+.1f}% per 1000 Angstroms is within its noise "
-            f"allowance {100 * allowance:.1f}%",
-        )
-    return _tilt_curve(agreeing, masked), keep, None
-
-
-def _tilt_curve(others: np.ndarray, masked: np.ndarray) -> np.ndarray:
-    """Fit a straight line to the median of other stars' log ratios.
-
-    Parameters
-    ----------
-    others : `numpy.ndarray`
-        The other stars' log ratios, one row each, on the grid.
-    masked : `numpy.ndarray`
-        Grid points left out of the fit.
-
-    Returns
-    -------
-    curve : `numpy.ndarray`
-        The line, on the grid, with its median removed.
-    """
-    grid = _grid()
-    median = _nanmedian(others, axis=0)
-    fit_points = np.isfinite(median) & ~masked
-    line = np.polynomial.polynomial.polyfit((grid[fit_points] - 6000.0) / 1000.0, median[fit_points], 1)
-    curve = np.polynomial.polynomial.polyval((grid - 6000.0) / 1000.0, line)
-    return curve - np.median(curve)
-
-
-def plan_stack_corrections(
-    stars: Sequence[StackSpectrum],
-    profile: ResolutionProfile | None,
-) -> tuple[dict[int, StackCorrection], list[str]]:
-    """Work out layer 2 for every star of one stack.
-
-    Each star's correction uses only the other stars, so a star never
-    calibrates its own spectrum. A star gets no tilt when its other
-    typed stars number fewer than `MINIMUM_STARS_FOR_SCREEN` (a calibrator in a
-    stack of exactly that many gets none), nor when its agreeing calibrators
-    give a tilt within its noise (`_tilt_decision`).
-
-    Parameters
-    ----------
-    stars : `Sequence` [`StackSpectrum`]
-        Every analyzed star of the stack, after layer 1.
-    profile : `ResolutionProfile` or `None`
-        The instrument's line spread.
-
-    Returns
-    -------
-    corrections, notes : `tuple`
-        A correction for each star index that got a tilt, and a log line
-        saying why the tilt was skipped when it was.
-    """
-    grid = _grid()
-    masked = _line_and_air_mask(profile)
-    screen_minimum = int(resolve(MINIMUM_STARS_FOR_SCREEN).value)
-    # Each calibrator: star index and log ratio.
-    calibrators: list[tuple[int, np.ndarray]] = []
-    for star in stars:
-        if not is_calibration_star(star.catalog_type, star.signal_to_noise, False, star.name):
-            continue
-        row = _spectrum_ratio(star, profile)
-        if row is not None:
-            calibrators.append((star.index, row))
-    stars_by_index = {star.index: star for star in stars}
-    notes: list[str] = []
-    typed_total = len(calibrators)
-    if typed_total < screen_minimum:
-        notes.append(
-            f"stack tilt not applied: {typed_total} calibrator(s), {screen_minimum} needed to screen them "
-            "against each other"
-        )
-    else:
-        _, everyone, reason = _tilt_decision(np.array([row for _, row in calibrators]), masked)
-        left_out = [
-            stars_by_index[index].name or str(index)
-            for (index, _), kept in zip(calibrators, everyone, strict=True)
-            if not kept
-        ]
-        if left_out:
-            notes.append(
-                f"stack tilt: calibrator(s) {', '.join(left_out)} disagree with the rest and were left out"
-            )
-        if reason is not None:
-            notes.append(f"stack tilt not applied: {reason}")
-    corrections: dict[int, StackCorrection] = {}
-    for star in stars:
-        others = np.array([row for index, row in calibrators if index != star.index])
-        tilt, _keep, _reason = _tilt_decision(others, masked)
-        if tilt is not None:
-            corrections[star.index] = StackCorrection(grid, tilt, True)
-    return corrections, notes
 
 
 def _median_interval(values: np.ndarray, confidence: float) -> tuple[float, float]:

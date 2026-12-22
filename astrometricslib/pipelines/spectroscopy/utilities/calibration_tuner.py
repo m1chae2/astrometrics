@@ -37,7 +37,6 @@ from astrometricslib.models.tuned_parameter import (
     RunBasis,
     TunedParameter,
 )
-from astrometricslib.pipelines.shared.quality.saturation import compute_saturated_pixel_fraction
 from astrometricslib.pipelines.spectroscopy.pipeline import (
     SpectroscopyPipeline,
 )
@@ -57,26 +56,6 @@ from astrometricslib.utilities.robust_statistics import MAD_TO_SIGMA
 from astrometricslib.utilities.spectroscopy_models import SpectroscopyConfig
 
 logger = logging.getLogger(__name__)
-
-# If more than this fraction of the pixels at the theoretical dispersion
-# start are still saturated, the star's own flare/astigmatism is judged to
-# be bleeding into the spectrum, and flare-masked extraction is turned on.
-# A share of the cutout, so it does not depend on the camera. Hardcoded: no
-# stored data records this share (about ten spectral targets so far), so it
-# cannot be tuned; design estimate.
-_FLARE_CONTAMINATION_FRACTION_THRESHOLD = TunedParameter(
-    name="spectroscopy.flare_contamination_fraction_threshold",
-    default=0.1,
-    unit="fraction",
-    description=(
-        "If more than this fraction of pixels at the dispersion start are "
-        "saturated, the star's flare is judged to bleed into the spectrum."
-    ),
-    role=ParameterRole.MEASUREMENT,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.RELATIVE,
-    register_entry="SPE-D54",
-)
 
 # Width, in samples, of the running median that estimates the continuum. It
 # must be much wider than an absorption line so the median ignores the line.
@@ -275,7 +254,7 @@ class SpectroscopyCalibrationTuner:
         # spectrum starts in pixels.
         best_x0 = self._spectrum_start_offset_px(spec_pipeline.config, best_grating_distance_mm)
 
-        use_flare_mask_extraction, max_extraction_length_px = self._detect_extraction_geometry_quirks(
+        max_extraction_length_px = self._extraction_length_cap_px(
             image, spec_pipeline, star_pos, best_grating_distance_mm, best_x0
         )
 
@@ -283,7 +262,6 @@ class SpectroscopyCalibrationTuner:
             camera_name,
             best_grating_distance_mm,
             best_x0,
-            use_flare_mask_extraction,
             max_extraction_length_px,
         )
 
@@ -297,7 +275,6 @@ class SpectroscopyCalibrationTuner:
             best_combo,
             target_wls,
             spec_pipeline,
-            use_flare_mask_extraction,
             max_extraction_length_px,
         )
 
@@ -327,27 +304,21 @@ class SpectroscopyCalibrationTuner:
         )
 
     @staticmethod
-    def _detect_extraction_geometry_quirks(
+    def _extraction_length_cap_px(
         image: AstrometricsImage,
         spec_pipeline: SpectroscopyPipeline,
         star_pos: tuple[float, float],
         tuned_grating_distance_mm: float,
         tuned_dispersion_start_px: float,
-    ) -> tuple[bool, float | None]:
-        """Derive flare-masking and extraction-length-cap needs from the frame.
+    ) -> float | None:
+        """Say where extraction must stop to stay on the image.
 
-        Rebuilds the instrument model with the just-fitted grating
-        distance and dispersion start, then checks two things against
-        the actual calibration image: whether the star's own light
-        still saturates the pixels where extraction would begin (flare
-        contamination), and whether the physics-derived extraction
-        length would run past the image edge (needing a hard cap).
+        Rebuilds the instrument model with the just-fitted grating distance
+        and dispersion start, then checks whether the physics-derived
+        extraction length would run past the image edge.
 
         Returns
         -------
-        use_flare_mask_extraction : `bool`
-            Whether the star's flare/astigmatism saturates the pixels
-            at the theoretical dispersion start.
         max_extraction_length_px : `float` or `None`
             The absolute pixel offset (from the star) at which
             extraction must stop to stay within the image, or `None`
@@ -365,58 +336,10 @@ class SpectroscopyCalibrationTuner:
             star_pos[0] + tuned_config.dispersion_offset_x,
             star_pos[1] + tuned_config.dispersion_offset_y,
         )
-        extraction_start = (base_pos[0] + offset_px * vector[0], base_pos[1] + offset_px * vector[1])
 
-        use_flare_mask_extraction = SpectroscopyCalibrationTuner._detect_flare_contamination(
-            image,
-            extraction_start,
-            int(tuned_config.extraction_radius),
-            spec_pipeline.camera_profile.pixel_saturation_level_adu.value,
-        )
-        max_extraction_length_px = SpectroscopyCalibrationTuner._detect_max_extraction_length_px(
+        return SpectroscopyCalibrationTuner._detect_max_extraction_length_px(
             base_pos, vector, offset_px, length_px, image.data.shape
         )
-
-        return use_flare_mask_extraction, max_extraction_length_px
-
-    @staticmethod
-    def _detect_flare_contamination(
-        image: AstrometricsImage,
-        extraction_start: tuple[float, float],
-        extraction_radius: int,
-        saturation_threshold_adu: float,
-    ) -> bool:
-        """Check for star-flare saturation at the theoretical dispersion start.
-
-        Parameters
-        ----------
-        image : `AstrometricsImage`
-            The calibration image.
-        extraction_start : `tuple` [`float`, `float`]
-            Where the theoretical dispersion starts, in pixels.
-        extraction_radius : `int`
-            How far around that point to look, in pixels.
-        saturation_threshold_adu : `float`
-            A pixel at or above this value counts as saturated. Take it from
-            the camera's profile.
-
-        Returns
-        -------
-        contaminated : `bool`
-            True if enough pixels at the extraction start are still
-            saturated by the star's own light to warrant flare-masked
-            extraction.
-        """
-        data = image.data
-        height, width = data.shape
-        x_center, y_center = round(extraction_start[0]), round(extraction_start[1])
-        y_start, y_end = max(0, y_center - extraction_radius), min(height, y_center + extraction_radius + 1)
-        x_start, x_end = max(0, x_center - extraction_radius), min(width, x_center + extraction_radius + 1)
-        cutout = np.asarray(data[y_start:y_end, x_start:x_end], dtype=float)
-        if cutout.size == 0:
-            return False
-        fraction = compute_saturated_pixel_fraction(cutout, saturation_threshold_adu)
-        return fraction > resolve(_FLARE_CONTAMINATION_FRACTION_THRESHOLD).value
 
     @staticmethod
     def _detect_max_extraction_length_px(
@@ -929,7 +852,6 @@ class SpectroscopyCalibrationTuner:
         camera_name: str,
         best_grating_distance_mm: float,
         best_x0: float,
-        use_flare_mask_extraction: bool,
         max_extraction_length_px: float | None,
     ) -> tuple[float, float]:
         """Round the fitted parameters and save them to the camera's config.
@@ -946,7 +868,6 @@ class SpectroscopyCalibrationTuner:
         section_params = {
             "grating_distance_mm": str(tuned_grating_distance_mm),
             "dispersion_start_px": str(tuned_x0),
-            "use_flare_mask_extraction": str(use_flare_mask_extraction).lower(),
         }
         if max_extraction_length_px is not None:
             section_params["max_extraction_length_px"] = str(max_extraction_length_px)
@@ -954,11 +875,10 @@ class SpectroscopyCalibrationTuner:
 
         logger.info(
             "Saving tuned parameters for %s: grating_distance = %s mm, start = %s px, "
-            "use_flare_mask_extraction = %s, max_extraction_length_px = %s",
+            "max_extraction_length_px = %s",
             camera_name,
             tuned_grating_distance_mm,
             tuned_x0,
-            use_flare_mask_extraction,
             max_extraction_length_px,
         )
         self.config.update_config(new_params)
@@ -976,7 +896,6 @@ class SpectroscopyCalibrationTuner:
         best_combo: tuple[float, ...],
         target_wls: np.ndarray,
         spec_pipeline: SpectroscopyPipeline,
-        use_flare_mask_extraction: bool,
         max_extraction_length_px: float | None,
     ) -> dict[str, Any]:
         """Build the final calibration report, including per-line deviations.
@@ -1022,6 +941,5 @@ class SpectroscopyCalibrationTuner:
             "rms_error_nm": round(float(best_rms), 3),
             "detected_angle_deg": round(detected_angle, 4),
             "detailed_calibration": detailed_calibration,
-            "use_flare_mask_extraction": use_flare_mask_extraction,
             "max_extraction_length_px": max_extraction_length_px,
         }

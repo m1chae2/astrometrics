@@ -49,39 +49,6 @@ class WavelengthZeroPointLine(BaseModel):
     significance: float = Field(alias="significance")
 
 
-class WavelengthZeroPointLineCheck(BaseModel):
-    """Two checks of one single line against the spectrum's zero point.
-
-    Both are measurements, recorded for the later validation. Neither one
-    changes the spectrum.
-    """
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    # The line's name, for example "Na D".
-    name: str = Field(alias="name")
-    # The line's known wavelength in air, in Angstroms.
-    rest_wavelength_angstrom: float = Field(alias="restWavelengthAngstrom")
-    # The offset this line gave by itself (measured minus rest), in Angstroms.
-    offset_angstrom: float = Field(alias="offsetAngstrom")
-    # The error of `offset_angstrom`, in Angstroms: the line's fit error and
-    # rest uncertainty, with a measured floor for the line-to-line scatter
-    # added in quadrature (see `LINE_CHECK_ERROR_FLOOR_ANGSTROM` in
-    # `wavelength_zero_point.py`).
-    offset_angstrom_err: float = Field(alias="offsetAngstromErr")
-    # The offset predicted for this line by a fit that left the line out,
-    # in Angstroms. `None` when no offset was applied or measured, or when
-    # nothing else was left to fit.
-    left_out_offset_angstrom: float | None = Field(default=None, alias="leftOutOffsetAngstrom")
-    # `offset_angstrom` minus `left_out_offset_angstrom`, in Angstroms.
-    left_out_residual_angstrom: float | None = Field(default=None, alias="leftOutResidualAngstrom")
-    # How far this line sits from the straight-line fit of the single lines'
-    # offsets against wavelength, in Angstroms: the stretch of the scale at
-    # this line. Reported only; the scale is never changed. `None` with fewer
-    # than three single lines.
-    scale_residual_angstrom: float | None = Field(default=None, alias="scaleResidualAngstrom")
-
-
 class WavelengthZeroPointRecord(BaseModel):
     """The zero-point offset measured for one spectrum, and what was done.
 
@@ -185,18 +152,6 @@ class WavelengthZeroPointRecord(BaseModel):
     # allowed number of combined errors; then no offset is applied. `None`
     # when the cross-check could not be made.
     methods_agree: bool | None = Field(default=None, alias="methodsAgree")
-    # The two checks of each line that was deep enough alone, in order of rest
-    # wavelength.
-    line_checks: list[WavelengthZeroPointLineCheck] = Field(default_factory=list, alias="lineChecks")
-    # The root mean square of the left-out residuals, in Angstroms. `None`
-    # with fewer than two single lines, or with no offset to predict from.
-    left_out_scatter_angstrom: float | None = Field(default=None, alias="leftOutScatterAngstrom")
-    # The slope of the single lines' offsets against wavelength (Angstroms of
-    # offset per Angstrom of wavelength): the stretch of this spectrum's
-    # scale. Reported only. `None` with fewer than three single lines.
-    scale_slope: float | None = Field(default=None, alias="scaleSlope")
-    # Its error.
-    scale_slope_err: float | None = Field(default=None, alias="scaleSlopeErr")
     # The next five fields are filled only when `method` is "neighbors": the
     # spectrum's own offset was refused, so the offset of the other stars in
     # the same stack was used (`pre_processing.neighbor_zero_point`).

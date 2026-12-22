@@ -1159,9 +1159,9 @@ class AppConfiguration:
         """Return whether a finished imaging stack has its noisy edges trimmed.
 
         When on, each imaging stack (and its rejection map) is cut back to
-        where the edge noise falls within 15% of the interior's (see
+        the area that at least half of the frames cover (see
         `pipelines/stacking/post_processing/stack_crop.py`). A stack with
-        clean edges is not changed.
+        well covered edges is not changed.
 
         Returns
         -------

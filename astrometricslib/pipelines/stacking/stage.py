@@ -565,11 +565,12 @@ def _run_stacking_engine(run: StackRun) -> None:
 
 
 def _trim_stack_edges(run: StackRun) -> None:
-    """Trim the noisy edges of the stack, and list the corrupt frames.
+    """Trim the thin edges of the stack, and list the corrupt frames.
 
     Frames shift between nights, so the edges of a stack of several nights
-    are covered by fewer frames and are noisier. Trim them off. The check
-    leaves a stack with clean edges as it is. It runs before the stack is
+    are covered by fewer frames and are noisier. Trim them off. A stack
+    with well covered edges, or whose frame shifts are not known, stays as
+    it is. It runs before the stack is
     measured and pictured, so both describe the trimmed stack. Sets
     ``run.crop_offset`` and adds the corrupt frames to
     ``run.excluded_frames``.

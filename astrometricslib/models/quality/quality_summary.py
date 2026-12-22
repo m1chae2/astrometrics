@@ -13,9 +13,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib.models.applied_camera_profile import AppliedCameraProfile
-from astrometricslib.models.quality.gaia_xp_comparison import GaiaXpRunSummary
 from astrometricslib.models.quality.gate_result import GateResult
-from astrometricslib.models.quality.spectroscopy_quality import StageQualityRollup
 from astrometricslib.models.wavelength_scale import WavelengthScaleSummary
 
 
@@ -705,13 +703,6 @@ class SpectroscopyPipelineQualityMetrics(StarIdentificationMetrics):
     dispersion_angle_deg: float | None = Field(default=None, alias="dispersionAngleDeg")
     trail_width_profile_available: bool = Field(default=False, alias="trailWidthProfileAvailable")
     median_trail_width_px: float | None = Field(default=None, alias="medianTrailWidthPx")
-    # How many classified stars had a best match above its own limit
-    # (`poor_fit_limit`), or a gap to the best reference of another spectral
-    # class below `AMBIGUOUS_RMS_GAP`. Each star's own match number and gap
-    # are on the star (`self_determined_spectral_type_rms`,
-    # `rms_gap_to_next_class`).
-    poor_match_classification_count: int = Field(default=0, alias="poorMatchClassificationCount")
-    ambiguous_classification_count: int = Field(default=0, alias="ambiguousClassificationCount")
     # How many detected stars the run left out before extraction: stars with
     # no part of their trail on the image, and stars with no catalog identity
     # (which are dropped at save anyway). A summary saved before these were
@@ -724,11 +715,6 @@ class SpectroscopyPipelineQualityMetrics(StarIdentificationMetrics):
     # stored; the stack's target star is never dropped. The single-
     # image run counts them; a summary saved before this was recorded reads 0.
     below_feature_limit_star_count: int = Field(default=0, alias="belowFeatureLimitStarCount")
-    # How many stars could not be compared with Gaia XP because the download of
-    # their XP spectrum failed (a star with no XP spectrum is not counted).
-    # Their spectra are otherwise unaffected. The single-image run counts them;
-    # a summary saved before this was recorded reads 0.
-    gaia_xp_download_failed_star_count: int = Field(default=0, alias="gaiaXpDownloadFailedStarCount")
     # How many stars had no catalog reddening because the Gaia lookup failed
     # (a star Gaia holds no reddening for is not counted). Those stars were
     # classified as observed. The single-image run counts them; a summary
@@ -744,18 +730,6 @@ class SpectroscopyPipelineQualityMetrics(StarIdentificationMetrics):
     # Empty when none was refused, and for a summary saved before this was
     # recorded.
     equipment_rejection_reasons: list[str] = Field(default_factory=list, alias="equipmentRejectionReasons")
-    # How each quality checkpoint went across the run's spectra, in stage
-    # order: for each of the four stages, how many spectra were checked, how
-    # many had a failed metric, and the median of each numeric metric (see
-    # `StageQualityRollup`). `None` for a summary saved before this was
-    # recorded, and for a run with no spectra.
-    stage_quality_summary: list[StageQualityRollup] | None = Field(default=None, alias="stageQualitySummary")
-    # How the run's spectra compare with their Gaia DR3 XP spectra: in each of
-    # four bands, the median ratio observed / XP over the compared stars (the
-    # measured residual instrument response) and its scatter, and the median
-    # tilt (see `GaiaXpRunSummary`). `None` for a summary saved before this was
-    # recorded, and for a run in which no star was compared.
-    gaia_xp_summary: GaiaXpRunSummary | None = Field(default=None, alias="gaiaXpSummary")
     # How much the spectra's wavelength zero points scatter across the run,
     # before and after the pipeline's correction, and how the offsets relate
     # to zero-order saturation (see `WavelengthScaleSummary`). `None` for a

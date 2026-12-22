@@ -692,68 +692,6 @@ def test_a_hung_gaia_query_with_a_deadline_pauses_the_archive(monkeypatch: pytes
     assert sent == ["SELECT 1"]
 
 
-def test_a_hung_xp_download_does_not_pause_the_archive_query_service(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A Gaia XP timeout pauses only the XP endpoint, not TAP queries.
-
-    The XP download and the TAP query live on one machine, but they are
-    separate endpoints. The reddening query, which sets spectral types, must
-    still be sent after an optional XP check hangs, and XP itself must stay
-    paused after that one failure.
-    """
-    import dataclasses
-    import threading
-
-    from astrometricslib._internal.drivers.outside_services import (
-        ESA_GAIA,
-        GAIA_XP,
-        ServicePausedError,
-        ServiceTimeoutError,
-        clients,
-    )
-
-    release = threading.Event()
-    xp_requests: list[object] = []
-    queries: list[str] = []
-
-    def hung_load_data(**keywords: object) -> object:
-        """Wait until the test lets go, as a stalled download would.
-
-        Returns
-        -------
-        files : `dict`
-            An empty reply, reached only after the test ends.
-        """
-        xp_requests.append(keywords["ids"])
-        release.wait(5.0)
-        return {}
-
-    def launch_job(query: str, **_keywords: object) -> object:
-        """Answer a TAP query at once.
-
-        Returns
-        -------
-        job : `object`
-            A job whose results are an empty table.
-        """
-        queries.append(query)
-        return types.SimpleNamespace(get_results=Table)
-
-    gaia = types.SimpleNamespace(load_data=hung_load_data, launch_job=launch_job, launch_job_async=launch_job)
-    monkeypatch.setitem(sys.modules, "astroquery.gaia", types.SimpleNamespace(Gaia=gaia))
-    monkeypatch.setattr(clients, "GAIA_XP", dataclasses.replace(GAIA_XP, timeout_seconds=0.2))
-    try:
-        with pytest.raises(ServiceTimeoutError):
-            clients.gaia_archive_load_data(ids=[1])
-        with pytest.raises(ServicePausedError):
-            clients.gaia_archive_load_data(ids=[2])
-        clients.gaia_archive_query("SELECT 1")
-    finally:
-        release.set()
-    assert xp_requests == [[1]]
-    assert queries == ["SELECT 1"]
-    assert host_state.pause_remaining(ESA_GAIA.hosts[0]) == 0
-
-
 # --- Time budget -------------------------------------------------------------
 
 

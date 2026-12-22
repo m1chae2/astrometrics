@@ -38,7 +38,7 @@ The width of the strip for one neighbor is found like this.
    the peak at 10 pixels and 0.6 percent at 15 pixels, where a Gaussian of the
    same width has none. A Moffat with ``beta = 1.2`` gives 1.8 and 0.7
    percent. The wing is only used to size a mask, so a rough profile is
-   enough (the stored blur of `neighbor_trail_deblending` is a better fit but
+   enough (the stored blur of `neighbor_wing_light` is a better fit but
    needs an isolated star).
 3. The strip reaches out to where the profile falls to the pixel noise, at
    ``r = a * sqrt((A / sigma) ** (1 / beta) - 1)``. It is never narrower than
@@ -52,7 +52,7 @@ target's own trail (or a star on the same streak) and is never left out.
 
 What this module does NOT do: it does not change any pixel, and it does not
 model the neighbor's light inside the target's box (see
-`neighbor_wing_correction`).
+`neighbor_light_share`).
 """
 
 import math
@@ -75,16 +75,15 @@ from astrometricslib.models.tuned_parameter import (
 from astrometricslib.pipelines.spectroscopy.pre_processing.held_parameter_values import held_value
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution import FWHM_PER_SIGMA
 
-# The neighbor sky mask is built but switched off, as
-# `neighbor_wing_correction` is. Measured 2026-12-19 on Albireo, Navi and M 57
-# against the same runs with the mask off: Albireo B already reads correctly
-# without it (signal-to-noise 117, type B), and the gain was small (Albireo
-# gained 5 spectra at signal-to-noise 7; the others did not change). The mask
-# changed 10 spectral types that have no catalog type to check against, 2 to 5
-# percent of the reads fell back to the unmasked sky, and the first version
-# cost 22 to 33 percent more run time. While this is `False` the pipeline
-# builds no mask and does no mask work, so the results and the run time are
-# those of no mask.
+# The neighbor sky mask is built but switched off. Measured 2026-12-19 on
+# Albireo, Navi and M 57 against the same runs with the mask off: Albireo B
+# already reads correctly without it (signal-to-noise 117, type B), and the
+# gain was small (Albireo gained 5 spectra at signal-to-noise 7; the others did
+# not change). The mask changed 10 spectral types that have no catalog type to
+# check against, 2 to 5 percent of the reads fell back to the unmasked sky, and
+# the first version cost 22 to 33 percent more run time. While this is `False`
+# the pipeline builds no mask and does no mask work, so the results and the run
+# time are those of no mask.
 NEIGHBOR_SKY_MASK_IS_ON = False
 
 # A star's trail only counts as a neighbor to keep out of the sky when its

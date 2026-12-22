@@ -25,9 +25,6 @@ astrometricslib/_internal/drivers/frame_prefetch.py,PROGRESS_FRACTION,"Plumbing:
 astrometricslib/_internal/drivers/frame_prefetch.py,PROGRESS_MINIMUM_FILES,"Plumbing: backups, geometry margin, progress, timeouts"
 astrometricslib/_internal/drivers/gaia_cone_driver.py,_OUTLINE_OFFSETS,Sample points around a tile; structure
 astrometricslib/_internal/drivers/gaia_cone_driver.py,_TILE_CIRCLE_PADDING,Geometry margin so the cone circle covers the whole tile; only widens the download
-astrometricslib/_internal/drivers/gaia_xp_driver.py,ANGSTROM_PER_NANOMETRE,unit or physical constant
-astrometricslib/_internal/drivers/gaia_xp_driver.py,BATCH_SIZE,"Request size of the Gaia XP download; speed and failure cost only, a design choice not a measured limit"
-astrometricslib/_internal/drivers/gaia_xp_driver.py,_MINIMUM_SOURCE_ID_DIGITS,"Shortest run of digits read as a Gaia source id in a file name; parsing, not tuning"
 astrometricslib/_internal/drivers/interfaces/plate_solve_driver.py,PlateSolveDriver.solve.image_height,Fallback image size used only when the caller gives none
 astrometricslib/_internal/drivers/interfaces/plate_solve_driver.py,PlateSolveDriver.solve.image_width,Fallback image size used only when the caller gives none
 astrometricslib/_internal/drivers/job_ownership.py,find_expired_jobs.days,How long the job list keeps a job that owns no results; housekeeping
@@ -47,7 +44,6 @@ astrometricslib/_internal/drivers/outside_services/services.py,DEFAULT_REQUESTS_
 astrometricslib/_internal/drivers/outside_services/services.py,DOWNLOAD_TIMEOUT_SECONDS,Network timeout; affects only failure handling (AST-D27)
 astrometricslib/_internal/drivers/outside_services/services.py,ESA_TIMEOUT_SECONDS,Network timeout; affects only failure handling (AST-D27)
 astrometricslib/_internal/drivers/outside_services/services.py,FAILURES_BEFORE_BACKOFF,Back-off after trouble with an outside service; affects only failure handling (AST-D27)
-astrometricslib/_internal/drivers/outside_services/services.py,GAIA_XP_TIMEOUT_SECONDS,Network timeout; affects only failure handling (AST-D27)
 astrometricslib/_internal/drivers/outside_services/services.py,RETRY_AFTER_CAP_SECONDS,Back-off after trouble with an outside service; affects only failure handling (AST-D27)
 astrometricslib/_internal/drivers/outside_services/services.py,SIMBAD_TIMEOUT_SECONDS,Network timeout; affects only failure handling (AST-D27)
 astrometricslib/_internal/drivers/outside_services/services.py,SIRIL_GAIA_CATALOG_TIMEOUT_SECONDS,Network timeout; affects only failure handling (AST-D27)
@@ -363,45 +359,22 @@ astrometricslib/pipelines/shared/variable_star_catalogs.py,FIELD_ROW_LIMIT,Safet
 astrometricslib/pipelines/spectroscopy/pipeline.py,DISPERSION_ANGLE_DROP_ONE_TOLERANCE_DEGREES,"Acceptance limit of the SPE-43 tests, not read by the pipeline"
 astrometricslib/pipelines/spectroscopy/pipeline.py,DISPERSION_ANGLE_MAXIMUM_REFIT_COUNT,Iteration cap; result settled before cap on tested stars
 astrometricslib/pipelines/spectroscopy/pipeline.py,DISPERSION_ANGLE_REFIT_TOLERANCE,"Convergence tolerance, below measured scatter"
-astrometricslib/pipelines/spectroscopy/post_processing/compare_to_gaia_xp.py,COMPARISON_BANDS_ANGSTROM,Band definitions of the comparison; method choice
-astrometricslib/pipelines/spectroscopy/post_processing/compare_to_gaia_xp.py,GRID_PADDING_ANGSTROM,Numerical edge padding for blur
-astrometricslib/pipelines/spectroscopy/post_processing/compare_to_gaia_xp.py,GRID_STEP_ANGSTROM,Numerical grid step finer than data sampling
-astrometricslib/pipelines/spectroscopy/post_processing/compare_to_gaia_xp.py,MINIMUM_BLUR_FWHM_ANGSTROM,Numerical floor for the gaussian filter
-astrometricslib/pipelines/spectroscopy/post_processing/compare_to_gaia_xp.py,SLOPE_REFERENCE_ANGSTROM,Derived: centre of the normalization window
 astrometricslib/pipelines/spectroscopy/pre_processing/atmospheric_extinction.py,MAXIMUM_VALID_AIRMASS,Plane-parallel validity sanity bound
 astrometricslib/pipelines/spectroscopy/pre_processing/atmospheric_extinction.py,MINIMUM_VALID_AIRMASS,Physical limit: airmass below 1 is impossible
-astrometricslib/pipelines/spectroscopy/pre_processing/atmospheric_refraction.py,CARBON_DIOXIDE_PPM,Ciddor CO2 reference; effect 0.005 percent
-astrometricslib/pipelines/spectroscopy/pre_processing/atmospheric_refraction.py,MAXIMUM_WAVELENGTH_ANGSTROM,Ciddor equation validity range
-astrometricslib/pipelines/spectroscopy/pre_processing/atmospheric_refraction.py,MINIMUM_WAVELENGTH_ANGSTROM,Ciddor equation validity range
-astrometricslib/pipelines/spectroscopy/pre_processing/atmospheric_refraction.py,_ARCSEC_PER_RADIAN,unit or physical constant
-astrometricslib/pipelines/spectroscopy/pre_processing/atmospheric_refraction.py,_COMPRESSIBILITY_A,Published Ciddor 1996 constant
-astrometricslib/pipelines/spectroscopy/pre_processing/atmospheric_refraction.py,_COMPRESSIBILITY_B,Published Ciddor 1996 constant
-astrometricslib/pipelines/spectroscopy/pre_processing/atmospheric_refraction.py,_COMPRESSIBILITY_C,Published Ciddor 1996 constant
-astrometricslib/pipelines/spectroscopy/pre_processing/atmospheric_refraction.py,_COMPRESSIBILITY_D,Published Ciddor 1996 constant
-astrometricslib/pipelines/spectroscopy/pre_processing/atmospheric_refraction.py,_COMPRESSIBILITY_E,Published Ciddor 1996 constant
-astrometricslib/pipelines/spectroscopy/pre_processing/atmospheric_refraction.py,_ENHANCEMENT,Published Ciddor 1996 constant
-astrometricslib/pipelines/spectroscopy/pre_processing/atmospheric_refraction.py,_GAS_CONSTANT,Published Ciddor 1996 constant
-astrometricslib/pipelines/spectroscopy/pre_processing/atmospheric_refraction.py,_SATURATION_A,Published Ciddor 1996 constant
-astrometricslib/pipelines/spectroscopy/pre_processing/atmospheric_refraction.py,_SATURATION_B,Published Ciddor 1996 constant
-astrometricslib/pipelines/spectroscopy/pre_processing/atmospheric_refraction.py,_SATURATION_C,Published Ciddor 1996 constant
-astrometricslib/pipelines/spectroscopy/pre_processing/atmospheric_refraction.py,_SATURATION_D,Published Ciddor 1996 constant
-astrometricslib/pipelines/spectroscopy/pre_processing/atmospheric_refraction.py,_STANDARD_PRESSURE_PA,Published Ciddor 1996 constant
-astrometricslib/pipelines/spectroscopy/pre_processing/atmospheric_refraction.py,_STANDARD_TEMPERATURE_K,Published Ciddor 1996 constant
-astrometricslib/pipelines/spectroscopy/pre_processing/atmospheric_refraction.py,_WATER_MOLAR_MASS,Published Ciddor 1996 constant
-astrometricslib/pipelines/spectroscopy/pre_processing/atmospheric_refraction.py,_WATER_REFERENCE_PRESSURE_PA,Published Ciddor 1996 constant
-astrometricslib/pipelines/spectroscopy/pre_processing/atmospheric_refraction.py,_WATER_REFERENCE_TEMPERATURE_K,Published Ciddor 1996 constant
+astrometricslib/pipelines/spectroscopy/pre_processing/atmospheric_refraction.py,MAXIMUM_WAVELENGTH_ANGSTROM,Range the refraction is given for
+astrometricslib/pipelines/spectroscopy/pre_processing/atmospheric_refraction.py,MINIMUM_WAVELENGTH_ANGSTROM,Range the refraction is given for
+astrometricslib/pipelines/spectroscopy/pre_processing/atmospheric_refraction.py,_STANDARD_PRESSURE_PA,Published standard atmosphere constant
+astrometricslib/pipelines/spectroscopy/pre_processing/atmospheric_refraction.py,_STANDARD_TEMPERATURE_K,Published standard atmosphere constant
 astrometricslib/pipelines/spectroscopy/pre_processing/differential_refraction.py,DIRECTION_PROBE_PX,Probe distance; angle does not depend on it
 astrometricslib/pipelines/spectroscopy/pre_processing/differential_refraction.py,ZENITH_PROBE_DEGREES,Numerical probe step
 astrometricslib/pipelines/spectroscopy/pre_processing/differential_refraction.py,_CORRECTION_PASSES,Fixed-point pass count; already converged
 astrometricslib/pipelines/spectroscopy/pre_processing/instrument_response.py,_LINES_TO_SKIP_ANGSTROM,Rest wavelengths of strong lines; line choice is fixed
 astrometricslib/pipelines/spectroscopy/pre_processing/instrument_response.py,_WAVELENGTH_CENTER_ANGSTROM,Variable scaling for numerical stability
 astrometricslib/pipelines/spectroscopy/pre_processing/instrument_response.py,_WAVELENGTH_SCALE_ANGSTROM,Variable scaling for numerical stability
-astrometricslib/pipelines/spectroscopy/pre_processing/measured_line_spread.py,HALPHA_ANGSTROM,unit or physical constant
-astrometricslib/pipelines/spectroscopy/pre_processing/neighbor_trail_deblending.py,_FINE_SAMPLES_PER_PIXEL,Numerical sampling finer than blur
-astrometricslib/pipelines/spectroscopy/pre_processing/neighbor_trail_deblending.py,_MAXIMUM_CACHED_STAR_SHAPES,software plumbing
-astrometricslib/pipelines/spectroscopy/pre_processing/neighbor_trail_deblending.py,_SKY_AWARE_PLACE_COUNT,Sampling count along streak
-astrometricslib/pipelines/spectroscopy/pre_processing/neighbor_wing_correction.py,_ZERO_ORDER_BOX_HALF_WIDTH_PX,"Only ranks two stars by dot brightness: a box about twice the star width holds nearly all of the dot"
-astrometricslib/pipelines/spectroscopy/pre_processing/neighbor_wing_correction.py,_ZERO_ORDER_SKY_HALF_WIDTH_PX,"Only ranks two stars by dot brightness: a sky box big enough that the dot and trail are a small part of it"
+astrometricslib/pipelines/spectroscopy/pre_processing/neighbor_wing_light.py,_FINE_SAMPLES_PER_PIXEL,Numerical sampling finer than blur
+astrometricslib/pipelines/spectroscopy/pre_processing/neighbor_wing_light.py,_SKY_AWARE_PLACE_COUNT,Sampling count along streak
+astrometricslib/pipelines/spectroscopy/pre_processing/neighbor_light_share.py,_ZERO_ORDER_BOX_HALF_WIDTH_PX,"Only ranks two stars by dot brightness: a box about twice the star width holds nearly all of the dot"
+astrometricslib/pipelines/spectroscopy/pre_processing/neighbor_light_share.py,_ZERO_ORDER_SKY_HALF_WIDTH_PX,"Only ranks two stars by dot brightness: a sky box big enough that the dot and trail are a small part of it"
 astrometricslib/pipelines/spectroscopy/pre_processing/optics_physics.py,BALMER_SERIES_NM,"Balmer rest wavelengths, physical"
 astrometricslib/pipelines/spectroscopy/pre_processing/spectral_frame_check.py,MAXIMUM_BLOBS_REPORTED,Length of reported list
 astrometricslib/pipelines/spectroscopy/pre_processing/spectral_resolution.py,FWHM_PER_SIGMA,unit or physical constant
@@ -412,19 +385,13 @@ astrometricslib/pipelines/spectroscopy/pre_processing/spectrum_extractor.py,MEDI
 astrometricslib/pipelines/spectroscopy/pre_processing/spectrum_extractor.py,SpectrumExtractor._compute_centroid_reference_point.angle_deg,0 means no rotation; the caller passes the angle
 astrometricslib/pipelines/spectroscopy/pre_processing/spectrum_extractor.py,SpectrumExtractor._compute_centroid_reference_point.trail_side,Sign convention (+1 or -1); not tuned
 astrometricslib/pipelines/spectroscopy/pre_processing/spectrum_extractor.py,SpectrumExtractor._recentre_centroid_window.iterations,Iteration cap of a convergence loop
-astrometricslib/pipelines/spectroscopy/pre_processing/spectrum_extractor.py,SpectrumExtractor.extract_with_flare_mask.angle_deg,0 means no rotation; the caller passes the angle
-astrometricslib/pipelines/spectroscopy/pre_processing/spectrum_extractor.py,SpectrumExtractor.extract_with_flare_mask_traced.angle_deg,0 means no rotation; the caller passes the angle
 astrometricslib/pipelines/spectroscopy/pre_processing/wavelength_zero_point.py,SEARCH_STEP_ANGSTROM,Numerical search grid step
 astrometricslib/pipelines/spectroscopy/pre_processing/zero_order_placement.py,_MINIMUM_RING_PIXELS,Plumbing guard: the fewest sky pixels needed to read a median and a scatter
 astrometricslib/pipelines/spectroscopy/pre_processing/zero_order_placement.py,_TRAIL_ESTIMATE_MINIMUM_BOXES,Plumbing guard: the fewest reading boxes on the image for the trail estimate to count
 astrometricslib/pipelines/spectroscopy/pre_processing/zero_order_placement.py,SECOND_ORDER_DISTANCE_FACTOR,"Grating equation: the second order lies twice as far from the zero order as the first"
 astrometricslib/pipelines/spectroscopy/pre_processing/zero_order_placement.py,TRAIL_ESTIMATE_STEP_PX,"Sampling density of the screening estimate; the extraction limit is set for this step, so it is not a separate setting"
-astrometricslib/pipelines/spectroscopy/processing/class_gap_calibration.py,CLASS_GAP_DEFINITION_VERSION,software plumbing
-astrometricslib/pipelines/spectroscopy/processing/class_gap_calibration.py,_MAXIMUM_BISECTION_STEPS,Bisection step cap
-astrometricslib/pipelines/spectroscopy/processing/class_gap_calibration.py,class_gap_table.seed,Random seed; reproducibility only
 astrometricslib/pipelines/spectroscopy/processing/interstellar_extinction.py,CCM89_MAXIMUM_WAVELENGTH_ANGSTROM,CCM89 law validity range
 astrometricslib/pipelines/spectroscopy/processing/interstellar_extinction.py,CCM89_MINIMUM_WAVELENGTH_ANGSTROM,CCM89 law validity range
-astrometricslib/pipelines/spectroscopy/processing/second_order_risk.py,MAXIMUM_STORED_RATIO,Numerical cap on stored ratio
 astrometricslib/pipelines/spectroscopy/processing/spectral_feature_detector.py,_DIP_BATCH_SAMPLES,Memory batch size of the dip measurements; never changes a result
 astrometricslib/pipelines/spectroscopy/processing/spectral_feature_detector.py,_MINIMUM_NOISE_WIDTH,"1.0 is the unit of the depth uncertainty, not a choice"
 astrometricslib/pipelines/spectroscopy/processing/synthetic_colour.py,DWARF_B_MINUS_V,Published dwarf intrinsic colours
@@ -458,9 +425,6 @@ astrometricslib/pipelines/stacking/post_processing/aperture_size_noise.py,_BOOTS
 astrometricslib/pipelines/stacking/post_processing/background_gradient.py,BACKGROUND_BIN_COUNT,"Grid of the measurement map (64 by 64), not a threshold. Design estimate STK-D74."
 astrometricslib/pipelines/stacking/post_processing/background_gradient.py,MINIMUM_FINITE_BIN_FRACTION,Share of bins (0.3) needed before a fit means anything; matches the sky selection's own minimum share. Design estimate STK-D74.
 astrometricslib/pipelines/stacking/post_processing/bright_object.py,_SAMPLE_STRIDE,"Sampling, numerics, plumbing or math constant."
-astrometricslib/pipelines/stacking/post_processing/bright_object_choices.py,MAXIMUM_FRAME_FRACTION,"Design choice for which listed objects the menu keeps; a menu filter, not a measurement"
-astrometricslib/pipelines/stacking/post_processing/bright_object_choices.py,MAXIMUM_LISTED_OBJECTS,"Plumbing: timeout, cache size, retention or query size"
-astrometricslib/pipelines/stacking/post_processing/bright_object_choices.py,MINIMUM_LISTED_ARCMIN,"Design choice for which listed objects the menu keeps; a menu filter, not a measurement"
 astrometricslib/pipelines/stacking/post_processing/color_from_other_stack.py,_FALLBACK_HALO_PIXELS,Halo radius used only when the color stack's star width cannot be measured; the photometry fallback circle.
 astrometricslib/pipelines/stacking/post_processing/color_from_other_stack.py,_GAIA_MARGIN_DEGREES,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/stacking/post_processing/color_from_other_stack.py,_HALO_FILL_MINIMUM_WEIGHT,Least share of outside pixels below which a halo is left gray; numerics.
@@ -494,7 +458,6 @@ astrometricslib/pipelines/stacking/post_processing/preview_cosmic_clarity.py,COS
 astrometricslib/pipelines/stacking/post_processing/preview_graxpert.py,GRAXPERT_TIMEOUT_SECONDS,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/stacking/post_processing/preview_graxpert.py,GRAXPERT_UNIT_LIMIT,GraXpert's own rescale threshold (it leaves an image alone when its brightest pixel is 1.0 or less); not a choice. Measured 2026-11-28.
 astrometricslib/pipelines/stacking/post_processing/quarter_turn.py,_TURNS_DEGREES,The four quarter turns of an image; geometry
-astrometricslib/pipelines/stacking/post_processing/registration_shifts.py,IDENTITY_TOLERANCE_PX,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/stacking/post_processing/registration_shifts.py,MAXIMUM_SLOPE_PAIRS,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/stacking/post_processing/registration_shifts.py,MINIMUM_HOMOGRAPHY_SCALE,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/stacking/post_processing/registration_shifts.py,SECONDS_PER_HOUR,unit or physical constant
@@ -856,7 +819,6 @@ astrometricslib/models/astropy_fields.py,_TIME_PRECISION_DIGITS,Numeric precisio
 astrometricslib/pipelines/shared/airmass.py,_MINIMUM_HEADER_AIRMASS,Physical limit: airmass is 1.0 at the zenith and cannot be lower
 astrometricslib/pipelines/shared/airmass.py,_MAXIMUM_HEADER_AIRMASS,Physical limit: beyond 10 the object is within 6 degrees of the horizon and a header value is a guess
 astrometricslib/pipelines/shared/quality/quality_class_generator.py,_DOCSTRING_LINE_LENGTH,Formatting width of generated docstrings; not a tuned value
-astrometricslib/pipelines/spectroscopy/pre_processing/wavelength_zero_point.py,LEFT_OUT_HALF_WIDTH_WIDTHS,"Geometry: the 3.5 sigma wing of a blurred line is 1.5 widths, as for SIDE_BAND_GAP_WIDTHS; not tuned"
 astrometricslib/pipelines/spectroscopy/processing/spectral_feature_detector.py,_DEPTH_BOUND_TOLERANCE,Floating-point tolerance for a depth sitting on the bound of 1; not tuned
 astrometricslib/_internal/drivers/library_migration.py,LOCK_WAIT_SECONDS,"Network retry, timeout or physical ratio; affects only failure handling"
 astrometricslib/_internal/drivers/library_migration.py,SOURCE_LAYOUT_VERSION,Storage layout version the migration reads; not a tuned value

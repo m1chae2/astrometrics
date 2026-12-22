@@ -81,18 +81,12 @@ from astrometricslib.pipelines.shared.target_center_hint import (
     resolve_target_center_hint,
 )
 from astrometricslib.pipelines.spectroscopy.pipeline import SpectrumSource
-from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_gaia_xp import (
-    gaia_xp_gate,
-    gaia_xp_rows,
-    summarize_gaia_xp,
-)
 from astrometricslib.pipelines.spectroscopy.post_processing.record_quality import (
     record_spectroscopy_quality,
     spectroscopy_run_gates,
     spectrum_facts,
     stage_quality_labels,
     stage_quality_rows,
-    summarize_stage_quality,
 )
 from astrometricslib.pipelines.spectroscopy.post_processing.wavelength_scale import (
     summarize_wavelength_scale,
@@ -114,8 +108,8 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_placement im
     SpectralPlacement,
     is_unnamed_placement,
 )
-from astrometricslib.pipelines.spectroscopy.record_and_flag_spectroscopy_stars import (
-    record_and_flag_spectroscopy_stars,
+from astrometricslib.pipelines.spectroscopy.record_spectroscopy_stars import (
+    record_spectroscopy_stars,
 )
 from astrometricslib.utilities.target_object_category import catalog_object_type
 
@@ -963,15 +957,12 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
         finally:
             spectroscopy.close_worker_pool()
         _store_a_star_checks(spectroscopy, catalog_access, equipment_setup)
-        stellar_objects, star_id_breakdown, flagged_spectral_classifications = (
-            record_and_flag_spectroscopy_stars(
-                extracted_stars,
-                records=spectroscopy.last_run_records,
-                catalog_access=catalog_access,
-                target_id=target.id,
-                # A capped run must not remove other stars' records.
-                remove_stale=limit is None,
-            )
+        stellar_objects, star_id_breakdown = record_spectroscopy_stars(
+            extracted_stars,
+            catalog_access=catalog_access,
+            target_id=target.id,
+            # A capped run must not remove other stars' records.
+            remove_stale=limit is None,
         )
 
         return Result(
@@ -981,7 +972,6 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
                 "equipment_correction_failed": not equipment_chosen,
                 "star_id_breakdown": star_id_breakdown,
                 "spectroscopy": spectroscopy,
-                "flagged_spectral_classifications": flagged_spectral_classifications,
             },
         )
 
@@ -1023,17 +1013,8 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
         trail_width_profile_available = bool(all_trail_widths)
         median_trail_width_px = statistics.median(all_trail_widths) if trail_width_profile_available else None
 
-        flagged_spectral_classifications = result.payload["flagged_spectral_classifications"]
         quality_rows = stage_quality_rows(records)
         wavelength_scale = summarize_wavelength_scale(quality_rows, stage_quality_labels(records))
-        poor_match_count = sum(
-            1 for concern in flagged_spectral_classifications if "poor_match" in concern["reason"]
-        )
-        ambiguous_count = sum(
-            1 for concern in flagged_spectral_classifications if "ambiguous" in concern["reason"]
-        )
-
-        gaia_rows = gaia_xp_rows(records)
         summary = SpectroscopyQualitySummary(
             target_id=request.target.id,
             spectroscopy_metrics=SpectroscopyPipelineQualityMetrics(
@@ -1051,14 +1032,9 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
                 skipped_no_trail_star_count=spectroscopy.last_run_skipped_no_trail_count,
                 skipped_unidentified_star_count=spectroscopy.last_run_skipped_unidentified_count,
                 below_feature_limit_star_count=spectroscopy.last_run_below_feature_limit_count,
-                gaia_xp_download_failed_star_count=spectroscopy.last_run_gaia_xp_download_failed_count,
                 reddening_lookup_failed_star_count=spectroscopy.last_run_reddening_lookup_failed_count,
                 equipment_a_star_drift_reason=spectroscopy.last_run_a_star_drift_reason,
                 equipment_rejection_reasons=list(spectroscopy.last_run_equipment_rejection_reasons),
-                poor_match_classification_count=poor_match_count,
-                ambiguous_classification_count=ambiguous_count,
-                stage_quality_summary=summarize_stage_quality(quality_rows) or None,
-                gaia_xp_summary=summarize_gaia_xp(gaia_rows),
                 wavelength_scale_summary=wavelength_scale,
             ),
         )
@@ -1066,10 +1042,8 @@ class SpectroscopyPipelineAdapter(AnalysisPipeline):
             *spectroscopy_run_gates(
                 spectrum_facts(records),
                 zero_order_fractions,
-                flagged_spectral_classifications,
                 wavelength_scale,
             ),
-            gaia_xp_gate(gaia_rows),
         ]
         for gate in gates:
             summary.record_gate(gate)

@@ -30,6 +30,7 @@ from wayfindinglib import ObservatoryControl
 from wayfindinglib.api.control import equipment, guiding, imaging, mount, safety
 from wayfindinglib.api.review import ObservationReview
 from wayfindinglib.drivers.butler import DiskButler
+from wayfindinglib.drivers.interfaces.guiding_driver import GuidingDriver, GuidingReading
 from wayfindinglib.models.equipment_and_site.enclosure import Enclosure, EnclosureType
 from wayfindinglib.models.equipment_and_site.focus_model import FocusModel
 from wayfindinglib.models.equipment_and_site.guider_calibration import GuiderCalibration
@@ -1424,6 +1425,19 @@ def test_remote_query_folders_keeps_only_the_folder_a_name_refers_to(control: Ob
     assert list(control.remote.query_folders(text="M 31")) == []
 
 
+def _quiet_guider(mocker: MockerFixture) -> GuidingDriver:
+    """Stand in for a guider with nothing new, so no reader of PHD2 starts.
+
+    Returns
+    -------
+    driver : `GuidingDriver`
+        The stand-in.
+    """
+    driver = mocker.MagicMock(spec=GuidingDriver)
+    driver.read_samples = mocker.AsyncMock(return_value=GuidingReading())
+    return driver
+
+
 def test_poll_external_alignment_stores_syncs_and_polar_runs(
     control: ObservatoryControl, mocker: MockerFixture
 ) -> None:
@@ -1444,6 +1458,7 @@ def test_poll_external_alignment_stores_syncs_and_polar_runs(
         "timestamp": 1001.0,
     }
     control._driver = driver
+    control._context._guiding_driver = _quiet_guider(mocker)
 
     poll = external_alignment.poll_external_alignment(control._context)
 
@@ -1466,6 +1481,7 @@ def test_poll_external_alignment_with_nothing_queued_stores_nothing(
     driver.drain_external_syncs.return_value = []
     driver.drain_polar_alignment.return_value = None
     control._driver = driver
+    control._context._guiding_driver = _quiet_guider(mocker)
 
     poll = external_alignment.poll_external_alignment(control._context)
 

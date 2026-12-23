@@ -2,12 +2,11 @@
 
 Description: The guiding-telemetry interface is two calls: a caller calls
 `poll_external_telemetry()` and then `get_status()`. The backend's
-`GuidingService` and the execution session recorder use it to read the guiding
-history. `PHD2GuidingService` implements this interface. It runs PHD2Client's
-event stream on a background thread and stores each GuideStep event as a
-GuidingSample record. It returns those records in two forms: as history entries
-for status reports, and as GuidingSample objects for ObservationSession
-recording.
+`GuidingService` uses it to read the guiding history. `PHD2GuidingService`
+implements this interface. It runs PHD2Client's event stream on a background
+thread and stores each GuideStep event as a GuidingSample record. It returns
+those records in two forms: as history entries for status reports, and as
+GuidingSample objects.
 """
 
 import logging

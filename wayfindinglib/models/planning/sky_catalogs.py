@@ -1,6 +1,6 @@
 """Purpose: The sky data the Planetarium reads that is not a source list.
 
-Description: `ObservationPlanning.query_catalogs` returns a list of
+Description: ``planner.catalogs.query`` returns a list of
 `CatalogDriverInfo`, one for each online catalog driver. The Planetarium
 shows them in its catalog settings. The fields keep the names the app already
 reads.

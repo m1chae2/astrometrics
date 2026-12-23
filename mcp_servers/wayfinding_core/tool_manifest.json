@@ -4,28 +4,14 @@
   "tools": {
     "execution_abort": {
       "tool_class": "change-data",
-      "category": "planning-sessions",
+      "category": "planner",
       "disposition": "withhold",
       "interim_block": "",
-      "note": "Closes a session and records it."
-    },
-    "execution_create_recorder": {
-      "tool_class": "change-data",
-      "category": "planning-sessions",
-      "disposition": "drop",
-      "interim_block": "",
-      "note": "Builds an object. The result is only a text label over MCP."
-    },
-    "execution_reconcile": {
-      "tool_class": "change-data",
-      "category": "planning-sessions",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "Writes the calibration counts and the session after a night."
+      "note": "Ends the run of a package and records why."
     },
     "execution_run": {
       "tool_class": "actuate",
-      "category": "planning-sessions",
+      "category": "planner",
       "disposition": "drop",
       "interim_block": "",
       "note": "Needs callables that MCP cannot send. No MCP use today."
@@ -177,170 +163,135 @@
       "interim_block": "",
       "note": "Writes the Safe Mode toggle to the database, and an AI may not change configuration."
     },
-    "planning_catalogs_predict_deep_catalog": {
+    "planner_catalogs_predict_deep_catalog": {
       "tool_class": "compute",
-      "category": "planning-sessions",
+      "category": "planner",
       "disposition": "keep",
       "interim_block": "",
       "note": ""
     },
-    "planning_catalogs_query": {
+    "planner_catalogs_query": {
       "tool_class": "observe",
-      "category": "planning-sessions",
+      "category": "planner",
       "disposition": "keep",
       "interim_block": "",
       "note": ""
     },
-    "planning_catalogs_query_sources": {
+    "planner_catalogs_query_sources": {
       "tool_class": "observe",
-      "category": "planning-sessions",
+      "category": "planner",
       "disposition": "keep",
       "interim_block": "",
       "note": ""
     },
-    "planning_catalogs_record_deep_catalog": {
+    "planner_catalogs_record_deep_catalog": {
       "tool_class": "change-data",
-      "category": "planning-sessions",
+      "category": "planner",
       "disposition": "withhold",
       "interim_block": "",
       "note": "Downloads from Gaia for hours and writes the catalog database."
     },
-    "planning_packages_create": {
+    "planner_observations_create": {
       "tool_class": "change-data",
-      "category": "planning-sessions",
+      "category": "planner",
       "disposition": "withhold",
       "interim_block": "",
       "note": "The AI is read-only, so a tool that writes is not offered."
     },
-    "planning_packages_create_mosaic": {
+    "planner_observations_get": {
+      "tool_class": "observe",
+      "category": "planner",
+      "disposition": "keep",
+      "interim_block": "",
+      "note": ""
+    },
+    "planner_observations_query": {
+      "tool_class": "observe",
+      "category": "planner",
+      "disposition": "keep",
+      "interim_block": "",
+      "note": ""
+    },
+    "planner_observations_update": {
       "tool_class": "change-data",
-      "category": "planning-sessions",
+      "category": "planner",
       "disposition": "withhold",
       "interim_block": "",
       "note": "The AI is read-only, so a tool that writes is not offered."
     },
-    "planning_packages_get": {
-      "tool_class": "observe",
-      "category": "planning-sessions",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "planning_packages_get_depth_goal": {
-      "tool_class": "observe",
-      "category": "planning-sessions",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "planning_packages_get_for_target": {
-      "tool_class": "observe",
-      "category": "planning-sessions",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "planning_packages_query": {
-      "tool_class": "observe",
-      "category": "planning-sessions",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "planning_packages_query_suggestion_log": {
-      "tool_class": "observe",
-      "category": "planning-sessions",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "planning_packages_record_suggestions": {
+    "planner_packages_create": {
       "tool_class": "change-data",
-      "category": "planning-sessions",
+      "category": "planner",
       "disposition": "withhold",
       "interim_block": "",
       "note": "The AI is read-only, so a tool that writes is not offered."
     },
-    "planning_packages_restore": {
+    "planner_packages_get": {
+      "tool_class": "observe",
+      "category": "planner",
+      "disposition": "keep",
+      "interim_block": "",
+      "note": ""
+    },
+    "planner_packages_get_depth_goal": {
+      "tool_class": "observe",
+      "category": "planner",
+      "disposition": "keep",
+      "interim_block": "",
+      "note": ""
+    },
+    "planner_packages_query": {
+      "tool_class": "observe",
+      "category": "planner",
+      "disposition": "keep",
+      "interim_block": "",
+      "note": ""
+    },
+    "planner_packages_query_suggestion_log": {
+      "tool_class": "observe",
+      "category": "planner",
+      "disposition": "keep",
+      "interim_block": "",
+      "note": ""
+    },
+    "planner_packages_record_suggestions": {
       "tool_class": "change-data",
-      "category": "planning-sessions",
+      "category": "planner",
       "disposition": "withhold",
       "interim_block": "",
       "note": "The AI is read-only, so a tool that writes is not offered."
     },
-    "planning_packages_set_depth_goal": {
+    "planner_packages_set_depth_goal": {
       "tool_class": "change-data",
-      "category": "planning-sessions",
+      "category": "planner",
       "disposition": "withhold",
       "interim_block": "",
       "note": "Writes a configuration choice to the database, and an AI may not change configuration."
     },
-    "planning_packages_update": {
+    "planner_packages_update": {
       "tool_class": "change-data",
-      "category": "planning-sessions",
+      "category": "planner",
       "disposition": "withhold",
       "interim_block": "",
       "note": "The AI is read-only, so a tool that writes is not offered."
     },
-    "planning_sessions_add": {
-      "tool_class": "change-data",
-      "category": "planning-sessions",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "The AI is read-only, so a tool that writes is not offered."
-    },
-    "planning_sessions_create": {
-      "tool_class": "change-data",
-      "category": "planning-sessions",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "The AI is read-only, so a tool that writes is not offered."
-    },
-    "planning_sessions_get": {
+    "planner_sky_get_panels": {
       "tool_class": "observe",
-      "category": "planning-sessions",
+      "category": "planner",
       "disposition": "keep",
       "interim_block": "",
       "note": ""
     },
-    "planning_sessions_query": {
+    "planner_sky_get_tonight_advice": {
       "tool_class": "observe",
-      "category": "planning-sessions",
+      "category": "planner",
       "disposition": "keep",
       "interim_block": "",
       "note": ""
     },
-    "planning_sessions_remove": {
-      "tool_class": "change-data",
-      "category": "planning-sessions",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "The AI is read-only, so a tool that writes is not offered."
-    },
-    "planning_sessions_update": {
-      "tool_class": "change-data",
-      "category": "planning-sessions",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "The AI is read-only, so a tool that writes is not offered."
-    },
-    "planning_sky_get_panels": {
-      "tool_class": "observe",
-      "category": "planning-sessions",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "planning_sky_get_tonight_advice": {
-      "tool_class": "observe",
-      "category": "planning-sessions",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
-    "planning_sky_get_visibility": {
+    "planner_sky_get_visibility": {
       "tool_class": "compute",
-      "category": "planning-sessions",
+      "category": "planner",
       "disposition": "keep",
       "interim_block": "",
       "note": ""

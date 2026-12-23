@@ -25,6 +25,11 @@ def equipment_of(*telescope_names: str) -> SimpleNamespace:
         Answers ``query()``; no configuration is the default.
     """
     configurations = [
-        SimpleNamespace(id=name, telescope=SimpleNamespace(name=name)) for name in telescope_names
+        SimpleNamespace(
+            id=name,
+            telescope=SimpleNamespace(name=name, focal_length_mm=400.0),
+            camera=SimpleNamespace(id="Test Camera", name="Test Camera"),
+        )
+        for name in telescope_names
     ]
     return SimpleNamespace(query=lambda **_filters: configurations, get_default=lambda: None)

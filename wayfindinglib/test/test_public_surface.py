@@ -2,7 +2,7 @@
 
 Description: `Wayfinder` is the only door into this library that code
 outside it should use. `observatory` holds the status and six groups named by
-topic, `planning` four objects, `review` five, and `execution` is a single
+topic, `planner` four groups, `review` five, and `execution` is a single
 class. Renaming, adding or removing a public name is a change to the
 library's contract with the backend, the MCP servers and the UI, so it must
 be a deliberate edit to the lists below rather than a side effect of moving
@@ -28,9 +28,10 @@ import wayfindinglib
 from astrometricslib import AppConfiguration, SkyPosition
 from astrometricslib._internal.public_api_rules import baseline_problems, find_violations, walk_public_api
 from astrometricslib.exceptions import ExternalServiceError, InvalidArgumentError, NotFoundError
-from wayfindinglib import ObservationExecution, ObservationPlanning, ObservationReview
+from wayfindinglib import ObservationExecution, ObservationReview
 from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.observatory.internal_calls import InternalCalls
+from wayfindinglib.api.planner import Planner
 from wayfindinglib.drivers.butler import DiskButler
 
 BASELINE = Path(__file__).with_name("public_api_rules_baseline.txt")
@@ -43,12 +44,10 @@ EXPECTED_EXPORTS = frozenset({
     "Framing",
     "HorizonZone",
     "MosaicPanel",
-    "QueueRequest",
+    "Observation",
     "ObservationExecution",
     "ObservationPackage",
-    "ObservationPlanning",
     "ObservationReview",
-    "ObservationSession",
     "Wayfinder",
 })
 """What `from wayfindinglib import ...` offers."""
@@ -59,7 +58,6 @@ EXPECTED_MODULE_NAMES = {
         "PHD2Session",
     }),
     "wayfindinglib.exceptions": frozenset({
-        "PlanRevisionConflictError",
         "UnsafeMotionError",
         "UnsafeMotionReason",
     }),
@@ -72,30 +70,25 @@ EXPECTED_MODULE_NAMES = {
     "wayfindinglib.reports": frozenset({
         "DepthGoalState",
         "DepthLevel",
-        "PackageStatus",
-        "RunState",
     }),
 }
 """Names each public module of wayfindinglib offers (its `__all__`)."""
 
-PLANNING_MEMBERS = frozenset({"sessions", "packages", "sky", "catalogs"})
-"""The four objects of `ObservationPlanning`; it has no methods of its own."""
+PLANNER_MEMBERS = frozenset({"packages", "observations", "sky", "catalogs"})
+"""The four groups of `Wayfinder.planner`; it has no methods of its own."""
 
-PLANNING_OBJECTS = {
-    "sessions": frozenset({"get", "query", "create", "add", "remove", "update"}),
+PLANNER_GROUPS = {
+    "observations": frozenset({"get", "query", "create", "update", "delete"}),
     "packages": frozenset({
         "get",
-        "get_for_target",
         "query",
-        "query_suggestion_log",
         "create",
         "update",
-        "restore",
         "delete",
+        "query_suggestion_log",
         "record_suggestions",
         "get_depth_goal",
         "set_depth_goal",
-        "create_mosaic",
     }),
     "sky": frozenset({"get_visibility", "get_tonight_advice", "get_panels"}),
     "catalogs": frozenset({
@@ -105,13 +98,11 @@ PLANNING_OBJECTS = {
         "record_deep_catalog",
     }),
 }
-"""Each object of `ObservationPlanning` and its public members."""
+"""Each group of `Wayfinder.planner` and its public members."""
 
 EXECUTION_MEMBERS = frozenset({
     "run",
     "abort",
-    "reconcile",
-    "create_recorder",
 })
 """The public members of `ObservationExecution`."""
 
@@ -207,12 +198,12 @@ def test_the_package_exports_exactly_the_expected_names() -> None:
         assert getattr(wayfindinglib, name) is not None, name
 
 
-def test_planning_offers_exactly_its_pinned_members(observatory: Observatory) -> None:
-    """`ObservationPlanning` holds four objects with their pinned methods."""
-    planning = ObservationPlanning(observatory._context.config, observatory._context.butler)
-    assert _public_names(planning) == PLANNING_MEMBERS
-    for name, members in PLANNING_OBJECTS.items():
-        assert _public_names(getattr(planning, name)) == members, name
+def test_the_planner_offers_exactly_its_pinned_members(observatory: Observatory) -> None:
+    """`Planner` holds four groups with their pinned methods."""
+    planner = Planner(observatory._context.config, observatory._context.butler)
+    assert _public_names(planner) == PLANNER_MEMBERS
+    for name, members in PLANNER_GROUPS.items():
+        assert _public_names(getattr(planner, name)) == members, name
 
 
 def test_execution_offers_exactly_its_pinned_members() -> None:
@@ -241,16 +232,16 @@ def test_review_shares_the_context_of_control(observatory: Observatory) -> None:
 
 
 def test_no_background_job_can_skip_registering_a_job() -> None:
-    """No `@background_job` method of planning takes a `register_job` switch.
+    """No `@background_job` method of the planner has a `register_job`.
 
     Every pipeline run records a job, whoever starts it.
     """
     import inspect
 
-    from wayfindinglib.api.planning.catalogs import PlanningCatalogs
-    from wayfindinglib.api.planning.packages import PlanningPackages
+    from wayfindinglib.api.planner.catalogs import PlannerCatalogs
+    from wayfindinglib.api.planner.packages import PlannerPackages
 
-    for owner in (PlanningCatalogs, PlanningPackages):
+    for owner in (PlannerCatalogs, PlannerPackages):
         for name in dir(owner):
             method = getattr(owner, name)
             if getattr(method, "__background_job_type__", None) is not None:

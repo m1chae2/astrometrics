@@ -1,13 +1,13 @@
 # Analytics
 
-This folder holds the calculations that turn records of the observatory into numbers and answers. The records are frames, guide logs, plate solves and Ekos sessions. The answers are, for example, how far a night plan got, how well the mount tracked, and what a normal night looks like for this equipment. The folder is separate from the code that runs the telescope, so the same calculation works on an old night and on the night in progress.
+This folder holds the calculations that turn records of the observatory into numbers and answers. The records are frames, guide logs, plate solves and Ekos sessions. The answers are, for example, how much of an observation was taken, how well the mount tracked, and what a normal night looks like for this equipment. The folder is separate from the code that runs the telescope, so the same calculation works on an old night and on the night in progress.
 
 Terms are defined in the [glossary](../../documentation/Glossary.md).
 
 ## What the calculations do
 
-1. **Count frames.** One rule decides which captured frames count toward a planned exposure. The package status, the next plan and the progress cards all use it, so they always agree. A frame that the stacking pipeline set aside does not count.
-2. **Suggest packages.** The library suggests more exposures when a target's data is still noisy. A dismissed suggestion stays away until the evidence changes.
+1. **Share the frames.** One set of rules decides which observation each frame belongs to, also when a target was photographed twice in one night. The status, the counts and the exposures still to take all use it, so they always agree. A frame that the stacking pipeline set aside stays with its observation but does not complete it.
+2. **Suggest observations.** The library suggests more exposures when a target's data is still noisy. A dismissed suggestion stays away until the evidence changes.
 3. **Measure the mount.** Guide logs and plate solves show how the mount moves without guiding, how it points across the sky and where it is likely to trail.
 4. **Set the limits.** The performance envelope holds the limits that separate a normal night from an unusual one. They come from the equipment and its earlier nights, so they follow a change of equipment.
 5. **Judge the data.** The [result quality](result_quality/README.md) folder turns measurements into advice.
@@ -16,9 +16,9 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 
 | File | Purpose |
 | --- | --- |
-| `frame_counting.py` | Decides which frames count toward a planned exposure |
-| `session_progress.py` | Works out how far a night plan got |
-| `package_suggestions.py` | Holds what the two kinds of package suggestion share |
+| `frame_sharing.py` | Decides which frames belong to which observation |
+| `observation_reading.py` | Gives an observation its counts and status, and gives new nights an observation |
+| `package_suggestions.py` | Holds what the two kinds of suggestion share |
 | `depth_goal.py` | Turns a chosen depth, such as Quick look or Deep, into a number for the kind of object |
 | `capture_history.py` | Reads the light frames of the equipment and their stored measurements |
 | `camera_profiles.py` | Finds the noise profile of a camera from any spelling of its name |

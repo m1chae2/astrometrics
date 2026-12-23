@@ -1,14 +1,14 @@
 """Purpose: The suggestion log and the result of a suggestion refresh.
 
-Description: The library suggests observation packages and keeps a log of
+Description: The library suggests observations and keeps a log of
 what happened to each suggestion: created, updated, deleted (with the cause),
 dismissed, completed and so on. Each log line names the evidence behind it
 (the stored measurement row ids and the values). The log lets a person check
 later whether a suggestion was a good one (issue #96, step 2).
 
-`PackageChange` is what `ObservationPlanning.refresh_suggestions` returns. It
-lists the ids of the packages the refresh added, updated, deleted, completed
-or reverted, so the backend can send one "packages changed" event.
+`ObservationChange` is what a refresh returns. It lists the ids of the
+observations the refresh added, updated or deleted, so the backend can send
+one event.
 """
 
 from datetime import UTC, datetime
@@ -19,15 +19,13 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class SuggestionEvent(StrEnum):
-    """What happened to a suggestion or to a package the refresh looked at."""
+    """What happened to a suggestion."""
 
     CREATED = "created"
     UPDATED = "updated"
     DELETED = "deleted"
     DISMISSED = "dismissed"
     UNDISMISSED = "undismissed"
-    COMPLETED = "completed"
-    REOPENED = "reopened"
     PROMOTED = "promoted"
 
 
@@ -42,14 +40,14 @@ class SuggestionLogEntry(BaseModel):
         When it happened (UTC).
     event : `SuggestionEvent`
         What happened.
-    package_id : `str`
-        The package it happened to.
+    observation_id : `str`
+        The observation it happened to.
     target_id : `str`
-        The package's target.
+        The observation's target.
     rule_name : `str`
         The rule behind the suggestion, or ``"ranking"``.
     source_key : `str`
-        What the suggestion came from. Empty for the whole package.
+        What the suggestion came from. Empty for the whole suggestion.
     cause : `str`
         Why it happened, such as ``"goal met"`` or ``"night ended"``.
     evidence_row_ids : `list` [`int`]
@@ -64,7 +62,7 @@ class SuggestionLogEntry(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid4()))
     time: datetime = Field(default_factory=lambda: datetime.now(UTC))
     event: SuggestionEvent
-    package_id: str
+    observation_id: str
     target_id: str = ""
     rule_name: str = ""
     source_key: str = ""
@@ -73,24 +71,22 @@ class SuggestionLogEntry(BaseModel):
     values: dict[str, float | str | None] = Field(default_factory=dict)
 
 
-class PackageChange(BaseModel):
-    """What one suggestion refresh changed, as lists of package ids.
+class ObservationChange(BaseModel):
+    """What one suggestion refresh changed, as lists of observation ids.
 
     Parameters
     ----------
     added : `list` [`str`]
-        Suggested packages created.
+        Suggestions created.
     updated : `list` [`str`]
-        Suggested packages whose rows or reason changed.
+        Suggestions whose rows or reason changed.
     deleted : `list` [`str`]
-        Suggested packages removed (goal met, the rule stopped asking, or
-        the night ended).
-    completed : `list` [`str`]
-        Planned packages found complete.
-    reverted : `list` [`str`]
-        Complete packages set back to planned because frames were set aside.
+        Suggestions removed (goal met, the rule stopped asking, or the night
+        ended).
+    recorded : `list` [`str`]
+        Observations that new frames gave a night or created.
     checklist_item_ids : `list` [`str`]
-        Checklist items added to tonight's session.
+        Checklist items added to tonight's package.
     notes : `list` [`str`]
         Plain sentences about anything skipped, such as a target whose report
         could not be built. Missing data never deletes a suggestion.
@@ -103,8 +99,7 @@ class PackageChange(BaseModel):
     added: list[str] = Field(default_factory=list)
     updated: list[str] = Field(default_factory=list)
     deleted: list[str] = Field(default_factory=list)
-    completed: list[str] = Field(default_factory=list)
-    reverted: list[str] = Field(default_factory=list)
+    recorded: list[str] = Field(default_factory=list)
     checklist_item_ids: list[str] = Field(default_factory=list, alias="checklistItemIds")
     notes: list[str] = Field(default_factory=list)
     as_of: datetime = Field(default_factory=lambda: datetime.now(UTC), alias="asOf")
@@ -118,11 +113,4 @@ class PackageChange(BaseModel):
         empty : `bool`
             `True` when no id is listed.
         """
-        return not (
-            self.added
-            or self.updated
-            or self.deleted
-            or self.completed
-            or self.reverted
-            or self.checklist_item_ids
-        )
+        return not (self.added or self.updated or self.deleted or self.recorded or self.checklist_item_ids)

@@ -1,4 +1,4 @@
-"""Tests for the one source query of ``wayfinder.planning.catalogs``.
+"""Tests for the one source query of ``wayfinder.planner.catalogs``.
 
 These tests use a fake sky engine and check that `query_sources` sorts, cuts
 and reports the total, takes sources from the places asked for, and refuses
@@ -9,25 +9,25 @@ import pytest
 
 from astrometricslib import AppConfiguration
 from astrometricslib.exceptions import InvalidArgumentError
-from wayfindinglib.api.planning.catalogs import PlanningCatalogs
+from wayfindinglib.api.planner.catalogs import PlannerCatalogs
 from wayfindinglib.models.planning.sky_source import SkySource
 from wayfindinglib.tasks.planning_tasks import sky_sources
 from wayfindinglib.tasks.planning_tasks.planning_context import PlanningContext
 
 
-def make_catalogs() -> PlanningCatalogs:
+def make_catalogs() -> PlannerCatalogs:
     """Build the catalogs object over a fake sky engine.
 
     Returns
     -------
-    catalogs : `PlanningCatalogs`
+    catalogs : `PlannerCatalogs`
         An object whose sky engine is a stand-in; the tests replace the
         source readers it would call.
     """
     context = PlanningContext.__new__(PlanningContext)
     context._sky_engine = object()
     context.config = AppConfiguration()
-    return PlanningCatalogs(context)
+    return PlannerCatalogs(context)
 
 
 def sky_source(source_id: str, kind: str = "star", magnitude: float | None = None) -> SkySource:

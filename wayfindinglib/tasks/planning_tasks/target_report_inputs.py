@@ -48,7 +48,7 @@ from astrometricslib.parameters import DEFAULT_DARK_TEMPERATURE_TOLERANCE_C, res
 from astrometricslib.reports import QualityMeasurement, SubjectLevel
 from wayfindinglib.analytics.depth_goal import depth_kind_of_target
 from wayfindinglib.analytics.result_quality.capture_overheads import EXPOSURE_MATCH_SECONDS
-from wayfindinglib.models.session.observation_session import ObservationSession
+from wayfindinglib.models.planning.observation_package import ChecklistItem
 
 logger = logging.getLogger(__name__)
 
@@ -302,7 +302,7 @@ def assign_stacks_to_settings(
 
 
 # -----------------------------------------------------------------------------
-# Calibration, sessions
+# Calibration, checklists
 # -----------------------------------------------------------------------------
 
 
@@ -358,8 +358,8 @@ def read_calibration_rows(
     return darks, flats, resolve_parameter(DEFAULT_DARK_TEMPERATURE_TOLERANCE_C).value, None
 
 
-def sessions_of_target(butler: Any, target_id: str) -> list[ObservationSession]:
-    """Find the stored night plans that have a queue entry for a target.
+def checklist_of_target(butler: Any, target_id: str) -> list[ChecklistItem]:
+    """List the checklist items of the packages that a target is in.
 
     Parameters
     ----------
@@ -370,14 +370,20 @@ def sessions_of_target(butler: Any, target_id: str) -> list[ObservationSession]:
 
     Returns
     -------
-    sessions : `list` [`ObservationSession`]
-        The stored plans, in storage order.
+    items : `list` [`ChecklistItem`]
+        The items, oldest night first.
     """
-    return [
-        session
-        for session in butler.get_all("observation_session")
-        if any(entry.target_id == target_id for entry in session.queue)
-    ]
+    records = butler.read_plan()
+    package_ids = {
+        observation.package_id
+        for observation in records.observations.values()
+        if observation.target_id == target_id
+    }
+    packages = sorted(
+        (package for package in records.packages.values() if package.id in package_ids),
+        key=lambda package: package.night,
+    )
+    return [item for package in packages for item in package.checklist]
 
 
 def median_or_none(values: Iterable[float | None]) -> float | None:

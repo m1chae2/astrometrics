@@ -59,20 +59,19 @@ Observatory API
 Observation planning API
 ------------------------
 
-.. automodapi:: wayfindinglib.api.planning
-   :no-inheritance-diagram:
-   :skip: ObservationPlanning
-
-.. automodapi:: wayfindinglib.api.planning.sessions
+.. automodapi:: wayfindinglib.api.planner
    :no-inheritance-diagram:
 
-.. automodapi:: wayfindinglib.api.planning.packages
+.. automodapi:: wayfindinglib.api.planner.packages
    :no-inheritance-diagram:
 
-.. automodapi:: wayfindinglib.api.planning.sky
+.. automodapi:: wayfindinglib.api.planner.observations
    :no-inheritance-diagram:
 
-.. automodapi:: wayfindinglib.api.planning.catalogs
+.. automodapi:: wayfindinglib.api.planner.sky
+   :no-inheritance-diagram:
+
+.. automodapi:: wayfindinglib.api.planner.catalogs
    :no-inheritance-diagram:
 
 Observation execution API

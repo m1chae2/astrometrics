@@ -5,7 +5,7 @@ SIMBAD name lookup return for a catalog star. The library's own
 `StellarObject` holds only stars detected in our images, so a catalog star
 is never one of those.
 
-`ObservationPlanning.query_sources` returns a
+``planner.catalogs.query_sources`` returns a
 `SourceQueryResult`, which holds a list of `SkySource`. Each one holds the
 position in degrees, a name, the brightness when known, and what data the
 library holds for it. The field names turn into the camelCase keys the app's
@@ -121,7 +121,7 @@ class SkySource(BaseModel):
 
 
 class SourceQueryResult(BaseModel):
-    """What `ObservationPlanning.query_sources` found near a point."""
+    """What ``planner.catalogs.query_sources`` found near a point."""
 
     sources: list[SkySource] = Field(
         ..., description="Targets first, then stars. Stars are brightest first when the answer is limited."

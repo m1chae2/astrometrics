@@ -10,9 +10,9 @@ One object, `Wayfinder`, opens the library and holds the four parts. All four sh
 
 **Observatory** watches and commands the equipment. One call reads what is happening now. Six groups hold the commands: the mount, imaging, guiding, safety, the equipment and the telescope computer. The library commands a device only when the safety settings give it that right. A capture that Ekos started is never stopped from here.
 
-**Planning** decides what to observe. It has four topics: the plans of each night, the observation packages, the sky (what is up, and what gains most tonight) and the star catalogs.
+**Planner** decides what to observe. It has four topics: the packages (the observations of each night), the observations (one target, planned and photographed), the sky (what is up, and what gains most tonight) and the star catalogs.
 
-**Execution** runs an observing session. It works through the queue, stops it when asked, and afterwards matches the plan with the frames that were captured.
+**Execution** runs the package of a night. It takes the exposures that are missing, one observation after another, and stops when asked. What was not taken stays planned.
 
 **Review** says how the nights went. It has five topics: the nights, the targets, guiding, the performance of the equipment, and pointing. Almost all of it only reads. A night is judged only against earlier nights.
 
@@ -21,7 +21,7 @@ One object, `Wayfinder`, opens the library and holds the four parts. All four sh
 | Folder or file | Purpose |
 | --- | --- |
 | `observatory/` | Observatory, with one file for each of its six groups |
-| `planning/` | Planning, with one file for each of its four topics |
+| `planner/` | Planner, with one file for each of its four topics |
 | `execution.py` | Execution |
 | `review/` | Review, with one file for each of its five topics |
 
@@ -29,7 +29,7 @@ One object, `Wayfinder`, opens the library and holds the four parts. All four sh
 
 | Import from | What it holds |
 | --- | --- |
-| `wayfindinglib` | `Wayfinder` and the records a program builds, such as a package or a framing |
+| `wayfindinglib` | `Wayfinder` and the records a program builds, such as an exposure request or a framing |
 | `wayfindinglib.drivers` | A client for the guiding program PHD2 |
 | `wayfindinglib.exceptions` | The errors of this library |
 | `wayfindinglib.reports` | The states and levels that results use |

@@ -39,7 +39,7 @@ from wayfindinglib.models.session.divergence import DivergenceRecord
 from wayfindinglib.models.session.meridian_flip import MeridianFlipOutcome
 from wayfindinglib.models.session.observation_session import (
     ObservationSession,
-    QueuedObservationPackage,
+    QueuedObservation,
     QueueEntryStatus,
     SessionStatus,
 )
@@ -126,11 +126,11 @@ class SessionRunnerDependencies:
 
     delegation_policy: DelegationPolicy
     get_safety_assessment: Callable[[], SafetyAssessment]
-    required_device_states: Callable[[QueuedObservationPackage], list[DeviceState]]
-    check_meridian_crossing: Callable[[QueuedObservationPackage, datetime], bool]
-    perform_meridian_flip: Callable[[QueuedObservationPackage], MeridianFlipOutcome]
-    compute_actions: Callable[[QueuedObservationPackage], list[ActionDisposition]]
-    capture_outcome: Callable[[QueuedObservationPackage], tuple[int, str]]
+    required_device_states: Callable[[QueuedObservation], list[DeviceState]]
+    check_meridian_crossing: Callable[[QueuedObservation, datetime], bool]
+    perform_meridian_flip: Callable[[QueuedObservation], MeridianFlipOutcome]
+    compute_actions: Callable[[QueuedObservation], list[ActionDisposition]]
+    capture_outcome: Callable[[QueuedObservation], tuple[int, str]]
     checkpoint: Callable[[ObservationSession], None]
     now: Callable[[], datetime]
     record_id_factory: Callable[[], str] = lambda: ""
@@ -221,40 +221,13 @@ def advance_session(session: ObservationSession, deps: SessionRunnerDependencies
     entry.frames_captured = frames_captured
     entry.status_detail = status_detail
     entry.actual_end_time = deps.now()
-    entry.status = QueueEntryStatus.COMPLETED
+    asked = sum(request.count for request in entry.exposure_requests)
+    # A capture that broke off is not a completed entry.
+    entry.status = QueueEntryStatus.COMPLETED if frames_captured >= asked else QueueEntryStatus.FAILED
 
     if session.queue and all(candidate.status in _TERMINAL_ENTRY_STATUSES for candidate in session.queue):
         session.status = SessionStatus.COMPLETED
         session.closed_at = deps.now()
 
     deps.checkpoint(session)
-    return session
-
-
-def abort_session(session: ObservationSession, reason: str, now: datetime) -> ObservationSession:
-    """Abort a session: skip remaining pending entries, close it out.
-
-    Parameters
-    ----------
-    session : `ObservationSession`
-        The session to abort. Mutated and returned.
-    reason : `str`
-        Recorded on the session and on every skipped entry.
-    now : `datetime`
-        Recorded as `closed_at`.
-
-    Returns
-    -------
-    session : `ObservationSession`
-        The same session, with every `PENDING` entry transitioned to
-        `SKIPPED`, `status=ABORTED`, and `closed_at` set.
-    """
-    for entry in session.queue:
-        if entry.status == QueueEntryStatus.PENDING:
-            entry.status = QueueEntryStatus.SKIPPED
-            entry.status_detail = reason
-
-    session.status = SessionStatus.ABORTED
-    session.status_detail = reason
-    session.closed_at = now
     return session

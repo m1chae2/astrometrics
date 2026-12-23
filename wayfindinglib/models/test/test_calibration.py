@@ -9,7 +9,7 @@ from wayfindinglib.models.equipment_and_site.calibration import (
     CalibrationEntry,
     CalibrationStats,
 )
-from wayfindinglib.models.planning.observation_package import FrameType
+from wayfindinglib.models.planning.observation import FrameType
 
 
 def test_calibration_stats_groups_by_frame_type_list() -> None:

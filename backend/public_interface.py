@@ -325,17 +325,18 @@ RPC_METHODS: tuple[str, ...] = (
     "images:last",
     # Calibration frames
     "calibration:measure_sensor_noise",
-    # Mosaics
+    # The panels of a mosaic
     "mosaic:preview",
-    "mosaic:create",
-    # Night plan and observation packages: read them, edit them, tick a
-    # checklist item. A session write sends the `plan:changed` event; a package
-    # write sends the `packages:changed` event.
-    "plan:current_session",
-    "plan:list_packages",
-    "plan:package_for_target",
-    "plan:create_package",
+    # The plan of a night: tonight's package and the observations. A write to
+    # the package sends the `plan:changed` event, a write to an observation
+    # `observations:changed`.
+    "plan:current_package",
     "plan:edit_package",
+    "plan:add_to_tonight",
+    "plan:list_observations",
+    "plan:create_observation",
+    "plan:plan_again",
+    "plan:edit_observation",
     "plan:refresh_suggestions",
     "plan:tick_checklist_item",
     # Quality advice and night history (all reads)
@@ -350,16 +351,10 @@ RPC_METHODS: tuple[str, ...] = (
     "history:live_session_status",
     "observatory:safety_status",
     "calibration:query",
-    # Sequencer queue
-    "sequencer:get_queue",
-    "sequencer:create_plan",
-    "sequencer:add",
-    "sequencer:remove",
-    "sequencer:reorder",
+    # Running tonight's package
     "sequencer:begin",
     "sequencer:pause",
     "sequencer:abort",
-    "sequencer:modify",
 )
 
 
@@ -406,17 +401,16 @@ UI_EVENTS: tuple[UiEvent, ...] = (
     ),
     UiEvent(
         "plan:changed",
-        "A write changed the night plan. The payload is {sessionId, revision, changed}, where "
-        "revision is the plan revision now stored and changed lists the kind of each change.",
+        "A write changed a night's package. The payload is {packageId, revision, changed}, where "
+        "revision is the revision now stored and changed lists the kind of each change.",
     ),
     UiEvent(
-        "packages:changed",
-        "A write created, edited, reopened, dismissed, brought back, re-framed, deleted or promoted an "
-        "observation package, or a suggestion refresh ran. The payload is {packageId, targetId, kind, "
-        "revision}; kind says which, and a promotion has no revision. After a refresh, kind is "
-        '"refreshed", packageId and targetId are null, and the payload adds the counts added, updated, '
-        "deleted, completed, reverted and checklistItemsAdded, and the ids deletedPackageIds (suggestions "
-        "removed) and completedPackageIds.",
+        "observations:changed",
+        "A write created, edited, deleted, dismissed, brought back or planned an observation, or a "
+        "suggestion refresh ran. The payload is {observationId, targetId, kind, revision}; kind says "
+        'which. After a refresh, kind is "refreshed", observationId and targetId are null, and the '
+        "payload adds the counts added, updated, deleted, recorded and checklistItemsAdded, and "
+        "deletedObservationIds (the suggestions removed).",
     ),
     UiEvent(
         "library:changed",

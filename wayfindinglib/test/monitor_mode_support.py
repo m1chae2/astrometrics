@@ -22,12 +22,14 @@ from `mcp_servers`.
 """
 
 import json
-from datetime import UTC, date, datetime
+import time
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, create_autospec
 
 from astrometricslib import SkyPosition
+from astrometricslib.arguments import observing_night_id
+from wayfindinglib.drivers.butler import PlanRecords
 from wayfindinglib.drivers.interfaces.camera_driver import CameraDriver
 from wayfindinglib.drivers.interfaces.enclosure_driver import EnclosureDriver
 from wayfindinglib.drivers.interfaces.filter_wheel_driver import FilterWheelDriver
@@ -35,15 +37,10 @@ from wayfindinglib.drivers.interfaces.focuser_driver import FocuserDriver
 from wayfindinglib.drivers.interfaces.guiding_driver import GuidingDriver
 from wayfindinglib.drivers.interfaces.mount_driver import MountDriver, MountStatus
 from wayfindinglib.models.equipment_and_site.enclosure import EnclosureState
-from wayfindinglib.models.planning.observation_package import ExposureRequest, FrameType
+from wayfindinglib.models.planning.observation import ExposureRequest, FrameType, ObservationPlan
+from wayfindinglib.models.planning.observation_package import ObservationPackage
+from wayfindinglib.models.planning.stored_plan import StoredObservation, StoredPackage
 from wayfindinglib.models.policy.safety import SafetyAssessment, SafetyVerdict
-from wayfindinglib.models.session.observation_session import (
-    ObservationSession,
-    QueuedObservationPackage,
-    QueueEntryStatus,
-    SessionStatus,
-    StartTimeMode,
-)
 
 MANIFEST_PATH = Path(__file__).resolve().parents[2] / "mcp_servers" / "wayfinding_core" / "tool_manifest.json"
 """The wayfindinglib-core server's reviewed list of tools."""
@@ -146,7 +143,7 @@ SAMPLE_ARGUMENTS: dict[str, dict[str, Any]] = {
     "execution_run": {},
 }
 """Sample arguments for each command a test calls. ``execution_run`` gets
-its session from `make_night_session`."""
+its package from `make_night_package`."""
 
 CHILD_PREFIXES = ("mount", "imaging", "guiding", "remote", "safety", "equipment")
 """The children of `Wayfinder.observatory` that hold operations."""
@@ -233,45 +230,45 @@ def resolve_tool(wayfinder: Any, tool_name: str) -> Any:
     raise KeyError(tool_name)
 
 
-NIGHT_SESSION_ID = "monitor-mode-night"
-"""The id of the session `make_night_session` stores."""
+NIGHT_PACKAGE_ID = "monitor-mode-night"
+"""The id of the package `make_night_package` stores."""
 
 
-def make_night_session(wayfinder: Any) -> ObservationSession:
-    """Store a running one-entry night plan and return it.
+def make_night_package(wayfinder: Any) -> ObservationPackage:
+    """Store tonight's package with one observation and return it.
 
     Parameters
     ----------
     wayfinder : `Wayfinder`
-        Its storage keeps the session, so `execution.run` reads it back.
+        Its storage keeps the package, so `execution.run` reads it back.
 
     Returns
     -------
-    session : `ObservationSession`
-        A running session whose one pending entry asks for one 10 s light
-        frame, so a cycle reaches the slew and the capture.
+    package : `ObservationPackage`
+        A package whose one observation asks for one 10 s light frame, so a
+        run reaches the slew and the capture.
     """
-    now = datetime.now(UTC)
-    entry = QueuedObservationPackage(
-        id="entry-1",
-        observation_package_id="package-1",
+    night = observing_night_id(time.time())
+    observation = StoredObservation(
+        id="observation-1",
         target_id="M 81",
-        start_time_mode=StartTimeMode.SOONEST,
-        computed_start_time=now,
-        status=QueueEntryStatus.PENDING,
-        exposure_requests=[ExposureRequest(frame_type=FrameType.LIGHT, exposure_s=10.0, count=1)],
+        night=night,
+        package_id=NIGHT_PACKAGE_ID,
+        plan=ObservationPlan(
+            exposures=[ExposureRequest(frame_type=FrameType.LIGHT, exposure_s=10.0, count=1)]
+        ),
     )
-    session = ObservationSession(
-        id=NIGHT_SESSION_ID,
-        night_date=date(2026, 8, 5),
-        status=SessionStatus.RUNNING,
-        site_profile_id="site-1",
-        telescope_id="scope-1",
-        camera_id="camera-1",
-        queue=[entry],
+    package = StoredPackage(
+        id=NIGHT_PACKAGE_ID, night=night, configuration_id="", observation_ids=[observation.id]
     )
-    wayfinder.execution._butler.put(session, "observation_session", {"session_id": session.id})
-    return session
+
+    def add(records: PlanRecords) -> None:
+        """Store both records."""
+        records.observations[observation.id] = observation
+        records.packages[package.id] = package
+
+    wayfinder.execution._butler.change_plan(add)
+    return wayfinder.planner.packages.get(package.id)
 
 
 def force_safe_assessment(wayfinder: Any, monkeypatch: Any) -> None:

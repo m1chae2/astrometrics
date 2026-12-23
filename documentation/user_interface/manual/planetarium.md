@@ -29,14 +29,14 @@ The left column lists targets and stars. The center is the sky map, with one bar
 | Click on an object | Selects the object and opens an information card |
 | Right-click on an object | Opens a menu with the star ID and coordinates. Open in Astronomy Manager appears when the object has a spectrum or photometry. Slew Telescope Here appears when a mount is connected. It is grayed out while Ekos, the imaging module of KStars, controls the equipment, with a Why unavailable? button beside it |
 | Information card | Sits in the top-right corner of the sky and scrolls when it is taller than the space. Lists Magnitude and Spectral Type for stars. The magnitude is a catalog value. For a star in your library the spectral type is the class of its own best spectrum, and it is empty until the star has one; for a star only a catalog lists, it is the catalog's type. The card also lists RA/Dec, Alt/Az, Hour Angle (the time since the object crossed the north-south line of the sky) and Rise/Set. View in Astronomy Manager appears for stars with data. When a session is chosen and the object is that session's target (for example M 31), the same card adds a Session alignment section below, with the dispersion target, the drift chart and the tracking numbers, and one close button closes it all. Clicking the session's marker opens the same card. A marker whose target is not on the map opens a card of its own in the same place |
-| Add to observation package | On the information card. Opens the target's package in the [Observation Manager](observation_manager.md) library, or creates an empty one. It, and Send framing to package, are hidden when the Observation Manager is turned off in Settings |
+| Plan this target | On the information card. Plans the target, so that it appears in the Planned list of the [Observation Manager](observation_manager.md). A target that is planned or suggested already is not planned twice. It, and Send framing to observation, are hidden when the Observation Manager is turned off in Settings |
 
 ## Framing
 
 | Control | Action |
 | --- | --- |
 | Framing button and panel | Opens a panel for the selected target with Rows, Columns, Overlap (%) and a rotation. The panel lists the center and rotation of each panel, and the map outlines each panel. The rotation is in degrees east of north |
-| Send framing to package | Saves the center, rotation and panels in the target's package. It is off, with the reason shown, until a target is selected and the panel list has panels |
+| Send framing to observation | Saves the center, rotation and panels in the target's planned observation. It is off, with the reason shown, until a target is selected and the panel list has panels |
 
 ## Time bar and equipment
 

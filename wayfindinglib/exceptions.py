@@ -12,10 +12,8 @@ user, and ``details["reason"]`` is one of the `UnsafeMotionReason` values.
 """
 
 from wayfindinglib.drivers.unsafe_motion import UnsafeMotionError, UnsafeMotionReason
-from wayfindinglib.models.session.observation_session import PlanRevisionConflictError
 
 __all__ = [
-    "PlanRevisionConflictError",
     "UnsafeMotionError",
     "UnsafeMotionReason",
 ]

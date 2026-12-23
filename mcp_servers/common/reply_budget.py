@@ -482,7 +482,7 @@ class HeavyList:
     how_to_ask: str
 
 
-_NIGHT_SAMPLES_NOTE = "Ask about one night with the review tools, which summarize the samples."
+_WEATHER_NOTE = "The first readings of the night are shown."
 _PAGE_NOTE = "Ask for the rest with offset= (and a smaller limit=), or narrow the query's filters."
 
 HEAVY_LISTS: tuple[HeavyList, ...] = (
@@ -497,8 +497,7 @@ HEAVY_LISTS: tuple[HeavyList, ...] = (
     HeavyList("StellarObject", ("light_curve",), 0, "light curve points", "Read one star with star_get."),
     HeavyList("StellarSpectrum", ("data",), 0, "spectrum points", "Read one star with star_get."),
     HeavyList("StellarSpectrum", ("features",), 50, "spectral lines", "Read one star with star_get."),
-    HeavyList("ObservationSession", ("guiding_samples",), 0, "guiding samples", _NIGHT_SAMPLES_NOTE),
-    HeavyList("ObservationSession", ("weather_samples",), 0, "weather samples", _NIGHT_SAMPLES_NOTE),
+    HeavyList("ObservationPackage", ("weather",), 20, "weather readings", _WEATHER_NOTE),
     HeavyList("LiveGuidingStatus", ("history",), 50, "guiding samples", "The newest samples are first."),
     HeavyList("FrameStatusReport", ("frames",), 50, "frames", "Ask about fewer frames."),
 )

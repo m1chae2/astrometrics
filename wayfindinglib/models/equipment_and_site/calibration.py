@@ -21,7 +21,7 @@ from datetime import UTC, datetime
 from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib import FilterType
-from wayfindinglib.models.planning.observation_package import FrameType
+from wayfindinglib.models.planning.observation import FrameType
 
 
 class CalibrationEntry(BaseModel):

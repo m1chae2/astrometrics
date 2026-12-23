@@ -218,8 +218,7 @@ def summarize_wavelength_scale(
     Parameters
     ----------
     rows : `Iterable` [`Iterable`]
-        One entry per spectrum, each holding that spectrum's checkpoints (see
-        `summarize_stage_quality`).
+        One entry per spectrum, each holding that spectrum's checkpoints.
     labels : `Sequence` [`str`], optional
         The name of each spectrum, in the order of ``rows``. Spectra are
         called "spectrum 1", "spectrum 2" and so on when it is not given.

@@ -7,7 +7,7 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 ## How it works
 
 1. **Choose the frames.** A stack holds frames of one kind (images or spectra), one camera, one optic and one filter, because other frames differ in scale and noise.
-2. **Check the frames.** Each frame is compared with the others of its session. Frames with clouds, trailed stars or a pointing off the target are moved to a folder beside the originals, with the reason. A frame can be put back as long as the record of where it came from exists. A frame put back is used in every later stack, whatever a check finds on it. The stack's warnings name what it failed.
+2. **Check the frames.** Each frame is compared with the others of its night. Frames with clouds, trailed stars or a pointing off the target are moved to a folder beside the originals, with the reason. A frame can be put back as long as the record of where it came from exists. A frame put back is used in every later stack, whatever a check finds on it. The stack's warnings name what it failed.
 3. **Skip a stack that would not change.** Each stack has a record of what it was made from. When nothing differs, the stack is kept.
 4. **Stack each exposure length.** Each length needs its own dark frames, so it forms a group with its own stack. Siril removes the flaws of the camera, lines up the frames and averages them. It rejects pixel values far from the rest, such as satellite streaks.
 5. **Combine the groups.** The group stacks are lined up, put on one brightness scale and averaged. A group that cannot be lined up, or whose brightness does not fit, is left out with a warning. Thinly covered edges are trimmed.

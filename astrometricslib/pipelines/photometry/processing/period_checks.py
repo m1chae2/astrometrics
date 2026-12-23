@@ -255,9 +255,7 @@ def window_power(time_days: np.ndarray, frequency_per_day: np.ndarray) -> np.nda
     """Find the window function of a set of observing times.
 
     The window function is the Lomb-Scargle power of a constant signal
-    sampled at the observing times. It lives here, beside the alias check
-    that uses it, and `observing_window` re-exports it for the run-wide
-    question, so there is one definition.
+    sampled at the observing times. The alias check below uses it.
 
     Parameters
     ----------

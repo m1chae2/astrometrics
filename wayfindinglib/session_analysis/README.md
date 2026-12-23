@@ -31,6 +31,6 @@ During a night, the live status reads the newest Ekos logs. It says whether guid
 
 ## Related pages
 
-- [Night review](../../documentation/observatory/planning_control_review.md#night-review)
+- [Equipment performance](../../documentation/observatory/planning_control_review.md#equipment-performance)
 - [Quality checks](../../documentation/introduction/judging_quality.md)
 - [Analytics](../analytics/README.md)

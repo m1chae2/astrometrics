@@ -1,7 +1,7 @@
 """Purpose: Check public methods against the API design rules, for tests.
 
-Description: Seven API design rules cover the public methods of
-`astrometricslib` and `wayfindinglib`.
+Description: The design guide (`astrometricslib/api/DESIGN_GUIDE.md`) gives
+the rules for the public methods of `astrometricslib` and `wayfindinglib`.
 This module walks the public objects from a library's root object, checks
 each method against the rules a program can test (its verb, its argument
 names and defaults, its return type, its unit suffixes, its depth and the
@@ -38,27 +38,21 @@ VERBS = frozenset({
     "update",
     "delete",
     "add",
-    "remove",
     "restore",
-    "scan",
     "reindex",
     "match",
-    "assess",
-    "measure",
-    "predict",
-    "record",
     "run",
     "render",
     "compare",
     "find_stars",
     "suggest",
 })
-"""The verbs a method name may be, on their own (guide, Table 1).
+"""The verbs a method name may be, on their own.
 
 ``find_stars`` is allowed as a whole name, not ``find`` as a verb."""
 
 VERB_FORMS = re.compile(
-    r"(get|count_by|plot|record|measure|predict|map|render|set|query|create|update|check|download|move)_[a-z0-9_]+"
+    r"(get|plot|record|measure|predict|map|render|set|query|create|update|check|download|move)_[a-z0-9_]+"
 )
 """The verb forms that take a noun, a field or a setting after the verb."""
 
@@ -69,17 +63,14 @@ DEVICE_ACTIONS = frozenset({
     "park",
     "unpark",
     "capture",
-    "expose",
     "stop",
     "pause",
     "move",
     "solve",
-    "identify",
-    "abort",
-    "reconcile",
     "close",
 })
-"""The named list of device actions (guide, Section 3)."""
+"""The verbs that command a device or a running night, and the two plain
+actions ``solve`` and ``close``."""
 
 BANNED_ARGUMENTS = frozenset({
     "register_job",
@@ -91,22 +82,22 @@ BANNED_ARGUMENTS = frozenset({
     "figsize",
     "max_line_chars",
 })
-"""Argument names that carry a client need into a signature (guide, Rule 1)."""
+"""Argument names that serve one program instead of every caller."""
 
 UNIT_WORDS = frozenset({"seconds", "minutes", "degrees", "percent"})
 """Unit words a numeric argument name writes as a short suffix instead."""
 
 SHAPE = ("library", "area", "object", "method")
-"""The deepest a public name may be (guide, Rule 6)."""
+"""The deepest a public name may be."""
 
 FOLD_BELOW = ("first", "second", "third")
-"""An object with fewer methods than this folds into its parent (Rule 6)."""
+"""An object with fewer methods than this folds into its parent."""
 
 OPERAND_SLOTS = ("subject", "operand")
-"""The leading positional arguments that may go without a default (Rule 1)."""
+"""The leading positional arguments that may go without a default."""
 
 OWNER_LINE = re.compile(r"^\s*Owner:\s*(\S+)\s*$", re.MULTILINE)
-"""The docstring line that names a method's owner function (Rule 7)."""
+"""The docstring line that names a method's owner function."""
 
 NUMERIC = re.compile(r"\b(int|float)\b")
 """Finds a number type in the text of an annotation."""
@@ -384,7 +375,7 @@ def baseline_problems(found: set[str], path: Path) -> list[str]:
     if new := sorted(found - baseline):
         problems.append(
             "New departures from the public API design rules "
-            "(documentation/library_design/Public_API_Design_Guide.md); fix them, do not add them to "
+            "(astrometricslib/api/DESIGN_GUIDE.md); fix them, do not add them to "
             f"{path.name}:\n" + "\n".join(new)
         )
     if stale := sorted(baseline - found):

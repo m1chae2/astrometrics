@@ -1,12 +1,11 @@
 # Wayfinding MCP server
 
-This folder holds the `wayfindinglib-core` server. It gives an AI assistant the reading side of the observatory library: planning a night, reviewing past nights, and looking up the stored state of the equipment. It offers no tool that commands a device or changes a plan or a setting.
+This folder holds the `wayfindinglib-core` server. It gives an AI assistant the reading side of the observatory library: planning a night, how the equipment did on past nights, and the files on the telescope computer. It offers no tool that commands a device or changes a plan or a setting.
 
 ## What the tools cover
 
-- **Observatory.** The active equipment, the guider calibrations, the focus models, and the files on the telescope computer.
-- **Planning.** When a target is up, which targets are worth imaging tonight, and the stored observations and packages. An observation is one target, planned and photographed. A package holds the observations of one night.
-- **Review.** Guiding, capture, sky and pointing on past nights, and how far a result for a target can be trusted.
+- **Observatory.** How the equipment did on past nights, its usual limits, and the files on the telescope computer.
+- **Planning.** When a target is up, the star catalogs, and the stored observations and packages, with the suggestions and their reasons. An observation is one target, planned and photographed. A package holds the observations of one night.
 
 The tools that read the live equipment, and those that copy frames or logs from the telescope computer, are on the [backend server](../backend/README.md). Only the running app is connected to the equipment.
 

@@ -1,9 +1,7 @@
 """Tests for the stored-measurement reads, ``astrometrics.quality.records``.
 
-`QualityMeasurements.query` and `get` read what earlier runs stored,
-`get_paths` finds the picture behind a row, and `get_metrics` and
-`get_metric` read the declared metrics. The tests use a temporary library
-folder, so no real database is touched.
+`QualityMeasurements.query` reads what earlier runs stored. The tests use a
+temporary library folder, so no real database is touched.
 """
 
 import sqlite3

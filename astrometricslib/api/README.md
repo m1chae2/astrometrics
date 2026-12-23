@@ -42,10 +42,11 @@ One object, `Astrometrics`, opens the library and holds the parts. They all shar
 | `astrometricslib.drivers` | Storage and file tools shared with the observatory library and the app |
 | `astrometricslib.parameters` | Tuned values and how they are declared |
 
-Everything else is private and may change. A result can be read field by field, but its class is not imported. Only tests replace a driver (the code that talks to an outside program), so a real program always runs the real ones. A test checks that public calls follow the shared naming rules.
+Everything else is private and may change. A result can be read field by field, but its class is not imported. Only tests replace a driver (the code that talks to an outside program), so a real program always runs the real ones. The [design guide](DESIGN_GUIDE.md) gives the rules for naming and adding a public call.
 
 ## Related pages
 
+- [Design guide](DESIGN_GUIDE.md)
 - [Using the libraries](../../documentation/api/using_the_libraries.md)
 - [Models](../models/README.md)
 - [Drivers](../_internal/drivers/README.md)

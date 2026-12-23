@@ -58,7 +58,8 @@ Paths are relative to the repository root. The documentation site has seven grou
 
 ## Image processing (astrometricslib)
 
-- [Public API](astrometricslib/api/README.md): the Astrometrics entry point, its catalogs, and the public modules (`exceptions`, `reports`, `jobs`, `drivers`, `parameters`). Everything else is private (`_internal`).
+- [Public API](astrometricslib/api/README.md): the Astrometrics entry point, its catalogs, and the public modules (`arguments`, `exceptions`, `reports`, `jobs`, `drivers`, `parameters`). Everything else is private (`_internal`).
+- [Public API design guide](astrometricslib/api/DESIGN_GUIDE.md): how public names are chosen, the word list, where a new call belongs, what quality means and how a name is approved. It covers both libraries. Code: astrometricslib/_internal/public_api_rules.py.
 - [Data models](astrometricslib/models/README.md): targets, frames, camera profiles and provenance. A target's `stacks` hold every stack of the target, each with its own `quality`.
 - [Pipelines](astrometricslib/pipelines/README.md): how the pipelines are organized.
 - [Stacking](astrometricslib/pipelines/stacking/README.md), [Astrometry](astrometricslib/pipelines/astrometry/README.md), [Photometry](astrometricslib/pipelines/photometry/README.md), [Spectroscopy](astrometricslib/pipelines/spectroscopy/README.md) and [Asteroid detection](astrometricslib/pipelines/asteroid_detection/README.md): what each pipeline does, in order, and its files.
@@ -67,7 +68,7 @@ Paths are relative to the repository root. The documentation site has seven grou
 
 ## Observatory control (wayfindinglib)
 
-- [Wayfinding public API](wayfindinglib/api/README.md): `Wayfinder`, its three sub-APIs and the public modules (`exceptions`, `logs`, `drivers`). Code: wayfindinglib/.
+- [Wayfinding public API](wayfindinglib/api/README.md): `Wayfinder`, its two parts (observatory and planner) and the public modules (`exceptions`, `logs`, `drivers`). Code: wayfindinglib/.
 - [Wayfinding models](wayfindinglib/models/README.md): observations, packages, framing and camera noise.
 - Observation planning. Code: wayfindinglib/api/planner/, wayfindinglib/tasks/planning_tasks/.
 - Observation execution. Code: wayfindinglib/tasks/execution_tasks/.

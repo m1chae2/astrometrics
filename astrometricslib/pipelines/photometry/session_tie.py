@@ -145,7 +145,7 @@ def measure_session_tie(
             reference_session_id=reference_session_id,
             status=TIE_STATUS_UNTIED,
             tie_star_count=0,
-            reason="no star was measured in both this session and the reference session",
+            reason="no star was measured in both this night and the reference night",
         )
 
     kept = log_ratios

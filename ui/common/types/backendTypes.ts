@@ -3039,7 +3039,7 @@ export interface SetAsideFrameTransfer {
 }
 
 /**
- * A frame, a typical frame of its session and one star in both.
+ * A frame, a typical frame of its night and one star in both.
  *
  * Parameters
  * ----------
@@ -3050,8 +3050,8 @@ export interface SetAsideFrameTransfer {
  * path : `str`
  * The frame that was asked about.
  * typical_path : `str` or `None`
- * The frame of the same session whose stored star elongation and sky
- * unevenness lie closest to the session's medians.
+ * The frame of the same night whose stored star elongation and sky
+ * unevenness lie closest to that night's medians.
  * star_x, star_y : `float` or `None`
  * The reference star in ``path``, in 1-based pixels.
  * typical_star_x, typical_star_y : `float` or `None`
@@ -3062,7 +3062,7 @@ export interface SetAsideFrameTransfer {
  * votes : `int`
  * How many star pairs agreed when the two frames were lined up.
  * session_frame_count : `int`
- * How many frames of the session could be a typical frame.
+ * How many frames of the night could be a typical frame.
  * width, height : `int`
  * The size of the frames in pixels (both frames share one size), so a
  * picture drawn at another size can place the star. 0 when nothing was

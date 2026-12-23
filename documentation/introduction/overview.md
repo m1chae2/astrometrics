@@ -41,7 +41,7 @@ The app also covers observatory control and observation planning. It selects tar
 
 - **Astronomy basics** explains the concepts the pipelines rely on: calibration frames, sky coordinates, brightness and spectra.
 - **Pipelines** describes the steps of each pipeline and the tools it uses.
-- **Observatory** covers monitoring and controlling the equipment, planning a night and reviewing its results.
+- **Observatory** covers monitoring and controlling the equipment, planning a night and measuring how the equipment did.
 - **Desktop user guide** describes installation, a first session and each view of the app.
 - **Tutorials** lead through each pipeline on sample data, in the app and in Python notebooks.
 - **Python libraries** shows how to call the pipelines from Python, with the full reference.

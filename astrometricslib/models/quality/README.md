@@ -14,11 +14,10 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 | `gate_result.py`, `quality_summary.py` | The checks of one pipeline run, and its record. The record is private to the library |
 | `astrometry_quality.py`, `photometry_quality.py`, `spectroscopy_quality.py` | The checks of one star |
 | `product_quality.py` | The `quality` of a stack and a light curve: plain numbers with a headline and a print-out. A frame and a spectrum use the same base |
-| `quality_reports.py`, `folder_measurement.py`, `frame_measurement_summary.py` | Reports about frames and stacks, and the count of what a measuring run did |
+| `quality_reports.py`, `frame_measurement_summary.py` | Reports about frames and stacks, and the count of what a measuring run did |
 | `image_measurements.py`, `detections.py`, `star_profile.py`, `position_mapping.py` | Measurements of one image: the sky, the stars, one star's shape, and the same place in another image |
 | `frame_status.py`, `excluded_frames.py`, `blink_pair.py` | Whether a frame is in the stack, why it was set aside, and a normal frame to compare it with |
 | `stack_comparison.py` | The comparison of two stacks |
-| `row_frames.py` | The file behind a stored measurement |
 
 ## What to know
 

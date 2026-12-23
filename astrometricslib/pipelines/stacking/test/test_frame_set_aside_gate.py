@@ -96,7 +96,7 @@ def test_gate_names_the_small_sessions_it_could_not_check(tmp_path: Path) -> Non
     )
 
     assert gate.status is GateStatus.PASSED
-    assert "1 session(s) too small to check" in gate.detail
+    assert "1 night(s) too small to check" in gate.detail
 
 
 def test_gate_is_not_checked_with_no_frames() -> None:

@@ -230,7 +230,6 @@ def run_session(
     *,
     frame_starts: list[datetime] | None = None,
     linearity_limit_adu: float | None = LINEARITY_LIMIT_ADU,
-    errors_assume_unit_gain: bool = False,
 ) -> SessionZeroPoints:
     """Run `session_zero_points` on the stars with quiet peaks by default.
 
@@ -244,8 +243,6 @@ def run_session(
         The exposure start of each frame, one minute apart by default.
     linearity_limit_adu : `float` or `None`, optional
         The linearity limit.
-    errors_assume_unit_gain : `bool`, optional
-        Passed through.
 
     Returns
     -------
@@ -265,7 +262,6 @@ def run_session(
         paths,
         FRAME_SHAPE,
         photometric_linearity_limit_adu=linearity_limit_adu,
-        errors_assume_unit_gain=errors_assume_unit_gain,
     )
 
 
@@ -407,13 +403,6 @@ def test_the_usable_mask_applies_every_cut() -> None:
     peak = np.array([1000.0, 1000.0, 1000.0, 1000.0, 1000.0, 70000.0, np.nan])
     mask = usable_star_mask(flux, error, saturated, peak, LINEARITY_LIMIT_ADU)
     assert mask.tolist() == [True, False, False, False, False, False, False]
-
-
-def test_the_unit_gain_flag_is_carried_to_the_session() -> None:
-    """The session says when the flux errors assumed unit gain."""
-    stars = make_stars(30, "G")
-    assert run_session(stars, errors_assume_unit_gain=True).errors_assume_unit_gain is True
-    assert run_session(stars).errors_assume_unit_gain is False
 
 
 def test_the_color_slope_is_fitted_for_v_stars_with_enough_spread() -> None:

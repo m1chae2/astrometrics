@@ -17,8 +17,8 @@ This glossary defines the terms used on more than one page of the site. Each ent
 | Gain | How much the camera amplifies the signal. See [Calibration frames](basics/images_and_calibration.md#calibration-frames). |
 | Light frame | A frame of the sky target, as opposed to a calibration frame. |
 | Master frame | The average of many calibration frames of one kind. See [Calibration frames](basics/images_and_calibration.md#calibration-frames). |
+| Night | The time from one noon to the next, so frames taken before and after midnight belong together. See [Nights](introduction/stored_data.md#nights). |
 | Offset | A small constant value the camera adds to every pixel so that noise is not cut off at zero. See [Calibration frames](basics/images_and_calibration.md#calibration-frames). |
-| Session | The frames of one target from one continuous run with the same setup. See [Sessions](introduction/stored_data.md#sessions). |
 | Target | One object in the sky, with its frames, stacks and results. See [Target](introduction/stored_data.md#target). |
 
 ## Stacking

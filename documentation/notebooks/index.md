@@ -48,7 +48,7 @@ This notebook shows how to select a stack taken through the Star Analyzer 200 gr
 :link: /notebooks/astrometrics/user_guide/06_full_run_m13
 :link-type: doc
 
-This notebook shows how the sample images of M 13 pass through stacking, plate solving, photometry and spectroscopy, what advice the Wayfinder gives, and how a dashboard draws the results.
+This notebook shows how the sample images of M 13 pass through stacking, plate solving, photometry and spectroscopy, and how a dashboard draws the results.
 :::
 
 ::::

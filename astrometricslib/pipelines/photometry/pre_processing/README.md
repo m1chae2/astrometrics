@@ -7,7 +7,7 @@ Terms are defined in the [glossary](../../../../documentation/Glossary.md).
 ## Steps
 
 1. **Leave out bad frames.** Frames that stacking set aside are skipped, and each is listed with its reason.
-2. **Make one list of stars.** The list holds the named stars of the stack and the catalog stars near the edges that the stack trimmed off. Every session measures the same list, so sessions can be compared. Two stars too close to separate are measured as one and marked.
+2. **Make one list of stars.** The list holds the named stars of the stack and the catalog stars near the edges that the stack trimmed off. Every night measures the same list, so nights can be compared. Two stars too close to separate are measured as one and marked.
 3. **Find each star in each frame.** A frame has no plate solution of its own. The pipeline makes a sky map for it from the record of how the stack was lined up, or by matching its stars with the stack. A frame with no map is left out. A guessed position is never used, because a circle on the wrong spot gives a false brightness.
 4. **Center on the star.** The circle is moved to the center of the star's own light. Even half a pixel off loses some light, and that loss changes as the telescope drifts. A faint star keeps the position from the map, because its own center is mostly noise.
 5. **Add up the light.** The light inside the circle is summed, and the sky, measured in a ring around it, is subtracted. The result is divided by the exposure time.

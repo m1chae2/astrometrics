@@ -2487,7 +2487,6 @@ class VariabilityAnalyzer:
                 self.frame_paths_in_order,
                 frame_shape,
                 photometric_linearity_limit_adu=self.photometric_linearity_limit_adu,
-                errors_assume_unit_gain=self.detector_noise.gain_is_assumed,
                 gain_e_per_adu=(
                     None if self.detector_noise.gain_is_assumed else self.detector_noise.gain_e_per_adu
                 ),

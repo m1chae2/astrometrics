@@ -1,6 +1,6 @@
 # Stored data
 
-The app stores its results in two objects, the target and the star. Frames, stacks, plate solutions and the detections of a stack belong to a target, and light curves and spectra belong to a star. Frames and stacks are FITS files in the image library folder, and the library database holds the rest. This page explains the target, the star, the link between them, quality measurements and sessions.
+The app stores its results in two objects, the target and the star. Frames, stacks, plate solutions and the detections of a stack belong to a target, and light curves and spectra belong to a star. Frames and stacks are FITS files in the image library folder, and the library database holds the rest. This page explains the target, the star, the link between them, quality measurements and nights.
 
 ## Target
 
@@ -24,8 +24,8 @@ A star is one point source that the app detected in a stack. A star exists only 
 | Name and targets | Measured | The name, and the targets whose fields contain the star. |
 | Sky position | Measured | Where the app found the star through the plate solution, with its error bar (1σ) and the date of the measurement. |
 | Catalog | Catalog | What SIMBAD or Gaia says: the position and its date, other names, spectral type, object types, magnitude, B−V color, Gaia source number, dust reddening, and whether the catalogs list the star as variable, with the match quality. |
-| Light curve | Measured | One point for each frame: time, flux, relative flux, instrumental magnitude, airmass, saturation flag, and the frame, session, setup and filter it came from. Each value has an error bar. |
-| Photometry | Measured | What surrounds the light curve: the sessions that were joined, crowding by neighbors, mean flux and notes. The offsets between setups stay empty until they are measured. |
+| Light curve | Measured | One point for each frame: time, flux, relative flux, instrumental magnitude, airmass, saturation flag, and the frame, night, setup and filter it came from. Each value has an error bar. |
+| Photometry | Measured | What surrounds the light curve: the nights that were joined, crowding by neighbors, mean flux and notes. The offsets between setups stay empty until they are measured. |
 | Variability | Measured | One result for each setup and filter: the scatter measures, the chance of noise, the false-discovery value, whether the brightness changes by more than the noise, and the period searches. |
 | Spectra | Measured | One spectrum for each spectral stack: wavelengths, flux and error bar, the spectral type with its likely range and class probability (both measured from the spectrum), the lines tested, the calibration and the quality of the spectrum. The best spectrum is the one with the highest signal-to-noise ratio. |
 
@@ -62,9 +62,9 @@ Every pipeline stores what it measures as quality measurements. A measurement re
 
 A new run adds new measurements and never changes the earlier ones. The app shows the newest value for each subject and metric, and the earlier values remain for comparison.
 
-## Sessions
+## Nights
 
-A session is the set of frames of one target from one continuous run with the same setup. Image processing works on sessions.
+A night runs from noon to noon, so frames taken before and after midnight belong together. The pipelines compare a frame with the other frames of its night that have the same camera settings, because the sky, the focus and the pointing can differ from one night to the next.
 
 ## Summary
 

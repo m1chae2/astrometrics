@@ -32,7 +32,7 @@ The steps of asteroid detection, in order. A dashed box holds what a step sets a
    :class: tip
    - Nearest-neighbor search: [`scipy.spatial.cKDTree`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.cKDTree.html).
    :::
-5. **Link point sources into tracks.** Point sources from consecutive frames of one session are joined into chains. A chain stays only if it moves in a straight line, at a plausible speed, by more than the position error, and in one direction. Learn more: [*Introductory Statistics 2e*, 12.3 The Regression Equation](https://openstax.org/books/introductory-statistics-2e/pages/12-3-the-regression-equation).
+5. **Link point sources into tracks.** Point sources from consecutive frames of one night are joined into chains. A chain stays only if it moves in a straight line, at a plausible speed, by more than the position error, and in one direction. Learn more: [*Introductory Statistics 2e*, 12.3 The Regression Equation](https://openstax.org/books/introductory-statistics-2e/pages/12-3-the-regression-equation).
 
    :::{admonition} Tools used
    :class: tip
@@ -49,7 +49,7 @@ The steps of asteroid detection, in order. A dashed box holds what a step sets a
 
 - The moving-object candidates with their detections, how far each progressed through the checks, and, for known asteroids, the separation from the predicted position.
 - A summary that counts the frames searched, the chains tested, and the movers confirmed, matched and unmatched.
-- A real asteroid seen in two sessions appears as two separate candidates.
+- A real asteroid seen on two nights appears as two separate candidates.
 
 :::{admonition} In Python
 :class: python-call

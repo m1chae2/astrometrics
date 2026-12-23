@@ -269,7 +269,7 @@ def test_ensemble_gate_reports_the_set_size_that_it_is_fixed_and_the_scatter() -
     assert gate.status is GateStatus.PASSED
     assert gate.measured_value == pytest.approx(12.0)
     assert "comparison set sizes 12, 15" in gate.detail
-    assert "the same in every frame of its session" in gate.detail
+    assert "the same in every frame of its night" in gate.detail
     assert "ensemble scatter 0.0012 mag" in gate.detail
     assert "errors predict 0.0011 mag" in gate.detail
     assert "2 star(s) turned away" in gate.detail
@@ -407,7 +407,7 @@ def test_drift_gate_uses_the_worst_session() -> None:
     gate = good_run(centroid_shift_summaries=sessions)[rg.REGISTRATION_CORNER_DISPLACEMENT_GATE_NAME]
 
     assert gate.status is GateStatus.FAILED
-    assert "worst of 2 sessions" in gate.detail
+    assert "worst of 2 nights" in gate.detail
 
 
 def test_drift_gate_is_not_checked_without_a_summary() -> None:

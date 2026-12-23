@@ -16,11 +16,7 @@ reference minus the best one's. The gap must be zero only for identical
 templates, small for an adjacent pair of subtypes and large for a hot-versus-
 cool pair, measured against `AMBIGUOUS_RMS_GAP`.
 
-Tests of the post-processing trust/comparison functions
-(`is_classification_poor_match`, `is_classification_class_ambiguous`,
-`build_spectral_classification_concerns`, `catalog_disagreement_note`,
-`luminosity_class_note`) live in
-`test/post_processing/test_assess_output_quality.py` and
+Tests of the comparison with the catalog live in
 `test/post_processing/test_compare_to_catalog.py`.
 """
 

@@ -746,7 +746,7 @@ async def tool_observatory_remote_download_frames(target: str, dry_run: bool = F
         return reply
     return _with_hint(
         reply,
-        "Follow it with jobs_query (job_type remote_sync), and count the frames with target_count_by_night.",
+        "Follow it with jobs_query (job_type remote_sync), then list the frames with target_frames_query.",
     )
 
 

@@ -20,7 +20,7 @@ describe('AnalysisResults', () => {
         for (const label of ['Total Images', 'Stars Found', 'Frames Processed', 'Stars Processed', 'Spectra Extracted']) {
             expect(screen.queryByText(label)).toBeNull();
         }
-        expect(screen.getByText(/saved to the global StellarObject registry/)).toBeTruthy();
+        expect(screen.getByText(/The spectra are saved/)).toBeTruthy();
     });
 
     it('shows no total, unusual brightness or accepted blocks, and no job message', () => {

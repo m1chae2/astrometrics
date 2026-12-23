@@ -7,16 +7,26 @@ Progress goes to the job the call runs in: a copy run outside any job
 records a ``remote_sync`` job of its own, and a caller that wants the
 progress in its own job row runs the call inside
 ``astrometricslib.jobs.running_as_job``. Copying adds files and records and
-never deletes one.
+never deletes one. After a copy, each night of new frames gets an observation
+(`wayfindinglib.analytics.observation_reading`).
 """
 
 from __future__ import annotations
 
+import logging
+import sqlite3
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from astrometricslib.arguments import Page
-from astrometricslib.exceptions import ExternalServiceError, InvalidArgumentError, NotFoundError
+from astrometricslib.exceptions import (
+    AstrometricsError,
+    ExternalServiceError,
+    InvalidArgumentError,
+    NotFoundError,
+)
 from astrometricslib.jobs import get_current_job, registered_job
+from wayfindinglib.analytics.observation_reading import record_captured_observations
 from wayfindinglib.models.control_status import RemoteStatus
 from wayfindinglib.models.session.control_results import (
     FrameDownloadResult,
@@ -26,6 +36,8 @@ from wayfindinglib.models.session.control_results import (
 from wayfindinglib.tasks.control_tasks import remote_transfer_tasks as tasks
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from astrometricslib import Target
     from wayfindinglib.api.observatory.context import ControlContext
 
@@ -37,6 +49,8 @@ __all__ = [
     "query_folders",
     "read_remote_status",
 ]
+
+logger = logging.getLogger(__name__)
 
 UNREACHABLE = "The observatory computer is not reachable."
 """The message of the status an unreachable observatory computer gives."""
@@ -221,6 +235,31 @@ def _calibration_folder(context: ControlContext, kind: str) -> str:
     raise NotFoundError(f"No {kind} folder on the observatory computer.")
 
 
+def _record_observations(context: ControlContext, target_names: Iterable[str]) -> None:
+    """Give the nights of the new frames an observation, where they have none.
+
+    The frames are in the library by now, so a failure here is logged and
+    never fails the download. The next download or refresh tries again.
+
+    Parameters
+    ----------
+    context : `ControlContext`
+        Supplies the storage and the library.
+    target_names : `~collections.abc.Iterable` [`str`]
+        The folders that were copied. One that is no target is passed over.
+    """
+    try:
+        targets = [context.astrometrics.targets.get(name) for name in target_names]
+        record_captured_observations(
+            context.butler,
+            context.astrometrics,
+            [target.id for target in targets if target is not None],
+            datetime.now(UTC),
+        )
+    except (AstrometricsError, OSError, sqlite3.Error) as error:
+        logger.warning("The observations of the new frames were not recorded: %s", error)
+
+
 def download_frames(
     context: ControlContext,
     target: Target | None = None,
@@ -266,14 +305,19 @@ def download_frames(
         if files is not None or dry_run or force:
             raise InvalidArgumentError("Copying every folder does not use files, dry_run or force.")
         job = get_current_job()
-        return FrameDownloadResult.model_validate(
+        result = FrameDownloadResult.model_validate(
             tasks.sync_all_remote_folders(context, job.info if job is not None else None)
         )
+        _record_observations(context, result.succeeded or [])
+        return result
     folder = target.id if target is not None else _calibration_folder(context, kind or "")
     if dry_run:
         return FrameDownloadResult.model_validate(_sync_folder(context, folder, files, dry_run, force))
     with registered_job(job_type="remote_sync", target_id=folder):
-        return FrameDownloadResult.model_validate(_sync_folder(context, folder, files, dry_run, force))
+        result = FrameDownloadResult.model_validate(_sync_folder(context, folder, files, dry_run, force))
+        if target is not None:
+            _record_observations(context, [target.id])
+        return result
 
 
 def download_logs(context: ControlContext, dry_run: bool = False) -> LogDownloadResult:

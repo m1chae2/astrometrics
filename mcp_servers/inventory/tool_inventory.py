@@ -230,34 +230,22 @@ CLASSIFICATION_RULES = (
     ),
     _rule(r"^processing_acquire_.+_slot$", "change-data", "low", "Takes a work slot (a lock). Check."),
     _rule(
-        r"^planning_(sessions_(add|remove|update)|packages_(update|restore|delete))$",
+        r"^planner_(packages|observations)_(create|update|delete)$",
         "change-data",
         "high",
-        "Changes the saved queue, checklist or packages.",
+        "Changes the saved observations, packages or checklist.",
     ),
     _rule(
-        r"^planning_packages_record_suggestions$",
+        r"^planner_packages_record_suggestions$",
         "change-data",
         "high",
-        "Writes suggested and finished packages and tonight's checklist.",
+        "Writes suggested observations, the nights with new frames and tonight's checklist.",
     ),
     _rule(
-        r"^planning_(catalogs_record_deep_catalog|packages_create_mosaic)$",
+        r"^planner_catalogs_record_deep_catalog$",
         "change-data",
         "high",
-        "Builds or stores catalog or plan data.",
-    ),
-    _rule(
-        r"^planning_(packages|sessions)_create$",
-        "change-data",
-        "high",
-        "Records packages and sessions.",
-    ),
-    _rule(
-        r"^planning_create_sequence$",
-        "change-data",
-        "high",
-        "Builds a sequence plan and writes nothing.",
+        "Downloads and stores a catalog.",
     ),
     _rule(
         r"^observatory_(safety_update|equipment_set_active_.+)$",
@@ -272,10 +260,10 @@ CLASSIFICATION_RULES = (
         "Clears or refits stored guiding state. Check.",
     ),
     _rule(
-        r"^execution_(abort|reconcile|create_recorder)$",
+        r"^execution_abort$",
         "change-data",
         "low",
-        "Closes or records a session in the database. Stopping the mount is a different tool. Check.",
+        "Ends the run of a package. Stopping the mount is a different tool. Check.",
     ),
     # Hardware.
     _rule(
@@ -296,7 +284,7 @@ CLASSIFICATION_RULES = (
         r"^execution_(run|execute_meridian_flip|recover_.+)$",
         "actuate",
         "high",
-        "Runs or recovers an observing session.",
+        "Runs the package of a night.",
     ),
     # Reads.
     _rule(
@@ -336,13 +324,13 @@ CLASSIFICATION_RULES = (
         "Measures frames and returns statistics. Saves nothing.",
     ),
     _rule(
-        r"^(review_targets_get_frame_guiding|planning_sky_get_visibility)$",
+        r"^(review_targets_get_frame_guiding|planner_sky_get_visibility)$",
         "compute",
         "high",
         "Calculates from stored records and the sky. Saves nothing.",
     ),
     _rule(
-        r"^planning_catalogs_predict_deep_catalog$",
+        r"^planner_catalogs_predict_deep_catalog$",
         "compute",
         "high",
         "Queries the Gaia archive for a sample of chunks. Saves nothing.",
@@ -362,9 +350,9 @@ CLASSIFICATION_RULES = (
     ),
     _rule(r"^star_query$", "observe", "high", "Reads library stars. Row counts are capped."),
     _rule(
-        r"^(target_query|target_measure_field_centers|planning_catalogs_query(_sources)?"
-        r"|planning_sessions_(get|query)|planning_packages_(get|get_for_target|query|query_suggestion_log"
-        r"|get_depth_goal)|planning_sky_(get_tonight_advice|get_panels))$",
+        r"^(target_query|target_measure_field_centers|planner_catalogs_query(_sources)?"
+        r"|planner_observations_(get|query)|planner_packages_(get|query|query_suggestion_log|get_depth_goal)"
+        r"|planner_sky_(get_tonight_advice|get_panels))$",
         "observe",
         "high",
         "Reads targets or stars in short, capped records.",

@@ -389,7 +389,7 @@ def test_a_mount_on_the_old_side_past_the_meridian_can_be_synced_and_slewed(read
     ready.raw("TELESCOPE_SLEW_RATE", "3x")
     time.sleep(0.3)
     mount.move("west")
-    wait_until(lambda: ready.listener.positions[-1][1] < hours_to_right_ascension(0.65), 15.0)
+    wait_until(lambda: hours_past_meridian(ready.listener.positions[-1][1]) > 0.65, 15.0)
     mount.move("west", start=False)
     time.sleep(1.0)
     assert ready.switch("TELESCOPE_PIER_SIDE")["PIER_WEST"]
@@ -559,6 +559,26 @@ def hours_to_right_ascension(hour_angle: float) -> float:
         Right ascension in hours.
     """
     return (Time.now().sidereal_time("apparent", longitude=LOCATION.lon).hour - hour_angle) % 24.0
+
+
+def hours_past_meridian(ra_hours: float) -> float:
+    """Return how far west of the meridian a right ascension is now.
+
+    Right ascension starts again at 0 after 24 hours, so two of them cannot be
+    compared with ``<``. This distance can.
+
+    Parameters
+    ----------
+    ra_hours : `float`
+        Right ascension of the date, in hours.
+
+    Returns
+    -------
+    hour_angle : `float`
+        Hours west of the meridian, from -12 to 12.
+    """
+    sidereal = Time.now().sidereal_time("apparent", longitude=LOCATION.lon).hour
+    return (sidereal - ra_hours + 12.0) % 24.0 - 12.0
 
 
 def test_tracking_goes_on_and_off(ready: World) -> None:

@@ -6,7 +6,7 @@ frame filters into a frame choice before the call.
 The commands of ``observatory`` live on six groups, so each group gets its
 own prefix, such as ``observatory_mount_park``. ``planning`` holds four objects
 and ``review`` five, each with a prefix of its own, such as
-``planning_sessions_get`` and ``review_nights_query``. The server's manifest,
+``planner_packages_get`` and ``review_nights_query``. The server's manifest,
 ``tool_manifest.json`` in this folder, decides which tools a profile may use.
 """
 
@@ -26,31 +26,31 @@ MANIFEST_PATH = Path(__file__).resolve().parent / "tool_manifest.json"
 OBSERVATORY_GROUPS = ("mount", "imaging", "guiding", "remote", "safety", "equipment")
 """The groups of `Wayfinder.observatory` that hold its commands."""
 
+PLANNER_GROUPS = ("packages", "observations", "sky", "catalogs")
+"""The groups of `Wayfinder.planner`."""
+
 REVIEW_CHILDREN = ("nights", "targets", "guiding", "performance", "alignment")
 """The objects of `Wayfinder.review` that hold its reads."""
 
 BRANCH_PREFIXES = {
     "observatory": "observatory",
     **{f"observatory.{child}": f"observatory_{child}" for child in OBSERVATORY_GROUPS},
-    "planning.sessions": "planning_sessions",
-    "planning.packages": "planning_packages",
-    "planning.sky": "planning_sky",
-    "planning.catalogs": "planning_catalogs",
+    **{f"planner.{group}": f"planner_{group}" for group in PLANNER_GROUPS},
     "execution": "execution",
     **{f"review.{child}": f"review_{child}" for child in REVIEW_CHILDREN},
 }
 """Sub-API of `Wayfinder` -> the prefix of its tools' names."""
 
 SOURCES_DEFAULT_STARS = 100
-"""How many stars one ``planning_catalogs_query_sources`` call lists when the
+"""How many stars one ``planner_catalogs_query_sources`` call lists when the
 client gives no limit. The library lists every match by default."""
 
 SOURCES_MAXIMUM_STARS = 300
-"""Most stars one ``planning_catalogs_query_sources`` call lists for an AI
+"""Most stars one ``planner_catalogs_query_sources`` call lists for an AI
 client."""
 
 CLIENT_LIMITS = {
-    "planning_catalogs_query_sources": ClientLimits(
+    "planner_catalogs_query_sources": ClientLimits(
         maximums={"limit": SOURCES_MAXIMUM_STARS}, defaults={"limit": SOURCES_DEFAULT_STARS}
     ),
 }

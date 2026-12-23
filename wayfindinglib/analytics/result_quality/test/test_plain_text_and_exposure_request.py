@@ -20,7 +20,7 @@ from wayfindinglib.analytics.result_quality.plain_text import (
     plain_missing_data,
     spectral_type_phrase,
 )
-from wayfindinglib.models.planning.observation_package import FrameType
+from wayfindinglib.models.planning.observation import FrameType
 from wayfindinglib.models.quality.statements import (
     ActionClass,
     Confidence,

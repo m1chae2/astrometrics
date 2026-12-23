@@ -1,0 +1,137 @@
+/*
+ * Styles of the observation library panel and its target search. Only tokens from
+ * ui/common/styles/theme.css are used for colors, font sizes and radii.
+ */
+.observation-library__actions {
+    display: flex;
+    gap: var(--space-1);
+}
+
+.observation-library__body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-height: 0;
+}
+
+.observation-library__list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding-top: var(--space-2);
+}
+
+.observation-library__error {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    color: var(--danger-red);
+    font-size: var(--compact-font-size);
+}
+
+.observation-row .card__header {
+    padding: var(--space-1) var(--space-2);
+    border-bottom: none;
+}
+
+.observation-row .card__title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.observation-search {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-2);
+    background-color: var(--surface-inset);
+    border: 1px solid var(--grey-light);
+    border-radius: var(--radius-md);
+}
+
+.observation-search__bar {
+    display: flex;
+    gap: var(--space-1);
+}
+
+.observation-search__results {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 160px;
+    overflow-y: auto;
+}
+
+.observation-search__result {
+    width: 100%;
+    text-align: left;
+    padding: var(--space-1) var(--space-2);
+    background: none;
+    border: none;
+    border-radius: var(--radius-sm);
+    color: var(--text-primary);
+    font-size: var(--compact-font-size);
+    cursor: pointer;
+}
+
+.observation-search__result:hover {
+    background-color: var(--surface-hover);
+}
+
+.observation-search__result:focus-visible {
+    outline: var(--focus-outline);
+}
+
+.observation-library__actions {
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+}
+
+/* The panel title stays on one line beside its two header buttons. */
+.observation-library > .panel__header > span:first-child {
+    white-space: nowrap;
+}
+
+/* Refresh suggestions sits at the top of the Suggested tab, above the cards it refreshes. */
+.observation-library__tab-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: var(--space-2);
+}
+
+.observation-library__status {
+    color: var(--text-dim);
+    font-size: var(--small-font-size);
+}
+
+.observation-library__status:empty {
+    display: none;
+}
+
+.observation-library__undo {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    background-color: var(--surface-inset-strong);
+    border-radius: var(--radius-sm);
+    font-size: var(--compact-font-size);
+}
+
+.observation-library__undo > span {
+    flex: 1;
+}
+
+.observation-row-wrap {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+}
+
+.observation-row-wrap > .observation-row {
+    flex: 1;
+    min-width: 0;
+}

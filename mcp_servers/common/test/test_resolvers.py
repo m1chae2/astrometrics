@@ -15,7 +15,7 @@ from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from mcp_servers.common.reflection import plan_parameters, register_reflected_tools
 from mcp_servers.common.resolvers import SUBJECT_KINDS, resolve_subject, subject_kind_of, subject_schema
 from mcp_servers.common.tool_registry import ToolRegistry
-from wayfindinglib import ObservationPackage, ObservationSession
+from wayfindinglib import Observation, ObservationPackage
 
 pytestmark = pytest.mark.anyio
 
@@ -101,7 +101,7 @@ def test_subject_hints_are_recognized() -> None:
     assert subject_kind_of(Target).kind.noun == "target"
     assert subject_kind_of(str | Target | None).kind.noun == "target"
     assert subject_kind_of(str | StellarObject).kind.noun == "star"
-    assert subject_kind_of(str | ObservationSession).kind.noun == "observing session"
+    assert subject_kind_of(str | Observation).kind.noun == "observation"
     assert subject_kind_of(ObservationPackage | None).kind.noun == "observation package"
     many = subject_kind_of(list[Target] | None)
     assert many is not None and many.many

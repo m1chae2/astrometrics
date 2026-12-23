@@ -2,24 +2,24 @@
 
 Description: Verifies get/put/exists/get_all round-trip real SQLite
 recording (not mocked) for the dataset types introduced by the
-three-function redesign, that "observation_session" round-trips
-through get_all(), that a
-genuinely unrecognized type still raises, and that a model with
-`date`/`datetime`/StrEnum fields survives a round trip through
-model_dump(mode="json").
+three-function redesign, that a genuinely unrecognized type still raises, that
+a model with `datetime` and StrEnum fields survives a round trip through
+model_dump(mode="json"), and that `change_plan` stores a change to the
+observations and packages as one step.
 """
 
-from datetime import date
+import threading
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
 from astrometricslib.exceptions import InvalidArgumentError
-from wayfindinglib.drivers.butler import DiskButler
+from wayfindinglib.drivers.butler import DiskButler, PlanRecords
 from wayfindinglib.models.equipment_and_site.enclosure import Enclosure, EnclosureType
 from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
+from wayfindinglib.models.planning.stored_plan import StoredObservation, StoredPackage
 from wayfindinglib.models.session.guide_star_loss import GuideStarLossEvent
-from wayfindinglib.models.session.observation_session import ObservationSession, SessionStatus
 
 
 @pytest.fixture
@@ -97,28 +97,6 @@ def test_guide_star_loss_event_round_trips(isolated_butler: DiskButler) -> None:
     assert loaded.recovered is False
 
 
-def test_generic_persistence_handles_bare_date_fields(isolated_butler: DiskButler) -> None:
-    """Verify a bare `date` field survives a round trip through the Butler.
-
-    ObservationSession.night_date is a `date`, not a `datetime`. The
-    Butler stores records with ``model_dump(mode="json")``, which turns
-    the date into a string before it reaches the JSON encoder.
-    """
-    session = ObservationSession(
-        id="session1",
-        night_date=date(2026, 8, 10),
-        site_profile_id="site1",
-        telescope_id="t1",
-        camera_id="c1",
-        status=SessionStatus.PLANNED,
-    )
-    isolated_butler.put(session, "observation_session", {"session_id": "session1"})
-    loaded = isolated_butler.get("observation_session", {"session_id": "session1"})
-    assert loaded is not None
-    assert loaded.night_date == date(2026, 8, 10)
-    assert loaded.status == SessionStatus.PLANNED
-
-
 def test_disk_butler_implements_the_shared_abstract_butler(isolated_butler: DiskButler) -> None:
     """Verify DiskButler implements astrometricslib's shared AbstractButler."""
     from astrometricslib.drivers import AbstractButler
@@ -182,38 +160,82 @@ def test_unknown_dataset_type_raises_on_put(isolated_butler: DiskButler) -> None
         isolated_butler.put(object(), "not_a_real_dataset_type", {"id": "x"})
 
 
-def test_get_all_returns_every_persisted_observation_session(isolated_butler: DiskButler) -> None:
-    """Verify get_all("observation_session") returns every recorded session.
+def _observation(name: str) -> StoredObservation:
+    """Build a planned observation.
 
-    Added for `post_session_reconciliation`, which recomputes a
-    camera's `CalibrationStats` from every terminal session and
-    therefore needs to enumerate all of them, not just look one up by
-    id.
+    Returns
+    -------
+    observation : `StoredObservation`
+        The observation.
     """
-    isolated_butler.put(
-        ObservationSession(
-            id="session1",
-            night_date=date(2026, 8, 10),
-            site_profile_id="site1",
-            telescope_id="t1",
-            camera_id="c1",
-        ),
-        "observation_session",
-        {"session_id": "session1"},
-    )
-    isolated_butler.put(
-        ObservationSession(
-            id="session2",
-            night_date=date(2026, 8, 11),
-            site_profile_id="site1",
-            telescope_id="t1",
-            camera_id="c1",
-        ),
-        "observation_session",
-        {"session_id": "session2"},
-    )
-    all_sessions = isolated_butler.get_all("observation_session")
-    assert {s.id for s in all_sessions} == {"session1", "session2"}
+    return StoredObservation(id=name, target_id="M 81", created_at=datetime(2026, 10, 24, tzinfo=UTC))
+
+
+def test_a_plan_change_adds_edits_and_removes_in_one_step(isolated_butler: DiskButler) -> None:
+    """What the change does to the records is what is stored."""
+
+    def first(records: PlanRecords) -> None:
+        """Add two observations and a package."""
+        records.observations.update({name: _observation(name) for name in ("one", "two")})
+        records.packages["p"] = StoredPackage(id="p", night="2026-10-24", configuration_id="c")
+
+    def second(records: PlanRecords) -> int:
+        """Edit one observation and take the other out.
+
+        Returns
+        -------
+        count : `int`
+            The observations left.
+        """
+        records.observations["one"].notes = "Windy."
+        del records.observations["two"]
+        return len(records.observations)
+
+    isolated_butler.change_plan(first)
+    assert isolated_butler.change_plan(second) == 1
+    records = isolated_butler.read_plan()
+    assert [(item.id, item.notes) for item in records.observations.values()] == [("one", "Windy.")]
+    assert records.package_for_night("2026-10-24").id == "p"
+    assert records.package_for_night("2026-10-25") is None
+
+
+def test_a_plan_change_that_fails_stores_nothing(isolated_butler: DiskButler) -> None:
+    """An error undoes the whole change."""
+
+    def add_and_fail(records: PlanRecords) -> None:
+        """Add an observation, then fail.
+
+        Raises
+        ------
+        ValueError
+            Always.
+        """
+        records.observations["one"] = _observation("one")
+        raise ValueError("no")
+
+    with pytest.raises(ValueError, match="no"):
+        isolated_butler.change_plan(add_and_fail)
+    assert isolated_butler.read_plan().observations == {}
+
+
+def test_changes_made_at_once_are_all_kept(isolated_butler: DiskButler) -> None:
+    """Each change reads what the one before it stored."""
+
+    def add(name: str) -> None:
+        """Add one observation."""
+
+        def change(records: PlanRecords) -> None:
+            """Add it to the records."""
+            records.observations[name] = _observation(name)
+
+        isolated_butler.change_plan(change)
+
+    threads = [threading.Thread(target=add, args=(f"observation-{index}",)) for index in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(isolated_butler.read_plan().observations) == 8
 
 
 def test_every_write_adds_one_to_the_table_counter(isolated_butler: DiskButler) -> None:
@@ -231,13 +253,11 @@ def test_every_write_adds_one_to_the_table_counter(isolated_butler: DiskButler) 
     isolated_butler.put(profile, "site_profile", {"id": "site1"})
     assert records.data_versions(["site_profiles"]) == {"site_profiles": 2}
 
-    session = ObservationSession(
-        id="s1", night_date=date(2026, 10, 3), site_profile_id="site1", telescope_id="t", camera_id="c"
-    )
-    isolated_butler.put(session, "observation_session", {"session_id": "s1"})
-    before = records.data_versions(["wayfinding_observation_sessions"])
-    assert isolated_butler.put_session_if_revision(session, expected_revision=0)
-    after = records.data_versions(["wayfinding_observation_sessions"])
-    assert before is not None
-    assert after is not None
-    assert after["wayfinding_observation_sessions"] == before["wayfinding_observation_sessions"] + 1
+    def add(records: PlanRecords) -> None:
+        """Add an observation."""
+        records.observations["one"] = _observation("one")
+
+    for _attempt in range(2):
+        # The second time the same observation is stored: nothing changed.
+        isolated_butler.change_plan(add)
+        assert records.data_versions(["observations"]) == {"observations": 1}

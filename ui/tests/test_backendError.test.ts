@@ -142,7 +142,7 @@ describe('presentBackendError', () => {
     const toast = vi.spyOn(toastModule, 'emitToast').mockImplementation(() => {});
     global.fetch = errorReply({ code: 'external_service', message: 'Observatory computer unreachable.' });
 
-    await callBackend('plan:current_session' as any, {} as any).catch(() => {});
+    await callBackend('plan:current_package' as any, {} as any).catch(() => {});
 
     expect(toast).not.toHaveBeenCalled();
   });

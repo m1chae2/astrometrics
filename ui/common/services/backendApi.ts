@@ -19,8 +19,6 @@ import {
     LiveGuidingStatus,
     RenderedImage,
     TargetPicture,
-    SequenceItem,
-    SequencePlan,
     MosaicPanel,
     FrameTransfer,
     AlignmentAttempt,
@@ -289,19 +287,19 @@ export interface ActionRegistry {
     // inputs are plain data; session advancement, meridian flips, and fault
     // recovery take injected callables and are driven in-process, not here.
 
-    // Night plan (#95). `plan:list_packages` lists the package library;
-    // `plan:current_session` is tonight's session or null (never created by a
-    // read). Session writes send the `plan:changed` event; package writes
-    // (`plan:edit_package`, `plan:create_package`) send `packages:changed`.
-    // A write answers with the `conflict` error (current revision in its details) when
-    // `expected_revision` is out of date.
-    "plan:current_session": { payload: Record<string, never>; response: import('../types/backendTypes').ObservationSession | null };
-    "plan:list_packages": { payload: { status?: string; target?: string; include_dismissed?: boolean }; response: import('../types/backendTypes').ObservationPackage[] };
-    "plan:package_for_target": { payload: { target: string }; response: import('../types/backendTypes').ObservationPackage | null };
-    "plan:create_package": { payload: { target: string; exposure_requests?: Array<Record<string, any>>; plan_items?: Array<Record<string, any>>; dither_config?: Record<string, any>; minimum_altitude_deg?: number; priority?: number; notes?: string }; response: import('../types/backendTypes').ObservationPackage };
-    "plan:edit_package": { payload: { package_id: string; exposure_requests?: Array<Record<string, any>>; dither_config?: Record<string, any>; minimum_altitude_deg?: number; priority?: number; notes?: string; name?: string; framing?: Record<string, any>; reopen?: boolean; delete?: boolean; dismiss?: boolean; undismiss?: boolean; source_key?: string; expected_revision?: number }; response: import('../types/backendTypes').ObservationPackage };
+    // The plan of a night. `plan:current_package` is tonight's package or null (a read never makes one).
+    // A write to the package sends the `plan:changed` event, a write to an observation
+    // `observations:changed`. A write answers with the `conflict` error (current revision in its
+    // details) when `expected_revision` is out of date.
+    "plan:current_package": { payload: Record<string, never>; response: import('../types/backendTypes').ObservationPackage | null };
+    "plan:edit_package": { payload: { package_id: string; observation_ids: string[]; expected_revision?: number }; response: import('../types/backendTypes').ObservationPackage };
+    "plan:add_to_tonight": { payload: { observation_id: string }; response: import('../types/backendTypes').ObservationPackage };
+    "plan:list_observations": { payload: { status?: string | string[]; target?: string; order_by?: 'newest' | 'time' | 'gain'; limit?: number }; response: import('../types/backendTypes').Observation[] };
+    "plan:create_observation": { payload: { target: string; exposures?: import('../types/backendTypes').ExposureRequest[]; dither?: import('../types/backendTypes').DitherConfig; minimum_altitude_deg?: number; start_at?: string; framing?: import('../types/backendTypes').Framing; notes?: string }; response: import('../types/backendTypes').Observation };
+    "plan:plan_again": { payload: { observation_id: string }; response: import('../types/backendTypes').Observation };
+    "plan:edit_observation": { payload: { observation_id: string; exposures?: import('../types/backendTypes').ExposureRequest[]; dither?: import('../types/backendTypes').DitherConfig; minimum_altitude_deg?: number; start_at?: string; framing?: import('../types/backendTypes').Framing; notes?: string; status?: 'planned' | 'dismissed' | 'suggested'; delete?: boolean; expected_revision?: number }; response: import('../types/backendTypes').Observation };
     "plan:refresh_suggestions": { payload: { target_ids?: string[] }; response: { started: boolean } };
-    "plan:tick_checklist_item": { payload: { session_id: string; item_id: string; expected_revision?: number; note?: string; ticked_at?: string }; response: import('../types/backendTypes').PlanChange };
+    "plan:tick_checklist_item": { payload: { package_id: string; item_id: string; expected_revision?: number; note?: string; ticked_at?: string }; response: import('../types/backendTypes').ObservationPackage };
 
     // Ingestion
     "ingestion:start": { payload: { type: 'local' | 'remote'; sourcePath: string; targetName?: string; telescope?: string; selectedFiles?: string[] }; response: { jobId: string } };
@@ -383,18 +381,11 @@ export interface ActionRegistry {
 
     // Mosaic
     "mosaic:preview": { payload: { center_ra: number; center_dec: number; grid: any; rotation_deg?: number }; response: MosaicPanel[] };
-    "mosaic:create": { payload: { parent_target_id: string; grid: any; panels: any[]; image_config: any; dither_config: any }; response: string[] };
 
-    // Sequencer
-    "sequencer:get_queue": { payload: Record<string, never>; response: SequenceItem[] };
-    "sequencer:create_plan": { payload: { target_name: string; items: any[] }; response: SequencePlan };
-    "sequencer:add": { payload: { sequence: SequenceItem; timing: { mode: string; time?: string } }; response: void };
-    "sequencer:remove": { payload: { sequence_id: string }; response: boolean };
-    "sequencer:reorder": { payload: { sequence_ids: string[] }; response: boolean };
+    // Running tonight's package
     "sequencer:begin": { payload: Record<string, never>; response: void };
     "sequencer:pause": { payload: Record<string, never>; response: void };
     "sequencer:abort": { payload: Record<string, never>; response: void };
-    "sequencer:modify": { payload: { sequence_id: string; sequence: SequenceItem }; response: boolean };
 
     // A script's call of a public library method, run in the backend (the app's window never sends it).
     "library:call": { payload: { library: 'astrometrics' | 'wayfinder'; path: string; args?: unknown[]; kwargs?: Record<string, unknown> }; response: unknown };
@@ -605,9 +596,8 @@ const HEAVY_ACTIONS: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
  */
 const IDEMPOTENT_READ_ACTIONS: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
     'telescope:list_alignment_sessions',
-    'plan:current_session',
-    'plan:list_packages',
-    'plan:package_for_target',
+    'plan:current_package',
+    'plan:list_observations',
     'quality:resolve_rows',
     'advisory:target_report',
     'advisory:tonight',

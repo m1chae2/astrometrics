@@ -1,7 +1,7 @@
 /**
  * @fileoverview Tests of the Planetarium framing panel: states, panel numbers
  * with their unit, the rotation convention the library returns, the corners
- * the library returns handed to the map, and Send framing to package.
+ * the library returns handed to the map, and Send framing to observation.
  */
 
 import React from 'react';

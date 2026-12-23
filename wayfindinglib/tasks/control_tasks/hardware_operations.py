@@ -41,7 +41,7 @@ from astrometricslib.exceptions import (
     NotFoundError,
     PermissionDeniedError,
 )
-from wayfindinglib.analytics.frame_counting import normalize_filter
+from wayfindinglib.analytics.frame_sharing import normalize_filter
 from wayfindinglib.astronomy.coordinate_transforms import current_epoch_to_icrs, icrs_to_current_epoch
 from wayfindinglib.data_access.safety_policy_reader import get_safety_rule_set
 from wayfindinglib.data_access.site_profile_reader import configured_observer_location

@@ -136,9 +136,8 @@ READ_ONLY_METHODS = frozenset({
     "processing:check_stack",
     "quality:set_aside_frames",
     "quality:choose_blink_pair",
-    "plan:current_session",
-    "plan:list_packages",
-    "plan:package_for_target",
+    "plan:current_package",
+    "plan:list_observations",
     "quality:resolve_rows",
     "planetarium:get_catalog_sources",
     "planetarium:get_constellation_lines",
@@ -157,8 +156,6 @@ READ_ONLY_METHODS = frozenset({
     "processing:status",
     "quality:metrics",
     "quality:query",
-    "sequencer:create_plan",
-    "sequencer:get_queue",
     "system:cameras",
     "system:filters",
     "system:get_config",
@@ -206,7 +203,6 @@ LOCAL_WRITE_METHODS = frozenset({
     "images:delete",
     "ingestion:reindex",
     "ingestion:start",
-    "mosaic:create",
     "target:put_back_frames",
     "observatory:enter_controller_mode",
     "observatory:enter_monitoring_mode",
@@ -223,7 +219,10 @@ LOCAL_WRITE_METHODS = frozenset({
     "observatory:set_active_telescope",
     "plan:edit_package",
     "plan:refresh_suggestions",
-    "plan:create_package",
+    "plan:add_to_tonight",
+    "plan:create_observation",
+    "plan:plan_again",
+    "plan:edit_observation",
     "plan:tick_checklist_item",
     "processing:cancel",
     "processing:delete_job",
@@ -234,11 +233,7 @@ LOCAL_WRITE_METHODS = frozenset({
     "processing:siril_open",
     "processing:stack",
     "sequencer:abort",
-    "sequencer:add",
-    "sequencer:modify",
     "sequencer:pause",
-    "sequencer:remove",
-    "sequencer:reorder",
     "system:frontend_log",
     "system:save",
     "system:save_config",
@@ -414,11 +409,8 @@ async def test_sequencer_begin_sends_no_command_in_monitor_mode(
 ) -> None:
     """Starting the queue in monitor mode commands no device."""
     executor = container.target_imaging_executor
-    session = support.make_night_session(container.wayfinder)
+    support.make_night_package(container.wayfinder)
     support.force_safe_assessment(container.wayfinder, monkeypatch)
-    # The sequencer uses tonight's session; point it at the prepared one.
-    monkeypatch.setattr(executor, "_existing_session", lambda: session)
-    monkeypatch.setattr(executor, "_session", lambda: session)
     await _enter_monitor_mode()
 
     reply = await _call("sequencer:begin", {})

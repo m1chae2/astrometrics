@@ -5,11 +5,11 @@ import { bumpCatalogVersion } from './common/utils/catalogVersionStore';
 import { isAffectedByMeasurement, QualityMeasuredPayload } from './common/queries/qualityQueryKeys';
 import { DISPLAYS, UI_EVENTS, type DisplayName } from './common/types/backendTypes';
 import {
-  PACKAGE_LIBRARY_QUERY_KEY,
-  CURRENT_SESSION_QUERY_KEY,
-  PACKAGE_REFRESH_NOTICE_QUERY_KEY,
-  PackageRefreshCounts,
-} from './common/queries/packageLibraryQueryKeys';
+  OBSERVATIONS_QUERY_KEY,
+  TONIGHT_PACKAGE_QUERY_KEY,
+  SUGGESTION_REFRESH_NOTICE_QUERY_KEY,
+  SuggestionRefreshCounts,
+} from './common/queries/observationQueryKeys';
 import { emergencyParkMount } from './common/services/telescope/emergencyPark';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StatusHeader } from './statusHeader/StatusHeader';
@@ -388,20 +388,20 @@ const AppContent: React.FC = () => {
           bumpCatalogVersion();
         } else if (action === UI_EVENTS['plan:changed']) {
           // A plan write happened (maybe in another window): read the plans again.
-          void queryClient.invalidateQueries({ queryKey: CURRENT_SESSION_QUERY_KEY });
+          void queryClient.invalidateQueries({ queryKey: TONIGHT_PACKAGE_QUERY_KEY });
           if (handlePlanChanged(queryClient, payload as PlanChangedPayload)) {
             setPlanNotice(PLAN_UPDATED_FROM_ANOTHER_WINDOW);
             if (planNoticeTimer) clearTimeout(planNoticeTimer);
             planNoticeTimer = setTimeout(() => setPlanNotice(''), 5000);
           }
-        } else if (action === UI_EVENTS['packages:changed']) {
-          // A package was created, edited, reopened, deleted or promoted: read the library again.
-          queryClient.invalidateQueries({ queryKey: PACKAGE_LIBRARY_QUERY_KEY });
-          queryClient.invalidateQueries({ queryKey: CURRENT_SESSION_QUERY_KEY });
-          const packagesPayload = payload as ({ kind?: string } & PackageRefreshCounts) | undefined;
-          if (packagesPayload?.kind === 'refreshed') {
-            // The library shows "Suggestions updated: ..." from the newest refresh result.
-            queryClient.setQueryData(PACKAGE_REFRESH_NOTICE_QUERY_KEY, { ...packagesPayload, receivedAt: Date.now() });
+        } else if (action === UI_EVENTS['observations:changed']) {
+          // An observation was created, edited, deleted or planned: read the lists again.
+          queryClient.invalidateQueries({ queryKey: OBSERVATIONS_QUERY_KEY });
+          queryClient.invalidateQueries({ queryKey: TONIGHT_PACKAGE_QUERY_KEY });
+          const changePayload = payload as ({ kind?: string } & SuggestionRefreshCounts) | undefined;
+          if (changePayload?.kind === 'refreshed') {
+            // The Observations panel shows "Suggestions updated: ..." from the newest refresh result.
+            queryClient.setQueryData(SUGGESTION_REFRESH_NOTICE_QUERY_KEY, { ...changePayload, receivedAt: Date.now() });
           }
         } else if (action === UI_EVENTS['capture-window']) {
           // The backend asked for a picture of the main window (for the user

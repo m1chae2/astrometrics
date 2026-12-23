@@ -13,6 +13,9 @@ Each dataset type maps to a table and a pydantic model class in
 `_DATASET_TYPES`. A record's key is its ``id`` field, except for
 ``calibration_stats``, whose key is ``camera_id``.
 
+Observations and night packages are changed together, in one transaction, with
+`DiskButler.change_plan`.
+
 The alignment, guiding and polar alignment records of each night are too
 many, and are read back by time range, so they live in plain SQL tables of
 the same ``wayfinding.db`` file. `DiskButler.control_records` gives the
@@ -21,8 +24,9 @@ the same ``wayfinding.db`` file. `DiskButler.control_records` gives the
 
 import configparser
 import json
-import sqlite3
 import threading
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -36,7 +40,7 @@ from wayfindinglib.models.equipment_and_site.focus_model import FocusModel
 from wayfindinglib.models.equipment_and_site.guider_calibration import GuiderCalibration
 from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
 from wayfindinglib.models.planning.depth_goal import TargetDepthGoal
-from wayfindinglib.models.planning.observation_package import ObservationPackage
+from wayfindinglib.models.planning.stored_plan import StoredObservation, StoredPackage
 from wayfindinglib.models.planning.suggestion_log import SuggestionLogEntry
 from wayfindinglib.models.policy.commissioning import CommissioningRun
 from wayfindinglib.models.policy.delegation import DelegationPolicy
@@ -45,16 +49,11 @@ from wayfindinglib.models.session.divergence import DivergenceRecord
 from wayfindinglib.models.session.ekos_session import EkosSessionContext
 from wayfindinglib.models.session.guide_star_loss import GuideStarLossEvent
 from wayfindinglib.models.session.guiding_run import GuidingRunSummary
-from wayfindinglib.models.session.observation_session import (
-    ObservationSession,
-    QueuedObservationPackage,
-    QueueEntryStatus,
-)
 from wayfindinglib.models.session.telemetry import GuidingSpectrumAnalysis
 
 _DATASET_TYPES: dict[str, tuple[str, type]] = {
-    "observation_session": ("wayfinding_observation_sessions", ObservationSession),
-    "observation_package": ("observation_packages", ObservationPackage),
+    "observation": ("observations", StoredObservation),
+    "observation_package": ("night_packages", StoredPackage),
     "package_suggestion_event": ("package_suggestion_events", SuggestionLogEntry),
     "target_depth_goal": ("target_depth_goals", TargetDepthGoal),
     "site_profile": ("site_profiles", SiteProfile),
@@ -83,97 +82,61 @@ _ID_FIELD_FOR: dict[str, str] = {"calibration_stats": "camera_id"}
 key is not `id` -- everything else defaults to `id`."""
 
 
-_EXECUTION_OWNED_ENTRY_FIELDS = frozenset({
-    "status",
-    "status_detail",
-    "actual_start_time",
-    "actual_end_time",
-    "frames_captured",
-})
-"""Queue entry fields that only Execution writes. Planning owns every other
-entry field (see `Wayfinding_Library_Architecture.md` Section 3.3)."""
+@dataclass(frozen=True)
+class _PlanTable:
+    """The statements for one table that `DiskButler.change_plan` writes."""
 
-_PLANNING_OWNED_SESSION_FIELDS = (
-    "night_date",
-    "site_profile_id",
-    "telescope_id",
-    "camera_id",
-    "unplaced_package_diagnostics",
-    "checklist",
-    "framing",
-)
-"""Session fields that only Planning writes (besides the queue and the
-revision, which `_merge_planning_fields` handles on its own)."""
+    model: type[StoredObservation] | type[StoredPackage]
+    create: str
+    select: str
+    store: str
+    remove: str
 
 
-def _merge_planning_fields(session: ObservationSession, stored: ObservationSession) -> None:
-    """Copy what Planning changed since `session` was loaded into `session`.
+_PLAN_TABLES = {
+    "observations": _PlanTable(
+        model=StoredObservation,
+        create="CREATE TABLE IF NOT EXISTS observations (id TEXT PRIMARY KEY, data_json TEXT)",
+        select="SELECT id, data_json FROM observations",
+        store="INSERT OR REPLACE INTO observations (id, data_json) VALUES (?, ?)",
+        remove="DELETE FROM observations WHERE id = ?",
+    ),
+    "night_packages": _PlanTable(
+        model=StoredPackage,
+        create="CREATE TABLE IF NOT EXISTS night_packages (id TEXT PRIMARY KEY, data_json TEXT)",
+        select="SELECT id, data_json FROM night_packages",
+        store="INSERT OR REPLACE INTO night_packages (id, data_json) VALUES (?, ?)",
+        remove="DELETE FROM night_packages WHERE id = ?",
+    ),
+}
+"""The tables of the plan. The generic butler reads the same ones."""
 
-    The session object is changed in place, because Execution keeps using
-    the same object after a save. Execution's own fields (status,
-    outcomes, telemetry, faults) stay as they are in `session`.
 
-    The merge rules are:
+@dataclass
+class PlanRecords:
+    """Every stored observation and night package, by id.
 
-    * The fields in `_PLANNING_OWNED_SESSION_FIELDS` come from `stored`.
-    * The revision is the larger of the two, so it never goes backwards.
-    * An entry still in both queues keeps the execution fields of `session`
-      and takes every other field from `stored`.
-    * An entry only in `stored` was added by Planning after the load. It is
-      appended.
-    * An entry only in `session` was removed by Planning. It is dropped when
-      it has not started. If it has started, it stays, so its record is not
-      lost.
-    * The queue order is the stored order. Kept entries that Planning had
-      dropped follow at the end.
-
-    Parameters
-    ----------
-    session : `ObservationSession`
-        The session Execution wants to save. Changed in place.
-    stored : `ObservationSession`
-        The session as it is stored right now.
+    `DiskButler.change_plan` hands one to the code that changes the plan and
+    stores what that code changed, added or took out.
     """
-    for field_name in _PLANNING_OWNED_SESSION_FIELDS:
-        setattr(session, field_name, getattr(stored, field_name))
-    session.revision = max(session.revision, stored.revision)
 
-    local_by_id = {entry.id: entry for entry in session.queue}
-    merged: list[QueuedObservationPackage] = []
-    for stored_entry in stored.queue:
-        local_entry = local_by_id.pop(stored_entry.id, None)
-        if local_entry is None:
-            merged.append(stored_entry)
-            continue
-        for field_name in QueuedObservationPackage.model_fields:
-            if field_name not in _EXECUTION_OWNED_ENTRY_FIELDS:
-                setattr(local_entry, field_name, getattr(stored_entry, field_name))
-        merged.append(local_entry)
-    # Entries Planning removed: keep only those Execution has started.
-    merged.extend(entry for entry in local_by_id.values() if entry.status != QueueEntryStatus.PENDING)
-    session.queue[:] = merged
+    observations: dict[str, StoredObservation] = field(default_factory=dict)
+    packages: dict[str, StoredPackage] = field(default_factory=dict)
 
+    def package_for_night(self, night: str) -> StoredPackage | None:
+        """Find the package of one night.
 
-def pick_session_for_night(sessions: list[ObservationSession]) -> ObservationSession | None:
-    """Choose the one session that stands for a night.
+        Parameters
+        ----------
+        night : `str`
+            The observing night, ``YYYY-MM-DD``.
 
-    A night should have one session. Older data can hold several. The one
-    with the most queue entries wins. When entries tie, the newest session
-    (by its creation time) wins.
-
-    Parameters
-    ----------
-    sessions : `list` [`ObservationSession`]
-        The sessions recorded for one night.
-
-    Returns
-    -------
-    session : `ObservationSession` or `None`
-        The winner, or `None` when the list is empty.
-    """
-    if not sessions:
-        return None
-    return max(sessions, key=lambda session: (len(session.queue), session.created_at))
+        Returns
+        -------
+        package : `StoredPackage` or `None`
+            The night's package. A night has at most one.
+        """
+        return next((package for package in self.packages.values() if package.night == night), None)
 
 
 def _wayfinding_library_path(app_config: Any) -> Path:
@@ -285,10 +248,8 @@ class DiskButler(AbstractButler):
         dataset_type : `str`
             The dataset kind to read, one of the keys of `_DATASET_TYPES`.
         selector : `dict`
-            Names the record: a ``"session_id"`` key for
-            ``"observation_session"``, otherwise an ``"id"`` key (or the
-            record's own key field, ``"camera_id"`` for
-            ``"calibration_stats"``).
+            Names the record: an ``"id"`` key (or the record's own key
+            field, ``"camera_id"`` for ``"calibration_stats"``).
 
         Returns
         -------
@@ -302,8 +263,6 @@ class DiskButler(AbstractButler):
         """
         if dataset_type not in _DATASET_TYPES:
             raise InvalidArgumentError(f"Unknown dataset type: {dataset_type}")
-        if dataset_type == "observation_session":
-            return self._generic.get(dataset_type, {"id": selector.get("session_id", "")})
         id_field = _ID_FIELD_FOR.get(dataset_type, "id")
         model_id = selector.get("id") or selector.get(id_field, "")
         return self._generic.get(dataset_type, {"id": model_id})
@@ -376,254 +335,71 @@ class DiskButler(AbstractButler):
             raise InvalidArgumentError(f"Unknown dataset type: {dataset_type}")
         return self.get(dataset_type, selector) is not None
 
-    def put_session_if_revision(self, session: ObservationSession, expected_revision: int) -> bool:
-        """Write a night plan only if it has not changed since it was read.
-
-        The check and the write are one SQLite ``UPDATE`` statement, so they
-        happen together: a second writer that read the same revision finds
-        the revision already moved and writes nothing. The stored revision
-        is read from the record's own JSON. A record stored before plans had
-        a revision counts as revision 0.
-
-        Parameters
-        ----------
-        session : `ObservationSession`
-            The session to store, already carrying its new revision.
-        expected_revision : `int`
-            The revision the caller read. The write happens only if the
-            stored revision is still this one.
+    def read_plan(self) -> PlanRecords:
+        """Read every stored observation and night package.
 
         Returns
         -------
-        written : `bool`
-            `True` when the session was stored. `False` when the stored
-            revision was no longer `expected_revision`, or no such session is
-            stored. Nothing is changed in that case.
-
-        Raises
-        ------
-        sqlite3.OperationalError
-            For a database error other than a missing table, such as a locked
-            file.
+        records : `PlanRecords`
+            The records. Changing them stores nothing (see `change_plan`).
         """
-        # Reading first makes sure the table exists.
-        self._generic.get("observation_session", {"id": session.id})
-        payload = json.dumps(session.model_dump(mode="json", by_alias=True))
-        connection = connect_db(str(self.library_path / "wayfinding.db"))
-        try:
-            cursor = connection.execute(
-                "UPDATE wayfinding_observation_sessions SET data_json = ? WHERE id = ? "
-                "AND COALESCE(json_extract(data_json, '$.revision'), 0) = ?",
-                (payload, session.id, expected_revision),
-            )
-            bump_data_version(connection, "wayfinding_observation_sessions")
-            connection.commit()
-            return cursor.rowcount == 1
-        except sqlite3.OperationalError as error:
-            if "no such table" in str(error):
-                # No sessions table yet, so no such session is stored.
-                return False
-            # A locked or broken database is a real failure; do not hide it.
-            raise
-        finally:
-            connection.close()
+        return PlanRecords(
+            {record.id: record for record in self.get_all("observation")},
+            {record.id: record for record in self.get_all("observation_package")},
+        )
 
-    def insert_session_for_night(self, session: ObservationSession) -> ObservationSession:
-        """Store a new session unless its night already has one.
+    def change_plan[Result](self, change: Callable[[PlanRecords], Result]) -> Result:
+        """Change the observations and packages in one database transaction.
 
-        The check and the insert are one database transaction, so two
-        callers cannot both add a session for the same night. When the night
-        already has sessions, nothing is written and the winner
-        (`pick_session_for_night`) is returned.
+        The transaction holds the write lock from the read to the write, so
+        two programs, or the planner and a run, cannot overwrite each other.
+        `change` gets the records as they are stored now and edits them:
+        replace or change a record, add one, or take one out of its
+        dictionary. An error it raises stores nothing. Keep it short, and
+        read no picture in it, because other writers wait for the lock.
 
         Parameters
         ----------
-        session : `ObservationSession`
-            The session to store when its night has none.
+        change : `~collections.abc.Callable`
+            Gets the `PlanRecords` and edits them in place.
 
         Returns
         -------
-        stored : `ObservationSession`
-            The session now standing for that night: `session` itself when it
-            was stored, otherwise the one already there.
+        result : `Result`
+            What `change` returned.
         """
         connection = connect_db(str(self.library_path / "wayfinding.db"))
         try:
-            connection.execute(
-                "CREATE TABLE IF NOT EXISTS wayfinding_observation_sessions "
-                "(id TEXT PRIMARY KEY, data_json TEXT)"
-            )
+            for table in _PLAN_TABLES.values():
+                connection.execute(table.create)
             connection.commit()
             connection.execute("BEGIN IMMEDIATE")
-            rows = connection.execute("SELECT data_json FROM wayfinding_observation_sessions").fetchall()
-            same_night = [
-                stored
-                for stored in (
-                    ObservationSession.model_validate(json.loads(row["data_json"])) for row in rows
-                )
-                if stored.night_date == session.night_date
-            ]
-            existing = pick_session_for_night(same_night)
-            if existing is not None:
-                connection.rollback()
-                return existing
-            payload = json.dumps(session.model_dump(mode="json", by_alias=True))
-            connection.execute(
-                "INSERT INTO wayfinding_observation_sessions (id, data_json) VALUES (?, ?)",
-                (session.id, payload),
-            )
-            bump_data_version(connection, "wayfinding_observation_sessions")
+            before = {
+                name: {row["id"]: row["data_json"] for row in connection.execute(table.select)}
+                for name, table in _PLAN_TABLES.items()
+            }
+            loaded = {
+                name: {key: table.model.model_validate_json(text) for key, text in before[name].items()}
+                for name, table in _PLAN_TABLES.items()
+            }
+            records = PlanRecords(loaded["observations"], loaded["night_packages"])
+            result = change(records)
+            for name, kept in (("observations", records.observations), ("night_packages", records.packages)):
+                texts = {
+                    key: json.dumps(record.model_dump(mode="json", by_alias=True))
+                    for key, record in kept.items()
+                }
+                changed = [(key, text) for key, text in texts.items() if before[name].get(key) != text]
+                removed = [(key,) for key in before[name] if key not in texts]
+                if not changed and not removed:
+                    continue
+                connection.executemany(_PLAN_TABLES[name].store, changed)
+                connection.executemany(_PLAN_TABLES[name].remove, removed)
+                bump_data_version(connection, name)
             connection.commit()
+            return result
         except BaseException:
             connection.rollback()
             raise
         finally:
             connection.close()
-        return session
-
-    def put_package_if_revision(self, package: ObservationPackage, expected_revision: int) -> bool:
-        """Write a package only if it has not changed since it was read.
-
-        Works like `put_session_if_revision`: the check and the write are one
-        SQLite ``UPDATE``. A package stored before packages had a revision
-        counts as revision 0.
-
-        Parameters
-        ----------
-        package : `ObservationPackage`
-            The package to store, already carrying its new revision.
-        expected_revision : `int`
-            The revision the caller read.
-
-        Returns
-        -------
-        written : `bool`
-            `True` when the package was stored. `False` when the stored
-            revision was no longer `expected_revision`, or no such package is
-            stored.
-
-        Raises
-        ------
-        sqlite3.OperationalError
-            For a database error other than a missing table, such as a locked
-            file.
-        """
-        # Reading first makes sure the table exists.
-        self._generic.get("observation_package", {"id": package.id})
-        payload = json.dumps(package.model_dump(mode="json", by_alias=True))
-        connection = connect_db(str(self.library_path / "wayfinding.db"))
-        try:
-            cursor = connection.execute(
-                "UPDATE observation_packages SET data_json = ? WHERE id = ? "
-                "AND COALESCE(json_extract(data_json, '$.revision'), 0) = ?",
-                (payload, package.id, expected_revision),
-            )
-            bump_data_version(connection, "observation_packages")
-            connection.commit()
-            return cursor.rowcount == 1
-        except sqlite3.OperationalError as error:
-            if "no such table" in str(error):
-                return False
-            raise
-        finally:
-            connection.close()
-
-    def delete_package(
-        self, package_id: str, *, expected_revision: int | None = None, only_status: str | None = None
-    ) -> bool:
-        """Remove one observation package from the library.
-
-        With `expected_revision` or `only_status`, the check and the delete
-        are one SQLite statement, so a package that was edited or promoted
-        in the meantime is not removed.
-
-        Parameters
-        ----------
-        package_id : `str`
-            The package id.
-        expected_revision : `int`, optional
-            Delete only if the stored revision is this one.
-        only_status : `str`, optional
-            Delete only if the stored status is this one, such as
-            ``"SUGGESTED"``.
-
-        Returns
-        -------
-        deleted : `bool`
-            `True` when a package was removed, `False` when none had that id
-            (or the revision or status check failed).
-        """
-        # Reading first makes sure the table exists.
-        self._generic.get("observation_package", {"id": package_id})
-        connection = connect_db(str(self.library_path / "wayfinding.db"))
-        try:
-            cursor = connection.execute(
-                "DELETE FROM observation_packages WHERE id = ? "
-                "AND (? IS NULL OR COALESCE(json_extract(data_json, '$.revision'), 0) = ?) "
-                "AND (? IS NULL OR json_extract(data_json, '$.status') = ?)",
-                (package_id, expected_revision, expected_revision, only_status, only_status),
-            )
-            bump_data_version(connection, "observation_packages")
-            connection.commit()
-            return cursor.rowcount == 1
-        finally:
-            connection.close()
-
-    def put_session_from_execution(self, session: ObservationSession) -> ObservationSession:
-        """Save a session for Execution without erasing what Planning wrote.
-
-        Execution holds its own copy of the session while it runs. Planning
-        can change the stored copy at the same time (tick a checklist item,
-        add or reorder queue entries, set the framing). A plain `put` would
-        write Execution's old copy over those changes. This method does not.
-        In one database transaction it reads the stored session, copies the
-        Planning-owned fields from it into `session` (see
-        `_merge_planning_fields`), and writes the result. The transaction
-        holds the database write lock from the read to the write, so a
-        Planning write cannot slip in between.
-
-        This method never changes the revision. Only Planning edits count
-        as plan edits.
-
-        Parameters
-        ----------
-        session : `ObservationSession`
-            The session Execution wants to save. It is updated in place with
-            the Planning-owned fields that are stored, so later saves
-            from the same object keep them.
-
-        Returns
-        -------
-        session : `ObservationSession`
-            The same object, now merged and saved. When no copy is stored
-            yet, it is saved as it is.
-        """
-        connection = connect_db(str(self.library_path / "wayfinding.db"))
-        try:
-            # The same table the generic butler keeps. Created here because a
-            # first save may come before any other write.
-            connection.execute(
-                "CREATE TABLE IF NOT EXISTS wayfinding_observation_sessions "
-                "(id TEXT PRIMARY KEY, data_json TEXT)"
-            )
-            connection.commit()
-            connection.execute("BEGIN IMMEDIATE")
-            row = connection.execute(
-                "SELECT data_json FROM wayfinding_observation_sessions WHERE id = ?", (session.id,)
-            ).fetchone()
-            if row is not None:
-                stored = ObservationSession.model_validate(json.loads(row["data_json"]))
-                _merge_planning_fields(session, stored)
-            payload = json.dumps(session.model_dump(mode="json", by_alias=True))
-            connection.execute(
-                "INSERT OR REPLACE INTO wayfinding_observation_sessions (id, data_json) VALUES (?, ?)",
-                (session.id, payload),
-            )
-            bump_data_version(connection, "wayfinding_observation_sessions")
-            connection.commit()
-        except BaseException:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
-        return session

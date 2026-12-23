@@ -20,7 +20,7 @@ import pytest
 
 from astrometricslib.exceptions import ConfigurationError, HardwareError, InvalidArgumentError
 from wayfindinglib.analytics.guide_pulses import GUIDE_RATE_ARCSEC_PER_S
-from wayfindinglib.models.planning.observation_package import DitherConfig
+from wayfindinglib.models.planning.observation import DitherConfig
 from wayfindinglib.tasks.control_tasks import hardware_operations, imaging_capture
 from wayfindinglib.tasks.control_tasks.capture_runs import CaptureRuns
 

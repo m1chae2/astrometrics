@@ -1,20 +1,19 @@
-"""Purpose: Record the suggested packages, checklist items and completions.
+"""Purpose: Record the suggested observations, checklist items and nights.
 
 Description: `record_suggestions` is the owner behind
-``wayfinder.planning.packages.record_suggestions``. One run does four things:
+``wayfinder.planner.packages.record_suggestions``. One run does four things:
 
+* **New frames.** A night a target was photographed gets an observation when
+  it has none, such as a night that Ekos ran
+  (`wayfindinglib.analytics.observation_reading`).
 * **Rule suggestions.** While a target's noise is above the library's default
   noise goal and its quality report asks for frames, the target gets one
-  suggested package of exposure rows. Missing data never deletes a
-  suggestion.
+  suggestion with exposure rows. Missing data never deletes a suggestion.
 * **Calibration suggestions.** A rule whose action is a checklist item adds
-  it to tonight's session checklist.
+  it to the checklist of tonight's package.
 * **Ranking suggestions.** The top targets of each use in tonight's ranking
-  become suggested packages with no rows, tied to tonight. The ranking is
-  read only when every target is refreshed.
-* **Completion.** A planned package whose light rows are all captured and
-  judged becomes complete; a complete one that is no longer met becomes
-  planned again.
+  become suggestions with no rows, tied to tonight. The ranking is read only
+  when every target is refreshed.
 
 Every write checks the revision it read (a lost race is read again, up to
 three times), and every change is written to the suggestion log. The steps
@@ -24,32 +23,37 @@ themselves are in `suggestion_tasks`.
 import logging
 import sqlite3
 from collections.abc import Callable, Sequence
-from datetime import date
+from datetime import datetime
 from functools import partial
 from typing import Any
 
 from astrometricslib import Target
-from astrometricslib.arguments import observing_night_id
-from astrometricslib.exceptions import AstrometricsError
+from astrometricslib.arguments import Page, check_limit
+from astrometricslib.exceptions import AstrometricsError, ConflictError
 from astrometricslib.parameters import resolve_parameter
-from wayfindinglib.analytics.frame_counting import TargetFrameReader
-from wayfindinglib.models.planning.observation_package import ObservationPackage
-from wayfindinglib.models.planning.suggestion_log import PackageChange
+from wayfindinglib.analytics.observation_reading import (
+    ObservationReader,
+    current_night,
+    record_captured_observations,
+)
+from wayfindinglib.drivers.butler import PlanRecords
+from wayfindinglib.models.planning.stored_plan import StoredObservation
+from wayfindinglib.models.planning.suggestion_log import ObservationChange, SuggestionLogEntry
 from wayfindinglib.models.quality.statements import TargetStatement
-from wayfindinglib.models.session.observation_session import ObservationSession, PlanRevisionConflictError
 from wayfindinglib.tasks.planning_tasks import planning_context
+from wayfindinglib.tasks.planning_tasks.package_records import add_checklist_items
 from wayfindinglib.tasks.planning_tasks.planning_context import (
     PlanningContext,
-    equipment_names,
-    session_for_night,
+    fold_target_id,
+    observation_reader,
 )
 
-__all__ = ["record_suggestions"]
+__all__ = ["query_suggestion_log", "record_suggestions"]
 
 logger = logging.getLogger(__name__)
 
 
-def _refresh_rule_package_of(
+def _refresh_rule_suggestion_of(
     tasks: Any,
     target_id: str,
     reading: Any,
@@ -58,9 +62,9 @@ def _refresh_rule_package_of(
     may_create: bool,
     held_keys: Callable[[], set[str]],
     writer: Any,
-    packages: list[ObservationPackage],
+    observations: list[StoredObservation],
 ) -> None:
-    """Refresh one target's suggested package of rule rows.
+    """Refresh one target's suggestion of rule rows.
 
     Parameters
     ----------
@@ -76,19 +80,19 @@ def _refresh_rule_package_of(
         Whether the target reached its chosen depth level, or `None` when it
         has no depth goal.
     may_create : `bool`
-        Whether a new package may be made for the target.
+        Whether a new suggestion may be made for the target.
     held_keys : `Callable`
         Gives the source keys no suggestion may take now.
-    writer : `PackageWriter`
+    writer : `ObservationWriter`
         Writes with revision checks and logs.
-    packages : `list` [`ObservationPackage`]
-        Every package, freshly read.
+    observations : `list` [`StoredObservation`]
+        Every observation, freshly read.
     """
     from wayfindinglib.analytics.package_suggestions import DEFAULT_NOISE_GOAL
 
-    tasks.refresh_rule_package(
+    tasks.refresh_rule_suggestion(
         writer,
-        packages,
+        observations,
         target_id,
         reading,
         noise,
@@ -100,10 +104,7 @@ def _refresh_rule_package_of(
 
 
 def _add_calibration_items(
-    context: PlanningContext,
-    session: ObservationSession | None,
-    statements: list[TargetStatement],
-    change: PackageChange,
+    context: PlanningContext, night: str, statements: list[TargetStatement], change: ObservationChange
 ) -> None:
     """Add the checklist items that calibration statements ask for.
 
@@ -111,39 +112,46 @@ def _add_calibration_items(
     ----------
     context : `PlanningContext`
         The shared planning state.
-    session : `ObservationSession` or `None`
-        Tonight's session. With `None`, nothing is added (a note says so).
+    night : `str`
+        Tonight. With no package for it, nothing is added (a note says so).
     statements : `list` [`TargetStatement`]
         Statements whose rule makes a checklist item.
-    change : `PackageChange`
+    change : `ObservationChange`
         The refresh result. The new item ids and any note are added.
     """
-    from wayfindinglib.tasks.planning_tasks.session_records import edit_session
     from wayfindinglib.tasks.planning_tasks.suggestion_tasks import checklist_items_from
 
     items = checklist_items_from(statements)
     if not items:
         return
-    if session is None:
-        change.notes.append("Tonight has no session, so calibration items were not added to a checklist.")
-        return
-    for _attempt in range(3):
-        stored = context.butler.get("observation_session", {"session_id": session.id})
-        if stored is None:
-            break
-        try:
-            result = edit_session(context, stored, checklist=[*stored.checklist, *items])
-        except PlanRevisionConflictError:
-            continue
-        change.checklist_item_ids.extend(
-            item.entry_id for item in result.changes if item.kind == "checklist_added" and item.entry_id
-        )
-        return
-    change.notes.append("The checklist kept changing, so calibration items were left for the next refresh.")
+
+    def add(records: PlanRecords) -> list[str] | None:
+        """Add the items to tonight's package.
+
+        Returns
+        -------
+        item_ids : `list` [`str`] or `None`
+            The items added, or `None` when tonight has no package.
+        """
+        package = records.package_for_night(night)
+        if package is None:
+            return None
+        added = add_checklist_items(package, items)
+        if added:
+            package.revision += 1
+        return added
+
+    added = context.butler.change_plan(add)
+    if added is None:
+        change.notes.append("Tonight has no package, so calibration items were not added to a checklist.")
+    else:
+        change.checklist_item_ids.extend(added)
 
 
-def record_suggestions(context: PlanningContext, targets: Sequence[Target] | None = None) -> PackageChange:
-    """Update the suggested packages, the checklist and finished packages.
+def record_suggestions(
+    context: PlanningContext, targets: Sequence[Target] | None = None
+) -> ObservationChange:
+    """Update the suggestions, the checklist and nights with new frames.
 
     The run is recorded as a ``planning`` job (or joins the job it runs in).
 
@@ -157,7 +165,7 @@ def record_suggestions(context: PlanningContext, targets: Sequence[Target] | Non
 
     Returns
     -------
-    change : `PackageChange`
+    change : `ObservationChange`
         What changed.
     """
     from astrometricslib.jobs import registered_job
@@ -166,7 +174,7 @@ def record_suggestions(context: PlanningContext, targets: Sequence[Target] | Non
         return _record_suggestions(context, targets)
 
 
-def _record_suggestions(context: PlanningContext, targets: Sequence[Target] | None) -> PackageChange:
+def _record_suggestions(context: PlanningContext, targets: Sequence[Target] | None) -> ObservationChange:
     """Run the suggestion refresh. See `record_suggestions`.
 
     Parameters
@@ -179,9 +187,9 @@ def _record_suggestions(context: PlanningContext, targets: Sequence[Target] | No
 
     Returns
     -------
-    change : `PackageChange`
-        The ids of the packages added, updated, deleted, completed and
-        reverted, the checklist items added, and notes on anything skipped.
+    change : `ObservationChange`
+        The ids of the observations added, updated, deleted and recorded, the
+        checklist items added, and notes on anything skipped.
     """
     from wayfindinglib.analytics.package_suggestions import RANKING_SUGGESTIONS_PER_USE, read_target_noise
     from wayfindinglib.analytics.result_quality.all_rules import ALL_RULES
@@ -193,9 +201,8 @@ def _record_suggestions(context: PlanningContext, targets: Sequence[Target] | No
     astrometrics = context.astrometrics
     butler = context.butler
     now = planning_context.utc_now()
-    change = PackageChange(as_of=now)
-    night_id = observing_night_id(now.timestamp())
-    tonight_session = session_for_night(context, date.fromisoformat(night_id))
+    change = ObservationChange(as_of=now)
+    night_id = current_night(now)
     rules = {rule.name: rule for rule in ALL_RULES}
     try:
         from wayfindinglib.analytics.result_quality.exposure_request import exposure_request_from_statement
@@ -207,7 +214,31 @@ def _record_suggestions(context: PlanningContext, targets: Sequence[Target] | No
         if targets is not None
         else [target.id for target in astrometrics.targets.query().items]
     )
-    reader = TargetFrameReader(astrometrics)
+    change.recorded = record_captured_observations(butler, astrometrics, target_ids, now)
+    # The frames do not change while the suggestions are worked out, so one
+    # reader serves the whole refresh.
+    completed: dict[str, datetime | None] = {}
+    reader: ObservationReader = observation_reader(context)
+
+    def completed_at(observation: StoredObservation) -> datetime | None:
+        """Give the end of the last frame of a complete observation.
+
+        Parameters
+        ----------
+        observation : `StoredObservation`
+            The observation.
+
+        Returns
+        -------
+        completed_at : `datetime` or `None`
+            The time, or `None` when it is not complete.
+        """
+        if observation.id not in completed:
+            read = reader.read(observation)
+            is_complete = read.status == "complete" and read.captured is not None
+            completed[observation.id] = read.captured.ended_at if is_complete else None
+        return completed[observation.id]
+
     noise_by_target: dict[str, Any] = {}
 
     def noise_for(target_id: str) -> Any:
@@ -236,9 +267,8 @@ def _record_suggestions(context: PlanningContext, targets: Sequence[Target] | No
             The held keys, read fresh.
         """
         return tasks.held_source_keys(
-            butler.get_all("observation_package"),
-            butler.get_all("observation_session"),
-            night_id,
+            butler.get_all("observation"),
+            completed_at,
             lambda target_id: getattr(noise_for(target_id), "measured_at", None),
         )
 
@@ -248,18 +278,18 @@ def _record_suggestions(context: PlanningContext, targets: Sequence[Target] | No
         Parameters
         ----------
         work : `Callable`
-            Takes a `PackageWriter` and the freshly read packages.
+            Takes an `ObservationWriter` and the freshly read observations.
         label : `str`
             What the step is, for the note when it gives up.
         """
         for _attempt in range(3):
-            writer = tasks.PackageWriter(butler, now, change)
+            writer = tasks.ObservationWriter(butler, now, change)
             try:
-                work(writer, butler.get_all("observation_package"))
+                work(writer, butler.get_all("observation"))
                 return
-            except PlanRevisionConflictError:
+            except ConflictError:
                 continue
-        change.notes.append(f"{label}: a package kept changing, so it was left for the next refresh.")
+        change.notes.append(f"{label}: a suggestion kept changing, so it was left for the next refresh.")
 
     ranking = None
     if targets is None:
@@ -272,9 +302,9 @@ def _record_suggestions(context: PlanningContext, targets: Sequence[Target] | No
             )
     ranking_suggestions_per_use = resolve_parameter(RANKING_SUGGESTIONS_PER_USE).value
     # Asking for more frames of every target at once would bury the few that
-    # gain most, so a new package needs a place near the top of the ranking.
+    # gain most, so a new suggestion needs a place near the top of the ranking.
     top_targets = tasks.top_target_ids(
-        ranking, butler.get_all("observation_package"), night_id, ranking_suggestions_per_use
+        ranking, butler.get_all("observation"), night_id, ranking_suggestions_per_use
     )
     checklist_statements: list[TargetStatement] = []
     for target_id in target_ids:
@@ -295,7 +325,7 @@ def _record_suggestions(context: PlanningContext, targets: Sequence[Target] | No
         depth_met = depth_goal_met(astrometrics, butler, target_id)
         retrying(
             partial(
-                _refresh_rule_package_of,
+                _refresh_rule_suggestion_of,
                 tasks,
                 target_id,
                 reading,
@@ -306,25 +336,63 @@ def _record_suggestions(context: PlanningContext, targets: Sequence[Target] | No
             ),
             target_id,
         )
-    _add_calibration_items(context, tonight_session, checklist_statements, change)
-    queued_targets = {entry.target_id for entry in tonight_session.queue} if tonight_session else set()
+    _add_calibration_items(context, night_id, checklist_statements, change)
+    records = butler.read_plan()
+    tonight = records.package_for_night(night_id)
+    tonight_targets = (
+        {
+            records.observations[key].target_id
+            for key in tonight.observation_ids
+            if key in records.observations
+        }
+        if tonight is not None
+        else set()
+    )
     retrying(
-        lambda writer, packages: tasks.refresh_ranking_packages(
-            writer, packages, ranking, night_id, ranking_suggestions_per_use, held_keys(), queued_targets
+        lambda writer, observations: tasks.refresh_ranking_suggestions(
+            writer,
+            observations,
+            ranking,
+            night_id,
+            ranking_suggestions_per_use,
+            held_keys(),
+            tonight_targets,
         ),
         "ranking",
     )
-    retrying(
-        lambda writer, packages: tasks.refresh_completion(
-            writer,
-            packages,
-            butler.get_all("observation_session"),
-            reader,
-            partial(equipment_names, context),
-            None if targets is None else set(target_ids),
-        ),
-        "completion",
-    )
-    for name in ("added", "updated", "deleted", "completed", "reverted"):
+    for name in ("added", "updated", "deleted"):
         setattr(change, name, list(dict.fromkeys(getattr(change, name))))
     return change
+
+
+def query_suggestion_log(
+    context: PlanningContext, target: Target | None = None, limit: int | None = None, offset: int = 0
+) -> Page[SuggestionLogEntry]:
+    """List the suggestion log, newest first.
+
+    Parameters
+    ----------
+    context : `PlanningContext`
+        The shared planning state.
+    target : `Target`, optional
+        Only this target's lines.
+    limit : `int`, optional
+        Most lines to return; `None` returns every match.
+    offset : `int`, optional
+        How many matches to skip.
+
+    Returns
+    -------
+    entries : `Page` [`SuggestionLogEntry`]
+        The log lines.
+    """
+    check_limit(limit, 1, None)
+    check_limit(offset, 0, None, name="offset", allow_none=False)
+    wanted = None if target is None else fold_target_id(target.id)
+    entries = [
+        entry
+        for entry in context.butler.get_all("package_suggestion_event")
+        if wanted is None or fold_target_id(entry.target_id) == wanted
+    ]
+    entries.sort(key=lambda entry: entry.time, reverse=True)
+    return Page.of(entries, offset=offset, limit=limit)

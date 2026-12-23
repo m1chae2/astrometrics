@@ -57,6 +57,7 @@ from wayfindinglib.models.planning.depth_goal import (
     DepthLevelOption,
     TargetDepthGoal,
 )
+from wayfindinglib.tasks.planning_tasks.planning_context import PlanningContext
 from wayfindinglib.tasks.planning_tasks.target_report_inputs import setup_in_use
 
 DEPTH_GOAL_CACHE_MAXIMUM_ENTRIES = 64
@@ -532,3 +533,45 @@ def cached_depth_goal_status(
     if library is None:
         return build()
     return _DEPTH_GOAL_CACHE.get_or_build(("depth_goal", library, target_id), version, build)
+
+
+def get_depth_goal(context: PlanningContext, target: Target) -> DepthGoalStatus:
+    """Say how close a target's image is to its chosen depth level.
+
+    Parameters
+    ----------
+    context : `PlanningContext`
+        The shared planning state.
+    target : `Target`
+        The target.
+
+    Returns
+    -------
+    status : `DepthGoalStatus`
+        The chosen level, the newest stack's depth, the level it reaches, and
+        the time to reach the chosen level.
+    """
+    return cached_depth_goal_status(
+        target.id, config=context.config, astrometrics=context.astrometrics, butler=context.butler
+    )
+
+
+def set_depth_goal(context: PlanningContext, target: Target, level: DepthLevel | str) -> DepthGoalStatus:
+    """Choose a target's depth level and return the new status.
+
+    Parameters
+    ----------
+    context : `PlanningContext`
+        The shared planning state.
+    target : `Target`
+        The target.
+    level : `DepthLevel` or `str`
+        ``"quick_look"``, ``"good"`` or ``"deep"``.
+
+    Returns
+    -------
+    status : `DepthGoalStatus`
+        The status for the new level.
+    """
+    store_chosen_level(context.butler, target.id, coerce_level(level))
+    return get_depth_goal(context, target)

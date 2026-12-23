@@ -26,7 +26,7 @@ from wayfindinglib.analytics.package_suggestions import (
     row_source_key,
 )
 from wayfindinglib.analytics.result_quality.rules import rule_by_name
-from wayfindinglib.analytics.test.frame_counting_helpers import FakeLibrary
+from wayfindinglib.analytics.test.frame_library_helpers import FakeLibrary
 from wayfindinglib.models.quality.statements import ProposedAction
 
 NOISE_METRIC = "stacking.empty_aperture_noise_normalized"

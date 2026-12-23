@@ -15,24 +15,25 @@ def test_wayfinder_initialization() -> None:
     config = AppConfiguration()
     wayfinder = Wayfinder(config)
     assert wayfinder.observatory is not None
-    assert wayfinder.planning is not None
+    assert wayfinder.planner is not None
     assert wayfinder.execution is not None
     assert wayfinder.review is not None
 
 
 def test_wayfinder_composes_the_three_root_function_astrometrics() -> None:
-    """Verify Wayfinder holds observatory, planning and execution."""
-    from wayfindinglib import ObservationExecution, ObservationPlanning, ObservationReview
+    """Verify Wayfinder holds observatory, planner and execution."""
+    from wayfindinglib import ObservationExecution, ObservationReview
     from wayfindinglib.api.observatory import Observatory
+    from wayfindinglib.api.planner import Planner
 
     config = AppConfiguration()
     wayfinder = Wayfinder(config)
 
     assert isinstance(wayfinder.observatory, Observatory)
-    assert isinstance(wayfinder.planning, ObservationPlanning)
+    assert isinstance(wayfinder.planner, Planner)
     assert isinstance(wayfinder.execution, ObservationExecution)
     assert isinstance(wayfinder.review, ObservationReview)
-    assert wayfinder.planning._context.butler is wayfinder.execution._butler
+    assert wayfinder.planner._context.butler is wayfinder.execution._butler
 
 
 def test_wayfinder_planning() -> None:
@@ -41,7 +42,7 @@ def test_wayfinder_planning() -> None:
     wayfinder = Wayfinder(config)
 
     center = StellarObject(id="M 13", name="M 13", sky=sky_from_degrees(250.172, 36.4599))
-    panels = wayfinder.planning.sky.get_panels(center, 2, 2, overlap_pct=10.0)
+    panels = wayfinder.planner.sky.get_panels(center, 2, 2, overlap_pct=10.0)
     assert len(panels) == 4
 
 
@@ -55,5 +56,5 @@ def test_wayfinder_get_panels_handles_a_center_at_zero() -> None:
     wayfinder = Wayfinder(config)
 
     center = StellarObject(id="P", name="P", sky=sky_from_degrees(0.0, 0.0))
-    panels = wayfinder.planning.sky.get_panels(center, 2, 2, overlap_pct=10.0)
+    panels = wayfinder.planner.sky.get_panels(center, 2, 2, overlap_pct=10.0)
     assert len(panels) == 4

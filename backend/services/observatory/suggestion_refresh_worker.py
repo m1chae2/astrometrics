@@ -1,8 +1,8 @@
-"""Purpose: Run the package-suggestion refresh one run at a time.
+"""Purpose: Run the suggestion refresh one run at a time.
 
-Description: The planning library's `refresh_suggestions` creates, updates and
-deletes suggested observation packages, adds calibration items to tonight's
-checklist and marks finished packages complete. It reads the quality numbers,
+Description: The planning library's `record_suggestions` creates, updates and
+deletes suggested observations, adds calibration items to tonight's checklist
+and gives a night that Ekos ran its observations. It reads the quality numbers,
 so it should run when they change: after a quality measurement run and after a
 frame sync.
 
@@ -19,10 +19,10 @@ worker keeps one set of targets that changed and one background thread:
 * A refresh that fails is logged and the worker goes on. A failure never
   reaches the caller of `request`, so it cannot break an announcement.
 
-After a run that changed something, the worker sends ``packages:changed`` with
-the counts (kind ``refreshed``) and the ids of the removed
-(`deletedPackageIds`) and completed (`completedPackageIds`) packages. If the
-run added checklist items, it also sends ``plan:changed`` for tonight.
+After a run that changed something, the worker sends ``observations:changed``
+with the counts (kind ``refreshed``) and the ids of the removed suggestions
+(`deletedObservationIds`). If the run added checklist items, it also sends
+``plan:changed`` for tonight's package.
 """
 
 import logging
@@ -41,7 +41,7 @@ logger = logging.getLogger(__name__)
 
 
 class SuggestionRefreshWorker:
-    """Run `refresh_suggestions` in the background, coalescing triggers."""
+    """Run the suggestion refresh in the background, coalescing triggers."""
 
     def __init__(self, wayfinder: Any, socket_manager: Any = None) -> None:
         """Keep the Wayfinder that does the work and the event sender.
@@ -132,9 +132,10 @@ class SuggestionRefreshWorker:
                 return
             try:
                 with background_log_context("suggestion-refresh"):
-                    change = self._wayfinder.planning.packages.record_suggestions(self._targets(target_ids))
+                    change = self._wayfinder.planner.packages.record_suggestions(self._targets(target_ids))
             except AstrometricsError as error:
                 log_failure(logger, error, "The suggestion refresh failed")
+                continue
             except Exception:  # the top of a background thread: log it, keep the worker alive
                 logger.exception("The suggestion refresh failed")
                 continue
@@ -168,7 +169,7 @@ class SuggestionRefreshWorker:
 
         Parameters
         ----------
-        change : `PackageChange`
+        change : `ObservationChange`
             What the library changed.
         """
         if self._socket_manager is None:
@@ -177,31 +178,25 @@ class SuggestionRefreshWorker:
             "added": len(change.added),
             "updated": len(change.updated),
             "deleted": len(change.deleted),
-            "completed": len(change.completed),
-            "reverted": len(change.reverted),
+            "recorded": len(change.recorded),
             "checklistItemsAdded": len(change.checklist_item_ids),
         }
         if not any(counts.values()):
             return
         self._socket_manager.broadcast_ui_event_sync(
-            "packages:changed",
+            "observations:changed",
             {
-                "packageId": None,
+                "observationId": None,
                 "targetId": None,
                 "kind": "refreshed",
                 **counts,
-                "deletedPackageIds": list(change.deleted),
-                "completedPackageIds": list(change.completed),
+                "deletedObservationIds": list(change.deleted),
             },
         )
         if change.checklist_item_ids:
-            session = self._wayfinder.planning.sessions.get(observing_night_id(time.time()))
-            if session is not None:
+            tonight = self._wayfinder.planner.packages.query(night=observing_night_id(time.time()))
+            for package in tonight:
                 self._socket_manager.broadcast_ui_event_sync(
                     "plan:changed",
-                    {
-                        "sessionId": session.id,
-                        "revision": session.revision,
-                        "changed": ["checklist_added"],
-                    },
+                    {"packageId": package.id, "revision": package.revision, "changed": ["checklist_added"]},
                 )

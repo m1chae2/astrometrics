@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING
 from astrometricslib.exceptions import ConfigurationError, HardwareError, InvalidArgumentError
 from astrometricslib.jobs import get_current_job, registered_job
 from wayfindinglib.analytics.guide_pulses import arcsec_to_pulse_ms
-from wayfindinglib.models.planning.observation_package import DitherConfig
+from wayfindinglib.models.planning.observation import DitherConfig
 from wayfindinglib.models.policy.delegation import ObservatoryCapability
 from wayfindinglib.models.session.capture_result import CaptureResult
 from wayfindinglib.tasks.control_tasks import hardware_operations

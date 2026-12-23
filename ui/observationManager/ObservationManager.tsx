@@ -1,27 +1,26 @@
 /**
  * @file ObservationManager.tsx
  * @description Main container for the Observation Manager display. The Execution Queue spans the top;
- * under it are the package library (left), the package editor (center) and Visible Targets (right).
+ * under it are the observations (left), the editor (center) and Visible Targets (right). One
+ * observation is picked at a time, in the lists or in the queue, and the editor shows it.
  */
 import React from 'react';
-import { PackageLibraryPanel } from './PackageLibraryPanel';
-import { PackageEditor } from './PackageEditor';
+import { ObservationLibraryPanel } from './ObservationLibraryPanel';
+import { ObservationEditor } from './ObservationEditor';
 import { ExecutionQueue } from './ExecutionQueue';
 import { TargetListStatus } from './TargetListStatus';
-import { useExecutionQueue, SequenceObject } from './hooks/useExecutionQueue';
-import { usePackageLibrary, usePackageActions } from './hooks/usePackageLibrary';
-import { useCurrentSession } from './hooks/useCurrentSession';
-import { usePackageDraft } from './hooks/usePackageDraft';
-import { packageFromSequence, packageToSequenceItems, refreshNoticeText } from './packageModel';
+import { useObservationLibrary, useObservationActions } from './hooks/useObservationLibrary';
+import { useTonightPackage } from './hooks/useTonightPackage';
+import { useObservationDraft } from './hooks/useObservationDraft';
+import { refreshNoticeText } from './observationModel';
 import { useTargetContext } from '../common/context/TargetContext';
 import { AddTargetModal } from '../common/components/AddTargetModal';
 import { createTarget } from '../common/services/targetService';
 import { GenericDisplayLayout } from '../common/components/GenericDisplayLayout';
-import { useExecutionQueueQuery } from '../common/queries/useExecutionQueueQuery';
 import { useReportModeReady } from '../common/utils/appBootReadiness';
-import { ObservationPackage, PackageStatus } from '../common/types/backendTypes';
+import { Observation } from '../common/types/backendTypes';
 import { useQuery } from '@tanstack/react-query';
-import { PACKAGE_REFRESH_NOTICE_QUERY_KEY, PackageRefreshCounts } from '../common/queries/packageLibraryQueryKeys';
+import { SUGGESTION_REFRESH_NOTICE_QUERY_KEY, SuggestionRefreshCounts } from '../common/queries/observationQueryKeys';
 import { callBackend } from '../common/services/backendApi';
 import './observationManager.css';
 import './observationManagerLayout.css';
@@ -30,55 +29,49 @@ import './observationManagerLayout.css';
  * Main container for the Observation Manager display.
  */
 export const ObservationManager: React.FC = () => {
-    const { queue, addToQueue, removeFromQueue, updateQueueItem, reorderQueue } = useExecutionQueue();
-    // Same shared query useExecutionQueue() is built on; read only for its isLoading flag.
-    const { isLoading: isQueueLoading } = useExecutionQueueQuery();
-    useReportModeReady('Observation Manager', !isQueueLoading);
-
     const { setSelectedTarget, setPendingTarget, forceReload } = useTargetContext();
-    const library = usePackageLibrary();
-    const currentSession = useCurrentSession();
-    // The newest refresh result, written by App.tsx when `packages:changed` (kind refreshed) arrives.
-    const refreshResult = useQuery<(PackageRefreshCounts & { receivedAt: number }) | null>({
-        queryKey: PACKAGE_REFRESH_NOTICE_QUERY_KEY,
+    const library = useObservationLibrary();
+    const tonight = useTonightPackage();
+    useReportModeReady('Observation Manager', !tonight.isLoading);
+    // The newest refresh result, written by App.tsx when `observations:changed` (kind refreshed) arrives.
+    const refreshResult = useQuery<(SuggestionRefreshCounts & { receivedAt: number }) | null>({
+        queryKey: SUGGESTION_REFRESH_NOTICE_QUERY_KEY,
         queryFn: () => null,
         enabled: false,
         staleTime: Infinity,
     }).data ?? null;
     const refreshNotice = refreshResult ? refreshNoticeText(refreshResult) : null;
-    const libraryActions = usePackageActions();
-    const editorActions = usePackageActions();
+    const libraryActions = useObservationActions();
+    const editorActions = useObservationActions();
 
-    /** Id of the library package picked on the left, if any. */
-    const [selectedPackageId, setSelectedPackageId] = React.useState<string | null>(null);
-    /** The picked package as last seen, used until the library list contains it. */
-    const [pickedSnapshot, setPickedSnapshot] = React.useState<ObservationPackage | null>(null);
-    /** The queued sequence being modified, shown in the editor as a temporary package. */
-    const [queueEditId, setQueueEditId] = React.useState<string | null>(null);
-    const [queueEditPackage, setQueueEditPackage] = React.useState<ObservationPackage | null>(null);
+    /** Id of the observation shown in the editor, if any. */
+    const [selectedId, setSelectedId] = React.useState<string | null>(null);
+    /** The picked observation as last seen, used until a list or the queue contains it. */
+    const [pickedSnapshot, setPickedSnapshot] = React.useState<Observation | null>(null);
     const [isAddModalOpen, setIsAddModalOpen] = React.useState(false);
 
     /** Text after Refresh suggestions started, shown until the result arrives or the next action. */
     const [refreshStartedText, setRefreshStartedText] = React.useState<string | null>(null);
-    /** The notice after a dismissal (with Undo): the dismissed package and the revision to undo with. */
-    const [undoState, setUndoState] = React.useState<{ package: ObservationPackage } | null>(null);
-    /** The last library copy of the open package, kept so the form survives its removal. */
-    const [lastSeenPackage, setLastSeenPackage] = React.useState<ObservationPackage | null>(null);
+    /** The suggestion last dismissed, offered for Undo. */
+    const [dismissed, setDismissed] = React.useState<Observation | null>(null);
+    /** The last read copy of the shown observation, kept so the form survives its removal. */
+    const [lastSeen, setLastSeen] = React.useState<Observation | null>(null);
 
-    const foundPackage = [...library.lists.suggested, ...library.lists.planned, ...library.lists.complete]
-        .find((candidate) => candidate.id === selectedPackageId) ?? null;
-    if (foundPackage && foundPackage !== lastSeenPackage) setLastSeenPackage(foundPackage);
+    const found = [
+        ...library.lists.suggested, ...library.lists.planned, ...library.lists.complete,
+        ...(tonight.tonight?.observations ?? []),
+    ].find((candidate) => candidate.id === selectedId) ?? null;
+    if (found && found !== lastSeen) setLastSeen(found);
     // A suggestion open in the editor can be deleted by a refresh. The refresh event names the
     // removed ids; when it names the open suggestion, keep the form and say so.
-    const isOpenSuggestionRemoved = !!selectedPackageId && !queueEditPackage
-        && (refreshResult?.deletedPackageIds ?? []).includes(selectedPackageId)
-        && pickedSnapshot?.id === selectedPackageId && pickedSnapshot.status === PackageStatus.SUGGESTED;
-    const keptPackage = lastSeenPackage?.id === selectedPackageId ? lastSeenPackage : null;
-    const libraryPackage = foundPackage ?? (isOpenSuggestionRemoved ? keptPackage : null) ?? pickedSnapshot;
-    const editorSource = queueEditPackage ?? libraryPackage;
-    const { draft, addExposure, updateExposure, removeExposure, setDither } = usePackageDraft(
-        editorSource,
-        queueEditPackage || isOpenSuggestionRemoved ? undefined : editorActions.editPackage
+    const isOpenSuggestionRemoved = !!selectedId
+        && (refreshResult?.deletedObservationIds ?? []).includes(selectedId)
+        && pickedSnapshot?.id === selectedId && pickedSnapshot.status === 'suggested';
+    const kept = lastSeen?.id === selectedId ? lastSeen : null;
+    const shown = found ?? (isOpenSuggestionRemoved ? kept : null) ?? pickedSnapshot;
+    const { draft, addExposure, updateExposure, removeExposure, setDither } = useObservationDraft(
+        shown,
+        isOpenSuggestionRemoved ? undefined : editorActions.editObservation
     );
 
     /** Persists a newly created target and re-fetches the list. */
@@ -87,90 +80,89 @@ export const ObservationManager: React.FC = () => {
         forceReload();
     };
 
-    /** Picks a package from the library for editing. */
-    const handleSelectPackage = (observationPackage: ObservationPackage) => {
-        setQueueEditId(null);
-        setQueueEditPackage(null);
-        setSelectedPackageId(observationPackage.id);
-        setPickedSnapshot(observationPackage);
-        setPendingTarget(observationPackage.target_id);
-        setSelectedTarget(observationPackage.target_id);
+    /** Shows an observation in the editor and makes its target the shared one. */
+    const handleSelect = (observation: Observation) => {
+        setSelectedId(observation.id);
+        setPickedSnapshot(observation);
+        setPendingTarget(observation.target_id);
+        setSelectedTarget(observation.target_id);
     };
 
-    // Opening with no package picked: show the first one in the list the panel opens on
-    // (Planned), else the first Suggested, else the first Complete, so the editor is never empty.
-    // This runs once. It does not change the shared target; only the user's own pick does.
-    const defaultPackageChosen = React.useRef(false);
+    // Opening with nothing picked: show the first one in the list the panel opens on (Planned), else
+    // the first Suggested, else the first Complete, so the editor is never empty. This runs once. It
+    // does not change the shared target; only the user's own pick does.
+    const defaultChosen = React.useRef(false);
     React.useEffect(() => {
-        if (defaultPackageChosen.current || library.isLoading) return;
+        if (defaultChosen.current || library.isLoading) return;
         const first = library.lists.planned[0] ?? library.lists.suggested[0] ?? library.lists.complete[0];
         if (!first) return;
-        defaultPackageChosen.current = true;
-        if (selectedPackageId || queueEditId) return;
-        setSelectedPackageId(first.id);
+        defaultChosen.current = true;
+        if (selectedId) return;
+        setSelectedId(first.id);
         setPickedSnapshot(first);
-    }, [library.isLoading, library.lists, selectedPackageId, queueEditId]);
+    }, [library.isLoading, library.lists, selectedId]);
 
-    /** The targets whose New package request is still running, so a second click cannot start another. */
-    const newPackageInFlight = React.useRef<Set<string>>(new Set());
+    /** The targets whose New Observation request is still running, so a second click cannot start another. */
+    const newInFlight = React.useRef<Set<string>>(new Set());
 
     /**
-     * Opens the target's planned package, else its suggested one (the library finds it, matching
-     * names its own way), and creates a package only when it has neither. A second request for a
-     * target whose first request is still running (a double click) is ignored, so one target never
-     * gets two packages from one gesture.
+     * Opens the target's waiting plan, else its suggestion (the library matches names its own way), and
+     * plans the target only when it has neither. A second request for a target whose first request is
+     * still running (a double click) is ignored, so one gesture never plans a target twice.
      */
-    const handleNewPackage = async (targetId: string) => {
-        if (newPackageInFlight.current.has(targetId)) return;
-        newPackageInFlight.current.add(targetId);
+    const handleNewObservation = async (targetId: string) => {
+        if (newInFlight.current.has(targetId)) return;
+        newInFlight.current.add(targetId);
         try {
-            let existing: ObservationPackage | null;
+            let waiting: Observation[];
             try {
-                existing = await callBackend('plan:package_for_target', { target: targetId }, { silent: true });
+                waiting = await callBackend(
+                    'plan:list_observations', { target: targetId, status: ['planned', 'suggested'] }, { silent: true }
+                );
             } catch {
-                existing = null;
+                waiting = [];
             }
-            if (existing) {
-                handleSelectPackage(existing);
-                return;
-            }
-            const created = await libraryActions.createPackage(targetId);
-            if (created) handleSelectPackage(created);
+            const existing = waiting.find((candidate) => candidate.status === 'planned') ?? waiting[0];
+            const opened = existing ?? await libraryActions.createObservation(targetId);
+            if (opened) handleSelect(opened);
         } finally {
-            newPackageInFlight.current.delete(targetId);
+            newInFlight.current.delete(targetId);
         }
     };
 
-    /** Deletes the shown library package (after the editor's confirmation) and clears the selection. */
-    const handleDeletePackage = async (shown: ObservationPackage) => {
-        const deleted = await editorActions.deletePackage(shown.id, shown.revision);
-        if (deleted) {
-            setSelectedPackageId(null);
+    /** Plans the target of a past observation again and shows the new one. */
+    const handlePlanAgain = async (observation: Observation) => {
+        const again = await libraryActions.planAgain(observation);
+        if (again) handleSelect(again);
+    };
+
+    /** Deletes the shown observation (after the editor's confirmation) and clears the selection. */
+    const handleDelete = async (observation: Observation) => {
+        if (await editorActions.deleteObservation(observation)) {
+            setSelectedId(null);
             setPickedSnapshot(null);
         }
     };
 
-    /** Saves the form of a removed suggestion as a new planned package and opens it. */
-    const handleSaveAsPlanned = async () => {
+    /** Saves the form of a removed suggestion as a new observation and shows it. */
+    const handleSaveRemoved = async () => {
         if (!draft) return;
-        const created = await editorActions.createPackage(draft.target_id, {
-            exposure_requests: (draft.exposure_requests ?? []) as Array<Record<string, any>>,
-            ...(draft.dither_config ? { dither_config: draft.dither_config as Record<string, any> } : {}),
+        const created = await editorActions.createObservation(draft.target_id, {
+            exposures: draft.plan?.exposures ?? [],
+            ...(draft.plan?.dither ? { dither: draft.plan.dither } : {}),
         });
-        if (created) handleSelectPackage(created);
+        if (created) handleSelect(created);
     };
 
-    /** Dismisses a whole suggestion and offers Undo. */
-    const handleDismissPackage = async (observationPackage: ObservationPackage) => {
-        const dismissed = await libraryActions.dismissPackage(observationPackage);
-        if (dismissed) setUndoState({ package: dismissed });
+    /** Dismisses a suggestion and offers Undo. */
+    const handleDismiss = async (observation: Observation) => {
+        const saved = await libraryActions.setSuggestionStatus(observation, 'dismissed');
+        if (saved) setDismissed(saved);
     };
 
     /** Takes back the last dismissal. */
     const handleUndoDismiss = async () => {
-        if (!undoState) return;
-        const restored = await libraryActions.undismissPackage(undoState.package);
-        if (restored) setUndoState(null);
+        if (dismissed && await libraryActions.setSuggestionStatus(dismissed, 'suggested')) setDismissed(null);
     };
 
     /** Asks the library to refresh the suggestions and says it started. */
@@ -184,35 +176,9 @@ export const ObservationManager: React.FC = () => {
         if (refreshResult) setRefreshStartedText(null);
     }, [refreshResult]);
 
-    /** Loads a queued sequence into the editor for modification. */
-    const handleEditSequence = (sequence: SequenceObject) => {
-        // One selection for the whole display: choosing a queue card clears the library choice.
-        setSelectedPackageId(null);
-        setPickedSnapshot(null);
-        setQueueEditId(sequence.id);
-        setQueueEditPackage(packageFromSequence(sequence.id, sequence.target_name, sequence.items));
-    };
-
-    const handleCancelEdit = () => {
-        setQueueEditId(null);
-        setQueueEditPackage(null);
-    };
-
-    /** Removes a queued sequence; if it was the selected one, the selection is cleared too. */
-    const handleRemoveFromQueue = (id: string) => {
-        if (id === queueEditId) handleCancelEdit();
-        removeFromQueue(id);
-    };
-
-    /** Adds the package as edited to the sequencer queue, or modifies the queued sequence. */
-    const handleAddToSequence = (edited: ObservationPackage) => {
-        const items = packageToSequenceItems(edited);
-        if (queueEditId) {
-            updateQueueItem(queueEditId, edited.target_id, items);
-            handleCancelEdit();
-        } else {
-            addToQueue(edited.target_id, items);
-        }
+    /** Saves tonight's observations as a new list of ids. */
+    const saveTonight = (observationIds: string[]) => {
+        if (tonight.tonight) void tonight.setObservationIds(tonight.tonight, observationIds);
     };
 
     return (
@@ -224,69 +190,73 @@ export const ObservationManager: React.FC = () => {
             />
             <div className="observation-manager__queue">
                 <ExecutionQueue
-                    queue={queue}
-                    removeFromQueue={handleRemoveFromQueue}
-                    selectedId={queueEditId}
-                    onEdit={handleEditSequence}
-                    reorderQueue={reorderQueue}
-                    session={currentSession.session}
-                    isSessionLoading={currentSession.isLoading}
-                    sessionError={currentSession.error}
-                    onRetrySession={currentSession.retry}
+                    tonight={tonight.tonight}
+                    readAt={tonight.readAt}
+                    selectedId={selectedId}
+                    onEdit={handleSelect}
+                    onRemove={(id) => saveTonight(
+                        (tonight.tonight?.observations ?? []).map((item) => item.id).filter((itemId) => itemId !== id)
+                    )}
+                    onReorder={saveTonight}
+                    changeError={tonight.changeError}
+                    onDismissChangeError={tonight.dismissChangeError}
+                    isLoading={tonight.isLoading}
+                    loadError={tonight.error}
+                    onRetry={tonight.retry}
                     onTickChecklistItem={(itemId) => {
-                        if (currentSession.session) void currentSession.tickChecklistItem(currentSession.session, itemId);
+                        if (tonight.tonight) void tonight.tickChecklistItem(tonight.tonight, itemId);
                     }}
-                    tickError={currentSession.tickError}
+                    tickError={tonight.tickError}
                 />
             </div>
             <div className="observation-manager__body">
                 <GenericDisplayLayout
                     leftPanel={
-                        <PackageLibraryPanel
+                        <ObservationLibraryPanel
                             lists={library.lists}
                             isLoading={library.isLoading}
+                            isCompleteLoading={library.isCompleteLoading}
                             error={library.error}
                             onRetry={library.retry}
-                            selectedPackageId={selectedPackageId}
-                            onSelectPackage={handleSelectPackage}
-                            onNewPackage={handleNewPackage}
+                            selectedObservationId={selectedId}
+                            onSelectObservation={handleSelect}
+                            onNewObservation={handleNewObservation}
                             onAddTarget={() => setIsAddModalOpen(true)}
                             actionError={libraryActions.actionError}
                             onDismissActionError={libraryActions.dismissActionError}
-                            onDismissPackage={handleDismissPackage}
-                            onReopenPackage={(observationPackage) => { void libraryActions.reopenPackage(observationPackage); }}
+                            onDismissSuggestion={handleDismiss}
+                            onPlanAgain={handlePlanAgain}
                             onRefreshSuggestions={handleRefreshSuggestions}
                             refreshStartedText={refreshStartedText}
                             refreshNotice={refreshNotice}
-                            undoNotice={undoState ? {
-                                text: `Dismissed the suggestion for ${undoState.package.target_id}.`,
+                            undoNotice={dismissed ? {
+                                text: `Dismissed the suggestion for ${dismissed.target_id}.`,
                                 onUndo: handleUndoDismiss,
-                                onClose: () => setUndoState(null),
+                                onClose: () => setDismissed(null),
                             } : null}
                         />
                     }
                     centerPanel={
-                        <PackageEditor
-                            editedPackage={draft}
+                        <ObservationEditor
+                            edited={draft}
                             onAddExposure={addExposure}
                             onUpdateExposure={updateExposure}
                             onRemoveExposure={removeExposure}
                             onChangeDither={setDither}
-                            onAddToSequence={handleAddToSequence}
-                            isEditingQueueEntry={!!queueEditId}
-                            onCancelEdit={handleCancelEdit}
+                            onAddToTonight={(observation) => { void tonight.addToTonight(observation.id); }}
+                            onPlanAgain={handlePlanAgain}
                             errorMessage={editorActions.actionError}
                             onDismissError={editorActions.dismissActionError}
-                            onDeletePackage={isOpenSuggestionRemoved ? undefined : handleDeletePackage}
+                            onDelete={isOpenSuggestionRemoved ? undefined : handleDelete}
                             removedNotice={isOpenSuggestionRemoved ? {
                                 text: 'The library removed this suggestion because it no longer asks for these frames. Your form is still open.',
-                                onSave: handleSaveAsPlanned,
+                                onSave: handleSaveRemoved,
                             } : null}
                         />
                     }
                     rightPanel={
                         <div className="observation-manager__right-panel">
-                            <TargetListStatus onNewPackage={handleNewPackage} />
+                            <TargetListStatus onNewObservation={handleNewObservation} />
                         </div>
                     }
                 />

@@ -23,7 +23,7 @@ from backend.library_paths import BLOCKED_METHODS, LibraryPathError, list_public
         ("astrometrics", "jobs.query"),
         ("wayfinder", "observatory.get_status"),
         ("wayfinder", "review.nights.get_live_status"),
-        ("wayfinder", "planning.sky.get_visibility"),
+        ("wayfinder", "planner.sky.get_visibility"),
     ],
 )
 def test_a_public_method_resolves(initialized_container: Container, library: str, path: str) -> None:

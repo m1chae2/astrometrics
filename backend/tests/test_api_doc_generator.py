@@ -29,8 +29,9 @@ def test_the_wayfindinglib_reference_lists_its_public_modules() -> None:
 
     assert "### `wayfindinglib.exceptions`" in text
     assert "### `wayfindinglib.reports`" in text
-    assert "`RunState`" in text
+    assert "`DepthLevel`" in text
     assert "### `observatory.mount`" in text
+    assert "### `planner.observations`" in text
     assert "_internal" not in text
 
 

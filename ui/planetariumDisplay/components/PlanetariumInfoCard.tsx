@@ -16,7 +16,7 @@ import { safeParse, formatRA, formatDec, formatNumber } from '../utils/coordinat
 import { formatCatalogMagnitude } from '../layers/StarOverlay';
 import { navigateToElement } from '../../common/utils/displayCoordinator';
 import { useDisplayEnabled } from '../../common/hooks/useDisplayEnabled';
-import { useTargetPackage } from '../hooks/useTargetPackage';
+import { useTargetObservation } from '../hooks/useTargetObservation';
 import { Skeleton } from '../../common/components/Skeleton';
 import { calculateLST } from '../utils/siderealTime';
 import { getAltAz } from '../utils/projectionMath';
@@ -140,7 +140,7 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
   const altitude = source.altitude ?? local?.altitude;
   const azimuth = source.azimuth ?? local?.azimuth;
   const hourAngle = source.hourAngle ?? local?.hourAngle;
-  const { isWorking, refusal, addToPackage, dismissRefusal } = useTargetPackage(source.name, isLibraryTarget);
+  const { isWorking, refusal, planTarget, dismissRefusal } = useTargetObservation(source.name, isLibraryTarget);
   const observationEnabled = useDisplayEnabled('Observation Manager');
   const astronomyEnabled = useDisplayEnabled('Astronomy Manager');
   const spectralClass = (source.spectralType || 'A').charAt(0).toUpperCase();
@@ -240,11 +240,11 @@ export const PlanetariumInfoCard: React.FC<Props> = ({
           {observationEnabled && (
             <Button
               fullWidth
-              onClick={() => void addToPackage()}
+              onClick={() => void planTarget()}
               disabled={isWorking}
               aria-disabled={isWorking}
             >
-              Add to observation package
+              Plan this target
             </Button>
           )}
           {observationEnabled && onToggleFraming && (

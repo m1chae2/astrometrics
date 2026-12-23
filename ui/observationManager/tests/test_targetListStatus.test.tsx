@@ -55,9 +55,9 @@ describe('TargetListStatus', () => {
 
     it('starts a package from a row', async () => {
         visibility.visibleTargets = [{ id: 'M 81', altitude_deg: 40, azimuth_deg: 120, set_utc: '04:00' }];
-        const onNewPackage = vi.fn();
-        render(<TargetListStatus onNewPackage={onNewPackage} />);
+        const onNewObservation = vi.fn();
+        render(<TargetListStatus onNewObservation={onNewObservation} />);
         await userEvent.click(screen.getByText('M 81'));
-        expect(onNewPackage).toHaveBeenCalledWith('M 81');
+        expect(onNewObservation).toHaveBeenCalledWith('M 81');
     });
 });

@@ -395,6 +395,9 @@ class ObservationReader:
         if stop_reason:
             return "incomplete", f"{stop_reason} {have} of {planned} exposures were taken."
         waiting = f"The app took {coming} pictures that are not in the library yet." if coming else ""
+        if coming and have >= planned:
+            # The app shows these first words in place of "Planned".
+            waiting = f"Waiting for download. {waiting}"
         if observation.night < current_night(self._now):
             if note:
                 return "incomplete", note

@@ -214,6 +214,32 @@ def test_a_failed_capture_is_recorded_on_the_entry(install: Any) -> None:
     assert "Camera offline." in detail
 
 
+def test_a_stopped_camera_does_not_go_on_with_the_next_filter(
+    install: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Stopping the exposures ends the entry, not only the running request."""
+    observatory = install(_Control())
+    asked: list[Any] = []
+
+    def stop_at_once(context: Any, exposure_s: float, **options: Any) -> SimpleNamespace:
+        """Take one frame, then report that the user stopped the camera.
+
+        Returns
+        -------
+        result : `types.SimpleNamespace`
+            One frame, stopped.
+        """
+        asked.append(options["filter_name"])
+        return SimpleNamespace(frames_captured=1, stopped=True)
+
+    monkeypatch.setattr(imaging_queue, "capture_frames", stop_at_once)
+    entry = _entry()
+    assert len(entry.exposure_requests) > 1
+
+    assert imaging_queue.capture_entry(observatory._context, entry) == (1, "The camera was stopped.")
+    assert len(asked) == 1
+
+
 def test_a_target_without_coordinates_is_not_slewed_to(install: Any) -> None:
     """A slew the target cannot take is skipped, and the capture goes on."""
     from wayfindinglib.tasks.execution_tasks.session_runner import advance_session

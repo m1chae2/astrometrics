@@ -65,7 +65,7 @@ export const ImagingCard: React.FC<Props> = ({ observation, isSelected = false, 
         if (!showConfirm) onEdit();
     };
 
-    const shownStatus = statusDisplay(observation.status);
+    const shownStatus = statusDisplay(observation);
     const isImagingNow = observation.status === 'running';
     const isFixed = isPlanFixed(observation);
     // The chip says enough for one that is complete or being taken.

@@ -115,12 +115,21 @@ const STATUS_DISPLAY: Record<string, { word: string; status: StatusChipStatus }>
     incomplete: { word: 'Incomplete', status: 'warning' },
 };
 
+/** How the library's reason starts when every picture is taken but not all are in the library. */
+const WAITING_FOR_DOWNLOAD = 'Waiting for download';
+
 /**
  * Turns the library's status of an observation into the word and chip look to show.
- * @param status The status the library returned.
+ * @param observation The observation.
  * @return The word and the chip status; an unknown status is shown as given.
  */
-export function statusDisplay(status: string): { word: string; status: StatusChipStatus } {
+export function statusDisplay(
+    observation: Pick<Observation, 'status' | 'reason'>
+): { word: string; status: StatusChipStatus } {
+    const { status, reason } = observation;
+    if (status === 'planned' && reason?.startsWith(WAITING_FOR_DOWNLOAD)) {
+        return { word: WAITING_FOR_DOWNLOAD, status: 'info' };
+    }
     return STATUS_DISPLAY[status] ?? { word: status, status: 'neutral' };
 }
 
@@ -144,7 +153,7 @@ export function pictureCounts(observation: Observation): { captured: number; req
  * @return True when the plan can no longer be changed.
  */
 export function isPlanFixed(observation: Observation): boolean {
-    return !!observation.captured || observation.status === 'running';
+    return !!observation.captured || observation.status === 'running' || !!observation.reason?.startsWith(WAITING_FOR_DOWNLOAD);
 }
 
 /**

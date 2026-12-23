@@ -102,7 +102,6 @@ def capture_entry(
         fails stops the entry; the frames taken so far are kept.
     """
     frames = 0
-    stopped = False
     for index, request in enumerate(entry.exposure_requests):
         if request.frame_type != FrameType.LIGHT:
             logger.info("Capturing %s frames: the camera sets the frame type itself.", request.frame_type)
@@ -119,10 +118,9 @@ def capture_entry(
             logger.warning("Capture for %s stopped: %s", entry.target_id, error.message)
             return frames, f"Capture stopped after {frames} frame(s): {error.message}"
         frames += result.frames_captured
-        stopped = stopped or result.stopped
         on_frames(index, result.frames_captured)
-    if stopped:
-        return frames, "The camera was stopped."
+        if result.stopped:
+            return frames, "The camera was stopped."
     return frames, f"Captured {frames} frame(s)."
 
 

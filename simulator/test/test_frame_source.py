@@ -84,6 +84,7 @@ class FakeLibrary:
         self.calls: list[str] = []
         self.fail_delete = False
         self.camera_names: dict[str, str] = {}
+        self.filter_names: dict[str, str] = {}
 
     def __call__(self, method: str, params: dict) -> object:
         """Answer one RPC method.
@@ -100,10 +101,15 @@ class FakeLibrary:
         """
         self.calls.append(method)
         if method == "target:get_files":
-            names = self.camera_names
             return {
                 "files": [
-                    {"path": str(path), "date": "", "camera": names.get(str(path), "")} for path in self.files
+                    {
+                        "path": str(path),
+                        "date": "",
+                        "camera": self.camera_names.get(str(path), ""),
+                        "filter": self.filter_names.get(str(path), ""),
+                    }
+                    for path in self.files
                 ]
             }
         if method == "target:get_frame_header":
@@ -194,15 +200,15 @@ def _no_real_folders(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     return real
 
 
-def test_settings_match_needs_camera_filter_gain_offset_and_binning() -> None:
-    """Camera, filter, gain, offset and binning must all agree."""
+def test_settings_match_needs_camera_filter_gain_and_binning() -> None:
+    """Camera, filter, gain and binning must all agree; the offset need not."""
     wanted = CaptureSetting(None, "L", 100, 10, 1, 60.0)
     real = CaptureSetting(CAMERA, "L", 100, 10, 1, 30.0)
     assert settings_match(wanted, real, "ASI533MM Pro")
     assert not settings_match(wanted, real, "Nikon D5100")
     assert not settings_match(wanted, CaptureSetting(CAMERA, "R", 100, 10, 1, 60.0), CAMERA)
     assert not settings_match(wanted, CaptureSetting(CAMERA, "L", 120, 10, 1, 60.0), CAMERA)
-    assert not settings_match(wanted, CaptureSetting(CAMERA, "L", 100, 30, 1, 60.0), CAMERA)
+    assert settings_match(wanted, CaptureSetting(CAMERA, "L", 100, 30, 1, 60.0), CAMERA)
     assert not settings_match(wanted, CaptureSetting(CAMERA, "L", 100, 10, 2, 60.0), CAMERA)
     assert settings_match(wanted, real, None)
 
@@ -272,6 +278,27 @@ def test_spectral_frames_are_delivered_like_any_other(tmp_path: Path) -> None:
     """A SPEC filter frame matches a SPEC capture."""
     library, _ = _library(tmp_path, [{"FILTER": "SPEC"}])
     assert _deliver(_source(tmp_path, library), _simulated(tmp_path), tmp_path / "s.fits", filter_name="SPEC")
+
+
+def test_a_spectrum_is_found_by_the_librarys_filter_name(tmp_path: Path) -> None:
+    """Ekos writes "Spectroscopy" for the grating that the wheel calls SPEC."""
+    library, (path,) = _library(tmp_path, [{"FILTER": "Spectroscopy"}])
+    library.filter_names[str(path)] = "SPEC"
+
+    assert _deliver(_source(tmp_path, library), _simulated(tmp_path), tmp_path / "s.fits", filter_name="SPEC")
+    assert fits.getheader(tmp_path / "s.fits")["FILTER"] == "Spectroscopy"
+
+
+def test_the_same_offset_is_preferred_and_not_required(tmp_path: Path) -> None:
+    """A frame of another offset is used only when none has the wanted one."""
+    library, files = _library(tmp_path, [{"OFFSET": 0, "FOCPOS": 1}, {"OFFSET": 10, "FOCPOS": 2}])
+    source = _source(tmp_path, library)
+    assert _deliver(source, _simulated(tmp_path), tmp_path / "same.fits")
+    assert fits.getheader(tmp_path / "same.fits")["FOCPOS"] == 2
+
+    other = _source(tmp_path / "other", FakeLibrary(files[:1]))
+    assert _deliver(other, _simulated(tmp_path), tmp_path / "other.fits")
+    assert fits.getheader(tmp_path / "other.fits")["OFFSET"] == 0
 
 
 def test_header_changes(tmp_path: Path) -> None:

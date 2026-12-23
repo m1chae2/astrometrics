@@ -56,7 +56,6 @@ from wayfindinglib.drivers.indi.mount_writes import (
     WriteKind,
     classify_write,
 )
-from wayfindinglib.drivers.indi.pyindi_compatibility import INDI_ERRORS
 from wayfindinglib.drivers.request_time import asked_at
 from wayfindinglib.drivers.unsafe_motion import UnsafeMotionError
 
@@ -555,14 +554,7 @@ class RebuildingSession:
         old = self._client
         if not getattr(old, "stale_client", False):
             return
-        try:
-            old._expected_disconnect = True
-            old.close_callbacks()
-            old.disconnectServer()
-        except INDI_ERRORS as close_error:
-            # The old client is being dropped anyway, so closing it is best
-            # effort.
-            logger.debug("Closing the stale INDI client failed: %s", close_error)
+        old.close_session()
         self._client = self._new_client(old)
         del old
         self._client.connect_to_server()

@@ -2081,6 +2081,21 @@ class IndiInterface(IndiClient):
         if self.motion_watch is not None:
             self.motion_watch.close()
 
+    def close_session(self) -> None:
+        """Close the connection for good, before the interface is dropped.
+
+        Without this, a program can hang when it ends. Python then deletes
+        the client while its listening thread still delivers an update: the
+        deletion waits for the thread, and the thread waits for Python.
+        Closing is best effort, so a failure is logged and not raised.
+        """
+        try:
+            self._expected_disconnect = True
+            self.close_callbacks()
+            self.disconnectServer()
+        except INDI_ERRORS as close_error:
+            logger.debug("Closing the INDI client failed: %s", close_error)
+
     def newSwitch(self, switch_vector: Any) -> None:
         """Handle a switch property update from the INDI server.
 

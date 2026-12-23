@@ -78,3 +78,19 @@ def test_the_guiding_driver_is_built_once_under_concurrent_use(monkeypatch: pyte
 
     assert len(built) == 1
     assert results == [built[0]] * 6
+
+
+def test_close_ends_the_connection_this_process_holds() -> None:
+    """A program that ends with an open connection can hang.
+
+    A session in a process of its own is stopped with that process.
+    """
+    context = ControlContext(MagicMock())
+    context.driver = MagicMock()
+    context.close()
+    context.driver.close_session.assert_called_once_with()
+
+    separate = ControlContext(MagicMock(), separate_process=True)
+    separate.driver = MagicMock()
+    separate.close()
+    separate.driver.close_session.assert_not_called()

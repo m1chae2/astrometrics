@@ -66,6 +66,7 @@ DEVICE_ACTIONS = frozenset({
     "capture",
     "expose",
     "stop",
+    "pause",
     "move",
     "solve",
     "identify",

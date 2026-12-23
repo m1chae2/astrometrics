@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ImagingCard } from './ImagingCard';
 import { ChecklistDialog } from './ChecklistDialog';
 import { formatAsOfTime } from './observationModel';
-import { Observation, ObservationPackage } from '../common/types/backendTypes';
+import { Observation, ObservationPackage, ObservatoryCapability } from '../common/types/backendTypes';
 import { SectionPanel } from '../common/components/SectionPanel';
 import { InfoButton } from '../common/components/InfoButton';
 import { useCommandAvailability } from '../common/hooks/useCommandAvailability';
@@ -42,8 +42,8 @@ interface Props {
 
 /**
  * The Execution Queue strip: tonight's observations as cards in a row, with Start Imaging Session,
- * Pause Session and Stop Session. Start Imaging Session is a device command, so it is greyed while
- * Ekos controls the equipment. Pause and Stop only end the app's own run, so they stay available.
+ * Pause Session and Stop Session. All three command the telescope. While Ekos controls the
+ * equipment, Start Imaging Session is greyed and the other two are left out.
  */
 export const ExecutionQueue: React.FC<Props> = ({
     tonight, readAt, onRemove, onEdit, onReorder, selectedId = null, changeError = null, onDismissChangeError,
@@ -73,7 +73,13 @@ export const ExecutionQueue: React.FC<Props> = ({
     /** Text of a refused pause or stop, shown as an alert until dismissed, or null. */
     const [stopError, setStopError] = useState<string | null>(null);
     const availability = useCommandAvailability();
-    const canStart = availability.canCommand && !isStarting && observations.length > 0;
+    // A session moves the mount and uses the camera, so the app needs command of both.
+    const canRunSession = availability.canCommand
+        && availability.canCommandCapability(ObservatoryCapability.CAPTURE_ORCHESTRATION);
+    const unavailableReason = availability.canCommand
+        ? availability.reasonForCapability(ObservatoryCapability.CAPTURE_ORCHESTRATION)
+        : availability.reason;
+    const canStart = canRunSession && !isStarting && observations.length > 0;
 
     // Sync local queue when prop changes from outside (e.g. initial load or other users)
     // but only if we are not currently dragging
@@ -169,14 +175,17 @@ export const ExecutionQueue: React.FC<Props> = ({
         }
     };
 
-    /** Stops the session after the user confirms. A refusal is shown to the user. */
-    const handleStopSession = async () => {
+    /**
+     * Stops the session the way the user picked. A refusal is shown to the user.
+     * @param park Whether to park the telescope too.
+     */
+    const handleStopSession = async (park: boolean) => {
         setIsStopConfirmOpen(false);
         setStopError(null);
         try {
-            await stopImagingSession();
+            await stopImagingSession(park);
         } catch (error) {
-            setStopError(`Could not stop the imaging session: ${error instanceof Error ? error.message : String(error)}`);
+            setStopError(`${park ? 'Could not park the telescope' : 'Could not stop the imaging session'}: ${error instanceof Error ? error.message : String(error)}`);
         }
     };
 
@@ -212,20 +221,15 @@ export const ExecutionQueue: React.FC<Props> = ({
                     >
                         {isStarting ? 'Starting...' : 'Start Imaging Session'}
                     </Button>
-                    <Button
-                        size="small"
-                        onClick={handlePauseSession}
-                    >
-                        Pause Session
-                    </Button>
-                    <Button
-                        variant="danger"
-                        size="small"
-                        onClick={() => setIsStopConfirmOpen(true)}
-                    >
-                        Stop Session
-                    </Button>
-                    {!availability.canCommand && <InfoButton label="Why unavailable?" text={availability.reason} />}
+                    {canRunSession && (
+                        <>
+                            <Button size="small" onClick={handlePauseSession}>Pause Session</Button>
+                            <Button variant="danger" size="small" onClick={() => setIsStopConfirmOpen(true)}>
+                                Stop Session
+                            </Button>
+                        </>
+                    )}
+                    {!canRunSession && <InfoButton label="Why unavailable?" text={unavailableReason} />}
                 </span>
             }
         >
@@ -250,10 +254,12 @@ export const ExecutionQueue: React.FC<Props> = ({
             <ConfirmDialog
                 open={isStopConfirmOpen}
                 title="Stop Session"
-                message="Stop the imaging session? The observation being taken now is finished first. The ones not yet taken stay planned, and Start Imaging Session goes on with them. This does not stop the mount or the guider; use STOP on the Manual tab of Telescope Control or Ekos for that."
-                confirmLabel="Yes, Stop"
+                message={'Stop Exposures ends the picture being taken now. The telescope keeps following the sky, and guiding goes on. If it is moving to a target, it stops where it is.\n\nPark Telescope also stops guiding and moves the telescope to its park position.\n\nPictures not yet taken stay planned. Start Imaging Session goes on with them.'}
+                alternativeLabel="Stop Exposures"
+                onAlternative={() => handleStopSession(false)}
+                confirmLabel="Park Telescope"
                 cancelLabel="Keep Imaging"
-                onConfirm={handleStopSession}
+                onConfirm={() => handleStopSession(true)}
                 onCancel={() => setIsStopConfirmOpen(false)}
             />
             <div className="queue-list">

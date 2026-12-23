@@ -84,14 +84,6 @@ PRIVATE_REFUSED_COMMANDS = (
 them, but that must still be refused in monitor mode. The name is the
 old tool name; `resolve_tool` finds the private method."""
 
-QUIET_BUT_NOT_REFUSED_TOOLS = frozenset({"execution_run"})
-"""Commands that do not raise in monitor mode but still send nothing.
-
-`execution.run` records what it would have done and issues nothing for
-a `DELEGATED` capability (`session_runner`), so it returns normally. The
-test checks that no driver command is sent.
-"""
-
 COMMAND_DRIVER_METHODS = frozenset({
     "slew",
     "sync",
@@ -140,10 +132,13 @@ SAMPLE_ARGUMENTS: dict[str, dict[str, Any]] = {
     "observatory_mount_unpark": {},
     "observatory_safety_close_enclosure": {},
     "observatory_safety_open_enclosure": {},
-    "execution_run": {},
+    "observatory_pause": {},
+    "observatory_run": {
+        "plan": ObservationPackage(id="night", night="2026-12-22", configuration_id="", status="planned")
+    },
+    "observatory_stop": {},
 }
-"""Sample arguments for each command a test calls. ``execution_run`` gets
-its package from `make_night_package`."""
+"""Sample arguments for each command a test calls."""
 
 CHILD_PREFIXES = ("mount", "imaging", "guiding", "remote", "safety", "equipment")
 """The children of `Wayfinder.observatory` that hold operations."""
@@ -216,11 +211,10 @@ def resolve_tool(wayfinder: Any, tool_name: str) -> Any:
     Raises
     ------
     KeyError
-        If the name matches no child of `observatory` and is not an execution
-        tool.
+        If the name matches no child of `observatory`.
     """
-    if tool_name.startswith("execution_"):
-        return getattr(wayfinder.execution, tool_name.removeprefix("execution_"))
+    if tool_name in ("observatory_run", "observatory_pause", "observatory_stop"):
+        return getattr(wayfinder.observatory, tool_name.removeprefix("observatory_"))
     for child in CHILD_PREFIXES:
         prefix = f"observatory_{child}_"
         if tool_name.startswith(prefix):
@@ -240,7 +234,7 @@ def make_night_package(wayfinder: Any) -> ObservationPackage:
     Parameters
     ----------
     wayfinder : `Wayfinder`
-        Its storage keeps the package, so `execution.run` reads it back.
+        Its storage keeps the package, so `observatory.run` reads it back.
 
     Returns
     -------
@@ -267,7 +261,7 @@ def make_night_package(wayfinder: Any) -> ObservationPackage:
         records.observations[observation.id] = observation
         records.packages[package.id] = package
 
-    wayfinder.execution._butler.change_plan(add)
+    wayfinder.observatory._context.butler.change_plan(add)
     return wayfinder.planner.packages.get(package.id)
 
 

@@ -12,11 +12,11 @@ step layered on top.
 Three properties are architectural rather than incidental
 (`Wayfinding_Library_Architecture.md` Section 6.5):
 
-* **Absence of information is not safety.** A reading that is missing,
-  stale, or whose rule set is itself unconfigured yields `UNKNOWN`,
-  which `permits_observing()` treats identically to `UNSAFE`. Among
-  rules that did produce a definite reading, the most severe verdict
-  determines the outcome.
+* **A danger is never hidden by a missing reading.** A reading that is
+  missing or stale, or a rule set that is not configured, yields
+  `UNKNOWN`, which does not hold a run back. An unsafe reading wins over
+  it, and stays in force for `settling_period_s` if the sensor then goes
+  silent. Otherwise the most severe verdict determines the outcome.
 * **Reopening is not the inverse of closing.** An unsafe verdict takes
   effect immediately; returning to safe requires every rule to have read
   safe continuously for `settling_period_s`.
@@ -120,17 +120,19 @@ def _evaluate_rules(
         if reading is not None and (oldest_reading_at is None or reading[1] < oldest_reading_at):
             oldest_reading_at = reading[1]
 
-    for rule in rule_set.rules:
-        if _evaluate_rule(rule, readings, now) == SafetyVerdict.UNKNOWN:
-            return SafetyVerdict.UNKNOWN, rule.id, oldest_reading_at
+    verdicts = [(rule.id, _evaluate_rule(rule, readings, now)) for rule in rule_set.rules]
+    # An unsafe reading counts whatever the other sensors say.
+    for wanted in (SafetyVerdict.UNSAFE, SafetyVerdict.UNKNOWN):
+        for rule_id, verdict in verdicts:
+            if verdict == wanted:
+                return wanted, rule_id, oldest_reading_at
 
     worst_verdict = SafetyVerdict.SAFE
     triggering_rule_id: str | None = None
-    for rule in rule_set.rules:
-        verdict = _evaluate_rule(rule, readings, now)
+    for rule_id, verdict in verdicts:
         if _NON_UNKNOWN_SEVERITY[verdict] > _NON_UNKNOWN_SEVERITY[worst_verdict]:
             worst_verdict = verdict
-            triggering_rule_id = rule.id
+            triggering_rule_id = rule_id
 
     return worst_verdict, triggering_rule_id, oldest_reading_at
 
@@ -172,8 +174,19 @@ class SafetyMonitor:
             last non-safe reading.
         """
         raw_verdict, triggering_rule_id, oldest_reading_at = _evaluate_rules(rule_set, readings, now)
+        settling_period_s = rule_set.settling_period_s if rule_set is not None else 0
+        is_settling = (
+            self._last_non_safe_at is not None
+            and (now - self._last_non_safe_at).total_seconds() < settling_period_s
+        )
 
-        if raw_verdict != SafetyVerdict.SAFE:
+        # A sensor that goes silent right after a danger does not end it.
+        hides_danger = (
+            raw_verdict == SafetyVerdict.UNKNOWN
+            and is_settling
+            and self._last_non_safe_verdict == SafetyVerdict.UNSAFE
+        )
+        if raw_verdict != SafetyVerdict.SAFE and not hides_danger:
             self._last_non_safe_at = now
             self._last_non_safe_verdict = raw_verdict
             self._last_non_safe_rule_id = triggering_rule_id
@@ -184,11 +197,7 @@ class SafetyMonitor:
                 oldest_reading_at=oldest_reading_at,
             )
 
-        settling_period_s = rule_set.settling_period_s if rule_set is not None else 0
-        if (
-            self._last_non_safe_at is None
-            or (now - self._last_non_safe_at).total_seconds() >= settling_period_s
-        ):
+        if not is_settling:
             return SafetyAssessment(
                 verdict=SafetyVerdict.SAFE,
                 triggering_rule_id=None,

@@ -111,7 +111,10 @@ DECISIONS = {
     ),
     "processing_astrometry_solve": ToolDecision("keep", tool_class="compute"),
     # ---- Drop ----
-    "execution_run": ToolDecision("drop", "Needs callables that MCP cannot send. No MCP use today."),
+    **dict.fromkeys(
+        ("observatory_run", "observatory_pause", "observatory_stop"),
+        ToolDecision("drop", "Commands the telescope and the camera. The AI is read-only.", "actuate"),
+    ),
     # ---- Not offered yet: parts of the old sync set not built ----
     "observatory_remote_download_frames": ToolDecision("keep", "", "ingest"),
     "observatory_remote_download_logs": ToolDecision("keep", "", "ingest"),
@@ -196,7 +199,6 @@ DECISIONS = {
     "planner_catalogs_record_deep_catalog": ToolDecision(
         "withhold", "Downloads from Gaia for hours and writes the catalog database."
     ),
-    "execution_abort": ToolDecision("withhold", "Ends the run of a package and records why."),
     # ---- Keep ----
     **dict.fromkeys(
         (
@@ -404,7 +406,7 @@ CATEGORY_RULES = (
     (re.compile(r"^jobs_"), "jobs-history"),
     (re.compile(r"^equipment_(get|query)"), "observatory-status"),
     (re.compile(r"^equipment_"), "observatory-config"),
-    (re.compile(r"^(planner_|execution_)"), "planner"),
+    (re.compile(r"^planner_"), "planner"),
     (re.compile(r"^review_save_"), "observatory-config"),
     (re.compile(r"^review_"), "observatory-status"),
     (

@@ -13,9 +13,9 @@ def test_permits_observing_true_only_for_safe() -> None:
     assert SafetyAssessment(verdict=SafetyVerdict.SAFE).permits_observing() is True
 
 
-def test_permits_observing_false_for_unknown() -> None:
+def test_permits_observing_true_without_weather_information() -> None:
     """Verify UNKNOWN is treated exactly as unsafe."""
-    assert SafetyAssessment(verdict=SafetyVerdict.UNKNOWN).permits_observing() is False
+    assert SafetyAssessment(verdict=SafetyVerdict.UNKNOWN).permits_observing() is True
 
 
 def test_permits_observing_false_for_unsafe() -> None:

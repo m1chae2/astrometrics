@@ -729,8 +729,9 @@ class ControlContext:
         """Stop the background work of the drivers built so far, for good.
 
         Builds nothing: a driver that was never asked for has nothing
-        running. This includes the INDI worker process, if one was
-        started, and this app's guide loop. Safe to call more than once.
+        running. This includes the INDI worker process or the connection
+        this process holds itself, and this app's guide loop. Safe to call
+        more than once.
         """
         if self.guide_loop_stop is not None:
             self.guide_loop_stop.set()
@@ -745,8 +746,11 @@ class ControlContext:
         with self._driver_lock:
             worker_client = self._worker_client
             self._worker_client = None
+            driver = self._driver
         if worker_client is not None:
             worker_client.stop()
+        elif not self._separate_process and hasattr(driver, "close_session"):
+            driver.close_session()
 
     @property
     def indi_diagnostics(self) -> IndiDiagnostics | None:

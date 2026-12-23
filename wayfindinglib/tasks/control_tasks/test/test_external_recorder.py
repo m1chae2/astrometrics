@@ -187,11 +187,12 @@ def _serve_worker_session(
     parent_pid: int,
     lifeline: Any = None,
     stop_queue: Any = None,
+    commands_allowed: tuple[bool, bool] = (True, True),
 ) -> None:
     """Run a worker process around `_WorkerSession`."""
     session = _WorkerSession()
     session.on_external_record = lambda: result_queue.put(("external record", None, None))
-    serve_requests(session, command_queue, result_queue, parent_pid, lifeline, stop_queue)
+    serve_requests(session, command_queue, result_queue, parent_pid, lifeline, stop_queue, commands_allowed)
 
 
 def test_a_note_from_the_worker_process_is_passed_on_and_stops_still_answer() -> None:

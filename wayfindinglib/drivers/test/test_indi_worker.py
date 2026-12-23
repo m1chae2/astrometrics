@@ -15,6 +15,7 @@ backend unless PyIndi runs in a process of its own.
 import logging
 import multiprocessing
 import os
+import threading
 import time
 from collections.abc import Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -81,7 +82,12 @@ class _DummySession:
         return True
 
     def set_commands_allowed(self, mount: bool, any_device: bool) -> None:
-        """Note the mode."""
+        """Note the mode.
+
+        Giving everything up takes a moment, as it does with a real mount.
+        """
+        if not any_device:
+            time.sleep(0.5)
         self.calls.append(("allowed", (mount, any_device)))
 
     def resume_motion_watch(self, names: list[str]) -> None:
@@ -184,6 +190,7 @@ def _dummy_worker_main(
     parent_pid: int,
     lifeline: Any = None,
     stop_queue: Any = None,
+    commands_allowed: tuple[bool, bool] = (True, True),
 ) -> None:
     """Worker entry point used only by these tests.
 
@@ -193,7 +200,9 @@ def _dummy_worker_main(
     name in the child process.
     """
     logging.getLogger().addHandler(_ForwardingHandler(result_queue))
-    serve_requests(_DummySession(), command_queue, result_queue, parent_pid, lifeline, stop_queue)
+    serve_requests(
+        _DummySession(), command_queue, result_queue, parent_pid, lifeline, stop_queue, commands_allowed
+    )
 
 
 @pytest.fixture
@@ -515,6 +524,23 @@ def test_in_monitor_mode_a_new_worker_is_told_so_and_gets_nothing_else(
         open_stop.result(timeout=5.0)
     worker_client.call_sync("echo_after_delay", "ready", 0.5, timeout=20.0)
     assert worker_client.call_sync("get_calls", timeout=20.0) == [("allowed", (False, False))]
+
+
+def test_control_taken_while_the_worker_starts_is_not_undone() -> None:
+    """The starting mode cannot arrive after a change that came later."""
+    client = IndiWorkerClient(worker_target=_slow_worker)
+    client.set_commands_allowed(False, False)
+    first_call = threading.Thread(target=client.call_sync, args=("get_calls",), kwargs={"timeout": 20.0})
+    try:
+        first_call.start()
+        while client._process is None or not client._process.is_alive():
+            time.sleep(0.01)
+        client.set_commands_allowed(True, True)
+        first_call.join(timeout=20.0)
+        calls = client.call_sync("get_calls", timeout=20.0)
+    finally:
+        client.stop()
+    assert calls == [("allowed", (False, False)), ("allowed", (True, True))]
 
 
 def test_a_new_client_keeps_the_mode() -> None:

@@ -45,7 +45,7 @@ export async function putBackFrames(targetId: string, paths: string[]): Promise<
 }
 
 /**
- * Asks for the Blink comparison of a frame: a typical frame of its session and one star in both frames.
+ * Asks for the Blink comparison of a frame: a typical frame of its night and one star in both frames.
  * The read is quiet, because a frame with nothing to compare against is a status, not an error.
  * @param targetId The target.
  * @param path The frame, as the status report lists it.

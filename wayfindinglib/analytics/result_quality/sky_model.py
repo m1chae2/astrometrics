@@ -542,8 +542,8 @@ def fit_sky_model(
 def predict_sky_rate(model: SkyModel, geometry: SkyGeometry) -> SkyPrediction:
     """Predict the sky rate at a moment from the sky geometry.
 
-    Find the geometry with `sky_geometry` (or `observing_values`) for the
-    target, the time and the site, then call this.
+    Find the geometry with `sky_geometry` for the target, the time and the
+    site, then call this.
 
     Parameters
     ----------

@@ -1,6 +1,6 @@
 # Monitoring, control and planning
 
-An observing night has three parts: running the equipment, deciding what to image, and judging how the night went. The observatory library watches and commands the telescope and cameras, plans the night, and reviews the result so that the next night can be better. An observation is one target, planned and photographed: which filters, how long each exposure lasts, how many frames, how the camera is framed, and which frames came in. An observation package is the ordered list of observations for one night. This page explains monitoring the equipment, controlling it, and planning and reviewing a night.
+An observing night has three parts: running the equipment, deciding what to image, and judging how the night went. The observatory library watches and commands the telescope and cameras, plans the night, and measures how the equipment did so that the next night can be better. An observation is one target, planned and photographed: which filters, how long each exposure lasts, how many frames, how the camera is framed, and which frames came in. An observation package is the ordered list of observations for one night. This page explains monitoring the equipment, controlling it, planning a night, and the performance of the equipment.
 
 ## Monitoring
 
@@ -62,9 +62,9 @@ In the desktop app, click New Observation in the Observations panel of the Obser
 - {py:class}`wayfinder.planner.packages <wayfindinglib.api.planner.packages.PlannerPackages>` puts observations in the package of a night.
 :::
 
-## Night review
+## Equipment performance
 
-Review says how the equipment did: how well the mount was guided and pointed, how far the focus temperature changed, and how much time passed without an exposure. Each value covers a whole night, or only the exposures of one observation. A value that was not measured is left empty. Notes name what stood out, such as many cancelled exposures. They are calculated on request and are not stored. A night is judged only against earlier nights, and missing data is reported as not enough data, never as a pass. How good the pictures are is measured for each frame and stack, as [Quality checks](../introduction/judging_quality.md) explains. The desktop app shows the guiding of a past night, with notes, and how many frames of each target were set aside, in the [Observatory Manager](../user_interface/manual/observatory_manager.md#layout). The rest is read from Python.
+The performance of a night says how the equipment did: how well the mount was guided and pointed, how far the focus temperature changed, and how much time passed without an exposure. Each value covers a whole night, or only the exposures of one observation. A value that was not measured is left empty. Notes name what stood out, such as many cancelled exposures. They are calculated on request and are not stored. A night is judged only against earlier nights, and missing data is reported as not enough data, never as a pass. How good the pictures are is measured for each frame and stack, as [Quality checks](../introduction/judging_quality.md) explains. The desktop app shows the guiding of a past night, with notes, and how many frames of each target were set aside, in the [Observatory Manager](../user_interface/manual/observatory_manager.md#layout). The rest is read from Python.
 
 :::{admonition} In Python
 :class: python-call
@@ -75,13 +75,13 @@ Review says how the equipment did: how well the mount was guided and pointed, ho
 
 ## Results
 
-Control produces status for the mount, camera, guiding and safety, and the frames of each capture run. Planning produces observations, packages, visibility reports and the ranking for tonight. Review produces the performance of the equipment for each night and observation.
+Control produces status for the mount, camera, guiding and safety, and the frames of each capture run. Planning produces observations, packages, visibility reports and suggestions. The performance of the equipment is worked out for each night and each observation.
 
 ## Summary
 
-- The observatory library monitors and controls the equipment, plans the night and reviews the result.
+- The observatory library monitors and controls the equipment, plans the night and says how the equipment did.
 - The app connects to equipment through INDI and starts in Safe Mode until telescope commands are allowed.
-- Review judges a night only against earlier nights, and missing data is reported as not enough data.
+- A night is judged only against earlier nights, and missing data is reported as not enough data.
 
 ## Sections
 

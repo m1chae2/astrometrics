@@ -1090,8 +1090,7 @@ def _tie_sessions_to_the_field(
                 reference_session_id=reference_id,
                 status=TIE_STATUS_UNTIED,
                 reason=(
-                    "the session has no plate solution, so its stars cannot be "
-                    "matched to the reference session"
+                    "the night has no plate solution, so its stars cannot be matched to the reference night"
                 ),
             )
             warn_about_untied_session(record, target_id)

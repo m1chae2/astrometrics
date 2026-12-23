@@ -7,7 +7,7 @@ This folder holds the servers that let an AI assistant use Astrometrics. MCP (Mo
 | Server | Folder | What it offers |
 | --- | --- | --- |
 | `astrometricslib-core` | `astrometrics_core/` | Targets, stars, frames, stacks, calibration frames, quality checks and charts |
-| `wayfindinglib-core` | [`wayfinding_core/`](wayfinding_core/README.md) | Planning, past nights and the recorded state of the observatory |
+| `wayfindinglib-core` | [`wayfinding_core/`](wayfinding_core/README.md) | Planning, how the equipment did on past nights, and the files on the telescope computer |
 | `astrometrics-backend` | [`backend/`](backend/README.md) | The running app: its status, its view, its jobs and the live equipment |
 | `astrometrics-gaps` | [`gaps/`](gaps/README.md) | Reports of what the tools cannot do |
 | `astrometrics-ui` | [`ui/mcp/`](../ui/mcp/README.md) | Checks of the code of the app's screens |

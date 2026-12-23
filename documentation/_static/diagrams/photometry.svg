@@ -38,10 +38,10 @@
   <text class="t tc" x="170" y="439">Catalogs of variable stars</text>
   <line class="ad" x1="305" y1="433" x2="359" y2="433"/>
 
-  <g class="step" data-step="1" data-name="Group frames into sessions">
+  <g class="step" data-step="1" data-name="Group frames by night">
     <rect class="pur" x="360" y="35" width="520" height="70" rx="8"/>
     <text class="num" x="382" y="60">1</text>
-    <text class="t tp" x="620" y="62">Group frames into sessions</text>
+    <text class="t tp" x="620" y="62">Group frames by night</text>
     <text class="s tp" x="620" y="83">Frames of one target, one run, the same camera settings</text>
   </g>
   <line class="a" x1="620" y1="105" x2="620" y2="128"/>
@@ -91,10 +91,10 @@
   </g>
   <line class="a" x1="620" y1="575" x2="620" y2="598"/>
 
-  <g class="step" data-step="7" data-name="Join sessions and search for periods">
+  <g class="step" data-step="7" data-name="Join nights and search for periods">
     <rect class="pur" x="360" y="599" width="520" height="70" rx="8"/>
     <text class="num" x="382" y="624">7</text>
-    <text class="t tp" x="620" y="626">Join sessions and search for periods</text>
+    <text class="t tp" x="620" y="626">Join nights and search for periods</text>
     <text class="s tp" x="620" y="647">Look for repeating rises, falls and dips</text>
     <text class="tool" x="620" y="663">Astropy</text>
   </g>

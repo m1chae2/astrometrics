@@ -10,10 +10,6 @@ telemetry").
 `CalibrationAdvisory` is the computed-on-demand view surfaced
 during package authoring -- informational only, never adjusting
 placement or priority.
-
-`post_session_reconciliation` is the writer that updates
-`CalibrationEntry`/`CalibrationStats` after a night
-(`Wayfinding_Library_Architecture.md` Section 5.7).
 """
 
 from datetime import UTC, datetime

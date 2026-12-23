@@ -1,7 +1,7 @@
 /**
  * @file blinkView.ts
  * @description The plain steps behind the Blink button. A flagged or set-aside frame is compared with a
- * typical frame of its session at one star. These functions say which star to centre in the frame on
+ * typical frame of its night at one star. These functions say which star to centre in the frame on
  * screen, how the frame is named in the note beside the button, and why a pair could not be made. They
  * are plain functions, so they can be tested without a screen.
  */

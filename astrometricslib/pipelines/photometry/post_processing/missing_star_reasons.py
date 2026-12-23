@@ -345,7 +345,7 @@ def _reason_for(
         return "not_in_stack_detections", "the stack's star finder did not list it"
     if state is not None:
         if every_solution_wrong:
-            return "no_trusted_sky_map", "no session's sky map fits its stars, so no star was saved"
+            return "no_trusted_sky_map", "no night's sky map fits its stars, so no star was saved"
         if not len(state.curve) and state.saturated_removed:
             return (
                 "saturated_every_frame",
@@ -369,7 +369,7 @@ def _reason_for(
             f"no net light above the background on the reference frame (flux {no_signal_by_id[star_id]:.3g} "
             "per second)",
         )
-    return "not_measured", "no session measured it"
+    return "not_measured", "no night measured it"
 
 
 def count_by_code(reasons: Sequence[MissingStarReason]) -> dict[str, int]:

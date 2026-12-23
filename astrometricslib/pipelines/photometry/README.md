@@ -8,11 +8,11 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 
 ## How it works
 
-1. **Group the frames.** Frames of one night with the same camera settings form a session. Frames that stacking set aside are skipped, because stacking decides which frames are bad.
+1. **Group the frames.** Frames of one night with the same camera settings are measured together. Frames that stacking set aside are skipped, because stacking decides which frames are bad.
 2. **Measure the stars.** One list of stars serves the whole run. It comes from the stack, which must have a plate solution. The record of how the stack was lined up gives the place of each star in each frame. The light inside a small circle is added up and the sky is subtracted.
 3. **Divide by comparison stars.** Each star is divided by the combined light of a fixed group of steady stars in the same frame. What all stars share, such as thin cloud, cancels. A frame that still looks wrong is dropped.
 4. **Test for change.** Each star is compared with constant stars of the same brightness. Three different measures must agree before a star is called a candidate, and the chance of a false alarm is corrected for the number of stars tested.
-5. **Join the sessions.** Each session has its own comparison stars, so its scale can differ. The many stars that sessions share put them on one scale. One star that really changed cannot move that scale, so its change is kept.
+5. **Join the nights.** Each night has its own comparison stars, so its scale can differ. The many stars that nights share put them on one scale. One star that really changed cannot move that scale, so its change is kept.
 6. **Search for periods.** The target's own star and a few of the brightest others are searched for a repeating rise and fall and for a repeating dip. The result is tested on nights that the search did not use.
 7. **Judge and save.** The run records its checks. A light curve is saved only when the star is bright enough for it to be useful.
 
@@ -34,8 +34,8 @@ The brightness is relative to the comparison stars and not tied to a catalog sca
 | [`processing/`](processing/README.md) | Compares the stars, tests for change and searches for periods |
 | [`post_processing/`](post_processing/README.md) | Says how far to trust the result and records the checks |
 | `runner.py` | Runs photometry for one target |
-| `batch.py` | Runs the sessions and joins them |
-| `session_tie.py` | Puts the sessions on one brightness scale |
+| `batch.py` | Measures each night and joins them |
+| `session_tie.py` | Puts the nights on one brightness scale |
 | `working_light_curve.py` | Holds the measurements during a run and builds the saved records |
 | `star_inspection.py` | Measures one star that a person clicked |
 | `run_warnings.py` | Collects the warnings of a run |

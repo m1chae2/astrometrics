@@ -5,9 +5,7 @@ Description: `compute_focus_correction` per
 -- a pure function that fits a parabola to a sampled focus curve and
 selects its minimum, clamped to the sampled span so an ill-conditioned
 fit cannot command an extrapolated position. Star-size measurement
-(`measure_image_fwhm`, exposed through
-`TargetCatalog.measure_stack_fwhm`) requires no
-telescope and belongs on the science side per the litmus test;
+requires no telescope, so it belongs to astrometricslib;
 converting a measured curve into a focuser position requires backlash
 direction, per-filter offsets, and thermal behavior, none of which
 mean anything without the instrument, so that step lives here.

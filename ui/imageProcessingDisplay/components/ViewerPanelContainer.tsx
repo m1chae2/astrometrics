@@ -45,7 +45,7 @@ interface ViewerPanelContainerProps {
   selectedStarId?: string | null;
   /** True when the target has a stack; raw frames are then shown turned to match it. */
   matchStackTurn?: boolean;
-  /** The Blink comparison of the picked frame with a typical frame of its session. */
+  /** The Blink comparison of the picked frame with a typical frame of its night. */
   blink?: BlinkState;
   /** The file the viewer is showing, when it is not the picked file (the typical frame while blinking). */
   shownFile?: string | null;

@@ -18,8 +18,7 @@ study that compared the solvers, a second fit to these stars never improved
 Siril's solution. The check is still needed, because a solution can carry a
 constant shift that the solver's own fit does not show. The
 stars that are left are the "Gaia-matched stars" of the check: the quality
-gate judges their RMS distance, and the expected residual
-(`post_processing/expected_residual.py`) is found over the same stars.
+gate judges their RMS distance.
 
 Limits: the check assumes the detected centroids are unbiased. A star that
 saturates, or is blended, is clipped by the loop rather than found by name.

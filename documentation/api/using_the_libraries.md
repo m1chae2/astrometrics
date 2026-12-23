@@ -116,7 +116,7 @@ The same object can appear in the stacks of two targets. To match the Planetariu
 A light curve is the brightness of one star over time. Photometry needs a stack that has been through astrometry.
 
 ```python
-stack = target.stacks[-1]
+stack = astrometrics.processing.stacking.run(target).stack
 astrometrics.processing.astrometry.run(stack)
 astrometrics.processing.photometry.run(stack)
 
@@ -145,12 +145,14 @@ The light curve is an Astropy `TimeSeries`, a table with one row for each frame.
 `astrometrics.stars.query` lists short summaries of the stars that match some filters. A summary holds the id, name, position, catalog magnitude, spectral class, whether the star is variable or an emission-line star, and what data it has. It reads the library's index and not the star records, so a list of thousands of stars comes back at once. `astrometrics.stars.get` reads the whole star.
 
 ```python
+import astropy.units as u
+
 in_target = astrometrics.stars.query(target=target)
 class_g = astrometrics.stars.query(spectral_class="G")
 variable = astrometrics.stars.query(variable=True)
 emission = astrometrics.stars.query(emission=True)
 h_alpha = astrometrics.stars.query(feature="H-alpha")
-nearby = astrometrics.stars.query(near=target_position, radius=2 * u.deg, magnitude_max=12)
+nearby = astrometrics.stars.query(near=target.sky, radius=2 * u.deg, magnitude_max=12)
 count = astrometrics.stars.query(variable=True, limit=0).total
 ```
 
@@ -162,8 +164,7 @@ A spectrum is the light of a star spread by color. Stack the spectroscopy frames
 
 ```python
 spectral_frames = astrometrics.targets.frames.query(target, filter="SPEC")
-astrometrics.processing.stacking.run(target, frames=spectral_frames)
-stack = target.stacks[-1]
+stack = astrometrics.processing.stacking.run(target, frames=spectral_frames).stack
 astrometrics.processing.astrometry.run(stack)
 astrometrics.processing.spectroscopy.run(stack)
 
@@ -194,7 +195,7 @@ until = datetime.now(timezone.utc) + timedelta(hours=8)
 report = wayfinder.planner.sky.get_visibility([target], until=until)
 ```
 
-Without `until`, the report covers one moment, and each object gets its altitude, azimuth, and rise and set times. With `until`, it covers a span and adds the usable hours of the night. Times are in UTC. The `until` argument takes ISO 8601 text, a `datetime` or an Astropy `Time`, and a time with no zone counts as UTC. The call stores nothing. The other parts of `wayfinder` are `observatory` (the devices, how they did on past nights, and running a night's observations) and `review` (how good the pictures of past nights are).
+Without `until`, the report covers one moment, and each object gets its altitude, azimuth, and rise and set times. With `until`, it covers a span and adds the usable hours of the night. Times are in UTC. The `until` argument takes ISO 8601 text, a `datetime` or an Astropy `Time`, and a time with no zone counts as UTC. The call stores nothing. The other part of `wayfinder` is `observatory`: the devices, how they did on past nights, and running a night's observations.
 
 The library also suggests what to photograph. `suggest` writes at most one suggested observation for each target, with the exposures to take, the reason, and how much of the noise one more hour removes. The most useful come first with `order_by="gain"`.
 
@@ -379,7 +380,7 @@ A target or star is passed to these calls by its id. A script that changes the l
 
 ## Reference
 
-A call that is not listed in the reference is private and can change without notice. The generated reference lists every public name with its arguments: [astrometricslib](astrometricslib.rst) and [wayfindinglib](wayfindinglib.rst). The public modules are, for `astrometricslib`, the package root, `arguments`, `exceptions`, `reports`, `jobs`, `drivers` and `parameters`. For `wayfindinglib` they are the package root, `exceptions`, `reports`, `logs` and `drivers` (the PHD2 client only).
+A call that is not listed in the reference is private and can change without notice. The generated reference lists every public name with its arguments: [astrometricslib](astrometricslib.rst) and [wayfindinglib](wayfindinglib.rst). The public modules are, for `astrometricslib`, the package root, `arguments`, `exceptions`, `reports`, `jobs`, `drivers` and `parameters`. For `wayfindinglib` they are the package root, `exceptions`, `logs` and `drivers` (the PHD2 client only).
 
 ## Summary
 

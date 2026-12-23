@@ -11,6 +11,7 @@ Nothing real is touched (see `indi_server_support`).
 """
 
 import sqlite3
+import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import closing
@@ -199,6 +200,9 @@ def test_status_reads_leave_the_devices_and_the_database_alone(
         observatory.safety.set_mode(mode, reason="live test")
         world.read_everything()
         wait_until(lambda: connected() == set(DEVICES))
+        # The app reads the alignments in a thread of its own. The first time,
+        # that makes the empty tables a new database does not have yet.
+        wait_until(lambda: all(thread.name != "alignment-attempts" for thread in threading.enumerate()))
         before = world.database()
         caplog.clear()
         for _ in range(3):

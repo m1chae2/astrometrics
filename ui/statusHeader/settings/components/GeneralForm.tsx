@@ -5,6 +5,7 @@ import { NumberInput } from '../../../common/components/NumberInput';
 import { PopoverSelect } from '../../../common/components/PopoverSelect';
 import { ConfigData } from '../utils/configUtils';
 import { DISPLAY_DEFINITIONS, isDisplayEnabled } from '../../../common/constants/displayFlags';
+import { PhoneAccessControl } from './PhoneAccessControl';
 
 interface GeneralFormProps {
     secondaryWindowEnabled: boolean;
@@ -138,6 +139,8 @@ export const GeneralForm: React.FC<GeneralFormProps> = ({
                     </label>
                 </div>
             </div>
+
+            <PhoneAccessControl />
         </div>
     );
 };

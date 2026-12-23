@@ -102,7 +102,7 @@ def test_handshake_without_token_is_closed(client: TestClient, endpoint: str) ->
 
 
 def test_session_token_endpoint_serves_the_token(client: TestClient) -> None:
-    """The UI needs a way to fetch the token; CORS gates who may read it."""
+    """The UI on this computer needs a way to fetch the token."""
     response = client.get("/api/session-token")
     assert response.status_code == 200
     assert response.json()["token"] == session_auth.SESSION_TOKEN
@@ -111,8 +111,8 @@ def test_session_token_endpoint_serves_the_token(client: TestClient) -> None:
 def test_pairing_info_endpoint_returns_metadata(client: TestClient) -> None:
     """The companion pairing route must supply complete connection metadata.
 
-    Verifies that host, LAN IP, session token, and endpoint URLs are
-    properly resolved and serialized for remote client consumption.
+    Verifies that host, LAN IP and endpoint URLs are resolved, and that no
+    secret is among them.
     """
     response = client.get("/api/pairing-info")
     assert response.status_code == 200
@@ -120,7 +120,61 @@ def test_pairing_info_endpoint_returns_metadata(client: TestClient) -> None:
     assert data["app"] == "Astrometrics"
     assert data["version"] == "0.2.0"
     assert "lan_ip" in data
-    assert data["session_token"] == session_auth.SESSION_TOKEN
+    assert session_auth.SESSION_TOKEN not in response.text
+    assert "session_token" not in data
     assert "rpc" in data["endpoints"]
-    assert "ws_events" in data["endpoints"]
+    assert "ws_monitor" in data["endpoints"]
     assert "ws_terminal" not in data["endpoints"]
+
+
+@pytest.mark.parametrize("peer", ["127.0.0.1", "127.8.0.1", "::1", "::ffff:127.0.0.1"])
+def test_a_loopback_peer_gets_the_token(peer: str) -> None:
+    """Every spelling of this computer's own address is served."""
+    from backend.main_backend import app
+
+    assert TestClient(app, client=(peer, 50000)).get("/api/session-token").status_code == 200
+
+
+@pytest.mark.parametrize("peer", ["192.168.1.20", "10.0.0.5", "::ffff:192.168.1.20", "fe80::1", "testclient"])
+@pytest.mark.parametrize(
+    "headers",
+    [{}, {"X-Forwarded-For": "127.0.0.1"}, {"Host": "localhost"}, {"Origin": "http://localhost:5173"}],
+)
+def test_another_computer_is_refused_the_token(peer: str, headers: dict[str, str]) -> None:
+    """Only the connection's address counts, whatever the headers claim."""
+    from backend.main_backend import app
+
+    response = TestClient(app, client=(peer, 50000)).get("/api/session-token", headers=headers)
+    assert response.status_code == 403
+    assert session_auth.SESSION_TOKEN not in response.text
+
+
+def test_a_page_from_another_computer_is_refused_the_token(client: TestClient) -> None:
+    """A LAN web page opened in this computer's browser gets no token."""
+    response = client.get("/api/session-token", headers={"Origin": "http://192.168.77.66"})
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize("origin", ["app://.", "http://localhost:4321", "http://127.0.0.1:5173"])
+def test_the_apps_own_pages_get_the_token(client: TestClient, origin: str) -> None:
+    """Electron and pages served by this computer keep working."""
+    assert client.get("/api/session-token", headers={"Origin": origin}).status_code == 200
+
+
+def test_the_lan_window_on_this_computer_gets_the_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``--lan`` loads the window from this computer's own network address."""
+    monkeypatch.setattr(session_auth, "detect_lan_ip", lambda: "192.168.1.9")
+    assert session_auth.may_read_token("127.0.0.1", "http://192.168.1.9:5173")
+    assert not session_auth.may_read_token("192.168.1.9", "http://192.168.1.9:5173")
+
+
+def test_the_server_ignores_forwarding_headers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Uvicorn must not replace the peer's address with a header's value."""
+    from backend import main_backend
+
+    started: dict = {}
+    monkeypatch.setattr(main_backend.uvicorn, "run", lambda app, **options: started.update(options))
+    monkeypatch.setattr(main_backend, "register_thread_dump_signal", lambda: False)
+    monkeypatch.setattr(main_backend.startup, "bind_helper_programs_to_backend_lifetime", lambda: False)
+    main_backend.main()
+    assert started["proxy_headers"] is False

@@ -17,6 +17,15 @@ The dialog has five tabs on the left: General, Observatory, Equipment, Processin
 | Reindex Library | Scans all local folders of lights, darks, flats and biases, and updates the index files |
 | Keep Log Lines (days) | Retention of info and debug log lines. 0 keeps them indefinitely |
 | Keep Warnings and Errors (days) | Retention of warning and error log lines. 0 keeps them indefinitely |
+| Create key | Makes a phone key. Shown when there is no key |
+| New key | Makes a new phone key. The old key stops working |
+| Remove key | Deletes the phone key. No phone can connect until a new key is made |
+
+### Phone
+
+A phone with the phone key can see the telescope status and the running jobs. It cannot change anything. Once a key exists, this part shows the host name, the address, the port and the key to type into the phone app. The key takes effect at once, without Save.
+
+The phone must be on the same network, and the app must be open to the network. In the Linux app menu, the LAN action starts the app this way. If it is not open, this part says so. A firewall on the computer may also have to allow connections to the port. The key travels over the network without encryption, so use it only on a network you trust.
 
 ## Observatory tab
 

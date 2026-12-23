@@ -3,7 +3,7 @@
 Astrometrics consists of a desktop app and two Python libraries. The app plans the night, controls the telescope and processes the frames. The libraries run the same processing from Python scripts. The processing turns the frames into results: a clean image of each object, the names and positions of its stars, how the brightness of those stars changes, and their spectra. This page explains how the data is organized by target, the pipelines, observatory control and planning, and the sections of the documentation.
 
 :::{figure} ../_static/diagrams/overview.svg
-:alt: The desktop app, scripts, the AI companion and a future phone app talk to one backend. The backend owns the library and the telescope. The astrometrics library runs the five pipelines, and the wayfinding library plans and controls the night.
+:alt: The desktop app, scripts, the AI companion and the phone app talk to one backend. The backend owns the library and the telescope. The astrometrics library runs the five pipelines, and the wayfinding library plans and controls the night.
 :width: 100%
 
 How the parts fit together: one backend owns the library and the telescope, and every other program is its client.

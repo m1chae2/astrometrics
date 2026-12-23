@@ -65,6 +65,24 @@ def is_lan_mode() -> bool:
     return os.environ.get("ASTROMETRICS_BIND_HOST", "127.0.0.1").strip().lower() not in _LOOPBACK_BIND_HOSTS
 
 
+def detect_lan_ip() -> str:
+    """Find this computer's address on the local network.
+
+    Returns
+    -------
+    lan_ip : `str`
+        The local IPv4 address, or ``"127.0.0.1"`` if none can be found.
+    """
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        probe.connect(("1.1.1.1", 80))
+        return str(probe.getsockname()[0])
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        probe.close()
+
+
 def is_host_allowed(host_header: str | None) -> bool:
     """Report whether a request may name this host.
 

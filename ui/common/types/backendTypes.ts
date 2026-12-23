@@ -3910,6 +3910,9 @@ export const RPC_METHODS = [
   "handoff:list_devices",
   "handoff:send_alert",
   "handoff:share_file",
+  "phone:get_access",
+  "phone:create_key",
+  "phone:remove_key",
   "guiding:status",
   "guiding:start",
   "guiding:stop",
@@ -4103,9 +4106,9 @@ export const BACKEND_ROUTES = {
   rpc: "/api/rpc",
   /** Says whether start-up warm-up has finished. */
   ready: "/api/ready",
-  /** Gives the WebSocket token to the app. */
+  /** Gives the token to the app on this computer. */
   sessionToken: "/api/session-token",
-  /** Tells a companion phone how to connect. */
+  /** Tells a companion phone where to connect. */
   pairingInfo: "/api/pairing-info",
   /** Says the backend is running. */
   root: "/",
@@ -4113,6 +4116,8 @@ export const BACKEND_ROUTES = {
   eventsSocket: "/ws/events",
   /** Carries app requests without the browser's limit of 6 at a time. */
   rpcSocket: "/ws/rpc",
+  /** Sends a phone the telescope status and running jobs; view only, opened by the phone key. */
+  monitorSocket: "/ws/monitor",
   /** Serves raw frames, then stacks, by their path in the frames folder. */
   staticFrames: "/static/frames",
   /** Serves files by their path in the library folder. */

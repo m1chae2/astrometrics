@@ -196,6 +196,17 @@ class TelescopeService:
         """
         return OFFLINE_POLL_SECONDS if self._telescope_offline else ONLINE_POLL_SECONDS
 
+    def get_last_status(self) -> dict[str, Any] | None:
+        """Give the last polled status without asking the telescope.
+
+        Returns
+        -------
+        result : `dict` or `None`
+            A copy of the last answer of `get_status`, or `None` before the
+            first poll.
+        """
+        return copy.deepcopy(self._last_status)
+
     def get_recent_status(self) -> dict[str, Any]:
         """Return the last polled status when it is fresh, else poll now.
 

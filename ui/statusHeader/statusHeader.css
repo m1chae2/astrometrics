@@ -736,6 +736,23 @@
   font-size: var(--compact-font-size);
 }
 
+.settings__details {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-3);
+  margin: var(--space-2) 0;
+  font-size: var(--compact-font-size);
+  user-select: text;
+}
+
+.settings__details dt {
+  color: color-mix(in srgb, var(--white) 75%, transparent);
+}
+
+.settings__details dd {
+  margin: 0;
+}
+
 .settings__divider {
   margin-top: 20px;
   padding-top: 20px;

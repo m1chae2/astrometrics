@@ -41,7 +41,7 @@ def test_the_open_routes_need_no_token() -> None:
     """The ready route and the status page stay open."""
     from backend.main_backend import app
 
-    anonymous = TestClient(app)
+    anonymous = TestClient(app, client=("127.0.0.1", 50000))
     assert anonymous.get("/").status_code == 200
     assert anonymous.get("/api/ready").status_code in (200, 503)
     assert anonymous.get("/api/session-token").json()["token"] == SESSION_TOKEN

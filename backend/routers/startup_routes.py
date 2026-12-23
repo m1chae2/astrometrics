@@ -2,60 +2,57 @@
 
 Description: ``/api/ready`` says whether start-up warm-up has finished, so
 the desktop shell knows when to drop its splash screen.
-``/api/session-token`` gives the WebSocket token to the app.
-``/api/pairing-info`` tells a companion phone how to connect. ``/`` says
-the backend is running.
+``/api/session-token`` gives the full-access token to the app on this
+computer only. ``/api/pairing-info`` tells a companion phone where to
+connect, without any secret. ``/`` says the backend is running.
 """
 
-import socket
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from backend import startup
 from backend.services.infrastructure import session_auth
+from backend.services.infrastructure.host_check import detect_lan_ip
 
 router = APIRouter()
 
 
 @router.get("/api/session-token")
-async def session_token() -> dict[str, str]:
-    """Give the session token to the app.
+async def session_token(request: Request) -> dict[str, str]:
+    """Give the session token to the app on this computer.
 
-    The CORS allow-list protects this route: a browser does not show the
-    reply to a page from an origin that is not listed. That keeps a hostile
-    web site from reading the token and opening the WebSockets itself.
+    The token allows telescope control and settings changes, so only a
+    connection from this computer gets it (see
+    `backend.services.infrastructure.session_auth.may_read_token`). The CORS
+    allow-list also keeps a browser from showing the reply to a page from an
+    origin that is not listed.
+
+    Parameters
+    ----------
+    request : `~fastapi.Request`
+        The incoming HTTP request.
 
     Returns
     -------
     token : `dict`
         ``{"token": str}``, for the app to add to its WebSocket addresses.
+
+    Raises
+    ------
+    fastapi.HTTPException
+        With status 403 when the request is not from this computer.
     """
+    peer_host = request.client.host if request.client else None
+    if not session_auth.may_read_token(peer_host, request.headers.get("origin")):
+        raise HTTPException(status_code=403, detail="The session token is for this computer only.")
     return {"token": session_auth.SESSION_TOKEN}
-
-
-def _detect_lan_ip() -> str:
-    """Find this computer's address on the local network.
-
-    Returns
-    -------
-    lan_ip : `str`
-        The local IPv4 address, or ``"127.0.0.1"`` if none can be found.
-    """
-    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        probe.connect(("1.1.1.1", 80))
-        return str(probe.getsockname()[0])
-    except OSError:
-        return "127.0.0.1"
-    finally:
-        probe.close()
 
 
 @router.get("/api/pairing-info")
 async def pairing_info(request: Request) -> dict[str, Any]:
-    """Tell a companion phone or browser how to connect to this backend.
+    """Tell a companion phone or browser where this backend is.
 
     Parameters
     ----------
@@ -65,11 +62,11 @@ async def pairing_info(request: Request) -> dict[str, Any]:
     Returns
     -------
     info : `dict`
-        The app name and version, the host and port, the addresses of the
-        RPC route and the WebSockets, and the session token.
+        The app name and version, the host and port, and the addresses of
+        the RPC route and the phone's status WebSocket. It holds no secret.
     """
     host_header = request.headers.get("host", "")
-    host = host_header.split(":")[0] if host_header else _detect_lan_ip()
+    host = host_header.split(":")[0] if host_header else detect_lan_ip()
     port = request.url.port or 5000
 
     return {
@@ -77,11 +74,10 @@ async def pairing_info(request: Request) -> dict[str, Any]:
         "version": "0.2.0",
         "host": host,
         "port": port,
-        "lan_ip": _detect_lan_ip(),
-        "session_token": session_auth.SESSION_TOKEN,
+        "lan_ip": detect_lan_ip(),
         "endpoints": {
             "rpc": f"http://{host}:{port}/api/rpc",
-            "ws_events": f"ws://{host}:{port}/ws/events?token={session_auth.SESSION_TOKEN}",
+            "ws_monitor": f"ws://{host}:{port}/ws/monitor",
         },
     }
 

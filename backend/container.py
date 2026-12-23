@@ -61,6 +61,8 @@ class Container:
         self.auto_download_service = None
         self.notification_service = None
         self.handoff_service = None
+        self.phone_access_service = None
+        self.phone_monitor_feed = None
         self.app_selection_service = None
         self.settings_service = None
         self.observatory_source_service = None
@@ -359,6 +361,16 @@ class Container:
             socket_manager=self.socket_manager,
             targets=self.astrometrics.targets,
             review_trigger=self.target_review_rewarmer.request,
+        )
+
+        # A phone's view-only access: its key, and the status sent to it.
+        from backend.services.infrastructure.phone_access import PhoneAccessService
+        from backend.services.infrastructure.phone_monitor import MonitorFeed
+
+        self.phone_access_service = PhoneAccessService()
+        self.phone_monitor_feed = MonitorFeed(
+            read_jobs=self.job_service.get_active_jobs,
+            read_telescope=self.telescope_service.get_last_status,
         )
 
         # The telescope status reports a running copy of new frames.

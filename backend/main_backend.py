@@ -49,7 +49,7 @@ from astrometricslib.exceptions import AstrometricsError, ErrorInfo, StorageNotM
 from astrometricslib.jobs import DbLogHandler, SkipJobStoredRecords, close_interrupted_jobs, new_request_id
 from backend import startup
 from backend.container import container
-from backend.routers import rpc_router, startup_routes, static_files, websockets
+from backend.routers import monitor_socket, rpc_router, startup_routes, static_files, websockets
 from backend.services.infrastructure.heavy_lane import (
     note_lane_ready,
     run_background,
@@ -372,6 +372,7 @@ app.include_router(rpc_router.router)
 static_files.mount_library_files(app, app_configuration)
 app.include_router(startup_routes.router)
 app.include_router(websockets.router)
+app.include_router(monitor_socket.router)
 
 
 def register_thread_dump_signal() -> bool:
@@ -416,7 +417,9 @@ def main() -> None:
     # poll the app window sent just before it closed) get a few seconds to
     # finish. After that they are cancelled so the services below can stop,
     # which is also what frees any call waiting on the INDI worker.
-    uvicorn.run(app, host=host, port=port, access_log=False, timeout_graceful_shutdown=3)
+    # proxy_headers off: the address of a connection decides who may have the
+    # session token, so no header may replace it. No proxy sits in front.
+    uvicorn.run(app, host=host, port=port, access_log=False, proxy_headers=False, timeout_graceful_shutdown=3)
 
 
 if __name__ == "__main__":

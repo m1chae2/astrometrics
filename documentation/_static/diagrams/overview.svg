@@ -34,8 +34,8 @@
   <rect class="grey" x="295" y="35" width="260" height="68" rx="8"/>
   <text class="t " x="425" y="64.5">Desktop app</text>
   <text class="s " x="425" y="85.5">Observatory, Observation, Image</text>
-  <rect class="grey" x="575" y="35" width="260" height="68" rx="8" stroke-dasharray="6,4"/>
-  <text class="t " x="705" y="64.5">Phone app (later)</text>
+  <rect class="grey" x="575" y="35" width="260" height="68" rx="8"/>
+  <text class="t " x="705" y="64.5">Phone app</text>
   <text class="s " x="705" y="85.5">On the home network</text>
   <rect class="grey" x="855" y="35" width="270" height="68" rx="8"/>
   <text class="t " x="990" y="64.5">AI companion</text>

@@ -29,7 +29,6 @@ from typing import TYPE_CHECKING
 
 from astrometricslib._internal.drivers.catalog_access import AbstractCatalogAccess
 from astrometricslib._internal.drivers.driver_set import Drivers
-from astrometricslib.api import _processing_stacking as _stacking
 from astrometricslib.api._processing_analysis import (
     AsteroidPipeline,
     AstrometryPipeline,
@@ -185,6 +184,3 @@ class ProcessingPipelines:
         from astrometricslib.foundation.storage.process_locks import acquire_resource_slot
 
         return acquire_resource_slot(self._config, "job", self._config.get_max_concurrent_jobs())
-
-    _library_stack_path = _stacking._library_stack_path
-    _subset_context = staticmethod(_stacking._subset_context)

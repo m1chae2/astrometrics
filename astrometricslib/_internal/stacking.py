@@ -8,6 +8,7 @@ lives today, so moving the code later changes this file only.
 
 from astrometricslib._internal.drivers.calibration_library import DEFAULT_DARK_TEMPERATURE_TOLERANCE_C
 from astrometricslib.models.stellar_source import AMBIGUOUS_RMS_GAP
+from astrometricslib.pipelines.stacking.noise_forecast import noise_ratio_after
 from astrometricslib.pipelines.stacking.post_processing.empty_apertures import (
     aperture_identity_from_number,
     aperture_identity_to_number,
@@ -15,9 +16,6 @@ from astrometricslib.pipelines.stacking.post_processing.empty_apertures import (
 from astrometricslib.pipelines.stacking.post_processing.exposure_saturation import (
     SATURATED_BLOB_MINIMUM_PIXELS,
     SATURATED_FRAME_FRACTION,
-)
-from astrometricslib.pipelines.stacking.post_processing.odd_even_apertures import (
-    load_odd_even_aperture_record,
 )
 from astrometricslib.pipelines.stacking.post_processing.stack_membership import (
     group_frame_weights,
@@ -44,6 +42,6 @@ __all__ = [
     "equal_weight_noise_penalty",
     "fold_exposure_lengths",
     "group_frame_weights",
-    "load_odd_even_aperture_record",
+    "noise_ratio_after",
     "wfwhm_weights",
 ]

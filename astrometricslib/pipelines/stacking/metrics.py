@@ -218,31 +218,14 @@ STACKING_APERTURE_SET_NUMBER = "stacking.aperture_set_number"
 STACKING_EFFECTIVE_FRAME_COUNT = "stacking.effective_frame_count"
 STACKING_EFFECTIVE_TIME_S = "stacking.effective_time_s"
 STACKING_FRAME_WEIGHT = "stacking.frame_weight"
-STACKING_ODD_EVEN_DIFFERENCE_APERTURE_SET_NUMBER = "stacking.odd_even_difference_aperture_set_number"
-STACKING_ODD_EVEN_DIFFERENCE_NOISE_STACK_UNIT = "stacking.odd_even_difference_noise_stack_unit"
-STACKING_ODD_EVEN_DIFFERENCE_NOISE_NORMALIZED = "stacking.odd_even_difference_noise_normalized"
-STACKING_ODD_EVEN_DIFFERENCE_VARIANCE_FACTOR = "stacking.odd_even_difference_variance_factor"
-STACKING_ODD_EVEN_DIFFERENCE_MODEL_VARIANCE_RATIO = "stacking.odd_even_difference_model_variance_ratio"
 
 # Added with the noise breakdown (issue #134): how the
 # measured noise compares with the prediction, how it grows with the aperture
-# size, where the odd–even difference's fixed pattern sits, and the calibration
-# frames' predicted noise.
+# size, and the calibration frames' predicted noise.
 STACKING_MEASURED_TO_PREDICTED_NOISE_RATIO = "stacking.measured_to_predicted_noise_ratio"
 STACKING_POINT_SOURCE_DEPTH_5SIGMA_MAG = "stacking.point_source_depth_5sigma_mag"
 STACKING_SURFACE_BRIGHTNESS_LIMIT_3SIGMA_10ARCSEC_MAG_PER_ARCSEC2 = (
     "stacking.surface_brightness_limit_3sigma_10arcsec_mag_per_arcsec2"
-)
-STACKING_ODD_EVEN_DIFFERENCE_APERTURE_RECORD_COUNT = "stacking.odd_even_difference_aperture_record_count"
-STACKING_ODD_EVEN_DIFFERENCE_ROW_AVERAGE_SCATTER_STACK_UNIT = (
-    "stacking.odd_even_difference_row_average_scatter_stack_unit"
-)
-STACKING_ODD_EVEN_DIFFERENCE_COLUMN_AVERAGE_SCATTER_STACK_UNIT = (
-    "stacking.odd_even_difference_column_average_scatter_stack_unit"
-)
-STACKING_ODD_EVEN_SUM_ROW_AVERAGE_SCATTER_STACK_UNIT = "stacking.odd_even_sum_row_average_scatter_stack_unit"
-STACKING_ODD_EVEN_SUM_COLUMN_AVERAGE_SCATTER_STACK_UNIT = (
-    "stacking.odd_even_sum_column_average_scatter_stack_unit"
 )
 STACKING_EXPECTED_MASTER_DARK_NOISE_STACK_UNIT = "stacking.expected_master_dark_noise_stack_unit"
 
@@ -256,10 +239,6 @@ STACKING_GROUP_PEAK_FRACTION = "stacking.group_brightest_star_peak_fraction"
 # The rotation of each frame about the registration reference (per frame, from
 # the stacking run).
 STACKING_FRAME_REGISTRATION_ROTATION_DEG = "stacking.frame_registration_rotation_deg"
-
-# What the two half stacks share at the scale of a few pixels, and how that
-# differs along and across the drift (per library stack, from the half-stack
-# difference job).
 
 # The self-checks. The key is the gate's name in the stack summary; the value
 # is the metric that stores it. Each is named ``stacking.gate_<gate name>``.
@@ -592,7 +571,7 @@ _NOISE_SAMPLE = (
     "them; a stack with at least twice the effective frame count of the stack that chose the set "
     "replaces the set by a new one with a new identity, and rows of different sets are never "
     "compared. Every stored row names the set's identity and the depth of the stack that chose it. "
-    "The apertures are reused by every later stack of the target, and by its subset stacks, which "
+    "The apertures are reused by every later stack of the target, which "
     "never choose any. Apertures that fall off the "
     "stack or on empty (zero) edge pixels are dropped. No two apertures are closer than 24 px, so no two "
     "sky rings share a pixel. A stack needs at least 20 usable apertures; with fewer clean apertures the "
@@ -790,154 +769,6 @@ _NOISE_AND_WEIGHT_METRICS: tuple[MetricSpec, ...] = (
         register_entry="STK-07",
         purpose=MetricPurpose.CONTEXT,
         purpose_reason=_WEIGHT_PURPOSE_REASON,
-    ),
-)
-
-
-_ODD_EVEN_DIFFERENCE_PURPOSE_REASON = (
-    "The empty-aperture noise of a deep or crowded field still holds structure that every frame "
-    "shares and that averaging never removes (STK-38). The difference of two disjoint halves "
-    "cancels that structure, so it is the measure of the random noise that more frames do remove. "
-    "The forecast check reads it next to the empty-aperture noise and the noise the frames predict. "
-    "Nothing decides from it yet."
-)
-_ODD_EVEN_DIFFERENCE_SAMPLE = (
-    "The same empty apertures as the library stack's noise (see `stacking.empty_aperture_noise_stack_unit`), "
-    "never chosen here; the job refuses, with a reason, when the halves were measured in other apertures "
-    "than the library stack. The subject is the library stack, because the numbers describe its frames. "
-    "The library stack's frames are put in order of capture time and split into two disjoint halves, the "
-    "1st, 3rd, 5th, ... frame (odd) and the 2nd, 4th, 6th, ... (even), so both halves span the whole "
-    "night. The library stack's registration reference frame goes into both halves and is handed to the "
-    "stacker as the frame to line up with, so a half cannot choose its own and the pixels of the two "
-    "halves coincide; the job still refuses when either half reports another reference frame. Each "
-    "half is stacked with the target's normal settings except "
-    "that the edges are not trimmed and no frame is set aside. At least 8 frames per half, counting the "
-    "shared one, are needed (a design choice, not a measurement); with fewer the rows are not measured. "
-    "A Siril failure or a missing registration reference is stored as not measured, with the reason, and "
-    "no other number is put in its place."
-)
-_ODD_EVEN_DIFFERENCE_CANCELS = (
-    "The difference A - B of the two half stacks cancels what both halves hold: sky structure, faint "
-    "stars, nebula, a fixed pattern from the calibration frames (the master dark, bias and flat are "
-    "the same in both halves, so their noise cancels; the master flat's random noise is 4.8% of the "
-    "measured noise on M 57, STK-39), and the one shared frame, whose share differs a little between "
-    "the halves. It keeps the "
-    "random noise of both halves: photon noise, read noise, and the correlation between neighboring "
-    "pixels that registration adds, because each frame is resampled on its own and the two halves "
-    "hold different frames. It does NOT include structure common to both halves, so it is a lower "
-    "limit of the empty-aperture noise, not a replacement for it."
-)
-
-_ODD_EVEN_DIFFERENCE_METRICS: tuple[MetricSpec, ...] = (
-    _context_metric(
-        STACKING_ODD_EVEN_DIFFERENCE_APERTURE_SET_NUMBER,
-        "",
-        "Which set of empty apertures and reference stars the odd–even difference rows were measured in.",
-        _APERTURE_SET_NUMBER_ESTIMATOR.replace(
-            "when the stack's noise was not measured", "when the difference was not measured"
-        ),
-        _ODD_EVEN_DIFFERENCE_SAMPLE,
-        "pipelines.stacking.odd_even_difference_run.odd_even_difference_measurements",
-        purpose_reason=_APERTURE_SET_NUMBER_REASON,
-        register_entry="STK-42",
-    ),
-    _context_metric(
-        STACKING_ODD_EVEN_DIFFERENCE_NOISE_STACK_UNIT,
-        "stack_unit",
-        "The noise of the difference of two half stacks in an empty patch of sky, in the stack's own units.",
-        (
-            "The robust spread of the sky-subtracted sums of the empty apertures taken on the image A - B: "
-            "1.4826 times the median absolute deviation of the sums, each sum formed as for "
-            "`stacking.empty_aperture_noise_stack_unit`. "
-            + _ODD_EVEN_DIFFERENCE_CANCELS
-            + " If every frame had the same noise sigma, a half with normalized weights a (adding "
-            "up to 1) would have the variance sigma^2 x sum(a^2) = sigma^2 / N_eff, the difference "
-            "sigma^2 x F, with F = sum((a - b)^2) over the frames of both halves "
-            "(`stacking.odd_even_difference_variance_factor`), and the library stack "
-            "sigma^2 / N_eff,library. The library stack's own random noise would then be the difference "
-            "divided by sqrt(N_eff,library x F), which for two disjoint halves of N equal frames is the "
-            "difference divided by 2. Frames differ in noise, and the star-width weights are not noise "
-            "weights, so this is an estimate and is not stored as a value; the job's result reports it "
-            "and every part of it is stored."
-        ),
-        _ODD_EVEN_DIFFERENCE_SAMPLE,
-        "pipelines.stacking.post_processing.difference_noise.measure_difference_noise",
-        better=Direction.LOWER,
-        purpose_reason=_ODD_EVEN_DIFFERENCE_PURPOSE_REASON,
-        uncertainty_kind=UncertaintyKind.STATISTICAL_1_SIGMA,
-        uncertainty_method=_NOISE_UNCERTAINTY,
-        register_entry="STK-42",
-    ),
-    _context_metric(
-        STACKING_ODD_EVEN_DIFFERENCE_NOISE_NORMALIZED,
-        "",
-        "The noise of the difference of two half stacks as a fraction of the reference stars' brightness.",
-        (
-            "`stacking.odd_even_difference_noise_stack_unit` divided by the reference flux of the first half "
-            "(the 10 fixed reference stars, as for `stacking.noise_reference_flux_stack_unit`; the "
-            "Siril "
-            "normalizes every frame of both halves to the same reference frame, so they share a flux "
-            "scale, which STK-42 checks on real halves). The stack's scale "
-            "cancels, so it can be read against `stacking.empty_aperture_noise_normalized`. "
-            + _ODD_EVEN_DIFFERENCE_CANCELS
-        ),
-        _ODD_EVEN_DIFFERENCE_SAMPLE,
-        "pipelines.stacking.post_processing.difference_noise.measure_difference_noise",
-        better=Direction.LOWER,
-        purpose_reason=_ODD_EVEN_DIFFERENCE_PURPOSE_REASON,
-        uncertainty_kind=UncertaintyKind.STATISTICAL_1_SIGMA,
-        uncertainty_method=(
-            "Statistical, 1 sigma: as for `stacking.empty_aperture_noise_normalized` (the relative error of "
-            "the spread, 1.1664 / sqrt(n), and of the zero point, added in quadrature). The stacker's "
-            "run-to-run differences and the choice of which frames fall in which half are not included."
-        ),
-        register_entry="STK-42",
-    ),
-    _context_metric(
-        STACKING_ODD_EVEN_DIFFERENCE_VARIANCE_FACTOR,
-        "",
-        (
-            "How many times a single frame's variance the difference of the two half stacks would have "
-            "if every frame had the same noise."
-        ),
-        (
-            "F = sum over all frames of (a - b)^2, where a and b are the frame's normalized weights in "
-            "the odd and the even half (each half's weights add up to 1; a frame in one half only has 0 "
-            "in the other). For disjoint halves it is sum(a^2) + sum(b^2) = 1 / N_eff,odd + 1 / N_eff,even. "
-            "The one frame in both halves, the registration reference frame, has the largest star-width "
-            "weight and lowers F by twice the product of its two shares, because its noise cancels in "
-            "the difference. Not stored when a half's weights "
-            "cannot be rebuilt."
-        ),
-        "The frames of both halves.",
-        "pipelines.stacking.odd_even_difference_run.difference_variance_factor",
-        better=Direction.NONE,
-        purpose_reason=_ODD_EVEN_DIFFERENCE_PURPOSE_REASON,
-        register_entry="STK-42",
-    ),
-    _context_metric(
-        STACKING_ODD_EVEN_DIFFERENCE_MODEL_VARIANCE_RATIO,
-        "",
-        (
-            "How many times the library stack's variance the difference of the two half stacks should have, "
-            "when each frame has the noise the sky and the camera predict for it."
-        ),
-        (
-            "R = sum over all frames of (a - b)^2 v, divided by sum over all frames of s^2 v. Here a and b "
-            "are the frame's normalized weights in the odd and the even half, s its normalized weight in "
-            "the library stack, and v = (sky electrons + read noise^2) / gain^2 the frame's own variance in "
-            "ADU squared, from its stored sky rate, exposure and camera profile (the model of "
-            "the expected noise). Unlike "
-            "`stacking.odd_even_difference_variance_factor` it lets frames differ in "
-            "noise (the sky changes through a night). The library stack's own random "
-            "noise is then the difference divided by sqrt(R). Not stored when a frame has no stored sky "
-            "rate, gain or read noise, or a weight is unknown."
-        ),
-        "The frames of both halves, with the library stack's weights.",
-        "pipelines.stacking.odd_even_difference_run.model_variance_ratio",
-        better=Direction.NONE,
-        purpose_reason=_ODD_EVEN_DIFFERENCE_PURPOSE_REASON,
-        register_entry="STK-42",
     ),
 )
 
@@ -1321,73 +1152,6 @@ _FRAME_SHAPE_METRICS: tuple[MetricSpec, ...] = (
 _FIXED_PATTERN_NOTE = (
     "It is the same in every frame, so it is fixed-pattern noise: more frames do not average it down."
 )
-_LINE_PATTERN_SAMPLE = (
-    "The pixels of the two half stacks that hold data in both and lie at least 13 px from every pixel "
-    "the faint-source mask flags (the mask of `stacking.empty_aperture_noise_stack_unit`, which also "
-    "flags the stars). Each image row (or column) needs at least 100 such pixels to give a mean. The "
-    "means are high-pass filtered by subtracting a running mean over 31 lines (the lines nearer than "
-    "half a window to the edge are not used), so a smooth gradient does not count. The stack is not "
-    "rotated by registration beyond a small angle, so image rows "
-    "are the sensor's rows to good approximation."
-)
-_LINE_PATTERN_UNCERTAINTY = (
-    "Statistical, 1 sigma: 1.1664 times the spread divided by sqrt(m) for m lines. The lines are "
-    "treated as independent, which the running mean makes slightly optimistic."
-)
-_LINE_PATTERN_PURPOSE = (
-    "Banding (line pattern noise) adds the same offset along a whole row or column. In the odd–even "
-    "difference it cancels with the fixed pattern; in the sum it stays. The ratio of the sum's "
-    "scatter to the difference's says whether the empty sky has line structure that frames share. "
-    "Nothing decides from it yet; the library's later shape test reads it."
-)
-
-
-def _line_pattern_metric(name: str, which: str, direction: str, image: str) -> MetricSpec:
-    """Declare one line-pattern scatter of the odd–even difference run.
-
-    Parameters
-    ----------
-    name : `str`
-        The metric name.
-    which : `str`
-        ``"difference"`` or ``"sum"``, the image the scatter is taken on.
-    direction : `str`
-        ``"row"`` or ``"column"``.
-    image : `str`
-        Words naming the image, for the description.
-
-    Returns
-    -------
-    spec : `MetricSpec`
-        The declaration. The value is a Design estimate until a real-data
-        check backs it.
-    """
-    return _context_metric(
-        name,
-        "stack_unit",
-        f"The scatter of the {direction} averages of the empty sky in the {image}, in the stack's own units.",
-        (
-            f"For every image {direction} the mean of the usable empty-sky pixels of the {image} is taken; "
-            "the means minus their running mean over 31 lines give the scatter, 1.4826 times the median "
-            f"absolute deviation. The {image} is "
-            + (
-                "A - B of the two half stacks, which keeps only what differs between the halves."
-                if which == "difference"
-                else "A + B of the two half stacks (not halved), which keeps what the halves share and "
-                "adds their random noise."
-            )
-            + " For independent pixels the scatter of line means is the pixel noise over sqrt(n), the same "
-            "in both images; a larger scatter in the sum than in the difference is structure shared by "
-            "the halves along the lines."
-        ),
-        _ODD_EVEN_DIFFERENCE_SAMPLE + " " + _LINE_PATTERN_SAMPLE,
-        "pipelines.stacking.post_processing.odd_even_apertures.measure_line_pattern",
-        better=Direction.LOWER,
-        purpose_reason=_LINE_PATTERN_PURPOSE,
-        uncertainty_kind=UncertaintyKind.STATISTICAL_1_SIGMA,
-        uncertainty_method=_LINE_PATTERN_UNCERTAINTY,
-        register_entry="STK-42",
-    )
 
 
 _NOISE_BREAKDOWN_METRICS: tuple[MetricSpec, ...] = (
@@ -1404,7 +1168,7 @@ _NOISE_BREAKDOWN_METRICS: tuple[MetricSpec, ...] = (
             "when both inputs are measured or assumed with a value; the row is assumed when the "
             "prediction is."
         ),
-        "The one stack the two inputs describe (a library stack, or a subset that stores both).",
+        "The one stack the two inputs describe (a library stack).",
         "pipelines.stacking.post_processing.record_science.noise_ratio_measurements",
         better=Direction.LOWER,
         purpose_reason=(
@@ -1476,41 +1240,6 @@ _NOISE_BREAKDOWN_METRICS: tuple[MetricSpec, ...] = (
         uncertainty_method=_DEPTH_UNCERTAINTY,
         band="Gaia G (330 to 1050 nm) as the stack's zero point is set; the stack's filter is not G.",
         register_entry="STK-36",
-    ),
-    _context_metric(
-        STACKING_ODD_EVEN_DIFFERENCE_APERTURE_RECORD_COUNT,
-        "count",
-        "How many apertures the odd–even difference's per-aperture record holds.",
-        (
-            "The number of empty apertures with a usable sum in both the sum image A + B and the "
-            "difference image A - B of the two half stacks. The record itself is a JSON file beside the "
-            "library stack named `<stack name>_odd_even_apertures.json`; for each aperture it holds the "
-            "stack position (x, y), the distance from the image center, the distance from the target's "
-            "position (when known), the sum value and the difference value (both in stack units, not "
-            "halved). The file's path is in the row's reason. A value cannot hold a path, and a "
-            "table of 100 numbers is too large for a row."
-        ),
-        _ODD_EVEN_DIFFERENCE_SAMPLE,
-        "pipelines.stacking.post_processing.odd_even_apertures.save_odd_even_aperture_record",
-        purpose_reason=(
-            "Each aperture's sum carries random plus fixed noise and its difference carries random noise "
-            "only. The library's later tests of where the fixed pattern sits (radial trend, plane, rise "
-            "near the target, banding) read these records."
-        ),
-        register_entry="STK-42",
-    ),
-    _line_pattern_metric(
-        STACKING_ODD_EVEN_DIFFERENCE_ROW_AVERAGE_SCATTER_STACK_UNIT, "difference", "row", "difference image"
-    ),
-    _line_pattern_metric(
-        STACKING_ODD_EVEN_DIFFERENCE_COLUMN_AVERAGE_SCATTER_STACK_UNIT,
-        "difference",
-        "column",
-        "difference image",
-    ),
-    _line_pattern_metric(STACKING_ODD_EVEN_SUM_ROW_AVERAGE_SCATTER_STACK_UNIT, "sum", "row", "sum image"),
-    _line_pattern_metric(
-        STACKING_ODD_EVEN_SUM_COLUMN_AVERAGE_SCATTER_STACK_UNIT, "sum", "column", "sum image"
     ),
     _context_metric(
         STACKING_EXPECTED_MASTER_DARK_NOISE_STACK_UNIT,
@@ -1703,7 +1432,6 @@ STACKING_METRICS: tuple[MetricSpec, ...] = (
     *_STACK_STAR_SHAPE_METRICS,
     *_VALUE_METRICS,
     *_NOISE_AND_WEIGHT_METRICS,
-    *_ODD_EVEN_DIFFERENCE_METRICS,
     *_SCIENCE_METRICS,
     *_NOISE_BREAKDOWN_METRICS,
     *_FRAME_SHAPE_METRICS,

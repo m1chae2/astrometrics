@@ -216,7 +216,6 @@ DECISIONS = {
     "jobs_get_checks": ToolDecision("keep"),
     "quality_records_query": ToolDecision("keep"),
     "quality_records_get_capture_settings": ToolDecision("keep", tool_class="observe"),
-    "quality_records_get_calibration_identities": ToolDecision("keep", tool_class="observe"),
     "quality_records_get_paths": ToolDecision("keep", tool_class="observe"),
     "quality_records_get": ToolDecision("keep", tool_class="observe"),
     "quality_records_get_data_version": ToolDecision(
@@ -236,18 +235,6 @@ DECISIONS = {
         "drop", "Gives an opaque cache token for each target record, which is of no use to an AI client."
     ),
     "quality_records_get_metric": ToolDecision("keep"),
-    "quality_stacks_record_night_contributions": ToolDecision(
-        "withhold",
-        "Stacks frames and writes noise into the quality database, and the AI is read-only; it "
-        "reads the stored numbers with quality_records_query.",
-        "change-data",
-    ),
-    "quality_stacks_record_odd_even_noise": ToolDecision(
-        "withhold",
-        "Stacks two halves of the frames and writes noise into the quality database, and the AI is "
-        "read-only; it reads the stored numbers with quality_records_query.",
-        "change-data",
-    ),
     "target_frames_get_statuses": ToolDecision(
         "drop",
         "Fills the File Browser's Status column. target_frames_query serves an AI client.",
@@ -302,11 +289,6 @@ DECISIONS = {
     "calibration_frames_add": ToolDecision(
         "withhold", "Moves files into the calibration library from any path. The AI is read-only."
     ),
-    "quality_stacks_get_aperture_record": ToolDecision(
-        "drop",
-        "Reads a file from any path and returns every aperture, which can overflow the reply. "
-        "Scripts and wayfindinglib use it.",
-    ),
     "processing_stacking_check_frames": ToolDecision(
         "drop",
         "Reads every frame of the target and takes minutes, so the app runs it as a background job;"
@@ -358,15 +340,6 @@ DECISIONS = {
         "Writes frame measurements into the quality database, and the AI is read-only; it reads the"
         " stored numbers with quality_query.",
         "change-data",
-    ),
-    **dict.fromkeys(
-        ("quality_stacks_record_noise_growth",),
-        ToolDecision(
-            "withhold",
-            "Stacks subsets of a target's frames and writes noise into the quality database, which "
-            "takes minutes; the AI reads the stored numbers with quality_query.",
-            "change-data",
-        ),
     ),
     "target_frames_reindex": ToolDecision(
         "withhold", "Writes the frame records, and a dry run that only reports would let an AI use it."

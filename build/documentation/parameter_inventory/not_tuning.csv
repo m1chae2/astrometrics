@@ -422,8 +422,7 @@ astrometricslib/pipelines/stacking/frame_screening.py,BACKGROUND_WINDOW,Progress
 astrometricslib/pipelines/stacking/frame_screening.py,QUALITY_ROWS_WINDOW,Progress-bar windows; display only.
 astrometricslib/pipelines/stacking/frame_screening.py,SET_ASIDE_WINDOW,Progress-bar windows; display only.
 astrometricslib/pipelines/stacking/metrics.py,_context_metric.definition_version,Version number of a metric definition
-astrometricslib/pipelines/stacking/odd_even_bias.py,measure_odd_even_bias.repeats,Repeat count; 1 means a single pass
-astrometricslib/pipelines/stacking/odd_even_bias.py,measure_odd_even_bias.seed,Random seed; reproducibility only
+astrometricslib/pipelines/stacking/noise_forecast.py,noise_ratio_after.usual_over_planned_sky,Neutral default: the new sky is the same as the old one
 astrometricslib/pipelines/stacking/post_processing/aperture_placement.py,APERTURE_SEED,software plumbing
 astrometricslib/pipelines/stacking/post_processing/aperture_size_noise.py,_BOOTSTRAP_SEED,software plumbing
 astrometricslib/pipelines/stacking/post_processing/background_gradient.py,BACKGROUND_BIN_COUNT,"Grid of the measurement map (64 by 64), not a threshold. Design estimate STK-D74."
@@ -438,7 +437,6 @@ astrometricslib/pipelines/stacking/post_processing/color_from_other_stack.py,_SI
 astrometricslib/pipelines/stacking/post_processing/color_from_other_stack.py,_WIDE_HALO_SAMPLING_PIXELS,Coarse-grid spacing of a wide blur; plumbing of a faster Gaussian.
 astrometricslib/pipelines/stacking/post_processing/color_from_other_stack.py,extended_color.halo_radius_px,Default that turns the halo fill off for callers without star footprints; not a tuning value.
 astrometricslib/pipelines/stacking/post_processing/depth_limits.py,INDEPENDENT_PIXEL_EXPONENT,"Sampling, numerics, plumbing or math constant."
-astrometricslib/pipelines/stacking/post_processing/difference_noise.py,PAIRED_BOOTSTRAP_SEED,software plumbing
 astrometricslib/pipelines/stacking/post_processing/empty_apertures.py,APERTURE_FILE_VERSION,software plumbing
 astrometricslib/pipelines/stacking/post_processing/empty_apertures.py,_IDENTITY_HASH_BITS,software plumbing
 astrometricslib/pipelines/stacking/post_processing/empty_apertures.py,_IDENTITY_HASH_DIGITS,software plumbing
@@ -448,8 +446,6 @@ astrometricslib/pipelines/stacking/post_processing/expected_noise.py,_SUBPIXEL_P
 astrometricslib/pipelines/stacking/post_processing/exposure_group_report.py,summarize_group_peak.checked_range_room_multiples,0 means not checked; the caller passes the value
 astrometricslib/pipelines/stacking/post_processing/flat_noise_contribution.py,_KERNEL_TRUNCATE,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/stacking/post_processing/flat_noise_contribution.py,_SUBPIXEL_PLACES,"Sampling, numerics, plumbing or math constant."
-astrometricslib/pipelines/stacking/post_processing/half_pattern.py,BOOTSTRAP_SEED,software plumbing
-astrometricslib/pipelines/stacking/post_processing/half_pattern.py,SHIFTED_MASK_LEVEL,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/stacking/post_processing/masked_stretch.py,_CRUSHED_LEVEL,"Brightness where the star toning's tanh is near its ceiling; follows from that curve, not tuned"
 astrometricslib/pipelines/stacking/post_processing/masked_stretch.py,_EXTENDED_TOLERANCE,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/stacking/post_processing/masked_stretch.py,_KNEE_PIXELS,"Sampling, numerics, plumbing or math constant."
@@ -457,15 +453,10 @@ astrometricslib/pipelines/stacking/post_processing/masked_stretch.py,_LARGEST_CU
 astrometricslib/pipelines/stacking/post_processing/masked_stretch.py,_MINIMUM_VALUE,Divide-by-zero guard.
 astrometricslib/pipelines/stacking/post_processing/masked_stretch.py,_SLOPE_SPAN,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/stacking/post_processing/normalization_scale.py,EXPOSURE_MATCH_FRACTION,exposure equality check; the code says it is not tuned
-astrometricslib/pipelines/stacking/post_processing/odd_even_apertures.py,APERTURE_RECORD_VERSION,software plumbing
 astrometricslib/pipelines/stacking/post_processing/preview_cosmic_clarity.py,COSMIC_CLARITY_TIMEOUT_SECONDS,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/stacking/post_processing/preview_graxpert.py,GRAXPERT_TIMEOUT_SECONDS,"Sampling, numerics, plumbing or math constant."
 astrometricslib/pipelines/stacking/post_processing/preview_graxpert.py,GRAXPERT_UNIT_LIMIT,GraXpert's own rescale threshold (it leaves an image alone when its brightest pixel is 1.0 or less); not a choice. Measured 2026-11-28.
 astrometricslib/pipelines/stacking/post_processing/quarter_turn.py,_TURNS_DEGREES,The four quarter turns of an image; geometry
-astrometricslib/pipelines/stacking/post_processing/registration_shifts.py,MAXIMUM_SLOPE_PAIRS,"Sampling, numerics, plumbing or math constant."
-astrometricslib/pipelines/stacking/post_processing/registration_shifts.py,MINIMUM_HOMOGRAPHY_SCALE,"Sampling, numerics, plumbing or math constant."
-astrometricslib/pipelines/stacking/post_processing/registration_shifts.py,SECONDS_PER_HOUR,unit or physical constant
-astrometricslib/pipelines/stacking/post_processing/registration_shifts.py,SLOPE_SAMPLE_SEED,software plumbing
 astrometricslib/pipelines/stacking/post_processing/sky_levelling.py,_FOOTPRINT_NOISE_WIDTHS,Detection level (three noise widths) of the star footprints kept out of the sky sample; a little texture taken as stars only leaves it out of the sky.
 astrometricslib/pipelines/stacking/post_processing/sky_levelling.py,_MINIMUM_SKY_SHARE,Fewest sky pixels needed to measure the sky levels; a sanity guard.
 astrometricslib/pipelines/stacking/post_processing/sky_levelling.py,_SKY_HISTOGRAM_BINS,Histogram bins of the sky-level (mode) estimate; plumbing.
@@ -595,14 +586,13 @@ wayfindinglib/analytics/result_quality/library_inputs.py,SKY_MODEL_CACHE_MAXIMUM
 wayfindinglib/analytics/result_quality/observing_values.py,KASTEN_YOUNG_OFFSET_DEG,Literature airmass constant
 wayfindinglib/analytics/result_quality/observing_values.py,KASTEN_YOUNG_POWER,Literature airmass constant
 wayfindinglib/analytics/result_quality/observing_values.py,KASTEN_YOUNG_SCALE,Literature airmass constant
-wayfindinglib/analytics/result_quality/noise_forecast.py,PINNED_STACK_METRICS,Metric definition versions
-wayfindinglib/analytics/result_quality/noise_forecast.py,noise_ratio_after.usual_over_planned_sky,Neutral default: the new sky is the same as the old one
 wayfindinglib/analytics/result_quality/sky_model.py,MIE_ANGLE_SCALE_DEG,Literature scattering constant
 wayfindinglib/analytics/result_quality/sky_model.py,MIE_EXPONENT_OFFSET,Literature scattering constant
 wayfindinglib/analytics/result_quality/sky_model.py,MOON_PHASE_LINEAR_COEFFICIENT,Krisciunas and Schaefer literature constant
 wayfindinglib/analytics/result_quality/sky_model.py,MOON_PHASE_MAGNITUDE_OFFSET,Krisciunas and Schaefer literature constant
 wayfindinglib/analytics/result_quality/sky_model.py,MOON_PHASE_QUARTIC_COEFFICIENT,Krisciunas and Schaefer literature constant
 wayfindinglib/analytics/result_quality/sky_model.py,RAYLEIGH_OFFSET,Literature scattering constant
+wayfindinglib/analytics/result_quality/stack_frames.py,PINNED_STACK_METRICS,Metric definition versions
 wayfindinglib/analytics/observation_reading.py,IMAGING_NOW_WINDOW_SECONDS,Display window; plumbing
 wayfindinglib/analytics/star_definitions.py,PRESENT_STAR_DEFINITION,Metric definition version
 wayfindinglib/analytics/star_definitions.py,EARLIER_STAR_DEFINITION,Metric definition version

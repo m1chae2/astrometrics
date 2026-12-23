@@ -4,7 +4,7 @@ Description: `rank_tonight` is the work behind
 ``planner.sky.get_tonight_advice(time=...)``. For each
 library target that is above the horizon at the planning time, it asks: if the
 user spent the next clock hour on this target, by how much would the noise of
-its stack fall? The answer comes from the one rule in `noise_forecast`, with
+its stack fall? The science library gives the answer (`stack_frames`), with
 two inputs that are specific to tonight.
 
 * The sky. The new frames are given the sky rate that the user's own sky model
@@ -70,20 +70,19 @@ from wayfindinglib.analytics.result_quality.library_inputs import (
     dominant_setting,
     target_direction,
 )
-from wayfindinglib.analytics.result_quality.noise_forecast import (
-    BEST_CASE_TEXT,
-    CHECK_CALIBRATION_TEXT,
-    StackDepth,
-    depth_of_frames,
-    noise_ratio_after,
-    read_stack_depths,
-)
 from wayfindinglib.analytics.result_quality.observing_values import sky_geometry
 from wayfindinglib.analytics.result_quality.science_goal import (
     science_goal_for_setting,
     science_goal_for_target,
 )
 from wayfindinglib.analytics.result_quality.sky_model import SkyModel, predict_sky_rate_at
+from wayfindinglib.analytics.result_quality.stack_frames import (
+    BEST_CASE_TEXT,
+    CHECK_CALIBRATION_TEXT,
+    StackFrames,
+    forecast_exposures,
+    read_stack_frames,
+)
 from wayfindinglib.astronomy.coordinate_transforms import compute_altaz, earth_location
 from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
 from wayfindinglib.models.planning.tonight_ranking import (
@@ -285,7 +284,7 @@ def score_candidate(
     target_id: str,
     use: RankedUse,
     observations: Sequence[FrameObservation],
-    stack: StackDepth | None,
+    stack: StackFrames | None,
     *,
     epoch_seconds: float,
     direction: tuple[float, float],
@@ -293,6 +292,7 @@ def score_candidate(
     site: SiteProfile,
     sky_models: Mapping[str, SkyModel],
     overheads_for: Callable[[CaptureSetting], CaptureOverheads],
+    forecast_for: Callable[[StackFrames, int, float | None], Any],
 ) -> RankedCandidate:
     """Find the gain from one clock hour on one target.
 
@@ -307,9 +307,9 @@ def score_candidate(
         Its list.
     observations : `Sequence` [`FrameObservation`]
         The measured frames taken with the setup in use, for this list.
-    stack : `StackDepth` or `None`
+    stack : `StackFrames` or `None`
         The stack of those frames. ``None`` when they are not stacked yet;
-        the forecast then assumes that every one of them will be.
+        there is then nothing to add an hour to.
     epoch_seconds : `float`
         The planning time, in seconds since the Unix epoch.
     direction : `tuple` [`float`, `float`]
@@ -322,6 +322,10 @@ def score_candidate(
         The fitted sky models by equipment key.
     overheads_for : `Callable`
         Gives the capture overheads for a capture setting.
+    forecast_for : `Callable`
+        Gives the science library's forecast for a stack, a number of frames
+        of its usual length and a sky rate (``None`` for the sky of its own
+        frames).
 
     Returns
     -------
@@ -331,28 +335,19 @@ def score_candidate(
     """
     remarks: list[str] = []
     if stack is None:
-        stack = depth_of_frames(
-            {o.frame_id: o.effective_exposure_seconds for o in observations},
-            {
-                o.frame_id: o.sky_rate_e_per_s_per_px
-                for o in observations
-                if o.sky_rate_e_per_s_per_px is not None
-            },
-            stack_subject_id="",
+        return _no_forecast(
+            target_id, use, altitude_deg, "This target has no stack yet. Stack its frames first."
         )
-        remarks.append(
-            "The target has no stack yet; the forecast assumes every measured frame will be stacked."
-        )
-    members = set(stack.frame_ids) if stack is not None else set()
+    members = set(stack.frame_ids)
     setting = dominant_setting([o for o in observations if o.frame_id in members])
-    if stack is None or setting is None:
+    if setting is None:
         return _no_forecast(
             target_id, use, altitude_deg, "No measured frame of this target has an exposure time."
         )
     exposure_s = stack.usual_exposure_s
     sky_rate = stack.usual_sky_e_per_s_per_px
     sky_source = "history" if sky_rate else "none"
-    sky_ratio = 1.0
+    planned_sky = None
     model = sky_models.get(baseline_key(setting))
     if model is not None and sky_rate:
         prediction = predict_sky_rate_at(
@@ -368,8 +363,7 @@ def score_candidate(
             return _no_forecast(
                 target_id, use, altitude_deg, "The sky model puts the target below the horizon."
             )
-        sky_ratio = sky_rate / prediction.sky_rate_e_per_s_per_px
-        sky_rate = prediction.sky_rate_e_per_s_per_px
+        planned_sky = sky_rate = prediction.sky_rate_e_per_s_per_px
         sky_source = "model"
         if not prediction.reliable:
             remarks.append(
@@ -405,12 +399,6 @@ def score_candidate(
         dither_every_frames=resolve_parameter(DITHER_EVERY_FRAMES).value,
         autofocus_runs=resolve_parameter(AUTOFOCUS_RUNS_PER_HOUR).value,
     )
-    gain = 1.0 - noise_ratio_after(
-        stack.exposure_s,
-        frames_in_hour * exposure_s,
-        measured_over_predicted=stack.measured_over_predicted,
-        usual_over_planned_sky=sky_ratio,
-    )
     best_case = stack.more_time_helps is None
     if best_case:
         remarks.append(BEST_CASE_TEXT)
@@ -439,11 +427,14 @@ def score_candidate(
             ),
             **common,
         )
+    forecast = forecast_for(stack, frames_in_hour, planned_sky)
+    if forecast is None:
+        return _no_forecast(target_id, use, altitude_deg, "This target's stack is not in the library.")
     return RankedCandidate(
         target_id=target_id,
         use=use,
         status=CandidateStatus.RANKED,
-        gain_per_hour_fraction=gain,
+        gain_per_hour_fraction=1.0 - forecast.noise_ratio,
         reason=" ".join(remarks),
         **common,
     )
@@ -712,7 +703,7 @@ def rank_tonight(
             for level in ("frame", "stack")
         )
         measured = build_target_observations(target, frame_rows, capture_settings)
-        stacks = read_stack_depths(target, [*stack_rows, *frame_rows])
+        stacks = read_stack_frames(astrometrics, target, [*stack_rows, *frame_rows])
         if setup is not None:
             in_use = {
                 target._frame_subject_id(frame)
@@ -767,6 +758,15 @@ def rank_tonight(
                     site=site_profile,
                     sky_models=models,
                     overheads_for=overheads_for,
+                    forecast_for=lambda stack, count, sky_rate, target=target: forecast_exposures(
+                        astrometrics,
+                        target,
+                        count,
+                        stack.usual_exposure_s,
+                        configuration_id=stack.configuration_id,
+                        filter_name=stack.filter,
+                        sky_rate_e_per_s_per_px=sky_rate,
+                    ),
                 )
             )
     lists, notes = build_lists(candidates)

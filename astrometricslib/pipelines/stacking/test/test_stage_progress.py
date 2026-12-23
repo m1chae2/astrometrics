@@ -132,7 +132,7 @@ def stub_steps(
 def run_fake_stack(monkeypatch: pytest.MonkeyPatch, job: FakeJob) -> None:
     """Run the stack's list of steps as if it were the fake job."""
     monkeypatch.setattr(stage_progress, "get_current_job", lambda: job)
-    stage._stack_frames_guarded(SimpleNamespace(id="M 31"))
+    stage.stack_frames(SimpleNamespace(id="M 31"))
 
 
 def test_stage_weights_add_up_to_one_hundred() -> None:

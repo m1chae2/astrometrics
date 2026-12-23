@@ -47,7 +47,7 @@ of it, and a `StellarObject` for each identified star.
 
 What to import from where
 -------------------------
-The package root holds 30 names:
+The package root holds 31 names:
 
 - the entry point and setup: `Astrometrics`, `AppConfiguration`,
   `get_configuration` and `configure_logging`;
@@ -58,11 +58,12 @@ The package root holds 30 names:
   `Equipment`);
 - the core records: `Target`, `FrameRecord`, `Stack`, `StellarObject` and
   `FilterType`;
-- the input models: `CaptureSetting`, which says which calibration sets a
-  call means, `EnhancementSettings`, the picture choices of one
-  enhancement run, `JobSummary`, the recorded job that ``jobs.get_log`` and
-  ``jobs.get_checks`` take, and `SkyPosition`, a place on the sky in
-  ICRS degrees that is neither a target nor a star;
+- the input models: `CaptureSetting`, which says which calibration sets a call
+  means, `EnhancementSettings`, the picture choices of one enhancement run,
+  `PlannedExposures`, exposures not taken yet whose effect
+  ``processing.stacking.check_frames`` forecasts, `JobSummary`, the recorded
+  job that ``jobs.get_log`` and ``jobs.get_checks`` take, and `SkyPosition`, a
+  place on the sky in ICRS degrees that is neither a target nor a star;
 - the equipment: `ObservatoryConfiguration` and the models it is built
   from, `Telescope`, `Camera`, `GuideScope`, `Mount`, `Focuser` and
   `FilterWheel`, and `Filter`, one filter or grating the setup can use.
@@ -107,7 +108,7 @@ from astrometricslib.models.observatory_configuration import (
     ObservatoryConfiguration,
     Telescope,
 )
-from astrometricslib.models.processing_results import EnhancementSettings
+from astrometricslib.models.processing_results import EnhancementSettings, PlannedExposures
 from astrometricslib.models.quality.capture_setting import CaptureSetting
 from astrometricslib.models.sky_position import SkyPosition
 from astrometricslib.models.stellar_source import StellarObject
@@ -319,6 +320,7 @@ __all__ = [
     "JobSummary",
     "Mount",
     "ObservatoryConfiguration",
+    "PlannedExposures",
     "ProcessingPipelines",
     "QualityRecords",
     "SkyPosition",

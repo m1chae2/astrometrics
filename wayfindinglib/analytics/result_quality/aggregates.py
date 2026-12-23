@@ -33,7 +33,7 @@ from wayfindinglib.analytics.result_quality.efficiency import (
     assess_efficiency,
     split_kept_frame_deficit,
 )
-from wayfindinglib.analytics.result_quality.noise_forecast import CHECK_CALIBRATION_TEXT
+from wayfindinglib.analytics.result_quality.stack_frames import CHECK_CALIBRATION_TEXT
 from wayfindinglib.models.quality.capture_summary import CaptureSettingSummary
 from wayfindinglib.models.quality.efficiency import (
     EfficiencyReference,

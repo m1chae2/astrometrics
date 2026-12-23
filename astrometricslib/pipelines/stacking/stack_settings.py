@@ -1,10 +1,7 @@
-"""Purpose: Keep the stacking choices a library and a subset stack share.
+"""Purpose: Make the stacking choices that Siril does not make.
 
-Description: A subset stack is only a fair stand-in for the library stack if
-it is made with exactly the library stack's settings. Two choices are made
-outside the stacking program, and both the library stack
-(`stage.stack_frames`) and the subset stack (`subset_stack.stack_frame_subset`)
-call the functions here for them, so there is one copy of each rule:
+Description: Two choices are made outside the stacking program. The stacking
+stage (`stage.stack_frames`) calls the functions here for them:
 
 - the weighting mode, from the frames' exposure lengths and the setting;
 - the trim of the noisy edges of a finished stack, from the setting.

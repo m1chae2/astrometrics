@@ -17,7 +17,6 @@ from astrometricslib._internal.drivers.quality_store import QualityStore, qualit
 from astrometricslib._internal.testing import astrometrics_with_drivers
 from astrometricslib.api.quality import QualityMeasurements, QualityRecords
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
-from astrometricslib.models.quality.calibration_identities import CalibrationIdentities
 from astrometricslib.models.quality.capture_setting import CaptureSetting
 from astrometricslib.models.quality.measurement import (
     MeasurementOrigin,
@@ -105,21 +104,6 @@ def test_capture_settings_read_by_id(quality: QualityMeasurements, tmp_path: Pat
     only_first = quality.get_capture_settings([first, 9999])
     assert [stored.id for stored in only_first] == [first]
     assert only_first[0].setting.camera == "ASI533MM"
-
-
-def test_calibration_identities_read_by_run_and_target(quality: QualityMeasurements, tmp_path: Path) -> None:
-    """The reader returns records by run id and target; no file is created."""
-    assert quality.get_calibration_identities() == []
-    assert list(tmp_path.iterdir()) == []
-
-    store = QualityStore(str(tmp_path / "astrometrics.db"))
-    for run_id, target_id in (("run-1", "M31"), ("run-2", "M13")):
-        store.write_calibration_identities(
-            CalibrationIdentities(run_id=run_id, subject_id=f"{target_id}/stack.fits", target_id=target_id)
-        )
-
-    assert [record.run_id for record in quality.get_calibration_identities(run_ids=["run-2"])] == ["run-2"]
-    assert [record.target_id for record in quality.get_calibration_identities(Target(id="M31"))] == ["M31"]
 
 
 def test_stored_measurements_come_back_filtered(quality: QualityMeasurements, tmp_path: Path) -> None:

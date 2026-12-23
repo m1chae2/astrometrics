@@ -31,9 +31,9 @@ logger = logging.getLogger(__name__)
 # The file beside a target's stacks that keeps its sky apertures.
 APERTURE_FILE_NAME = "quality_apertures.json"
 
-# The reason a subset stack gives when the stored apertures are missing or of
-# an older version: a subset never chooses apertures, so that every subset of a
-# target is read in the apertures its library stack chose.
+# The reason a stack that may not choose apertures gives when the stored ones
+# are missing or of an older version. Such a stack is read in the apertures the
+# target's library stack chose, so the two can be compared.
 OLD_APERTURES_REASON = (
     f"the target's apertures predate version {APERTURE_FILE_VERSION}; "
     "stack the target once so its library stack chooses them"
@@ -105,13 +105,13 @@ def load_apertures(path: str, setup_key: str | None = None) -> ApertureSet | Non
 def _deepest_key(sets: dict[str, dict], equipment: str | None = None) -> str | None:
     """Pick the deepest stored set, the fallback for the library stack's set.
 
-    A subset stack or an odd–even difference job has to use the library stack's
-    set, whatever exposure length its own reference frame has. The record
-    written by `record_library_set_key` names that set. This depth rule is
-    used only when there is no record (a file written before it existed):
+    A stack that is compared with the library stack has to use the library
+    stack's set, whatever exposure length its own reference frame has. The
+    record written by `record_library_set_key` names that set. This depth rule
+    is used only when there is no record (a file written before it existed):
     the library stack's set is then taken to be the one chosen on the deepest
-    stack. It can be wrong, because a stale set from an old stack can be
-    deeper than the current stack's.
+    stack. It can be wrong, because a stale set from an old stack can be deeper
+    than the current stack's.
 
     Parameters
     ----------
@@ -252,7 +252,7 @@ def record_library_set_key(path: str, setup_key: str) -> None:
 def load_apertures_with_reason(path: str, setup_key: str | None = None) -> tuple[ApertureSet | None, str]:
     """Read a target's stored apertures, and say why not when there are none.
 
-    A subset stack uses this: it never chooses apertures, so it must tell a
+    A stack that may not choose apertures uses this, so it must tell a
     missing file from a file of an older version.
 
     Parameters

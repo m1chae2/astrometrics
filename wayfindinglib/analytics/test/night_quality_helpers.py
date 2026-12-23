@@ -161,7 +161,6 @@ class FakeLibrary:
         self.quality = SimpleNamespace(
             records=SimpleNamespace(
                 query=self._query,
-                get_calibration_identities=lambda target=None, **_k: [],
                 get_capture_settings=lambda ids=None: [StoredCaptureSetting(id=1, setting=SETTING)],
             )
         )

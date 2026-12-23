@@ -17,8 +17,9 @@ from astrometricslib import AppConfiguration
 from astrometricslib._internal.quality import MeasurementOrigin, QualitySubject
 from astrometricslib.exceptions import InvalidArgumentError
 from astrometricslib.reports import MeasurementStatus, QualityMeasurement, SubjectLevel
-from wayfindinglib.analytics.result_quality.noise_forecast import BEST_CASE_TEXT, StackDepth
+from wayfindinglib.analytics.result_quality.stack_frames import BEST_CASE_TEXT, StackFrames
 from wayfindinglib.analytics.test.frame_library_helpers import FakeLibrary
+from wayfindinglib.analytics.test.stack_forecast_helpers import made_up_stack
 from wayfindinglib.drivers.butler import DiskButler
 from wayfindinglib.models.planning.depth_goal import DepthGoalState, DepthLevel
 from wayfindinglib.tasks.planning_tasks import depth_goal_tasks as tasks
@@ -81,30 +82,35 @@ class StackReader:
 
     def __init__(self) -> None:
         """Start with one hour of 60 s frames whose noise is as predicted."""
-        self.stack: StackDepth | None = StackDepth(
-            stack_subject_id="NGC 7331/stack",
-            configuration_id="setup",
-            exposure_s=3600.0,
-            usual_exposure_s=60.0,
-            measured_over_predicted=1.0,
-        )
+        self.stack: StackFrames | None = self._made(1.0)
         self.calls = 0
 
-    def __call__(self, *_arguments: Any) -> StackDepth | None:
+    def __call__(self, *_arguments: Any) -> StackFrames | None:
         """Give the stack and count the call.
 
         Returns
         -------
-        stack : `StackDepth` or `None`
+        stack : `StackFrames` or `None`
             The stack.
         """
         self.calls += 1
         return self.stack
 
-    def change(self, **values: Any) -> None:
-        """Change some values of the stack."""
-        assert self.stack is not None
-        self.stack = self.stack.model_copy(update=values)
+    def _made(self, noise_over_predicted: float | None, configuration_id: str = "setup") -> StackFrames:
+        """Build the stack with a noise ratio and a setup.
+
+        Returns
+        -------
+        stack : `StackFrames`
+            The stack.
+        """
+        return made_up_stack(
+            noise_over_predicted, stack_subject_id="NGC 7331/stack", configuration_id=configuration_id
+        )
+
+    def change(self, noise_over_predicted: float | None = 1.0, configuration_id: str = "setup") -> None:
+        """Change the noise ratio or the setup of the stack."""
+        self.stack = self._made(noise_over_predicted, configuration_id)
 
 
 @pytest.fixture
@@ -191,7 +197,7 @@ def test_below_goal_gives_the_forecast_time(butler: DiskButler) -> None:
 
 def test_an_unknown_floor_makes_the_time_a_best_case(butler: DiskButler, reader: StackReader) -> None:
     """The row then says "at least" and that it is the best case."""
-    reader.change(measured_over_predicted=None)
+    reader.change(noise_over_predicted=None)
     result = status_of(butler, [row(SURFACE_METRIC, 24.2)])
     assert result.best_case
     assert result.message.startswith("At least 1 h") and result.message.endswith(BEST_CASE_TEXT)
@@ -243,7 +249,7 @@ def test_more_frames_that_cannot_reach_the_goal_say_what_to_check(
     butler: DiskButler, reader: StackReader, ratio: float, start: str
 ) -> None:
     """A high floor stops the noise falling, or stops it short of the goal."""
-    reader.change(measured_over_predicted=ratio)
+    reader.change(noise_over_predicted=ratio)
     result = status_of(butler, [row(SURFACE_METRIC, 23.8)])
     assert result.state == DepthGoalState.WILL_NOT_HELP
     assert result.message.startswith(start) and result.message.endswith("Check the flats and darks.")

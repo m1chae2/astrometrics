@@ -90,12 +90,13 @@ class SpectrumQuality(BaseModel):
 
     Metric ``spectroscopy.signal_to_noise``, no unit. Higher is better.
 
-    Worked out from the spectrum's propagated uncertainty (its `uncertainty`):
-    the flux divided by its error bar, over the usable samples. Its check
-    compares this value with `MINIMUM_SPECTRUM_SIGNAL_TO_NOISE`. The gate that
-    skips classification reads the post-hoc estimate, not this value. When the
-    gain or read noise was assumed, the entry's status is ``assumed`` and its
-    reason says which.
+    Worked out from the spectrum's propagated uncertainty (its
+    `uncertainty`): the flux divided by its error bar, over the usable
+    samples. Its check compares this value with
+    `MINIMUM_SPECTRUM_SIGNAL_TO_NOISE`. The gate that skips classification
+    reads the post-hoc estimate, not this value. When the gain or read noise
+    was assumed, the entry's status is ``assumed`` and its reason says
+    which.
     """
 
     classification_rms: QualityEntry | None = None

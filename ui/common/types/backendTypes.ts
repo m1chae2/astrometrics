@@ -3747,7 +3747,20 @@ export interface FrameCheck {
   gates?: GateResult[];
   unreadable?: string[];
   nothing_left?: boolean;
+  forecast?: StackForecast | null;
   note?: string;
+}
+
+/**
+ * What planned exposures would do for the stack they go into.
+ */
+export interface StackForecast {
+  exposure_s: number;
+  noise_ratio: number;
+  noise_fraction?: number | null;
+  limiting_magnitude?: number | null;
+  more_time_helps?: boolean | null;
+  notes?: string[];
 }
 
 /**
@@ -5707,7 +5720,6 @@ export const RPC_METHODS = [
   "quality:choose_blink_pair",
   "quality:measure_stack",
   "quality:record_frame_measurements",
-  "processing:measure_noise",
   "quality:query",
   "quality:metrics",
   "quality:resolve_rows",

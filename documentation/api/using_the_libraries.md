@@ -269,6 +269,7 @@ In a stack, the headline is `limiting_magnitude`. A stack of spectra has no star
 | `frame_star_width_px` | The usual star width in the frames that went in. Compare it with `star_width_px`. |
 | `limiting_magnitude` | The faintest star the stack shows clearly. A larger number is fainter. Add exposure to go deeper. |
 | `noise_fraction` | How grainy the background is, as a share of the brightness of some reference stars. Lower is better. Compare only stacks of the same target. |
+| `noise_over_predicted` | How much noise the stack has, compared with the noise its frames should give. Near 1 is as expected. Above about 1.6, more frames barely help: check the flats and darks. |
 | `star_width_px` | How sharp the stack is. Much wider than in the frames means the frames did not line up well. |
 | `effective_exposure_s` | How much exposure the stack is really worth after poor frames counted for less. Compare it with `stack.exposure_s`. |
 | `matched_star_count` | How many stars agreed with the Gaia catalog. Very few means the position is less certain. |

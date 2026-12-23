@@ -40,6 +40,7 @@ from astrometricslib.models.processing_results import (
     PredictedCalibration,
     PredictedFrame,
     PredictedGroup,
+    StackForecast,
 )
 from astrometricslib.models.quality.astrometry_quality import CatalogMatchQuality
 from astrometricslib.models.quality.blink_pair import BlinkPair
@@ -731,6 +732,7 @@ def render_types() -> str:
                 StackSummary,
                 PreviewRemakeResult,
                 FrameCheck,
+                StackForecast,
                 PredictedGroup,
                 PredictedCalibration,
                 PredictedFrame,

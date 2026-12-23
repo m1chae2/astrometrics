@@ -37,15 +37,6 @@ WITHOUT_READER = frozenset({
     "stacking.group_reference_exposure_s",
     "stacking.noise_reference_flux_stack_unit",
     "stacking.normalization_scale",
-    "stacking.odd_even_difference_aperture_record_count",
-    "stacking.odd_even_difference_aperture_set_number",
-    "stacking.odd_even_difference_column_average_scatter_stack_unit",
-    "stacking.odd_even_difference_model_variance_ratio",
-    "stacking.odd_even_difference_noise_normalized",
-    "stacking.odd_even_difference_row_average_scatter_stack_unit",
-    "stacking.odd_even_difference_variance_factor",
-    "stacking.odd_even_sum_column_average_scatter_stack_unit",
-    "stacking.odd_even_sum_row_average_scatter_stack_unit",
 })
 
 # The file that reads each other metric.
@@ -71,17 +62,15 @@ READERS: dict[str, tuple[str, ...]] = {
     "astrometricslib/scripts/run_all_target_processing.py": (
         "stacking.aperture_set_number",
         "stacking.expected_empty_aperture_noise_stack_unit",
-        "stacking.odd_even_difference_noise_stack_unit",
     ),
     "wayfindinglib/analytics/capture_history.py": (
         "frame.background_level_adu",
         "frame.saturated_pixel_fraction",
     ),
-    "wayfindinglib/analytics/result_quality/noise_forecast.py": (
+    "wayfindinglib/analytics/result_quality/stack_frames.py": (
         "stacking.empty_aperture_noise_normalized",
         "stacking.frame_weight",
         "stacking.frames_stacked_count",
-        "stacking.measured_to_predicted_noise_ratio",
         "stacking.point_source_depth_5sigma_mag",
         "stacking.surface_brightness_limit_3sigma_10arcsec_mag_per_arcsec2",
     ),
@@ -89,6 +78,7 @@ READERS: dict[str, tuple[str, ...]] = {
         "stacking.frame_registration_rotation_deg",
     ),
     "wayfindinglib/analytics/result_quality/rules.py": (
+        "stacking.measured_to_predicted_noise_ratio",
         "frame.detected_region_count",
         "frame.focuser_temperature_degc",
         "frame.read_noise_e",

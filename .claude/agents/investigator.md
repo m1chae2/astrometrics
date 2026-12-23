@@ -24,7 +24,6 @@ tools:
   - mcp__astrometricslib-core__quality_frames_map_positions
   - mcp__astrometricslib-core__quality_frames_measure
   - mcp__astrometricslib-core__quality_records_get
-  - mcp__astrometricslib-core__quality_records_get_calibration_identities
   - mcp__astrometricslib-core__quality_records_get_capture_settings
   - mcp__astrometricslib-core__quality_records_get_metric
   - mcp__astrometricslib-core__quality_records_get_metrics

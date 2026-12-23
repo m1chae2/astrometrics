@@ -7,7 +7,7 @@ It is recomputed on every read and never stored. It joins:
 * a summary of each capture setting, with its loss account (``aggregates``);
 * the statements of the rule table: the plain rules (``judge_results``) and
   the rules that need a join or a fit (``report_rules``);
-* what as much exposure again would do (``noise_forecast``);
+* what as much exposure again would do (``stack_frames``);
 * a starting point when the target has no frames;
 * the checklist items the user ticked, returned when the measurements taken
   since show the fix did not work.
@@ -87,11 +87,6 @@ from wayfindinglib.analytics.result_quality.library_inputs import (
     dominant_setting,
     target_direction,
 )
-from wayfindinglib.analytics.result_quality.noise_forecast import (
-    NOISE_RATIO_METRIC,
-    StackDepth,
-    read_stack_depths,
-)
 from wayfindinglib.analytics.result_quality.report_rules import (
     AltitudeSample,
     LightFrameGroup,
@@ -118,6 +113,11 @@ from wayfindinglib.analytics.result_quality.science_goal import (
     group_by_goal,
     science_goal_for_setting,
     science_goal_for_target,
+)
+from wayfindinglib.analytics.result_quality.stack_frames import (
+    NOISE_RATIO_METRIC,
+    StackFrames,
+    read_stack_frames,
 )
 from wayfindinglib.analytics.result_quality.starting_point import (
     StartingPointInputs,
@@ -442,7 +442,7 @@ def _set_aside_parts(
     return reasons_by_setting, evidence_by_setting, unassigned
 
 
-def _new_exposure(stack: StackDepth, observations: Sequence[FrameObservation]) -> tuple[float, str]:
+def _new_exposure(stack: StackFrames, observations: Sequence[FrameObservation]) -> tuple[float, str]:
     """Choose the length of a stack's new frames.
 
     It is the stack's usual length, or a longer one when the frames were
@@ -450,7 +450,7 @@ def _new_exposure(stack: StackDepth, observations: Sequence[FrameObservation]) -
 
     Parameters
     ----------
-    stack : `StackDepth`
+    stack : `StackFrames`
         The stack.
     observations : `Sequence` [`FrameObservation`]
         The stack's frames.
@@ -483,7 +483,7 @@ def _new_exposure(stack: StackDepth, observations: Sequence[FrameObservation]) -
 
 
 def _more_frames_statements(
-    stacks: Sequence[StackDepth],
+    stacks: Sequence[StackFrames],
     setup: ObservatoryConfiguration | None,
     observations: Sequence[FrameObservation],
     ekos_contexts: Sequence[Any],
@@ -492,7 +492,7 @@ def _more_frames_statements(
 
     Parameters
     ----------
-    stacks : `Sequence` [`StackDepth`]
+    stacks : `Sequence` [`StackFrames`]
         The target's stacks.
     setup : `ObservatoryConfiguration` or `None`
         The setup in use. Stacks of another setup are left out.
@@ -550,7 +550,7 @@ def _quality_statements_of_settings(
     rows: Sequence[QualityMeasurement],
     observations: Sequence[FrameObservation],
     summaries: Sequence[Any],
-    stacks: Sequence[StackDepth],
+    stacks: Sequence[StackFrames],
     context: LibraryInputs,
 ) -> list[TargetStatement]:
     """Make the sharpness and altitude statements of each capture setting.
@@ -568,7 +568,7 @@ def _quality_statements_of_settings(
         The frames.
     summaries : `Sequence` [`CaptureSettingSummary`]
         The setting summaries.
-    stacks : `Sequence` [`StackDepth`]
+    stacks : `Sequence` [`StackFrames`]
         The target's stacks.
     context : `LibraryInputs`
         Library-wide references.
@@ -1456,7 +1456,7 @@ def _build_target_dataset_report(
     statements: list[TargetStatement] = []
     notes: list[str] = []
 
-    stacks = read_stack_depths(target, rows)
+    stacks = read_stack_frames(astrometrics, target, rows)
     newest_members = {stack.stack_subject_id: stack.frame_ids for stack in stacks}
     stack_settings, assignment_notes = assign_stacks_to_settings(rows, target_rows.settings, newest_members)
     target_rows.notes.extend(assignment_notes)

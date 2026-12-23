@@ -6,7 +6,6 @@ either library, may import this module. Each name is imported from the module
 where its code lives today, so moving the code later changes this file only.
 """
 
-from astrometricslib.models.quality.aperture_record import ApertureNoiseRow, OddEvenApertureRecord
 from astrometricslib.models.quality.capture_setting import (
     UNKNOWN_CAPTURE_SETTING_CAMERA,
     StoredCaptureSetting,
@@ -26,7 +25,6 @@ from astrometricslib.pipelines.shared.quality.metric_registry import get_metric_
 
 __all__ = [
     "UNKNOWN_CAPTURE_SETTING_CAMERA",
-    "ApertureNoiseRow",
     "Checkpoint",
     "Direction",
     "FrameMeasurementSummary",
@@ -34,7 +32,6 @@ __all__ = [
     "MetricPurpose",
     "MetricSpec",
     "MetricSummary",
-    "OddEvenApertureRecord",
     "QualityRowFile",
     "QualityRowResolution",
     "QualitySubject",

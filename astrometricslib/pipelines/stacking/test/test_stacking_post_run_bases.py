@@ -1,11 +1,10 @@
 """Tests for the post-processing values that follow a basis measured each run.
 
-The stack measurements (noise apertures, flat match, half pattern, shifts,
-sky level, comparison, star tone and the white point of stars like the
-Sun) have sizes written as a factor times a basis (the star width, the
-plate scale or the image size). With no basis measured they must give their
-old absolute values, and once the run records a basis they must scale with
-it.
+The stack measurements (noise apertures, flat match, sky level, comparison,
+star tone and the white point of stars like the Sun) have sizes written as a
+factor times a basis (the star width, the plate scale or the image size). With
+no basis measured they must give their old absolute values, and once the run
+records a basis they must scale with it.
 """
 
 import importlib
@@ -17,11 +16,8 @@ from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.tuned_parameter import TunedParameter
 
 MODULE_NAMES = [
-    "astrometricslib.pipelines.stacking.odd_even_bias",
     "astrometricslib.pipelines.stacking.post_processing.aperture_placement",
     "astrometricslib.pipelines.stacking.post_processing.depth_limits",
-    "astrometricslib.pipelines.stacking.post_processing.half_pattern",
-    "astrometricslib.pipelines.stacking.post_processing.registration_shifts",
     "astrometricslib.pipelines.stacking.post_processing.sky_level",
     "astrometricslib.pipelines.stacking.post_processing.stack_comparison",
     "astrometricslib.pipelines.stacking.post_processing.stack_image",
@@ -66,7 +62,7 @@ def _ids(parameter: TunedParameter) -> str:
 
 def test_the_modules_have_converted_values() -> None:
     """The collection finds the converted values, so the tests below run."""
-    assert len(PARAMETERS) >= 20
+    assert len(PARAMETERS) >= 15
 
 
 @pytest.mark.parametrize("parameter", PARAMETERS, ids=_ids)

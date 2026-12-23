@@ -24,7 +24,7 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 | `exposure_request.py` | Turns "take more frames" into a row of an observation package |
 | `efficiency.py`, `aggregates.py` | Find what each frame is worth and add up the lost time |
 | `science_goal.py` | Chooses what the data is judged for, such as a faint object or a spectrum |
-| `noise_forecast.py` | Forecasts the noise of a stack after more exposure |
+| `stack_frames.py` | Reads which frames a stack holds and asks what more exposure would do |
 | `sky_model.py`, `moon_extinction_tuning.py` | Model the brightness of the sky from the user's own frames |
 | `focus_drift.py`, `guiding_exposure.py` | Find how temperature and guiding limit sharpness |
 | `capture_overheads.py` | Measures the time spent between exposures |

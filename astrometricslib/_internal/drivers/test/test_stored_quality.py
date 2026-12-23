@@ -23,11 +23,12 @@ from astrometricslib._internal.drivers.library_tables import (
 from astrometricslib._internal.drivers.quality_store import QualityStore
 from astrometricslib._internal.drivers.stored_quality import (
     SPECTRUM_SIGNAL_TO_NOISE_SQL,
+    fill_stack_noise,
     plain_spectrum_quality,
     stored_signal_to_noise,
 )
 from astrometricslib.models.quality.quality_summary import StackingPipelineQualityMetrics, StackQualitySummary
-from astrometricslib.models.target import FrameRecord, Stack, Target
+from astrometricslib.models.target import FrameRecord, Stack, StackNoise, Target
 from astrometricslib.pipelines.shared.quality.metric_registry import get_metric_registry
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
     PipelineRunContext,
@@ -106,6 +107,7 @@ def _store_noise(database: str, job_id: str, depth: float) -> None:
         for name, value, error in (
             ("point_source_depth_5sigma_mag", depth, 0.05),
             ("empty_aperture_noise_normalized", 4e-4, 2e-5),
+            ("measured_to_predicted_noise_ratio", 1.2, None),
             ("effective_time_s", None, None),
         )
     ])
@@ -126,7 +128,23 @@ def test_a_stack_takes_the_noise_of_the_job_that_made_it(database: str) -> None:
     quality = read.stacks[0].quality
     assert (quality.limiting_magnitude, quality.limiting_magnitude_err) == (17.5, 0.05)
     assert (quality.noise_fraction, quality.noise_fraction_err) == (4e-4, 2e-5)
+    assert quality.noise_over_predicted == pytest.approx(1.2)
     assert quality.effective_exposure_s is None
+
+
+def test_a_stack_saved_without_the_noise_ratio_reads_it_later(database: str) -> None:
+    """Numbers saved before the ratio was kept with them are looked up."""
+    (target,) = TargetStore(database).load()
+    stack = target.stacks[0]
+    stack._runs.stacking = _summary("job-made")
+    stack._runs.noise = StackNoise(limiting_magnitude=17.5)
+    _store_noise(database, "job-made", 17.5)
+
+    with closing(sqlite3.connect(database)) as connection:
+        connection.row_factory = sqlite3.Row
+        fill_stack_noise(connection, target.stacks)
+
+    assert stack.quality.noise_over_predicted == pytest.approx(1.2)
 
 
 def test_a_saved_stack_keeps_its_noise_with_it(database: str) -> None:

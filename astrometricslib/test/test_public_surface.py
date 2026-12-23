@@ -76,6 +76,7 @@ EXPECTED_PUBLIC_NAMES = frozenset({
     "JobSummary",
     "Mount",
     "ObservatoryConfiguration",
+    "PlannedExposures",
     "ProcessingPipelines",
     "QualityRecords",
     "SkyPosition",
@@ -130,7 +131,6 @@ EXPECTED_MODULE_NAMES = {
         "to_epoch_seconds",
     }),
     "astrometricslib.reports": frozenset({
-        "EARLIER_NIGHTS_VARIANT",
         "FrameQualityReport",
         "LimitTier",
         "LocalCatalogStatus",
@@ -348,7 +348,6 @@ SUB_API_MEMBERS = {
     "quality": {"blocks", "frames", "records", "stacks"},
     "quality.records": {
         "get",
-        "get_calibration_identities",
         "get_camera_data_version",
         "get_capture_settings",
         "get_data_version",
@@ -359,12 +358,8 @@ SUB_API_MEMBERS = {
     },
     "quality.frames": {"get_blink_partner", "map_positions", "measure", "record"},
     "quality.stacks": {
-        "get_aperture_record",
         "get_data_version",
         "measure",
-        "record_night_contributions",
-        "record_noise_growth",
-        "record_odd_even_noise",
     },
     "quality.blocks": {
         "measure_aperture",

@@ -225,7 +225,6 @@ RPC_METHODS: tuple[str, ...] = (
     "quality:record_frame_measurements",
     # Stacks some of a target's frames apart from its library stack and
     # measures the noise of each result (writes).
-    "processing:measure_noise",
     # Quality measurements: the stored ones, and what each metric means.
     # Parameter names are the library's snake_case names (target_id, not
     # targetId); the router drops names it does not know.

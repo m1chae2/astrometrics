@@ -39,18 +39,10 @@ from astrometricslib.pipelines.stacking.post_processing.aperture_storage import 
     record_library_set_key,
     reset_apertures,
 )
-from astrometricslib.pipelines.stacking.post_processing.difference_noise import (
-    discard_noise_sums,
-    load_noise_sums,
-    noise_sums_path,
-    paired_noise_ratio,
-    save_noise_sums,
-)
 from astrometricslib.pipelines.stacking.post_processing.empty_apertures import (
     APERTURE_FILE_VERSION,
     PLATE_SOLVE_WCS_SOURCE,
     REPLACEMENT_DEPTH_FACTOR,
-    ApertureSetMismatchError,
     StackDepth,
     is_plate_solve_wcs_source,
 )
@@ -938,7 +930,7 @@ def test_a_set_with_no_recorded_depth_is_never_replaced(tmp_path: Path) -> None:
 
 
 def test_a_stack_that_may_not_choose_never_makes_or_replaces_a_set(tmp_path: Path) -> None:
-    """A subset stack uses the stored set, or says why it cannot."""
+    """Such a stack uses the stored set, or says why it cannot."""
     apertures = str(tmp_path / APERTURE_FILE_NAME)
     stack = _identity_stack(tmp_path, "a.fits", seed=1)
     none = measure_stack_noise(stack, None, apertures, may_choose_apertures=False)
@@ -953,7 +945,7 @@ def test_a_stack_that_may_not_choose_never_makes_or_replaces_a_set(tmp_path: Pat
 
 
 def test_a_version_two_file_is_refused_with_a_reason_by_a_stack_that_may_not_choose(tmp_path: Path) -> None:
-    """A subset stack leaves a version-2 file alone and says why."""
+    """Such a stack leaves a version-2 file alone and says why."""
     apertures = tmp_path / APERTURE_FILE_NAME
     body = json.dumps({"version": 2, "sets": {"unspecified": {}}})
     apertures.write_text(body)
@@ -963,38 +955,6 @@ def test_a_version_two_file_is_refused_with_a_reason_by_a_stack_that_may_not_cho
     assert "predate version 3" in outcome.reason and "library stack chooses them" in outcome.reason
     assert apertures.read_text() == body
     assert load_apertures_with_reason(str(apertures)) == (None, OLD_APERTURES_REASON)
-
-
-def test_the_saved_sums_carry_the_identity_and_paired_comparison_refuses_another(tmp_path: Path) -> None:
-    """Sums from different sets are never paired, whatever the names."""
-    apertures = str(tmp_path / APERTURE_FILE_NAME)
-    stack = _identity_stack(tmp_path, "a.fits", seed=1)
-    result = measure_stack_noise(stack, None, apertures).result
-    save_noise_sums(stack, result)
-    sums, flux, identity = load_noise_sums(stack)
-    assert identity == result.aperture_identity
-    assert paired_noise_ratio(sums, flux, identity, sums, flux, identity) is not None
-    with pytest.raises(ApertureSetMismatchError, match="different apertures"):
-        paired_noise_ratio(sums, flux, identity, sums, flux, "v3-other")
-    with pytest.raises(ApertureSetMismatchError):
-        paired_noise_ratio(sums, flux, "", sums, flux, "")
-    assert json.loads(Path(noise_sums_path(stack)).read_text())["aperture_identity"] == identity
-    discard_noise_sums(stack)
-    assert not Path(noise_sums_path(stack)).exists()
-    discard_noise_sums(stack)
-
-
-def test_the_paired_ratio_of_a_stack_with_itself_is_one_with_no_error(tmp_path: Path) -> None:
-    """The ratio of identical sums is 1, and of sums scaled by 2 is 2."""
-    generator = np.random.default_rng(3)
-    sums = generator.normal(size=100)
-    ratio, error, count = paired_noise_ratio(sums, 1.0, "v3-x", sums, 1.0, "v3-x")
-    assert ratio == pytest.approx(1.0) and error == pytest.approx(0.0, abs=1e-12) and count == 100
-    ratio, error, _ = paired_noise_ratio(sums, 1.0, "v3-x", 2.0 * sums, 1.0, "v3-x")
-    assert ratio == pytest.approx(2.0) and error == pytest.approx(0.0, abs=1e-12)
-    noisy = sums + 0.5 * generator.normal(size=100)
-    _, error, _ = paired_noise_ratio(sums, 1.0, "v3-x", noisy, 1.0, "v3-x")
-    assert 0.0 < error < 0.2
 
 
 def test_a_member_frames_solution_is_moved_onto_a_stack_with_no_reference_frame(tmp_path: Path) -> None:
@@ -1861,7 +1821,7 @@ def test_an_untrusted_set_is_kept_when_the_next_stack_cannot_solve(
 def test_a_stack_that_may_not_choose_never_replaces_an_untrusted_set(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Subset and odd-even stacks keep reading the recorded library set."""
+    """Stacks that may not choose keep reading the recorded library set."""
     scattered = _scattered_stars(seed=3)
     apertures, old_identity = _make_untrusted_set(tmp_path, monkeypatch, scattered)
     calls = _fake_stack_solver(monkeypatch, WCS(_sky_header()).celestial)

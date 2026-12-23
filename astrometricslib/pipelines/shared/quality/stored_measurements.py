@@ -12,7 +12,7 @@ database file or table is created by asking.
   rows of a query change, so a caller can keep what it works out from them.
 * `find_row_paths` finds the frame or stack file behind each stored row.
 * `list_metrics` and `get_metric_spec` read the declared metrics.
-* `read_capture_settings` and `read_calibration_identities` read the capture
+* `read_capture_settings` reads the capture
   settings and the calibration identities that stored rows point at.
 """
 
@@ -25,7 +25,6 @@ from astrometricslib.foundation.arguments import TimeInput, check_choice, to_epo
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
 from astrometricslib.models.page import Page
-from astrometricslib.models.quality.calibration_identities import CalibrationIdentities
 from astrometricslib.models.quality.capture_setting import StoredCaptureSetting
 from astrometricslib.models.quality.measurement import QualityMeasurement, SubjectLevel
 from astrometricslib.models.quality.metric_spec import Checkpoint, MetricSpec
@@ -40,7 +39,6 @@ __all__ = [
     "get_metric_spec",
     "list_metrics",
     "query_measurements",
-    "read_calibration_identities",
     "read_capture_settings",
 ]
 
@@ -460,27 +458,3 @@ def read_capture_settings(
     """
     found = _store(config).get_capture_settings(None if ids is None else [int(value) for value in ids])
     return [StoredCaptureSetting(id=key, setting=found[key]) for key in sorted(found)]
-
-
-def read_calibration_identities(
-    config: AppConfiguration, target: Target | None = None, run_ids: Sequence[str] | None = None
-) -> list[CalibrationIdentities]:
-    """Read which calibration each library stacking run used.
-
-    Parameters
-    ----------
-    config : `AppConfiguration`
-        The settings, which give the library folder.
-    target : `Target`, optional
-        Only the stacks of this target.
-    run_ids : `Sequence` [`str`], optional
-        Only these stacking runs.
-
-    Returns
-    -------
-    records : `list` [`CalibrationIdentities`]
-        The records, oldest first.
-    """
-    return _store(config).get_calibration_identities(
-        None if run_ids is None else list(run_ids), None if target is None else target.id
-    )

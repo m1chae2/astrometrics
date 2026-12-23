@@ -18,8 +18,7 @@ could use, so a new dark set for another exposure length does not change a
 record.
 
 The record goes in the quality store's calibration table
-(`QualityStore.write_calibration_identities`); the public reader is
-`quality.records.get_calibration_identities`.
+(`QualityStore.write_calibration_identities`).
 """
 
 import logging
@@ -155,7 +154,6 @@ def record_calibration_identities(
     diagnostics: dict[str, Any],
     *,
     config: Any = None,
-    subject_file_name: str | None = None,
 ) -> bool:
     """Store one stack's calibration record, never failing the stack.
 
@@ -172,12 +170,6 @@ def record_calibration_identities(
     config : `AppConfiguration`, optional
         Where the quality store lives, and the Siril command. The
         process-wide configuration when omitted.
-    subject_file_name : `str`, optional
-        The name that makes the record's subject id, when it is not the stack
-        file's own name. A subset stack passes
-        ``"_subsets/<label>/<label>.fits"`` (what
-        `PipelineRunContext.stack_subject` takes), so its record is filed
-        under its own subject and never replaces the library stack's.
 
     Returns
     -------
@@ -190,7 +182,7 @@ def record_calibration_identities(
         siril_executable = configuration.get_siril_executable()
         identities = build_calibration_identities(
             context,
-            subject_file_name or os.path.basename(stack_path),
+            os.path.basename(stack_path),
             target_frames,
             diagnostics,
             cached_siril_version(siril_executable) if siril_executable else None,

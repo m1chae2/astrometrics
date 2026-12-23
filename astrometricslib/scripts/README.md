@@ -57,7 +57,7 @@ The first command only lists the work. The second stacks everything again and ca
 
 | Script | When to use it |
 | --- | --- |
-| `spectral_focus_sweep` | At the telescope, to find how far to move the focuser from the star's best focus for the sharpest spectra. `--advice POSITION` lists the positions to photograph |
+| `spectral_focus_sweep` | At the telescope, to focus for spectra. `--advice POSITION` says where to move the focuser and how to take the frames. `--check` checks a test frame. With a sweep of frames it measures the sharpest position |
 | `derive_instrument_response` | After a change of equipment. It replaces the stored response file |
 | `compare_instrument_responses` | To check that two stars give the same response |
 | `calibrate_class_gap_against_snr` †, `calibrate_type_probability_temperature`, `calibrate_template_systematic` | After a change to how spectra are typed |

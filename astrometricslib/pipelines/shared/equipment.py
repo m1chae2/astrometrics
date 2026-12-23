@@ -522,9 +522,11 @@ def active_telescope_name(config: Any) -> str | None:
     Returns
     -------
     name : `str` or `None`
-        The name, or `None` when the settings name no telescope.
+        The optic of the active setup. Settings without setups name the
+        telescope itself. `None` when they name none.
     """
-    return config.get_value("Observatory.Telescope", "active_telescope")
+    setup = config.get_observatory_setups().active_setup()
+    return setup.optic_name if setup else config.get_value("Observatory.Telescope", "active_telescope")
 
 
 def _settings_configurations(config: Any) -> list[ObservatoryConfiguration]:

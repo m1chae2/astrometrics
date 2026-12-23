@@ -25,8 +25,11 @@ from astrometricslib.scripts import spectral_focus_sweep
 from astrometricslib.scripts.spectral_focus_sweep import (
     DEFAULT_WAVELENGTH_ANGSTROM,
     RECOMMENDED_POSITIONS,
+    SpectrumFocus,
     Sweep,
     advised_positions,
+    check_frames,
+    describe_night,
     expected_offset,
     find_spectrum_focus,
     format_report,
@@ -42,6 +45,8 @@ TRUE_OFFSET = -120.0
 # How far a found position may lie from the true one, in steps: about 3% of the
 # line strength is lost at this distance.
 TOLERANCE_STEPS = 20.0
+# The offset the script advises for an f/5.4 telescope and 3.76 um pixels.
+ADVISED_OFFSET = -100.0
 ADVISED_OFFSETS = np.array(advised_positions(0.0, TRUE_OFFSET), dtype=float)
 
 HOT_STAR_LINES = ((4340.0, 0.6), (4861.0, 0.6), (6563.0, 0.5))
@@ -133,7 +138,9 @@ def test_one_bad_frame_is_left_out(pipeline: SpectroscopyPipeline) -> None:
 
     assert focus.left_out_positions == [sweep.positions[5]]
     assert focus.position == pytest.approx(STAR_FOCUS + TRUE_OFFSET, abs=TOLERANCE_STEPS)
-    assert "left out frame_5.fits" in format_report(sweep, focus, STAR_FOCUS, DEFAULT_WAVELENGTH_ANGSTROM)
+    assert "left out frame_5.fits" in format_report(
+        sweep, focus, pipeline, STAR_FOCUS, DEFAULT_WAVELENGTH_ANGSTROM
+    )
 
 
 def test_h_alpha_focuses_lower_than_h_beta(pipeline: SpectroscopyPipeline) -> None:
@@ -210,7 +217,7 @@ def test_the_advised_sweep_goes_down_from_above_the_star_focus(
     assert positions == sorted(positions, reverse=True)
     assert positions[0] > STAR_FOCUS > STAR_FOCUS + TRUE_OFFSET > positions[-1]
     assert run_script(["--advice", "30000"]) == 0
-    assert "Take these focuser positions in this order: 30" in capsys.readouterr().out
+    assert "take these focuser positions in this order: 30" in capsys.readouterr().out
 
 
 def write_frames(directory: Path, pipeline: SpectroscopyPipeline, **header_changes: float) -> list[str]:
@@ -264,8 +271,10 @@ def test_the_whole_script_finds_the_offset_on_synthetic_frames(
     assert run_script(["--star-focus", str(STAR_FOCUS), *write_frames(tmp_path, pipeline)]) == 0
 
     text = capsys.readouterr().out
+    sharpest = float(text.split("FOCUSPOS ")[1].split()[0]) - STAR_FOCUS
+    assert sharpest == pytest.approx(TRUE_OFFSET, abs=TOLERANCE_STEPS)
     offset = float(text.split("OFFSET FROM STAR FOCUS: ")[1].split()[0])
-    assert offset == pytest.approx(TRUE_OFFSET, abs=TOLERANCE_STEPS)
+    assert offset == pytest.approx(max(sharpest, ADVISED_OFFSET), abs=1.0)
     assert "deeper than at star focus" in text
 
 
@@ -278,3 +287,127 @@ def test_frames_that_cannot_make_a_sweep_are_refused(tmp_path: Path, pipeline: S
         read_sweep(paths[:5] * 2, pipeline, STAR_FOCUS)
     with pytest.raises(ProcessingError, match="FOCUSPOS"):
         read_sweep([*paths, str(tmp_path / "bare.fits")], pipeline, STAR_FOCUS)
+
+
+@pytest.mark.parametrize(("sharpest", "advised"), [(-60.0, -60.0), (-130.0, ADVISED_OFFSET)])
+def test_the_report_never_advises_more_blur_than_the_app_can_use(
+    pipeline: SpectroscopyPipeline, sharpest: float, advised: float
+) -> None:
+    """A near position is advised as it is, a far one is held back."""
+    focus = SpectrumFocus(STAR_FOCUS + sharpest, 9.0, 170.0, [])
+
+    text = format_report(make_sweep(pipeline, ADVISED_OFFSETS), focus, pipeline, STAR_FOCUS, 4861.0)
+
+    assert f"TAKE SPECTRA AT: FOCUSPOS {STAR_FOCUS + advised:.0f}" in text
+    assert ("less than the sharpest position" in text) == (advised != sharpest)
+
+
+def test_the_advice_names_the_position_and_the_rules(pipeline: SpectroscopyPipeline) -> None:
+    """The text gives the position, its limit and what to do that night."""
+    text = describe_night(STAR_FOCUS, 5.4, pipeline)
+
+    assert "FOCUSPOS 29900, 100 steps below" in text
+    assert "Do not go below 29865" in text
+    for rule in (
+        "without the grating",
+        "center the target",
+        "20 stars or more",
+        "Do not stack",
+        "changed by 2.8 C",
+    ):
+        assert rule in text
+
+
+def write_test_frame(
+    directory: Path, name: str, offset: float, exposure_s: float = 30.0, temperature_c: float = 10.0
+) -> str:
+    """Write an empty frame with the header cards of a test frame.
+
+    Returns
+    -------
+    path : `str`
+        The frame's path.
+    """
+    cards = {
+        "FOCUSPOS": int(STAR_FOCUS + offset),
+        "FOCALLEN": 405.0,
+        "APTDIA": 75.0,
+        "EXPTIME": exposure_s,
+        "FOCUSTEM": temperature_c,
+    }
+    fits.PrimaryHDU(np.zeros((8, 8), np.float32), header=fits.Header(cards)).writeto(directory / name)
+    return str(directory / name)
+
+
+@pytest.mark.parametrize(
+    ("offset", "exposure_s", "stars", "expected"),
+    [
+        (-100.0, 30.0, 134, None),
+        (-120.0, 10.0, 20, None),
+        (-170.0, 30.0, 39, "too low"),
+        (0.0, 30.0, 423, "sharper lower down. Move to 29900"),
+        (-100.0, 3.0, 9, "Expose 10 seconds or more"),
+        (-100.0, 30.0, 9, "Expose 60 seconds or more"),
+        (-100.0, 3.0, 40, "for 10 seconds or more"),
+    ],
+)
+def test_a_test_frame_is_checked(
+    tmp_path: Path,
+    pipeline: SpectroscopyPipeline,
+    monkeypatch: pytest.MonkeyPatch,
+    offset: float,
+    exposure_s: float,
+    stars: int,
+    expected: str | None,
+) -> None:
+    """Focus, number of stars and exposure each give their own advice."""
+    monkeypatch.setattr(spectral_focus_sweep, "count_stars", lambda paths, siril: [stars] * len(paths))
+    path = write_test_frame(tmp_path, "test.fits", offset, exposure_s)
+
+    problems = check_frames([path], pipeline, STAR_FOCUS)
+
+    if expected is None:
+        assert problems == []
+    else:
+        (problem,) = problems
+        assert expected in problem
+
+
+def test_sharp_and_blurred_frames_are_not_to_be_mixed(
+    tmp_path: Path,
+    pipeline: SpectroscopyPipeline,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The check warns about frames of two focuser positions."""
+    monkeypatch.setattr(spectral_focus_sweep, "SpectroscopyPipeline", lambda: pipeline)
+    monkeypatch.setattr(spectral_focus_sweep, "count_stars", lambda paths, siril: [50] * len(paths))
+    low, near, sharp = (
+        write_test_frame(tmp_path, f"{index}.fits", offset)
+        for index, offset in enumerate((-105.0, -90.0, 0.0))
+    )
+
+    assert run_script(["--star-focus", str(STAR_FOCUS), "--check", low, near]) == 0
+    assert "good for spectra" in capsys.readouterr().out
+    assert run_script(["--star-focus", str(STAR_FOCUS), "--check", low, sharp]) == 1
+    assert "Do not stack them together" in capsys.readouterr().out
+    assert run_script(["--star-focus", str(STAR_FOCUS), "--check"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("focus_temperature_c", "needs_autofocus"), [(None, False), (12.7, False), (12.9, True), (7.1, True)]
+)
+def test_a_change_in_temperature_asks_for_autofocus(
+    tmp_path: Path,
+    pipeline: SpectroscopyPipeline,
+    monkeypatch: pytest.MonkeyPatch,
+    focus_temperature_c: float | None,
+    needs_autofocus: bool,
+) -> None:
+    """Warmer or colder by 2.8 C since the autofocus asks for a new one."""
+    monkeypatch.setattr(spectral_focus_sweep, "count_stars", lambda paths, siril: [50] * len(paths))
+    path = write_test_frame(tmp_path, "test.fits", -100.0, temperature_c=10.0)
+
+    problems = check_frames([path], pipeline, STAR_FOCUS, focus_temperature_c)
+
+    assert any("Run the autofocus again" in problem for problem in problems) == needs_autofocus

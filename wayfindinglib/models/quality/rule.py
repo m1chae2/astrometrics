@@ -81,10 +81,9 @@ class QualityRule(BaseModel):
         rule is a design estimate, and says when a value comes from a model.
     produces : `str`
         What the rule's proposed action becomes in the observer's plan:
-        ``"package_row"`` (an exposure row of a suggested observation
-        package), ``"checklist_item"`` (an item of the assigned session's
-        checklist, such as taking flats or darks), or ``"none"`` (a setting
-        change or a note, which only the statement shows).
+        ``"checklist_item"`` (an item of the checklist of tonight's package,
+        such as taking flats or darks), or ``"none"`` (a setting change or a
+        note, which only the statement shows).
     purpose : `str`
         Why the rule exists, in one plain sentence.
     computed_by : `str` or `None`
@@ -105,7 +104,7 @@ class QualityRule(BaseModel):
     confidence: Confidence
     wording: str
     plain_wording: str = Field(default="", alias="plainWording")
-    produces: Literal["package_row", "checklist_item", "none"] = "none"
+    produces: Literal["checklist_item", "none"] = "none"
     purpose: str
     computed_by: str | None = Field(default=None, alias="computedBy")
 

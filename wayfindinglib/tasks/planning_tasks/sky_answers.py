@@ -4,8 +4,6 @@ Description: The owner functions behind the sky object of planning:
 
 * `get_visibility`: where objects are at one moment or over a span, with the
   night's twilight and Moon for a span (`visibility_report` does the sums).
-* `get_tonight_advice`: the targets ranked by what the next hour of each would
-  add (`tonight_ranking_tasks`).
 * `get_panels`: the panel centers of a mosaic grid around an object
   (`mosaic_tasks`).
 
@@ -13,22 +11,20 @@ Nothing here is stored, and nothing talks to hardware.
 """
 
 from collections.abc import Sequence
-from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import ValidationError
 
 from astrometricslib import ObservatoryConfiguration, SkyPosition, StellarObject, Target
-from astrometricslib.arguments import TimeInput, check_include, to_epoch_seconds
+from astrometricslib.arguments import TimeInput, check_include
 from astrometricslib.exceptions import InvalidArgumentError
 from wayfindinglib.data_access.equipment_settings_file import active_horizon_zones
 from wayfindinglib.models.planning.framing import MosaicPanel
 from wayfindinglib.models.planning.sky_source import SkySource
-from wayfindinglib.models.planning.tonight_ranking import TonightRanking
 from wayfindinglib.models.planning.visibility import HorizonZone, VisibilityReport
 from wayfindinglib.tasks.planning_tasks.planning_context import PlanningContext
 
-__all__ = ["get_panels", "get_tonight_advice", "get_visibility"]
+__all__ = ["get_panels", "get_visibility"]
 
 
 def _as_sky_object(
@@ -163,31 +159,6 @@ def get_visibility(
     if objects is None:
         report.objects.sort(key=lambda entry: entry.altitude_deg, reverse=True)
     return report
-
-
-def get_tonight_advice(context: PlanningContext, time: TimeInput | None = None) -> TonightRanking:
-    """Rank the targets by what the next hour of each would add.
-
-    Parameters
-    ----------
-    context : `PlanningContext`
-        The shared planning state.
-    time : `TimeInput`, optional
-        The time to rank for. Now when omitted.
-
-    Returns
-    -------
-    ranking : `TonightRanking`
-        The ranked candidate targets.
-    """
-    from wayfindinglib.tasks.planning_tasks.tonight_ranking_tasks import rank_tonight
-
-    moment = (
-        datetime.now(UTC) if time is None else datetime.fromtimestamp(to_epoch_seconds(time, "time"), UTC)
-    )
-    return rank_tonight(
-        moment, astrometrics=context.astrometrics, butler=context.butler, config=context.config
-    )
 
 
 def get_panels(

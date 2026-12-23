@@ -79,9 +79,6 @@ type PerformanceMeasure = Callable[
 """Gives the performance of an observation from its night, its target, its
 frames and the frames of the night's other observations."""
 
-_SHOWN_CONFIDENCE = {"design_estimate": "estimate"}
-"""The word a suggestion shows for a confidence, where it differs."""
-
 
 def current_night(now: datetime) -> str:
     """Name the observing night that contains a moment.
@@ -134,10 +131,12 @@ def _shown_suggestion(record: SuggestionRecord | None, exposure_s: float) -> Sug
         return None
     return Suggestion(
         reason=record.reason,
-        confidence=_SHOWN_CONFIDENCE.get(record.confidence, record.confidence),
+        confidence=record.confidence,
         exposure_s=exposure_s or None,
+        limiting_magnitude_now=record.limiting_magnitude_now,
+        limiting_magnitude_after=record.limiting_magnitude_after,
         noise_reduction_per_hour=record.noise_reduction_per_hour,
-        use=record.ranking_use,
+        use=record.use,
     )
 
 
@@ -489,10 +488,13 @@ class ObservationReader:
             self.read(self.records.observations[key])
             for key in package.observation_ids
             if key in self.records.observations
+            and (package.state == "planned" or self.records.observations[key].state == "suggested")
         ]
         statuses = {observation.status for observation in observations}
         night_over = package.night < current_night(self._now)
-        if "running" in statuses:
+        if package.state == "suggested":
+            status, reason = "suggested", "These fit into the dark hours of the night."
+        elif "running" in statuses:
             status, reason = "running", ""
         elif statuses == {"complete"}:
             status, reason = "complete", "Every observation is complete."

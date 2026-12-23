@@ -236,7 +236,7 @@ CLASSIFICATION_RULES = (
         "Changes the saved observations, packages or checklist.",
     ),
     _rule(
-        r"^planner_packages_record_suggestions$",
+        r"^planner_suggest$",
         "change-data",
         "high",
         "Writes suggested observations, the nights with new frames and tonight's checklist.",
@@ -351,8 +351,8 @@ CLASSIFICATION_RULES = (
     _rule(r"^star_query$", "observe", "high", "Reads library stars. Row counts are capped."),
     _rule(
         r"^(target_query|target_measure_field_centers|planner_catalogs_query(_sources)?"
-        r"|planner_observations_(get|query)|planner_packages_(get|query|query_suggestion_log|get_depth_goal)"
-        r"|planner_sky_(get_tonight_advice|get_panels))$",
+        r"|planner_observations_(get|query)|planner_packages_(get|query)"
+        r"|planner_sky_get_panels)$",
         "observe",
         "high",
         "Reads targets or stars in short, capped records.",

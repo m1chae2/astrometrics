@@ -154,7 +154,6 @@ READ_BY_LATER_BATCHES = {
     "frame.sky_noise_e": "batch 2: noise regime and starting point (batch 6a)",
     "frame.read_noise_e": "batch 2: noise regime and starting point (batch 6a)",
     "stacking.empty_aperture_noise_stack_unit": "the flat noise rule",
-    "stacking.empty_aperture_noise_normalized": "the noise goal of the suggestions",
     "stacking.effective_time_s": "the setting summary of the target report",
     "stacking.frame_weight": "the noise forecast: which frames a stack holds",
 }

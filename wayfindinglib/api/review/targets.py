@@ -4,7 +4,7 @@ Description: Judges data and results that already exist: a target's
 dataset report, how far one star's result can be trusted, how round a
 target's stars are, and the guide error during each of its frames. The
 advice is worked out on demand and never stored. The advice that looks
-ahead (tonight's ranking) is in `planning`. Each method is a thin wrapper
+ahead (`planner.suggest`) is in `planner`. Each method is a thin wrapper
 of one owner function.
 """
 

@@ -20,12 +20,6 @@ Errors: ``wayfindinglib.exceptions``
 .. automodapi:: wayfindinglib.exceptions
    :no-inheritance-diagram:
 
-Reports: ``wayfindinglib.reports``
-----------------------------------
-
-.. automodapi:: wayfindinglib.reports
-   :no-inheritance-diagram:
-
 Ekos logs: ``wayfindinglib.logs``
 ---------------------------------
 

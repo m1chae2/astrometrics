@@ -68,3 +68,10 @@ def test_resolve_night_window_uses_default_config_when_none_given() -> None:
     site = _denver()
     dusk, dawn = resolve_night_window(site, date(2026, 8, 10))
     assert dawn > dusk
+
+
+def test_the_window_reaches_dawn_far_west_of_greenwich() -> None:
+    """In winter, dawn in Denver comes after noon in Greenwich."""
+    dusk, dawn = resolve_night_window(_denver(), date(2026, 12, 22))
+    assert (dusk.day, dawn.day) == (23, 23)
+    assert dawn.hour == 13

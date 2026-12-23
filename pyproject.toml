@@ -528,7 +528,6 @@ ignore_imports = [
     "simulator.** -> astrometricslib.parameters",
     "simulator.** -> wayfindinglib.drivers",
     "simulator.** -> wayfindinglib.exceptions",
-    "simulator.** -> wayfindinglib.reports",
     "simulator.** -> wayfindinglib.logs",
     "simulator.** -> wayfindinglib._internal.**",
     "simulator.test.** -> astrometricslib.**",
@@ -611,7 +610,6 @@ ignore_imports = [
     "mcp_servers.** -> astrometricslib.parameters",
     "mcp_servers.** -> wayfindinglib.drivers",
     "mcp_servers.** -> wayfindinglib.exceptions",
-    "mcp_servers.** -> wayfindinglib.reports",
     "mcp_servers.** -> wayfindinglib.logs",
     # A test may reach into the libraries to set up a case.
     "mcp_servers.**.test.** -> astrometricslib.**",
@@ -647,7 +645,6 @@ ignore_imports = [
     "backend.** -> astrometricslib.parameters",
     "backend.** -> wayfindinglib.drivers",
     "backend.** -> wayfindinglib.exceptions",
-    "backend.** -> wayfindinglib.reports",
     "backend.** -> wayfindinglib.logs",
 ]
 

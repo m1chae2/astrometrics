@@ -129,14 +129,11 @@ from wayfindinglib.models.control_status import SafetyStatus
 from wayfindinglib.models.equipment_and_site.camera_noise import CameraNoiseSetting
 from wayfindinglib.models.equipment_and_site.equipment_limits import EquipmentLimits
 from wayfindinglib.models.equipment_and_site.performance_envelope import TrackingRiskMap
-from wayfindinglib.models.planning.depth_goal import DepthGoalStatus, DepthLevelOption
 from wayfindinglib.models.planning.framing import MosaicPanel, SkyCorner
 from wayfindinglib.models.planning.observation import ExposureRequest, Observation
 from wayfindinglib.models.planning.observation_package import ObservationPackage
 from wayfindinglib.models.planning.sky_source import SkySource
-from wayfindinglib.models.planning.suggestion_log import ObservationChange, SuggestionLogEntry
 from wayfindinglib.models.planning.target_report import TargetDatasetReport
-from wayfindinglib.models.planning.tonight_ranking import TonightRanking
 from wayfindinglib.models.planning.visibility import (
     MeridianCrossing,
     MeridianStatus,
@@ -698,16 +695,11 @@ def render_types() -> str:
             [
                 ObservationPackage,
                 Observation,
-                ObservationChange,
-                SuggestionLogEntry,
                 Telescope,
                 ExposureRequest,
                 TargetStatement,
                 NeedsAttention,
                 TargetDatasetReport,
-                TonightRanking,
-                DepthGoalStatus,
-                DepthLevelOption,
                 NightQuality,
                 NightPerformance,
                 SafetyStatus,

@@ -8,8 +8,8 @@
  * the `quality:measured` event, which means a measurement job stored new rows.
  * `isAffectedByMeasurement` narrows that to the queries the new rows can change.
  * Every key that depends on a target or a night carries an object with
- * `target_id` and/or `observing_night_id` as its third item. The tonight
- * ranking and the plan reads have their own prefixes.
+ * `target_id` and/or `observing_night_id` as its third item. The plan
+ * reads have their own prefix.
  */
 
 /** The start of every quality query key. */
@@ -45,9 +45,6 @@ export function isAffectedByMeasurement(queryKey: readonly unknown[], payload: Q
     return true;
 }
 
-/** The start of the tonight ranking's key. It is apart from the quality prefix because a measurement does not refresh it. */
-const TONIGHT_RANKING_QUERY_KEY_PREFIX = ['qualityTonight'] as const;
-
 /** The start of every night plan query key. `plan:changed` refreshes them all. */
 export const PLAN_QUERY_KEY_PREFIX = ['plan'] as const;
 
@@ -68,14 +65,6 @@ export const qualityQueryKeys = {
     metrics: (name?: string) => [...QUALITY_QUERY_KEY_PREFIX, 'metrics', name ?? null] as const,
 
     /**
-     * The key of an `advisory:target_report` call.
-     * @param targetId The target the report is about.
-     * @return The key, with `target_id` so a measurement of that target refreshes it.
-     */
-    targetReport: (targetId: string) =>
-        [...QUALITY_QUERY_KEY_PREFIX, 'advisory-target-report', { target_id: targetId }] as const,
-
-    /**
      * The key of a `target:get_frame_statuses` call. It sits with the quality keys
      * because a frame is "flagged" from its stored star numbers. It names only the target:
      * `invalidateTargetReads` (in `targetReadQueryKeys.ts`) marks it old when that target's data changes.
@@ -84,15 +73,6 @@ export const qualityQueryKeys = {
      */
     frameStatuses: (targetId: string) =>
         [...QUALITY_QUERY_KEY_PREFIX, 'frame-statuses', { target_id: targetId }] as const,
-
-    /**
-     * The key of an `advisory:tonight` call.
-     * @param planningTime The planning time (ISO 8601 text), or `null` for Now.
-     * @return The key. It does not start with the quality prefix: the ranking is
-     *     refetched when the planning time changes or on "Refresh", not by `quality:measured`.
-     */
-    tonightRanking: (planningTime: string | null) =>
-        [...TONIGHT_RANKING_QUERY_KEY_PREFIX, { at: planningTime }] as const,
 
     /**
      * The key of a `performance:query` call.

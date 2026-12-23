@@ -39,6 +39,9 @@ from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from backend.services.subject_resolver import SubjectResolver
 from wayfindinglib import DitherConfig, ExposureRequest, Framing, Observation, ObservationPackage
 
+PLANNED_STATUSES = ("planned", "running", "complete", "incomplete")
+"""The statuses of a package the user made. The library also suggests one."""
+
 
 def _model_list(model: type, items: list[Any] | None, message: str) -> list[Any]:
     """Build input models from the JSON the app sent.
@@ -205,9 +208,12 @@ class PlanService:
         -------
         package : `ObservationPackage` or `None`
             Tonight's package with its observations, or `None` if none was
-            made yet. Reading never makes one.
+            made yet. A package the library suggests does not count.
+            Reading never makes one.
         """
-        page = self.wayfinder.planner.packages.query(night=observing_night_id(time.time()))
+        page = self.wayfinder.planner.packages.query(
+            night=observing_night_id(time.time()), status=PLANNED_STATUSES
+        )
         return page[0] if len(page) else None
 
     def list_observations(

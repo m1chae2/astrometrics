@@ -7,7 +7,7 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 ## What the calculations do
 
 1. **Share the frames.** One set of rules decides which observation each frame belongs to, also when a target was photographed twice in one night. The status, the counts and the exposures still to take all use it, so they always agree. A frame that the stacking pipeline set aside stays with its observation but does not complete it.
-2. **Suggest observations.** The library suggests more exposures when a target's data is still noisy. A dismissed suggestion stays away until the evidence changes.
+2. **Suggest observations.** The library suggests more exposures when they would make a target's image clearly less noisy. This folder forecasts the gain. A dismissed suggestion stays away until the stack changes.
 3. **Measure the mount.** Guide logs and plate solves show how the mount moves without guiding, how it points across the sky and where it is likely to trail.
 4. **Set the limits.** The performance envelope holds the limits that separate a normal night from an unusual one. They come from the equipment and its earlier nights, so they follow a change of equipment.
 5. **Judge the data.** The [result quality](result_quality/README.md) folder turns measurements into advice.
@@ -18,8 +18,6 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 | --- | --- |
 | `frame_sharing.py` | Decides which frames belong to which observation |
 | `observation_reading.py` | Gives an observation its counts and status, and gives new nights an observation |
-| `package_suggestions.py` | Holds what the two kinds of suggestion share |
-| `depth_goal.py` | Turns a chosen depth, such as Quick look or Deep, into a number for the kind of object |
 | `capture_history.py` | Reads the light frames of the equipment and their stored measurements |
 | `camera_profiles.py` | Finds the noise profile of a camera from any spelling of its name |
 | `performance_envelope.py`, `envelope_assembly.py` | Work out the limits of the equipment, and gather the records they need |

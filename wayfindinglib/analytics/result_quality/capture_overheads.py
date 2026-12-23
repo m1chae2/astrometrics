@@ -100,7 +100,7 @@ DITHER_EVERY_FRAMES = TunedParameter(
 )
 """Frames between dithers, when a run of frames is priced and the sequence says
 nothing else. It is the cadence of the wall-clock example (60 frames of
-30 s with a dither every 3 frames). The target report and tonight's ranking
+30 s with a dither every 3 frames). The target report and the suggestions
 both use it, so they price the same hour. Design estimate."""
 
 AUTOFOCUS_RUNS_PER_HOUR = TunedParameter(

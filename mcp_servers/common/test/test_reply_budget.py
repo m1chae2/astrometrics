@@ -163,44 +163,6 @@ def test_the_context_section_goes_first_and_then_the_long_evidence_lists() -> No
         assert len(kept.evidence) <= 1
 
 
-def test_a_long_ranking_is_shortened_for_the_mcp_reply_and_keeps_the_best() -> None:
-    """With 120 made-up targets, the cut fits the limit and keeps the best."""
-    from wayfindinglib.models.planning.tonight_ranking import (
-        CandidateStatus,
-        RankedCandidate,
-        RankedList,
-        RankedUse,
-        TonightRanking,
-        TonightSkyModel,
-    )
-
-    now = datetime(2026, 10, 10, 6, 0, tzinfo=UTC)
-    candidates = [
-        RankedCandidate(
-            target_id=f"NGC {1000 + index}",
-            use=RankedUse.IMAGING,
-            status=CandidateStatus.RANKED,
-            rank=index + 1,
-            gain_per_hour_fraction=0.5 / (index + 1),
-            reason="The hour copies the target's past frames at tonight's modeled sky. " * 3,
-        )
-        for index in range(120)
-    ]
-    ranking = TonightRanking(
-        at=now,
-        lists=[RankedList(use=RankedUse.IMAGING, gain_description="noise", candidates=candidates)],
-        sky=TonightSkyModel(at=now),
-    )
-    assert reply_characters(ranking) > MAXIMUM_REPLY_CHARACTERS
-    fitted = fit_reply_to_budget(ranking)
-    assert reply_characters(fitted) <= MAXIMUM_REPLY_CHARACTERS
-    kept = fitted.lists[0].candidates
-    assert [candidate.target_id for candidate in kept] == [c.target_id for c in candidates[: len(kept)]]
-    assert any("left out" in note for note in fitted.notes)
-    assert fit_reply_to_budget(fitted) is fitted
-    assert len(ranking.lists[0].candidates) == 120
-
-
 def test_a_review_with_long_evidence_lists_is_cut_for_the_mcp_reply_budget() -> None:
     """Statements keep fewer references, count the lost ones, and all stay."""
     from wayfindinglib.models.session.night_quality import NightQuality, NightTargetQuality

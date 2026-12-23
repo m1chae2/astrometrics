@@ -14,7 +14,7 @@ and shapes it:
 What the whole library knows (the site, the efficiency references, the sky
 models, the frame observations and which frames were set aside) is read by
 the shared builder, ``analytics/result_quality/library_inputs.py``, which the
-target report, tonight's ranking and the night review all use.
+target report, the suggestions and the night review all use.
 
 Only Planning-legal sources are read: the science library through its public
 root, the Foundation analytics and models, and the butler. Nothing here
@@ -46,7 +46,6 @@ from astrometricslib import CaptureSetting, ObservatoryConfiguration, Target
 from astrometricslib.exceptions import AstrometricsError
 from astrometricslib.parameters import DEFAULT_DARK_TEMPERATURE_TOLERANCE_C, resolve_parameter
 from astrometricslib.reports import QualityMeasurement, SubjectLevel
-from wayfindinglib.analytics.depth_goal import depth_kind_of_target
 from wayfindinglib.analytics.result_quality.capture_overheads import EXPOSURE_MATCH_SECONDS
 from wayfindinglib.models.planning.observation_package import ChecklistItem
 
@@ -140,12 +139,17 @@ def setup_in_use(astrometrics: Any) -> ObservatoryConfiguration | None:
     return astrometrics.equipment.get_default()
 
 
+_DEEP_SKY_DESIGNATION = re.compile(r"^(NGC|IC)[\s_]*\d", re.IGNORECASE)
+"""An NGC or IC number at the start of a target id, such as "NGC 6888"."""
+
+
 def is_star_target(target: Target) -> bool:
     """Say whether a target is a star or a body of the solar system.
 
-    More exposure gives these no deeper picture, so they are not forecast. A
-    target whose kind no catalog gave counts as a star when its name is not
-    that of a cataloged deep-sky object.
+    More exposure gives these no deeper picture, so they are not forecast. An
+    NGC or IC object is never one: SIMBAD lists NGC 6888, the Crescent Nebula,
+    as the star inside it. A target whose kind no catalog gave counts as a
+    star when its name is not that of a cataloged deep-sky object.
 
     Parameters
     ----------
@@ -155,10 +159,12 @@ def is_star_target(target: Target) -> bool:
     Returns
     -------
     is_star : `bool`
-        `True` for a target that has no depth goal.
+        `True` for a star, a planet, the Moon, the Sun or a comet.
     """
-    kind, _reason = depth_kind_of_target(target)
-    return kind is None or (target._category is None and target._designation.value == "star")
+    category = target._category
+    if category == "star":
+        return not _DEEP_SKY_DESIGNATION.match(target.id.strip())
+    return category == "solar_system" or (category is None and target._designation.value == "star")
 
 
 def frame_altitudes(target: Target) -> dict[str, float]:

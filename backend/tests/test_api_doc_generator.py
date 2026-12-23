@@ -24,12 +24,11 @@ def test_the_astrometricslib_reference_lists_its_public_modules() -> None:
 
 
 def test_the_wayfindinglib_reference_lists_its_public_modules() -> None:
-    """The errors and report states appear, and the sub-APIs are covered."""
+    """The errors appear, and the sub-APIs are covered."""
     text = generate_wayfindinglib_docs()
 
     assert "### `wayfindinglib.exceptions`" in text
-    assert "### `wayfindinglib.reports`" in text
-    assert "`DepthLevel`" in text
+    assert "`UnsafeMotionError`" in text
     assert "### `observatory.mount`" in text
     assert "### `planner.observations`" in text
     assert "_internal" not in text

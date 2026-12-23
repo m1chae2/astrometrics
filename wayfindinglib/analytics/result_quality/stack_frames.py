@@ -1,7 +1,7 @@
 """Purpose: Read which frames a stack holds, and what more exposure would do.
 
-Description: Tonight's ranking, the target report and the Integration Goal all
-start here. `read_stack_frames` lists the frames of each stack from the stored
+Description: The suggestions and the target report start here.
+`read_stack_frames` lists the frames of each stack from the stored
 measurement rows of the run that made it. The science library then says what
 more exposure would do for that stack (`forecast_exposures`, which asks
 ``processing.stacking.check_frames``). No frame file is opened.
@@ -17,6 +17,7 @@ import math
 import statistics
 from collections import defaultdict
 from collections.abc import Iterable
+from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -34,23 +35,6 @@ FRAME_WEIGHT_METRIC = "stacking.frame_weight"
 
 NOISE_RATIO_METRIC = "stacking.measured_to_predicted_noise_ratio"
 """The stack's measured noise over the noise its frames predict."""
-
-POINT_SOURCE_DEPTH_METRIC = "stacking.point_source_depth_5sigma_mag"
-"""The faintest star the stack shows at 5 sigma, in magnitudes."""
-
-SURFACE_BRIGHTNESS_LIMIT_METRIC = "stacking.surface_brightness_limit_3sigma_10arcsec_mag_per_arcsec2"
-"""The faintest surface brightness the stack shows at 3 sigma."""
-
-NORMALIZED_NOISE_METRIC = "stacking.empty_aperture_noise_normalized"
-"""The stack's noise as a fraction of the reference stars' brightness."""
-
-PINNED_STACK_METRICS = {
-    NORMALIZED_NOISE_METRIC: 3,
-    POINT_SOURCE_DEPTH_METRIC: 1,
-    SURFACE_BRIGHTNESS_LIMIT_METRIC: 1,
-}
-"""The definition version each goal metric is pinned to. A row of another
-version means something else and is not used."""
 
 BEST_CASE_TEXT = "This is the best case: it is not known whether the noise still falls with more exposure."
 """Said beside every forecast number of a stack whose noise floor (the noise
@@ -91,6 +75,8 @@ class StackFrames(BaseModel):
     evidence_row_id : `int` or `None`
         The stored row that says how noisy the stack is, or else how many
         frames it holds.
+    made_at : `datetime.datetime` or `None`
+        When the run that made the stack stored its measurements.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -106,6 +92,7 @@ class StackFrames(BaseModel):
     more_time_helps: bool | None = None
     frame_ids: tuple[str, ...] = ()
     evidence_row_id: int | None = None
+    made_at: datetime | None = None
 
     @property
     def noise_cut_of_doubling(self) -> float:
@@ -147,23 +134,6 @@ class StackFrames(BaseModel):
         """
         kept_s = self.exposure_s - removed_exposure_s
         return math.sqrt(1.0 + self.random_share * (self.exposure_s / kept_s - 1.0))
-
-    def exposure_to_reach(self, noise_ratio: float) -> float | None:
-        """Find the exposure to add, under the same sky, for a wanted noise.
-
-        Parameters
-        ----------
-        noise_ratio : `float`
-            The noise wanted over the noise now, from 0 to 1.
-
-        Returns
-        -------
-        added_exposure_s : `float` or `None`
-            The exposure, in seconds, or ``None`` when the noise that stays is
-            louder than the noise wanted.
-        """
-        share = 1.0 - (1.0 - noise_ratio**2) / self.random_share
-        return self.exposure_s * (1.0 / share - 1.0) if share > 0.0 else None
 
 
 def forecast_exposures(
@@ -293,6 +263,7 @@ def read_stack_frames(
                 more_time_helps=doubled.more_time_helps,
                 frame_ids=tuple(members),
                 evidence_row_id=(ratio or newest).row_id,
+                made_at=newest.measured_at,
             )
         )
     return found

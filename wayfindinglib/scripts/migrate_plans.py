@@ -60,15 +60,10 @@ OLD_TABLES = {
 """The tables that go, and what their rows are."""
 
 SUGGESTION_FIELDS = {
-    "sourceKind": "source_kind",
-    "ruleName": "rule_name",
-    "sourceKey": "source_key",
     "reason": "reason",
     "confidence": "confidence",
     "evidenceFingerprint": "evidence_fingerprint",
-    "rankingUse": "ranking_use",
-    "observingNightId": "observing_night_id",
-    "updatedAt": "updated_at",
+    "rankingUse": "use",
 }
 """The parts of an old suggestion that are kept, by old and new name."""
 

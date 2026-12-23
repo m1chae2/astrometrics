@@ -52,13 +52,12 @@ from wayfindinglib.analytics.result_quality.capture_overheads import (
     estimate_capture_overheads,
     imaging_clock_seconds,
 )
-from wayfindinglib.analytics.result_quality.frame_observations import FrameObservation, equipment_key
-from wayfindinglib.analytics.result_quality.library_inputs import (
-    LibraryInputs,
-    build_target_observations,
-    dominant_setting,
+from wayfindinglib.analytics.result_quality.frame_observations import (
+    equipment_key,
     target_direction,
+    target_observations,
 )
+from wayfindinglib.analytics.result_quality.library_inputs import LibraryInputs, dominant_setting
 from wayfindinglib.analytics.result_quality.sky_model import SkyModel, predict_sky_rate_at
 from wayfindinglib.analytics.result_quality.stack_frames import (
     BEST_CASE_TEXT,
@@ -199,33 +198,6 @@ def _is_star(target: Target) -> bool:
     return category == "solar_system" or (category is None and target._designation.value == "star")
 
 
-def _use_of(target: Target, setting: CaptureSetting | None, has_photometry: bool) -> str:
-    """Name what a stack is used for.
-
-    Parameters
-    ----------
-    target : `Target`
-        The target.
-    setting : `CaptureSetting` or `None`
-        The setting most of the stack's frames were taken with. With `None`
-        the frames of the target decide.
-    has_photometry : `bool`
-        Whether photometry has been run on the target.
-
-    Returns
-    -------
-    use : `str`
-        ``"imaging"``, ``"photometry"`` or ``"spectroscopy"``.
-    """
-    if setting is None:
-        is_spectral = 2 * sum(frame.is_spectral for frame in target.frames) > len(target.frames)
-    else:
-        is_spectral = setting.filter_name is not None and setting.is_spectral
-    if is_spectral:
-        return "spectroscopy"
-    return "photometry" if has_photometry else "imaging"
-
-
 def _duration_text(seconds: float) -> str:
     """Write a duration for the reason of a suggestion.
 
@@ -345,13 +317,7 @@ class SuggestionForecast:
 
             telescope = get_equipment_catalog(context.config).active_telescope()
             self.sky = NightSky(night, self.inputs.site, telescope)
-            # Listing the targets once spares the sky models a lookup of each.
-            self.inputs.targets()
-            self._models, _unavailable = self.inputs.all_sky_models()
-        self._settings = {
-            stored.id: stored.setting
-            for stored in context.astrometrics.quality.records.get_capture_settings()
-        }
+            self._models = self.inputs.all_sky_models()
         self._sessions = context.butler.get_all("ekos_session_context")
         self._overheads: dict[tuple[float | None, str | None], CaptureOverheads] = {}
 
@@ -388,7 +354,7 @@ class SuggestionForecast:
         allowed = self._allowed.get(setting.camera)
         if allowed is None:
             allowed = self._allowed[setting.camera] = allowed_capture_values_for_camera(
-                self._astrometrics, setting.camera, self._settings.values()
+                self._astrometrics, setting.camera, self.inputs.capture_settings
             )
         return usable_offset(allowed, setting)
 
@@ -459,33 +425,26 @@ class SuggestionForecast:
             span = self.clear_span(target)
             if span is None or span.end - span.start < HOUR:
                 return Outlook(target.id, Verdict.NOT_UP, "It is not clear for an hour that night.")
-        records = self._astrometrics.quality.records
-        frame_rows, stack_rows = (
-            list(records.query(target=target, level=level, library_only=True)) for level in ("frame", "stack")
+        stacks = read_stack_frames(
+            self._astrometrics,
+            target,
+            target_observations(target, self.inputs.telescopes),
+            None if self.setup is None else self.setup.id,
         )
-        stacks = read_stack_frames(self._astrometrics, target, [*stack_rows, *frame_rows])
-        if self.setup is not None:
-            stacks = [stack for stack in stacks if stack.configuration_id == self.setup.id]
         if not stacks:
             return Outlook(target.id, Verdict.UNKNOWN, "They have no stack made with the setup in use.")
-        observations = build_target_observations(target, frame_rows, self._settings)
         answers = [
-            self._judge_stack(target, use, stack, own, span)
-            for use, stack, own in self._stack_of_each_use(target, stacks, observations)
+            self._judge_stack(target, use, stack, span)
+            for use, stack in self._stack_of_each_use(target, stacks).items()
         ]
         suggested = [answer for answer in answers if answer.suggestion is not None]
         if suggested:
             return max(
                 suggested, key=lambda answer: (answer.floor_known, answer.suggestion.noise_reduction_per_hour)
             )
-        return next(
-            (answer for answer in answers if answer.verdict == Verdict.UNKNOWN),
-            answers[0] if answers else Outlook(target.id, Verdict.UNKNOWN, "Their frames are not measured."),
-        )
+        return next((answer for answer in answers if answer.verdict == Verdict.UNKNOWN), answers[0])
 
-    def _stack_of_each_use(
-        self, target: Target, stacks: Sequence[StackFrames], observations: Sequence[FrameObservation]
-    ) -> list[tuple[str, StackFrames, list[FrameObservation]]]:
+    def _stack_of_each_use(self, target: Target, stacks: Sequence[StackFrames]) -> dict[str, StackFrames]:
         """Pick the longest stack for each thing a target is used for.
 
         A target with pictures and spectra has a stack of each.
@@ -496,23 +455,25 @@ class SuggestionForecast:
             The target.
         stacks : `~collections.abc.Sequence` [`StackFrames`]
             Its stacks.
-        observations : `~collections.abc.Sequence` [`FrameObservation`]
-            Its measured frames.
 
         Returns
         -------
-        chosen : `list` [`tuple` [`str`, `StackFrames`, `list`]]
-            The use, the stack and the stack's measured frames.
+        chosen : `dict` [`str`, `StackFrames`]
+            The stack, by its use: ``"imaging"``, ``"photometry"`` or
+            ``"spectroscopy"``.
         """
-        has_photometry = target.id in self.inputs.targets_with_photometry()
-        by_use: dict[str, tuple[StackFrames, list[FrameObservation]]] = {}
+        # Photometry gives a frame its sensitivity, and a star its light curve.
+        has_photometry = (
+            any(frame.quality.sensitivity_mag is not None for frame in target.frames)
+            or self._astrometrics.stars.query(target=target, has_photometry=True, limit=1).items
+        )
+        use_of_images = "photometry" if has_photometry else "imaging"
+        by_use: dict[str, StackFrames] = {}
         for stack in stacks:
-            members = set(stack.frame_ids)
-            own = [observation for observation in observations if observation.frame_id in members]
-            use = _use_of(target, dominant_setting(own), has_photometry)
-            if use not in by_use or by_use[use][0].exposure_s < stack.exposure_s:
-                by_use[use] = (stack, own)
-        return [(use, stack, own) for use, (stack, own) in by_use.items()]
+            use = "spectroscopy" if dominant_setting(stack.frames).is_spectral else use_of_images
+            if use not in by_use or by_use[use].exposure_s < stack.exposure_s:
+                by_use[use] = stack
+        return by_use
 
     def _expected_sky(self, target: Target, setting: CaptureSetting, span: ClearSpan | None) -> float | None:
         """Predict the sky of the new frames.
@@ -551,7 +512,6 @@ class SuggestionForecast:
         target: Target,
         use: str,
         stack: StackFrames,
-        observations: Sequence[FrameObservation],
         span: ClearSpan | None,
     ) -> Outlook:
         """Work out what more exposure would do for one stack.
@@ -564,8 +524,6 @@ class SuggestionForecast:
             What the stack is used for.
         stack : `StackFrames`
             The stack.
-        observations : `~collections.abc.Sequence` [`FrameObservation`]
-            Its measured frames.
         span : `ClearSpan` or `None`
             When the target is clear, or `None` with no night.
 
@@ -574,19 +532,26 @@ class SuggestionForecast:
         outlook : `Outlook`
             The answer for this stack.
         """
+        configuration_id, filter_name = stack.stack.configuration_id, stack.stack.filter
         if stack.more_time_helps is False:
+            doubled = forecast_exposures(
+                self._astrometrics,
+                target,
+                1,
+                stack.exposure_s,
+                configuration_id=configuration_id,
+                filter_name=filter_name,
+            )
             return Outlook(
                 target.id,
                 Verdict.ENOUGH,
                 "More time barely helps: as much exposure again would lower the noise by only about "
-                f"{stack.noise_cut_of_doubling * 100:.0f}%. {CHECK_CALIBRATION_TEXT}",
+                f"{(1.0 - doubled.noise_ratio) * 100:.0f}%. {CHECK_CALIBRATION_TEXT}",
             )
         length = stack.usual_exposure_s
         setting = dominant_setting([
-            item for item in observations if item.capture_setting.exposure_s == length
-        ]) or dominant_setting(observations)
-        if setting is None:
-            return Outlook(target.id, Verdict.UNKNOWN, "Their frames are not measured.")
+            frame for frame in stack.frames if frame.capture_setting.exposure_s == length
+        ])
         overheads = self.overheads(length, setting.filter_name)
         per_frame_s = (
             length
@@ -603,21 +568,18 @@ class SuggestionForecast:
                 count = max(1, int(count * available_s / needed_s))
                 while count > 1 and imaging_clock_seconds(count, length, overheads) > available_s:
                     count -= 1
-        sky_rate = self._expected_sky(target, setting, span) if stack.usual_sky_e_per_s_per_px else None
         hour, planned = (
             forecast_exposures(
                 self._astrometrics,
                 target,
                 frames,
                 length,
-                configuration_id=stack.configuration_id,
-                filter_name=stack.filter,
-                sky_rate_e_per_s_per_px=sky_rate,
+                configuration_id=configuration_id,
+                filter_name=filter_name,
+                sky_rate_e_per_s_per_px=self._expected_sky(target, setting, span),
             )
             for frames in (frames_in_hour, count)
         )
-        if hour is None or planned is None:
-            return Outlook(target.id, Verdict.UNKNOWN, "They have no stack made with the setup in use.")
         thing = "stacked spectrum" if use == "spectroscopy" else "image"
         more, now = (
             _duration_text(round(seconds / 60.0) * 60.0) for seconds in (count * length, stack.exposure_s)
@@ -629,20 +591,13 @@ class SuggestionForecast:
         floor_known = stack.more_time_helps is not None
         if not floor_known:
             reason += f" {BEST_CASE_TEXT}"
-        magnitude_now = next(
-            (
-                entry.quality.limiting_magnitude
-                for entry in target.stacks
-                if target._frame_subject_id(entry.stacked_image) == stack.stack_subject_id
-            ),
-            None,
-        )
+        magnitude_now = stack.stack.quality.limiting_magnitude
         return Outlook(
             target.id,
             Verdict.SUGGEST,
             exposures=ExposureRequest(
                 frame_type=FrameType.LIGHT,
-                filter=stack.filter or FilterType.NONE,
+                filter=filter_name or FilterType.NONE,
                 exposure_s=length,
                 count=count,
                 gain=setting.gain,
@@ -661,8 +616,8 @@ class SuggestionForecast:
                 evidence_fingerprint=_fingerprint(use, stack),
             ),
             floor_known=floor_known,
-            configuration_id=stack.configuration_id,
-            stacked_at=stack.made_at,
+            configuration_id=configuration_id,
+            stacked_at=stack.stack.created_at,
         )
 
 
@@ -686,8 +641,8 @@ def _fingerprint(use: str, stack: StackFrames) -> str:
     """
     evidence = [
         use,
-        stack.configuration_id,
-        None if stack.filter is None else stack.filter.value,
+        stack.stack.configuration_id,
+        None if stack.stack.filter is None else stack.stack.filter.value,
         round(stack.usual_exposure_s),
         float(f"{stack.exposure_s:.2g}"),
     ]

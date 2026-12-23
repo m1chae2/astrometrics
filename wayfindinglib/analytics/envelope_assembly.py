@@ -131,49 +131,13 @@ def sensor_limits_for_camera(astrometrics: Any, camera_name: str) -> SensorLimit
     )
 
 
-def measure_image_quality(
-    astrometrics: Any,
-    telescope_name: str,
-    camera_name: str,
-    minimum_exposure_s: float,
-) -> MeasuredImageQuality | None:
-    """Measure how sharp this equipment's own star images are.
-
-    Reads the light frames taken with this telescope and camera, then takes
-    the median of their stored star widths (see
-    `image_quality_from_frames`).
-
-    Parameters
-    ----------
-    astrometrics : `Any`
-        The science library's high-level interface (``Astrometrics``).
-    telescope_name : `str`
-        Name of the imaging telescope.
-    camera_name : `str`
-        Name of the imaging camera. Every spelling the camera's profile
-        knows (its aliases and the library's record name) is accepted.
-    minimum_exposure_s : `float`
-        Shortest exposure to include.
-
-    Returns
-    -------
-    image_quality : `MeasuredImageQuality` or `None`
-        The median star width and how many frames it rests on, or `None`
-        if no frame of this equipment has a measured width.
-    """
-    frames = collect_capture_frames(astrometrics, telescope_name, camera_name)
-    return image_quality_from_frames(frames, minimum_exposure_s)
-
-
 def image_quality_from_frames(
     frames: Iterable[CaptureFrame], minimum_exposure_s: float
 ) -> MeasuredImageQuality | None:
     """Take the median star width of the frames that can show guiding error.
 
-    Each frame's star width is the stored measurement
-    ``frame.star_width_moffat_arcsec``, already in arcseconds. Frames taken
-    through a spectroscopy filter are
-    left out, since a dispersed star has no meaningful width. So are frames
+    Frames taken through a spectroscopy filter are left out, since a
+    dispersed star has no meaningful width. So are frames
     shorter than `minimum_exposure_s`: in a short exposure guiding error
     has no time to widen the star, and the bright single stars usually shot
     that briefly are saturated, which inflates their measured width.
@@ -631,7 +595,7 @@ def read_capture_frames(
     telescope_name: str,
     camera_name: str,
     targets: Sequence[Any] | None = None,
-    read_measurements: Callable[[], Mapping[str, Any]] | None = None,
+    read_widths: Callable[[], Mapping[str, tuple[float, int]]] | None = None,
 ) -> list[CaptureFrame]:
     """Read the equipment's light frames, or none if they cannot be read.
 
@@ -646,12 +610,11 @@ def read_capture_frames(
     targets : `Sequence` [`Target`], optional
         The library's targets, when the caller has just listed them. The
         library is asked for them when omitted.
-    read_measurements : `Callable`, optional
-        Gives the frames' stored measurements, as
-        `capture_history.read_frame_measurements` gives them, when the
-        caller keeps them between calls. Called here, so an error it raises
-        is handled like a failed read. The measurements are read from the
-        library when omitted.
+    read_widths : `Callable`, optional
+        Gives the frames' star widths, as `capture_history.read_star_widths`
+        does, when the caller keeps them between calls. Called here, so an
+        error it raises is handled like a failed read. The widths are read
+        from the library when omitted.
 
     Returns
     -------
@@ -661,8 +624,8 @@ def read_capture_frames(
         read.
     """
     try:
-        stored = None if read_measurements is None else read_measurements()
-        return collect_capture_frames(astrometrics, telescope_name, camera_name, targets, stored)
+        star_widths = None if read_widths is None else read_widths()
+        return collect_capture_frames(astrometrics, telescope_name, camera_name, targets, star_widths)
     except (AstrometricsError, sqlite3.Error, *FITS_READ_ERRORS) as error:
         logger.warning("Could not read this equipment's frames from the frame library: %s", error)
         return []
@@ -792,7 +755,7 @@ def assemble_performance_envelope(
         measured_image_quality = image_quality_from_frames(capture_frames, minimum_exposure_s)
     baseline_values = {
         **baseline_values,
-        **collect_capture_baseline_values(capture_frames, contexts, minimum_exposure_s, before_night),
+        **collect_capture_baseline_values(capture_frames, contexts, before_night),
     }
 
     try:

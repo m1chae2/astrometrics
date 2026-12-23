@@ -393,8 +393,9 @@ class IngestionService(BaseBackgroundService):
             report = self._target_service.reindex_library(prune_missing=True)
         new_paths = set(report.added)
         for target in self._target_service.get_targets() if new_paths else []:
-            if any(frame.path in new_paths for frame in target.frames):
-                self._start_measurement(job_id, target.id)
+            new = [frame.path for frame in target.frames if frame.path in new_paths]
+            if new:
+                self._start_measurement(job_id, target.id, new)
         self._log(
             job_id,
             f"Light frames indexed and saved: {len(report.added)} new, {len(report.updated)} read again, "
@@ -439,11 +440,11 @@ class IngestionService(BaseBackgroundService):
             return
         self._log(job_id, "Reading and measuring the calibration frames in the background.")
 
-    def _start_measurement(self, job_id: str, target_id: str) -> None:
+    def _start_measurement(self, job_id: str, target_id: str, paths: list[str]) -> None:
         """Start measuring a target's new light frames, in the background.
 
         The job runs on its own thread and announces ``quality:measured`` when
-        it stores rows. A failure to start it never fails the ingestion.
+        it is done. A failure to start it never fails the ingestion.
 
         Parameters
         ----------
@@ -451,11 +452,13 @@ class IngestionService(BaseBackgroundService):
             The ingestion job, for the log line.
         target_id : `str`
             The target that gained frames.
+        paths : `list` [`str`]
+            Those frames.
         """
         if self._quality_measurement_service is None:
             return
         try:
-            self._quality_measurement_service.start_frame_measurements(target_id)
+            self._quality_measurement_service.start_measuring(target_id, paths)
         except Exception:  # starting the measurement must never fail the ingestion: log it
             logger.exception("Could not start measuring the new frames of %s", target_id)
             return

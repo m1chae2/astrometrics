@@ -17,7 +17,6 @@ from astrometricslib import AppConfiguration, ObservatoryConfiguration, StellarO
 from astrometricslib.arguments import Page
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from astrometricslib.models.observatory_configuration import Camera
-from wayfindinglib.analytics.test.library_version_helpers import attach_library_versions
 from wayfindinglib.api.planner import Planner
 from wayfindinglib.drivers.butler import DiskButler
 from wayfindinglib.models.planning.star_values import sky_from_degrees
@@ -117,13 +116,7 @@ class _FakeAstrometrics:
             The library's targets.
         """
         self.targets = _FakeTargetCatalog(targets)
-        self.quality = SimpleNamespace(
-            records=SimpleNamespace(
-                query=lambda **_arguments: Page.of([]),
-                get_capture_settings=lambda ids=None: [],
-                get_metrics=lambda checkpoint=None: [],
-            )
-        )
+        self.quality = SimpleNamespace(records=SimpleNamespace(query=lambda **_arguments: Page.of([])))
         self.stars = SimpleNamespace(get=lambda object_id, **_: None)
         self.equipment = equipment_of("Test Scope")
         self.calibration = SimpleNamespace(
@@ -184,7 +177,7 @@ def _planning(butler: DiskButler, *targets: Target) -> Planner:
     return Planner(
         butler.config,
         butler,
-        astrometrics=attach_library_versions(_FakeAstrometrics(list(targets)), butler.config),
+        astrometrics=_FakeAstrometrics(list(targets)),
     )
 
 

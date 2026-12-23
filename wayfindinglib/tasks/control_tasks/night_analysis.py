@@ -15,9 +15,7 @@ once and shared through a `library_cache` dictionary.
 Three slow reads are kept in the context's `review_cache` between calls,
 each until its own data change, and each answer equals a fresh read:
 
-* the stored measurements of every frame (`kept_frame_measurements`), until
-  the science library's data version of those rows changes. The science
-  library then reads only the rows written since;
+* the star width of every frame, until a target of the library changes;
 * the Ekos session records and guiding runs (`recorded_sessions`), until a
   write to either table;
 * each night's guiding baseline (`_night_baseline_provider`), which reads
@@ -32,11 +30,11 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
-from astrometricslib.exceptions import AstrometricsError
 from astrometricslib.parameters import DEFAULT_DARK_TEMPERATURE_TOLERANCE_C, resolve_parameter
 from wayfindinglib.analytics import capture_history
 from wayfindinglib.analytics.data_versions import (
     guiding_baseline_data_version,
+    library_counter,
     recorded_sessions_data_version,
 )
 from wayfindinglib.analytics.envelope_assembly import (
@@ -51,7 +49,7 @@ from wayfindinglib.data_access.equipment_catalog_reader import get_equipment_cat
 from wayfindinglib.drivers.control_record_store import BULK_GUIDING_SAMPLES_KIND
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Mapping, Sequence
+    from collections.abc import Callable, Collection, Sequence
 
     from astrometricslib import Target
     from wayfindinglib.api.observatory.context import ControlContext
@@ -94,8 +92,8 @@ def capture_library(
     Returns
     -------
     frames : `list` [`CaptureFrame`]
-        The equipment's light frames, oldest first, with their stored
-        measurements. Empty if the frame library could not be read.
+        The equipment's light frames, oldest first, with their star widths.
+        Empty if the frame library could not be read.
     """
     key = ("library", telescope_name, camera_name)
     if key not in library_cache:
@@ -104,79 +102,14 @@ def capture_library(
             telescope_name,
             camera_name,
             targets,
-            read_measurements=lambda: kept_frame_measurements(context),
+            read_widths=lambda: context.review_cache.get_or_build(
+                ("star_widths",),
+                lambda: library_counter(context.astrometrics, "targets"),
+                lambda: capture_history.read_star_widths(context.astrometrics),
+                copy_result=False,
+            ),
         )
     return library_cache[key]
-
-
-def frame_measurement_version(context: ControlContext) -> tuple[str, ...] | None:
-    """Read the data version of the stored frame measurements.
-
-    This is the science library's opaque data version of each pinned
-    metric's frame rows (`capture_history.frame_measurement_version`), a
-    few short queries with no frame rows read. Equal versions mean
-    `kept_frame_measurements` gives the same numbers.
-
-    Parameters
-    ----------
-    context : `ControlContext`
-        Supplies the science library.
-
-    Returns
-    -------
-    version : `tuple` [`str`, ...] or `None`
-        The version, or `None` when the library could not be read; the
-        caller must not keep an answer then.
-    """
-    try:
-        return capture_history.frame_measurement_version(context.astrometrics)
-    except AstrometricsError as error:
-        logger.warning("Could not read the data version of the frame measurements: %s", error)
-        return None
-
-
-def kept_frame_measurements(
-    context: ControlContext, version: tuple[str, ...] | None = None
-) -> Mapping[str, Mapping[str, capture_history.StoredValue]]:
-    """Give the stored measurements of every frame, read again only on change.
-
-    The capture history reads four metrics of every frame in the library
-    (`capture_history.PINNED_FRAME_METRICS`). The numbers are kept in the
-    context's review cache with the science library's data version of those
-    metrics (`frame_measurement_version`), so while no frame row of them
-    changes, no row is read. When the version changed, the numbers are read
-    again (`capture_history.read_frame_measurements`); the science library
-    then reads only the rows written since its last read, so the answer is
-    the same as a full read and quick to get.
-
-    Parameters
-    ----------
-    context : `ControlContext`
-        Supplies the science library and the cache.
-    version : `tuple` [`str`, ...], optional
-        The data version the caller has just read
-        (`frame_measurement_version`), so it is not read again. It is read
-        here when omitted.
-
-    Returns
-    -------
-    measurements : `~collections.abc.Mapping`
-        The numbers, by frame subject id and then by metric, as
-        `capture_history.read_frame_measurements` gives them. Every caller
-        gets the same object while the rows stay the same; treat it as
-        read-only.
-
-    Notes
-    -----
-    A library that cannot be read raises the library's error, as a full
-    read does.
-    """
-    return context.review_cache.get_or_build(
-        ("frame_measurements",),
-        (lambda: frame_measurement_version(context)) if version is None else version,
-        lambda: capture_history.read_frame_measurements(context.astrometrics),
-        copy_result=False,
-    )
 
 
 def recorded_sessions(context: ControlContext) -> tuple[list[EkosSessionContext], list[GuidingRunSummary]]:

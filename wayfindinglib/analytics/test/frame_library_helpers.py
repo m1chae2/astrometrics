@@ -178,18 +178,12 @@ class FakeLibrary:
             query=lambda **_k: SimpleNamespace(items=tuple(self._list_targets())),
             frames=SimpleNamespace(query=self._query_frames),
         )
-        # No database lies there, so nothing is kept between two reads.
-        self.config = SimpleNamespace(**vars(NO_CAMERAS), get_library_path=lambda: "/nonexistent")
+        self.config = NO_CAMERAS
         self.equipment = equipment_of(SETUP, "scope1", "Other Scope", "t1")
         by_id = {item.id: item for item in self.equipment.query()}
         self.equipment.get = by_id.get
         self.equipment.get_default = lambda: by_id[SETUP]
-        self.quality = SimpleNamespace(
-            records=SimpleNamespace(
-                query=self._query,
-                get_capture_settings=lambda ids=None: [],
-            )
-        )
+        self.quality = SimpleNamespace(records=SimpleNamespace(query=self._query))
 
     def _get_target(
         self, target_id: str | Target, refresh: bool | str = False, *, required: bool = False

@@ -7,6 +7,7 @@ targets whose stored document changed (and every target when the equipment
 or configuration changed).
 """
 
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -48,12 +49,14 @@ def test_the_finished_digest_ignores_tonights_frames_and_sessions() -> None:
         _index([OLD, NightFrame("2026-11-05", "M 13", "M 13/c.fits")]),
         _index([]),
         _index([NightFrame("2026-11-04", "M 31", "M 31/a.fits")]),
+        _index([replace(OLD, star_width_px=2.5)]),
+        _index([replace(OLD, focuser_temperature_c=4.0)]),
         _index([OLD], ekos={"2026-11-05"}),
         _index([OLD], guiding={"2026-11-05"}),
     ],
 )
 def test_the_finished_digest_sees_a_change_to_a_finished_night(other: NightIndex) -> None:
-    """A frame or session of an old night changes it."""
+    """A frame, its measurements or a session of an old night change it."""
     assert other.finished_digest != _index([OLD]).finished_digest
 
 
@@ -64,8 +67,6 @@ def test_the_tonight_signature_sees_only_tonight() -> None:
     assert _index([OLD, NEW], ekos={"2026-11-05"}).tonight_signature == base.tonight_signature
     assert _index([OLD]).tonight_signature != base.tonight_signature
     assert _index([OLD, NEW], guiding={TONIGHT}).tonight_signature != base.tonight_signature
-    assert base.tonight_subject_ids == {"M 31/b.fits"}
-    assert base.finished_subject_ids == {"M 31/a.fits"}
 
 
 class _Library:

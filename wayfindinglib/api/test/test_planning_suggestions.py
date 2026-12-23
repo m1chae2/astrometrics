@@ -19,7 +19,6 @@ from astrometricslib import AppConfiguration, CaptureSetting, FilterType, JobSum
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from wayfindinglib.analytics.observation_reading import current_night
 from wayfindinglib.analytics.test.frame_library_helpers import FakeLibrary, make_frame
-from wayfindinglib.analytics.test.library_version_helpers import attach_library_versions
 from wayfindinglib.api.planner import Planner
 from wayfindinglib.drivers.butler import DiskButler
 from wayfindinglib.models.planning.observation import ExposureRequest, FrameType, Observation
@@ -224,7 +223,6 @@ def fixture(isolated_butler: DiskButler, clock: Clock, monkeypatch: pytest.Monke
         The planner and its stand-ins.
     """
     library = FakeLibrary({"M 81": [], "M 13": [], "M 57": []})
-    library = attach_library_versions(library, isolated_butler.config)
     library.jobs = SimpleNamespace(
         get=lambda job_id: JobSummary(
             id=job_id, job_type="planning", target_id="suggestions", status="completed"

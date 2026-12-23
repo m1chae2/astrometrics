@@ -219,14 +219,3 @@ def test_only_edge_stars_give_nan_without_a_crash() -> None:
     (width,) = measure_channel_widths(plane, positions)
 
     assert np.isnan(width)
-
-
-def test_the_star_count_counts_only_stars_used() -> None:
-    """The public measurement counts only the stars whose stamp fits."""
-    from astrometricslib.pipelines.stacking.building_blocks import measure_channel_star_widths
-
-    plane = make_edge_test_plane()
-    result = measure_channel_star_widths(plane, positions=[(101.0, 101.0), (4.0, 101.0)])
-
-    assert result.star_count == 1
-    assert np.isfinite(result.widths_px[0])

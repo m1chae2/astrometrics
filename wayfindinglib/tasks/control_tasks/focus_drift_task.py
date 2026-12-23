@@ -9,27 +9,21 @@ runs of the stored Ekos records. How the equipment did on a night
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from astrometricslib import CaptureSetting, FilterType
-from astrometricslib.reports import (
-    MeasurementReference,
-    MeasurementStatus,
-    QualityMeasurement,
-    SubjectLevel,
-)
+from astrometricslib import FilterType
 from wayfindinglib.analytics.result_quality.allowed_capture_values import filter_names_match
 from wayfindinglib.analytics.result_quality.focus_drift import (
-    FOCUSER_TEMPERATURE_METRIC,
     FocusFrameSample,
     fit_focus_drift,
     focus_drift_statement,
 )
-from wayfindinglib.analytics.result_quality.library_inputs import LibraryInputs
+from wayfindinglib.analytics.result_quality.frame_observations import FrameObservation
 from wayfindinglib.analytics.result_quality.sky_geometry import sky_geometry
-from wayfindinglib.analytics.star_definitions import STAR_WIDTH_PIXELS_METRIC, most_used_definition
+from wayfindinglib.analytics.star_definitions import most_used_definition
+from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
 from wayfindinglib.models.quality.statements import TargetStatement
 from wayfindinglib.models.session.ekos_session import EkosSessionContext
 
@@ -38,46 +32,11 @@ FOCUS_FILTER = FilterType.L
 own best focus, so frames of different filters must not share one fit."""
 
 
-def _latest_values(rows: Iterable[QualityMeasurement], metric: str) -> dict[str, QualityMeasurement]:
-    """Pick the newest measured row of a metric for each frame.
-
-    Parameters
-    ----------
-    rows : `Iterable` [`QualityMeasurement`]
-        Frame rows.
-    metric : `str`
-        The metric.
-
-    Returns
-    -------
-    latest : `dict` [`str`, `QualityMeasurement`]
-        The newest row with a value, by frame subject id.
-    """
-    latest: dict[str, QualityMeasurement] = {}
-    for row in rows:
-        if (
-            row.metric != metric
-            or row.subject.level != SubjectLevel.FRAME
-            or row.status != MeasurementStatus.MEASURED
-            or row.value is None
-        ):
-            continue
-        current = latest.get(row.subject.subject_id)
-        if current is None or (row.measured_at, row.row_id or 0) >= (
-            current.measured_at,
-            current.row_id or 0,
-        ):
-            latest[row.subject.subject_id] = row
-    return latest
-
-
 def focus_drift_for_night(
-    night_rows: Sequence[QualityMeasurement],
-    settings: Mapping[int, CaptureSetting],
-    epochs: Mapping[str, float],
-    directions: Mapping[str, tuple[float, float]],
+    frames: Sequence[FrameObservation],
+    star_widths: Mapping[str, tuple[float, int]],
     contexts: Sequence[EkosSessionContext],
-    inputs: LibraryInputs,
+    site: SiteProfile,
 ) -> tuple[Any, list[TargetStatement]]:
     """Fit the focus drift of the night's luminance frames.
 
@@ -89,16 +48,15 @@ def focus_drift_for_night(
 
     Parameters
     ----------
-    night_rows : `Sequence` [`QualityMeasurement`]
-        The night's rows.
-    settings : `Mapping` [`int`, `CaptureSetting`]
-        Every capture setting by id.
-    epochs, directions : `Mapping`
-        The middle of each frame's exposure and where it points, by frame id.
-    contexts : `Sequence` [`EkosSessionContext`]
+    frames : `~collections.abc.Sequence` [`FrameObservation`]
+        The night's frames.
+    star_widths : `~collections.abc.Mapping`
+        The star width of each frame in pixels, and the version it was
+        measured in (`capture_history.read_star_widths`).
+    contexts : `~collections.abc.Sequence` [`EkosSessionContext`]
         The night's stored Ekos records.
-    inputs : `LibraryInputs`
-        Gives the observing site (for the airmass).
+    site : `SiteProfile`
+        The observing site (for the airmass).
 
     Returns
     -------
@@ -106,48 +64,38 @@ def focus_drift_for_night(
         The fit result and the statement it makes (empty when the data show
         no drift).
     """
-    widths = _latest_values(night_rows, STAR_WIDTH_PIXELS_METRIC)
     # A slope through widths measured in two ways would mean nothing.
-    version = most_used_definition(row.definition_version for row in widths.values())
-    widths = {frame_id: row for frame_id, row in widths.items() if row.definition_version == version}
-    temperatures = _latest_values(night_rows, FOCUSER_TEMPERATURE_METRIC)
-    frame_ids = [
-        frame_id
-        for frame_id, row in widths.items()
-        if frame_id in temperatures
-        and frame_id in epochs
-        and row.subject.capture_setting_id in settings
-        and settings[row.subject.capture_setting_id].filter_name
-        and filter_names_match(settings[row.subject.capture_setting_id].filter_name, FOCUS_FILTER)
+    version = most_used_definition(
+        star_widths[frame.frame_id][1] for frame in frames if frame.frame_id in star_widths
+    )
+    used = [
+        frame
+        for frame in frames
+        if frame.focuser_temperature_c is not None
+        and frame.epoch_seconds is not None
+        and star_widths.get(frame.frame_id, (None, None))[1] == version
+        and frame.capture_setting.filter_name
+        and filter_names_match(frame.capture_setting.filter_name, FOCUS_FILTER)
     ]
-    airmass_by_frame: dict[str, float] = {}
-    if frame_ids and all(frame_id in directions for frame_id in frame_ids):
-        site = inputs.site
+    airmasses: list[float | None] = [None] * len(used)
+    if used and all(frame.ra_deg is not None for frame in used):
         found = sky_geometry(
-            [epochs[frame_id] for frame_id in frame_ids],
-            [directions[frame_id][0] for frame_id in frame_ids],
-            [directions[frame_id][1] for frame_id in frame_ids],
+            [frame.epoch_seconds for frame in used],
+            [frame.ra_deg for frame in used],
+            [frame.dec_deg for frame in used],
             site.latitude_deg,
             site.longitude_deg,
             site.elevation_m,
         )
-        airmass_by_frame = {
-            frame_id: geometry.airmass
-            for frame_id, geometry in zip(frame_ids, found, strict=True)
-            if geometry.airmass is not None
-        }
+        airmasses = [geometry.airmass for geometry in found]
     samples = [
         FocusFrameSample(
-            captured_at=datetime.fromtimestamp(epochs[frame_id], tz=UTC),
-            focuser_temperature_degc=temperatures[frame_id].value,
-            star_width_px=widths[frame_id].value,
-            airmass=airmass_by_frame.get(frame_id),
-            evidence=MeasurementReference(row_id=widths[frame_id].row_id)
-            if widths[frame_id].row_id is not None
-            else None,
+            captured_at=datetime.fromtimestamp(frame.epoch_seconds, tz=UTC),
+            focuser_temperature_degc=frame.focuser_temperature_c,
+            star_width_px=star_widths[frame.frame_id][0],
+            airmass=airmass,
         )
-        for frame_id in frame_ids
-        if widths[frame_id].value and widths[frame_id].value > 0.0
+        for frame, airmass in zip(used, airmasses, strict=True)
     ]
     runs = [run for record in contexts for run in record.autofocus_runs if run.succeeded]
     through_filter = [

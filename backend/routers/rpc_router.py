@@ -168,17 +168,8 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     # Compares a target's stack with the previous one. A failed plate solve can
     # take about ten minutes, so the service starts it as a background job.
     "quality:measure_stack": ("stack_review_service", "start_stack_comparison"),
-    # Measures a target's light frames and stores the numbers. Starts a
-    # background run and answers at once; the result arrives as the
-    # `quality:measured` event. A write, so the AI's read-only profile
-    # withholds it.
-    "quality:record_frame_measurements": ("quality_measurement_service", "start_frame_measurements"),
-    # Quality measurements. `query` reads the stored measurements (the
-    # service gives the screens the plain list of rows) and `metrics` lists
-    # the declared metrics. Neither writes anything.
+    # The stored measurements of a target, as a plain list of rows (a read).
     "quality:query": ("quality_measurement_service", "query_measurements"),
-    "quality:metrics": ("quality_measurement_service", "list_metrics"),
-    "quality:resolve_rows": ("quality_measurement_service", "resolve_rows"),
     # The job history, read-only. `detail="warnings"` lists the warnings one
     # job detected, from the stored quality rows that carry its id.
     "jobs:query": ("job_history_service", "query"),
@@ -512,7 +503,6 @@ LIBRARY_WRITE_METHODS: dict[str, str | None] = {
     "ingestion:reindex": None,
     "quality:measure_stack": None,
     # Quality and calibration
-    "quality:record_frame_measurements": None,
     "calibration:measure_sensor_noise": None,
     # Planning and control records (the services send their own events)
     "plan:edit_package": None,

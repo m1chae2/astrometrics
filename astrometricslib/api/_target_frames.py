@@ -215,8 +215,7 @@ class TargetFrames:
         header of each listed frame whose file changed is read again. Without
         one, every target folder under the frames folder's ``lights`` folder
         is read, and a target is created for each folder that has none. The
-        new frames are not measured (``quality.frames.record`` does that);
-        `add` measures what it brings in.
+        new frames are not measured. Give their paths to `add` to measure them.
 
         Owner:
             astrometricslib.pipelines.shared.target_frames.reindex_frame_records

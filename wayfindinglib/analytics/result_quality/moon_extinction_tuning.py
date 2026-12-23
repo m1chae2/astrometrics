@@ -34,13 +34,11 @@ from astrometricslib.parameters import (
     TuningSkippedError,
     resolve_parameter,
 )
-from wayfindinglib.analytics.result_quality.frame_observations import equipment_key
 from wayfindinglib.analytics.result_quality.library_inputs import LibraryInputs
 from wayfindinglib.analytics.result_quality.sky_geometry import sky_geometry
 from wayfindinglib.analytics.result_quality.sky_model import (
     MOON_EXTINCTION_PER_AIRMASS,
     SkyModel,
-    SkyRateSample,
     fit_sky_model,
 )
 from wayfindinglib.analytics.tuning_support import butler_of
@@ -138,25 +136,7 @@ def tune_moon_extinction(inputs: TuningInputs) -> TuningResult:
     wayfinder = inputs.service("wayfinder")
     library = LibraryInputs(wayfinder.astrometrics, butler_of(wayfinder), wayfinder.config)
     site = library.site
-    by_key: dict[str, list[SkyRateSample]] = {}
-    for observation in library.camera_observations(inputs.setup.camera_name):
-        if (
-            observation.night_id is not None
-            and observation.epoch_seconds is not None
-            and observation.ra_deg is not None
-            and observation.dec_deg is not None
-            and observation.sky_rate_e_per_s_per_px
-        ):
-            by_key.setdefault(equipment_key(observation.capture_setting), []).append(
-                SkyRateSample(
-                    frame_id=observation.frame_id,
-                    night_id=observation.night_id,
-                    epoch_seconds=observation.epoch_seconds,
-                    ra_deg=observation.ra_deg,
-                    dec_deg=observation.dec_deg,
-                    sky_rate_e_per_s_per_px=observation.sky_rate_e_per_s_per_px,
-                )
-            )
+    by_key = library.sky_samples(inputs.setup.camera_name)
     geometries = {
         key: sky_geometry(
             [s.epoch_seconds for s in samples],

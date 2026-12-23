@@ -1,84 +1,61 @@
 """Purpose: Tests for reading the frames of each stack.
 
-Description: Checks that each setup is judged by the frames of its own newest
-stack, and the exposure and noise worked out from the library's forecast.
+Description: Checks which frames count as those of a stack, that each setup is
+judged by its own stack, and that a stack with no measured frame is left out.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
-import pytest
-
-from astrometricslib import Target
-from astrometricslib._internal.quality import MeasurementOrigin, QualitySubject
-from astrometricslib.models.target import Stack
+from astrometricslib import FilterType, Stack, Target
+from astrometricslib.models.quality.quality_summary import StackQualitySummary
 from astrometricslib.models.test.frame_support import make_frame
-from astrometricslib.reports import MeasurementStatus, QualityMeasurement, SubjectLevel
-from wayfindinglib.analytics.result_quality.frame_observations import SKY_RATE_METRIC
-from wayfindinglib.analytics.result_quality.stack_frames import (
-    FRAME_WEIGHT_METRIC,
-    FRAMES_STACKED_METRIC,
-    read_stack_frames,
-)
-from wayfindinglib.analytics.test.stack_forecast_helpers import NOISE_RATIO_METRIC, forecasts_from
+from wayfindinglib.analytics.result_quality.frame_observations import target_observations
+from wayfindinglib.analytics.result_quality.stack_frames import read_stack_frames, stack_frame_ids
+from wayfindinglib.analytics.test.stack_forecast_helpers import forecasts_from
 
 LIGHTS = "/library/lights/M 1"
-STACKS = "/library/stacks/lights/M 1"
+MADE_AT = datetime(2026, 12, 1, tzinfo=UTC)
 
 
-def _row(metric: str, value: float, name: str, run: str, level: SubjectLevel) -> QualityMeasurement:
-    """Build one stored row of the target.
-
-    Returns
-    -------
-    row : `QualityMeasurement`
-        The row.
-    """
-    return QualityMeasurement(
-        metric=metric,
-        definition_version=1,
-        subject=QualitySubject(level=level, subject_id=f"M 1/{name}", target_id="M 1"),
-        status=MeasurementStatus.MEASURED,
-        value=value,
-        origin=MeasurementOrigin.MEASURED,
-        run_id=run,
-        measured_at=datetime(2026, 12, 1, tzinfo=UTC),
-    )
-
-
-def test_each_setup_is_judged_by_its_own_newest_stack() -> None:
-    """Two setups stacked in one run keep apart, and an old run is ignored."""
+def test_a_stack_holds_the_frames_of_its_setup_and_filter_taken_before_it() -> None:
+    """A later frame, another filter and another setup do not count."""
+    before, after = MADE_AT - timedelta(days=1), MADE_AT + timedelta(days=1)
     frames = [
-        make_frame(f"{LIGHTS}/ScopeA/a1.fits", exposure_s=300.0, configuration_id="A"),
-        make_frame(f"{LIGHTS}/ScopeA/a2.fits", exposure_s=60.0, configuration_id="A"),
-        make_frame(f"{LIGHTS}/ScopeA/dropped.fits", exposure_s=300.0, configuration_id="A"),
-        make_frame(f"{LIGHTS}/ScopeB/b1.fits", exposure_s=30.0, configuration_id="B"),
+        make_frame(f"{LIGHTS}/A/{name}.fits", configuration_id=setup, filter=filter_name, started_at=taken)
+        for name, setup, filter_name, taken in (
+            ("own", "A", "Luminance", before),
+            ("later", "A", "Luminance", after),
+            ("red", "A", "R", before),
+            ("other", "B", "Luminance", before),
+        )
     ]
-    stacks = [
-        Stack(configuration_id="A", stacked_image=f"{STACKS}/a.fits"),
-        Stack(configuration_id="B", stacked_image=f"{STACKS}/b.fits"),
-        Stack(configuration_id="C", stacked_image=f"{STACKS}/never_measured.fits"),
-    ]
-    stack, frame = SubjectLevel.STACK, SubjectLevel.FRAME
-    rows = [
-        _row(FRAMES_STACKED_METRIC, 2, "a.fits", "new", stack),
-        _row(NOISE_RATIO_METRIC, 1.9, "a.fits", "old", stack),
-        _row(FRAMES_STACKED_METRIC, 1, "b.fits", "new", stack),
-        _row(NOISE_RATIO_METRIC, 1.2, "b.fits", "new", stack),
-        _row(FRAME_WEIGHT_METRIC, 1.0, "ScopeA/a1.fits", "new", frame),
-        _row(FRAME_WEIGHT_METRIC, 1.0, "ScopeA/a2.fits", "new", frame),
-        _row(FRAME_WEIGHT_METRIC, 1.0, "ScopeA/dropped.fits", "old", frame),
-        _row(FRAME_WEIGHT_METRIC, 1.0, "ScopeB/b1.fits", "new", frame),
-        _row(SKY_RATE_METRIC, 4.0, "ScopeA/a1.fits", "frames", frame),
-        _row(SKY_RATE_METRIC, 6.0, "ScopeA/a2.fits", "frames", frame),
-    ]
+    stack = Stack(configuration_id="A", filter=FilterType.L, stacked_image="/library/a.fits")
+    target = Target(id="M 1", frames=frames, stacks=[stack])
+    assert stack_frame_ids(target, stack) == {"M 1/A/own.fits", "M 1/A/later.fits"}
 
-    library = SimpleNamespace(processing=forecasts_from(lambda: rows))
-    first, second = read_stack_frames(library, Target(id="M 1", frames=frames, stacks=stacks), rows)
+    stack._runs.stacking = StackQualitySummary.model_construct(created_at=MADE_AT)
+    assert stack_frame_ids(target, stack) == {"M 1/A/own.fits"}
 
-    assert (first.configuration_id, first.exposure_s, first.usual_exposure_s) == ("A", 360.0, 300.0)
-    assert first.usual_sky_e_per_s_per_px == pytest.approx(5.0)
-    assert first.frame_ids == ("M 1/ScopeA/a1.fits", "M 1/ScopeA/a2.fits")
-    assert (second.configuration_id, second.exposure_s) == ("B", 30.0)
+
+def test_each_setup_is_judged_by_its_own_stack() -> None:
+    """The usual length holds the most exposure. Setup C is not measured."""
+    frames = [
+        make_frame(f"{LIGHTS}/A/a1.fits", exposure_s=300.0, configuration_id="A", star_width_px=2.0),
+        make_frame(f"{LIGHTS}/A/a2.fits", exposure_s=60.0, configuration_id="A", star_width_px=2.0),
+        make_frame(f"{LIGHTS}/B/b1.fits", exposure_s=30.0, configuration_id="B", star_width_px=2.0),
+        make_frame(f"{LIGHTS}/C/c1.fits", exposure_s=30.0, configuration_id="C"),
+    ]
+    for frame in frames:
+        frame.capture.camera = "Camera"
+    stacks = [Stack(configuration_id=name, stacked_image=f"/library/{name}.fits") for name in "ABC"]
+    target = Target(id="M 1", frames=frames, stacks=stacks)
+    library = SimpleNamespace(processing=forecasts_from(1.2))
+
+    first, second = read_stack_frames(library, target, target_observations(target, {}))
+
+    assert (first.stack.configuration_id, first.exposure_s, first.usual_exposure_s) == ("A", 360.0, 300.0)
+    assert [frame.frame_id for frame in first.frames] == ["M 1/A/a1.fits", "M 1/A/a2.fits"]
+    assert (second.stack.configuration_id, second.exposure_s) == ("B", 30.0)
     assert second.more_time_helps is True
-    assert first.made_at == datetime(2026, 12, 1, tzinfo=UTC)
+    assert read_stack_frames(library, target, target_observations(target, {}), "B") == [second]

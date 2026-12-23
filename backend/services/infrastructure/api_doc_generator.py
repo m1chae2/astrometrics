@@ -455,7 +455,7 @@ def generate_astrometricslib_docs() -> str:
         "- [Processing Pipelines: `ProcessingPipelines`](#class-processingpipelines)",
         "- [Visualization: `Visualization`](#class-visualization)",
         "- [Calibration Catalog: `CalibrationCatalog`](#class-calibrationcatalog)",
-        "- [Quality Diagnostics: `QualityRecords`](#class-qualityrecords)",
+        "- [Stored Quality Measurements: `QualityRecords`](#class-qualityrecords)",
         "- [Utility Functions](#utility-functions)",
         "- [Core Data Models](#core-data-models)",
         "- [Public Modules](#public-modules)",
@@ -558,8 +558,8 @@ def generate_astrometricslib_docs() -> str:
             )
         )
         sections.append("\n---\n")
-        # The five objects of `astrometrics.quality`, found through the
-        # class's annotations so no private module is imported here.
+        # The `records` of `astrometrics.quality`, found through the class's
+        # annotations so no private module is imported here.
         import typing
 
         for child_cls in typing.get_type_hints(qual_cls).values():

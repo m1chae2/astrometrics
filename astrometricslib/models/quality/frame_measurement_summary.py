@@ -1,8 +1,8 @@
 """What one run of the frame measurement job did.
 
-`quality.frames.record` measures each light frame of
-a target once and stores the numbers in the quality database. A frame whose
-file has not changed since it was last measured is skipped.
+`record_target_frame_measurements` measures each light frame of a target once
+and stores the numbers in the quality database. A frame whose file has not
+changed since it was last measured is skipped.
 `FrameMeasurementSummary` counts what happened, so a caller can tell a run
 that measured nothing because everything was current from one that failed.
 """

@@ -217,16 +217,10 @@ RPC_METHODS: tuple[str, ...] = (
     # Measures a stack and the one before it the same way and compares them
     # (a background job; it records a job and writes no quality rows).
     "quality:measure_stack",
-    # Measures a target's light frames and stores the numbers (a write).
-    "quality:record_frame_measurements",
-    # Stacks some of a target's frames apart from its library stack and
-    # measures the noise of each result (writes).
-    # Quality measurements: the stored ones, and what each metric means.
-    # Parameter names are the library's snake_case names (target_id, not
-    # targetId); the router drops names it does not know.
+    # The stored measurements of a target. Parameter names are the library's
+    # snake_case names (target_id, not targetId); the router drops names it
+    # does not know.
     "quality:query",
-    "quality:metrics",
-    "quality:resolve_rows",
     # The job history. `detail="warnings"` lists the warnings one job detected.
     "jobs:query",
     # Astrometry, photometry and spectroscopy analysis.
@@ -376,7 +370,7 @@ UI_EVENTS: tuple[UiEvent, ...] = (
     UiEvent(
         "quality:measured",
         "A frame measurement job stored new quality rows. The payload is "
-        "{targetId, framesMeasured, rowsWritten, observingNightIds}.",
+        "{targetId, framesMeasured, observingNightIds}.",
     ),
     UiEvent(
         "library:frames_updated",

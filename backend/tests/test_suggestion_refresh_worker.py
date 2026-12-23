@@ -234,8 +234,8 @@ def test_a_measurement_announcement_asks_for_a_refresh() -> None:
     service = QualityMeasurementService(SimpleNamespace(), _Sockets(), suggestion_trigger=triggers.append)
 
     service.announce_summaries([
-        {"target_id": "M 81", "frames_measured": 3, "rows_written": 9, "observing_night_ids": []},
-        {"target_id": "M 13", "frames_measured": 0, "rows_written": 0, "observing_night_ids": []},
+        {"target_id": "M 81", "frames_measured": 3, "observing_night_ids": []},
+        {"target_id": "M 13", "frames_measured": 0, "observing_night_ids": []},
     ])
 
     assert triggers == [["M 81"]]

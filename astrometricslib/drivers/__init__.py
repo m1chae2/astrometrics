@@ -3,9 +3,8 @@
 Description: Storage and file helpers that the backend, the MCP servers and
 `wayfindinglib` share: the data store (`Butler`, `AbstractButler`,
 `DatasetSpec`, `connect_db`), the write counters for a database that keeps
-its own (`bump_data_version` and `read_data_versions`; every version of the
-library's own data is an opaque text from the public objects, such as
-``targets.get_data_version``) and the cache that uses them
+its own (`bump_data_version` and `read_data_versions`) and the cache that uses
+them
 (`VersionedCache`), file locks and work folders, the checks for a mounted
 drive, the launch identity (`LaunchIdentity`, `launch_identity_from_settings`)
 and the offline switch it carries (`require_online`, `require_local_host`,

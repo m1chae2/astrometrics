@@ -1,35 +1,41 @@
 """Purpose: Tests for the shared library input reader.
 
-Description: Checks the one definition each of the frame times, the target
-direction and the dominant setting; the observing site being read and never
-stored; and when the sky models and the frames of a camera are read again.
+Description: Checks what an observation takes from the record of a frame, the
+target direction and the dominant setting; the observing site being read and
+never stored; and when the frames are read and the sky models fitted again.
 """
 
-from datetime import UTC, datetime
+import sqlite3
+from contextlib import closing
+from datetime import datetime
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from astrometricslib import AppConfiguration, CaptureSetting, FrameRecord, Target
+from astrometricslib import AppConfiguration, FilterType, FrameRecord, Target
+from astrometricslib.arguments import observing_night_id
+from astrometricslib.drivers import bump_data_version
 from astrometricslib.models.target import FrameCapture
 from wayfindinglib.analytics.result_quality import library_inputs
-from wayfindinglib.analytics.result_quality.frame_observations import FrameObservation
+from wayfindinglib.analytics.result_quality.frame_observations import (
+    FrameObservation,
+    equipment_key,
+    target_direction,
+    target_observations,
+)
 from wayfindinglib.analytics.result_quality.library_inputs import (
     LibraryInputs,
     dominant_setting,
-    frame_times,
     stored_site,
-    target_direction,
 )
-from wayfindinglib.analytics.test.library_version_helpers import attach_library_versions
 from wayfindinglib.analytics.test.stored_night_helpers import (
     FIRST_NIGHT,
     REVIEWED,
     SETTING,
     STAR,
     FakeLibrary,
-    make_rows,
     make_target,
 )
 from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
@@ -55,18 +61,6 @@ def config(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> AppConfiguration:
     return configuration
 
 
-def _versions_only(config: AppConfiguration) -> Any:
-    """Give a stand-in library that answers only the data versions.
-
-    Returns
-    -------
-    library : `types.SimpleNamespace`
-        Its data versions are those of the library folder `config` names.
-    """
-    empty = SimpleNamespace(targets=SimpleNamespace(), quality=SimpleNamespace(records=SimpleNamespace()))
-    return attach_library_versions(empty, config)
-
-
 def _butler(stored: SiteProfile | None = None) -> Any:
     """Build a stand-in butler that records any write.
 
@@ -84,15 +78,22 @@ def _butler(stored: SiteProfile | None = None) -> Any:
     )
 
 
-def test_frame_times_are_mid_exposure_of_light_frames() -> None:
-    """A time is the middle of the exposure; an untimed frame has none."""
+def test_an_observation_says_what_the_record_of_the_frame_says() -> None:
+    """The time is the middle of the exposure. No camera, no observation."""
     target = make_target(STAR, 1, frames_per_night=2)
     target.frames.append(FrameRecord(path="/lib/lights/x.fits", capture=FrameCapture(exposure_s=60)))
+    target.frames[1].quality.sky_glow = None
+    target.frames[1].capture.filter = FilterType.NONE
 
-    times = frame_times(target)
+    first, second = target_observations(target, {"Scope": "Scope"})
 
-    assert len(times) == 2
-    assert min(times.values()) == pytest.approx(FIRST_NIGHT.timestamp() + 30.0)
+    assert first.capture_setting == SETTING
+    assert first.epoch_seconds == pytest.approx(FIRST_NIGHT.timestamp() + 30.0)
+    assert first.night_id == observing_night_id(FIRST_NIGHT.timestamp())
+    assert (first.ra_deg, first.dec_deg) == target_direction(target)
+    assert (first.sky_rate_e_per_s_per_px, first.is_measured) == (0.5, True)
+    assert (second.sky_rate_e_per_s_per_px, second.is_measured) == (None, False)
+    assert second.capture_setting.filter_name is None
 
 
 def test_the_target_direction_leaves_out_unverified_and_unknown_positions() -> None:
@@ -167,195 +168,11 @@ def test_a_stored_profile_is_used_only_when_the_configuration_has_no_location() 
     assert stored_site(_butler(SITE), _located(None, None)) == SITE
 
 
-def _write_camera_row(
-    config: AppConfiguration,
-    camera: str,
-    run_id: str,
-    target_id: str = "T",
-    observing_night_id: str | None = None,
-) -> None:
-    """Store one frame measurement taken with a camera.
-
-    Parameters
-    ----------
-    config : `AppConfiguration`
-        The configuration whose library gets the row.
-    camera : `str`
-        The camera of the row's capture setting.
-    run_id : `str`
-        The run that wrote it. A new run id makes a new row.
-    target_id : `str`, optional
-        The target the frame belongs to.
-    observing_night_id : `str`, optional
-        The observing night of the frame. Defaults to none.
-    """
-    from astrometricslib._internal.drivers.quality_store import QualityStore
-    from astrometricslib._internal.quality import MeasurementOrigin, QualitySubject
-    from astrometricslib.reports import MeasurementStatus, QualityMeasurement, SubjectLevel
-
-    store = QualityStore.from_configuration(config)
-    setting_id = store.get_or_create_capture_setting(CaptureSetting(camera=camera))
-    store.write_measurements([
-        QualityMeasurement(
-            metric="frame.sky_rate_e_per_s_per_px",
-            definition_version=1,
-            subject=QualitySubject(
-                level=SubjectLevel.FRAME,
-                subject_id=f"{target_id}/{run_id}.fits",
-                target_id=target_id,
-                observing_night_id=observing_night_id,
-                capture_setting_id=setting_id,
-            ),
-            status=MeasurementStatus.MEASURED,
-            value=1.0,
-            origin=MeasurementOrigin.MEASURED,
-            run_id=run_id,
-            measured_at=datetime(2026, 10, 1, 3, 0, tzinfo=UTC),
-        )
-    ])
-
-
-def test_the_sky_model_is_fitted_once_for_every_report_until_its_camera_changes(
-    config: AppConfiguration, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Two reports share one fit until the same camera gets a frame."""
-    monkeypatch.setattr(library_inputs, "_SKY_MODEL_CACHE", library_inputs.VersionedCache())
-    fits: list[str] = []
-
-    def counted_fit(
-        self: LibraryInputs, setting: CaptureSetting, key: str, exclude_nights: frozenset[str] = frozenset()
-    ) -> tuple[None, str]:
-        """Count the fit and give no model.
-
-        Returns
-        -------
-        outcome : `tuple`
-            No model and a reason.
-        """
-        fits.append(key)
-        return None, "made up"
-
-    monkeypatch.setattr(LibraryInputs, "_fit_sky_model", counted_fit)
-
-    LibraryInputs(_versions_only(config), _butler(SITE), config).sky_model_for(SETTING)
-    second = LibraryInputs(_versions_only(config), _butler(SITE), config)
-    assert second.sky_model_for(SETTING) == (None, "made up")
-    assert len(fits) == 1
-
-    # A frame of another camera leaves the fit as it is.
-    _write_camera_row(config, "OtherCam", "run-1")
-    LibraryInputs(_versions_only(config), _butler(SITE), config).sky_model_for(SETTING)
-    assert len(fits) == 1
-
-    # A frame of another target taken with the same camera fits it again.
-    _write_camera_row(config, SETTING.camera, "run-2", target_id="Other", observing_night_id="2020-01-01")
-    LibraryInputs(_versions_only(config), _butler(SITE), config).sky_model_for(SETTING)
-    assert len(fits) == 2
-
-
-def test_a_sky_model_without_chosen_nights_is_fitted_and_kept_apart(
-    config: AppConfiguration, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Leaving nights out refits without them; the full fit is kept."""
-    monkeypatch.setattr(library_inputs, "_SKY_MODEL_CACHE", library_inputs.VersionedCache())
-    fits: list[frozenset[str]] = []
-
-    def counted_fit(
-        self: LibraryInputs, setting: CaptureSetting, key: str, exclude_nights: frozenset[str] = frozenset()
-    ) -> tuple[None, str]:
-        """Note which nights the fit left out and give no model.
-
-        Returns
-        -------
-        outcome : `tuple`
-            No model and a reason.
-        """
-        fits.append(exclude_nights)
-        return None, "made up"
-
-    monkeypatch.setattr(LibraryInputs, "_fit_sky_model", counted_fit)
-
-    inputs = LibraryInputs(_versions_only(config), _butler(SITE), config)
-    inputs.sky_model_for(SETTING)
-    inputs.sky_model_for(SETTING, ["2026-09-24"])
-    inputs.sky_model_for(SETTING, ["2026-09-24"])
-    inputs.sky_model_for(SETTING)
-    assert fits == [frozenset(), frozenset({"2026-09-24"})]
-
-
-def test_the_camera_observations_are_read_once_until_their_camera_changes(
-    config: AppConfiguration, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A camera's frames are read again only after a write for it."""
-    reads: list[str] = []
-    original = LibraryInputs._read_camera_observations
-
-    def counted(self: LibraryInputs, camera: str, **keywords: Any) -> list[FrameObservation]:
-        """Count the read and do it.
-
-        Returns
-        -------
-        observations : `list` [`FrameObservation`]
-            The observations.
-        """
-        reads.append(camera)
-        return original(self, camera, **keywords)
-
-    monkeypatch.setattr(LibraryInputs, "_read_camera_observations", counted)
-    target = make_target(STAR, 2)
-    library = attach_library_versions(FakeLibrary([target], make_rows(target, REVIEWED)), config)
-
-    first = LibraryInputs(library, _butler(SITE), config).camera_observations(SETTING.camera)
-    second = LibraryInputs(library, _butler(SITE), config).camera_observations(SETTING.camera)
-    assert reads == [SETTING.camera]
-    assert first and second == first
-
-    # The kept list equals a read made without the cache.
-    assert first == original(LibraryInputs(library, _butler(SITE), config), SETTING.camera)
-
-    _write_camera_row(config, "OtherCam", "run-1")
-    LibraryInputs(library, _butler(SITE), config).camera_observations(SETTING.camera)
-    assert reads == [SETTING.camera]
-
-    _write_camera_row(config, SETTING.camera, "run-2", target_id="Other", observing_night_id="2020-01-01")
-    LibraryInputs(library, _butler(SITE), config).camera_observations(SETTING.camera)
-    assert reads == [SETTING.camera, SETTING.camera]
-
-
-def test_a_failed_read_of_a_cameras_frames_is_not_kept(
-    config: AppConfiguration, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A read made in part is used once and not kept."""
-    from astrometricslib.exceptions import AstrometricsError
-
-    target = make_target(STAR, 1)
-    library = attach_library_versions(FakeLibrary([target], make_rows(target, REVIEWED)), config)
-    good_query = library.quality.records.query
-    state = {"fail": True}
-
-    def flaky(**keywords: Any) -> Any:
-        """Fail on the first round of reads.
-
-        Returns
-        -------
-        answer : `Page`
-            The rows.
-
-        Raises
-        ------
-        AstrometricsError
-            While the test says the library is busy.
-        """
-        if state["fail"]:
-            raise AstrometricsError("busy")
-        return good_query(**keywords)
-
-    library.quality.records.query = flaky
-    inputs = LibraryInputs(library, _butler(SITE), config)
-    assert inputs.camera_observations(SETTING.camera) == []
-    assert inputs.notes
-    state["fail"] = False
-    assert LibraryInputs(library, _butler(SITE), config).camera_observations(SETTING.camera)
+def _count_target_write(config: AppConfiguration) -> None:
+    """Say that a target of the library changed, as a save does."""
+    path = Path(config.get_library_path()) / "astrometrics.db"
+    with closing(sqlite3.connect(path)) as connection, connection:
+        bump_data_version(connection, "targets")
 
 
 def _local_evening(night_id: str) -> float:
@@ -369,43 +186,18 @@ def _local_evening(night_id: str) -> float:
     return datetime.fromisoformat(f"{night_id}T20:00:00").timestamp()
 
 
-def test_the_camera_inputs_read_only_finished_nights(config: AppConfiguration) -> None:
-    """Frames of the night in progress are left out of the observations."""
-    target = make_target(STAR, 4)
-    library = attach_library_versions(FakeLibrary([target], make_rows(target, REVIEWED)), config)
-    inputs = LibraryInputs(library, _butler(SITE), config, now=_local_evening(REVIEWED))
-    assert inputs.unfinished_night_id == REVIEWED
-    nights = {observation.night_id for observation in inputs.camera_observations(SETTING.camera)}
-    assert nights and all(night is not None and night < REVIEWED for night in nights)
-    # The night's frames join once it is over (its measurements are then
-    # counted by the version, so the kept list is not reused).
-    _write_camera_row(config, SETTING.camera, "run-1", target_id="Other", observing_night_id=REVIEWED)
-    everything = LibraryInputs(library, _butler(SITE), config, now=_local_evening("2026-12-31"))
-    assert REVIEWED in {observation.night_id for observation in everything.camera_observations("CamA")}
+@pytest.fixture
+def fits(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Replace the fit of a sky model and count the frames of each.
 
+    Returns
+    -------
+    fits : `list` [`int`]
+        The number of frames of each fit made.
+    """
+    made: list[int] = []
 
-def test_a_frame_tonight_keeps_the_camera_inputs_and_the_rollover_reads_once(
-    config: AppConfiguration, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A frame tonight is a cache hit; an older night or the rollover reads."""
-    monkeypatch.setattr(library_inputs, "_SKY_MODEL_CACHE", library_inputs.VersionedCache())
-    monkeypatch.setattr(library_inputs, "_CAMERA_OBSERVATIONS_CACHE", library_inputs.VersionedCache())
-    reads: list[str] = []
-    fits: list[str] = []
-    original = LibraryInputs._read_camera_observations
-
-    def counted_read(self: LibraryInputs, camera: str, **keywords: Any) -> list[FrameObservation]:
-        """Count the read and do it.
-
-        Returns
-        -------
-        observations : `list` [`FrameObservation`]
-            The observations.
-        """
-        reads.append(camera)
-        return original(self, camera, **keywords)
-
-    def counted_fit(self: LibraryInputs, setting: CaptureSetting, key: str) -> tuple[None, str]:
+    def counted(_self: LibraryInputs, samples: Any, _key: str) -> tuple[None, str]:
         """Count the fit and give no model.
 
         Returns
@@ -413,109 +205,79 @@ def test_a_frame_tonight_keeps_the_camera_inputs_and_the_rollover_reads_once(
         outcome : `tuple`
             No model and a reason.
         """
-        fits.append(key)
+        made.append(len(samples))
         return None, "made up"
 
-    monkeypatch.setattr(LibraryInputs, "_read_camera_observations", counted_read)
-    monkeypatch.setattr(LibraryInputs, "_fit_sky_model", counted_fit)
-    target = make_target(STAR, 4)
-    library = attach_library_versions(FakeLibrary([target], make_rows(target, REVIEWED)), config)
-    tonight = _local_evening(REVIEWED)
-
-    def visit(now: float) -> list[FrameObservation]:
-        """Build the camera inputs of one report, as a visit does.
-
-        Returns
-        -------
-        observations : `list` [`FrameObservation`]
-            The camera's observations.
-        """
-        inputs = LibraryInputs(library, _butler(SITE), config, now=now)
-        inputs.sky_model_for(SETTING)
-        return inputs.camera_observations(SETTING.camera)
-
-    _write_camera_row(config, SETTING.camera, "run-1", target_id="Other", observing_night_id="2026-09-25")
-    first = visit(tonight)
-    assert (len(reads), len(fits)) == (1, 1)
-
-    # A same-camera frame tonight, of any target, changes nothing.
-    _write_camera_row(config, SETTING.camera, "run-2", target_id="Other", observing_night_id=REVIEWED)
-    _write_camera_row(config, SETTING.camera, "run-3", target_id=target.id, observing_night_id=REVIEWED)
-    assert visit(tonight) == first
-    assert (len(reads), len(fits)) == (1, 1)
-
-    # A frame of a finished night reads and fits again.
-    _write_camera_row(config, SETTING.camera, "run-4", target_id="Other", observing_night_id="2026-09-26")
-    visit(tonight)
-    assert (len(reads), len(fits)) == (2, 2)
-
-    # The night rolls over: tonight's frames count, once.
-    next_evening = tonight + 86400.0
-    visit(next_evening)
-    assert (len(reads), len(fits)) == (3, 3)
-    visit(next_evening)
-    assert (len(reads), len(fits)) == (3, 3)
+    monkeypatch.setattr(LibraryInputs, "_fit_sky_model", counted)
+    library_inputs._SKY_MODEL_CACHE.invalidate()
+    return made
 
 
-def test_a_failed_target_lookup_leaves_a_note_and_is_not_kept(
-    config: AppConfiguration, monkeypatch: pytest.MonkeyPatch
+def test_the_frames_are_read_again_only_when_a_target_changes(config: AppConfiguration) -> None:
+    """Two runs share one reading until a target is saved."""
+    library = FakeLibrary([make_target(STAR, 2)], config)
+    _count_target_write(config)
+
+    first = LibraryInputs(library, _butler(SITE), config).observations
+    assert LibraryInputs(library, _butler(SITE), config).observations is first
+    assert (len(first), library.reads) == (8, 1)
+    assert LibraryInputs(library, _butler(SITE), config).capture_settings == (SETTING,)
+
+    _count_target_write(config)
+    assert LibraryInputs(library, _butler(SITE), config).observations == first
+    assert library.reads == 2
+
+
+def test_a_sky_model_is_fitted_again_only_when_its_frames_change(
+    config: AppConfiguration, fits: list[int]
 ) -> None:
-    """A failed lookup is not a missing target, and nothing is kept."""
-    from astrometricslib.exceptions import StorageError
+    """A frame of tonight or of another camera leaves the model as it is."""
+    target = make_target(STAR, 4)
+    tonight = target.frames[-1].capture.started_at.timestamp()
+    library = FakeLibrary([target], config)
 
-    monkeypatch.setattr(library_inputs, "_CAMERA_OBSERVATIONS_CACHE", library_inputs.VersionedCache())
-    target = make_target(STAR, 1)
-    library = attach_library_versions(FakeLibrary([target], make_rows(target, REVIEWED)), config)
-    good_get = library.targets.get
-    state = {"fail": True}
+    def visit(now: float) -> None:
+        """Ask for the model, as one run of the suggestions does."""
+        _count_target_write(config)
+        LibraryInputs(library, _butler(SITE), config, now=now).sky_model_for(SETTING)
 
-    def flaky_get(target_id: str) -> Target | None:
-        """Fail while the test says the database is busy.
-
-        Returns
-        -------
-        target : `Target` or `None`
-            The target.
-
-        Raises
-        ------
-        StorageError
-            While the test says the database is busy.
-        """
-        if state["fail"]:
-            raise StorageError("database is locked")
-        return good_get(target_id)
-
-    library.targets.get = flaky_get
-    inputs = LibraryInputs(library, _butler(SITE), config)
-    assert inputs.target(target.id) is None
-    assert any("could not be read" in note for note in inputs.notes)
-
-    # A target that is not there leaves no note.
-    state["fail"] = False
-    quiet = LibraryInputs(library, _butler(SITE), config)
-    assert quiet.target("No such target") is None
-    assert not quiet.notes
-
-    # A failed lookup inside the camera read marks it incomplete: not kept.
-    state["fail"] = True
-    first = LibraryInputs(library, _butler(SITE), config)
-    first.camera_observations(SETTING.camera)
-    assert first.notes
-    state["fail"] = False
-    second = LibraryInputs(library, _butler(SITE), config)
-    assert second.camera_observations(SETTING.camera)
-    assert not second.notes
+    visit(tonight)
+    assert fits == [12]
+    target.frames[-1].quality.sky_glow = 7.0
+    target.frames[0].capture.camera = "Other"
+    visit(tonight)
+    assert fits == [12, 11]
+    target.frames[-2].quality.sky_glow = 7.0
+    visit(tonight)
+    assert fits == [12, 11]
+    # Once the night is over, its frames count.
+    visit(tonight + 86400.0)
+    visit(tonight + 86400.0)
+    assert fits == [12, 11, 15]
 
 
-def test_a_frame_row_with_no_night_is_not_a_finished_night(config: AppConfiguration) -> None:
-    """A frame row with no night may be from tonight; it is left out."""
-    target = make_target(STAR, 2)
-    rows = make_rows(target, REVIEWED)
-    no_night = [
-        row.model_copy(update={"subject": row.subject.model_copy(update={"observing_night_id": None})})
-        for row in rows
-    ]
-    library = attach_library_versions(FakeLibrary([target], no_night), config)
-    inputs = LibraryInputs(library, _butler(SITE), config, now=_local_evening("2026-12-31"))
-    assert inputs.camera_rows(SETTING.camera) == []
+def test_a_sky_model_without_chosen_nights_is_fitted_and_kept_apart(
+    config: AppConfiguration, fits: list[int]
+) -> None:
+    """Leaving a night out refits without it; the full fit is kept."""
+    target = make_target(STAR, 3)
+    inputs = LibraryInputs(FakeLibrary([target], config), _butler(SITE), config)
+    first_night = observing_night_id(FIRST_NIGHT.timestamp())
+    for left_out in ((), [first_night], [first_night], ()):
+        inputs.sky_model_for(SETTING, left_out)
+    assert fits == [12, 8]
+
+
+def test_the_sky_samples_are_the_measured_frames_of_finished_nights(config: AppConfiguration) -> None:
+    """Tonight, an unmeasured frame and one with no time are left out."""
+    target = make_target(STAR, 4)
+    target.frames[0].quality.sky_glow = None
+    target.frames[1].capture.started_at = None
+    inputs = LibraryInputs(FakeLibrary([target], config), _butler(SITE), config, now=_local_evening(REVIEWED))
+
+    [(key, samples)] = inputs.sky_samples(SETTING.camera).items()
+
+    assert key == equipment_key(SETTING)
+    assert all(sample.night_id < REVIEWED for sample in samples)
+    assert len(samples) == 8 - 2 + 4 * (observing_night_id(FIRST_NIGHT.timestamp() + 2 * 86400.0) < REVIEWED)
+    assert inputs.sky_samples("Other") == {}

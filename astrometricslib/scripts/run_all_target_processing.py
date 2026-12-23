@@ -41,7 +41,9 @@ os.environ["HEADLESS"] = "1"
 
 from astrometricslib import Astrometrics, Target, configure_logging
 from astrometricslib._internal.drivers.camera_profile_store import camera_identity, resolve_camera_profile
+from astrometricslib._internal.drivers.quality_store import QualityStore
 from astrometricslib._internal.frames import frame_subject_id
+from astrometricslib.foundation.arguments import to_epoch_seconds
 from astrometricslib.foundation.paths import siril_work_directory as siril_work_directory_path
 from astrometricslib.models.quality.measurement import MeasurementStatus
 from astrometricslib.pipelines.shared.camera_passes import assign_targets_to_cameras, camera_pass_order
@@ -50,6 +52,8 @@ from astrometricslib.pipelines.shared.frame_grouping import (
     select_frames_for_processing,
     split_standard_and_spectral_frames,
 )
+from astrometricslib.pipelines.shared.target_records import save_quality_stamps
+from astrometricslib.pipelines.stacking.frame_measurement_run import record_target_frame_measurements
 from astrometricslib.pipelines.stacking.metrics import (
     FRAME_SET_ASIDE_SKY_MEDIAN,
     STACKING_APERTURE_SET_NUMBER,
@@ -522,9 +526,8 @@ def _stack_one_target(
     """Measure and stack one target's imaging frames and do nothing else.
 
     The frames are chosen as the full pipeline chooses them: one camera, one
-    optic, imaging (not spectral) frames. Every one of them is measured first
-    (`quality.frames.record`), so the stack's
-    predicted noise has the sky of each frame. They then go to the public
+    optic, imaging (not spectral) frames. Every one of them is measured first,
+    so the stack's predicted noise has the sky of each frame. They then go to
     `processing.stacking.run`, which sets aside bad frames, stacks, and
     records the stack's quality rows, and `processing.enhancement.run`
     makes the stack's picture. No astrometry, photometry or spectroscopy
@@ -569,7 +572,14 @@ def _stack_one_target(
     # The stack's predicted noise needs the sky of every frame, so every
     # imaging frame is measured first. Frames measured before and unchanged
     # since are skipped, so a resumed run does not repeat the work.
-    measurement = astrometrics.quality.frames.record(target, frames=standard_frames)
+    measurement = record_target_frame_measurements(
+        target,
+        astrometrics.config,
+        astrometrics.calibration._calibration_library,
+        datetime.now(UTC),
+        frames=standard_frames,
+        save_target=lambda: save_quality_stamps(astrometrics.targets, target),
+    )
     if measurement.already_running:
         raise RuntimeError(f"another run is measuring the frames of '{target.id}'; try again later")
     print(
@@ -605,13 +615,13 @@ def _presence_label(rows: list[Any]) -> str:
 def build_review_row(astrometrics: Any, record: dict) -> dict[str, Any]:
     """Describe what one target's restack recorded.
 
-    The rows are read through the public quality query, only those made
-    since the run began, so an older stack's rows cannot look like a new one's.
+    Only the rows made since the run began are read, so an older stack's rows
+    cannot look like a new one's.
 
     Parameters
     ----------
     astrometrics : `Astrometrics`
-        The library interface, for ``quality.records.query``.
+        The library interface.
     record : `dict`
         The target's newest progress record.
 
@@ -649,10 +659,11 @@ def build_review_row(astrometrics: Any, record: dict) -> dict[str, Any]:
         rows : `list`
             The newest library rows of that metric for this target.
         """
-        return astrometrics.quality.records.query(
+        started_at = to_epoch_seconds(record.get("run_started_at"), "run_started_at")
+        return QualityStore.from_configuration(astrometrics.config).query(
             metric=metric,
-            target=Target(id=row["target"]),
-            since=record.get("run_started_at"),
+            target_id=row["target"],
+            since=None if started_at is None else datetime.fromtimestamp(started_at, UTC),
             library_only=True,
         )
 
@@ -679,7 +690,7 @@ def write_review_list(astrometrics: Any, progress_path: str, review_path: str) -
     Parameters
     ----------
     astrometrics : `Astrometrics`
-        The library interface, for ``quality.records.query``.
+        The library interface.
     progress_path : `str`
         The progress file to read.
     review_path : `str`

@@ -203,7 +203,7 @@ describe('StackSummaryPanel', () => {
         expect(container.textContent).toContain('Measured 60%; limit 50%.');
         expect(callBackendMock).toHaveBeenCalledWith(
             'quality:query',
-            { target_id: 'M 81', level: 'stack', library_only: true, latest_only: true },
+            { target_id: 'M 81', level: 'stack' },
             { silent: true });
         expect(callBackendMock).not.toHaveBeenCalledWith('jobs:query', expect.anything(), expect.anything());
     });

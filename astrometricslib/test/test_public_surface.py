@@ -131,16 +131,12 @@ EXPECTED_MODULE_NAMES = {
         "to_epoch_seconds",
     }),
     "astrometricslib.reports": frozenset({
-        "FrameQualityReport",
         "LimitTier",
         "LocalCatalogStatus",
-        "MeasurementReference",
         "MeasurementStatus",
         "QualityLimit",
         "QualityMeasurement",
-        "RawFrameCheckReport",
         "SetAsideFrame",
-        "SpectralFrameCheckReport",
         "StackQualityReport",
         "StackSummary",
         "SubjectLevel",
@@ -307,7 +303,6 @@ SUB_API_MEMBERS = {
         "delete",
         "frames",
         "get",
-        "get_data_version",
         "get_record_versions",
         "measure_field_centers",
         "query",
@@ -344,28 +339,8 @@ SUB_API_MEMBERS = {
         "query",
     },
     "calibration.frames": {"add", "delete", "query", "reindex", "restore"},
-    "quality": {"blocks", "frames", "records", "stacks"},
-    "quality.records": {
-        "get",
-        "get_camera_data_version",
-        "get_capture_settings",
-        "get_data_version",
-        "get_metric",
-        "get_metrics",
-        "get_paths",
-        "query",
-    },
-    "quality.frames": {"measure", "record"},
-    "quality.stacks": {"get_data_version"},
-    "quality.blocks": {
-        "measure_aperture",
-        "measure_clipped_values",
-        "measure_robust_sigma",
-        "measure_sky",
-        "measure_sky_corners",
-        "measure_sky_gradient",
-        "measure_widths",
-    },
+    "quality": {"records"},
+    "quality.records": {"query"},
     "visualization": {
         "find_stars",
         "get_blink_partner",
@@ -570,8 +545,6 @@ def test_target_catalog_and_processing_share_one_calibration_catalog() -> None:
 
     astrometrics = astrometrics_with_drivers(astrometricslib.AppConfiguration(), MagicMock())
     assert astrometrics.processing._targets is astrometrics.targets
-    assert astrometrics.quality.records._targets is astrometrics.targets
-    assert astrometrics.quality.frames._targets is astrometrics.targets
     assert astrometrics.processing._calibration is astrometrics.calibration
     assert astrometrics.visualization._storage is astrometrics._catalog_access
 

@@ -1,35 +1,19 @@
-"""Purpose: The small measurements a script combines.
+"""Purpose: Find the stars of one image.
 
-Description: These are the owner functions behind
-``astrometrics.quality.blocks`` and
-``astrometrics.quality.blocks.measure_widths``. Each gives a script one of
-the building blocks the pipelines use, from its one home in the library:
-
-* `measure_image_sky`: the empty sky's level and noise (`image_scaling`).
-* `find_image_stars`: the astrometry run's star finder (`star_detection`) or
-  the plain shared finder (`star_finding`).
-* `measure_channel_star_widths`: the star width of each color channel
-  (`star_width_match`).
-* `measure_image_sky_gradient`: the sky's tilt, measured as the preview does
-  (`sky_plane`, built on `binned_sky_plane`).
-* `measure_image_aperture`: aperture photometry with uncertainties
-  (`frame_photometry`, `detector_noise`).
-* `measure_image_sky_corners`: a plate-solved image's corners on the sky
-  (`header_wcs`).
-* `robust_spread` and `clipped_values`: the library's robust spread and
-  clipping loop (`robust_statistics`).
+Description: `find_image_stars` is the owner of ``visualization.find_stars``.
+It runs the astrometry run's star finder (`star_detection`) or the plain
+shared finder (`star_finding`).
 
 An image argument is a FITS path, a frame record or a pixel array. Every
 position is in 1-based pixels (as in FITS and DS9). A raw color mosaic (a
 one-plane frame whose header names a Bayer pattern, ``BAYERPAT``) is refused
-unless the caller passes ``debayer=True``; it is then measured as a color
+unless the caller passes ``debayer=True``; it is then searched as a color
 image of 2 by 2 super-pixels (red, the mean of the two greens, blue), and
 positions and widths are given back in the raw frame's pixels. An array
 carries no header, so it is taken as it is. Nothing is stored.
 """
 
 import os
-from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -37,38 +21,21 @@ import numpy as np
 
 from astrometricslib._internal.drivers.fits_access import (
     collapse_to_2d,
-    header_is_plate_solved,
     read_header,
     read_header_and_data,
 )
-from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import InvalidArgumentError, NotFoundError
 from astrometricslib.models.quality.detections import PointSourceScore, StarDetection
 from astrometricslib.models.quality.image_measurements import (
-    ApertureFlux,
-    ApertureFluxes,
-    ChannelSky,
-    ChannelStarWidths,
     FoundStars,
-    SkyBackground,
-    SkyCorners,
-    SkyGradient,
 )
 from astrometricslib.models.target import FrameRecord
 from astrometricslib.pipelines.shared.quality.star_profile_fitting import BAYER_CELL_SIZE_PX
-from astrometricslib.utilities import robust_statistics
 
 __all__ = [
     "FINDERS",
     "ImageInput",
-    "clipped_values",
     "find_image_stars",
-    "measure_channel_star_widths",
-    "measure_image_aperture",
-    "measure_image_sky",
-    "measure_image_sky_corners",
-    "measure_image_sky_gradient",
-    "robust_spread",
 ]
 
 ImageInput = str | os.PathLike[str] | FrameRecord | np.ndarray
@@ -210,38 +177,6 @@ def _read(image: ImageInput, debayer: bool) -> _Image:
     return _Image(pixels, header)
 
 
-def _channels_first(pixels: np.ndarray) -> np.ndarray:
-    """Give an image as channels first, shape (channels, height, width).
-
-    Parameters
-    ----------
-    pixels : `numpy.ndarray`
-        A 2-D image, or a color image with the channels first or last.
-
-    Returns
-    -------
-    cube : `numpy.ndarray`
-        The image with the channels first; a 2-D image gets one channel.
-    """
-    if pixels.ndim == 2:
-        return pixels[np.newaxis]
-    if pixels.shape[0] in (1, 3, 4):
-        return pixels
-    return np.moveaxis(pixels, -1, 0)
-
-
-def _channel_name(index: int, count: int) -> str:
-    """Name a color channel.
-
-    Returns
-    -------
-    name : `str`
-        ``"red"``, ``"green"`` or ``"blue"`` for a three-channel image, else
-        ``"channel <n>"`` counted from 1.
-    """
-    return _CHANNEL_NAMES[index] if count == 3 else f"channel {index + 1}"
-
-
 def _source_positions(sources: list[dict[str, Any]]) -> np.ndarray:
     """Give the 0-based ``(x, y)`` of finder sources, in either key spelling.
 
@@ -260,97 +195,6 @@ def _source_positions(sources: list[dict[str, Any]]) -> np.ndarray:
         ],
         dtype=float,
     ).reshape(-1, 2)
-
-
-def measure_image_sky(
-    image: ImageInput,
-    *,
-    bias_adu: float | None = None,
-    gain: float | None = None,
-    debayer: bool = False,
-) -> SkyBackground | None:
-    """Measure the empty sky's level and noise in an image.
-
-    This is the library's one sky measurement. It samples the image on a
-    grid and clips out everything that stands above the sky, so a large
-    galaxy or nebula does not raise the level. The noise comes from
-    differences between pixels a few (by default four) columns apart,
-    which assumes the noise of two such pixels is independent; in a
-    debayered, resampled or stacked image it reads low. The numbers are
-    raw ADU (the stored pixel values), with the camera's bias offset
-    still in the level. Give both ``bias_adu`` and ``gain`` for
-    electrons. A color image is measured on the mean of its channels,
-    and each channel is also given on its own. Nothing is stored.
-
-    Parameters
-    ----------
-    image : `str` or `numpy.ndarray`
-        A FITS path, or a pixel array (2-D, or color channels first).
-    bias_adu : `float`, optional
-        The bias level in ADU, taken off the levels for electrons.
-    gain : `float`, optional
-        The gain in electrons per ADU.
-    debayer : `bool`, optional
-        Measure a raw color mosaic as 2 by 2 super-pixels. The green
-        super-pixel is the mean of two pixels, so its noise is about
-        0.7 of one pixel's.
-
-    Returns
-    -------
-    sky : `SkyBackground` or `None`
-        Fields: ``level``, ``noise`` (one standard deviation),
-        ``unit``, ``bias_adu``, ``gain_e_per_adu`` and ``channels``.
-        `None` when the sky cannot be measured (too few usable pixels,
-        or no spread).
-
-    Raises
-    ------
-    InvalidArgumentError
-        If only one of ``bias_adu`` and ``gain`` is given, or the gain
-        is not above zero.
-    """
-    from astrometricslib.pipelines.shared.image_scaling import measure_sky_background
-
-    if (bias_adu is None) != (gain is None):
-        raise InvalidArgumentError("Give both bias_adu and gain for electrons, or neither for ADU.")
-    if gain is not None and not gain > 0.0:
-        raise InvalidArgumentError("gain must be above zero.")
-    read = _read(image, debayer)
-    measured = measure_sky_background(collapse_to_2d(read.pixels))
-    if measured is None:
-        return None
-
-    def convert(level: float, noise: float) -> tuple[float, float]:
-        """Turn a level and noise into the result's unit.
-
-        Returns
-        -------
-        level, noise : `float`
-            In electrons when a gain is given, else in ADU.
-        """
-        if gain is None or bias_adu is None:
-            return float(level), float(noise)
-        return float((level - bias_adu) * gain), float(noise * gain)
-
-    channels = []
-    cube = _channels_first(read.pixels)
-    if cube.shape[0] > 1:
-        for index, plane in enumerate(cube):
-            plane_sky = measure_sky_background(plane)
-            if plane_sky is not None:
-                level, noise = convert(*plane_sky)
-                channels.append(
-                    ChannelSky(channel=_channel_name(index, cube.shape[0]), level=level, noise=noise)
-                )
-    level, noise = convert(*measured)
-    return SkyBackground(
-        level=level,
-        noise=noise,
-        unit="ADU" if gain is None else "electrons",
-        bias_adu=None if bias_adu is None else float(bias_adu),
-        gain_e_per_adu=None if gain is None else float(gain),
-        channels=channels,
-    )
 
 
 def find_image_stars(
@@ -600,370 +444,3 @@ def _find_with_daofind(
         "threshold_sigma": threshold,
         "binned_on_color": False,
     }
-
-
-def measure_channel_star_widths(
-    image: ImageInput,
-    positions: list[tuple[float, float]] | None = None,
-    *,
-    debayer: bool = False,
-) -> ChannelStarWidths:
-    """Measure the star width of each color channel, as the preview does.
-
-    This is the width the color preview matches between its channels.
-    Each star's width is the spread of its light around its center (the
-    second moment), given as the full width at half maximum (FWHM) of a
-    Gaussian star of that spread. A channel's width is the median over
-    the stars. The widths are for comparing the color channels of one
-    image with each other (the preview's channel matching), not one image
-    with another; `visualization.measure_star` gives widths on
-    the library's one star-width scale. Nothing is stored.
-
-    Parameters
-    ----------
-    image : `str` or `numpy.ndarray`
-        A FITS path, or a linear pixel array (2-D, or color channels
-        first).
-    positions : `list` [`tuple` [`float`, `float`]], optional
-        The stars to measure, as ``(x, y)`` in 1-based pixels, such as
-        the ``stars`` of `find_image_stars`. By default the preview's own
-        choice is used: bright, unsaturated, isolated stars found on the
-        green channel (the only channel of a 2-D image).
-    debayer : `bool`, optional
-        Measure a raw color mosaic as 2 by 2 color super-pixels. The
-        widths are given in the raw frame's pixels.
-
-    Returns
-    -------
-    widths : `ChannelStarWidths`
-        Fields: ``widths_px`` (one FWHM per channel, red, green and blue
-        for a color image; empty with no stars; NaN for a channel where
-        no star could be measured), ``estimator`` and ``star_count``.
-    """
-    from astrometricslib.pipelines.stacking.post_processing.star_width_match import (
-        find_measurable_stars,
-        keep_stars_with_full_stamp,
-        measure_channel_widths,
-    )
-
-    read = _read(image, debayer)
-    cube = _channels_first(read.pixels)
-    if positions is None:
-        three = cube if cube.shape[0] == 3 else np.repeat(cube[:1], 3, axis=0)
-        stars = find_measurable_stars(three)
-    else:
-        stars = np.array(
-            [
-                (read.to_measured_pixel(float(x)) - 1.0, read.to_measured_pixel(float(y)) - 1.0)
-                for x, y in positions
-            ],
-            dtype=np.float64,
-        ).reshape(-1, 2)
-    widths = [float(width) * read.cell for width in measure_channel_widths(cube, stars)]
-    used = len(keep_stars_with_full_stamp(cube.shape[1:], stars))
-    return ChannelStarWidths(widths_px=widths, star_count=used)
-
-
-def measure_image_sky_gradient(image: ImageInput, *, debayer: bool = False) -> SkyGradient:
-    """Measure how much the sky tilts across a frame, as the preview does.
-
-    The image is cut into 64 by 64 bins, the bins of empty sky are kept,
-    and a plane is fitted to their medians. The preview subtracts that
-    plane when the tilt is below its limit, and runs GraXpert otherwise.
-    The fit also says whether a vignetting term (darker corners) is
-    used. Nothing is changed or stored.
-
-    Parameters
-    ----------
-    image : `str` or `numpy.ndarray`
-        A FITS path, or a linear pixel array (2-D, or color channels
-        first).
-    debayer : `bool`, optional
-        Measure a raw color mosaic as 2 by 2 color super-pixels.
-
-    Returns
-    -------
-    gradient : `SkyGradient`
-        Fields: ``gradient_fraction``, ``limit_fraction``,
-        ``plane_used``, ``sky_bin_count``, ``plane_coefficients``,
-        ``radial_coefficients``, ``radial_fraction`` and ``reason``.
-    """
-    from astrometricslib.pipelines.stacking.post_processing.sky_plane import choose_background_method
-
-    pixels = _read(image, debayer).pixels
-    decision = choose_background_method(pixels if pixels.ndim == 2 else _channels_first(pixels))
-    return SkyGradient(
-        gradient_fraction=None if decision.gradient_fraction is None else float(decision.gradient_fraction),
-        limit_fraction=float(decision.limit_fraction),
-        plane_used=decision.method == "plane",
-        sky_bin_count=int(decision.sky_bin_count),
-        plane_coefficients=[(float(a), float(b)) for a, b in decision.plane_coefficients],
-        radial_coefficients=[(float(a), float(b)) for a, b in decision.radial_coefficients],
-        radial_fraction=None if decision.radial_fraction is None else float(decision.radial_fraction),
-        reason=decision.reason,
-    )
-
-
-def measure_image_aperture(
-    image: ImageInput,
-    positions: Sequence[tuple[float, float]],
-    radius_px: float | None = None,
-    *,
-    sky_inner_px: float | None = None,
-    sky_outer_px: float | None = None,
-    gain: float | None = None,
-    read_noise_e: float | None = None,
-    channel: int | None = None,
-    config: AppConfiguration | None = None,
-) -> ApertureFluxes:
-    """Measure the light of stars inside circles, with uncertainties.
-
-    This is the library's one aperture photometry (the photometry
-    pipeline's). For each position, the pixels inside the circle are
-    summed (boundary pixels by the share inside), and the sky, the
-    clipped median of a ring around it, is taken off. The uncertainty is
-    the CCD noise equation: the star's own photon noise, the sky, the
-    read noise and the noise of the sky level. That needs the gain and
-    read noise: given here, else from the camera's profile for the
-    frame's setting (or the header's ``EGAIN`` and ``RDNOISE``), else
-    assumed as 1 electron per ADU and no read noise, and the result says
-    which. The equation assumes the bias is taken off (a calibrated
-    frame); on a raw frame the sky term reads high. A raw color mosaic
-    is refused; a color image needs ``channel``. Nothing is stored.
-
-    Parameters
-    ----------
-    image : `str` or `numpy.ndarray`
-        A FITS path, or a pixel array.
-    positions : `Sequence` [`tuple` [`float`, `float`]]
-        The circle centers, as ``(x, y)`` in 1-based pixels, such as the
-        ``stars`` of `find_image_stars`.
-    radius_px : `float`, optional
-        The circle's radius in pixels. The photometry pipeline's radius
-        when left out.
-    sky_inner_px, sky_outer_px : `float`, optional
-        The sky ring's radii in pixels. The pipeline's ring when left out.
-    gain : `float`, optional
-        The gain in electrons per ADU.
-    read_noise_e : `float`, optional
-        The read noise in electrons.
-    channel : `int`, optional
-        For a color image, the channel to measure, counted from 0 (0 is
-        red).
-    config : `AppConfiguration`, optional
-        The settings, which give the camera profiles. The process-wide
-        settings when left out.
-
-    Returns
-    -------
-    photometry : `ApertureFluxes`
-        Fields: ``radius_px``, ``sky_inner_px``, ``sky_outer_px``,
-        ``gain_e_per_adu``, ``read_noise_e``, ``noise_source`` and
-        ``stars`` (each with ``x``, ``y``, ``flux`` and ``flux_error`` in
-        ADU, ``signal_to_noise``, ``peak_adu`` and ``saturated``).
-
-    Raises
-    ------
-    InvalidArgumentError
-        If a color image is given with no channel, a channel is given
-        for an image without it, or a radius, gain or read noise is out
-        of range.
-    """
-    from astrometricslib._internal.drivers.camera_profile_store import resolve_camera_profile
-    from astrometricslib.foundation.parameters import resolve
-    from astrometricslib.pipelines.photometry.pre_processing.detector_noise import (
-        DetectorNoise,
-        resolve_detector_noise,
-    )
-    from astrometricslib.pipelines.photometry.pre_processing.frame_photometry import (
-        APERTURE_RADIUS_PX,
-        SKY_ANNULUS_INNER_RADIUS_PX,
-        SKY_ANNULUS_OUTER_RADIUS_PX,
-        measure_aperture_photometry,
-    )
-
-    read = _read(image, debayer=False)
-    plane = read.pixels
-    if channel is not None:
-        cube = _channels_first(plane)
-        if plane.ndim != 3 or not 0 <= int(channel) < cube.shape[0]:
-            raise InvalidArgumentError(f"channel {channel} is not a channel of this image.")
-        plane = cube[int(channel)]
-    elif plane.ndim != 2:
-        raise InvalidArgumentError("A color image needs channel=, the channel to measure.")
-    radius = float(resolve(APERTURE_RADIUS_PX).value) if radius_px is None else float(radius_px)
-    inner = float(resolve(SKY_ANNULUS_INNER_RADIUS_PX).value) if sky_inner_px is None else float(sky_inner_px)
-    outer = float(resolve(SKY_ANNULUS_OUTER_RADIUS_PX).value) if sky_outer_px is None else float(sky_outer_px)
-    if not 0.0 < radius <= inner < outer:
-        raise InvalidArgumentError("The radii must satisfy 0 < radius_px <= sky_inner_px < sky_outer_px.")
-    if gain is not None and not gain > 0.0:
-        raise InvalidArgumentError("gain must be above zero.")
-    if read_noise_e is not None and not read_noise_e >= 0.0:
-        raise InvalidArgumentError("read_noise_e cannot be negative.")
-    camera = read.header.get("INSTRUME") if read.header is not None else None
-    profile = resolve_camera_profile(str(camera), config) if camera else None
-    found = resolve_detector_noise(profile, read.header) if read.header is not None else DetectorNoise()
-    noise = DetectorNoise(
-        gain_e_per_adu=found.gain_e_per_adu if gain is None else float(gain),
-        read_noise_e=found.read_noise_e if read_noise_e is None else float(read_noise_e),
-        gain_is_assumed=found.gain_is_assumed and gain is None,
-        read_noise_is_assumed=found.read_noise_is_assumed and read_noise_e is None,
-    )
-    if gain is not None and read_noise_e is not None:
-        source = "given"
-    elif noise.gain_is_assumed or noise.read_noise_is_assumed:
-        source = "assumed"
-    else:
-        source = "camera profile or header"
-    saturation = float(profile.pixel_saturation_level_adu.value) if profile is not None else float("inf")
-    stars = []
-    for x, y in positions:
-        measured = measure_aperture_photometry(
-            plane,
-            float(x) - 1.0,
-            float(y) - 1.0,
-            radius,
-            inner,
-            outer,
-            saturation_threshold_adu=saturation,
-            noise=noise,
-        )
-        on_image = measured.flux_error_adu > 0.0
-        flux = float(measured.net_flux_adu) if on_image else None
-        error = float(measured.flux_error_adu) if on_image else None
-        stars.append(
-            ApertureFlux(
-                x=float(x),
-                y=float(y),
-                flux=flux,
-                flux_error=error,
-                signal_to_noise=None if flux is None or not error else flux / error,
-                peak_adu=float(measured.peak_adu) if np.isfinite(measured.peak_adu) else None,
-                saturated=bool(measured.is_saturated),
-            )
-        )
-    return ApertureFluxes(
-        radius_px=radius,
-        sky_inner_px=inner,
-        sky_outer_px=outer,
-        gain_e_per_adu=float(noise.gain_e_per_adu),
-        read_noise_e=float(noise.read_noise_e),
-        noise_source=source,
-        stars=stars,
-    )
-
-
-def measure_image_sky_corners(path: str | os.PathLike[str] | FrameRecord) -> SkyCorners | None:
-    """Give the sky positions of a plate-solved image's four corners.
-
-    The positions come from the plate solution (WCS) in the header,
-    including the lens distortion terms the solver adds, at the outer
-    edges of the corner pixels. Only a plate solution counts: the
-    pointing cards a capture program writes are not one (see
-    `astrometricslib.drivers.header_is_plate_solved`). The result names
-    the sky frame (``RADESYS``) and ``EQUINOX`` the positions are in.
-    Nothing is stored.
-
-    Parameters
-    ----------
-    path : `str`
-        A FITS image.
-
-    Returns
-    -------
-    corners : `SkyCorners` or `None`
-        Fields: ``corners`` (``(ra, dec)`` in degrees, in order around
-        the edge), ``radesys`` and ``equinox``. `None` when the image is
-        not plate-solved or has no usable sky map.
-
-    Raises
-    ------
-    NotFoundError
-        If the file does not exist.
-    """
-    from astrometricslib.pipelines.shared.header_wcs import celestial_wcs, image_corners_on_sky
-
-    path = path.path if isinstance(path, FrameRecord) else os.fspath(path)
-    if not os.path.isfile(path):
-        raise NotFoundError(f"No image at {path}.")
-    header = read_header(path)
-    if not header_is_plate_solved(header):
-        return None
-    wcs = celestial_wcs(header)
-    width, height = header.get("NAXIS1"), header.get("NAXIS2")
-    if wcs is None or not width or not height:
-        return None
-    radesys = header.get("RADESYS", header.get("RADECSYS"))
-    equinox = header.get("EQUINOX", header.get("EPOCH"))
-    try:
-        equinox_value = None if equinox is None else float(equinox)
-    except TypeError, ValueError:
-        equinox_value = None
-    return SkyCorners(
-        corners=image_corners_on_sky(wcs, int(width), int(height)),
-        radesys=None if radesys is None else str(radesys).strip(),
-        equinox=equinox_value,
-    )
-
-
-def robust_spread(values: Sequence[float] | np.ndarray) -> float:
-    """Measure a spread of numbers that a few stray values cannot move.
-
-    The spread is 1.4826 times the median absolute deviation from the
-    median, which equals the standard deviation for normally spread
-    numbers. Values that are not numbers are left out. This is the
-    library's one robust spread.
-
-    Parameters
-    ----------
-    values : `list` [`float`] or `numpy.ndarray`
-        The numbers.
-
-    Returns
-    -------
-    sigma : `float`
-        The spread. NaN when there is no number to measure.
-    """
-    return float(robust_statistics.robust_sigma(np.asarray(values, dtype=np.float64).ravel()))
-
-
-def clipped_values(
-    values: Sequence[float] | np.ndarray,
-    *,
-    clip_sigma: float = 3.0,
-    maximum_passes: int = 5,
-    minimum_count: int = 3,
-) -> list[float] | None:
-    """Drop outlying numbers, again and again, until none is dropped.
-
-    Each pass drops every value farther than ``clip_sigma`` robust
-    spreads (`robust_spread`) from the median of the values kept so far.
-    The passes stop when nothing more is dropped, when a pass would
-    keep fewer than ``minimum_count`` values, or after
-    ``maximum_passes`` passes. This is the library's one clipping loop.
-
-    Parameters
-    ----------
-    values : `list` [`float`] or `numpy.ndarray`
-        The numbers. Values that are not finite are left out.
-    clip_sigma : `float`
-        How many robust spreads from the median a value may lie.
-    maximum_passes : `int`
-        The most clipping passes.
-    minimum_count : `int`
-        The fewest finite values that give a result, and the fewest a
-        pass may keep.
-
-    Returns
-    -------
-    kept : `list` [`float`] or `None`
-        The kept values. `None` when fewer than ``minimum_count`` finite
-        values are given.
-    """
-    kept = robust_statistics.sigma_clipped_values(
-        values,
-        minimum_count=int(minimum_count),
-        maximum_passes=int(maximum_passes),
-        clip_sigma=clip_sigma,
-    )
-    return None if kept is None else kept.tolist()

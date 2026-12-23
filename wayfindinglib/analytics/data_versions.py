@@ -10,8 +10,8 @@ each write adds one to a counter in the ``data_versions`` table of
 ``wayfinding.db`` inside the write's own transaction (see
 `astrometricslib.drivers.bump_data_version`). An update in place, a
 delete, and a row number used again all change the counter, which row
-counts could miss. The science library's own counters are read only as
-opaque texts (`whole_library_version`).
+counts could miss. For all the targets of the science library,
+`library_counter` reads how often they were written.
 
 The guiding baselines of the nights (`guiding_baseline_data_version`) read
 only wayfinding records, so they do not watch the science library. They
@@ -24,16 +24,6 @@ How the equipment did on each night (`night_performance_versions`) has two
 versions, so a new frame or guide sample tonight does not work out the
 finished nights again. A change of the equipment or the configuration works
 out every night again.
-
-Every version of science-library data (all of one kind of data, one target,
-the cameras of a target, a group of frames, the stack data) is an opaque
-text that the science library's public objects give
-(``targets.get_data_version``, ``quality.records.get_camera_data_version``,
-``quality.records.get_data_version`` and ``quality.stacks.get_data_version``).
-They hold no counts or row numbers, so this library depends on nothing about
-how the science library stores its data. `library_data_version` reads one of
-them and gives `None` when the library cannot be read. For all the targets or
-all the stars, `library_counter` reads how often they were written.
 """
 
 from __future__ import annotations
@@ -45,16 +35,13 @@ import os
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from astrometricslib.drivers import read_data_versions
-from astrometricslib.exceptions import AstrometricsError
-from wayfindinglib.analytics.capture_history import PINNED_FRAME_METRICS, frequent_exposure_lengths
-from wayfindinglib.analytics.result_quality.focus_drift import FOCUSER_TEMPERATURE_METRIC
-from wayfindinglib.analytics.star_definitions import STAR_WIDTH_PIXELS_METRIC
+from wayfindinglib.analytics.capture_history import frequent_exposure_lengths
 from wayfindinglib.data_access.equipment_catalog_reader import get_equipment_catalog
 from wayfindinglib.data_access.site_profile_reader import configured_observer_location
 from wayfindinglib.drivers.control_record_store import BULK_GUIDING_SAMPLES_KIND
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Hashable
+    from collections.abc import Hashable
 
     from wayfindinglib.analytics.night_index import NightIndex
 
@@ -69,30 +56,6 @@ CONFIG_SECTION_PREFIX = "Observatory"
 
 They hold the camera profiles (gain, read noise), the equipment items and
 the site."""
-
-
-def library_data_version(read: Callable[[], str], what: str) -> str | None:
-    """Read one opaque data version of the science library.
-
-    Parameters
-    ----------
-    read : `~collections.abc.Callable`
-        Calls the science library, for example
-        ``lambda: astrometrics.targets.get_data_version(target)``.
-    what : `str`
-        What the version is of, for the log message.
-
-    Returns
-    -------
-    version : `str` or `None`
-        The science library's opaque text, or `None` when the library could
-        not be read; the caller must not keep a result then.
-    """
-    try:
-        return read()
-    except AstrometricsError as error:
-        logger.warning("Could not read the data version of %s: %s", what, error)
-        return None
 
 
 def library_counter(astrometrics: Any, kind: str) -> str | None:
@@ -114,36 +77,6 @@ def library_counter(astrometrics: Any, kind: str) -> str | None:
     database = os.path.join(str(astrometrics.config.get_library_path()), "astrometrics.db")
     versions = read_data_versions(database)
     return None if versions is None else str(versions.get(kind, 0))
-
-
-def whole_library_version(astrometrics: Any) -> tuple[str, str, str] | None:
-    """Read the science library's opaque versions of all of its data.
-
-    A result that reads the targets, the quality records and the stars can
-    keep its answer while these three texts stay the same: the library's
-    write counters of its targets and stars (`library_counter`), and
-    ``quality.records.get_data_version()`` with no filter. Any write of any
-    of them changes one.
-
-    Parameters
-    ----------
-    astrometrics : `Any`
-        The science library's high-level interface (``Astrometrics``).
-
-    Returns
-    -------
-    version : `tuple` [`str`, `str`, `str`] or `None`
-        The three texts, or `None` when the library could not be read.
-    """
-    parts = (
-        library_counter(astrometrics, "targets"),
-        library_data_version(lambda: astrometrics.quality.records.get_data_version(), "the quality records"),
-        library_counter(astrometrics, "stars"),
-    )
-    targets, quality, stars = parts
-    if targets is None or quality is None or stars is None:
-        return None
-    return (targets, quality, stars)
 
 
 def config_signs(config: Any) -> str:
@@ -235,9 +168,8 @@ def night_performance_versions(
     or guide sample added tonight leaves the finished nights as they are, and
     each part has its own version:
 
-    - The finished nights: their frames and sessions
-      (`NightIndex.finished_digest`) and the stored measurements of those
-      frames.
+    - The finished nights: their frames, with what was measured on them, and
+      their sessions (`NightIndex.finished_digest`).
     - The night in progress: the same for every night, and the newest guide
       sample.
 
@@ -247,8 +179,7 @@ def night_performance_versions(
     Parameters
     ----------
     context : `ControlContext`
-        Supplies the record store (``records``) and the science library
-        (``astrometrics``).
+        Supplies the record store (``records``).
     index : `NightIndex`
         The nights' frames and sessions.
     signs : `~collections.abc.Hashable`
@@ -261,25 +192,19 @@ def night_performance_versions(
         version, then the night in progress's. `None` when they cannot be
         worked out, in which case the caller must not keep a result.
     """
-    metrics = (*sorted(PINNED_FRAME_METRICS), STAR_WIDTH_PIXELS_METRIC, FOCUSER_TEMPERATURE_METRIC)
     try:
         wayfinding = context.records.data_versions(NIGHT_PERFORMANCE_TABLES)
         newest_sample = context.records.newest_guiding_sample_id()
         if wayfinding is None or newest_sample is None:
             return None
-        quality = context.astrometrics.quality.records
-        finished_rows, all_rows = (
-            tuple(quality.get_data_version(metric=metric, **chosen) for metric in metrics)
-            for chosen in ({"subject_ids": index.finished_subject_ids}, {"level": "frame"})
-        )
         shared = (
             tuple(sorted(wayfinding.items())),
             tuple(sorted(frequent_exposure_lengths(index.frames))),
             signs,
         )
         return (
-            (shared, index.finished_digest, finished_rows),
-            (shared, index.finished_digest, index.tonight_signature, all_rows, newest_sample),
+            (shared, index.finished_digest),
+            (shared, index.finished_digest, index.tonight_signature, newest_sample),
         )
     except Exception:
         # A version that cannot be worked out only means no result is kept.

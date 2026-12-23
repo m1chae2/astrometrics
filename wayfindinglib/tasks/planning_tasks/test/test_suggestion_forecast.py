@@ -1,10 +1,9 @@
 """Purpose: Tests for the forecast behind the suggestions.
 
-Description: Builds a made-up science library (targets, frame measurements and
-stack runs) and checks what is suggested: the gain of one clock hour, the
+Description: Builds a made-up science library (targets with measured frames and
+stacks) and checks what is suggested: the gain of one clock hour, the
 exposures, the sky of the night, and the targets that are left out (stars,
-other setups, no stack, not clear that night). The library is a small stand-in
-with the same ``targets`` and ``quality`` calls the real one has.
+other setups, no stack, not clear that night).
 """
 
 from datetime import UTC, datetime, timedelta
@@ -15,25 +14,16 @@ import pytest
 from astropy.coordinates import SkyCoord
 
 from astrometricslib import AppConfiguration, CaptureSetting, FilterType, FrameRecord, Stack, Target
-from astrometricslib._internal.frames import frame_is_spectral, frame_subject_id
-from astrometricslib._internal.quality import MeasurementOrigin, QualitySubject, StoredCaptureSetting
-from astrometricslib.arguments import Page
 from astrometricslib.models.target import FrameCapture, TargetCatalogValues
-from astrometricslib.reports import MeasurementStatus, QualityMeasurement, SubjectLevel
 from wayfindinglib.analytics.result_quality.frame_observations import (
-    SKY_RATE_METRIC,
-    SKY_RATE_VERSION,
     equipment_key,
 )
 from wayfindinglib.analytics.result_quality.library_inputs import DEFAULT_SITE_PROFILE_ID
 from wayfindinglib.analytics.result_quality.sky_model import SkyModel
 from wayfindinglib.analytics.result_quality.stack_frames import (
     BEST_CASE_TEXT,
-    FRAME_WEIGHT_METRIC,
-    FRAMES_STACKED_METRIC,
 )
-from wayfindinglib.analytics.test.library_version_helpers import attach_library_versions
-from wayfindinglib.analytics.test.stack_forecast_helpers import NOISE_RATIO_METRIC, forecasts_from
+from wayfindinglib.analytics.test.stack_forecast_helpers import forecasts_from
 from wayfindinglib.drivers.butler import DiskButler
 from wayfindinglib.models.equipment_and_site.site_profile import AvoidanceZone, SiteProfile
 from wayfindinglib.models.planning.observation import FrameType
@@ -50,14 +40,12 @@ SITE = SiteProfile(id="site", name="Home", latitude_deg=45.76, longitude_deg=-11
 SETTING = CaptureSetting(
     camera="CamA",
     telescope="Scope",
-    filter_name="L",
+    filter_name=FilterType.L.value,
     exposure_s=60.0,
     gain=100,
     offset=10,
     binning=1,
 )
-SPECTRAL_SETTING = SETTING.model_copy(update={"filter_name": "Star Analyzer 200"})
-"""The same camera behind the grating: a spectroscopy setting (id 2)."""
 NIGHT = "2026-10-10"
 FIRST_NIGHT = datetime(2026, 9, 28, 6, 0, tzinfo=UTC)
 M81 = ("M 81", "09h 55m 33s", "+69° 03′ 55″")
@@ -95,135 +83,53 @@ def _target(spec: tuple[str, str, str], frame_count: int, nights: int = 1, **ext
                 FrameRecord(
                     path=f"/lib/lights/{target_id}/Scope/CamA/n{night}_{index:03d}.fits",
                     configuration_id=SETUP.id,
-                    capture=FrameCapture(started_at=moment.timestamp(), exposure_s=60),
+                    capture=FrameCapture(
+                        started_at=moment,
+                        exposure_s=60,
+                        camera="CamA",
+                        filter=FilterType.L,
+                        gain=100,
+                        offset=10,
+                        binning=1,
+                    ),
+                    quality={"sky_glow": 0.5},
                 )
             )
     return Target(
         id=target_id,
         sky=SkyCoord(ra, dec, unit=("hourangle", "deg")),
         frames=frames,
-        stacks=[Stack(configuration_id=SETUP.id, stacked_image=f"/lib/stacks/lights/{target_id}/stack.fits")],
+        stacks=[
+            Stack(
+                configuration_id=SETUP.id,
+                filter=FilterType.L,
+                stacked_image=f"/lib/stacks/lights/{target_id}/stack.fits",
+            )
+        ],
         **extra,
     )
 
 
-def _frame_rows(target: Target, sky: float = 0.5) -> list[QualityMeasurement]:
-    """Build the sky rate of every frame of a target.
-
-    Returns
-    -------
-    rows : `list` [`QualityMeasurement`]
-        The rows.
-    """
-    return [
-        QualityMeasurement(
-            metric=SKY_RATE_METRIC,
-            definition_version=SKY_RATE_VERSION,
-            subject=QualitySubject(
-                level=SubjectLevel.FRAME,
-                subject_id=frame_subject_id(frame.path, target.id),
-                target_id=target.id,
-                observing_night_id=frame.capture.started_at.date().isoformat(),
-                capture_setting_id=2 if frame_is_spectral(frame) else 1,
-            ),
-            status=MeasurementStatus.MEASURED,
-            value=sky,
-            origin=MeasurementOrigin.MEASURED,
-            run_id="frames",
-            measured_at=FIRST_NIGHT,
-        )
-        for frame in target.frames
-    ]
-
-
-def _stack_rows(target: Target, noise_over_predicted: float | None = 1.2) -> list[QualityMeasurement]:
-    """Build the rows of one stack that holds every frame of a target.
+class FakeLibrary:
+    """A stand-in for the science library.
 
     Parameters
     ----------
-    target : `Target`
-        The target.
+    targets : `list` [`Target`]
+        The library targets.
     noise_over_predicted : `float` or `None`, optional
-        The measured noise over the predicted noise. No row with ``None``.
-
-    Returns
-    -------
-    rows : `list` [`QualityMeasurement`]
-        The stack and weight rows.
+        The noise of their stacks over the noise their frames predict.
     """
-    stack_id = target._frame_subject_id(target.stacks[0].stacked_image)
-    values = [(FRAMES_STACKED_METRIC, SubjectLevel.STACK, stack_id, float(len(target.frames)))]
-    if noise_over_predicted is not None:
-        values.append((NOISE_RATIO_METRIC, SubjectLevel.STACK, stack_id, noise_over_predicted))
-    values += [
-        (FRAME_WEIGHT_METRIC, SubjectLevel.FRAME, frame_subject_id(frame.path, target.id), 1.0)
-        for frame in target.frames
-    ]
-    return [
-        QualityMeasurement(
-            metric=metric,
-            definition_version=1,
-            subject=QualitySubject(level=level, subject_id=subject_id, target_id=target.id),
-            status=MeasurementStatus.MEASURED,
-            value=value,
-            origin=MeasurementOrigin.MEASURED,
-            run_id="stack-run",
-            measured_at=FIRST_NIGHT,
-            row_id=100,
-        )
-        for metric, level, subject_id, value in values
-    ]
 
-
-class FakeLibrary:
-    """A stand-in for the science library's ``targets`` and ``quality``."""
-
-    def __init__(self, targets: list[Target], rows: list[QualityMeasurement]) -> None:
-        """Keep the targets and the stored rows.
-
-        Parameters
-        ----------
-        targets : `list` [`Target`]
-            The library targets.
-        rows : `list` [`QualityMeasurement`]
-            Every stored measurement.
-        """
-        self.rows = rows
+    def __init__(self, targets: list[Target], noise_over_predicted: float | None = 1.2) -> None:
         self.targets = SimpleNamespace(query=lambda **_k: SimpleNamespace(items=tuple(targets)))
-        self.equipment = SimpleNamespace(get_default=lambda: SETUP)
-        self.config = NO_CAMERAS
-        self.processing = forecasts_from(lambda: self.rows)
-        settings = {1: SETTING, 2: SPECTRAL_SETTING}
-        self.quality = SimpleNamespace(
-            records=SimpleNamespace(
-                query=self._query,
-                get_capture_settings=lambda ids=None: [
-                    StoredCaptureSetting(id=key, setting=value) for key, value in settings.items()
-                ],
-            )
+        self.stars = SimpleNamespace(query=lambda **_k: SimpleNamespace(items=()))
+        self.equipment = SimpleNamespace(
+            get_default=lambda: SETUP,
+            query=lambda: [SimpleNamespace(id=SETUP.id, telescope=SimpleNamespace(name="Scope"))],
         )
-
-    def _query(
-        self,
-        metric: str | None = None,
-        level: str | None = None,
-        target: Target | None = None,
-        **_: Any,
-    ) -> Page:
-        """Answer ``quality.records.query`` from the stored rows.
-
-        Returns
-        -------
-        answer : `Page`
-            The rows that match the metric, level and target.
-        """
-        return Page.of([
-            row
-            for row in self.rows
-            if (metric is None or row.metric == metric)
-            and (level is None or row.subject.level.value == level)
-            and (target is None or row.subject.target_id == target.id)
-        ])
+        self.config = NO_CAMERAS
+        self.processing = forecasts_from(noise_over_predicted)
 
 
 @pytest.fixture
@@ -253,7 +159,7 @@ def _forecast(
     forecast : `SuggestionForecast`
         The forecast.
     """
-    context._astrometrics = attach_library_versions(library, context.config)
+    context._astrometrics = library
     return SuggestionForecast(context, night)
 
 
@@ -266,7 +172,7 @@ def _stacked(spec: tuple[str, str, str], frame_count: int, ratio: float | None =
         The library.
     """
     target = _target(spec, frame_count)
-    return FakeLibrary([target], _frame_rows(target) + _stack_rows(target, ratio))
+    return FakeLibrary([target], ratio)
 
 
 def _only(library: FakeLibrary) -> Target:
@@ -289,7 +195,7 @@ def test_the_exposures_are_as_much_again_as_the_stack_holds(context: PlanningCon
     row, suggestion = outlook.exposures, outlook.suggestion
     assert (row.frame_type, row.filter, row.exposure_s, row.count) == (
         FrameType.LIGHT,
-        FilterType.NONE,
+        FilterType.L,
         60.0,
         20,
     )
@@ -422,7 +328,8 @@ def test_only_the_setup_in_use_counts(context: PlanningContext) -> None:
 def test_a_target_with_no_stack_gives_no_answer(context: PlanningContext) -> None:
     """There is nothing to add an hour to."""
     target = _target(NGC_7331, 10)
-    outlook = _forecast(context, FakeLibrary([target], _frame_rows(target))).judge(target)
+    target.stacks.clear()
+    outlook = _forecast(context, FakeLibrary([target])).judge(target)
     assert outlook.verdict == Verdict.UNKNOWN
     assert "no stack" in outlook.cause
 

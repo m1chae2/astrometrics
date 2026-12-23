@@ -22,9 +22,8 @@ The steps, in order:
    ``preview`` stage's time is the enhancement run's time.
 3. The analysis steps run one after another, each a background job like the
    buttons in the display: ``photometry`` (``analysis:analyze_image`` on the
-   new stack, the "Analyze Target" button), ``frame_measurements``
-   (``quality:record_frame_measurements``) and ``stack_comparison``
-   (``quality:measure_stack``). The last two start a job without telling the
+   new stack, the "Analyze Target" button) and ``stack_comparison``
+   (``quality:measure_stack``). The last one starts a job without telling the
    job's number, so the script waits until every job that is new for the
    target has ended.
 
@@ -74,7 +73,7 @@ JOB_APPEARS_SECONDS = 20.0
 #: Job states that mean the job is over.
 TERMINAL_STATUSES = ("completed", "failed", "cancelled")
 #: The analysis steps in the order they run by default.
-DEFAULT_ANALYSIS_STEPS = ("photometry", "frame_measurements", "stack_comparison")
+DEFAULT_ANALYSIS_STEPS = ("photometry", "stack_comparison")
 #: The stage keys of a stacking job in order. Used only to name stage numbers.
 STAGE_KEYS = (
     "choose_frames",
@@ -469,7 +468,7 @@ def analysis_request(step: str, target: str, stack_path: str | None) -> tuple[st
     Parameters
     ----------
     step : `str`
-        ``photometry``, ``frame_measurements`` or ``stack_comparison``.
+        ``photometry`` or ``stack_comparison``.
     target : `str`
         The target.
     stack_path : `str` or `None`
@@ -494,8 +493,6 @@ def analysis_request(step: str, target: str, stack_path: str | None) -> tuple[st
             "image_files": [stack_path],
             "type": "photometry",
         }
-    if step == "frame_measurements":
-        return "quality:record_frame_measurements", {"target_id": target}
     if step == "stack_comparison":
         return "quality:measure_stack", {"target_id": target, "stack_path": stack_path}
     raise ValueError(f"unknown analysis step '{step}'")

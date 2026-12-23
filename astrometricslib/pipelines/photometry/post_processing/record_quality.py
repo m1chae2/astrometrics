@@ -37,9 +37,6 @@ from astrometricslib.models.quality.gate_result import (
 )
 from astrometricslib.models.quality.limit import LimitTier
 from astrometricslib.models.quality.measurement import MeasurementStatus, QualityMeasurement
-from astrometricslib.models.quality.quality_summary import (
-    PhotometryPipelineQualityMetrics,
-)
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
     EvidenceStatus,
@@ -68,7 +65,6 @@ from astrometricslib.pipelines.photometry.metrics import (
     PHOTOMETRY_NOTICE_LOGGED_WARNINGS,
     PHOTOMETRY_NOTICE_SESSION_WITHOUT_COMPARISON_STARS,
     PHOTOMETRY_NOTICE_STARS_WITHOUT_LIGHT_CURVE,
-    PHOTOMETRY_VARIABLE_CANDIDATE_COUNT,
 )
 from astrometricslib.pipelines.photometry.post_processing.missing_star_reasons import (
     MissingStarReason,
@@ -107,7 +103,6 @@ from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
     GateLimitSource,
     PipelineRunContext,
     build_and_record_measurements,
-    build_measurement,
     gate_measurement,
 )
 
@@ -1237,17 +1232,14 @@ def _worst_corner_px(summaries: Sequence[CentroidShiftSummary]) -> float | None:
 
 
 def photometry_run_measurements(
-    metrics: PhotometryPipelineQualityMetrics,
     gates: Sequence[GateResult],
     inputs: PhotometryRunInputs,
     context: PipelineRunContext,
 ) -> list[QualityMeasurement]:
-    """Build the candidate count, checks and notices of one run.
+    """Build the checks and notices of one run.
 
     Parameters
     ----------
-    metrics : `PhotometryPipelineQualityMetrics`
-        The run's summary metrics.
     gates : `Sequence` [`GateResult`]
         The run's gates from `photometry_run_gates`.
     inputs : `PhotometryRunInputs`
@@ -1258,7 +1250,7 @@ def photometry_run_measurements(
     Returns
     -------
     measurements : `list` [`QualityMeasurement`]
-        The variable-candidate count, one row for each gate with its outcome
+        One row for each gate with its outcome
         and limit, and a row for each notice, all about the run. The
         flux-uncertainty value is ``assumed`` when the errors assumed a
         gain of 1 e-/ADU. The catalog zero points of the frames are not here;
@@ -1267,17 +1259,6 @@ def photometry_run_measurements(
     """
     subject = context.run_subject()
     measurements: list[QualityMeasurement] = []
-
-    count = metrics.variable_candidate_count
-    measurements.append(
-        build_measurement(
-            _SPEC_BY_NAME[PHOTOMETRY_VARIABLE_CANDIDATE_COUNT],
-            None if count is None else float(count),
-            context,
-            subject,
-            reason="The run did not count this for the summary.",
-        )
-    )
 
     gates_by_name = {gate.name: gate for gate in gates}
     for gate_name, limit_source in GATE_LIMIT_SOURCES.items():
@@ -1454,7 +1435,6 @@ def logged_warnings_notice_measurement(
 
 
 def record_photometry_quality(
-    metrics: PhotometryPipelineQualityMetrics,
     gates: Sequence[GateResult],
     inputs: PhotometryRunInputs,
     context: PipelineRunContext,
@@ -1465,8 +1445,6 @@ def record_photometry_quality(
 
     Parameters
     ----------
-    metrics : `PhotometryPipelineQualityMetrics`
-        The run's summary metrics.
     gates : `Sequence` [`GateResult`]
         The run's gates.
     inputs : `PhotometryRunInputs`
@@ -1483,7 +1461,7 @@ def record_photometry_quality(
         building the rows or in storing them (both are logged).
     """
     run_count = build_and_record_measurements(
-        lambda: photometry_run_measurements(metrics, gates, inputs, context),
+        lambda: photometry_run_measurements(gates, inputs, context),
         f"photometry run on {context.target_id}",
         config=config,
     )

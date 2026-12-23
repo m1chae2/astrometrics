@@ -120,9 +120,6 @@ astrometricslib/_internal/drivers/sky_tiles.py,_GAIA_HEALPIX_LEVEL,Gaia ID forma
 astrometricslib/_internal/drivers/sky_tiles.py,_MAXIMUM_POINTS_PER_BLOCK,Memory cap on one block of sample points; no result change
 astrometricslib/_internal/drivers/sky_tiles.py,_SAMPLES_PER_PIXEL_WIDTH,Sampling resolution for pixel coverage; structure
 astrometricslib/_internal/drivers/sky_tiles.py,_SOURCE_ID_PIXEL_SHIFT,Gaia ID format constant
-astrometricslib/api/_quality_building_blocks.py,QualityBlocks.measure_clipped_values.clip_sigma,A script's own clipping choice; the pipelines pass their tuned values
-astrometricslib/api/_quality_building_blocks.py,QualityBlocks.measure_clipped_values.maximum_passes,A script's own clipping choice; the pipelines pass their tuned values
-astrometricslib/api/_quality_building_blocks.py,QualityBlocks.measure_clipped_values.minimum_count,A script's own clipping choice; the pipelines pass their tuned values
 astrometricslib/api/visualization.py,Visualization.measure_star.cut_angle_deg,A direction chosen by the caller; 0 means along a column
 astrometricslib/api/_target_frames.py,TargetFrames.query.offset,Pagination start; 0 means from the first row
 astrometricslib/api/calibration.py,CalibrationCatalog.query.offset,Pagination start; 0 means from the first row
@@ -130,7 +127,6 @@ astrometricslib/api/calibration.py,CalibrationFrames.query.offset,Pagination sta
 astrometricslib/api/equipment.py,Equipment.query.offset,Pagination start; 0 means from the first row
 astrometricslib/api/jobs.py,Jobs.get_log.limit,Row or item cap that callers pass; plumbing
 astrometricslib/api/jobs.py,Jobs.query.offset,Pagination start; 0 means from the first row
-astrometricslib/api/quality.py,QualityMeasurements.query.offset,Pagination start; 0 means from the first row
 astrometricslib/api/stars.py,StellarCatalog.query.offset,Pagination start; 0 means from the first row
 astrometricslib/api/targets.py,TargetCatalog.measure_field_centers.max_frames_per_target,Cap on frames read to find field centers; sampling only
 astrometricslib/api/targets.py,TargetCatalog.query.offset,Pagination start; 0 means from the first row
@@ -394,7 +390,6 @@ astrometricslib/pipelines/shared/quality/star_profile_fitting.py,_MINOR_AXIS_STA
 astrometricslib/pipelines/shared/quality/star_ring.py,_SKY_CLIP_ITERATIONS,"Rounds of sigma clipping for the ring sky plane; the same 5 rounds as the profile sky, and the fit settles in fewer"
 astrometricslib/pipelines/shared/quality/star_ring.py,_SKY_CLIP_SIGMA,Clipping limit of the ring sky plane; the same 3 sigma as the profile sky
 astrometricslib/pipelines/shared/quality/star_ring.py,_SKY_MINIMUM_PIXELS,"Fewest pixels the sky annulus needs, as for the profile's sky; below it the profile sky is used"
-astrometricslib/pipelines/shared/quality/stored_measurements.py,query_measurements.offset,Pagination start; 0 means from the first row
 astrometricslib/pipelines/shared/registration_record.py,HOMOGRAPHY_LENGTH,Homography has nine entries
 astrometricslib/pipelines/shared/registration_record.py,REGISTRATION_RECORD_VERSION,software plumbing
 astrometricslib/pipelines/shared/session_identification.py,_resolve_frame_wcs_with_fit.solve_timeout,Plate-solve timeout; affects only failure handling
@@ -458,7 +453,6 @@ astrometricslib/pipelines/spectroscopy/pre_processing/other_dot_samples.py,_BUMP
 astrometricslib/pipelines/spectroscopy/pre_processing/other_dot_samples.py,_MINIMUM_DOT_BOX_SHARE,Method choice: a measured dot profile must hold most of the light in its own box
 astrometricslib/pipelines/spectroscopy/pre_processing/other_dot_samples.py,_PROFILE_STRIP_HALF_WIDTH_PX,Method choice: pixels each side of the line through the dot that its profile is averaged over
 astrometricslib/pipelines/spectroscopy/pre_processing/other_dot_samples.py,_UNLISTED_DOT_POSITION_ERROR_PX,Measured median distance between the sky map and the placed stars (Navi)
-astrometricslib/pipelines/spectroscopy/pre_processing/spectral_frame_check.py,MAXIMUM_BLOBS_REPORTED,Length of reported list
 astrometricslib/pipelines/spectroscopy/pre_processing/spectral_resolution.py,FWHM_PER_SIGMA,unit or physical constant
 astrometricslib/pipelines/spectroscopy/pre_processing/spectral_resolution.py,MINIMUM_RESOLUTION_ELEMENT_PIXELS,Nyquist floor: two samples per element
 astrometricslib/pipelines/spectroscopy/pre_processing/spectral_resolution.py,PROFILE_BLUR_LEVELS,Approximation level count
@@ -486,9 +480,6 @@ astrometricslib/pipelines/spectroscopy/processing/titanium_oxide_band.py,TITANIU
 astrometricslib/pipelines/spectroscopy/spectrum_tuning_data.py,_LOAD_CHUNK_SIZE,Batch size for reading stored stars in a tuning run; affects only memory use
 astrometricslib/pipelines/spectroscopy/utilities/calibration_tuner.py,_FRACTIONAL_PROMINENCE_STEP,Search step size
 astrometricslib/pipelines/spectroscopy/utilities/registration_quality.py,_UNBOUNDED_SIGMA,Unbounded sigma sentinel
-astrometricslib/pipelines/stacking/building_blocks.py,clipped_values.clip_sigma,A script's own clipping choice; the pipelines pass their tuned values
-astrometricslib/pipelines/stacking/building_blocks.py,clipped_values.maximum_passes,A script's own clipping choice; the pipelines pass their tuned values
-astrometricslib/pipelines/stacking/building_blocks.py,clipped_values.minimum_count,A script's own clipping choice; the pipelines pass their tuned values
 astrometricslib/pipelines/stacking/calibration_catalog.py,query_calibration_frames.offset,Pagination start; 0 means from the first row
 astrometricslib/pipelines/stacking/calibration_catalog.py,query_calibration_sets.offset,Pagination start; 0 means from the first row
 astrometricslib/pipelines/stacking/calibration_measurement_run.py,CALIBRATION_MEASUREMENT_WORKERS,software plumbing
@@ -496,7 +487,6 @@ astrometricslib/pipelines/stacking/calibration_measurement_run.py,FAILURE_NOTES_
 astrometricslib/pipelines/stacking/calibration_measurement_run.py,STAMP_SAVE_INTERVAL_FRAMES,"Save interval, log limit or placeholder; plumbing only."
 astrometricslib/pipelines/stacking/dark_defect_run.py,DARK_DEFECT_WORKERS,software plumbing
 astrometricslib/pipelines/stacking/dark_defect_run.py,_NOTE_LIMIT,"Save interval, log limit or placeholder; plumbing only."
-astrometricslib/pipelines/stacking/folder_frame_measurement.py,_NO_CAPTURE_SETTING_ID,"Save interval, log limit or placeholder; plumbing only."
 astrometricslib/pipelines/stacking/frame_measurement_run.py,BIAS_FRAMES_FOR_LEVEL,Sample size of a level read; plumbing
 astrometricslib/pipelines/stacking/frame_measurement_run.py,FAILURE_NOTES_LIMIT,"Save interval, log limit or placeholder; plumbing only."
 astrometricslib/pipelines/stacking/frame_measurement_run.py,MEASUREMENT_WORKER_COUNT,Plumbing: worker count
@@ -597,7 +587,6 @@ astrometricslib/pipelines/stacking/pre_processing/frame_set_aside.py,WARN_SET_AS
 astrometricslib/pipelines/stacking/pre_processing/set_aside_listing.py,_SNAPSHOT_CACHE_SIZE,"Memory cap of the set-aside folder cache; speed only, the listing is the same"
 astrometricslib/pipelines/stacking/pre_processing/stack_calibration_health.py,_BATCH_EXPOSURE_DECIMALS,software plumbing
 astrometricslib/pipelines/stacking/pre_processing/stack_inputs.py,STACKING_ALGORITHM_VERSION,software plumbing
-astrometricslib/pipelines/stacking/processing/group_alignment.py,EXTENDED_TARGET_RIVAL_WINDOW_FACTOR,Fixed multiple of the zero-order search window; relative
 astrometricslib/pipelines/stacking/processing/group_position_map.py,NODE_SPACING_PIXELS,Spacing of the coarse position grid; far finer than the lens distortion changes (sampling).
 astrometricslib/pipelines/stacking/processing/group_position_map.py,_JACOBIAN_STEP_PIXELS,Step of the finite difference that reports the turn and the scale; numerics.
 astrometricslib/pipelines/stacking/processing/group_position_map.py,_ROWS_PER_BLOCK,Memory block size of the covered mask; plumbing.
@@ -661,8 +650,6 @@ wayfindinglib/analytics/pointing_model.py,_TERM_COUNT,Number of fitted terms: st
 wayfindinglib/analytics/result_quality/capture_overheads.py,wall_clock_estimate.autofocus_runs,Count of autofocus runs; 0 means none
 wayfindinglib/analytics/result_quality/focus_drift.py,BOOTSTRAP_SEED,software plumbing
 wayfindinglib/analytics/result_quality/focus_drift.py,_insufficient.dropped,Count of dropped items; 0 means none
-wayfindinglib/analytics/result_quality/frame_observations.py,SKY_RATE_VERSION,Definition version of a metric; software plumbing
-wayfindinglib/analytics/result_quality/library_inputs.py,CAMERA_OBSERVATIONS_CACHE_MAXIMUM_ENTRIES,software plumbing
 wayfindinglib/analytics/result_quality/library_inputs.py,SKY_MODEL_CACHE_MAXIMUM_ENTRIES,Plumbing: cache size
 wayfindinglib/analytics/result_quality/sky_geometry.py,KASTEN_YOUNG_OFFSET_DEG,Literature airmass constant
 wayfindinglib/analytics/result_quality/sky_geometry.py,KASTEN_YOUNG_POWER,Literature airmass constant

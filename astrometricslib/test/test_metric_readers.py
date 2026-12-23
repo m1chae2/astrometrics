@@ -50,6 +50,7 @@ READERS: dict[str, tuple[str, ...]] = {
         "frame.clipped_mean_level_adu",
         "frame.neighbor_noise_adu",
         "frame.pixel_checksum",
+        "frame.saturated_pixel_fraction",
         "frame.value_step_adu",
         "frame.zero_pixel_fraction",
     ),
@@ -63,30 +64,27 @@ READERS: dict[str, tuple[str, ...]] = {
         "stacking.aperture_set_number",
         "stacking.expected_empty_aperture_noise_stack_unit",
     ),
-    "wayfindinglib/analytics/capture_history.py": (
+    "astrometricslib/pipelines/stacking/frame_measurement_run.py": (
         "frame.background_level_adu",
-        "frame.saturated_pixel_fraction",
+        "frame.sky_rate_e_per_s_per_px",
     ),
-    "wayfindinglib/analytics/result_quality/stack_frames.py": (
-        "stacking.frame_weight",
-        "stacking.frames_stacked_count",
-    ),
-    "wayfindinglib/analytics/calibration_checklist.py": (
+    "astrometricslib/pipelines/stacking/pre_processing/dark_current_tuning.py": (
         "frame.sensor_temperature_degc",
+    ),
+    "astrometricslib/scripts/fill_frame_quality.py": ("photometry.catalog_zero_point_gaia_g_mag",),
+    "wayfindinglib/analytics/calibration_checklist.py": (
         "stacking.empty_aperture_noise_stack_unit",
         "stacking.flat_frame_count",
         "stacking.flat_noise_fraction",
         "stacking.flat_noise_in_aperture_stack_unit",
+        "stacking.frame_weight",
+        "stacking.frames_stacked_count",
         "stacking.group_exposure_s",
     ),
-    "wayfindinglib/analytics/result_quality/focus_drift.py": ("frame.focuser_temperature_degc",),
-    "wayfindinglib/analytics/result_quality/frame_observations.py": ("frame.sky_rate_e_per_s_per_px",),
-    "wayfindinglib/analytics/result_quality/library_inputs.py": ("photometry.variable_candidate_count",),
     "wayfindinglib/analytics/star_definitions.py": (
         "frame.star_width_moffat_arcsec",
         "frame.star_width_moffat_px",
     ),
-    "wayfindinglib/tasks/control_tasks/centering_exposure.py": ("photometry.catalog_zero_point_gaia_g_mag",),
 }
 
 

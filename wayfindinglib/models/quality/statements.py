@@ -31,7 +31,7 @@ from typing import Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from astrometricslib import CaptureSetting
-from astrometricslib.reports import MeasurementReference, QualityLimit
+from astrometricslib.reports import QualityLimit
 
 
 class ActionClass(StrEnum):
@@ -217,15 +217,12 @@ class TargetStatement(BaseModel):
         The values proposed. ``None`` for a constraint or missing data.
     expected_effect : `ExpectedEffect` or `None`
         What the action is expected to do.
-    evidence : `list` [`MeasurementReference`]
-        The exact measurements used.
     limits : `list` [`QualityLimit`]
         The limits they were compared with.
     values : `dict` [`str`, `float` or `str` or `None`]
-        Numbers the statement rests on that are not rows of the measurement
-        store, such as guide-log values and counts. They stay readable by
-        machines so a reader need not parse the message. The keys are plain
-        names. Empty when every number is cited as evidence.
+        Numbers the statement rests on, such as guide-log values and counts.
+        They stay readable by machines so a reader need not parse the message.
+        The keys are plain names.
     confidence : `Confidence`
         How well the rule is backed.
     """
@@ -242,7 +239,6 @@ class TargetStatement(BaseModel):
     reason: str = ""
     proposed_action: ProposedAction | None = Field(default=None, alias="proposedAction")
     expected_effect: ExpectedEffect | None = Field(default=None, alias="expectedEffect")
-    evidence: list[MeasurementReference] = Field(default_factory=list)
     limits: list[QualityLimit] = Field(default_factory=list)
     values: dict[str, float | str | None] = Field(default_factory=dict)
     confidence: Confidence

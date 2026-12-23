@@ -78,32 +78,31 @@ A script in VS Code (in the git-ignored `scripts/` folder) is the place to try a
 A script that follows the convention:
 
 ```python
-def measure_night_sky(target, night):
-    """Measure the sky level of each frame of one observing night."""
+def count_night_stars(target, night):
+    """Count the stars in each frame of one observing night."""
     frames = astrometrics.targets.frames.query(target, night=night)
-    return [astrometrics.quality.blocks.measure_sky(frame.path) for frame in frames]
+    return [astrometrics.visualization.find_stars(frame.path).star_count for frame in frames]
 
 
-levels = measure_night_sky("M 31", "2026-11-20")
-print([round(sky.level, 1) for sky in levels if sky is not None])
+print(count_night_stars("M 31", "2026-11-20"))
 ```
 
 The same function in the library. Each public call is replaced with the owner its docstring names. The owner of `targets.frames.query` also takes the configuration, which the public object held, so it becomes an input:
 
 ```python
-from astrometricslib.pipelines.stacking.building_blocks import measure_image_sky
+from astrometricslib.pipelines.stacking.building_blocks import find_image_stars
 from astrometricslib.pipelines.stacking.frame_queries import query_frames
 
 
-def measure_night_sky(target, night, config):
-    """Measure the sky level of each frame of one observing night."""
+def count_night_stars(target, night, config):
+    """Count the stars in each frame of one observing night."""
     frames = query_frames(target, config, night=night)
-    return [measure_image_sky(frame.path) for frame in frames]
+    return [find_image_stars(frame.path).star_count for frame in frames]
 ```
 
 The driver lines stay in the script. The steps:
 
-1. Write the prototype with public calls only, following the convention above. Besides the sub-APIs, `astrometrics.quality.blocks` offers small building blocks that take a FITS path, a frame record or a pixel array and give 1-based pixel positions: `measure_sky`, `measure_widths`, `measure_sky_gradient`, `measure_aperture`, `measure_sky_corners`, `measure_robust_sigma` and `measure_clipped_values`. Do not copy library code into the script.
+1. Write the prototype with public calls only, following the convention above. Do not copy library code into the script.
 2. Move the function into `astrometricslib/pipelines/shared/` when several pipelines need it, or else into the package of the stage it serves, such as `pipelines/stacking/post_processing/`. Replace each public call with the owner named on its `Owner:` line.
 3. Make each number you chose a `TunedParameter`. List a plain constant in the parameter inventory.
 4. Write the tests and the docstrings: a description at the top of each file and a docstring on every function and test. Update the README of the package the function joins.

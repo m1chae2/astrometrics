@@ -205,10 +205,7 @@ def _resource_and_processing_entries() -> list[dict]:
             "preview",
         )
     ]
-    steps = [
-        {"step": step, "seconds": 2.0, "usage": usage}
-        for step in ("photometry", "frame_measurements", "stack_comparison")
-    ]
+    steps = [{"step": step, "seconds": 2.0, "usage": usage} for step in ("photometry", "stack_comparison")]
     report = {
         "plan": {"frame_count": 3},
         "total_seconds": 9.0,

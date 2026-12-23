@@ -35,24 +35,19 @@ from astrometricslib import FrameRecord, Target
 from astrometricslib.arguments import Page, TimeInput, check_limit, observing_night_id, to_epoch_seconds
 from astrometricslib.exceptions import InvalidArgumentError, StorageError
 from astrometricslib.parameters import resolve_parameter
-from astrometricslib.reports import SubjectLevel
 from wayfindinglib.analytics.alignment_sessions import drift_rates, group_alignment_attempts
+from wayfindinglib.analytics.capture_history import read_star_widths
 from wayfindinglib.analytics.data_versions import (
     library_counter,
     night_performance_versions,
     nights_context_signs,
-    whole_library_version,
 )
 from wayfindinglib.analytics.line_fit import MINIMUM_POINTS_FOR_SLOPE_ERROR
 from wayfindinglib.analytics.night_index import NightIndex, build_night_index
 from wayfindinglib.analytics.observation_reading import fold_target_id
 from wayfindinglib.analytics.pointing_model import fit_pointing_model
-from wayfindinglib.analytics.result_quality.focus_drift import FOCUSER_TEMPERATURE_METRIC
-from wayfindinglib.analytics.result_quality.library_inputs import (
-    LibraryInputs,
-    target_direction,
-    times_and_directions,
-)
+from wayfindinglib.analytics.result_quality.frame_observations import target_direction
+from wayfindinglib.analytics.result_quality.library_inputs import LibraryInputs
 from wayfindinglib.analytics.star_definitions import STAR_WIDTH_PIXELS_METRIC
 from wayfindinglib.drivers.control_record_store import RECORD_VERSION_TABLES
 from wayfindinglib.models.equipment_and_site.equipment_limits import EquipmentLimits
@@ -227,7 +222,7 @@ def _read_nights(context: ControlContext, now: float | None = None) -> _Nights:
             The counters, or `None` when one cannot be read.
         """
         counters = context.records.data_versions(NIGHT_SOURCE_TABLES)
-        library = whole_library_version(context.astrometrics)
+        library = library_counter(context.astrometrics, "targets")
         if counters is None or library is None:
             return None
         return (tuple(sorted(counters.items())), library, tonight, signs)
@@ -444,26 +439,12 @@ def _focus_drift(
         drift, statements : `tuple`
             The fit and what it says.
         """
-        records = context.astrometrics.quality.records
-        rows = [
-            row
-            for metric in (STAR_WIDTH_PIXELS_METRIC, FOCUSER_TEMPERATURE_METRIC)
-            for row in records.query(
-                metric=metric, level=SubjectLevel.FRAME.value, night=night, library_only=True
-            )
-        ]
-        epochs, directions = times_and_directions(
-            nights.targets[target_id]
-            for target_id in nights.frame_times.get(night, {})
-            if target_id in nights.targets
-        )
+        inputs = LibraryInputs(context.astrometrics, context.butler, context.config)
         return focus_drift_for_night(
-            rows,
-            {stored.id: stored.setting for stored in records.get_capture_settings()},
-            epochs,
-            directions,
+            [observation for observation in inputs.observations if observation.night_id == night],
+            read_star_widths(context.astrometrics, STAR_WIDTH_PIXELS_METRIC),
             contexts,
-            LibraryInputs(context.astrometrics, context.butler, context.config),
+            inputs.site,
         )
 
     return context.performance_cache.get_or_build(

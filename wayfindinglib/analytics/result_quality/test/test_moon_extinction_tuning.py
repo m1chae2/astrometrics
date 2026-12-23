@@ -41,15 +41,15 @@ def test_the_tuner_skips_when_the_camera_has_no_frames(monkeypatch: pytest.Monke
             """Take the same arguments as the real class and keep none."""
             self.site = SimpleNamespace(latitude_deg=45.0, longitude_deg=-110.0, elevation_m=1500.0)
 
-        def camera_observations(self, _camera: str) -> list:
+        def sky_samples(self, _camera: str) -> dict:
             """Return no frames.
 
             Returns
             -------
-            observations : `list`
-                An empty list.
+            samples : `dict`
+                An empty dictionary.
             """
-            return []
+            return {}
 
     monkeypatch.setattr(tuning, "LibraryInputs", FakeLibraryInputs)
     monkeypatch.setattr(tuning, "butler_of", lambda _wayfinder: object())

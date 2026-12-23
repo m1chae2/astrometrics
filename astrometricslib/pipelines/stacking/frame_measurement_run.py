@@ -1515,7 +1515,7 @@ def record_target_frame_measurements(
 ) -> FrameMeasurementSummary:
     """Measure a target's light frames once and store the numbers, as a job.
 
-    The owner of ``astrometrics.quality.frames.record``. It records a
+    Adding frames to the library ends with this. It records a
     ``quality`` job (or joins the job already running), builds the run's
     session and calls `record_frame_measurements_for_target`.
 

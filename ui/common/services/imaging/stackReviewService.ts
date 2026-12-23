@@ -187,7 +187,7 @@ export async function fetchStoredStackWarnings(
     const fileName = stackPath.split(/[\\/]/).pop() ?? stackPath;
     const rows = await callBackend(
         'quality:query',
-        { target_id: targetId, level: SubjectLevel.STACK, library_only: true, latest_only: true },
+        { target_id: targetId, level: SubjectLevel.STACK },
         { silent: true }
     );
     return (rows ?? [])

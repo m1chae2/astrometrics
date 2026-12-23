@@ -456,24 +456,13 @@ def record_pipeline_drivers(monkeypatch: pytest.MonkeyPatch, pipeline_class: typ
     return seen
 
 
-def test_the_spectroscopy_helpers_pass_the_drivers_on(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The tuner and the spectral frame check pass their drivers on.
-
-    The tuner finds its star from the bright zero orders of a spectral frame
-    (a zero order with a trail; no astrometry pipeline runs), and the
-    dispersion geometry reader builds a spectroscopy pipeline. The pipeline
-    must be built with the caller's `Drivers`, not a fresh built-in set.
-    """
-    from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline
-    from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_frame_check import (
-        load_dispersion_geometry,
-    )
+def test_the_calibration_tuner_finds_its_star_without_a_plate_solve() -> None:
+    """The tuner takes the bright zero order that has a trail."""
     from astrometricslib.pipelines.spectroscopy.utilities.calibration_tuner import (
         SpectroscopyCalibrationTuner,
     )
 
     drivers = Drivers(plate_solve=FakePlateSolver(), simbad=field_simbad())
-    spectroscopy_seen = record_pipeline_drivers(monkeypatch, SpectroscopyPipeline)
 
     # A real spectral frame: a zero order with a trail that starts 100 px
     # away, which is what the tuner's quick trail check looks for.
@@ -509,9 +498,7 @@ def test_the_spectroscopy_helpers_pass_the_drivers_on(monkeypatch: pytest.Monkey
     star_x, star_y = tuner._resolve_calibration_star_position(
         SimpleNamespace(data=spectral_truth.image), spectral_configuration, None
     )
-    load_dispersion_geometry("ZWO ASI 533MM Pro", drivers)
 
-    assert spectroscopy_seen == [drivers]
     assert abs(star_x - spectral_truth.zero_order_xy[0]) < 3
     assert abs(star_y - spectral_truth.zero_order_xy[1]) < 3
 

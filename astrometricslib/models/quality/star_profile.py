@@ -255,8 +255,7 @@ class StarProfileMeasurement(BaseModel):
     peak_over_sky_noise : `float`
         The brightest pixel above the sky divided by the sky noise (one
         standard deviation of a sky pixel). It is the peak's height in noise
-        levels, not the signal-to-noise ratio of the star's total light,
-        which `quality.blocks.measure_aperture` gives.
+        levels, not the signal-to-noise ratio of the star's total light.
     edge_distance_px : `float`
         How far the star's center is from the nearest image edge, in pixels.
     coverage_fraction : `float`

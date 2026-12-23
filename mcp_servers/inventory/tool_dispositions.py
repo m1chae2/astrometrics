@@ -118,7 +118,6 @@ DECISIONS = {
     # ---- Not offered yet: parts of the old sync set not built ----
     "observatory_remote_download_frames": ToolDecision("keep", "", "ingest"),
     "observatory_remote_download_logs": ToolDecision("keep", "", "ingest"),
-    "quality_frames_measure": ToolDecision("keep"),
     "visualization_render": ToolDecision("keep"),
     "visualization_get_sky_picture": ToolDecision(
         "drop", "Places a target's picture on the Planetarium sky, which is of no use to an AI client."
@@ -150,22 +149,8 @@ DECISIONS = {
     "calibration_match": ToolDecision("keep", tool_class="observe"),
     "calibration_measure_sensor_noise": ToolDecision("keep", tool_class="compute"),
     "visualization_measure_star": ToolDecision("keep", tool_class="compute"),
-    "quality_blocks_measure_sky": ToolDecision("keep", tool_class="compute"),
     "visualization_find_stars": ToolDecision("keep", tool_class="compute"),
-    "quality_blocks_measure_widths": ToolDecision("keep", tool_class="compute"),
-    "quality_blocks_measure_sky_gradient": ToolDecision("keep", tool_class="compute"),
-    "quality_blocks_measure_sky_corners": ToolDecision("keep", tool_class="compute"),
-    "quality_blocks_measure_aperture": ToolDecision("keep", tool_class="compute"),
     "visualization_map_positions": ToolDecision("keep", tool_class="compute"),
-    "quality_blocks_measure_robust_sigma": ToolDecision(
-        "drop",
-        "A building block for scripts: a spread of numbers the caller already has. Of no use to an AI "
-        "client.",
-    ),
-    "quality_blocks_measure_clipped_values": ToolDecision(
-        "drop",
-        "A building block for scripts: clips numbers the caller already has. Of no use to an AI client.",
-    ),
     "visualization_get_blink_partner": ToolDecision("keep", tool_class="compute"),
     "processing_stacking_compare": ToolDecision("keep"),
     "visualization_plot_target": ToolDecision("keep"),
@@ -201,32 +186,13 @@ DECISIONS = {
     "jobs_get": ToolDecision("keep"),
     "jobs_get_log": ToolDecision("keep"),
     "jobs_get_checks": ToolDecision("keep"),
-    "quality_records_query": ToolDecision("keep"),
-    "quality_records_get_capture_settings": ToolDecision("keep", tool_class="observe"),
-    "quality_records_get_paths": ToolDecision("keep", tool_class="observe"),
-    "quality_records_get": ToolDecision("keep", tool_class="observe"),
-    "quality_records_get_data_version": ToolDecision(
-        "drop", "Gives an opaque cache token for stored quality rows, which is of no use to an AI client."
-    ),
-    "quality_records_get_camera_data_version": ToolDecision(
-        "drop", "Gives an opaque cache token for a camera's measurements, which is of no use to an AI client."
-    ),
-    "quality_stacks_get_data_version": ToolDecision(
-        "drop",
-        "Gives an opaque cache token for stack-level measurements, which is of no use to an AI client.",
-    ),
-    "target_get_data_version": ToolDecision(
-        "drop", "Gives an opaque cache token for one target, which is of no use to an AI client."
-    ),
     "target_get_record_versions": ToolDecision(
         "drop", "Gives an opaque cache token for each target record, which is of no use to an AI client."
     ),
-    "quality_records_get_metric": ToolDecision("keep"),
     "target_frames_get_statuses": ToolDecision(
         "drop",
         "Fills the File Browser's Status column. target_frames_query serves an AI client.",
     ),
-    "quality_records_get_metrics": ToolDecision("keep"),
     "observatory_mount_stop": ToolDecision(
         "drop", "Commands the mount, so it is dropped with the other hardware tools."
     ),
@@ -320,12 +286,6 @@ DECISIONS = {
     ),
     "processing_asteroids_run": ToolDecision(
         "withhold", "Writes results, and the AI is read-only.", "change-data"
-    ),
-    "quality_frames_record": ToolDecision(
-        "withhold",
-        "Writes frame measurements into the quality database, and the AI is read-only; it reads the"
-        " stored numbers with quality_query.",
-        "change-data",
     ),
     "target_frames_reindex": ToolDecision(
         "withhold", "Writes the frame records, and a dry run that only reports would let an AI use it."

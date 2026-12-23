@@ -34,7 +34,7 @@ A correction for the light of close neighbors is switched off, because its check
 | `intensity_scale.py`, `intensity_variance.py`, `empty_sky_noise.py` | Record the brightness scale and work out the errors |
 | `spectral_resolution.py`, `measured_line_spread.py` | Describe the blur of the spectrum |
 | `assess_raw_frame_quality.py`, `assess_input_quality.py` | Record the quality |
-| `spectral_frame_check.py`, `standard_star_selection.py` | Check a single raw frame, and pick its standard star |
+| `standard_star_selection.py` | Picks the standard star of a spectrum |
 | `registration_tuning.py`, `standard_star_tuning.py` | Work out tuned values from stored data |
 | `held_parameter_values.py` | Reads each tuned value once for each star, to save time |
 

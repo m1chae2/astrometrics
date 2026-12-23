@@ -23,10 +23,14 @@ from astrometricslib.foundation.errors import NotFoundError
 from astrometricslib.foundation.run_bases import StarWidthEstimator, star_width_on_scale
 from astrometricslib.models.quality.quality_reports import RegistrationRow, StackQualityReport
 from astrometricslib.models.target import Target
-from astrometricslib.pipelines.shared.quality.star_width_labels import SIRIL_REGISTRATION_WIDTH_ESTIMATOR
 from astrometricslib.pipelines.shared.stack_entries import newest_stack_path
 
 __all__ = ["STACK_QUALITY_SECTIONS", "stack_path_of", "stack_quality_report"]
+
+SIRIL_REGISTRATION_WIDTH_ESTIMATOR = "Siril registration"
+"""The name of the plain FWHM that Siril writes for each frame when it
+registers a stack. It has no measured ratio to the one star-width scale of the
+library."""
 
 STACK_QUALITY_SECTIONS = ("fwhm", "rejected_fraction", "registration")
 """The sections `stack_quality_report` can measure."""

@@ -30,7 +30,7 @@ from astrometricslib.parameters import (
     TunedParameter,
     resolve_parameter,
 )
-from wayfindinglib.models.session.telemetry import MountPointingModel
+from wayfindinglib.models.session.telemetry import PointingModel
 
 MINIMUM_POINTS = 4
 """Fewest valid plate-solve points a fit is tried with."""
@@ -221,7 +221,7 @@ def _design_rows(geometry: dict[str, float]) -> tuple[list[float], list[float]]:
 def predict_pointing_error(
     ra_deg: float,
     dec_deg: float,
-    model: MountPointingModel,
+    model: PointingModel,
     latitude_deg: float,
     longitude_deg: float,
     timestamp: float,
@@ -242,7 +242,7 @@ def predict_pointing_error(
         reads.
     dec_deg : `float`
         Declination in decimal degrees.
-    model : `MountPointingModel`
+    model : `PointingModel`
         The already-fit coefficients to evaluate.
     latitude_deg : `float`
         Observer latitude in decimal degrees. Required: the pointing terms
@@ -353,7 +353,7 @@ def _usable_points(
 
 def _unfitted_model(
     points: list[dict[str, float]], confidence: str, message: str, raw_rms: float
-) -> MountPointingModel:
+) -> PointingModel:
     """Make the model for a fit that was not done: all terms zero.
 
     Parameters
@@ -369,10 +369,10 @@ def _unfitted_model(
 
     Returns
     -------
-    model : `MountPointingModel`
+    model : `PointingModel`
         A model that predicts nothing.
     """
-    return MountPointingModel(
+    return PointingModel(
         sample_count=len(points),
         raw_rms_arcsec=round(raw_rms, 2),
         residual_rms_arcsec=round(raw_rms, 2),
@@ -386,7 +386,7 @@ def fit_pointing_model(
     attempts: list[dict[str, Any]],
     latitude_deg: float,
     longitude_deg: float,
-) -> MountPointingModel:
+) -> PointingModel:
     r"""Fit geometric mount pointing terms to a set of plate solves.
 
     Decomposes pointing offsets using geometric TPOINT conventions
@@ -420,7 +420,7 @@ def fit_pointing_model(
 
     Returns
     -------
-    model : `MountPointingModel`
+    model : `PointingModel`
         Fitted model coefficients, residual improvement, and diagnostics.
     """
     valid_points, untimed = _usable_points(attempts, longitude_deg)
@@ -496,7 +496,7 @@ def fit_pointing_model(
         msg += " Treat the terms as rough: the points do not separate them well."
     msg += untimed_note
 
-    return MountPointingModel(
+    return PointingModel(
         sample_count=n,
         raw_rms_arcsec=round(raw_rms, 2),
         residual_rms_arcsec=round(res_rms, 2),

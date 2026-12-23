@@ -28,7 +28,6 @@ from astrometricslib.exceptions import (
 )
 from wayfindinglib.api.observatory import Observatory, equipment, guiding, mount, safety
 from wayfindinglib.api.observatory.internal_calls import InternalCalls
-from wayfindinglib.api.review import ObservationReview
 from wayfindinglib.drivers.butler import DiskButler
 from wayfindinglib.drivers.interfaces.guiding_driver import GuidingDriver, GuidingReading
 from wayfindinglib.models.equipment_and_site.enclosure import Enclosure, EnclosureType
@@ -37,6 +36,7 @@ from wayfindinglib.models.equipment_and_site.guider_calibration import GuiderCal
 from wayfindinglib.models.policy.delegation import DelegationPolicy, DelegationState, ObservatoryCapability
 from wayfindinglib.models.policy.safety import SafetyRule, SafetyRuleSet, SafetyVerdict
 from wayfindinglib.tasks.control_tasks import ekos_log_ingestion, external_alignment, night_analysis
+from wayfindinglib.tasks.control_tasks.performance_envelope_tasks import get_performance_envelope
 from wayfindinglib.tasks.control_tasks.safe_state import SafeStateSteps
 
 _NOW = datetime(2026, 8, 5, 4, 0, 0, tzinfo=UTC)
@@ -263,15 +263,12 @@ def test_ingest_ekos_session_logs_stores_samples_and_a_retrievable_session(
     assert summary["guide_samples_stored"] == 1
     assert summary["session_contexts_stored"] == 1
     assert summary["nights"] == ["2026-09-23"]
-    (listed,) = ObservationReview(observatory).nights.query_ekos_sessions()
-    assert listed.id == "2026-09-23T20-31-48"
-    assert listed.captures == 1
-    assert "guide_focal_mm=121" in listed.equipment_fingerprint
-    context = night_analysis.ekos_session_record(observatory._context, "2026-09-23T20-31-48")
+    ((context,), (run,)) = night_analysis.recorded_sessions(observatory._context)
+    assert context.id == "2026-09-23T20-31-48"
+    assert len(context.captures) == 1
+    assert "guide_focal_mm=121" in context.equipment.equipment_fingerprint
     assert context.equipment.guide_pixel_scale_arcsec_per_px == pytest.approx(6.39)
-    (run,) = night_analysis.guiding_runs(observatory._context)
     assert run.session_id == "2026-09-23"
-    assert night_analysis.guiding_runs(observatory._context, "1999-01-01") == []
 
 
 def test_ingest_ekos_session_logs_twice_does_not_duplicate_anything(
@@ -291,13 +288,8 @@ def test_ingest_ekos_session_logs_twice_does_not_duplicate_anything(
     ekos_log_ingestion.ingest_ekos_logs(observatory._context, str(logs_directory), download=False)
     ekos_log_ingestion.ingest_ekos_logs(observatory._context, str(logs_directory), download=False)
 
-    assert len(ObservationReview(observatory).nights.query_ekos_sessions()) == 1
+    assert len(night_analysis.recorded_sessions(observatory._context)[0]) == 1
     assert len(observatory._context.records.get_guiding_samples()) == 1
-
-
-def test_get_ekos_session_context_is_none_for_an_unknown_session(observatory: Observatory) -> None:
-    """Verify asking for a session that was never recorded gives None."""
-    assert night_analysis.ekos_session_record(observatory._context, "1999-01-01T00-00-00") is None
 
 
 def _configure_two_rigs(app_config: AppConfiguration) -> None:
@@ -334,7 +326,7 @@ def _configure_two_rigs(app_config: AppConfiguration) -> None:
 
 def test_the_performance_envelope_is_none_without_active_equipment(observatory: Observatory) -> None:
     """Verify no telescope and camera means no envelope, not a made-up one."""
-    assert ObservationReview(observatory).performance.get_envelope() is None
+    assert get_performance_envelope(observatory._context) is None
 
 
 def test_changing_the_active_equipment_changes_every_limit_with_no_other_step(
@@ -350,13 +342,13 @@ def test_changing_the_active_equipment_changes_every_limit_with_no_other_step(
     app_config.update_config({"Image Library": {"path": str(tmp_path / "science_library")}})
     _configure_two_rigs(app_config)
 
-    before = ObservationReview(observatory).performance.get_envelope()
+    before = get_performance_envelope(observatory._context)
     app_config.update_config({
         "Observatory.Telescope": {"active_telescope": "Long"},
         "Observatory.Camera": {"default_primary_camera": "Main B"},
         "Observatory.GuideScope": {"active_guide_scope": "Guide 240"},
     })
-    after = ObservationReview(observatory).performance.get_envelope()
+    after = get_performance_envelope(observatory._context)
 
     assert before.value("imaging_plate_scale") == pytest.approx(206.265 * 3.76 / 400.0)
     assert after.value("imaging_plate_scale") == pytest.approx(206.265 * 5.94 / 1000.0)
@@ -377,7 +369,7 @@ def test_the_envelope_is_honest_about_data_a_new_setup_does_not_have_yet(
     app_config.update_config({"Image Library": {"path": str(tmp_path / "science_library")}})
     _configure_two_rigs(app_config)
 
-    envelope = ObservationReview(observatory).performance.get_envelope()
+    envelope = get_performance_envelope(observatory._context)
 
     for name in ("guiding_rms_limit", "trailing_limit", "guide_snr_low_limit", "guiding_rms_high_limit"):
         assert envelope.value(name) is None
@@ -473,9 +465,9 @@ def test_compute_pointing_correction_feeds_forward_a_passed_in_model(observatory
     Unlike guiding's mount model, `pointing_model` is never auto-resolved
     -- it is session-scoped state the caller must supply explicitly.
     """
-    from wayfindinglib.models.session.telemetry import MountPointingModel
+    from wayfindinglib.models.session.telemetry import PointingModel
 
-    model = MountPointingModel(
+    model = PointingModel(
         sample_count=10, raw_rms_arcsec=8.0, residual_rms_arcsec=0.0, id_arcsec=8.0, confidence="high"
     )
 
@@ -508,30 +500,6 @@ def test_save_and_active_guiding_spectrum_analysis_round_trip(
     assert persisted.id == "Rig A"
     assert persisted.telescope_id == "Rig A"
     assert persisted.sample_count == 10
-
-
-def test_pointing_model_query_delegates_to_the_task_module(
-    mocker: MockerFixture, observatory: Observatory
-) -> None:
-    """Verify the pointing-model query forwards to the task module."""
-    from wayfindinglib.tasks.control_tasks import pointing_log_ingestion
-
-    fake_records = mocker.Mock()
-    observatory._context.records = fake_records
-    mocker.patch.object(observatory._context, "observer_location", return_value={"latitude": 40.0})
-    mocker.patch.object(
-        pointing_log_ingestion,
-        "compute_pointing_model",
-        return_value={"sample_count": 3, "raw_rms_arcsec": 2.0, "residual_rms_arcsec": 1.0},
-    )
-
-    result = ObservationReview(observatory).alignment.get_pointing_model("s1")
-
-    assert result["sample_count"] == 3
-    assert result["raw_rms_arcsec"] == pytest.approx(2.0)
-    pointing_log_ingestion.compute_pointing_model.assert_called_once_with(
-        observatory._context, fake_records, "s1"
-    )
 
 
 def test_records_lazily_builds_from_config(observatory: Observatory) -> None:

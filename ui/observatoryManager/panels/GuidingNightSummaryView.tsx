@@ -1,18 +1,17 @@
 /**
  * Description: Summary of one past night of guiding.
- * Reads the night's quality review from the backend (`history:night_quality`) and shows the
- * guiding part of it: the error per axis, star widening, lost frames, excursions, the
- * statements the analysis made, and a table of the night's guiding runs. It shows the
- * numbers the backend returns and adds no limits of its own.
+ * Reads how the equipment did that night (`performance:get`) and shows the guiding part of it: the
+ * error per axis, lost frames, excursions, the night's notes, and a table of its guiding runs. It
+ * shows the numbers the backend returns and adds no limits of its own.
  */
 
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { callBackend } from '../../common/services/backendApi';
 import { qualityQueryKeys } from '../../common/queries/qualityQueryKeys';
 import { useGuidingUpdatedRefresh } from './useGuidingUpdatedRefresh';
 import { EmptyState } from '../../common/components/EmptyState';
-import type { GuidingRunPerformance } from '../../common/types/backendTypes';
+import type { GuidingRun } from '../../common/types/backendTypes';
+import { nightPerformanceQuery } from '../hooks/nightPerformanceQuery';
 
 import { Skeleton } from '../../common/components/Skeleton';
 export interface GuidingNightSummaryViewProps {
@@ -40,22 +39,22 @@ const formatPercent = (fraction: number | null | undefined): string =>
     fraction == null ? '-' : `${(fraction * 100).toFixed(1)}%`;
 
 /**
- * Formats a run length in seconds as minutes.
+ * Formats the length of a run as minutes.
  *
- * @param seconds The length in seconds, or null or undefined when unknown.
- * @returns The text, such as "42 min".
+ * @param run The guiding run.
+ * @returns The text, such as "42 min", or a dash when the log does not say when the run ended.
  */
-const formatMinutes = (seconds: number | null | undefined): string =>
-    seconds == null ? '-' : `${Math.round(seconds / 60)} min`;
+const formatLength = (run: GuidingRun): string =>
+    run.ended_at == null ? '-' : `${Math.round((Date.parse(run.ended_at) - Date.parse(run.started_at)) / 60000)} min`;
 
 /**
- * Formats the start of a run (seconds since 1970) as local clock time.
+ * Formats the start of a run as local clock time.
  *
- * @param startedAtSeconds The start time in seconds since 1970.
+ * @param startedAt The start time (ISO 8601 text).
  * @returns The local time, such as "21:05".
  */
-const formatStartTime = (startedAtSeconds: number): string =>
-    new Date(startedAtSeconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+const formatStartTime = (startedAt: string): string =>
+    new Date(startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 
 /**
  * Shows the guiding summary of one past night, or why it cannot.
@@ -64,40 +63,33 @@ const formatStartTime = (startedAtSeconds: number): string =>
  * @returns The summary, or a loading, error or "not available" message.
  */
 export const GuidingNightSummaryView: React.FC<GuidingNightSummaryViewProps> = ({ nightId }) => {
-    const nightQuery = useQuery({
-        queryKey: qualityQueryKeys.nightQuality(nightId),
-        queryFn: () => callBackend('history:night_quality', { session_id: nightId }),
-        retry: false,
-    });
+    const nightQuery = useQuery(nightPerformanceQuery(nightId));
 
-    useGuidingUpdatedRefresh([qualityQueryKeys.nightQuality(nightId)]);
+    useGuidingUpdatedRefresh([qualityQueryKeys.nightPerformance(nightId)]);
 
     if (nightQuery.isLoading) {
         return <Skeleton variant="keyValue" count={4} label="Loading guiding for this night" />;
     }
-    if (nightQuery.isError || !nightQuery.data) {
+    if (nightQuery.isError) {
         return <EmptyState variant="error" message="Could not load the guiding for this night." />;
     }
-    const guiding = nightQuery.data.guiding;
-    if (!guiding.available) {
-        return <EmptyState message={guiding.reason || 'No guiding data for this night.'} />;
+    const night = nightQuery.data;
+    const runs = night?.guiding_runs ?? [];
+    if (!night || (runs.length === 0 && night.guiding_rms_arcsec == null)) {
+        return <EmptyState message="No guiding is recorded for this night." />;
     }
-    const statements = guiding.statements ?? [];
-    const runs: GuidingRunPerformance[] = guiding.runs ?? [];
+    const notes = night.notes ?? [];
 
     return (
         <div className="guiding-night">
             <dl className="guiding-night__numbers">
-                <div><dt>RMS error per axis</dt><dd>{formatNumber(guiding.rmsPerAxisArcsec, 2)} arcsec</dd></div>
-                <div><dt>Star widening</dt><dd>{formatPercent(guiding.expectedStarWideningFraction)}</dd></div>
-                <div><dt>Lost guide frames</dt><dd>{formatPercent(guiding.lostFraction)}</dd></div>
-                <div><dt>Large excursions</dt><dd>{guiding.excursionCount ?? '-'}</dd></div>
+                <div><dt>RMS error per axis</dt><dd>{formatNumber(night.guiding_rms_arcsec, 2)} arcsec</dd></div>
+                <div><dt>Lost guide frames</dt><dd>{formatPercent(night.guiding_lost_fraction)}</dd></div>
+                <div><dt>Large excursions</dt><dd>{night.guiding_excursions ?? '-'}</dd></div>
             </dl>
-            {statements.length > 0 && (
-                <ul className="guiding-night__statements" aria-label="Guiding statements">
-                    {statements.map((statement, index) => (
-                        <li key={`${statement.rule}-${index}`}>{statement.plainMessage || statement.message}</li>
-                    ))}
+            {notes.length > 0 && (
+                <ul className="guiding-night__statements" aria-label="Notes about this night">
+                    {notes.map((note) => <li key={note}>{note}</li>)}
                 </ul>
             )}
             {runs.length > 0 && (
@@ -114,12 +106,12 @@ export const GuidingNightSummaryView: React.FC<GuidingNightSummaryViewProps> = (
                     </thead>
                     <tbody>
                         {runs.map((run) => (
-                            <tr key={run.runId}>
-                                <td>{formatStartTime(run.startedAt)}</td>
-                                <td>{formatMinutes(run.durationS)}</td>
-                                <td>{formatNumber(run.rmsPerAxisArcsec, 2)}</td>
-                                <td>{run.altitudeDeg == null ? '-' : `${run.altitudeDeg.toFixed(0)}°`}</td>
-                                <td>{run.pierSide ?? '-'}</td>
+                            <tr key={run.id}>
+                                <td>{formatStartTime(run.started_at)}</td>
+                                <td>{formatLength(run)}</td>
+                                <td>{formatNumber(run.guiding_rms_arcsec, 2)}</td>
+                                <td>{run.altitude_deg == null ? '-' : `${run.altitude_deg.toFixed(0)}°`}</td>
+                                <td>{run.pier_side ?? '-'}</td>
                             </tr>
                         ))}
                     </tbody>

@@ -671,8 +671,8 @@ def generate_wayfindinglib_docs() -> str:
     observatory_cls = importlib.import_module("wayfindinglib.api.observatory").Observatory
     sections.append(format_class_markdown(observatory_cls, display_title="observatory"))
     sections.append("\n---\n")
-    # The commands live on the six groups, such as `observatory.mount`; the
-    # class annotations name each group's class.
+    # The other calls live on the seven groups, such as `observatory.mount`;
+    # the class annotations name each group's class.
     for child_name, child_class in _class_hints(observatory_cls).items():
         sections.append(format_class_markdown(child_class, display_title=f"observatory.{child_name}"))
         sections.append("\n---\n")
@@ -710,7 +710,7 @@ def generate_wayfindinglib_docs() -> str:
             )
         )
         sections.append("\n---\n")
-        # The reads live on the five objects of `review`, such as
+        # The reads live on the two objects of `review`, such as
         # `review.nights`; the class annotations name each object's class.
         for child_name, child_class in _class_hints(review_cls).items():
             sections.append(

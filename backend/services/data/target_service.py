@@ -692,7 +692,7 @@ class TargetService:
         excluded = frames_api.query(self.subjects.target(target_id), status="excluded")
         restored = frames_api.restore([frame for frame in excluded if frame.path in set(paths)])
         if restored and self._review_rewarmer is not None:
-            # The frame states and star-shape rows changed: read them again.
+            # The frame states changed: read them again.
             self._review_rewarmer.request([target_id])
         return {"restored": [frame.path for frame in restored]}
 

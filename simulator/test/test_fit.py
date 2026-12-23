@@ -14,6 +14,7 @@ import math
 import os
 import time
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -104,7 +105,7 @@ def _candidate(kind: str, values: dict[str, float], **changes: Any) -> Candidate
     fields = {
         "kind": kind,
         "values": values,
-        "call": "wayfinder.review.test_call",
+        "call": "wayfinder.observatory.test_call",
         "parameters": {"a": 1},
         "nights": ["2026-10-03"],
         "note": "a test measurement",
@@ -504,7 +505,7 @@ def test_the_results_file_holds_what_the_readme_requires(tmp_path: Path) -> None
     assert document["library_fingerprint"] == fingerprint
     assert document["inputs"] == {"note": "inputs"}
     entry = next(v for v in document["values"] if v["element"] == "SIM_PEMAX" and v["device"] == MAIN_CAMERA)
-    assert entry["call"] == "wayfinder.review.test_call"
+    assert entry["call"] == "wayfinder.observatory.test_call"
     assert entry["parameters"] == {"a": 1}
     assert entry["nights"] == ["2026-10-03"]
     assert entry["source_kind"] == "history fit"
@@ -653,7 +654,7 @@ def _fake_wayfinder(**overrides: Any) -> SimpleNamespace:
     Returns
     -------
     wayfinder : `~types.SimpleNamespace`
-        With ``control`` and ``review`` as the fit uses them.
+        With ``_internal`` and ``observatory`` as the fit uses them.
     """
     calibration = SimpleNamespace(
         id="cal-1",
@@ -662,16 +663,15 @@ def _fake_wayfinder(**overrides: Any) -> SimpleNamespace:
         calibrated_at=SimpleNamespace(timestamp=lambda: 1_790_000_000.0),
     )
     runs = [
-        {
-            "session_id": "2026-10-03",
-            "started_at": 1_790_000_000.0,
-            "written_by_ekos": False,
-            "dec_rate_arcsec_per_s": 7.3,
-            "ra_aggressiveness": 0.6,
-            "ra_hysteresis": 0.1,
-            "ra_minimum_move_px": 0.2,
-            "guide_exposure_s": 2.0,
-        }
+        SimpleNamespace(
+            started_at=datetime.fromtimestamp(1_790_000_000.0, UTC),
+            written_by_ekos=False,
+            dec_rate_arcsec_per_s=7.3,
+            ra_aggressiveness=0.6,
+            ra_hysteresis=0.1,
+            ra_minimum_move_px=0.2,
+            guide_exposure_s=2.0,
+        )
     ]
     periodic = SimpleNamespace(amplitude_arcsec=3.0, period_s=479.0, runs_used=4)
     axis = SimpleNamespace(drift_median_arcsec_per_min=0.5, random_step_median_arcsec=0.3)
@@ -680,11 +680,11 @@ def _fake_wayfinder(**overrides: Any) -> SimpleNamespace:
     )
     answers: dict[str, Any] = {
         "calibrations": [calibration],
-        "runs": [SimpleNamespace(model_dump=lambda run=run: run) for run in runs],
+        "runs": runs,
         "mount_error": SimpleNamespace(summary=summary),
         "spectrum": SimpleNamespace(dec_backlash_estimate_ms=None, message="too few samples"),
         "polar": SimpleNamespace(total_error_arcsec=2065.0, timestamp=1_790_000_000.0),
-        "envelope": SimpleNamespace(limit_inputs={"guiding_rms_limit": {"fwhm_arcsec": 3.9}}),
+        "limits": SimpleNamespace(trailing_arcsec=3.9 * math.sqrt(1.1**2 - 1.0)),
         "sky": SimpleNamespace(
             sky_rate_adu_per_s_per_px=1.8, relative_error=0.2, nights_used=5, reliable=True, message=""
         ),
@@ -692,7 +692,7 @@ def _fake_wayfinder(**overrides: Any) -> SimpleNamespace:
             coefficient_steps_per_c=-14.0, nights_used=["2026-10-03"], message="", pairs_used=9
         ),
     }
-    answers["records"] = SimpleNamespace(attempts=_goto_attempts())
+    answers["attempts"] = _goto_attempts()
     answers.update(overrides)
     calls: list[str] = []
 
@@ -714,19 +714,23 @@ def _fake_wayfinder(**overrides: Any) -> SimpleNamespace:
         predict_sky_rate=lambda *a, **k: record("predict_sky_rate", answers["sky"]),
         measure_focus_temperature=lambda: record("measure_focus", answers["focus"]),
     )
-    review = SimpleNamespace(
-        guiding=SimpleNamespace(
-            query_runs=lambda **kwargs: record(f"query_runs:{kwargs}", answers["runs"]),
-        ),
-        alignment=SimpleNamespace(
-            query=lambda **kwargs: record(f"records:{kwargs}", answers["records"]),
-            get_polar_alignment=lambda: record("get_polar_alignment", answers["polar"]),
+    nights = [
+        SimpleNamespace(
+            night="2026-10-03",
+            guiding_runs=answers["runs"],
+            alignments=[SimpleNamespace(attempts=answers["attempts"])],
+        )
+    ]
+    observatory = SimpleNamespace(
+        get_status=lambda parts: record(
+            f"get_status:{parts}", SimpleNamespace(mount=SimpleNamespace(polar_alignment=answers["polar"]))
         ),
         performance=SimpleNamespace(
-            get_envelope=lambda: record("get_envelope", answers["envelope"]),
+            query=lambda: record("performance.query", nights),
+            get_limits=lambda: record("get_limits", answers["limits"]),
         ),
     )
-    return SimpleNamespace(_internal=internal, review=review, calls=calls)
+    return SimpleNamespace(_internal=internal, observatory=observatory, calls=calls)
 
 
 def test_collect_reads_every_row_and_names_the_public_calls() -> None:
@@ -890,7 +894,7 @@ def test_goto_offset_is_the_median_of_first_attempts_only() -> None:
     """Repeats are ignored; right ascension is divided by cos(dec)."""
     measurements = collect_measurements(_fake_wayfinder(), 0.0, 0.0)
     candidate = measurements.candidates["mount_model"][0]
-    assert candidate.call == "wayfinder.review.alignment.query"
+    assert candidate.call == "wayfinder.observatory.performance.query"
     assert candidate.parameters == {}
     assert candidate.values["count"] == pytest.approx(6.0)
     # Median sky offset 605 arcsec (even count) over cos(60 degrees) = 0.5.
@@ -930,7 +934,7 @@ def test_goto_scatter_comes_from_the_median_absolute_deviation() -> None:
 
 def test_no_scatter_without_first_attempts(tmp_path: Path) -> None:
     """Too few first attempts give no scatter entry, and the file says none."""
-    wayfinder = _fake_wayfinder(records=SimpleNamespace(attempts=_goto_attempts()[:4]))
+    wayfinder = _fake_wayfinder(attempts=_goto_attempts()[:4])
     result = fit_values(collect_measurements(wayfinder, 0.0, 0.0), _setup())
     assert result.go_to_scatter is None
     path = tmp_path / RESULTS_FILE_NAME
@@ -959,7 +963,7 @@ def test_a_scattered_set_says_the_systematic_part_is_small() -> None:
         )
         for i, angle in enumerate(angles)
     ]
-    wayfinder = _fake_wayfinder(records=SimpleNamespace(attempts=attempts))
+    wayfinder = _fake_wayfinder(attempts=attempts)
     candidate = collect_measurements(wayfinder, 0.0, 0.0).candidates["mount_model"][0]
     assert "scatter in direction" in candidate.note
 
@@ -978,7 +982,7 @@ def test_a_target_seen_after_a_long_gap_counts_again() -> None:
 
 def test_too_few_first_attempts_write_zeros_and_a_note() -> None:
     """Four first attempts are not enough: all six terms are zero."""
-    wayfinder = _fake_wayfinder(records=SimpleNamespace(attempts=_goto_attempts()[:4]))
+    wayfinder = _fake_wayfinder(attempts=_goto_attempts()[:4])
     measurements = collect_measurements(wayfinder, 0.0, 0.0)
     assert "mount_model" not in measurements.candidates
     assert any("Go-to error: 4 first attempts" in note for note in measurements.notes)

@@ -21,7 +21,7 @@ functions. They:
   for heavy work for a short while (`wait_for_quiet_heavy_lane`), so they do
   not make the app's first screens queue. They still run when no app is
   connected;
-* read the star-shape review, the frame states and the grouped frame list of
+* read the frame states and the grouped frame list of
   those same targets, so the Image Processing panels of the first target
   open from warm caches (`warm_target_reviews`);
 * build the three most recent night reviews once the screens have stopped
@@ -44,6 +44,7 @@ from collections.abc import Callable
 from backend.container import container
 from backend.services.data.stack_kinds import newest_stack_path
 from backend.services.infrastructure.background_logging import background_log_context
+from backend.services.observatory.performance_service import MAXIMUM_NIGHTS
 
 logger = logging.getLogger(__name__)
 
@@ -211,7 +212,7 @@ def warm_start_up_caches() -> None:
       kind and its shape;
     * the list of quality metrics. Building it imports every pipeline's
       metric list and SciPy's statistics module, which otherwise costs about
-      half a second on the first star-shape or quality request.
+      half a second on the first quality request.
 
     Each step logs its own failure and never stops the others.
     `sky_catalog_warmup_finished` is set when all of them are done.
@@ -281,7 +282,8 @@ Design estimate: the Observatory Manager opens on the latest night, and a user
 looking back
 usually looks at the night or two before. One build takes about 4 s on the
 real library (the first one more), so three nights keep the background work
-to about ten seconds.
+to about ten seconds. How the equipment did on all the listed nights takes
+about ten seconds more.
 """
 
 
@@ -290,27 +292,28 @@ def warm_night_reviews(night_count: int = NIGHT_REVIEW_WARMUP_COUNT) -> None:
 
     This runs after `warm_start_up_caches` has finished, so it never slows
     the splash screen. It only reads, starts no job and writes no record. It
-    shares the wayfinder's review cache, so a later `history:night_quality`
-    request for one of these nights is answered from memory. A night that
-    fails is logged as a warning and skipped, and the others are still built.
+    shares the wayfinder's caches, so a later `performance:query` request, and
+    a `history:night_quality` request for one of these nights, is answered
+    from memory. A night that fails is logged as a warning and skipped, and
+    the others are still built.
 
     Parameters
     ----------
     night_count : `int`, optional
-        How many of the newest nights to build. Defaults to
-        `NIGHT_REVIEW_WARMUP_COUNT`.
+        How many of the newest nights to review. Defaults to
+        `NIGHT_REVIEW_WARMUP_COUNT`. How the equipment did is worked out for
+        every night the pickers list.
     """
     with background_log_context("night-review-warmup"):
         started_at = time.monotonic()
         try:
-            review = container.wayfinder.review
-            nights = list(review.nights.query())
-            for night in reversed(nights[-night_count:]):
+            nights = container.performance_service.query(limit=MAXIMUM_NIGHTS)
+            for night in nights[:night_count]:
                 try:
-                    review.nights.get(night.night_id, required=True)
+                    container.wayfinder.review.nights.get(night.night)
                 except Exception:
                     # A failed night only means a slower first open.
-                    logger.warning("Night review warm-up failed for %s", night.night_id, exc_info=True)
+                    logger.warning("Night review warm-up failed for %s", night.night, exc_info=True)
             logger.info("Night reviews warmed in %.1fs", time.monotonic() - started_at)
         except Exception:
             logger.warning(
@@ -425,11 +428,9 @@ def warm_target_reviews(target_id: str, log_level: int = logging.INFO) -> None:
     This runs after `warm_depth_goals`, once for each target it chose, and
     again after a target's data changes (`keep_target_reviews_warm`). Each
     target is its own step in the heavy lane, so a user's request waits for
-    at most one target. It makes the same three calls the Image Processing
+    at most one target. It makes the same two calls the Image Processing
     screen makes when it opens a target:
 
-    * the star-shape review (``advisory:star_shapes``), which loads the
-      roundness limit and the per-frame star-shape rows;
     * the frame states (``target:get_frame_statuses``), which lists the
       frames that were set aside;
     * the frames grouped by filter (``target:get_frames_grouped``), which
@@ -453,7 +454,6 @@ def warm_target_reviews(target_id: str, log_level: int = logging.INFO) -> None:
     with background_log_context("target-review-warmup"), background:
         started_at = time.monotonic()
         calls = (
-            ("star shapes", lambda: container.advisory_service.get_star_shape_review(target_id)),
             ("frame states", lambda: container.target_service.get_frame_statuses(target_id)),
             ("grouped frames", lambda: container.target_service.get_frame_stats_grouped(target_id)),
         )

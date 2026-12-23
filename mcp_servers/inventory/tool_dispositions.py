@@ -116,19 +116,11 @@ DECISIONS = {
     "observatory_remote_download_frames": ToolDecision("keep", "", "ingest"),
     "observatory_remote_download_logs": ToolDecision("keep", "", "ingest"),
     "quality_frames_measure": ToolDecision("keep"),
-    "review_nights_get_live_status": ToolDecision("keep", "", "ingest"),
     "visualization_render": ToolDecision("keep"),
     "visualization_get_sky_picture": ToolDecision(
         "drop", "Places a target's picture on the Planetarium sky, which is of no use to an AI client."
     ),
     "visualization_plot_image": ToolDecision("keep"),
-    "review_alignment_get_polar_alignment": ToolDecision(
-        "drop",
-        "The backend shows polar alignment, and an AI reads the stored runs through review_alignment_query.",
-    ),
-    "review_alignment_query": ToolDecision("keep"),
-    "review_alignment_query_nights": ToolDecision("keep"),
-    "review_alignment_get_pointing_model": ToolDecision("keep"),
     "review_targets_get_frame_guiding": ToolDecision("keep"),
     "app_status": ToolDecision("keep"),
     "app_controls": ToolDecision("keep"),
@@ -206,18 +198,13 @@ DECISIONS = {
     ),
     "execution_abort": ToolDecision("withhold", "Ends the run of a package and records why."),
     # ---- Keep ----
-    "review_nights_query": ToolDecision("keep"),
     **dict.fromkeys(
         (
             "review_nights_get",
-            "review_nights_get_target_changes",
             "review_nights_get_capture",
-            "review_nights_get_sky_coverage",
-            "review_nights_get_recurring_issues",
-            "review_nights_query_ekos_sessions",
-            "review_nights_get_ekos_session",
-            "review_guiding_get_night",
-            "review_guiding_query_runs",
+            "observatory_performance_get",
+            "observatory_performance_query",
+            "observatory_performance_get_limits",
         ),
         ToolDecision("keep"),
     ),
@@ -257,11 +244,6 @@ DECISIONS = {
     "observatory_guiding_stop": ToolDecision(
         "drop", "Ends this app's guide loop. Dropped with the other hardware tools.", "safe-stop"
     ),
-    "review_performance_get_envelope": ToolDecision("keep", "", "observe"),
-    "review_guiding_measure_unguided_error": ToolDecision("keep", "", "observe"),
-    "review_guiding_measure_spectrum": ToolDecision("keep", "", "observe"),
-    "review_performance_measure_focus_temperature": ToolDecision("keep", "", "observe"),
-    "review_performance_predict_sky_rate": ToolDecision("keep", "", "observe"),
     "review_targets_get_star_shapes": ToolDecision("keep", "", "observe"),
     # ---- The status of the observatory ----
     "observatory_get_status": ToolDecision("keep", "", "observe"),
@@ -333,9 +315,6 @@ DECISIONS = {
     # ---- Not wanted by the user ----
     "observatory_guiding_start": ToolDecision(
         "drop", "Starts this app's guide loop, which sends guide pulses: the dropped control side.", "actuate"
-    ),
-    "review_guiding_record_spectrum": ToolDecision(
-        "drop", "Recomputes and stores the mount's model, which the user does not want an AI to trigger."
     ),
     # ---- Writers with no read-only form ----
     **dict.fromkeys(

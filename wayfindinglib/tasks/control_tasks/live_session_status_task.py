@@ -222,7 +222,7 @@ def get_live_status(
 ) -> LiveSessionStatus:
     """Report how the current observing session is going, right now.
 
-    The owner of `review.nights.get_live_status`.
+    It gives the ``run`` part of `observatory.get_status`.
 
     Parameters
     ----------

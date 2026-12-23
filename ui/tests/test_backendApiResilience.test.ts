@@ -55,11 +55,11 @@ describe('backendApi resilience and deduplication', () => {
       } as Response;
     });
 
-    // Fire 3 simultaneous calls to 'telescope:list_alignment_sessions'
+    // Fire 3 simultaneous calls to 'performance:get_limits'
     const [p1, p2, p3] = await Promise.all([
-      callBackend('telescope:list_alignment_sessions', {}),
-      callBackend('telescope:list_alignment_sessions', {}),
-      callBackend('telescope:list_alignment_sessions', {}),
+      callBackend('performance:get_limits', {}),
+      callBackend('performance:get_limits', {}),
+      callBackend('performance:get_limits', {}),
     ]);
 
     expect(p1).toEqual({ sessions: ['2026-09-24'] });
@@ -120,8 +120,8 @@ describe('backendApi resilience and deduplication', () => {
     });
 
     const first = new AbortController();
-    const firstCall = callBackend('telescope:list_alignment_sessions', {}, { signal: first.signal });
-    const secondCall = callBackend('telescope:list_alignment_sessions', {}, { signal: new AbortController().signal });
+    const firstCall = callBackend('performance:get_limits', {}, { signal: first.signal });
+    const secondCall = callBackend('performance:get_limits', {}, { signal: new AbortController().signal });
     first.abort();
 
     await expect(firstCall).rejects.toBeDefined();
@@ -170,7 +170,7 @@ describe('backendApi resilience and deduplication', () => {
   it('shows no toast when an idempotent read cannot connect', async () => {
     global.fetch = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
     const toasts = await collectToasts(async () => {
-      await expect(callBackend('telescope:list_alignment_sessions', {}, { maxRetries: 0 })).rejects.toBeDefined();
+      await expect(callBackend('performance:get_limits', {}, { maxRetries: 0 })).rejects.toBeDefined();
     });
     expect(toasts).toEqual([]);
   });
@@ -181,7 +181,7 @@ describe('backendApi resilience and deduplication', () => {
       init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
     }));
     const toasts = await collectToasts(async () => {
-      await expect(callBackend('telescope:list_alignment_sessions', {}, { maxRetries: 0, timeoutMs: 20 })).rejects.toBeDefined();
+      await expect(callBackend('performance:get_limits', {}, { maxRetries: 0, timeoutMs: 20 })).rejects.toBeDefined();
     });
     expect(toasts).toEqual([]);
   });

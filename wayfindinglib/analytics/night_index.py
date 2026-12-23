@@ -1,21 +1,14 @@
-"""Purpose: Index the recorded nights so the night list is kept in two parts.
+"""Purpose: Index the recorded nights, the finished ones apart from tonight.
 
-Description: The list of nights (`review.nights.query`) says, for
-each observing night, which targets were imaged, how many light frames the
-active equipment took, and whether the night has guiding, Ekos and sky
-background data. Building it from scratch reads every frame of the library,
-every stored background measurement and every Ekos session, which takes about
-half a second.
+Description: `NightIndex` says which night and target each frame of the
+default equipment belongs to, and which nights have an Ekos session record or
+a guiding run. ``observatory.performance`` finds the nights through it.
 
 During a night a new frame arrives about once a minute, and it changes only
-the entry of the night in progress. The entries of finished nights stay as
-they are. So the list is built in two parts, kept separately: the finished
-nights, and the night in progress (see `wayfindinglib.tasks.control_tasks.
-night_history`). This module reads the cheap part that both need, the
-`NightIndex`: which night and target each frame belongs to, and which nights
-have an Ekos session record or a guiding run. It also works out a digest of
-what the finished nights contain, and a signature of what tonight contains.
-A part is rebuilt only when its own digest or signature changes.
+the night in progress. So the index also works out a digest of what the
+finished nights contain, and a signature of what tonight contains. What was
+worked out for the finished nights is kept until their digest changes (see
+`wayfindinglib.analytics.data_versions.night_performance_versions`).
 
 Nights are named as `astrometricslib.arguments.observing_night_id` names them,
 from local noon to local noon. A night is finished when it is older than the
@@ -41,7 +34,7 @@ from wayfindinglib.analytics.data_versions import nights_context_signs
 from wayfindinglib.data_access.equipment_catalog_reader import get_equipment_catalog
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Hashable, Iterable
+    from collections.abc import Hashable, Iterable
 
 logger = logging.getLogger(__name__)
 
@@ -343,42 +336,3 @@ def build_night_index(context: Any, tonight: str) -> NightIndex | None:
         ekos_nights=sessions[0],
         guiding_nights=sessions[1],
     )
-
-
-def subjects_with_background(context: Any, target_ids: Collection[str] | None) -> frozenset[str]:
-    """Name the frames that have a stored sky background measurement.
-
-    The rule is the one the full read uses: the newest stored row at the
-    pinned definition version, for the whole frame, that holds a value.
-
-    Parameters
-    ----------
-    context : `ControlContext`
-        Supplies the science library (``astrometrics``).
-    target_ids : `~collections.abc.Collection` [`str`] or `None`
-        Look only at these targets' frames, or at every target's when `None`.
-
-    Returns
-    -------
-    subject_ids : `frozenset` [`str`]
-        The measurement names of the frames that have a background value.
-        Empty if the library's measurements cannot be read.
-    """
-    metrics = {
-        capture_history.BACKGROUND_METRIC: capture_history.PINNED_FRAME_METRICS[
-            capture_history.BACKGROUND_METRIC
-        ]
-    }
-    try:
-        if target_ids is None:
-            found = capture_history.read_frame_measurements(context.astrometrics, metrics)
-        else:
-            found = {}
-            for target_id in sorted(target_ids):
-                found.update(
-                    capture_history.read_frame_measurements(context.astrometrics, metrics, target_id)
-                )
-    except (AstrometricsError, sqlite3.Error, *FITS_READ_ERRORS) as error:
-        logger.warning("Could not read the frames' background measurements: %s", error)
-        return frozenset()
-    return frozenset(found)

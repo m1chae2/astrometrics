@@ -70,8 +70,8 @@ import { socketClient } from '../../common/utils/socketClient';
 const NIGHT_REASON = 'Viewing the night of 2026-11-04. Controls are live-only; pick Live to use them.';
 
 const nights = [
-    { nightId: '2026-11-04', nightDate: '2026-11-04', targetsImaged: ['M_13', 'M_57'], hasGuidingData: true },
-    { nightId: '2026-11-03', nightDate: '2026-11-03', targetsImaged: [], hasGuidingData: false },
+    { night: '2026-11-04', target_ids: ['M_13', 'M_57'], guiding_runs: [{ id: 'a' }] },
+    { night: '2026-11-03', target_ids: [], guiding_runs: [] },
 ];
 
 const libraryReply = {
@@ -111,8 +111,8 @@ async function chooseNight(user: ReturnType<typeof userEvent.setup>, entryText: 
 
 beforeEach(() => {
     callBackendMock.mockReset();
-    callBackendMock.mockImplementation(async (method: string, params?: { detail?: string; session_id?: string }) => {
-        if (method === 'history:nights') return nights;
+    callBackendMock.mockImplementation(async (method: string, params?: { detail?: string; session_id?: string; night?: string }) => {
+        if (method === 'performance:query') return nights;
         if (method === 'history:night_quality') {
             return {
                 nightId: params?.session_id,
@@ -121,14 +121,14 @@ beforeEach(() => {
                     { targetId: 'M_13', framesTaken: 12, needsAttention: { warningCount: 2 } },
                     { targetId: 'M_57', framesTaken: 1, needsAttention: { warningCount: 0 } },
                 ],
-                guiding: { available: true, rmsPerAxisArcsec: 0.85, statements: [], runs: [] },
             };
         }
-        if (method === 'telescope:list_alignment_sessions') return [{ sessionId: '2026-11-04', sessionDate: '2026-11-04' }];
-        if (method === 'telescope:get_session_alignment') {
+        if (method === 'performance:get') {
+            if (params?.night !== '2026-11-04') return { night: params?.night };
             return {
-                alignmentAttempts: [{ status: 'aligned', targetName: 'Night Target', timestamp: 1_762_200_000, deltaRaArcsec: 3, deltaDecArcsec: 4 }],
-                alignmentTargets: [], polarAlignment: null,
+                night: '2026-11-04',
+                guiding_rms_arcsec: 0.85,
+                alignments: [{ attempts: [{ status: 'aligned', targetName: 'Night Target', timestamp: 1_762_200_000, deltaRaArcsec: 3, deltaDecArcsec: 4 }] }],
             };
         }
         if (method === 'calibration:query') return libraryReply;
@@ -161,7 +161,7 @@ describe('Observatory Manager night mode', () => {
     it('offers each night with its targets', async () => {
         const user = userEvent.setup();
         renderDisplay();
-        await waitFor(() => expect(countCalls('history:nights')).toBeGreaterThan(0));
+        await waitFor(() => expect(countCalls('performance:query')).toBeGreaterThan(0));
         await user.click(screen.getByRole('button', { name: /^Night:/ }));
         const menu = screen.getByRole('group', { name: 'Night' });
         await waitFor(() => expect(within(menu).getByText('2026-11-04')).toBeTruthy());
@@ -173,7 +173,7 @@ describe('Observatory Manager night mode', () => {
     it('shows the whole view for the chosen night and returns to Live', async () => {
         const user = userEvent.setup();
         renderDisplay();
-        await waitFor(() => expect(countCalls('history:nights')).toBeGreaterThan(0));
+        await waitFor(() => expect(countCalls('performance:query')).toBeGreaterThan(0));
         await user.click(screen.getByRole('button', { name: /^Night:/ }));
         await screen.findByText('2026-11-04');
         await user.click(screen.getByText('2026-11-04').closest('button') as HTMLButtonElement);
@@ -206,7 +206,9 @@ describe('Observatory Manager night mode', () => {
         // Alignment shows only that night's attempts.
         expect(await screen.findByText('Night Target')).toBeTruthy();
         expect(screen.queryByText('Live Target')).toBeNull();
-        expect(callBackendMock).toHaveBeenCalledWith('telescope:get_session_alignment', { session_id: '2026-11-04' });
+        expect(callBackendMock).toHaveBeenCalledWith('performance:get', { night: '2026-11-04' });
+        // The guiding summary and the Alignment tab share one read.
+        expect(countCalls('performance:get')).toBe(1);
 
         // The Target List shows that night's targets, with the review's counts.
         expect(screen.getByText('M 13')).toBeTruthy();
@@ -235,12 +237,11 @@ describe('Observatory Manager night mode', () => {
     it('shows empty states for a night with no alignment and no targets', async () => {
         const user = userEvent.setup();
         renderDisplay();
-        await waitFor(() => expect(countCalls('history:nights')).toBeGreaterThan(0));
+        await waitFor(() => expect(countCalls('performance:query')).toBeGreaterThan(0));
         await user.click(screen.getByRole('button', { name: /^Night:/ }));
         await screen.findByText('2026-11-03');
         await user.click(screen.getByText('2026-11-03').closest('button') as HTMLButtonElement);
         expect(await screen.findByText('No alignment was recorded on the night of 2026-11-03.')).toBeTruthy();
-        expect(callBackendMock).not.toHaveBeenCalledWith('telescope:get_session_alignment', expect.anything());
         expect(screen.queryByText('M 13')).toBeNull();
     });
 
@@ -248,7 +249,7 @@ describe('Observatory Manager night mode', () => {
     it('explains the Guiding target tab for a past night', async () => {
         const user = userEvent.setup();
         renderDisplay();
-        await waitFor(() => expect(countCalls('history:nights')).toBeGreaterThan(0));
+        await waitFor(() => expect(countCalls('performance:query')).toBeGreaterThan(0));
         await user.click(screen.getByRole('button', { name: /^Night:/ }));
         await screen.findByText('2026-11-04');
         await user.click(screen.getByText('2026-11-04').closest('button') as HTMLButtonElement);
@@ -260,21 +261,21 @@ describe('Observatory Manager night mode', () => {
     it('reads the night list and the chosen night again on library:guiding_updated', async () => {
         const user = userEvent.setup();
         renderDisplay();
-        await waitFor(() => expect(countCalls('history:nights')).toBeGreaterThan(0));
+        await waitFor(() => expect(countCalls('performance:query')).toBeGreaterThan(0));
         await user.click(screen.getByRole('button', { name: /^Night:/ }));
         await screen.findByText('2026-11-04');
         await user.click(screen.getByText('2026-11-04').closest('button') as HTMLButtonElement);
         await screen.findByText('0.85 arcsec');
-        const listCalls = countCalls('history:nights');
-        const nightCalls = countCalls('history:night_quality');
+        const listCalls = countCalls('performance:query');
+        const nightCalls = countCalls('performance:get');
         const send = (action: string): void =>
             (socketClient as unknown as { emit: (name: string, ...args: unknown[]) => void }).emit('action', action, {});
 
         act(() => send('quality:measured'));
-        expect(countCalls('history:nights')).toBe(listCalls);
+        expect(countCalls('performance:query')).toBe(listCalls);
 
         act(() => send('library:guiding_updated'));
-        await waitFor(() => expect(countCalls('history:nights')).toBeGreaterThan(listCalls));
-        await waitFor(() => expect(countCalls('history:night_quality')).toBeGreaterThan(nightCalls));
+        await waitFor(() => expect(countCalls('performance:query')).toBeGreaterThan(listCalls));
+        await waitFor(() => expect(countCalls('performance:get')).toBeGreaterThan(nightCalls));
     });
 });

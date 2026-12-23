@@ -168,14 +168,10 @@ RPC_METHODS: tuple[str, ...] = (
     "telescope:indi_devices",
     "telescope:indi_properties",
     "telescope:set_indi_property",
-    # Alignment and tracking history
+    # Alignment, and the logs of the telescope computer
     "telescope:alignment_start",
     "telescope:alignment_stop",
-    "telescope:list_alignment_sessions",
-    "telescope:get_session_alignment",
-    "telescope:get_cumulative_tracking_data",
     "telescope:sync_logs",
-    "telescope:get_performance_envelope",
     # Equipment set-up and control mode
     "observatory:list_cameras",
     "observatory:get_equipment_configuration",
@@ -338,16 +334,18 @@ RPC_METHODS: tuple[str, ...] = (
     "plan:edit_observation",
     "plan:refresh_suggestions",
     "plan:tick_checklist_item",
-    # Quality advice and night history (all reads)
+    # How the equipment did on past nights, and what it normally manages (all
+    # reads)
+    "performance:query",
+    "performance:get",
+    "performance:query_newest_alignments",
+    "performance:get_limits",
+    # Quality advice (reads, except the depth goal)
     "advisory:target_report",
     "advisory:tonight",
-    "advisory:star_shapes",
     "advisory:depth_goal",
     "advisory:set_depth_goal",
-    "history:nights",
     "history:night_quality",
-    "history:target_changes",
-    "history:live_session_status",
     "observatory:safety_status",
     "calibration:query",
     # Running tonight's package

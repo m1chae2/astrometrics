@@ -21,7 +21,8 @@ import { Skeleton } from '../../common/components/Skeleton';
 import { calculateLST } from '../utils/siderealTime';
 import { getAltAz } from '../utils/projectionMath';
 import { Button } from '../../common/components/Button';
-import { AlignmentAttempt, AlignmentTargetSession } from '../../common/types/backendTypes';
+import { AlignmentAttempt } from '../../common/types/backendTypes';
+import type { PlacedAlignment } from '../../common/types/planetariumTypes';
 import { AlignmentSection } from './AlignmentPointCard';
 
 /**
@@ -53,7 +54,7 @@ interface Props {
    * The chosen session's alignment point for this same target. When given, its content shows
    * as a "Session alignment" section below the object's rows, in this one card.
    */
-  alignment?: { session: AlignmentTargetSession; attempt?: AlignmentAttempt } | null;
+  alignment?: { session: PlacedAlignment; attempt?: AlignmentAttempt } | null;
 }
 
 /**

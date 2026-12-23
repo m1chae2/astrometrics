@@ -17,6 +17,7 @@ function under `wayfindinglib.tasks.planning_tasks`, which its docstring names.
 """
 
 from astrometricslib import AppConfiguration, Astrometrics
+from wayfindinglib.analytics.observation_reading import PerformanceMeasure
 from wayfindinglib.api.planner.catalogs import PlannerCatalogs
 from wayfindinglib.api.planner.observations import PlannerObservations
 from wayfindinglib.api.planner.packages import PlannerPackages
@@ -40,6 +41,10 @@ class Planner:
     astrometrics : `Astrometrics`, optional
         The science library handle shared with the rest of the `Wayfinder`.
         Built over ``config`` on first use when omitted.
+    measure_performance : `~collections.abc.Callable`, optional
+        Says how the equipment did during an observation's exposures
+        (`PerformanceMeasure`). `Wayfinder` passes the observatory's. Without
+        it, `Observation.performance` stays `None`.
 
     Attributes
     ----------
@@ -64,6 +69,7 @@ class Planner:
         butler: DiskButler | None = None,
         *,
         astrometrics: Astrometrics | None = None,
+        measure_performance: PerformanceMeasure | None = None,
     ) -> None:
         if config is None:
             if butler is not None:
@@ -72,7 +78,9 @@ class Planner:
                 from astrometricslib import get_configuration
 
                 config = get_configuration()
-        self._context = PlanningContext(config, butler or DiskButler(app_config=config), astrometrics)
+        self._context = PlanningContext(
+            config, butler or DiskButler(app_config=config), astrometrics, measure_performance
+        )
         self.packages = PlannerPackages(self._context)
         self.observations = PlannerObservations(self._context)
         self.sky = PlannerSky(self._context)

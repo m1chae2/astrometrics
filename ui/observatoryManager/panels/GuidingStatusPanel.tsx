@@ -51,14 +51,13 @@ export const GuidingTrendsPlot: React.FC<GuidingStatusProps> = ({ history }) => 
     const noLiveSamples = history.length === 0;
     const nightsQuery = useQuery({
         queryKey: qualityQueryKeys.nights(),
-        queryFn: () => callBackend('history:nights', {}),
+        queryFn: () => callBackend('performance:query', {}),
         enabled: isLive && noLiveSamples,
         retry: false,
     });
     const lastGuidedNight = useMemo(() => {
-        const withGuiding = (nightsQuery.data ?? []).filter((night) => night.hasGuidingData);
-        // Newest first by date, so the answer does not depend on the order the backend lists them.
-        return [...withGuiding].sort((first, second) => second.nightDate.localeCompare(first.nightDate))[0] ?? null;
+        // The backend lists the nights newest first.
+        return (nightsQuery.data ?? []).find((night) => (night.guiding_runs ?? []).length > 0) ?? null;
     }, [nightsQuery.data]);
     const showLastNight = isLive && noLiveSamples && lastGuidedNight !== null;
 
@@ -202,7 +201,7 @@ export const GuidingTrendsPlot: React.FC<GuidingStatusProps> = ({ history }) => 
 
     return (
         <SectionPanel
-            title={showLastNight ? `Last night with guiding: ${lastGuidedNight.nightDate}` : 'Guiding Trends'}
+            title={showLastNight ? `Last night with guiding: ${lastGuidedNight.night}` : 'Guiding Trends'}
             className="observatory-guiding-trends"
             loading={isLive && noLiveSamples && nightsQuery.isLoading}
             skeleton={{ variant: 'chart', label: 'Loading guiding trends' }}
@@ -211,7 +210,7 @@ export const GuidingTrendsPlot: React.FC<GuidingStatusProps> = ({ history }) => 
             {!isLive && nightId !== null ? (
                 <GuidingNightSummaryView nightId={nightId} />
             ) : showLastNight ? (
-                <GuidingNightSummaryView nightId={lastGuidedNight.nightId} />
+                <GuidingNightSummaryView nightId={lastGuidedNight.night} />
             ) : (
             <div id="guiding-trends-plot" className="guiding-status__plot guiding-status__plot--trends">
                 {slicedHistory.length === 0 ? (

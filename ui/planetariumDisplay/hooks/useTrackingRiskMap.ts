@@ -1,8 +1,8 @@
 /**
  * @module useTrackingRiskMap
  * @fileoverview Fetches the sky's tracking-risk grid for the planetarium's
- * tracking-risk overlay. The backend works the grid out (it is part of the
- * equipment's performance envelope); this hook only asks for it when the
+ * tracking-risk overlay. The backend works the grid out (it is one of the
+ * equipment's limits); this hook only asks for it when the
  * overlay is turned on.
  */
 
@@ -32,8 +32,8 @@ export const useTrackingRiskMap = (enabled: boolean): TrackingRiskMapState => {
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
-    callBackend('telescope:get_performance_envelope', {}, { silent: true, signal: controller.signal })
-      .then((envelope) => setState({ trackingRisk: envelope?.trackingRisk ?? null, loaded: true }))
+    callBackend('performance:get_limits', {}, { silent: true, signal: controller.signal })
+      .then((limits) => setState({ trackingRisk: limits?.tracking_risk ?? null, loaded: true }))
       .catch((err) => {
         if (!(err instanceof Error && err.name === 'AbortError')) {
           console.error('Failed to load the tracking-risk map:', err);

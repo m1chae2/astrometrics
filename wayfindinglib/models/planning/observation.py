@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from astrometricslib import FilterType, FrameRecord
 from wayfindinglib.models.planning.framing import Framing
+from wayfindinglib.models.session.equipment_performance import ObservationPerformance
 
 __all__ = [
     "CapturedFrames",
@@ -29,7 +30,6 @@ __all__ = [
     "ExposureRequest",
     "FrameType",
     "Observation",
-    "ObservationPerformance",
     "ObservationPlan",
     "Suggestion",
 ]
@@ -150,26 +150,6 @@ class Suggestion(BaseModel):
     use: str = Field(default="", description="``imaging``, ``photometry`` or ``spectroscopy``.")
 
 
-class ObservationPerformance(BaseModel):
-    """How the equipment did during an observation's own exposures."""
-
-    guiding_rms_arcsec: float | None = Field(default=None, description="Guiding error for each axis.")
-    guiding_lost_fraction: float | None = Field(
-        default=None, description="Share of the time the guide star was lost, from 0 to 1."
-    )
-    pointing_error_arcsec: float | None = Field(
-        default=None, description="How far off the target the first slew ended."
-    )
-    tracking_drift_arcsec_per_min: float | None = None
-    focus_change_c: float | None = Field(
-        default=None, description="Change of the focuser temperature since the last focus."
-    )
-    time_lost_s: float | None = Field(
-        default=None, description="Time between its exposures not spent on another observation."
-    )
-    notes: list[str] = Field(default_factory=list)
-
-
 class Observation(BaseModel):
     """One target, planned and captured.
 
@@ -195,7 +175,8 @@ class Observation(BaseModel):
         default=None, description="What was taken. `None` with no frames."
     )
     performance: ObservationPerformance | None = Field(
-        default=None, description="How the equipment did. `None` until it is measured."
+        default=None,
+        description="How the equipment did. `None` until frames were taken, and while they are taken.",
     )
     suggestion: Suggestion | None = Field(
         default=None, description="Why the library suggested it. Kept after you accept it."

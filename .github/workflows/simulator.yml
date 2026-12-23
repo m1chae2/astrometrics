@@ -111,6 +111,7 @@ jobs:
           .venv/bin/python -m pytest -o addopts="" -v -rfEs --durations=15 \
             simulator/test/test_motion_gate_live.py \
             simulator/test/test_centering_live.py \
+            simulator/test/test_observing_run_live.py \
             simulator/test/test_indi_interface_live.py \
             simulator/test/test_status_reads_live.py \
             simulator/test/test_world_setup.py | tee live_tests.log

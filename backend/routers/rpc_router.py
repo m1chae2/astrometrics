@@ -516,7 +516,6 @@ LIBRARY_WRITE_METHODS: dict[str, str | None] = {
     # Jobs that write: they announce their result when they end
     "processing:stack": None,
     "processing:remake_preview": None,
-    "processing:measure_noise": None,
     "processing:delete_job": "jobs",
     "analysis:analyze_image": None,
     "analysis:identify_stack": None,

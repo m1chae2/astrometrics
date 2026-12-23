@@ -11,6 +11,7 @@ import { render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ExecutionQueue } from '../ExecutionQueue';
 import { formatTotalTime } from '../ImagingCard';
+import { isPlanFixed } from '../observationModel';
 import { beginImagingSession } from '../../common/services/sequencerService';
 import { FilterType, FrameType, Observation, ObservationPackage } from '../../common/types/backendTypes';
 
@@ -82,6 +83,15 @@ describe('ExecutionQueue progress', () => {
         expect(within(screen.getByText('M 51').closest('.imaging-card') as HTMLElement).getByText('Incomplete')).toBeInTheDocument();
         expect(screen.getByText(/Camera offline/)).toBeInTheDocument();
         expect(screen.queryByText('Every planned exposure was taken.')).not.toBeInTheDocument();
+    });
+
+    it('says that taken pictures still have to be downloaded, and locks the plan', () => {
+        const waiting = observation('e5', 'M 82', 5, 0, 'planned', 'Waiting for download. The app took 5 pictures that are not in the library yet.');
+        renderQueue({ tonight: { ...tonight, observations: [waiting] } });
+        const card = screen.getByText('M 82').closest('.imaging-card') as HTMLElement;
+        expect(within(card).getByText('Waiting for download')).toBeInTheDocument();
+        expect(within(card).queryByText('Planned')).not.toBeInTheDocument();
+        expect(isPlanFixed(waiting)).toBe(true);
     });
 
     it('puts no live region on the cards', () => {

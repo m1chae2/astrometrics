@@ -202,7 +202,9 @@ def test_frames_on_the_telescope_computer_are_named_in_the_reason(night: Night) 
 
     observation = night.again(observation)
     assert observation.status == "planned"
-    assert observation.reason == "The app took 5 pictures that are not in the library yet."
+    assert observation.reason == (
+        "Waiting for download. The app took 5 pictures that are not in the library yet."
+    )
     with pytest.raises(ConflictError, match="has pictures"):
         night.planner.observations.update(observation, exposures=[row(9)])
 

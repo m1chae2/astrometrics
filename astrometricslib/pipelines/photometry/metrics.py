@@ -342,7 +342,7 @@ PHOTOMETRY_CHECKS: tuple[CheckSpec, ...] = (
     ),
     CheckSpec(
         PHOTOMETRY_GATE_PERIOD_CYCLES,
-        "cycles",
+        "count",
         "Whether each period that was found repeats often enough in the observed time.",
         (SubjectLevel.RUN,),
     ),

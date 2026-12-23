@@ -4,7 +4,9 @@ Description: Verifies FITS header/data lazy-loading and the in-memory fix for
 deprecated headers. Reading a file must never change it.
 """
 
+import gc
 import os
+import weakref
 from pathlib import Path
 
 import numpy as np
@@ -176,3 +178,21 @@ def test_header_read_picks_the_right_hdu_without_reading_pixels(
 
     assert AstrometricsImage(two_hdu_path).data.shape == (30, 40)
     assert len(reads) == 1
+
+
+def test_an_image_leaves_memory_as_soon_as_it_is_dropped(tmp_path: Path) -> None:
+    """Nothing keeps the pixels alive after the last use of the image."""
+    path = tmp_path / "deprecated.fits"
+    _make_deprecated_header_fits(path)
+    was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        image = AstrometricsImage(str(path))
+        assert image.data.shape == (5, 5)
+        assert "MJD-OBS" in image.header
+        dropped = weakref.ref(image)
+        del image
+        assert dropped() is None
+    finally:
+        if was_enabled:
+            gc.enable()

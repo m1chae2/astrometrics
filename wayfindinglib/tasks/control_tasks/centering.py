@@ -1,7 +1,7 @@
 """Purpose: Center the mount on a sky position by plate solving.
 
 Description: `center_on` is the work behind
-``control.mount.slew(destination, center=True)``. A slew alone lands
+``observatory.mount.slew(destination, center=True)``. A slew alone lands
 near the target but not on it, because the mount's own idea of where it
 points is off by some arcminutes. Centering closes that gap in a loop:
 
@@ -16,7 +16,7 @@ points is off by some arcminutes. Centering closes that gap in a loop:
 
 Each iteration is recorded as an alignment attempt in the log database,
 so `review.alignment.query` can show it. A call to
-`control.mount.stop` stops the loop before its next step.
+`observatory.mount.stop` stops the loop before its next step.
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ from wayfindinglib.tasks.control_tasks.pointing_correction import compute_pointi
 
 if TYPE_CHECKING:
     from astrometricslib import StellarObject, Target
-    from wayfindinglib.api.control.context import ControlContext
+    from wayfindinglib.api.observatory.context import ControlContext
 
 __all__ = ["SETTLE_SECONDS", "center_on", "slew_to"]
 
@@ -267,7 +267,7 @@ def center_on(
     -------
     centered : `bool`
         `True` once a solve is within the tolerance; `False` if the
-        iterations ran out or `control.mount.stop` stopped the loop.
+        iterations ran out or `observatory.mount.stop` stopped the loop.
     """
     config = context.correction_config
     if tolerance_arcsec is not None:
@@ -342,7 +342,7 @@ def slew_to(
 ) -> None:
     """Slew the mount to a destination, and center it by plate solving.
 
-    The work behind ``control.mount.slew``.
+    The work behind ``observatory.mount.slew``.
 
     Parameters
     ----------
@@ -365,7 +365,7 @@ def slew_to(
         ``center=True``.
     HardwareError
         If centering did not reach the tolerance in its rounds. A centering
-        run stopped by ``control.mount.stop`` ends without an error.
+        run stopped by ``observatory.mount.stop`` ends without an error.
 
     Notes
     -----

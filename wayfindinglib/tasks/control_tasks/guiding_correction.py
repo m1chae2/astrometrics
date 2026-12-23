@@ -175,7 +175,7 @@ def compute_guiding_correction(
     mount_model : `GuidingSpectrumAnalysis` | `None`, optional
         The active telescope's persisted, cross-night periodic-error/
         backlash model (the ``spectrum_analysis`` section of
-        `control.guiding.status`).
+        `observatory.guiding.status`).
         `None` (default) disables all feedforward, reproducing the
         reactive-only behavior exactly.
     elapsed_guiding_seconds : `float` | `None`, optional

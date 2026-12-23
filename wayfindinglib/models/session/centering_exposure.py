@@ -1,10 +1,10 @@
 """Purpose: The exposure chosen for the plate-solve centering frames.
 
-Description: Centering (`control.mount.slew(destination, center=True)`) takes
-short frames and plate solves them. A solve needs enough stars, and how many
-stars a frame shows depends on the exposure. `CenteringExposure` is the answer
-to "how long should the centering frame be?": the exposure, whether it was
-worked out from the equipment's own measurements or taken from the fixed
+Description: Centering (`observatory.mount.slew(destination, center=True)`)
+takes short frames and plate solves them. A solve needs enough stars, and how
+many stars a frame shows depends on the exposure. `CenteringExposure` is the
+answer to "how long should the centering frame be?": the exposure, whether it
+was worked out from the equipment's own measurements or taken from the fixed
 setting, the reason, and every number the calculation used, so a person can
 check it. The model is plain data and is never stored.
 """

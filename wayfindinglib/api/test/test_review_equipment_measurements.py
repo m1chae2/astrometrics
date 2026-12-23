@@ -19,11 +19,12 @@ from astrometricslib import FrameRecord
 from astrometricslib.arguments import observing_night_id
 from astrometricslib.exceptions import InvalidArgumentError
 from astrometricslib.models.test.frame_support import make_frame
-from wayfindinglib import ObservationReview, ObservatoryControl
+from wayfindinglib import ObservationReview
 from wayfindinglib.analytics import capture_history
 from wayfindinglib.analytics.capture_history import normalize_name
 from wayfindinglib.analytics.test.unguided_error_helpers import RATE, synthetic_run
 from wayfindinglib.analytics.unguided_mount_error import GuideRunSeries
+from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.test.guiding_night_helpers import (
     FIRST_NIGHT,
     active_fingerprint,
@@ -53,7 +54,7 @@ def _spell_cameras_plainly(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def record_mount_night(control: ObservatoryControl, day: int, **run_options: float) -> str:
+def record_mount_night(observatory: Observatory, day: int, **run_options: float) -> str:
     """Record one synthetic guided night: samples and the guiding run.
 
     Returns
@@ -64,7 +65,7 @@ def record_mount_night(control: ObservatoryControl, day: int, **run_options: flo
     start = FIRST_NIGHT + day * 86400.0
     night = observing_night_id(start)
     series: GuideRunSeries = synthetic_run(seed=day + 1, start=start, night=night, **run_options)
-    control._context.records.replace_guiding_samples([
+    observatory._context.records.replace_guiding_samples([
         {
             "timestamp": float(time),
             "dra": float(ra_error),
@@ -83,7 +84,7 @@ def record_mount_night(control: ObservatoryControl, day: int, **run_options: flo
             strict=True,
         )
     ])
-    control.guiding._save_run(
+    observatory.guiding._save_run(
         GuidingRunSummary(
             id=f"PHD2_GuideLog_{night}.txt#1",
             session_id=night,
@@ -103,7 +104,7 @@ def record_mount_night(control: ObservatoryControl, day: int, **run_options: flo
 
 
 @pytest.fixture
-def mount_nights(control: ObservatoryControl) -> list[str]:
+def mount_nights(observatory: Observatory) -> list[str]:
     """Record three synthetic guided nights of the same mount.
 
     Returns
@@ -111,14 +112,14 @@ def mount_nights(control: ObservatoryControl) -> list[str]:
     nights : `list` [`str`]
         The night ids, oldest first.
     """
-    return [record_mount_night(control, day) for day in range(3)]
+    return [record_mount_night(observatory, day) for day in range(3)]
 
 
 def test_the_review_measures_the_mount_from_the_recorded_nights(
-    control: ObservatoryControl, mount_nights: list[str]
+    observatory: Observatory, mount_nights: list[str]
 ) -> None:
     """The pooled error and drift match what the nights were built with."""
-    result = ObservationReview(control).guiding.measure_unguided_error()
+    result = ObservationReview(observatory).guiding.measure_unguided_error()
     summary = result.summary
     assert [run.session_id for run in result.runs] == mount_nights
     assert summary.nights_used == mount_nights
@@ -130,64 +131,64 @@ def test_the_review_measures_the_mount_from_the_recorded_nights(
     assert "arcsec" in result.message
 
 
-def test_the_review_can_measure_one_night(control: ObservatoryControl, mount_nights: list[str]) -> None:
+def test_the_review_can_measure_one_night(observatory: Observatory, mount_nights: list[str]) -> None:
     """A night id limits the measurement to that night's runs."""
-    result = ObservationReview(control).guiding.measure_unguided_error(mount_nights[1])
+    result = ObservationReview(observatory).guiding.measure_unguided_error(mount_nights[1])
     assert [run.session_id for run in result.runs] == [mount_nights[1]]
 
 
 def test_excluded_nights_are_left_out_of_the_mount_measurement(
-    control: ObservatoryControl, mount_nights: list[str]
+    observatory: Observatory, mount_nights: list[str]
 ) -> None:
     """A leave-one-out measurement uses the other nights and says which."""
-    result = ObservationReview(control).guiding.measure_unguided_error(exclude_nights=[mount_nights[2]])
+    result = ObservationReview(observatory).guiding.measure_unguided_error(exclude_nights=[mount_nights[2]])
     assert result.excluded_nights == [mount_nights[2]]
     assert result.summary.nights_used == mount_nights[:2]
     assert result.summary.periodic_error.runs_used == 2
 
 
-def test_the_mount_measurement_stores_nothing(control: ObservatoryControl, mount_nights: list[str]) -> None:
+def test_the_mount_measurement_stores_nothing(observatory: Observatory, mount_nights: list[str]) -> None:
     """Measuring leaves the saved guiding spectrum model untouched."""
-    ObservationReview(control).guiding.measure_unguided_error()
-    assert control._context.active_guiding_spectrum_analysis() is None
+    ObservationReview(observatory).guiding.measure_unguided_error()
+    assert observatory._context.active_guiding_spectrum_analysis() is None
 
 
-def test_no_recorded_guiding_gives_an_empty_measurement(control: ObservatoryControl) -> None:
+def test_no_recorded_guiding_gives_an_empty_measurement(observatory: Observatory) -> None:
     """With nothing recorded there are no runs and no pooled numbers."""
-    result = ObservationReview(control).guiding.measure_unguided_error()
+    result = ObservationReview(observatory).guiding.measure_unguided_error()
     assert result.runs == []
     assert result.summary.periodic_error is None
 
 
 def test_the_guiding_spectrum_leaves_out_excluded_nights_and_stores_nothing(
-    control: ObservatoryControl, mount_nights: list[str]
+    observatory: Observatory, mount_nights: list[str]
 ) -> None:
     """Leaving a night out removes its samples from the spectrum."""
-    review = ObservationReview(control)
+    review = ObservationReview(observatory)
     everything = review.guiding.measure_spectrum()
     without_last = review.guiding.measure_spectrum(exclude_nights=[mount_nights[2]])
     one_night = review.guiding.measure_spectrum(mount_nights[0])
     assert without_last.sample_count == pytest.approx(everything.sample_count * 2 / 3, rel=0.01)
     assert one_night.sample_count == pytest.approx(everything.sample_count / 3, rel=0.01)
-    assert control._context.active_guiding_spectrum_analysis() is None
+    assert observatory._context.active_guiding_spectrum_analysis() is None
 
 
 def test_recording_the_spectrum_keeps_it_as_the_mount_model(
-    control: ObservatoryControl, mount_nights: list[str]
+    observatory: Observatory, mount_nights: list[str]
 ) -> None:
     """`record_spectrum` saves what `measure_spectrum` works out."""
-    review = ObservationReview(control)
+    review = ObservationReview(observatory)
     recorded = review.guiding.record_spectrum()
     assert recorded.sample_count == review.guiding.measure_spectrum().sample_count
-    assert control._context.active_guiding_spectrum_analysis() is not None
+    assert observatory._context.active_guiding_spectrum_analysis() is not None
 
 
-def test_the_envelope_can_be_fitted_without_chosen_nights(control: ObservatoryControl) -> None:
+def test_the_envelope_can_be_fitted_without_chosen_nights(observatory: Observatory) -> None:
     """Excluding a night removes it from the history behind the limits."""
-    record_good_history(control)
-    middle = record_guiding_night(control, 6, snr=30.0, lost=200)
-    record_guiding_night(control, 7, snr=300.0)
-    review = ObservationReview(control)
+    record_good_history(observatory)
+    middle = record_guiding_night(observatory, 6, snr=30.0, lost=200)
+    record_guiding_night(observatory, 7, snr=300.0)
+    review = ObservationReview(observatory)
 
     everything = review.performance.get_envelope()
     without_middle = review.performance.get_envelope(exclude_nights=[middle])
@@ -201,11 +202,11 @@ def test_the_envelope_can_be_fitted_without_chosen_nights(control: ObservatoryCo
     assert without_middle.value("guide_snr_low_limit") > everything.value("guide_snr_low_limit")
 
 
-def test_excluding_the_latest_night_equals_judging_before_it(control: ObservatoryControl) -> None:
+def test_excluding_the_latest_night_equals_judging_before_it(observatory: Observatory) -> None:
     """For the last night, leave-one-out and `until` in that night agree."""
-    record_good_history(control)
-    last = record_guiding_night(control, 6, snr=30.0, lost=200)
-    review = ObservationReview(control)
+    record_good_history(observatory)
+    last = record_guiding_night(observatory, 6, snr=30.0, lost=200)
+    review = ObservationReview(observatory)
     assert review.performance.get_envelope(exclude_nights=[last]).value("guide_snr_low_limit") == (
         review.performance.get_envelope(until=datetime.fromtimestamp(FIRST_NIGHT + 6 * 86400.0, UTC)).value(
             "guide_snr_low_limit"
@@ -213,12 +214,12 @@ def test_excluding_the_latest_night_equals_judging_before_it(control: Observator
     )
 
 
-def _record_autofocus_night(control: ObservatoryControl, day: int, runs: list[tuple[float, int, str]]) -> str:
+def _record_autofocus_night(observatory: Observatory, day: int, runs: list[tuple[float, int, str]]) -> str:
     """Record a session with autofocus runs of the active equipment.
 
     Parameters
     ----------
-    control : `ObservatoryControl`
+    observatory : `Observatory`
         The isolated control.
     day : `int`
         Days after the first synthetic night.
@@ -232,7 +233,7 @@ def _record_autofocus_night(control: ObservatoryControl, day: int, runs: list[tu
     """
     start = FIRST_NIGHT + day * 86400.0
     night = observing_night_id(start)
-    control._context.butler.put(
+    observatory._context.butler.put(
         EkosSessionContext(
             id=f"session-{night}",
             session_id=night,
@@ -261,7 +262,7 @@ def _record_autofocus_night(control: ObservatoryControl, day: int, runs: list[tu
 
 
 @pytest.fixture
-def focus_history(control: ObservatoryControl) -> list[str]:
+def focus_history(observatory: Observatory) -> list[str]:
     """Record four nights of autofocus runs on a -12 steps per degree slope.
 
     Returns
@@ -277,15 +278,15 @@ def focus_history(control: ObservatoryControl) -> list[str]:
             temperature = 12.0 - 2.0 * day - 1.5 * index
             position = 5000.0 - 12.0 * temperature + generator.normal(0.0, 3.0)
             runs.append((temperature, round(position), "L" if index % 2 == 0 else "R"))
-        nights.append(_record_autofocus_night(control, day, runs))
+        nights.append(_record_autofocus_night(observatory, day, runs))
     return nights
 
 
 def test_the_focus_slope_is_fitted_from_autofocus_runs(
-    control: ObservatoryControl, focus_history: list[str]
+    observatory: Observatory, focus_history: list[str]
 ) -> None:
     """The slope, its uncertainty, the nights and the range are reported."""
-    fit = ObservationReview(control).performance.measure_focus_temperature(source="autofocus_runs")
+    fit = ObservationReview(observatory).performance.measure_focus_temperature(source="autofocus_runs")
     assert fit.coefficient_steps_per_c == pytest.approx(
         -12.0, abs=max(4.0 * fit.uncertainty_steps_per_c, 0.5)
     )
@@ -296,24 +297,26 @@ def test_the_focus_slope_is_fitted_from_autofocus_runs(
     assert fit.temperature_range_c[0] < fit.temperature_range_c[1]
 
 
-def test_the_focus_fit_can_leave_a_night_out(control: ObservatoryControl, focus_history: list[str]) -> None:
+def test_the_focus_fit_can_leave_a_night_out(observatory: Observatory, focus_history: list[str]) -> None:
     """An excluded night is not among the nights used."""
-    fit = ObservationReview(control).performance.measure_focus_temperature(exclude_nights=[focus_history[0]])
+    fit = ObservationReview(observatory).performance.measure_focus_temperature(
+        exclude_nights=[focus_history[0]]
+    )
     assert fit.nights_used == focus_history[1:]
     assert fit.nights_excluded == [focus_history[0]]
 
 
-def test_the_focus_fit_says_why_when_the_history_is_thin(control: ObservatoryControl) -> None:
+def test_the_focus_fit_says_why_when_the_history_is_thin(observatory: Observatory) -> None:
     """With no focus history there is no slope and a plain message."""
-    fit = ObservationReview(control).performance.measure_focus_temperature()
+    fit = ObservationReview(observatory).performance.measure_focus_temperature()
     assert fit.coefficient_steps_per_c is None
     assert "needs" in fit.message
 
 
-def test_the_focus_fit_refuses_an_unknown_source(control: ObservatoryControl) -> None:
+def test_the_focus_fit_refuses_an_unknown_source(observatory: Observatory) -> None:
     """A source other than the three names is refused."""
     with pytest.raises(InvalidArgumentError, match="source"):
-        ObservationReview(control).performance.measure_focus_temperature(source="logs")  # type: ignore[arg-type]
+        ObservationReview(observatory).performance.measure_focus_temperature(source="logs")  # type: ignore[arg-type]
 
 
 def test_focus_pairs_from_frames_use_only_the_frames_where_the_position_changed() -> None:
@@ -407,16 +410,14 @@ class _Setting:
     exposure_s = 60.0
 
 
-def _stub_sky_library(
-    control: ObservatoryControl, monkeypatch: pytest.MonkeyPatch, prediction: object
-) -> None:
+def _stub_sky_library(observatory: Observatory, monkeypatch: pytest.MonkeyPatch, prediction: object) -> None:
     """Replace the library handles the sky prediction reads with stand-ins."""
     records = SimpleNamespace(
         get_capture_settings=lambda ids=None: [SimpleNamespace(id=1, setting=_Setting())]
     )
     quality = SimpleNamespace(records=records)
     astrometrics = type("Astrometrics", (), {"quality": quality})()
-    monkeypatch.setattr(control._context, "_astrometrics", astrometrics)
+    monkeypatch.setattr(observatory._context, "_astrometrics", astrometrics)
     monkeypatch.setattr(sky_rate_tasks, "LibraryInputs", _Inputs)
     monkeypatch.setattr(sky_rate_tasks, "baseline_key", lambda setting: _Model.setting_key)
     monkeypatch.setattr(sky_rate_tasks, "camera_gain_for_setting", lambda _astrometrics, _setting: 0.5)
@@ -428,7 +429,7 @@ def _stub_sky_library(
 
 
 def test_the_sky_rate_prediction_reports_both_units_and_the_excluded_nights(
-    control: ObservatoryControl, monkeypatch: pytest.MonkeyPatch
+    observatory: Observatory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The rate comes in electrons and ADU; exclusions reach the fit."""
     from wayfindinglib.analytics.result_quality.sky_model import SkyPrediction
@@ -440,9 +441,9 @@ def test_the_sky_rate_prediction_reports_both_units_and_the_excluded_nights(
         moon_included=True,
         reliable=True,
     )
-    _stub_sky_library(control, monkeypatch, prediction)
+    _stub_sky_library(observatory, monkeypatch, prediction)
     _Inputs.asked.clear()
-    result = ObservationReview(control).performance.predict_sky_rate(
+    result = ObservationReview(observatory).performance.predict_sky_rate(
         150.0, 40.0, time=_TIME, filter_name="L", exclude_nights=["2026-09-24"]
     )
     assert result.sky_rate_e_per_s_per_px == pytest.approx(2.0)
@@ -453,14 +454,14 @@ def test_the_sky_rate_prediction_reports_both_units_and_the_excluded_nights(
     assert _Inputs.asked == [("2026-09-24",)]
 
 
-def test_the_sky_rate_prediction_refuses_an_impossible_declination(control: ObservatoryControl) -> None:
+def test_the_sky_rate_prediction_refuses_an_impossible_declination(observatory: Observatory) -> None:
     """A declination beyond the pole is refused."""
     with pytest.raises(InvalidArgumentError, match="dec_deg"):
-        ObservationReview(control).performance.predict_sky_rate(150.0, 95.0, time=_TIME)
+        ObservationReview(observatory).performance.predict_sky_rate(150.0, 95.0, time=_TIME)
 
 
-def test_the_sky_rate_prediction_says_why_when_the_library_has_no_frames(control: ObservatoryControl) -> None:
+def test_the_sky_rate_prediction_says_why_when_the_library_has_no_frames(observatory: Observatory) -> None:
     """With no frames of the equipment the answer is a message."""
-    result = ObservationReview(control).performance.predict_sky_rate(150.0, 40.0, time=_TIME)
+    result = ObservationReview(observatory).performance.predict_sky_rate(150.0, 40.0, time=_TIME)
     assert result.sky_rate_e_per_s_per_px is None
     assert result.message

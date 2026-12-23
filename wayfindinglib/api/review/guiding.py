@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from astrometricslib.arguments import Page
 from astrometricslib.jobs import background_job
-from wayfindinglib.api.control.context import ControlChild
+from wayfindinglib.api.observatory.context import ControlChild
 from wayfindinglib.models.session.guiding_run import GuidingRunSummary
 from wayfindinglib.models.session.session_quality import GuidingSessionAnalysis
 from wayfindinglib.models.session.telemetry import GuidingSpectrumAnalysis
@@ -114,7 +114,7 @@ class ReviewGuiding(ControlChild):
         The same analysis as `measure_spectrum`. The result is saved for the
         active telescope, where the guider's status and the guiding loop
         read it as the mount's periodic error and backlash. To bring new
-        guide logs in first, run ``control.remote.sync_logs``.
+        guide logs in first, run ``observatory.remote.download_logs``.
 
         Owner:
             wayfindinglib.tasks.control_tasks.mount_error_tasks.record_guiding_spectrum

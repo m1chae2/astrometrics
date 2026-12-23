@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from astrometricslib.exceptions import InvalidArgumentError
-from wayfindinglib import ObservatoryControl
+from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.review import ObservationReview
 
 
@@ -105,7 +105,7 @@ class _Records:
 
 
 @pytest.fixture
-def review(control: ObservatoryControl) -> tuple[ObservationReview, _Records]:
+def review(observatory: Observatory) -> tuple[ObservationReview, _Records]:
     """Build a review over stand-in records.
 
     Returns
@@ -114,8 +114,8 @@ def review(control: ObservatoryControl) -> tuple[ObservationReview, _Records]:
         The review and its stand-in records.
     """
     records = _Records()
-    control._context._records = records
-    return ObservationReview(control), records
+    observatory._context._records = records
+    return ObservationReview(observatory), records
 
 
 def test_the_newest_attempts_come_back_oldest_first(
@@ -149,12 +149,12 @@ def test_since_and_until_drop_attempts_outside_the_range(review: tuple[Observati
 
 
 def test_a_night_with_tracking_adds_tracking_rows_and_the_polar_run(
-    review: tuple[ObservationReview, _Records], control: ObservatoryControl
+    review: tuple[ObservationReview, _Records], observatory: Observatory
 ) -> None:
     """A night with tracking adds the targets' rows and the polar run."""
     observation_review, records = review
     library = SimpleNamespace(id="M 42")
-    control._context._astrometrics = SimpleNamespace(
+    observatory._context._astrometrics = SimpleNamespace(
         targets=SimpleNamespace(query=lambda **_: SimpleNamespace(items=[library]))
     )
 

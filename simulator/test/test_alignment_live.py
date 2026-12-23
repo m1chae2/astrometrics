@@ -2,9 +2,9 @@
 
 Description: Shows, end to end, that alignment works on the real path: the
 real ``indiserver`` with the INDI telescope and CCD simulators, the app's own
-mount control (`control.mount.slew` with ``center=True``), a real frame drawn
-by the CCD simulator from the ``gsc`` star catalog, and the app's own plate
-solve with Siril. Nothing is replaced by a stand-in.
+mount control (`observatory.mount.slew` with ``center=True``), a real frame
+drawn by the CCD simulator from the ``gsc`` star catalog, and the app's own
+plate solve with Siril. Nothing is replaced by a stand-in.
 
 The simulated mount goes to a place with a scattered go-to error (the
 exposure driver draws a seeded offset for each new destination, see
@@ -246,17 +246,16 @@ def world(home_folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         # the test suite built before this world existed.
         monkeypatch.setattr("astrometricslib.foundation.config._instance", world_configuration)
         wayfinder = Wayfinder(world_configuration, simulated=False)
-        record_simulated_calibrations(wayfinder.control, root)
-        outcome = wayfinder.control.safety.set_mode(
-            "controller", note="alignment live test", shadow_first=True
-        )
+        record_simulated_calibrations(wayfinder, root)
+        wayfinder.observatory.safety.set_mode("shadow", reason="alignment live test")
+        outcome = wayfinder.observatory.safety.set_mode("control", reason="alignment live test")
         assert outcome is not None
         yield World(wayfinder, driver, float(location["latitude"]), float(location["longitude"]))
     finally:
         driver.stop_event.set()
         driver_thread.join(timeout=30)
         if wayfinder is not None:
-            wayfinder.control.close()
+            wayfinder.close()
         server.terminate()
         try:
             server.wait(timeout=20)
@@ -290,7 +289,7 @@ def test_alignment_finds_each_scattered_offset_syncs_and_centers(world: World) -
     waits for the mount to say the slew is done before each frame, so no round
     fails, and the app's default of three rounds is enough.
     """
-    control = world.wayfinder.control
+    observatory = world.wayfinder.observatory
     scatter = world.driver.go_to_scatter
     assert scatter is not None
     summary = []
@@ -298,7 +297,7 @@ def test_alignment_finds_each_scattered_offset_syncs_and_centers(world: World) -
         draws_before = len(scatter.draws)
         started = time.time()
 
-        control.mount.slew(destination, center=True, tolerance_arcsec=TOLERANCE_ARCSEC)
+        observatory.mount.slew(destination, center=True, tolerance_arcsec=TOLERANCE_ARCSEC)
 
         assert len(scatter.draws) == draws_before + 1, "expected one new offset for this destination"
         drawn_ra_arcsec, drawn_dec_arcsec = scatter.draws[-1]

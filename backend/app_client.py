@@ -27,7 +27,7 @@ Usage::
     app = AstrometricsApp()
     if app.is_ready():
         targets = app.call("target:list")
-        status = app.wayfinder.control.mount.get_status()
+        status = app.wayfinder.observatory.get_status(parts=["mount"])["mount"]
 """
 
 import json
@@ -167,9 +167,9 @@ class AstrometricsApp:
         """The backend's `Wayfinder`, for the live telescope and its records.
 
         It has the library's own names, for example
-        ``app.wayfinder.control.mount.get_status()``. The calls run in the
-        backend's own instance, so the sequencer, the safety checks and the
-        screens see them.
+        ``app.wayfinder.observatory.get_status(parts=["mount"])["mount"]``. The
+        calls run in the backend's own instance, so the sequencer, the safety
+        checks and the screens see them.
 
         Returns
         -------

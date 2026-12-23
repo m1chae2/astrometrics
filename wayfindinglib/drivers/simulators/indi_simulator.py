@@ -5,6 +5,7 @@ simulation.
 """
 
 import logging
+from datetime import datetime
 from typing import Any
 
 from astrometricslib import AppConfiguration
@@ -450,6 +451,16 @@ class SimulatorIndiInterface(IndiInterface):
         self._init_runtime_state()
 
         logging.getLogger(__name__).info("SimulatorIndiInterface initialized.")
+
+    def get_weather_readings(self) -> dict[str, tuple[float, datetime]]:
+        """Give no readings: the simulator has no weather sensor.
+
+        Returns
+        -------
+        readings : `dict`
+            Empty.
+        """
+        return {}
 
     def _ensure_connection(self) -> None:
         """Mark the simulator connected without touching any real socket.

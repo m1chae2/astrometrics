@@ -23,7 +23,7 @@ Every hardware-facing/measurement step is injected as a callable
 (`GuiderCalibrationSteps`/`BacklashCalibrationSteps`), the same pattern
 `safe_state.py`'s `SafeStateSteps` already uses, so this module carries
 no hardware or image-processing import and is exercisable with fakes.
-Callers (e.g. `ObservatoryControl`) supply real callables; this module
+Callers (e.g. `Observatory`) supply real callables; this module
 does not construct a default wiring itself, matching `SafeStateSteps`'s
 own precedent -- no production code builds one of those either.
 
@@ -232,7 +232,7 @@ def run_guider_calibration(
     -------
     calibration : `GuiderCalibration`
         The derived camera angle and per-axis rates -- not persisted;
-        the caller (`control.guiding._run_calibration`)
+        the caller (`observatory.guiding._run_calibration`)
         decides whether and how to record it. May raise
         `compute_guider_calibration`'s `ValueError` if either pulse
         produced no measurable star displacement.

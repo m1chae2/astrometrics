@@ -1,9 +1,9 @@
 """Purpose: Tests for running an imaging queue on the control work.
 
 Description: `imaging_dependencies` builds the queue-cycle steps on the
-functions behind `control`, `capture_entry` captures an entry's exposure
+functions behind `observatory`, `capture_entry` captures an entry's exposure
 requests, and `run_queue` keeps advancing a session until nothing is left
-to run. The tests put a stand-in `control` in place of those functions,
+to run. The tests put a stand-in `observatory` in place of those functions,
 which records what it is asked to do, and check: a safe, authoritative
 cycle slews to the target and captures each request with its filter and
 dithering; an unsafe assessment suspends the session before anything
@@ -56,9 +56,8 @@ class _Control:
                 )
             ],
         )
-        assessment = SimpleNamespace(permits_observing=lambda: verdict == SafetyVerdict.SAFE, verdict=verdict)
-        self.safety = SimpleNamespace(
-            status=lambda include: SimpleNamespace(delegation_policy=policy, assessment=assessment)
+        self.assessment = SimpleNamespace(
+            permits_observing=lambda: verdict == SafetyVerdict.SAFE, verdict=verdict
         )
         self.mount = SimpleNamespace(slew=lambda target: self.calls.append(("slew", target)))
 
@@ -77,7 +76,7 @@ class _Control:
             return CaptureResult(frames_captured=options["count"], exposure_s=exposure_s)
 
         self.imaging = SimpleNamespace(capture_image=capture)
-        self._context = SimpleNamespace()
+        self._context = SimpleNamespace(delegation_policy=lambda: policy)
 
 
 @pytest.fixture
@@ -91,8 +90,8 @@ def install(monkeypatch: pytest.MonkeyPatch) -> Any:
         and returns it.
     """
 
-    def install(control: _Control) -> _Control:
-        """Route the queue's steps to `control`.
+    def install(observatory: _Control) -> _Control:
+        """Route the queue's steps to `observatory`.
 
         Returns
         -------
@@ -100,15 +99,17 @@ def install(monkeypatch: pytest.MonkeyPatch) -> Any:
             The same stand-in.
         """
         monkeypatch.setattr(
-            imaging_queue, "read_safety_status", lambda context, include: control.safety.status(include)
+            imaging_queue.hardware_operations,
+            "refresh_safety_assessment",
+            lambda context: observatory.assessment,
         )
-        monkeypatch.setattr(imaging_queue, "slew_to", lambda context, target: control.mount.slew(target))
+        monkeypatch.setattr(imaging_queue, "slew_to", lambda context, target: observatory.mount.slew(target))
         monkeypatch.setattr(
             imaging_queue,
             "capture_frames",
-            lambda context, exposure_s, **options: control.imaging.capture_image(exposure_s, **options),
+            lambda context, exposure_s, **options: observatory.imaging.capture_image(exposure_s, **options),
         )
-        return control
+        return observatory
 
     return install
 
@@ -191,17 +192,17 @@ def test_a_safe_cycle_slews_and_captures_every_request(install: Any) -> None:
     """The target is slewed to, then each request captured with its filter."""
     from wayfindinglib.tasks.execution_tasks.session_runner import advance_session
 
-    control = install(_Control())
+    observatory = install(_Control())
     butler = _Butler()
     session = advance_session(
-        _session(_entry()), imaging_queue.imaging_dependencies(control._context, butler)
+        _session(_entry()), imaging_queue.imaging_dependencies(observatory._context, butler)
     )
 
     entry = session.queue[0]
     assert entry.status == QueueEntryStatus.COMPLETED
     assert entry.frames_captured == 5
-    assert control.calls[0] == ("slew", "M 81")
-    captures = [arguments for name, arguments in control.calls if name == "capture"]
+    assert observatory.calls[0] == ("slew", "M 81")
+    captures = [arguments for name, arguments in observatory.calls if name == "capture"]
     assert [(seconds, options["filter_name"], options["count"]) for seconds, options in captures] == [
         (60.0, "Luminance", 3),
         (120.0, "Ha", 2),
@@ -214,19 +215,19 @@ def test_an_unsafe_assessment_suspends_before_anything_moves(install: Any) -> No
     """Unknown or unsafe weather suspends the session; nothing moves."""
     from wayfindinglib.tasks.execution_tasks.session_runner import advance_session
 
-    control = install(_Control(verdict=SafetyVerdict.UNKNOWN))
+    observatory = install(_Control(verdict=SafetyVerdict.UNKNOWN))
     session = advance_session(
-        _session(_entry()), imaging_queue.imaging_dependencies(control._context, _Butler())
+        _session(_entry()), imaging_queue.imaging_dependencies(observatory._context, _Butler())
     )
 
     assert session.status == SessionStatus.SUSPENDED
-    assert control.calls == []
+    assert observatory.calls == []
 
 
 def test_a_failed_capture_is_recorded_on_the_entry(install: Any) -> None:
     """A capture that fails ends the entry with the reason."""
-    control = install(_Control(capture_error=HardwareError("Camera offline.")))
-    frames, detail = imaging_queue.capture_entry(control._context, _entry())
+    observatory = install(_Control(capture_error=HardwareError("Camera offline.")))
+    frames, detail = imaging_queue.capture_entry(observatory._context, _entry())
 
     assert frames == 0
     assert "Camera offline." in detail
@@ -236,7 +237,7 @@ def test_a_target_without_coordinates_is_not_slewed_to(install: Any) -> None:
     """A slew the target cannot take is skipped, and the capture goes on."""
     from wayfindinglib.tasks.execution_tasks.session_runner import advance_session
 
-    control = install(_Control())
+    observatory = install(_Control())
 
     def refuse(target: str) -> None:
         """Refuse the slew.
@@ -248,9 +249,9 @@ def test_a_target_without_coordinates_is_not_slewed_to(install: Any) -> None:
         """
         raise InvalidArgumentError("No coordinates yet.")
 
-    control.mount = SimpleNamespace(slew=refuse)
+    observatory.mount = SimpleNamespace(slew=refuse)
     session = advance_session(
-        _session(_entry()), imaging_queue.imaging_dependencies(control._context, _Butler())
+        _session(_entry()), imaging_queue.imaging_dependencies(observatory._context, _Butler())
     )
 
     assert session.queue[0].frames_captured == 5
@@ -268,7 +269,7 @@ def test_run_with_a_stop_event_works_the_queue_through(install: Any) -> None:
     """Both entries run in turn, and the saved session is complete."""
     butler = _Butler()
     butler.put(_session(_entry("M 81"), _entry("M 13")), "observation_session", {"session_id": "s1"})
-    execution = ObservationExecution(SimpleNamespace(), butler, control=install(_Control()))
+    execution = ObservationExecution(SimpleNamespace(), butler, observatory=install(_Control()))
 
     session = execution.run(_session(_entry("M 81"), _entry("M 13")), stop=threading.Event())
 
@@ -300,7 +301,7 @@ def test_the_runner_waits_for_a_later_start_and_stops_when_asked() -> None:
 
 
 def test_run_without_control_is_refused() -> None:
-    """Building the imaging steps needs `control`."""
+    """Building the imaging steps needs `observatory`."""
     from astrometricslib.exceptions import ConfigurationError
 
     execution = ObservationExecution(SimpleNamespace(), _Butler())

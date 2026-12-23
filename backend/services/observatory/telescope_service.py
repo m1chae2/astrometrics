@@ -18,7 +18,6 @@ from typing import Any
 import astropy.units as u
 from astropy.coordinates import SkyCoord
 
-from astrometricslib import SkyPosition
 from astrometricslib.exceptions import AstrometricsError, InvalidArgumentError, NotFoundError
 from backend.services.coordinate_text import (
     format_angle,
@@ -216,23 +215,17 @@ class TelescopeService:
         return self.get_status()
 
     def poll(self) -> dict[str, Any]:
-        """Do one round of the background loop: store, then read the status.
+        """Do one round of the background loop.
 
-        Only the background loop calls this. It stores what other programs
-        did since the last round (their guide samples, plate-solve syncs and
-        polar alignment), and it tells the automatic download about the
-        camera, which may start a copy of new frames.
+        Only the background loop calls this. It reads the status and tells
+        the automatic download about the camera, which may start a copy of
+        new frames.
 
         Returns
         -------
         result : `dict`
             The telescope status, as from `get_status`.
         """
-        if self._alignment_service:
-            try:
-                self._alignment_service.poll_external_syncs()
-            except AstrometricsError as e:
-                logger.debug("Failed to poll external syncs: %s", e)
         data = self.get_status()
         if self._auto_download_service:
             self._auto_download_service.on_camera_status(data.get("cameraStatus"), data.get("targetName"))
@@ -243,7 +236,7 @@ class TelescopeService:
 
         Includes RA/DEC, connection state, environmental sensors (if
         available), and Guiding History. It switches no device on, sends no
-        command and stores nothing; `poll` does the storing.
+        command and stores nothing.
 
         Returns
         -------
@@ -255,9 +248,11 @@ class TelescopeService:
 
         logger = logging.getLogger(__name__)
         try:
-            mount = self.wayfinder.control.mount.get_status()
+            status = self.wayfinder.observatory.get_status(parts=["mount", "imaging"])
+            mount, imaging = status.mount, status.imaging
             data = mount.model_dump(
-                by_alias=True, exclude={"ra_deg", "dec_deg", "altitude_deg", "azimuth_deg"}
+                by_alias=True,
+                exclude={"ra_deg", "dec_deg", "altitude_deg", "azimuth_deg", "last_alignment_at"},
             )
             data.update({
                 "ra": format_right_ascension(mount.ra_deg),
@@ -265,15 +260,14 @@ class TelescopeService:
                 "altitude": format_angle(mount.altitude_deg),
                 "azimuth": format_angle(mount.azimuth_deg),
             })
-            imaging = self.wayfinder.control.imaging.get_status(
-                include=["current_filter", "focuser", "camera"]
-            )
             data.update({
                 "cameraStatus": imaging.camera_status,
                 "filter": imaging.current_filter,
                 "focuserPosition": imaging.focuser_position,
                 "cameraTemperature": imaging.camera_temperature,
             })
+            if self._alignment_service:
+                self._alignment_service.note_last_alignment(mount.last_alignment_at)
             if self._status_unavailable_logged:
                 self._status_unavailable_logged = False
                 logger.info("The telescope status is available again.")
@@ -309,8 +303,6 @@ class TelescopeService:
         if self._alignment_service:
             data.update(self._alignment_service.get_attempts())
             data["alignmentActive"] = self._alignment_service.is_active()
-            if hasattr(self._alignment_service, "get_polar_alignment"):
-                data["polarAlignment"] = self._alignment_service.get_polar_alignment()
 
         # Resolve active celestial target: prioritize target name reported
         # by driver (e.g. from camera FITS_HEADER / OBJECT or mount metadata),
@@ -374,7 +366,7 @@ class TelescopeService:
         result : `bool`
             `True` once every device was asked to connect.
         """
-        self.wayfinder.control.equipment.connect()
+        self.wayfinder.observatory.equipment.connect()
         return True
 
     def slew_coordinates(self, ra: float, dec: float) -> bool:
@@ -398,10 +390,10 @@ class TelescopeService:
             If the hardware driver rejects an argument of the slew command.
         """
         try:
-            position = SkyPosition(ra_deg=(float(ra) * 15.0) % 360.0, dec_deg=float(dec))
+            position = SkyCoord(float(ra) * u.hourangle, float(dec) * u.deg)
         except ValueError as e:
             raise InvalidArgumentError(str(e)) from e
-        self.wayfinder.control.mount.slew(position)
+        self.wayfinder.observatory.mount.slew(position)
         return True
 
     def slew_target(self, target_name: str) -> bool:
@@ -426,7 +418,7 @@ class TelescopeService:
             raise NotFoundError(
                 f"Target '{target_name}' not found in library", details={"target": target_name}
             )
-        self.wayfinder.control.mount.slew(target)
+        self.wayfinder.observatory.mount.slew(target)
         return True
 
     def park_telescope(self) -> bool:
@@ -443,7 +435,7 @@ class TelescopeService:
             If the hardware driver rejects an argument of the park command.
         """
         try:
-            self.wayfinder.control.mount.park()
+            self.wayfinder.observatory.mount.park()
             return True
         except ValueError as e:
             raise InvalidArgumentError(str(e)) from e
@@ -462,7 +454,7 @@ class TelescopeService:
             If the hardware driver rejects an argument of the unpark command.
         """
         try:
-            self.wayfinder.control.mount.unpark()
+            self.wayfinder.observatory.mount.unpark()
             return True
         except ValueError as e:
             raise InvalidArgumentError(str(e)) from e
@@ -481,7 +473,7 @@ class TelescopeService:
             If the hardware driver rejects an argument of the tracking command.
         """
         try:
-            self.wayfinder.control.mount.set_tracking(enabled)
+            self.wayfinder.observatory.mount.set_tracking(enabled)
             return True
         except ValueError as e:
             raise InvalidArgumentError(str(e)) from e
@@ -500,7 +492,7 @@ class TelescopeService:
             If the hardware driver rejects an argument of the movement command.
         """
         try:
-            self.wayfinder.control.mount.move(direction, start)
+            self.wayfinder.observatory.mount.move(direction, start=start)
             return True
         except ValueError as e:
             raise InvalidArgumentError(str(e)) from e
@@ -523,7 +515,7 @@ class TelescopeService:
                 # Also ends a centering run that is only just starting.
                 self._alignment_service.cancel_alignment()
             else:
-                self.wayfinder.control.mount.stop()
+                self.wayfinder.observatory.mount.stop()
             return True
         except ValueError as e:
             raise InvalidArgumentError(str(e)) from e
@@ -542,7 +534,7 @@ class TelescopeService:
             If the hardware driver rejects the slew rate.
         """
         try:
-            self.wayfinder.control.mount.set_slew_rate(rate_index)
+            self.wayfinder.observatory.mount.set_slew_rate(rate_index)
             return True
         except ValueError as e:
             raise InvalidArgumentError(str(e)) from e
@@ -561,7 +553,7 @@ class TelescopeService:
             If the hardware driver rejects the number of steps.
         """
         try:
-            self.wayfinder.control.imaging.move_focuser(steps)
+            self.wayfinder.observatory.imaging.move_focuser(steps)
             return True
         except ValueError as e:
             raise InvalidArgumentError(str(e)) from e
@@ -580,7 +572,7 @@ class TelescopeService:
             If the hardware driver rejects the query.
         """
         try:
-            return self.wayfinder.control.imaging.get_status(include=["focuser"]).focuser_position
+            return self.wayfinder.observatory.get_status(parts=["imaging"]).imaging.focuser_position
         except ValueError as e:
             raise InvalidArgumentError(str(e)) from e
 
@@ -599,13 +591,13 @@ class TelescopeService:
         ------
         InvalidArgumentError
             If ``filter_name`` is empty. A name the filter wheel does not
-            know is refused by `control.imaging.set_filter` with
+            know is refused by `observatory.imaging.set_filter` with
             `NotFoundError`.
         """
         if not filter_name or not filter_name.strip():
             raise InvalidArgumentError("filter_name must not be empty")
 
-        self.wayfinder.control.imaging.set_filter(filter_name)
+        self.wayfinder.observatory.imaging.set_filter(filter_name)
         return True
 
     def get_observer_location(self) -> dict:
@@ -618,44 +610,10 @@ class TelescopeService:
             ``"longitude"``, and ``"elevation"``.
         """
         try:
-            geo = self.wayfinder.control.equipment.get_status(include=["observer_location"]).observer_location
+            geo = self.wayfinder.observatory.get_status(parts=["equipment"]).equipment.observer_location
             if geo:
                 return geo
         except (AstrometricsError, OSError, RuntimeError) as exc:
             logger.debug("Failed to get observer location from wayfinder: %s", exc)
         # Default fallback: Denver, CO
         return {"latitude": 39.7392, "longitude": -104.9903, "elevation": 1600.0}
-
-    def apply_promotion_decision(
-        self, capability: str, new_state: str, evidence_note: str = ""
-    ) -> dict[str, Any]:
-        """Change one capability's delegation state, as the screens ask.
-
-        Parameters
-        ----------
-        capability : `str`
-            The capability, such as ``"AUTOFOCUS"``.
-        new_state : `str`
-            Its new state, such as ``"SHADOWED"``.
-        evidence_note : `str`, optional
-            Why, in the operator's words.
-
-        Returns
-        -------
-        policy : `dict` [`str`, `Any`]
-            The saved delegation policy as plain data.
-
-        Raises
-        ------
-        InvalidArgumentError
-            If the capability or the state is not one the library knows.
-        """
-        from wayfindinglib.reports import DelegationState, ObservatoryCapability
-
-        try:
-            change = {ObservatoryCapability(capability): DelegationState(new_state)}
-        except ValueError as error:
-            raise InvalidArgumentError(str(error)) from error
-        safety = self.wayfinder.control.safety
-        policy = safety.get_status(include=["delegation_policy"]).delegation_policy
-        return safety.update(policy, change, note=evidence_note).model_dump(mode="json")

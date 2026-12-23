@@ -412,6 +412,7 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "backend/tests/**" = ["banned-api"] # a backend test may import a library's private names to set up a case
 "mcp_servers/**/test/**" = ["banned-api"] # so may an MCP server test
 "simulator/test/**" = ["banned-api"] # so may a simulator test
+"simulator/simulated_calibration.py" = ["banned-api"] # builds the two private records that the internal calls, which only the simulator uses, save
 "conftest.py" = ["banned-api"] # and the root test configuration
 "build/codegen/generate_types.py" = ["banned-api"] # TS codegen introspects the full model surface, not just the public API
 "build/tpm/seed_library.py" = ["banned-api"] # the seeder writes the private guiding stores directly, into a throwaway library
@@ -507,11 +508,12 @@ ignore_imports = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "the simulator uses only the public API of astrometricslib and wayfindinglib"
+name = "the simulator uses the public API and the internal calls of the libraries"
 type = "forbidden"
 # The simulator is a layer around the app (the core never
 # imports it; see simulator/README.md), so it sees the libraries as any other
-# program does. Its tests (`simulator.test`) may reach into the libraries to
+# program does, except that it alone may use their internal calls
+# (``wayfinder._internal``) and the records those take. Its tests (`simulator.test`) may reach into the libraries to
 # set up a case.
 source_modules = ["simulator"]
 forbidden_modules = ["astrometricslib.*", "wayfindinglib.*"]
@@ -528,6 +530,7 @@ ignore_imports = [
     "simulator.** -> wayfindinglib.exceptions",
     "simulator.** -> wayfindinglib.reports",
     "simulator.** -> wayfindinglib.logs",
+    "simulator.** -> wayfindinglib._internal.**",
     "simulator.test.** -> astrometricslib.**",
     "simulator.test.** -> wayfindinglib.**",
 ]
@@ -667,7 +670,7 @@ ignore_imports = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "only wayfindinglib and the tests of the backend and the MCP servers import wayfindinglib._internal"
+name = "the backend and the MCP servers never import wayfindinglib._internal"
 type = "forbidden"
 source_modules = ["backend", "mcp_servers"]
 forbidden_modules = ["wayfindinglib._internal"]
@@ -757,7 +760,7 @@ forbidden_modules = [
 # hardware-free. The layer map:
 #   Foundation  models, astronomy, data_access, analytics, drivers.butler,
 #               drivers.control_record_store, drivers.catalog
-#   Control     tasks.control_tasks, session_analysis, watchdog, api.control,
+#   Control     tasks.control_tasks, session_analysis, watchdog, api.observatory,
 #               api.review (it reads the same records as control),
 #               and the hardware drivers (drivers.indi, drivers.indi_interface,
 #               drivers.indi_worker, drivers.interfaces, drivers.phd2, drivers.simulators,
@@ -789,7 +792,7 @@ forbidden_modules = [
     "wayfindinglib.tasks.control_tasks",
     "wayfindinglib.session_analysis",
     "wayfindinglib.watchdog",
-    "wayfindinglib.api.control",
+    "wayfindinglib.api.observatory",
     "wayfindinglib.api.review",
     # The hardware drivers (Control)
     "wayfindinglib.drivers.indi",
@@ -820,7 +823,7 @@ source_modules = [
     "wayfindinglib.tasks.control_tasks",
     "wayfindinglib.session_analysis",
     "wayfindinglib.watchdog",
-    "wayfindinglib.api.control",
+    "wayfindinglib.api.observatory",
     "wayfindinglib.api.review",
     "wayfindinglib.drivers.indi",
     "wayfindinglib.drivers.indi_interface",
@@ -856,7 +859,7 @@ forbidden_modules = [
     "wayfindinglib.tasks.control_tasks",
     "wayfindinglib.session_analysis",
     "wayfindinglib.watchdog",
-    "wayfindinglib.api.control",
+    "wayfindinglib.api.observatory",
     "wayfindinglib.api.review",
 ]
 

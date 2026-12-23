@@ -8,7 +8,7 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 
 One object, `Wayfinder`, opens the library and holds the four parts. All four share the same settings and records.
 
-**Control** watches and commands the equipment. It has six topics: the mount, imaging, guiding, safety, the equipment and the telescope computer. The library commands a device only when the safety settings give it that right. A capture that Ekos started is never stopped from here.
+**Observatory** watches and commands the equipment. One call reads what is happening now. Six groups hold the commands: the mount, imaging, guiding, safety, the equipment and the telescope computer. The library commands a device only when the safety settings give it that right. A capture that Ekos started is never stopped from here.
 
 **Planning** decides what to observe. It has four topics: the plans of each night, the observation packages, the sky (what is up, and what gains most tonight) and the star catalogs.
 
@@ -20,7 +20,7 @@ One object, `Wayfinder`, opens the library and holds the four parts. All four sh
 
 | Folder or file | Purpose |
 | --- | --- |
-| `control/` | Control, with one file for each of its six topics |
+| `observatory/` | Observatory, with one file for each of its six groups |
 | `planning/` | Planning, with one file for each of its four topics |
 | `execution.py` | Execution |
 | `review/` | Review, with one file for each of its five topics |
@@ -29,13 +29,13 @@ One object, `Wayfinder`, opens the library and holds the four parts. All four sh
 
 | Import from | What it holds |
 | --- | --- |
-| `wayfindinglib` | `Wayfinder`, its four parts, and the records a program builds, such as a package or a framing |
+| `wayfindinglib` | `Wayfinder` and the records a program builds, such as a package or a framing |
 | `wayfindinglib.drivers` | A client for the guiding program PHD2 |
 | `wayfindinglib.exceptions` | The errors of this library |
 | `wayfindinglib.reports` | The states and levels that results use |
 | `wayfindinglib.logs` | Readers for the Ekos logs |
 
-Everything else is private and may change. A result can be read field by field, but its class is not imported. While the app is open, a script controls the telescope through the app, because only one program can own the devices.
+Everything else is private and may change. The simulator alone also uses a few internal calls, such as saving a made-up guider calibration. A result can be read field by field, but its class is not imported. While the app is open, a script controls the telescope through the app, because only one program can own the devices.
 
 ## Related pages
 

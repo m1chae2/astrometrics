@@ -1,7 +1,7 @@
 """Purpose: Live test of the commands centering sends to a real INDI mount.
 
-Description: Runs ``control.mount.slew(center=True)`` against the INDI mount
-simulator, on an ``indiserver`` the test starts itself (see
+Description: Runs ``observatory.mount.slew(center=True)`` against the INDI
+mount simulator, on an ``indiserver`` the test starts itself (see
 `indi_server_support`). The camera frame and the plate solve are replaced by
 a fixed solved position, so the test can check the mount commands and their
 units: the sync must send the solved right ascension in hours, and the slew
@@ -56,22 +56,24 @@ def test_centering_syncs_the_mount_with_the_correct_units(
     with support.running_simulators(tmp_path, support.MOUNT_DRIVER) as port:
         config_path = support.write_settings(tmp_path, port)
         monkeypatch.setattr(AppConfiguration, "_find_config_file", lambda self: config_path)
-        control = Wayfinder(AppConfiguration(), simulated=False).control
+        wayfinder = Wayfinder(AppConfiguration(), simulated=False)
+        observatory = wayfinder.observatory
         try:
-            control.safety.set_mode("controller", note="live test", shadow_first=True)
-            control.equipment.connect()
+            observatory.safety.set_mode("shadow", reason="live test")
+            observatory.safety.set_mode("control", reason="live test")
+            observatory.equipment.connect()
             deadline = time.monotonic() + 20.0
-            while control.mount.get_status().connection_status != "Connected":
+            while observatory.get_status(parts=["mount"]).mount.connection_status != "Connected":
                 assert time.monotonic() < deadline, "the mount simulator did not connect"
                 time.sleep(0.5)
             support.set_property(
                 port, f"{support.MOUNT_DEVICE}.GEOGRAPHIC_COORD.LAT;LONG;ELEV=45.68;248.96;1500"
             )
             time.sleep(1.0)
-            session = control._context.driver
+            session = observatory._context.driver
             if keeps_side:
                 # From its start on the horizon the way there could dip.
-                control.mount.slew(SkyPosition(ra_deg=(sidereal_deg + 45.0) % 360.0, dec_deg=40.0))
+                observatory.mount.slew(SkyPosition(ra_deg=(sidereal_deg + 45.0) % 360.0, dec_deg=40.0))
                 time.sleep(1.0)
                 while session.is_mount_slewing():
                     time.sleep(0.5)
@@ -81,7 +83,7 @@ def test_centering_syncs_the_mount_with_the_correct_units(
                 patch.object(session, "slew", wraps=session.slew) as slew,
                 pytest.raises(HardwareError, match="did not reach"),
             ):
-                control.mount.slew(target, center=True, max_iterations=1)
+                observatory.mount.slew(target, center=True, max_iterations=1)
 
             now = Time.now()
             solved_ra_deg, solved_dec_deg = icrs_to_current_epoch(solved.ra_deg, solved.dec_deg, now)
@@ -96,12 +98,12 @@ def test_centering_syncs_the_mount_with_the_correct_units(
             time.sleep(1.0)
             while session.is_mount_slewing():
                 time.sleep(0.5)
-            status = control.mount.get_status()
+            status = observatory.get_status(parts=["mount"]).mount
             assert status.ra_deg == pytest.approx(target.ra_deg, abs=0.05)
             assert status.dec_deg == pytest.approx(target.dec_deg, abs=0.05)
         finally:
-            session = control._context.driver
+            session = observatory._context.driver
             session.close_callbacks()
             session.disconnectServer()
-            control.close()
+            wayfinder.close()
             time.sleep(0.3)

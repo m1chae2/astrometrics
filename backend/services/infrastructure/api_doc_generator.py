@@ -8,6 +8,7 @@ API reference without requiring external builds.
 
 from __future__ import annotations
 
+import importlib
 import inspect
 import re
 import typing
@@ -52,8 +53,6 @@ def _public_attribute(library: str, name: str) -> Any:
     value : `Any`
         The named object, or `None` when no public module has it.
     """
-    import importlib
-
     for module_name in PUBLIC_LIBRARY_MODULES[library]:
         value = getattr(importlib.import_module(module_name), name, None)
         if value is not None:
@@ -303,8 +302,6 @@ def format_public_module_markdown(module_name: str) -> str:
         A heading, the module's purpose, and one line for each name in its
         ``__all__`` (a function shows its signature).
     """
-    import importlib
-
     module = importlib.import_module(module_name)
     first_paragraph = (inspect.getdoc(module) or "").split("\n\n")[0].replace("\n", " ")
     first_paragraph = first_paragraph.removeprefix("Purpose: ")
@@ -419,7 +416,7 @@ def generate_api_index() -> str:
         ),
         (
             "- **[Wayfinding Library (`wayfindinglib`)](api/wayfindinglib.rst)**: Detailed reference "
-            "covering `Wayfinder`, `ObservatoryControl`, `ObservationPlanning`, "
+            "covering `Wayfinder`, `Observatory`, `ObservationPlanning`, "
             "`ObservationExecution`, and drivers."
         ),
         (
@@ -645,7 +642,7 @@ def generate_wayfindinglib_docs() -> str:
         "## Table of Contents",
         "",
         "- [Primary Facade: `Wayfinder`](#class-wayfinder)",
-        "- [Observatory Control: `ObservatoryControl`](#class-observatorycontrol)",
+        "- [Observatory: `observatory`](#class-observatory)",
         "- [Observation Planning: `ObservationPlanning`](#class-observationplanning)",
         "- [Observation Execution: `ObservationExecution`](#class-observationexecution)",
         "- [Observation Review: `ObservationReview`](#class-observationreview)",
@@ -667,27 +664,18 @@ def generate_wayfindinglib_docs() -> str:
     )
     sections.append("\n---\n")
 
-    # 2. ObservatoryControl
-    sections.append('<a id="class-observatorycontrol"></a>')
-    control_cls = getattr(wayfindinglib, "ObservatoryControl", None)
-    if control_cls:
-        sections.append(
-            format_class_markdown(
-                control_cls,
-                display_title="ObservatoryControl",
-            )
-        )
+    # 2. Observatory
+    sections.append('<a id="class-observatory"></a>')
+    # Its class is not a public name, because a script reaches the object
+    # through `Wayfinder`. It is loaded by name to print its documentation.
+    observatory_cls = importlib.import_module("wayfindinglib.api.observatory").Observatory
+    sections.append(format_class_markdown(observatory_cls, display_title="observatory"))
+    sections.append("\n---\n")
+    # The commands live on the six groups, such as `observatory.mount`; the
+    # class annotations name each group's class.
+    for child_name, child_class in _class_hints(observatory_cls).items():
+        sections.append(format_class_markdown(child_class, display_title=f"observatory.{child_name}"))
         sections.append("\n---\n")
-        # The operations live on the six topic children, such as
-        # `control.mount`; the class annotations name each child's class.
-        for child_name, child_class in _class_hints(control_cls).items():
-            sections.append(
-                format_class_markdown(
-                    child_class,
-                    display_title=f"control.{child_name}",
-                )
-            )
-            sections.append("\n---\n")
 
     # 3. ObservationPlanning
     sections.append('<a id="class-observationplanning"></a>')

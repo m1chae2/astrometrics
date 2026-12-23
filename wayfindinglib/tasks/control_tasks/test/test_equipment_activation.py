@@ -1,9 +1,9 @@
 """Purpose: Unit tests for equipment_activation.
 
-Description: Verifies that making an observatory configuration active
-checks it against the resolved catalog before recording, that the active
-configuration is found or created, and that the active telescope's safety
-limits are saved where the reader looks. It uses a real `AppConfiguration`
+Description: Verifies that the settings of a set of equipment (its pointing
+limits, device protocols, cooling limits and blocked sky) are checked and then
+saved where the reader looks, and that the camera profiles and the imaging
+geometry are reported. It uses a real `AppConfiguration`
 backed by a temporary config file (real parsing, not a mock), mirroring
 `data_access/test/test_equipment_catalog_reader.py`'s isolation pattern.
 """
@@ -11,28 +11,24 @@ backed by a temporary config file (real parsing, not a mock), mirroring
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock
 
 import pytest
 
-from astrometricslib import AppConfiguration, Camera, ObservatoryConfiguration, Telescope
+from astrometricslib import AppConfiguration, ObservatoryConfiguration
 from astrometricslib._internal.frames import resolve_camera_profile
-from astrometricslib.exceptions import InvalidArgumentError
+from astrometricslib.exceptions import ConfigurationError, InvalidArgumentError
 from wayfindinglib.data_access.equipment_catalog_reader import (
-    get_active_camera_id,
-    get_active_telescope_id,
     get_equipment_catalog,
+    get_meridian_flip_delay_min,
     list_telescopes,
 )
-from wayfindinglib.data_access.equipment_catalog_writer import build_telescope_limits_update
+from wayfindinglib.models.planning.visibility import HorizonZone
 from wayfindinglib.tasks.control_tasks.equipment_activation import (
-    get_active_configuration,
     get_equipment_configuration,
+    get_settings,
     list_camera_noise,
     list_camera_profiles,
-    live_configuration,
-    set_active_configuration,
-    set_pointing_limits,
+    update_settings,
 )
 from wayfindinglib.test.camera_profile_support import use_camera_profile, use_settings
 
@@ -49,137 +45,6 @@ def app_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AppConfigurat
     config_path = tmp_path / "astrometrics.config.toml"
     monkeypatch.setattr(AppConfiguration, "_find_config_file", lambda self: config_path)
     return AppConfiguration()
-
-
-RIG_SETTINGS = {
-    "Observatory.Telescope": {"models": "Rig A, Rig B"},
-    "Observatory.Telescope.Rig A": {"focal_length_mm": "450.0", "focal_ratio": "6.0"},
-    "Observatory.Telescope.Rig B": {"focal_length_mm": "135.0"},
-    "Observatory.Camera": {"models": "ASI2600MM, Guide Cam"},
-    "Observatory.Camera.ASI2600MM": {
-        "pixel_size_μm": "3.76",
-        "sensor_width_px": "6248",
-        "sensor_height_px": "4176",
-    },
-    "Observatory.Camera.Guide Cam": {
-        "pixel_size_um": "2.9",
-        "sensor_width_px": "1936",
-        "sensor_height_px": "1096",
-    },
-}
-"""Two telescopes and two cameras, with no setups."""
-
-
-def _configuration(
-    telescope: str = "Rig B", camera: str = "ASI2600MM", **fields: Any
-) -> ObservatoryConfiguration:
-    """Build a stored-looking configuration of the rig's equipment.
-
-    Parameters
-    ----------
-    telescope : `str`, optional
-        The telescope's name.
-    camera : `str`, optional
-        The camera's name.
-    **fields
-        Other fields of the configuration.
-
-    Returns
-    -------
-    configuration : `ObservatoryConfiguration`
-        A configuration with id ``rig-1`` unless `fields` say otherwise.
-    """
-    return ObservatoryConfiguration(
-        id=fields.pop("id", "rig-1"),
-        telescope=Telescope(id=telescope, name=telescope, focal_length_mm=135.0),
-        camera=Camera(id=camera, name=camera, pixel_size_um=3.76, sensor_width_px=10, sensor_height_px=10),
-        **fields,
-    )
-
-
-def test_set_active_configuration_saves_its_equipment(app_config: AppConfiguration) -> None:
-    """Its telescope, camera and guide camera become active, with its id."""
-    app_config.update_config(RIG_SETTINGS)
-    guide = Camera(
-        id="Guide Cam", name="Guide Cam", pixel_size_um=2.9, sensor_width_px=10, sensor_height_px=10
-    )
-    astrometrics = MagicMock()
-    set_active_configuration(app_config, _configuration(guide_camera=guide), astrometrics)
-    assert get_active_telescope_id(app_config) == "Rig B"
-    assert get_active_camera_id(app_config) == "ASI2600MM"
-    assert get_equipment_catalog(app_config).active_guide_camera().name == "Guide Cam"
-    astrometrics.equipment.set_default.assert_called_once()
-    assert astrometrics.equipment.set_default.call_args.args[0].id == "rig-1"
-    live = live_configuration(app_config)
-    assert live is not None and live.telescope.id == "Rig B" and live.guide_camera.name == "Guide Cam"
-
-
-@pytest.mark.parametrize(
-    "configuration",
-    [
-        _configuration(telescope="No Such Rig"),
-        _configuration(camera="No Such Camera"),
-        _configuration(id=""),
-    ],
-)
-def test_set_active_configuration_refuses_what_the_settings_lack(
-    app_config: AppConfiguration, configuration: ObservatoryConfiguration
-) -> None:
-    """Unlisted equipment, or an unstored configuration, saves nothing."""
-    app_config.update_config(RIG_SETTINGS)
-    astrometrics = MagicMock()
-    with pytest.raises(InvalidArgumentError):
-        set_active_configuration(app_config, configuration, astrometrics)
-    assert get_active_telescope_id(app_config) is None
-    astrometrics.equipment.set_default.assert_not_called()
-
-
-def test_set_active_configuration_saves_nothing_when_the_default_is_refused(
-    app_config: AppConfiguration,
-) -> None:
-    """A configuration the library does not store changes no setting."""
-    app_config.update_config(RIG_SETTINGS)
-    astrometrics = MagicMock()
-    astrometrics.equipment.set_default.side_effect = InvalidArgumentError("not stored")
-    with pytest.raises(InvalidArgumentError):
-        set_active_configuration(app_config, _configuration(), astrometrics)
-    assert get_active_telescope_id(app_config) is None
-
-
-def test_get_active_configuration_is_the_default_configuration(app_config: AppConfiguration) -> None:
-    """The default configuration is the active one."""
-    app_config.update_config(RIG_SETTINGS)
-    astrometrics = MagicMock()
-    default = _configuration(telescope="Rig B")
-    astrometrics.equipment.get_default.return_value = default
-    assert get_active_configuration(app_config, astrometrics) == default
-    astrometrics.equipment.create.assert_not_called()
-
-
-def test_get_active_configuration_creates_and_records_one_when_there_is_no_default(
-    app_config: AppConfiguration,
-) -> None:
-    """With no default, the equipment in use is stored and made the default."""
-    app_config.update_config(RIG_SETTINGS)
-    app_config.update_config({
-        "Observatory.Telescope": {"active_telescope": "Rig A"},
-        "Observatory.Camera": {"default_primary_camera": "ASI2600MM"},
-    })
-    configurations = MagicMock()
-    configurations.get_default.return_value = None
-    configurations.query.return_value = []
-    configurations.create.side_effect = lambda configuration: configuration.model_copy(
-        update={"id": "new-1", "revision": 1}
-    )
-    astrometrics = MagicMock()
-    astrometrics.equipment = configurations
-    created = get_active_configuration(app_config, astrometrics)
-    assert created is not None and created.id == "new-1" and created.telescope.id == "Rig A"
-    configurations.set_default.assert_called_once_with(created)
-    configurations.query.return_value = [created]
-    configurations.create.reset_mock()
-    assert get_active_configuration(app_config, astrometrics) == created
-    configurations.create.assert_not_called()
 
 
 def test_list_camera_profiles_returns_configured_cameras_as_dicts(app_config: AppConfiguration) -> None:
@@ -268,7 +133,44 @@ def _seed_rig(config: AppConfiguration, own_section: bool = True) -> None:
             "focal_ratio": "6.0",
             "min_altitude_deg": "20.0",
         }
+    sections["Observatory.Camera"] = {"models": "Cam A"}
+    sections["Observatory.Camera.Cam A"] = {
+        "pixel_size_um": "3.76",
+        "sensor_width_px": "300",
+        "sensor_height_px": "200",
+    }
     config.update_config(sections)
+
+
+def _context(config: AppConfiguration, stored: ObservatoryConfiguration | None = None) -> SimpleNamespace:
+    """Stand in for the control context over one settings file.
+
+    Parameters
+    ----------
+    config : `AppConfiguration`
+        The settings.
+    stored : `ObservatoryConfiguration`, optional
+        The default configuration. None is stored when omitted.
+
+    Returns
+    -------
+    context : `types.SimpleNamespace`
+        The settings, the equipment in use and the stored configurations.
+    """
+    return SimpleNamespace(
+        config=config,
+        active_telescope=lambda: get_equipment_catalog(config).active_telescope(),
+        active_camera=lambda: get_equipment_catalog(config).active_camera(),
+        astrometrics=SimpleNamespace(
+            equipment=SimpleNamespace(get_default=lambda: stored, get=lambda configuration_id: stored)
+        ),
+    )
+
+
+def _update(config: AppConfiguration, **changes: Any) -> None:
+    """Change settings of the equipment in use."""
+    context = _context(config)
+    update_settings(context, get_settings(context), **changes)
 
 
 def _config_path(config: AppConfiguration) -> Path:
@@ -298,7 +200,7 @@ def test_limits_written_only_to_the_resolved_section(limits_config: AppConfigura
     _seed_rig(limits_config)
     path = _config_path(limits_config)
     before = path.read_text()
-    set_pointing_limits(limits_config, {"min_altitude_deg": 30.0, "max_altitude_deg": 80.0})
+    _update(limits_config, min_altitude_deg=30.0, max_altitude_deg=80.0)
     assert path.read_text() != before
     saved = _reloaded().app_config
     assert saved["Observatory.Telescope.Rig A"]["min_altitude_deg"] == "30.0"
@@ -310,7 +212,7 @@ def test_limits_never_create_a_section(limits_config: AppConfiguration) -> None:
     """No new section appears when limits are saved."""
     _seed_rig(limits_config)
     sections_before = set(_reloaded().app_config.sections())
-    set_pointing_limits(limits_config, {"hour_angle_limits_enabled": True})
+    _update(limits_config, hour_angle_limits_enabled=True)
     assert set(_reloaded().app_config.sections()) == sections_before
 
 
@@ -318,7 +220,7 @@ def test_limits_fall_back_to_base_section_when_named_one_is_absent(limits_config
     """With no per-name section, the base section receives the limits."""
     _seed_rig(limits_config, own_section=False)
     sections_before = set(limits_config.app_config.sections())
-    set_pointing_limits(limits_config, {"min_altitude_deg": 25.0})
+    _update(limits_config, min_altitude_deg=25.0)
     assert _reloaded().app_config["Observatory.Telescope"]["min_altitude_deg"] == "25.0"
     assert set(_reloaded().app_config.sections()) == sections_before
 
@@ -332,27 +234,51 @@ def test_limits_refused_when_no_section_resolves(
     path = _config_path(limits_config)
     before = path.read_text()
     sections_before = set(limits_config.app_config.sections())
-    with pytest.raises(InvalidArgumentError, match="never created"):
-        set_pointing_limits(limits_config, {"min_altitude_deg": 25.0})
+    with pytest.raises(InvalidArgumentError, match="no section"):
+        _update(limits_config, min_altitude_deg=25.0)
     assert path.read_text() == before
     assert set(limits_config.app_config.sections()) == sections_before
 
 
-def test_limits_for_an_unknown_telescope_are_refused(limits_config: AppConfiguration) -> None:
-    """An unknown telescope is refused; with none active, nothing is set."""
-    with pytest.raises(ValueError, match="not a known telescope"):
-        build_telescope_limits_update(limits_config, "Rig A", {"min_altitude_deg": 25.0})
-    with pytest.raises(InvalidArgumentError, match="No telescope is active"):
-        set_pointing_limits(limits_config, {"min_altitude_deg": 25.0})
+def test_settings_need_equipment_in_use(limits_config: AppConfiguration) -> None:
+    """With no telescope and camera there are no settings to read."""
+    with pytest.raises(ConfigurationError, match="No telescope and camera"):
+        get_settings(_context(limits_config))
+
+
+def test_every_setting_is_read_back_as_saved(limits_config: AppConfiguration) -> None:
+    """Protocols, cooling limits and blocked sky are kept in the file too."""
+    _seed_rig(limits_config)
+    zone = HorizonZone(azimuth_start_deg=80.0, azimuth_end_deg=120.0, min_clear_altitude_deg=35.0)
+    _update(
+        limits_config,
+        guiding_protocol="internal",
+        min_cooling_temperature_c=-20.0,
+        max_cooling_rate_c_per_min=1.5,
+        horizon_zones=[zone],
+        flip_hour_angle_deg=3.0,
+    )
+
+    saved = get_settings(_context(_reloaded()))
+    assert saved.guiding_protocol == "internal"
+    assert saved.min_cooling_temperature_c == pytest.approx(-20.0)
+    assert saved.max_cooling_rate_c_per_min == pytest.approx(1.5)
+    assert saved.horizon_zones == [zone]
+    # Planning works out its flip times from the same setting.
+    assert get_meridian_flip_delay_min(_reloaded()) == pytest.approx(12.0)
+
+
+def test_only_the_changed_kind_of_setting_is_written(limits_config: AppConfiguration) -> None:
+    """A new protocol does not freeze a limit that comes from elsewhere."""
+    _seed_rig(limits_config)
+    _update(limits_config, guiding_protocol="internal")
+    assert "max_altitude_deg" not in _reloaded().app_config["Observatory.Telescope.Rig A"]
 
 
 def test_list_telescopes_still_returns_the_telescope_with_new_limits(limits_config: AppConfiguration) -> None:
     """After saving, the catalog still lists the rig with the new limits."""
     _seed_rig(limits_config)
-    set_pointing_limits(
-        limits_config,
-        {"altitude_limits_enabled": False, "min_altitude_deg": 35.0, "max_hour_angle_hours": 3.5},
-    )
+    _update(limits_config, altitude_limits_enabled=False, min_altitude_deg=35.0, max_hour_angle_hours=3.5)
     telescopes = list_telescopes(_reloaded())
     assert [telescope.id for telescope in telescopes] == ["Rig A"]
     assert telescopes[0].min_altitude_deg == pytest.approx(35.0)
@@ -368,6 +294,8 @@ def test_list_telescopes_still_returns_the_telescope_with_new_limits(limits_conf
         {"max_hour_angle_hours": 0.0},
         {"min_altitude_deg": 120.0},
         {"focal_length_mm": 10.0},
+        {"guiding_protocol": "telepathy"},
+        {"configuration_id": "other"},
     ],
 )
 def test_invalid_limits_are_refused_and_nothing_is_saved(
@@ -378,7 +306,7 @@ def test_invalid_limits_are_refused_and_nothing_is_saved(
     path = _config_path(limits_config)
     before = path.read_text()
     with pytest.raises(InvalidArgumentError):
-        set_pointing_limits(limits_config, limits)
+        _update(limits_config, **limits)
     assert path.read_text() == before
 
 

@@ -216,27 +216,27 @@ class Equipment:
         """Read the default configuration, the equipment to use by default.
 
         Owner:
-            astrometricslib.pipelines.shared.equipment.get_default_configuration
+            astrometricslib.pipelines.shared.equipment.get_configuration_in_use
 
         The default fills in information that is missing: a frame whose
         header names no camera or focal length is assigned to it, and a
         plate-solve scale hint without a header falls back to its pixel
         scale. The screens open on its newest stack. It never chooses the
-        stack of a run: every run names its stack. A settings file from
-        before the default existed names a default camera; the first call
-        turns that into the configuration with that camera, when exactly one
-        has it.
+        stack of a run: every run names its stack. Until you choose one, the
+        configuration of the setup that the settings file names as in use
+        stands in for it.
 
         Returns
         -------
         configuration : `ObservatoryConfiguration` or `None`
-            The default configuration, or `None` when none is set or the
-            stored one is unknown.
+            The default configuration, or `None` when none is set and no
+            single configuration fits the setup in use, or the stored one is
+            unknown.
         """
-        from astrometricslib.pipelines.shared.equipment import get_default_configuration
+        from astrometricslib.pipelines.shared.equipment import get_configuration_in_use
 
         self._seed_once()
-        return get_default_configuration(self._store, self._config)
+        return get_configuration_in_use(self._store, self._config)
 
     def set_default(self, configuration: ObservatoryConfiguration) -> None:
         """Make a stored configuration the default, and save the choice.
@@ -245,6 +245,8 @@ class Equipment:
             astrometricslib.pipelines.shared.equipment.set_default_configuration
 
         The id is saved in the settings file as ``default_configuration_id``.
+        Its telescope and cameras also become the ones in use on the
+        telescope, when the settings file lists them.
 
         Parameters
         ----------

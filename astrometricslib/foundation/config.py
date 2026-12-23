@@ -2069,7 +2069,7 @@ class AppConfiguration:
         """Return the configured remote file-transfer protocol name.
 
         Selects which `RemoteTransferDriver` implementation
-        `ObservatoryControl._remote_transfer_driver` builds
+        `Observatory._remote_transfer_driver` builds
         (`wayfindinglib/drivers/interfaces/remote_transfer_driver.py`) --
         a separate, pluggable choice from the hardware-control protocol,
         since pulling files off a telescope host is not part of INDI or

@@ -683,6 +683,10 @@ class IndiInterface(IndiClient):
             "timestamp": None,
         }
         self._pending_polar_alignment_record: dict[str, Any] | None = None
+        # Called when one of the three queues above got something new. It runs
+        # on the thread that listens to the devices, so it may only leave a
+        # note.
+        self.on_external_record: Callable[[], None] | None = None
 
         # Camera exposure tracking state for countdown clock
         self._exposure_in_progress: bool = False
@@ -1911,7 +1915,7 @@ class IndiInterface(IndiClient):
             tracking_status=self.status.get("TRACKING_STATUS", "Unknown"),
             focuser_position=self.get_focuser_position(),
             filter=self.status.get("FILTER", "L"),
-            guiding_history=[],  # control.guiding.status(include=["live"]) reports guiding
+            guiding_history=[],  # observatory.guiding.status(include=["live"]) reports guiding
             camera_temperature=self.status.get("CAMERA_TEMPERATURE", "-"),
             camera_status=self.status.get("CAMERA_STATUS", "Idle"),
             target_name=self.status.get("TARGET_NAME"),
@@ -1995,6 +1999,11 @@ class IndiInterface(IndiClient):
         asked = self._note_stop_request("TELESCOPE_ABORT_MOTION", asked)
         return self.mount_controller.abort(self._telescope_to_stop(), asked)
 
+    def _tell_external_record(self) -> None:
+        """Say that another program's sync, polar run or pulse was queued."""
+        if self.on_external_record is not None:
+            self.on_external_record()
+
     def drain_external_syncs(self) -> list[dict[str, Any]]:
         """Drain and return queued external alignment sync events.
 
@@ -2071,6 +2080,21 @@ class IndiInterface(IndiClient):
         self._callbacks_closed = True
         if self.motion_watch is not None:
             self.motion_watch.close()
+
+    def close_session(self) -> None:
+        """Close the connection for good, before the interface is dropped.
+
+        Without this, a program can hang when it ends. Python then deletes
+        the client while its listening thread still delivers an update: the
+        deletion waits for the thread, and the thread waits for Python.
+        Closing is best effort, so a failure is logged and not raised.
+        """
+        try:
+            self._expected_disconnect = True
+            self.close_callbacks()
+            self.disconnectServer()
+        except INDI_ERRORS as close_error:
+            logger.debug("Closing the INDI client failed: %s", close_error)
 
     def newSwitch(self, switch_vector: Any) -> None:
         """Handle a switch property update from the INDI server.
@@ -2177,6 +2201,7 @@ class IndiInterface(IndiClient):
                             "pulse_w": pulse_west,
                             "pulse_e": pulse_east,
                         })
+                    self._tell_external_record()
 
             elif property_name in ("EQUATORIAL_EOD_COORD", "EQUATORIAL_COORD"):
                 import math
@@ -2241,6 +2266,7 @@ class IndiInterface(IndiClient):
                                         "ra": ra_deg,
                                         "dec": dec_val,
                                     })
+                                self._tell_external_record()
                                 if abs(dec_val) > 65.0 and ra_deg is not None:
                                     with self._polar_alignment_lock:
                                         pts = self._polar_alignment_status.get("paa_points", [])
@@ -2322,6 +2348,7 @@ class IndiInterface(IndiClient):
                     with self._polar_alignment_lock:
                         self._polar_alignment_status = dict(pole_record)
                         self._pending_polar_alignment_record = dict(pole_record)
+                    self._tell_external_record()
 
             elif property_name == "CCD_EXPOSURE":
                 if len(number_vector) > 0:

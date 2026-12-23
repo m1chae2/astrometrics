@@ -135,7 +135,7 @@ async def test_a_sync_method_that_starts_its_own_event_loop_still_works() -> Non
     """A sync method bridging into `asyncio.run()` must not crash here.
 
     Regression test for a real incident: wayfindinglib's
-    `ObservatoryControl` reuses this same reflection engine, and its
+    `Observatory` reuses this same reflection engine, and its
     hardware-facing methods stay synchronous by bridging into async
     INDI drivers via `hardware_operations._run_sync`'s own
     `asyncio.run(...)`. Calling such a method directly (as a plain

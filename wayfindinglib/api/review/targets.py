@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from astrometricslib import StellarObject, Target
 from astrometricslib.arguments import FrameChoice
-from wayfindinglib.api.control.context import ControlChild
+from wayfindinglib.api.observatory.context import ControlChild
 from wayfindinglib.models.planning.target_report import TargetDatasetReport
 from wayfindinglib.models.quality.statements import TargetStatement
 from wayfindinglib.models.session.control_results import FrameGuidingReport

@@ -20,14 +20,15 @@ def _service(auto_download: object | None) -> TelescopeService:
         The service under test.
     """
     wayfinder = MagicMock()
-    wayfinder.control.mount.get_status.return_value = SimpleNamespace(
+    wayfinder.observatory.get_status.return_value.mount = SimpleNamespace(
         ra_deg=None,
         dec_deg=None,
         altitude_deg=None,
         azimuth_deg=None,
+        last_alignment_at=None,
         model_dump=lambda **_: {"targetName": "M 31"},
     )
-    wayfinder.control.imaging.get_status.return_value.camera_status = "Idle"
+    wayfinder.observatory.get_status.return_value.imaging.camera_status = "Idle"
     return TelescopeService(wayfinder=wayfinder, auto_download_service=auto_download)
 
 

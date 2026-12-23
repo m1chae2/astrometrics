@@ -1,21 +1,9 @@
-"""Purpose: Equipment Selection.
+"""Purpose: The settings and the descriptions of the equipment in use.
 
-Description: Reads and changes which observatory configuration (the core
-library's record of one set of equipment used together) is active, and saves
-the active telescope's safety limits, per `Wayfinding_Library_Architecture.md`
-Sections 3.2 and 6.1: reading the equipment catalog is a Foundation concern
-both Control and Planning need, but *changing* which entry is active is a
-Control operation, so it lives here rather than in
-`data_access/equipment_catalog_reader.py`.
-
-One configuration is active at a time. It is also the core library's default
-configuration (``astrometrics.equipment.get_default``): the
-equipment on the telescope and the default for processing are one stored
-choice. Making one active changes the settings so its telescope and camera
-are the catalog's active ones (with setups, the setup that pairs them becomes
-active). Selection checks before it records: equipment the settings do not
-list is refused instead of saved, so a typo cannot leave the active selection
-pointing at nothing.
+Description: `get_settings` and `update_settings` are the work behind
+`observatory.equipment`: how a set of equipment is operated, such as its
+pointing limits and its meridian flip. Which set of equipment is in use is
+the science library's choice (``astrometrics.equipment.set_default``).
 
 `list_camera_profiles` and `get_equipment_configuration` read the same
 equipment catalog and report it in the camelCase dictionary shapes the
@@ -23,245 +11,129 @@ frontend's `observatory:list_cameras` and
 `observatory:get_equipment_configuration` RPC methods return.
 """
 
-import logging
-from datetime import date
-from typing import Any
+from __future__ import annotations
 
-from astrometricslib import AppConfiguration, Camera, FilterWheel, Mount, ObservatoryConfiguration
-from astrometricslib.exceptions import ConfigurationError, InvalidArgumentError
+import logging
+from typing import TYPE_CHECKING, Any
+
+from astrometricslib import Camera, ObservatoryConfiguration, Telescope
+from astrometricslib.exceptions import ConfigurationError, NotFoundError
 from wayfindinglib.analytics.camera_profiles import profile_for_name
-from wayfindinglib.data_access.equipment_catalog_reader import (
-    ACTIVE_CAMERA_KEY,
-    ACTIVE_GUIDE_CAMERA_KEY,
-    ACTIVE_GUIDE_SCOPE_KEY,
-    ACTIVE_TELESCOPE_KEY,
-    CAMERA_SECTION,
-    GUIDE_SCOPE_SECTION,
-    TELESCOPE_SECTION,
-    camera_id_for,
-    camera_key,
-    get_equipment_catalog,
-    list_cameras,
-    list_telescopes,
+from wayfindinglib.data_access.equipment_catalog_reader import get_equipment_catalog, list_cameras
+from wayfindinglib.data_access.equipment_settings_file import (
+    read_equipment_settings,
+    write_equipment_settings,
 )
-from wayfindinglib.data_access.equipment_catalog_writer import build_telescope_limits_update
 from wayfindinglib.models.equipment_and_site.camera_noise import (
     CameraNoiseSetting,
     CameraNoiseValue,
     NoiseEvidenceStatus,
 )
+from wayfindinglib.models.equipment_and_site.equipment_settings import EquipmentSettings
+
+if TYPE_CHECKING:
+    from wayfindinglib.api.observatory.context import ControlContext
 
 logger = logging.getLogger(__name__)
 
 
-SETUPS_SECTION = "Observatory.Setups"
-ACTIVE_SETUP_KEY = "active"
-
-
-def live_configuration(config: AppConfiguration) -> ObservatoryConfiguration | None:
-    """Describe the equipment the settings make active, as a configuration.
+def _equipment_of(
+    context: ControlContext, configuration: ObservatoryConfiguration | None
+) -> tuple[Telescope, Camera, str]:
+    """Give the telescope and camera whose settings are meant.
 
     Parameters
     ----------
-    config : `AppConfiguration`
-        The application configuration.
+    context : `ControlContext`
+        Supplies the active equipment and the stored configurations.
+    configuration : `ObservatoryConfiguration` or `None`
+        The configuration asked for, or `None` for the equipment in use.
 
     Returns
     -------
-    configuration : `ObservatoryConfiguration` or `None`
-        The active telescope, camera, guide scope and guide camera of the
-        equipment catalog, with the active setup's mount and filters, or
-        `None` when no telescope or no camera is active.
+    telescope, camera, configuration_id : `tuple`
+        The equipment, and the id of its configuration. The id is empty
+        when the equipment in use has no default configuration.
+
+    Raises
+    ------
+    ConfigurationError
+        If the equipment in use is asked for and there is none.
     """
-    catalog = get_equipment_catalog(config)
-    telescope = catalog.active_telescope()
-    camera = catalog.active_camera()
+    if configuration is not None:
+        return configuration.telescope, configuration.camera, configuration.id
+    telescope, camera = context.active_telescope(), context.active_camera()
     if telescope is None or camera is None:
-        return None
-    setups = config.get_observatory_setups()
-    setup = setups.setup_for(camera.name, telescope.name, camera_key) if setups.setups else None
-    return ObservatoryConfiguration(
-        name=setup.name if setup is not None else "",
-        telescope=telescope,
-        camera=camera,
-        guide_scope=catalog.active_guide_scope(),
-        guide_camera=catalog.active_guide_camera(),
-        mount=Mount(name=setup.mount_name) if setup is not None and setup.mount_name else None,
-        filter_wheel=(
-            FilterWheel(name=setup.name, filter_names=setup.filter_names)
-            if setup is not None and setup.filter_names
-            else None
-        ),
-    )
+        raise ConfigurationError("No telescope and camera are in use, so there are no equipment settings.")
+    default = context.astrometrics.equipment.get_default()
+    is_default = default is not None and default.telescope.id == telescope.id
+    return telescope, camera, default.id if is_default else ""
 
 
-def _same_equipment(stored: ObservatoryConfiguration, live: ObservatoryConfiguration) -> bool:
-    """Say whether a stored configuration has the live camera and telescope.
+def get_settings(
+    context: ControlContext, configuration: ObservatoryConfiguration | None = None
+) -> EquipmentSettings:
+    """Read how a set of equipment is operated.
 
     Parameters
     ----------
-    stored : `ObservatoryConfiguration`
-        A stored configuration.
-    live : `ObservatoryConfiguration`
-        The equipment the settings make active.
+    context : `ControlContext`
+        Supplies the settings and the active equipment.
+    configuration : `ObservatoryConfiguration`, optional
+        The set of equipment. The one in use when omitted.
 
     Returns
     -------
-    same : `bool`
-        `True` when the main camera (any spelling) and the telescope's name
-        and focal length (to the millimeter) agree.
+    settings : `EquipmentSettings`
+        Its settings.
+
+    Notes
+    -----
+    Raises `ConfigurationError` if no equipment is in use.
     """
-    camera_names = {camera_key(name) for name in (stored.camera.name, *stored.camera.aliases)}
-    return (
-        camera_key(live.camera.name) in camera_names
-        and stored.telescope.name == live.telescope.name
-        and round(stored.telescope.focal_length_mm) == round(live.telescope.focal_length_mm)
-    )
+    return read_equipment_settings(context.config, *_equipment_of(context, configuration))
 
 
-def get_active_configuration(config: AppConfiguration, astrometrics: Any) -> ObservatoryConfiguration | None:
-    """Return the stored observatory configuration that is active now.
-
-    This is the core library's default configuration. When none is set, the
-    stored configuration with the equipment the settings make active (the
-    newest in use today when several have it) becomes the default, or one is
-    created from the settings first, so the equipment in use always has a
-    record.
+def update_settings(
+    context: ControlContext, settings: EquipmentSettings, **changes: Any
+) -> EquipmentSettings:
+    """Change how a set of equipment is operated, and save it.
 
     Parameters
     ----------
-    config : `AppConfiguration`
-        The application configuration.
-    astrometrics : `Astrometrics`
-        The science library, which keeps the configurations.
+    context : `ControlContext`
+        Supplies the settings and the active equipment.
+    settings : `EquipmentSettings`
+        The settings to change, from `get_settings`.
+    **changes
+        New values by field name.
 
     Returns
     -------
-    configuration : `ObservatoryConfiguration` or `None`
-        The active configuration, or `None` when none is the default and the
-        settings make no telescope or no camera active.
-    """
-    configurations = astrometrics.equipment
-    default = configurations.get_default()
-    if default is not None:
-        return default
-    live = live_configuration(config)
-    if live is None:
-        return None
-    candidates = [
-        stored for stored in configurations.query(night=date.today()) if _same_equipment(stored, live)
-    ]
-    active = (
-        max(candidates, key=lambda stored: (stored.valid_from or date.min, stored.id))
-        if candidates
-        else configurations.create(live)
-    )
-    configurations.set_default(active)
-    return active
-
-
-def set_active_configuration(
-    config: AppConfiguration, configuration: ObservatoryConfiguration, astrometrics: Any
-) -> None:
-    """Make an observatory configuration the active one, and save the choice.
-
-    The settings are changed so the configuration's telescope, camera, guide
-    scope and guide camera are the active ones. When the settings list
-    setups, the setup that pairs the camera with the telescope becomes the
-    active setup. The configuration also becomes the core library's default
-    configuration, which stores its id.
-
-    Parameters
-    ----------
-    config : `AppConfiguration`
-        The application configuration to update.
-    configuration : `ObservatoryConfiguration`
-        A stored configuration.
-    astrometrics : `Astrometrics`
-        The science library, which keeps the configurations and the default.
+    updated : `EquipmentSettings`
+        The saved settings.
 
     Raises
     ------
-    InvalidArgumentError
-        If the configuration is not stored, or the settings do not list its
-        telescope or camera (or, with setups, no setup pairs them). Nothing
-        is saved then.
+    NotFoundError
+        If the configuration they belong to is not stored any more.
+
+    Notes
+    -----
+    Raises `InvalidArgumentError`, and saves nothing, when a name is not a
+    setting, a value is not valid, or the settings file does not describe
+    the equipment.
     """
-    if not configuration.id:
-        raise InvalidArgumentError("Store the observatory configuration before making it active.")
-    telescope = configuration.telescope
-    camera_id = camera_id_for(config, configuration.camera.name)
-    if telescope.id not in {known.id for known in list_telescopes(config)}:
-        raise InvalidArgumentError(
-            f"The settings list no telescope {telescope.id!r}, so it cannot be made active.",
-            details={"telescope_id": telescope.id},
-        )
-    if camera_id not in {known.id for known in list_cameras(config)}:
-        raise InvalidArgumentError(
-            f"The settings list no camera {configuration.camera.name!r}, so it cannot be made active.",
-            details={"camera": configuration.camera.name},
-        )
-    update: dict[str, dict[str, str]] = {
-        CAMERA_SECTION: {
-            ACTIVE_CAMERA_KEY: camera_id,
-            ACTIVE_GUIDE_CAMERA_KEY: (
-                camera_id_for(config, configuration.guide_camera.name) if configuration.guide_camera else ""
-            ),
-        },
-        GUIDE_SCOPE_SECTION: {
-            ACTIVE_GUIDE_SCOPE_KEY: configuration.guide_scope.id if configuration.guide_scope else ""
-        },
-    }
-    setups = config.get_observatory_setups()
-    if setups.setups:
-        setup = setups.setup_for(configuration.camera.name, telescope.name, camera_key)
-        if setup is None:
-            raise InvalidArgumentError(
-                f"No setup in the settings pairs {configuration.camera.name!r} with {telescope.name!r}.",
-                details={"camera": configuration.camera.name, "telescope_id": telescope.id},
-            )
-        update[SETUPS_SECTION] = {ACTIVE_SETUP_KEY: setup.name}
-    else:
-        update[TELESCOPE_SECTION] = {ACTIVE_TELESCOPE_KEY: telescope.id}
-    # Refuses a configuration that is not stored, before any setting changes.
-    astrometrics.equipment.set_default(configuration)
-    config.update_config(update)
-    logger.info("Active observatory configuration set to %r (%s)", configuration.name, configuration.id)
-
-
-def set_pointing_limits(config: AppConfiguration, limits: dict[str, float | bool]) -> None:
-    """Save new safety limits for the active telescope.
-
-    Parameters
-    ----------
-    config : `AppConfiguration`
-        The application configuration to update.
-    limits : `dict` [`str`, `float` or `bool`]
-        Any of ``altitude_limits_enabled``, ``min_altitude_deg``,
-        ``max_altitude_deg``, ``hour_angle_limits_enabled``,
-        ``max_hour_angle_hours`` and ``flip_hour_angle_deg``. They are
-        written only to the settings section that already holds the
-        telescope's settings (the mount section of its setup, else its own
-        section); a section is never created. A per-telescope minimum or
-        maximum altitude overrides the global ``[Observatory.Constraints]``
-        values.
-
-    Raises
-    ------
-    InvalidArgumentError
-        If no telescope is active, a key is not a limit, the values fail the
-        `Telescope` checks (such as a minimum above the maximum), or the
-        telescope has no settings section. Nothing is saved then.
-    """
-    telescope = get_equipment_catalog(config).active_telescope()
-    if telescope is None:
-        raise InvalidArgumentError("No telescope is active, so there are no limits to set.")
-    try:
-        update = build_telescope_limits_update(config, telescope.id, limits)
-    except ValueError as problem:
-        raise InvalidArgumentError(str(problem), details={"telescope_id": telescope.id}) from None
-    config.update_config(update)
-    logger.info("Safety limits of '%s' saved", telescope.id)
+    configuration = None
+    if settings.configuration_id:
+        configuration = context.astrometrics.equipment.get(settings.configuration_id)
+        if configuration is None:
+            raise NotFoundError(f"No observatory configuration has the id {settings.configuration_id!r}.")
+    telescope, camera, configuration_id = _equipment_of(context, configuration)
+    current = read_equipment_settings(context.config, telescope, camera, configuration_id)
+    write_equipment_settings(context.config, telescope, camera, current, changes)
+    logger.info("Saved %s of the equipment settings of %r", ", ".join(sorted(changes)), telescope.name)
+    return read_equipment_settings(context.config, telescope, camera, configuration_id)
 
 
 def _camera_profile(camera: Camera) -> dict[str, Any]:

@@ -153,7 +153,7 @@ def run_fit(
     `GuardError` is raised first if the wayfinding library is not the
     simulator's own copy.
     """
-    check_library_is_simulators(wayfinder.control, root, None)
+    check_library_is_simulators(wayfinder.config, root, None)
     settings = load_world_settings(settings_path)
     setup = world_setup_from_settings(settings, dec_degrees)
     measurements = collect_measurements(
@@ -195,7 +195,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write(f"{type(error).__name__}: {error}\n")
         return 1
     finally:
-        wayfinder.control.close()
+        wayfinder.close()
     sys.stdout.write(
         json.dumps({
             "results": str(arguments.root / RESULTS_FILE_NAME),

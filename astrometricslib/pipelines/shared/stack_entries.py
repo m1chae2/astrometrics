@@ -215,38 +215,17 @@ def stacking_summary_for_path(target: Any, path: str | None) -> Any | None:
     Returns
     -------
     summary : `StackQualitySummary` or `None`
-        ``quality.stacking`` of the entry naming the same file, or `None` when
+        ``_runs.stacking`` of the entry naming the same file, or `None` when
         there is no such entry or it has no stacking summary.
     """
     entry = stack_entry_for_path(target, path)
-    return None if entry is None else entry.quality.stacking
-
-
-def stack_made_at(stack: Any) -> datetime | None:
-    """Give the time a stack was made, from its stacking summary.
-
-    Parameters
-    ----------
-    stack : `Stack`
-        The stack entry.
-
-    Returns
-    -------
-    made_at : `datetime` or `None`
-        ``quality.stacking.created_at`` with a time zone (a bare time is taken
-        to be UTC), or `None` when the stack has no stacking summary.
-    """
-    summary = getattr(getattr(stack, "quality", None), "stacking", None)
-    if summary is None:
-        return None
-    moment = summary.created_at
-    return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
+    return None if entry is None else entry._runs.stacking
 
 
 def newest_stack_of(target: Any, *, spectral: bool, configurations: Iterable[Any] = ()) -> Any | None:
     """Pick the newest stack of one kind that has a file.
 
-    The newest is the one with the latest ``quality.stacking.created_at``. A
+    The newest is the one with the latest ``created_at``. A
     stack with no stacking summary counts as older than any with one, and of
     two equally old stacks the one recorded later wins.
 
@@ -273,7 +252,7 @@ def newest_stack_of(target: Any, *, spectral: bool, configurations: Iterable[Any
     floor = datetime.min.replace(tzinfo=UTC)
     newest = candidates[0]
     for stack in candidates[1:]:
-        if (stack_made_at(stack) or floor) >= (stack_made_at(newest) or floor):
+        if (stack.created_at or floor) >= (newest.created_at or floor):
             newest = stack
     return newest
 

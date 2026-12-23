@@ -49,7 +49,7 @@ def _statement(rule: str, kind: str = "warning") -> SimpleNamespace:
     return SimpleNamespace(rule=rule, kind=kind)
 
 
-def _summary(gates: dict[str, str]) -> SimpleNamespace:
+def _summary(gates: dict[str, str]) -> dict[str, object]:
     """Make a stored-summary stand-in. The models no longer hold the flag.
 
     Parameters
@@ -59,15 +59,14 @@ def _summary(gates: dict[str, str]) -> SimpleNamespace:
 
     Returns
     -------
-    summary : `SimpleNamespace`
-        An object shaped like a stored summary.
+    summary : `dict`
+        The raw stored JSON of a summary with those gates.
     """
-    return SimpleNamespace(
-        gates=[
-            SimpleNamespace(name=name, status=status, detail=f"{name} detail")
-            for name, status in gates.items()
-        ],
-    )
+    return {
+        "gates": [
+            {"name": name, "status": status, "detail": f"{name} detail"} for name, status in gates.items()
+        ]
+    }
 
 
 def _stored(flagged: bool, reasons: list[str]) -> dict[str, object]:
@@ -100,8 +99,7 @@ def test_failed_gate_with_quiet_rule_and_gate_without_rule() -> None:
     """A failed gate is reported whether its rule is quiet or missing."""
     states = {
         "stacking": script.old_state_from_summary(
-            _summary({"dark_light_leak": "failed", "stack_sharpness": "failed"}),
-            _stored(True, ["leak", "sharp"]),
+            {**_summary({"dark_light_leak": "failed", "stack_sharpness": "failed"}), **_stored(True, ["leak", "sharp"])},
         )
     }
     found = script.compare_target_pipelines("T", states, [], INDEX)
@@ -114,7 +112,7 @@ def test_failed_gate_with_quiet_rule_and_gate_without_rule() -> None:
 def test_rule_fired_while_gate_passed_and_unattributed_rule() -> None:
     """A firing rule on a passed gate and a rule with no pipeline show."""
     states = {
-        "stacking": script.old_state_from_summary(_summary({"dark_light_leak": "passed"}), _stored(False, []))
+        "stacking": script.old_state_from_summary({**_summary({"dark_light_leak": "passed"}), **_stored(False, [])})
     }
     found = script.compare_target_pipelines(
         "T", states, [_statement("dark_light_leak"), _statement("free_rule")], INDEX
@@ -131,7 +129,7 @@ def test_a_rule_reading_several_gates_is_not_faulted_for_its_passed_gates() -> N
     ])
     states = {
         "stacking": script.old_state_from_summary(
-            _summary({"dark_level": "failed", "dark_noise": "passed"}), _stored(True, ["level"])
+            {**_summary({"dark_level": "failed", "dark_noise": "passed"}), **_stored(True, ["level"])}
         )
     }
     found = script.compare_target_pipelines("T", states, [_statement("calibration_set")], index)
@@ -142,8 +140,7 @@ def test_agreement_gives_no_difference_and_insufficient_data_is_noted() -> None:
     """Agreement is silent; missing data against a decided gate shows."""
     states = {
         "stacking": script.old_state_from_summary(
-            _summary({"dark_light_leak": "failed"}),
-            _stored(True, ["dark_light_leak detail"]),
+            {**_summary({"dark_light_leak": "failed"}), **_stored(True, ["dark_light_leak detail"])},
         )
     }
     assert script.compare_target_pipelines("T", states, [_statement("dark_light_leak")], INDEX) == []
@@ -247,7 +244,7 @@ def test_a_backfilled_row_matches_by_the_start_of_its_reason() -> None:
 
 def test_a_summary_with_no_stored_flag_takes_its_flag_from_its_gates() -> None:
     """A summary with no stored flag is flagged when a gate failed."""
-    failed = script.old_state_from_summary(_summary({"a": "failed", "b": "passed"}), {"gates": []})
+    failed = script.old_state_from_summary(_summary({"a": "failed", "b": "passed"}))
     clean = script.old_state_from_summary(_summary({"a": "passed"}))
     assert failed.flagged is True
     assert failed.flag_reasons == []

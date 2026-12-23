@@ -13,6 +13,7 @@ __all__ = [
     "flat_calibration_issue_reason",
     "frames_moved_to_excluded_reason",
     "put_back_frames_kept_reason",
+    "quality_assumed_reason",
     "single_frame_stack_reason",
     "stack_cropped_reason",
     "stack_turned_reason",
@@ -50,6 +51,25 @@ def put_back_frames_kept_reason(notes: list[str]) -> str:
         The sentence.
     """
     return "used because they were put back by hand, although a quality check fails: " + "; ".join(notes)
+
+
+def quality_assumed_reason(depth: str, effective_exposure: str) -> str:
+    """Write the sentence for stack numbers that rest on an assumption.
+
+    Parameters
+    ----------
+    depth : `str`
+        What the faintest star reached assumes. Empty when it assumes nothing.
+    effective_exposure : `str`
+        The same for the effective exposure.
+
+    Returns
+    -------
+    reason : `str`
+        The sentences, one for each number that assumes something.
+    """
+    named = (("faintest star reached", depth), ("effective exposure", effective_exposure))
+    return " ".join(f"The {name} rests on an assumption: {why}" for name, why in named if why)
 
 
 def single_frame_stack_reason() -> str:

@@ -23,12 +23,10 @@ from astrometricslib.api.test.star_library_support import (
     save_stars,
 )
 from astrometricslib.foundation.errors import InvalidArgumentError
-from astrometricslib.models.quality.measurement import MeasurementStatus
-from astrometricslib.models.quality.quality_entry import QualityEntry
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.stellar_spectrum import (
     SpectrumClassification,
-    StellarSpectrumQuality,
+    SpectrumQuality,
     build_stellar_spectrum,
 )
 
@@ -141,7 +139,6 @@ def test_analysis_detail_returns_short_records_not_raw_arrays() -> None:
     """A star's analysis record holds no wavelength list."""
     from astrometricslib.pipelines.shared.star_analysis import summarize_star
 
-    rms = QualityEntry(value=0.06, status=MeasurementStatus.MEASURED, reason="", job_id="j")
     spectrum = build_stellar_spectrum(
         np.array([4000.0, 5000.0, 6000.0]),
         np.array([1.0, 2.0, 3.0]),
@@ -151,7 +148,7 @@ def test_analysis_detail_returns_short_records_not_raw_arrays() -> None:
         filter="x",
         job_id="j",
         classification=SpectrumClassification(spectral_type="A3V"),
-        quality=StellarSpectrumQuality(classification_rms=rms),
+        quality=SpectrumQuality(classification_rms=0.06),
     )
     star = StellarObject(id="S1", spectra=[spectrum])
     summary = summarize_star(star)

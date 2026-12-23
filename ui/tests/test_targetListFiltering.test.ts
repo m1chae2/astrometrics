@@ -139,7 +139,7 @@ describe('hasProcessedImage', () => {
 
 describe('newestStack', () => {
     const made = (stackedImage: string, createdAt?: string) => ({
-        stackedImage, quality: createdAt ? { stacking: { createdAt } } : {},
+        stackedImage, createdAt,
     });
 
     it('takes the stack whose stacking summary is the latest', () => {

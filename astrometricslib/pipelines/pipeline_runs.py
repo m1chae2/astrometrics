@@ -150,7 +150,7 @@ def _summaries(target: Target, pipeline: str) -> list[Any]:
         Each stack's summary of the pipeline. Empty for enhancement,
         which keeps none.
     """
-    found = (getattr(stack.quality, pipeline, None) for stack in target.stacks)
+    found = (getattr(stack._runs, pipeline, None) for stack in target.stacks)
     return [summary for summary in found if summary is not None]
 
 
@@ -180,8 +180,62 @@ def _catalogs_used(pipeline: str, config: AppConfiguration) -> dict[str, str | N
     }
 
 
+def _frames_used(pipeline: str, summary: Any) -> dict[str, Any]:
+    """Say which frames a stacking or photometry run used and left out.
+
+    The run's job keeps it, so a reader of the job can tell why a frame is
+    missing from the result.
+
+    Parameters
+    ----------
+    pipeline : `str`
+        The pipeline.
+    summary : `PipelineQualitySummaryBase`
+        The run's own record.
+
+    Returns
+    -------
+    details : `dict` [`str`, `Any`]
+        For stacking, ``frames_submitted``, ``frames_stacked``,
+        ``frames_left_out`` (each with its ``path`` and ``reason``) and
+        ``exposure_groups``. For photometry, ``frames_measured`` and
+        ``frames_left_out``. Empty for the other pipelines.
+    """
+    if pipeline == "stacking":
+        metrics = summary.stacking_metrics
+        return {
+            "frames_submitted": metrics.frames_submitted,
+            "frames_stacked": metrics.frames_stacked,
+            "frames_left_out": [
+                {"path": frame.path, "reason": frame.reason} for frame in metrics.excluded_frames
+            ],
+            "exposure_groups": [
+                group.model_dump(
+                    include={
+                        "exposure_s",
+                        "frames_submitted",
+                        "frames_stacked",
+                        "saturated",
+                        "clipped_at_zero",
+                        "left_out_reason",
+                    }
+                )
+                for group in metrics.exposure_groups
+            ],
+        }
+    if pipeline == "photometry":
+        metrics = summary.photometry_metrics
+        return {
+            "frames_measured": metrics.frames_processed,
+            "frames_left_out": [
+                {"path": frame.path, "reason": frame.reason} for frame in metrics.rejected_frames
+            ],
+        }
+    return {}
+
+
 def _record_inputs(job: JobHandle, target: Target, pipeline: str, done: RunSteps, earlier: list[Any]) -> None:
-    """Keep on the job what the run used.
+    """Keep on the job what the run used, and the frames it left out.
 
     A run that did nothing used nothing but the library. A failure to record
     is logged and does not fail the run.
@@ -208,7 +262,7 @@ def _record_inputs(job: JobHandle, target: Target, pipeline: str, done: RunSteps
         if not done.skip_reason:
             used["catalogs"] = _catalogs_used(pipeline, config)
             entry = stack_entry_for_path(target, done.stack_path) if done.stack_path else None
-            summary = None if entry is None else getattr(entry.quality, pipeline, None)
+            summary = None if entry is None else getattr(entry._runs, pipeline, None)
             if summary is not None and all(summary is not old for old in earlier):
                 profile = summary.camera_profile
                 used["pipeline_version"] = summary.pipeline_version
@@ -219,6 +273,7 @@ def _record_inputs(job: JobHandle, target: Target, pipeline: str, done: RunSteps
                 }
                 used["parameters"] = to_jsonable_python(settings, fallback=str)
                 used["camera_profile"] = None if profile is None else profile.model_dump(mode="json")
+                job.keep_result(_frames_used(pipeline, summary))
         write_job_inputs(str(config.get_logs_db_path()), job.job_id, used)
     except (sqlite3.Error, OSError, AstrometricsError) as error:
         logger.warning("Could not record what job %s used: %s", job.job_id, error)
@@ -524,7 +579,7 @@ def run_astrometry(
 
     The run's last step names the stack's stars from the stack's own plate
     solution (see `runner._name_stack_stars`). The run's summary is kept on
-    the stack it was made on (``stack.quality.astrometry``), so a run on one
+    the stack it was made on (``stack._runs.astrometry``), so a run on one
     stack leaves every other stack's result as it was. Without ``force``, a
     stack whose names are current is skipped: the result holds
     ``{"status": "skipped", "reason": ...}`` and nothing is written.
@@ -584,13 +639,13 @@ def run_photometry(
 
     Photometry reads astrometry's result (the stack's star identification and
     registration) and never runs astrometry. Without a current astrometry
-    result on the stack ``stack`` names (``stack.quality.astrometry``), the
+    result on the stack ``stack`` names (``stack._runs.astrometry``), the
     stage is skipped with the reason ``needs astrometry on the current stack:
     ...``. A path that is not one of the target's stacks (a lone solved image)
     is skipped with ``needs a stack with current astrometry: ...``. The
     frames of the stack's camera and optic that the stack did not set aside
     are measured. The photometry summary is kept on the stack
-    (``stack.quality.photometry``).
+    (``stack._runs.photometry``).
 
     Parameters
     ----------
@@ -618,7 +673,7 @@ def run_photometry(
     Returns
     -------
     result : `RunResult`
-        The run. ``result.stack.quality.photometry`` holds its summary.
+        The run. ``result.stack._runs.photometry`` holds its summary.
     """
     path = _named_stack_path(stack)
     recorded_stack = _recorded_imaging_stack(target, path)
@@ -697,7 +752,7 @@ def run_spectroscopy(
     Returns
     -------
     result : `RunResult`
-        The run. ``result.stack.quality.spectroscopy`` holds its summary.
+        The run. ``result.stack._runs.spectroscopy`` holds its summary.
     """
     path = _named_stack_path(stack)
     selection = resolve_processing_frames(

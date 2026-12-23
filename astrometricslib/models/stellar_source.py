@@ -626,8 +626,7 @@ class StellarObject(BaseModel):
         best: StellarSpectrum | None = None
         best_ratio = -math.inf
         for candidate in self.spectra:
-            headline = candidate.quality.headline
-            ratio = headline.value if headline is not None else None
+            ratio = candidate.quality.headline
             if ratio is None or not math.isfinite(ratio):
                 ratio = -math.inf
             if best is None or ratio > best_ratio:

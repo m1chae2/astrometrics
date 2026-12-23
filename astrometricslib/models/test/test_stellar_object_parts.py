@@ -13,11 +13,8 @@ from astropy.coordinates import SkyCoord
 from specutils import Spectrum
 
 from astrometricslib.models.light_curve import PhotometrySummary
-from astrometricslib.models.quality.measurement import MeasurementStatus
-from astrometricslib.models.quality.product_quality import SpectrumQuality
-from astrometricslib.models.quality.quality_entry import QualityEntry
 from astrometricslib.models.stellar_source import StellarObject
-from astrometricslib.models.stellar_spectrum import StellarSpectrum, StellarSpectrumQuality
+from astrometricslib.models.stellar_spectrum import SpectrumQuality, StellarSpectrum
 
 NEW_PARTS = {"sky", "sky_err", "sky_job_id", "catalog", "light_curve", "photometry", "variability", "spectra"}
 
@@ -31,17 +28,12 @@ def _spectrum(job_id: str, signal_to_noise: float | None) -> StellarSpectrum:
         The record.
     """
     data = Spectrum(spectral_axis=np.array([5000.0, 5100.0]) * u.AA, flux=np.array([1.0, 1.0]) * u.one)
-    entry = (
-        None
-        if signal_to_noise is None
-        else QualityEntry(value=signal_to_noise, status=MeasurementStatus.MEASURED, reason="", job_id=job_id)
-    )
     return StellarSpectrum(
         data=data,
         target_id="t",
         configuration_id="c",
         job_id=job_id,
-        quality=StellarSpectrumQuality(signal_to_noise=entry),
+        quality=SpectrumQuality(signal_to_noise=signal_to_noise),
     )
 
 
@@ -75,14 +67,6 @@ def test_spectrum_is_the_one_with_the_highest_signal_to_noise() -> None:
     assert StellarObject(id="A", spectra=[none]).spectrum is none
     twin = _spectrum("twin", 30.0)
     assert StellarObject(id="A", spectra=[high, twin]).spectrum is high
-
-
-def test_spectrum_quality_is_the_registered_group() -> None:
-    """Spectrum quality is the generated group plus comparisons."""
-    assert issubclass(StellarSpectrumQuality, SpectrumQuality)
-    quality = _spectrum("j", 12.0).quality
-    assert quality.headline is not None
-    assert quality.headline.value == pytest.approx(12.0)
 
 
 def test_the_photometry_summary_is_the_photometry_part() -> None:

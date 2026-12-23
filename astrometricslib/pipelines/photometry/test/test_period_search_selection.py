@@ -176,7 +176,13 @@ def _save_stars(catalog_access: CatalogAccess, states: list[StarRunState]) -> Fr
     """
     frames = _frames()
     stars = build_stars_to_store(
-        states, frames=frames, meta={}, star_list=None, job_id="job-1", target_id="M 13"
+        states,
+        frames=frames,
+        session_frame_counts={},
+        meta={},
+        star_list=None,
+        job_id="job-1",
+        target_id="M 13",
     )
     catalog_access.merge_and_record("stellar_catalog", stars, lambda _existing, updated: updated)
     return frames

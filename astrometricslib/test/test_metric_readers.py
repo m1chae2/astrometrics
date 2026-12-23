@@ -109,6 +109,7 @@ READERS: dict[str, tuple[str, ...]] = {
         "stacking.rejected_pixel_fraction",
         "stacking.stacked_fwhm_px",
     ),
+    "wayfindinglib/analytics/result_quality/science_goal.py": ("photometry.variable_candidate_count",),
     "wayfindinglib/analytics/star_shape_review.py": (
         "frame.star_elongation_angle_deg",
         "frame.star_elongation_coherence",
@@ -135,7 +136,6 @@ READERS: dict[str, tuple[str, ...]] = {
     "wayfindinglib/tasks/planning_tasks/target_report_tasks.py": (
         "frame.sensor_temperature_degc",
         "photometry.target_catalog_amplitude_mag",
-        "photometry.variable_candidate_count",
         "stacking.effective_time_s",
     ),
 }

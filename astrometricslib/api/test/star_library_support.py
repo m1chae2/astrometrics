@@ -28,8 +28,6 @@ from astrometricslib.models.catalog_values import (
     _catalog_sky,
 )
 from astrometricslib.models.known_variability import KnownVariability
-from astrometricslib.models.quality.measurement import MeasurementStatus
-from astrometricslib.models.quality.quality_entry import QualityEntry
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.stellar_spectrum import StellarSpectrum
 from astrometricslib.models.target import FrameCapture, FrameRecord, Stack, Target
@@ -277,8 +275,7 @@ def with_classification_rms(spectrum: StellarSpectrum, rms: float) -> StellarSpe
     spectrum : `StellarSpectrum`
         A copy with ``quality.classification_rms`` set.
     """
-    entry = QualityEntry(value=rms, status=MeasurementStatus.MEASURED, reason="", job_id="job-1")
-    quality = spectrum.quality.model_copy(update={"classification_rms": entry})
+    quality = spectrum.quality.model_copy(update={"classification_rms": rms})
     return spectrum.model_copy(update={"quality": quality})
 
 

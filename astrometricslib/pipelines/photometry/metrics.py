@@ -21,7 +21,6 @@ from astrometricslib.models.quality.metric_spec import (
     Direction,
     MetricPurpose,
     MetricSpec,
-    QualityProduct,
     UncertaintyKind,
 )
 from astrometricslib.pipelines.shared.quality.notices import (
@@ -395,7 +394,5 @@ PHOTOMETRY_PRODUCT_METRICS: tuple[MetricSpec, ...] = (
         uncertainty_method="No uncertainty is reported.",
         purpose=MetricPurpose.DECISION,
         purpose_reason=_LIGHT_CURVE_PURPOSE_REASON,
-        product=QualityProduct.LIGHT_CURVE,
-        is_headline=True,
     ),
 )

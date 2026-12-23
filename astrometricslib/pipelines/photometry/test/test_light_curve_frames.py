@@ -217,7 +217,13 @@ def test_the_stored_light_curve_gives_every_row_its_frame_session_setup_and_filt
     merged = _merge_light_curves(first, second)
 
     (star,) = build_stars_to_store(
-        [merged], frames=frames, meta={}, star_list=None, job_id="job-1", target_id="M 13"
+        [merged],
+        frames=frames,
+        session_frame_counts={"night-1": 4, "night-2": 2},
+        meta={},
+        star_list=None,
+        job_id="job-1",
+        target_id="M 13",
     )
 
     table = star.light_curve
@@ -232,6 +238,26 @@ def test_the_stored_light_curve_gives_every_row_its_frame_session_setup_and_filt
     }
 
 
+def test_the_coverage_of_a_star_seen_on_two_nights_counts_both() -> None:
+    """Two points of 4 frames and two of 2 frames cover 4 of 6 frames."""
+    analyzers, first, second = _two_sessions()
+    frames = join_session_frames(analyzers)
+    merged = _merge_light_curves(first, second)
+
+    (star,) = build_stars_to_store(
+        [merged],
+        frames=frames,
+        session_frame_counts={"night-1": 4, "night-2": 2, "night-3": 9},
+        meta={},
+        star_list=None,
+        job_id="job-1",
+        target_id="M 13",
+    )
+
+    assert star.photometry.quality.frame_coverage_fraction == pytest.approx(4 / 6)
+    assert star.photometry._session_frame_counts == {"night-1": 4, "night-2": 2}
+
+
 def test_a_saturated_point_is_stored_flagged_with_its_own_frame() -> None:
     """The saturated points taken out of the run come back, flagged."""
     analyzers, first, _second = _two_sessions()
@@ -243,13 +269,20 @@ def test_a_saturated_point_is_stored_flagged_with_its_own_frame() -> None:
     first.saturated_removed = 1
 
     (star,) = build_stars_to_store(
-        [first], frames=frames, meta={}, star_list=None, job_id="job-1", target_id="M 13"
+        [first],
+        frames=frames,
+        session_frame_counts={},
+        meta={},
+        star_list=None,
+        job_id="job-1",
+        target_id="M 13",
     )
 
     table = star.light_curve
     assert list(table["frame_path"]) == ["/f/10", "/f/20"]
     assert [bool(flag) for flag in table["saturated"]] == [False, True]
     assert np.isnan(table["normalized_flux"][1])
+    assert star.photometry.quality.saturated_points_removed == 1
 
 
 def test_a_star_with_no_point_is_not_stored() -> None:
@@ -259,7 +292,13 @@ def test_a_star_with_no_point_is_not_stored() -> None:
     frames = _frame_table("night-1", [], [], "setup-a", "L")
 
     stars = build_stars_to_store(
-        [state], frames=frames, meta={}, star_list=None, job_id="job-1", target_id="M 13"
+        [state],
+        frames=frames,
+        session_frame_counts={},
+        meta={},
+        star_list=None,
+        job_id="job-1",
+        target_id="M 13",
     )
 
     assert stars == []

@@ -597,9 +597,12 @@ def review_night_quality(context: ControlContext, night_id: str) -> NightQuality
     for target_id in sorted(rows_by_target):
         target = targets.get(target_id)
         goal_target = target if target else Target(id=target_id)
-        target_goal = science_goal_for_target(goal_target)
+        has_photometry = target_id in inputs.targets_with_photometry()
+        target_goal = science_goal_for_target(goal_target, has_photometry=has_photometry)
 
-        goal_for_setting = partial(science_goal_for_setting, goal_target)  # user decision, issue #95
+        goal_for_setting = partial(
+            science_goal_for_setting, goal_target, has_photometry=has_photometry
+        )  # user decision, issue #95
         target_observations = [o for o in night_observations if o.target_id == target_id]
         set_aside = _unobserved_set_aside(
             night_frame_rows, target_id, night_id, reasons, observed_ids, capture_settings

@@ -238,7 +238,7 @@ def _stored_stack_fwhm_px(path: str, target: Any) -> float | None:
         entry = stack_entry_for_path(target, path)
         if entry is None:
             return None
-        stored = entry.quality.stacking.stacking_metrics.stacked_fwhm_px
+        stored = entry._runs.stacking.stacking_metrics.stacked_fwhm_px
     except AttributeError:
         return None
     if stored is None:

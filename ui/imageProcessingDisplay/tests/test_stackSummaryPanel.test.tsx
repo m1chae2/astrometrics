@@ -24,15 +24,12 @@ const summary = {
     frames_submitted: 40, frames_stacked: 36, frames_skipped: 4,
     skipped_reasons: [{ file: 'a.fits', reason: 'trailed stars' }],
     frames_set_aside_before_stacking: 3,
-    sessions: [], rejected_pixel_fraction: 0.0123,
-    star_width_px: { stack: 2.31, expected_from_inputs: 2.2, median_of_inputs: 2.4 },
     exposure_groups: [
         { exposure_s: 30, frames_submitted: 30, frames_stacked: 30, saturated: true, clipped_at_zero: false,
           alignment_shift_pixels: null, left_out_reason: null },
         { exposure_s: 5, frames_submitted: 10, frames_stacked: 6, saturated: false, clipped_at_zero: true,
           alignment_shift_pixels: [3, 4], left_out_reason: 'gain disagrees' },
     ],
-    calibration_mismatches: 0,
     job_id: 'job-stack-1',
 };
 
@@ -91,6 +88,16 @@ describe('StackSummaryPanel', () => {
         expect(screen.queryByText(/Star width/)).toBeNull();
         expect(callBackendMock).toHaveBeenCalledWith(
             'processing:stack_summary', { target: 'M 81', stack_path: '/stacks/M81.fits' }, { silent: true });
+    });
+
+    it('says when the job kept no list of its frames', async () => {
+        answerWith({ 'processing:stack_summary': {
+            ...summary, frames_submitted: null, frames_skipped: 0, skipped_reasons: [], exposure_groups: [],
+        } });
+        renderPanel();
+        expect(await screen.findByText('Imaging stack summary: 36 frames')).toBeTruthy();
+        expect(screen.getByText(/were not kept for this stack/)).toBeTruthy();
+        expect(screen.queryByText('Left out while stacking')).toBeNull();
     });
 
     it('hides the set-aside and left-out rows when their counts are 0', async () => {

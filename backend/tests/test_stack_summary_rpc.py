@@ -2,8 +2,8 @@
 
 Description: The method is served by `StackReviewService.get_stack_summary`,
 which takes the target id and the file of one stack, finds that stack in the
-target's ``stacks`` and describes it from the stacking summary saved with it
-(``stack.quality.stacking``). The tests check it is declared and routed there,
+target's ``stacks`` and describes it from the stack and from the job that made
+it. The tests check it is declared and routed there,
 that the reply is plain JSON and is the chosen stack's summary, and that a
 stack with no saved summary becomes a ``not_found`` error reply.
 """
@@ -18,7 +18,6 @@ from astrometricslib import Target
 from astrometricslib.exceptions import InvalidArgumentError
 from astrometricslib.models.quality.quality_summary import StackingPipelineQualityMetrics, StackQualitySummary
 from astrometricslib.models.target import Stack
-from astrometricslib.reports import StackSummary
 from backend.container import container
 from backend.public_interface import RPC_METHODS
 from backend.routers import rpc_router
@@ -29,6 +28,14 @@ from backend.services.rpc_protocol import RPCRequest, serialize_rpc_result
 IMAGE_STACK = "/s/M_81_L_Stacked.fits"
 OTHER_STACK = "/s/M_81_R_Stacked.fits"
 SPECTRAL_STACK = "/s/M_81_SPEC_Stacked.fits"
+
+
+JOB_RESULT = {
+    "frames_submitted": 40,
+    "frames_left_out": [{"path": f"/f/{index}.fits", "reason": "trailed"} for index in range(12)],
+    "exposure_groups": [{"exposure_s": 30.0, "frames_submitted": 40, "frames_stacked": 36}],
+}
+"""What the stacking job kept about its frames."""
 
 
 def _summary(frames_stacked: int, job_id: str | None = None) -> StackQualitySummary:
@@ -47,10 +54,11 @@ def _summary(frames_stacked: int, job_id: str | None = None) -> StackQualitySumm
         stacking_metrics=StackingPipelineQualityMetrics.model_construct(
             frames_submitted=40,
             frames_stacked=frames_stacked,
-            excluded_frames=[],
             exposure_groups=[],
-            calibration_mismatch_flags=[],
-            frames_set_aside=None,
+            frames_set_aside=3,
+            frames_set_aside_total=None,
+            median_input_fwhm_px=None,
+            stacked_fwhm_px=None,
         ),
     )
 
@@ -76,10 +84,12 @@ def make_service() -> StackReviewService:
             The target.
         """
         target = Target(id=target_id)
-        image = Stack(configuration_id="Cam@400mm", filter="Luminance", stacked_image=IMAGE_STACK)
-        image.quality.stacking = _summary(36, "job-stack-7")
+        image = Stack(
+            configuration_id="Cam@400mm", filter="Luminance", stacked_image=IMAGE_STACK, job_id="job-stack-7"
+        )
+        image._runs.stacking = _summary(36, "job-stack-7")
         other = Stack(configuration_id="Cam@400mm", filter="Red", stacked_image=OTHER_STACK)
-        other.quality.stacking = _summary(12)
+        other._runs.stacking = _summary(12)
         spectral = Stack(
             configuration_id="Cam@400mm", filter="Star Analyzer 200", stacked_image=SPECTRAL_STACK
         )
@@ -89,6 +99,7 @@ def make_service() -> StackReviewService:
     library = SimpleNamespace(
         targets=SimpleNamespace(get=get),
         equipment=SimpleNamespace(query=list),
+        jobs=SimpleNamespace(get={"job-stack-7": SimpleNamespace(output_metrics=JOB_RESULT)}.get),
     )
     return StackReviewService(library, wait_seconds=0.1)
 
@@ -111,11 +122,18 @@ def test_the_reply_is_the_chosen_stacks_summary_as_plain_json() -> None:
     assert plain["stack_path"] == IMAGE_STACK
     assert plain["kind"] == "imaging"
     assert plain["job_id"] == "job-stack-7"
-    assert plain["exposure_groups"] == []
+    assert plain["exposure_groups"] == JOB_RESULT["exposure_groups"]
+    assert (plain["frames_submitted"], plain["frames_skipped"]) == (40, 12)
+    assert plain["skipped_reasons"][0] == {"file": "0.fits", "reason": "trailed"}
+    assert len(plain["skipped_reasons"]) == 10
+    assert plain["frames_set_aside_before_stacking"] == 3
     assert "flagged" not in plain
     assert "flag_reasons" not in plain
     assert serialize_rpc_result(other)["frames_stacked"] == 12
     assert serialize_rpc_result(other)["job_id"] is None
+    # Its job is not kept, so nothing is known about the frames left out.
+    assert serialize_rpc_result(other)["frames_submitted"] is None
+    assert serialize_rpc_result(other)["exposure_groups"] == []
 
 
 def test_a_stack_that_is_not_the_targets_is_refused_with_the_targets_stacks() -> None:
@@ -123,21 +141,6 @@ def test_a_stack_that_is_not_the_targets_is_refused_with_the_targets_stacks() ->
     with pytest.raises(InvalidArgumentError, match="is not a stack of 'M 81'") as caught:
         make_service().get_stack_summary("M 81", "/s/elsewhere.fits")
     assert IMAGE_STACK in str(caught.value)
-
-
-def test_a_stored_summary_with_the_removed_flag_keys_still_loads() -> None:
-    """An older saved summary holds `flagged`; it is ignored."""
-    summary = StackSummary.model_validate({
-        "target_id": "M 81",
-        "made_at": "2026-10-30T04:00:00+00:00",
-        "frames_submitted": 40,
-        "frames_stacked": 36,
-        "frames_skipped": 4,
-        "flagged": True,
-        "flag_reasons": ["single-frame stack: no rejection/registration quality processing applied"],
-    })
-    assert summary.frames_stacked == 36
-    assert "flagged" not in summary.model_dump()
 
 
 @pytest.mark.anyio
@@ -156,7 +159,7 @@ def test_the_spectral_stack_is_described_as_spectral() -> None:
     """A stack with a grating filter is a spectrum, and its summary says so."""
     service = make_service()
     target = service._subjects.target("M 81")
-    target.stacks[2].quality.stacking = _summary(5)
+    target.stacks[2]._runs.stacking = _summary(5)
     service._subjects.target = lambda target_id: target  # type: ignore[method-assign]
 
     assert service.get_stack_summary("M 81", SPECTRAL_STACK).kind == "spectral"

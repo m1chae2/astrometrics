@@ -5,8 +5,8 @@
  * how many frames were stacked. Inside are the stack date, the frames set aside or left out
  * (each shown only when there are some, with the reasons), the warnings, and, when the
  * stack has more than one exposure length, a closed list of the exposure groups with
- * short notes. The numbers are the ones the stacking step saved with the stack, so nothing
- * is measured again. The warnings are the failed checks of the stacking job that made the
+ * short notes. The numbers come from the stack and from the job that made it, so nothing
+ * is measured again. An older job did not keep the frames left out and the groups; the panel says so. The warnings are the failed checks of the stacking job that made the
  * stack, each with its number and its limit; a stack with no job id (older data) shows the
  * failed checks stored for its target and file instead. A check that passed gets no row.
  * The panel only reports; it does not rate a stack. It remembers nothing between visits.
@@ -136,12 +136,17 @@ export const StackSummaryPanel: React.FC<StackSummaryPanelProps> = ({
 
     // Warnings stay readable while the block is closed: the count goes on the closed line.
     const warningCount = warnings?.length ?? 0;
+    // An older job kept no list of its frames, so only the frames in the stack are known.
+    const isFrameListKept = summary.frames_submitted != null;
+    const frameText = isFrameListKept
+        ? `${summary.frames_stacked} of ${summary.frames_submitted} frames`
+        : `${summary.frames_stacked} frames`;
 
     return (
         <details className="stack-summary">
             <summary className="stack-summary__title">
                 <span className="stacked-image-panel__label">
-                    {`${label} summary: ${summary.frames_stacked} of ${summary.frames_submitted} frames`}
+                    {`${label} summary: ${frameText}`}
                 </span>
                 {warningCount > 0 && (
                     <span className="stack-summary__flag" data-testid="stack-warning-count">
@@ -177,7 +182,7 @@ export const StackSummaryPanel: React.FC<StackSummaryPanelProps> = ({
                     </>
                 )}
 
-                {summary.frames_skipped > 0 && (
+                {(summary.frames_skipped ?? 0) > 0 && (
                     <>
                         <dt>Left out while stacking</dt>
                         <dd>
@@ -192,7 +197,7 @@ export const StackSummaryPanel: React.FC<StackSummaryPanelProps> = ({
                                             </li>
                                         ))}
                                     </ul>
-                                    {summary.frames_skipped > skipped.length && (
+                                    {(summary.frames_skipped ?? 0) > skipped.length && (
                                         <div className="stack-summary--muted">
                                             Showing the first {skipped.length} of {summary.frames_skipped} frames.
                                         </div>
@@ -203,6 +208,12 @@ export const StackSummaryPanel: React.FC<StackSummaryPanelProps> = ({
                     </>
                 )}
             </dl>
+
+            {!isFrameListKept && (
+                <div className="stack-summary--muted">
+                    The frames left out and the exposure groups were not kept for this stack. Stack the target again to see them.
+                </div>
+            )}
 
             <div className="stack-summary__flags">
                 <span className="stacked-image-panel__label">Warnings:</span>{' '}

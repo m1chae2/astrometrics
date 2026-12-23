@@ -110,7 +110,7 @@ def _solve(target: Target, sigma: int) -> Callable[[JobHandle], pipeline_runs.Ru
         assert current_job_id() == job.job_id
         logging.getLogger("astrometricslib.stand_in").info("solving with sigma %d", sigma)
         job.stage(sigma, f"Stage {sigma}")
-        target.stacks[0].quality.astrometry = AstrometryQualitySummary(
+        target.stacks[0]._runs.astrometry = AstrometryQualitySummary(
             target_id=target.id,
             pipeline_version=f"9.{sigma}",
             resolved_parameters={"sigma": sigma, "inputs": "x", "outputs": "y", "rerun_reason": "z"},

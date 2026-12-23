@@ -43,19 +43,6 @@ export enum TargetObjectType {
 }
 
 /**
- * A product whose ``quality`` group is read through a generated class.
- *
- * A product's registered metrics become the fields of its typed quality
- * class (see `pipelines/shared/quality/quality_class_generator.py`). Frames
- * and stacks join this list when their quality groups are built from the
- * registry.
- */
-export enum QualityProduct {
-  LIGHT_CURVE = "light_curve",
-  SPECTRUM = "spectrum"
-}
-
-/**
  * The serializable form of an error.
  *
  * Every adapter sends this shape: the JSON-RPC ``error.data`` field, an MCP
@@ -171,19 +158,6 @@ export interface ListedStack {
   isSpectrum?: boolean;
   createdAt?: string | null;
   isDefaultConfiguration?: boolean;
-}
-
-/**
- * The quality summaries of the runs made on one stack.
- *
- * Each is `None` until a run of that kind has been made on the stack.
- */
-export interface StackQualitySummaries {
-  stacking?: StackQualitySummary | null;
-  astrometry?: AstrometryQualitySummary | null;
-  spectroscopy?: SpectroscopyQualitySummary | null;
-  photometry?: PhotometryQualitySummary | null;
-  asteroids?: AsteroidDetectionQualitySummary | null;
 }
 
 /**
@@ -657,26 +631,6 @@ export interface WavelengthZeroPointRecord {
   neighborScatterAngstrom?: number | null;
   neighborStackErrAngstrom?: number | null;
   zeroOrderPositionErrAngstrom?: number | null;
-}
-
-/**
- * How well the wavelength scale held across the spectra of a run.
- *
- * Built from the pre-processing checkpoint of each spectrum. The scatter
- * numbers use only spectra whose offset was reliable enough to apply, less
- * any that sit far from the rest.
- */
-export interface WavelengthScaleSummary {
-  spectrumCount: number;
-  appliedCount: number;
-  rmsBeforeCorrectionAngstrom: number;
-  rmsAfterCorrectionAngstrom: number;
-  offsetSaturationCorrelation?: number | null;
-  correlationSpectrumCount?: number;
-  measuredCount?: number;
-  consistencyPValue?: number | null;
-  unappliedNames?: string[];
-  clippedNames?: string[];
 }
 
 /**
@@ -1601,66 +1555,6 @@ export interface GateResult {
 }
 
 /**
- * A record of a single picture that was skipped, and the reason why.
- */
-export interface ExcludedFrame {
-  path: string;
-  reason: string;
-}
-
-/**
- * Tracks how many pictures from a single observing session were used.
- */
-export interface TargetSessionContribution {
-  sessionId: string;
-  framesContributed: number;
-  framesClipped: number;
-}
-
-/**
- * What happened to the frames of one exposure length in a stack.
- *
- * Frames taken with different exposure lengths are stacked one length at a
- * time (each with the dark frames of its own length) and the results are
- * combined. This records, for each length, how it went. A group left out of
- * the combined image says why in `left_out_reason`.
- */
-export interface ExposureGroupSummary {
-  exposureS: number;
-  framesSubmitted: number;
-  framesStacked: number;
-  darkApplied: boolean;
-  saturated?: boolean;
-  clippedAtZero?: boolean;
-  stackPath?: string | null;
-  alignmentShiftPixels?: number[] | null;
-  gainMidRange?: number | null;
-  gainBrightEndRatio?: number | null;
-  gainDisagreement?: number | null;
-  gainApplied?: number | null;
-  gainNonlinear?: boolean;
-  gainNotJudgedReason?: string | null;
-  leftOutReason?: string | null;
-  stackFluxRatio?: number | null;
-  stackFluxWarning?: string | null;
-  alignmentZeroOrderReason?: string | null;
-  brightestStarPeakFraction?: number | null;
-  brightestStarPeakAboveSkyAdu?: number | null;
-  peakSkyAdu?: number | null;
-  peakClipCeilingAdu?: number | null;
-  peakLinearityLimitAdu?: number | null;
-  peakFramesWithPeak?: number;
-  peakFramesEstimated?: number;
-  peakFramesClipped?: number;
-  peakFramesSampled?: number;
-  peakFramesOnProfileCeiling?: number;
-  peakLargestEstimateToRoomRatio?: number | null;
-  peakClipCeilingProvenance?: string | null;
-  peakLinearityLimitProvenance?: string | null;
-  peakCheckedRangeRoomMultiples?: number;
-}
-
-/**
  * Which camera profile a pipeline run used, and the numbers from it.
  *
  * A camera profile holds facts about one camera model (see
@@ -1678,292 +1572,6 @@ export interface AppliedCameraProfile {
   saturationThresholdSource: string;
   saturationThresholdCanBeReached: boolean;
   hasQuantumEfficiencyCurve: boolean;
-}
-
-/**
- * Measurements recorded when combining (stacking) multiple images.
- *
- * This tracks how many images were successfully combined and records details
- * like the final image sharpness (FWHM) or if the background was uneven.
- */
-export interface StackingPipelineQualityMetrics {
-  isSpectral: boolean;
-  framesSubmitted: number;
-  framesStacked: number;
-  excludedFrames?: ExcludedFrame[];
-  framesAccepted?: number | null;
-  framesExcludedForGain?: number;
-  framesExcludedForBackground?: number;
-  framesSetAside?: number;
-  putBackNotes?: string[];
-  stackCropReason?: string | null;
-  stackCropAreaFraction?: number | null;
-  rejectedPixelFraction?: number | null;
-  backgroundSplitDetected?: boolean;
-  backgroundSplitDetail?: string | null;
-  calibrationMismatchFlags?: string[];
-  darkUniqueFrameCount?: number | null;
-  biasUniqueFrameCount?: number | null;
-  flatFrameCount?: number | null;
-  flatNoiseFraction?: number | null;
-  flatSmoothingSigmaPx?: number | null;
-  flatCalibrationIssues?: string[];
-  saturatedPixelFraction?: number | null;
-  exposureGroups?: ExposureGroupSummary[];
-  zeroPixelFraction?: number | null;
-  negativePixelMaxPct?: number | null;
-  stackedFwhmPx?: number | null;
-  medianInputFwhmPx?: number | null;
-  expectedStackFwhmPx?: number | null;
-  spectralRegistrationFlags?: ExcludedFrame[];
-  spectralRegistrationChecked?: boolean;
-  stackingDurationS?: number | null;
-  debayerApplied?: boolean | null;
-  stackingEngine?: string | null;
-  stackingEngineVersion?: string | null;
-  registrationReferenceFrame?: string | null;
-  registrationReferenceStarCount?: number | null;
-}
-
-/**
- * The final saved report for an image stacking job.
- *
- * It combines the basic pipeline information with the specific stacking
- * metrics.
- */
-export interface StackQualitySummary {
-  pipelineName?: string;
-  pipelineVersion?: string;
-  targetId: string;
-  targetSessionIds?: string[];
-  targetSessionBreakdown?: TargetSessionContribution[];
-  upstreamQualitySummaryReference?: string | null;
-  resolvedParameters?: Record<string, any>;
-  cameraProfile?: AppliedCameraProfile | null;
-  qualityProcessingApplied?: boolean;
-  gates?: GateResult[];
-  createdAt?: string;
-  provenanceActivityId?: string | null;
-  upstreamEntityId?: string | null;
-  stackingMetrics: StackingPipelineQualityMetrics;
-}
-
-/**
- * Measurements recorded when figuring out where an image is pointing.
- *
- * This tracks how many stars were found and whether the image's
- * coordinates could be successfully calculated ("plate solving" --
- * matching the stars in the picture to a star map to figure out
- * exactly where the telescope was pointed).
- */
-export interface AstrometryPipelineQualityMetrics {
-  catalogMatchedStarCount?: number;
-  positionOnlyStarCount?: number;
-  unresolvedStarCount?: number;
-  sourcesDetected: number;
-  solveAttempted: boolean;
-  plateSolveSucceeded: boolean;
-  simbadMatchedCount: number;
-  catalogMatchSeparationRmsArcsec?: number | null;
-  plateSolveFitResidualRmsArcsec?: number | null;
-  plateSolveMatchedStarCount?: number | null;
-  gaiaMatchRmsArcsec?: number | null;
-  gaiaMatchStarCount?: number | null;
-  astrometryFlags?: string[];
-  extendedDetectionsDroppedCount?: number;
-  pointSourceWarnings?: string[];
-  gaiaTilesCount?: number;
-  gaiaTilesMissingCount?: number;
-  plateScaleArcsecPerPixel?: number | null;
-  starFwhmPx?: number | null;
-  remoteCatalogQueriesAttempted?: number;
-  remoteCatalogQueriesFailed?: number;
-  remoteCatalogCircuitBreakerTripped?: boolean;
-  plateSolveAttempts?: number;
-}
-
-/**
- * The final saved report for an astrometry (coordinate-finding) job.
- */
-export interface AstrometryQualitySummary {
-  pipelineName?: string;
-  pipelineVersion?: string;
-  targetId: string;
-  targetSessionIds?: string[];
-  targetSessionBreakdown?: TargetSessionContribution[];
-  upstreamQualitySummaryReference?: string | null;
-  resolvedParameters?: Record<string, any>;
-  cameraProfile?: AppliedCameraProfile | null;
-  qualityProcessingApplied?: boolean;
-  gates?: GateResult[];
-  createdAt?: string;
-  provenanceActivityId?: string | null;
-  upstreamEntityId?: string | null;
-  astrometryMetrics: AstrometryPipelineQualityMetrics;
-}
-
-/**
- * Tracks which comparison stars a picture's brightness was measured with.
- *
- * To tell if a star got brighter or dimmer, its light is compared
- * against a group of other, steady stars in the same picture (called
- * the "ensemble"). This records which stars were in that group.
- */
-export interface FrameEnsembleComposition {
-  framePath: string;
-  ensembleSize: number;
-  excludedComparisonStarIds?: string[];
-}
-
-/**
- * One point of a photometry run's noise-model curve.
- *
- * The curve says how much scatter a constant star of each brightness shows
- * in the run's field. A plot of these points, with the stars' own
- * `instrumentalMag` and `rmsMag`, shows which stars sit above the curve.
- */
-export interface NoiseModelPoint {
-  instrumentalMag: number;
-  rmsMag: number;
-  starCount: number;
-}
-
-/**
- * How one observing session was put on the field's brightness scale.
- *
- * Each session divides a star's flux by its own comparison stars, so two
- * sessions can place the same constant star at different normalized
- * levels. Before the sessions are joined, every session but the reference
- * one is multiplied by one factor found from the stars both sessions
- * measured. This record keeps that factor and what it rests on, so a
- * reader can judge it. See `pipelines.photometry.session_tie`.
- */
-export interface SessionTieRecord {
-  sessionId: string;
-  referenceSessionId: string;
-  status: string;
-  factor?: number | null;
-  uncertainty?: number | null;
-  spread?: number | null;
-  tieStarCount?: number;
-  reason?: string | null;
-}
-
-/**
- * The scintillation term that one session's flux errors carry.
- *
- * The CCD equation has no term for scintillation (the twinkling of a star
- * in the air), so a bright star scatters more than its error says. Each
- * session adds one term to every point's error: Young's prediction for the
- * frame times a coefficient. The coefficient is measured from the session's
- * comparison stars when there are enough of them, and is a documented
- * factor otherwise. This record keeps both and the reason. See
- * `pipelines.photometry.processing.scintillation_term`.
- */
-export interface SessionScintillationRecord {
-  sessionId?: string;
-  source: string;
-  coefficient?: number | null;
-  measuredCoefficient?: number | null;
-  predictedYoungMmag?: number | null;
-  usedMmag?: number | null;
-  memberCount?: number;
-  frameCount?: number;
-  reason?: string | null;
-}
-
-/**
- * Measurements recorded when measuring the brightness of stars.
- *
- * This tracks how many stars were processed and if any variable stars
- * were found.
- */
-export interface PhotometryPipelineQualityMetrics {
-  catalogMatchedStarCount?: number;
-  positionOnlyStarCount?: number;
-  unresolvedStarCount?: number;
-  starsProcessed: number;
-  starsFound: number;
-  framesProcessed: number;
-  rejectedFrames?: ExcludedFrame[];
-  frameEnsembleComposition?: FrameEnsembleComposition[];
-  variableCandidateCount: number;
-  lightCurveScatterRmsMag?: number | null;
-  crossSessionMatchCount?: number;
-  noiseModelCurve?: NoiseModelPoint[];
-  sessionsMissingWcs?: string[];
-  sessionTies?: SessionTieRecord[];
-  sessionScintillation?: SessionScintillationRecord[];
-  longTermVariableCandidateCount?: number;
-  simbadNamedStarCount?: number;
-  sessionsWithReusedHeaderWcs?: string[];
-  sessionsWithReplacedHeaderWcs?: string[];
-}
-
-/**
- * The final saved report for a photometry (brightness-measuring) job.
- */
-export interface PhotometryQualitySummary {
-  pipelineName?: string;
-  pipelineVersion?: string;
-  targetId: string;
-  targetSessionIds?: string[];
-  targetSessionBreakdown?: TargetSessionContribution[];
-  upstreamQualitySummaryReference?: string | null;
-  resolvedParameters?: Record<string, any>;
-  cameraProfile?: AppliedCameraProfile | null;
-  qualityProcessingApplied?: boolean;
-  gates?: GateResult[];
-  createdAt?: string;
-  provenanceActivityId?: string | null;
-  upstreamEntityId?: string | null;
-  photometryMetrics: PhotometryPipelineQualityMetrics;
-}
-
-/**
- * Measurements recorded when analyzing a star's light spectrum.
- *
- * A spectroscope splits a star's light into a rainbow-like streak (the
- * "trail") so its colors can be measured. This class tracks details
- * about that streak, like how wide it is and whether any part of it
- * was too bright (saturated).
- */
-export interface SpectroscopyPipelineQualityMetrics {
-  catalogMatchedStarCount?: number;
-  positionOnlyStarCount?: number;
-  unresolvedStarCount?: number;
-  zeroOrderSaturatedPixelFraction?: number | null;
-  zeroOrderSaturationFlagged?: boolean;
-  dispersionAngleDeg?: number | null;
-  trailWidthProfileAvailable?: boolean;
-  medianTrailWidthPx?: number | null;
-  skippedNoTrailStarCount?: number;
-  skippedUnidentifiedStarCount?: number;
-  belowFeatureLimitStarCount?: number;
-  reddeningLookupFailedStarCount?: number;
-  equipmentAStarDriftReason?: string | null;
-  equipmentRejectionReasons?: string[];
-  wavelengthScaleSummary?: WavelengthScaleSummary | null;
-}
-
-/**
- * The final saved report for a spectroscopy (light-spectrum) job.
- */
-export interface SpectroscopyQualitySummary {
-  pipelineName?: string;
-  pipelineVersion?: string;
-  targetId: string;
-  targetSessionIds?: string[];
-  targetSessionBreakdown?: TargetSessionContribution[];
-  upstreamQualitySummaryReference?: string | null;
-  resolvedParameters?: Record<string, any>;
-  cameraProfile?: AppliedCameraProfile | null;
-  qualityProcessingApplied?: boolean;
-  gates?: GateResult[];
-  createdAt?: string;
-  provenanceActivityId?: string | null;
-  upstreamEntityId?: string | null;
-  spectroscopyMetrics: SpectroscopyPipelineQualityMetrics;
 }
 
 /**
@@ -2048,49 +1656,6 @@ export interface AsteroidDetectionCandidate {
   track?: MovingObjectTrack | null;
   cascadeStage: CascadeStage;
   ephemerisMatch?: EphemerisMatch | null;
-}
-
-/**
- * Measurements for the process that searches for moving asteroids.
- *
- * This tracks how many candidates were found and how many passed each
- * successive check (e.g., did it move in a straight line? did it match a
- * known asteroid?).
- */
-export interface AsteroidDetectionPipelineQualityMetrics {
-  framesWithWcsEstimate: number;
-  framesExcludedMissingPointingMetadata: number;
-  candidatesDetected: number;
-  candidatesPersistenceConfirmed: number;
-  candidatesRateLinearityConfirmed: number;
-  candidatesEphemerisMatched: number;
-  ephemerisQueriesAttempted?: number;
-  ephemerisQueriesFailed?: number;
-  residualChainsTested?: number | null;
-  residualChainsRejected?: number | null;
-  residualChainsNonMonotonic?: number | null;
-  residualAssumedErrorDetections?: number | null;
-  residualWorstAcceptedRatio?: number | null;
-}
-
-/**
- * The final saved report for an asteroid-hunting job.
- */
-export interface AsteroidDetectionQualitySummary {
-  pipelineName?: string;
-  pipelineVersion?: string;
-  targetId: string;
-  targetSessionIds?: string[];
-  targetSessionBreakdown?: TargetSessionContribution[];
-  upstreamQualitySummaryReference?: string | null;
-  resolvedParameters?: Record<string, any>;
-  cameraProfile?: AppliedCameraProfile | null;
-  qualityProcessingApplied?: boolean;
-  gates?: GateResult[];
-  createdAt?: string;
-  provenanceActivityId?: string | null;
-  upstreamEntityId?: string | null;
-  asteroidDetectionMetrics: AsteroidDetectionPipelineQualityMetrics;
 }
 
 /**
@@ -2498,13 +2063,6 @@ export interface QualityRowResolution {
  * The names of the tuned parameters whose values define how the metric
  * is measured. Changing one of those values means a new
  * `definition_version`. Empty when the metric uses none.
- * product : `QualityProduct` or `None`
- * The product whose ``quality`` group holds this metric as a field.
- * ``None`` for a metric that is no product's field.
- * is_headline : `bool`
- * ``True`` for the one metric that is its product's headline. Only a
- * metric with a `product` can be the headline, and the registry checks
- * that each product has exactly one.
  * limits : `tuple` of `QualityLimit`
  * The limits that decisions made from this metric apply to its values
  * (or to counts worked out from them), with the source of each. Empty
@@ -2532,8 +2090,6 @@ export interface MetricSpec {
   exploratoryQuestion?: string;
   reviewDate?: string | null;
   definedBy?: string[];
-  product?: QualityProduct | null;
-  isHeadline?: boolean;
   limits?: QualityLimit[];
 }
 
@@ -4263,10 +3819,10 @@ export interface JobMeasurement {
 }
 
 /**
- * The short description of a target's current stack.
+ * The short description of one stack of a target.
  *
- * It is read from the quality summary that the stacking stage saved with the
- * stack, so nothing is measured again.
+ * It is put together from the stack and from what the job that made it kept,
+ * so nothing is measured again.
  */
 export interface StackSummary {
   target_id: string;
@@ -4274,18 +3830,12 @@ export interface StackSummary {
   stack_path?: string | null;
   job_id?: string | null;
   made_at: string;
-  frames_submitted: number;
+  frames_submitted?: number | null;
   frames_stacked: number;
-  frames_skipped: number;
+  frames_skipped?: number;
   skipped_reasons?: Record<string, any>[];
   frames_set_aside_before_stacking?: number | null;
-  sessions?: Record<string, any>[];
-  rejected_pixel_fraction?: number | null;
-  star_width_px?: Record<string, any>;
-  saturated_pixel_fraction?: number | null;
-  zero_pixel_fraction?: number | null;
   exposure_groups?: Record<string, any>[];
-  calibration_mismatches?: number;
 }
 
 /**
@@ -4588,15 +4138,15 @@ export interface StackTransfer {
   camera?: string;
   telescope?: string;
   focalLengthMm?: number | null;
-  /** The frames in the stack, or `None` for a stack with no summary. */
+  /** The frames in the stack, or `None` when it is not known. */
   framesStacked?: number | null;
+  /** When the stack was made, or `None` when it is not known. */
+  createdAt?: string | null;
   filter?: string;
   stackedImage?: string;
   jobId?: string;
   /** The moving objects found with this stack. */
   asteroids?: Record<string, any>[];
-  /** The saved summary of each run made on the stack, by pipeline, or `None` where none was. */
-  quality?: Record<string, any>;
 }
 
 /**

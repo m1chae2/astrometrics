@@ -88,6 +88,7 @@ def _fake_analyzer(session_id: str, map_problem: str | None) -> SimpleNamespace:
     return SimpleNamespace(
         states=states,
         frame_table=make_frame_table(1, session_id=session_id),
+        total_frames=1,
         light_curve_meta={},
         variability_family_size=0,
         normalization_failure_reason=None,

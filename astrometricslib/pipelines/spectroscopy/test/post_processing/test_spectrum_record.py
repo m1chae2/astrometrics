@@ -1,15 +1,14 @@
 """Purpose: Tests for building a star's spectrum record from a run's numbers.
 
-Description: The quality group takes each registered metric from its quality
-checkpoint, makes the headline signal-to-noise from the propagated
-uncertainty, and keeps the catalog comparison. The line table
+Description: The quality takes each number from its quality checkpoint, the
+headline signal-to-noise from the error bars, and keeps the catalog
+comparison. The line table
 holds one row for each line the spectrum reaches.
 """
 
 import numpy as np
 import pytest
 
-from astrometricslib.models.quality.measurement import MeasurementStatus
 from astrometricslib.models.quality.spectroscopy_quality import (
     CatalogComparison,
     StageQualityCheckpoint,
@@ -58,63 +57,32 @@ def _checkpoints() -> list[StageQualityCheckpoint]:
     ]
 
 
-def test_the_quality_group_takes_each_metric_from_its_checkpoint() -> None:
-    """Each registered field has the value, unit and outcome of its metric."""
-    quality = build_spectrum_quality(_checkpoints(), job_id="job", signal_to_noise=40.0)
+def test_the_quality_takes_each_number_from_its_checkpoint() -> None:
+    """Each field is the plain number of its metric, `None` without one."""
+    quality = build_spectrum_quality(_checkpoints(), signal_to_noise=40.0)
 
-    sky = quality.sky_contamination_fraction
-    assert sky is not None
-    assert (sky.value, sky.unit, sky.check_outcome.value) == (0.1, "fraction", "passed")
-    assert quality.classification_rms.value == pytest.approx(0.05)
-    assert quality.rms_gap_to_next_class is None
+    assert quality.sky_contaminated_fraction == pytest.approx(0.1)
+    assert quality.classification_rms == pytest.approx(0.05)
+    assert quality.saturated_fraction is None
+    assert quality.headline == pytest.approx(40.0)
 
 
-def test_the_classification_entry_carries_the_spectrums_own_limit() -> None:
-    """The spectrum's own poor-match limit is the entry's limit."""
-    quality = build_spectrum_quality(_checkpoints(), job_id="job", signal_to_noise=None)
-    assert quality.classification_rms.limit.value == pytest.approx(0.15)
-    assert quality.classification_rms.limit.register_entry == "SPE-46"
-
+def test_the_quality_keeps_the_spectrums_own_match_limit_privately() -> None:
+    """The tuning tools compare the match with the limit it was judged by."""
+    assert build_spectrum_quality(
+        _checkpoints(), signal_to_noise=None
+    )._classification_rms_limit == pytest.approx(0.15)
     unlimited = _checkpoints()
     unlimited[2] = StageQualityCheckpoint(
         stage="processing", metrics=[metric("classification_rms", 0.05, "", None, False)]
     )
-    entry = build_spectrum_quality(unlimited, job_id="job", signal_to_noise=None).classification_rms
-    assert entry.limit is None
-    assert entry.check_outcome is None
+    assert build_spectrum_quality(unlimited, signal_to_noise=None)._classification_rms_limit is None
 
 
-def test_a_metric_with_no_value_is_not_measured_and_says_why() -> None:
-    """A metric of `None` is stored as not measured, with its note."""
-    quality = build_spectrum_quality(_checkpoints(), job_id="job", signal_to_noise=None)
-
-    entry = quality.zero_order_saturated_fraction
-    assert entry is not None
-    assert entry.status is MeasurementStatus.NOT_MEASURED
-    assert entry.reason == "no samples"
-    assert quality.signal_to_noise is None
-
-
-def test_the_headline_comes_from_the_propagated_uncertainty_and_is_assumed_with_assumptions() -> None:
-    """The value is the one given; its check runs on that value."""
-    measured = build_spectrum_quality(_checkpoints(), job_id="job", signal_to_noise=40.0).signal_to_noise
-    assumed = build_spectrum_quality(
-        _checkpoints(), job_id="job", signal_to_noise=40.0, signal_to_noise_assumptions="gain assumed"
-    ).signal_to_noise
-
-    assert measured.value == pytest.approx(40.0)
-    assert measured.status is MeasurementStatus.MEASURED
-    assert assumed.status is MeasurementStatus.ASSUMED
-    assert assumed.reason == "gain assumed"
-
-
-def test_the_headline_check_describes_the_headline_value_not_the_post_hoc_estimate() -> None:
-    """A headline above the limit passes though the post-hoc 3.0 fails."""
-    high = build_spectrum_quality(_checkpoints(), job_id="job", signal_to_noise=40.0)
-    low = build_spectrum_quality(_checkpoints(), job_id="job", signal_to_noise=5.0)
-
-    assert high.signal_to_noise.check_outcome.value == "passed"
-    assert low.signal_to_noise.check_outcome.value == "failed"
+def test_a_missing_signal_to_noise_is_not_replaced_by_the_other_estimate() -> None:
+    """The checkpoint's post-hoc 3.0 never stands in for the error bars."""
+    assert build_spectrum_quality(_checkpoints(), signal_to_noise=None).signal_to_noise is None
+    assert build_spectrum_quality(_checkpoints(), signal_to_noise=float("nan")).signal_to_noise is None
 
 
 def test_the_private_flux_arrays_are_kept_when_they_fit_the_spectrum() -> None:
@@ -154,7 +122,7 @@ def test_the_catalog_comparison_is_kept() -> None:
     """The comparison sits in the group."""
     comparison = CatalogComparison(is_luminosity_class_uncertain=True, luminosity_class_note="giant fits")
 
-    quality = build_spectrum_quality([], job_id="job", signal_to_noise=None, catalog_comparison=comparison)
+    quality = build_spectrum_quality([], signal_to_noise=None, catalog_comparison=comparison)
 
     assert quality.catalog_comparison is comparison
 

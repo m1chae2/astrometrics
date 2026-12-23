@@ -299,10 +299,10 @@ def test_a_named_stack_of_another_configuration_decides_the_frames() -> None:
     frames = [_frame(ASI, 405.0), _frame(NIKON, 300.0), _frame(NIKON, 405.0)]
     target = _target_with_stack("M27", frames, ASI, 405.0)
     nikon_stack = "/no/such/M27_nikon_300mm_Stacked.fits"
-    target.stacks.append(SimpleNamespace(stacked_image=nikon_stack, configuration_id=f"{NIKON}@300.0"))
-    target.stacks[0].quality = SimpleNamespace(
-        stacking=SimpleNamespace(created_at=datetime(2026, 12, 1, tzinfo=UTC))
+    target.stacks.append(
+        SimpleNamespace(stacked_image=nikon_stack, configuration_id=f"{NIKON}@300.0", created_at=None)
     )
+    target.stacks[0].created_at = datetime(2026, 12, 1, tzinfo=UTC)
 
     main = resolve_processing_frames(target, _Config())
     named = resolve_processing_frames(target, _Config(), stack_path=nikon_stack)

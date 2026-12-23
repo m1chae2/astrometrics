@@ -1809,9 +1809,8 @@ class AnalysisOrchestrator(BaseBackgroundService):
                     )
                 return {"status": "skipped", "reason": run.reason}
 
-            summary = run.stack.quality.photometry if run.stack else None
-            metrics = summary.photometry_metrics if summary else None
-            frames_processed = metrics.frames_processed if metrics else 0
+            kept = run.job.output_metrics or {}
+            frames_processed = kept.get("frames_measured", 0)
             log.info("[%s] Photometry analysis complete. %s frames processed.", target_id, frames_processed)
 
             if self._notification_service:
@@ -1824,9 +1823,9 @@ class AnalysisOrchestrator(BaseBackgroundService):
                 # The file list marks these frames. Frames left out for other
                 # reasons are not marked.
                 "rejectedFiles": [
-                    frame.path
-                    for frame in (metrics.rejected_frames if metrics else [])
-                    if frame.reason.startswith(_FRAME_OUTLIER_REASON)
+                    frame["path"]
+                    for frame in kept.get("frames_left_out", [])
+                    if frame["reason"].startswith(_FRAME_OUTLIER_REASON)
                 ],
             }
         except Exception:

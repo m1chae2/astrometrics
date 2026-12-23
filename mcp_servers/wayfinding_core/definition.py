@@ -29,8 +29,8 @@ OBSERVATORY_GROUPS = ("mount", "imaging", "guiding", "remote", "safety", "equipm
 PLANNER_GROUPS = ("packages", "observations", "sky", "catalogs")
 """The groups of `Wayfinder.planner`."""
 
-REVIEW_CHILDREN = ("nights", "targets")
-"""The objects of `Wayfinder.review` that hold its reads."""
+REVIEW_CHILDREN = ("targets",)
+"""The object of `Wayfinder.review` that holds its read."""
 
 BRANCH_PREFIXES = {
     "observatory": "observatory",

@@ -28,6 +28,7 @@ from astrometricslib.pipelines.astrometry.processing.detections import (
 )
 from astrometricslib.pipelines.astrometry.processing.star_detection import find_run_stars, find_unique_stars
 from astrometricslib.pipelines.astrometry.processing.star_identifier import StarIdentifier
+from astrometricslib.pipelines.shared.quality.test.star_shape_support import stand_in_measurer
 
 STAR_POSITIONS = [(40.0, 50.0), (120.0, 60.0), (80.0, 140.0), (150.0, 150.0)]
 CLOSE_PAIR = [(60.0, 100.0), (66.0, 100.0)]
@@ -105,14 +106,17 @@ def test_public_call_matches_and_missing_file_is_refused(tmp_path: Path) -> None
         measure_detections_in_file(str(tmp_path / "missing.fits"))
 
 
-def test_circle_is_sized_from_the_image_star_width(tmp_path: Path) -> None:
+def test_circle_is_sized_from_the_image_star_width(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The circle follows the star width measured on this image."""
     from astrometricslib.pipelines.photometry.pre_processing.frame_photometry import APERTURE_RADIUS_PX
 
     path = tmp_path / "stars.fits"
     _write_image(path, STAR_POSITIONS)
+    monkeypatch.setattr(
+        "astrometricslib.pipelines.astrometry.processing.detections.measure_star_shapes",
+        stand_in_measurer(lambda path: 4.0),
+    )
     through_api = Astrometrics().quality.blocks.measure_stars(str(path))
-    # The stars are Gaussians of sigma 1.7 px: a 4.0 px FWHM.
     assert through_api.star_width_px == pytest.approx(4.0, rel=0.15)
     factor = float(APERTURE_RADIUS_PX.default)  # the radius per star width
     assert through_api.aperture_radius_px == pytest.approx(factor * through_api.star_width_px)

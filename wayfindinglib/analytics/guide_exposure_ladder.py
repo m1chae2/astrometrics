@@ -33,7 +33,8 @@ A length is acceptable when all of these hold:
 * its total noise is within the guiding error itself, since noise above the
   whole error budget cannot be guided out.
 
-The limit and ``f`` come from the equipment's performance envelope.
+The limit comes from the equipment's performance envelope, and ``f`` is
+`GUIDE_NOISE_BLUR_FRACTION`.
 """
 
 import math
@@ -118,6 +119,22 @@ SATURATION_FRACTION = TunedParameter(
 
 The same 80 percent the science side uses when it plans exposures: far enough
 below the ceiling that a change of seeing does not clip the star.
+"""
+
+GUIDE_NOISE_BLUR_FRACTION = TunedParameter(
+    name="wayfinding.guide_noise_blur_fraction",
+    default=0.1,
+    unit="fraction",
+    description="Most that the noise of a short guide exposure may add to the guiding error, twice over.",
+    role=ParameterRole.RECOMMENDATION,
+    source=ParameterSource.HARDCODED,
+    kind=HardcodedKind.RELATIVE,
+    register_entry="WAY-D129",
+)
+"""The ``f`` of the acceptance rule in the module docstring.
+
+It compares the noise with the guiding error, not with a star's width, so it
+does not depend on how star widths are measured.
 """
 
 DETECTION_SIGMA = TunedParameter(

@@ -25,10 +25,9 @@ class FrameMeasurementSummary(BaseModel):
         Frames left alone because their file is the same size and was last
         changed at the same time as when they were last measured.
     frames_cut_short : `int`
-        Frames whose star metrics ran out of CPU time (see
-        `FRAME_MEASUREMENT_TIME_BUDGET_SECONDS`). The metrics that were
-        measured are stored, the frame is not marked as measured, and the next
-        run measures it again.
+        Frames whose stars were not measured because Siril could not run. The
+        other metrics are stored, the frame is not marked as measured, and the
+        next run measures it again.
     frames_failed : `int`
         Frames that could not be measured or whose rows could not be stored.
         They are measured again on the next run.

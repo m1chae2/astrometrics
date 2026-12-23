@@ -14,7 +14,12 @@ describe a bad measurement, not the mount, so its runs are left out.
 
 from collections.abc import Iterable, Sequence
 
-from wayfindinglib.analytics.capture_history import night_of, usable_star_frames
+from wayfindinglib.analytics.capture_history import (
+    frames_of_definition,
+    history_star_definition,
+    night_of,
+    usable_star_frames,
+)
 from wayfindinglib.analytics.guider_calibration_check import has_impossible_speed
 from wayfindinglib.models.session.capture_frame import CaptureFrame
 from wayfindinglib.models.session.guiding_run import GuidingRunSummary
@@ -38,6 +43,9 @@ def sky_samples_from_frames(
 ) -> tuple[list[SkySample], int]:
     """Turn the equipment's light frames into star-width and roundness samples.
 
+    Only frames whose stars were measured in one way are used, because parts
+    of the sky are compared with each other.
+
     Parameters
     ----------
     frames : `Sequence` [`CaptureFrame`]
@@ -58,7 +66,8 @@ def sky_samples_from_frames(
         return [], 0
     samples: list[SkySample] = []
     without_position = 0
-    for frame in usable_star_frames(frames, minimum_exposure_s):
+    definition = history_star_definition(frames, minimum_exposure_s)
+    for frame in usable_star_frames(frames_of_definition(frames, definition), minimum_exposure_s):
         if not _has_position(frame.altitude_deg, frame.azimuth_deg, frame.pier_side):
             without_position += 1
             continue

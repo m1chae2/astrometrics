@@ -11,6 +11,7 @@ import pytest
 
 from astrometricslib.foundation.errors import ProcessingError
 from astrometricslib.foundation.run_bases import StarWidthEstimator, star_width_on_scale
+from astrometricslib.pipelines.shared.quality.test.star_shape_support import stand_in_measurer
 from astrometricslib.pipelines.stacking.post_processing import stack_comparison as sc
 
 SIZE = 512
@@ -245,17 +246,29 @@ def test_a_stack_with_no_record_says_the_reference_is_not_recoverable(
     assert "not recoverable" in notes[0]
 
 
-def test_a_measured_stack_width_names_the_stack_gaussian_and_its_scale_value(
-    monkeypatch: pytest.MonkeyPatch,
+def test_a_measured_stack_width_names_siril_and_its_scale_value(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A stack width carries the stack Gaussian estimator and scale value."""
-    monkeypatch.setattr(sc, "measure_fwhm_from_data", lambda *args, **kwargs: 3.0)
+    """A stack width carries its estimator and its value on the one scale."""
+    from astropy.io import fits
 
-    measured = sc.measure_stack_array(make_stack())
+    from astrometricslib.pipelines.stacking.post_processing.stack_noise import StackNoiseOutcome
 
-    assert measured.fwhm_estimator == StarWidthEstimator.STACK_GAUSSIAN.value
+    stack = tmp_path / "stack.fits"
+    fits.writeto(stack, make_stack().astype(np.float32))
+    monkeypatch.setattr(sc, "measure_star_shapes", stand_in_measurer(lambda path: 3.0))
+    monkeypatch.setattr(
+        sc, "measure_empty_aperture_noise", lambda *args: (StackNoiseOutcome(None, "not run"), [])
+    )
+
+    measured = sc.measure_stack(str(stack))
+
+    assert measured.fwhm_px == pytest.approx(3.0)
+    assert "fwhm_px" not in measured.not_measured
+
+    assert measured.fwhm_estimator == StarWidthEstimator.STACK_SIRIL.value
     assert measured.fwhm_on_scale_px == pytest.approx(
-        star_width_on_scale(3.0, StarWidthEstimator.STACK_GAUSSIAN)
+        star_width_on_scale(3.0, StarWidthEstimator.STACK_SIRIL)
     )
 
 
@@ -298,8 +311,6 @@ def test_the_stack_report_names_each_width_estimator(tmp_path: Path, monkeypatch
 
     report = stack_quality_report(str(stack), None, ["fwhm", "registration"], None, False)
 
-    assert report.fwhm_estimator == StarWidthEstimator.STACK_GAUSSIAN.value
-    assert report.fwhm_on_scale_px == pytest.approx(
-        star_width_on_scale(3.0, StarWidthEstimator.STACK_GAUSSIAN)
-    )
+    assert report.fwhm_estimator == StarWidthEstimator.STACK_SIRIL.value
+    assert report.fwhm_on_scale_px == pytest.approx(star_width_on_scale(3.0, StarWidthEstimator.STACK_SIRIL))
     assert report.registration_fwhm_estimator == SIRIL_REGISTRATION_WIDTH_ESTIMATOR

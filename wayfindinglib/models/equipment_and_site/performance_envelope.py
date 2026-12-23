@@ -20,7 +20,7 @@ The envelope is computed Foundation state: derived on demand from that
 configuration and from measurements, never persisted.
 """
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from astrometricslib.reports import QualityLimit
 
@@ -107,6 +107,10 @@ class PerformanceEnvelope(BaseModel):
     thresholds: dict[str, QualityLimit] = Field(default_factory=dict)
     limit_inputs: dict[str, dict[str, float | str | None]] = Field(default_factory=dict, alias="limitInputs")
     tracking_risk: TrackingRiskMap | None = Field(default=None, alias="trackingRisk")
+
+    # The definition version of the star widths and roundness the limits rest
+    # on. A frame measured in another version cannot be judged by them.
+    _star_definition_version: int = PrivateAttr(default=2)
 
     def value(self, name: str) -> float | None:
         """Return one limit's value, or `None` if it could not be derived.

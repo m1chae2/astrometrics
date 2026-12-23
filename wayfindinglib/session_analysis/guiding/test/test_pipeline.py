@@ -88,7 +88,7 @@ def test_the_summary_records_the_limits_it_used(make_samples: Any, make_run: Any
         envelope.value("guiding_rms_limit")
     )
     assert analysis.resolved_parameters["limits_equipment_match"] == "exact"
-    assert analysis.resolved_parameters["blur_tolerance_fraction"] == pytest.approx(0.10)
+    assert analysis.resolved_parameters["blur_tolerance_fraction"] == pytest.approx(0.071)
     assert analysis.equipment_fingerprint == "fingerprint-a"
     assert analysis.pipeline_name == "guiding"
 

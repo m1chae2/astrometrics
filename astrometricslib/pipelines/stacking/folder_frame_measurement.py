@@ -7,8 +7,8 @@ frames enter the library, or a set of frames drawn by a camera simulator.
 Each frame goes through `measure_frame`, the function that serves the stored
 path, so the numbers agree.
 
-Frames are measured one after another in this process. A full-size frame takes
-about 12 s of one core.
+Siril lists the stars of all the frames first. The rest is measured one frame
+after another in this process.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from astrometricslib.models.quality.folder_measurement import FolderFrameMeasure
 from astrometricslib.models.quality.measurement import MeasurementStatus, QualityMeasurement
 from astrometricslib.models.target import FrameRecord
 from astrometricslib.pipelines.shared.quality.frame_notices import FRAME_NOTICE_CHECKS
+from astrometricslib.pipelines.shared.quality.star_shapes import measure_star_shapes
 from astrometricslib.pipelines.shared.quality.star_width_labels import (
     width_metric_estimator,
     width_metric_not_on_scale_reason,
@@ -170,6 +171,7 @@ def measure_frame_metrics(
     run_id = f"{_UNSTORED_RUN_ID_PREFIX}-{measured_at:%Y%m%dT%H%M%S}"
     notices: set[str] = set()
     bias_reasons: set[str] = set()
+    star_shapes = measure_star_shapes([frame.path for frame in frames])
     for frame in frames:
         path = frame.path
         try:
@@ -190,6 +192,7 @@ def measure_frame_metrics(
                     capture_setting_id=_NO_CAPTURE_SETTING_ID,
                     bias_level_adu=level,
                     bias_level_reason=reason,
+                    star_shapes=star_shapes[path],
                 )
             )
         except (AstrometricsError, OSError, *DATA_ERRORS) as error:

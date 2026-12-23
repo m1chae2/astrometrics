@@ -64,7 +64,6 @@ from wayfindinglib.analytics.result_quality.capture_overheads import (
 )
 from wayfindinglib.analytics.result_quality.efficiency import (
     SKY_RATE_METRIC,
-    STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC,
     FrameObservation,
     assess_efficiency,
     baseline_key,
@@ -74,6 +73,7 @@ from wayfindinglib.analytics.result_quality.guiding_exposure import (
     GuidingExposureOutcome,
     assess_guiding_exposure,
     imaging_spans,
+    star_width_budget,
 )
 from wayfindinglib.analytics.result_quality.guiding_join import FrameWindow
 from wayfindinglib.analytics.result_quality.judge_results import (
@@ -111,7 +111,7 @@ from wayfindinglib.analytics.result_quality.report_rules import (
 from wayfindinglib.analytics.result_quality.rules import (
     DEFERRED_RULES,
     MINIMUM_SKY_TO_READ_NOISE_RATIO,
-    STAR_WIDTH_MOFFAT_ARCSEC_METRIC,
+    STAR_WIDTH_ARCSEC_METRIC,
 )
 from wayfindinglib.analytics.result_quality.science_goal import (
     PHOTOMETRY_RUN_METRIC,
@@ -124,6 +124,7 @@ from wayfindinglib.analytics.result_quality.starting_point import (
     build_starting_point,
     sky_dominated_exposure_seconds,
 )
+from wayfindinglib.analytics.star_definitions import most_used_definition
 from wayfindinglib.models.planning.target_report import (
     ContextReading,
     ScienceOutcomeSummary,
@@ -579,7 +580,7 @@ def _quality_statements_of_settings(
     """
     statements: list[TargetStatement] = []
     altitudes = frame_altitudes(target)
-    moffat_widths = _moffat_widths_by_frame(rows)
+    star_widths = _star_widths_by_frame(rows)
     for summary in summaries:
         setting = summary.capture_setting
         kept = [o for o in observations if o.capture_setting == setting and o.set_aside_reason is None]
@@ -590,14 +591,17 @@ def _quality_statements_of_settings(
             for o in kept
             if o.effective_exposure_seconds and (stack is None or o.frame_id in stack.frame_ids)
         ]
-        widths = [moffat_widths.get(o.frame_id) for o in used]
+        found = [star_widths.get(o.frame_id, (None, None)) for o in used]
+        widths = [width for width, _version in found]
+        # Widths measured in two ways cannot be ranked together.
+        comparable = len({version for _width, version in found}) == 1
         tradeoff = (
             find_sharpness_tradeoff(
                 [o.effective_exposure_seconds or 0.0 for o in used],
                 [width for width in widths if width is not None],
                 stack,
             )
-            if all(width is not None for width in widths)
+            if comparable and all(width is not None for width in widths)
             else None
         )
         if tradeoff is not None:
@@ -609,8 +613,7 @@ def _quality_statements_of_settings(
                     _references([
                         row
                         for row in rows
-                        if row.metric == STAR_WIDTH_MOFFAT_ARCSEC_METRIC
-                        and row.subject.subject_id in used_ids
+                        if row.metric == STAR_WIDTH_ARCSEC_METRIC and row.subject.subject_id in used_ids
                     ]),
                 )
             )
@@ -630,14 +633,14 @@ def _quality_statements_of_settings(
                 row
                 for row in rows
                 if row.subject.subject_id in sampled_ids
-                and row.metric in (SKY_RATE_METRIC, STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC)
+                and row.metric in (SKY_RATE_METRIC, STAR_WIDTH_ARCSEC_METRIC)
             ]
             statements.append(altitude_cost_statement(cost, setting, _references(evidence)))
     return statements
 
 
-def _moffat_widths_by_frame(rows: Sequence[QualityMeasurement]) -> dict[str, float | None]:
-    """Read every frame's Moffat star width in arcseconds, in one pass.
+def _star_widths_by_frame(rows: Sequence[QualityMeasurement]) -> dict[str, tuple[float | None, int]]:
+    """Read every frame's star width in arcseconds, in one pass.
 
     Parameters
     ----------
@@ -646,21 +649,25 @@ def _moffat_widths_by_frame(rows: Sequence[QualityMeasurement]) -> dict[str, flo
 
     Returns
     -------
-    widths : `dict` [`str`, `float` or `None`]
+    widths : `dict` [`str`, `tuple`]
         For each frame subject id that has a ``frame.star_width_moffat_arcsec``
         row: the value of its newest such row (the first of equally new
         rows), or ``None`` when that row has no value or its value is not
-        above zero. A frame with no such row is not in the dict.
+        above zero, and the row's definition version. A frame with no such
+        row is not in the dict.
     """
     newest: dict[str, QualityMeasurement] = {}
     for row in rows:
-        if row.metric != STAR_WIDTH_MOFFAT_ARCSEC_METRIC:
+        if row.metric != STAR_WIDTH_ARCSEC_METRIC:
             continue
         held = newest.get(row.subject.subject_id)
         if held is None or row.measured_at > held.measured_at:
             newest[row.subject.subject_id] = row
     return {
-        frame_id: float(row.value) if row.value is not None and row.value > 0.0 else None
+        frame_id: (
+            float(row.value) if row.value is not None and row.value > 0.0 else None,
+            row.definition_version,
+        )
         for frame_id, row in newest.items()
     }
 
@@ -836,9 +843,16 @@ def _guiding_exposure_statements(
                 sample_cache[night] = records.get_guiding_samples(
                     session_id=night, limit=GUIDE_SAMPLE_READ_LIMIT, sources=sources
                 )
+        version = most_used_definition(
+            o.star_definition_version for o in kept if o.star_width_effective_arcsec is not None
+        )
         outcome = assess_guiding_exposure(
             float(setting.exposure_s),
-            [o.star_width_effective_arcsec for o in kept if o.star_width_effective_arcsec is not None],
+            [
+                o.star_width_effective_arcsec
+                for o in kept
+                if o.star_width_effective_arcsec is not None and o.star_definition_version == version
+            ],
             spans,
             {night: sample_cache[night] for night in spans},
             [
@@ -849,6 +863,7 @@ def _guiding_exposure_statements(
                 )
                 for o in kept
             ],
+            budget_fraction=star_width_budget(version),
         )
         evidence = [star_width_evidence[o.frame_id] for o in kept if o.frame_id in star_width_evidence]
         statements.extend(guiding_limits_statements(setting, outcome, evidence))
@@ -1537,7 +1552,7 @@ def _build_target_dataset_report(
     star_width_evidence = {
         row.subject.subject_id: MeasurementReference(row_id=row.row_id)
         for row in rows
-        if row.metric == STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC and row.row_id is not None
+        if row.metric == STAR_WIDTH_ARCSEC_METRIC and row.row_id is not None
     }
     statements.extend(
         seeing_limit_statements(observations, goal_for_setting, context.reference_for, star_width_evidence)

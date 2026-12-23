@@ -152,7 +152,7 @@ def test_clouds_and_trails_do_not_move_a_put_back_frame(monkeypatch: pytest.Monk
         "/lights/f090.fits", "clouded", "few stars", 9, 99.0, 1.0, 9.0
     )
     monkeypatch.setattr(
-        frame_set_aside, "make_set_aside_measurer", lambda _target_id: lambda path: {"path": path}
+        frame_set_aside, "make_set_aside_measurer", lambda _target_id, _paths: lambda path: {"path": path}
     )
     monkeypatch.setattr(frame_set_aside, "judge_batch_in_full", lambda *_arguments: ([decision], [], []))
     chosen = [

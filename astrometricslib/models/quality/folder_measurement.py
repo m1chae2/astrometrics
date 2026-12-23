@@ -78,14 +78,10 @@ class FolderMeasurementReport(BaseModel):
         The median over the frames of each ``widths_on_scale_px`` entry.
     star_width_estimators : `dict` [`str`, `str`]
         The estimator of each star width in ``medians``, by key: for example
-        ``"frame Moffat"`` for ``frame.star_width_moffat_px`` and ``"frame
-        Gaussian, brightest stars"`` (the scale itself) for
-        ``frame.star_width_gaussian_brightest_px``.
+        ``"Siril, frame"`` for ``frame.star_width_moffat_px``.
     star_widths_not_on_scale : `dict` [`str`, `str`]
         Why each star width in ``medians`` that has no value on the scale
-        has none: a width in arcseconds (use the pixel metric), or an
-        estimator with no measured ratio to the scale, such as the
-        effective width.
+        has none: a width in arcseconds (use the pixel metric).
     notices : `list` [`str`]
         Warnings the measurement raised, such as that a frame was drawn by a
         camera simulator (its noise, sky and depth values do not describe a

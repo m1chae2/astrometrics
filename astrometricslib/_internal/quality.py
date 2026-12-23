@@ -23,10 +23,8 @@ from astrometricslib.models.quality.metric_spec import (
 )
 from astrometricslib.models.quality.row_frames import QualityRowFile, QualityRowResolution
 from astrometricslib.pipelines.shared.quality.metric_registry import get_metric_registry
-from astrometricslib.pipelines.shared.quality.star_profile_fitting import PIXEL_BLUR_FWHM_SQUARED_FACTOR
 
 __all__ = [
-    "PIXEL_BLUR_FWHM_SQUARED_FACTOR",
     "UNKNOWN_CAPTURE_SETTING_CAMERA",
     "ApertureNoiseRow",
     "Checkpoint",

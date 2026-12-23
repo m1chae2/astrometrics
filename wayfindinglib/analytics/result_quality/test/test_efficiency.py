@@ -11,11 +11,7 @@ from datetime import UTC, datetime
 import pytest
 
 from astrometricslib import CaptureSetting
-from astrometricslib._internal.quality import (
-    PIXEL_BLUR_FWHM_SQUARED_FACTOR,
-    MeasurementOrigin,
-    QualitySubject,
-)
+from astrometricslib._internal.quality import MeasurementOrigin, QualitySubject
 from astrometricslib.reports import MeasurementStatus, QualityMeasurement
 from wayfindinglib.analytics.result_quality import efficiency as eff
 from wayfindinglib.models.quality.efficiency import EfficiencyReference, NoiseRegime, ScienceGoal
@@ -103,11 +99,11 @@ def test_physical_reference_adds_diffraction_seeing_and_pixel_in_quadrature() ->
     outcome = eff.physical_reference(100.0, 1.5, 2.0)
     assert outcome.reference is not None
     diffraction = eff.diffraction_fwhm_arcsec(100.0)
-    expected = math.sqrt(diffraction**2 + 4.0 + PIXEL_BLUR_FWHM_SQUARED_FACTOR * 2.25)
-    assert outcome.reference.factors[eff.STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC] == pytest.approx(expected)
+    expected = math.sqrt(diffraction**2 + 4.0 + eff.PIXEL_BLUR_FWHM_SQUARED_FACTOR * 2.25)
+    assert outcome.reference.factors[eff.STAR_WIDTH_ARCSEC_METRIC] == pytest.approx(expected)
     assert "sky_brightness" in outcome.reference.not_included
     assert "transparency" in outcome.reference.not_included
-    assert eff.STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC not in outcome.reference.not_included
+    assert eff.STAR_WIDTH_ARCSEC_METRIC not in outcome.reference.not_included
 
 
 def test_physical_reference_without_seeing_has_no_width() -> None:
@@ -118,8 +114,8 @@ def test_physical_reference_without_seeing_has_no_width() -> None:
     """
     outcome = eff.physical_reference(100.0, 1.5)
     assert outcome.reference is not None
-    assert eff.STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC not in outcome.reference.factors
-    assert eff.STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC in outcome.reference.not_included
+    assert eff.STAR_WIDTH_ARCSEC_METRIC not in outcome.reference.factors
+    assert eff.STAR_WIDTH_ARCSEC_METRIC in outcome.reference.not_included
     result = eff.frame_efficiency(_observation(), ScienceGoal.FAINT_POINT_SOURCE, outcome.reference)
     assert result is not None
     seeing = next(factor for factor in result.factors if factor.cause == eff.CAUSE_SEEING)
@@ -170,7 +166,7 @@ def test_baseline_needs_three_nights_and_takes_the_tenth_percentile() -> None:
     ]
     reference = eff.baseline_reference(five, "k").reference
     assert reference is not None
-    assert reference.factors[eff.STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC] == pytest.approx(2.4)
+    assert reference.factors[eff.STAR_WIDTH_ARCSEC_METRIC] == pytest.approx(2.4)
     assert reference.name == "baseline:k"
 
 
@@ -408,14 +404,14 @@ def test_observations_from_measurements_pin_versions_and_use_the_newest_row() ->
     Another version is 'remeasure', assumed read noise is missing.
     """
     rows = [
-        _row("f1", eff.STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC, 9.0, minute=1),
-        _row("f1", eff.STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC, 3.0, minute=2),
+        _row("f1", eff.STAR_WIDTH_ARCSEC_METRIC, 9.0, minute=1),
+        _row("f1", eff.STAR_WIDTH_ARCSEC_METRIC, 3.0, minute=2),
         _row("f1", eff.SKY_RATE_METRIC, 1.0, version=1),
         _row("f1", eff.READ_NOISE_METRIC, 2.0, status=MeasurementStatus.ASSUMED, reason="profile"),
         _row("f1", eff.SKY_NOISE_METRIC, 5.0, status=MeasurementStatus.ASSUMED, reason="no temperature"),
-        _row("f2", eff.STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC, 2.0, channel="R"),
-        _row("f2", eff.STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC, 4.0, channel="G"),
-        _row("f2", eff.STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC, 6.0, channel="B"),
+        _row("f2", eff.STAR_WIDTH_ARCSEC_METRIC, 2.0, channel="R"),
+        _row("f2", eff.STAR_WIDTH_ARCSEC_METRIC, 4.0, channel="G"),
+        _row("f2", eff.STAR_WIDTH_ARCSEC_METRIC, 6.0, channel="B"),
         _row("f3", eff.SKY_RATE_METRIC, None, status=MeasurementStatus.NOT_MEASURED, reason="no gain"),
     ]
     found = {o.frame_id: o for o in eff.frame_observations_from_measurements(rows, {1: SETTING})}
@@ -430,6 +426,34 @@ def test_observations_from_measurements_pin_versions_and_use_the_newest_row() ->
     assert found["f3"].missing_reasons["sky_rate_e_per_s_per_px"] == "no gain"
 
 
-def test_the_copied_pixel_blur_factor_agrees_with_the_science_library() -> None:
-    """The local constant equals the science library's constant."""
-    assert eff.PIXEL_BLUR_FWHM_SQUARED_FACTOR == pytest.approx(PIXEL_BLUR_FWHM_SQUARED_FACTOR, rel=1e-15)
+def test_a_width_of_the_earlier_definition_meets_only_its_own_reference() -> None:
+    """It gets the pixel's blur back and has a reference of its own."""
+    setting = SETTING.model_copy(update={"pixel_scale_arcsec": 2.0})
+    rows = [
+        _row("f1", eff.STAR_WIDTH_ARCSEC_METRIC, 3.0, version=1),
+        _row("f2", eff.STAR_WIDTH_ARCSEC_METRIC, 3.0),
+    ]
+    found = {o.frame_id: o for o in eff.frame_observations_from_measurements(rows, {1: setting})}
+
+    assert found["f1"].star_definition_version == 1
+    assert found["f1"].star_width_effective_arcsec == pytest.approx(
+        math.sqrt(9.0 + eff.PIXEL_BLUR_FWHM_SQUARED_FACTOR * 4.0)
+    )
+    assert found["f2"].star_width_effective_arcsec == pytest.approx(3.0)
+
+    reference = _reference()
+    assert eff.star_width_key(1) not in reference.factors
+    assert "star width" in reference.not_included[eff.star_width_key(1)]
+
+
+def test_a_night_measured_in_two_ways_gives_the_median_of_the_larger_group() -> None:
+    """Widths of two definitions are never averaged together."""
+    frames = [
+        _observation("a", width=2.0, star_definition_version=1),
+        _observation("b", width=4.0),
+        _observation("c", width=6.0),
+    ]
+    (night,) = eff.build_baseline_nights(frames)
+
+    assert night.star_definition_version == 2
+    assert night.median_star_width_effective_arcsec == pytest.approx(5.0)

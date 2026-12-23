@@ -287,6 +287,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("_internal/drivers/siril/stacking/group_registration.py", "*"): "Siril work folder",
     ("_internal/drivers/siril/stacking/imaging_stacker.py", "*"): "Siril logs and work folder",
     ("_internal/drivers/siril/stacking/staging.py", "*"): "Siril staging and master cache",
+    ("_internal/drivers/siril/stacking/star_lists.py", "*"): "Siril work folder",
     ("pipelines/photometry/pre_processing/run_frame_measurement.py", "*"): "temporary files for workers",
     ("pipelines/photometry/pre_processing/stack_frame_maps.py", "*"): "temporary files for workers",
     ("pipelines/spectroscopy/pipeline.py", "*"): "temporary files for workers",

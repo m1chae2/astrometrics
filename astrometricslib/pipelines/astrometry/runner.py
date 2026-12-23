@@ -19,7 +19,6 @@ from astrometricslib._internal.drivers.catalog_cache import (
     describe_outside_requests,
 )
 from astrometricslib._internal.drivers.driver_set import Drivers
-from astrometricslib._internal.drivers.fits_access import FITS_READ_ERRORS
 from astrometricslib._internal.drivers.library_tables import StackReference
 from astrometricslib._internal.drivers.live_simbad import live_simbad_is_off
 from astrometricslib.foundation.errors import AstrometricsError, ExternalServiceError
@@ -263,7 +262,7 @@ def _measure_star_fwhm_px(image: Any, target: Any = None) -> float | None:
     fwhm : `float` or `None`
         The median star width in pixels, or `None` if it could not be measured.
     """
-    from astrometricslib.pipelines.astrometry.pre_processing.fwhm import measure_image_fwhm
+    from astrometricslib.pipelines.shared.quality.star_shapes import measure_star_shapes
 
     path = getattr(image, "path", None)
     if not path:
@@ -271,10 +270,7 @@ def _measure_star_fwhm_px(image: Any, target: Any = None) -> float | None:
     stored_fwhm = _stored_stack_fwhm_px(path, target)
     if stored_fwhm is not None:
         return stored_fwhm
-    try:
-        return measure_image_fwhm(path)
-    except (*FITS_READ_ERRORS, *DATA_ERRORS):
-        return None
+    return measure_star_shapes([path])[path].width_px
 
 
 def _save_stack_detections(path: str, star_identifier: Any) -> None:

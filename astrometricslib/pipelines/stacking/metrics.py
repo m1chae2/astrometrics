@@ -475,28 +475,28 @@ _VALUE_METRICS: tuple[MetricSpec, ...] = (
         "px",
         "The median star width (full width at half maximum) of the finished stack.",
         (
-            "The median star width from `measure_image_fwhm`; for a stack made of exposure groups, "
-            "the same measure taken away from the cores the combine patched."
+            "The middle star of Siril's star list of the stack, the same measure as a frame's "
+            "`frame.star_width_moffat_px`. Version 1 was a Gaussian fit of the brightest stars."
         ),
-        "The brightest unsaturated stars of the stack.",
+        "The 400 brightest unsaturated stars of the stack.",
         f"{_STACKING}.fwhm_sampling.measure_fwhm_degradation",
         better=Direction.LOWER,
         register_entry="STK-25",
+        definition_version=2,
     ),
     _context_metric(
         STACKING_MEDIAN_INPUT_FWHM_PX,
         "px",
         "The median star width of the frames in the stack.",
         (
-            "The median of `measure_image_fwhm` over every frame in the stack, unweighted. A width "
-            "the frame quality step stored (`frame.star_width_gaussian_brightest_px`, the same "
-            "estimator) is reused instead of measuring the frame again."
+            "The median of the star width (`frame.star_width_moffat_px`) over every frame in the "
+            "stack, unweighted. Up to version 2 the frame widths were Gaussian fits."
         ),
         "Every frame in the stack (the member frames of `determine_stack_members`).",
         f"{_STACKING}.fwhm_sampling.measure_fwhm_degradation",
         better=Direction.LOWER,
         register_entry="STK-25",
-        definition_version=2,
+        definition_version=3,
     ),
     _context_metric(
         STACKING_EXPECTED_STACK_FWHM_PX,
@@ -511,7 +511,7 @@ _VALUE_METRICS: tuple[MetricSpec, ...] = (
         "pipelines.stacking.post_processing.stack_quality.expected_stack_fwhm",
         better=Direction.LOWER,
         register_entry="STK-25",
-        definition_version=2,
+        definition_version=3,
     ),
     _context_metric(
         STACKING_GROUP_EXPOSURE_S,
@@ -1630,9 +1630,8 @@ _NOTICE_CHECKS: tuple[CheckSpec, ...] = (
 
 # The note added to the sample definition of each stack star-shape metric.
 _STACK_STAR_SHAPE_NOTE = (
-    " For a stack the same measurement runs on the stacked image: the stars are those of the stack, "
-    "the stack's own plateau (not a camera limit) decides which stars are near saturation, and a "
-    "stack made of color planes is measured plane by plane. A spectral stack is not measured."
+    " For a stack the same measurement runs on the stacked image. A color stack gives one value, from "
+    "its green channel. A spectral stack is not measured."
 )
 
 
@@ -1660,12 +1659,12 @@ def _stack_star_shape_spec(frame_name: str, stack_name: str) -> MetricSpec:
     fields = frame_spec.model_dump()
     fields.update(
         name=stack_name,
-        definition_version=1,
+        definition_version=2,
         checkpoint=Checkpoint.STACKING,
         levels=(SubjectLevel.STACK,),
         meaning=f"In the stacked image: {frame_spec.meaning[0].lower()}{frame_spec.meaning[1:]}",
         sample_definition=frame_spec.sample_definition + _STACK_STAR_SHAPE_NOTE,
-        band="The stack's filter or channel; a stack stored as color planes is measured plane by plane.",
+        band="The stack's filter; a color stack is measured on its green channel.",
         estimator=frame_spec.estimator.replace(frame_name, stack_name),
     )
     if frame_spec.purpose_reason:

@@ -41,6 +41,7 @@ from astrometricslib.exceptions import FITS_READ_ERRORS, AstrometricsError, Inva
 from wayfindinglib.analytics.capture_history import roundness_baseline_signature
 from wayfindinglib.analytics.data_versions import library_data_version, report_context_version
 from wayfindinglib.analytics.night_index import NightFrame, build_night_index
+from wayfindinglib.analytics.star_definitions import PRESENT_STAR_DEFINITION
 from wayfindinglib.analytics.star_shape_review import (
     ROUNDNESS_LIMIT_NAME,
     StoredShapeRows,
@@ -112,13 +113,14 @@ def get_star_shape_review(
         per-frame series.
     """
     frame_paths = frame_paths_of(frames)
+    stored = kept_shape_rows(context, target.id)
     rows, stack, set_aside = read_star_shape_rows(
-        context.astrometrics, target, night, frame_paths, stored=kept_shape_rows(context, target.id)
+        context.astrometrics, target, night, frame_paths, stored=stored
     )
-    limit = kept_roundness_limit(context, night) if rows else None
+    limit = kept_roundness_limit(context, night, stored.definition_version) if rows else None
     stack_limit = None
     if stack is not None and stack.elongation is not None:
-        stack_limit = kept_stack_roundness_low_limit(context, stack.path)
+        stack_limit = kept_stack_roundness_low_limit(context, stack.path, stored.stack_definition_version)
     scope = "frame_list" if frame_paths is not None else ("night" if night is not None else None)
     return judge_star_shape(
         target.id,
@@ -321,7 +323,9 @@ def kept_roundness_signature(
     )
 
 
-def kept_roundness_limit(context: ControlContext, night: str | None) -> float | None:
+def kept_roundness_limit(
+    context: ControlContext, night: str | None, definition_version: int = PRESENT_STAR_DEFINITION
+) -> float | None:
     """Give the frame roundness limit, worked out again only on change.
 
     The limit is one value of the performance envelope, which takes
@@ -335,32 +339,41 @@ def kept_roundness_limit(context: ControlContext, night: str | None) -> float | 
         Supplies the active equipment, the recorded data and the cache.
     night : `str` or `None`
         Use only the nights before this one.
+    definition_version : `int`, optional
+        How the judged frames' stars were measured.
 
     Returns
     -------
     limit : `float` or `None`
-        The limit, or `None` when no equipment is active or the history is
-        too short.
+        The limit, or `None` when no equipment is active, the history is too
+        short, or it was measured in another way than the judged frames.
     """
 
-    def build() -> float | None:
+    def build() -> tuple[float | None, int]:
         """Work out the envelope and read the limit from it.
 
         Returns
         -------
         limit : `float` or `None`
             The limit.
+        version : `int`
+            How the stars behind it were measured.
         """
         contexts, runs = night_analysis.recorded_sessions(context)
         envelope = night_analysis.performance_envelope(context, None, night, contexts, runs, {})
-        return None if envelope is None else envelope.value(ROUNDNESS_LIMIT_NAME)
+        if envelope is None:
+            return None, PRESENT_STAR_DEFINITION
+        return envelope.value(ROUNDNESS_LIMIT_NAME), envelope._star_definition_version
 
-    return context.star_shape_cache.get_or_build(
+    limit, version = context.star_shape_cache.get_or_build(
         ("star_roundness_limit", night), lambda: roundness_limit_data_version(context, night), build
     )
+    return limit if version == definition_version else None
 
 
-def kept_stack_roundness_low_limit(context: ControlContext, stack_subject: str) -> float | None:
+def kept_stack_roundness_low_limit(
+    context: ControlContext, stack_subject: str, definition_version: int = PRESENT_STAR_DEFINITION
+) -> float | None:
     """Give the stack baseline, worked out again only on change.
 
     The baseline reads the stored elongation of every library stack, so it
@@ -373,6 +386,8 @@ def kept_stack_roundness_low_limit(context: ControlContext, stack_subject: str) 
         Supplies the science library, the configuration and the cache.
     stack_subject : `str`
         The stack being judged, which must not set its own limit.
+    definition_version : `int`, optional
+        How that stack's elongation was measured.
 
     Returns
     -------
@@ -380,9 +395,9 @@ def kept_stack_roundness_low_limit(context: ControlContext, stack_subject: str) 
         See `read_stack_roundness_low_limit`.
     """
     return context.star_shape_cache.get_or_build(
-        ("stack_roundness_low_limit", stack_subject),
+        ("stack_roundness_low_limit", stack_subject, definition_version),
         lambda: library_data_version(
             lambda: context.astrometrics.quality.stacks.get_data_version(), "the stack data"
         ),
-        lambda: read_stack_roundness_low_limit(context.astrometrics, stack_subject),
+        lambda: read_stack_roundness_low_limit(context.astrometrics, stack_subject, definition_version),
     )

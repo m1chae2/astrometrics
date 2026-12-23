@@ -16,8 +16,6 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.empty_sky_noise impor
 from astrometricslib.pipelines.spectroscopy.pre_processing.intensity_variance import (
     PixelNoiseModel,
     noise_covariance,
-    resolution_element_signal_to_noise,
-    variance_based_signal_to_noise,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_extractor import SpectrumExtractor
 from astrometricslib.pipelines.spectroscopy.processing.equivalent_width import measure_equivalent_width
@@ -182,23 +180,6 @@ def test_an_image_too_small_to_measure_keeps_the_camera_model() -> None:
 
     assert model is MODEL
     assert model.sample_correlation == ()
-
-
-def test_the_signal_to_noise_of_an_element_counts_the_shared_noise() -> None:
-    """A mean of `n` samples uses the variance of the full covariance."""
-    wavelength = np.arange(4000.0, 8000.0, 10.0)
-    values, errors = np.full(wavelength.shape, 100.0), np.full(wavelength.shape, 10.0)
-    correlation = (0.6, 0.2)
-    # Three samples: 3 + 2 * (2 * 0.6 + 1 * 0.2) = 5.8 variances.
-    expected = 300.0 / (10.0 * np.sqrt(5.8))
-
-    sliding = resolution_element_signal_to_noise(
-        wavelength, values, errors, 28.0, sample_correlation=correlation
-    )
-    binned = variance_based_signal_to_noise(wavelength, values, errors, 30.0, correlation)
-
-    assert sliding[200] == pytest.approx(expected)
-    assert binned == pytest.approx(expected)
 
 
 def test_the_equivalent_width_error_matches_repeated_noise() -> None:

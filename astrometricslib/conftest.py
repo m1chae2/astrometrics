@@ -267,6 +267,21 @@ def no_stack_plate_solve(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def no_siril_star_lists(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stop tests from starting Siril to measure star widths.
+
+    Every image then has no stars, so its star width is not measured. A test
+    that needs widths replaces ``measure_star_shapes`` where it is used.
+    """
+    from astrometricslib._internal.drivers.siril.stacking.star_lists import StarList
+
+    monkeypatch.setattr(
+        "astrometricslib.pipelines.shared.quality.star_shapes.measure_star_lists",
+        lambda paths, siril_executable, **options: iter([StarList((), (1, 1)) for _ in paths]),
+    )
+
+
+@pytest.fixture(autouse=True)
 def no_siril_stack_preview(monkeypatch: pytest.MonkeyPatch) -> None:
     """Stop tests from starting Siril or GraXpert to draw a preview picture.
 

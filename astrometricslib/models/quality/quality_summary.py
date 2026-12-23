@@ -258,8 +258,9 @@ class PipelineQualitySummaryBase(BaseModel):
 # Stacking
 # ---------------------------------------------------------------------------
 
-# Bumped whenever StackingPipelineQualityMetrics's shape changes meaningfully.
-STACKING_PIPELINE_VERSION = "1.3.0"
+# Bumped whenever the shape of StackingPipelineQualityMetrics or the meaning of
+# a value in it changes. 1.4.0: the star widths come from Siril.
+STACKING_PIPELINE_VERSION = "1.4.0"
 
 
 class StackingPipelineQualityMetrics(BaseModel):

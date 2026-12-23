@@ -240,6 +240,8 @@ In a frame, the headline is `star_width_px`:
 | `sky_level_adu` | How bright the background is. More than usual means the Moon, twilight or cloud. Compare only frames with the same equipment and exposure. |
 | `saturated_fraction` | The share of the pixels that are too bright to measure, from 0 to 1. If it is high, use a shorter exposure. |
 
+The app measures star width and roundness with Siril. A frame last measured by an older version of the app keeps its old values, which are smaller, until its target is stacked or its frames are measured again. Do not compare the two kinds.
+
 In a stack, the headline is `limiting_magnitude`. A stack of spectra has no star width, noise or limiting magnitude, because its spectra have their own quality.
 
 | Value | What it tells you |

@@ -6,57 +6,38 @@ nothing: the caller stores the result with `record_measurements`.
 
 What is measured, in plain words:
 
-- The width of the stars. Up to about 200 isolated, unsaturated stars spread
-  on a grid over the field are fitted with a Moffat profile (a bright core with
-  slowly fading wings, closer to a real star than a Gaussian). The frame's
-  value is the median over the stars, with a bootstrap uncertainty. No star is
-  dropped for being stretched, so a trailed frame reads wide, not sharp.
-- The elongation of the stars (long axis divided by short axis) and the
-  direction of the long axis, from the second moments of the same stars. The
-  direction comes from the average of the stars' ellipticity components, so a
-  round star, whose direction is only noise, counts for little.
+- The width, the elongation (long axis divided by short axis) and the direction
+  of the stars. Siril measures them (`star_shapes`); the caller runs Siril on
+  many frames at once and passes each frame's result in.
 - The sky brightness in electrons (a sigma-clipped mean, found with the same
   estimator as the bias level), the expected photon noise of that sky, and the
   read noise of the camera at the frame's setting. The ratio of the two noises
   is never stored. The sky includes dark current and amp glow; for a camera
   with no recorded sensor temperature it is stored as ``assumed``.
-- The temperatures the frame recorded, and the metrics the library already
-  measured (background level, saturated fraction, Gaussian star width of the
-  brightest stars, count of bright regions).
+- The temperatures the frame recorded, the background level, the saturated
+  fraction and the count of bright regions.
 
 A value that cannot be measured comes back with the status ``not_measured`` and
 a reason. It is never replaced by a default number.
 
-One-shot-color frames: a frame stored as separate color planes is measured per
-plane, and the plane's name goes on the subject. A raw mosaic (one plane with a
-color filter array, header card ``BAYERPAT``) has its star shapes measured on
-2 x 2 super-pixels (the sum of each red, green, green, blue cell), so the
-Bayer pattern does not bend the second moments or the angle; the widths are
-given back in original pixels. Its sky and background use all color pixels
-mixed. Its reasons say so.
+One-shot-color frames: the sky of a frame stored as separate color planes is
+measured per plane, and the plane's name goes on the subject. A raw mosaic (one
+plane with a color filter array, header card ``BAYERPAT``) has its sky and
+background measured on all color pixels mixed, and its reasons say so. The star
+values are for the whole frame either way.
 
-A time budget keeps one slow frame from stalling a batch. It counts the CPU
-time of the measuring thread, not the wall clock, so time spent waiting for
-Python's global lock, for the disk or for other programs does not use it up. It
-is checked between the steps; when it has run out, the remaining slow steps
-(the star detections and fits) come back ``not_measured`` and the quick
-header and background metrics are still returned.
-
-The work is spread over four modules in this folder:
+The work is spread over three modules in this folder:
 
 - `frame_measurement` (this file): `measure_frame`, which reads a frame and
   turns every result into a `QualityMeasurement`, plus the background,
   saturation and header measurements.
-- `star_profile_fitting`: finding stars and fitting their width, shape and
-  direction.
+- `star_shapes`: the star width and roundness, from Siril's star list.
 - `sky_electrons`: the sky brightness and noise in electrons.
-- `time_budget`: the stopwatch that keeps one slow frame from stalling a batch.
 """
 
 import hashlib
 import logging
 import math
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import cache
@@ -106,8 +87,6 @@ from astrometricslib.pipelines.shared.quality.metrics import (
     FRAME_STAR_ELONGATION,
     FRAME_STAR_ELONGATION_ANGLE_DEG,
     FRAME_STAR_ELONGATION_COHERENCE,
-    FRAME_STAR_WIDTH_EFFECTIVE_ARCSEC,
-    FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX,
     FRAME_STAR_WIDTH_MOFFAT_ARCSEC,
     FRAME_STAR_WIDTH_MOFFAT_PX,
     FRAME_STAR_WIDTH_REGION_PX,
@@ -122,21 +101,12 @@ from astrometricslib.pipelines.shared.quality.sky_electrons import (
     measure_sky_electrons,
     provenance_text,
 )
-from astrometricslib.pipelines.shared.quality.star_profile_fitting import (
-    BAYER_CELL_SIZE_PX,
+from astrometricslib.pipelines.shared.quality.star_shapes import (
     FIELD_GRID_CELLS_PER_SIDE,
     FIELD_REGION_CELLS_PER_SIDE,
-    MOFFAT_MINIMUM_STAR_COUNT,
-    PIXEL_BLUR_FWHM_SQUARED_FACTOR,
-    StarProfileResult,
-    effective_star_width_px,
+    STAR_SHAPE_MINIMUM_STAR_COUNT,
+    StarShapes,
     measure_field_region_widths,
-    measure_star_profiles,
-    usable_top_level_adu,
-)
-from astrometricslib.pipelines.shared.quality.time_budget import (
-    FRAME_MEASUREMENT_TIME_BUDGET_SECONDS,
-    Stopwatch,
 )
 from astrometricslib.utilities.exceptions import DATA_ERRORS
 from astrometricslib.utilities.frame_identity import frame_subject_id
@@ -169,12 +139,6 @@ _COLOR_PLANE_NAMES = {3: ("R", "G", "B")}
 _DEFINITION_VERSIONS = {spec.name: spec.definition_version for spec in FRAME_METRICS}
 
 
-# The pixel form of the effective star width is no longer measured. Its line
-# stays in the fingerprint, so that frames measured before are not all
-# measured again only because a number went away.
-_DROPPED_FINGERPRINT_LINE = "frame.star_width_effective_px:1"
-
-
 @cache
 def frame_metric_set_fingerprint() -> str:
     """Summarize which frame metrics a measurement covers, and how defined.
@@ -190,14 +154,10 @@ def frame_metric_set_fingerprint() -> str:
     -------
     fingerprint : `str`
         The first 12 hexadecimal digits of the SHA-256 hash of the sorted
-        ``name:definition_version`` lines of `FRAME_METRICS` (and of one
-        dropped metric, see `_DROPPED_FINGERPRINT_LINE`). It does not
-        change when the order of the declarations changes.
+        ``name:definition_version`` lines of `FRAME_METRICS`. It does
+        not change when the order of the declarations changes.
     """
-    lines = sorted([
-        *(f"{spec.name}:{spec.definition_version}" for spec in FRAME_METRICS),
-        _DROPPED_FINGERPRINT_LINE,
-    ])
+    lines = sorted(f"{spec.name}:{spec.definition_version}" for spec in FRAME_METRICS)
     return hashlib.sha256("\n".join(lines).encode()).hexdigest()[:12]
 
 
@@ -398,167 +358,92 @@ def _pixel_scale_note(frame: FrameRecord) -> str:
     )
 
 
-def _emit_star_profile_measurements(
-    context: _Context, result: StarProfileResult, channel: str | None, mosaic_note: str
-) -> None:
-    """Turn one plane's star profile result into the four star measurements.
+STAR_SHAPE_METRICS = (
+    FRAME_STAR_WIDTH_MOFFAT_PX,
+    FRAME_STAR_WIDTH_MOFFAT_ARCSEC,
+    FRAME_STAR_ELONGATION,
+    FRAME_STAR_ELONGATION_ANGLE_DEG,
+    FRAME_STAR_ELONGATION_COHERENCE,
+    *FRAME_STAR_WIDTH_REGION_PX.values(),
+)
+"""The metrics that come from the frame's star list."""
+
+
+def _emit_star_shape_measurements(context: _Context, shapes: StarShapes) -> None:
+    """Turn the frame's star shapes into its star measurements.
 
     Parameters
     ----------
     context : `_Context`
         The measurement under way.
-    result : `StarProfileResult`
-        The result for one plane.
-    channel : `str` or `None`
-        The plane's name.
-    mosaic_note : `str`
-        Text added to the reasons for a raw mosaic, else empty.
+    shapes : `StarShapes`
+        What Siril measured on the frame.
     """
-    star_metrics = (
-        FRAME_STAR_WIDTH_MOFFAT_PX,
-        FRAME_STAR_WIDTH_MOFFAT_ARCSEC,
-        FRAME_STAR_ELONGATION,
-        FRAME_STAR_ELONGATION_ANGLE_DEG,
-        FRAME_STAR_ELONGATION_COHERENCE,
-        FRAME_STAR_WIDTH_EFFECTIVE_ARCSEC,
-        *FRAME_STAR_WIDTH_REGION_PX.values(),
-    )
-    if result.width_px is None:
-        context.add_not_measured(star_metrics, result.reason, channel)
+    if shapes.width_px is None:
+        context.add_not_measured(STAR_SHAPE_METRICS, shapes.reason)
         return
-    fit_note = (
-        f"{result.star_count} stars from {result.candidate_count} tried ({result.refusals.describe()}), "
-        f"shared Moffat beta {result.median_beta:.2f}{mosaic_note}"
-    )
-    # The fitted width of the frame's stars is the run's star width, put on
-    # the one star-width scale.
-    record_star_width(float(result.width_px), StarWidthEstimator.FRAME_MOFFAT)
+    note = shapes.describe()
+    # The width of the frame's stars is the run's star width, put on the one
+    # star-width scale.
+    record_star_width(shapes.width_px, StarWidthEstimator.FRAME_SIRIL)
     context.add(
         FRAME_STAR_WIDTH_MOFFAT_PX,
-        value=result.width_px,
-        uncertainty=result.width_px_uncertainty,
-        sample_count=result.star_count,
-        reason=fit_note,
-        channel=channel,
+        value=shapes.width_px,
+        uncertainty=shapes.width_px_uncertainty,
+        sample_count=shapes.star_count,
+        reason=note,
     )
     pixel_scale = context.frame.capture.pixel_scale_arcsec
     if pixel_scale is None or not math.isfinite(pixel_scale) or pixel_scale <= 0.0:
         context.add(
             FRAME_STAR_WIDTH_MOFFAT_ARCSEC,
             reason="the frame record has no pixel scale, so the width cannot be given in arcseconds",
-            channel=channel,
         )
     else:
         context.add(
             FRAME_STAR_WIDTH_MOFFAT_ARCSEC,
-            value=result.width_px * pixel_scale,
-            uncertainty=(result.width_px_uncertainty or 0.0) * pixel_scale,
-            sample_count=result.star_count,
-            reason=f"{fit_note}; {_pixel_scale_note(context.frame)}",
-            channel=channel,
+            value=shapes.width_px * pixel_scale,
+            uncertainty=(shapes.width_px_uncertainty or 0.0) * pixel_scale,
+            sample_count=shapes.star_count,
+            reason=f"{note}; {_pixel_scale_note(context.frame)}",
         )
-    context.add(
-        FRAME_STAR_ELONGATION,
-        value=result.elongation,
-        uncertainty=result.elongation_uncertainty,
-        sample_count=result.star_count,
-        reason=fit_note,
-        channel=channel,
-    )
-    context.add(
-        FRAME_STAR_ELONGATION_ANGLE_DEG,
-        value=result.angle_deg,
-        uncertainty=result.angle_uncertainty_deg,
-        sample_count=result.star_count,
-        reason=f"{fit_note}; see {FRAME_STAR_ELONGATION_COHERENCE} for how well the stars agree",
-        channel=channel,
-    )
-    context.add(
-        FRAME_STAR_ELONGATION_COHERENCE,
-        value=result.angle_coherence,
-        sample_count=result.star_count,
-        reason=fit_note,
-        channel=channel,
-    )
-    _emit_effective_width_measurements(context, result, channel, fit_note)
-    _emit_field_region_measurements(context, result, channel, mosaic_note)
-
-
-def _emit_effective_width_measurements(
-    context: _Context, result: StarProfileResult, channel: str | None, fit_note: str
-) -> None:
-    """Add the pixel's blur to the frame's star width, in arcseconds.
-
-    Parameters
-    ----------
-    context : `_Context`
-        The measurement under way.
-    result : `StarProfileResult`
-        The result for one plane, with a width.
-    channel : `str` or `None`
-        The plane's name.
-    fit_note : `str`
-        The sentence that says how many stars the width rests on.
-    """
-    width = result.width_px
-    effective = effective_star_width_px(width)
-    uncertainty = None
-    if result.width_px_uncertainty is not None:
-        # d(effective) / d(width) = width / effective: the pixel term is a
-        # constant, so only the width's own error passes through.
-        uncertainty = result.width_px_uncertainty * width / effective
-    model_note = (
-        f"model-derived: sqrt(FWHM^2 + c p^2) with c = 2 ln 2 / 3 = {PIXEL_BLUR_FWHM_SQUARED_FACTOR:.4f} "
-        "(theory for a Gaussian core and a square pixel, not fitted) and p one original pixel; "
-        "the error carries the width's bootstrap error only"
-    )
-    pixel_scale = context.frame.capture.pixel_scale_arcsec
-    if pixel_scale is None or not math.isfinite(pixel_scale) or pixel_scale <= 0.0:
+    for metric, value, uncertainty in (
+        (FRAME_STAR_ELONGATION, shapes.elongation, shapes.elongation_uncertainty),
+        (FRAME_STAR_ELONGATION_ANGLE_DEG, shapes.angle_deg, shapes.angle_uncertainty_deg),
+        (FRAME_STAR_ELONGATION_COHERENCE, shapes.angle_coherence, None),
+    ):
         context.add(
-            FRAME_STAR_WIDTH_EFFECTIVE_ARCSEC,
-            reason="the frame record has no pixel scale, so the width cannot be given in arcseconds",
-            channel=channel,
+            metric,
+            value=value,
+            uncertainty=uncertainty,
+            sample_count=shapes.stretched_star_count,
+            reason=shapes.reason or note,
         )
-        return
-    context.add(
-        FRAME_STAR_WIDTH_EFFECTIVE_ARCSEC,
-        value=effective * pixel_scale,
-        uncertainty=None if uncertainty is None else uncertainty * pixel_scale,
-        sample_count=result.star_count,
-        reason=f"{fit_note}; {model_note}; {_pixel_scale_note(context.frame)}",
-        channel=channel,
-    )
+    _emit_field_region_measurements(context, shapes)
 
 
-def _emit_field_region_measurements(
-    context: _Context, result: StarProfileResult, channel: str | None, mosaic_note: str
-) -> None:
+def _emit_field_region_measurements(context: _Context, shapes: StarShapes) -> None:
     """Store the median star width of the center and of each corner.
 
     Parameters
     ----------
     context : `_Context`
         The measurement under way.
-    result : `StarProfileResult`
-        The result for one plane, with a width.
-    channel : `str` or `None`
-        The plane's name.
-    mosaic_note : `str`
-        Text added to the reasons for a raw mosaic, else empty.
+    shapes : `StarShapes`
+        What Siril measured on the frame, with a width.
     """
-    minimum_star_count = resolve(MOFFAT_MINIMUM_STAR_COUNT).value
+    minimum_star_count = resolve(STAR_SHAPE_MINIMUM_STAR_COUNT).value
     region_cells = resolve(FIELD_REGION_CELLS_PER_SIDE).value
     grid_cells = resolve(FIELD_GRID_CELLS_PER_SIDE).value
-    for region in measure_field_region_widths(result):
+    for region in measure_field_region_widths(shapes):
         metric = FRAME_STAR_WIDTH_REGION_PX[region.region]
         if region.width_px is None:
             context.add(
                 metric,
                 reason=(
-                    f"only {region.star_count} fitted stars lie in this region of the field; "
+                    f"only {region.star_count} measured stars lie in this region of the field; "
                     f"at least {minimum_star_count} are needed"
                 ),
-                channel=channel,
             )
             continue
         context.add(
@@ -567,11 +452,9 @@ def _emit_field_region_measurements(
             uncertainty=region.width_px_uncertainty,
             sample_count=region.star_count,
             reason=(
-                f"{region.star_count} of the frame's {result.star_count} fitted stars lie in this region "
-                f"(a block of {region_cells} x {region_cells} of the "
-                f"{grid_cells} x {grid_cells} grid cells){mosaic_note}"
+                f"{region.star_count} of the frame's {shapes.star_count} measured stars lie in this region "
+                f"(a block of {region_cells} x {region_cells} of {grid_cells} x {grid_cells} cells)"
             ),
-            channel=channel,
         )
 
 
@@ -635,9 +518,8 @@ def measure_frame(
     job_id: str | None,
     measured_at: datetime,
     capture_setting_id: int | None,
-    time_budget_seconds: float = FRAME_MEASUREMENT_TIME_BUDGET_SECONDS,
+    star_shapes: StarShapes,
     bias_level_adu: float | None = None,
-    measure_gaussian_width: Callable[[np.ndarray], float | None] | None = None,
     bias_level_reason: str = "",
     clipped_zero_fraction_limit: float | None = None,
 ) -> list[QualityMeasurement]:
@@ -666,23 +548,14 @@ def measure_frame(
         When the measurement is made. It must carry a time zone.
     capture_setting_id : `int` or `None`
         The row of the capture-setting table for this frame.
-    time_budget_seconds : `float`, optional
-        The seconds allowed for the frame. See
-        `FRAME_MEASUREMENT_TIME_BUDGET_SECONDS`.
+    star_shapes : `StarShapes`
+        The frame's star width and roundness, from `measure_star_shapes`. The
+        caller measures many frames in one Siril run.
     bias_level_adu : `float` or `None`, optional
         The bias level in ADU for the frame's gain, offset and binning, such as
         the median of the master bias. A raw frame carries it inside its pixel
         values and does not state it, so without it the sky metrics in
-        electrons are ``not_measured``. This argument is an addition to the
-        planned interface; leaving it out is valid.
-    measure_gaussian_width : `Callable` or `None`, optional
-        The function that gives `frame.star_width_gaussian_brightest_px` from
-        the collapsed 2-D pixels, which is
-        ``pipelines.astrometry.pre_processing.fwhm.measure_fwhm_from_data``.
-        This module sits in a layer below the astrometry pipeline and may not
-        import it, so the caller passes it in. Without it that metric is
-        ``not_measured``. This argument is an addition to the planned
-        interface.
+        electrons are ``not_measured``.
     bias_level_reason : `str`, optional
         Why `bias_level_adu` is `None` (for example, that the calibration
         library holds no bias frames at the frame's setting). It becomes the
@@ -698,10 +571,9 @@ def measure_frame(
     Returns
     -------
     measurements : `list` of `QualityMeasurement`
-        One per frame metric (and per color plane for the star and sky
-        metrics of a frame stored as color planes).
+        One per frame metric (and per color plane for the sky metrics of a
+        frame stored as color planes).
     """
-    stopwatch = Stopwatch(time_budget_seconds)
     context = _Context(
         frame=frame,
         target_id=target_id,
@@ -716,15 +588,8 @@ def measure_frame(
     pixel_metrics = (
         FRAME_BACKGROUND_LEVEL,
         FRAME_SATURATED_PIXEL_FRACTION,
-        FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX,
         FRAME_DETECTED_REGION_COUNT,
-        FRAME_STAR_WIDTH_MOFFAT_PX,
-        FRAME_STAR_WIDTH_MOFFAT_ARCSEC,
-        FRAME_STAR_ELONGATION,
-        FRAME_STAR_ELONGATION_ANGLE_DEG,
-        FRAME_STAR_ELONGATION_COHERENCE,
-        FRAME_STAR_WIDTH_EFFECTIVE_ARCSEC,
-        *FRAME_STAR_WIDTH_REGION_PX.values(),
+        *STAR_SHAPE_METRICS,
         FRAME_SKY_RATE_E_PER_S_PER_PX,
         FRAME_SKY_NOISE_E,
     )
@@ -751,12 +616,7 @@ def measure_frame(
     )
 
     is_mosaic = bool(str(header.get("BAYERPAT", "")).strip()) and len(planes) == 1
-    mosaic_note = (
-        f"; raw color mosaic: the sky and background use all color pixels mixed, and the star shapes use "
-        f"{BAYER_CELL_SIZE_PX} x {BAYER_CELL_SIZE_PX} super-pixels (widths given back in original pixels)"
-        if is_mosaic
-        else ""
-    )
+    mosaic_note = "; raw color mosaic: all color pixels are mixed" if is_mosaic else ""
     uncooled_note = (
         ""
         if frame.capture.sensor_temperature_c is not None
@@ -765,10 +625,8 @@ def measure_frame(
             "uncooled, and the dark current and amp glow in the sky are unknown"
         )
     )
-    top_level = usable_top_level_adu(camera_profile)
     exposure_s = frame_exposure_s(frame)
 
-    # Quick metrics first: they are returned even when the budget runs out.
     _emit_background_and_saturation(context, collapsed, camera_profile)
     for channel, plane in planes:
         # The sky uses the clipped mean, not the median of the background
@@ -784,76 +642,13 @@ def measure_frame(
         )
         _emit_sky_measurements(context, sky, read_noise, noise_reason, channel, mosaic_note, uncooled_note)
 
-    # Slow steps: star detection and fits.
-    _emit_region_count(context, collapsed, stopwatch)
-    _emit_gaussian_width(context, collapsed, stopwatch, measure_gaussian_width)
-    for channel, plane in planes:
-        if stopwatch.expired():
-            result = StarProfileResult(reason=stopwatch.reason())
-        else:
-            try:
-                result = measure_star_profiles(plane, top_level, stopwatch, bayer_mosaic=is_mosaic)
-            except DATA_ERRORS as error:
-                logger.warning("Moffat star profiles failed for %s: %s", path, error)
-                result = StarProfileResult(reason=f"the star fits failed: {error}")
-        _emit_star_profile_measurements(context, result, channel, mosaic_note)
+    _emit_region_count(context, collapsed)
+    _emit_star_shape_measurements(context, star_shapes)
     return context.measurements
 
 
-def measure_image_star_profiles(
-    path: str, top_level_adu: float | None = None
-) -> list[tuple[str | None, StarProfileResult, str]]:
-    """Measure the star profiles of every plane of an image file.
-
-    This is the star-shape step of `measure_frame`, made available for an
-    image that is not a frame, such as a stack. It reads the pixels the same
-    way (a color image is split into planes, a raw color mosaic is one plane
-    measured on 2 x 2 super-pixels) and calls `measure_star_profiles` for each
-    plane, so a frame and a stack share one definition of every star-shape
-    number.
-
-    Parameters
-    ----------
-    path : `str`
-        Path to the FITS file.
-    top_level_adu : `float` or `None`, optional
-        The pixel value above which the sensor is not trusted. `None` makes
-        `measure_star_profiles` use the plane's own plateau of equal brightest
-        pixels, which suits a stack (it has no single camera limit).
-
-    Returns
-    -------
-    planes : `list` of `tuple`
-        ``(channel name or None, result, mosaic note)`` for each plane. The
-        note is text for a raw mosaic's reasons, else empty. A plane that
-        cannot be measured holds a result with no values and a reason.
-
-    Notes
-    -----
-    An unreadable file raises one of `FITS_READ_ERRORS`; the caller decides
-    what that means.
-    """
-    planes, _collapsed, header = _read_planes(path)
-    is_mosaic = bool(str(header.get("BAYERPAT", "")).strip()) and len(planes) == 1
-    mosaic_note = (
-        f"; raw color mosaic: the star shapes use {BAYER_CELL_SIZE_PX} x {BAYER_CELL_SIZE_PX} "
-        "super-pixels (widths given back in original pixels)"
-        if is_mosaic
-        else ""
-    )
-    results: list[tuple[str | None, StarProfileResult, str]] = []
-    for channel, plane in planes:
-        try:
-            result = measure_star_profiles(plane, top_level_adu, bayer_mosaic=is_mosaic)
-        except DATA_ERRORS as error:
-            logger.warning("Moffat star profiles failed for %s: %s", path, error)
-            result = StarProfileResult(reason=f"the star fits failed: {error}")
-        results.append((channel, result, mosaic_note))
-    return results
-
-
-def star_profile_measurements(
-    star_profiles: list[tuple[str | None, StarProfileResult, str]],
+def star_shape_measurements(
+    star_shapes: StarShapes,
     frame: FrameRecord,
     target_id: str,
     *,
@@ -862,22 +657,18 @@ def star_profile_measurements(
     measured_at: datetime,
     capture_setting_id: int | None,
 ) -> list[QualityMeasurement]:
-    """Turn star profiles measured outside `measure_frame` into quality rows.
+    """Turn star shapes measured outside `measure_frame` into quality rows.
 
-    The set-aside check step measures each frame's star shape itself, with
-    `measure_image_star_profiles`. This function writes that result with the
-    code `measure_frame` uses (`_emit_star_profile_measurements`), so the rows
-    have the same metrics, units, definitions and reasons as the rows of a full
-    frame measurement, and a later read of ``frame.star_elongation`` finds
-    them. A frame measured both ways has equal values, because both call
-    `measure_star_profiles` with the same pixels and the same top level.
+    The set-aside step needs each frame's star shape before the full
+    measurement. This function writes that result with the code `measure_frame`
+    uses, so the rows are the same and a later read finds them.
 
     Parameters
     ----------
-    star_profiles : `list` of `tuple`
-        What `measure_image_star_profiles` returned for the frame's file.
+    star_shapes : `StarShapes`
+        What `measure_star_shapes` gave for the frame.
     frame : `FrameRecord`
-        The frame the profiles describe.
+        The frame.
     target_id : `str`
         The target the frame belongs to.
     run_id : `str`
@@ -885,15 +676,14 @@ def star_profile_measurements(
     job_id : `str` or `None`
         The job, if any.
     measured_at : `datetime`
-        When the profiles were measured (with a time zone).
+        When the stars were measured (with a time zone).
     capture_setting_id : `int` or `None`
         The frame's capture setting row.
 
     Returns
     -------
     measurements : `list` [`QualityMeasurement`]
-        The star width, elongation, angle, effective width and field-region
-        width rows of every plane, in the order `measure_frame` writes them.
+        The star width, elongation, angle and field-region width rows.
     """
     context = _Context(
         frame=frame,
@@ -904,8 +694,7 @@ def star_profile_measurements(
         capture_setting_id=capture_setting_id,
         path=frame.path,
     )
-    for channel, result, mosaic_note in star_profiles:
-        _emit_star_profile_measurements(context, result, channel, mosaic_note)
+    _emit_star_shape_measurements(context, star_shapes)
     return context.measurements
 
 
@@ -1123,8 +912,8 @@ def _emit_background_and_saturation(
     return background_adu
 
 
-def _emit_region_count(context: _Context, collapsed: np.ndarray, stopwatch: Stopwatch) -> None:
-    """Emit the count of bright regions, if there is time left.
+def _emit_region_count(context: _Context, collapsed: np.ndarray) -> None:
+    """Emit the count of bright regions.
 
     Parameters
     ----------
@@ -1132,55 +921,10 @@ def _emit_region_count(context: _Context, collapsed: np.ndarray, stopwatch: Stop
         The measurement under way.
     collapsed : `numpy.ndarray`
         The collapsed frame.
-    stopwatch : `Stopwatch`
-        The frame's time budget.
     """
-    if stopwatch.expired():
-        context.add(FRAME_DETECTED_REGION_COUNT, reason=stopwatch.reason())
-        return
     try:
         _, region_count, _, _ = detect_stars(collapsed)
     except DATA_ERRORS as error:
         context.add(FRAME_DETECTED_REGION_COUNT, reason=f"the bright-region count failed: {error}")
         return
     context.add(FRAME_DETECTED_REGION_COUNT, value=float(region_count))
-
-
-def _emit_gaussian_width(
-    context: _Context,
-    collapsed: np.ndarray,
-    stopwatch: Stopwatch,
-    measure_gaussian_width: Callable[[np.ndarray], float | None] | None,
-) -> None:
-    """Emit the Gaussian width of the brightest stars, if there is time left.
-
-    Parameters
-    ----------
-    context : `_Context`
-        The measurement under way.
-    collapsed : `numpy.ndarray`
-        The collapsed frame.
-    stopwatch : `Stopwatch`
-        The frame's time budget.
-    measure_gaussian_width : `Callable` or `None`
-        The width function the caller passed in, or `None`.
-    """
-    if measure_gaussian_width is None:
-        context.add(
-            FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX,
-            reason="the caller did not pass the Gaussian width function",
-        )
-        return
-    if stopwatch.expired():
-        context.add(FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX, reason=stopwatch.reason())
-        return
-    try:
-        width = measure_gaussian_width(collapsed)
-    except DATA_ERRORS as error:
-        context.add(FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX, reason=f"the Gaussian width failed: {error}")
-        return
-    context.add(
-        FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX,
-        value=width,
-        reason="no star could be fitted" if width is None else "",
-    )

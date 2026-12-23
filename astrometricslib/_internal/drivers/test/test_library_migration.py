@@ -681,6 +681,7 @@ def test_every_value_of_a_frame_is_kept(library: tuple[str, str], tmp_path: Path
         "_kept_by_hand": False,
     }
     assert frame.quality.__pydantic_private__ == {
+        "_star_width_method": None,
         "_sky_level_method": 2,
         "_saturated_fraction_limit_adu": 65000.0,
         "_registration_dx_px": 1.5,

@@ -9,7 +9,9 @@ with it as they are shown:
 - The quality of a light curve describes all of its points, whichever runs
   measured them, so it is worked out from the points each time.
 - A spectrum saved before its quality held plain numbers has a small record
-  for each number. The number is taken out of it.
+  for each number. The number is taken out of it. Its signal-to-noise was then
+  the one of the error bars, with the one of the spectrum's own scatter beside
+  it. Only the second is a spectrum's signal-to-noise now, so that one is read.
 
 Nothing here changes a stored row.
 """
@@ -24,7 +26,34 @@ from astrometricslib.models.quality.product_quality import LightCurveQuality, fi
 from astrometricslib.models.target import Stack, StackNoise
 from astrometricslib.utilities.light_curve_quality import light_curve_quality
 
-__all__ = ["fill_stack_noise", "plain_spectrum_quality", "read_light_curve_quality"]
+__all__ = [
+    "SIGNAL_TO_NOISE_SOURCE",
+    "SIGNAL_TO_NOISE_SOURCE_KEY",
+    "SPECTRUM_SIGNAL_TO_NOISE_SQL",
+    "fill_stack_noise",
+    "plain_spectrum_quality",
+    "read_light_curve_quality",
+    "stored_signal_to_noise",
+]
+
+SIGNAL_TO_NOISE_SOURCE_KEY = "signal_to_noise_source"
+"""The key of a stored spectrum's ``quality`` that says where its
+``signal_to_noise`` comes from."""
+
+SIGNAL_TO_NOISE_SOURCE = "scatter"
+"""The value of that key: the spectrum's own scatter. A record without the key
+holds the signal-to-noise of the error bars, which is on another scale."""
+
+_EARLIER_SIGNAL_TO_NOISE_KEY = "signal_to_noise_post_hoc"
+
+SPECTRUM_SIGNAL_TO_NOISE_SQL = (
+    f"(CASE WHEN json_type(result_json, '$.quality.{_EARLIER_SIGNAL_TO_NOISE_KEY}') IS NOT NULL "
+    f"THEN json_extract(result_json, '$.quality.{_EARLIER_SIGNAL_TO_NOISE_KEY}.value') "
+    f"WHEN json_extract(result_json, '$.quality.{SIGNAL_TO_NOISE_SOURCE_KEY}') = '{SIGNAL_TO_NOISE_SOURCE}' "
+    "THEN signal_to_noise END)"
+)
+"""The SQL that reads the signal-to-noise of a ``spectra`` row, saved before or
+after there was only one. The plain column is right only for the newer rows."""
 
 _NOISE_METRICS = {
     "stacking.point_source_depth_5sigma_mag": ("limiting_magnitude", "limiting_magnitude_err"),
@@ -112,6 +141,27 @@ def _entry_value(entry: Any) -> float | None:
     return finite_or_none(entry.get("value") if isinstance(entry, dict) else entry)
 
 
+def stored_signal_to_noise(stored: Mapping[str, Any]) -> float | None:
+    """Find the signal-to-noise of a stored spectrum (see the SQL above).
+
+    Parameters
+    ----------
+    stored : `~collections.abc.Mapping`
+        The ``quality`` part of the spectrum's stored record.
+
+    Returns
+    -------
+    signal_to_noise : `float` or `None`
+        The number. `None` when the record holds none, or only the one of the
+        error bars.
+    """
+    if _EARLIER_SIGNAL_TO_NOISE_KEY in stored:
+        return _entry_value(stored[_EARLIER_SIGNAL_TO_NOISE_KEY])
+    if stored.get(SIGNAL_TO_NOISE_SOURCE_KEY) == SIGNAL_TO_NOISE_SOURCE:
+        return _entry_value(stored.get("signal_to_noise"))
+    return None
+
+
 def plain_spectrum_quality(stored: Mapping[str, Any] | None) -> tuple[dict[str, Any], float | None]:
     """Give the ``quality`` fields of a stored spectrum as plain numbers.
 
@@ -135,7 +185,7 @@ def plain_spectrum_quality(stored: Mapping[str, Any] | None) -> tuple[dict[str, 
         "sky_contaminated_fraction": stored.get(
             "sky_contaminated_fraction", stored.get("sky_contamination_fraction")
         ),
-        "signal_to_noise": stored.get("signal_to_noise"),
+        "signal_to_noise": stored_signal_to_noise(stored),
         "classification_rms": match,
     }
     return (

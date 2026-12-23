@@ -87,6 +87,7 @@ from wayfindinglib.analytics.result_quality.science_goal import (
     science_goal_for_setting,
     science_goal_for_target,
 )
+from wayfindinglib.analytics.star_definitions import most_used_definition
 from wayfindinglib.models.quality.efficiency import ScienceGoal
 from wayfindinglib.models.quality.statements import TargetStatement
 from wayfindinglib.models.session.ekos_session import EkosSessionContext
@@ -306,9 +307,10 @@ def _focus_drift_for_night(
     """Fit the focus drift of the night's luminance frames.
 
     The frames are those with a star width in pixels, a focuser temperature
-    and a time. The autofocus runs are the successful runs of the stored Ekos
-    records of the night (those through the luminance filter, else those that
-    name no filter).
+    and a time. When the night's frames were measured in two ways, only the
+    more numerous kind is used. The autofocus runs are the successful runs of
+    the stored Ekos records of the night (those through the luminance filter,
+    else those that name no filter).
 
     Parameters
     ----------
@@ -330,6 +332,9 @@ def _focus_drift_for_night(
         no drift).
     """
     widths = _latest_values(night_rows, STAR_WIDTH_PIXELS_METRIC)
+    # A slope through widths measured in two ways would mean nothing.
+    version = most_used_definition(row.definition_version for row in widths.values())
+    widths = {frame_id: row for frame_id, row in widths.items() if row.definition_version == version}
     temperatures = _latest_values(night_rows, FOCUSER_TEMPERATURE_METRIC)
     frame_ids = [
         frame_id

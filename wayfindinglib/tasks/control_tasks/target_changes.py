@@ -45,7 +45,7 @@ from wayfindinglib.astronomy.coordinate_transforms import angular_separation_arc
 from wayfindinglib.models.session.night_list import TargetChange
 
 if TYPE_CHECKING:
-    from wayfindinglib.api.control.context import ControlContext
+    from wayfindinglib.api.observatory.context import ControlContext
     from wayfindinglib.models.session.ekos_session import EkosSessionContext
 
 logger = logging.getLogger(__name__)

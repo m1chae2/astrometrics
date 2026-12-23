@@ -607,12 +607,10 @@ wayfindinglib/analytics/unguided_mount_error.py,_GRID_OVERSAMPLING,numerical gri
 wayfindinglib/analytics/unguided_mount_error.py,_MAD_TO_SIGMA,unit or physical constant
 wayfindinglib/analytics/unguided_mount_error.py,_NOISE_FLOOR_ARCSEC,Division guard for noise-free test data
 wayfindinglib/analytics/unguided_mount_error.py,reconstruct_unguided_error.sign,Sign convention (+1 or -1); not tuned
-wayfindinglib/api/control/guiding.py,GuidingControl.query_guider_calibrations.offset,Query paging offset; 0 means from the first item
-wayfindinglib/api/control/imaging.py,ImagingControl.capture.count,Frame count; 1 means one frame
-wayfindinglib/api/control/imaging.py,ImagingControl.capture.delay_s,Delay between frames; 0 means none
-wayfindinglib/api/control/imaging.py,ImagingControl.check_capture.count,Frame count; 1 means one frame
-wayfindinglib/api/control/imaging.py,ImagingControl.check_capture.delay_s,Delay between frames; 0 means none
-wayfindinglib/api/control/imaging.py,ImagingControl.query_focus_models.offset,Query paging offset; 0 means from the first item
+wayfindinglib/api/observatory/internal_calls.py,InternalCalls.query_guider_calibrations.offset,Query paging offset; 0 means from the first item
+wayfindinglib/api/observatory/imaging.py,ImagingControl.capture.count,Frame count; 1 means one frame
+wayfindinglib/api/observatory/imaging.py,ImagingControl.capture.delay_s,Delay between frames; 0 means none
+wayfindinglib/api/observatory/internal_calls.py,InternalCalls.query_focus_models.offset,Query paging offset; 0 means from the first item
 wayfindinglib/api/execution.py,ObservationExecution.create_recorder.snapshot_interval_s,Recording cadence; plumbing
 wayfindinglib/api/planning/catalogs.py,PlanningCatalogs.query.offset,Paging start that callers pass; 0 is the first match
 wayfindinglib/api/planning/catalogs.py,PlanningCatalogs.query_sources.radius_deg,Search radius a caller passes; 1 degree is only a starting view
@@ -756,7 +754,6 @@ wayfindinglib/tasks/control_tasks/control_records.py,query_guider_calibrations.o
 wayfindinglib/tasks/control_tasks/frame_end_detection.py,COUNTDOWN_JUMP_SECONDS,Plumbing: detection of a clock jump
 wayfindinglib/tasks/control_tasks/frame_guiding.py,MAXIMUM_FRAMES,Reply size cap
 wayfindinglib/tasks/control_tasks/frame_guiding.py,MAXIMUM_QUALITY_FRAMES,Cost cap on measuring frames
-wayfindinglib/tasks/control_tasks/frame_locations.py,EXAMPLE_COUNT,Example list size
 wayfindinglib/tasks/control_tasks/guide_exposure_ladder_tasks.py,FRAME_WAIT_MARGIN_SECONDS,Wait margin; plumbing
 wayfindinglib/tasks/control_tasks/guide_exposure_ladder_tasks.py,_POLL_SECONDS,Poll interval
 wayfindinglib/tasks/control_tasks/guiding_log_ingestion.py,_REFIT_SAMPLE_LIMIT,Read limit; plumbing
@@ -930,3 +927,5 @@ wayfindinglib/drivers/indi_worker.py,_WORKER_START_SECONDS,Time a process gets t
 wayfindinglib/drivers/indi_worker.py,_ANSWER_TO_A_HELD_CALL_SECONDS,Turn taking between calls to the device session
 wayfindinglib/tasks/control_tasks/centering.py,HAND_OVER_SECONDS,Recognizes two calls that belong together
 wayfindinglib/tasks/control_tasks/centering.py,CONTINUE_SECONDS,How long a slew just sent is not sent again
+wayfindinglib/tasks/control_tasks/external_alignment.py,GATHER_SECONDS,Wait that groups records into one write; plumbing
+wayfindinglib/tasks/control_tasks/external_alignment.py,ExternalRecorder.close.timeout_seconds,Wait for a thread to end; plumbing

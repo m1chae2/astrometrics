@@ -4,7 +4,7 @@ Mirrors `wayfindinglib/tasks/planning_tasks/catalog_operations.py`'s
 `build_catalog_driver_registry()`, but maps a protocol name to a
 **class**, not a stateless singleton instance -- hardware drivers are
 stateful, connection-owning objects, one per device, constructed once
-per active rig by `ObservatoryControl`.
+per active rig by `Observatory`.
 
 Concrete-class imports stay inside each function body so importing
 this module never pulls in `PyIndi`

@@ -24,8 +24,8 @@ import pytest
 
 from astrometricslib.arguments import observing_night_id
 from astrometricslib.drivers import bump_data_version
-from wayfindinglib import ObservatoryControl
 from wayfindinglib.analytics import capture_history
+from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.test.capture_night_helpers import Library, add_frames, record_ekos_captures
 from wayfindinglib.api.test.guiding_night_helpers import FIRST_NIGHT, record_guiding_night
 from wayfindinglib.models.session.guiding_run import GuidingRunSummary
@@ -47,20 +47,20 @@ class Rig:
 
     Parameters
     ----------
-    control : `ObservatoryControl`
+    observatory : `Observatory`
         The isolated control the nights are listed from.
     library : `Library`
         The synthetic frames.
     """
 
-    def __init__(self, control: ObservatoryControl, library: Library) -> None:
+    def __init__(self, observatory: Observatory, library: Library) -> None:
         """Keep the pieces and start the counts at zero."""
-        self.control = control
+        self.observatory = observatory
         self.library = library
         self.counts = {"nights": 0, "tonight": 0}
         self.serial = 0
         self.now = NOW
-        self.database = Path(str(control._context.config.get_library_path())) / "astrometrics.db"
+        self.database = Path(str(observatory._context.config.get_library_path())) / "astrometrics.db"
         connection = sqlite3.connect(self.database)
         connection.execute(
             "CREATE TABLE quality_measurements "
@@ -121,7 +121,7 @@ class Rig:
         nights : `list` [`NightListEntry`]
             The list.
         """
-        return night_history.build_night_list(self.control._context, now=self.now)[-limit:]
+        return night_history.build_night_list(self.observatory._context, now=self.now)[-limit:]
 
     def reference(self, limit: int = LIMIT) -> list[NightListEntry]:
         """Build the list the old way: every frame and session, in one go.
@@ -131,7 +131,7 @@ class Rig:
         nights : `list` [`NightListEntry`]
             The list a full, uncached build gives.
         """
-        context = self.control._context
+        context = self.observatory._context
         ekos_records, guiding_runs = night_analysis.recorded_sessions(context)
         frames_by_night = capture_history.frames_by_night(self.library.frames)
         ekos_nights = {record.session_id for record in ekos_records}
@@ -168,7 +168,7 @@ class Rig:
 
 
 @pytest.fixture
-def rig(control: ObservatoryControl, library: Library, monkeypatch: pytest.MonkeyPatch) -> Rig:
+def rig(observatory: Observatory, library: Library, monkeypatch: pytest.MonkeyPatch) -> Rig:
     """Give a rig with four finished nights and tonight, each with frames.
 
     Returns
@@ -176,7 +176,7 @@ def rig(control: ObservatoryControl, library: Library, monkeypatch: pytest.Monke
     rig : `Rig`
         The rig, with the lists already built once.
     """
-    rig = Rig(control, library)
+    rig = Rig(observatory, library)
     real = night_history._build_night_list
 
     def counted(*args: Any, **kwargs: Any) -> Any:
@@ -193,8 +193,8 @@ def rig(control: ObservatoryControl, library: Library, monkeypatch: pytest.Monke
     monkeypatch.setattr(night_history, "_build_night_list", counted)
     for day in range(TONIGHT_DAY + 1):
         rig.add_frames(day, count=3)
-    record_ekos_captures(control, 1, 3)
-    record_guiding_night(control, 2)
+    record_ekos_captures(observatory, 1, 3)
+    record_guiding_night(observatory, 2)
     assert rig.listed() == rig.reference()
     return rig
 
@@ -252,7 +252,7 @@ def test_a_new_guiding_run_tonight_rebuilds_only_tonight(rig: Rig) -> None:
 
     def put_run() -> None:
         """Store a guiding run filed under tonight."""
-        rig.control._context.butler.put(
+        rig.observatory._context.butler.put(
             GuidingRunSummary(
                 id="guide_log-tonight.txt#0",
                 session_id=tonight,
@@ -278,14 +278,14 @@ def test_a_new_guiding_run_tonight_rebuilds_only_tonight(rig: Rig) -> None:
 
 def test_a_new_ekos_session_tonight_rebuilds_only_tonight(rig: Rig) -> None:
     """An Ekos session record for tonight changes tonight's entry only."""
-    assert rig.builds_after(lambda: record_ekos_captures(rig.control, TONIGHT_DAY, 3)) == (0, 1)
+    assert rig.builds_after(lambda: record_ekos_captures(rig.observatory, TONIGHT_DAY, 3)) == (0, 1)
     assert rig.listed()[-1].has_ekos_record
 
 
 def test_a_new_session_of_a_finished_night_rebuilds_the_finished_nights(rig: Rig) -> None:
     """A guiding run or Ekos record for an old night is counted."""
-    assert rig.builds_after(lambda: record_guiding_night(rig.control, 3)) == (1, 0)
-    assert rig.builds_after(lambda: record_ekos_captures(rig.control, 0, 3)) == (1, 0)
+    assert rig.builds_after(lambda: record_guiding_night(rig.observatory, 3)) == (1, 0)
+    assert rig.builds_after(lambda: record_ekos_captures(rig.observatory, 0, 3)) == (1, 0)
 
 
 def test_a_sky_measurement_of_tonights_frame_rebuilds_only_tonight(rig: Rig) -> None:
@@ -313,7 +313,7 @@ def test_a_sky_measurement_of_an_old_frame_rebuilds_the_finished_nights(rig: Rig
 def test_live_guiding_samples_rebuild_neither_part(rig: Rig) -> None:
     """The guiding samples are not read by the list."""
     assert rig.builds_after(
-        lambda: rig.control._context.records.record_guiding_samples([
+        lambda: rig.observatory._context.records.record_guiding_samples([
             {"session_id": "x", "timestamp": 1.0, "dra": 0.1, "ddec": 0.1, "source": "phd2_log"}
         ])
     ) == (0, 0)
@@ -331,7 +331,7 @@ def test_a_change_of_equipment_rebuilds_both_parts(rig: Rig, monkeypatch: pytest
 def test_a_change_of_configuration_rebuilds_both_parts(rig: Rig) -> None:
     """A changed camera profile rebuilds both parts."""
     assert rig.builds_after(
-        lambda: rig.control._context.config.update_config({
+        lambda: rig.observatory._context.config.update_config({
             "Observatory.Camera.Main A": {"pixel_size_μm": "3.9"}
         })
     ) == (1, 1)
@@ -366,8 +366,8 @@ def test_every_kind_of_change_in_turn_keeps_the_list_exact(rig: Rig, monkeypatch
         lambda: rig.add_frames(1, count=1),
         lambda: rig.delete_last_frame_of(2),
         lambda: rig.delete_last_frame_of(TONIGHT_DAY),
-        lambda: record_guiding_night(rig.control, TONIGHT_DAY),
-        lambda: record_ekos_captures(rig.control, 4, 3),
+        lambda: record_guiding_night(rig.observatory, TONIGHT_DAY),
+        lambda: record_ekos_captures(rig.observatory, 4, 3),
         lambda: rig.add_frames(TONIGHT_DAY, count=1),
         lambda: setattr(rig, "now", rig.now + 86400.0),
         lambda: rig.add_frames(TONIGHT_DAY + 1, count=2),

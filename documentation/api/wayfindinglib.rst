@@ -32,25 +32,28 @@ Ekos logs: ``wayfindinglib.logs``
 .. automodapi:: wayfindinglib.logs
    :no-inheritance-diagram:
 
-Observatory control API
------------------------
+Observatory API
+---------------
 
-.. automodapi:: wayfindinglib.api.control.mount
+.. automodapi:: wayfindinglib.api.observatory.observatory
    :no-inheritance-diagram:
 
-.. automodapi:: wayfindinglib.api.control.imaging
+.. automodapi:: wayfindinglib.api.observatory.mount
    :no-inheritance-diagram:
 
-.. automodapi:: wayfindinglib.api.control.guiding
+.. automodapi:: wayfindinglib.api.observatory.imaging
    :no-inheritance-diagram:
 
-.. automodapi:: wayfindinglib.api.control.remote
+.. automodapi:: wayfindinglib.api.observatory.guiding
    :no-inheritance-diagram:
 
-.. automodapi:: wayfindinglib.api.control.safety
+.. automodapi:: wayfindinglib.api.observatory.remote
    :no-inheritance-diagram:
 
-.. automodapi:: wayfindinglib.api.control.equipment
+.. automodapi:: wayfindinglib.api.observatory.safety
+   :no-inheritance-diagram:
+
+.. automodapi:: wayfindinglib.api.observatory.equipment
    :no-inheritance-diagram:
 
 Observation planning API

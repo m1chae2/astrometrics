@@ -36,7 +36,7 @@ from wayfindinglib.analytics.result_quality.guiding_join import (
 from wayfindinglib.models.session.control_results import FrameGuidingReport
 
 if TYPE_CHECKING:
-    from wayfindinglib.api.control.context import ControlContext
+    from wayfindinglib.api.observatory.context import ControlContext
 
 
 FRAME_GUIDING_PARTS = ("quality",)

@@ -17,11 +17,11 @@ its own value.
 Fitted settings (row: INDI property; public call; conversion; without data):
 
 * ``guide_rate``: mount ``GUIDE_RATE_WE``, ``GUIDE_RATE_NS`` (0 to 1);
-  ``control.guiding.query_guider_calibrations``, else the newest run of
+  ``_internal.query_guider_calibrations``, else the newest run of
   ``review.guiding.query_runs``; Dec speed in arcsec/s divided by 15, used on
   both axes (a log's right ascension speed includes cos(dec)); default.
 * ``periodic_error``: main ``SIM_PEPERIOD``, ``SIM_PEMAX``; guide
-  ``SIM_PE_PERIOD``, ``SIM_PE_MAX``; ``review.guiding.measure_unguided_error``
+  ``SIM_PE_PERIOD``, ``SIM_PE_MAX``; ``_internal.measure_unguided_error``
   (medians over the runs); zero-to-peak amplitude divided by cos(dec), a period
   above the main simulator's 60 s clamped with the amplitude scaled to keep the
   peak speed; zero.
@@ -41,7 +41,7 @@ Fitted settings (row: INDI property; public call; conversion; without data):
   deviation) goes to the results file's ``go_to_scatter`` entry; zero and no
   scatter with fewer than 5 first attempts.
 * ``dec_backlash``: mount ``DEC_BACKLASH`` (ms);
-  ``review.guiding.measure_spectrum``; as estimated; zero.
+  ``_internal.measure_spectrum``; as estimated; zero.
 * ``guide_controller``: the PHD2 profile; ``review.guiding.query_runs``;
   aggressiveness, hysteresis, minimum move and exposure of the newest PHD2 run;
   PHD2's defaults.
@@ -49,13 +49,13 @@ Fitted settings (row: INDI property; public call; conversion; without data):
   ``review.performance.get_envelope`` (median star width); main as is, guide
   converted by `simulator.fit.driver_model` and never narrower than
   ``GUIDE_MINIMUM_STAR_FWHM_PIXELS``; default.
-* ``sky_glow``: main ``SIM_SKYGLOW``; ``review.performance.predict_sky_rate``
+* ``sky_glow``: main ``SIM_SKYGLOW``; ``_internal.predict_sky_rate``
   (on the meridian when the pointing is below the horizon); solved from the
   driver's flux formula (`simulator.fit.driver_model`); default.
 * ``noise`` (noise, bias, maximum): main ``SIM_NOISE``, ``SIM_MAXVAL``,
   ``CCD_OFFSET``; guide ``SIM_NOISE``, ``SIM_MAXVAL``, ``SIM_BIAS``; the camera
   profile in the settings; solved by `simulator.fit.driver_model`; default.
-* ``focus_drift`` (``review.performance.measure_focus_temperature``) and
+* ``focus_drift`` (``_internal.measure_focus_temperature``) and
   ``download_time``: recorded only, not applied.
 
 Each value is clamped to its property's range (`simulator.fit.ranges`), and

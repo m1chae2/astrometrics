@@ -141,6 +141,7 @@ def slow_worker(
     parent_pid: int,
     lifeline: Any = None,
     stop_queue: Any = None,
+    commands_allowed: tuple[bool, bool] = (True, True),
 ) -> None:
     """Serve the slow client in a process of its own."""
     settings = Path(os.environ[SETTINGS_VARIABLE])
@@ -149,7 +150,7 @@ def slow_worker(
     config = AppConfiguration()
     config.update_config(support.SITE_SETTINGS)
     session = RebuildingSession(lambda: SlowClient(config, delay_seconds=1.0))
-    serve_requests(session, command_queue, result_queue, parent_pid, lifeline, stop_queue)
+    serve_requests(session, command_queue, result_queue, parent_pid, lifeline, stop_queue, commands_allowed)
 
 
 COMMANDS = {

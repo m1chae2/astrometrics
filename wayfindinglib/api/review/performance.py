@@ -10,7 +10,7 @@ owner function.
 from __future__ import annotations
 
 from astrometricslib.arguments import TimeInput
-from wayfindinglib.api.control.context import ControlChild
+from wayfindinglib.api.observatory.context import ControlChild
 from wayfindinglib.models.equipment_and_site.focus_temperature_fit import FocusSource, FocusTemperatureFit
 from wayfindinglib.models.equipment_and_site.performance_envelope import PerformanceEnvelope
 from wayfindinglib.models.session.sky_rate_prediction import SkyRatePrediction

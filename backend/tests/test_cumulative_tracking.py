@@ -10,7 +10,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from backend.services.observatory.alignment_service import AlignmentService
-from wayfindinglib import ObservatoryControl
+from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.review import ObservationReview
 
 
@@ -52,7 +52,7 @@ def test_get_session_data_all_retrieves_cumulative_attempts() -> None:
         }
     ]
 
-    review = ObservationReview(ObservatoryControl(config=MagicMock()))
+    review = ObservationReview(Observatory(config=MagicMock()))
     review._context._records = mock_logger
     service = AlignmentService(observatory_api=None, review=review)
 
@@ -75,7 +75,7 @@ def test_get_cumulative_tracking_data_delegates_to_all_sessions() -> None:
     mock_logger.get_session_alignment_attempts.return_value = []
     mock_logger.get_polar_alignments.return_value = []
 
-    review = ObservationReview(ObservatoryControl(config=MagicMock()))
+    review = ObservationReview(Observatory(config=MagicMock()))
     review._context._records = mock_logger
     service = AlignmentService(observatory_api=None, review=review)
 

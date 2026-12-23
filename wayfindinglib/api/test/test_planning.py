@@ -5,11 +5,12 @@ storage path: packages take a library target, a session built by hand with
 `sessions.add` has the same structure as one placed automatically, and
 `sessions.get` reads a night's session back. Each change checks the revision
 the session object carries. Also checks the sky answers (visibility, mosaic
-panels, constellation lines), that the sky engine is built once even under
+panels), that the sky engine is built once even under
 concurrent first use, and that using planning in a fresh process loads no
 hardware driver and no Control module, so planning stays free of hardware.
 """
 
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -222,15 +223,15 @@ def _review(butler: DiskButler, *targets: Target) -> ObservationReview:
     review : `ObservationReview`
         The API under test.
     """
-    from wayfindinglib.api.control import ObservatoryControl
+    from wayfindinglib.api.observatory import Observatory
 
-    control = ObservatoryControl(
+    observatory = Observatory(
         butler.config,
         butler=butler,
         astrometrics=attach_library_versions(_FakeAstrometrics(list(targets)), butler.config),
         simulated=True,
     )
-    return ObservationReview(control)
+    return ObservationReview(observatory)
 
 
 def _configuration() -> ObservatoryConfiguration:
@@ -462,9 +463,24 @@ def test_create_mosaic_records_one_package_per_panel(isolated_butler: DiskButler
 def test_the_deep_catalog_status_is_read_from_disk(isolated_butler: DiskButler) -> None:
     """With nothing downloaded, the catalog is not installed."""
     planning = _planning(isolated_butler)
-    status = planning.catalogs.get_deep_status()
+    status = planning.catalogs.query_sources(0.0, 0.0, 0.01, source=["targets"]).deep_catalog
     assert status.installed is False
     assert status.estimate is None
+
+
+def test_visibility_uses_the_blocked_sky_saved_for_the_equipment(isolated_butler: DiskButler) -> None:
+    """The zones of the equipment settings count when none are given."""
+    config = isolated_butler.config
+    zone = {"azimuth_start_deg": 0.0, "azimuth_end_deg": 359.9, "min_clear_altitude_deg": 89.0}
+    config.update_config({
+        "Observatory.Telescope": {"models": "Rig A", "active_telescope": "Rig A"},
+        "Observatory.Telescope.Rig A": {"focal_length_mm": "450.0", "horizon_zones": json.dumps([zone])},
+    })
+    planning = _planning(isolated_butler)
+
+    report = planning.sky.get_visibility([_point()], time="2026-10-03T04:00:00Z")
+
+    assert [saved.model_dump() for saved in report.horizon_zones] == [zone]
 
 
 def test_get_visibility_refuses_span_arguments_for_one_moment(isolated_butler: DiskButler) -> None:
@@ -482,25 +498,12 @@ def test_get_visibility_refuses_span_arguments_for_one_moment(isolated_butler: D
     assert report.time == "2026-10-03T04:00:00Z"
 
 
-def test_the_constellation_lines_come_from_the_bundled_file(isolated_butler: DiskButler) -> None:
-    """The bundled stick figures load: hundreds of segments, not none."""
-    planning = _planning(isolated_butler)
-    lines = planning.sky.get_constellation_lines()
-    assert len(lines) > 500
-    assert {"Ori", "UMa"} <= {line.constellation for line in lines}
-
-
 def test_sky_browsing_methods_delegate_to_the_sky_engine(mocker: object, isolated_butler: DiskButler) -> None:
     """Sky-browsing methods hand their arguments to the sky engine."""
     planning = ObservationPlanning(isolated_butler.config, isolated_butler)
     fake_sky = mocker.Mock()
     planning._context._sky_engine = fake_sky
 
-    fake_sky.get_constellation_lines.return_value = [
-        {"constellation": "Ori", "ra1": 1.0, "dec1": 2.0, "ra2": 3.0, "dec2": 4.0}
-    ]
-    (segment,) = planning.sky.get_constellation_lines()
-    assert (segment.constellation, segment.ra2) == ("Ori", 3.0)
     fake_sky.list_catalog_driver_metadata.return_value = [
         {"driver_name": "deep_stars", "display_name": "Gaia deep stars", "maximum_query_radius_deg": 2.0}
     ]

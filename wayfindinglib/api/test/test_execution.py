@@ -16,8 +16,8 @@ from pathlib import Path
 import pytest
 
 from astrometricslib.exceptions import ConfigurationError
-from wayfindinglib import ObservatoryControl
 from wayfindinglib.api.execution import ObservationExecution
+from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.drivers.butler import DiskButler
 from wayfindinglib.models.policy.device_state import DeviceSummaryState
 from wayfindinglib.models.policy.recovery import RecoveryPolicy
@@ -96,14 +96,14 @@ def test_run_advances_one_cycle_with_the_imaging_steps(
     """Verify run builds the steps from control's context and runs a cycle."""
     from wayfindinglib.tasks.execution_tasks import session_execution
 
-    control = ObservatoryControl(config=butler.config, butler=butler, driver=object())
+    observatory = Observatory(config=butler.config, butler=butler, driver=object())
     seen = []
     monkeypatch.setattr(
         session_execution, "imaging_dependencies", lambda context, store: seen.append(context) or _deps()
     )
-    result = ObservationExecution(butler=butler, control=control).run(_session())
+    result = ObservationExecution(butler=butler, observatory=observatory).run(_session())
     assert result.queue[0].status == QueueEntryStatus.COMPLETED
-    assert seen == [control._context]
+    assert seen == [observatory._context]
 
 
 def test_abort_skips_pending_entries_and_saves(butler: DiskButler) -> None:
@@ -166,16 +166,16 @@ def test_recover_guide_star_loss_delegates_to_task_function() -> None:
 
 def test_create_recorder_binds_the_astrometrics_own_butler(butler: DiskButler) -> None:
     """Verify create_recorder binds the recorder to this interface's butler."""
-    control = ObservatoryControl(config=butler.config, butler=butler, driver=object())
-    execution = ObservationExecution(butler=butler, control=control)
+    observatory = Observatory(config=butler.config, butler=butler, driver=object())
+    execution = ObservationExecution(butler=butler, observatory=observatory)
     recorder = execution.create_recorder(phd2_host="guider.local")
     assert recorder._butler is butler
 
 
 def test_create_recorder_builds_its_own_phd2_connection(butler: DiskButler) -> None:
     """The recorder opens its own PHD2 connection to the given host."""
-    control = ObservatoryControl(config=butler.config, butler=butler, driver=object())
-    execution = ObservationExecution(butler=butler, control=control)
+    observatory = Observatory(config=butler.config, butler=butler, driver=object())
+    execution = ObservationExecution(butler=butler, observatory=observatory)
     recorder = execution.create_recorder(phd2_host="guider.local", phd2_port=4401)
     client = recorder._guiding_service._client
     assert (client.host, client.port) == ("guider.local", 4401)

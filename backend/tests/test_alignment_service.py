@@ -1,6 +1,6 @@
 """Purpose: Unit tests for the backend's thin AlignmentService.
 
-Description: The centering loop itself is `control.mount.slew(center=True)`
+Description: The centering loop itself is `observatory.mount.slew(center=True)`
 in the wayfinding library, tested in
 `wayfindinglib/tasks/control_tasks/test/test_centering.py`. Here the
 backend only starts and stops that call on a thread, lists the recorded
@@ -10,6 +10,7 @@ strings of the ``telescope:alignment_start`` call.
 """
 
 import threading
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, create_autospec
@@ -19,8 +20,8 @@ import pytest
 from astrometricslib.arguments import Page
 from astrometricslib.exceptions import InvalidArgumentError, PermissionDeniedError
 from backend.services.observatory.alignment_service import CENTERING_MAX_ITERATIONS, AlignmentService
-from wayfindinglib import ObservatoryControl
-from wayfindinglib.api.control.mount import MountControl
+from wayfindinglib.api.observatory import Observatory
+from wayfindinglib.api.observatory.mount import MountControl
 from wayfindinglib.api.review import ObservationReview, ReviewAlignment
 from wayfindinglib.drivers.unsafe_motion import UnsafeMotionError
 from wayfindinglib.models.session.telemetry import AlignmentSessionSummary
@@ -66,14 +67,14 @@ def _real_review(records: Any = None) -> ObservationReview:
     review : `ObservationReview`
         Built over a control with a stand-in configuration.
     """
-    review = ObservationReview(ObservatoryControl(config=MagicMock()))
+    review = ObservationReview(Observatory(config=MagicMock()))
     if records is not None:
         review._context._records = records
     return review
 
 
 def _autospec_control() -> MagicMock:
-    """Build an autospec'd `ObservatoryControl` with autospec'd children.
+    """Build an autospec'd `Observatory` with autospec'd children.
 
     Returns
     -------
@@ -81,7 +82,7 @@ def _autospec_control() -> MagicMock:
         A double that raises `AttributeError` for any method the real
         classes do not have.
     """
-    observatory = create_autospec(ObservatoryControl, instance=True)
+    observatory = create_autospec(Observatory, instance=True)
     observatory.mount = create_autospec(MountControl, instance=True)
     return observatory
 
@@ -130,8 +131,8 @@ def test_start_then_cancel_alignment_runs_and_stops_the_centering() -> None:
     assert service.cancel_alignment() is True
     assert service.is_active() is False
     (position,), options = observatory.mount.slew.call_args
-    assert position.ra_deg == pytest.approx(10.0)
-    assert position.dec_deg == pytest.approx(20.0)
+    assert position.ra.deg == pytest.approx(10.0)
+    assert position.dec.deg == pytest.approx(20.0)
     assert options == {"center": True, "max_iterations": CENTERING_MAX_ITERATIONS}
 
 
@@ -222,7 +223,6 @@ def _kept_read_service() -> tuple[AlignmentService, MagicMock]:
     """
     alignment = MagicMock()
     alignment.query.return_value = SimpleNamespace(attempts=[], targets=[])
-    alignment.record_external.return_value = SimpleNamespace(sync_count=0, polar_alignment_recorded=False)
     service = AlignmentService(
         observatory_api=_autospec_control(), review=SimpleNamespace(alignment=alignment)
     )
@@ -234,7 +234,7 @@ def test_the_attempts_are_read_once_while_nothing_new_is_stored() -> None:
     service, alignment = _kept_read_service()
 
     for _ in range(4):
-        service.poll_external_syncs()
+        service.note_last_alignment(datetime(2026, 10, 3, tzinfo=UTC))
         service.get_attempts()
 
     assert alignment.query.call_count == 1
@@ -244,8 +244,7 @@ def test_the_attempts_are_read_again_after_a_stored_sync() -> None:
     """A sync or polar alignment stored by another program forces a re-read."""
     service, alignment = _kept_read_service()
     service.get_attempts()
-    alignment.record_external.return_value = SimpleNamespace(sync_count=1, polar_alignment_recorded=False)
-    service.poll_external_syncs()
+    service.note_last_alignment(datetime(2026, 10, 3, tzinfo=UTC))
     service.get_attempts()
     service.get_attempts()
 
@@ -274,21 +273,3 @@ def test_the_attempts_are_read_again_when_a_run_starts_and_ends_and_solving_is_l
     assert alignment.query.call_count == reads_while_running + 1
     service.get_attempts()
     assert alignment.query.call_count == reads_while_running + 1
-
-
-def test_the_polar_alignment_is_read_once_until_something_is_stored() -> None:
-    """The polar alignment shares the attempts' re-read rules."""
-    service, alignment = _kept_read_service()
-    alignment.get_polar_alignment.return_value = SimpleNamespace(model_dump=lambda **_: {"status": "idle"})
-
-    for _ in range(4):
-        service.poll_external_syncs()
-        service.get_attempts()
-        assert service.get_polar_alignment() == {"status": "idle"}
-    assert alignment.get_polar_alignment.call_count == 1
-
-    alignment.record_external.return_value = SimpleNamespace(sync_count=0, polar_alignment_recorded=True)
-    service.poll_external_syncs()
-    service.get_polar_alignment()
-    service.get_polar_alignment()
-    assert alignment.get_polar_alignment.call_count == 2

@@ -18,6 +18,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
+from wayfindinglib.models.planning.deep_catalog import DeepCatalogStatus
+
 BRIGHTEST_CATALOG_MAGNITUDE = -2.0
 """The brightest value that counts as a catalog magnitude.
 
@@ -129,4 +131,7 @@ class SourceQueryResult(BaseModel):
     failed_catalogs: list[str] = Field(
         default_factory=list,
         description="Names of the catalog drivers whose query failed. Empty when every driver answered.",
+    )
+    deep_catalog: DeepCatalogStatus = Field(
+        ..., description="How much of the downloaded deep-star catalog is on this computer."
     )

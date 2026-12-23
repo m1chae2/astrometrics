@@ -12,11 +12,13 @@ pytestmark = pytest.mark.anyio
 
 
 def test_the_wayfinder_sub_apis_are_reflected(registry: ToolRegistry) -> None:
-    """Tools of the control children and planning are registered."""
+    """Tools of the observatory's groups and planning are registered."""
     names = set(registry.tools)
-    assert "observatory_mount_get_centering_exposure" in names
+    assert "observatory_mount_slew" in names
     assert "observatory_remote_query_folders" in names
-    assert not any(name.startswith("observatory_get_") for name in names)
+    # The live status is read by the backend, the owner of the hardware.
+    assert not any(name.startswith("observatory_get_") for name in names - {"observatory_get_status"})
+    assert not any("internal" in name for name in names)
     assert "planning_sky_get_visibility" in names
     assert "planning_sky_get_panels" in names
     assert "planning_sessions_get" in names

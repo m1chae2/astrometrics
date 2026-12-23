@@ -103,6 +103,36 @@ def is_origin_allowed(origin: str | None, allowed_origins: list[str]) -> bool:
     return origin in allowed_origins
 
 
+#: The private (RFC 1918 and IPv6 unique local) and link-local networks. The
+#: list is explicit: `ipaddress.is_private` also counts other ranges.
+_LOCAL_NETWORKS = tuple(
+    ipaddress.ip_network(network)
+    for network in (
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "169.254.0.0/16",
+        "fc00::/7",
+        "fe80::/10",
+    )
+)
+
+
+def _peer_address(peer_host: str | None) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """Read a connection's address, with an IPv4-mapped one as plain IPv4.
+
+    Returns
+    -------
+    address : `ipaddress.IPv4Address`, `ipaddress.IPv6Address` or `None`
+        The address, or `None` when the text is not one.
+    """
+    try:
+        address = ipaddress.ip_address(peer_host or "")
+    except ValueError:
+        return None
+    return getattr(address, "ipv4_mapped", None) or address
+
+
 def is_loopback_peer(peer_host: str | None) -> bool:
     """Report whether a connection comes from this computer itself.
 
@@ -120,12 +150,30 @@ def is_loopback_peer(peer_host: str | None) -> bool:
         `True` for 127.0.0.0/8, ``::1`` and the IPv4-mapped form of the
         former.
     """
-    try:
-        address = ipaddress.ip_address(peer_host or "")
-    except ValueError:
+    address = _peer_address(peer_host)
+    return address is not None and address.is_loopback
+
+
+def is_local_peer(peer_host: str | None) -> bool:
+    """Report whether a connection comes from this computer or its network.
+
+    Give it the address of the connection, never a value from a header.
+
+    Parameters
+    ----------
+    peer_host : `str` or `None`
+        The other end's address.
+
+    Returns
+    -------
+    is_local : `bool`
+        `True` for a loopback, private or link-local address, also in its
+        IPv4-mapped form. Public addresses and 100.64.0.0/10 are not local.
+    """
+    address = _peer_address(peer_host)
+    if address is None:
         return False
-    mapped = getattr(address, "ipv4_mapped", None)
-    return (mapped or address).is_loopback
+    return address.is_loopback or any(address in network for network in _LOCAL_NETWORKS)
 
 
 def may_read_token(peer_host: str | None, origin: str | None) -> bool:

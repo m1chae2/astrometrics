@@ -15,9 +15,9 @@ vi.mock('../common/services/phoneAccessService', () => ({
 }));
 
 const WITHOUT_KEY = {
-    key: null, hostName: 'obs.local', address: '192.168.1.9', port: 5000, isNetworkOpen: true,
+    key: null, hostName: 'obs.local', address: '192.168.1.9', port: 5001, isOpen: false, problem: null,
 };
-const WITH_KEY = { ...WITHOUT_KEY, key: 'ABCD-EFGH-2345' };
+const WITH_KEY = { ...WITHOUT_KEY, key: 'ABCD-EFGH-2345', isOpen: true };
 
 describe('PhoneAccessControl', () => {
     beforeEach(() => vi.mocked(getPhoneAccess).mockResolvedValue(WITHOUT_KEY));
@@ -35,18 +35,24 @@ describe('PhoneAccessControl', () => {
         expect(await screen.findByText('ABCD-EFGH-2345')).toBeTruthy();
         expect(screen.getByText('obs.local')).toBeTruthy();
         expect(screen.getByText('192.168.1.9')).toBeTruthy();
-        expect(screen.getByText('5000')).toBeTruthy();
+        expect(screen.getByText('5001')).toBeTruthy();
+        const code = screen.getByRole('img', { name: 'QR code that sets up the phone app' });
+        // The key is in the code only: not in a title or a label.
+        expect(code.outerHTML).not.toContain('ABCD-EFGH-2345');
+        expect(code.querySelector('title')).toBeNull();
+        expect(screen.getByText(/firewall/)).toBeTruthy();
         expect(screen.getByText(/old one stop working/)).toBeTruthy();
-        expect(screen.queryByText(/not open to the network/)).toBeNull();
-
         fireEvent.click(screen.getByRole('button', { name: 'Remove key' }));
         expect(await screen.findByRole('button', { name: 'Create key' })).toBeTruthy();
     });
 
-    it('says when the backend is closed to the network', async () => {
-        vi.mocked(getPhoneAccess).mockResolvedValue({ ...WITH_KEY, isNetworkOpen: false, address: null });
+    it('shows the problem and no code while the phone port is closed', async () => {
+        const problem = 'Port 5001 is used by another program.';
+        vi.mocked(getPhoneAccess).mockResolvedValue({ ...WITH_KEY, isOpen: false, problem, address: null });
         render(<PhoneAccessControl />);
-        expect(await screen.findByText(/not open to the network/)).toBeTruthy();
+        expect(await screen.findByText(problem)).toBeTruthy();
+        expect(screen.queryByRole('img')).toBeNull();
+        expect(screen.getByText('ABCD-EFGH-2345')).toBeTruthy();
         expect(screen.getByRole('button', { name: 'New key' })).toBeTruthy();
     });
 });

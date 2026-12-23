@@ -11,6 +11,8 @@ It has two parts:
 * `ROUTES`, the few HTTP and WebSocket routes for what RPC cannot carry:
   the event and request WebSockets, the image and FITS file folders, and the
   start-up routes.
+* `PHONE_ROUTES`, the one WebSocket a phone uses, served on a port of its
+  own.
 * The launcher contract: the names and the choice file that a program which
   starts the backend (a launcher, such as ``simulator.launch``) shares with
   it. The code is in `backend.launch_contract`, which imports only the
@@ -146,7 +148,8 @@ RPC_METHODS: tuple[str, ...] = (
     "handoff:share_file",
     # A phone's view-only access (the key shown in Settings). `get_access`
     # reads; `create_key` makes or replaces the key; `remove_key` deletes it.
-    # All answer {key, hostName, address, port, isNetworkOpen}.
+    # All answer {key, hostName, address, port, isOpen, problem}. The port is
+    # the phone's own port (see `PHONE_ROUTES`).
     "phone:get_access",
     "phone:create_key",
     "phone:remove_key",
@@ -457,7 +460,7 @@ class Route:
     optional: bool = False
 
 
-#: Every route the app mounts.
+#: Every route the app mounts (`PHONE_ROUTES` are on another port).
 ROUTES: tuple[Route, ...] = (
     Route("rpc", "/api/rpc", "http", "Answers every RPC method in RPC_METHODS."),
     Route("ready", "/api/ready", "http", "Says whether start-up warm-up has finished."),
@@ -472,12 +475,6 @@ ROUTES: tuple[Route, ...] = (
         "Carries app requests without the browser's limit of 6 at a time.",
     ),
     Route(
-        "monitorSocket",
-        "/ws/monitor",
-        "websocket",
-        "Sends a phone the telescope status and running jobs; view only, opened by the phone key.",
-    ),
-    Route(
         "staticFrames",
         "/static/frames",
         "files",
@@ -485,6 +482,19 @@ ROUTES: tuple[Route, ...] = (
         optional=True,
     ),
     Route("staticLibrary", "/static", "files", "Serves files by their path in the library folder."),
+)
+
+
+#: Every route of the phone's own server, which runs inside the backend on
+#: its own port (5001) while a phone key exists. It answers only the local
+#: network, and serves nothing else. The main app does not serve these.
+PHONE_ROUTES: tuple[Route, ...] = (
+    Route(
+        "monitorSocket",
+        "/ws/monitor",
+        "websocket",
+        "Sends a phone the telescope status and running jobs; view only, opened by the phone key.",
+    ),
 )
 
 

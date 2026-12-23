@@ -62,6 +62,7 @@ class Container:
         self.notification_service = None
         self.handoff_service = None
         self.phone_access_service = None
+        self.phone_server = None
         self.phone_monitor_feed = None
         self.app_selection_service = None
         self.settings_service = None
@@ -366,8 +367,11 @@ class Container:
         # A phone's view-only access: its key, and the status sent to it.
         from backend.services.infrastructure.phone_access import PhoneAccessService
         from backend.services.infrastructure.phone_monitor import MonitorFeed
+        from backend.services.infrastructure.phone_server import PhoneServer
 
-        self.phone_access_service = PhoneAccessService()
+        # The server is started and closed in the app's lifespan.
+        self.phone_server = PhoneServer()
+        self.phone_access_service = PhoneAccessService(self.phone_server)
         self.phone_monitor_feed = MonitorFeed(
             read_jobs=self.job_service.get_active_jobs,
             read_telescope=self.telescope_service.get_last_status,

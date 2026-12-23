@@ -190,9 +190,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     # Reads a changed target's Image Processing reviews again during the
     # night. It waits for the start-up warm-up before reading anything.
     app.state.review_rewarm_task = asyncio.create_task(startup.keep_target_reviews_warm())
+    # The phone's own port opens only while a phone key exists. A failure to
+    # open it is shown in Settings and never stops the backend.
+    await container.phone_server.start(monitor_socket.phone_app, monitor_socket.connected_phones)
     try:
         yield
     finally:
+        await container.phone_server.close()
         app.state.telemetry_task.cancel()
         # A warm-up step that has not started yet must not start while the
         # services are stopping. One that is running ends on its own.
@@ -372,7 +376,6 @@ app.include_router(rpc_router.router)
 static_files.mount_library_files(app, app_configuration)
 app.include_router(startup_routes.router)
 app.include_router(websockets.router)
-app.include_router(monitor_socket.router)
 
 
 def register_thread_dump_signal() -> bool:

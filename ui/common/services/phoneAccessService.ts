@@ -13,10 +13,12 @@ export interface PhoneAccess {
     hostName: string;
     /** This computer's address on the local network, or null when it has none. */
     address: string | null;
-    /** The backend's port. */
+    /** The port the phone connects to. */
     port: number;
-    /** True when the backend accepts connections from other computers. */
-    isNetworkOpen: boolean;
+    /** True while a phone can connect. */
+    isOpen: boolean;
+    /** Why a phone cannot connect, as a sentence, or null. */
+    problem: string | null;
 }
 
 /**

@@ -1,7 +1,9 @@
 """Purpose: Keep the phone key, the secret that lets a phone watch the backend.
 
 Description: A phone app may read the telescope status and the running jobs
-over ``/ws/monitor``. It proves itself with the phone key. The key is its own
+over ``/ws/monitor``, on a port of its own (see
+`backend.services.infrastructure.phone_server`). It proves itself with the
+phone key. The key is its own
 secret: it is not the session token, and it opens nothing else.
 
 The key has 12 characters from an alphabet without look-alikes (no 0, O, 1, I
@@ -19,10 +21,13 @@ import socket
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from backend.launch_contract import choice_file_path
-from backend.services.infrastructure.host_check import detect_lan_ip, is_lan_mode
+from backend.services.infrastructure.host_check import detect_lan_ip
+
+if TYPE_CHECKING:
+    from backend.services.infrastructure.phone_server import PhoneServer
 
 #: Name of the key file, inside the settings folder.
 KEY_FILE_NAME = "phone_access.json"
@@ -172,7 +177,21 @@ def remove_key(environ: Mapping[str, str] | None = None) -> None:
 
 
 class PhoneAccessService:
-    """Answer the app's questions about phone access (the ``phone:`` calls)."""
+    """Answer the app's questions about phone access (the ``phone:`` calls).
+
+    These calls run on worker threads, so they hand the server's work to the
+    backend's event loop and wait for it.
+    """
+
+    def __init__(self, server: PhoneServer) -> None:
+        """Keep the phone's server.
+
+        Parameters
+        ----------
+        server : `PhoneServer`
+            The server that is open while a key exists.
+        """
+        self._server = server
 
     def get_access(self) -> dict[str, Any]:
         """Say what a phone needs to connect.
@@ -182,21 +201,24 @@ class PhoneAccessService:
         access : `dict`
             ``key`` (``XXXX-XXXX-XXXX``, or `None` when there is none),
             ``hostName`` (this computer's ``.local`` name), ``address`` (its
-            address on the local network, or `None`), ``port`` and
-            ``isNetworkOpen`` (whether the backend accepts other computers).
+            address on the local network, or `None`), ``port`` (the phone's
+            port), ``isOpen`` (whether a phone can connect now) and
+            ``problem`` (why not, when there is a key, else `None`).
         """
         key = read_key()
         address = detect_lan_ip()
+        is_open = self._server.is_open
         return {
             "key": format_key(key) if key else None,
             "hostName": f"{socket.gethostname().split('.')[0]}.local",
             "address": None if address.startswith("127.") else address,
-            "port": int(os.environ.get("ASTROMETRICS_PORT", "5000")),
-            "isNetworkOpen": is_lan_mode(),
+            "port": self._server.port,
+            "isOpen": is_open,
+            "problem": None if is_open or not key else self._server.problem,
         }
 
     def create_key(self) -> dict[str, Any]:
-        """Make or replace the key.
+        """Make or replace the key, and open the port if it is closed.
 
         Returns
         -------
@@ -204,10 +226,11 @@ class PhoneAccessService:
             As `get_access`.
         """
         create_key()
+        self._server.open_from_thread()
         return self.get_access()
 
     def remove_key(self) -> dict[str, Any]:
-        """Delete the key.
+        """Delete the key, drop the phones and close the port.
 
         Returns
         -------
@@ -215,4 +238,5 @@ class PhoneAccessService:
             As `get_access`.
         """
         remove_key()
+        self._server.close_from_thread()
         return self.get_access()

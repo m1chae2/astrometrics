@@ -4116,8 +4116,6 @@ export const BACKEND_ROUTES = {
   eventsSocket: "/ws/events",
   /** Carries app requests without the browser's limit of 6 at a time. */
   rpcSocket: "/ws/rpc",
-  /** Sends a phone the telescope status and running jobs; view only, opened by the phone key. */
-  monitorSocket: "/ws/monitor",
   /** Serves raw frames, then stacks, by their path in the frames folder. */
   staticFrames: "/static/frames",
   /** Serves files by their path in the library folder. */

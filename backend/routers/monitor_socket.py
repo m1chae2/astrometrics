@@ -1,6 +1,8 @@
 """Purpose: The view-only status WebSocket for a phone, ``/ws/monitor``.
 
-Description: A phone connects with the header ``Authorization: Bearer <phone
+Description: This is all the phone's own server serves (`phone_app`, run by
+`backend.services.infrastructure.phone_server`). The main backend has no such
+route. A phone connects with the header ``Authorization: Bearer <phone
 key>`` (see `backend.services.infrastructure.phone_access`). The key is never
 read from the address, so it cannot end up in a log. A handshake with an
 ``Origin`` header is refused, because only a web page sends one. The session
@@ -18,15 +20,17 @@ import json
 import logging
 import time
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import WebSocket, WebSocketDisconnect
+from starlette.applications import Starlette
+from starlette.responses import PlainTextResponse
+from starlette.routing import WebSocketRoute
+from starlette.types import Receive, Scope, Send
 
 from backend.container import container
-from backend.services.infrastructure import phone_access
+from backend.services.infrastructure import phone_access, session_auth
 from backend.services.infrastructure.phone_monitor import without_position
 
 logger = logging.getLogger(__name__)
-
-router = APIRouter()
 
 #: The most phones connected at once.
 MAXIMUM_CONNECTIONS = 8
@@ -112,7 +116,17 @@ async def _stream(websocket: WebSocket, key: str) -> None:
     await websocket.close(code=CLOSE_UNAUTHORIZED)
 
 
-@router.websocket("/ws/monitor")
+def connected_phones() -> int:
+    """Give the number of phones connected now.
+
+    Returns
+    -------
+    count : `int`
+        The open connections.
+    """
+    return _connections
+
+
 async def monitor_websocket(websocket: WebSocket) -> None:
     """Send a phone the telescope status and running jobs. View only.
 
@@ -162,3 +176,34 @@ async def monitor_websocket(websocket: WebSocket) -> None:
         _connections -= 1
         with contextlib.suppress(RuntimeError, OSError, WebSocketDisconnect):
             await websocket.close()
+
+
+_routes = Starlette(routes=[WebSocketRoute("/ws/monitor", monitor_websocket)])
+
+
+async def phone_app(scope: Scope, receive: Receive, send: Send) -> None:
+    """Serve ``/ws/monitor`` to the local network; refuse everything else.
+
+    A connection from an address that is not local is refused before its
+    key or anything else is looked at.
+
+    Parameters
+    ----------
+    scope : `~starlette.types.Scope`
+        The ASGI connection scope.
+    receive : `~starlette.types.Receive`
+        The ASGI receive channel.
+    send : `~starlette.types.Send`
+        The ASGI send channel.
+    """
+    client = scope.get("client")
+    if not session_auth.is_local_peer(client[0] if client else None):
+        if scope["type"] == "websocket":
+            await send({"type": "websocket.close", "code": CLOSE_FORBIDDEN})
+        else:
+            await PlainTextResponse("Local network only.", status_code=403)(scope, receive, send)
+        return
+    # Nothing reads the query, and the server logs the address of a
+    # handshake. A key put there by mistake must not reach the log.
+    scope["query_string"] = b""
+    await _routes(scope, receive, send)

@@ -117,6 +117,18 @@ def phone() -> TestClient:
     client : `~fastapi.testclient.TestClient`
         A client with a network address.
     """
+    return TestClient(monitor_socket.phone_app, client=("192.168.1.20", 50000))
+
+
+@pytest.fixture
+def backend_from_outside() -> TestClient:
+    """Give a client of the main backend with a network address.
+
+    Returns
+    -------
+    client : `~fastapi.testclient.TestClient`
+        A client with no token.
+    """
     from backend.main_backend import app
 
     return TestClient(app, client=("192.168.1.20", 50000))
@@ -258,17 +270,96 @@ def test_the_session_token_does_not_open_it(backend: Backend, phone: TestClient)
 
 
 @pytest.mark.parametrize("endpoint", ["/ws/events", "/ws/rpc"])
-def test_the_phone_key_opens_no_other_socket(phone: TestClient, key: str, endpoint: str) -> None:
+def test_the_phone_key_opens_no_other_socket(
+    backend_from_outside: TestClient, key: str, endpoint: str
+) -> None:
     """Neither as a query token nor as a header."""
-    assert _refused(phone, f"{endpoint}?token={key}", {}) == 4401
-    assert _refused(phone, endpoint, _bearer(key)) == 4401
+    assert _refused(backend_from_outside, f"{endpoint}?token={key}", {}) == 4401
+    assert _refused(backend_from_outside, endpoint, _bearer(key)) == 4401
 
 
-def test_the_phone_key_cannot_call_the_backend(phone: TestClient, key: str) -> None:
+def test_the_phone_key_cannot_call_the_backend(backend_from_outside: TestClient, key: str) -> None:
     """``/api/rpc`` refuses it."""
     body = {"jsonrpc": "2.0", "method": "system:get_config", "params": {}, "id": 1}
     for secret in (key, phone_access.format_key(key)):
-        assert phone.post("/api/rpc", json=body, headers=_bearer(secret)).status_code == 401
+        response = backend_from_outside.post("/api/rpc", json=body, headers=_bearer(secret))
+        assert response.status_code == 401
+
+
+@pytest.mark.parametrize(
+    "path", ["/", "/api/rpc", "/api/session-token", "/api/ready", "/static/x", "/docs", "/ws/monitor"]
+)
+def test_the_phone_app_serves_no_web_page(phone: TestClient, key: str, path: str) -> None:
+    """Every plain request to the phone's server finds nothing."""
+    for send in (phone.get, phone.post):
+        response = send(path, headers=_bearer(key))
+        assert response.status_code == 404
+        assert session_auth.SESSION_TOKEN not in response.text
+
+
+@pytest.mark.parametrize("path", ["/", "/ws/events", "/ws/rpc", "/ws/monitor/", "/static"])
+def test_the_phone_app_has_one_socket(phone: TestClient, key: str, path: str) -> None:
+    """No other address accepts, not even with the key or the token."""
+    for secret in (key, session_auth.SESSION_TOKEN):
+        _refused(phone, f"{path}?token={secret}", _bearer(secret))
+
+
+def test_the_main_backend_has_no_monitor_socket(backend_from_outside: TestClient, key: str) -> None:
+    """There is one way in."""
+    _refused(backend_from_outside, "/ws/monitor", _bearer(key))
+    from backend.main_backend import app
+
+    assert not [route for route in app.routes if getattr(route, "path", "") == "/ws/monitor"]
+
+
+LOCAL_PEERS = [
+    "127.0.0.1",
+    "::1",
+    "10.1.2.3",
+    "172.16.0.1",
+    "172.31.255.254",
+    "192.168.1.20",
+    "169.254.3.4",
+    "fd12:3456::1",
+    "fe80::1%eth0",
+    "::ffff:192.168.1.20",
+]
+OTHER_PEERS = [
+    "8.8.8.8",
+    "172.32.0.1",
+    "100.64.0.1",
+    "100.127.255.254",
+    "192.0.2.1",
+    "198.18.0.1",
+    # ruff: ignore[hardcoded-bind-all-interfaces] -- an address to refuse
+    "0.0.0.0",
+    "2001:4860:4860::8888",
+    "2001:db8::1",
+    "::ffff:8.8.8.8",
+    "testclient",
+]
+
+
+@pytest.mark.parametrize("peer", LOCAL_PEERS)
+def test_a_local_peer_is_served(backend: Backend, key: str, peer: str) -> None:
+    """Loopback, private and link-local addresses reach the key check."""
+    client = TestClient(monitor_socket.phone_app, client=(peer, 50000))
+    with client.websocket_connect("/ws/monitor", headers=_bearer(key)) as connection:
+        assert connection.receive_json()["version"] == 1
+
+
+@pytest.mark.parametrize("peer", OTHER_PEERS)
+def test_a_peer_from_elsewhere_is_refused_before_the_key(
+    backend: Backend, key: str, peer: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whatever its headers claim, and even with the right key."""
+    check = MagicMock()
+    monkeypatch.setattr(phone_access, "is_key_valid", check)
+    client = TestClient(monitor_socket.phone_app, client=(peer, 50000))
+    headers = {**_bearer(key), "X-Forwarded-For": "192.168.1.5", "Host": "localhost"}
+    assert _refused(client, "/ws/monitor", headers) == 4403
+    assert client.get("/ws/monitor", headers=headers).status_code == 403
+    check.assert_not_called()
 
 
 def test_only_so_many_phones_connect_at_once(

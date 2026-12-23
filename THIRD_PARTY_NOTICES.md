@@ -183,16 +183,16 @@ The separate programs above (Siril, GraXpert, rsync and others) are under the GP
 
 ## npm packages
 
-`npm install` installs the frontend packages listed in `package.json`; `package-lock.json` pins their versions. The lock file listed 943 packages on 2026-11-27, 237 of them needed at run time.
+`npm install` installs the frontend packages listed in `package.json`; `package-lock.json` pins their versions. The lock file listed 1018 packages on 2026-12-23, 234 of them needed at run time.
 
 | License | Run-time packages |
 | --- | --- |
-| MIT | 221 |
+| MIT | 216 |
 | ISC | 10 |
 | BSD-2-Clause and BSD-3-Clause | 4 |
 | Apache-2.0 | 1 |
 | Python-2.0 (`argparse`) | 1 |
-| BlueOak-1.0.0 (`sax`) | 1 |
+| BlueOak-1.0.0 (`graceful-fs`, `sax`) | 2 |
 
 No run-time package has a copyleft license. Among the development-only packages: `axe-core` and the `lightningcss` packages are MPL-2.0; `caniuse-lite` is CC-BY-4.0 data; `jszip` is MIT or GPL-3.0-or-later (the project uses it under MIT); and `sentry` 0.45.0, which `@sentry/bundler-plugins` pulls in, is under the Functional Source License (FSL-1.1-Apache-2.0). The FSL is not an open-source license until each release converts to Apache-2.0 two years after it is published. The UI MCP server (`ui/mcp`) has its own lock file with 119 packages: 87 MIT, 22 Apache-2.0, 7 ISC and 3 BSD.
 

@@ -1,9 +1,10 @@
 /**
- * @fileoverview PhoneAccessControl: the "Phone" part of the General settings. It creates, shows and
- * removes the key that lets a phone watch the telescope and the jobs. A phone cannot change anything.
+ * @fileoverview PhoneAccessControl: the "Phone" part of the General settings. It creates, shows (also
+ * as a QR code) and removes the key that lets a phone watch the telescope and the jobs. A phone cannot change anything.
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
 import { Button } from '../../../common/components/Button';
 import {
     createPhoneKey,
@@ -11,6 +12,7 @@ import {
     PhoneAccess,
     removePhoneKey,
 } from '../../../common/services/phoneAccessService';
+import { buildPhoneLink } from '../utils/phoneLink';
 
 /**
  * Shows the "Phone" settings. Without a key it offers to create one. With a key it shows what to type
@@ -43,34 +45,46 @@ export const PhoneAccessControl: React.FC = () => {
     }, []);
 
     return (
-        <div className="settings__divider">
+        <div className="settings__divider settings__stack">
             <h4>Phone</h4>
             {!access && (
                 <p className="settings__help-text">
                     {failed ? 'The phone settings could not be read.' : 'Reading the phone settings...'}
                 </p>
             )}
-            {access && !access.isNetworkOpen && (
+            {access && (
                 <p className="settings__help-text">
-                    The backend is not open to the network, so a phone cannot connect now. Start the app
-                    with its LAN option to open it.
+                    Watch the telescope and running jobs from a phone on your home network. The phone cannot
+                    change anything.
                 </p>
             )}
             {access && !access.key && (
-                <>
-                    <p className="settings__help-text">
-                        A phone with the key can see the telescope status and running jobs, and cannot
-                        change anything.
-                    </p>
-                    <div className="settings__action-row">
-                        <Button fit disabled={busy} onClick={() => change(createPhoneKey)}>Create key</Button>
-                    </div>
-                </>
+                <div className="settings__action-row">
+                    <Button fit disabled={busy} onClick={() => change(createPhoneKey)}>Create key</Button>
+                </div>
             )}
             {access?.key && (
                 <>
+                    {access.isOpen ? (
+                        <>
+                            <p className="settings__help-text">Scan this code with the phone app.</p>
+                            {/* No title: it would show a tooltip, and the label must not hold the key. */}
+                            <QRCodeSVG
+                                className="settings__qr"
+                                value={buildPhoneLink(access, access.key)}
+                                size={180}
+                                level="M"
+                                marginSize={4}
+                                bgColor="var(--white)"
+                                fgColor="var(--black)"
+                                aria-label="QR code that sets up the phone app"
+                            />
+                        </>
+                    ) : (
+                        <p className="settings__help-text">{access.problem}</p>
+                    )}
                     <p className="settings__help-text">
-                        Type these into the phone app. A new key makes the old one stop working.
+                        Or enter these in the phone app. A new key makes the old one stop working.
                     </p>
                     <dl className="settings__details">
                         <dt>Host name</dt>
@@ -82,6 +96,7 @@ export const PhoneAccessControl: React.FC = () => {
                         <dt>Key</dt>
                         <dd>{access.key}</dd>
                     </dl>
+                    <p className="settings__help-text">A firewall on this computer may have to allow the port.</p>
                     <div className="settings__action-row">
                         <Button fit disabled={busy} onClick={() => change(createPhoneKey)}>New key</Button>
                         <Button fit variant="danger" disabled={busy} onClick={() => change(removePhoneKey)}>

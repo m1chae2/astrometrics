@@ -16,10 +16,11 @@ from pathlib import Path
 
 import pytest
 from fastapi.routing import APIRoute, APIWebSocketRoute
-from starlette.routing import Mount
+from starlette.routing import Mount, WebSocketRoute
 
 from backend.main_backend import app
-from backend.public_interface import ROUTES, RPC_METHODS, UI_EVENTS
+from backend.public_interface import PHONE_ROUTES, ROUTES, RPC_METHODS, UI_EVENTS
+from backend.routers import monitor_socket
 from backend.routers.rpc_router import rpc_registry
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
@@ -103,6 +104,16 @@ def test_every_required_route_is_mounted() -> None:
     """Every route `ROUTES` does not mark optional is mounted."""
     required = {(route.kind, route.path) for route in ROUTES if not route.optional}
     assert required <= _mounted_routes()
+
+
+def test_the_phone_server_mounts_exactly_its_declared_routes() -> None:
+    """The phone's server serves `PHONE_ROUTES` and nothing else."""
+    mounted = {
+        ("websocket" if isinstance(route, WebSocketRoute) else type(route).__name__, route.path)
+        for route in monitor_socket._routes.routes
+    }
+    assert mounted == {(route.kind, route.path) for route in PHONE_ROUTES}
+    assert not {route.path for route in PHONE_ROUTES} & {route.path for route in ROUTES}
 
 
 def test_route_names_and_paths_are_unique() -> None:

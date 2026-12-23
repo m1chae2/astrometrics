@@ -1,18 +1,22 @@
 """Purpose: Build the status that ``/ws/monitor`` sends to a phone.
 
-Description: A phone may see two things: the telescope status and the running
-jobs. This module picks those fields, turns placeholders into `None`, and
-drops any text that could hold a file path. It only reads what the backend
-already holds (the last telescope poll) and the job list. It never asks the
-telescope for anything. Several phones share one read of the job list per
-second, and nothing is read while no phone is connected.
+Description: A phone may see two things: the telescope status, with a stop
+that nobody asked for (`MountStopWatch`), and the running jobs. This module
+picks those fields, turns placeholders into `None`, and drops any text that
+could hold a file path. It only reads what the backend already holds (the last
+telescope poll) and the job list. It never asks the telescope for anything.
+Several phones share one read of the job list per second, and nothing is read
+while no phone is connected.
 """
 
 import asyncio
+import math
 import re
 import time
 from collections.abc import Callable
 from typing import Any
+
+from backend.services.coordinate_text import angle_degrees
 
 #: The protocol version a phone app checks.
 MONITOR_VERSION = 1
@@ -47,7 +51,22 @@ _FILE_SUFFIX = re.compile(r"\.(fits?|fts|db|json|log|txt|csv|jpe?g|png|tiff?|seq
 #: A slash that is not between two digits (``3/10`` counts, not a path).
 _SLASH_NOT_IN_A_COUNT = re.compile(r"(?<!\d)/|/(?!\d)")
 
-_ANGLE = re.compile(r"^\s*([+-])?(\d+)°\s*(\d+)′\s*(\d+(?:\.\d+)?)″\s*$")
+#: Age of the newest guiding sample after which no guiding value is shown.
+#: The same limit as ``GUIDING_SAMPLE_MAX_AGE_SECONDS`` in
+#: ``ui/statusHeader/hooks/useGuidingRms.ts``.
+GUIDING_SAMPLE_MAX_AGE_SECONDS = 60
+
+_RIGHT_ASCENSION = re.compile(r"^(\d+)h (\d+)m (\d+(?:\.\d+)?)s$")
+_DECLINATION = re.compile(r"^([+-])(\d+)° (\d+)′ (\d+(?:\.\d+)?)″$")
+
+#: Fields that change all the time while the mount moves or guides.
+_FAST_FIELDS = (
+    "altitudeDegrees",
+    "azimuthDegrees",
+    "rightAscension",
+    "declination",
+    "guidingRmsArcsec",
+)
 
 
 def safe_name(value: object) -> str | None:
@@ -108,12 +127,105 @@ def _degrees(value: object) -> float | None:
         The angle in decimal degrees to 4 places, or `None` for a
         placeholder.
     """
-    match = _ANGLE.match(value) if isinstance(value, str) else None
+    degrees = angle_degrees(value)
+    return None if degrees is None else round(degrees, 4)
+
+
+def _whole_seconds(pattern: re.Pattern[str], value: object) -> tuple[int, int, int, str] | None:
+    """Split a coordinate text and round it to whole seconds.
+
+    Returns
+    -------
+    parts : `tuple` or `None`
+        The first part (hours or degrees), minutes, seconds and the sign, or
+        `None` for a placeholder. A right ascension has no sign.
+    """
+    match = pattern.match(value) if isinstance(value, str) else None
     if match is None:
         return None
-    sign, degrees, minutes, seconds = match.groups()
-    angle = int(degrees) + int(minutes) / 60 + float(seconds) / 3600
-    return round(-angle if sign == "-" else angle, 4)
+    *sign, first, minutes, seconds = match.groups()
+    total = int(first) * 3600 + int(minutes) * 60 + int(float(seconds) + 0.5)
+    first_part, rest = divmod(total, 3600)
+    return (first_part, *divmod(rest, 60), "".join(sign))
+
+
+def _right_ascension(value: object) -> str | None:
+    """Give a right ascension such as ``16h 41m 14s``.
+
+    Returns
+    -------
+    text : `str` or `None`
+        The value with whole seconds, or `None` for a placeholder.
+    """
+    parts = _whole_seconds(_RIGHT_ASCENSION, value)
+    if parts is None:
+        return None
+    hours, minutes, seconds, _ = parts
+    return f"{hours % 24}h {minutes:02d}m {seconds:02d}s"
+
+
+def _declination(value: object) -> str | None:
+    """Give a declination such as ``+36° 28′ 46″``.
+
+    Returns
+    -------
+    text : `str` or `None`
+        The value with whole seconds, or `None` for a placeholder.
+    """
+    parts = _whole_seconds(_DECLINATION, value)
+    if parts is None:
+        return None
+    degrees, minutes, seconds, sign = parts
+    return f"{sign}{degrees}° {minutes:02d}′ {seconds:02d}″"
+
+
+def _weather(value: object, unit: str) -> float | None:
+    """Read a weather reading such as ``0.0°C``.
+
+    The telescope status writes a reading with its unit. A missing weather
+    device gives ``-``, and the status of an unreachable telescope gives a
+    bare ``0.0``, so a value without its unit is no reading.
+
+    Returns
+    -------
+    number : `float` or `None`
+        The reading, or `None` when there is none.
+    """
+    if not isinstance(value, str) or not value.endswith(unit):
+        return None
+    return _number(value.removesuffix(unit))
+
+
+def guiding_rms_arcsec(history: object, now_seconds: float) -> float | None:
+    """Give the guiding error that the app's status header shows.
+
+    This is ``computeGuidingRms`` of
+    ``ui/statusHeader/hooks/useGuidingRms.ts``: the total of the newest
+    sample, and nothing when that sample is old.
+
+    Parameters
+    ----------
+    history : `object`
+        The status's ``guidingHistory``, oldest first.
+    now_seconds : `float`
+        Unix time now.
+
+    Returns
+    -------
+    total : `float` or `None`
+        ``sqrt(rmsRa^2 + rmsDec^2)`` in arcseconds to 2 places, or `None`
+        when there is no sample, it is older than
+        `GUIDING_SAMPLE_MAX_AGE_SECONDS` or it lacks a number.
+    """
+    if not isinstance(history, list) or not history or not isinstance(history[-1], dict):
+        return None
+    newest = history[-1]
+    ra, dec, sampled = (_number(newest.get(key)) for key in ("rmsRa", "rmsDec", "time"))
+    if ra is None or dec is None or sampled is None:
+        return None
+    if now_seconds - sampled > GUIDING_SAMPLE_MAX_AGE_SECONDS:
+        return None
+    return round(math.hypot(ra, dec), 2)
 
 
 def _number(value: object) -> float | None:
@@ -133,7 +245,11 @@ def _number(value: object) -> float | None:
     return number if number - number == 0 else None
 
 
-def telescope_summary(status: dict[str, Any] | None) -> dict[str, Any]:
+def telescope_summary(
+    status: dict[str, Any] | None,
+    stop: dict[str, Any] | None = None,
+    now_seconds: float | None = None,
+) -> dict[str, Any]:
     """Turn the last telescope status into the phone's telescope part.
 
     Parameters
@@ -141,12 +257,16 @@ def telescope_summary(status: dict[str, Any] | None) -> dict[str, Any]:
     status : `dict` or `None`
         The last answer of the telescope service, or `None` before the first
         poll.
+    stop : `dict` or `None`, optional
+        A stop nobody asked for, from `MountStopWatch.current`.
+    now_seconds : `float`, optional
+        Unix time now, to judge the age of the guiding sample.
 
     Returns
     -------
     telescope : `dict`
         The fields of the protocol. A disconnected telescope has `None` for
-        everything but ``isConnected`` and ``tracking``.
+        everything but ``isConnected``, ``tracking`` and ``stop``.
     """
     status = status or {}
     is_connected = status.get("connectionStatus") == "Connected"
@@ -159,7 +279,15 @@ def telescope_summary(status: dict[str, Any] | None) -> dict[str, Any]:
         "azimuthDegrees": _degrees(held.get("azimuth")),
         "filterName": safe_name(held.get("filter")),
         "cameraStatus": safe_name(held.get("cameraStatus")),
-        "cameraTemperatureCelsius": _number(held.get("cameraTemperature")),
+        "cameraTemperatureCelsius": _number(str(held.get("cameraTemperature")).removesuffix("°C")),
+        "rightAscension": _right_ascension(held.get("ra")),
+        "declination": _declination(held.get("dec")),
+        "guidingRmsArcsec": guiding_rms_arcsec(
+            held.get("guidingHistory"), time.time() if now_seconds is None else now_seconds
+        ),
+        "outsideTemperatureCelsius": _weather(held.get("temperature"), "°C"),
+        "humidityPercent": _weather(held.get("humidity"), "%"),
+        "stop": stop,
     }
 
 
@@ -189,7 +317,7 @@ def job_summary(job: Any) -> dict[str, Any]:
 
 
 def without_position(snapshot: dict[str, Any]) -> dict[str, Any]:
-    """Copy a snapshot without the altitude and azimuth.
+    """Copy a snapshot without the position and guiding readings.
 
     Parameters
     ----------
@@ -201,9 +329,7 @@ def without_position(snapshot: dict[str, Any]) -> dict[str, Any]:
     rest : `dict`
         What is left, to tell a move from any other change.
     """
-    telescope = dict(snapshot["telescope"])
-    telescope.pop("altitudeDegrees", None)
-    telescope.pop("azimuthDegrees", None)
+    telescope = {key: value for key, value in snapshot["telescope"].items() if key not in _FAST_FIELDS}
     return {**snapshot, "telescope": telescope}
 
 
@@ -214,8 +340,9 @@ class MonitorFeed:
         self,
         read_jobs: Callable[[], list[Any]],
         read_telescope: Callable[[], dict[str, Any] | None],
+        read_stop: Callable[[], dict[str, Any] | None] = lambda: None,
     ) -> None:
-        """Keep the two readers.
+        """Keep the readers.
 
         Parameters
         ----------
@@ -224,9 +351,13 @@ class MonitorFeed:
         read_telescope : callable
             Gives the telescope status the backend already holds, without
             asking the telescope.
+        read_stop : callable, optional
+            Gives the stop nobody asked for, or `None`, without asking the
+            telescope.
         """
         self._read_jobs = read_jobs
         self._read_telescope = read_telescope
+        self._read_stop = read_stop
         self._jobs: list[dict[str, Any]] = []
         self._jobs_read_at = float("-inf")
         self._lock = asyncio.Lock()
@@ -246,6 +377,6 @@ class MonitorFeed:
                 self._jobs_read_at = time.monotonic()
         return {
             "version": MONITOR_VERSION,
-            "telescope": telescope_summary(self._read_telescope()),
+            "telescope": telescope_summary(self._read_telescope(), self._read_stop()),
             "jobs": self._jobs,
         }

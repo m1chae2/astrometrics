@@ -375,6 +375,7 @@ class Container:
         self.phone_monitor_feed = MonitorFeed(
             read_jobs=self.job_service.get_active_jobs,
             read_telescope=self.telescope_service.get_last_status,
+            read_stop=self.telescope_service.get_unasked_stop,
         )
 
         # The telescope status reports a running copy of new frames.

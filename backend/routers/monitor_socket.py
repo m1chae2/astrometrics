@@ -41,7 +41,8 @@ WRONG_KEY_DELAY_SECONDS = 1.0
 #: Seconds between checks for a change and for a replaced key.
 CHECK_SECONDS = 1.0
 
-#: The shortest time between two messages that differ only in position.
+#: The shortest time between two messages that differ only in position or
+#: guiding error.
 POSITION_SECONDS = 5.0
 
 #: Seconds to wait for a phone to take a message before giving it up.

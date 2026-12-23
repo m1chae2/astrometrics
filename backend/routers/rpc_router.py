@@ -670,6 +670,9 @@ async def dispatch_rpc(
     ):
         try:
             _refuse_library_write_if_read_only(method)
+            # Before it runs, so that a slow command is already known.
+            if container.telescope_service is not None:
+                container.telescope_service.note_request(method, params)
             result = await rpc_registry.execute(method, params)
             _announce_write(method)
             body = await run_in_threadpool(encode, result) if encode is not None else None

@@ -31,9 +31,14 @@ CONNECTED = {
     "azimuth": "120° 0′ 36.0″",
     "filter": "L",
     "cameraStatus": "Exposing",
-    "cameraTemperature": "-10.0",
-    "ra": "0h 42m 44.00s",
+    "cameraTemperature": "-10.0°C",
+    "ra": "16h 41m 14.20s",
+    "dec": "+36° 28′ 45.6″",
+    "temperature": "0.0°C",
+    "humidity": "45.0%",
 }
+
+STOP = {"kind": "tracking_ended", "atUnixMs": 1_800_000_000_000}
 
 
 def _job(**changes: object) -> SimpleNamespace:
@@ -176,6 +181,12 @@ def test_the_first_message_has_the_protocol_fields(backend: Backend, phone: Test
             "filterName": "L",
             "cameraStatus": "Exposing",
             "cameraTemperatureCelsius": -10.0,
+            "rightAscension": "16h 41m 14s",
+            "declination": "+36° 28′ 46″",
+            "guidingRmsArcsec": None,
+            "outsideTemperatureCelsius": 0.0,
+            "humidityPercent": 45.0,
+            "stop": None,
         },
         "jobs": [
             {
@@ -189,6 +200,79 @@ def test_the_first_message_has_the_protocol_fields(backend: Backend, phone: Test
             }
         ],
     }
+
+
+@pytest.mark.parametrize(
+    ("field", "text", "shown"),
+    [
+        ("ra", "0h 59m 59.60s", "1h 00m 00s"),
+        ("ra", "23h 59m 59.70s", "0h 00m 00s"),
+        ("ra", "Unknown", None),
+        ("ra", "00 00 00", None),
+        ("dec", "-0° 00′ 09.4″", "-0° 00′ 09″"),
+        ("dec", "+89° 59′ 59.5″", "+90° 00′ 00″"),
+        ("dec", "+00 00 00", None),
+    ],
+)
+def test_coordinates_have_whole_seconds(field: str, text: str, shown: str | None) -> None:
+    """Right ascension and declination are rounded, carrying over."""
+    summary = phone_monitor.telescope_summary({**CONNECTED, field: text})
+    assert summary["rightAscension" if field == "ra" else "declination"] == shown
+
+
+@pytest.mark.parametrize(
+    ("temperature", "humidity", "shown"),
+    [
+        ("-", "-", (None, None)),
+        ("0.0", "0.0", (None, None)),
+        ("0.0°C", "0.0%", (0.0, 0.0)),
+        ("-3.5°C", "100.0%", (-3.5, 100.0)),
+    ],
+)
+def test_missing_weather_is_null_and_zero_is_not(temperature: str, humidity: str, shown: tuple) -> None:
+    """A reading has its unit; a placeholder does not."""
+    summary = phone_monitor.telescope_summary({**CONNECTED, "temperature": temperature, "humidity": humidity})
+    assert (summary["outsideTemperatureCelsius"], summary["humidityPercent"]) == shown
+
+
+def test_guiding_error_follows_the_status_header() -> None:
+    """The rule of ``ui/statusHeader/hooks/useGuidingRms.ts``."""
+    old = {"rmsRa": 9.0, "rmsDec": 9.0, "time": 900.0}
+    newest = {"rmsRa": 0.3, "rmsDec": 0.4, "time": 1000.0}
+    history = [old, newest]
+    age_limit = phone_monitor.GUIDING_SAMPLE_MAX_AGE_SECONDS
+
+    assert phone_monitor.guiding_rms_arcsec(history, 1000.0 + age_limit) == pytest.approx(0.5)
+    assert phone_monitor.guiding_rms_arcsec(history, 1001.0 + age_limit) is None
+    for unusable in (None, [], [{**newest, "rmsRa": None}], [{**newest, "time": "?"}], [old, {}]):
+        assert phone_monitor.guiding_rms_arcsec(unusable, 1000.0) is None
+    status = {**CONNECTED, "guidingHistory": history}
+    summary = phone_monitor.telescope_summary(status, now_seconds=1010.0)
+    assert summary["guidingRmsArcsec"] == pytest.approx(0.5)
+
+
+def test_a_stop_is_sent_also_for_a_lost_telescope() -> None:
+    """The stop does not depend on the connection."""
+    lost = {**CONNECTED, "connectionStatus": "Disconnected"}
+    assert phone_monitor.telescope_summary(lost, STOP)["stop"] == STOP
+
+
+def test_the_feed_gives_the_stop() -> None:
+    """The feed asks for the stop with each snapshot."""
+    feed = MonitorFeed(read_jobs=list, read_telescope=lambda: dict(CONNECTED), read_stop=lambda: STOP)
+    assert asyncio.run(feed.snapshot())["telescope"]["stop"] == STOP
+
+
+def test_fast_changing_readings_are_not_a_change_of_their_own() -> None:
+    """Position and guiding wait; a stop goes out at once."""
+    first = {"telescope": phone_monitor.telescope_summary(CONNECTED)}
+    moved = {**CONNECTED, "ra": "17h 0m 0.00s", "dec": "+1° 00′ 00.0″", "altitude": "1° 0′ 0.0″"}
+    history = [{"rmsRa": 1.0, "rmsDec": 1.0, "time": time.time()}]
+    second = {"telescope": phone_monitor.telescope_summary({**moved, "guidingHistory": history})}
+    stopped = {"telescope": phone_monitor.telescope_summary(CONNECTED, STOP)}
+
+    assert phone_monitor.without_position(first) == phone_monitor.without_position(second)
+    assert phone_monitor.without_position(first) != phone_monitor.without_position(stopped)
 
 
 def test_placeholders_become_null() -> None:

@@ -25,6 +25,7 @@ from backend.services.coordinate_text import (
     format_right_ascension,
     parse_coordinate_text,
 )
+from backend.services.observatory.mount_stop_watch import MountStopWatch, mount_command_in_request
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +108,8 @@ class TelescopeService:
         self._last_status: dict[str, Any] | None = None
         self._last_status_at = 0.0
         self._telescope_offline = False
+        # Fed by `poll` with statuses and by the RPC dispatch with commands.
+        self._stop_watch = MountStopWatch()
 
     def set_auto_download_service(self, auto_download_service: Any) -> None:
         """Attach the service that copies finished frames into the library.
@@ -207,6 +210,39 @@ class TelescopeService:
         """
         return copy.deepcopy(self._last_status)
 
+    def note_request(self, method: str, params: dict[str, Any]) -> None:
+        """Note an RPC request that commands the mount.
+
+        A stop of tracking that follows is then not reported as one nobody
+        asked for.
+
+        Parameters
+        ----------
+        method : `str`
+            The RPC method about to run.
+        params : `dict`
+            Its parameters.
+        """
+        may_stop = mount_command_in_request(method, params)
+        if may_stop is not None:
+            self._stop_watch.note_command(may_stop)
+
+    def get_unasked_stop(self) -> dict[str, Any] | None:
+        """Say whether the mount stopped tracking although nobody asked.
+
+        It reads what `poll` saw, never the telescope.
+
+        Returns
+        -------
+        stop : `dict` or `None`
+            As from `MountStopWatch.current`.
+        """
+        try:
+            return self._stop_watch.current()
+        except Exception:  # a status detail must never break the phone's feed
+            logger.debug("Could not check for a stop of the mount", exc_info=True)
+            return None
+
     def get_recent_status(self) -> dict[str, Any]:
         """Return the last polled status when it is fresh, else poll now.
 
@@ -228,9 +264,9 @@ class TelescopeService:
     def poll(self) -> dict[str, Any]:
         """Do one round of the background loop.
 
-        Only the background loop calls this. It reads the status and tells
-        the automatic download about the camera, which may start a copy of
-        new frames.
+        Only the background loop calls this. It reads the status, looks for a
+        stop nobody asked for and tells the automatic download about the
+        camera, which may start a copy of new frames.
 
         Returns
         -------
@@ -238,6 +274,10 @@ class TelescopeService:
             The telescope status, as from `get_status`.
         """
         data = self.get_status()
+        try:
+            self._stop_watch.observe(data)
+        except Exception:  # a status detail must never break the telescope poll
+            logger.debug("Could not check for a stop of the mount", exc_info=True)
         if self._auto_download_service:
             self._auto_download_service.on_camera_status(data.get("cameraStatus"), data.get("targetName"))
         return data

@@ -27,15 +27,10 @@ from typing import Any
 import uvicorn
 from uvicorn.protocols.http.h11_impl import H11Protocol
 
+from backend.launch_contract import PHONE_PORT_VARIABLE, phone_port
 from backend.services.infrastructure import phone_access, session_auth
 
 logger = logging.getLogger(__name__)
-
-#: Names the port in a test or an isolated run.
-PHONE_PORT_VARIABLE = "ASTROMETRICS_PHONE_PORT"
-
-#: The port a phone connects to.
-DEFAULT_PHONE_PORT = 5001
 
 #: Seconds a new connection has to finish its handshake.
 HANDSHAKE_SECONDS = 10.0
@@ -154,10 +149,7 @@ class PhoneServer:
     @property
     def port(self) -> int:
         """The port a phone connects to."""
-        try:
-            return int(os.environ.get(PHONE_PORT_VARIABLE) or DEFAULT_PHONE_PORT)
-        except ValueError:
-            return DEFAULT_PHONE_PORT
+        return phone_port()
 
     @property
     def is_open(self) -> bool:

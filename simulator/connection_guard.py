@@ -9,6 +9,9 @@ harness (``build/tpm/seal_guard.py``) checks once at the end of a run.
 The check reads ``/proc`` for the process and everything it started, then
 asks ``ss`` for the TCP and UDP sockets and keeps those whose peer address is
 not a loopback address (`astrometricslib.drivers.is_loopback_host`).
+One kind is let through when the caller names its port: a phone that connects
+to the app's view-only phone port. It calls in and commands nothing, so it
+cannot take the simulator to a real telescope.
 A UDP socket with no peer (a listener) is not a connection and is skipped.
 It needs no root rights and opens no connection itself.
 
@@ -62,7 +65,7 @@ def descendant_pids(root_pid: int) -> set[int]:
     return found
 
 
-def parse_ss_connections(output: str, pids: set[int]) -> list[str]:
+def parse_ss_connections(output: str, pids: set[int], phone_port: int | None = None) -> list[str]:
     """Pick the connections of the given processes that leave this computer.
 
     Parameters
@@ -73,6 +76,9 @@ def parse_ss_connections(output: str, pids: set[int]) -> list[str]:
         address and the peer address.
     pids : `set` [`int`]
         The processes to look at.
+    phone_port : `int`, optional
+        The port the backend listens on for a phone. TCP connections made to
+        it are not reported. Default: every connection is.
 
     Returns
     -------
@@ -92,19 +98,23 @@ def parse_ss_connections(output: str, pids: set[int]) -> list[str]:
         owner_pids = {int(number) for number in re.findall(r"pid=(\d+)", users)}
         if not owner_pids & pids:
             continue
+        if phone_port is not None and parts[0] == "tcp" and parts[4].rsplit(":", 1)[1] == str(phone_port):
+            continue  # a phone that called in: the backend never calls out from its own listening port
         peer_address = peer.rsplit(":", 1)[0]
         if not is_loopback_host(peer_address):
             offending.append(line.strip())
     return offending
 
 
-def non_loopback_connections(root_pid: int) -> list[str]:
+def non_loopback_connections(root_pid: int, phone_port: int | None = None) -> list[str]:
     """List the TCP and UDP sockets of a process tree that leave this computer.
 
     Parameters
     ----------
     root_pid : `int`
         The backend's process id.
+    phone_port : `int`, optional
+        The phone's port, see `parse_ss_connections`.
 
     Returns
     -------
@@ -122,4 +132,4 @@ def non_loopback_connections(root_pid: int) -> list[str]:
     if result.returncode != 0:
         raise OSError(f"ss failed with exit code {result.returncode}: {result.stderr.strip()}")
     output = result.stdout
-    return parse_ss_connections(output, descendant_pids(root_pid))
+    return parse_ss_connections(output, descendant_pids(root_pid), phone_port)

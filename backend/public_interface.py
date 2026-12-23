@@ -53,6 +53,7 @@ from backend.launch_contract import (
     SourceChoice,
     choice_file_path,
     normalize_source,
+    phone_port,
     read_choice,
     write_choice,
 )
@@ -87,6 +88,7 @@ __all__ = [
     "UiEvent",
     "choice_file_path",
     "normalize_source",
+    "phone_port",
     "read_choice",
     "route_path",
     "write_choice",

@@ -193,6 +193,19 @@ def test_the_connection_guard_picks_out_only_non_loopback_peers() -> None:
     assert "pid=11" in offending[0]
 
 
+def test_the_connection_guard_lets_only_a_phone_call_in() -> None:
+    """A call to the phone port passes; a call out or to another port not."""
+    phone = 'tcp ESTAB 0 0 192.168.1.5:5001 192.168.1.9:55234 users:(("python",pid=10,fd=3))'
+    others = [
+        'tcp ESTAB 0 0 192.168.1.5:40000 192.168.1.9:5001 users:(("python",pid=10,fd=4))',
+        'tcp ESTAB 0 0 192.168.1.5:5000 192.168.1.9:55235 users:(("python",pid=10,fd=5))',
+        'udp ESTAB 0 0 192.168.1.5:5001 192.168.1.9:7624 users:(("python",pid=10,fd=6))',
+    ]
+    output = "\n".join([phone, *others])
+    assert parse_ss_connections(output, {10}, phone_port=5001) == others
+    assert parse_ss_connections(output, {10}) == [phone, *others]
+
+
 def test_the_connection_guard_catches_a_udp_peer_and_skips_an_unconnected_socket() -> None:
     """A UDP socket with a remote peer is reported; a UDP listener is not."""
     output = (

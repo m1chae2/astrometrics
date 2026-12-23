@@ -22,13 +22,19 @@ from unittest.mock import MagicMock
 import pytest
 import websockets
 
+from backend import launch_contract
 from backend.container import Container
-from backend.launch_contract import ACTIVE_SOURCE_VARIABLE, REAL_CONFIG_HOME_VARIABLE, SIMULATED
+from backend.launch_contract import (
+    ACTIVE_SOURCE_VARIABLE,
+    PHONE_PORT_VARIABLE,
+    REAL_CONFIG_HOME_VARIABLE,
+    SIMULATED,
+)
 from backend.routers import monitor_socket
 from backend.services.infrastructure import phone_access, phone_server
 from backend.services.infrastructure.phone_access import PhoneAccessService
 from backend.services.infrastructure.phone_monitor import MonitorFeed
-from backend.services.infrastructure.phone_server import PHONE_PORT_VARIABLE, PhoneServer
+from backend.services.infrastructure.phone_server import PhoneServer
 
 pytestmark = pytest.mark.anyio
 
@@ -276,7 +282,7 @@ async def test_a_simulated_telescope_opens_the_port_too(
     """The phone also works with the simulated telescope."""
     monkeypatch.delenv("ASTROMETRICS_TESTING", raising=False)
     monkeypatch.delenv(PHONE_PORT_VARIABLE)
-    monkeypatch.setattr(phone_server, "DEFAULT_PHONE_PORT", port)
+    monkeypatch.setattr(launch_contract, "DEFAULT_PHONE_PORT", port)
     monkeypatch.setenv(ACTIVE_SOURCE_VARIABLE, SIMULATED)
     phone_access.create_key()
     await _start(server)

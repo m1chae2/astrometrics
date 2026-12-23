@@ -27,11 +27,13 @@ from pathlib import Path
 __all__ = [
     "ACTIVE_SOURCE_VARIABLE",
     "CHOICE_FILE_NAME",
+    "DEFAULT_PHONE_PORT",
     "LAUNCHER_VARIABLE",
     "LAUNCH_ERROR_VARIABLE",
     "LAUNCH_NOTES_VARIABLE",
     "MISSING_PROGRAMS_VARIABLE",
     "NO_TELESCOPE",
+    "PHONE_PORT_VARIABLE",
     "REAL",
     "REAL_CACHE_HOME_VARIABLE",
     "REAL_CONFIG_HOME_VARIABLE",
@@ -44,6 +46,7 @@ __all__ = [
     "SourceChoice",
     "choice_file_path",
     "normalize_source",
+    "phone_port",
     "read_choice",
     "write_choice",
 ]
@@ -102,6 +105,36 @@ class SourceChoice:
     """The saved choice: ``source`` is ``real`` or ``simulated``."""
 
     source: str = REAL
+
+
+#: The port a phone connects to, for its view-only status feed.
+DEFAULT_PHONE_PORT = 5001
+
+#: Names another phone port, for a test or an isolated run.
+PHONE_PORT_VARIABLE = "ASTROMETRICS_PHONE_PORT"
+
+
+def phone_port(environ: Mapping[str, str] | None = None) -> int:
+    """Give the port a phone connects to.
+
+    The backend opens it, and the simulator's connection guard has to know it.
+
+    Parameters
+    ----------
+    environ : `~collections.abc.Mapping` [`str`, `str`], optional
+        The environment. Default: the process environment.
+
+    Returns
+    -------
+    port : `int`
+        The named port, or `DEFAULT_PHONE_PORT` when none is named or the
+        text is not a number.
+    """
+    environment = os.environ if environ is None else environ
+    try:
+        return int(environment.get(PHONE_PORT_VARIABLE) or DEFAULT_PHONE_PORT)
+    except ValueError:
+        return DEFAULT_PHONE_PORT
 
 
 def normalize_source(text: str | None) -> str:

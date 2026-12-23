@@ -25,9 +25,10 @@ runs unaware of simulation. One session goes like this:
    STEP``.
 5. Connection guard. Every few seconds the launcher lists the backend's TCP
    and UDP sockets. One to an address beyond this computer ends the session,
-   and so do three failed checks in a row. The guard acts after the fact; the
-   offline settings are what prevent traffic. The backend also gets
-   ``ASTROMETRICS_OFFLINE=1`` as a backstop.
+   and so do three failed checks in a row. A phone that connects to the
+   app's view-only phone port is let through. The guard acts after the
+   fact; the offline settings are what prevent traffic. The backend also
+   gets ``ASTROMETRICS_OFFLINE=1`` as a backstop.
 6. When the backend ends, the launcher stops the stand-ins, removes the
    library copy and releases the lock. Exit code 75 (`RESTART_EXIT_CODE`)
    means "the user changed the source": the launcher reads the choice again
@@ -62,7 +63,7 @@ from pathlib import Path
 import filelock
 
 from astrometricslib.drivers import OFFLINE_VARIABLE
-from backend.public_interface import AstrometricsApp
+from backend.public_interface import AstrometricsApp, phone_port
 from simulator import phd2_launch
 from simulator.connection_guard import non_loopback_connections
 from simulator.fit.results import RESULTS_FILE_NAME, fitted_controller_settings
@@ -753,7 +754,7 @@ class Launcher:
         guiding_operator: Callable[..., GuidingOutcome] = run_guiding_step,
         controller_settings: Mapping[str, float] | None = None,
         ready_check: Callable[[int], bool] = backend_is_ready,
-        connection_check: Callable[[int], list[str]] = non_loopback_connections,
+        connection_check: Callable[[int], list[str]] | None = None,
         guard_interval: float = GUARD_INTERVAL_SECONDS,
     ) -> None:
         """Keep the settings; nothing starts yet."""
@@ -773,7 +774,9 @@ class Launcher:
         self.guiding_operator = guiding_operator
         self.guiding_outcome: GuidingOutcome | None = None
         self.ready_check = ready_check
-        self.connection_check = connection_check
+        self.connection_check = connection_check or partial(
+            non_loopback_connections, phone_port=phone_port(self.environ)
+        )
         self.guard_interval = guard_interval
         self.stop_requested = threading.Event()
         self.operator_outcome: dict | None = None

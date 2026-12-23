@@ -190,7 +190,7 @@ def test_collect_inventory_covers_all_four_servers() -> None:
         ("processing_stack", "process", "image-processing"),
         ("processing_process_target", "change-data", "image-processing"),
         ("planner_packages_get", "observe", "planner"),
-        ("execution_abort_session", "change-data", "planner"),
+        ("observatory_run", "actuate", "observatory-control"),
         ("observatory_mount_slew", "actuate", "observatory-control"),
         ("observatory_remote_download_frames", "ingest", "observatory-sync"),
         ("observatory_mount_status", "observe", "observatory-status"),

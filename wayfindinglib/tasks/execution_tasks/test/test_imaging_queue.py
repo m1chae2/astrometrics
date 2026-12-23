@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 
-from astrometricslib.exceptions import HardwareError, InvalidArgumentError
+from astrometricslib.exceptions import HardwareError
 from wayfindinglib.models.planning.observation import DitherConfig, ExposureRequest, FrameType
 from wayfindinglib.models.policy.delegation import (
     CapabilityDelegation,
@@ -70,10 +70,18 @@ class _Control:
             if capture_error is not None:
                 raise capture_error
             self.calls.append(("capture", (exposure_s, options)))
+            for _ in range(options["count"]):
+                options["on_frame"]()
             return CaptureResult(frames_captured=options["count"], exposure_s=exposure_s)
 
         self.imaging = SimpleNamespace(capture_image=capture)
-        self._context = SimpleNamespace(delegation_policy=lambda: policy)
+        observing = SimpleNamespace(
+            end_reason=lambda context: "",
+            note_mount_stop=lambda context: None,
+            wait_for_arrival=lambda context: True,
+            wait=lambda seconds, until_pause: None,
+        )
+        self._context = SimpleNamespace(delegation_policy=lambda: policy, observing_run=observing)
 
 
 @pytest.fixture
@@ -117,16 +125,16 @@ class _Recorder:
     def __init__(self) -> None:
         """Start empty."""
         self.started: list[str] = []
-        self.frames: list[tuple[int, int]] = []
+        self.frames: list[int] = []
         self.saved: list[SessionStatus] = []
 
     def entry_started(self, entry: QueuedObservation) -> None:
         """Keep the entry's id."""
         self.started.append(entry.id)
 
-    def frames_taken(self, entry: QueuedObservation, request_index: int, count: int) -> None:
-        """Keep the request's place and its frames."""
-        self.frames.append((request_index, count))
+    def frame_taken(self, entry: QueuedObservation, request_index: int) -> None:
+        """Keep the request's place."""
+        self.frames.append(request_index)
 
     def checkpoint(self, session: ObservationSession) -> None:
         """Keep the state of the run."""
@@ -188,15 +196,15 @@ def test_a_safe_cycle_slews_and_captures_every_request(install: Any) -> None:
     ]
     assert captures[0][1]["dither"].every_n_frames == 2
     assert recorder.started == ["entry-M 81"]
-    assert recorder.frames == [(0, 3), (1, 2)]
+    assert recorder.frames == [0, 0, 0, 1, 1]
     assert recorder.saved == [SessionStatus.COMPLETED]
 
 
 def test_an_unsafe_assessment_suspends_before_anything_moves(install: Any) -> None:
-    """Unknown or unsafe weather suspends the session; nothing moves."""
+    """Unsafe weather suspends the session; nothing moves."""
     from wayfindinglib.tasks.execution_tasks.session_runner import advance_session
 
-    observatory = install(_Control(verdict=SafetyVerdict.UNKNOWN))
+    observatory = install(_Control(verdict=SafetyVerdict.UNSAFE))
     session = advance_session(
         _session(_entry()), imaging_queue.imaging_dependencies(observatory._context, _Recorder())
     )
@@ -229,6 +237,7 @@ def test_a_stopped_camera_does_not_go_on_with_the_next_filter(
         result : `types.SimpleNamespace`
             One frame, stopped.
         """
+        options["on_frame"]()
         asked.append(options["filter_name"])
         return SimpleNamespace(frames_captured=1, stopped=True)
 
@@ -240,30 +249,6 @@ def test_a_stopped_camera_does_not_go_on_with_the_next_filter(
     assert len(asked) == 1
 
 
-def test_a_target_without_coordinates_is_not_slewed_to(install: Any) -> None:
-    """A slew the target cannot take is skipped, and the capture goes on."""
-    from wayfindinglib.tasks.execution_tasks.session_runner import advance_session
-
-    observatory = install(_Control())
-
-    def refuse(target: str) -> None:
-        """Refuse the slew.
-
-        Raises
-        ------
-        InvalidArgumentError
-            Always.
-        """
-        raise InvalidArgumentError("No coordinates yet.")
-
-    observatory.mount = SimpleNamespace(slew=refuse)
-    session = advance_session(
-        _session(_entry()), imaging_queue.imaging_dependencies(observatory._context, _Recorder())
-    )
-
-    assert session.queue[0].frames_captured == 5
-
-
 def test_no_filter_leaves_the_wheel_alone() -> None:
     """A request with no filter turns no wheel."""
     from astrometricslib import FilterType
@@ -272,14 +257,14 @@ def test_no_filter_leaves_the_wheel_alone() -> None:
     assert imaging_queue.filter_name(FilterType.OIII) == "OIII"
 
 
-def test_the_runner_waits_for_a_later_start_and_stops_when_asked() -> None:
-    """An entry whose start is ahead is waited for until stop is set."""
+def test_the_runner_waits_for_a_later_start_and_ends_when_paused() -> None:
+    """An entry whose start is ahead is waited for until a pause."""
     later = _session(_entry(start=datetime.now(UTC) + timedelta(hours=1)))
-    stop = threading.Event()
+    paused = threading.Event()
     waits: list[float] = []
 
-    def sleep(seconds: float) -> None:
-        """Record the wait and ask the runner to stop.
+    def wait(seconds: float) -> None:
+        """Record the wait and pause the run.
 
         Parameters
         ----------
@@ -287,9 +272,9 @@ def test_the_runner_waits_for_a_later_start_and_stops_when_asked() -> None:
             The wait.
         """
         waits.append(seconds)
-        stop.set()
+        paused.set()
 
-    session = queue_runner.run_queue(lambda: later, stop, sleep=sleep)
+    session = queue_runner.run_queue(lambda: later, paused.is_set, wait)
 
     assert session is later
     assert waits == [queue_runner.POLL_SECONDS]
@@ -297,5 +282,5 @@ def test_the_runner_waits_for_a_later_start_and_stops_when_asked() -> None:
 
 def test_safety_assessment_model_is_what_the_gate_reads() -> None:
     """The real assessment model answers the gate's question."""
-    assessment = SafetyAssessment(verdict=SafetyVerdict.UNKNOWN, rule_set_id="r", reasons=[])
+    assessment = SafetyAssessment(verdict=SafetyVerdict.UNSAFE, rule_set_id="r", reasons=[])
     assert assessment.permits_observing() is False

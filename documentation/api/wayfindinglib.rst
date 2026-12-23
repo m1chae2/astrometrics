@@ -77,12 +77,6 @@ Observation planning API
 .. automodapi:: wayfindinglib.api.planner.catalogs
    :no-inheritance-diagram:
 
-Observation execution API
--------------------------
-
-.. automodapi:: wayfindinglib.api.execution
-   :no-inheritance-diagram:
-
 Result fields
 -------------
 

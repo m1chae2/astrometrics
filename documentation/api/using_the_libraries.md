@@ -195,7 +195,7 @@ report = wayfinder.planner.sky.get_visibility([target], until=until)
 ranking = wayfinder.planner.sky.get_tonight_advice()
 ```
 
-Without `until`, the report covers one moment, and each object gets its altitude, azimuth, and rise and set times. With `until`, it covers a span and adds the usable hours of the night. Times are in UTC. The `until` argument takes ISO 8601 text, a `datetime` or an Astropy `Time`, and a time with no zone counts as UTC. The call `get_tonight_advice` ranks the targets by what the next hour of each would add. The calls store nothing. The other parts of `wayfinder` are `observatory` (the devices, and how they did on past nights), `execution` (running a night's observations) and `review` (how good the pictures of past nights are).
+Without `until`, the report covers one moment, and each object gets its altitude, azimuth, and rise and set times. With `until`, it covers a span and adds the usable hours of the night. Times are in UTC. The `until` argument takes ISO 8601 text, a `datetime` or an Astropy `Time`, and a time with no zone counts as UTC. The call `get_tonight_advice` ranks the targets by what the next hour of each would add. The calls store nothing. The other parts of `wayfinder` are `observatory` (the devices, how they did on past nights, and running a night's observations) and `review` (how good the pictures of past nights are).
 
 To plan a night, make an observation of each target and put them in the package of the night. A target may be in it twice.
 

@@ -1,6 +1,6 @@
 """Abstract base class for camera hardware-control protocol drivers.
 
-Instantiated twice per rig by `ObservatoryControl` -- once with
+Instantiated twice per rig by `Observatory` -- once with
 ``role="main"`` for the imaging camera, once with ``role="guide"`` for
 the guide camera -- mirroring how
 `wayfindinglib/drivers/indi/camera_controller.py` already distinguishes

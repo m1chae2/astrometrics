@@ -299,17 +299,10 @@ def test_a_first_save_stores_the_session_as_it_is(butler: DiskButler) -> None:
     assert butler.get("observation_session", {"session_id": "new"}).id == "new"
 
 
-def test_the_imaging_queue_checkpoint_keeps_the_tick(
-    butler: DiskButler, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_imaging_queue_checkpoint_keeps_the_tick(butler: DiskButler) -> None:
     """The imaging queue checkpoint keeps a tick made after the load."""
     local = _stored_plan(butler)
-    monkeypatch.setattr(
-        imaging_queue,
-        "read_safety_status",
-        lambda context, include: SimpleNamespace(delegation_policy=None, assessment=None),
-    )
-    dependencies = imaging_queue.imaging_dependencies(SimpleNamespace(), butler)
+    dependencies = imaging_queue.imaging_dependencies(SimpleNamespace(delegation_policy=lambda: None), butler)
     _tick(butler, "night-1")
 
     local.status_detail = "cycle done"

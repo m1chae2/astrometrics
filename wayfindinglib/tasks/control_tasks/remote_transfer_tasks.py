@@ -29,7 +29,7 @@ from astrometricslib.exceptions import AstrometricsError, InvalidArgumentError
 
 if TYPE_CHECKING:
     from astrometricslib import FrameRecord, Target
-    from wayfindinglib.api.control.context import ControlContext
+    from wayfindinglib.api.observatory.context import ControlContext
 
 # The calibration kinds `astrometrics.calibration.frames.query` accepts.
 CalibrationKind = Literal["dark", "bias", "flat"]

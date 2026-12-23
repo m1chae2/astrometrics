@@ -27,19 +27,15 @@ APP_JOB_TOOLS: dict[str, str] = {
     "processing_photometry_run": "analysis:analyze_image",
     "processing_spectroscopy_run": "analysis:analyze_image",
     "processing_cancel": "processing:cancel",
-    "observatory_remote_sync_frames": "telescope:sync",
-    "observatory_remote_sync_logs": "telescope:sync_logs",
+    "observatory_remote_download_frames": "telescope:sync",
+    "observatory_remote_download_logs": "telescope:sync_logs",
 }
 """Tool name -> the backend RPC method that starts its work, the one the
 app's own button calls. The ``astrometrics-backend`` server serves these
 tools; the library servers do not reflect them."""
 
 LIVE_STATUS_TOOLS: dict[str, str] = {
-    "observatory_equipment_get_status": "control.equipment.get_status",
-    "observatory_guiding_get_status": "control.guiding.get_status",
-    "observatory_imaging_get_status": "control.imaging.get_status",
-    "observatory_mount_get_status": "control.mount.get_status",
-    "observatory_safety_get_status": "control.safety.get_status",
+    "observatory_get_status": "observatory.get_status",
     "review_nights_get_live_status": "review.nights.get_live_status",
 }
 """Tool name -> the `Wayfinder` method it reads. These tools read live device

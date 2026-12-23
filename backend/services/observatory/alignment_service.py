@@ -1,14 +1,13 @@
 """Purpose: Start and stop mount centering, and serve the alignment records.
 
 Description: Centering the mount on a target by plate solving is
-``control.mount.slew(destination, center=True)`` in the wayfinding
+``observatory.mount.slew(destination, center=True)`` in the wayfinding
 library, which records each round as an alignment attempt. This service
 only runs that call on a background thread and stops it, lists the
 recorded nights through ``review.alignment.query_nights``, reads the
-stored attempts, grouped by target, with ``review.alignment.query``, and
-records the plate-solve syncs and polar alignment runs that another
-program (such as Ekos) sends to the mount
-(``review.alignment.record_external``).
+stored attempts, grouped by target, with ``review.alignment.query``. The
+library stores what another program (such as Ekos) does by itself, and the
+mount's status says when the newest alignment was made.
 """
 
 import logging
@@ -18,11 +17,13 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
-from astrometricslib import SkyPosition, TargetCatalog
+import astropy.units as u
+from astropy.coordinates import SkyCoord
+
+from astrometricslib import TargetCatalog
 from astrometricslib.exceptions import AstrometricsError, InvalidArgumentError, StorageError
 from backend.services.coordinate_text import parse_coordinate_text
 from backend.services.error_logging import log_failure
-from wayfindinglib import ObservatoryControl
 
 logger = logging.getLogger(__name__)
 
@@ -78,7 +79,7 @@ class AlignmentService:
 
     def __init__(
         self,
-        observatory_api: ObservatoryControl,
+        observatory_api: Any,
         targets: TargetCatalog | None = None,
         review: Any = None,
     ) -> None:
@@ -86,8 +87,8 @@ class AlignmentService:
 
         Parameters
         ----------
-        observatory_api : `ObservatoryControl`
-            The Wayfinder's `control`, which runs the centering.
+        observatory_api : `Any`
+            The Wayfinder's `observatory`, which runs the centering.
         review : `ObservationReview`, optional
             The Wayfinder's `review`, which lists the recorded nights and
             groups attempts by target.
@@ -103,12 +104,13 @@ class AlignmentService:
         self._cancel_requested = threading.Event()
         self._is_starting = False
         self._run_started_at: float | None = None
-        # The last reads of the recorded attempts and of the polar alignment.
-        # `_change_count` goes up whenever something new may have been
-        # stored; a kept read made at an older count is read again.
+        # The last read of the recorded attempts, and the time of the newest
+        # alignment the mount reported. `_change_count` goes up whenever
+        # something new may have been stored; a kept read made at an older
+        # count is read again.
         self._change_count = 1
         self._kept_attempts = _KeptRead()
-        self._kept_polar_alignment = _KeptRead()
+        self._last_alignment_at: datetime | None = None
 
     def get_attempts(self) -> dict[str, list[dict]]:
         """List the live alignment attempts, and the same grouped by target.
@@ -128,8 +130,8 @@ class AlignmentService:
         Notes
         -----
         The recorded attempts are read again only when they can have
-        changed: a program other than this one stored a sync
-        (`poll_external_syncs`), a centering run started, is running or has
+        changed: a newer alignment was stored
+        (`note_last_alignment`), a centering run started, is running or has
         just ended, or `ATTEMPTS_REREAD_SECONDS` have passed. Otherwise the
         last read is reused. The ``solving`` entry is added on every call,
         so it appears and disappears at once.
@@ -158,7 +160,7 @@ class AlignmentService:
         value : `Any`
             The kept answer, or the fresh one when it was stale. It is stale
             when nothing was read yet, something may have been stored since
-            (`poll_external_syncs`, a run starting), a run is active or was
+            (`note_last_alignment`, a run starting), a run is active or was
             at the last read, or `ATTEMPTS_REREAD_SECONDS` have passed.
         """
         stale = (
@@ -216,31 +218,6 @@ class AlignmentService:
         if self._review is None:
             raise InvalidArgumentError("The alignment service was built without a review.")
         return self._review
-
-    def get_polar_alignment(self) -> dict[str, Any]:
-        """Get current or latest polar alignment assistant status.
-
-        The answer is kept and read again only when it can have changed, by
-        the same rules as `get_attempts`.
-
-        Returns
-        -------
-        status : `dict` [`str`, `Any`]
-            Polar alignment metrics and coordinates, camelCase keys. The
-            library reads a run in progress first, then the last stored
-            run.
-        """
-        return self._reread_if_stale(self._kept_polar_alignment, self._read_polar_alignment, self.is_active())
-
-    def _read_polar_alignment(self) -> dict[str, Any]:
-        """Read the polar alignment status from the review.
-
-        Returns
-        -------
-        status : `dict` [`str`, `Any`]
-            As in `get_polar_alignment`.
-        """
-        return self._require_review().alignment.get_polar_alignment().model_dump(by_alias=True)
 
     def list_sessions(self) -> list[dict[str, Any]]:
         """List the nights that recorded alignment data, newest first.
@@ -305,16 +282,17 @@ class AlignmentService:
         """
         return self.get_session_data("all")
 
-    def poll_external_syncs(self) -> None:
-        """Store the plate-solve syncs and polar alignment of other programs.
+    def note_last_alignment(self, last_alignment_at: datetime | None) -> None:
+        """Take in when the newest alignment was made.
 
-        The library drains what the INDI session queued and stores it as
-        alignment records (``review.alignment.record_external``). The same
-        call stores the guide samples of PHD2 or KStars/Ekos.
+        Parameters
+        ----------
+        last_alignment_at : `datetime` or `None`
+            From the mount's status. A new time makes the next
+            `get_attempts` read the attempts again.
         """
-        poll = self._require_review().alignment.record_external()
-        # Anything but a clear "stored nothing" counts as a change.
-        if not (poll.sync_count == 0 and poll.polar_alignment_recorded is False):
+        if last_alignment_at != self._last_alignment_at:
+            self._last_alignment_at = last_alignment_at
             self._change_count += 1
 
     def start_alignment(self, target_ra: str, target_dec: str) -> bool:
@@ -345,7 +323,7 @@ class AlignmentService:
         if self.is_active():
             logger.warning("Alignment already in progress")
             return False
-        position = SkyPosition(ra_deg=ra_deg % 360.0, dec_deg=dec_deg)
+        position = SkyCoord(ra_deg * u.deg, dec_deg * u.deg)
         self._cancel_requested.clear()
         self._is_starting = True
         try:
@@ -378,7 +356,7 @@ class AlignmentService:
     def cancel_alignment(self) -> bool:
         """Stop the current centering run.
 
-        Stops the mount through `control.mount.stop`, which also ends the
+        Stops the mount through `observatory.mount.stop`, which also ends the
         centering loop before its next step. The stop is sent even when no
         run is active; stopping a still mount does nothing.
 

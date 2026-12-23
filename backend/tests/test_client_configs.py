@@ -75,7 +75,7 @@ def test_committed_file_matches_the_generator(relative_path: str) -> None:
 def test_investigator_agent_has_only_offered_mcp_tools() -> None:
     """The agent lists offered MCP tools only, and no built-in tool."""
     tools = _agent_tools()
-    # Folding the narrow `control` reads into one read per child left about
+    # Folding the narrow `observatory` reads into one read per child left about
     # 60 tools, and folding the astrometricslib ones about 45; the check
     # guards against an empty or truncated list.
     assert len(tools) > 40

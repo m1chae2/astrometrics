@@ -1,4 +1,4 @@
-"""Purpose: Unit tests for the hardware operations behind `control`.
+"""Purpose: Unit tests for the hardware operations behind `observatory`.
 
 Description: Verifies `tasks/control_tasks/hardware_operations.py` against
 a duck-typed fake `ControlContext` rather than a real INDI connection:
@@ -25,7 +25,7 @@ from astrometricslib.exceptions import (
     NotFoundError,
     PermissionDeniedError,
 )
-from wayfindinglib.api.control.context import MotionStop
+from wayfindinglib.api.observatory.context import MotionStop
 from wayfindinglib.astronomy.coordinate_transforms import icrs_to_current_epoch
 from wayfindinglib.data_access.site_profile_reader import configured_observer_location
 from wayfindinglib.models.equipment_and_site.enclosure import Enclosure, EnclosureState, EnclosureType
@@ -224,6 +224,8 @@ def test_mount_status_reads_the_mount_and_the_ambient_values(mocker: MockerFixtu
         "pierSide": "WEST",
         "parked": False,
         "trackMode": "SIDEREAL",
+        "polarAlignment": None,
+        "lastAlignmentAt": None,
     }
     manager.focuser_driver.get_position.assert_not_called()
     manager.filter_wheel_driver.get_current_filter.assert_not_called()

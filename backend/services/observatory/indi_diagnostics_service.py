@@ -1,23 +1,21 @@
 """Backend service for raw INDI device and property inspection.
 
-Serves the three raw INDI actions that `IndiStatusPanel` calls, through
-`control.equipment`: `get_status(include=["indi_devices"])`,
-`get_status(include=["indi_properties"], device_name=...)` and
-`set_device_property`. Each returns an empty answer (or `False`) when the
-active mount does not use INDI.
+Serves the three raw INDI actions that `IndiStatusPanel` calls: the names of
+the devices and their raw values are parts of `observatory.get_status`, and
+`observatory.equipment.set_device_property` changes one value. Each returns an
+empty answer (or `False`) when the active mount does not use INDI.
 """
 
 from typing import Any
 
 from astrometricslib.exceptions import ConfigurationError, NotFoundError
-from wayfindinglib import ObservatoryControl
 
 
 class IndiDiagnosticsService:
     """Expose raw INDI device/property inspection over the RPC layer."""
 
-    def __init__(self, observatory_api: ObservatoryControl) -> None:
-        """Wrap the `ObservatoryControl` this service's actions serve."""
+    def __init__(self, observatory_api: Any) -> None:
+        """Keep the Wayfinder's `observatory`, which these calls serve."""
         self._observatory = observatory_api
 
     def get_devices(self) -> list[str]:
@@ -29,7 +27,7 @@ class IndiDiagnosticsService:
             Names of the currently connected INDI devices, or an empty
             list if the active mount protocol isn't ``"indi"``.
         """
-        return self._observatory.equipment.get_status(include=["indi_devices"]).indi_devices or []
+        return self._observatory.get_status(parts=["equipment"]).equipment.indi_devices or []
 
     def get_properties(self, device_name: str) -> dict[str, Any]:
         """List all registered properties for an INDI device.
@@ -40,8 +38,8 @@ class IndiDiagnosticsService:
             Mapping of property name to its details for the device, or
             an empty dict if the active mount protocol isn't ``"indi"``.
         """
-        status = self._observatory.equipment.get_status(include=["indi_properties"], device_name=device_name)
-        return status.indi_properties or {}
+        status = self._observatory.get_status(parts=["device_properties"])
+        return (status.device_properties or {}).get(device_name, {})
 
     def set_property(
         self, device_name: str, property_name: str, value: Any, element: str | None = None
@@ -56,7 +54,9 @@ class IndiDiagnosticsService:
             or element is not there.
         """
         try:
-            self._observatory.equipment.set_device_property(device_name, property_name, value, element)
+            self._observatory.equipment.set_device_property(
+                device_name, property_name, value, element=element
+            )
         except ConfigurationError, NotFoundError:
             return False
         return True

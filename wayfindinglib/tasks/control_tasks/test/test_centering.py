@@ -20,7 +20,7 @@ import pytest
 
 from astrometricslib import SkyPosition
 from astrometricslib.exceptions import PlateSolveFailedError
-from wayfindinglib.api.control.context import MotionStop
+from wayfindinglib.api.observatory.context import MotionStop
 from wayfindinglib.models.session.centering_exposure import CenteringExposure
 from wayfindinglib.models.session.correction_config import CorrectionConfig
 from wayfindinglib.tasks.control_tasks import centering, hardware_operations

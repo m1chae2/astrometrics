@@ -82,7 +82,9 @@ def _wayfinder(nights: tuple[frozenset[str], frozenset[str]]) -> SimpleNamespace
         recorded_session_nights=lambda: nights, get_guiding_samples=lambda **_keywords: []
     )
     butler = SimpleNamespace(get_all=lambda _dataset: [])
-    return SimpleNamespace(control=SimpleNamespace(_context=SimpleNamespace(records=records, butler=butler)))
+    return SimpleNamespace(
+        observatory=SimpleNamespace(_context=SimpleNamespace(records=records, butler=butler))
+    )
 
 
 def test_the_tuners_skip_when_nothing_is_stored() -> None:
@@ -146,7 +148,9 @@ def _recording_wayfinder(contexts: list, rows_by_night: dict[str, list[dict[str,
         get_guiding_samples=lambda session_id, **_keywords: rows_by_night.get(session_id, []),
     )
     butler = SimpleNamespace(get_all=lambda _dataset: contexts)
-    return SimpleNamespace(control=SimpleNamespace(_context=SimpleNamespace(records=records, butler=butler)))
+    return SimpleNamespace(
+        observatory=SimpleNamespace(_context=SimpleNamespace(records=records, butler=butler))
+    )
 
 
 def _rows(times: list[float], errors: list[float]) -> list[dict[str, float]]:

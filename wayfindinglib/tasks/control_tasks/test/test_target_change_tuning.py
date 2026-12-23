@@ -34,7 +34,7 @@ def _inputs(monkeypatch: pytest.MonkeyPatch, positions: list[tuple[float, float]
         Inputs with a fake ``"wayfinder"`` service.
     """
     monkeypatch.setattr(tuning, "slew_end_positions", lambda _context: positions)
-    wayfinder = SimpleNamespace(control=SimpleNamespace(_context=object()))
+    wayfinder = SimpleNamespace(observatory=SimpleNamespace(_context=object()))
     return TuningInputs(_SETUP, None, None, {"wayfinder": wayfinder})
 
 

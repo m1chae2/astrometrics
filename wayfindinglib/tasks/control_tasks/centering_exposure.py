@@ -64,7 +64,7 @@ from wayfindinglib.tasks.control_tasks import sky_rate_tasks
 
 if TYPE_CHECKING:
     from astrometricslib.arguments import TimeInput
-    from wayfindinglib.api.control.context import ControlContext
+    from wayfindinglib.api.observatory.context import ControlContext
 
 __all__ = [
     "choose_centering_exposure",
@@ -962,7 +962,7 @@ def get_centering_exposure(
 ) -> CenteringExposure:
     """Choose the centering exposure for a slew destination.
 
-    The work behind ``control.mount.get_centering_exposure``: it turns the
+    The work behind ``observatory.mount.slew(center=True)``: it turns the
     destination into a sky position and the time into seconds, then calls
     `choose_centering_exposure`.
 

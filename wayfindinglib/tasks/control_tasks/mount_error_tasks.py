@@ -23,7 +23,7 @@ from wayfindinglib.models.session.telemetry import MEASURED_GUIDING_SAMPLE_SOURC
 from wayfindinglib.models.session.unguided_mount_error import UnguidedMountError
 
 if TYPE_CHECKING:
-    from wayfindinglib.api.control.context import ControlContext
+    from wayfindinglib.api.observatory.context import ControlContext
     from wayfindinglib.models.session.guiding_run import GuidingRunSummary
 
 _SAMPLE_READ_LIMIT = 200000

@@ -4,10 +4,11 @@ Description: `advance_session` runs one cycle of an observing session's
 queue, but every step that touches hardware is handed to it as
 `SessionRunnerDependencies`. `imaging_dependencies` builds those steps
 for an imaging queue from the shared `ControlContext` and the functions
-behind `control` (library code does not call the public objects):
+behind `observatory` (library code does not call the public objects):
 
 - the safety gate reads a fresh safety assessment
-  (`control_status.read_safety_status`); "unknown" counts as unsafe;
+  (`hardware_operations.refresh_safety_assessment`); "unknown" counts as
+  unsafe;
 - the delegation policy decides, per capability, whether a step is sent
   to the hardware, only recorded, or left to another program;
 - the one action per entry is a slew to its target (`MOUNT_CONTROL`);
@@ -30,14 +31,14 @@ from typing import TYPE_CHECKING, Any
 from astrometricslib.exceptions import AstrometricsError, ConflictError, InvalidArgumentError, NotFoundError
 from wayfindinglib.models.planning.observation_package import FrameType
 from wayfindinglib.models.policy.delegation import ObservatoryCapability
+from wayfindinglib.tasks.control_tasks import hardware_operations
 from wayfindinglib.tasks.control_tasks.centering import slew_to
-from wayfindinglib.tasks.control_tasks.control_status import read_safety_status
 from wayfindinglib.tasks.control_tasks.imaging_capture import capture_frames
 from wayfindinglib.tasks.execution_tasks.session_runner import ActionDisposition, SessionRunnerDependencies
 
 if TYPE_CHECKING:
     from astrometricslib import FilterType
-    from wayfindinglib.api.control.context import ControlContext
+    from wayfindinglib.api.observatory.context import ControlContext
     from wayfindinglib.drivers.butler import DiskButler
     from wayfindinglib.models.session.meridian_flip import MeridianFlipOutcome
     from wayfindinglib.models.session.observation_session import ObservationSession, QueuedObservationPackage
@@ -173,10 +174,10 @@ def imaging_dependencies(context: ControlContext, butler: DiskButler) -> Session
         assessment : `SafetyAssessment`
             The verdict.
         """
-        return read_safety_status(context, ["assessment"]).assessment
+        return hardware_operations.refresh_safety_assessment(context)
 
     return SessionRunnerDependencies(
-        delegation_policy=read_safety_status(context, ["delegation_policy"]).delegation_policy,
+        delegation_policy=context.delegation_policy(),
         get_safety_assessment=assessment,
         required_device_states=lambda entry: [],
         check_meridian_crossing=lambda entry, now: False,

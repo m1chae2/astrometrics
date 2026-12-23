@@ -428,9 +428,9 @@ def test_a_sync_that_added_frames_asks_for_a_re_read() -> None:
     asked: list[list[str]] = []
 
     class _Remote:
-        """A stand-in `control.remote` that copies two frames at once."""
+        """A stand-in `observatory.remote` that copies two frames at once."""
 
-        def sync_frames(
+        def download_frames(
             self, target: object = None, kind: str | None = None, dry_run: bool = False
         ) -> SimpleNamespace:
             """Report two copied frames.

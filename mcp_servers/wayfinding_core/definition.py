@@ -3,10 +3,9 @@
 Description: The server reflects the public methods of `Wayfinder`. The
 tools turn the client's ids into library objects (a target, a star) and its
 frame filters into a frame choice before the call.
-``control`` itself holds only the driver properties, which are not tools. Its
-operations live on six children, so each child gets its own prefix, such
-as ``observatory_mount_park``. ``planning`` holds four objects and
-``review`` five, each with a prefix of its own, such as
+The commands of ``observatory`` live on six groups, so each group gets its
+own prefix, such as ``observatory_mount_park``. ``planning`` holds four objects
+and ``review`` five, each with a prefix of its own, such as
 ``planning_sessions_get`` and ``review_nights_query``. The server's manifest,
 ``tool_manifest.json`` in this folder, decides which tools a profile may use.
 """
@@ -24,14 +23,15 @@ SERVER_NAME = "wayfindinglib-core"
 MANIFEST_PATH = Path(__file__).resolve().parent / "tool_manifest.json"
 """The reviewed list of this server's tools."""
 
-CONTROL_CHILDREN = ("mount", "imaging", "guiding", "remote", "safety", "equipment")
-"""The children of `Wayfinder.control` that hold its operations."""
+OBSERVATORY_GROUPS = ("mount", "imaging", "guiding", "remote", "safety", "equipment")
+"""The groups of `Wayfinder.observatory` that hold its commands."""
 
 REVIEW_CHILDREN = ("nights", "targets", "guiding", "performance", "alignment")
 """The objects of `Wayfinder.review` that hold its reads."""
 
 BRANCH_PREFIXES = {
-    **{f"control.{child}": f"observatory_{child}" for child in CONTROL_CHILDREN},
+    "observatory": "observatory",
+    **{f"observatory.{child}": f"observatory_{child}" for child in OBSERVATORY_GROUPS},
     "planning.sessions": "planning_sessions",
     "planning.packages": "planning_packages",
     "planning.sky": "planning_sky",

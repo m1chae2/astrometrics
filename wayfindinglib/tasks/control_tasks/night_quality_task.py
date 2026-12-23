@@ -102,7 +102,7 @@ from wayfindinglib.models.session.night_quality import (
 from wayfindinglib.tasks.control_tasks import night_analysis
 
 if TYPE_CHECKING:
-    from wayfindinglib.api.control.context import ControlContext
+    from wayfindinglib.api.observatory.context import ControlContext
 
 NIGHT_QUALITY_ENTRY = "WAY-74"
 """Register entry behind the night review."""

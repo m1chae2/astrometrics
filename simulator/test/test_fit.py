@@ -707,14 +707,16 @@ def _fake_wayfinder(**overrides: Any) -> SimpleNamespace:
         calls.append(name)
         return answer
 
-    guiding = SimpleNamespace(
-        query_guider_calibrations=lambda: record("query_guider_calibrations", answers["calibrations"])
+    internal = SimpleNamespace(
+        query_guider_calibrations=lambda: record("query_guider_calibrations", answers["calibrations"]),
+        measure_unguided_error=lambda: record("measure_unguided_error", answers["mount_error"]),
+        measure_spectrum=lambda: record("measure_spectrum", answers["spectrum"]),
+        predict_sky_rate=lambda *a, **k: record("predict_sky_rate", answers["sky"]),
+        measure_focus_temperature=lambda: record("measure_focus", answers["focus"]),
     )
     review = SimpleNamespace(
         guiding=SimpleNamespace(
             query_runs=lambda **kwargs: record(f"query_runs:{kwargs}", answers["runs"]),
-            measure_unguided_error=lambda: record("measure_unguided_error", answers["mount_error"]),
-            measure_spectrum=lambda: record("measure_spectrum", answers["spectrum"]),
         ),
         alignment=SimpleNamespace(
             query=lambda **kwargs: record(f"records:{kwargs}", answers["records"]),
@@ -722,11 +724,9 @@ def _fake_wayfinder(**overrides: Any) -> SimpleNamespace:
         ),
         performance=SimpleNamespace(
             get_envelope=lambda: record("get_envelope", answers["envelope"]),
-            predict_sky_rate=lambda *a, **k: record("predict_sky_rate", answers["sky"]),
-            measure_focus_temperature=lambda: record("measure_focus", answers["focus"]),
         ),
     )
-    return SimpleNamespace(control=SimpleNamespace(guiding=guiding), review=review, calls=calls)
+    return SimpleNamespace(_internal=internal, review=review, calls=calls)
 
 
 def test_collect_reads_every_row_and_names_the_public_calls() -> None:
@@ -735,7 +735,7 @@ def test_collect_reads_every_row_and_names_the_public_calls() -> None:
     rows = measurements.candidates
     assert rows["guide_rate"][0].kind == "newest real record"
     assert {c.kind for c in rows["guide_rate"]} == {"newest real record", "history fit"}
-    assert rows["periodic_error"][0].call == "wayfinder.review.guiding.measure_unguided_error"
+    assert rows["periodic_error"][0].call == "wayfinder._internal.measure_unguided_error"
     assert rows["periodic_error"][0].nights == ["2026-10-02", "2026-10-03"]
     assert rows["polar_error"][0].note.startswith("A single polar alignment measurement")
     assert rows["seeing"][0].kind == "performance envelope"
@@ -798,7 +798,7 @@ def test_a_target_below_the_horizon_is_moved_to_the_meridian() -> None:
         return up if len(asked) > 1 else down
 
     wayfinder = _fake_wayfinder()
-    wayfinder.review.performance.predict_sky_rate = predict
+    wayfinder._internal.predict_sky_rate = predict
     measurements = collect_measurements(wayfinder, 250.4, 36.46, J2000_EPOCH_SECONDS, -105.0)
     candidate = measurements.candidates["sky_glow"][0]
     assert asked[1] == pytest.approx(meridian_ra_degrees(J2000_EPOCH_SECONDS, -105.0))
@@ -822,7 +822,7 @@ def test_a_failing_call_is_a_note_and_other_rows_still_run() -> None:
         """
         raise ValueError("nothing recorded")
 
-    wayfinder.review.guiding.measure_unguided_error = fail
+    wayfinder._internal.measure_unguided_error = fail
     measurements = collect_measurements(wayfinder, 0.0, 0.0)
     assert "periodic_error" not in measurements.candidates
     assert "seeing" in measurements.candidates

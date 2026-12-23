@@ -36,7 +36,9 @@ In the desktop app, these steps are on the Observatory Manager and the Observati
 :class: python-call
 
 - `Wayfinder()` opens the observatory library. While the app is open, control the telescope through `app.wayfinder` instead ([Working with the running app](../api/using_the_libraries.md#working-with-the-running-app)).
-- {py:class}`wayfinder.control <wayfindinglib.ObservatoryControl>` holds the mount, imaging, guiding, safety and remote parts.
+- {py:meth}`wayfinder.observatory.get_status(parts=["mount"]) <wayfindinglib.api.observatory.observatory.Observatory.get_status>` reads what the equipment is doing. Leave `parts` out to read everything.
+- `wayfinder.observatory` also holds the commands, in six groups: `mount`, `imaging`, `guiding`, `safety`, `equipment` and `remote`.
+- {py:meth}`wayfinder.observatory.equipment.update_settings <wayfindinglib.api.observatory.equipment.EquipmentControl.update_settings>` changes the pointing limits, the meridian flip and the blocked parts of the sky.
 - {py:meth}`wayfinder.execution.run <wayfindinglib.ObservationExecution.run>` runs an observing session.
 - The [telescope control notebook](../notebooks/wayfinding/control/telescope_control.ipynb) runs these calls.
 :::

@@ -93,7 +93,7 @@ def run_observation_session_recorder() -> None:
 
     print("Connecting to observatory INDI driver...")
     try:
-        wayfinder.control.equipment.connect()
+        wayfinder.observatory.equipment.connect()
         session_id = _ensure_session(wayfinder, session_id).id
 
         print("Connecting to PHD2...")

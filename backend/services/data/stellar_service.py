@@ -31,6 +31,7 @@ from astrometricslib.drivers import (
     resolve_mounted_path,
 )
 from astrometricslib.exceptions import AstrometricsError, ConflictError, InvalidArgumentError, NotFoundError
+from backend.services.data.constellation_lines import read_constellation_lines
 from backend.services.data.delete_answer import DeleteAnswer, delete_answer
 from backend.services.data.deletion_archive import archive_record_before_delete
 from backend.services.data.detected_field_objects import DetectedFieldObjects
@@ -1664,12 +1665,13 @@ class StellarService:
         dict
             ``installed``, ``complete``, ``star_count``, ``pixels_downloaded``,
             ``pixels_total``, ``healpix_level``, ``magnitude_limit`` and
-            ``size_megabytes`` (from ``planning.catalogs.get_deep_status``),
+            ``size_megabytes`` (which the library gives with every search),
             plus ``installCommand``: the command that downloads it.
         """
-        status = self.wayfinder.planning.catalogs.get_deep_status().model_dump(
-            mode="json", exclude={"estimate"}
-        )
+        # A search of a tiny circle among the library's targets reads only this
+        # computer, and its answer says what is installed.
+        found = self.wayfinder.planning.catalogs.query_sources(0.0, 0.0, 0.01, source=["targets"])
+        status = found.deep_catalog.model_dump(mode="json", exclude={"estimate"})
         status["installCommand"] = DEEP_CATALOG_INSTALL_COMMAND
         return status
 
@@ -1711,7 +1713,7 @@ class StellarService:
         result : `list` of `dict`
             Constellation stick-figure line segments.
         """
-        return [segment.model_dump() for segment in self.wayfinder.planning.sky.get_constellation_lines()]
+        return read_constellation_lines()
 
     def _sky_object(self, name: str) -> Target | StellarObject | dict[str, Any]:
         """Turn a name into the object the visibility read takes.

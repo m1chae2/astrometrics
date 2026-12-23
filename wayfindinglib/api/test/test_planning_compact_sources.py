@@ -7,6 +7,7 @@ arguments that do not go together.
 
 import pytest
 
+from astrometricslib import AppConfiguration
 from astrometricslib.exceptions import InvalidArgumentError
 from wayfindinglib.api.planning.catalogs import PlanningCatalogs
 from wayfindinglib.models.planning.sky_source import SkySource
@@ -25,6 +26,7 @@ def make_catalogs() -> PlanningCatalogs:
     """
     context = PlanningContext.__new__(PlanningContext)
     context._sky_engine = object()
+    context.config = AppConfiguration()
     return PlanningCatalogs(context)
 
 

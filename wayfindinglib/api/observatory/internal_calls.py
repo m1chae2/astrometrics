@@ -256,6 +256,29 @@ class InternalCalls(ControlChild):
 
         return measure_focus_temperature_coefficient(self._context, exclude_nights, source)
 
+    def measure_star_width(self) -> float | None:
+        """Give the usual star width of the active telescope and camera.
+
+        It is the median over their light frames, the one the equipment
+        limits are worked out with.
+
+        Owner:
+            wayfindinglib.tasks.control_tasks.performance_envelope_tasks.get_performance_envelope
+
+        Returns
+        -------
+        width : `float` or `None`
+            Full width at half maximum in arcseconds. `None` when no
+            telescope and camera are chosen, or no star width is measured
+            yet.
+        """
+        from wayfindinglib.tasks.control_tasks.performance_envelope_tasks import get_performance_envelope
+
+        envelope = get_performance_envelope(self._context)
+        if envelope is None or envelope.value("trailing_limit") is None:
+            return None
+        return float(envelope.limit_inputs["trailing_limit"]["fwhm_arcsec"])
+
     def predict_sky_rate(
         self,
         ra_deg: float,

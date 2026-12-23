@@ -13,8 +13,9 @@ Description: One run of `suggest` does four things:
 * **A package.** With a night, the suggestions that fit into its dark hours
   are grouped, those an hour helps most first. A night the user has planned
   gets none.
-* **The checklist.** A calibration problem in a target's report becomes an
-  item of the checklist of tonight's package.
+* **The checklist.** A calibration problem of a target
+  (`wayfindinglib.analytics.calibration_checklist`) becomes an item of the
+  checklist of tonight's package.
 
 The slow part, reading frames and measurements, comes first. The suggestions
 are then written in one transaction against the records as they are at that
@@ -33,17 +34,16 @@ from datetime import date, datetime, timedelta
 from astrometricslib import JobSummary, Target
 from astrometricslib.exceptions import AstrometricsError, InvalidArgumentError
 from astrometricslib.jobs import registered_job
+from wayfindinglib.analytics.calibration_checklist import CalibrationChecklist
 from wayfindinglib.analytics.observation_reading import (
     ObservationReader,
     current_night,
     record_captured_observations,
 )
-from wayfindinglib.analytics.result_quality.all_rules import ALL_RULES
 from wayfindinglib.drivers.butler import PlanRecords
 from wayfindinglib.models.planning.observation import ObservationPlan
 from wayfindinglib.models.planning.observation_package import ChecklistItem
 from wayfindinglib.models.planning.stored_plan import StoredObservation, StoredPackage
-from wayfindinglib.models.quality.statements import StatementKind
 from wayfindinglib.models.session.observation_run_result import ObservationRunResult
 from wayfindinglib.tasks.planning_tasks import planning_context
 from wayfindinglib.tasks.planning_tasks.package_records import add_checklist_items
@@ -469,7 +469,7 @@ def _choose_visits(visits: Iterable[_Visit]) -> list[str]:
 
 
 def _add_calibration_items(context: PlanningContext, tonight: str, target_ids: Iterable[str]) -> str:
-    """Add what the targets' reports say about calibration to the checklist.
+    """Add the calibration problems of some targets to the checklist.
 
     Parameters
     ----------
@@ -485,31 +485,13 @@ def _add_calibration_items(context: PlanningContext, tonight: str, target_ids: I
     note : `str`
         One sentence when nothing could be added. Else empty.
     """
-    from wayfindinglib.tasks.planning_tasks.target_report_tasks import build_target_dataset_report
-
-    checklist_rules = {rule.name for rule in ALL_RULES if rule.produces == "checklist_item"}
+    checklist = CalibrationChecklist(context.astrometrics)
     items: list[ChecklistItem] = []
     for target_id in target_ids:
         try:
-            report = build_target_dataset_report(
-                planning_context.library_target(context.astrometrics, target_id),
-                astrometrics=context.astrometrics,
-                butler=context.butler,
-                config=context.config,
-            )
+            items += checklist.items_for(planning_context.library_target(context.astrometrics, target_id))
         except READ_ERRORS as error:
-            logger.warning("%s has no report: %s", target_id, error)
-            continue
-        items.extend(
-            ChecklistItem(
-                rule=statement.rule,
-                capture_setting=statement.capture_setting,
-                label=statement.plain_message or statement.message,
-            )
-            for statement in report.statements
-            if statement.rule in checklist_rules
-            and statement.kind in (StatementKind.WARNING, StatementKind.RECOMMENDATION)
-        )
+            logger.warning("The calibration of %s could not be checked: %s", target_id, error)
     if not items:
         return ""
 

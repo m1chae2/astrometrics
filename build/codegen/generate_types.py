@@ -56,7 +56,6 @@ from astrometricslib.models.quality.measurement import (
     MeasurementStatus,
     QualityMeasurement,
     QualitySubject,
-    StarResultReference,
     SubjectLevel,
 )
 from astrometricslib.models.quality.metric_spec import (
@@ -133,7 +132,6 @@ from wayfindinglib.models.planning.framing import MosaicPanel, SkyCorner
 from wayfindinglib.models.planning.observation import ExposureRequest, Observation
 from wayfindinglib.models.planning.observation_package import ObservationPackage
 from wayfindinglib.models.planning.sky_source import SkySource
-from wayfindinglib.models.planning.target_report import TargetDatasetReport
 from wayfindinglib.models.planning.visibility import (
     MeridianCrossing,
     MeridianStatus,
@@ -143,7 +141,6 @@ from wayfindinglib.models.planning.visibility import (
     VisibilitySample,
     VisibilitySpan,
 )
-from wayfindinglib.models.quality.statements import NeedsAttention, TargetStatement
 from wayfindinglib.models.session.equipment_performance import NightPerformance
 from wayfindinglib.models.session.telemetry import (
     Alignment,
@@ -462,8 +459,8 @@ def nested_types(model: type[BaseModel], overrides: dict[str, Any] | None = None
 def generate_closure(roots: list[type], already_named: set[str]) -> list[str]:
     """Write the roots and the models and enums they use.
 
-    The night plan and the target report hold many nested models. Listing each
-    by hand would go stale, so this follows the field types instead.
+    A night's package holds many nested models. Listing each by hand would go
+    stale, so this follows the field types instead.
 
     Parameters
     ----------
@@ -668,7 +665,6 @@ def render_types() -> str:
         generate_interface(QualitySubject, "QualitySubject"),
         generate_interface(QualityLimit, "QualityLimit"),
         generate_interface(CaptureSetting, "CaptureSetting"),
-        generate_interface(StarResultReference, "StarResultReference"),
         generate_interface(MeasurementReference, "MeasurementReference"),
         generate_interface(QualityMeasurement, "QualityMeasurement"),
         generate_interface(QualityRowFile, "QualityRowFile"),
@@ -685,9 +681,9 @@ def render_types() -> str:
         generate_interface(StarProfileMeasurement, "StarProfileMeasurement"),
     ]
 
-    # The night's package, the observations and the target dataset report, with
-    # every model and enum they hold (#95), and the replies of the night,
-    # safety-status and calibration-query reads (#96).
+    # The night's package and the observations, with every model and enum they
+    # hold (#95), and the replies of the night, safety-status and
+    # calibration-query reads (#96).
     written = {block.split("export ", 1)[1].split(" ", 2)[1].split("{")[0] for block in interfaces}
     interfaces.extend(
         generate_closure(
@@ -696,9 +692,6 @@ def render_types() -> str:
                 Observation,
                 Telescope,
                 ExposureRequest,
-                TargetStatement,
-                NeedsAttention,
-                TargetDatasetReport,
                 NightPerformance,
                 SafetyStatus,
                 CameraNoiseSetting,

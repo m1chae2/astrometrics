@@ -30,6 +30,10 @@ STARTING_SET = frozenset({
 
 # Stored, but read by nothing. They are to be removed (#214).
 WITHOUT_READER = frozenset({
+    "frame.detected_region_count",
+    "frame.pointing_offset_fraction",
+    "frame.read_noise_e",
+    "frame.sky_noise_e",
     "frame.star_elongation_angle_deg",
     "frame.star_elongation_coherence",
     "frame.star_width_center_px",
@@ -37,14 +41,19 @@ WITHOUT_READER = frozenset({
     "frame.star_width_corner_xhigh_ylow_px",
     "frame.star_width_corner_xlow_yhigh_px",
     "frame.star_width_corner_xlow_ylow_px",
+    "photometry.target_catalog_amplitude_mag",
     "stacking.effective_frame_count",
     "stacking.expected_master_dark_noise_stack_unit",
+    "stacking.expected_stack_fwhm_px",
     "stacking.frame_registration_rotation_deg",
+    "stacking.group_brightest_star_peak_fraction",
     "stacking.group_frames_stacked_count",
     "stacking.group_gain_applied",
     "stacking.group_reference_exposure_s",
     "stacking.noise_reference_flux_stack_unit",
     "stacking.normalization_scale",
+    "stacking.rejected_pixel_fraction",
+    "stacking.stacked_fwhm_px",
     "stacking.star_elongation",
     "stacking.star_elongation_angle_deg",
     "stacking.star_elongation_coherence",
@@ -59,9 +68,16 @@ WITHOUT_READER = frozenset({
 # The file that reads each other metric.
 READERS: dict[str, tuple[str, ...]] = {
     "astrometricslib/_internal/drivers/stored_quality.py": (
+        "stacking.effective_time_s",
         "stacking.empty_aperture_noise_normalized",
+        "stacking.measured_to_predicted_noise_ratio",
         "stacking.point_source_depth_5sigma_mag",
     ),
+    "astrometricslib/pipelines/stacking/frame_status.py": (
+        "frame.set_aside_sky_median_adu",
+        "frame.star_elongation",
+    ),
+    "astrometricslib/pipelines/stacking/pre_processing/blink_pair.py": ("frame.sky_unevenness",),
     "astrometricslib/pipelines/stacking/post_processing/stack_blank_tuning.py": (
         "stacking.negative_pixel_max_fraction",
         "stacking.zero_pixel_fraction",
@@ -92,38 +108,22 @@ READERS: dict[str, tuple[str, ...]] = {
         "stacking.frame_weight",
         "stacking.frames_stacked_count",
     ),
-    "wayfindinglib/analytics/result_quality/rules.py": (
-        "stacking.measured_to_predicted_noise_ratio",
-        "frame.detected_region_count",
-        "frame.focuser_temperature_degc",
-        "frame.read_noise_e",
-        "frame.set_aside_sky_median_adu",
-        "frame.sky_noise_e",
-        "frame.sky_rate_e_per_s_per_px",
-        "frame.star_elongation",
-        "frame.star_width_moffat_arcsec",
-        "frame.star_width_moffat_px",
+    "wayfindinglib/analytics/calibration_checklist.py": (
+        "frame.sensor_temperature_degc",
         "stacking.empty_aperture_noise_stack_unit",
-        "stacking.expected_stack_fwhm_px",
         "stacking.flat_frame_count",
         "stacking.flat_noise_fraction",
         "stacking.flat_noise_in_aperture_stack_unit",
-        "stacking.group_brightest_star_peak_fraction",
-        "stacking.rejected_pixel_fraction",
-        "stacking.stacked_fwhm_px",
-    ),
-    "wayfindinglib/analytics/result_quality/science_goal.py": ("photometry.variable_candidate_count",),
-    "wayfindinglib/tasks/control_tasks/centering_exposure.py": ("photometry.catalog_zero_point_gaia_g_mag",),
-    "wayfindinglib/tasks/planning_tasks/target_report_inputs.py": (
-        "frame.pointing_offset_fraction",
-        "frame.sky_unevenness",
         "stacking.group_exposure_s",
     ),
-    "wayfindinglib/tasks/planning_tasks/target_report_tasks.py": (
-        "frame.sensor_temperature_degc",
-        "photometry.target_catalog_amplitude_mag",
-        "stacking.effective_time_s",
+    "wayfindinglib/analytics/result_quality/focus_drift.py": ("frame.focuser_temperature_degc",),
+    "wayfindinglib/analytics/result_quality/frame_observations.py": ("frame.sky_rate_e_per_s_per_px",),
+    "wayfindinglib/analytics/result_quality/library_inputs.py": ("photometry.variable_candidate_count",),
+    "wayfindinglib/analytics/star_definitions.py": (
+        "frame.star_width_moffat_arcsec",
+        "frame.star_width_moffat_px",
     ),
+    "wayfindinglib/tasks/control_tasks/centering_exposure.py": ("photometry.catalog_zero_point_gaia_g_mag",),
 }
 
 

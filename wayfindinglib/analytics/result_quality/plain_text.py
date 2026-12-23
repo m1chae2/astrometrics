@@ -5,9 +5,6 @@ for scripts and the AI companion) and a plain message (for the observer).
 The plain message is one or two short sentences in everyday words. This
 module holds the few helpers the rules share when they write it:
 
-* `exposure_phrases` writes the exposure of a capture setting as a phrase
-  that reads well mid-sentence ("the 90 s frames", or "these frames" when the
-  exposure is not known).
 * `plain_missing_data` writes the plain message of a rule that could not be
   checked because data is missing.
 * `format_plain` fills a rule's plain template, and stops with a clear error
@@ -23,34 +20,9 @@ from typing import Any
 from wayfindinglib.models.quality.rule import QualityRule
 
 __all__ = [
-    "exposure_phrases",
     "format_plain",
     "plain_missing_data",
 ]
-
-
-def exposure_phrases(exposure_s: float | None) -> dict[str, str]:
-    """Write a capture setting's exposure as phrases for plain templates.
-
-    Parameters
-    ----------
-    exposure_s : `float` or `None`
-        The exposure of one frame, in seconds, or ``None`` when the setting
-        does not say.
-
-    Returns
-    -------
-    phrases : `dict` [`str`, `str`]
-        ``exposure_phrase`` (``"the 90 s frames"`` or ``"these frames"``) and
-        ``exposure_clause`` (``"90 s "`` or an empty string, to put before the
-        word "frames").
-    """
-    if exposure_s is None:
-        return {"exposure_phrase": "these frames", "exposure_clause": ""}
-    return {
-        "exposure_phrase": f"the {exposure_s:g} s frames",
-        "exposure_clause": f"{exposure_s:g} s ",
-    }
 
 
 def format_plain(rule: QualityRule, values: Mapping[str, Any]) -> str:
@@ -83,7 +55,7 @@ def plain_missing_data(rule_name: str) -> str:
     Parameters
     ----------
     rule_name : `str`
-        The rule's name, such as ``"calibration_gap"``.
+        The rule's name, such as ``"focus_drift"``.
 
     Returns
     -------

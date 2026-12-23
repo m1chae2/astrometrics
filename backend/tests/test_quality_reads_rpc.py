@@ -4,8 +4,7 @@ Description: Every new method is checked against an autospec of the real
 library class, so a call with a wrong argument name fails the test. The tests
 cover:
 
-* the nine new reads (declared, served, passing exactly the library
-  arguments, and registering no background job for history reads),
+* the safety status and the calibration query (declared and served),
 * ``handoff:update_state`` with ``planning_time`` and ``clear_planning_time``,
 * ``mosaic:preview`` passing the rotation,
 * ``planetarium:get_visibility`` passing ``end`` and ``include``.
@@ -23,12 +22,11 @@ from backend.public_interface import RPC_METHODS
 from backend.routers.rpc_router import rpc_registry
 from backend.services.data.stellar_service import StellarService
 from backend.services.infrastructure.handoff_service import HandoffService
-from backend.services.observatory.advisory_service import AdvisoryService
+from backend.services.observatory.equipment_service import EquipmentService
 from backend.services.observatory.mosaic_service import MosaicService
 from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.planner.packages import PlannerPackages
 from wayfindinglib.api.planner.sky import PlannerSky
-from wayfindinglib.api.review import ReviewTargets
 
 
 def _wayfinder() -> SimpleNamespace:
@@ -37,12 +35,10 @@ def _wayfinder() -> SimpleNamespace:
     Returns
     -------
     wayfinder : `types.SimpleNamespace`
-        With ``planning``, ``review`` (its ``targets``),
-        ``observatory``, and ``astrometrics``, whose target
+        With ``planner``, ``observatory``, and ``astrometrics``, whose target
         and star lookups give the `TARGET` and `STAR` stand-ins.
     """
     observatory = create_autospec(Observatory, instance=True)
-    review = SimpleNamespace(targets=create_autospec(ReviewTargets, instance=True))
     planning = SimpleNamespace(
         packages=create_autospec(PlannerPackages, instance=True),
         sky=create_autospec(PlannerSky, instance=True),
@@ -51,13 +47,11 @@ def _wayfinder() -> SimpleNamespace:
         targets=SimpleNamespace(get=lambda target_id: TARGETS.get(target_id), resolve=_resolve),
         stars=SimpleNamespace(get=lambda star_id: STAR if star_id == "star-1" else None),
     )
-    return SimpleNamespace(
-        planner=planning, review=review, observatory=observatory, astrometrics=astrometrics
-    )
+    return SimpleNamespace(planner=planning, observatory=observatory, astrometrics=astrometrics)
 
 
 TARGET = Target(id="M 81", name="M 81")
-"""The target the stand-in library holds whose reports are read."""
+"""A target the stand-in library holds."""
 
 TARGETS = {"M 81": TARGET, "NGC 7331": Target(id="NGC 7331")}
 """Every target the stand-in library holds."""
@@ -86,35 +80,20 @@ def _resolve(name: str) -> SimpleNamespace | None:
     return None
 
 
-NEW_READS = {
-    "advisory:target_report": "get_target_report",
-    "observatory:safety_status": "get_safety_status",
-}
-"""The new reads served by the advisory service, with their methods."""
-
-
 def test_new_methods_are_declared_and_served() -> None:
     """Every new method is declared and routed to the right handler."""
-    for method, handler in NEW_READS.items():
+    for method, handler in (
+        ("observatory:safety_status", ("equipment_service", "get_safety_status")),
+        ("calibration:query", ("calibration_service", "query")),
+    ):
         assert method in RPC_METHODS
-        assert rpc_registry._handlers[method] == ("advisory_service", handler)
-    assert rpc_registry._handlers["calibration:query"] == ("calibration_service", "query")
-    assert "calibration:query" in RPC_METHODS
-
-
-def test_target_report_passes_the_target_object() -> None:
-    """The target report looks the id up and passes the target."""
-    wayfinder = _wayfinder()
-    AdvisoryService(wayfinder).get_target_report("M 81")
-    wayfinder.review.targets.get_report.assert_called_once_with(TARGET)
-    with pytest.raises(NotFoundError):
-        AdvisoryService(wayfinder).get_target_report("M 82")
+        assert rpc_registry._handlers[method] == handler
 
 
 def test_safety_status_reads_the_safety_part() -> None:
     """Who may command is in the safety part of the status."""
     wayfinder = _wayfinder()
-    status = AdvisoryService(wayfinder).get_safety_status()
+    status = EquipmentService(wayfinder.observatory, None).get_safety_status()
     wayfinder.observatory.get_status.assert_called_once_with(parts=["safety"])
     assert status is wayfinder.observatory.get_status.return_value.safety
 

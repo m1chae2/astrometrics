@@ -23,17 +23,10 @@ from wayfindinglib.analytics.test.library_version_helpers import attach_library_
 from wayfindinglib.api.planner import Planner
 from wayfindinglib.drivers.butler import DiskButler
 from wayfindinglib.models.planning.observation import ExposureRequest, FrameType, Observation
-from wayfindinglib.models.planning.observation_package import ObservationPackage
+from wayfindinglib.models.planning.observation_package import ChecklistItem, ObservationPackage
 from wayfindinglib.models.planning.stored_plan import SuggestionRecord
-from wayfindinglib.models.quality.statements import (
-    ActionClass,
-    Confidence,
-    Severity,
-    StatementKind,
-    TargetStatement,
-)
 from wayfindinglib.models.session.observation_run_result import ObservationRunResult
-from wayfindinglib.tasks.planning_tasks import suggestion_refresh, target_report_tasks
+from wayfindinglib.tasks.planning_tasks import suggestion_refresh
 from wayfindinglib.tasks.planning_tasks.suggestion_forecast import ClearSpan, Outlook, Verdict
 
 NOW = datetime(2026, 10, 24, 20, 0, tzinfo=UTC)
@@ -134,22 +127,18 @@ def worth_it(target: str, gain: float = 0.2, count: int = 40, evidence: str = "s
     )
 
 
-def flats_noisy() -> TargetStatement:
-    """Build the warning of a rule that makes a checklist item.
+def flats_noisy() -> ChecklistItem:
+    """Build the item of a master flat that is too noisy.
 
     Returns
     -------
-    statement : `TargetStatement`
-        The statement.
+    item : `ChecklistItem`
+        The item.
     """
-    return TargetStatement(
+    return ChecklistItem(
         rule="master_flat_noisy",
-        kind=StatementKind.WARNING,
-        severity=Severity.ADVICE,
-        action_class=ActionClass.CALIBRATION,
         capture_setting=CaptureSetting(camera="Test Camera", filter_name="L"),
-        message="The master flat is noisy.",
-        confidence=Confidence.DESIGN_ESTIMATE,
+        label="The master flat is noisy.",
     )
 
 
@@ -170,7 +159,7 @@ class Fixture:
         self.library = library
         self.outlooks: dict[str, Outlook] = {}
         self.spans: dict[str, ClearSpan] = {}
-        self.statements: dict[str, list[TargetStatement]] = {}
+        self.calibration: dict[str, list[ChecklistItem]] = {}
 
 
 class FakeForecast:
@@ -227,7 +216,7 @@ class FakeForecast:
 
 @pytest.fixture
 def fixture(isolated_butler: DiskButler, clock: Clock, monkeypatch: pytest.MonkeyPatch) -> Fixture:
-    """Build a planner whose forecast and reports the test sets.
+    """Build a planner whose forecast and calibration problems the test sets.
 
     Returns
     -------
@@ -246,9 +235,9 @@ def fixture(isolated_butler: DiskButler, clock: Clock, monkeypatch: pytest.Monke
         suggestion_refresh, "SuggestionForecast", lambda _context, night: FakeForecast(made, night)
     )
     monkeypatch.setattr(
-        target_report_tasks,
-        "build_target_dataset_report",
-        lambda target, **_options: SimpleNamespace(statements=made.statements.get(target.id, [])),
+        suggestion_refresh,
+        "CalibrationChecklist",
+        lambda _library: SimpleNamespace(items_for=lambda target: made.calibration.get(target.id, [])),
     )
     return made
 
@@ -648,7 +637,7 @@ def test_a_dismissed_suggestion_leaves_the_suggested_package(fixture: Fixture) -
 def test_a_calibration_problem_becomes_one_checklist_item(fixture: Fixture) -> None:
     """Two targets with the same problem add it once."""
     tonight = tonight_package(fixture)
-    fixture.statements = {"M 81": [flats_noisy()], "M 13": [flats_noisy()]}
+    fixture.calibration = {"M 81": [flats_noisy()], "M 13": [flats_noisy()]}
     refresh(fixture)
     refresh(fixture)
     [item] = fixture.planning.packages.get(tonight.id).checklist
@@ -657,14 +646,16 @@ def test_a_calibration_problem_becomes_one_checklist_item(fixture: Fixture) -> N
 
 def test_a_calibration_problem_without_a_package_leaves_a_note(fixture: Fixture) -> None:
     """Nothing is added, and the note says why."""
-    fixture.statements["M 81"] = [flats_noisy()]
+    fixture.calibration["M 81"] = [flats_noisy()]
     assert any("no package" in note for note in refresh(fixture).notes)
 
 
-def test_a_missing_report_does_not_stop_the_run(fixture: Fixture, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_unreadable_target_does_not_stop_the_run(
+    fixture: Fixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The suggestions are written all the same."""
 
-    def fail(*_arguments: object, **_options: object) -> None:
+    def fail(_target: Target) -> None:
         """Fail like a target that cannot be read.
 
         Raises
@@ -672,25 +663,25 @@ def test_a_missing_report_does_not_stop_the_run(fixture: Fixture, monkeypatch: p
         NotFoundError
             Always.
         """
-        raise NotFoundError("no report")
+        raise NotFoundError("no rows")
 
-    monkeypatch.setattr(target_report_tasks, "build_target_dataset_report", fail)
+    monkeypatch.setattr(
+        suggestion_refresh, "CalibrationChecklist", lambda _library: SimpleNamespace(items_for=fail)
+    )
     judged(fixture, worth_it("M 81"))
     assert len(refresh(fixture).observations) == 1
 
 
 def test_an_item_stored_without_a_label_reads_back_with_its_rules_purpose(fixture: Fixture) -> None:
     """An old item reads back with its rule's purpose, else the rule name."""
-    from wayfindinglib.analytics.result_quality.all_rules import ALL_RULES
-    from wayfindinglib.models.planning.observation_package import ChecklistItem
+    from wayfindinglib.analytics.calibration_checklist import CHECKLIST_PURPOSES
 
     tonight = tonight_package(fixture)
     fixture.planning.packages.update(
         tonight, checklist=[ChecklistItem(rule="master_flat_noisy"), ChecklistItem(rule="no_such_rule")]
     )
     labels = [item.label for item in fixture.planning.packages.get(tonight.id).checklist]
-    purpose = next(rule.purpose for rule in ALL_RULES if rule.name == "master_flat_noisy")
-    assert labels == [purpose, "no_such_rule"]
+    assert labels == [CHECKLIST_PURPOSES["master_flat_noisy"], "no_such_rule"]
 
 
 def test_a_night_that_ekos_ran_gets_its_observation(fixture: Fixture, clock: Clock) -> None:

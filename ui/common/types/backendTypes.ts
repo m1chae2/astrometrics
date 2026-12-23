@@ -1802,38 +1802,15 @@ export interface CaptureSetting {
 }
 
 /**
- * Points at one per-star result, which has no row id of its own.
- *
- * Parameters
- * ----------
- * star_id : `str`
- * The star's identifier.
- * run_id : `str`
- * The run that produced the result.
- * metric : `str`
- * A registered metric name.
- */
-export interface StarResultReference {
-  starId: string;
-  runId: string;
-  metric: string;
-}
-
-/**
  * Points at the exact measurement a judgment or report used.
  *
- * Exactly one of `row_id` and `star_result` is set.
- *
  * Parameters
  * ----------
- * row_id : `int` or `None`
+ * row_id : `int`
  * A row in the measurement store.
- * star_result : `StarResultReference` or `None`
- * A per-star result.
  */
 export interface MeasurementReference {
-  rowId?: number | null;
-  starResult?: StarResultReference | null;
+  rowId: number;
 }
 
 /**
@@ -2744,128 +2721,6 @@ export interface ExposureRequest {
 }
 
 /**
- * One statement about the data of a target.
- *
- * Parameters
- * ----------
- * rule : `str`
- * The name of the rule that produced it.
- * kind : `StatementKind`
- * Warning, recommendation, constraint or insufficient data.
- * severity : `Severity` or `None`
- * How much attention it needs. Required for a warning.
- * action_class : `ActionClass` or `None`
- * The kind of change it asks for. Required for a warning or a
- * recommendation, and ``None`` otherwise.
- * capture_setting : `CaptureSetting` or `None`
- * The capture setting it is about, when it is about one.
- * message : `str`
- * The technical sentence, with the numbers.
- * plain_message : `str`
- * The same finding in everyday words, one or two short sentences. Empty
- * in a statement stored before this field existed; a reader then falls
- * back to ``message``.
- * reason : `str`
- * Why. For ``insufficient_data``, what is missing and how to get it.
- * proposed_action : `ProposedAction` or `None`
- * The values proposed. ``None`` for a constraint or missing data.
- * expected_effect : `ExpectedEffect` or `None`
- * What the action is expected to do.
- * evidence : `list` [`MeasurementReference`]
- * The exact measurements used.
- * evidence_omitted_count : `int`
- * How many references were left out of ``evidence`` to keep a long
- * reply short. Zero when none were left out.
- * limits : `list` [`QualityLimit`]
- * The limits they were compared with.
- * values : `dict` [`str`, `float` or `str` or `None`]
- * Numbers the statement rests on that are not rows of the measurement
- * store, such as guide-log values and counts. They stay readable by
- * machines so a reader need not parse the message. The keys are plain
- * names. Empty when every number is cited as evidence.
- * confidence : `Confidence`
- * How well the rule is backed.
- * checklist_return : `ChecklistReturn` or `None`
- * Set when a ticked checklist item came back.
- */
-export interface TargetStatement {
-  rule: string;
-  kind: StatementKind;
-  severity?: Severity | null;
-  actionClass?: ActionClass | null;
-  captureSetting?: CaptureSetting | null;
-  message: string;
-  plainMessage?: string;
-  reason?: string;
-  proposedAction?: ProposedAction | null;
-  expectedEffect?: ExpectedEffect | null;
-  evidence?: MeasurementReference[];
-  evidenceOmittedCount?: number;
-  limits?: QualityLimit[];
-  values?: Record<string, number | string | null>;
-  confidence: Confidence;
-  checklistReturn?: ChecklistReturn | null;
-}
-
-/**
- * The count and worst severity of the warnings of a target or night.
- *
- * Parameters
- * ----------
- * warning_count : `int`
- * How many warnings there are.
- * worst_severity : `Severity` or `None`
- * The most severe of them. ``None`` exactly when there are none.
- */
-export interface NeedsAttention {
-  warningCount: number;
-  worstSeverity?: Severity | null;
-}
-
-/**
- * What the library says about one target's data.
- *
- * Parameters
- * ----------
- * target_id : `str`
- * The target.
- * capture_settings : `list` [`CaptureSettingSummary`]
- * One summary for each capture setting.
- * statements : `list` [`TargetStatement`]
- * The statements, already in priority order.
- * needs_attention : `NeedsAttention`
- * The count and worst severity of the warnings.
- * starting_point : `StartingPoint` or `None`
- * A first setting, for a target with no frames.
- * notes : `list` [`str`]
- * Remarks on how the report was made: which efficiency reference each
- * setting uses (and the other one), where the observing site came from,
- * and whether the set-aside frames are recorded.
- * science_outcomes : `ScienceOutcomeSummary`
- * Science results already made from the target's data.
- * context : `list` [`ContextReading`]
- * The newest value of each context metric the target has, for each
- * capture setting. Empty when the report would not fit the reply
- * budget; see ``context_omitted_reason``.
- * context_omitted_reason : `str` or `None`
- * Why ``context`` was left empty. ``None`` when it was not.
- * generated_at : `datetime`
- * When the report was computed.
- */
-export interface TargetDatasetReport {
-  targetId: string;
-  captureSettings?: CaptureSettingSummary[];
-  statements?: TargetStatement[];
-  needsAttention: NeedsAttention;
-  startingPoint?: StartingPoint | null;
-  notes?: string[];
-  scienceOutcomes?: ScienceOutcomeSummary;
-  context?: ContextReading[];
-  contextOmittedReason?: string | null;
-  generatedAt?: string;
-}
-
-/**
  * How the equipment did over one observing night.
  *
  * It has every field of `ObservationPerformance`, for the whole night. The
@@ -3629,9 +3484,7 @@ export interface FrameTransfer {
  * One fix the user means to try, kept with the night's package.
  *
  * The rule name and capture setting say what the fix is about. Ticking
- * the item records when the user did it. Whether a ticked item comes back
- * is never stored: the library works that out from the measurements taken
- * since the tick.
+ * the item records when the user did it.
  */
 export interface ChecklistItem {
   itemId?: string;
@@ -3753,284 +3606,6 @@ export enum FrameType {
   DARK = "DARK",
   FLAT = "FLAT",
   BIAS = "BIAS"
-}
-
-/**
- * What a statement is.
- *
- * `WARNING` is about data already taken. `RECOMMENDATION` is about the
- * next session. `CONSTRAINT` states a limit of the equipment and gives no
- * advice. `INSUFFICIENT_DATA` says what is missing and how to get it.
- * `RESULT` states what a star's science result is (for example its
- * spectral type) with the number behind it, and asks for nothing.
- */
-export enum StatementKind {
-  WARNING = "warning",
-  RESULT = "result",
-  RECOMMENDATION = "recommendation",
-  CONSTRAINT = "constraint",
-  INSUFFICIENT_DATA = "insufficient_data"
-}
-
-/**
- * How much attention a warning needs.
- *
- * `INFO` states a finding with nothing to do. `ADVICE` suggests a change
- * that would improve results. `WARNING` names a problem that makes the
- * data unreliable or the equipment misconfigured. The per-night analyses
- * use the same scale for their statements.
- */
-export enum Severity {
-  INFO = "info",
-  ADVICE = "advice",
-  WARNING = "warning"
-}
-
-/**
- * The kind of change a warning or recommendation asks for.
- *
- * There is no hardware class: the library never advises a purchase.
- */
-export enum ActionClass {
-  CAPTURE_SETTINGS = "capture_settings",
-  SCHEDULING = "scheduling",
-  CALIBRATION = "calibration",
-  DATA_SELECTION = "data_selection",
-  SESSION_PROCEDURE = "session_procedure",
-  ADJUSTMENT = "adjustment"
-}
-
-/**
- * The typed values a recommendation proposes.
- *
- * At least one field must be set. Each value must be one the equipment
- * allows; the code that builds the statement checks that, not this model.
- *
- * Parameters
- * ----------
- * exposure_s : `float` or `None`
- * Exposure time of one frame, in seconds.
- * frame_count : `int` or `None`
- * How many frames to take.
- * gain : `int` or `None`
- * The camera's gain setting.
- * offset : `int` or `None`
- * The camera's offset.
- * binning : `int` or `None`
- * The binning factor.
- * filter_name : `str` or `None`
- * The filter to use.
- * dither_every_frames : `int` or `None`
- * Dither after this many frames.
- * refocus_every_degc : `float` or `None`
- * Refocus after the focuser temperature changes by this many degrees
- * Celsius.
- * window_start : `datetime` or `None`
- * Start of a good observing window.
- * window_end : `datetime` or `None`
- * End of a good observing window.
- * calibration_frame_type : `str` or `None`
- * ``"dark"``, ``"flat"`` or ``"bias"`` for a calibration action.
- * note : `str` or `None`
- * A short plain-language detail that fits no other field.
- */
-export interface ProposedAction {
-  exposureS?: number | null;
-  frameCount?: number | null;
-  gain?: number | null;
-  offset?: number | null;
-  binning?: number | null;
-  filterName?: string | null;
-  ditherEveryFrames?: number | null;
-  refocusEveryDegc?: number | null;
-  windowStart?: string | null;
-  windowEnd?: string | null;
-  calibrationFrameType?: string | null;
-  note?: string | null;
-}
-
-/**
- * What a proposed action is expected to do.
- *
- * Parameters
- * ----------
- * noise_change_fraction : `float` or `None`
- * Expected change in stack noise as a fraction. A fall of 29% is -0.29.
- * efficiency_change : `float` or `None`
- * Expected change in efficiency (a number from 0 to 1).
- * effective_time_added_s : `float` or `None`
- * Effective exposure time the action adds, in seconds.
- * wall_clock_s : `float` or `None`
- * Time on the clock the action takes, with downloads, dithers and
- * autofocus, in seconds.
- * description : `str`
- * The effect in one plain sentence.
- */
-export interface ExpectedEffect {
-  noiseChangeFraction?: number | null;
-  efficiencyChange?: number | null;
-  effectiveTimeAddedS?: number | null;
-  wallClockS?: number | null;
-  description: string;
-}
-
-/**
- * How well a rule is backed, in the evidence status labels.
- *
- * A design estimate is shown to the user as tentative.
- */
-export enum Confidence {
-  MEASURED = "measured",
-  PARTLY_MEASURED = "partly_measured",
-  DESIGN_ESTIMATE = "design_estimate"
-}
-
-/**
- * Says that a ticked checklist item has come back.
- *
- * Parameters
- * ----------
- * item_id : `str`
- * The checklist item that was ticked.
- * ticked_at : `datetime`
- * When the user ticked it.
- * reason : `str`
- * Why it came back, such as "stars still 28% wider on Oct 15".
- */
-export interface ChecklistReturn {
-  itemId: string;
-  tickedAt: string;
-  reason: string;
-}
-
-/**
- * What was taken with one capture setting.
- *
- * Parameters
- * ----------
- * capture_setting : `CaptureSetting`
- * The setting.
- * frames_taken : `int`
- * How many frames were taken.
- * nights : `int`
- * On how many nights.
- * frames_set_aside : `int`
- * How many frames were set aside (for example, clouded or trailed).
- * captured_s : `float`
- * Exposure time captured, in seconds.
- * weight_effective_s : `float` or `None`
- * The weighted effective time the stacker reports, in seconds.
- * ``None`` when no stack has been made.
- * efficiency_effective_s : `float` or `None`
- * Efficiency times the captured time, in seconds. ``None`` when
- * efficiency cannot be found.
- * loss_account : `LossAccount` or `None`
- * Where the time went. ``None`` when it cannot be built.
- * science_goal : `ScienceGoal` or `None`
- * The goal this setting's efficiency is judged for (user decision, issue
- * #95,
- * 2026-10-24: the goal is chosen for each capture setting). ``None``
- * when the summary was built without one.
- */
-export interface CaptureSettingSummary {
-  captureSetting: CaptureSetting;
-  framesTaken: number;
-  nights: number;
-  framesSetAside: number;
-  capturedS: number;
-  weightEffectiveS?: number | null;
-  efficiencyEffectiveS?: number | null;
-  lossAccount?: LossAccount | null;
-  scienceGoal?: ScienceGoal | null;
-}
-
-/**
- * A first capture setting for a target with no frames yet.
- *
- * It is always a starting point, never a result.
- *
- * Parameters
- * ----------
- * capture_setting : `CaptureSetting` or `None`
- * The setting the numbers are for, when it is known.
- * exposure_s : `float` or `None`
- * Exposure long enough that sky noise dominates read noise, in
- * seconds. ``None`` when it cannot be computed.
- * exposure_reason : `str`
- * How it was found, or why it was not computed.
- * clipping_cap_s : `float` or `None`
- * The longest exposure that keeps the target and bright stars from
- * clipping, in seconds. ``None`` is "not computed".
- * clipping_cap_reason : `str`
- * How it was found, or why it was not computed.
- * confidence : `Confidence`
- * How well the method is backed.
- */
-export interface StartingPoint {
-  captureSetting?: CaptureSetting | null;
-  exposureS?: number | null;
-  exposureReason: string;
-  clippingCapS?: number | null;
-  clippingCapReason: string;
-  confidence: Confidence;
-}
-
-/**
- * Notable science results already made from a target's data.
- *
- * Planning uses these to raise the priority of a target whose data has
- * already produced something worth following up.
- *
- * Parameters
- * ----------
- * variable_star_candidate_count : `int`
- * Variable star candidates the photometry run found. Read from the
- * stored measurement ``photometry.variable_candidate_count``.
- * asteroid_candidate_count : `int`
- * Asteroid candidates the detection run found.
- * confirmed_asteroid_candidate_count : `int`
- * Asteroid candidates that match a known orbit.
- */
-export interface ScienceOutcomeSummary {
-  variableStarCandidateCount?: number;
-  asteroidCandidateCount?: number;
-  confirmedAsteroidCandidateCount?: number;
-}
-
-/**
- * One context measurement of the target, shown beside the statements.
- *
- * A context metric explains other results (the sensor temperature, how a
- * stack was made, how many stars a solve matched). It drives no rule, so
- * the report shows it here instead.
- *
- * Parameters
- * ----------
- * metric : `str`
- * The registered metric name.
- * level : `str`
- * ``"frame"``, ``"stack"`` or ``"run"``.
- * value : `float` or `None`
- * The value of the newest row of this metric for the capture setting.
- * ``None`` when that row was not measured.
- * unit : `str`
- * The unit of the metric.
- * capture_setting_id : `int` or `None`
- * The capture setting the value belongs to. ``None`` when the rows
- * belong to no single setting.
- * row_count : `int`
- * How many stored rows of this metric and setting there are.
- * row_id : `int`
- * The row the value comes from, so the reading is also a reference.
- */
-export interface ContextReading {
-  metric: string;
-  level: string;
-  value?: number | null;
-  unit?: string;
-  captureSettingId?: number | null;
-  rowCount?: number;
-  rowId?: number | null;
 }
 
 /**
@@ -4418,59 +3993,6 @@ export interface Framing {
 }
 
 /**
- * Where the time of a night or a target went.
- *
- * Two parts are kept apart and never added into one number without saying
- * so: the frames set aside, and the efficiency deficit of the frames kept.
- *
- * Parameters
- * ----------
- * goal : `ScienceGoal`
- * The science goal the account is stated for.
- * reference_name : `str`
- * The name of the reference efficiency is measured against.
- * set_aside_s : `float`
- * Total exposure time of the frames set aside, in seconds.
- * set_aside : `list` [`LossShare`]
- * The same time split by the reason frames were set aside.
- * kept_frame_deficit : `list` [`LossShare`]
- * Captured minus effective time of the kept frames, split by cause.
- * cause_unknown_s : `float` or `None`
- * The part of the deficit that no listed cause explains. ``None``
- * means "not measured": it exists only where efficiency is measured
- * independently of the causes.
- * cause_unknown_reason : `str`
- * Why the part is unknown, or why it was not measured.
- * transparency_included : `bool`
- * Whether cloud and haze are part of the account.
- * transparency_reason : `str`
- * Why transparency is or is not included.
- */
-export interface LossAccount {
-  goal: ScienceGoal;
-  referenceName: string;
-  setAsideS: number;
-  setAside?: LossShare[];
-  keptFrameDeficit?: LossShare[];
-  causeUnknownS?: number | null;
-  causeUnknownReason: string;
-  transparencyIncluded: boolean;
-  transparencyReason: string;
-}
-
-/**
- * What the data is for. Efficiency depends on the goal.
- */
-export enum ScienceGoal {
-  FAINT_POINT_SOURCE = "faint_point_source",
-  ASTROMETRIC_PRECISION = "astrometric_precision",
-  EXTENDED_OBJECT = "extended_object",
-  BRIGHT_STAR_PHOTOMETRY = "bright_star_photometry",
-  SLITLESS_SPECTRAL_RESOLUTION = "slitless_spectral_resolution",
-  PERIOD_DETECTION = "period_detection"
-}
-
-/**
  * One environmental threshold the safety monitor evaluates.
  *
  * `comparison` names how `unsafe_threshold` is applied to the named
@@ -4540,27 +4062,6 @@ export interface StackMeasurements {
   zeroFraction?: number | null;
   notMeasured?: Record<string, string>;
   notes?: string[];
-}
-
-/**
- * The time lost to one cause.
- *
- * Parameters
- * ----------
- * cause : `str`
- * The cause, or for a frame set aside, the reason it was set aside.
- * seconds : `float`
- * Time lost, in seconds.
- * recoverable_with_time : `bool`
- * Whether more exposure time repairs this loss.
- * model_derived : `bool`
- * Whether the share comes from a model instead of a measurement.
- */
-export interface LossShare {
-  cause: string;
-  seconds: number;
-  recoverableWithTime: boolean;
-  modelDerived: boolean;
 }
 
 /**
@@ -4752,7 +4253,6 @@ export const RPC_METHODS = [
   "performance:get",
   "performance:query_newest_alignments",
   "performance:get_limits",
-  "advisory:target_report",
   "observatory:safety_status",
   "calibration:query",
   "sequencer:begin",

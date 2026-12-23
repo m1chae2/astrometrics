@@ -507,11 +507,10 @@ class ObservationReader:
             status, reason = "planned", ""
         checklist = [item.model_copy(deep=True) for item in package.checklist]
         if not all(item.label for item in checklist):
-            from wayfindinglib.analytics.result_quality.all_rules import ALL_RULES
+            from wayfindinglib.analytics.calibration_checklist import CHECKLIST_PURPOSES
 
-            purposes = {rule.name: rule.purpose for rule in ALL_RULES}
             for item in checklist:
-                item.label = item.label or purposes.get(item.rule, item.rule)
+                item.label = item.label or CHECKLIST_PURPOSES.get(item.rule, item.rule)
         return ObservationPackage(
             id=package.id,
             night=package.night,

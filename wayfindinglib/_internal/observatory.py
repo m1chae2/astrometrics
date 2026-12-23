@@ -23,9 +23,15 @@ from wayfindinglib.models.equipment_and_site.guider_calibration import GuiderCal
 from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
 from wayfindinglib.models.policy.delegation import ObservatoryCapability
 from wayfindinglib.models.session.capture_result import CaptureResult
-from wayfindinglib.models.session.telemetry import LiveGuidingStatus, PointingModel, PolarAlignmentStatus
+from wayfindinglib.models.session.telemetry import (
+    AlignmentAttempt,
+    LiveGuidingStatus,
+    PointingModel,
+    PolarAlignmentStatus,
+)
 
 __all__ = [
+    "AlignmentAttempt",
     "CaptureResult",
     "ControlRecordStore",
     "EquipmentStatus",

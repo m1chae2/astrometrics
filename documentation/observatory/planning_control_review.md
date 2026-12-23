@@ -71,7 +71,6 @@ Review says how the equipment did: how well the mount was guided and pointed, ho
 
 - {py:meth}`wayfinder.observatory.performance.query() <wayfindinglib.api.observatory.performance.EquipmentPerformance.query>` says how the equipment did on each night, and `observation.performance` during one observation.
 - {py:meth}`wayfinder.observatory.performance.get_limits() <wayfindinglib.api.observatory.performance.EquipmentPerformance.get_limits>` says what the equipment normally manages.
-- {py:class}`wayfinder.review <wayfindinglib.ObservationReview>` reports on the data of one target.
 :::
 
 ## Results

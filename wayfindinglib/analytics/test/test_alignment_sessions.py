@@ -12,7 +12,7 @@ import math
 
 import pytest
 
-from wayfindinglib._internal.review import AlignmentAttempt
+from wayfindinglib._internal.observatory import AlignmentAttempt
 from wayfindinglib.analytics.alignment_sessions import (
     group_alignment_attempts,
     mean_position_deg,

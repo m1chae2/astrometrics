@@ -1,7 +1,7 @@
 """Purpose: The shared shape of a quality statement.
 
-Description: A statement is one sentence the library says about a target's
-data: a warning about frames already taken, a recommendation for the next
+Description: A statement is one sentence the library says about the data of a
+night: a warning about frames already taken, a recommendation for the next
 session, a limit of the equipment, or a note that data is missing. This
 module defines the words used to classify a statement (`ActionClass`,
 `StatementKind`, `Confidence`, `Severity`), the typed values a statement may
@@ -11,10 +11,9 @@ itself (`TargetStatement`).
 Rules the models enforce:
 
 * A warning has a severity. A warning or a recommendation names one action
-  class. A limit of the equipment (``constraint``), a note that data is
-  missing (``insufficient_data``) and a star's result (``result``) name none
-  and propose nothing, because the library never advises buying hardware and
-  never hides missing data.
+  class. A limit of the equipment (``constraint``) and a note that data is
+  missing (``insufficient_data``) name none and propose nothing, because the
+  library never advises buying hardware and never hides missing data.
 * ``message`` is the technical text. ``plain_message`` is the same finding in
   everyday words, one or two short sentences. The user interface shows only
   the plain text; scripts and the AI companion read both.
@@ -55,12 +54,9 @@ class StatementKind(StrEnum):
     `WARNING` is about data already taken. `RECOMMENDATION` is about the
     next session. `CONSTRAINT` states a limit of the equipment and gives no
     advice. `INSUFFICIENT_DATA` says what is missing and how to get it.
-    `RESULT` states what a star's science result is (for example its
-    spectral type) with the number behind it, and asks for nothing.
     """
 
     WARNING = "warning"
-    RESULT = "result"
     RECOMMENDATION = "recommendation"
     CONSTRAINT = "constraint"
     INSUFFICIENT_DATA = "insufficient_data"
@@ -193,28 +189,8 @@ class ExpectedEffect(BaseModel):
     description: str
 
 
-class ChecklistReturn(BaseModel):
-    """Says that a ticked checklist item has come back.
-
-    Parameters
-    ----------
-    item_id : `str`
-        The checklist item that was ticked.
-    ticked_at : `datetime`
-        When the user ticked it.
-    reason : `str`
-        Why it came back, such as "stars still 28% wider on Oct 15".
-    """
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    item_id: str = Field(alias="itemId")
-    ticked_at: datetime = Field(alias="tickedAt")
-    reason: str
-
-
 class TargetStatement(BaseModel):
-    """One statement about the data of a target.
+    """One statement about the data of a night.
 
     Parameters
     ----------
@@ -243,9 +219,6 @@ class TargetStatement(BaseModel):
         What the action is expected to do.
     evidence : `list` [`MeasurementReference`]
         The exact measurements used.
-    evidence_omitted_count : `int`
-        How many references were left out of ``evidence`` to keep a long
-        reply short. Zero when none were left out.
     limits : `list` [`QualityLimit`]
         The limits they were compared with.
     values : `dict` [`str`, `float` or `str` or `None`]
@@ -255,8 +228,6 @@ class TargetStatement(BaseModel):
         names. Empty when every number is cited as evidence.
     confidence : `Confidence`
         How well the rule is backed.
-    checklist_return : `ChecklistReturn` or `None`
-        Set when a ticked checklist item came back.
     """
 
     model_config = ConfigDict(populate_by_name=True)
@@ -272,11 +243,9 @@ class TargetStatement(BaseModel):
     proposed_action: ProposedAction | None = Field(default=None, alias="proposedAction")
     expected_effect: ExpectedEffect | None = Field(default=None, alias="expectedEffect")
     evidence: list[MeasurementReference] = Field(default_factory=list)
-    evidence_omitted_count: int = Field(default=0, ge=0, alias="evidenceOmittedCount")
     limits: list[QualityLimit] = Field(default_factory=list)
     values: dict[str, float | str | None] = Field(default_factory=dict)
     confidence: Confidence
-    checklist_return: ChecklistReturn | None = Field(default=None, alias="checklistReturn")
 
     @model_validator(mode="after")
     def _check_fields_fit_the_kind(self) -> Self:
@@ -305,39 +274,4 @@ class TargetStatement(BaseModel):
                 raise ValueError(f"A {self.kind.value} statement has no action class and proposes no action.")
         if self.kind == StatementKind.INSUFFICIENT_DATA and not self.reason.strip():
             raise ValueError("An insufficient_data statement must say what is missing in its reason.")
-        return self
-
-
-class NeedsAttention(BaseModel):
-    """The count and worst severity of the warnings of a target or night.
-
-    Parameters
-    ----------
-    warning_count : `int`
-        How many warnings there are.
-    worst_severity : `Severity` or `None`
-        The most severe of them. ``None`` exactly when there are none.
-    """
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    warning_count: int = Field(ge=0, alias="warningCount")
-    worst_severity: Severity | None = Field(default=None, alias="worstSeverity")
-
-    @model_validator(mode="after")
-    def _check_count_matches_severity(self) -> Self:
-        """Check that a severity is given exactly when there are warnings.
-
-        Returns
-        -------
-        attention : `NeedsAttention`
-            This object, unchanged.
-
-        Raises
-        ------
-        ValueError
-            If the count and the worst severity disagree.
-        """
-        if (self.warning_count == 0) != (self.worst_severity is None):
-            raise ValueError("worst_severity must be None exactly when warning_count is 0.")
         return self

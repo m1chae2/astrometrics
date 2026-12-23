@@ -1,7 +1,7 @@
 """Purpose: Keep slow results until the data behind them change.
 
-Description: The performance of a night or a target report reads many records
-and fits models, which takes seconds. `VersionedCache` remembers each result
+Description: The performance of a night or a sky model reads many records and
+fits models, which takes seconds. `VersionedCache` remembers each result
 together with a cheap "data version" (a small value that changes whenever any
 input of the result changes). A later request with the same version gets the
 remembered result. A request with a different version builds the result again

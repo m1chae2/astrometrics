@@ -28,7 +28,6 @@ import wayfindinglib
 from astrometricslib import AppConfiguration, SkyPosition
 from astrometricslib._internal.public_api_rules import baseline_problems, find_violations, walk_public_api
 from astrometricslib.exceptions import ExternalServiceError, InvalidArgumentError, NotFoundError
-from wayfindinglib import ObservationReview
 from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.observatory.internal_calls import InternalCalls
 from wayfindinglib.api.planner import Planner
@@ -46,7 +45,6 @@ EXPECTED_EXPORTS = frozenset({
     "MosaicPanel",
     "Observation",
     "ObservationPackage",
-    "ObservationReview",
     "Wayfinder",
 })
 """What `from wayfindinglib import ...` offers."""
@@ -90,15 +88,6 @@ PLANNER_GROUPS = {
     }),
 }
 """Each group of `Wayfinder.planner` and its public members."""
-
-REVIEW_MEMBERS = frozenset({"targets"})
-"""The public members of `ObservationReview`: its one object."""
-
-REVIEW_CHILDREN = {
-    "targets": {"get_report"},
-}
-"""The object of `Wayfinder.review` and its public members."""
-
 
 OBSERVATORY_GROUPS = {
     "mount": {"slew", "move", "stop", "park", "unpark", "set_tracking", "set_slew_rate"},
@@ -178,26 +167,6 @@ def test_the_planner_offers_exactly_its_pinned_members(observatory: Observatory)
     assert _public_names(planner) == PLANNER_MEMBERS
     for name, members in PLANNER_GROUPS.items():
         assert _public_names(getattr(planner, name)) == members, name
-
-
-def test_review_offers_exactly_its_pinned_members(observatory: Observatory) -> None:
-    """`ObservationReview` offers exactly the pinned methods."""
-    assert _public_names(ObservationReview(observatory)) == REVIEW_MEMBERS
-
-
-@pytest.mark.parametrize("child", sorted(REVIEW_CHILDREN))
-def test_each_review_object_offers_exactly_its_pinned_members(observatory: Observatory, child: str) -> None:
-    """A review object's public members match the pinned list."""
-    assert _public_names(getattr(ObservationReview(observatory), child)) == REVIEW_CHILDREN[child]
-
-
-def test_review_shares_the_context_of_control(observatory: Observatory) -> None:
-    """Review and its objects share control's context, not control."""
-    review = ObservationReview(observatory)
-    assert review._context is observatory._context
-    assert observatory not in vars(review).values()
-    for child in REVIEW_CHILDREN:
-        assert getattr(review, child)._context is observatory._context, child
 
 
 def test_no_background_job_can_skip_registering_a_job() -> None:
@@ -326,9 +295,7 @@ def test_public_methods_follow_the_design_rules_or_are_in_the_baseline(
     finally:
         wayfinder.close()
     assert len(methods) > 40, "the walk from the root object found too few public methods"
-    # `review` keeps the calls that judge pictures under their present names
-    # until they move to astrometricslib, so its small groups are not folded.
     # `planner.sky` keeps its two calls: one topic, as the owner approved.
-    exempt = ("wayfinder.observatory", "wayfinder.planner", "wayfinder.review")
+    exempt = ("wayfinder.observatory", "wayfinder.planner")
     problems = baseline_problems(find_violations(methods, objects, fold_exempt_parents=exempt), BASELINE)
     assert not problems, "\n\n".join(problems)

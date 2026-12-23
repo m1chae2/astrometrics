@@ -8,9 +8,8 @@ pipelines use:
   trustworthy the night's records are and lists problems in how the data was
   gathered.
 * Processing measures what the night's data shows, such as the guiding error.
-* Post-processing turns those measurements into statements (`TargetStatement`,
-  the one advice shape the target report uses too), each tied to the evidence
-  and the equipment-derived limit it rests on.
+* Post-processing turns those measurements into statements (`TargetStatement`),
+  each tied to the evidence and the equipment-derived limit it rests on.
 
 Every result is computed on demand from stored samples and the equipment's
 current limits, and none is stored. A stored recommendation would go stale as

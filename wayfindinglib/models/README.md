@@ -9,7 +9,7 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 | Folder or file | Purpose |
 | --- | --- |
 | `equipment_and_site/` | The telescope, cameras, site and enclosure, their calibration records, and the limits of the equipment |
-| `planning/` | Observations, packages, mosaic panels, target reports and the sky data for the Planetarium |
+| `planning/` | Observations, packages, mosaic panels and the sky data for the Planetarium |
 | `session/` | What happened in a night: a run of the app, guiding, capture, pointing, and the results of each analysis |
 | `policy/` | Which program may command each device, the safety rules, and how faults are handled |
 | [`quality/`](quality/README.md) | The statements and rules that judge data |

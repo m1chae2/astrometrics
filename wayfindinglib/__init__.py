@@ -24,13 +24,12 @@ settings by itself::
   observations of each night), `observations` (one target, planned and
   captured), `sky` (visibility, mosaic panels) and `catalogs`. `suggest`
   writes what the library suggests to observe.
-- `review` (`ObservationReview`): what the data of a target are worth.
 
 What to import from where
 -------------------------
-The package root holds `Wayfinder`, one sub-API class
-(`ObservationReview`), the two records a script reads most (`Observation`
-and `ObservationPackage`), and the models the public methods take as input:
+The package root holds `Wayfinder`, the two records a script reads most
+(`Observation` and `ObservationPackage`), and the models the public methods
+take as input:
 `ExposureRequest`, `DitherConfig`, `Framing`, `ChecklistItem`,
 `MosaicPanel` and `HorizonZone`. Three public modules hold the
 rest:
@@ -78,7 +77,6 @@ if TYPE_CHECKING:
     from astrometricslib import AppConfiguration, Astrometrics
     from wayfindinglib.api.observatory.internal_calls import InternalCalls
     from wayfindinglib.api.planner import Planner
-    from wayfindinglib.api.review import ObservationReview
     from wayfindinglib.models.planning.framing import Framing, MosaicPanel
     from wayfindinglib.models.planning.observation import DitherConfig, ExposureRequest, Observation
     from wayfindinglib.models.planning.observation_package import ChecklistItem, ObservationPackage
@@ -92,7 +90,6 @@ except PackageNotFoundError:  # running from a source tree without an install
     __version__ = "0.0.0+unknown"
 
 _LAZY_EXPORTS = {
-    "ObservationReview": "wayfindinglib.api.review",
     "Observation": "wayfindinglib.models.planning.observation",
     "ObservationPackage": "wayfindinglib.models.planning.observation_package",
     # The input models of the planner's methods.
@@ -134,10 +131,9 @@ def __getattr__(name: str) -> object:
 class Wayfinder:
     """The entry point to the wayfinding library.
 
-    Builds and holds the three sub-APIs, `observatory`, `planner` and
-    `review`, over one configuration, one `DiskButler` and one `Astrometrics`
-    handle, so all three see the same records. `close` stops the background
-    work they started.
+    Builds and holds the two sub-APIs, `observatory` and `planner`, over one
+    configuration, one `DiskButler` and one `Astrometrics` handle, so both see
+    the same records. `close` stops the background work they started.
 
     The watchdog (`wayfindinglib/watchdog/`) is not built here on
     purpose: it must not be importable by the code it watches.
@@ -152,7 +148,7 @@ class Wayfinder:
         separate_process: bool = False,
         open_port_forwards: bool = False,
     ) -> None:
-        """Build the three sub-APIs over a shared configuration and storage.
+        """Build the two sub-APIs over a shared configuration and storage.
 
         Parameters
         ----------
@@ -190,13 +186,10 @@ class Wayfinder:
         planner : `Planner`
             The packages of each night, the observations, sky answers and
             sky catalogs.
-        review : `ObservationReview`
-            What the data of a target are worth.
         """
         from astrometricslib import Astrometrics, get_configuration
         from wayfindinglib.api.observatory import Observatory
         from wayfindinglib.api.planner import Planner
-        from wayfindinglib.api.review import ObservationReview
         from wayfindinglib.drivers.butler import DiskButler
 
         self.config = config or get_configuration()
@@ -220,7 +213,6 @@ class Wayfinder:
             astrometrics=self.astrometrics,
             measure_performance=self.observatory._measure_observation,
         )
-        self.review = ObservationReview(self.observatory)
 
     @functools.cached_property
     def _internal(self) -> InternalCalls:

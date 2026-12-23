@@ -42,9 +42,7 @@ class ChecklistItem(BaseModel):
     """One fix the user means to try, kept with the night's package.
 
     The rule name and capture setting say what the fix is about. Ticking
-    the item records when the user did it. Whether a ticked item comes back
-    is never stored: the library works that out from the measurements taken
-    since the tick.
+    the item records when the user did it.
     """
 
     model_config = ConfigDict(populate_by_name=True)

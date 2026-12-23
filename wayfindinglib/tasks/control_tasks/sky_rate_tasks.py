@@ -15,7 +15,7 @@ from astrometricslib.arguments import TimeInput, to_epoch_seconds
 from astrometricslib.exceptions import ConfigurationError, InvalidArgumentError
 from wayfindinglib.analytics.camera_profiles import camera_gain_for_setting
 from wayfindinglib.analytics.capture_history import equipment_spellings, normalize_name
-from wayfindinglib.analytics.result_quality.efficiency import baseline_key
+from wayfindinglib.analytics.result_quality.frame_observations import equipment_key
 from wayfindinglib.analytics.result_quality.library_inputs import LibraryInputs
 from wayfindinglib.analytics.result_quality.sky_model import predict_sky_rate_at
 from wayfindinglib.data_access.equipment_catalog_reader import get_equipment_catalog
@@ -81,7 +81,7 @@ def get_sky_rate_prediction(
             continue
         if filter_name is not None and setting.filter_name != filter_name:
             continue
-        representatives.setdefault(baseline_key(setting), setting)
+        representatives.setdefault(equipment_key(setting), setting)
     if not representatives:
         return SkyRatePrediction(
             nights_excluded=excluded,

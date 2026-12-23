@@ -72,7 +72,6 @@ class Container:
         self.alignment_service = None
         self.mosaic_service = None
         self.plan_service = None
-        self.advisory_service = None
         self.performance_service = None
         self.analysis_orchestrator = None
         self.job_repository = None
@@ -401,10 +400,6 @@ class Container:
             socket_manager=self.socket_manager,
             refresh_worker=self.suggestion_refresh_worker,
         )
-
-        from backend.services.observatory.advisory_service import AdvisoryService
-
-        self.advisory_service = AdvisoryService(wayfinder=self.wayfinder)
 
         from backend.services.observatory.performance_service import PerformanceService
 

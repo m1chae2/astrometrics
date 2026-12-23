@@ -270,6 +270,16 @@ class EquipmentService:
                 raise ValueError(str(problem)) from None
         return True
 
+    def get_safety_status(self) -> Any:
+        """Read who is in control of the equipment.
+
+        Returns
+        -------
+        status : `SafetyStatus`
+            The library's safety status, with the delegation policy.
+        """
+        return self._observatory.get_status(parts=["safety"]).safety
+
     def enter_monitoring_mode(self, evidence_note: str = "") -> dict[str, dict[str, str]]:
         """Hand every capability back to the outside software, to watch only.
 

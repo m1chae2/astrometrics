@@ -47,12 +47,13 @@ from wayfindinglib.analytics.line_fit import MINIMUM_POINTS_FOR_SLOPE_ERROR
 from wayfindinglib.analytics.night_index import NightIndex, build_night_index
 from wayfindinglib.analytics.observation_reading import fold_target_id
 from wayfindinglib.analytics.pointing_model import fit_pointing_model
+from wayfindinglib.analytics.result_quality.focus_drift import FOCUSER_TEMPERATURE_METRIC
 from wayfindinglib.analytics.result_quality.library_inputs import (
     LibraryInputs,
     target_direction,
     times_and_directions,
 )
-from wayfindinglib.analytics.result_quality.rules import FOCUSER_TEMPERATURE_METRIC, STAR_WIDTH_PIXELS_METRIC
+from wayfindinglib.analytics.star_definitions import STAR_WIDTH_PIXELS_METRIC
 from wayfindinglib.drivers.control_record_store import RECORD_VERSION_TABLES
 from wayfindinglib.models.equipment_and_site.equipment_limits import EquipmentLimits
 from wayfindinglib.models.quality.statements import StatementKind, TargetStatement

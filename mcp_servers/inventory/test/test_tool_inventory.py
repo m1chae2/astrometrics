@@ -44,7 +44,6 @@ from mcp_servers.inventory.tool_inventory import (
         ("observatory_imaging_capture", "actuate"),
         ("observatory_mount_sync", "actuate"),
         ("observatory_get_status", "observe"),
-        ("review_targets_get_report", "compute"),
         ("observatory_performance_query", "compute"),
         ("observatory_remote_download_logs", "ingest"),
         ("observatory_mount_compute_pointing_correction", "compute"),

@@ -240,58 +240,15 @@ class QualityMeasurement(BaseModel):
         return self
 
 
-class StarResultReference(BaseModel):
-    """Points at one per-star result, which has no row id of its own.
-
-    Parameters
-    ----------
-    star_id : `str`
-        The star's identifier.
-    run_id : `str`
-        The run that produced the result.
-    metric : `str`
-        A registered metric name.
-    """
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    star_id: str = Field(alias="starId")
-    run_id: str = Field(alias="runId")
-    metric: str
-
-
 class MeasurementReference(BaseModel):
     """Points at the exact measurement a judgment or report used.
 
-    Exactly one of `row_id` and `star_result` is set.
-
     Parameters
     ----------
-    row_id : `int` or `None`
+    row_id : `int`
         A row in the measurement store.
-    star_result : `StarResultReference` or `None`
-        A per-star result.
     """
 
     model_config = ConfigDict(populate_by_name=True)
 
-    row_id: int | None = Field(default=None, alias="rowId")
-    star_result: StarResultReference | None = Field(default=None, alias="starResult")
-
-    @model_validator(mode="after")
-    def _require_exactly_one_target(self) -> Self:
-        """Require that exactly one of `row_id` and `star_result` is set.
-
-        Returns
-        -------
-        reference : `MeasurementReference`
-            This reference, unchanged.
-
-        Raises
-        ------
-        ValueError
-            If neither or both are set.
-        """
-        if (self.row_id is None) == (self.star_result is None):
-            raise ValueError("Set exactly one of row_id and star_result.")
-        return self
+    row_id: int = Field(alias="rowId")

@@ -341,7 +341,6 @@ RPC_METHODS: tuple[str, ...] = (
     "performance:query_newest_alignments",
     "performance:get_limits",
     # Quality advice (reads)
-    "advisory:target_report",
     "observatory:safety_status",
     "calibration:query",
     # Running tonight's package

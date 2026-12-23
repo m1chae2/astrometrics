@@ -1,36 +1,20 @@
-"""Purpose: Read what the quality analyses need from the library, in one place.
+"""Purpose: Read what the sky model and the suggestions need from the library.
 
-Description: The target dataset report and the suggestions (Planning), and the
-focus drift of a night (Control), work on the same kind of input: the stored
-measurements of frames, the capture setting each frame used, the time and
-direction of each frame, the observing site, an efficiency reference for each
-setting and a sky model for each piece of equipment. This module is the one
-builder. It is Foundation code, so Planning and Control can both call it
-without importing each other.
-
-What is here:
+Description: The suggestions, the focus drift of a night and the sky
+prediction work on the same kind of input: the capture setting of each frame,
+its time and direction, the observing site, and a sky model for each piece of
+equipment. This module is the one reader.
 
 * ``frame_times`` and ``target_direction``: the time and place of a target's
   frames, read from the frame records and the target's position;
-* ``set_aside_reasons``: the one definition of which frames the stacker set
-  aside (a stored row says the frame was moved to ``_excluded``);
 * ``stored_site``: the observing site, read without storing anything;
 * ``dominant_setting``: the capture setting that holds most of the exposure;
 * ``LibraryInputs``: a reader that keeps what it has read for the life of one
-  report, and gives the frame observations of a camera, the efficiency
-  references of a setting and the sky models of the equipment.
+  run, and gives the frame observations of a camera and the sky models of the
+  equipment.
 
-Nothing here writes. In particular the observing site is never stored: a
-missing site is rebuilt in memory from the configuration, and a note says so.
-
-Which reference a setting uses
-------------------------------
-Two references can exist for one setting. The baseline is the user's own good
-nights with the same equipment (needs at least three nights). The physical
-reference is the diffraction limit and the site seeing of the telescope named
-by the capture setting (not the telescope that is active now).
-``reference_for`` gives the baseline when there is one, else the physical
-reference. ``reference_choice`` gives both, so a report can state both.
+Nothing here writes. A missing site is rebuilt in memory from the
+configuration, and a note says so.
 """
 
 from __future__ import annotations
@@ -40,11 +24,11 @@ import math
 import sqlite3
 import time
 from collections import defaultdict
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from astrometricslib import CaptureSetting, FrameRecord, Target, Telescope
+from astrometricslib import CaptureSetting, Target
 from astrometricslib.arguments import observing_night_id
 from astrometricslib.drivers import VersionedCache
 from astrometricslib.exceptions import AstrometricsError, NotFoundError
@@ -55,39 +39,27 @@ from astrometricslib.parameters import (
     TunedParameter,
     resolve_parameter,
 )
-from astrometricslib.reports import QualityMeasurement, SubjectLevel
-from wayfindinglib.analytics.capture_history import normalize_name
+from astrometricslib.reports import QualityMeasurement
 from wayfindinglib.analytics.data_versions import library_data_version
-from wayfindinglib.analytics.result_quality.efficiency import (
-    READ_NOISE_METRIC,
+from wayfindinglib.analytics.result_quality.frame_observations import (
     SKY_RATE_METRIC,
-    STAR_WIDTH_ARCSEC_METRIC,
     FrameObservation,
-    assess_efficiency,
-    baseline_key,
-    baseline_reference,
-    build_baseline_nights,
+    equipment_key,
     frame_observations_from_measurements,
-    physical_reference_for,
-)
-from wayfindinglib.analytics.result_quality.observing_values import sky_geometry
-from wayfindinglib.analytics.result_quality.science_goal import (
-    PHOTOMETRY_RUN_METRIC,
-    GoalSource,
-    goal_of_setting,
 )
 from wayfindinglib.analytics.result_quality.sky_model import (
     SkyModel,
     SkyRateSample,
     fit_sky_model,
-    predict_sky_rate,
 )
-from wayfindinglib.data_access.equipment_catalog_reader import list_telescopes
 from wayfindinglib.data_access.site_profile_reader import configured_observer_location, resolve_site_location
 from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
-from wayfindinglib.models.quality.efficiency import EfficiencyReference
 
 logger = logging.getLogger(__name__)
+
+PHOTOMETRY_RUN_METRIC = "photometry.variable_candidate_count"
+"""A number that every photometry run stores, so a target with a row of it has
+been through photometry."""
 
 SKY_MODEL_CACHE_MAXIMUM_ENTRIES = 16
 """How many fitted sky models the cache keeps. A model is a few small tables,
@@ -125,18 +97,6 @@ SITE_AGREEMENT_DEG = TunedParameter(
 """Two site positions closer than this in latitude and longitude count as the
 same place. 0.01 degree is about 1 km, far finer than anything the sky model
 or the airmass depends on. Design estimate."""
-
-NO_REASON_RECORDED = "set aside, reason not recorded"
-"""The reason given to a frame in an ``_excluded`` folder that no stored row
-and no manifest explains."""
-
-SET_ASIDE_MARKER = "_excluded"
-"""Text in a row's ``action_taken`` that says the stacker moved the frame to
-its ``_excluded`` folder (``"frame moved to _excluded/"``). Design estimate."""
-
-ReferenceProvider = Callable[[CaptureSetting], EfficiencyReference | None]
-"""A function that gives the efficiency reference of a capture setting."""
-
 
 # -----------------------------------------------------------------------------
 # Frames and targets
@@ -235,59 +195,6 @@ def times_and_directions(
     return epochs, directions
 
 
-def set_aside_reasons(
-    rows: Iterable[QualityMeasurement],
-    listed_frames: Iterable[FrameRecord] = (),
-    target: Target | None = None,
-) -> dict[str, str]:
-    """Find the frames the stacker set aside, and why.
-
-    The stacker's set-aside step moves a frame to an ``_excluded`` folder.
-    Three places can say so, and this reads them in order of trust. The first
-    is the library's own listing of the ``_excluded`` folders
-    (``targets.frames.query`` with ``status="excluded"``), which already
-    prefers the stored rows, then the folder's manifest, then the folder
-    alone. The second is a stored row whose ``action_taken`` says the frame
-    was moved.
-    The set-aside check measurements (roundness, sky median) are stored for
-    kept frames too, so only that wording marks a frame as set aside.
-
-    Parameters
-    ----------
-    rows : `Iterable` [`QualityMeasurement`]
-        Frame-level rows.
-    listed_frames : `Iterable` [`FrameRecord`], optional
-        The listing of the target's ``_excluded`` folders. Left out, only the
-        rows are read.
-    target : `Target`, optional
-        The target, which names the listed frames. Needed with them.
-
-    Returns
-    -------
-    reasons : `dict` [`str`, `str`]
-        The reason by frame subject id (by file path for a listed frame whose
-        original place is not known). The reason is the kind (``clouded`` or
-        ``trailed``) when it is known, else the recorded words, else a
-        statement that no reason was recorded.
-    """
-    reasons: dict[str, str] = {}
-    for record in listed_frames:
-        exclusion = record.exclusion
-        original_path = exclusion.original_path if exclusion is not None else None
-        named = original_path is not None and target is not None
-        key = target._frame_subject_id(original_path) if named else record.path
-        known = (exclusion.kind or exclusion.reason) if exclusion is not None else None
-        reasons.setdefault(key, known or NO_REASON_RECORDED)
-    for row in rows:
-        if (
-            row.subject.level == SubjectLevel.FRAME
-            and row.action_taken
-            and SET_ASIDE_MARKER in row.action_taken
-        ):
-            reasons.setdefault(row.subject.subject_id, row.action_taken)
-    return reasons
-
-
 def dominant_setting(observations: Sequence[FrameObservation]) -> CaptureSetting | None:
     """Find the capture setting with the most exposure time.
 
@@ -304,17 +211,13 @@ def dominant_setting(observations: Sequence[FrameObservation]) -> CaptureSetting
     """
     totals: dict[CaptureSetting, float] = defaultdict(float)
     for observation in observations:
-        seconds = observation.effective_exposure_seconds
-        if seconds:
-            totals[observation.capture_setting] += seconds
+        totals[observation.capture_setting] += observation.capture_setting.exposure_s or 0.0
+    totals = {setting: seconds for setting, seconds in totals.items() if seconds}
     return max(totals, key=lambda setting: totals[setting]) if totals else None
 
 
 def build_target_observations(
-    target: Target,
-    rows: Sequence[QualityMeasurement],
-    settings: Mapping[int, CaptureSetting],
-    set_aside_reason_by_frame: Mapping[str, str] | None = None,
+    target: Target, rows: Sequence[QualityMeasurement], settings: Mapping[int, CaptureSetting]
 ) -> list[FrameObservation]:
     """Turn a target's frame rows into one observation per frame.
 
@@ -327,26 +230,13 @@ def build_target_observations(
         The target's stored rows.
     settings : `Mapping` [`int`, `CaptureSetting`]
         The capture settings by id.
-    set_aside_reason_by_frame : `Mapping` [`str`, `str`], optional
-        The reason each set-aside frame was set aside, by frame subject id.
 
     Returns
     -------
     observations : `list` [`FrameObservation`]
         The frames.
     """
-    epochs, directions = times_and_directions([target])
-    frame_ids = {row.subject.subject_id for row in rows if row.subject.level == SubjectLevel.FRAME}
-    return frame_observations_from_measurements(
-        rows,
-        settings,
-        start_epoch_by_frame={frame_id: epochs[frame_id] for frame_id in frame_ids if frame_id in epochs},
-        direction_by_frame={
-            frame_id: directions[frame_id] for frame_id in frame_ids if frame_id in directions
-        }
-        or None,
-        set_aside_reason_by_frame=set_aside_reason_by_frame,
-    )
+    return frame_observations_from_measurements(rows, settings, *times_and_directions([target]))
 
 
 # -----------------------------------------------------------------------------
@@ -414,60 +304,9 @@ def stored_site(butler: Any, config: Any, notes: list[str] | None = None) -> Sit
     )
 
 
-def telescope_of(setting: CaptureSetting, config: Any) -> Telescope | None:
-    """Find the telescope that a capture setting names.
-
-    Parameters
-    ----------
-    setting : `CaptureSetting`
-        The capture setting.
-    config : `AppConfiguration`
-        The configuration that holds the equipment catalog.
-
-    Returns
-    -------
-    telescope : `Telescope` or `None`
-        The catalog telescope whose name matches the setting's telescope (case,
-        spaces and punctuation ignored), or ``None``. The telescope that is
-        active now is not used: an old frame was taken with the optic it names.
-    """
-    if not setting.telescope:
-        return None
-    wanted = normalize_name(setting.telescope)
-    return next(
-        (candidate for candidate in list_telescopes(config) if normalize_name(candidate.name) == wanted), None
-    )
-
-
 # -----------------------------------------------------------------------------
 # What the whole library knows
 # -----------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class ReferenceChoice:
-    """The efficiency references that exist for one capture setting.
-
-    Attributes
-    ----------
-    used : `EfficiencyReference` or `None`
-        The reference efficiency is measured against: the baseline when there
-        is one, else the physical reference, else ``None``.
-    baseline : `EfficiencyReference` or `None`
-        The user's own good nights with this equipment.
-    baseline_reason : `str` or `None`
-        Why there is no baseline.
-    physical : `EfficiencyReference` or `None`
-        The telescope's diffraction limit and the site's seeing.
-    physical_reason : `str` or `None`
-        Why there is no physical reference.
-    """
-
-    used: EfficiencyReference | None
-    baseline: EfficiencyReference | None
-    baseline_reason: str | None
-    physical: EfficiencyReference | None
-    physical_reason: str | None
 
 
 class _IncompleteReadError(Exception):
@@ -492,10 +331,9 @@ class _IncompleteReadError(Exception):
 class LibraryInputs:
     """What the whole library knows about the equipment, read once and kept.
 
-    The equipment baseline and the sky model need the frames of every target
-    taken with a camera, not only the target being reported on. They are read
-    the first time they are asked for, and kept for the life of this object
-    (one report or one ranking).
+    A sky model needs the frames of every target taken with a camera. They are
+    read the first time they are asked for, and kept for the life of this
+    object (one run).
 
     Parameters
     ----------
@@ -515,7 +353,7 @@ class LibraryInputs:
     Attributes
     ----------
     notes : `list` [`str`]
-        Remarks made while reading, such as a missing reference or site.
+        Remarks made while reading, such as a missing site.
     """
 
     astrometrics: Any
@@ -527,9 +365,6 @@ class LibraryInputs:
     _targets: dict[str, Target] | None = field(default=None, init=False, repr=False)
     _observations: dict[str, list[FrameObservation]] = field(default_factory=dict, init=False, repr=False)
     _rows: dict[str, list[QualityMeasurement]] = field(default_factory=dict, init=False, repr=False)
-    _choices: dict[tuple[str, str | None], ReferenceChoice] = field(
-        default_factory=dict, init=False, repr=False
-    )
     _models: dict[str, tuple[SkyModel | None, str | None]] = field(
         default_factory=dict, init=False, repr=False
     )
@@ -565,34 +400,6 @@ class LibraryInputs:
                     "Altitudes, airmass and the Moon's place depend on it."
                 )
         return self._site
-
-    def set_aside_reasons(self, target_id: str, rows: Iterable[QualityMeasurement]) -> dict[str, str]:
-        """Find a target's set-aside frames, from the listing and the rows.
-
-        Parameters
-        ----------
-        target_id : `str`
-            The target.
-        rows : `Iterable` [`QualityMeasurement`]
-            The target's frame rows.
-
-        Returns
-        -------
-        reasons : `dict` [`str`, `str`]
-            The reason by frame subject id (see `set_aside_reasons`). A
-            listing that cannot be read leaves a note and falls back to the
-            rows.
-        """
-        try:
-            # A target already listed spares the library another listing.
-            known = self._targets.get(target_id) if self._targets else None
-            target = known or self.astrometrics.targets.get(target_id)
-            frames = self.astrometrics.targets.frames
-            listed = [] if target is None else list(frames.query(target, status="excluded"))
-        except (AstrometricsError, OSError, sqlite3.Error) as error:
-            self.notes.append(f"The set-aside frames of {target_id} could not be listed: {error}")
-            target, listed = None, []
-        return set_aside_reasons(rows, listed, target)
 
     def targets_with_photometry(self) -> frozenset[str]:
         """List the targets that photometry has been run on, once.
@@ -650,15 +457,14 @@ class LibraryInputs:
     def unfinished_night_id(self) -> str:
         """Name the observing night that is not finished yet.
 
-        The camera-wide inputs (`camera_observations`, the efficiency
-        baseline and the sky model) read only the frames of nights before
-        this one, because they describe what the camera usually does and a
-        night in progress is not representative.
+        The camera-wide inputs (`camera_observations` and the sky model) read
+        only the frames of nights before this one, because they describe what
+        the camera usually does and a night in progress is not representative.
         """
         return observing_night_id(time.time() if self.now is None else self.now)
 
     def camera_rows(self, camera: str) -> list[QualityMeasurement]:
-        """Read the width, sky rate and read noise rows of a camera's frames.
+        """Read the sky rate rows of a camera's frames.
 
         Only finished nights are read. A frame of the night in progress
         (`unfinished_night_id`) is left out. So is a frame row with no night,
@@ -672,19 +478,18 @@ class LibraryInputs:
         Returns
         -------
         rows : `list` [`QualityMeasurement`]
-            The newest row of each frame and metric.
+            The newest row of each frame.
         """
         if camera not in self._rows:
             rows: list[QualityMeasurement] = []
-            for metric in (STAR_WIDTH_ARCSEC_METRIC, SKY_RATE_METRIC, READ_NOISE_METRIC):
-                try:
-                    rows.extend(
-                        self.astrometrics.quality.records.query(
-                            metric=metric, level="frame", camera=camera, library_only=True
-                        )
+            try:
+                rows.extend(
+                    self.astrometrics.quality.records.query(
+                        metric=SKY_RATE_METRIC, level="frame", camera=camera, library_only=True
                     )
-                except (AstrometricsError, sqlite3.Error) as error:
-                    self.notes.append(f"The library's {metric} rows for {camera} could not be read: {error}")
+                )
+            except (AstrometricsError, sqlite3.Error) as error:
+                self.notes.append(f"The library's sky rates for {camera} could not be read: {error}")
             unfinished = self.unfinished_night_id
             self._rows[camera] = [
                 row
@@ -707,7 +512,7 @@ class LibraryInputs:
         Returns
         -------
         observations : `list` [`FrameObservation`]
-            One for each frame with a width, sky rate or read noise row. Their
+            One for each frame with a sky rate row. Their
             times and directions are filled in from the frame records of their
             targets.
         """
@@ -734,7 +539,7 @@ class LibraryInputs:
         return self._observations[camera]
 
     def camera_data_version(self, camera: str) -> str | None:
-        """Work out the version of the data an equipment baseline reads.
+        """Work out the version of the data a camera's sky model reads.
 
         Parameters
         ----------
@@ -755,7 +560,7 @@ class LibraryInputs:
         night = self.unfinished_night_id
         key = (camera, night)
         if key not in self._camera_versions:
-            # One object serves one report, so the version is read once for it,
+            # One object serves one run, so the version is read once for it,
             # and the sky model and the camera's frames both use that reading.
             self._camera_versions[key] = library_data_version(
                 lambda: self.astrometrics.quality.records.get_camera_data_version(
@@ -782,7 +587,7 @@ class LibraryInputs:
         Returns
         -------
         observations : `list` [`FrameObservation`]
-            One for each frame with a width, sky rate or read noise row.
+            One for each frame with a sky rate row.
 
         Raises
         ------
@@ -805,142 +610,10 @@ class LibraryInputs:
             for target_id in sorted({row.subject.target_id for row in rows if row.subject.target_id})
         )
         epochs, directions = times_and_directions(owner for owner in owners if owner is not None)
-        observations = frame_observations_from_measurements(
-            rows, settings, start_epoch_by_frame=epochs, direction_by_frame=directions
-        )
+        observations = frame_observations_from_measurements(rows, settings, epochs, directions)
         if keep_only_complete and len(self.notes) > notes_before:
             raise _IncompleteReadError(observations)
         return observations
-
-    def reference_choice(
-        self, setting: CaptureSetting, exclude_night_id: str | None = None
-    ) -> ReferenceChoice:
-        """Find the efficiency references that exist for a capture setting.
-
-        The baseline is the equipment's own good nights, so it measures a
-        frame against what this equipment can do. The physical reference
-        (diffraction limit and site seeing) comes from the telescope the
-        setting names.
-
-        Parameters
-        ----------
-        setting : `CaptureSetting`
-            The capture setting.
-        exclude_night_id : `str`, optional
-            A night left out of the baseline. A night under review is not
-            part of its own yardstick.
-
-        Returns
-        -------
-        choice : `ReferenceChoice`
-            Both references where they exist, and the one in use.
-        """
-        key = baseline_key(setting)
-        cache_key = (key, exclude_night_id)
-        if cache_key in self._choices:
-            return self._choices[cache_key]
-        observations = [
-            observation
-            for observation in self.camera_observations(setting.camera)
-            if baseline_key(observation.capture_setting) == key
-            and (exclude_night_id is None or observation.night_id != exclude_night_id)
-        ]
-        baseline = baseline_reference(build_baseline_nights(observations), key)
-        telescope = telescope_of(setting, self.config)
-        if telescope is None:
-            physical_reference, physical_reason = (
-                None,
-                (f"The telescope {setting.telescope!r} is not in the equipment catalog."),
-            )
-        else:
-            outcome = physical_reference_for(telescope, self.site, setting.pixel_scale_arcsec)
-            physical_reference, physical_reason = outcome.reference, outcome.reason
-        used = baseline.reference or physical_reference
-        choice = ReferenceChoice(
-            used=used,
-            baseline=baseline.reference,
-            baseline_reason=None if baseline.reference is not None else baseline.reason,
-            physical=physical_reference,
-            physical_reason=None if physical_reference is not None else physical_reason,
-        )
-        self._choices[cache_key] = choice
-        if used is None:
-            self.notes.append(
-                f"No efficiency reference for {key}: {choice.baseline_reason} {choice.physical_reason}"
-            )
-        return choice
-
-    def reference_for(
-        self, setting: CaptureSetting, exclude_night_id: str | None = None
-    ) -> EfficiencyReference | None:
-        """Give the efficiency reference of a capture setting.
-
-        Parameters
-        ----------
-        setting : `CaptureSetting`
-            The capture setting.
-        exclude_night_id : `str`, optional
-            A night left out of the baseline.
-
-        Returns
-        -------
-        reference : `EfficiencyReference` or `None`
-            The baseline, else the physical reference, else ``None`` (and the
-            reason is added to `notes`).
-        """
-        return self.reference_choice(setting, exclude_night_id).used
-
-    def reference_notes(
-        self,
-        settings: Iterable[CaptureSetting],
-        observations: Sequence[FrameObservation],
-        goal: GoalSource,
-        exclude_night_id: str | None = None,
-    ) -> list[str]:
-        """State which reference each setting uses, and the other one.
-
-        Parameters
-        ----------
-        settings : `Iterable` [`CaptureSetting`]
-            The capture settings to describe.
-        observations : `Sequence` [`FrameObservation`]
-            The frames.
-        goal : `ScienceGoal` or `Callable`
-            The goal, or a function that gives the goal of a capture setting
-            (user decision, issue #95: the goal is chosen for each setting).
-        exclude_night_id : `str`, optional
-            A night left out of the baseline.
-
-        Returns
-        -------
-        notes : `list` [`str`]
-            One sentence for each setting that has a reference. When both the
-            baseline and the physical reference exist, it gives the efficiency
-            against the one not in use as well; otherwise it says why the
-            other does not exist.
-        """
-        notes: list[str] = []
-        for setting in settings:
-            choice = self.reference_choice(setting, exclude_night_id)
-            if choice.used is None:
-                continue
-            if choice.used is choice.baseline:
-                other, other_reason, other_kind = choice.physical, choice.physical_reason, "physical"
-            else:
-                other, other_reason, other_kind = choice.baseline, choice.baseline_reason, "baseline"
-            head = (
-                f"Efficiency of {baseline_key(setting)} is measured against the {choice.used.name} reference."
-            )
-            if other is None:
-                notes.append(f"{head} The {other_kind} reference is not available: {other_reason}")
-                continue
-            kept = [o for o in observations if o.capture_setting == setting and o.set_aside_reason is None]
-            eta = assess_efficiency(kept, goal_of_setting(goal, setting), other).result.eta
-            text = f"{eta:.2f}" if eta is not None else "not found"
-            notes.append(
-                f"{head} Against the {other.name} reference the same frames reach an efficiency of {text}."
-            )
-        return notes
 
     def sky_model_for(
         self, setting: CaptureSetting, exclude_nights: Collection[str] = ()
@@ -961,7 +634,7 @@ class LibraryInputs:
         model, reason : `tuple`
             The model, or ``None`` and the reason there is none.
         """
-        key = baseline_key(setting)
+        key = equipment_key(setting)
         excluded = tuple(sorted(set(exclude_nights)))
         model_key = key if not excluded else f"{key}|without:{','.join(excluded)}"
         if model_key not in self._models:
@@ -1019,17 +692,16 @@ class LibraryInputs:
             SkyRateSample(
                 frame_id=observation.frame_id,
                 night_id=observation.night_id,
-                epoch_seconds=observation.start_epoch_seconds,
+                epoch_seconds=observation.epoch_seconds,
                 ra_deg=observation.ra_deg,
                 dec_deg=observation.dec_deg,
                 sky_rate_e_per_s_per_px=observation.sky_rate_e_per_s_per_px,
             )
             for observation in self.camera_observations(setting.camera)
-            if baseline_key(observation.capture_setting) == key
-            and observation.set_aside_reason is None
+            if equipment_key(observation.capture_setting) == key
             and observation.night_id is not None
             and observation.night_id not in exclude_nights
-            and observation.start_epoch_seconds is not None
+            and observation.epoch_seconds is not None
             and observation.ra_deg is not None
             and observation.dec_deg is not None
             and observation.sky_rate_e_per_s_per_px
@@ -1054,7 +726,7 @@ class LibraryInputs:
         for setting in (
             stored.setting for stored in self.astrometrics.quality.records.get_capture_settings()
         ):
-            representatives.setdefault(baseline_key(setting), setting)
+            representatives.setdefault(equipment_key(setting), setting)
         models: dict[str, SkyModel] = {}
         unavailable: list[str] = []
         for key, setting in sorted(representatives.items()):
@@ -1065,65 +737,15 @@ class LibraryInputs:
                 unavailable.append(f"{key}: {reason}")
         return models, unavailable
 
-    def moonless_sky_rates(self, observations: Sequence[FrameObservation]) -> dict[str, float]:
-        """Predict the sky rate each frame would have had without the Moon.
-
-        Parameters
-        ----------
-        observations : `Sequence` [`FrameObservation`]
-            The frames.
-
-        Returns
-        -------
-        rates : `dict` [`str`, `float`]
-            The model's moonless rate in electrons per second per pixel, by
-            frame id. A frame with no time or direction, or whose setting has
-            no sky model, is left out, and so the Moon's share of its loss
-            is not split out.
-        """
-        rates: dict[str, float] = {}
-        by_key: dict[str, list[FrameObservation]] = defaultdict(list)
-        for observation in observations:
-            if (
-                observation.set_aside_reason is None
-                and observation.start_epoch_seconds is not None
-                and observation.ra_deg is not None
-                and observation.dec_deg is not None
-            ):
-                by_key[baseline_key(observation.capture_setting)].append(observation)
-        site = self.site
-        for group in by_key.values():
-            model, _reason = self.sky_model_for(group[0].capture_setting)
-            if model is None:
-                continue
-            geometries = sky_geometry(
-                [o.start_epoch_seconds for o in group],
-                [o.ra_deg for o in group],
-                [o.dec_deg for o in group],
-                site.latitude_deg,
-                site.longitude_deg,
-                site.elevation_m,
-            )
-            for observation, geometry in zip(group, geometries, strict=True):
-                prediction = predict_sky_rate(model, geometry)
-                if prediction.moonless_sky_rate_e_per_s_per_px is not None:
-                    rates[observation.frame_id] = prediction.moonless_sky_rate_e_per_s_per_px
-        return rates
-
 
 __all__ = [
     "DEFAULT_SITE_PROFILE_ID",
-    "SET_ASIDE_MARKER",
     "LibraryInputs",
-    "ReferenceChoice",
-    "ReferenceProvider",
     "build_target_observations",
     "dominant_setting",
     "frame_exposure_s",
     "frame_times",
-    "set_aside_reasons",
     "stored_site",
     "target_direction",
-    "telescope_of",
     "times_and_directions",
 ]

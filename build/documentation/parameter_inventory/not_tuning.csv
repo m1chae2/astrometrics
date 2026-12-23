@@ -123,7 +123,7 @@ astrometricslib/_internal/drivers/sky_tiles.py,_SOURCE_ID_PIXEL_SHIFT,Gaia ID fo
 astrometricslib/api/_quality_building_blocks.py,QualityBlocks.measure_clipped_values.clip_sigma,A script's own clipping choice; the pipelines pass their tuned values
 astrometricslib/api/_quality_building_blocks.py,QualityBlocks.measure_clipped_values.maximum_passes,A script's own clipping choice; the pipelines pass their tuned values
 astrometricslib/api/_quality_building_blocks.py,QualityBlocks.measure_clipped_values.minimum_count,A script's own clipping choice; the pipelines pass their tuned values
-astrometricslib/api/_quality_building_blocks.py,QualityBlocks.measure_profile.cut_angle_deg,A direction chosen by the caller; 0 means along a column
+astrometricslib/api/visualization.py,Visualization.measure_star.cut_angle_deg,A direction chosen by the caller; 0 means along a column
 astrometricslib/api/_target_frames.py,TargetFrames.query.offset,Pagination start; 0 means from the first row
 astrometricslib/api/calibration.py,CalibrationCatalog.query.offset,Pagination start; 0 means from the first row
 astrometricslib/api/calibration.py,CalibrationFrames.query.offset,Pagination start; 0 means from the first row

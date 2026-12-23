@@ -78,6 +78,7 @@ The steps of stacking, in order. A dashed box holds the frames a step sets aside
 
 - {py:meth}`astrometrics.processing.stacking.run <astrometricslib.StackingPipeline.run>` returns the stack it made, with its file and the number of frames used.
 - {py:meth}`astrometrics.processing.stacking.check_frames(target, planned=plan) <astrometricslib.StackingPipeline.check_frames>` gives the forecast for a {py:class}`PlannedExposures(count=36, exposure_s=300) <astrometricslib.PlannedExposures>`, in its `forecast`.
+- {py:meth}`astrometrics.processing.stacking.compare(target) <astrometricslib.StackingPipeline.compare>` compares the stack with the one it replaced.
 - {py:meth}`astrometrics.visualization.plot_image(path) <astrometricslib.Visualization.plot_image>` draws an image file.
 - The [stacking notebook](../notebooks/astrometrics/user_guide/02_stacking.ipynb) runs these calls on sample data.
 :::
@@ -88,7 +89,7 @@ Open the Image Processing view, pick a target and click Stack Frames. Check Fram
 
 ## Quality checks
 
-The pipeline checks that enough frames were kept, that each master has enough calibration frames, that the calibration frames fit the light frames, and that the stars are as sharp as the input frames predict. A failed check appears as a warning in the stack summary, and the stack is still built.
+The pipeline checks that enough frames were kept, that each master has enough calibration frames, that the calibration frames fit the light frames, that the brightest star is not too bright for the exposure, that the stars in the frames are not stretched, and that the stars are as sharp as the input frames predict. A failed check appears as a warning in the stack summary, and the stack is still built.
 
 ## Summary
 

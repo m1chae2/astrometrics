@@ -1,8 +1,8 @@
 """Purpose: Measure a stack file or a target's stack, as a job.
 
 Description: `measure_stack` is the owner behind
-``astrometrics.quality.stacks.measure``. It chooses the stack file (a path,
-a target's main imaging stack, or another stack of the target), works out
+``astrometrics.processing.stacking.compare``. It chooses the stack file (a
+path, a target's main imaging stack, or another stack of the target), works out
 whether it is a spectral stack, records a ``diagnostics`` job and calls
 `stack_quality_report`. Nothing here writes a file.
 """

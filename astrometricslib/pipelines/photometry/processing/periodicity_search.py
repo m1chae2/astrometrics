@@ -168,7 +168,7 @@ _MAXIMUM_PERIOD_RATIO = TunedParameter(
 
 # Cycles that must have been observed for a result to be called
 # "detected" rather than "possible".
-_CYCLES_FOR_DETECTION = TunedParameter(
+CYCLES_FOR_DETECTION = TunedParameter(
     name="photometry.cycles_for_detection",
     default=3.0,
     unit="cycles",
@@ -842,7 +842,7 @@ def _verdict_from(
     points_in_dip_for_possible = resolve(_POINTS_IN_DIP_FOR_POSSIBLE).value
     false_alarm_for_detection = resolve(_FALSE_ALARM_FOR_DETECTION).value
     events_for_detection = resolve(_EVENTS_FOR_DETECTION).value
-    cycles_for_detection = resolve(_CYCLES_FOR_DETECTION).value
+    cycles_for_detection = resolve(CYCLES_FOR_DETECTION).value
     if false_alarm > false_alarm_for_possible:
         return VERDICT_NOT_DETECTED
     if events is not None:

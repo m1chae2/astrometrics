@@ -146,6 +146,7 @@ from astrometricslib.utilities.camera_setting_text import (
 )
 from astrometricslib.utilities.exceptions import DATA_ERRORS
 from astrometricslib.utilities.observing_night import observing_night_id
+from astrometricslib.utilities.robust_statistics import median_or_none
 
 if TYPE_CHECKING:
     from astrometricslib._internal.drivers.calibration_library import CalibrationLibrary
@@ -1059,6 +1060,24 @@ def _keep_star_shape(frame: FrameRecord, star_shapes: StarShapes) -> None:
     frame.quality._star_width_method = STAR_WIDTH_METHOD
 
 
+def _keep_sky_glow(frame: FrameRecord, measurements: Sequence[QualityMeasurement]) -> None:
+    """Put the measured brightness of the sky on the frame's record.
+
+    Parameters
+    ----------
+    frame : `FrameRecord`
+        The frame.
+    measurements : `Sequence` [`QualityMeasurement`]
+        The frame's rows. A color camera has one sky row for each color, and
+        their median is kept.
+    """
+    frame.quality.sky_glow = median_or_none(
+        row.value
+        for row in measurements
+        if row.metric == FRAME_SKY_RATE_E_PER_S_PER_PX and row.value is not None
+    )
+
+
 def _save_stamps(save_target: Callable[[], None] | None, notes: list[str]) -> None:
     """Save the frames' stamps, never letting a failure end the run.
 
@@ -1329,6 +1348,7 @@ def _measure_target_frames(
                     elif failure is None:
                         _stamp_frame_as_measured(frame, file_state)
                         _keep_star_shape(frame, shapes[frame.path])
+                        _keep_sky_glow(frame, measurements)
                         if frame.capture._started_unix is not None:
                             night_ids.add(observing_night_id(frame.capture._started_unix))
                         unsaved_stamp_count += 1

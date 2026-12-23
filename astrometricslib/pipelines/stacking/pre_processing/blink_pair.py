@@ -423,7 +423,7 @@ def choose_blink_pair(
 def find_blink_partner(target: Target, path: str, configuration: AppConfiguration) -> BlinkPair:
     """Pick a typical frame and a reference star to blink a frame against.
 
-    The owner of ``astrometrics.quality.frames.get_blink_partner``. The frame
+    The owner of ``astrometrics.visualization.get_blink_partner``. The frame
     may be one of the target's light frames or one the stacker set aside;
     a set-aside frame has a record read from its header.
 

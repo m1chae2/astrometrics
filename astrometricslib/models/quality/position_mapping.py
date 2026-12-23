@@ -1,7 +1,7 @@
 """Where pixels of one image lie on another image.
 
 `PositionMapping` is one pixel followed by the plate solutions and the stack
-records. `MappedPositions` is what `quality.frames.map_positions` returns: many
+records. `MappedPositions` is what `visualization.map_positions` returns: many
 positions followed at once, by those records or by matching the stars of two
 frames, with the method used.
 

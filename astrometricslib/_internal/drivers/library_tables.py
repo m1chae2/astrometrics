@@ -969,6 +969,8 @@ FRAME_QUALITY_KEYS = (
     ("starWidthPx", "star_width_px"),
     ("starRoundness", "star_roundness"),
     ("skyLevelAdu", "sky_level_adu"),
+    ("skyGlow", "sky_glow"),
+    ("sensitivityMag", "sensitivity_mag"),
     ("saturatedFraction", "saturated_fraction"),
     ("starWidthMethod", "_star_width_method"),
     ("skyLevelMethod", "_sky_level_method"),

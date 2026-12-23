@@ -5,6 +5,7 @@ library, and checks each of the four problems, their order, and that missing
 or outdated measurements give no item.
 """
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -107,6 +108,19 @@ STACK_ROWS = [_row(FRAMES_STACKED_METRIC, 1.0), _row(FRAME_WEIGHT_METRIC, 1.0, s
 """The rows that say which frame the stack holds, and its setting."""
 
 
+def _query_of(rows: list[QualityMeasurement]) -> Callable[..., list[QualityMeasurement]]:
+    """Build a measurement query over some rows.
+
+    Returns
+    -------
+    query : `~collections.abc.Callable`
+        Gives the rows of a level, and of a metric when one is named.
+    """
+    return lambda *, level, metric=None, **_filters: [
+        row for row in rows if row.subject.level == level and metric in (None, row.metric)
+    ]
+
+
 def _items(*rows: QualityMeasurement, dark: Any = DARK, flat: Any = FLAT) -> list[ChecklistItem]:
     """List the problems of the target.
 
@@ -118,7 +132,7 @@ def _items(*rows: QualityMeasurement, dark: Any = DARK, flat: Any = FLAT) -> lis
     library = SimpleNamespace(
         quality=SimpleNamespace(
             records=SimpleNamespace(
-                query=lambda **_filters: [*STACK_ROWS, *rows],
+                query=_query_of([*STACK_ROWS, *rows]),
                 get_capture_settings=lambda: [SimpleNamespace(id=1, setting=SETTING)],
             )
         ),
@@ -246,7 +260,7 @@ def test_an_unreadable_calibration_library_is_no_gap() -> None:
     library = SimpleNamespace(
         quality=SimpleNamespace(
             records=SimpleNamespace(
-                query=lambda **_filters: STACK_ROWS,
+                query=_query_of(STACK_ROWS),
                 get_capture_settings=lambda: [SimpleNamespace(id=1, setting=SETTING)],
             )
         ),

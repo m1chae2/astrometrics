@@ -37,8 +37,8 @@ from astrometricslib.parameters import (
 from astrometricslib.reports import QualityMeasurement, SubjectLevel
 from wayfindinglib.analytics.capture_history import normalize_name
 from wayfindinglib.analytics.result_quality.capture_overheads import EXPOSURE_MATCH_SECONDS
-from wayfindinglib.analytics.result_quality.frame_observations import setting_of_each_frame
-from wayfindinglib.analytics.result_quality.stack_frames import stack_members
+from wayfindinglib.analytics.result_quality.frame_observations import SKY_RATE_METRIC, setting_of_each_frame
+from wayfindinglib.analytics.result_quality.stack_frames import FRAME_WEIGHT_METRIC, stack_members
 from wayfindinglib.models.planning.observation_package import ChecklistItem
 
 __all__ = ["CHECKLIST_PURPOSES", "PINNED_METRIC_VERSIONS", "CalibrationChecklist"]
@@ -48,6 +48,7 @@ EMPTY_APERTURE_NOISE_METRIC = "stacking.empty_aperture_noise_stack_unit"
 FLAT_NOISE_FRACTION_METRIC = "stacking.flat_noise_fraction"
 FLAT_FRAME_COUNT_METRIC = "stacking.flat_frame_count"
 SENSOR_TEMPERATURE_METRIC = "frame.sensor_temperature_degc"
+SET_ASIDE_SKY_METRIC = "frame.set_aside_sky_median_adu"
 GROUP_EXPOSURE_METRIC = "stacking.group_exposure_s"
 RAW_FRAME_CLIPPING_CHECK = "stacking.gate_raw_frame_clipping"
 DARK_ZERO_PIXEL_CHECK = "stacking.gate_dark_zero_pixel_fraction"
@@ -161,6 +162,12 @@ PINNED_METRIC_VERSIONS = {
 """The definition version this module was written for, of each row it reads.
 Rows of another version are not used."""
 
+_FRAME_METRICS = (SKY_RATE_METRIC, SENSOR_TEMPERATURE_METRIC, SET_ASIDE_SKY_METRIC, FRAME_WEIGHT_METRIC)
+"""The frame rows that are read. The first two say which setting a frame was
+measured with, the third which one the stacking run read, and the last which
+frames a stack holds. A frame has dozens of other rows, and reading them all
+takes most of a minute for a library."""
+
 _GROUP_STACK = re.compile(r"(?:/groups/|#group-)")
 """Marks the id of a stack that holds one exposure length only."""
 
@@ -171,8 +178,8 @@ _GROUP_EXPOSURE = re.compile(r"#group-\d+-([0-9.]+)s$")
 class CalibrationChecklist:
     """Lists calibration problems of targets.
 
-    What all targets share (the capture settings and the calibration library)
-    is read once, so make one for each run.
+    What is read (the measurements, the capture settings and the calibration
+    library) is read once for all targets, so make one for each run.
 
     Parameters
     ----------
@@ -201,6 +208,19 @@ class CalibrationChecklist:
         except AstrometricsError, OSError:
             return None
 
+    @cached_property
+    def _rows(self) -> dict[str | None, list[QualityMeasurement]]:
+        """The rows the rules read, oldest first, by target id."""
+        records = self._astrometrics.quality.records
+        rows = list(records.query(level="stack", library_only=True))
+        for metric in _FRAME_METRICS:
+            rows += records.query(metric=metric, level="frame", library_only=True)
+        rows.sort(key=lambda row: (row.measured_at, row.row_id or 0))
+        by_target: dict[str | None, list[QualityMeasurement]] = defaultdict(list)
+        for row in rows:
+            by_target[row.subject.target_id].append(row)
+        return by_target
+
     def items_for(self, target: Target) -> list[ChecklistItem]:
         """List the calibration problems of a target.
 
@@ -214,7 +234,7 @@ class CalibrationChecklist:
         items : `list` [`ChecklistItem`]
             One for each problem and capture setting.
         """
-        rows = list(self._astrometrics.quality.records.query(target=target, library_only=True))
+        rows = self._rows.get(target.id, [])
         items = self._missing_frames(target, rows)
         for setting, values in self._stack_values(target, rows):
             items += _flat_items(setting, values) + _fault_items(setting, values)

@@ -644,9 +644,11 @@ def test_a_calibration_problem_becomes_one_checklist_item(fixture: Fixture) -> N
     assert (item.rule, item.label) == ("master_flat_noisy", "The master flat is noisy.")
 
 
-def test_a_calibration_problem_without_a_package_leaves_a_note(fixture: Fixture) -> None:
-    """Nothing is added, and the note says why."""
-    fixture.calibration["M 81"] = [flats_noisy()]
+def test_with_no_package_the_calibration_is_not_checked_and_a_note_says_so(
+    fixture: Fixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """There is no list to add the problems to, so none are looked for."""
+    monkeypatch.setattr(suggestion_refresh, "CalibrationChecklist", None)
     assert any("no package" in note for note in refresh(fixture).notes)
 
 
@@ -654,6 +656,7 @@ def test_an_unreadable_target_does_not_stop_the_run(
     fixture: Fixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The suggestions are written all the same."""
+    tonight_package(fixture)
 
     def fail(_target: Target) -> None:
         """Fail like a target that cannot be read.

@@ -485,6 +485,9 @@ def _add_calibration_items(context: PlanningContext, tonight: str, target_ids: I
     note : `str`
         One sentence when nothing could be added. Else empty.
     """
+    no_package = "Tonight has no package, so calibration problems were not added to a checklist."
+    if context.butler.read_plan().package_for_night(tonight) is None:
+        return no_package
     checklist = CalibrationChecklist(context.astrometrics)
     items: list[ChecklistItem] = []
     for target_id in target_ids:
@@ -508,6 +511,4 @@ def _add_calibration_items(context: PlanningContext, tonight: str, target_ids: I
             package.revision += 1
         return package is not None
 
-    if context.butler.change_plan(add):
-        return ""
-    return "Tonight has no package, so calibration problems were not added to a checklist."
+    return "" if context.butler.change_plan(add) else no_package

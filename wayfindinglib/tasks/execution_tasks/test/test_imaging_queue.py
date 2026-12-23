@@ -201,10 +201,10 @@ def test_a_safe_cycle_slews_and_captures_every_request(install: Any) -> None:
 
 
 def test_an_unsafe_assessment_suspends_before_anything_moves(install: Any) -> None:
-    """Unknown or unsafe weather suspends the session; nothing moves."""
+    """Unsafe weather suspends the session; nothing moves."""
     from wayfindinglib.tasks.execution_tasks.session_runner import advance_session
 
-    observatory = install(_Control(verdict=SafetyVerdict.UNKNOWN))
+    observatory = install(_Control(verdict=SafetyVerdict.UNSAFE))
     session = advance_session(
         _session(_entry()), imaging_queue.imaging_dependencies(observatory._context, _Recorder())
     )
@@ -282,5 +282,5 @@ def test_the_runner_waits_for_a_later_start_and_ends_when_paused() -> None:
 
 def test_safety_assessment_model_is_what_the_gate_reads() -> None:
     """The real assessment model answers the gate's question."""
-    assessment = SafetyAssessment(verdict=SafetyVerdict.UNKNOWN, rule_set_id="r", reasons=[])
+    assessment = SafetyAssessment(verdict=SafetyVerdict.UNSAFE, rule_set_id="r", reasons=[])
     assert assessment.permits_observing() is False

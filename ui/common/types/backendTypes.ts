@@ -5051,9 +5051,9 @@ export interface SafetyRule {
 /**
  * The current environmental judgment.
  *
- * `UNKNOWN` is not a lesser-severity middle ground between `SAFE` and
- * `UNSAFE` -- it is treated identically to `UNSAFE` by
- * `permits_observing()`.
+ * `UNKNOWN` says that no reading tells whether the weather is safe. It is
+ * not a level between `SAFE` and `UNSAFE` (see
+ * `SafetyAssessment.permits_observing`).
  */
 export enum SafetyVerdict {
   SAFE = "SAFE",

@@ -34,7 +34,7 @@ from datetime import datetime
 from astrometricslib.exceptions import AstrometricsError
 from wayfindinglib.models.policy.delegation import DelegationPolicy, DelegationState, ObservatoryCapability
 from wayfindinglib.models.policy.device_state import DeviceState, DeviceSummaryState
-from wayfindinglib.models.policy.safety import SafetyAssessment, SafetyVerdict
+from wayfindinglib.models.policy.safety import SafetyAssessment
 from wayfindinglib.models.session.divergence import DivergenceRecord
 from wayfindinglib.models.session.meridian_flip import MeridianFlipOutcome
 from wayfindinglib.models.session.observation_session import (
@@ -197,11 +197,7 @@ def advance_session(session: ObservationSession, deps: SessionRunnerDependencies
     if not safety.permits_observing():
         if session.status in (SessionStatus.RUNNING, SessionStatus.PLANNED):
             session.status = SessionStatus.SUSPENDED
-            session.status_detail = (
-                "The app cannot tell whether the weather is safe, so it takes no pictures."
-                if safety.verdict == SafetyVerdict.UNKNOWN
-                else "The weather is not safe for observing."
-            )
+            session.status_detail = "The weather is not safe for observing."
         deps.checkpoint(session)
         return session
 

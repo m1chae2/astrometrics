@@ -28,6 +28,7 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 from astrometricslib.exceptions import AstrometricsError, ConflictError
+from wayfindinglib.drivers.phd2.guiding_driver import Phd2GuidingDriver
 from wayfindinglib.models.policy.delegation import ObservatoryCapability
 from wayfindinglib.tasks.control_tasks import hardware_operations, live_guiding
 
@@ -212,7 +213,7 @@ def stop_run(context: ControlContext, park: bool = False) -> None:
     context : `ControlContext`
         Supplies the policy, the run and the drivers.
     park : `bool`, optional
-        Also stop this app's guide loop and park the mount.
+        Also stop the guiding, PHD2's too, and park the mount.
 
     Notes
     -----
@@ -245,6 +246,13 @@ def stop_run(context: ControlContext, park: bool = False) -> None:
     # When another program guides, its guide loop is not the app's to stop.
     if context.delegation_policy().is_authoritative(ObservatoryCapability.AUTOGUIDING):
         live_guiding.stop_loop(context)
+        guiding_driver = context.guiding_driver if context.has_guiding_driver else None
+        try:
+            if isinstance(guiding_driver, Phd2GuidingDriver):
+                guiding_driver.stop_guiding()
+        except AstrometricsError as error:
+            # The mount is parked all the same.
+            logger.warning("PHD2 did not stop guiding before the park: %s", error.message)
     if was_slewing:
         hardware_operations.wait_for_slew_end(context, timeout_s=STOP_SETTLE_SECONDS)
     hardware_operations.park(context)

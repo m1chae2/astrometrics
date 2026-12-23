@@ -129,6 +129,29 @@ class PHD2GuidingService:
         """
         return bool(self._client.is_connected)
 
+    def stop_guiding(self, timeout_seconds: float = 2.0) -> bool:
+        """Tell PHD2 to stop guiding and looping.
+
+        Parameters
+        ----------
+        timeout_seconds : `float`, optional
+            Longest to wait for PHD2's answer.
+
+        Returns
+        -------
+        stopped : `bool`
+            `True` if PHD2 took the command. `False` when no connection to
+            it is open.
+
+        Notes
+        -----
+        Raises `ExternalServiceError` if PHD2 refuses or does not answer.
+        """
+        if not self.is_reachable():
+            return False
+        self._client.stop_capture(timeout_seconds)
+        return True
+
     def stop(self, timeout_seconds: float = 2.0) -> bool:
         """Stop the background PHD2 event-reading thread and wait for it.
 

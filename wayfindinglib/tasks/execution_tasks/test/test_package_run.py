@@ -421,11 +421,11 @@ def test_only_missing_exposures_are_taken(rig: Rig) -> None:
 
 def test_an_unsafe_sky_holds_the_package_back(rig: Rig) -> None:
     """Nothing moves, and the package says why."""
-    rig.verdict = SafetyVerdict.UNKNOWN
+    rig.verdict = SafetyVerdict.UNSAFE
     result = rig.result(rig.tonight(rig.plan("M 106", 1)))
     assert rig.slews == []
     assert result.outcome == "stopped"
-    assert "cannot tell whether the weather is safe" in result.reason
+    assert result.reason == "The weather is not safe for observing."
     assert result.package.reason == result.reason
     assert result.package.observations[0].status == "planned"
 

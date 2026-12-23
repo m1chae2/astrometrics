@@ -703,6 +703,7 @@ wayfindinglib/drivers/phd2/phd2_client.py,_SOCKET_TIMEOUT_SECONDS,Socket poll ti
 wayfindinglib/drivers/phd2/phd2_guiding_service.py,PHD2GuidingService.__init__.history_limit,Length of the kept history; plumbing
 wayfindinglib/drivers/phd2/phd2_guiding_service.py,PHD2GuidingService.close.timeout_seconds,Timeout or wait; affects only failure handling
 wayfindinglib/drivers/phd2/phd2_guiding_service.py,PHD2GuidingService.stop.timeout_seconds,Timeout or wait; affects only failure handling
+wayfindinglib/drivers/phd2/phd2_guiding_service.py,PHD2GuidingService.stop_guiding.timeout_seconds,Timeout or wait; affects only failure handling
 wayfindinglib/drivers/simulators/guiding_simulator.py,AGGRESSION,simulator stand-in
 wayfindinglib/drivers/simulators/guiding_simulator.py,DRIFT_STEP_ARCSEC,simulator stand-in
 wayfindinglib/drivers/simulators/guiding_simulator.py,MAXIMUM_PULSE_MS,simulator stand-in

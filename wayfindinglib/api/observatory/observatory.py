@@ -212,11 +212,13 @@ class Observatory:
     def run(self, plan: ObservationPackage | Observation) -> ObservationRunResult:
         """Take tonight's observations, one after another.
 
-        For each observation with exposures missing: check that the weather
-        is safe, slew to the target, take the missing exposures and save what
-        was taken. An observation that cannot be taken, such as one below the
-        lowest altitude or one whose target has no position, is left
-        incomplete with the reason, and the next one starts.
+        For each observation with exposures missing: check that no weather
+        sensor reports a danger, slew to the target, take the missing
+        exposures and save what was taken. Without a weather sensor the run
+        goes on, so watch the sky yourself. An observation that cannot be
+        taken, such as one below the lowest altitude or one whose target has
+        no position, is left incomplete with the reason, and the next one
+        starts.
 
         The call returns when the run has ended, and is recorded as a job. Use
         `pause` or `stop` from another thread to end it early. A park, a slew
@@ -280,7 +282,7 @@ class Observatory:
         Parameters
         ----------
         park : `bool`, optional
-            Also stop this app's guide loop and park the mount.
+            Also stop the guiding, PHD2's too, and park the mount.
 
         Notes
         -----

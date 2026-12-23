@@ -47,10 +47,7 @@ CONTROL_PACKAGES = (
 )
 """Every module group of the Control layer."""
 
-EXECUTION_PACKAGES = (
-    "wayfindinglib.tasks.execution_tasks",
-    "wayfindinglib.api.execution",
-)
+EXECUTION_PACKAGES = ("wayfindinglib.tasks.execution_tasks",)
 """Every module group of the Execution layer."""
 
 _PREAMBLE = """

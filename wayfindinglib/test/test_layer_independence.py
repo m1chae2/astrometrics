@@ -43,7 +43,7 @@ def test_control_and_planning_work_without_loading_execution() -> None:
         butler = DiskButler(app_config=config)
         observatory = Observatory(config=config, butler=butler)
         assessment = observatory.safety._assess({}, datetime.now(UTC))
-        assert not assessment.permits_observing()
+        assert assessment.verdict == "UNKNOWN"
 
         planning = Planner(config, butler)
         package = planning.packages.create("2026-08-10")

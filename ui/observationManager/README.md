@@ -13,7 +13,7 @@ Terms are defined in the [glossary](../../documentation/Glossary.md). This docum
 
 The library decides which observations exist, which frames belong to each and how complete they are. The display does not rank or count anything itself.
 
-Starting a session or taking a test image commands the telescope, so both are off while Ekos controls the equipment. Pause Session and Stop Session stay available, because they end only the app's own run.
+Starting a session or taking a test image commands the telescope, so both are off while Ekos controls the equipment. Pause Session and Stop Session are then not shown. Stop Session asks whether to stop the exposures or to park the telescope.
 
 ## Files
 

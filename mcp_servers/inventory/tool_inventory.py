@@ -259,12 +259,6 @@ CLASSIFICATION_RULES = (
         "low",
         "Clears stored guiding state. Check.",
     ),
-    _rule(
-        r"^execution_abort$",
-        "change-data",
-        "low",
-        "Ends the run of a package. Stopping the mount is a different tool. Check.",
-    ),
     # Hardware.
     _rule(
         r"^observatory_(mount_(slew|sync|park|unpark|set_tracking|move|set_slew_rate|run_.+)"
@@ -281,10 +275,10 @@ CLASSIFICATION_RULES = (
         "Switches who controls the hardware. Check.",
     ),
     _rule(
-        r"^execution_(run|execute_meridian_flip|recover_.+)$",
+        r"^observatory_(run|pause|stop)$",
         "actuate",
         "high",
-        "Runs the package of a night.",
+        "Runs the package of a night, or ends the run.",
     ),
     # Reads.
     _rule(

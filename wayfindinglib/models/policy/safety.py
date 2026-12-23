@@ -5,12 +5,10 @@ evaluates against, and the resulting continuously-refreshed verdict.
 Three properties are architectural rather than incidental
 (`Wayfinding_Library_Architecture.md` Section 6.5):
 
-- Absence of information is not safety -- a stale, absent, or
-  unparseable reading yields `UNKNOWN`, which `permits_observing()`
-  treats exactly as `UNSAFE`. This deliberately reverses this library's
-  general best-effort tolerance for missing telemetry (`WeatherSample`);
-  that tolerance applies to the session record, never the safety
-  verdict.
+- No information is told apart from safe weather -- a stale, absent, or
+  unparseable reading yields `UNKNOWN`. It does not hold a run back,
+  because most observatories have no weather station. A reading that is
+  unsafe always does, also when another reading is missing.
 - Reopening is not the inverse of closing -- enforced by the safety
   monitor's asymmetric-hysteresis logic, not by this schema.
 - Safety authority is not observing authority -- `SafetyAssessment` is
@@ -39,9 +37,9 @@ rule that names them.
 class SafetyVerdict(StrEnum):
     """The current environmental judgment.
 
-    `UNKNOWN` is not a lesser-severity middle ground between `SAFE` and
-    `UNSAFE` -- it is treated identically to `UNSAFE` by
-    `permits_observing()`.
+    `UNKNOWN` says that no reading tells whether the weather is safe. It is
+    not a level between `SAFE` and `UNSAFE` (see
+    `SafetyAssessment.permits_observing`).
     """
 
     SAFE = "SAFE"
@@ -97,16 +95,13 @@ class SafetyAssessment(BaseModel):
     def permits_observing(self) -> bool:
         """Return whether this assessment permits observing to continue.
 
-        Only `SAFE` permits observing. `MARGINAL` does not by itself --
-        it is a advisory severity level between `SAFE` and `UNSAFE`
-        surfaced for operator awareness, not a distinct permission
-        state. `UNKNOWN` is treated exactly as `UNSAFE`
-        (`Wayfinding_Library_Architecture.md` Section 6.5, "Absence of
-        information is not safety").
+        `SAFE` permits it, and so does `UNKNOWN`: with no weather
+        information the observer watches the sky. `MARGINAL` and `UNSAFE`
+        do not.
 
         Returns
         -------
         permits_observing : `bool`
             Whether this assessment permits observing to continue.
         """
-        return self.verdict == SafetyVerdict.SAFE
+        return self.verdict in {SafetyVerdict.SAFE, SafetyVerdict.UNKNOWN}

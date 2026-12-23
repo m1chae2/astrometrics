@@ -21,6 +21,7 @@ import asyncio
 import contextvars
 import logging
 import re
+import threading
 import time
 from collections.abc import Coroutine
 from concurrent.futures import ThreadPoolExecutor
@@ -430,7 +431,10 @@ comes this long after the command, so the mount has set itself to slewing."""
 
 
 def wait_for_slew_end(
-    context: ControlContext, timeout_s: float = SLEW_WAIT_TIMEOUT_SECONDS, stops_before: int | None = None
+    context: ControlContext,
+    timeout_s: float = SLEW_WAIT_TIMEOUT_SECONDS,
+    stops_before: int | None = None,
+    stop_flag: threading.Event | None = None,
 ) -> bool:
     """Wait until the mount says its slew is done.
 
@@ -449,19 +453,24 @@ def wait_for_slew_end(
     stops_before : `int`, optional
         The count of stops when the slew began. A later one ends the wait.
         The count now when omitted.
+    stop_flag : `threading.Event`, optional
+        Ends the wait when it is set.
 
     Returns
     -------
     arrived : `bool`
-        `True` when the mount reported the slew done. `False` on a timeout or
-        when `observatory.mount.stop` was called.
+        `True` when the mount reported the slew done. `False` on a timeout,
+        when `observatory.mount.stop` was called or when `stop_flag` was set.
     """
     deadline = time.monotonic() + timeout_s
     still_looks = 0
     if stops_before is None:
         stops_before = context.motion_stop.count
     while not context.motion_stop.is_set(stops_before):
-        time.sleep(SLEW_POLL_SECONDS)
+        if stop_flag is None:
+            time.sleep(SLEW_POLL_SECONDS)
+        elif stop_flag.wait(SLEW_POLL_SECONDS):
+            return False
         still_looks = 0 if _run_sync(context.mount_driver.is_slewing()) else still_looks + 1
         if still_looks >= SLEW_DONE_LOOKS:
             return True

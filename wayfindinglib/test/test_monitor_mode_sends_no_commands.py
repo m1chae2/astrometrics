@@ -57,53 +57,19 @@ def test_the_allowed_list_names_only_real_commands() -> None:
     commands = set(support.command_tool_names())
     assert support.ALLOWED_IN_MONITOR_MODE <= commands
     assert support.CALLER_SUPPLIED_STEP_TOOLS <= commands
-    assert support.QUIET_BUT_NOT_REFUSED_TOOLS <= commands
 
 
 @pytest.mark.parametrize("tool_name", support.refused_tool_names())
-def test_every_command_in_the_manifest_is_refused_or_quiet_in_monitor_mode(
+def test_every_command_in_the_manifest_is_refused_in_monitor_mode(
     wayfinder: Wayfinder, tool_name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A command is refused with `PermissionDeniedError` and sends nothing.
-
-    The one command that records instead of refusing (`execution.run`)
-    must still send nothing.
-    """
+    """A command is refused with `PermissionDeniedError` and sends nothing."""
     wayfinder.recording.make_guide_exposure_test_reachable(monkeypatch)
     method = support.resolve_tool(wayfinder, tool_name)
     arguments = support.sample_arguments(tool_name)
-    if tool_name in support.QUIET_BUT_NOT_REFUSED_TOOLS:
-        _run_quiet_command(wayfinder, method, arguments, monkeypatch)
-    else:
-        with pytest.raises(PermissionDeniedError):
-            method(**arguments)
+    with pytest.raises(PermissionDeniedError):
+        method(**arguments)
     assert wayfinder.recording.commands_sent() == []
-
-
-def _run_quiet_command(
-    wayfinder: Wayfinder, method: object, arguments: dict, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Run `execution.run` on a package with one observation in monitor mode.
-
-    The safety verdict is forced to safe, so the cycle reaches the slew
-    and the capture.
-
-    Parameters
-    ----------
-    wayfinder : `Wayfinder`
-        Supplies the storage and the control sub-API.
-    method : `Callable`
-        The bound `execution.run`.
-    arguments : `dict`
-        Sample arguments; ``package`` is the stored package.
-    monkeypatch : `pytest.MonkeyPatch`
-        Undoes the forced verdict.
-    """
-    package = support.make_night_package(wayfinder)
-    support.force_safe_assessment(wayfinder, monkeypatch)
-    result = method(**{**arguments, "package": package})
-    assert result.observations[0].status == "incomplete"
-    assert "Capture stopped" in result.observations[0].reason
 
 
 def test_connect_is_not_refused(wayfinder: Wayfinder) -> None:

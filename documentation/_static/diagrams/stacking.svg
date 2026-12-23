@@ -62,7 +62,7 @@
     <rect class="pur" x="360" y="317" width="520" height="70" rx="8"/>
     <text class="num" x="382" y="342">4</text>
     <text class="t tp" x="620" y="344">Screen the frames</text>
-    <text class="s tp" x="620" y="365">Compare each frame with the others of its session</text>
+    <text class="s tp" x="620" y="365">Compare each frame with the others of its night</text>
   </g>
   <line class="a" x1="620" y1="387" x2="620" y2="410"/>
 

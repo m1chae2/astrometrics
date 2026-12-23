@@ -355,7 +355,7 @@ def test_validate_output_stores_both_notices_for_the_job(
     assert session_row.value == pytest.approx(1.0)
     assert session_row.check_outcome.value == "failed"
     assert "night-2" in session_row.reason
-    assert "left 1 session(s) out of the merged light curves" in session_row.action_taken
+    assert "left 1 night(s) out of the merged light curves" in session_row.action_taken
     warnings_row = rows[PHOTOMETRY_NOTICE_LOGGED_WARNINGS]
     assert warnings_row.value == pytest.approx(2.0)
     assert warnings_row.check_outcome.value == "failed"

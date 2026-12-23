@@ -27,7 +27,7 @@ The steps of stacking, in order. A dashed box holds the frames a step sets aside
    :class: tip
    - Calibration and master frames: [Siril](https://siril.readthedocs.io/en/stable/preprocessing/calibration.html), and its [stacking command](https://siril.readthedocs.io/en/stable/preprocessing/stacking.html).
    :::
-4. **Screen the frames.** The pipeline compares each frame with the others from the same session. Frames with clouds, trailed stars, a sudden change in sky brightness or a pointing off the field are set aside with a recorded reason, not deleted. You can put a set-aside frame back. Every later stack then uses it, even if it fails one of these checks, and the stack's warnings say which. That can make the stack worse. Only a frame that cannot be read or lined up with the others is still left out.
+4. **Screen the frames.** The pipeline compares each frame with the others from the same night. Frames with clouds, trailed stars, a sudden change in sky brightness or a pointing off the field are set aside with a recorded reason, not deleted. You can put a set-aside frame back. Every later stack then uses it, even if it fails one of these checks, and the stack's warnings say which. That can make the stack worse. Only a frame that cannot be read or lined up with the others is still left out.
 
    :::{admonition} In Python
    :class: python-call

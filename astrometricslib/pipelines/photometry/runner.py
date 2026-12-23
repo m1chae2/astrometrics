@@ -414,7 +414,7 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                 )
             else:
                 no_work_reason = (
-                    f"No frames with a usable capture timestamp to assign a session for filter: {filter_type}"
+                    f"No frames with a usable capture timestamp to assign a night for filter: {filter_type}"
                 )
             empty_result = _empty_photometry_result(no_work_reason)
             empty_result.payload["set_aside_skipped_frames"] = set_aside_skipped_frames
@@ -596,15 +596,15 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
             if not analyzer.states:
                 if analyzer.frames_without_usable_date_obs:
                     session_empty_reasons.append(
-                        f"session {session.id}: reference frame has no usable DATE-OBS, 0 stars processed"
+                        f"night {session.id}: reference frame has no usable DATE-OBS, 0 stars processed"
                     )
                 elif getattr(analyzer, "frames_without_solution", None):
                     session_empty_reasons.append(
-                        f"session {session.id}: the reference frame has no sky map, 0 stars processed"
+                        f"night {session.id}: the reference frame has no sky map, 0 stars processed"
                     )
                 else:
                     session_empty_reasons.append(
-                        f"session {session.id}: no star of the run's list was measurable on the reference "
+                        f"night {session.id}: no star of the run's list was measurable on the reference "
                         "frame, 0 stars processed"
                     )
             failure_reason = getattr(analyzer, "normalization_failure_reason", None)
@@ -980,7 +980,7 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
         ] + [
             ExcludedFrame(
                 path=frame.path,
-                reason="no capture timestamp available; cannot be assigned to a session",
+                reason="no capture timestamp available; cannot be assigned to a night",
             )
             for frame in photometry_frames_without_timestamp
         ]
@@ -1106,7 +1106,6 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                     centroid_shift_summaries=centroid_shift_summaries,
                     median_flux_error_mag=flux_error_mag,
                     errors_assume_unit_gain=errors_assume_unit_gain,
-                    session_zero_points=payload.get("all_session_zero_points", []),
                     sessions_without_comparison_stars=payload.get("sessions_without_comparison_stars", []),
                     logged_warnings=input_and_run_warnings,
                     dropped_logged_warning_count=payload.get("dropped_logged_warning_count", 0),

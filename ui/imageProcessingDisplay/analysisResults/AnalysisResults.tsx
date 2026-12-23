@@ -31,7 +31,7 @@ const AnalysisResultsBody: React.FC<{ results: AnalysisResult }> = ({ results })
             <div className="analysis-results-content">
                 <div className="analysis-header analysis-results__header">Spectroscopy Results</div>
                 <div className="analysis-results__message">
-                    Star data and extracted spectra have been saved to the global StellarObject registry.
+                    The spectra are saved. Open a star in the Astronomy Manager to see its spectrum.
                 </div>
             </div>
         );

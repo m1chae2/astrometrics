@@ -503,9 +503,6 @@ ignore_imports = [
     "wayfindinglib.** -> astrometricslib.parameters",
     "wayfindinglib -> astrometricslib.parameters",
     "wayfindinglib.test.** -> astrometricslib._internal.**",
-    "wayfindinglib.**.test.** -> astrometricslib._internal.**",
-    "wayfindinglib.test.** -> astrometricslib._internal",
-    "wayfindinglib.**.test.** -> astrometricslib._internal",
 ]
 
 [[tool.importlinter.contracts]]
@@ -514,8 +511,9 @@ type = "forbidden"
 # The simulator is a layer around the app (the core never
 # imports it; see simulator/README.md), so it sees the libraries as any other
 # program does, except that it alone may use their internal calls
-# (``wayfinder._internal``) and the records those take. Its tests (`simulator.test`) may reach into the libraries to
-# set up a case.
+# (``wayfinder._internal``) and the records those take. Its tests may reach
+# into the libraries to set up a case; `simulator/test/` is not a package, so
+# this check does not see it.
 source_modules = ["simulator"]
 forbidden_modules = ["astrometricslib.*", "wayfindinglib.*"]
 allow_indirect_imports = true
@@ -531,8 +529,6 @@ ignore_imports = [
     "simulator.** -> wayfindinglib.exceptions",
     "simulator.** -> wayfindinglib.logs",
     "simulator.** -> wayfindinglib._internal.**",
-    "simulator.test.** -> astrometricslib.**",
-    "simulator.test.** -> wayfindinglib.**",
 ]
 
 [[tool.importlinter.contracts]]
@@ -582,7 +578,6 @@ ignore_imports = [
     # Tests and test setup may build a stand-in or inspect a client.
     "astrometricslib.**.test.** -> **",
     "astrometricslib.conftest -> **",
-    "wayfindinglib.**.test.** -> **",
     "wayfindinglib.conftest -> **",
     "backend.tests.** -> **",
 ]
@@ -614,7 +609,6 @@ ignore_imports = [
     "mcp_servers.** -> wayfindinglib.logs",
     # A test may reach into the libraries to set up a case.
     "mcp_servers.**.test.** -> astrometricslib.**",
-    "mcp_servers.**.test.** -> wayfindinglib.**",
 ]
 allow_indirect_imports = true
 # The public modules are listed above whether or not a server imports them today.
@@ -658,13 +652,7 @@ allow_indirect_imports = true
 unmatched_ignore_imports_alerting = "none"
 ignore_imports = [
     "wayfindinglib.test.** -> astrometricslib._internal.**",
-    "wayfindinglib.**.test.** -> astrometricslib._internal.**",
-    "wayfindinglib.test.** -> astrometricslib._internal",
-    "wayfindinglib.**.test.** -> astrometricslib._internal",
     "backend.tests.** -> astrometricslib._internal.**",
-    "backend.tests.** -> astrometricslib._internal",
-    "mcp_servers.**.test.** -> astrometricslib._internal.**",
-    "mcp_servers.**.test.** -> astrometricslib._internal",
 ]
 
 [[tool.importlinter.contracts]]
@@ -676,9 +664,6 @@ allow_indirect_imports = true
 unmatched_ignore_imports_alerting = "none"
 ignore_imports = [
     "backend.tests.** -> wayfindinglib._internal.**",
-    "backend.tests.** -> wayfindinglib._internal",
-    "mcp_servers.**.test.** -> wayfindinglib._internal.**",
-    "mcp_servers.**.test.** -> wayfindinglib._internal",
 ]
 
 [[tool.importlinter.contracts]]
@@ -727,28 +712,49 @@ allow_indirect_imports = true
 name = "the backend MCP server imports only the backend's guard functions"
 type = "forbidden"
 source_modules = ["mcp_servers.backend"]
+# Every service but `destructive_guard`. The app client is reached through
+# `backend.public_interface`.
 forbidden_modules = [
     "backend.container",
-    "backend.routers",
     "backend.main_backend",
+    "backend.observatory_source",
+    "backend.routers",
+    "backend.startup",
     "backend.services.analysis",
+    "backend.services.coordinate_text",
     "backend.services.data",
+    "backend.services.error_logging",
     "backend.services.observatory",
     "backend.services.processing",
     "backend.services.rpc_protocol",
+    "backend.services.subject_resolver",
     "backend.services.infrastructure.api_doc_generator",
+    "backend.services.infrastructure.app_selection_service",
     "backend.services.infrastructure.astrometrics_service",
+    "backend.services.infrastructure.background_logging",
     "backend.services.infrastructure.base_service",
+    "backend.services.infrastructure.documentation_service",
     "backend.services.infrastructure.fallback_static_files",
+    "backend.services.infrastructure.frontend_log",
     "backend.services.infrastructure.handoff_service",
+    "backend.services.infrastructure.heavy_lane",
+    "backend.services.infrastructure.heavy_read_limiter",
+    "backend.services.infrastructure.host_check",
+    "backend.services.infrastructure.library_backup_service",
+    "backend.services.infrastructure.library_call_service",
+    "backend.services.infrastructure.library_claim",
     "backend.services.infrastructure.maintenance_service",
     "backend.services.infrastructure.notification_service",
-    "backend.services.infrastructure.documentation_service",
+    "backend.services.infrastructure.phone_share",
+    "backend.services.infrastructure.rpc_timing",
     "backend.services.infrastructure.session_auth",
+    "backend.services.infrastructure.settings_service",
     "backend.services.infrastructure.socket_manager",
+    "backend.services.infrastructure.static_mounts",
     "backend.services.infrastructure.sync_service",
     "backend.services.infrastructure.system_status_service",
-    "backend.services.infrastructure.thread_management"
+    "backend.services.infrastructure.target_review_rewarm",
+    "backend.services.infrastructure.thread_management",
 ]
 
 # --- wayfindinglib's own layers (issue #79) ---------------------------------

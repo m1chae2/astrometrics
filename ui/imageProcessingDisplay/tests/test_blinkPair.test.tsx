@@ -137,7 +137,7 @@ describe('useBlinkPair', () => {
     });
 
     it('says why Blink is off when no pair was found', async () => {
-        callBackendMock.mockImplementation(async () => ({ found: false, path: BAD, reason: 'No other frame of this session is in the stack.' }));
+        callBackendMock.mockImplementation(async () => ({ found: false, path: BAD, reason: 'No other frame of this night is in the stack.' }));
         const { result } = renderHook(() => useBlinkPair('M 81', BAD, setAside));
         await waitFor(() => expect(result.current.unavailableReason).toContain('No other frame'));
         expect(result.current.ready).toBe(false);

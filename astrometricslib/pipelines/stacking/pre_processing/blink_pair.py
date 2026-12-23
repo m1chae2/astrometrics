@@ -337,7 +337,7 @@ def choose_blink_pair(
     session = next((batch for batch in split_into_batches(pool) if any(f.path == path for f in batch)), [])
     others = [frame for frame in session if frame.path != path]
     if not others:
-        return BlinkPair(found=False, path=path, reason="No other frame of this session is in the stack.")
+        return BlinkPair(found=False, path=path, reason="No other frame of this night is in the stack.")
     # Values of one definition only: the present one, or the earlier one for a
     # target whose frames were never measured again.
     elongations = stored_star_elongations(target_id) or stored_frame_values(
@@ -357,7 +357,7 @@ def choose_blink_pair(
             found=False,
             path=path,
             session_frame_count=len(others),
-            reason="No frame of this session has a stored star shape or sky measurement yet.",
+            reason="No frame of this night has a stored star shape or sky measurement yet.",
         )
     try:
         plane, is_mosaic, camera = _read_plane(path)

@@ -2,7 +2,7 @@
 
 A person who looks at a flagged or set-aside frame wants to see what is wrong
 with it. The easiest way is to flip between that frame and a normal frame of
-the same session, zoomed in on the same star. These structures hold the
+the same night, zoomed in on the same star. These structures hold the
 answer: which normal frame to use and where the star is in each frame.
 
 Every position is in 1-based pixels (as in FITS and DS9): the center of the
@@ -67,7 +67,7 @@ class FramePositionMatch(BaseModel):
 
 
 class BlinkPair(BaseModel):
-    """A frame, a typical frame of its session and one star in both.
+    """A frame, a typical frame of its night and one star in both.
 
     Parameters
     ----------
@@ -78,8 +78,8 @@ class BlinkPair(BaseModel):
     path : `str`
         The frame that was asked about.
     typical_path : `str` or `None`
-        The frame of the same session whose stored star elongation and sky
-        unevenness lie closest to the session's medians.
+        The frame of the same night whose stored star elongation and sky
+        unevenness lie closest to that night's medians.
     star_x, star_y : `float` or `None`
         The reference star in ``path``, in 1-based pixels.
     typical_star_x, typical_star_y : `float` or `None`
@@ -90,7 +90,7 @@ class BlinkPair(BaseModel):
     votes : `int`
         How many star pairs agreed when the two frames were lined up.
     session_frame_count : `int`
-        How many frames of the session could be a typical frame.
+        How many frames of the night could be a typical frame.
     width, height : `int`
         The size of the frames in pixels (both frames share one size), so a
         picture drawn at another size can place the star. 0 when nothing was

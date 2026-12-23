@@ -61,7 +61,6 @@ from astrometricslib.pipelines.photometry.metrics import (
     PHOTOMETRY_GATE_SESSION_PLATE_SOLVE,
     PHOTOMETRY_GATE_TARGET_CROWDING,
     PHOTOMETRY_GATE_VARIABILITY_DISCRIMINATION,
-    PHOTOMETRY_METRICS,
     PHOTOMETRY_NOTICE_LOGGED_WARNINGS,
     PHOTOMETRY_NOTICE_SESSION_WITHOUT_COMPARISON_STARS,
     PHOTOMETRY_NOTICE_STARS_WITHOUT_LIGHT_CURVE,
@@ -70,7 +69,6 @@ from astrometricslib.pipelines.photometry.post_processing.missing_star_reasons i
     MissingStarReason,
     count_by_code,
 )
-from astrometricslib.pipelines.photometry.post_processing.record_zero_point import zero_point_measurements
 from astrometricslib.pipelines.photometry.post_processing.variability_skill import (
     MINIMUM_DISCRIMINATION_AUC,
     MINIMUM_KNOWN_VARIABLES,
@@ -83,7 +81,6 @@ from astrometricslib.pipelines.photometry.pre_processing.frame_photometry import
     CROWDING_NEIGHBOR_PEAK_FRACTION,
     CentroidShiftSummary,
 )
-from astrometricslib.pipelines.photometry.processing.catalog_zero_point import SessionZeroPoints
 from astrometricslib.pipelines.photometry.processing.comparison_ensemble import (
     MINIMUM_COMPARISON_STARS,
     ComparisonSetResult,
@@ -456,27 +453,25 @@ def photometry_run_gates(
     if session_empty_reasons:
         gates.append(failed_gate(SESSION_CONTENT_GATE_NAME, "; ".join(session_empty_reasons)))
     elif session_count == 0:
-        gates.append(unchecked_gate(SESSION_CONTENT_GATE_NAME, "the run had no sessions to check"))
+        gates.append(unchecked_gate(SESSION_CONTENT_GATE_NAME, "the run had no nights to check"))
     else:
         gates.append(
-            passed_gate(SESSION_CONTENT_GATE_NAME, detail=f"{session_count} session(s) produced light curves")
+            passed_gate(SESSION_CONTENT_GATE_NAME, detail=f"{session_count} night(s) produced light curves")
         )
 
     if sessions_missing_wcs:
         gates.append(
             failed_gate(
                 SESSION_PLATE_SOLVE_GATE_NAME,
-                f"{len(sessions_missing_wcs)} session(s) could not be plate-solved for "
-                f"cross-session star matching: {', '.join(sessions_missing_wcs)}",
+                f"{len(sessions_missing_wcs)} night(s) could not be plate-solved for "
+                f"cross-night star matching: {', '.join(sessions_missing_wcs)}",
                 float(len(sessions_missing_wcs)),
                 0.0,
             )
         )
     elif session_count < 2:
         gates.append(
-            unchecked_gate(
-                SESSION_PLATE_SOLVE_GATE_NAME, "a single session needs no cross-session star matching"
-            )
+            unchecked_gate(SESSION_PLATE_SOLVE_GATE_NAME, "a single night needs no cross-night star matching")
         )
     else:
         gates.append(passed_gate(SESSION_PLATE_SOLVE_GATE_NAME, 0.0, 0.0))
@@ -664,7 +659,7 @@ def _centroid_distribution_text(summaries: Sequence[CentroidShiftSummary]) -> st
             f"worst frame {worst.worst_frame:%Y-%m-%d %H:%M:%S} (95th percentile "
             f"{worst.worst_frame_p95_offset_px:.2f} px)"
         )
-    scope = f" (worst of {len(summaries)} sessions)" if len(summaries) > 1 else ""
+    scope = f" (worst of {len(summaries)} nights)" if len(summaries) > 1 else ""
     return "; ".join(parts) + scope
 
 
@@ -713,7 +708,7 @@ def _registration_drift_gate(
     recorded_drifts = [drift for drift in registration_drifts_px if drift is not None]
     if not summaries:
         return unchecked_gate(
-            REGISTRATION_CORNER_DISPLACEMENT_GATE_NAME, "no session has a per-star summary", source
+            REGISTRATION_CORNER_DISPLACEMENT_GATE_NAME, "no night has a per-star summary", source
         )
 
     worst_drift = max(recorded_drifts) if recorded_drifts else None
@@ -730,7 +725,7 @@ def _registration_drift_gate(
     limit = maximum_corner_displacement_px
     if worst_corner is not None and worst_corner > maximum_corner_displacement_px:
         problems.append(
-            f"the field rotated or changed scale during the session: a corner moves {worst_corner:.2f} px "
+            f"the field rotated or changed scale during the night: a corner moves {worst_corner:.2f} px "
             f"(limit {maximum_corner_displacement_px:g} px). The plate solutions follow that rotation, "
             "so the apertures follow the stars, but a star lands on different pixels in each frame and the "
             "flat-field error adds scatter"
@@ -798,7 +793,7 @@ def _comparison_ensemble_gate(comparison_sets: Sequence[ComparisonSetResult]) ->
     source = COMPARISON_SET_SIZE_LIMIT_SOURCE
     if not comparison_sets:
         return unchecked_gate(
-            COMPARISON_ENSEMBLE_GATE_NAME, "no session was normalized against a comparison set", source
+            COMPARISON_ENSEMBLE_GATE_NAME, "no night was normalized against a comparison set", source
         )
     sizes = [len(record.star_ids) for record in comparison_sets]
     smallest = min(sizes)
@@ -808,12 +803,12 @@ def _comparison_ensemble_gate(comparison_sets: Sequence[ComparisonSetResult]) ->
         problems = []
         if thin:
             problems.append(
-                f"{thin} of {len(sizes)} session(s) had fewer than {minimum_comparison_stars} "
+                f"{thin} of {len(sizes)} night(s) had fewer than {minimum_comparison_stars} "
                 f"comparison stars (the smallest had {smallest})"
             )
         if moving:
             problems.append(
-                f"{moving} session(s) used a different number of comparison stars in different frames"
+                f"{moving} night(s) used a different number of comparison stars in different frames"
             )
         return failed_gate(
             COMPARISON_ENSEMBLE_GATE_NAME,
@@ -835,7 +830,7 @@ def _comparison_ensemble_gate(comparison_sets: Sequence[ComparisonSetResult]) ->
         return failed_gate(
             COMPARISON_ENSEMBLE_GATE_NAME,
             f"the comparison stars scatter {max(ratios):.1f} times what their errors predict "
-            f"({max(scatters):.4f} mag against {max(expected):.4f} mag in the worst session). Something "
+            f"({max(scatters):.4f} mag against {max(expected):.4f} mag in the worst night). Something "
             "that changes across the field is not removed by dividing by the ensemble (patchy cloud, "
             "tracking loss or a changing focus), so the light curves cannot be trusted at the level of "
             "their error bars",
@@ -846,10 +841,10 @@ def _comparison_ensemble_gate(comparison_sets: Sequence[ComparisonSetResult]) ->
         )
     detail = (
         f"comparison set sizes {', '.join(str(size) for size in sizes)}; each set is the same in every "
-        "frame of its session"
+        "frame of its night"
     )
     if scatters:
-        detail += f"; ensemble scatter {max(scatters):.4f} mag (worst session)"
+        detail += f"; ensemble scatter {max(scatters):.4f} mag (worst night)"
         if expected:
             detail += f", errors predict {max(expected):.4f} mag"
     rejected = sum(record.rejected_count for record in comparison_sets)
@@ -1048,10 +1043,6 @@ class PhotometryRunInputs:
         The median per-point error of the run's light curves, in magnitudes.
     errors_assume_unit_gain : `bool`
         Whether those errors assumed 1 electron per ADU.
-    session_zero_points : `Sequence` [`SessionZeroPoints`]
-        The catalog zero point of every measured frame, for each session.
-        Empty when none was found (for example, a run with no catalog
-        stars), in which case no zero point measurement is stored.
     sessions_without_comparison_stars : `Sequence`
         The sessions whose light curves kept raw flux, as
         `SessionWithoutComparisonStars` records.
@@ -1068,7 +1059,6 @@ class PhotometryRunInputs:
     centroid_shift_summaries: Sequence[CentroidShiftSummary] = field(default_factory=tuple)
     median_flux_error_mag: float | None = None
     errors_assume_unit_gain: bool = False
-    session_zero_points: Sequence[SessionZeroPoints] = field(default_factory=tuple)
     sessions_without_comparison_stars: Sequence[SessionWithoutComparisonStars] = field(default_factory=tuple)
     logged_warnings: Sequence[LoggedWarning] = field(default_factory=tuple)
     dropped_logged_warning_count: int = 0
@@ -1119,7 +1109,7 @@ GATE_LIMIT_SOURCES: dict[str, GateLimitSource] = {
     ),
 }
 
-_SPEC_BY_NAME = {spec.name: spec for spec in (*PHOTOMETRY_METRICS, *PHOTOMETRY_CHECKS)}
+_SPEC_BY_NAME = {spec.name: spec for spec in PHOTOMETRY_CHECKS}
 
 
 def gate_for_measurement(gate: GateResult, inputs: PhotometryRunInputs) -> GateResult:
@@ -1253,9 +1243,7 @@ def photometry_run_measurements(
         One row for each gate with its outcome
         and limit, and a row for each notice, all about the run. The
         flux-uncertainty value is ``assumed`` when the errors assumed a
-        gain of 1 e-/ADU. The catalog zero points of the frames are not here;
-        `record_photometry_quality` stores them in a call of their own (see
-        `zero_point_measurements`).
+        gain of 1 e-/ADU.
     """
     subject = context.run_subject()
     measurements: list[QualityMeasurement] = []
@@ -1328,23 +1316,23 @@ def session_without_comparison_stars_notice_measurement(
     """
     excluded = [session for session in sessions if session.excluded_from_merge]
     dropped = sum(session.dropped_candidate_count for session in sessions)
-    reason = "; ".join(f"session {session.session_id}: {session.reason}" for session in sessions)
+    reason = "; ".join(f"night {session.session_id}: {session.reason}" for session in sessions)
     if excluded:
         action = (
-            f"left {len(excluded)} session(s) out of the merged light curves and dropped their "
+            f"left {len(excluded)} night(s) out of the merged light curves and dropped their "
             f"{dropped} variable-star candidate(s)"
         )
     else:
         action = (
             f"kept the raw light curves, dropped {dropped} variable-star candidate(s) and searched for no "
-            "change between sessions"
+            "change between nights"
         )
     return notice_measurement(
         _SPEC_BY_NAME[PHOTOMETRY_NOTICE_SESSION_WITHOUT_COMPARISON_STARS],
         float(len(sessions)),
         context,
         context.run_subject(),
-        f"{len(sessions)} session(s) had no usable comparison stars, so their light curves are raw flux: "
+        f"{len(sessions)} night(s) had no usable comparison stars, so their light curves are raw flux: "
         f"{reason}",
         action_taken=action,
     )
@@ -1460,16 +1448,8 @@ def record_photometry_quality(
         How many rows were new. It is 0 when anything went wrong, either in
         building the rows or in storing them (both are logged).
     """
-    run_count = build_and_record_measurements(
+    return build_and_record_measurements(
         lambda: photometry_run_measurements(gates, inputs, context),
         f"photometry run on {context.target_id}",
         config=config,
     )
-    # The zero points have a call of their own, so an error in them never
-    # drops the run's other rows.
-    zero_point_count = build_and_record_measurements(
-        lambda: zero_point_measurements(inputs.session_zero_points, context),
-        f"photometry zero points on {context.target_id}",
-        config=config,
-    )
-    return run_count + zero_point_count

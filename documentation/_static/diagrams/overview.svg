@@ -100,7 +100,7 @@
   <text class="t tb" x="976.5" y="498.5">Control</text>
   <text class="s tb" x="976.5" y="519.5">Mount, camera, focus, guiding</text>
   <rect class="blu" x="850" y="542" width="253" height="62" rx="8"/>
-  <text class="t tb" x="976.5" y="568.5">Session review</text>
+  <text class="t tb" x="976.5" y="568.5">Equipment performance</text>
   <text class="s tb" x="976.5" y="589.5">Guiding, focus, past nights</text>
   <!-- One writer and one owner -->
   <line class="a" x1="420" y1="622" x2="420" y2="645"/>

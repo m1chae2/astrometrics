@@ -65,12 +65,12 @@ US spelling throughout: catalog, color, center, neighbor, behavior, gray, normal
 | streak | a line drawn by a satellite, meteor or fast mover | trail (for these) |
 | quality check | a pass or fail test that a pipeline runs on its own result | gate, checkpoint, tier |
 | flag | a soft warning string | |
-| session | frames of one target from one continuous run with the same setup | night, run (as synonyms) |
+| session | one run of a program, such as a first session with the app or an imaging session | frames of one target |
 | observation | one target, planned and photographed in one night | session (for one target's frames) |
 | observation package | the ordered list of observations for one night (the app's Observation Manager term) | observing session, night plan |
 | plate solution | the mapping from pixel positions to sky positions; WCS may follow in parentheses once | sky solution, sky map |
 | point source | a star-like dot in an image | dot |
-| night | calendar time only | |
+| night | the time from noon to noon, also for "the frames of one night" | session (for one target's frames) |
 | pixel scale | arcseconds per pixel | plate scale (as a synonym) |
 | FWHM | full width at half maximum, defined once per document | |
 | grating | the transmission grating, written Star Analyzer 200 as the app shows it | grism, Star Analyser |

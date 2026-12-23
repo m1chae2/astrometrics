@@ -197,7 +197,7 @@ def stretched_star_reason(elongation: float, warning: float, limit: float | None
     """
     words = f"Stacked, but its stars are stretched: elongation {elongation:.2f}, warning level {warning:.2f}"
     if limit is None:
-        return f"{words}; its session is too small for the set-aside check to judge."
+        return f"{words}; its night is too small for the set-aside check to judge."
     if elongation > limit:
         return (
             f"{words}, above the set-aside threshold {limit:.2f} "

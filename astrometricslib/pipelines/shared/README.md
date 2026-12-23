@@ -26,7 +26,7 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 | `frame_scanning.py`, `frame_grouping.py`, `frame_optics.py`, `frame_choice.py`, `target_frames.py` | Find, sort, choose and delete frames |
 | `camera_selection.py`, `optic_selection.py`, `filter_selection.py`, `camera_passes.py`, `analysis_configuration.py` | Keep a run to one camera, optic and filter |
 | `equipment.py`, `applied_camera_profile.py`, `basis_tuning.py` | Match frames to the equipment and its camera profile |
-| `session_identification.py`, `target_sessions.py`, `analysis_context.py` | Group frames into sessions, name their stars and pass results between steps |
+| `session_identification.py`, `target_sessions.py`, `analysis_context.py` | Group frames by night, name their stars and pass results between steps |
 | `registration_record.py`, `frame_orientation.py`, `frame_star_match.py`, `position_mapping.py` | Record how frames were lined up and carry positions between images |
 | `header_wcs.py`, `quarter_turn_wcs.py`, `angles.py`, `airmass.py` | Read plate solutions, turn them, and calculate angles and airmass |
 | `target_position.py`, `target_center_hint.py`, `name_resolution.py` | Find the position of a target |

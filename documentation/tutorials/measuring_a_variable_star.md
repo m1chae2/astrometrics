@@ -4,14 +4,14 @@ This tutorial measures the brightness of a star in every frame of a target and p
 
 ## Requirements
 
-- Many light frames of the target, taken over one or more sessions, and a finished stack that is plate solved. See [Stacking images](stacking_images.md) and [Identifying stars](identifying_stars.md).
+- Many light frames of the target, taken over one or more nights, and a finished stack that is plate solved. See [Stacking images](stacking_images.md) and [Identifying stars](identifying_stars.md).
 - A star of interest in the field.
 
 ## Steps
 
 1. **Target selection.** Choose the target in Image Processing. See [Window](../user_interface/manual/window.md) and [Image Processing](../user_interface/manual/image_processing.md).
-2. **Frame check.** In the File Browser, the Status column marks each frame. A frame marked Rejected or Outlier is left out of the measurement. On the Data tab, the frame status timeline shows every frame of the target as one square, grouped by session. Hover over a square to read its file name, time and status.
-3. **Photometry.** Open the arrow beside Analyze Target and choose Photometry. Photometry runs astrometry first when the stack has no plate solution or the solution is older than the stack. Click the Analysis tab and watch the log until the job ends. The button reads Cancel while the job runs. On the Data tab, the results show Total Images, Stars Found and Frames Processed.
+2. **Frame check.** In the File Browser, the Status column marks each frame. A frame marked Set aside is left out of the measurement. On the Data tab, the Frame status timeline shows every frame of the target as one square, grouped by night. Hover over a square to read its file name and time.
+3. **Photometry.** Open the arrow beside Analyze Target and choose Photometry. Photometry runs astrometry first when the stack has no plate solution or the solution is older than the stack. Click the Analysis tab and watch the log until the job ends. The button reads Cancel while the job runs.
 4. **Star selection.** Click the Astrometry button above the viewer. With a frame selected, the labels show the catalog stars of the target. Click the label of the star. The app opens it in the Astronomy Manager. In the star list on the left, a P badge marks a star with photometry. If the note No photometry has been recorded for this star appears, select another star with a P badge.
 5. **Light curve.** The Photometry panel in the middle plots brightness against time, with one point for each frame. When the data are magnitudes, brighter is up.
 6. **Period analysis.** If a Run period analysis button shows under Brightness, click it. The analysis looks for brightness that rises and falls on a regular schedule. Read the Period and Dips rows of the Brightness section: Period gives the period of a regular rise and fall, and Dips gives how often the star dims. Each reads None found when its search found nothing. When a period is found, click Phase-Folded above the plot to overlay every cycle on one another. Click Time Series to return.

@@ -11,13 +11,11 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 | `build_deep_star_catalog.py` | Once after installing. Downloads the faint Gaia stars that the Planetarium draws. It can take many hours and is safe to stop and start again |
 | `download_all_target_frames.py` | To copy the frames of every folder on the telescope computer |
 | `generate_projection_reference.py` | After a change to the sky calculations. Rewrites the reference positions that the Planetarium tests use |
-| `migrate_plans.py` | Once, for a library from before December 2026. Turns the old packages into observations and gives past nights theirs. It makes a backup first. Without `--apply` it only counts |
 
 ```bash
 .venv/bin/python -m wayfindinglib.scripts.build_deep_star_catalog
 .venv/bin/python -m wayfindinglib.scripts.download_all_target_frames
 .venv/bin/python -m wayfindinglib.scripts.generate_projection_reference
-.venv/bin/python -m wayfindinglib.scripts.migrate_plans
 ```
 
 ## Checking the library

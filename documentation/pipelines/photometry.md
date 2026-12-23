@@ -17,7 +17,7 @@ The steps of photometry, in order. A dashed box holds the frames a step sets asi
 - {py:attr}`astrometrics.processing.photometry.run(stack) <astrometricslib.ProcessingPipelines.photometry>` runs every step below. The stack is an entry of `target.stacks`.
 :::
 
-1. **Group frames into sessions.** A session is the frames of one target from one continuous run with the same camera settings. Frames set aside by stacking are skipped.
+1. **Group frames by night.** The frames of one night with the same camera settings are measured together. Frames set aside by stacking are skipped.
 2. **Locate the stars in each frame.** The stack supplies the star list and the plate solution. The pipeline finds each star in each frame from the record of how the stack lined up the frames, so that drift and field rotation are followed.
 
    :::{admonition} Tools used
@@ -49,7 +49,7 @@ The steps of photometry, in order. A dashed box holds the frames a step sets asi
    :class: tip
    - Chance of scatter by noise: [`scipy.stats.chi2`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.chi2.html).
    :::
-7. **Join sessions and search for periods.** The pipeline scales the sessions of one setup onto one another, so that slow changes can be seen. For the target star and the brightest other stars, it then searches for a repeating rise and fall and for a repeating dip. Each search result carries the same field-wide correction as the variability test, because many searches are made. The offsets between different setups are not measured yet, so the setups stay separate. Learn more: [*Principles of Data Science*, 5.1 Introduction to Time Series Analysis](https://openstax.org/books/principles-data-science/pages/5-1-introduction-to-time-series-analysis) and [*Astronomy 2e*, 19.3 Variable Stars: One Key to Cosmic Distances](https://openstax.org/books/astronomy-2e/pages/19-3-variable-stars-one-key-to-cosmic-distances).
+7. **Join nights and search for periods.** The pipeline scales the nights of one setup onto one another, so that slow changes can be seen. For the target star and the brightest other stars, it then searches for a repeating rise and fall and for a repeating dip. Each search result carries the same field-wide correction as the variability test, because many searches are made. The offsets between different setups are not measured yet, so the setups stay separate. Learn more: [*Principles of Data Science*, 5.1 Introduction to Time Series Analysis](https://openstax.org/books/principles-data-science/pages/5-1-introduction-to-time-series-analysis) and [*Astronomy 2e*, 19.3 Variable Stars: One Key to Cosmic Distances](https://openstax.org/books/astronomy-2e/pages/19-3-variable-stars-one-key-to-cosmic-distances).
 
    :::{admonition} Tools used
    :class: tip
@@ -63,7 +63,7 @@ The steps of photometry, in order. A dashed box holds the frames a step sets asi
    - {py:meth}`astrometrics.stars.query(target=target, variable=True) <astrometricslib.StellarCatalog.query>` lists the stars in which a search found a repeating change.
    :::
 
-A light curve is saved only for a star with a high enough signal-to-noise ratio, the star signal compared with the noise. Each point is kept with the frame, session, setup and filter it came from, so a light curve is never rebuilt from a summary. A rerun replaces only the points of the frames it measures, so points from another camera or filter stay. A run with nothing new to do is skipped.
+A light curve is saved only for a star with a high enough signal-to-noise ratio, the star signal compared with the noise. Each point is kept with the frame, night, setup and filter it came from, so a light curve is never rebuilt from a summary. A rerun replaces only the points of the frames it measures, so points from another camera or filter stay. A run with nothing new to do is skipped.
 
 ## Results
 

@@ -390,10 +390,10 @@ class Visualization:
         Owner:
             astrometricslib.pipelines.stacking.pre_processing.blink_pair.find_blink_partner
 
-        Nothing is stored. The typical frame is the frame of the same session
+        Nothing is stored. The typical frame is the frame of the same night
         (the batch the set-aside step judges the frame in) whose stored
         ``frame.star_elongation`` and ``frame.sky_unevenness`` lie closest to
-        the session medians. The reference star is a bright, isolated,
+        the medians of that night. The reference star is a bright, isolated,
         unsaturated star near the frame center, chosen with the rules of the
         star-shape measurement. Its position in the typical frame is found by
         matching the two frames' stars. The frame may be one in the stack or

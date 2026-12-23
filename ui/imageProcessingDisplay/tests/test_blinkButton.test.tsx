@@ -89,7 +89,7 @@ describe('the Blink button', () => {
     });
 
     it('is off when no pair was found', () => {
-        renderPanel({ ...baseBlink, ready: false, note: '', unavailableReason: 'No other frame of this session is in the stack.' });
+        renderPanel({ ...baseBlink, ready: false, note: '', unavailableReason: 'No other frame of this night is in the stack.' });
         const button = screen.getByRole('button', { name: 'Blink' }) as HTMLButtonElement;
         expect(button.disabled).toBe(true);
     });

@@ -1002,7 +1002,7 @@ def set_aside_measurements_for_frame(
         (
             FRAME_SKY_UNEVENNESS,
             measurement.get("sky_unevenness"),
-            "the session had too few frames with a sky grid to compare against",
+            "the night had too few frames with a sky grid to compare against",
         ),
     ):
         if value is None or not math.isfinite(float(value)):

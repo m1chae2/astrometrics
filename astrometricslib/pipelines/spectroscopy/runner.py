@@ -176,10 +176,8 @@ REFERENCE_FAINT_LIMIT_G = TunedParameter(
 def spectrum_star_limit(options: dict[str, Any]) -> int | None:
     """Return how many of the brightest stars a run analyzes.
 
-    There is no default cap. The user removed the top-10 default on
-    2026-11-01, together with the cap on how many neighbors the wing fit
-    gives their own position shift (`MAXIMUM_FITTED_NEIGHBORS`), so every
-    usable identified star is processed unless the caller sets a limit.
+    There is no default cap: every usable identified star is processed
+    unless the caller sets a limit.
 
     Parameters
     ----------

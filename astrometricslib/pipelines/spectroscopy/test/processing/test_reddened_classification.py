@@ -97,7 +97,7 @@ def test_analyze_spectrum_classifies_the_observed_spectrum_and_takes_no_reddenin
 
     The reported type is the observed best type, and the analysis has no
     reddening input or record: Gaia's colour excess is only recorded
-    afterward (see `record_gaia_reddening`).
+    afterward.
     """
     wavelength, flux = blurred_template("G0V", line_spread)
     reddened = redden_spectrum(wavelength, flux, EBV)

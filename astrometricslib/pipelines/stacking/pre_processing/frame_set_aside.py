@@ -1753,7 +1753,7 @@ def find_frames_to_set_aside(
         if len(batch) < minimum_frames_to_judge:
             report.batches_too_small += 1
             report.notes.append(
-                f"{len(batch)} frame(s) of one session are too few to judge "
+                f"{len(batch)} frame(s) of one night are too few to judge "
                 f"(at least {minimum_frames_to_judge} needed); none moved."
             )
             continue
@@ -1763,7 +1763,7 @@ def find_frames_to_set_aside(
         if len(measurements) < minimum_frames_to_judge:
             report.batches_too_small += 1
             report.notes.append(
-                f"Only {len(measurements)} of {len(batch)} frame(s) of one session could be read "
+                f"Only {len(measurements)} of {len(batch)} frame(s) of one night could be read "
                 f"(at least {minimum_frames_to_judge} needed to judge); none moved."
             )
             continue
@@ -1787,7 +1787,7 @@ def find_frames_to_set_aside(
         report.flagged.extend(flagged)
         if flagged:
             report.notes.append(
-                f"{len(flagged)} of {len(measurements)} frames of one session have an uneven sky but "
+                f"{len(flagged)} of {len(measurements)} frames of one night have an uneven sky but "
                 "normal stars (a gradient or an obstruction); they are kept and flagged."
             )
         for measurement in measurements:
@@ -1827,7 +1827,7 @@ def set_aside_gate(report: SetAsideReport) -> GateResult:
         The result, named ``frame_set_aside``.
     """
     source = (
-        f"at least {resolve(MINIMUM_FRAMES_TO_JUDGE).value} frames per session; "
+        f"at least {resolve(MINIMUM_FRAMES_TO_JUDGE).value} frames per night; "
         f"warns above {WARN_SET_ASIDE_FRACTION:.0%} set aside"
     )
     if report.batches_with_many_set_aside:
@@ -1840,12 +1840,12 @@ def set_aside_gate(report: SetAsideReport) -> GateResult:
     if report.batches_judged == 0:
         return unchecked_gate(
             GATE_NAME,
-            "no session had enough readable frames to check for clouds or trails",
+            "no night had enough readable frames to check for clouds or trails",
             limit_source=source,
         )
-    detail = f"{report.batches_judged} session(s) checked, {len(report.moved)} frame(s) moved"
+    detail = f"{report.batches_judged} night(s) checked, {len(report.moved)} frame(s) moved"
     if report.batches_too_small:
-        detail += f"; {report.batches_too_small} session(s) too small to check"
+        detail += f"; {report.batches_too_small} night(s) too small to check"
     return passed_gate(GATE_NAME, limit=WARN_SET_ASIDE_FRACTION, limit_source=source, detail=detail)
 
 

@@ -71,7 +71,6 @@ READERS: dict[str, tuple[str, ...]] = {
     "astrometricslib/pipelines/stacking/pre_processing/dark_current_tuning.py": (
         "frame.sensor_temperature_degc",
     ),
-    "astrometricslib/scripts/fill_frame_quality.py": ("photometry.catalog_zero_point_gaia_g_mag",),
     "wayfindinglib/analytics/calibration_checklist.py": (
         "stacking.empty_aperture_noise_stack_unit",
         "stacking.flat_frame_count",

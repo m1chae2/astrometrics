@@ -1,11 +1,10 @@
 # Known departures from the public API design rules, one per line, written
-# `<qualified method>: <rule>` (the rules are in
-# astrometricslib/_internal/public_api_rules.py).
-# test_public_surface.py fails on a departure that is not listed here, and on a line here that no longer occurs.
-#
-# The steps of issue #206 empty this file. A change that fixes a departure
-# deletes its line in the same commit; no change adds a line.
+# `<qualified method>: <rule>`. The rules are in
+# astrometricslib/_internal/public_api_rules.py and explained in
+# astrometricslib/api/DESIGN_GUIDE.md.
+# test_public_surface.py fails on a departure that is not listed here, and on a
+# line here that no longer occurs. A line is added only with the owner's
+# approval, with the reason above it.
 #
 # Rules: verb, banned-argument(<name>), no-default(<name>), no-return-annotation,
 # return-union, bool-return, unit-suffix(<name>), depth, fold, owner.
-

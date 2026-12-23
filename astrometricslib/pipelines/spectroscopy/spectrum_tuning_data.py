@@ -127,7 +127,6 @@ def stored_star_spectrum(star: Any) -> StoredStarSpectrum | None:
     meta_arrays = spectrum.data.meta.get(EXTRA_ARRAYS_KEY, {})
     trail_width = meta_arrays.get("TRAIL_WIDTH")
     is_response_corrected = bool(spectrum.data.meta.get("is_response_corrected", False))
-    rms_entry = spectrum.quality.classification_rms
     # The flux is the response-corrected brightness (or the extracted one when
     # the camera has no response). The quantum-efficiency-corrected brightness
     # is kept as a private array of the spectrum, for the response tuner.
@@ -146,10 +145,8 @@ def stored_star_spectrum(star: Any) -> StoredStarSpectrum | None:
         trail_width_px=None if trail_width is None else np.asarray(trail_width, dtype=float),
         catalog_type=str((star.catalog.spectral_type if star.catalog is not None else None) or ""),
         catalog_b_minus_v=optional_float(star.catalog.b_minus_v if star.catalog is not None else None),
-        own_rms=optional_float(None if rms_entry is None else rms_entry.value),
-        own_rms_limit=optional_float(
-            None if rms_entry is None or rms_entry.limit is None else rms_entry.limit.value
-        ),
+        own_rms=spectrum.quality.classification_rms,
+        own_rms_limit=spectrum.quality._classification_rms_limit,
     )
 
 

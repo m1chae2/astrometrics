@@ -801,6 +801,10 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
         stored_objects = build_stars_to_store(
             states_to_store,
             frames=run_frames,
+            session_frame_counts={
+                session.id: analyzer.total_frames
+                for session, (analyzer, _) in zip(photometry_sessions, per_session_results, strict=True)
+            },
             meta=light_curve_meta,
             star_list=star_list,
             job_id=job_id or "",
@@ -1217,7 +1221,7 @@ def run_photometry_analysis(
         The completed dict carrying every brightness-tracking metric,
         even when there was no usable data -- in that case every metric
         is zero/empty and the reason surfaces as a failed gate in
-        `stack.quality.photometry.gates` rather than as
+        `stack._runs.photometry.gates` rather than as
         a differently-structured return value.
     """
     request = PipelineRequest(

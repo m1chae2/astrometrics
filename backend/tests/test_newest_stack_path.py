@@ -19,7 +19,6 @@ from backend.services.data.stack_kinds import (
     find_stack,
     known_configurations,
     newest_stack_path,
-    stack_created_at,
     stack_listing,
 )
 from backend.tests.equipment_stand_in import make_configuration
@@ -46,7 +45,7 @@ def _stack(path: str, filter_name: str, made_at: datetime | None) -> Stack:
     """
     stack = Stack(configuration_id=path, filter=filter_name, stacked_image=path)
     if made_at is not None:
-        stack.quality.stacking = StackQualitySummary.model_construct(created_at=made_at)
+        stack._runs.stacking = StackQualitySummary.model_construct(created_at=made_at)
     return stack
 
 
@@ -111,12 +110,12 @@ def test_the_default_configurations_newest_stack_comes_first() -> None:
 
 
 def test_a_stack_is_made_when_the_stacking_summary_says() -> None:
-    """Verify `stack_created_at` gives the summary time, or `None`."""
+    """Verify ``created_at`` gives the summary time in UTC, or `None`."""
     naive = _stack("/lib/naive.fits", "Luminance", datetime(2026, 12, 1, 22, 0))
     undated = _stack("/lib/undated.fits", "Luminance", None)
 
-    assert stack_created_at(naive) == _MADE
-    assert stack_created_at(undated) is None
+    assert naive.created_at == _MADE
+    assert undated.created_at is None
 
 
 def test_an_unreadable_library_gives_no_default_and_no_configurations() -> None:

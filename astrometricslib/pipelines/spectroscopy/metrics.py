@@ -1,9 +1,9 @@
 """The quality metrics the spectroscopy pipeline declares.
 
 The metrics in `SPECTROSCOPY_PRODUCT_METRICS` are judgements about one
-spectrum (subject level ``spectrum``). They are the fields of a spectrum's
-``quality`` group, and each one is a checkpoint value that has a limit or
-raises a flag. Its headline is the signal-to-noise ratio. The numbers a
+spectrum (subject level ``spectrum``). Each one is a checkpoint value that has
+a limit or raises a flag. A spectrum's ``quality`` holds four of them; the two
+RMS gaps stay with the run. The numbers a
 spectrum only reports (resolution, feature counts, equivalent widths, the
 reddening used) stay with the spectrum.
 
@@ -19,7 +19,6 @@ from astrometricslib.models.quality.metric_spec import (
     Direction,
     MetricPurpose,
     MetricSpec,
-    QualityProduct,
     UncertaintyKind,
 )
 from astrometricslib.pipelines.shared.quality.notices import (
@@ -34,6 +33,10 @@ SPECTROSCOPY_NOTICE_BELOW_FEATURE_LIMIT = "spectroscopy.notice_stars_below_featu
 SPECTROSCOPY_NOTICE_REDDENING_LOOKUP_FAILED = "spectroscopy.notice_reddening_lookup_failed"
 SPECTROSCOPY_NOTICE_EQUIPMENT_DRIFT = "spectroscopy.notice_equipment_correction_drift"
 SPECTROSCOPY_NOTICE_EQUIPMENT_REJECTED = "spectroscopy.notice_equipment_rebuild_rejected"
+SPECTROSCOPY_NOTICE_NOISE_ASSUMED = "spectroscopy.notice_noise_assumed"
+SPECTROSCOPY_NOTICE_LOW_SIGNAL_TO_NOISE = "spectroscopy.notice_low_signal_to_noise"
+SPECTROSCOPY_NOTICE_POOR_MATCH = "spectroscopy.notice_poor_match"
+SPECTROSCOPY_NOTICE_UNCERTAIN_CLASS = "spectroscopy.notice_uncertain_class"
 
 # ---- Wavelength-scale roll-up --------------------------------------------
 
@@ -166,6 +169,32 @@ SPECTROSCOPY_CHECKS: tuple[CheckSpec, ...] = (
     reddening_lookup_failed_notice_spec(),
     equipment_drift_notice_spec(),
     equipment_rejected_notice_spec(),
+    # One notice for each thing that limits how far a single spectrum can be
+    # trusted. The row's value counts the spectra and its reason names them.
+    notice_spec(
+        SPECTROSCOPY_NOTICE_NOISE_ASSUMED,
+        SubjectLevel.RUN,
+        "count",
+        "Whether the error bars of some spectra assume the camera's gain or read noise.",
+    ),
+    notice_spec(
+        SPECTROSCOPY_NOTICE_LOW_SIGNAL_TO_NOISE,
+        SubjectLevel.RUN,
+        "count",
+        "Whether some stored spectra are faint beside their noise.",
+    ),
+    notice_spec(
+        SPECTROSCOPY_NOTICE_POOR_MATCH,
+        SubjectLevel.RUN,
+        "count",
+        "Whether some spectra match no reference spectrum well.",
+    ),
+    notice_spec(
+        SPECTROSCOPY_NOTICE_UNCERTAIN_CLASS,
+        SubjectLevel.RUN,
+        "count",
+        "Whether some spectra match two spectral types almost equally well.",
+    ),
 )
 
 
@@ -181,8 +210,8 @@ _OUTPUT_CHECK = "pipelines.spectroscopy.post_processing.assess_output_quality.ou
 _SPECTRUM_PURPOSE_REASON = "A reader decides from it how far to trust this spectrum and what is made from it."
 
 # One row per judgement: (name, unit, better, meaning, estimator, computed_by).
-# The value is what the checkpoint stores. The limit it is compared with is
-# the entry's limit, and the estimator names where that limit comes from.
+# The value is what the checkpoint stores. The estimator names the limit it is
+# compared with, which the run's checks report.
 _SpectrumRow = tuple[str, str, Direction, str, str, str]
 
 _SPECTRUM_ROWS: tuple[_SpectrumRow, ...] = (
@@ -210,10 +239,9 @@ _SPECTRUM_ROWS: tuple[_SpectrumRow, ...] = (
         Direction.HIGHER,
         "How strongly the spectrum stands out from its own noise.",
         "Worked out from the spectrum's propagated uncertainty (its `uncertainty`): the flux divided by "
-        "its error bar, over the usable samples. Its check compares this value with "
-        "`MINIMUM_SPECTRUM_SIGNAL_TO_NOISE`. The gate that skips classification reads the post-hoc "
-        "estimate, not this value. When the gain or read noise was assumed, the entry's status is "
-        "``assumed`` and its reason says which.",
+        "its error bar, over the usable samples. A check of the run compares this value with "
+        "`MINIMUM_PROPAGATED_SIGNAL_TO_NOISE`. The gate that skips classification reads the post-hoc "
+        "estimate, not this value. When the gain or read noise was assumed, a check of the run says so.",
         _INPUT_CHECK,
     ),
     (
@@ -255,7 +283,7 @@ def _spectrum_metrics() -> tuple[MetricSpec, ...]:
     -------
     specs : `tuple` of `MetricSpec`
         One decision metric per row, on the spectrum level, with no
-        uncertainty. The signal-to-noise ratio is the product's headline.
+        uncertainty.
     """
     return tuple(
         MetricSpec(
@@ -275,14 +303,11 @@ def _spectrum_metrics() -> tuple[MetricSpec, ...]:
             uncertainty_method=_NO_UNCERTAINTY,
             purpose=MetricPurpose.DECISION,
             purpose_reason=_SPECTRUM_PURPOSE_REASON,
-            product=QualityProduct.SPECTRUM,
-            is_headline=name == SPECTROSCOPY_SIGNAL_TO_NOISE,
         )
         for name, unit, better, meaning, estimator, computed_by in _SPECTRUM_ROWS
     )
 
 
-# The judgements about one spectrum. They are fields of the spectrum's
-# ``quality`` group, and the record step does not emit them yet, so they are
-# kept apart from `SPECTROSCOPY_METRICS`.
+# The judgements about one spectrum. They stay with the spectrum or the run and
+# are not stored as measurement rows.
 SPECTROSCOPY_PRODUCT_METRICS: tuple[MetricSpec, ...] = _spectrum_metrics()

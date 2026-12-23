@@ -26,7 +26,7 @@ import astropy.units as u
 import numpy as np
 from astropy.time import Time
 from astropy.timeseries import TimeSeries
-from pydantic import Field, computed_field
+from pydantic import Field, PrivateAttr, computed_field
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.astropy_fields import AstropyRecord, QuantityField, TimeSeriesField
@@ -468,8 +468,10 @@ class PhotometrySummary(AstropyRecord):
     mean_flux: QuantityField | None = None
     # Offsets between setups. Empty until issue #202 measures the join.
     configuration_offsets: list[ConfigurationOffset] = Field(default_factory=list)
-    # The quality group of the light curve, whose headline is the frame
-    # coverage. `None` when it was not recorded.
+    # How good the light curve is: the share of the frames with the star, the
+    # saturated points left out and the scatter beside what the error bars
+    # predict. It describes every stored point, so the library works it out
+    # from the points when it reads the star. `None` without a point.
     quality: LightCurveQuality | None = None
     # Why the star has no light curve although it was measured, in plain
     # words. `None` when it has one.
@@ -478,6 +480,9 @@ class PhotometrySummary(AstropyRecord):
     # saturated points removed and the comparison stars dropped.
     notes: list[str] = Field(default_factory=list)
     job_id: str
+    # How many frames were measured in each session, by session id. The
+    # coverage is a share of these. The library stores it.
+    _session_frame_counts: dict[str, int] = PrivateAttr(default_factory=dict)
 
 
 class Periodogram(AstropyRecord):

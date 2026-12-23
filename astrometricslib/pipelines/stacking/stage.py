@@ -6,6 +6,7 @@ and checking the quality of the final stacked images.
 
 import logging
 import os
+import sqlite3
 from collections.abc import Callable
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -659,7 +660,37 @@ def _summarize_stack(run: StackRun) -> StackQualitySummary:
         *run.put_back_notes,
         *run.diagnostics.get(PUT_BACK_NOTES_KEY, []),
     ]
+    summary.stacking_metrics.frames_set_aside_total = _count_set_aside_frames(run)
     return summary
+
+
+def _count_set_aside_frames(run: StackRun) -> int | None:
+    """Count every frame of the stack's setup and filter that is set aside.
+
+    The run's own count holds only the frames it moved, so a restack would
+    start again from zero. This counts the frames that lie in the target's
+    ``_excluded`` folders now, whichever run moved them there.
+
+    Parameters
+    ----------
+    run : `StackRun`
+        The run, whose bad frames were already moved.
+
+    Returns
+    -------
+    count : `int` or `None`
+        The number of frames, or `None` when the folders cannot be read.
+    """
+    from astrometricslib.pipelines.shared.frame_grouping import frame_configuration_key
+    from astrometricslib.pipelines.stacking.frame_status import list_set_aside_frames_with_reasons
+
+    try:
+        set_aside = list_set_aside_frames_with_reasons(run.target, get_configuration())
+    except (AstrometricsError, OSError, sqlite3.Error) as error:
+        logger.warning("The set-aside frames of '%s' could not be counted: %s", run.target.id, error)
+        return None
+    stacked_with = {(frame_configuration_key(frame), frame.capture.filter) for frame in run.target_frames}
+    return sum((frame_configuration_key(frame), frame.capture.filter) in stacked_with for frame in set_aside)
 
 
 def _finish_made_stack(run: StackRun, stacked_path: str, summary: StackQualitySummary) -> None:
@@ -990,7 +1021,10 @@ def _point_target_at_stack(run: StackRun, stacked_path: str, summary: StackQuali
     )
     entry = stack_entry_for_path(run.target, stacked_path)
     if entry is not None:
-        entry.quality.stacking = summary
+        entry._runs.stacking = summary
+        # The numbers of the earlier image do not describe this one. The save
+        # of the target reads those that this run stores.
+        entry._runs.noise = None
 
 
 def _record_provenance(run: StackRun, stacked_path: str, summary: StackQualitySummary) -> None:
@@ -1574,7 +1608,7 @@ def _record_configuration_stack(
     earlier = stacks[place]
     if place in same_file:
         # Keep the results of the runs made on the file until they run again.
-        new_stack.quality = earlier.quality
+        new_stack._runs = earlier._runs
         new_stack.asteroids = earlier.asteroids
     if same_setup:
         # The library keeps the setup and filter's stack row, and with it the

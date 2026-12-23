@@ -25,7 +25,7 @@ def stack(rejected: float, stacked_fwhm: float = 3.0, expected: float = 3.0) -> 
     return {
         "stacks": [
             {
-                "quality": {
+                "runs": {
                     "stacking": {
                         "stackingMetrics": {
                             "rejectedPixelFraction": rejected,
@@ -49,7 +49,7 @@ def astrometry(**metrics: float) -> dict:
     document : `dict`
         A target with the given astrometry metrics.
     """
-    return {"stacks": [{"quality": {"astrometry": {"astrometryMetrics": metrics}}}]}
+    return {"stacks": [{"runs": {"astrometry": {"astrometryMetrics": metrics}}}]}
 
 
 def metric_named(name: str) -> report.Metric:
@@ -65,7 +65,7 @@ def metric_named(name: str) -> report.Metric:
 
 def test_the_share_beyond_a_limit_is_counted_over_the_targets_that_have_a_value() -> None:
     """Two of four rejected fractions are at or above 0.15; gaps skipped."""
-    targets = [stack(0.01), stack(0.15), stack(0.30), stack(0.05), {"stacks": [{"quality": {}}]}]
+    targets = [stack(0.01), stack(0.15), stack(0.30), stack(0.05), {"stacks": [{"runs": {}}]}]
 
     summary = report.summarize(metric_named("rejected pixel fraction"), targets)
 
@@ -112,7 +112,7 @@ def test_the_catalog_separation_is_read_from_the_stack_summary() -> None:
 
 def test_a_library_with_no_values_gives_an_empty_summary() -> None:
     """No data is a count of zero, not an error."""
-    summary = report.summarize(metric_named("zero pixel fraction"), [{}, {"stacks": [{"quality": {}}]}])
+    summary = report.summarize(metric_named("zero pixel fraction"), [{}, {"stacks": [{"runs": {}}]}])
 
     assert summary.count == 0
     assert summary.median is None
@@ -157,7 +157,7 @@ def test_photometry_metrics_are_read_from_the_newest_stack_summary() -> None:
         "createdAt": "2026-02-01T00:00:00Z",
         "photometryMetrics": {"lightCurveScatterRmsMag": 0.02, "rejectedFrames": [1], "framesProcessed": 4},
     }
-    target = {"stacks": [{"quality": {"photometry": older}}, {"quality": {"photometry": newer}}, {}]}
+    target = {"stacks": [{"runs": {"photometry": older}}, {"runs": {"photometry": newer}}, {}]}
 
     assert metric_named("median light-curve scatter (mag)").read(target) == pytest.approx(0.02)
     assert metric_named("frames rejected as outliers / frames").read(target) == pytest.approx(0.25)

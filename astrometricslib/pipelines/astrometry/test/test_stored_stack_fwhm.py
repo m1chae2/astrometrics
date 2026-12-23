@@ -28,7 +28,7 @@ def make_target(stacked_image: str, stored_fwhm: float | None) -> SimpleNamespac
     """
     metrics = SimpleNamespace(stacked_fwhm_px=stored_fwhm)
     summary = SimpleNamespace(stacking_metrics=metrics)
-    entry = SimpleNamespace(stacked_image=stacked_image, quality=SimpleNamespace(stacking=summary))
+    entry = SimpleNamespace(stacked_image=stacked_image, _runs=SimpleNamespace(stacking=summary))
     return SimpleNamespace(stacks=[entry])
 
 

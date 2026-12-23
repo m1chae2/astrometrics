@@ -38,8 +38,8 @@ _ADAPTER_AND_SUMMARY_PAIRS = [
 def test_adapter_pipeline_name_matches_its_quality_summary(adapter_class: type, summary_class: type) -> None:
     """Verify an adapter's `pipeline_name` matches its summary's literal.
 
-    `run_pipeline` routes the summary onto `stack.quality.<pipeline_name>`
-    (or `stack.quality.asteroids`) using
+    `run_pipeline` routes the summary onto `stack._runs.<pipeline_name>`
+    (or `stack._runs.asteroids`) using
     `adapter.pipeline_name`, but the summary object itself carries its own
     `pipeline_name` field,
     set independently in `models/quality/quality_summary.py`. Nothing forces

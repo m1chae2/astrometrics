@@ -105,6 +105,7 @@ def _fake_analyzer(
     return SimpleNamespace(
         states=states,
         frame_table=make_frame_table(1),
+        total_frames=1,
         light_curve_meta={},
         variability_family_size=0,
         not_recentered_star_ids=set(not_recentered_ids),
@@ -361,19 +362,19 @@ def test_the_summary_is_kept_on_the_stack_the_run_analyzed() -> None:
         PipelineRequest(target=target, catalog_access=None, options={"analyzed_stack": "/a.fits"}),
         named,
     )
-    assert target.stacks[0].quality.photometry is named
-    assert target.stacks[1].quality.photometry is None
+    assert target.stacks[0]._runs.photometry is named
+    assert target.stacks[1]._runs.photometry is None
 
     newest = PhotometryQualitySummary.model_construct(target_id="M 27")
     _record_summary_on_stack("photometry", PipelineRequest(target=target, catalog_access=None), newest)
-    assert target.stacks[1].quality.photometry is newest
+    assert target.stacks[1]._runs.photometry is newest
 
     _record_summary_on_stack(
         "photometry",
         PipelineRequest(target=target, catalog_access=None, options={"analyzed_stack": "/elsewhere.fits"}),
         PhotometryQualitySummary.model_construct(target_id="M 27"),
     )
-    assert [stack.quality.photometry for stack in target.stacks] == [named, newest]
+    assert [stack._runs.photometry for stack in target.stacks] == [named, newest]
 
 
 def test_stars_left_out_of_the_between_night_search_are_in_the_job_warnings(

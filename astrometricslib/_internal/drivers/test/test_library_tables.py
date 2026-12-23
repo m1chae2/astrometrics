@@ -184,7 +184,7 @@ def test_a_stacks_job_and_time_are_saved_and_left_alone(database: str) -> None:
     assert [stack.job_id for stack in loaded.stacks] == ["job-1", None]
 
     # Another pipeline writes its summary on the stack.
-    loaded.stacks[0].quality.astrometry = AstrometryQualitySummary(
+    loaded.stacks[0]._runs.astrometry = AstrometryQualitySummary(
         target_id=loaded.id,
         astrometry_metrics=AstrometryPipelineQualityMetrics(
             sources_detected=1, solve_attempted=True, plate_solve_succeeded=True, simbad_matched_count=0

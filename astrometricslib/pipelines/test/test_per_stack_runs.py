@@ -2,7 +2,7 @@
 
 Description: A target holds one entry per stack (``target.stacks``) and each
 entry keeps the astrometry and spectroscopy summaries of the runs made on it
-(``stack.quality``). These tests use two or three stacks on one target and
+(``stack._runs``). These tests use two or three stacks on one target and
 check that the staleness rules read the stack's own summaries and its own
 stacking time, that a run on one stack never makes another stack look out of
 date, that photometry reads the astrometry of the stack it names and keeps its
@@ -142,11 +142,11 @@ def _add_stack(
     path.write_bytes(b"stack")
     entry = Stack(configuration_id=name, filter=filter_name, stacked_image=str(path))
     if made_at is not None:
-        entry.quality.stacking = StackQualitySummary.model_construct(created_at=made_at)
+        entry._runs.stacking = StackQualitySummary.model_construct(created_at=made_at)
     if astrometry_at is not None:
-        entry.quality.astrometry = _astrometry(astrometry_at)
+        entry._runs.astrometry = _astrometry(astrometry_at)
     if spectroscopy_at is not None:
-        entry.quality.spectroscopy = _spectroscopy(spectroscopy_at)
+        entry._runs.spectroscopy = _spectroscopy(spectroscopy_at)
     target.stacks.append(entry)
     return str(path)
 
@@ -182,9 +182,9 @@ class _Recorder:
         self.calls.append({"pipeline_type": pipeline_type, "path": path, **kwargs})
         entry = stack_entry_for_path(target, path)
         if entry is not None and pipeline_type == "astrometry":
-            entry.quality.astrometry = _astrometry(_STACKED + timedelta(hours=5))
+            entry._runs.astrometry = _astrometry(_STACKED + timedelta(hours=5))
         if entry is not None and pipeline_type == "spectroscopy":
-            entry.quality.spectroscopy = _spectroscopy(_STACKED + timedelta(hours=5))
+            entry._runs.spectroscopy = _spectroscopy(_STACKED + timedelta(hours=5))
         return {"status": "finished", "pipeline_type": pipeline_type}
 
     def paths(self, pipeline_type: str) -> list[str | None]:
@@ -280,7 +280,7 @@ def test_a_restack_of_one_stack_leaves_the_other_current(tmp_path: Path) -> None
     target = Target(id="Restack")
     first = _add_stack(target, tmp_path, "A", astrometry_at=_STACKED + timedelta(hours=1))
     second = _add_stack(target, tmp_path, "B", astrometry_at=_STACKED + timedelta(hours=1))
-    stack_entry_for_path(target, second).quality.stacking = StackQualitySummary.model_construct(
+    stack_entry_for_path(target, second)._runs.stacking = StackQualitySummary.model_construct(
         created_at=_STACKED + timedelta(hours=3)
     )
 
@@ -431,15 +431,15 @@ def test_the_batch_judges_photometry_by_the_newest_stack_own_summary(
         made_at=_STACKED + timedelta(hours=1),
         astrometry_at=_STACKED + timedelta(hours=2),
     )
-    stack_entry_for_path(target, older).quality.photometry = photometry(_STACKED + timedelta(hours=9))
+    stack_entry_for_path(target, older)._runs.photometry = photometry(_STACKED + timedelta(hours=9))
     assert _run(target, ("photometry",)).stages_skipped == {}
 
     newest = target.stacks[1]
-    newest.quality.photometry = photometry(_STACKED + timedelta(hours=3))
+    newest._runs.photometry = photometry(_STACKED + timedelta(hours=3))
     skipped = _run(target, ("photometry",))
     assert skipped.stages_skipped == {"photometry": "the photometry result covers the newest image stack"}
 
-    newest.quality.photometry = photometry(_STACKED + timedelta(hours=1, minutes=30))
+    newest._runs.photometry = photometry(_STACKED + timedelta(hours=1, minutes=30))
     assert _run(target, ("photometry",)).stages_skipped == {}
 
 
@@ -466,7 +466,7 @@ def test_a_photometry_stack_that_could_not_be_solved_is_skipped(tmp_path: Path, 
     """Verify the stack's own result must say the stack was solved."""
     target = Target(id="Unsolved")
     path = _add_stack(target, tmp_path, "A")
-    stack_entry_for_path(target, path).quality.astrometry = _astrometry(
+    stack_entry_for_path(target, path)._runs.astrometry = _astrometry(
         _STACKED + timedelta(hours=1), solved=False
     )
 

@@ -5,6 +5,7 @@ read "not checked" when it could not look. The last tests run the real
 `validate_output`, which carries the gates into a saved summary.
 """
 
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
@@ -16,6 +17,7 @@ from astrometricslib.models.quality.spectroscopy_quality import StageQualityChec
 from astrometricslib.models.target import Target
 from astrometricslib.models.wavelength_scale import WavelengthScaleSummary
 from astrometricslib.pipelines.pipeline_base import PipelineRequest, Result
+from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.shared.quality.saturation import DEFAULT_SATURATION_FLAG_THRESHOLD
 from astrometricslib.pipelines.shared.star_recording import StarIdentificationBreakdown
 from astrometricslib.pipelines.spectroscopy import runner
@@ -24,6 +26,7 @@ from astrometricslib.pipelines.spectroscopy.post_processing.spectrum_record impo
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_analysis import analyze_spectrum
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     MINIMUM_FEATURE_ANALYSIS_VALID_FRACTION,
+    MINIMUM_PROPAGATED_SIGNAL_TO_NOISE,
 )
 
 
@@ -293,3 +296,51 @@ def test_processing_quality_gate_is_not_checked_without_a_classified_spectrum() 
 def test_the_designed_share_is_half() -> None:
     """The processing-quality limit is the documented 50 percent."""
     assert rg.PROCESSING_QUALITY_MAXIMUM_FAILED_FRACTION.default == pytest.approx(0.5)
+
+
+def _noticed(record: SpectrumRunRecord) -> dict[str, str]:
+    """Give the notices one spectrum raises.
+
+    Parameters
+    ----------
+    record : `SpectrumRunRecord`
+        The run's record of the spectrum.
+
+    Returns
+    -------
+    notices : `dict` [`str`, `str`]
+        The reason of each failed check, by the last part of its name.
+    """
+    context = PipelineRunContext(
+        "M 99", "spectroscopy", "1.0.0", "job-1", "job-1", datetime(2026, 12, 1, tzinfo=UTC)
+    )
+    rows = rg.spectrum_notice_measurements([make_star(), record], context, context.run_subject())
+    assert all(row.check_outcome is GateStatus.FAILED and int(row.value) == 1 for row in rows)
+    return {row.metric.split(".notice_")[1]: row.reason for row in rows}
+
+
+def test_what_limits_the_trust_in_a_spectrum_is_a_check_that_names_it() -> None:
+    """Each condition a quality entry used to carry is a job check now."""
+    minimum = MINIMUM_PROPAGATED_SIGNAL_TO_NOISE.default
+    faint = SpectrumRunRecord(star_id="A", name="Vega", signal_to_noise=minimum - 0.1)
+    assumed = SpectrumRunRecord(star_id="A", signal_to_noise=minimum, noise_assumptions="gain assumed")
+    uncertain = SpectrumRunRecord(
+        star_id="A",
+        stage_quality=[
+            StageQualityCheckpoint(
+                stage="post_processing", metrics=[metric("rms_gap_to_second_best", 0.01, "", 0.02)]
+            )
+        ],
+    )
+
+    assert _noticed(faint) == {
+        "low_signal_to_noise": (
+            f"1 spectrum(s) have a signal-to-noise below {minimum:g} per resolution element: Vega"
+        )
+    }
+    assert _noticed(assumed) == {
+        "noise_assumed": "1 spectrum(s) have error bars that rest on assumptions (gain assumed): A"
+    }
+    assert set(_noticed(make_star(processing_failed=True))) == {"poor_match"}
+    assert set(_noticed(uncertain)) == {"uncertain_class"}
+    assert _noticed(make_star()) == {}

@@ -1,6 +1,6 @@
 # Using the libraries
 
-Astrometrics offers two Python libraries. The library `astrometricslib` works with images that are already taken: it stacks frames, finds where an image points, and measures brightness and spectra. The library `wayfindinglib` plans observations and controls the telescope. This page explains running the code, targets, images, stacking, plate solving, light curves and stars, spectra, night planning, results, errors and the reference.
+Astrometrics offers two Python libraries. The library `astrometricslib` works with images that are already taken: it stacks frames, finds where an image points, and measures brightness and spectra. The library `wayfindinglib` plans observations and controls the telescope. This page explains running the code, targets, images, stacking, plate solving, light curves and stars, spectra, night planning, results, the quality of a result, errors and the reference.
 
 ## Running the code
 
@@ -69,7 +69,7 @@ Stacking combines many frames into one image with less noise. The Stack Frames b
 result = astrometrics.processing.stacking.run(target)
 astrometrics.processing.enhancement.run(result.stack)
 print(result.stack.stacked_image)
-print(result.stack.quality.stacking.stacking_metrics.frames_stacked)
+print(result.stack.created_at, result.stack.frames_stacked, result.stack.exposure_s)
 ```
 
 A stack names its equipment only by its observatory configuration, which holds the camera and the telescope.
@@ -201,13 +201,13 @@ Without `until`, the report covers one moment, and each object gets its altitude
 
 A call that builds an answer returns a result object with named fields. The result classes are private, so they are not imported. Every pipeline run returns the same kind of result. `outcome` is `"ran"` or `"skipped"`, and `reason` says why a run was skipped. A run that has nothing new to do is skipped, and `force=True` runs it anyway. `stack` is the entry of `target.stacks` the run made or worked on, `notes` holds short remarks and `job` is the record of the run. A run that fails raises an error instead.
 
-Read what a run made from the place that keeps it. The stack holds its file (`stacked_image`), its quality summaries (`quality`), its pictures (`pictures`), its named stars (`field_stars`) and the moving objects found with it (`asteroids`). It names its equipment by an id (`configuration_id`); `astrometrics.equipment.get(stack.configuration_id)` gives the camera and the telescope. Stars are in `astrometrics.stars`.
+Read what a run made from the place that keeps it. The stack holds its file (`stacked_image`), when and from how much it was made (`created_at`, `frames_stacked`, `exposure_s`), its [quality](#quality-of-a-result) (`quality`), its pictures (`pictures`), its named stars (`field_stars`) and the moving objects found with it (`asteroids`). It names its equipment by an id (`configuration_id`); `astrometrics.equipment.get(stack.configuration_id)` gives the camera and the telescope. Stars are in `astrometrics.stars`.
 
 ```python
 print(solution.rotation_deg, solution.width, solution.height)
 result = astrometrics.processing.spectroscopy.run(stack)
 print(result.outcome, result.reason)
-print(result.stack.quality.spectroscopy)
+print(result.stack.job_id)
 ```
 
 A pipeline call records a job and returns when the run ends. The function `run_as_background_job` in `astrometricslib.jobs` runs a slow call in a thread instead. The part `astrometrics.jobs` lists past runs, reads the log of one and lists the checks it made on its results. A failed check is a warning.
@@ -217,6 +217,72 @@ for check in astrometrics.jobs.get_checks(result.job):
     if check.outcome == "failed":
         print(check.name, check.value, check.limit, check.reason)
 ```
+
+## Quality of a result
+
+A frame, a stack, a light curve and a spectrum each have a `quality`: a small group of numbers that says how good it is. A number that was not measured is `None`. `headline` is the number to look at first, and `print` writes the whole group.
+
+```python
+print(result.stack.quality.headline)
+print(result.stack.quality)
+
+sharp = [f for f in target.frames if f.quality.star_width_px and f.quality.star_width_px < 3.0]
+print(star.photometry.quality.frame_coverage_fraction)
+print(star.spectrum.quality.signal_to_noise)
+```
+
+In a frame, the headline is `star_width_px`:
+
+| Value | What it tells you |
+| --- | --- |
+| `star_width_px` | How wide the stars are, in pixels. A frame well above the others is blurred, so check the focus. |
+| `star_roundness` | 1 is a round star. A low value means trailed stars, so check the guiding and the wind. |
+| `sky_level_adu` | How bright the background is. More than usual means the Moon, twilight or cloud. Compare only frames with the same equipment and exposure. |
+| `saturated_fraction` | The share of the pixels that are too bright to measure, from 0 to 1. If it is high, use a shorter exposure. |
+
+In a stack, the headline is `limiting_magnitude`. A stack of spectra has no star width, noise or limiting magnitude, because its spectra have their own quality.
+
+| Value | What it tells you |
+| --- | --- |
+| `frames_set_aside` | How many frames of the same equipment and filter were set aside when the stack was made. Many means a poor night. |
+| `frame_star_width_px` | The usual star width in the frames that went in. Compare it with `star_width_px`. |
+| `limiting_magnitude` | The faintest star the stack shows clearly. A larger number is fainter. Add exposure to go deeper. |
+| `noise_fraction` | How grainy the background is, as a share of the brightness of some reference stars. Lower is better. Compare only stacks of the same target. |
+| `star_width_px` | How sharp the stack is. Much wider than in the frames means the frames did not line up well. |
+| `effective_exposure_s` | How much exposure the stack is really worth after poor frames counted for less. Compare it with `stack.exposure_s`. |
+| `matched_star_count` | How many stars agreed with the Gaia catalog. Very few means the position is less certain. |
+| `position_rms_arcsec` | How far the stars typically sit from their places in the Gaia catalog. It should be well below the width of a star. |
+
+`limiting_magnitude_err` and `noise_fraction_err` are the 1σ error bars.
+
+In a light curve (`star.photometry.quality`), the headline is `frame_coverage_fraction`:
+
+| Value | What it tells you |
+| --- | --- |
+| `frame_coverage_fraction` | The share of the frames in which the star could be measured, over every night it was seen. A low value means gaps, so trust a period less. |
+| `saturated_points_removed` | How many points were left out because the star was too bright. If there are many, use a shorter exposure. |
+| `scatter_over_predicted` | How much the brightness jumps about, compared with the expected noise. Well above 1 means the star varies or the night was poor. |
+
+In a spectrum, the headline is `signal_to_noise`. Its `quality` also holds `catalog_comparison`, which sets the measured type and color beside those of the catalog.
+
+| Value | What it tells you |
+| --- | --- |
+| `saturated_fraction` | The share of the star's direct image that was too bright, from 0 to 1. If it is high, use a shorter exposure. |
+| `sky_contaminated_fraction` | How often the light of another star fell beside the spectrum, from 0 to 1. If it is high, rotate the camera. |
+| `signal_to_noise` | How clearly the spectrum stands above its noise. Add exposure to raise it. |
+| `classification_rms` | How far the best matching reference spectrum is from this one, where 0.08 is 8%. Lower is a better match. |
+
+These numbers carry no verdict. Whether a number passed its limit is one of the checks of the job that made the result.
+
+```python
+job = astrometrics.jobs.get(result.stack.job_id)
+for check in astrometrics.jobs.get_checks(job):
+    print(check.name, check.outcome, check.value, check.limit)
+```
+
+A result made before the app kept its jobs has no `job_id`, and its checks cannot be listed.
+
+## Errors
 
 Errors come from `astrometricslib.exceptions` and `wayfindinglib.exceptions`. A call such as `stars.get` returns `None` when there is no such star. A call that changes something raises `NotFoundError` instead, and `ConflictError` when the name is already used.
 
@@ -274,6 +340,7 @@ A call that is not listed in the reference is private and can change without not
 - A star keeps its measured values and its catalog values apart, and its light curve and spectra are Astropy tables and specutils spectra.
 - The `Wayfinder` object plans observations and controls the telescope.
 - A call that builds an answer returns a result object, and every pipeline run records a job.
+- The `quality` of a frame, stack, light curve or spectrum holds plain numbers, and the job holds the checks.
 - The generated reference lists the public names.
 
 ## Sections

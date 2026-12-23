@@ -96,22 +96,6 @@ def _plain(value: Any) -> Any:
     return value.model_dump(mode="json") if hasattr(value, "model_dump") else value
 
 
-def _entry_value(entry: Any) -> float | None:
-    """Read the number of a quality entry.
-
-    Parameters
-    ----------
-    entry : `QualityEntry` or `None`
-        One quality metric of a spectrum.
-
-    Returns
-    -------
-    value : `float` or `None`
-        The entry's value, or `None` when the metric was not recorded.
-    """
-    return None if entry is None else entry.value
-
-
 def _number(value: Any) -> float | None:
     """Turn a table value into a plain float, giving `None` for NaN or masked.
 
@@ -184,11 +168,11 @@ def _spectrum_summary(star: Any) -> dict[str, Any] | None:
     Returns
     -------
     summary : `dict` [`str`, `Any`] or `None`
-        The star's own type with its match numbers (the RMS and the two
-        gaps), the steps between that type and the catalog type, features,
-        lines and quality notes. It states no verdict: whether a match is
-        poor or a gap too small is the quality advisory's statement. `None`
-        when the star has no spectrum.
+        The star's own type with how far its best match is off, the steps
+        between that type and the catalog type, features, lines and the
+        comparison with the catalog. It states no verdict: whether a match is
+        poor is in the checks of the job that made the spectrum. `None` when
+        the star has no spectrum.
     """
     spectrum = star.spectrum
     if spectrum is None:
@@ -198,7 +182,7 @@ def _spectrum_summary(star: Any) -> dict[str, Any] | None:
     extraction = spectrum.extraction
     quality = spectrum.quality
     own_type = classification.spectral_type or ""
-    rms = _entry_value(quality.classification_rms)
+    rms = quality.classification_rms
     catalog_type = star.catalog.spectral_type if star.catalog is not None else None
     steps_between = class_letter_steps_between(own_type, catalog_type or "")
     features, lines = _feature_rows(spectrum)
@@ -213,8 +197,6 @@ def _spectrum_summary(star: Any) -> dict[str, Any] | None:
         "own_spectral_type": own_type,
         "own_type_percent_off": _round(None if rms is None else rms * 100.0, 1),
         "note": classification.reason,
-        "rms_gap_to_second_best": _round(_entry_value(quality.rms_gap_to_second_best), 3),
-        "rms_gap_to_next_class": _round(_entry_value(quality.rms_gap_to_next_class), 3),
         "catalog_type_steps_apart": None if steps_between is None else abs(steps_between),
         "emission_line_source": classification.is_emission_source,
         "emission_lines": lines[:MAXIMUM_ROWS_PER_LIST],

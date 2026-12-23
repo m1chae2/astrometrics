@@ -362,7 +362,7 @@ class TestChosenStages:
                     configuration_id="zwo",
                     filter=filter_name,
                     stacked_image=str(tmp_path / name),
-                    quality=SimpleNamespace(stacking=None),
+                    created_at=None,
                 )
             )
         return SimpleNamespace(
@@ -674,18 +674,17 @@ class TestRecordedSteps:
 class TestPhotometryReply:
     """Verify what a photometry job answers with."""
 
-    def test_the_reply_is_read_from_the_stack_quality(self, tmp_path: Path) -> None:
+    def test_the_reply_is_read_from_what_the_run_kept(self, tmp_path: Path) -> None:
         """Count the frames and list only the brightness outliers."""
-        metrics = SimpleNamespace(
-            frames_processed=4,
-            rejected_frames=[
-                SimpleNamespace(path="/lib/a.fits", reason="global frame outlier (ensemble median)"),
-                SimpleNamespace(path="/lib/b.fits", reason="no capture timestamp available"),
+        kept = {
+            "frames_measured": 4,
+            "frames_left_out": [
+                {"path": "/lib/a.fits", "reason": "global frame outlier (ensemble median)"},
+                {"path": "/lib/b.fits", "reason": "no capture timestamp available"},
             ],
-        )
-        photometry = SimpleNamespace(photometry_metrics=metrics)
-        stack = SimpleNamespace(quality=SimpleNamespace(photometry=photometry))
-        run = MagicMock(return_value=SimpleNamespace(outcome="ran", reason="", stack=stack, notes=[]))
+        }
+        job = SimpleNamespace(output_metrics=kept)
+        run = MagicMock(return_value=SimpleNamespace(outcome="ran", reason="", job=job, notes=[]))
         astrometrics = MagicMock()
         astrometrics.processing.photometry.run = run
         orchestrator = _make_orchestrator(astrometrics=astrometrics)

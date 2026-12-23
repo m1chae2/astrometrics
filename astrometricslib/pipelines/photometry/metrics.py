@@ -29,8 +29,6 @@ from astrometricslib.pipelines.shared.quality.notices import (
     notice_spec,
 )
 
-PHOTOMETRY_VARIABLE_CANDIDATE_COUNT = "photometry.variable_candidate_count"
-
 PHOTOMETRY_CATALOG_ZERO_POINT_GAIA_G_MAG = "photometry.catalog_zero_point_gaia_g_mag"
 
 # The metrics that come from the catalog zero point work. They are about
@@ -54,68 +52,6 @@ PHOTOMETRY_GATE_PERIOD_CYCLES = "photometry.gate_period_cycles"
 PHOTOMETRY_NOTICE_SESSION_WITHOUT_COMPARISON_STARS = "photometry.notice_session_without_comparison_stars"
 PHOTOMETRY_NOTICE_LOGGED_WARNINGS = "photometry.notice_logged_warnings"
 PHOTOMETRY_NOTICE_STARS_WITHOUT_LIGHT_CURVE = "photometry.notice_stars_without_light_curve"
-
-_RUN_ONLY = (SubjectLevel.RUN,)
-_NO_UNCERTAINTY = "No uncertainty is reported. The value is an exact count."
-_BAND = "The filter the run was asked for. Every light frame of the target if no filter was named."
-_ADAPTER_CLASS = "pipelines.photometry.runner.PhotometryPipelineAdapter"
-
-
-def _count_metric(
-    name: str,
-    meaning: str,
-    estimator: str,
-    sample_definition: str,
-    purpose_reason: str,
-    *,
-    better: Direction = Direction.NONE,
-    computed_by: str = _ADAPTER_CLASS,
-    register_entry: str | None = None,
-) -> MetricSpec:
-    """Declare one per-run count of the photometry pipeline.
-
-    Parameters
-    ----------
-    name : `str`
-        The metric name.
-    meaning : `str`
-        One line in plain words.
-    estimator : `str`
-        How the count is made.
-    sample_definition : `str`
-        What is counted.
-    purpose_reason : `str`
-        Why the count is kept.
-    better : `Direction`, optional
-        Which direction is better. Most counts have none.
-    computed_by : `str`, optional
-        Dotted path of the code that counts it.
-    register_entry : `str` or `None`, optional
-        The validation register entry that backs the count, if one does.
-
-    Returns
-    -------
-    spec : `MetricSpec`
-        A context metric on the run level, unit ``count``, with no uncertainty.
-    """
-    return MetricSpec(
-        name=name,
-        definition_version=1,
-        unit="count",
-        checkpoint=Checkpoint.PHOTOMETRY,
-        levels=_RUN_ONLY,
-        better=better,
-        meaning=meaning,
-        estimator=estimator,
-        sample_definition=sample_definition,
-        band=_BAND,
-        computed_by=computed_by,
-        uncertainty_kind=UncertaintyKind.NONE,
-        uncertainty_method=_NO_UNCERTAINTY,
-        register_entry=register_entry,
-        purpose=MetricPurpose.CONTEXT,
-        purpose_reason=purpose_reason,
-    )
 
 
 _ZERO_POINT_REVIEW_DATE = datetime.date(2027, 4, 30)
@@ -198,14 +134,6 @@ def _zero_point_metric(name: str, band_name: str, filter_text: str) -> MetricSpe
 
 
 PHOTOMETRY_METRICS: tuple[MetricSpec, ...] = (
-    _count_metric(
-        PHOTOMETRY_VARIABLE_CANDIDATE_COUNT,
-        "How many stars the variable-star rule flagged, before sessions were merged.",
-        "Count of the candidates the per-session variability analysis returned, summed over sessions. "
-        "A star flagged in two sessions counts twice.",
-        "The stars of every session that passed the candidate rule.",
-        "A count is only a count: it must be read with the detectable-amplitude and discrimination checks.",
-    ),
     _zero_point_metric(
         PHOTOMETRY_CATALOG_ZERO_POINT_GAIA_G_MAG,
         "Gaia G",

@@ -46,7 +46,6 @@ result it worked out from them.
 Every database problem is raised as `StorageError`.
 """
 
-import hashlib
 import json
 import logging
 import os
@@ -1087,13 +1086,8 @@ class QualityStore:
         metric: str | None = None,
         level: SubjectLevel | None = None,
         target_id: str | None = None,
-        observing_night_id: str | None = None,
-        camera: str | None = None,
-        telescope: str | None = None,
         since: datetime | None = None,
-        row_ids: Sequence[int] | None = None,
         latest_only: bool = True,
-        variant: str | None = None,
         library_only: bool = False,
         subject_id_prefix: str | None = None,
         job_id: str | None = None,
@@ -1109,23 +1103,11 @@ class QualityStore:
             Only subjects of this level.
         target_id : `str`, optional
             Only this target.
-        observing_night_id : `str`, optional
-            Only this observing night.
-        camera : `str`, optional
-            Only measurements whose capture setting has this camera.
-        telescope : `str`, optional
-            Only measurements whose capture setting has this telescope.
         since : `datetime`, optional
             Only measurements made at or after this time (with a time zone).
-        row_ids : `Sequence` of `int`, optional
-            Only these rows. When given, exactly these rows are returned
-            even if newer ones exist, so a citation always finds what it
-            cited; `latest_only` is then ignored.
         latest_only : `bool`, optional
             Read the newest row for each subject, metric and channel
             (the latest view) instead of every row. Defaults to `True`.
-        variant : `str`, optional
-            Only the rows of the subset stack with this label.
         library_only : `bool`, optional
             Only rows that are not about a subset stack (their variant is
             empty). The default, `False`, gives library and subset rows
@@ -1150,35 +1132,29 @@ class QualityStore:
         Raises
         ------
         InvalidArgumentError
-            If both ``variant`` and ``library_only`` are given, or more than
+            If more than
             `MAXIMUM_SUBJECT_IDS_PER_QUERY` subject ids are given.
 
         Notes
         -----
         A `StorageError` is raised if the file is unreadable, is newer than
         this code, or a stored row fails the model's checks. A
-        version-1 file has no variant column: it holds no subset rows the
-        store can name, so ``library_only`` reads everything and ``variant``
-        reads nothing.
+        version-1 file has no variant column, so it holds no subset rows and
+        ``library_only`` reads everything.
         """
-        if variant is not None and library_only:
-            raise InvalidArgumentError("Ask for a subset label or for library rows only, not both.")
         if subject_ids is not None and len(subject_ids) > MAXIMUM_SUBJECT_IDS_PER_QUERY:
             raise InvalidArgumentError(
                 f"Ask for at most {MAXIMUM_SUBJECT_IDS_PER_QUERY} subject ids at once.",
                 details={"count": len(subject_ids)},
             )
-        source = "quality_measurements_latest" if latest_only and row_ids is None else "quality_measurements"
+        source = "quality_measurements_latest" if latest_only else "quality_measurements"
         conditions: list[str] = []
         parameters: list[Any] = []
         for column, wanted in (
             ("m.metric", metric),
             ("m.subject_level", None if level is None else SubjectLevel(level).value),
             ("m.target_id", target_id),
-            ("m.observing_night_id", observing_night_id),
             ("m.job_id", job_id),
-            ("cs.camera", camera),
-            ("cs.telescope", telescope),
         ):
             if wanted is not None:
                 conditions.append(f"{column} = ?")
@@ -1186,9 +1162,6 @@ class QualityStore:
         if since is not None:
             conditions.append("m.measured_at >= ?")
             parameters.append(_format_time(since))
-        if row_ids is not None:
-            conditions.append(f"m.row_id IN ({', '.join('?' * len(row_ids))})")
-            parameters.extend(row_ids)
         if subject_ids is not None:
             conditions.append(f"m.subject_id IN ({', '.join('?' * len(subject_ids))})")
             parameters.extend(subject_ids)
@@ -1202,23 +1175,14 @@ class QualityStore:
             if connection is None:
                 return []
             has_variant_column = self._read_schema_version(connection) >= 2
-            if (variant is not None or library_only) and has_variant_column:
-                variant_condition = "m.variant = ?" if variant is not None else "m.variant IS NULL"
-                where = f"{where} AND {variant_condition}" if where else f"WHERE {variant_condition}"
-                if variant is not None:
-                    parameters.append(variant)
-            elif variant is not None:
-                return []
+            if library_only and has_variant_column:
+                where = f"{where} AND m.variant IS NULL" if where else "WHERE m.variant IS NULL"
             keepable = (
                 latest_only
-                and row_ids is None
                 and (target_id is not None or metric is not None)
                 and has_variant_column
                 and since is None
-                and observing_night_id is None
                 and job_id is None
-                and camera is None
-                and telescope is None
                 and subject_ids is None
                 and subject_id_prefix is None
             )
@@ -1227,94 +1191,9 @@ class QualityStore:
                     connection,
                     where,
                     parameters,
-                    (self.db_path, metric, level, target_id, variant, library_only),
+                    (self.db_path, metric, level, target_id, library_only),
                 )
             return self._read_measurements(connection, source, where, parameters)
-
-    def data_version(
-        self,
-        metric: str | None = None,
-        level: SubjectLevel | None = None,
-        target_id: str | None = None,
-    ) -> str:
-        """Give a short text that changes whenever the rows of a question do.
-
-        A caller that works something out from the rows `query` gives for a
-        metric, level and target can keep its answer while this text stays
-        the same, and needs no row read to find out. The text is opaque: it
-        is only meant to be compared with an earlier one.
-
-        It is made from the count, the largest row number, the sum of the
-        row numbers and the newest time of the matching rows (newest or
-        not), the row numbered largest, the schema version and the database
-        path, in one short query. With a target, the matching rows also
-        include every row of a subject that has a row of the target, since a
-        newer row that names another target (a frame moved to another
-        target) hides the older row from the target's newest rows. The store
-        only adds rows, and removes only a deleted frame's rows, so an
-        added, removed or replaced row changes it. A row of another metric,
-        level or target does not.
-
-        Parameters
-        ----------
-        metric : `str`, optional
-            Only this metric.
-        level : `SubjectLevel`, optional
-            Only subjects of this level.
-        target_id : `str`, optional
-            Only this target.
-
-        Returns
-        -------
-        version : `str`
-            The text. A missing file or missing quality tables give the
-            text of an empty store.
-
-        Notes
-        -----
-        A `StorageError` is raised if the file cannot be read, or was
-        written by a newer version of this code.
-        """
-        conditions: list[str] = []
-        parameters: list[Any] = []
-        for column, wanted in (
-            ("metric", metric),
-            ("subject_level", None if level is None else SubjectLevel(level).value),
-        ):
-            if wanted is not None:
-                conditions.append(f"{column} = ?")
-                parameters.append(wanted)
-        if target_id is not None:
-            # A newer row of one of the target's subjects that names another
-            # target (a frame moved to another target) hides the older row
-            # from the target's newest rows, so those rows count too.
-            subjects = " AND ".join(["target_id = ?", *conditions])
-            conditions.append(
-                "(target_id = ? OR subject_id IN "  # ruff: ignore[hardcoded-sql-expression]
-                f"(SELECT subject_id FROM quality_measurements WHERE {subjects}))"
-            )
-            parameters = [*parameters, target_id, target_id, *parameters]
-        where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
-        parts: tuple[Any, ...] = (self.db_path, 0)
-        with self._read_connection() as connection:
-            if connection is not None:
-                connection.execute("BEGIN")
-                try:
-                    found = connection.execute(
-                        # The conditions are fixed text; the values are bound.
-                        "SELECT COUNT(*), COALESCE(MAX(row_id), 0), COALESCE(SUM(row_id), 0), "  # ruff: ignore[hardcoded-sql-expression]
-                        f"COALESCE(MAX(measured_at), '') FROM quality_measurements {where}",
-                        parameters,
-                    ).fetchone()
-                    parts = (
-                        self.db_path,
-                        self._read_schema_version(connection),
-                        *(found[index] for index in range(4)),
-                        self._fingerprint(connection, int(found[1])),
-                    )
-                finally:
-                    connection.rollback()
-        return hashlib.sha256(repr(parts).encode("utf-8")).hexdigest()[:32]
 
     @staticmethod
     def _read_measurements(

@@ -189,28 +189,11 @@ def test_query_filters(store: QualityStore) -> None:
     assert [m.subject.subject_id for m in store.query(metric="frame.sky_level")] == ["f2"]
     assert {m.subject.subject_id for m in store.query(level=SubjectLevel.STACK)} == {"s1"}
     assert {m.subject.subject_id for m in store.query(target_id="M31")} == {"f1", "s1"}
-    assert {m.subject.subject_id for m in store.query(observing_night_id="n2")} == {"f2", "s1"}
-    assert {m.subject.subject_id for m in store.query(camera="Nikon")} == {"f1"}
-    assert {m.subject.subject_id for m in store.query(telescope="RC")} == {"f2", "s1"}
     assert {m.subject.subject_id for m in store.query(since=BASE_TIME + timedelta(days=1))} == {"f2", "s1"}
-    ids = [m.row_id for m in store.query(target_id="M31")]
-    assert {m.row_id for m in store.query(row_ids=ids)} == set(ids)
-    assert store.query(row_ids=[]) == []
     assert {m.subject.subject_id for m in store.query(subject_ids=["f1", "s1", "unknown"])} == {"f1", "s1"}
     assert store.query(subject_ids=[]) == []
     with pytest.raises(InvalidArgumentError):
         store.query(subject_ids=[str(number) for number in range(20001)])
-
-
-def test_row_ids_return_exact_rows_even_when_superseded(store: QualityStore) -> None:
-    """A cited row is found by id after a newer row replaced it."""
-    store.write_measurements([make_measurement(run_id="a", value=1.0)])
-    first_id = store.query()[0].row_id
-    store.write_measurements([
-        make_measurement(run_id="b", value=2.0, measured_at=BASE_TIME + timedelta(hours=1))
-    ])
-    cited = store.query(row_ids=[first_id])
-    assert [m.value for m in cited] == [1.0]
 
 
 def test_capture_setting_get_or_create_is_stable(store: QualityStore) -> None:
@@ -471,8 +454,8 @@ def test_undecodable_row_raises_storage_error_naming_the_row(store: QualityStore
     assert caught.value.details["row_id"] == 1
 
 
-def test_the_variant_filters_pick_subset_rows_or_library_rows(store: QualityStore) -> None:
-    """A subset row carries its label; the filters select by that field."""
+def test_library_only_leaves_the_subset_rows_out(store: QualityStore) -> None:
+    """A subset row carries its label."""
     library = QualitySubject(level=SubjectLevel.STACK, subject_id="M31/stack.fits", target_id="M31")
     subset = QualitySubject(
         level=SubjectLevel.STACK,
@@ -483,10 +466,6 @@ def test_the_variant_filters_pick_subset_rows_or_library_rows(store: QualityStor
     store.write_measurements([make_measurement(subject=library), make_measurement(subject=subset)])
     assert len(store.query()) == 2
     assert [row.subject.variant for row in store.query(library_only=True)] == [None]
-    assert [row.subject.variant for row in store.query(variant="half")] == ["half"]
-    assert store.query(variant="other") == []
-    with pytest.raises(InvalidArgumentError):
-        store.query(variant="half", library_only=True)
 
 
 def test_a_new_database_is_at_the_current_version_and_has_no_settings(tmp_path: Path) -> None:

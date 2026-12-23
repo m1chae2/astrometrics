@@ -1,4 +1,4 @@
-"""Tests for the kept read of the newest quality rows, and the data version.
+"""Tests for the kept read of the newest quality rows.
 
 A read of one target's newest rows, or of one metric's newest rows over the
 whole library, is kept and brought up to date by reading only what was
@@ -6,8 +6,7 @@ written since (`QualityStore.query`). These tests check that the kept read
 always equals a full read, after new frames, a re-measured frame, a frame
 that moved to another target, a deleted frame, a deleted newest row whose row
 number is used again, a row put in below the last row seen, and a database
-file that was replaced. They also check that `QualityStore.data_version`
-changes exactly when the rows of its question change.
+file that was replaced.
 """
 
 import sqlite3
@@ -374,21 +373,12 @@ def test_a_row_put_in_below_the_mark_is_noticed_by_the_row_number_sum(store: Qua
 
 
 @pytest.mark.parametrize("seed", range(4))
-def test_random_changes_keep_the_whole_library_read_and_its_version_exact(
-    store: QualityStore, seed: int
-) -> None:
-    """After each mixed change the library-wide read equals a full read.
-
-    The data version of the metric changes exactly when the metric's frame
-    rows changed, so a result kept with it is never stale.
-    """
+def test_random_changes_keep_the_whole_library_read_exact(store: QualityStore, seed: int) -> None:
+    """After each mixed change the library-wide read equals a full read."""
     metric = METRICS[0]
     generator = np.random.default_rng(seed)
     frames: list[str] = []
-    version = store.data_version(metric=metric, level=SubjectLevel.FRAME)
     for step in range(30):
-        before = full_metric_read(store, metric)
-        all_rows_before = store.query(metric=metric, level=SubjectLevel.FRAME, latest_only=False)
         action = str(generator.choice(["new", "new", "again", "older", "stack", "delete"]))
         if action == "new" or not frames:
             frame = f"{generator.choice(['M31', 'M13'])}/f{step}.fits"
@@ -418,54 +408,3 @@ def test_random_changes_keep_the_whole_library_read_and_its_version_exact(
             store.write_measurements(frame_rows(frame, frame.split("/")[0], f"r{step}", minutes, float(step)))
         after = store.query(metric=metric, level=SubjectLevel.FRAME)
         assert after == full_metric_read(store, metric), (seed, step)
-        new_version = store.data_version(metric=metric, level=SubjectLevel.FRAME)
-        changed = store.query(metric=metric, level=SubjectLevel.FRAME, latest_only=False) != all_rows_before
-        assert (new_version != version) == changed, (seed, step, action)
-        assert changed or after == before
-        version = new_version
-
-
-@pytest.mark.parametrize("seed", range(4))
-def test_an_unchanged_target_version_means_an_unchanged_target_read(store: QualityStore, seed: int) -> None:
-    """Equal target versions always come with equal newest rows of the target.
-
-    The changes include frames moved to another target, whose newer rows
-    hide the older rows from the first target's newest rows without naming
-    it, so the version must see them too.
-    """
-    generator = np.random.default_rng(seed)
-    owner: dict[str, str] = {}
-    seen: dict[str, list[QualityMeasurement]] = {}
-    for step in range(30):
-        action = str(generator.choice(["new", "other", "again", "move", "delete"]))
-        if action == "new" or not owner:
-            frame = f"M31/f{step}.fits"
-            owner[frame] = TARGET
-            store.write_measurements(frame_rows(frame, TARGET, f"r{step}", step))
-        elif action == "other":
-            store.write_measurements(frame_rows(f"M13/f{step}.fits", "M13", f"r{step}", step))
-        elif action == "delete":
-            frame = str(generator.choice(sorted(owner)))
-            store.delete_frame_measurements([frame])
-            del owner[frame]
-        else:
-            frame = str(generator.choice(sorted(owner)))
-            if action == "move":
-                owner[frame] = "M13" if owner[frame] == TARGET else TARGET
-            store.write_measurements(frame_rows(frame, owner[frame], f"r{step}", step + 100, float(step)))
-        for metric in (None, METRICS[0]):
-            version = store.data_version(metric=metric, target_id=TARGET)
-            answer = store.query(metric=metric, target_id=TARGET)
-            if version in seen:
-                assert seen[version] == answer, (seed, step, action)
-            seen[version] = answer
-
-
-def test_a_frame_moved_to_another_target_changes_the_first_targets_version(store: QualityStore) -> None:
-    """A newer row of the target's frame that names another target counts."""
-    store.write_measurements(frame_rows("M31/a.fits", TARGET, "r1", 0))
-    before = store.data_version(target_id=TARGET)
-    store.write_measurements(frame_rows("M31/a.fits", "M13", "r2", 10))
-
-    assert store.data_version(target_id=TARGET) != before
-    assert store.query(target_id=TARGET) == []

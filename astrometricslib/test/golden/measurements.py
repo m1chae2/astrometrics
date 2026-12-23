@@ -35,13 +35,9 @@ from astrometricslib.pipelines.photometry.pre_processing.frame_photometry import
     _read_exposure_seconds,
     measure_aperture_photometry,
 )
-from astrometricslib.pipelines.shared.api_arguments import make_frame_selection
-from astrometricslib.pipelines.shared.quality import frame_selection
 from astrometricslib.pipelines.shared.quality.quality_metrics import measure_frame_input_quality
-from astrometricslib.pipelines.shared.quality.raw_frame_check import check_raw_frames
+from astrometricslib.pipelines.shared.quality.raw_frame_check import measure_field_shift, measure_raw_frame
 from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline
-from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_frame_check import analyze_spectral_frame
-from astrometricslib.pipelines.stacking.processing.group_alignment import locate_zero_order
 from astrometricslib.test.synthetic.frame_worker import measure_reference_stars
 from astrometricslib.test.synthetic.sky_map import tan_sky_map
 from astrometricslib.utilities import CameraConfig, SpectroscopyConfig
@@ -63,7 +59,7 @@ DETECTION_FRAME = "M_13_Light_Luminance_020"
 """The one luminance light used for source detection, FWHM and photometry."""
 
 SPECTRAL_FRAME = "M_13_Light_Spectroscopy_024"
-"""The one spectroscopy light used for the spectral frame check."""
+"""The one spectroscopy light used for the streak measurement."""
 
 REQUIRED_FRAMES = (*LUMINANCE_FRAMES, SPECTRAL_FRAME)
 """Every frame the suite reads. A Git LFS pointer among them skips it."""
@@ -264,44 +260,34 @@ def _saturation_threshold_adu(header: fits.Header) -> float:
 
 
 def measure_raw_frame_quality() -> dict[str, dict[str, float]]:
-    """Measure the five luminance lights with the library's raw-frame check.
+    """Measure the five luminance lights as the stacker's frame checks do.
 
-    The star count, FWHM, longest streak, sky level, saturated
-    pixels, shift from the previous frame and flags come from
-    `check_raw_frames`, the batch check behind
-    ``quality.frames.measure`` (its batch check), run here on the
-    sample folder (the public method measures a target's frames). The
-    background
-    level and saturated fraction come from `measure_frame_input_quality`. The
-    background noise is the standard deviation of the sigma-clipped frame,
-    computed the same way as the library's background level, because no
-    library function reports it.
+    The star count, FWHM, longest streak, sky level and saturated pixels come
+    from `measure_raw_frame`, and the shift from the previous frame from
+    `measure_field_shift`. The background level and saturated fraction come
+    from `measure_frame_input_quality`. The background noise is the standard
+    deviation of the sigma-clipped frame, computed the same way as the
+    library's background level, because no library function reports it.
 
     Returns
     -------
     measurements : `dict` [`str`, `dict` [`str`, `float`]]
-        One group per frame, plus a ``"batch"`` group of batch medians.
-        The first frame has no shift numbers.
+        One group per frame. The first frame has no shift numbers.
     """
-    selection = make_frame_selection(
-        "Luminance", LUMINANCE_FRAMES[0][-3:], LUMINANCE_FRAMES[-1][-3:], None, None, False
-    )
-    report = check_raw_frames(paths=frame_selection.select_folder_paths(str(SAMPLE_FOLDER), selection))
     measured: dict[str, dict[str, float]] = {}
-    for row in report["frames"]:
-        name = Path(row["path"]).stem
+    previous_stars = None
+    for name in LUMINANCE_FRAMES:
+        row = measure_raw_frame(str(frame_path(name)))
         values: dict[str, float] = {
-            "star_count": row["star_count"],
-            "fwhm_px": row["fwhm_px"],
-            "longest_trail_px": row["longest_trail_px"],
-            "sky_median_adu": row["sky_median_adu"],
-            "saturated_pixels": row["saturated_pixels"],
-            "flag_count": len(row["flags"]),
+            key: row[key]
+            for key in ("star_count", "fwhm_px", "longest_trail_px", "sky_median_adu", "saturated_pixels")
         }
-        if row["shift_from_previous_px"] is not None:
-            values["shift_y_px"], values["shift_x_px"] = row["shift_from_previous_px"]
-            values["shift_matched_stars"] = row["shift_matched_stars"]
         data, header = load_frame(name)
+        if previous_stars is not None:
+            shift = measure_field_shift(previous_stars, row["_stars"], data.shape)
+            if shift is not None:
+                values["shift_y_px"], values["shift_x_px"], values["shift_matched_stars"], _turned = shift
+        previous_stars = row["_stars"]
         quality = measure_frame_input_quality(
             str(frame_path(name)), saturation_threshold_adu=_saturation_threshold_adu(header)
         )
@@ -310,11 +296,6 @@ def measure_raw_frame_quality() -> dict[str, dict[str, float]]:
         values["background_noise_adu"] = float(noise)
         values["saturated_fraction"] = quality["saturated_pixel_fraction"]
         measured[name] = values
-    measured["batch"] = {
-        "median_star_count": report["batch"]["median_star_count"],
-        "median_fwhm_px": report["batch"]["median_fwhm_px"],
-        "flagged_frame_count": report["batch"]["flagged_count"],
-    }
     return measured
 
 
@@ -375,32 +356,21 @@ def measure_fwhm(data: np.ndarray) -> dict[str, float]:
     return {"median_fwhm_px": float(measure_fwhm_from_data(data, n_stars=FWHM_STAR_COUNT))}
 
 
-def measure_spectral_frame(data: np.ndarray, path: Path) -> dict[str, float]:
-    """Measure one spectroscopy frame at the cluster core.
+def measure_spectral_frame(path: Path) -> dict[str, float]:
+    """Measure the streak of one spectroscopy frame at the cluster core.
 
-    The library's zero-order finder is run on the frame and its answer is
-    pinned. The point-source search finds nothing in a crowded cluster, so
-    the extended-target search answers, within a few pixels of the cluster
-    core. The rest is measured at
-    `CLUSTER_CORE_ROW_COLUMN` with the instrument settings of
-    `SPECTRAL_CONFIG_VALUES`.
+    It is measured at `CLUSTER_CORE_ROW_COLUMN` with the instrument settings
+    of `SPECTRAL_CONFIG_VALUES`.
 
     Parameters
     ----------
-    data : `numpy.ndarray`
-        The 2-D frame.
     path : `pathlib.Path`
-        The frame's file, which the streak-tilt measurement reads again.
+        The frame's file.
 
     Returns
     -------
     values : `dict` [`str`, `float`]
-        ``zero_order_found`` (1 if the finder found a target, else 0),
-        ``zero_order_extended`` (1 if the extended-target search found it),
-        the found ``zero_order_row`` and ``zero_order_column`` in pixels,
-        the sky level, the zero-order and spectrum peaks, the peak-to-sky
-        ratio, the cross-streak FWHM, the number of bands that held the
-        streak, the saturated pixel count, the streak tilt and its contrast.
+        The streak tilt and its contrast.
     """
     settings = SPECTRAL_CONFIG_VALUES
     camera = CameraConfig(
@@ -422,29 +392,8 @@ def measure_spectral_frame(data: np.ndarray, path: Path) -> dict[str, float]:
     )
     pipeline = SpectroscopyPipeline(config=config)
     row, column = CLUSTER_CORE_ROW_COLUMN
-    found = locate_zero_order(data)
-    frame = analyze_spectral_frame(
-        data,
-        (row, column),
-        vertical=True,
-        positive=True,
-        offset_px=float(pipeline.instrument.zero_order_offset_px),
-        length_px=float(pipeline.instrument.expected_length_px),
-        exposure_s=30.0,
-    )
     tilt, contrast = pipeline.measure_dispersion_trail(AstrometricsImage(str(path)), (column, row))
     return {
-        "zero_order_found": 0 if found is None else 1,
-        "zero_order_extended": 0 if found is None else int(found.is_extended_target),
-        "zero_order_row": float("nan") if found is None else float(found.row),
-        "zero_order_column": float("nan") if found is None else float(found.column),
-        "sky_adu": frame["sky_adu"],
-        "zero_order_peak_adu": frame["zero_order_peak_adu"],
-        "spectrum_peak_above_sky_adu": frame["spectrum_peak_above_sky_adu"],
-        "zero_order_peak_to_sky_ratio": frame["zero_order_peak_adu"] / frame["sky_adu"],
-        "spectrum_width_px": frame["spectrum_width_px"],
-        "streak_bands_found": frame["streak_bands_found"],
-        "saturated_pixels": frame["saturated_pixels"],
         "tilt_degrees": float(tilt),
         "trail_contrast": float(contrast),
     }

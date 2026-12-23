@@ -26,7 +26,6 @@ from astrometricslib.pipelines.photometry.post_processing import record_quality 
 from astrometricslib.pipelines.photometry.test.conformance_fixture import (
     photometry_fixture_gates,
     photometry_fixture_inputs,
-    photometry_fixture_metrics,
 )
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
     NOT_FINITE_REASON,
@@ -124,18 +123,16 @@ def _record_photometry(damage: str, _unused: bool) -> int:
     new_count : `int`
         What the record step returned.
     """
-    metrics = photometry_fixture_metrics()
     gates = photometry_fixture_gates()
     if damage == "nan":
-        metrics = metrics.model_copy(update={"variable_candidate_count": math.nan})
         gates = [gate.model_copy(update={"measured_value": math.nan}) for gate in gates]
     inputs = photometry_fixture_inputs()
     if damage == "raise":
         # Both guarded calls are damaged: the run rows and the zero points.
-        metrics = None  # type: ignore[assignment]
+        gates = None  # type: ignore[assignment]
         inputs = replace(inputs, session_zero_points=None)  # type: ignore[arg-type]
     context = PipelineRunContext("M 99", "photometry", "1.3.0", "job-1", "job-1", MEASURED_AT)
-    return photometry_record.record_photometry_quality(metrics, gates, inputs, context)
+    return photometry_record.record_photometry_quality(gates, inputs, context)
 
 
 def _record_spectroscopy(damage: str, _unused: bool) -> int:
@@ -189,7 +186,7 @@ def _record_asteroid(damage: str, _unused: bool) -> int:
 
 SCENARIOS = [
     Scenario("astrometry", _record_astrometry, "astrometry.gaia_match_rms_arcsec"),
-    Scenario("photometry", _record_photometry, "photometry.variable_candidate_count"),
+    Scenario("photometry", _record_photometry, "photometry.gate_ensemble_frame_rejection"),
     Scenario("spectroscopy", _record_spectroscopy, "spectroscopy.gate_catalog_agreement"),
     Scenario("asteroid_detection", _record_asteroid, "asteroid_detection.gate_search_frames"),
 ]

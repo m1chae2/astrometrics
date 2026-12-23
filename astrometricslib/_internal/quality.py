@@ -8,7 +8,6 @@ where its code lives today, so moving the code later changes this file only.
 
 from astrometricslib.models.quality.capture_setting import (
     UNKNOWN_CAPTURE_SETTING_CAMERA,
-    StoredCaptureSetting,
 )
 from astrometricslib.models.quality.frame_measurement_summary import FrameMeasurementSummary
 from astrometricslib.models.quality.measurement import MeasurementOrigin, QualitySubject
@@ -17,10 +16,8 @@ from astrometricslib.models.quality.metric_spec import (
     Direction,
     MetricPurpose,
     MetricSpec,
-    MetricSummary,
     UncertaintyKind,
 )
-from astrometricslib.models.quality.row_frames import QualityRowFile, QualityRowResolution
 from astrometricslib.pipelines.shared.quality.metric_registry import get_metric_registry
 
 __all__ = [
@@ -31,11 +28,7 @@ __all__ = [
     "MeasurementOrigin",
     "MetricPurpose",
     "MetricSpec",
-    "MetricSummary",
-    "QualityRowFile",
-    "QualityRowResolution",
     "QualitySubject",
-    "StoredCaptureSetting",
     "UncertaintyKind",
     "get_metric_registry",
 ]

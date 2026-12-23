@@ -249,21 +249,10 @@ def warm_start_up_caches() -> None:
             # warning the user needs.
             logger.debug("Target list not loaded at start-up", exc_info=True)
 
-    def warm_quality_metrics() -> None:
-        """Build the list of quality metrics once, through the public API."""
-        try:
-            metrics_started_at = time.monotonic()
-            container.astrometrics.quality.records.get_metrics()
-            logger.info("Quality metric list loaded in %.1fs", time.monotonic() - metrics_started_at)
-        except Exception:
-            # Only the first quality request gets slower, so this is not a
-            # warning the user needs.
-            logger.debug("Quality metric list not loaded at start-up", exc_info=True)
-
     try:
         steps = [
             threading.Thread(target=step, name=step.__name__, daemon=True)
-            for step in (warm_sky, warm_stellar_summaries, warm_target_list, warm_quality_metrics)
+            for step in (warm_sky, warm_stellar_summaries, warm_target_list)
         ]
         for step_thread in steps:
             step_thread.start()

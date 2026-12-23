@@ -60,15 +60,6 @@ def test_a_recorded_plate_scale_divides_the_value(parameter: TunedParameter, old
     assert resolved == pytest.approx(0.5 * old_value, abs=0.5)
 
 
-def test_the_rival_window_follows_the_search_window() -> None:
-    """The rival half width is twice the search half width, in a run or not."""
-    with parameter_context():
-        assert group_alignment.extended_target_rival_half_width_pixels() == pytest.approx(300.0)
-        reference_scale = 206.265 * 3.76 / 405.0
-        record_basis(RunBasis.PLATE_SCALE_ARCSEC_PER_PX, 2.0 * reference_scale)
-        assert group_alignment.extended_target_rival_half_width_pixels() == pytest.approx(150.0, abs=1.0)
-
-
 def test_aligning_records_the_image_short_side() -> None:
     """Aligning group stacks records the shorter side of their images."""
     image = np.zeros((40, 60), dtype=np.float32)

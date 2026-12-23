@@ -179,10 +179,6 @@ def test_analysis_request_builds_the_rpc_call() -> None:
         {"target_id": "M 31", "image_files": ["/s.fits"], "type": "photometry"},
     )
     assert processing_run.analysis_request("stack_comparison", "M 31", None)[0] == "quality:measure_stack"
-    assert (
-        processing_run.analysis_request("frame_measurements", "M 31", None)[0]
-        == "quality:record_frame_measurements"
-    )
     with pytest.raises(ValueError, match="needs a stack"):
         processing_run.analysis_request("photometry", "M 31", None)
     with pytest.raises(ValueError, match="unknown"):
@@ -361,7 +357,7 @@ def test_report_has_stage_and_step_numbers_and_counts_failures(monkeypatch: pyte
         "jobs": [],
         "reply": {},
     }
-    failed = {**step, "step": "frame_measurements", "status": "failed"}
+    failed = {**step, "step": "stack_comparison", "status": "failed"}
     recorder = processing_run.Recorder(FakeTracker(FakeClock()))
     recorder.samples = samples
     plan = {"frame_count": 40}

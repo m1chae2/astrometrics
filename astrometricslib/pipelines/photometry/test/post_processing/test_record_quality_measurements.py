@@ -25,7 +25,6 @@ from astrometricslib.pipelines.photometry.metrics import (
     PHOTOMETRY_GATE_PHOTOMETRY_WORK,
     PHOTOMETRY_GATE_REGISTRATION_CORNER_DISPLACEMENT,
     PHOTOMETRY_METRICS,
-    PHOTOMETRY_VARIABLE_CANDIDATE_COUNT,
     PHOTOMETRY_ZERO_POINT_METRIC_NAMES,
 )
 from astrometricslib.pipelines.photometry.post_processing import record_quality as rq
@@ -35,7 +34,6 @@ from astrometricslib.pipelines.photometry.test.conformance_fixture import (
     FIXTURE_COMPARISON_SETS,
     photometry_fixture_gates,
     photometry_fixture_inputs,
-    photometry_fixture_metrics,
 )
 from astrometricslib.pipelines.pipeline_base import PipelineRequest
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
@@ -95,9 +93,7 @@ def _healthy_by_name(**input_changes: object) -> dict:
     inputs = replace(photometry_fixture_inputs(), session_zero_points=(), **input_changes)
     return {
         measurement.metric: measurement
-        for measurement in rq.photometry_run_measurements(
-            photometry_fixture_metrics(), photometry_fixture_gates(), inputs, _context()
-        )
+        for measurement in rq.photometry_run_measurements(photometry_fixture_gates(), inputs, _context())
     }
 
 
@@ -106,9 +102,7 @@ def test_a_healthy_run_emits_every_declared_metric_and_check_once() -> None:
     from dataclasses import replace
 
     inputs = replace(photometry_fixture_inputs(), session_zero_points=())
-    measurements = rq.photometry_run_measurements(
-        photometry_fixture_metrics(), photometry_fixture_gates(), inputs, _context()
-    )
+    measurements = rq.photometry_run_measurements(photometry_fixture_gates(), inputs, _context())
     names = [measurement.metric for measurement in measurements]
 
     assert set(names) == _declared_names()
@@ -129,7 +123,6 @@ def test_every_gate_keeps_its_outcome_next_to_its_number() -> None:
     assert rejection.value == pytest.approx(2 / 80)
     assert rejection.check_limit is not None
     assert rejection.check_limit.value == pytest.approx(0.25)
-    assert by_name[PHOTOMETRY_VARIABLE_CANDIDATE_COUNT].value == pytest.approx(3.0)
 
 
 def test_gates_with_no_number_are_not_measured_but_keep_the_outcome() -> None:
@@ -157,10 +150,7 @@ def test_the_comparison_gate_stores_the_set_size_even_when_the_scatter_test_fail
         **{**_gate_inputs(), "comparison_sets": [noisy]},
     )
     inputs = rq.PhotometryRunInputs(comparison_sets=[noisy])
-    by_name = {
-        m.metric: m
-        for m in rq.photometry_run_measurements(photometry_fixture_metrics(), gates, inputs, _context())
-    }
+    by_name = {m.metric: m for m in rq.photometry_run_measurements(gates, inputs, _context())}
     gate = by_name[PHOTOMETRY_GATE_COMPARISON_ENSEMBLE]
 
     assert gate.check_outcome is GateStatus.FAILED
@@ -202,10 +192,7 @@ def test_the_registration_gate_stores_the_corner_displacement_when_it_fails() ->
     rotated = centroid_summary(corner_displacement_p95_px=1.9, fallback_count=40)
     gates = rq.photometry_run_gates(**{**_gate_inputs(), "centroid_shift_summaries": [rotated]})
     inputs = rq.PhotometryRunInputs(centroid_shift_summaries=[rotated])
-    by_name = {
-        m.metric: m
-        for m in rq.photometry_run_measurements(photometry_fixture_metrics(), gates, inputs, _context())
-    }
+    by_name = {m.metric: m for m in rq.photometry_run_measurements(gates, inputs, _context())}
     gate = by_name[PHOTOMETRY_GATE_REGISTRATION_CORNER_DISPLACEMENT]
 
     assert gate.check_outcome is GateStatus.FAILED
@@ -221,10 +208,7 @@ def test_an_assumed_gain_stores_the_error_as_an_assumed_value() -> None:
         **{**_gate_inputs(), "errors_assume_unit_gain": True},
     )
     inputs = rq.PhotometryRunInputs(median_flux_error_mag=0.02, errors_assume_unit_gain=True)
-    by_name = {
-        m.metric: m
-        for m in rq.photometry_run_measurements(photometry_fixture_metrics(), gates, inputs, _context())
-    }
+    by_name = {m.metric: m for m in rq.photometry_run_measurements(gates, inputs, _context())}
     flux = by_name[PHOTOMETRY_GATE_FLUX_UNCERTAINTY]
 
     assert flux.check_outcome is GateStatus.NOT_CHECKED
@@ -285,9 +269,7 @@ def test_the_runner_writes_one_row_per_declared_name_and_a_repeat_writes_none(
     assert len(rows) == len(expected)
     work = next(row for row in rows if row.metric == PHOTOMETRY_GATE_PHOTOMETRY_WORK)
     assert work.check_outcome is GateStatus.FAILED
-    again = rq.record_photometry_quality(
-        summary.photometry_metrics, list(summary.gates), rq.PhotometryRunInputs(), _context("job-7")
-    )
+    again = rq.record_photometry_quality(list(summary.gates), rq.PhotometryRunInputs(), _context("job-7"))
     assert again == 0
 
 

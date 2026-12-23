@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 SERVERS = [
-    ("mcp_servers.astrometrics_core.__main__", "astrometrics-core", "quality_frames_measure", 10),
+    ("mcp_servers.astrometrics_core.__main__", "astrometrics-core", "target_query", 10),
     ("mcp_servers.wayfinding_core.__main__", "wayfindinglib-core", "planner_sky_get_visibility", 10),
     ("mcp_servers.backend.__main__", "astrometrics-backend", "app_status", 2),
 ]

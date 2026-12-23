@@ -137,6 +137,7 @@ class FakeAstrometrics:
             reindex_frames=lambda *args, **kwargs: None,
             save=lambda: None,
         )
+        self.calibration = SimpleNamespace(_calibration_library=None)
         self.config = FakeConfig(setups)
         self.calls: list[dict[str, Any]] = []
         self.stack_calls: list[dict[str, Any]] = []
@@ -153,12 +154,8 @@ class FakeAstrometrics:
         # The script runs a pass through `process_targets_in_parallel`; the
         # `script` fixture sends those calls to the fake built last.
         FakeAstrometrics.current = self
-        self.quality = SimpleNamespace(
-            records=SimpleNamespace(query=self.query_quality),
-            frames=SimpleNamespace(record=self.record_frame_measurements),
-        )
 
-    def record_frame_measurements(self, target: Any, **keywords: Any) -> SimpleNamespace:
+    def record_frame_measurements(self, target: Any, *_: Any, **keywords: Any) -> SimpleNamespace:
         """Record one frame-measurement request.
 
         Returns
@@ -167,7 +164,7 @@ class FakeAstrometrics:
             A summary that measured every frame it was given, or one that says
             another run has the turn when the test says so.
         """
-        self.measure_calls.append({"target": target.id, **keywords})
+        self.measure_calls.append({"target": target.id, "frames": keywords["frames"]})
         frame_count = len(keywords.get("frames") or [])
         return SimpleNamespace(
             already_running=target.id in self.measuring_elsewhere,
@@ -206,7 +203,7 @@ class FakeAstrometrics:
         self.picture_calls.append(stack.target_id)
         return SimpleNamespace()
 
-    def query_quality(self, metric: str, target: Any, **keywords: Any) -> list[Any]:
+    def query_quality(self, metric: str, target_id: str, **keywords: Any) -> list[Any]:
         """Return the fake quality rows of one metric for one target.
 
         Returns
@@ -214,7 +211,7 @@ class FakeAstrometrics:
         rows : `list`
             The rows the test set up, or none.
         """
-        return list(self.quality_rows.get(f"{target.id}|{metric}", []))
+        return list(self.quality_rows.get(f"{target_id}|{metric}", []))
 
     def process_target(self, target: list[str] | None, **keywords: Any) -> SimpleNamespace:
         """Record one pass and pretend it succeeded.
@@ -251,6 +248,22 @@ def script(monkeypatch: pytest.MonkeyPatch) -> Any:
     # The stand-in targets hold one frame per camera. The tests that are not
     # about the smallest stack let one frame through; the skip tests below
     # put the real limit back.
+    monkeypatch.setattr(
+        run_all_target_processing,
+        "record_target_frame_measurements",
+        lambda *arguments, **keywords: FakeAstrometrics.current.record_frame_measurements(
+            *arguments, **keywords
+        ),
+    )
+    monkeypatch.setattr(
+        run_all_target_processing,
+        "QualityStore",
+        SimpleNamespace(
+            from_configuration=lambda _config: SimpleNamespace(
+                query=lambda **keywords: FakeAstrometrics.current.query_quality(**keywords)
+            )
+        ),
+    )
     monkeypatch.setattr(run_all_target_processing, "MINIMUM_IMAGING_FRAMES_TO_STACK", 1)
     # A full pass goes to the stand-in library built last, which records it.
     monkeypatch.setattr(

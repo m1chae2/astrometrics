@@ -32,7 +32,6 @@ from astrometricslib.pipelines.shared.quality.saturation import (
 FRAME_BACKGROUND_LEVEL = "frame.background_level_adu"
 FRAME_SATURATED_PIXEL_FRACTION = "frame.saturated_pixel_fraction"
 FRAME_SENSOR_TEMPERATURE = "frame.sensor_temperature_degc"
-FRAME_FOCUSER_TEMPERATURE = "frame.focuser_temperature_degc"
 FRAME_STAR_WIDTH_MOFFAT_PX = "frame.star_width_moffat_px"
 FRAME_STAR_WIDTH_MOFFAT_ARCSEC = "frame.star_width_moffat_arcsec"
 FRAME_STAR_ELONGATION = "frame.star_elongation"
@@ -176,26 +175,6 @@ FRAME_METRICS: tuple[MetricSpec, ...] = (
         purpose_reason=(
             "Dark current depends on sensor temperature, so it helps explain noise "
             "differences between frames."
-        ),
-    ),
-    MetricSpec(
-        name=FRAME_FOCUSER_TEMPERATURE,
-        definition_version=1,
-        unit="degC",
-        checkpoint=Checkpoint.FRAME,
-        levels=_FRAME_ONLY,
-        better=Direction.NONE,
-        meaning="The focuser temperature recorded when the frame was taken.",
-        decisions=(),
-        estimator="Read from the FITS header card FOCUSTEM; not computed from pixels.",
-        sample_definition="One header value per frame.",
-        band="not applicable",
-        computed_by="pipelines.shared.frame_scanning.create_frame_record_from_fits",
-        uncertainty_kind=UncertaintyKind.NONE,
-        uncertainty_method="The focuser's reading is taken as given.",
-        purpose=MetricPurpose.CONTEXT,
-        purpose_reason=(
-            "Focus drifts with temperature, so it helps explain a change in star width through a night."
         ),
     ),
     MetricSpec(

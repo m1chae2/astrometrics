@@ -24,9 +24,8 @@ from astrometricslib import Astrometrics
 from astrometricslib._internal.drivers import local_database
 from astrometricslib._internal.drivers.calibration_library import CalibrationSelection
 from astrometricslib._internal.drivers.quality_store import QualityStore
-from astrometricslib.api.quality import QualityRecords
 from astrometricslib.foundation.config import AppConfiguration
-from astrometricslib.foundation.errors import InvalidArgumentError, StorageError
+from astrometricslib.foundation.errors import StorageError
 from astrometricslib.models.camera_profile import (
     CameraProfile,
     ProvenancedValue,
@@ -34,6 +33,7 @@ from astrometricslib.models.camera_profile import (
     SensorSettingNoise,
     ValueProvenance,
 )
+from astrometricslib.models.quality.frame_measurement_summary import FrameMeasurementSummary
 from astrometricslib.models.quality.measurement import (
     MeasurementOrigin,
     MeasurementStatus,
@@ -67,6 +67,7 @@ from astrometricslib.pipelines.stacking.frame_measurement_run import (
     measurements_to_store,
     record_frame_measurements_for_target,
     record_stage_frame_quality,
+    record_target_frame_measurements,
     set_aside_measurements_for_frame,
 )
 from astrometricslib.pipelines.stacking.metrics import (
@@ -594,28 +595,6 @@ def test_the_stage_records_set_aside_rows_for_kept_frames(
     assert lights[2]._quality_measured_file_size is None
 
 
-def _pipelines(tmp_path: Path, biases: list[str]) -> tuple[QualityRecords, MagicMock]:
-    """Build the quality API over a fake catalog access.
-
-    Returns
-    -------
-    pipelines : `QualityRecords`
-        The API, with a stand-in calibration library holding the biases.
-    catalog_access : `MagicMock`
-        The stand-in for the stored catalog, whose merge call shows what was
-        saved.
-    """
-    catalog_access = MagicMock()
-    targets = SimpleNamespace(save=MagicMock(), _catalog_access=catalog_access)
-    pipelines = QualityRecords(
-        SimpleNamespace(get_library_path=lambda: tmp_path),
-        MagicMock(),
-        targets=targets,
-        calibration_library=lambda: _Library(biases),
-    )
-    return pipelines, catalog_access
-
-
 @pytest.fixture
 def mountain_time() -> Iterator[None]:
     """Pin the process time zone to the observatory's, then restore it.
@@ -640,24 +619,36 @@ def mountain_time() -> Iterator[None]:
 
 
 @pytest.mark.usefixtures("mountain_time")
-def test_the_quality_api_runs_the_job_and_measures_each_frame_once(
+def test_a_recording_run_stores_the_rows_and_measures_each_frame_once(
     target: Target, tmp_path: Path, biases: list[str]
 ) -> None:
-    """The public method stores rows, saves only stamps, measures once."""
-    pipelines, catalog_access = _pipelines(tmp_path, biases)
+    """The run stores rows, saves the stamps and measures once."""
+    save_target = MagicMock()
 
-    summary = pipelines.frames.record(target)
+    def record() -> FrameMeasurementSummary:
+        """Run the measurement of the target.
+
+        Returns
+        -------
+        summary : `FrameMeasurementSummary`
+            What was measured.
+        """
+        return record_target_frame_measurements(
+            target,
+            SimpleNamespace(get_library_path=lambda: tmp_path),
+            _Library(biases),
+            datetime(2026, 10, 22, 6, 0, tzinfo=UTC),
+            save_target=save_target,
+        )
+
+    summary = record()
 
     assert summary.target_id == "M 99"
     assert summary.frames_measured == 3
     assert summary.observing_night_ids == ["2026-10-13"]
-    assert catalog_access.merge_and_record.call_count == 1
-    assert catalog_access.merge_and_record.call_args.args[0] == "target_catalog"
+    assert save_target.call_count == 1
     assert QualityStore(str(tmp_path / "astrometrics.db")).query(target_id="M 99")
-    again = pipelines.frames.record(target)
-    assert again.frames_measured == 0
-    with pytest.raises(InvalidArgumentError, match=r"targets\.get"):
-        pipelines.frames.record("M 99")  # type: ignore[arg-type]
+    assert record().frames_measured == 0
 
 
 def test_the_stamps_are_saved_every_few_frames_and_at_the_end(

@@ -13,8 +13,6 @@ Terms are defined in the [glossary](../../../../documentation/Glossary.md).
 
 A pipeline also stores its checks here. A *notice* is a warning that belongs to no check, such as a camera with no profile. The warnings of a job list both.
 
-Raw frames can also be checked before they enter the library. Each frame is compared with the others of its batch, so the limits fit the telescope and the night.
-
 ## Files
 
 | File | Purpose |
@@ -25,11 +23,11 @@ Raw frames can also be checked before they enter the library. Each frame is comp
 | `frame_measurement.py` | Measures one light frame |
 | `star_shapes.py` | Turns Siril's star list into the star width and roundness of a frame or stack |
 | `calibration_frame_measurement.py`, `dark_defect_measurement.py` | Measure a dark or bias frame, and find particle hits and tracks in a dark |
-| `star_profile_fitting.py`, `star_width_labels.py`, `quality_metrics.py` | Fit single stars, name the method of a width and measure the basic quality of an image |
+| `star_profile_fitting.py`, `quality_metrics.py` | Fit single stars, and measure the basic quality of an image |
 | `star_profile.py`, `star_ring.py` | Measure one star, and the light around it |
 | `background_measurement.py`, `sky_electrons.py` | Measure the sky |
 | `saturation.py`, `clipped_frames.py` | Find pixels that are too bright, and frames cut off at zero |
-| `raw_frame_check.py`, `frame_trends.py`, `trend_tuning.py` | Check a batch of raw frames and find slow changes across it |
+| `raw_frame_check.py` | Measures the stars, sky and trails of a raw frame for the stacker's checks |
 | `frame_selection.py`, `frame_statistics.py` | Choose and count the frames to measure |
 
 ## Related pages

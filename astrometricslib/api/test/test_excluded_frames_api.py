@@ -6,14 +6,8 @@ the frame measurement replaced so no star finding runs.
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import MagicMock
 
-import pytest
-
-from astrometricslib.api.quality import QualityRecords
 from astrometricslib.foundation.enums import FilterType
-from astrometricslib.foundation.errors import InvalidArgumentError
 from astrometricslib.models.target import FrameCapture, FrameRecord, Target
 from astrometricslib.pipelines.shared.set_aside_path import SET_ASIDE_FOLDER_NAME
 from astrometricslib.pipelines.stacking.pre_processing import frame_set_aside
@@ -23,21 +17,6 @@ from astrometricslib.pipelines.stacking.pre_processing.frame_set_aside import (
 )
 
 FINDER = "astrometricslib.pipelines.stacking.pre_processing.frame_set_aside.find_frames_to_set_aside"
-
-
-@pytest.fixture
-def quality(tmp_path: Path) -> QualityRecords:
-    """Make the quality API whose frames folder is under a temporary folder.
-
-    Returns
-    -------
-    quality : `QualityRecords`
-        The quality API on a stub configuration.
-    """
-    configuration = SimpleNamespace(
-        get_frames_path=lambda: tmp_path / "frames", get_set_aside_bad_frames_enabled=lambda: True
-    )
-    return QualityRecords(configuration, None, targets=MagicMock())
 
 
 def camera_folder(tmp_path: Path) -> Path:
@@ -192,15 +171,6 @@ def test_a_stray_excluded_folder_without_a_manifest_is_not_listed(tmp_path: Path
     (camera_folder(tmp_path) / SET_ASIDE_FOLDER_NAME).mkdir()
 
     assert list_set_aside_frames(str(tmp_path / "frames"), "M 1") == []
-
-
-def test_frame_quality_has_no_set_aside_preview(quality: QualityRecords, tmp_path: Path) -> None:
-    """The frame check has no preview part; the stack prediction is the one."""
-    folder = camera_folder(tmp_path)
-    target = make_target(folder, 12)
-
-    with pytest.raises(InvalidArgumentError, match="Unknown include section"):
-        quality.frames.measure(target.frames, include=["set_aside_preview"])
 
 
 def test_target_folder_names_cover_the_spellings_a_folder_may_have() -> None:

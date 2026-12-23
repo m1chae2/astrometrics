@@ -207,17 +207,6 @@ def test_target_review_warm_up_swallows_failures_quietly(
     assert not [record for record in caplog.records if record.levelno >= logging.WARNING]
 
 
-def test_start_up_warm_up_loads_the_quality_metric_list(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The start-up warm-up builds the quality metric list (public API)."""
-    fake_container = MagicMock()
-    monkeypatch.setattr(startup, "container", fake_container)
-
-    startup.warm_start_up_caches()
-
-    fake_container.astrometrics.quality.records.get_metrics.assert_called_once_with()
-    assert startup.sky_catalog_warmup_finished.is_set()
-
-
 def test_start_up_warm_up_builds_the_target_list(monkeypatch: pytest.MonkeyPatch) -> None:
     """The first target list is built early; a failure is not a warning."""
     fake_container = MagicMock()

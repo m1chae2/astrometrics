@@ -37,7 +37,6 @@ from astrometricslib.pipelines.shared.quality.frame_measurement import (
 from astrometricslib.pipelines.shared.quality.metric_registry import get_metric_registry
 from astrometricslib.pipelines.shared.quality.metrics import (
     FRAME_BACKGROUND_LEVEL,
-    FRAME_FOCUSER_TEMPERATURE,
     FRAME_METRICS,
     FRAME_SATURATED_PIXEL_FRACTION,
     FRAME_SENSOR_TEMPERATURE,
@@ -416,9 +415,8 @@ def test_sky_in_electrons_follows_from_the_inputs(
 def test_header_metrics_come_from_the_frame_record(
     round_frame_result: dict[str, list[QualityMeasurement]],
 ) -> None:
-    """Both temperatures are copied from the record."""
+    """The sensor temperature is copied from the record."""
     assert round_frame_result[FRAME_SENSOR_TEMPERATURE][0].value == pytest.approx(-10.0)
-    assert round_frame_result[FRAME_FOCUSER_TEMPERATURE][0].value == pytest.approx(12.5)
 
 
 def test_existing_metrics_agree_with_the_functions_that_define_them(
@@ -503,12 +501,11 @@ def test_a_failed_siril_leaves_the_other_metrics_measured(round_frame_path: str)
 
 
 def test_missing_temperatures_are_not_measured(round_frame_path: str) -> None:
-    """A record without temperatures gives not_measured rows, not zero."""
-    frame = _frame_record(round_frame_path, sensor_temperature_c=None, focuser_temperature_c=None)
+    """A record without a temperature gives a not_measured row, not zero."""
+    frame = _frame_record(round_frame_path, sensor_temperature_c=None)
     rows = _by_metric(_run(round_frame_path, frame=frame))
-    for metric in (FRAME_SENSOR_TEMPERATURE, FRAME_FOCUSER_TEMPERATURE):
-        assert rows[metric][0].status == MeasurementStatus.NOT_MEASURED
-        assert rows[metric][0].value is None
+    assert rows[FRAME_SENSOR_TEMPERATURE][0].status == MeasurementStatus.NOT_MEASURED
+    assert rows[FRAME_SENSOR_TEMPERATURE][0].value is None
 
 
 def test_an_unreadable_file_gives_not_measured_pixel_metrics_and_keeps_the_rest(tmp_path: Path) -> None:

@@ -6,9 +6,9 @@ folder, with a results file made from synthetic measurements. Then it checks,
 with the INDI command line tools, that every property the file says to write
 has that value after start, and that a few short frames drawn by the camera
 simulator measure what the fit aimed at: the sky rate from the prediction and
-the star width from the seeing. The numbers are measured with the library's
-own unstored frame metric set (`quality.frames.measure`), with the
-simulator's bias level as the pedestal.
+the star width from the seeing. The sky rate is the middle pixel value above
+the simulator's bias level, and the star width is the one the library measures
+when copies of the frames are added to it.
 
 Nothing real is touched: the library is a temporary one, the INDI server has
 its own socket and home, and there is no PHD2. The test is skipped when the
@@ -20,13 +20,16 @@ two minutes).
 
 import os
 import shutil
+import statistics
 import subprocess
 import time
 import tomllib
 from collections.abc import Iterator
 from pathlib import Path
 
+import numpy as np
 import pytest
+from astropy.io import fits
 
 from simulator import observatory
 from simulator.device_settings import matches
@@ -217,7 +220,7 @@ def test_every_property_equals_the_value_in_the_results_file(world: SimulatedObs
 
 
 def test_frames_measure_the_sky_and_star_width_the_fit_aimed_at(
-    world: SimulatedObservatory, monkeypatch: pytest.MonkeyPatch
+    world: SimulatedObservatory, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Short frames give the target sky rate and star width (see above)."""
     from astrometricslib import AppConfiguration, Astrometrics
@@ -237,17 +240,17 @@ def test_frames_measure_the_sky_and_star_width_the_fit_aimed_at(
     # The frames name the simulator's camera in their headers; the world's
     # settings list that name as an alias of CAMERA, so the frame metrics use
     # CAMERA's profile.
-    report = astrometrics.quality.frames.measure(
-        [str(path) for path in frames[:FRAMES]], include=["metrics"], bias_level_adu=BIAS_LEVEL_ADU
-    ).metrics
-    gain_e_per_adu = 0.783
-    sky_adu = report.medians["frame.sky_rate_e_per_s_per_px"] / gain_e_per_adu
+    copies = [shutil.copy(path, tmp_path) for path in frames[:FRAMES]]
+    target = astrometrics.targets.create("Closure check")
+    qualities = [frame.quality for frame in astrometrics.targets.frames.add(target, copies)]
+    levels_adu = [np.median(fits.getdata(path, memmap=False)) for path in frames[:FRAMES]]
+    sky_adu = (statistics.median(levels_adu) - BIAS_LEVEL_ADU) / EXPOSURE_SECONDS
     scale = 3.76 / 405.0 * 206.3
     target_width_px = TARGET_SEEING_ARCSEC / scale
     print(f"CLOSURE sky rate: target {TARGET_SKY_ADU_PER_S:.3f} ADU/s/px, measured {sky_adu:.3f}")
     assert sky_adu == pytest.approx(TARGET_SKY_ADU_PER_S, rel=SKY_TOLERANCE)
     if shutil.which(AppConfiguration().get_siril_executable() or "siril-cli") is None:
         pytest.skip("The sky is right. Siril, which measures the star width, is not installed here.")
-    width_px = report.medians["frame.star_width_moffat_px"]
+    width_px = statistics.median(quality.star_width_px for quality in qualities)
     print(f"CLOSURE star width: target {target_width_px:.2f} px, measured {width_px:.2f} px")
     assert width_px == pytest.approx(target_width_px, rel=WIDTH_TOLERANCE)

@@ -1,113 +1,25 @@
-"""Data structures for the quality checks on frames and stacks.
+"""Data structures for the quality checks on stacks.
 
-`astrometrics.quality` measures raw frames and finished stacks. The numbers
-kept with a stack are in `stack.quality`.
-Each check returns one of these structures. A check never saves anything, so
-these only describe; they never change a target.
-
-- `RawFrameCheckReport` is the batch check of raw light
-  frames: star count, width and roundness, trailing, sky level and jumps,
-  with the frames that stand out flagged.
-- `SpectralFrameCheckReport` describes raw spectrum frames and where they
-  clip.
-- `FrameQualityReport` is what `quality.frames.measure` returns: the
-  check of imaging or spectrum frames, and the frame metric set if asked.
 - `StackQualityReport` holds the measurements of one stack, and optionally
   its comparison with another stack.
 - `StackSummary` is the short description of a target's current stack that
   the stacking stage saved.
 
-Rows that describe one frame are plain dictionaries. Their keys are the
-measurement names, and which keys a row has depends on what could be
-measured.
+A check never saves anything, so these only describe; they never change a
+target. The numbers kept with a stack are in `stack.quality`.
 """
 
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from astrometricslib.models.quality.folder_measurement import FolderMeasurementReport
 from astrometricslib.models.quality.stack_comparison import StackComparison
 
 __all__ = [
-    "FrameQualityReport",
-    "RawFrameCheckReport",
     "RegistrationRow",
-    "SpectralFrameCheckReport",
     "StackQualityReport",
     "StackSummary",
 ]
-
-
-class RawFrameCheckReport(BaseModel):
-    """The batch check of raw light frames.
-
-    The star width of each row (``fwhm_px``) and of the batch
-    (``median_fwhm_px``) is the check's own quick estimate,
-    ``fwhm_estimator`` (``"raw check second moment"``): the second moment of
-    the brightest stars' boxes, given as the FWHM of a Gaussian of that
-    spread. It has no value on the
-    library's one star-width scale, and ``fwhm_not_on_scale_reason`` says
-    why; compare it only with other raw checks.
-    """
-
-    fwhm_estimator: str | None = None
-    fwhm_not_on_scale_reason: str | None = None
-    # How many frames were given, and how many of them were read.
-    frames_matching: int = 0
-    frames_checked: int = 0
-    # One row per frame: its measurements and the ``flags`` it raised.
-    frames: list[dict[str, Any]] = Field(default_factory=list)
-    # The batch medians and how many frames were flagged.
-    batch: dict[str, Any] = Field(default_factory=dict)
-    # For star width, star count and sky level: how far each moved across
-    # the newest frames, with a sentence in ``alerts`` for each worrying drift.
-    trends: dict[str, Any] = Field(default_factory=dict)
-
-
-class SpectralFrameCheckReport(BaseModel):
-    """Measurements of raw spectrum frames and where they clip."""
-
-    frames_matching: int = 0
-    frames_measured: int = 0
-    # The frames grouped by exposure length (how many clip the zero order or
-    # the spectrum) and by pier side (the spread of the streak's tilt).
-    summary: dict[str, Any] = Field(default_factory=dict)
-    frames: list[dict[str, Any]] = Field(default_factory=list)
-    note: str = ""
-
-
-class FrameQualityReport(BaseModel):
-    """What the frame check found in some raw frames.
-
-    Imaging frames always get the batch check (``checks``); with
-    ``include=["metrics"]`` they also get the stored frame metric set
-    (``metrics``). Spectrum frames get the spectrum check (``spectral``).
-    Nothing is saved.
-
-    Parameters
-    ----------
-    kind : {"imaging", "spectral"}
-        The kind of frames given, worked out from their filters.
-    frames_measured : `int`
-        How many frames were measured.
-    checks : `RawFrameCheckReport` or `None`
-        Imaging frames: star count, width and roundness, trailing, sky level
-        and jumps, with the frames that stand out flagged.
-    metrics : `FolderMeasurementReport` or `None`
-        Imaging frames, with ``include=["metrics"]``: the value of each
-        ``frame.*`` metric for each frame, and the medians.
-    spectral : `SpectralFrameCheckReport` or `None`
-        Spectrum frames: where each frame clips, by exposure and pier side.
-    """
-
-    model_config = ConfigDict(frozen=True)
-
-    kind: Literal["imaging", "spectral"]
-    frames_measured: int = 0
-    checks: RawFrameCheckReport | None = None
-    metrics: FolderMeasurementReport | None = None
-    spectral: SpectralFrameCheckReport | None = None
 
 
 class RegistrationRow(BaseModel):

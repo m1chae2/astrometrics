@@ -285,8 +285,10 @@ def test_the_stack_report_names_each_width_estimator(tmp_path: Path, monkeypatch
     """The stack report labels its width and the registration rows' width."""
     from astropy.io import fits
 
-    from astrometricslib.pipelines.shared.quality.star_width_labels import SIRIL_REGISTRATION_WIDTH_ESTIMATOR
-    from astrometricslib.pipelines.stacking.post_processing.stack_quality_report import stack_quality_report
+    from astrometricslib.pipelines.stacking.post_processing.stack_quality_report import (
+        SIRIL_REGISTRATION_WIDTH_ESTIMATOR,
+        stack_quality_report,
+    )
 
     stack = tmp_path / "stack.fits"
     fits.writeto(stack, make_stack().astype(np.float32))

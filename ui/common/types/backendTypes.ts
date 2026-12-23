@@ -1651,52 +1651,6 @@ export enum LimitTier {
 }
 
 /**
- * The point in processing where a metric is measured.
- */
-export enum Checkpoint {
-  FRAME = "frame",
-  CALIBRATION = "calibration",
-  STACKING = "stacking",
-  ASTROMETRY = "astrometry",
-  PHOTOMETRY = "photometry",
-  SPECTROSCOPY = "spectroscopy",
-  ASTEROID_DETECTION = "asteroid_detection"
-}
-
-/**
- * Which direction of a metric is better.
- */
-export enum Direction {
-  LOWER = "lower",
-  HIGHER = "higher",
-  NONE = "none"
-}
-
-/**
- * What kind of uncertainty a metric reports.
- *
- * ``MODEL_DERIVED`` marks a value that adds a term from a model (such as the
- * blur of a square pixel) to a measured value. Its uncertainty carries only
- * the statistical error of the measured part. The error of the model term
- * is not included, so the value must be read as model-derived.
- */
-export enum UncertaintyKind {
-  STATISTICAL_1_SIGMA = "statistical_1_sigma",
-  SYSTEMATIC_BOUND = "systematic_bound",
-  MODEL_DERIVED = "model_derived",
-  NONE = "none"
-}
-
-/**
- * Why a metric exists.
- */
-export enum MetricPurpose {
-  DECISION = "decision",
-  CONTEXT = "context",
-  EXPLORATORY = "exploratory"
-}
-
-/**
  * The thing a measurement is about.
  *
  * Parameters
@@ -1802,18 +1756,6 @@ export interface CaptureSetting {
 }
 
 /**
- * Points at the exact measurement a judgment or report used.
- *
- * Parameters
- * ----------
- * row_id : `int`
- * A row in the measurement store.
- */
-export interface MeasurementReference {
-  rowId: number;
-}
-
-/**
  * One measured fact about a subject.
  *
  * Parameters
@@ -1855,7 +1797,7 @@ export interface MeasurementReference {
  * The store's row id. Filled only when the measurement is read back.
  * unit : `str` or `None`
  * The metric's unit from its declaration. Not stored:
- * `quality.records.query` fills it on a read.
+ * `query_measurements` fills it on a read.
  */
 export interface QualityMeasurement {
   metric: string;
@@ -1876,159 +1818,6 @@ export interface QualityMeasurement {
   measuredAt: string;
   rowId?: number | null;
   unit?: string | null;
-}
-
-/**
- * The file behind one stored quality row.
- *
- * Parameters
- * ----------
- * row_id : `int`
- * The store's row id, as the caller gave it.
- * level : `str`
- * ``"frame"``, ``"stack"`` or ``"run"``.
- * target_id : `str` or `None`
- * The target the row belongs to.
- * subject_id : `str`
- * The row's stable subject id.
- * path : `str` or `None`
- * The picture's file path, in the form the app's image reads accept.
- * `None` when the row has no picture or it could not be found.
- * reason : `str`
- * Why `path` is `None`. Empty when a path is given.
- */
-export interface QualityRowFile {
-  rowId: number;
-  level: string;
-  targetId?: string | null;
-  subjectId: string;
-  path?: string | null;
-  reason?: string;
-}
-
-/**
- * The answer to "which pictures do these rows describe?".
- *
- * Parameters
- * ----------
- * rows : `list` [`QualityRowFile`]
- * One entry for each row id that was found, in the order asked.
- * not_found_row_ids : `list` [`int`]
- * The ids that no stored row has, in the order asked.
- */
-export interface QualityRowResolution {
-  rows?: QualityRowFile[];
-  notFoundRowIds?: number[];
-}
-
-/**
- * The declaration of one registered metric.
- *
- * Parameters
- * ----------
- * name : `str`
- * The metric name, such as ``"frame.star_width_moffat_arcsec"``.
- * definition_version : `int`
- * Raised whenever the estimator, sample or constants change.
- * unit : `str`
- * The unit every measurement of this metric must use.
- * checkpoint : `Checkpoint`
- * Where in processing the metric is measured.
- * levels : `tuple` of `SubjectLevel`
- * The subject levels the metric applies to. Stored sorted by value
- * with no repeats, so the JSON form is always the same.
- * better : `Direction`
- * Which direction is better.
- * meaning : `str`
- * One line in plain words.
- * decisions : `tuple` of `str`
- * The decisions the metric informs. Documentation only.
- * estimator : `str`
- * How the value is estimated.
- * sample_definition : `str`
- * What is sampled, such as which stars.
- * band : `str`
- * The filter or color channel the metric applies to.
- * computed_by : `str`
- * Dotted path of the function that computes it, relative to
- * ``astrometricslib``.
- * uncertainty_kind : `UncertaintyKind`
- * The kind of uncertainty reported.
- * uncertainty_method : `str`
- * How the uncertainty is found.
- * register_entry : `str` or `None`
- * The validation register entry an auditor checks.
- * purpose : `MetricPurpose`
- * Why the metric exists.
- * purpose_reason : `str`
- * Required for a decision or context metric.
- * exploratory_question : `str`
- * The question an exploratory metric answers. Required for exploratory.
- * review_date : `datetime.date` or `None`
- * When an exploratory metric must be promoted or removed. Required for
- * exploratory.
- * defined_by : `tuple` of `str`
- * The names of the tuned parameters whose values define how the metric
- * is measured. Changing one of those values means a new
- * `definition_version`. Empty when the metric uses none.
- * limits : `tuple` of `QualityLimit`
- * The limits that decisions made from this metric apply to its values
- * (or to counts worked out from them), with the source of each. Empty
- * when the metric has none. The limits are not part of the metric's
- * definition, so changing one does not change `definition_version`.
- */
-export interface MetricSpec {
-  name: string;
-  definitionVersion: number;
-  unit: string;
-  checkpoint: Checkpoint;
-  levels: SubjectLevel[];
-  better: Direction;
-  meaning: string;
-  decisions?: string[];
-  estimator: string;
-  sampleDefinition: string;
-  band: string;
-  computedBy: string;
-  uncertaintyKind: UncertaintyKind;
-  uncertaintyMethod: string;
-  registerEntry?: string | null;
-  purpose: MetricPurpose;
-  purposeReason?: string;
-  exploratoryQuestion?: string;
-  reviewDate?: string | null;
-  definedBy?: string[];
-  limits?: QualityLimit[];
-}
-
-/**
- * The short form of a `MetricSpec`, for listings.
- *
- * A full `MetricSpec` is long. About 170 metrics are registered, and even a
- * one-line meaning for each makes a listing of all of them too long for an
- * MCP reply (the limit is 40,000 bytes). This record keeps only what a
- * reader needs to find a metric. Ask for the meaning and the rest with
- * ``detail="full"``, usually together with a ``checkpoint``.
- *
- * Parameters
- * ----------
- * name : `str`
- * The metric name.
- * unit : `str`
- * The unit every measurement of this metric uses.
- * checkpoint : `Checkpoint`
- * Where in processing the metric is measured.
- * levels : `tuple` of `SubjectLevel`
- * The subject levels the metric applies to, sorted by value.
- * purpose : `MetricPurpose`
- * Why the metric exists.
- */
-export interface MetricSummary {
-  name: string;
-  unit: string;
-  checkpoint: Checkpoint;
-  levels: SubjectLevel[];
-  purpose: MetricPurpose;
 }
 
 /**
@@ -2321,7 +2110,7 @@ export interface StarDetection {
  * kernel_fwhm_px : `float`
  * The star width, in pixels of the searched plane, that sized the
  * finder's star-shaped template. It is a setting of the search, not a
- * measured star width (`quality.blocks.measure_widths` measures one).
+ * measured star width.
  * threshold_sigma : `float`
  * How many noise levels above the sky a star had to stand.
  * binned_on_color : `bool`
@@ -2351,9 +2140,8 @@ export interface StarDetection {
  * ``flux`` is the finder's own brightness: the sum of the
  * sky-subtracted pixel values inside the template's footprint (a
  * circle about 1.5 template widths across), in image units, on the
- * searched plane. It is not the star's total light (use
- * `quality.blocks.measure_aperture` for that). For a merged star it is
- * the sum of the merged reports, and ``merged`` is `True`.
+ * searched plane. It is not the star's total light. For a merged star it
+ * is the sum of the merged reports, and ``merged`` is `True`.
  * star_count : `int`
  * The number of stars (the length of ``stars``).
  */
@@ -2501,8 +2289,7 @@ export interface FoundStars {
  * peak_over_sky_noise : `float`
  * The brightest pixel above the sky divided by the sky noise (one
  * standard deviation of a sky pixel). It is the peak's height in noise
- * levels, not the signal-to-noise ratio of the star's total light,
- * which `quality.blocks.measure_aperture` gives.
+ * levels, not the signal-to-noise ratio of the star's total light.
  * edge_distance_px : `float`
  * How far the star's center is from the nearest image edge, in pixels.
  * coverage_fraction : `float`
@@ -4176,10 +3963,7 @@ export const RPC_METHODS = [
   "quality:set_aside_frames",
   "quality:choose_blink_pair",
   "quality:measure_stack",
-  "quality:record_frame_measurements",
   "quality:query",
-  "quality:metrics",
-  "quality:resolve_rows",
   "jobs:query",
   "analysis:analyze_image",
   "analysis:get_results",
@@ -4268,7 +4052,7 @@ export type RpcMethod = (typeof RPC_METHODS)[number];
 export const UI_EVENTS = {
   /** The stellar catalog was written to somewhere, so cached star lists are stale. */
   "catalog:changed": "catalog:changed",
-  /** A frame measurement job stored new quality rows. The payload is {targetId, framesMeasured, rowsWritten, observingNightIds}. */
+  /** A frame measurement job stored new quality rows. The payload is {targetId, framesMeasured, observingNightIds}. */
   "quality:measured": "quality:measured",
   /** A frame sync (the Download Frames button, an automatic download or an AI tool) copied new frames into the library, before they are measured. The payload is {targetId, framesAdded, isCalibration}, where isCalibration is true when the sync was of a calibration folder (bias, dark or flat) and not a target. */
   "library:frames_updated": "library:frames_updated",

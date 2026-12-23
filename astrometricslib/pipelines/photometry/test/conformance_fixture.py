@@ -181,8 +181,6 @@ def photometry_emitted_measurements() -> list[QualityMeasurement]:
     )
     inputs = photometry_fixture_inputs()
     return [
-        *photometry_run_measurements(
-            photometry_fixture_metrics(), photometry_fixture_gates(), inputs, context
-        ),
+        *photometry_run_measurements(photometry_fixture_gates(), inputs, context),
         *zero_point_measurements(inputs.session_zero_points, context),
     ]

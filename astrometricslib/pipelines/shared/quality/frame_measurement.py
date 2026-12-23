@@ -74,7 +74,6 @@ from astrometricslib.pipelines.shared.frame_grouping import frame_exposure_s
 from astrometricslib.pipelines.shared.quality.frame_notices import FRAME_NOTICE_CHECKS
 from astrometricslib.pipelines.shared.quality.metrics import (
     FRAME_BACKGROUND_LEVEL,
-    FRAME_FOCUSER_TEMPERATURE,
     FRAME_METRICS,
     FRAME_SATURATED_PIXEL_FRACTION,
     FRAME_SENSOR_TEMPERATURE,
@@ -123,6 +122,7 @@ _DEFINITION_VERSIONS = {spec.name: spec.definition_version for spec in FRAME_MET
 
 
 _DROPPED_METRICS = (
+    "frame.focuser_temperature_degc:1",
     "frame.detected_region_count:1",
     "frame.star_elongation_angle_deg:3",
     "frame.star_elongation_coherence:2",
@@ -530,7 +530,7 @@ def measure_frame(
         capture_setting_id=capture_setting_id,
         path=path,
     )
-    _emit_header_measurements(context)
+    _emit_sensor_temperature(context)
 
     pixel_metrics = (
         FRAME_BACKGROUND_LEVEL,
@@ -698,30 +698,22 @@ def frame_zero_fraction(planes: list[tuple[str | None, np.ndarray]]) -> float:
     return zeros / total if total else 0.0
 
 
-def _emit_header_measurements(context: _Context) -> None:
-    """Emit the two temperatures from the frame record.
+def _emit_sensor_temperature(context: _Context) -> None:
+    """Emit the sensor temperature from the frame record.
 
     Parameters
     ----------
     context : `_Context`
         The measurement under way.
     """
-    frame = context.frame
-    for metric, value, card in (
-        (
-            FRAME_SENSOR_TEMPERATURE,
-            frame.capture.sensor_temperature_c,
-            "sensor temperature (header card CCD-TEMP)",
-        ),
-        (
-            FRAME_FOCUSER_TEMPERATURE,
-            frame.capture.focuser_temperature_c,
-            "focuser temperature (header card FOCUSTEM)",
-        ),
-    ):
-        context.add(
-            metric, value=value, reason="" if value is not None else f"the frame record has no {card}"
-        )
+    value = context.frame.capture.sensor_temperature_c
+    context.add(
+        FRAME_SENSOR_TEMPERATURE,
+        value=value,
+        reason=""
+        if value is not None
+        else "the frame record has no sensor temperature (header card CCD-TEMP)",
+    )
 
 
 def _clipped_median(plane: np.ndarray) -> float:

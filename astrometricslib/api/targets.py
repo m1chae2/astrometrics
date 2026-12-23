@@ -346,33 +346,6 @@ class TargetCatalog:
 
         tile_download.start_tile_download(self._config, target)
 
-    def get_data_version(self, target: Target) -> str:
-        """Give a short text that changes when one target's own data change.
-
-        Owner:
-            astrometricslib.pipelines.shared.data_version_texts.get_target_data_version
-
-        The target's own data are its stored record (frames and stacks), its
-        stored quality measurements and its calibration records. A result
-        about the target can keep its answer while this text stays the same.
-        Data of other targets do not change it. The text is opaque: compare it
-        with an earlier one. For the whole library, see
-        `astrometricslib.drivers.read_data_versions`.
-
-        Parameters
-        ----------
-        target : `Target`
-            The target.
-
-        Returns
-        -------
-        version : `str`
-            The text.
-        """
-        from astrometricslib.pipelines.shared.data_version_texts import get_target_data_version
-
-        return get_target_data_version(self._config, target)
-
     def get_record_versions(self) -> TargetRecordVersions:
         """Give a short text for each target that changes when its record does.
 
@@ -381,8 +354,7 @@ class TargetCatalog:
 
         It reads every stored target record once and decodes none, so a
         result built from every target's frames can read again only the
-        targets whose record changed. A stored quality measurement does not
-        change a record's text. Each text is opaque: compare it with an
+        targets whose record changed. Each text is opaque: compare it with an
         earlier one.
 
         Returns

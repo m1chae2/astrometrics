@@ -82,13 +82,19 @@ jobs:
   # The tests above skip everything that needs a running device
   # (ASTROMETRICS_FAST_TEST). This job runs the live tests of the mount: each
   # starts its own INDI server on a free port, with simulated devices only.
-  # They run one after another, because each times how fast the mount answers.
-  live:
-    name: Run Live Mount Tests
+  # On one runner they go one after another, because each times how fast the
+  # mount answers. Four runners share them: every fourth test goes to the same
+  # runner, so each test runs on exactly one, a new test included.
+  live-part:
+    name: Live Mount Tests, part ${{ matrix.part }} of 4
     runs-on: ubuntu-26.04
-    timeout-minutes: 40
+    timeout-minutes: 25
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [ 1, 2, 3, 4 ]
 
     steps:
       - name: Checkout Repository
@@ -102,19 +108,39 @@ jobs:
       # A live test is skipped where the INDI programs are missing. Here they
       # must be present, so a skipped test fails the job instead of passing
       # without having checked anything.
-      - name: Run the Live Tests
+      - name: Run This Part of the Live Tests
         env:
           PYTHONPATH: .
           ASTROMETRICS_TESTING: "1"
+          PART: ${{ matrix.part }}
         run: |
           set -o pipefail
-          .venv/bin/python -m pytest -o addopts="" -v -rfEs --durations=15 \
+          .venv/bin/python -m pytest -o addopts="" --collect-only -q \
             simulator/test/test_motion_gate_live.py \
             simulator/test/test_centering_live.py \
             simulator/test/test_indi_interface_live.py \
             simulator/test/test_status_reads_live.py \
-            simulator/test/test_world_setup.py | tee live_tests.log
+            simulator/test/test_world_setup.py > collected.txt
+          grep '::' collected.txt > all_tests.txt
+          awk -v part="$PART" 'NR % 4 == part - 1' all_tests.txt > my_tests.txt
+          echo "$(wc -l < my_tests.txt) of $(wc -l < all_tests.txt) tests"
+          mapfile -t tests < my_tests.txt
+          .venv/bin/python -m pytest -o addopts="" -v -rfEs --durations=15 \
+            "${tests[@]}" | tee live_tests.log
           if grep -q '^SKIPPED' live_tests.log; then
             echo "::error::A live test was skipped, so the mount was not fully checked."
             exit 1
           fi
+
+  # One result for the four parts.
+  live:
+    name: Run Live Mount Tests
+    needs: live-part
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Check That Every Part Passed
+        env:
+          RESULT: ${{ needs.live-part.result }}
+        run: test "$RESULT" = "success"

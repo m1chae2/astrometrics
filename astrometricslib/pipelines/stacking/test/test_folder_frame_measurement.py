@@ -25,6 +25,7 @@ from astrometricslib.models.quality.folder_measurement import FolderMeasurementR
 from astrometricslib.models.target import FrameCapture, FrameRecord
 from astrometricslib.pipelines.shared import frame_scanning
 from astrometricslib.pipelines.shared.quality import raw_frame_check
+from astrometricslib.pipelines.shared.quality.test.star_shape_support import stand_in_measurer
 from astrometricslib.pipelines.stacking import folder_frame_measurement
 from astrometricslib.pipelines.stacking.test.test_frame_measurement_run import _Library, _profile, biases
 
@@ -37,7 +38,18 @@ BIAS_ADU = 100.0
 SIGMA_PX = 1.7
 """The Gaussian width (standard deviation) of the drawn stars, in pixels."""
 
+STAR_WIDTH_PX = 2.3548 * SIGMA_PX
+"""The full width at half maximum of the drawn stars, in pixels."""
+
 __all__ = ["biases"]
+
+
+@pytest.fixture(autouse=True)
+def star_shapes_without_siril(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give every frame the width its stars were drawn with."""
+    monkeypatch.setattr(
+        folder_frame_measurement, "measure_star_shapes", stand_in_measurer(lambda path: STAR_WIDTH_PX)
+    )
 
 
 def _write_star_field(
@@ -169,8 +181,8 @@ def test_each_star_width_names_its_estimator_and_its_value_on_the_scale(tmp_path
     report = _measure(quality, tmp_path, bias_level_adu=BIAS_ADU)
 
     moffat = "frame.star_width_moffat_px"
-    assert report.star_width_estimators[moffat] == "frame Moffat"
-    expected = star_width_on_scale(report.medians[moffat], StarWidthEstimator.FRAME_MOFFAT)
+    assert report.star_width_estimators[moffat] == StarWidthEstimator.FRAME_SIRIL.value
+    expected = star_width_on_scale(report.medians[moffat], StarWidthEstimator.FRAME_SIRIL)
     assert report.frames[0].widths_on_scale_px[moffat] == pytest.approx(expected)
     assert report.medians_on_scale_px[moffat] == pytest.approx(expected)
     assert moffat not in report.star_widths_not_on_scale

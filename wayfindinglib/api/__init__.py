@@ -1,15 +1,15 @@
 """Purpose: The four sub-APIs of the Wayfinder.
 
 Description: `Observatory` (the telescope and everything around it),
-`ObservationPlanning` (decide what to observe),
-`ObservationExecution` (run and recover an observing session) and
+`Planner` (decide what to observe),
+`ObservationExecution` (run the package of a night) and
 `ObservationReview` (how the nights went) live here, in `observatory/`,
-`planning/`, `execution.py` and `review/`. `Wayfinder` builds them; never
+`planner/`, `execution.py` and `review/`. `Wayfinder` builds them; never
 import `wayfindinglib.tasks` or `wayfindinglib.drivers` directly.
 
 Each name is loaded on first use (module `__getattr__`, PEP 562) from the
 lookup table below. Loading `observatory` eagerly would make importing
-`planning` also import the hardware tasks, and planning must stay free
+`planner` also import the hardware tasks, and planning must stay free
 of hardware.
 """
 
@@ -19,14 +19,14 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from wayfindinglib.api.execution import ObservationExecution
     from wayfindinglib.api.observatory import Observatory
-    from wayfindinglib.api.planning import ObservationPlanning
+    from wayfindinglib.api.planner import Planner
     from wayfindinglib.api.review import ObservationReview
 
 __all__ = [
     "ObservationExecution",
-    "ObservationPlanning",
     "ObservationReview",
     "Observatory",
+    "Planner",
 ]
 
 
@@ -50,7 +50,7 @@ def __getattr__(name: str) -> type:
     """
     lazy_exports = {
         "Observatory": "wayfindinglib.api.observatory",
-        "ObservationPlanning": "wayfindinglib.api.planning",
+        "Planner": "wayfindinglib.api.planner",
         "ObservationExecution": "wayfindinglib.api.execution",
         "ObservationReview": "wayfindinglib.api.review",
     }

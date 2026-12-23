@@ -1,22 +1,23 @@
 /**
  * @file ImageList.tsx
- * @description The Image List table: the package's exposure rows, one per line, with the frame
+ * @description The Image List table: the observation's exposure rows, one per line, with the frame
  * type, count, exposure, delay and filter, and buttons to edit or remove a row. Numbers line up on
- * the right and times read "60 s". A package with no rows says how to add one.
+ * the right and times read "60 s". An observation with no rows says how to add one.
  */
 import React from 'react';
 import { Button } from '../common/components/Button';
-import { filterLabel } from './packageModel';
+import { filterLabel } from './observationModel';
 import '../common/styles/tables.css'; // Shared table styles
 
 interface Props {
     items: any[];
-    onRemove: (id: string, uuid: string) => void;
+    /** Left out with `onEdit` when the plan can no longer be changed. */
+    onRemove?: (id: string, uuid: string) => void;
     onEdit?: (item: any) => void;
 }
 
 /**
- * Shows the exposure rows of the package.
+ * Shows the exposure rows of the observation.
  * @param props The rows and the edit and remove callbacks.
  * @return The table.
  */
@@ -72,15 +73,17 @@ export const ImageList: React.FC<Props> = ({ items, onRemove, onEdit }) => {
                                         ✎
                                     </Button>
                                 )}
-                                <Button
-                                    variant="ghost"
-                                    size="square"
-                                    onClick={() => onRemove(item.targetId, item.uuid || item.id)}
-                                    className="image-list__remove-btn"
-                                    aria-label={`Remove row ${idx + 1}`}
-                                >
-                                    ✕
-                                </Button>
+                                {onRemove && (
+                                    <Button
+                                        variant="ghost"
+                                        size="square"
+                                        onClick={() => onRemove(item.targetId, item.uuid || item.id)}
+                                        className="image-list__remove-btn"
+                                        aria-label={`Remove row ${idx + 1}`}
+                                    >
+                                        ✕
+                                    </Button>
+                                )}
                             </td>
                         </tr>
                     ))}

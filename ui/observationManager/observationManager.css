@@ -68,6 +68,15 @@
     min-height: 120px;
 }
 
+/* The words shown in the planner when the observation has pictures. */
+.target-planner__fixed {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacing-sm);
+    padding: var(--spacing-sm);
+}
+
 .target-planner__header-actions {
     display: inline-flex;
     gap: var(--space-1);

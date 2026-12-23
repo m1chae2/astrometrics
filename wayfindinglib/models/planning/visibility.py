@@ -1,4 +1,4 @@
-"""Purpose: The reply of `ObservationPlanning.get_visibility`.
+"""Purpose: The reply of ``planner.sky.get_visibility``.
 
 Description: `get_visibility` says where sky objects are seen from the
 observatory. Asked about one moment, each object gets its altitude,

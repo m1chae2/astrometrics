@@ -17,7 +17,7 @@ The app has six views. The mode button in the status header switches between the
 | [Astronomy Manager](astronomy_manager.md) | Shows the light curve and spectrum of each star |
 | [Planetarium](planetarium.md) | Shows the sky, finds objects and slews the telescope to them |
 | [Observatory Manager](observatory_manager.md) | Configures the mount, camera profiles, safety limits and calibration library; shows guiding |
-| [Observation Manager](observation_manager.md) | Holds the library of observation packages; plans the session and shows its progress |
+| [Observation Manager](observation_manager.md) | Lists the observations; plans the night and shows its progress |
 
 ## Title bar
 

@@ -131,13 +131,11 @@ from wayfindinglib.models.equipment_and_site.performance_envelope import (
     TrackingRiskMap,
 )
 from wayfindinglib.models.planning.depth_goal import DepthGoalStatus, DepthLevelOption
-from wayfindinglib.models.planning.framing import SkyCorner
-from wayfindinglib.models.planning.mosaic import MosaicPanel
-from wayfindinglib.models.planning.observation_package import ExposureRequest, ObservationPackage
-from wayfindinglib.models.planning.sequence_plan import SequenceItem, SequencePlan
-from wayfindinglib.models.planning.sequence_summary import SequenceSummary
+from wayfindinglib.models.planning.framing import MosaicPanel, SkyCorner
+from wayfindinglib.models.planning.observation import ExposureRequest, Observation
+from wayfindinglib.models.planning.observation_package import ObservationPackage
 from wayfindinglib.models.planning.sky_source import SkySource
-from wayfindinglib.models.planning.suggestion_log import PackageChange, SuggestionLogEntry
+from wayfindinglib.models.planning.suggestion_log import ObservationChange, SuggestionLogEntry
 from wayfindinglib.models.planning.target_report import TargetDatasetReport
 from wayfindinglib.models.planning.tonight_ranking import TonightRanking
 from wayfindinglib.models.planning.visibility import (
@@ -153,14 +151,6 @@ from wayfindinglib.models.quality.statements import NeedsAttention, TargetStatem
 from wayfindinglib.models.session.live_session_status import LiveSessionStatus
 from wayfindinglib.models.session.night_list import NightListEntry, TargetChange
 from wayfindinglib.models.session.night_quality import NightQuality
-from wayfindinglib.models.session.observation_session import (
-    ChecklistItem,
-    Framing,
-    ObservationSession,
-    PlanChange,
-    PlanChangeItem,
-    WeatherSample,
-)
 from wayfindinglib.models.session.star_shape_review import StarShapeReview
 from wayfindinglib.models.session.telemetry import (
     AlignmentAttempt,
@@ -399,6 +389,8 @@ def generate_interface(model: type[BaseModel], name: str, doc: str | None = None
     hints = get_type_hints(model, include_extras=True)
     hints.update(FIELD_TYPE_OVERRIDES.get(name, {}))
     for field_name, field_info in model.model_fields.items():
+        if field_info.exclude is True:
+            continue  # never sent, such as the frames of an observation
         ts_name = field_info.alias or field_name
         optional = not field_info.is_required()
         ts_type = get_ts_type(hints[field_name])
@@ -468,8 +460,9 @@ def nested_types(model: type[BaseModel], overrides: dict[str, Any] | None = None
     hints = get_type_hints(model, include_extras=True)
     hints.update(overrides or {})
     found: list[type] = []
-    for field_name in model.model_fields:
-        found.extend(referenced_types(hints[field_name]))
+    for field_name, field_info in model.model_fields.items():
+        if field_info.exclude is not True:
+            found.extend(referenced_types(hints[field_name]))
     for computed_info in model.model_computed_fields.values():
         found.extend(referenced_types(computed_info.return_type))
     return [item for item in found if item is not model]
@@ -507,8 +500,9 @@ def generate_closure(roots: list[type], already_named: set[str]) -> list[str]:
             continue
         blocks.append(generate_interface(current, current.__name__))
         hints = get_type_hints(current, include_extras=True)
-        for field_name in current.model_fields:
-            pending.extend(referenced_types(hints[field_name]))
+        for field_name, field_info in current.model_fields.items():
+            if field_info.exclude is not True:
+                pending.extend(referenced_types(hints[field_name]))
         for computed_info in current.model_computed_fields.values():
             pending.extend(referenced_types(computed_info.return_type))
     return blocks
@@ -655,8 +649,6 @@ def render_types() -> str:
         generate_interface(StretchParameters, "StretchParameters"),
         generate_interface(ViewerImage, "RenderedImage"),
         generate_interface(TargetPicture, "TargetPicture"),
-        generate_interface(SequenceItem, "SequenceItem"),
-        generate_interface(SequencePlan, "SequencePlan"),
         generate_interface(SkyCorner, "SkyCorner"),
         generate_interface(MosaicPanel, "MosaicPanel"),
         generate_interface(TimeSpan, "TimeSpan"),
@@ -675,7 +667,6 @@ def render_types() -> str:
         generate_enum(CascadeStage, "CascadeStage"),
         generate_interface(EphemerisMatch, "EphemerisMatch"),
         generate_interface(AsteroidDetectionCandidate, "AsteroidDetectionCandidate"),
-        generate_interface(WeatherSample, "WeatherSample"),
         generate_enum(SubjectLevel, "SubjectLevel"),
         generate_enum(MeasurementStatus, "MeasurementStatus"),
         generate_enum(MeasurementOrigin, "MeasurementOrigin"),
@@ -704,25 +695,20 @@ def render_types() -> str:
         generate_interface(StarProfileMeasurement, "StarProfileMeasurement"),
     ]
 
-    # The night plan, its change record, the sequence summary and the target
-    # dataset report, with every model and enum they hold (#95), and the
-    # replies of the nights, live-status, safety-status and calibration-query
+    # The night's package, the observations and the target dataset report, with
+    # every model and enum they hold (#95), and the replies of the nights,
+    # live-status, safety-status and calibration-query
     # reads (#96).
     written = {block.split("export ", 1)[1].split(" ", 2)[1].split("{")[0] for block in interfaces}
     interfaces.extend(
         generate_closure(
             [
-                ObservationSession,
                 ObservationPackage,
-                PackageChange,
+                Observation,
+                ObservationChange,
                 SuggestionLogEntry,
                 Telescope,
-                PlanChange,
-                PlanChangeItem,
-                ChecklistItem,
-                Framing,
                 ExposureRequest,
-                SequenceSummary,
                 TargetStatement,
                 NeedsAttention,
                 TargetDatasetReport,

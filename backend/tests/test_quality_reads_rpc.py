@@ -26,8 +26,8 @@ from backend.services.infrastructure.handoff_service import HandoffService
 from backend.services.observatory.advisory_service import AdvisoryService
 from backend.services.observatory.mosaic_service import MosaicService
 from wayfindinglib.api.observatory import Observatory
-from wayfindinglib.api.planning.packages import PlanningPackages
-from wayfindinglib.api.planning.sky import PlanningSky
+from wayfindinglib.api.planner.packages import PlannerPackages
+from wayfindinglib.api.planner.sky import PlannerSky
 from wayfindinglib.api.review import ReviewNights, ReviewTargets
 
 
@@ -47,15 +47,15 @@ def _wayfinder() -> SimpleNamespace:
         targets=create_autospec(ReviewTargets, instance=True),
     )
     planning = SimpleNamespace(
-        packages=create_autospec(PlanningPackages, instance=True),
-        sky=create_autospec(PlanningSky, instance=True),
+        packages=create_autospec(PlannerPackages, instance=True),
+        sky=create_autospec(PlannerSky, instance=True),
     )
     astrometrics = SimpleNamespace(
         targets=SimpleNamespace(get=lambda target_id: TARGETS.get(target_id), resolve=_resolve),
         stars=SimpleNamespace(get=lambda star_id: STAR if star_id == "star-1" else None),
     )
     return SimpleNamespace(
-        planning=planning, review=review, observatory=observatory, astrometrics=astrometrics
+        planner=planning, review=review, observatory=observatory, astrometrics=astrometrics
     )
 
 
@@ -133,7 +133,7 @@ def test_tonight_ranking_passes_the_planning_time() -> None:
     """The ranking passes only the moment."""
     wayfinder = _wayfinder()
     AdvisoryService(wayfinder).get_tonight_ranking("2026-10-24T22:00:00-06:00")
-    wayfinder.planning.sky.get_tonight_advice.assert_called_once_with(time="2026-10-24T22:00:00-06:00")
+    wayfinder.planner.sky.get_tonight_advice.assert_called_once_with(time="2026-10-24T22:00:00-06:00")
 
 
 def test_depth_goal_methods_pass_the_target_and_the_level() -> None:
@@ -141,9 +141,9 @@ def test_depth_goal_methods_pass_the_target_and_the_level() -> None:
     wayfinder = _wayfinder()
     service = AdvisoryService(wayfinder)
     service.get_depth_goal("NGC 7331")
-    assert wayfinder.planning.packages.get_depth_goal.call_args.args[0].id == "NGC 7331"
+    assert wayfinder.planner.packages.get_depth_goal.call_args.args[0].id == "NGC 7331"
     service.set_depth_goal("NGC 7331", "deep")
-    target, level = wayfinder.planning.packages.set_depth_goal.call_args.args
+    target, level = wayfinder.planner.packages.set_depth_goal.call_args.args
     assert (target.id, level) == ("NGC 7331", "deep")
 
 
@@ -190,13 +190,13 @@ def test_mosaic_preview_passes_the_rotation() -> None:
     wayfinder = _wayfinder()
     service = MosaicService(wayfinder)
     service.preview_mosaic(10.0, 20.0, {"rows": 2, "cols": 3, "overlap": 10}, rotation_deg=35.0)
-    call = wayfinder.planning.sky.get_panels.call_args
+    call = wayfinder.planner.sky.get_panels.call_args
     center, rows, cols = call.args
     assert call.kwargs == {"overlap_pct": 10.0, "rotation_deg": pytest.approx(35.0)}
     assert (rows, cols) == (2, 3)
     assert (center.ra_deg, center.dec_deg) == (10.0, 20.0)
     service.preview_mosaic(10.0, 20.0, {})
-    assert wayfinder.planning.sky.get_panels.call_args.kwargs["rotation_deg"] == pytest.approx(0.0)
+    assert wayfinder.planner.sky.get_panels.call_args.kwargs["rotation_deg"] == pytest.approx(0.0)
 
 
 def _stellar_service(wayfinder: Any) -> StellarService:
@@ -221,7 +221,7 @@ def _stellar_service(wayfinder: Any) -> StellarService:
 def test_visibility_passes_end_and_include() -> None:
     """The visibility read passes ``end`` and ``include``; old calls hold."""
     wayfinder = _wayfinder()
-    wayfinder.planning.sky.get_visibility.return_value = SimpleNamespace(objects=[])
+    wayfinder.planner.sky.get_visibility.return_value = SimpleNamespace(objects=[])
     service = _stellar_service(wayfinder)
     service.get_visibility(
         [{"id": "M 81", "type": "target"}, {"id": "Vega", "type": "target"}],
@@ -229,7 +229,7 @@ def test_visibility_passes_end_and_include() -> None:
         end="2026-10-25T10:00:00+00:00",
         include=["twilight"],
     )
-    arguments = wayfinder.planning.sky.get_visibility.call_args
+    arguments = wayfinder.planner.sky.get_visibility.call_args
     [target, vega] = arguments.args[0]
     assert target.id == "M 81"
     assert (vega["id"], vega["ra_deg"]) == ("Vega", 279.2)
@@ -239,7 +239,7 @@ def test_visibility_passes_end_and_include() -> None:
         "include": ["twilight"],
     }
     service.get_visibility([{"id": "M 81", "type": "target"}])
-    assert wayfinder.planning.sky.get_visibility.call_args.kwargs == {
+    assert wayfinder.planner.sky.get_visibility.call_args.kwargs == {
         "time": None,
         "until": None,
         "include": ["meridian"],
@@ -285,12 +285,12 @@ def test_planning_time_is_broadcast_in_the_handoff_event() -> None:
 def test_visibility_places_a_star_the_library_does_not_hold_by_its_position() -> None:
     """A background catalog star is placed by the position it is sent with."""
     wayfinder = _wayfinder()
-    wayfinder.planning.sky.get_visibility.return_value = SimpleNamespace(objects=[])
+    wayfinder.planner.sky.get_visibility.return_value = SimpleNamespace(objects=[])
     service = _stellar_service(wayfinder)
     service.get_object = lambda star_id: None
     service.get_visibility([{"id": "HIP 57477", "type": "star", "ra": 176.7317, "dec": 55.6283}])
-    [point] = wayfinder.planning.sky.get_visibility.call_args.args[0]
+    [point] = wayfinder.planner.sky.get_visibility.call_args.args[0]
     assert point == {"id": "HIP 57477", "name": "HIP 57477", "ra_deg": 176.7317, "dec_deg": 55.6283}
-    wayfinder.planning.sky.get_visibility.reset_mock()
+    wayfinder.planner.sky.get_visibility.reset_mock()
     assert service.get_visibility([{"id": "HIP 57477", "type": "star"}]) == []
-    wayfinder.planning.sky.get_visibility.assert_not_called()
+    wayfinder.planner.sky.get_visibility.assert_not_called()

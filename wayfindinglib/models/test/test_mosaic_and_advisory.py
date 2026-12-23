@@ -8,7 +8,7 @@ reads to raise a package's priority.
 import pytest
 from pydantic import ValidationError
 
-from wayfindinglib.models.planning.mosaic import MosaicPanel
+from wayfindinglib.models.planning.framing import MosaicPanel
 from wayfindinglib.models.planning.target_report import ScienceOutcomeSummary
 
 

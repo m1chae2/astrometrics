@@ -766,7 +766,7 @@ forbidden_modules = [
 #               drivers.indi_worker, drivers.interfaces, drivers.phd2, drivers.simulators,
 #               drivers.ekos, drivers.stellarmate_interface, drivers.ssh_port_forward,
 #               drivers.host_resolver)
-#   Planning    tasks.planning_tasks, api.planning
+#   Planning    tasks.planning_tasks, api.planner
 #   Execution   tasks.execution_tasks, api.execution
 #   Root        wayfindinglib (package __init__), wayfindinglib.api (__init__)
 #   (The simulated observatory is not a layer of wayfindinglib. It lives in
@@ -807,7 +807,7 @@ forbidden_modules = [
     "wayfindinglib.drivers.host_resolver",
     # Planning
     "wayfindinglib.tasks.planning_tasks",
-    "wayfindinglib.api.planning",
+    "wayfindinglib.api.planner",
     # Execution
     "wayfindinglib.tasks.execution_tasks",
     "wayfindinglib.api.execution",
@@ -838,7 +838,7 @@ source_modules = [
 ]
 forbidden_modules = [
     "wayfindinglib.tasks.planning_tasks",
-    "wayfindinglib.api.planning",
+    "wayfindinglib.api.planner",
 ]
 # `review.targets` judges the data and results that exist and shares its
 # report code with the suggestion refresh in planning. These two edges are
@@ -853,7 +853,7 @@ name = "wayfindinglib Planning never imports Control"
 type = "forbidden"
 source_modules = [
     "wayfindinglib.tasks.planning_tasks",
-    "wayfindinglib.api.planning",
+    "wayfindinglib.api.planner",
 ]
 forbidden_modules = [
     "wayfindinglib.tasks.control_tasks",
@@ -868,7 +868,7 @@ name = "wayfindinglib Planning is hardware-free, even indirectly"
 type = "forbidden"
 source_modules = [
     "wayfindinglib.tasks.planning_tasks",
-    "wayfindinglib.api.planning",
+    "wayfindinglib.api.planner",
 ]
 forbidden_modules = [
     "wayfindinglib.drivers.indi",

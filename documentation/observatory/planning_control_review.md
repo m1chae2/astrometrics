@@ -1,6 +1,6 @@
 # Monitoring, control and planning
 
-An observing night has three parts: running the equipment, deciding what to image, and judging how the night went. The observatory library watches and commands the telescope and cameras, plans the night, and reviews the result so that the next night can be better. A package is the plan for one target: which filters, how long each exposure lasts, how many frames, and how the camera is framed. An observing session is the planned, ordered list of packages for one night. This page explains monitoring the equipment, controlling it, and planning and reviewing a night.
+An observing night has three parts: running the equipment, deciding what to image, and judging how the night went. The observatory library watches and commands the telescope and cameras, plans the night, and reviews the result so that the next night can be better. An observation is one target, planned and photographed: which filters, how long each exposure lasts, how many frames, how the camera is framed, and which frames came in. An observation package is the ordered list of observations for one night. This page explains monitoring the equipment, controlling it, and planning and reviewing a night.
 
 ## Monitoring
 
@@ -22,14 +22,14 @@ The app starts in Safe Mode, in which it only monitors and computes. To let the 
 
 ### Running the equipment
 
-Control commands and reads the devices. The library points and parks the mount, corrects pointing by matching images to a star catalog, takes exposures, turns the filter wheel, moves the focuser and reads guiding. It runs the packages of an observing session, handles a meridian flip, and copies frames from the telescope computer into the library.
+Control commands and reads the devices. The library points and parks the mount, corrects pointing by matching images to a star catalog, takes exposures, turns the filter wheel, moves the focuser and reads guiding. It runs the observations of a night's package, handles a meridian flip, and copies frames from the telescope computer into the library.
 
 In the desktop app, these steps are on the Observatory Manager and the Observation Manager:
 
 - **Slew.** A new target needs its right ascension and declination, entered with Add Target. Select the target in the Target List and click Slew to Target, which also releases a parked mount. Then click Tracking ON. The app never points the telescope below 2 degrees above the horizon, and it refuses a move that it cannot check, with a message that says why. PARK parks the mount, and STOP on the Manual tab of the Telescope Control panel halts a move at once.
 - **Centering.** Start Alignment, on the Mount tab of the Telescope Control panel, takes an image, plate solves it and corrects the pointing. Each row of the table on the Alignment tab of the Alignment and Guiding panel is one round, with the pointing error in arcseconds.
 - **Guiding.** PHD2 or Ekos runs the guiding, and the app follows it. In the Guiding Trends panel and the Guiding target tab of the Alignment and Guiding panel, points near the center and flat lines indicate good guiding. The Guiding section of the Limits tab of the Telescope Control panel holds the exposure and gain of the guide camera.
-- **Capture.** Test Image takes one frame and Start Imaging Session runs the Execution Queue. Pause Session stops the queue after the current package. Neither Pause Session nor Stop Session stops the mount or the guider.
+- **Capture.** Test Image takes one frame and Start Imaging Session runs the Execution Queue. Pause Session ends the run after the current observation. Neither Pause Session nor Stop Session stops the mount or the guider.
 - **Download.** Download Frames opens a dialog of the same name, which copies the ticked frames from the folder named by Remote Pictures Path in Settings. For dark, bias and flat frames, use the target name Calibration.
 
 :::{admonition} In Python
@@ -39,24 +39,27 @@ In the desktop app, these steps are on the Observatory Manager and the Observati
 - {py:meth}`wayfinder.observatory.get_status(parts=["mount"]) <wayfindinglib.api.observatory.observatory.Observatory.get_status>` reads what the equipment is doing. Leave `parts` out to read everything.
 - `wayfinder.observatory` also holds the commands, in six groups: `mount`, `imaging`, `guiding`, `safety`, `equipment` and `remote`.
 - {py:meth}`wayfinder.observatory.equipment.update_settings <wayfindinglib.api.observatory.equipment.EquipmentControl.update_settings>` changes the pointing limits, the meridian flip and the blocked parts of the sky.
-- {py:meth}`wayfinder.execution.run <wayfindinglib.ObservationExecution.run>` runs an observing session.
+- {py:meth}`wayfinder.execution.run <wayfindinglib.ObservationExecution.run>` takes the observations of a night's package.
 - The [telescope control notebook](../notebooks/wayfinding/control/telescope_control.ipynb) runs these calls.
 :::
 
 ## Planning
 
-Planning decides what to image and when. A target name is looked up in the library and, when the library does not know it, in the online SIMBAD database. The library computes when the target is high enough in the sky. The library suggests packages from gaps in the data already collected and ranks targets for tonight by how much one more hour would reduce noise.
+Planning decides what to image and when. A target name is looked up in the library and, when the library does not know it, in the online SIMBAD database. The library computes when the target is high enough in the sky. The library suggests observations from gaps in the data already collected and ranks targets for tonight by how much one more hour would reduce noise.
 
 Noise has two parts. Random noise falls as exposure time is added: four times the exposure halves it. The other part is the same in every frame, so more time does not remove it. The library compares the noise of a stack with the noise its frames should give, and the excess is the part that stays. When that part is large, more time barely helps, and the advice is to check the [flats and darks](../basics/images_and_calibration.md#calibration-frames). When it is not known, the forecast is marked as the best case and ranks below the known ones. Only stacks made with the setup in use are ranked, and stars are left out.
 
-In the desktop app, click New package in the Observation Packages panel of the Observation Manager and select the target. In the Image Planner, set Type, Count, Filter, Exposure and Delay, the pause between frames, then click Add to List for each filter or exposure length. Add to Sequence places the package in the Execution Queue, where cards can be dragged into order. A package moves to the Complete tab when enough good frames have arrived.
+A night has one package, and a target may be in it more than once.
+
+In the desktop app, click New Observation in the Observations panel of the Observation Manager and select the target. In the Image Planner, set Type, Count, Filter, Exposure and Delay, the pause between frames, then click Add to List for each filter or exposure length. Add to Tonight places the observation in the Execution Queue, where cards can be dragged into order. An observation is complete when every planned frame has arrived and was kept. When Ekos photographs a target without a plan, that night gets an observation too.
 
 :::{admonition} In Python
 :class: python-call
 
-- {py:meth}`wayfinder.planning.sky.get_visibility([target], until=...) <wayfindinglib.api.planning.sky.PlanningSky.get_visibility>` reports when a target is above the horizon.
-- {py:meth}`wayfinder.planning.sky.get_tonight_advice() <wayfindinglib.api.planning.sky.PlanningSky.get_tonight_advice>` ranks the targets for the coming hour.
-- {py:attr}`wayfinder.planning.packages <wayfindinglib.ObservationPlanning.packages>` and {py:attr}`wayfinder.planning.sessions <wayfindinglib.ObservationPlanning.sessions>` create and edit packages and observing sessions.
+- {py:meth}`wayfinder.planner.sky.get_visibility([target], until=...) <wayfindinglib.api.planner.sky.PlannerSky.get_visibility>` reports when a target is above the horizon.
+- {py:meth}`wayfinder.planner.sky.get_tonight_advice() <wayfindinglib.api.planner.sky.PlannerSky.get_tonight_advice>` ranks the targets for the coming hour.
+- {py:class}`wayfinder.planner.observations <wayfindinglib.api.planner.observations.PlannerObservations>` plans targets and lists what was planned and photographed.
+- {py:class}`wayfinder.planner.packages <wayfindinglib.api.planner.packages.PlannerPackages>` puts observations in the package of a night.
 :::
 
 ## Night review
@@ -71,7 +74,7 @@ Review judges the night from the stored data. The library analyzes guiding, capt
 
 ## Results
 
-Control produces status for the mount, camera, guiding and safety, and the frames of each capture run. Planning produces packages, sessions, visibility reports and the ranking for tonight. Review produces quality statements for guiding, capture and sky.
+Control produces status for the mount, camera, guiding and safety, and the frames of each capture run. Planning produces observations, packages, visibility reports and the ranking for tonight. Review produces quality statements for guiding, capture and sky.
 
 ## Summary
 

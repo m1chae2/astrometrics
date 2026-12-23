@@ -6,10 +6,10 @@ RPC reply has one fixed type.
 
 * Review advice, from `Wayfinder.review.targets` (`get_report`, the target
   dataset report; `get_star_shapes`, how round a target's stars are) and
-  ``Wayfinder.planning.sky.get_tonight_advice`` (the ranking of targets for
+  ``Wayfinder.planner.sky.get_tonight_advice`` (the ranking of targets for
   tonight). The app sends ids, which `SubjectResolver` turns into the
   library's objects.
-* The depth goal of a target, from ``Wayfinder.planning.packages``
+* The depth goal of a target, from ``Wayfinder.planner.packages``
   (`get_depth_goal` and `set_depth_goal`): the plain level a person chose
   (Quick look, Good or Deep), how deep the image is, and the time to reach
   the level.
@@ -126,7 +126,7 @@ class AdvisoryService:
         ranking : `TonightRanking`
             The targets ranked for each use.
         """
-        return self.wayfinder.planning.sky.get_tonight_advice(time=at)
+        return self.wayfinder.planner.sky.get_tonight_advice(time=at)
 
     def get_depth_goal(self, target: str) -> Any:
         """Read the depth goal status of one target.
@@ -143,7 +143,7 @@ class AdvisoryService:
             chosen level, and a sentence for the user.
         """
         target_object = self._resolver.target(target)
-        return self.wayfinder.planning.packages.get_depth_goal(target_object)
+        return self.wayfinder.planner.packages.get_depth_goal(target_object)
 
     def set_depth_goal(self, target: str, level: str) -> Any:
         """Choose the depth level of one target.
@@ -161,7 +161,7 @@ class AdvisoryService:
             The status for the new level.
         """
         target_object = self._resolver.target(target)
-        return self.wayfinder.planning.packages.set_depth_goal(target_object, level)
+        return self.wayfinder.planner.packages.set_depth_goal(target_object, level)
 
     def list_nights(self, limit: int = 10) -> Any:
         """List the recorded observing nights.

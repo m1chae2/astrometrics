@@ -19,9 +19,9 @@ def test_the_wayfinder_sub_apis_are_reflected(registry: ToolRegistry) -> None:
     # The live status is read by the backend, the owner of the hardware.
     assert not any(name.startswith("observatory_get_") for name in names - {"observatory_get_status"})
     assert not any("internal" in name for name in names)
-    assert "planning_sky_get_visibility" in names
-    assert "planning_sky_get_panels" in names
-    assert "planning_sessions_get" in names
+    assert "planner_sky_get_visibility" in names
+    assert "planner_sky_get_panels" in names
+    assert "planner_packages_get" in names
 
 
 def test_review_reads_take_a_night_or_a_subject_id(registry: ToolRegistry) -> None:
@@ -37,7 +37,7 @@ def test_review_reads_take_a_night_or_a_subject_id(registry: ToolRegistry) -> No
 async def test_a_reflected_tool_runs(registry: ToolRegistry) -> None:
     """Running a reflected tool returns text content."""
     reply = await registry.execute(
-        "planning_sky_get_panels",
+        "planner_sky_get_panels",
         {
             "center": {"id": "M 13", "ra_deg": 250.172, "dec_deg": 36.4599},
             "rows": 2,

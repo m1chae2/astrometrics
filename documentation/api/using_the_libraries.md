@@ -191,11 +191,30 @@ from datetime import datetime, timedelta, timezone
 wayfinder = Wayfinder()
 
 until = datetime.now(timezone.utc) + timedelta(hours=8)
-report = wayfinder.planning.sky.get_visibility([target], until=until)
-ranking = wayfinder.planning.sky.get_tonight_advice()
+report = wayfinder.planner.sky.get_visibility([target], until=until)
+ranking = wayfinder.planner.sky.get_tonight_advice()
 ```
 
-Without `until`, the report covers one moment, and each object gets its altitude, azimuth, and rise and set times. With `until`, it covers a span and adds the usable hours of the night. Times are in UTC. The `until` argument takes ISO 8601 text, a `datetime` or an Astropy `Time`, and a time with no zone counts as UTC. The call `get_tonight_advice` ranks the targets by what the next hour of each would add. The calls store nothing. The other parts of `wayfinder` are `observatory` (the devices), `execution` (running an observing session) and `review` (how past nights went).
+Without `until`, the report covers one moment, and each object gets its altitude, azimuth, and rise and set times. With `until`, it covers a span and adds the usable hours of the night. Times are in UTC. The `until` argument takes ISO 8601 text, a `datetime` or an Astropy `Time`, and a time with no zone counts as UTC. The call `get_tonight_advice` ranks the targets by what the next hour of each would add. The calls store nothing. The other parts of `wayfinder` are `observatory` (the devices), `execution` (running a night's observations) and `review` (how past nights went).
+
+To plan a night, make an observation of each target and put them in the package of the night. A target may be in it twice.
+
+```python
+from wayfindinglib import ExposureRequest
+
+planner = wayfinder.planner
+exposures = [ExposureRequest(frame_type="LIGHT", filter="Luminance", exposure_s=60, count=20)]
+first = planner.observations.create(target, exposures)
+again = planner.observations.create(target, exposures)
+package = planner.packages.create("2026-12-22", [first, again])
+```
+
+Later the same observations say what was taken. `status` is `"complete"` when every planned frame is there, `reason` says why it is not, `captured` holds the counts and `frames` the frames themselves. A plan is fixed once it has pictures; to take more, make another observation. Without a plan, a night that Ekos ran gets an observation when its frames are downloaded.
+
+```python
+for observation in planner.observations.query(night="2026-12-22", order_by="time"):
+    print(observation.target_id, observation.status, observation.reason)
+```
 
 ## Results
 

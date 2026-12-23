@@ -68,14 +68,14 @@ Paths are relative to the repository root. The documentation site has seven grou
 ## Observatory control (wayfindinglib)
 
 - [Wayfinding public API](wayfindinglib/api/README.md): `Wayfinder`, its four sub-APIs and the public modules (`exceptions`, `reports`, `logs`). Code: wayfindinglib/.
-- [Wayfinding models](wayfindinglib/models/README.md): packages, framing, the suggestion log, session progress and camera noise.
-- Observation planning. Code: wayfindinglib/api/planning/, wayfindinglib/tasks/planning_tasks/.
+- [Wayfinding models](wayfindinglib/models/README.md): observations, packages, framing, the suggestion log and camera noise.
+- Observation planning. Code: wayfindinglib/api/planner/, wayfindinglib/tasks/planning_tasks/.
 - Observation execution. Code: wayfindinglib/tasks/execution_tasks/.
 - Observatory control, safety and the safe state. Code: wayfindinglib/tasks/control_tasks/, wayfindinglib/drivers/.
 - [Session analysis](wayfindinglib/session_analysis/README.md): guiding and image-quality analysis of past nights.
 - [Result-quality judgment](wayfindinglib/analytics/result_quality/README.md): the rule tables, efficiency, noise growth, sky model and plan helpers that Planning and Control share.
 - [Quality models](wayfindinglib/models/quality/README.md): the shapes of a statement, a rule, efficiency and the loss account.
-- [Wayfinding analytics](wayfindinglib/analytics/README.md): frame counting, session progress and package suggestions for the observation packages.
+- [Wayfinding analytics](wayfindinglib/analytics/README.md): which frames belong to which observation, its status, and the suggestions.
 - [Wayfinding data access](wayfindinglib/data_access/README.md): the readers of equipment, policy and site, and the writer of safety limits.
 
 ## Desktop app code

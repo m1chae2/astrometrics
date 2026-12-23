@@ -5,7 +5,7 @@ This folder holds the `wayfindinglib-core` server. It gives an AI assistant the 
 ## What the tools cover
 
 - **Observatory.** The active equipment, the guider calibrations, the focus models, and the files on the telescope computer.
-- **Planning.** When a target is up, which targets are worth imaging tonight, and the stored packages and observing sessions. A package is the plan for one target.
+- **Planning.** When a target is up, which targets are worth imaging tonight, and the stored observations and packages. An observation is one target, planned and photographed. A package holds the observations of one night.
 - **Review.** Guiding, capture, sky and pointing on past nights, and how far a result for a target can be trusted.
 
 The tools that read the live equipment, and those that copy frames or logs from the telescope computer, are on the [backend server](../backend/README.md). Only the running app is connected to the equipment.

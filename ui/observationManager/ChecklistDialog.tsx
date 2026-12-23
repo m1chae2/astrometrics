@@ -1,6 +1,6 @@
 /**
  * @file ChecklistDialog.tsx
- * @description The dialog that lists tonight's session checklist, opened by the "Checklist (N)"
+ * @description The dialog that lists the checklist of tonight's package, opened by the "Checklist (N)"
  * button in the Execution Queue header. Each item has a tick box; each item shows the library's plain-words `label`; ticking sends the tick to the
  * library (with the revision the window last read). Ticked items show when they were ticked.
  * Escape and Close shut it, Tab stays inside it while it is open, and the caller returns focus to
@@ -13,10 +13,10 @@ import './queueProgress.css';
 import { Button } from '../common/components/Button';
 
 export interface ChecklistDialogProps {
-    /** The session's checklist, in the order the library returned it. */
+    /** The checklist, in the order the library returned it. */
     items: ChecklistItem[];
-    /** True when tonight has no session yet (the empty text then explains how to start one). */
-    hasSession: boolean;
+    /** True when tonight has a package (the empty text explains how to start one when it has none). */
+    hasPackage: boolean;
     /** Called with the item id when the user ticks an item. */
     onTick: (itemId: string) => void;
     /** Text of a refused tick, or null. Stays until the dialog closes. */
@@ -29,7 +29,7 @@ export interface ChecklistDialogProps {
  * @param props See {@link ChecklistDialogProps}.
  * @return The dialog element.
  */
-export const ChecklistDialog: React.FC<ChecklistDialogProps> = ({ items, hasSession, onTick, errorMessage, onClose }) => {
+export const ChecklistDialog: React.FC<ChecklistDialogProps> = ({ items, hasPackage, onTick, errorMessage, onClose }) => {
     const dialogRef = useRef<HTMLDivElement>(null);
 
     // Move focus into the dialog when it opens, close on Escape, and keep Tab inside the dialog.
@@ -77,9 +77,9 @@ export const ChecklistDialog: React.FC<ChecklistDialogProps> = ({ items, hasSess
                 {errorMessage && <div className="checklist-dialog__error" role="alert">{errorMessage}</div>}
                 {items.length === 0 ? (
                     <p>
-                        {hasSession
+                        {hasPackage
                             ? 'Nothing on the checklist. Items appear when new frames show a fix to try.'
-                            : 'No session yet. Add a package to start tonight’s session.'}
+                            : 'Nothing is planned for tonight yet. Add an observation to tonight first.'}
                     </p>
                 ) : (
                     <ul className="checklist-dialog__list">

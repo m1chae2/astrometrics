@@ -19,7 +19,7 @@ import pytest
 
 SERVERS = [
     ("mcp_servers.astrometrics_core.__main__", "astrometrics-core", "quality_frames_measure", 10),
-    ("mcp_servers.wayfinding_core.__main__", "wayfindinglib-core", "planning_sky_get_visibility", 10),
+    ("mcp_servers.wayfinding_core.__main__", "wayfindinglib-core", "planner_sky_get_visibility", 10),
     ("mcp_servers.backend.__main__", "astrometrics-backend", "app_status", 2),
 ]
 """Entry module, server name it announces, one tool it must offer, and the
@@ -113,7 +113,7 @@ print("claims after writing", len(process_locks._library_claims))
     ("package", "read_tools"),
     [
         ("astrometrics_core", ["target_query", "star_query", "jobs_query"]),
-        ("wayfinding_core", ["planning_sessions_query", "planning_packages_query"]),
+        ("wayfinding_core", ["planner_observations_query", "planner_packages_query"]),
     ],
 )
 def test_starting_a_server_and_reading_takes_no_library_claim(

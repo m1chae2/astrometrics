@@ -11,7 +11,7 @@ focuser move needs `AUTOFOCUS`.
 from astrometricslib import FilterType
 from astrometricslib.jobs import background_job
 from wayfindinglib.api.observatory.context import ControlChild
-from wayfindinglib.models.planning.observation_package import DitherConfig
+from wayfindinglib.models.planning.observation import DitherConfig
 from wayfindinglib.models.session.capture_result import CaptureResult
 
 __all__ = ["ImagingControl"]

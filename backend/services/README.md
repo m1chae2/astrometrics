@@ -25,7 +25,7 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 - **Keeping the app quick.** Only a few slow requests run at once, so that quick ones are not held up. Equal requests share one answer.
 - **Preparing answers.** After a start, and when data changes in the night, the backend reads the slow parts of the likely next targets. This work has its own place in the queue and never delays a request of the user.
 - **News.** After a change, the services tell every open window, which then reads its data again.
-- **Suggestions.** New measurements lead to new suggested observation packages. Many changes in a row give only one or two updates.
+- **Suggestions.** New measurements lead to new suggested observations. Many changes in a row give only one or two updates.
 - **One writer.** Only one program may change the library. If another one does so already, the backend only reads and shows this as a status. Scripts send their changes through the open app.
 - **Security.** A request must come from the app itself: the address and a secret token are checked. The backend opens only files inside the library's own folders.
 - **Changing the telescope source.** Switching between the real and the simulated telescope restarts the backend. It is refused while work is running.

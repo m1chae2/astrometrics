@@ -12,7 +12,7 @@ nothing is stored.
 """
 
 import json
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -31,15 +31,11 @@ from astrometricslib.reports import (
     SubjectLevel,
 )
 from wayfindinglib.analytics.test.library_version_helpers import attach_library_versions
-from wayfindinglib.drivers.butler import DiskButler
+from wayfindinglib.drivers.butler import DiskButler, PlanRecords
+from wayfindinglib.models.planning.observation_package import ChecklistItem
+from wayfindinglib.models.planning.stored_plan import StoredObservation, StoredPackage
 from wayfindinglib.models.quality.efficiency import ScienceGoal
 from wayfindinglib.models.quality.statements import ActionClass, Confidence, Severity, StatementKind
-from wayfindinglib.models.session.observation_session import (
-    ChecklistItem,
-    ObservationSession,
-    QueuedObservationPackage,
-    StartTimeMode,
-)
 from wayfindinglib.tasks.planning_tasks import target_report_tasks
 from wayfindinglib.tasks.planning_tasks.target_report_inputs import assign_stacks_to_settings
 from wayfindinglib.tasks.planning_tasks.target_report_tasks import build_target_dataset_report
@@ -700,44 +696,38 @@ def test_statements_come_in_priority_order(isolated_butler: DiskButler) -> None:
     assert ranks == sorted(ranks)
 
 
-def _plan_with_ticked_item(ticked_at: datetime) -> ObservationSession:
-    """Build a stored plan for the target with one ticked checklist item.
+def _store_ticked_item(butler: DiskButler, ticked_at: datetime) -> None:
+    """Store a package with the target and one ticked checklist item.
 
     Parameters
     ----------
+    butler : `DiskButler`
+        The storage.
     ticked_at : `datetime`
         When the item was ticked.
-
-    Returns
-    -------
-    session : `ObservationSession`
-        The plan.
     """
-    return ObservationSession(
-        id="plan-1",
-        night_date=date(2026, 10, 20),
-        site_profile_id="default",
-        telescope_id="t",
-        camera_id="c",
-        queue=[
-            QueuedObservationPackage(
-                id="q1",
-                observation_package_id="p1",
-                target_id="T",
-                start_time_mode=StartTimeMode.SOONEST,
-            )
-        ],
-        checklist=[ChecklistItem(rule="overexposed_setting", capture_setting=SETTING, ticked_at=ticked_at)],
-    )
+
+    def add(records: PlanRecords) -> None:
+        """Add the observation and its package."""
+        records.observations["o1"] = StoredObservation(id="o1", target_id="T", package_id="p1")
+        records.packages["p1"] = StoredPackage(
+            id="p1",
+            night="2026-10-20",
+            configuration_id="c",
+            observation_ids=["o1"],
+            checklist=[
+                ChecklistItem(rule="overexposed_setting", capture_setting=SETTING, ticked_at=ticked_at)
+            ],
+        )
+
+    butler.change_plan(add)
 
 
 def test_a_ticked_item_comes_back_when_newer_measurements_still_trip_the_rule(
     isolated_butler: DiskButler,
 ) -> None:
     """A row measured after the tick still trips the rule: it comes back."""
-    isolated_butler.put(
-        _plan_with_ticked_item(NOW - timedelta(days=2)), "observation_session", {"session_id": "plan-1"}
-    )
+    _store_ticked_item(isolated_butler, NOW - timedelta(days=2))
     report = _report(_Library(), isolated_butler)
     returned = _of_rule(report, "overexposed_setting")[0]
     assert returned.checklist_return is not None
@@ -749,18 +739,15 @@ def test_a_ticked_item_does_not_come_back_on_measurements_older_than_the_tick(
     isolated_butler: DiskButler,
 ) -> None:
     """A row measured before the tick says nothing about the fix."""
-    isolated_butler.put(
-        _plan_with_ticked_item(NOW + timedelta(days=1)), "observation_session", {"session_id": "plan-1"}
-    )
+    _store_ticked_item(isolated_butler, NOW + timedelta(days=1))
     report = _report(_Library(), isolated_butler)
     assert _of_rule(report, "overexposed_setting")[0].checklist_return is None
 
 
 def test_a_report_stores_nothing(isolated_butler: DiskButler) -> None:
-    """Reading the report writes no session, package or site."""
-    before = len(isolated_butler.get_all("observation_session"))
+    """Reading the report writes no observation, package or site."""
     _report(_Library(), isolated_butler)
-    assert len(isolated_butler.get_all("observation_session")) == before
+    assert isolated_butler.read_plan() == PlanRecords()
     assert isolated_butler.get("site_profile", {"id": "default"}) is None
 
 

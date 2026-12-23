@@ -1,7 +1,7 @@
 """Purpose: Hour angle, meridian-flip status, and rise, set and transit times.
 
 Description: Small sums used by `visibility_report`, which answers
-`ObservationPlanning.get_visibility`.
+``planner.sky.get_visibility``.
 Each takes values the caller already computed (a sidereal time, an
 altitude), so a caller that handles many objects at once can compute
 those once for the whole list.

@@ -1,6 +1,6 @@
 """Purpose: Browse the sky catalogs and manage the deep-star catalog.
 
-Description: The owner functions behind ``wayfinder.planning.catalogs``:
+Description: The owner functions behind ``wayfinder.planner.catalogs``:
 
 * `query_catalogs`: the registered online catalog drivers.
 * `query_sources`: the targets and stars near a point, from the library,

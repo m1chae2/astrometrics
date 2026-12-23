@@ -1,32 +1,29 @@
-"""Purpose: Test the night plan RPC methods and the ``plan:changed`` event.
+"""Purpose: Test the RPC methods of the night's plan and their events.
 
-Description: The plan service adapts the RPC calls to the planning
-library's ``sessions`` object (``remove`` and ``update``; a checklist tick is
-an ``update`` of the checklist). The tests use a stand-in ``sessions`` object
-and a stand-in socket manager to check that:
-
-* the tick method and the event are declared and served,
-* each successful write announces ``plan:changed`` once with the session id,
-  the new revision and the kinds of change,
-* a stale revision announces nothing and reaches the caller as the
-  ``conflict`` error with the current revision in its details.
+Description: The plan service is the adapter between the RPC route and the
+planning library. The tests use the real planner over a temporary store and a
+stand-in library, and check that each method is served, that ids and JSON
+become the library's objects, that every write announces itself once and a
+refused one not at all, and that a target can be added to tonight twice.
 """
 
-import json
-from datetime import date
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from astropy.coordinates import SkyCoord
 
-from backend.container import container
+from astrometricslib import AppConfiguration, Target
+from astrometricslib.exceptions import ConflictError, InvalidArgumentError, NotFoundError
 from backend.public_interface import RPC_METHODS, UI_EVENTS
 from backend.routers import rpc_router
-from backend.routers.rpc_router import rpc_registry
 from backend.services.observatory.plan_service import PlanService
-from backend.services.rpc_protocol import RPCRequest
-from wayfindinglib import ObservationSession
-from wayfindinglib.exceptions import PlanRevisionConflictError
+from wayfindinglib import ChecklistItem
+from wayfindinglib.analytics.test.frame_library_helpers import FakeLibrary
+from wayfindinglib.api.planner import Planner
+
+ROWS = [{"frameType": "LIGHT", "filter": "Luminance", "exposureS": 60.0, "count": 5}]
+"""One exposure row as the app sends it."""
 
 
 class _Sockets:
@@ -40,220 +37,202 @@ class _Sockets:
         """Record one event."""
         self.events.append((action, payload or {}))
 
-
-class _Sessions:
-    """A stand-in ``planning.sessions`` that keeps a revision, may refuse."""
-
-    def __init__(self) -> None:
-        """Start at revision 3 with one entry and one checklist item."""
-        self.revision = 3
-        self.calls: list[tuple[str, dict[str, Any]]] = []
-        self.changes_nothing = False
-
-    def _session(self) -> ObservationSession:
-        """Build the stored session at the current revision.
+    def kinds(self) -> list[tuple[str, Any]]:
+        """Give each event's name and what it says happened, then forget them.
 
         Returns
         -------
-        session : `ObservationSession`
-            A session with entry ``entry-1`` and checklist item ``item-1``.
+        kinds : `list` [`tuple`]
+            The events since the last call.
         """
-        return ObservationSession.model_validate({
-            "id": "night-1",
-            "night_date": date(2026, 10, 24),
-            "site_profile_id": "site",
-            "telescope_id": "scope",
-            "camera_id": "camera",
-            "revision": self.revision,
-            "queue": [
-                {
-                    "id": "entry-1",
-                    "observation_package_id": "pkg-1",
-                    "target_id": "M 81",
-                    "start_time_mode": "SOONEST",
-                }
-            ],
-            "checklist": [{"item_id": "item-1", "rule": "focus"}],
-        })
-
-    def query(self) -> list[ObservationSession]:
-        """List the one stored session.
-
-        Returns
-        -------
-        sessions : `list` [`ObservationSession`]
-            The session.
-        """
-        return [self._session()]
-
-    def _write(self, session: ObservationSession) -> ObservationSession:
-        """Store a change unless the session's revision is stale.
-
-        Parameters
-        ----------
-        session : `ObservationSession`
-            The session as the caller read it.
-
-        Returns
-        -------
-        session : `ObservationSession`
-            The stored session.
-
-        Raises
-        ------
-        PlanRevisionConflictError
-            If the session's revision is not the stored one.
-        """
-        if session.revision != self.revision:
-            raise PlanRevisionConflictError(
-                "The plan is at a newer revision.",
-                details={"current_revision": self.revision, "expected_revision": session.revision},
-            )
-        if not self.changes_nothing:
-            self.revision += 1
-        return self._session()
-
-    def remove(self, session: ObservationSession, entries: list[Any]) -> ObservationSession:
-        """Write a queue change.
-
-        Returns
-        -------
-        session : `ObservationSession`
-            The stored session.
-        """
-        self.calls.append(("remove", {"entries": [entry.id for entry in entries]}))
-        return self._write(session)
-
-    def update(self, session: ObservationSession, **changes: Any) -> ObservationSession:
-        """Write a change of the order, exposures, framing or checklist.
-
-        Returns
-        -------
-        session : `ObservationSession`
-            The stored session.
-        """
-        self.calls.append(("update", changes))
-        return self._write(session)
+        kinds = [(name, payload.get("kind", payload.get("changed"))) for name, payload in self.events]
+        self.events.clear()
+        return kinds
 
 
 @pytest.fixture
-def plan_setup(monkeypatch: pytest.MonkeyPatch) -> tuple[_Sessions, _Sockets]:
-    """Put a plan service over the stand-ins into the container.
-
-    Parameters
-    ----------
-    monkeypatch : `pytest.MonkeyPatch`
-        Pytest's monkeypatch fixture.
+def service(tmp_path: object, monkeypatch: pytest.MonkeyPatch) -> PlanService:
+    """Build the service over the real planner and an in-memory library.
 
     Returns
     -------
-    setup : `tuple` [`_Sessions`, `_Sockets`]
-        The stand-in sessions object and socket manager.
+    service : `PlanService`
+        The service. ``service.sockets`` holds the events.
     """
-    planning, sockets = _Sessions(), _Sockets()
-    service = PlanService(SimpleNamespace(planning=SimpleNamespace(sessions=planning)), sockets)
-    monkeypatch.setattr(container, "plan_service", service, raising=False)
-    return planning, sockets
+    monkeypatch.setattr(AppConfiguration, "_find_config_file", lambda self: tmp_path / "config.toml")
+    config = AppConfiguration()
+    config.update_config({"Wayfinding Library": {"path": str(tmp_path / "wayfinding_library")}})
+    library = FakeLibrary({"M 81": [], "M 57": []})
 
+    def create(name: str) -> Target:
+        """Add a catalog target; an unknown name has no position.
 
-def test_the_methods_and_the_event_are_declared_and_served() -> None:
-    """The tick method and the event are declared; the tick has a handler."""
-    assert "plan:tick_checklist_item" in RPC_METHODS
-    assert rpc_registry._handlers["plan:tick_checklist_item"] == ("plan_service", "tick_checklist_item")
-    assert "plan:changed" in [event.name for event in UI_EVENTS]
+        Returns
+        -------
+        target : `Target`
+            The target.
+        """
+        library.frames_by_target[name] = []
+        return Target(id=name, sky=None if name == "Nowhere" else SkyCoord(10.0, 20.0, unit="deg"))
 
-
-def test_an_edit_announces_once_with_the_new_revision(plan_setup: tuple[_Sessions, _Sockets]) -> None:
-    """One edit gives one event with the session, revision and change kinds."""
-    planning, sockets = plan_setup
-    result = container.plan_service.edit_plan("night-1", remove=["entry-1"], expected_revision=3)
-    assert result.revision == 4
-    assert sockets.events == [
-        ("plan:changed", {"sessionId": "night-1", "revision": 4, "changed": ["queue_removed"]})
-    ]
-    assert planning.calls[0][1]["entries"] == ["entry-1"]
-
-
-@pytest.mark.anyio
-async def test_a_tick_announces_once(plan_setup: tuple[_Sessions, _Sockets]) -> None:
-    """A tick gives one event, and the tick time is parsed from text."""
-    planning, sockets = plan_setup
-    reply = await rpc_registry.execute(
-        "plan:tick_checklist_item",
-        {
-            "session_id": "night-1",
-            "item_id": "item-1",
-            "ticked_at": "2026-10-24T03:00:00+00:00",
-            "note": "done",
-        },
-    )
-    assert sockets.events == [
-        ("plan:changed", {"sessionId": "night-1", "revision": 4, "changed": ["checklist_ticked"]})
-    ]
-    [item] = planning.calls[0][1]["checklist"]
-    assert (item.ticked_at.year, item.note) == (2026, "done")
-    assert (reply["previousRevision"], reply["revision"], reply["session"].id) == (3, 4, "night-1")
-    assert reply["changes"] == [{"kind": "checklist_ticked", "detail": "focus", "entryId": "item-1"}]
-
-
-@pytest.mark.anyio
-async def test_a_tick_of_an_unknown_item_is_not_found(plan_setup: tuple[_Sessions, _Sockets]) -> None:
-    """An item the session does not hold is refused, and nothing is written."""
-    planning, sockets = plan_setup
-    response = await rpc_router.handle_rpc(
-        RPCRequest(method="plan:tick_checklist_item", params={"session_id": "night-1", "item_id": "x"}, id=9)
-    )
-    assert json.loads(response.body)["error"]["data"]["code"] == "not_found"
-    assert planning.calls == []
-    assert sockets.events == []
-
-
-@pytest.mark.anyio
-@pytest.mark.parametrize(
-    ("method", "params"),
-    [
-        ("plan:tick_checklist_item", {"session_id": "night-1", "item_id": "item-1", "expected_revision": 1}),
-    ],
-)
-async def test_a_stale_revision_is_a_conflict_and_announces_nothing(
-    plan_setup: tuple[_Sessions, _Sockets], method: str, params: dict[str, Any]
-) -> None:
-    """A stale write returns the conflict error with the current revision."""
-    _, sockets = plan_setup
-    response = await rpc_router.handle_rpc(RPCRequest(method=method, params=params, id=7))
-    error = json.loads(response.body)["error"]
-    assert error["data"]["code"] == "conflict"
-    assert error["data"]["details"]["current_revision"] == 3
-    assert "revision" in error["message"]
-    assert sockets.events == []
-
-
-@pytest.mark.anyio
-async def test_a_malformed_tick_time_is_an_invalid_argument(plan_setup: tuple[_Sessions, _Sockets]) -> None:
-    """A tick time that is not ISO 8601 is refused and nothing is announced."""
-    planning, sockets = plan_setup
-    response = await rpc_router.handle_rpc(
-        RPCRequest(
-            method="plan:tick_checklist_item",
-            params={"session_id": "night-1", "item_id": "item-1", "ticked_at": "last night"},
-            id=8,
-        )
-    )
-    error = json.loads(response.body)["error"]
-    assert error["data"]["code"] == "invalid_argument"
-    assert "ISO 8601" in error["message"]
-    assert planning.calls == []
-    assert sockets.events == []
-
-
-def test_a_write_that_changed_nothing_announces_nothing() -> None:
-    """When the revision did not move, no event is sent."""
+    library.targets.create = create
+    library.targets.delete = lambda target: library.frames_by_target.pop(target.id)
+    library.targets.resolve = lambda name: None
     sockets = _Sockets()
-    planning = _Sessions()
-    planning.changes_nothing = True
-    service = PlanService(SimpleNamespace(planning=SimpleNamespace(sessions=planning)), sockets)
+    wayfinder = SimpleNamespace(planner=Planner(config, astrometrics=library), astrometrics=library)
+    made = PlanService(wayfinder, sockets)
+    made.sockets = sockets
+    return made
 
-    session = service.edit_plan("night-1", add_checklist=[{"rule": "focus"}])
 
-    assert session.revision == 3
-    assert sockets.events == []
+def test_the_methods_and_the_events_are_declared_and_served() -> None:
+    """Every plan method is in the public interface and has a handler."""
+    methods = {
+        "plan:current_package",
+        "plan:edit_package",
+        "plan:add_to_tonight",
+        "plan:list_observations",
+        "plan:create_observation",
+        "plan:plan_again",
+        "plan:edit_observation",
+        "plan:refresh_suggestions",
+        "plan:tick_checklist_item",
+    }
+    assert {name for name in RPC_METHODS if name.startswith("plan:")} == methods
+    assert {name for name in rpc_router._HANDLERS if name.startswith("plan:")} == methods
+    assert all(hasattr(PlanService, rpc_router._HANDLERS[name][1]) for name in methods)
+    assert {"plan:changed", "observations:changed"} <= {event.name for event in UI_EVENTS}
+
+
+def test_reading_tonight_never_makes_a_package(service: PlanService) -> None:
+    """With nothing planned the answer is empty and nothing is stored."""
+    assert service.current_package() is None
+    assert service.wayfinder.planner.packages.query().total == 0
+    assert service.sockets.events == []
+
+
+def test_a_target_is_added_to_tonight_and_then_again(service: PlanService) -> None:
+    """The second time it is planned again, with the same exposures."""
+    observation = service.create_observation("M 81", ROWS, dither={"enabled": True, "everyNFrames": 2})
+    assert service.sockets.kinds() == [("observations:changed", "created")]
+
+    package = service.add_to_tonight(observation.id)
+    assert [item.id for item in package.observations] == [observation.id]
+    assert service.sockets.kinds() == [
+        ("plan:changed", ["observations_changed"]),
+        ("observations:changed", "planned"),
+    ]
+
+    package = service.add_to_tonight(observation.id)
+    first, second = package.observations
+    assert first.id != second.id
+    assert first.plan == second.plan
+    assert service.current_package().id == package.id
+
+
+def test_the_package_is_reordered_and_cut(service: PlanService) -> None:
+    """The list of ids is the new package; an unknown id is refused."""
+    for name in ("M 81", "M 57"):
+        package = service.add_to_tonight(service.create_observation(name, ROWS).id)
+    first, second = (item.id for item in package.observations)
+    package = service.edit_package(package.id, [second, first], package.revision)
+    assert [item.id for item in package.observations] == [second, first]
+    service.sockets.kinds()
+    package = service.edit_package(package.id, [second], package.revision)
+    assert service.sockets.kinds() == [
+        ("plan:changed", ["observations_changed"]),
+        ("observations:changed", "edited"),
+    ]
+    with pytest.raises(NotFoundError):
+        service.edit_package(package.id, [first])
+    with pytest.raises(NotFoundError):
+        service.edit_package("gone", [])
+
+
+def test_an_observation_is_edited_and_deleted(service: PlanService) -> None:
+    """Each write announces once with its kind and the new revision."""
+    observation = service.create_observation("M 81")
+    service.sockets.events.clear()
+    framing = {"centerRaDeg": 148.9, "centerDecDeg": 69.1}
+    observation = service.edit_observation(
+        observation.id, exposures=ROWS, framing=framing, notes="Low", expected_revision=0
+    )
+    assert (observation.plan.exposures[0].count, observation.notes) == (5, "Low")
+    assert observation.plan.framing.center_ra_deg == pytest.approx(148.9)
+    assert service.sockets.events == [
+        (
+            "observations:changed",
+            {"observationId": observation.id, "targetId": "M 81", "kind": "edited", "revision": 1},
+        )
+    ]
+    service.sockets.events.clear()
+    service.edit_observation(observation.id, delete=True)
+    assert service.sockets.kinds() == [("observations:changed", "deleted")]
+    assert service.list_observations() == []
+
+
+def test_a_refused_write_announces_nothing(service: PlanService) -> None:
+    """A stale revision, a bad value, a mixed call or an unknown id."""
+    observation = service.create_observation("M 81")
+    service.edit_observation(observation.id, notes="first")
+    service.sockets.events.clear()
+    with pytest.raises(ConflictError):
+        service.edit_observation(observation.id, notes="second", expected_revision=0)
+    with pytest.raises(InvalidArgumentError):
+        service.edit_observation(observation.id, exposures=[{"count": 1}])
+    with pytest.raises(InvalidArgumentError):
+        service.edit_observation(observation.id, delete=True, notes="both")
+    with pytest.raises(NotFoundError):
+        service.edit_observation("gone", notes="x")
+    assert service.sockets.events == []
+
+
+def test_the_list_filters_by_status_and_target(service: PlanService) -> None:
+    """The filters go to the library as its own objects."""
+    service.create_observation("M 81")
+    service.create_observation("M 57")
+    assert [item.target_id for item in service.list_observations(target="m_81")] == ["M 81"]
+    assert service.list_observations(status="suggested") == []
+    assert len(service.list_observations(status=["planned", "suggested"], limit=1)) == 1
+
+
+def test_a_catalog_name_becomes_a_target(service: PlanService) -> None:
+    """A name nobody knows is refused and leaves nothing behind."""
+    assert service.create_observation("NGC 7000").target_id == "NGC 7000"
+    with pytest.raises(NotFoundError):
+        service.create_observation("Nowhere")
+    assert "Nowhere" not in service.wayfinder.astrometrics.frames_by_target
+
+
+def test_a_checklist_item_is_ticked(service: PlanService) -> None:
+    """The tick is stored and announced; a bad time or item is refused."""
+    package = service.add_to_tonight(service.create_observation("M 81").id)
+    package = service.wayfinder.planner.packages.update(package, checklist=[ChecklistItem(rule="flats")])
+    item_id = package.checklist[0].item_id
+    service.sockets.events.clear()
+
+    ticked = service.tick_checklist_item(package.id, item_id, package.revision, note="Done")
+    assert ticked.checklist[0].ticked_at is not None
+    assert ticked.checklist[0].note == "Done"
+    assert service.sockets.kinds() == [("plan:changed", ["checklist_ticked"])]
+    with pytest.raises(NotFoundError):
+        service.tick_checklist_item(package.id, "gone")
+    with pytest.raises(InvalidArgumentError):
+        service.tick_checklist_item(package.id, item_id, ticked_at="yesterday")
+
+
+def test_refresh_suggestions_hands_the_targets_to_the_worker(service: PlanService) -> None:
+    """With a worker the refresh starts; without one it says so."""
+    assert service.refresh_suggestions() == {"started": False}
+    asked: list[Any] = []
+    service._refresh_worker = SimpleNamespace(request=asked.append)
+    assert service.refresh_suggestions(["M 81"]) == {"started": True}
+    assert asked == [["M 81"]]
+
+
+def test_the_reply_leaves_the_frames_out(service: PlanService) -> None:
+    """A reply carries the counts; the frames are read with the target."""
+    observation = service.create_observation("M 81", ROWS)
+    reply = observation.model_dump(mode="json")
+    assert "frames" not in reply
+    assert reply["plan"]["exposure_s"] == pytest.approx(300.0)

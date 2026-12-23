@@ -141,13 +141,13 @@ from wayfindinglib.models.quality.statements import (
 from wayfindinglib.tasks.planning_tasks.target_report_inputs import (
     SET_ASIDE_METRICS,
     assign_stacks_to_settings,
+    checklist_of_target,
     frame_altitudes,
     frame_sensor_temperatures,
     is_star_target,
     median_or_none,
     read_calibration_rows,
     read_target_rows,
-    sessions_of_target,
     setup_in_use,
 )
 
@@ -909,7 +909,7 @@ def _state_goals(statements: Sequence[TargetStatement], summaries: Sequence[Any]
 
 
 def _checklist_returns(
-    statements: Sequence[TargetStatement], sessions: Sequence[Any], rows: Sequence[QualityMeasurement]
+    statements: Sequence[TargetStatement], items: Sequence[Any], rows: Sequence[QualityMeasurement]
 ) -> list[TargetStatement]:
     """Attach a checklist return where a ticked fix did not hold.
 
@@ -917,8 +917,8 @@ def _checklist_returns(
     ----------
     statements : `Sequence` [`TargetStatement`]
         The statements of the report.
-    sessions : `Sequence` [`ObservationSession`]
-        The target's stored night plans.
+    items : `Sequence` [`ChecklistItem`]
+        The checklist items of the packages the target is in.
     rows : `Sequence` [`QualityMeasurement`]
         The target's stored rows, to find when the cited rows were measured.
 
@@ -929,12 +929,7 @@ def _checklist_returns(
         came back. See the module description for the rule.
     """
     by_id = {row.row_id: row for row in rows if row.row_id is not None}
-    ticked = [
-        (item, item.ticked_at)
-        for session in sessions
-        for item in session.checklist
-        if item.ticked_at is not None
-    ]
+    ticked = [(item, item.ticked_at) for item in items if item.ticked_at is not None]
     if not ticked:
         return list(statements)
     result: list[TargetStatement] = []
@@ -1577,7 +1572,7 @@ def _build_target_dataset_report(
     has_photometry = any(row.metric.startswith("photometry.") for row in rows)
     goals_in_use = {summary.science_goal for summary in summaries} or {target_goal}
     statements.extend(_natural_goal_statements(goals_in_use, rows, has_photometry))
-    statements = _checklist_returns(statements, sessions_of_target(butler, target.id), rows)
+    statements = _checklist_returns(statements, checklist_of_target(butler, target.id), rows)
     statements = _state_goals(statements, summaries)
 
     starting_point = None

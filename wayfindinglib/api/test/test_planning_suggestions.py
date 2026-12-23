@@ -1,15 +1,12 @@
-"""Purpose: Unit tests for the suggestion refresh and package edits.
+"""Purpose: Unit tests for the suggestion refresh.
 
-Description: Verifies `ObservationPlanning.refresh_suggestions` (rule
-suggestions created, updated and deleted by source key and the noise goal,
-skipped when a planned package or a queue entry holds the key, never deleted
-for missing data, dismissals that hold until the evidence changes, ranking
-suggestions that expire, calibration items merged into the checklist, and the
-automatic Complete that can revert), the carry-over of missing frames into a
-later session, the card progress include of `get_plan`, the suggestion log,
-and the package calls (`update_package` framing, `dismiss_package`,
-`reopen_package` baseline, row counting times). Uses a temporary database, a
-fixed clock and an in-memory science library, never real data.
+Description: Verifies `record_suggestions`: rule suggestions created, updated
+and deleted by source key and the noise goal, skipped when a planned
+observation holds the key, never deleted for missing data; dismissals that
+hold until the evidence changes; ranking suggestions that expire; calibration
+items merged into the checklist of tonight's package; nights that Ekos ran;
+and the suggestion log. Uses a temporary database, a fixed clock and an
+in-memory science library, never real data.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -17,30 +14,24 @@ from unittest.mock import patch
 
 import pytest
 
-from astrometricslib import AppConfiguration, CaptureSetting, FilterType, Target
+from astrometricslib import AppConfiguration, CaptureSetting, Target
 from astrometricslib._internal.quality import MeasurementOrigin, QualitySubject
-from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
+from astrometricslib.exceptions import ConflictError, InvalidArgumentError, NotFoundError
 from astrometricslib.reports import (
     MeasurementReference,
     MeasurementStatus,
     QualityMeasurement,
     SubjectLevel,
 )
-from wayfindinglib.analytics.frame_counting import TargetFrames, judgments_by_path
+from wayfindinglib.analytics.observation_reading import current_night
 from wayfindinglib.analytics.package_suggestions import DEFAULT_NOISE_GOAL
-from wayfindinglib.analytics.session_progress import current_night
-from wayfindinglib.analytics.test.frame_counting_helpers import FakeLibrary, judgment_row, make_frame
+from wayfindinglib.analytics.test.frame_library_helpers import FakeLibrary, make_frame
 from wayfindinglib.analytics.test.library_version_helpers import attach_library_versions
-from wayfindinglib.api.planning import ObservationPlanning
-from wayfindinglib.api.test.test_planning import _configuration
+from wayfindinglib.api.planner import Planner
 from wayfindinglib.drivers.butler import DiskButler
-from wayfindinglib.models.planning.observation_package import (
-    ExposureRequest,
-    FrameType,
-    ObservationPackage,
-    PackageStatus,
-)
-from wayfindinglib.models.planning.suggestion_log import PackageChange, SuggestionEvent
+from wayfindinglib.models.planning.observation import FrameType, Observation
+from wayfindinglib.models.planning.observation_package import ObservationPackage
+from wayfindinglib.models.planning.suggestion_log import ObservationChange, SuggestionEvent
 from wayfindinglib.models.planning.tonight_ranking import (
     CandidateStatus,
     RankedCandidate,
@@ -57,8 +48,6 @@ from wayfindinglib.models.quality.statements import (
     StatementKind,
     TargetStatement,
 )
-from wayfindinglib.models.session.observation_session import ObservationSession
-from wayfindinglib.models.session.session_progress import RunState
 from wayfindinglib.tasks.planning_tasks import advisory_tasks, suggestion_tasks, tonight_ranking_tasks
 
 NOW = datetime(2026, 10, 24, 20, 0, tzinfo=UTC)
@@ -292,12 +281,12 @@ def ranking(*targets: str, use: RankedUse = RankedUse.IMAGING) -> TonightRanking
 class Fixture:
     """The planning object under test with the stand-ins the tests change."""
 
-    def __init__(self, planning: ObservationPlanning, library: FakeLibrary) -> None:
+    def __init__(self, planning: Planner, library: FakeLibrary) -> None:
         """Hold the planning object and the library.
 
         Parameters
         ----------
-        planning : `ObservationPlanning`
+        planning : `Planner`
             The object under test.
         library : `FakeLibrary`
             Its science library stand-in.
@@ -321,7 +310,7 @@ def fixture(isolated_butler: DiskButler, clock: Clock, monkeypatch: pytest.Monke
     """
     library = FakeLibrary({"M 81": [], "M 13": []}, [noise_row(3e-4)], {"M 81": "Sy2", "M 13": "GlC"})
     library = attach_library_versions(library, isolated_butler.config)
-    planning = ObservationPlanning(isolated_butler.config, isolated_butler, astrometrics=library)
+    planning = Planner(isolated_butler.config, isolated_butler, astrometrics=library)
     made = Fixture(planning, library)
 
     def fake_advisory(
@@ -383,12 +372,6 @@ def fixture(isolated_butler: DiskButler, clock: Clock, monkeypatch: pytest.Monke
     return made
 
 
-CONFIGURATION = _configuration().model_copy(
-    update={"camera": _configuration().camera.model_copy(update={"id": "cam1", "name": "cam1"})}
-)
-"""The test rig: telescope ``t1`` and camera ``cam1``, as the frames say."""
-
-
 def target_named(name: str) -> Target:
     """Build the library target a test names.
 
@@ -405,7 +388,7 @@ def target_named(name: str) -> Target:
     return Target(id=name)
 
 
-def refresh(fixture: Fixture, *names: str) -> PackageChange:
+def refresh(fixture: Fixture, *names: str) -> ObservationChange:
     """Run the suggestion refresh for some targets, or for all.
 
     Parameters
@@ -418,7 +401,7 @@ def refresh(fixture: Fixture, *names: str) -> PackageChange:
 
     Returns
     -------
-    change : `PackageChange`
+    change : `ObservationChange`
         What the refresh changed.
     """
     if not names:
@@ -427,65 +410,65 @@ def refresh(fixture: Fixture, *names: str) -> PackageChange:
         return fixture.planning.packages.record_suggestions([target_named(name) for name in names])
 
 
-def listed(fixture: Fixture, **filters: object) -> list[ObservationPackage]:
-    """List the stored packages that match.
+def listed(fixture: Fixture, **filters: object) -> list[Observation]:
+    """List the stored observations that match.
 
     Parameters
     ----------
     fixture : `Fixture`
         The fixture.
     **filters : `object`
-        The `packages.query` filters.
+        The `observations.query` filters.
 
     Returns
     -------
-    packages : `list` [`ObservationPackage`]
-        The matching packages, newest first.
+    observations : `list` [`Observation`]
+        The matching observations, newest first.
     """
-    return list(fixture.planning.packages.query(**filters))
+    return list(fixture.planning.observations.query(**filters))
 
 
-def current(fixture: Fixture, package: ObservationPackage) -> ObservationPackage:
-    """Read a package again, at its stored revision.
+def current(fixture: Fixture, observation: Observation) -> Observation:
+    """Read an observation again, at its stored revision.
+
+    Parameters
+    ----------
+    fixture : `Fixture`
+        The fixture.
+    observation : `Observation`
+        The observation as once read.
+
+    Returns
+    -------
+    observation : `Observation`
+        The stored observation.
+    """
+    return fixture.planning.observations.get(observation.id)
+
+
+def queue(fixture: Fixture, package: ObservationPackage, observation: Observation) -> ObservationPackage:
+    """Add an observation to the stored package of a night.
 
     Parameters
     ----------
     fixture : `Fixture`
         The fixture.
     package : `ObservationPackage`
-        The package as once read.
+        The package, as once read.
+    observation : `Observation`
+        The observation to add.
 
     Returns
     -------
     package : `ObservationPackage`
         The stored package.
     """
-    return fixture.planning.packages.get(package.id, required=True)
+    stored = fixture.planning.packages.get(package.id)
+    return fixture.planning.packages.update(stored, observations=[*stored.observations, observation])
 
 
-def queue(fixture: Fixture, session: ObservationSession, package: ObservationPackage) -> ObservationSession:
-    """Add a package to the stored session of a night.
-
-    Parameters
-    ----------
-    fixture : `Fixture`
-        The fixture.
-    session : `ObservationSession`
-        The session, as once read.
-    package : `ObservationPackage`
-        The package to add.
-
-    Returns
-    -------
-    session : `ObservationSession`
-        The stored session.
-    """
-    stored = fixture.planning.sessions.get(session.night_date, required=True)
-    return fixture.planning.sessions.add(stored, [current(fixture, package)])
-
-
-def suggested(fixture: Fixture, target: str = "M 81") -> list[ObservationPackage]:
-    """List a target's suggested packages, dismissed ones too.
+def suggested(fixture: Fixture, target: str = "M 81") -> list[Observation]:
+    """List a target's suggestions, dismissed ones too.
 
     Parameters
     ----------
@@ -496,29 +479,26 @@ def suggested(fixture: Fixture, target: str = "M 81") -> list[ObservationPackage
 
     Returns
     -------
-    packages : `list` [`ObservationPackage`]
-        The suggested packages of the target.
+    observations : `list` [`Observation`]
+        The suggestions of the target.
     """
-    return listed(fixture, status="SUGGESTED", target=target_named(target), dismissed=None)
+    return listed(fixture, status=["suggested", "dismissed"], target=target_named(target))
 
 
-def night_session(fixture: Fixture, offset_days: int = 0) -> ObservationSession:
-    """Make the session of tonight (or another night).
+def tonight_package(fixture: Fixture) -> ObservationPackage:
+    """Make the package of tonight.
 
     Parameters
     ----------
     fixture : `Fixture`
         The fixture.
-    offset_days : `int`, optional
-        Days from tonight.
 
     Returns
     -------
-    session : `ObservationSession`
-        The session.
+    package : `ObservationPackage`
+        The package.
     """
-    night = (current_night(NOW) + timedelta(days=offset_days)).isoformat()
-    return fixture.planning.sessions.create(night, CONFIGURATION)
+    return fixture.planning.packages.create(current_night(NOW))
 
 
 def frames(count: int, start: int = 0, target: str = "M 81") -> list:
@@ -538,27 +518,7 @@ def frames(count: int, start: int = 0, target: str = "M 81") -> list:
     frames : `list` [`FrameRecord`]
         The frames, one minute apart from 22:00.
     """
-    return [
-        make_frame(start + index, target_id=target, camera="cam1", telescope="t1") for index in range(count)
-    ]
-
-
-def judge(fixture: Fixture, target_frames: list, target: str = "M 81") -> None:
-    """Store the frames in the library with a passing judgment each.
-
-    Parameters
-    ----------
-    fixture : `Fixture`
-        The fixture.
-    target_frames : `list` [`FrameRecord`]
-        The frames.
-    target : `str`, optional
-        The target.
-    """
-    fixture.library.frames_by_target[target] = target_frames
-    fixture.library.rows = [
-        row for row in fixture.library.rows if row.subject.level != SubjectLevel.FRAME
-    ] + [judgment_row(frame, target, row_id=index) for index, frame in enumerate(target_frames)]
+    return [make_frame(start + index, target_id=target) for index in range(count)]
 
 
 def log_events(fixture: Fixture) -> list[tuple[str, str]]:
@@ -598,8 +558,8 @@ def test_a_rule_suggestion_becomes_a_suggested_package_with_a_keyed_row(fixture:
     change = refresh(fixture, "M 81")
     [package] = suggested(fixture)
     assert change.added == [package.id]
-    assert package.status == PackageStatus.SUGGESTED
-    [row] = package.exposure_requests
+    assert package.status == "suggested"
+    [row] = package.plan.exposures
     assert (row.frame_type, row.count, row.exposure_s) == (FrameType.LIGHT, 40, 60.0)
     assert row.source_key.startswith("more_frames|M 81|")
     assert row.reason == "Take 40 more frames: we expect less noise."
@@ -630,7 +590,7 @@ def test_a_changed_proposal_updates_the_row_and_the_package(fixture: Fixture) ->
     change = refresh(fixture, "M 81")
     [package] = suggested(fixture)
     assert change.updated == [package.id]
-    assert package.exposure_requests[0].count == 120
+    assert package.plan.exposures[0].count == 120
     assert package.revision == 1
     assert "updated" in [event for event, _cause in log_events(fixture)]
 
@@ -745,34 +705,22 @@ def test_a_key_held_by_a_planned_package_is_not_suggested(fixture: Fixture) -> N
     fixture.statements["M 81"] = [more_frames(40)]
     refresh(fixture, "M 81")
     [package] = suggested(fixture)
-    queue(fixture, night_session(fixture), package)
-    assert listed(fixture, status="PLANNED")[0].id == package.id
+    queue(fixture, tonight_package(fixture), package)
+    assert listed(fixture, status="planned")[0].id == package.id
     change = refresh(fixture, "M 81")
     assert change.added == [] and suggested(fixture) == []
-    assert ("promoted", "added to a session") in log_events(fixture)
+    assert ("promoted", "added to a package") in log_events(fixture)
 
 
-def test_a_key_held_by_a_queue_entry_is_not_suggested(fixture: Fixture) -> None:
-    """A queue entry holding the source key blocks a suggestion."""
-    fixture.statements["M 81"] = [more_frames(40)]
-    refresh(fixture, "M 81")
-    [package] = suggested(fixture)
-    session = night_session(fixture)
-    queue(fixture, session, package)
-    fixture.planning.packages.delete(current(fixture, package))
-    change = refresh(fixture, "M 81")
-    assert change.added == [] and suggested(fixture) == []
-
-
-def test_a_complete_package_holds_its_key_until_a_newer_stack(fixture: Fixture) -> None:
+def test_a_complete_package_holds_its_key_until_a_newer_stack(fixture: Fixture, clock: Clock) -> None:
     """A complete package blocks its key only until the stack is made again."""
     fixture.statements["M 81"] = [more_frames(2)]
     refresh(fixture, "M 81")
     [package] = suggested(fixture)
-    queue(fixture, night_session(fixture), package)
-    judge(fixture, frames(2))
-    change = refresh(fixture, "M 81")
-    assert change.completed == [package.id]
+    queue(fixture, tonight_package(fixture), package)
+    fixture.library.frames_by_target["M 81"] = frames(2)
+    clock.now = NOW + timedelta(hours=5)
+    assert current(fixture, package).status == "complete"
     fixture.library.rows.append(noise_row(3e-4, measured_at=NOW))
     assert refresh(fixture, "M 81").added == []
     fixture.library.rows = [row for row in fixture.library.rows if row.subject.level != SubjectLevel.STACK]
@@ -788,21 +736,21 @@ def test_a_dismissed_suggestion_stays_hidden_until_the_evidence_changes(fixture:
     fixture.statements["M 81"] = [more_frames(118)]
     refresh(fixture, "M 81")
     [package] = suggested(fixture)
-    fixture.planning.packages.update(current(fixture, package), dismissed=True)
-    assert listed(fixture, status="SUGGESTED") == []
+    fixture.planning.observations.update(current(fixture, package), status="dismissed")
+    assert listed(fixture, status="suggested") == []
     # The same evidence: still dismissed, nothing changes.
     assert refresh(fixture, "M 81").is_empty
-    assert listed(fixture, status="SUGGESTED") == []
+    assert listed(fixture, status="suggested") == []
     # A small change in the count (118 to 121) rounds to the same evidence.
     fixture.statements["M 81"] = [more_frames(121)]
     refresh(fixture, "M 81")
-    assert listed(fixture, status="SUGGESTED") == []
+    assert listed(fixture, status="suggested") == []
     # A different proposal is new evidence: the suggestion comes back.
     fixture.statements["M 81"] = [more_frames(200)]
     change = refresh(fixture, "M 81")
     assert change.updated == [package.id]
-    [shown] = listed(fixture, status="SUGGESTED")
-    assert shown.exposure_requests[0].count == 200 and not shown.suggestion.dismissed_fingerprint
+    [shown] = listed(fixture, status="suggested")
+    assert shown.plan.exposures[0].count == 200
 
 
 def test_undismiss_brings_a_suggestion_back(fixture: Fixture) -> None:
@@ -810,34 +758,11 @@ def test_undismiss_brings_a_suggestion_back(fixture: Fixture) -> None:
     fixture.statements["M 81"] = [more_frames(40)]
     refresh(fixture, "M 81")
     [package] = suggested(fixture)
-    fixture.planning.packages.update(current(fixture, package), dismissed=True)
-    fixture.planning.packages.restore(current(fixture, package))
-    assert [item.id for item in listed(fixture, status="SUGGESTED")] == [package.id]
+    fixture.planning.observations.update(current(fixture, package), status="dismissed")
+    fixture.planning.observations.update(current(fixture, package), status="suggested")
+    assert [item.id for item in listed(fixture, status="suggested")] == [package.id]
     events = [event for event, _cause in log_events(fixture)]
     assert "dismissed" in events and "undismissed" in events
-
-
-def test_one_row_can_be_dismissed_and_restored(fixture: Fixture) -> None:
-    """A dismissed row leaves, stays out, and returns on undismiss."""
-    fixture.statements["M 81"] = [more_frames(40), more_frames(30, filter_name="R")]
-    refresh(fixture, "M 81")
-    [package] = suggested(fixture)
-    key = package.exposure_requests[1].source_key
-    edited = fixture.planning.packages.update(current(fixture, package), dismissed_rows=[key])
-    assert [row.source_key for row in edited.exposure_requests] == [package.exposure_requests[0].source_key]
-    assert refresh(fixture, "M 81").is_empty
-    assert len(suggested(fixture)[0].exposure_requests) == 1
-    restored = fixture.planning.packages.restore(current(fixture, package), source_keys=[key])
-    assert len(restored.exposure_requests) == 2
-
-
-def test_dismiss_is_refused_for_a_planned_package(fixture: Fixture) -> None:
-    """Only a suggestion can be dismissed."""
-    from astrometricslib.exceptions import ConflictError
-
-    package = fixture.planning.packages.create(target_named("M 81"))
-    with pytest.raises(ConflictError):
-        fixture.planning.packages.update(current(fixture, package), dismissed=True)
 
 
 # -- Ranking suggestions -----------------------------------------------------
@@ -847,19 +772,19 @@ def test_the_top_three_of_each_use_become_tentative_packages_for_tonight(fixture
     """Tonight's top three become Tentative packages with no rows."""
     fixture.ranking = ranking("M 81", "M 13", "NGC 1", "NGC 2")
     change = refresh(fixture)
-    packages = listed(fixture, status="SUGGESTED")
+    packages = listed(fixture, status="suggested")
     assert sorted(package.target_id for package in packages) == ["M 13", "M 81", "NGC 1"]
     assert len(change.added) == 3
-    night = current_night(NOW).isoformat()
     for package in packages:
-        assert package.exposure_requests == []
-        assert package.suggestion.source_kind == "ranking"
-        assert package.suggestion.confidence == "design_estimate"
-        assert package.suggestion.observing_night_id == night
-        assert package.suggestion.source_key == f"ranking|{package.target_id}|imaging|{night}"
+        assert package.plan.exposures == []
+        assert (package.suggestion.use, package.suggestion.confidence) == ("imaging", "estimate")
         assert "roughly" in package.suggestion.reason
+    assert [item.target_id for item in listed(fixture, order_by="gain")] == ["M 81", "M 13", "NGC 1"]
+    night = current_night(NOW)
+    keys = {item.suggestion.source_key for item in fixture.planning._context.butler.get_all("observation")}
+    assert f"ranking|M 81|imaging|{night}" in keys
     assert refresh(fixture).added == []
-    assert len(listed(fixture, status="SUGGESTED")) == 3
+    assert len(listed(fixture, status="suggested")) == 3
 
 
 def test_a_best_case_is_said_in_the_ranking_suggestion(fixture: Fixture) -> None:
@@ -870,7 +795,7 @@ def test_a_best_case_is_said_in_the_ranking_suggestion(fixture: Fixture) -> None
     fixture.ranking = made
     refresh(fixture)
     reasons = {
-        package.target_id: package.suggestion.reason for package in listed(fixture, status="SUGGESTED")
+        package.target_id: package.suggestion.reason for package in listed(fixture, status="suggested")
     }
     assert "best case" not in reasons["M 81"]
     assert "best case" in reasons["M 13"]
@@ -887,7 +812,7 @@ def test_only_a_target_near_the_top_of_the_ranking_gets_a_new_row_package(fixtur
         target_ids : `list` [`str`]
             The targets.
         """
-        return [p.target_id for p in listed(fixture, status="SUGGESTED") if p.exposure_requests]
+        return [p.target_id for p in listed(fixture, status="suggested") if p.plan.exposures]
 
     fixture.statements = {"M 81": [more_frames()]}
     fixture.ranking = ranking("NGC 1", "NGC 2", "NGC 3", "M 81")
@@ -909,7 +834,7 @@ def test_a_ranking_suggestion_is_removed_when_it_falls_out_of_the_top(fixture: F
     refresh(fixture)
     fixture.ranking = ranking("M 81", "M 13", "NGC 2")
     change = refresh(fixture)
-    remaining = {package.target_id for package in listed(fixture, status="SUGGESTED")}
+    remaining = {package.target_id for package in listed(fixture, status="suggested")}
     assert remaining == {"M 81", "M 13", "NGC 2"} and len(change.deleted) == 1
 
 
@@ -920,7 +845,7 @@ def test_ranking_suggestions_expire_after_their_night(fixture: Fixture, clock: C
     clock.now = NOW + timedelta(days=1)
     change = refresh(fixture, "M 81")
     assert len(change.deleted) == 1
-    assert listed(fixture, status="SUGGESTED") == []
+    assert listed(fixture, status="suggested") == []
     assert ("deleted", "the night ended") in log_events(fixture)
 
 
@@ -931,17 +856,17 @@ def test_a_failed_ranking_leaves_ranking_suggestions_alone(fixture: Fixture) -> 
     fixture.ranking = None
     change = refresh(fixture)
     assert change.deleted == [] and any("No ranking" in note for note in change.notes)
-    assert len(listed(fixture, status="SUGGESTED")) == 1
+    assert len(listed(fixture, status="suggested")) == 1
 
 
 def test_ranking_skips_a_target_already_queued_tonight_and_a_held_key(fixture: Fixture) -> None:
     """A queued target or a held key is not suggested."""
-    held = fixture.planning.packages.create(target_named("M 81"))
-    session = night_session(fixture)
-    queue(fixture, session, held)
+    held = fixture.planning.observations.create(target_named("M 81"))
+    tonight = tonight_package(fixture)
+    queue(fixture, tonight, held)
     fixture.ranking = ranking("M 81", "M 13")
     refresh(fixture)
-    targets = {package.target_id for package in listed(fixture, status="SUGGESTED")}
+    targets = {package.target_id for package in listed(fixture, status="suggested")}
     assert targets == {"M 13"}
 
 
@@ -950,29 +875,29 @@ def test_ranking_skips_a_target_already_queued_tonight_and_a_held_key(fixture: F
 
 def test_a_calibration_statement_adds_a_checklist_item_merged_by_key(fixture: Fixture) -> None:
     """A rule that makes a checklist item adds it to tonight's session once."""
-    session = night_session(fixture)
+    tonight = tonight_package(fixture)
     fixture.statements["M 81"] = [flats_noisy()]
     fixture.statements["M 13"] = [flats_noisy()]
     change = refresh(fixture)
-    stored = fixture.planning.sessions.get(session.night_date)
+    stored = fixture.planning.packages.get(tonight.id)
     assert [item.rule for item in stored.checklist] == ["master_flat_noisy"]
     assert stored.checklist[0].label == "The master flat is noisy."
     assert change.checklist_item_ids == [stored.checklist[0].item_id]
     again = refresh(fixture)
     assert again.checklist_item_ids == []
-    assert len(fixture.planning.sessions.get(session.night_date).checklist) == 1
+    assert len(fixture.planning.packages.get(tonight.id).checklist) == 1
 
 
 def test_an_item_stored_without_a_label_reads_back_with_its_rules_purpose(fixture: Fixture) -> None:
     """An old item reads back with its rule's purpose, else the rule name."""
     from wayfindinglib.analytics.result_quality.all_rules import ALL_RULES
-    from wayfindinglib.models.session.observation_session import ChecklistItem
+    from wayfindinglib.models.planning.observation_package import ChecklistItem
 
-    session = night_session(fixture)
-    fixture.planning.sessions.update(
-        session, checklist=[ChecklistItem(rule="master_flat_noisy"), ChecklistItem(rule="no_such_rule")]
+    tonight = tonight_package(fixture)
+    fixture.planning.packages.update(
+        tonight, checklist=[ChecklistItem(rule="master_flat_noisy"), ChecklistItem(rule="no_such_rule")]
     )
-    labels = [item.label for item in fixture.planning.sessions.get(session.night_date).checklist]
+    labels = [item.label for item in fixture.planning.packages.get(tonight.id).checklist]
     purpose = next(rule.purpose for rule in ALL_RULES if rule.name == "master_flat_noisy")
     assert labels == [purpose, "no_such_rule"]
 
@@ -982,231 +907,10 @@ def test_a_calibration_statement_without_a_session_leaves_a_note(fixture: Fixtur
     fixture.statements["M 81"] = [flats_noisy()]
     change = refresh(fixture, "M 81")
     assert change.checklist_item_ids == []
-    assert any("no session" in note for note in change.notes)
+    assert any("no package" in note for note in change.notes)
 
 
-# -- Complete and carry-over -------------------------------------------------
-
-
-def _planned_package_in_session(
-    fixture: Fixture, count: int = 3
-) -> tuple[ObservationPackage, ObservationSession]:
-    """Make a planned package of one light row and queue it tonight.
-
-    Parameters
-    ----------
-    fixture : `Fixture`
-        The fixture.
-    count : `int`, optional
-        The frames the row asks for.
-
-    Returns
-    -------
-    package, session : `ObservationPackage`, `ObservationSession`
-        The package and its session.
-    """
-    package = fixture.planning.packages.create(
-        target_named("M 81"),
-        [ExposureRequest(frame_type=FrameType.LIGHT, filter=FilterType.L, exposure_s=60.0, count=count)],
-    )
-    session = night_session(fixture)
-    queue(fixture, session, package)
-    return package, session
-
-
-def test_a_package_completes_when_its_frames_are_judged(fixture: Fixture) -> None:
-    """Judged frames that meet every light row complete a package."""
-    package, _session = _planned_package_in_session(fixture, 3)
-    judge(fixture, frames(3))
-    change = refresh(fixture, "M 81")
-    stored = listed(fixture, status="COMPLETE")[0]
-    assert change.completed == [package.id] and stored.completed_at is not None
-    assert ("completed", "every light row is captured") in log_events(fixture)
-
-
-def test_frames_not_yet_judged_do_not_complete_a_package(fixture: Fixture) -> None:
-    """Captured frames with no judgment leave the package planned."""
-    _planned_package_in_session(fixture, 3)
-    fixture.library.frames_by_target["M 81"] = frames(3)
-    assert refresh(fixture, "M 81").completed == []
-
-
-def test_complete_reverts_when_frames_are_set_aside(fixture: Fixture) -> None:
-    """A complete package goes back to planned when a frame is set aside."""
-    package, _session = _planned_package_in_session(fixture, 3)
-    judge(fixture, frames(3))
-    refresh(fixture, "M 81")
-    judge(fixture, frames(3)[:2])
-    change = refresh(fixture, "M 81")
-    assert change.reverted == [package.id]
-    stored = listed(fixture)[0]
-    assert stored.status == PackageStatus.PLANNED and stored.completed_at is None
-
-
-def test_an_unreadable_target_does_not_revert_a_complete_package(fixture: Fixture) -> None:
-    """Missing frame data leaves a complete package complete."""
-    _package, _session = _planned_package_in_session(fixture, 3)
-    judge(fixture, frames(3))
-    refresh(fixture, "M 81")
-    fixture.library.read_failures.add("M 81")
-    change = refresh(fixture, "M 81")
-    assert change.reverted == [] and any("could not be read" in note for note in change.notes)
-    assert listed(fixture)[0].status == PackageStatus.COMPLETE
-
-
-def test_a_package_added_to_a_later_session_asks_only_for_missing_frames(fixture: Fixture) -> None:
-    """Carry-over drops met rows and keeps the missing count."""
-    package = fixture.planning.packages.create(
-        target_named("M 81"),
-        [
-            ExposureRequest(frame_type=FrameType.LIGHT, filter=FilterType.L, exposure_s=60.0, count=10),
-            ExposureRequest(frame_type=FrameType.LIGHT, filter=FilterType.R, exposure_s=60.0, count=2),
-        ],
-    )
-    judge(
-        fixture,
-        frames(4)
-        + [make_frame(20 + n, filter_value=FilterType.R, camera="cam1", telescope="t1") for n in range(2)],
-    )
-    later = night_session(fixture, offset_days=1)
-    change = queue(fixture, later, package)
-    [entry] = change.queue
-    assert [(row.filter, row.count) for row in entry.exposure_requests] == [(FilterType.L, 6)]
-    stored = listed(fixture)[0]
-    assert [row.count for row in stored.exposure_requests] == [10, 2]
-
-
-def test_a_package_with_nothing_captured_keeps_all_its_rows_in_a_session(fixture: Fixture) -> None:
-    """With no frames captured, the entry copies the package's own rows."""
-    _package, session = _planned_package_in_session(fixture, 10)
-    [entry] = fixture.planning.sessions.get(session.night_date).queue
-    assert [row.count for row in entry.exposure_requests] == [10]
-
-
-# -- Package edits -----------------------------------------------------------
-
-
-def test_edit_package_sets_the_framing(fixture: Fixture) -> None:
-    """Edit_package stores the framing the Planetarium sends."""
-    package = fixture.planning.packages.create(target_named("M 81"))
-    edited = fixture.planning.packages.update(
-        current(fixture, package),
-        framing={"center_ra_deg": 148.9, "center_dec_deg": 69.1, "rotation_deg": 12.0},
-    )
-    assert edited.framing.center_ra_deg == pytest.approx(148.9) and edited.revision == 1
-    assert listed(fixture)[0].framing.rotation_deg == pytest.approx(12.0)
-    with pytest.raises(InvalidArgumentError):
-        fixture.planning.packages.update(current(fixture, package), framing={"center_ra_deg": 1.0})
-
-
-def test_a_new_row_starts_counting_now_and_an_unchanged_row_keeps_its_time(
-    fixture: Fixture, clock: Clock
-) -> None:
-    """A changed row restarts its counting time; a new count does not."""
-    package = fixture.planning.packages.create(
-        target_named("M 81"),
-        [ExposureRequest(frame_type=FrameType.LIGHT, filter=FilterType.L, exposure_s=60.0, count=5)],
-    )
-    created = package.exposure_requests[0].counted_from
-    assert created == NOW
-    clock.now = NOW + timedelta(hours=3)
-    edited = fixture.planning.packages.update(
-        current(fixture, package),
-        exposure_requests=[
-            ExposureRequest(frame_type=FrameType.LIGHT, filter=FilterType.L, exposure_s=60.0, count=9),
-            ExposureRequest(frame_type=FrameType.LIGHT, filter=FilterType.R, exposure_s=60.0, count=3),
-        ],
-    )
-    assert edited.exposure_requests[0].counted_from == NOW
-    assert edited.exposure_requests[1].counted_from == NOW + timedelta(hours=3)
-
-
-def test_reopen_stores_a_baseline_so_old_frames_do_not_complete_it_again(fixture: Fixture) -> None:
-    """Reopening stores a baseline so old frames do not complete it."""
-    package, _session = _planned_package_in_session(fixture, 3)
-    judge(fixture, frames(3))
-    refresh(fixture, "M 81")
-    reopened = fixture.planning.packages.update(current(fixture, package), status="PLANNED")
-    assert reopened.status == PackageStatus.PLANNED
-    assert reopened.exposure_requests[0].baseline_captured == 3
-    assert refresh(fixture, "M 81").completed == []
-    judge(fixture, frames(6))
-    assert refresh(fixture, "M 81").completed == [package.id]
-
-
-def test_reopen_with_no_session_counts_from_now(fixture: Fixture, clock: Clock) -> None:
-    """A package in no session reopens with rows counting from now."""
-    package = fixture.planning.packages.create(
-        target_named("M 81"),
-        [ExposureRequest(frame_type=FrameType.LIGHT, filter=FilterType.L, exposure_s=60.0, count=3)],
-    )
-    stored = fixture.planning._context.butler.get("observation_package", {"id": package.id})
-    stored.status = PackageStatus.COMPLETE
-    fixture.planning._context.butler.put(stored, "observation_package", {"id": package.id})
-    clock.now = NOW + timedelta(hours=1)
-    reopened = fixture.planning.packages.update(current(fixture, package), status="PLANNED")
-    assert reopened.exposure_requests[0].counted_from == clock.now
-    assert reopened.exposure_requests[0].baseline_captured == 0
-
-
-# -- Reads --------------------------------------------------------------------
-
-
-def test_a_session_read_can_include_the_card_progress(fixture: Fixture) -> None:
-    """`include=["progress"]` adds the entry counts and a run state."""
-    _package, session = _planned_package_in_session(fixture, 4)
-    judge(fixture, frames(2))
-    plain = fixture.planning.sessions.get(session.night_date)
-    assert plain.progress is None
-    with_progress = fixture.planning.sessions.get(session.night_date, include=["progress"])
-    assert type(with_progress) is type(plain)
-    [entry] = with_progress.progress.entries
-    assert (entry.requested, entry.captured) == (4, 2)
-    assert with_progress.progress.run_state in (RunState.UPCOMING, RunState.IN_PROGRESS, RunState.IMAGING)
-
-
-def test_the_session_list_can_include_the_run_state_including_not_run(fixture: Fixture) -> None:
-    """A past night that never ran reads "not run" in the session list."""
-    past = night_session(fixture, offset_days=-3)
-    package = fixture.planning.packages.create(
-        target_named("M 81"),
-        [ExposureRequest(frame_type=FrameType.LIGHT, filter=FilterType.L, exposure_s=60.0, count=4)],
-    )
-    queue(fixture, past, package)
-    sessions = fixture.planning.sessions.query(include=["progress"])
-    assert [session.progress.run_state for session in sessions] == [RunState.NOT_RUN]
-    assert fixture.planning.sessions.query()[0].progress is None
-
-
-def test_include_is_refused_where_it_does_not_apply(fixture: Fixture) -> None:
-    """Only the session parts are known to `include`."""
-    with pytest.raises(InvalidArgumentError):
-        fixture.planning.sessions.query(include=["everything"])
-
-
-def test_the_package_for_a_target_is_the_planned_one_else_the_suggested_one(fixture: Fixture) -> None:
-    """The package picked is the planned one, never a dismissed one."""
-
-    def pick(name: str) -> ObservationPackage | None:
-        """Pick the one package of a target.
-
-        Returns
-        -------
-        package : `ObservationPackage` or `None`
-            What the library picks.
-        """
-        return fixture.planning.packages.get_for_target(target_named(name))
-
-    assert pick("M 81") is None
-    fixture.statements["M 81"] = [more_frames(40)]
-    refresh(fixture, "M 81")
-    [suggestion] = suggested(fixture)
-    assert pick("m_81").id == suggestion.id
-    fixture.planning.packages.update(current(fixture, suggestion), dismissed=True)
-    assert pick("M 81") is None
-    fixture.planning.packages.restore(current(fixture, suggestion))
-    planned = fixture.planning.packages.create(target_named("M 81"))
-    assert pick("M 81").id == planned.id
+# -- The log ----------------------------------------------------------------
 
 
 def test_the_suggestion_log_can_be_read_for_one_target(fixture: Fixture) -> None:
@@ -1217,17 +921,28 @@ def test_the_suggestion_log_can_be_read_for_one_target(fixture: Fixture) -> None
     assert list(fixture.planning.packages.query_suggestion_log(target=target_named("M 13"))) == []
 
 
-def test_the_judgments_helper_is_used_by_the_reader() -> None:
-    """The judgments of a target with no rows are empty (nothing is judged)."""
-    assert judgments_by_path("M 81", [make_frame(0)], []) == {}
-    assert TargetFrames().frames == []
-
-
-def test_a_conditional_delete_checks_the_status_and_the_revision(fixture: Fixture) -> None:
-    """A conditional delete checks the status and the revision."""
+def test_a_write_over_a_changed_suggestion_is_refused(fixture: Fixture) -> None:
+    """A refresh never overwrites or deletes what the user just changed."""
+    fixture.statements["M 81"] = [more_frames(40)]
+    refresh(fixture, "M 81")
+    [shown] = suggested(fixture)
     butler = fixture.planning._context.butler
-    package = fixture.planning.packages.create(target_named("M 81"))
-    assert not butler.delete_package(package.id, only_status="SUGGESTED")
-    assert not butler.delete_package(package.id, expected_revision=4)
-    assert butler.delete_package(package.id, expected_revision=0, only_status="PLANNED")
-    assert not butler.delete_package(package.id)
+    [as_read] = butler.get_all("observation")
+    fixture.planning.observations.update(shown, status="planned")
+    writer = suggestion_tasks.ObservationWriter(butler, NOW, ObservationChange())
+    with pytest.raises(ConflictError):
+        writer.delete(as_read, "the test asks")
+    with pytest.raises(ConflictError):
+        writer.update(as_read, as_read.revision)
+    assert current(fixture, shown).status == "planned"
+
+
+def test_a_refresh_records_the_nights_that_ekos_ran(fixture: Fixture, clock: Clock) -> None:
+    """Frames with no observation get one, and the result names it."""
+    fixture.library.frames_by_target["M 81"] = frames(2)
+    clock.now = NOW + timedelta(hours=5)
+    change = refresh(fixture, "M 81")
+    [observation] = listed(fixture)
+    assert change.recorded == [observation.id]
+    assert observation.captured.frame_count == 2
+    assert refresh(fixture, "M 81").is_empty

@@ -44,7 +44,8 @@ from scipy.ndimage import maximum_filter
 
 from astrometricslib import Astrometrics
 from astrometricslib._internal.drivers.library_tables import StarStore, open_library_database
-from astrometricslib.pipelines.astrometry.pre_processing.fwhm import measure_image_fwhm
+from astrometricslib.models.quality.quality_summary import STACKING_PIPELINE_VERSION
+from astrometricslib.pipelines.shared.quality.star_shapes import measure_star_shapes
 from astrometricslib.utilities.robust_statistics import robust_sigma
 
 # How closely two star widths must agree to count as the same measurement.
@@ -284,7 +285,7 @@ def check_stacks(connection: sqlite3.Connection) -> list[Comparison]:
     reproduction_check = Comparison("stack: star width, pipeline's method re-run on the file (px)")
     fwhm_check = Comparison("stack: star width, independent method (px)")
     ratios: list[tuple[str, float, float]] = []
-    combined_skipped = 0
+    earlier_skipped = 0
     stacks_by_target: dict[str, list[tuple[str, str]]] = {}
     for target_id, path, quality_json in connection.execute(
         "SELECT targets.id, stacks.stacked_image, stacks.quality_json FROM stacks "
@@ -319,14 +320,11 @@ def check_stacks(connection: sqlite3.Connection) -> list[Comparison]:
         if not stored_width:
             continue
         stored_width = float(stored_width)
-        # A stack combined from several exposure lengths has its width measured
-        # away from the bright cores the combine patched, so re-running the
-        # method on the whole file is not like for like; leave it out of the
-        # re-run and the scale-factor checks.
-        if len(metrics.get("exposureGroups") or []) > 1:
-            combined_skipped += 1
+        # A stack made before Siril gave the star widths holds another number.
+        if (summary.get("pipelineVersion") or "") != STACKING_PIPELINE_VERSION:
+            earlier_skipped += 1
             continue
-        pipeline_width = measure_image_fwhm(path)
+        pipeline_width = measure_star_shapes([path])[path].width_px
         if pipeline_width:
             reproduction_check.record(
                 target_id,
@@ -338,12 +336,12 @@ def check_stacks(connection: sqlite3.Connection) -> list[Comparison]:
         independent = independent_fwhm(plane)
         if independent:
             ratios.append((target_id, stored_width, independent))
-    reproduction_check.note = f"{combined_skipped} stack(s) combined from several exposure lengths left out"
+    reproduction_check.note = f"{earlier_skipped} stack(s) measured in an earlier way left out"
     if ratios:
         median_ratio = float(np.median([stored / independent for _target, stored, independent in ratios]))
         fwhm_check.note = (
             f"median stored/independent width ratio {median_ratio:.2f}; "
-            f"{combined_skipped} combined-exposure stack(s) left out"
+            f"{earlier_skipped} stack(s) measured in an earlier way left out"
         )
         for target_id, stored_width, independent in ratios:
             expected = independent * median_ratio

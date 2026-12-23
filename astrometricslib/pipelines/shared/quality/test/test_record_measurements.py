@@ -17,7 +17,7 @@ from astrometricslib.models.quality.measurement import (
 )
 from astrometricslib.pipelines.shared.quality.metrics import (
     FRAME_BACKGROUND_LEVEL,
-    FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX,
+    FRAME_SENSOR_TEMPERATURE,
 )
 from astrometricslib.pipelines.shared.quality.record_measurements import record_measurements
 
@@ -94,9 +94,5 @@ def test_an_uncertainty_on_a_metric_without_one_is_refused(store: QualityStore) 
     with pytest.raises(InvalidArgumentError, match="uncertainty"):
         record_measurements(
             store,
-            [
-                _measurement(
-                    metric=FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX, definition_version=2, uncertainty=0.1
-                )
-            ],
+            [_measurement(metric=FRAME_SENSOR_TEMPERATURE, uncertainty=0.1)],
         )

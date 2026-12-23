@@ -34,6 +34,7 @@ import math
 import sqlite3
 import statistics
 import time
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -51,7 +52,12 @@ from astrometricslib.parameters import (
 from astrometricslib.reports import QualityMeasurement
 from wayfindinglib.analytics.camera_profiles import profile_for_name
 from wayfindinglib.analytics.capture_history import equipment_spellings, normalize_name
-from wayfindinglib.analytics.result_quality.efficiency import STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC, baseline_key
+from wayfindinglib.analytics.result_quality.efficiency import (
+    STAR_WIDTH_ARCSEC_METRIC,
+    baseline_key,
+    with_pixel_blur,
+)
+from wayfindinglib.analytics.star_definitions import EARLIER_STAR_DEFINITION, definition_with_enough
 from wayfindinglib.data_access.equipment_catalog_reader import get_equipment_catalog
 from wayfindinglib.models.session.centering_exposure import CenteringExposure, CenteringExposureTrial
 from wayfindinglib.tasks.control_tasks import sky_rate_tasks
@@ -569,7 +575,7 @@ def _library_rows(
         metric=ZERO_POINT_METRIC, level="frame", since=since, library_only=True
     )
     widths = astrometrics.quality.records.query(
-        metric=STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC, level="frame", since=since, library_only=True
+        metric=STAR_WIDTH_ARCSEC_METRIC, level="frame", since=since, library_only=True
     )
     # The photometry rows carry no capture setting; the frame measurements of
     # the same frame do, so a zero point takes its frame's setting from them.
@@ -603,7 +609,13 @@ def _library_rows(
         is not None
         and baseline_key(found) == key
     ]
-    return chosen[key], by_key[key], width_rows
+    # The widths of one definition only: the present one, or the earlier one
+    # while too few frames have been measured since.
+    version = definition_with_enough(
+        Counter(row.definition_version for row in width_rows),
+        int(resolve_parameter(MINIMUM_FRAMES_USED).value),
+    )
+    return chosen[key], by_key[key], [row for row in width_rows if row.definition_version == version]
 
 
 def _sensor_numbers(
@@ -656,6 +668,9 @@ def _sensor_numbers(
     pixel_scale = (
         ARCSEC_PER_RADIAN * equipment.pixel_size_um * 1e-6 * binning / (equipment.focal_length_mm * 1e-3)
     )
+    width_arcsec = width[0]
+    if width_rows[0].definition_version == EARLIER_STAR_DEFINITION:
+        width_arcsec = with_pixel_blur(width_arcsec, pixel_scale)
     profile = profile_for_name(context.astrometrics, setting.camera)
     if profile.is_generic_fallback:
         raise _MissingInputError("the camera has no profile, so its gain and read noise are unknown")
@@ -680,7 +695,7 @@ def _sensor_numbers(
         gain_e_per_adu=gain,
         read_noise_e=float(entry.read_noise_e.value),
         sky_rate_e_per_s_per_px=prediction.sky_rate_e_per_s_per_px,
-        star_width_px=width[0] / pixel_scale,
+        star_width_px=width_arcsec / pixel_scale,
     )
     if min(sensor.gain_e_per_adu, sensor.star_width_px) <= 0.0:
         raise _MissingInputError("the gain or the star width is not positive")
@@ -689,7 +704,7 @@ def _sensor_numbers(
         "pixel_scale_arcsec": pixel_scale,
         "field_radius_deg": field_radius,
         "zero_point_frame_count": zero_point[1],
-        "star_width_arcsec": width[0],
+        "star_width_arcsec": width_arcsec,
         "setting_key": baseline_key(setting),
     }
 

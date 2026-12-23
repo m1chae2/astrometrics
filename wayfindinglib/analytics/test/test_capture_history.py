@@ -196,7 +196,7 @@ def test_a_row_of_another_definition_version_is_not_used(camera_profile_config: 
     astrometrics = _astrometrics([_library_frame()], camera_config=camera_profile_config)
     for row in astrometrics.rows:
         if row.metric == STAR_WIDTH_METRIC:
-            row.definition_version = 2
+            row.definition_version = 99
 
     (frame,) = collect_capture_frames(astrometrics, "Apertura 75Q", "ZWO ASI 533MM Pro")
 

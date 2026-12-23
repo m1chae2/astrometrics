@@ -102,32 +102,6 @@ MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE = TunedParameter(
     status=EvidenceStatus.DESIGN_ESTIMATE,
 )
 
-# The limit for the headline signal-to-noise, which is worked out from the
-# propagated uncertainty (the spectrum's error bars) and not from the
-# spectrum's own scatter. The two numbers measure the same thing on different
-# scales: the propagated estimate reads about five times the post-hoc one
-# (SPE-09; the median ratio of the two on stored spectra), so the post-hoc
-# feature cut of 7 (`MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE`) becomes
-# 7 x 5 = 35 on the propagated scale. This is a design estimate: it is the
-# one number carried over by that ratio, and it has not been measured on the
-# propagated scale. It is to be measured at the six-target real-data run,
-# which is why `measured_on` is not set. The run's gates keep reading the
-# post-hoc estimate and its own limits.
-MINIMUM_PROPAGATED_SIGNAL_TO_NOISE = TunedParameter(
-    name="spectroscopy.minimum_propagated_signal_to_noise",
-    default=35.0,
-    unit="signal-to-noise",
-    description=(
-        "A spectrum below this signal-to-noise per resolution element, worked out from its error bars, "
-        "is named as faint in the checks of its run."
-    ),
-    role=ParameterRole.JUDGMENT,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.RELATIVE,
-    register_entry="SPE-09",
-    status=EvidenceStatus.DESIGN_ESTIMATE,
-)
-
 # Fewest usable samples, as a share of the trail, for the feature tests to be
 # run. Part of a trail can run off the image or out of the camera's range;
 # those samples are dropped, and what is left is a spectrum with gaps. The
@@ -243,6 +217,11 @@ def estimate_spectrum_signal_to_noise(
     if elements.size < resolve(_MINIMUM_ELEMENTS).value:
         return None
 
+    # TODO: look at specutils `snr_derived` again (#214). On 2026-12-21 it read
+    # 17 to 18 where the true value was 20, and this reads 21 to 22. On cool M
+    # stars it counted lines as noise and read far too low, and 41 spectra that
+    # pass today would have failed. Worth another try when spectra get finer
+    # detail or the function learns to leave out lines.
     second_difference = elements[1:-1] - 0.5 * (elements[:-2] + elements[2:])
     scatter = robust_sigma(second_difference) / _SECOND_DIFFERENCE_NOISE_FACTOR
     signal = float(np.median(elements))
@@ -261,7 +240,8 @@ def estimate_usable_range_signal_to_noise(
     This is `estimate_spectrum_signal_to_noise` on the samples between
     `SIGNAL_TO_NOISE_MINIMUM_WAVELENGTH_ANGSTROM` and
     `SIGNAL_TO_NOISE_MAXIMUM_WAVELENGTH_ANGSTROM` (4200 to 8000 A by
-    default), the same range the stored headline signal-to-noise uses. The
+    default). This is the one signal-to-noise of a spectrum: it decides whether
+    the spectrum is typed, and it is stored as the spectrum's quality. The
     camera is nearly blind beyond 8000 A, so those samples are noise for every
     star and would pull a good spectrum below the cuts.
 

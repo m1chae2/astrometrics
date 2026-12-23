@@ -23,7 +23,7 @@ from wayfindinglib.analytics.result_quality.efficiency import (
     READ_NOISE_METRIC,
     SKY_NOISE_METRIC,
     SKY_RATE_METRIC,
-    STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC,
+    STAR_WIDTH_ARCSEC_METRIC,
 )
 
 SETTING = CaptureSetting(
@@ -126,7 +126,7 @@ def make_rows(
         bad = night == bad_night
         sky = 1.0 if bad else 0.5
         for metric, version, value in (
-            (STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC, 1, width if bad else 2.0),
+            (STAR_WIDTH_ARCSEC_METRIC, 1, width if bad else 2.0),
             (SKY_RATE_METRIC, PINNED_METRIC_VERSIONS[SKY_RATE_METRIC], sky),
             (SKY_NOISE_METRIC, PINNED_METRIC_VERSIONS[SKY_NOISE_METRIC], (sky * 60.0) ** 0.5),
             (READ_NOISE_METRIC, PINNED_METRIC_VERSIONS[READ_NOISE_METRIC], 3.0),

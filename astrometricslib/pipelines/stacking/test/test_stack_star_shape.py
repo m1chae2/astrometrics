@@ -1,8 +1,7 @@
 """Tests for the star-shape rows of a stack (`stack_star_shape.py`).
 
-The stacks are synthetic: Moffat stars of known stretch and angle, drawn by the
-frame measurement's tests. The rows must equal what the frame measurement gives
-for the same pixels, use the long axis divided by the short axis, and be absent
+The star shapes are made up, as Siril would give them. The rows must hold those
+values at the level of a stack, and be absent
 for a spectral stack. A failed measurement must give not-measured rows and
 never an error. The stage step must run for a skipped stack only when no row
 exists yet.
@@ -18,8 +17,10 @@ from astropy.io import fits
 
 from astrometricslib.models.quality.measurement import MeasurementStatus, QualityMeasurement
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
-from astrometricslib.pipelines.shared.quality.star_profile_fitting import measure_star_profiles
-from astrometricslib.pipelines.shared.quality.test.test_frame_measurement import _make_frame_pixels
+from astrometricslib.pipelines.shared.quality.test.star_shape_support import (
+    even_star_shapes,
+    stand_in_measurer,
+)
 from astrometricslib.pipelines.stacking import metrics as stacking_metrics
 from astrometricslib.pipelines.stacking import stage
 from astrometricslib.pipelines.stacking.post_processing import stack_star_shape
@@ -30,7 +31,7 @@ from astrometricslib.pipelines.stacking.post_processing.stack_star_shape import 
 
 MEASURED_AT = datetime(2026, 11, 20, 3, 0, tzinfo=UTC)
 TRUE_ELONGATION = 1.5
-ANGLE_RAD = 0.5
+WIDTH_PX = 3.0
 
 
 def _context() -> PipelineRunContext:
@@ -44,18 +45,21 @@ def _context() -> PipelineRunContext:
     return PipelineRunContext("M 13", "stacking", "1.0.0", "job-1", "job-1", MEASURED_AT)
 
 
-@pytest.fixture(scope="module")
-def stretched_stack(tmp_path_factory: pytest.TempPathFactory) -> str:
-    """Write a stack whose stars are stretched by a known amount.
+@pytest.fixture
+def stretched_stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Name a stack whose stars are stretched by a known amount.
 
     Returns
     -------
     path : `str`
         The FITS file.
     """
-    path = tmp_path_factory.mktemp("stack") / "M13_stack.fits"
-    pixels = _make_frame_pixels(elongation=TRUE_ELONGATION, angle_rad=ANGLE_RAD)
-    fits.writeto(path, pixels.astype(np.float32), overwrite=True)
+    path = tmp_path / "M13_stack.fits"
+    fits.writeto(path, np.zeros((20, 20), dtype=np.float32))
+    shapes = even_star_shapes(WIDTH_PX, TRUE_ELONGATION, star_count=400)
+    monkeypatch.setattr(
+        stack_star_shape, "measure_star_shapes", lambda paths, **_options: dict.fromkeys(paths, shapes)
+    )
     return str(path)
 
 
@@ -76,23 +80,20 @@ def _by_name(rows: list[QualityMeasurement]) -> dict[str, QualityMeasurement]:
 
 
 def test_a_stretched_stack_gets_the_frame_values_at_stack_level(stretched_stack: str) -> None:
-    """Stack rows hold long axis over short axis, as the frame code gives."""
+    """Stack rows hold the values Siril's list gives."""
     rows = _by_name(stack_star_shape_measurements(_context(), stretched_stack, is_spectral=False))
-    expected = measure_star_profiles(fits.getdata(stretched_stack).astype(float), None)
 
     elongation = rows[stacking_metrics.STACKING_STAR_ELONGATION]
     assert elongation.status == MeasurementStatus.MEASURED
     assert elongation.subject.level.value == "stack"
     assert elongation.subject.subject_id == "M 13/M13_stack.fits"
-    assert elongation.value == pytest.approx(TRUE_ELONGATION, abs=0.1)
-    assert elongation.value == pytest.approx(expected.elongation)
+    assert elongation.value == pytest.approx(TRUE_ELONGATION)
     angle = rows[stacking_metrics.STACKING_STAR_ELONGATION_ANGLE_DEG]
-    assert angle.value == pytest.approx(np.degrees(ANGLE_RAD), abs=5.0)
+    assert angle.value == pytest.approx(30.0)
     coherence = rows[stacking_metrics.STACKING_STAR_ELONGATION_COHERENCE]
-    assert coherence.value == pytest.approx(expected.angle_coherence)
-    assert coherence.value > 0.5
+    assert coherence.value == pytest.approx(1.0)
     center = rows[stacking_metrics.STACKING_STAR_WIDTH_CENTER_PX]
-    assert center.status == MeasurementStatus.MEASURED
+    assert center.value == pytest.approx(WIDTH_PX)
     assert set(rows) == set(stacking_metrics.STACK_STAR_SHAPE_METRIC_BY_FRAME_METRIC.values())
 
 
@@ -108,10 +109,12 @@ def test_a_spectral_stack_gets_no_rows(stretched_stack: str, monkeypatch: pytest
     assert stored == []
 
 
-def test_a_stack_without_stars_records_not_measured_rows(tmp_path: Path) -> None:
+def test_a_stack_without_stars_records_not_measured_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Too few stars give not-measured rows with a reason, not an error."""
     path = tmp_path / "blank.fits"
-    fits.writeto(path, np.random.default_rng(1).normal(1000.0, 5.0, (200, 200)).astype(np.float32))
+    monkeypatch.setattr(stack_star_shape, "measure_star_shapes", stand_in_measurer(lambda path: None))
 
     rows = stack_star_shape_measurements(_context(), str(path), is_spectral=False)
 
@@ -124,7 +127,7 @@ def test_a_failed_measurement_records_not_measured_and_logs(
 ) -> None:
     """An error in the measurement is logged and stored as not measured."""
 
-    def fail(path: str) -> None:
+    def fail(paths: list[str]) -> None:
         """Raise as a broken measurement would.
 
         Raises
@@ -134,7 +137,7 @@ def test_a_failed_measurement_records_not_measured_and_logs(
         """
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(stack_star_shape, "measure_image_star_profiles", fail)
+    monkeypatch.setattr(stack_star_shape, "measure_star_shapes", fail)
     rows = stack_star_shape_measurements(_context(), stretched_stack, is_spectral=False)
 
     assert rows

@@ -129,7 +129,8 @@ def _typed(
         ("B7V", 60.0, False, True),
         ("F5V", 80.0, False, True),
         ("B9III", 80.0, False, True),
-        ("A0V", 20.0, False, False),
+        ("A0V", 16.4, False, False),
+        ("A0V", 16.6, False, True),
         ("A0V", None, False, False),
         ("A0V", 100.0, True, False),
         ("G8III", 100.0, False, False),
@@ -183,7 +184,7 @@ def test_vega_never_calibrates() -> None:
 def test_a_star_check_rules(catalog_type: str, expected: bool) -> None:
     """Only A0 to A3 dwarfs and subgiants with a good spectrum are checked."""
     assert is_a_star_check_star(catalog_type, 100.0, False, "HD 1", 0.05) is expected
-    assert not is_a_star_check_star(catalog_type, 20.0, False, "HD 1", 0.05)
+    assert not is_a_star_check_star(catalog_type, 16.4, False, "HD 1", 0.05)
 
 
 def test_vega_is_never_a_check_star() -> None:
@@ -873,6 +874,12 @@ def test_the_store_counts_only_the_spectra_of_the_same_setup(store: EquipmentCor
         (3, "ZWO ASI 533MM Pro", "Star Analyzer 100", 405.0),
         (4, "Nikon DSLR DSC D5300", "None", 405.0),
     ]
+    # The plain column holds the number of the error bars (120). The kept one
+    # is in the record.
+    result_json = json.dumps({
+        "extraction": {"sample_correlation": [0.5]},
+        "quality": {"signal_to_noise": {"value": 120.0}, "signal_to_noise_post_hoc": {"value": 60.0}},
+    })
     for stack_key, camera, grating, focal_length in stacks:
         connection.execute(
             "INSERT INTO stacks (stack_key, target_key, position, configuration_id, filter, stacked_image, "
@@ -892,7 +899,7 @@ def test_the_store_counts_only_the_spectra_of_the_same_setup(store: EquipmentCor
         connection.execute(
             "INSERT INTO spectra (star_key, stack_key, file_path, point_count, signal_to_noise, result_json, "
             "updated_at) VALUES (?, ?, 'a.fits', 10, 120.0, ?, 'now')",
-            (stack_key, stack_key, '{"extraction": {"sample_correlation": [0.5]}}'),
+            (stack_key, stack_key, result_json),
         )
     # A spectrum of the first stack from before the error bars were corrected
     # (issue #297): its signal-to-noise is on the old scale, so it waits.

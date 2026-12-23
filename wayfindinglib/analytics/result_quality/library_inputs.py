@@ -63,7 +63,7 @@ from wayfindinglib.analytics.data_versions import library_data_version
 from wayfindinglib.analytics.result_quality.efficiency import (
     READ_NOISE_METRIC,
     SKY_RATE_METRIC,
-    STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC,
+    STAR_WIDTH_ARCSEC_METRIC,
     FrameObservation,
     assess_efficiency,
     baseline_key,
@@ -678,7 +678,7 @@ class LibraryInputs:
         """
         if camera not in self._rows:
             rows: list[QualityMeasurement] = []
-            for metric in (STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC, SKY_RATE_METRIC, READ_NOISE_METRIC):
+            for metric in (STAR_WIDTH_ARCSEC_METRIC, SKY_RATE_METRIC, READ_NOISE_METRIC):
                 try:
                     rows.extend(
                         self.astrometrics.quality.records.query(

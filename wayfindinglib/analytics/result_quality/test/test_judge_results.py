@@ -392,6 +392,36 @@ def test_stack_rows_join_a_setting_through_the_subject_map() -> None:
     assert statement.capture_setting == _SETTING
 
 
+@pytest.mark.parametrize(
+    ("version", "filter_name", "elongation", "warns"),
+    [
+        (1, "L", 1.22, True),
+        (2, "L", 1.22, False),
+        (2, "L", 1.27, True),
+        (2, None, 1.27, False),
+        (2, None, 1.35, True),
+    ],
+)
+def test_stretched_stars_are_judged_by_the_limit_of_their_measurement(
+    version: int, filter_name: str | None, elongation: float, warns: bool
+) -> None:
+    """The earlier fits had one limit; now a color camera has its own."""
+    setting = _SETTING.model_copy(update={"filter_name": filter_name})
+    rows = [_row("frame.star_elongation", elongation, version=version)]
+    statements = _of_rule(judge_results(rows, capture_settings={1: setting}), "trailed_stars")
+    assert [statement.kind for statement in statements] == [StatementKind.WARNING] * warns
+
+
+def test_frames_measured_in_two_ways_are_not_judged_together() -> None:
+    """Only the present numbers count once some frames have them."""
+    rows = [
+        *(_row("frame.star_elongation", 1.6, version=1) for _ in range(5)),
+        *(_row("frame.star_elongation", 1.1, version=2) for _ in range(3)),
+    ]
+    statements = _of_rule(_judge(rows), "trailed_stars")
+    assert StatementKind.WARNING not in {statement.kind for statement in statements}
+
+
 def test_limits_override_replaces_the_rule_limits() -> None:
     """A caller's limit changes when the rule fires."""
     rows = [_row("frame.star_elongation", 1.1)]

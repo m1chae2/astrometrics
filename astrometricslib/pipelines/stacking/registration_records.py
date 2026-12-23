@@ -1,11 +1,12 @@
 """Purpose: Record how the stacking program registered each frame.
 
 Description: Registration lines every frame up with one reference frame. The
-stacking program reports facts about each frame while it does so: star width,
-roundness, shift and more. This module copies those facts onto each frame's
-record, finds the reference frame, and checks how well the zero-order star
-of spectral frames was tracked. It sets fields on the frames and on the
-stack's quality summary.
+stacking program reports facts about each frame while it does so. This module
+copies the shift onto each frame's record (the star width and roundness are
+measured by the frame quality step, see `shared.quality.star_shapes`), finds
+the reference frame, and checks how well the zero-order star of spectral
+frames was tracked. It sets fields on the frames and on the stack's quality
+summary.
 """
 
 from typing import TYPE_CHECKING, Any
@@ -22,11 +23,10 @@ def update_frame_registration_results(
     target_frames: list[Any],
     diagnostics: dict,
 ) -> None:
-    """Record Siril's per-frame registration facts, find the reference frame.
+    """Record how far each frame was moved, and find the reference frame.
 
-    Per-frame registration facts (Siril's own findstar pass, computed
-    for free during registration) are recorded onto each `FrameRecord`
-    for later pipelines/runs to read, not used for any verdict here.
+    The shifts are recorded onto each `FrameRecord` for later pipelines/runs
+    to read, not used for any verdict here.
     Frame order in the .seq file follows Siril's own symlink submission
     order, which can differ from `target_frames`' order (corrupt/wrong-
     camera frames get filtered during symlinking) --
@@ -76,19 +76,13 @@ def update_frame_registration_results(
             # through. A genuine reference frame also has
             # dx=dy=0, but this run offers 0 for it too, so it is
             # never rewritten.
-            has_existing_facts = frame.quality.star_width_px is not None
+            has_existing_facts = frame.quality._registration_dx_px is not None
             stored_shift_is_degenerate = (
                 not frame.quality._registration_dx_px and not frame.quality._registration_dy_px
             )
             run_offers_real_shift = bool(registration_facts["dx"] or registration_facts["dy"])
             if has_existing_facts and not (stored_shift_is_degenerate and run_offers_real_shift):
-                # A frame stacked before the roundness was kept gets it now:
-                # only a restack measures it again.
-                if frame.quality.star_roundness is None:
-                    frame.quality.star_roundness = registration_facts.get("roundness")
                 continue
-            frame.quality.star_width_px = registration_facts["fwhm_px"]
-            frame.quality.star_roundness = registration_facts["roundness"]
             frame.quality._registration_dx_px = registration_facts["dx"]
             frame.quality._registration_dy_px = registration_facts["dy"]
 

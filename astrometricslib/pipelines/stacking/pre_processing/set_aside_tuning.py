@@ -35,7 +35,7 @@ from astrometricslib.models.tuned_parameter import (
     ParameterSource,
     TunedParameter,
 )
-from astrometricslib.pipelines.shared.quality.metrics import FRAME_STAR_ELONGATION
+from astrometricslib.pipelines.shared.quality.metrics import FRAME_STAR_ELONGATION, definition_version_of
 from astrometricslib.pipelines.stacking.pre_processing.frame_set_aside import (
     COLOUR_CAMERA_ELONGATION_RISE_ABOVE_MEDIAN,
     ELONGATION_RISE_ABOVE_MEDIAN,
@@ -178,7 +178,11 @@ def _sessions_of_setup(inputs: TuningInputs) -> list[list[float]]:
         If the camera has no stored elongation rows in a session that large.
     """
     rows = camera_rows(
-        inputs.configuration, inputs.setup.camera_name, FRAME_STAR_ELONGATION, level=SubjectLevel.FRAME
+        inputs.configuration,
+        inputs.setup.camera_name,
+        FRAME_STAR_ELONGATION,
+        level=SubjectLevel.FRAME,
+        definition_version=definition_version_of(FRAME_STAR_ELONGATION),
     )
     sessions = group_elongation_by_session(row for row, _ in rows)
     if not sessions:

@@ -295,7 +295,7 @@ class StarProfileMeasurement(BaseModel):
     star_shape_detail : `str` or `None`
         The same reason as a full sentence, or `None`.
     trailing_elongation_limit : `float` or `None`
-        The elongation above which stacking sets a frame aside as trailed.
+        The elongation above which one star counts as trailed.
         The library fills it in; `None` when it is not known.
     """
 

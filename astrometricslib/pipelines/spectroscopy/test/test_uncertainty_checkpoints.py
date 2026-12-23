@@ -4,9 +4,8 @@ Description: The spectroscopy pipeline gives every extracted sample a 1-sigma
 error and carries it through the corrections, the equivalent widths and the
 classification. These tests build a result from a noisy synthetic frame with
 the real pipeline and check that the error arrays line up with the brightness
-arrays, that the corrected errors scale as the brightness does, that
-checkpoints 1 and 2 carry the new metrics (with no limits), and that the
-checkpoint builders compute those metrics from the numbers they are given.
+arrays, that the corrected errors scale as the brightness does, and that the
+headline signal-to-noise is the one that decides whether a spectrum is typed.
 """
 
 import numpy as np
@@ -14,28 +13,15 @@ import pytest
 
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline
-from astrometricslib.pipelines.spectroscopy.pre_processing.assess_input_quality import (
-    input_quality_checkpoint,
-)
-from astrometricslib.pipelines.spectroscopy.pre_processing.intensity_variance import (
-    PixelNoiseModel,
-    SpectrumNoiseSummary,
-)
+from astrometricslib.pipelines.spectroscopy.pre_processing.intensity_variance import PixelNoiseModel
 from astrometricslib.pipelines.spectroscopy.test.spectrum_helpers import AppliedSpectrum, apply_result
 from astrometricslib.pipelines.spectroscopy.test.test_result_diagnostics import (
     FRAME_SHAPE,
     ZERO_ORDER_XY,
     _ArrayImage,
 )
-from astrometricslib.pipelines.spectroscopy.test.test_stage_quality import by_name
 from astrometricslib.test.synthetic import make_spectral_frame
 from astrometricslib.utilities import CameraConfig, SpectroscopyConfig
-
-NEW_PRE_PROCESSING_METRICS = (
-    "median_snr_per_resolution_element",
-    "fraction_samples_snr_below_5",
-    "snr_estimate_ratio",
-)
 
 
 @pytest.fixture(scope="module")
@@ -139,8 +125,10 @@ def test_corrected_errors_scale_with_the_brightness(pipeline_result: AppliedSpec
     )
 
 
-def test_the_noise_model_gives_the_headline(pipeline_result: AppliedSpectrum) -> None:
-    """The headline is a plain number from the error bars."""
+def test_the_headline_is_the_signal_to_noise_of_the_spectrums_own_scatter(
+    pipeline_result: AppliedSpectrum,
+) -> None:
+    """The headline is the number the typing gate read, not the error bars."""
     model = PixelNoiseModel(**pipeline_result.result["intensity_noise_model"])
 
     assert model.gain_e_per_adu > 0
@@ -148,6 +136,7 @@ def test_the_noise_model_gives_the_headline(pipeline_result: AppliedSpectrum) ->
     assert model.adu_per_stored_unit == pytest.approx(1.0)
     assert model.frames_averaged == 1
     assert isinstance(pipeline_result.quality.signal_to_noise, float)
+    assert pipeline_result.quality.signal_to_noise == pipeline_result.result["analysis_signal_to_noise"]
 
 
 def test_the_error_bars_are_the_spectrums_uncertainty(pipeline_result: AppliedSpectrum) -> None:
@@ -157,40 +146,3 @@ def test_the_error_bars_are_the_spectrums_uncertainty(pipeline_result: AppliedSp
     assert uncertainty is not None
     assert uncertainty.uncertainty_type == "std"
     assert uncertainty.array.shape == pipeline_result.flux.shape
-
-
-# ---------------------------------------------------------- the checkpoints
-
-
-def test_checkpoint_one_carries_the_signal_to_noise_metrics(pipeline_result: AppliedSpectrum) -> None:
-    """The pre-processing checkpoint has three finite, unjudged metrics."""
-    metrics = by_name(pipeline_result.stage_quality[1])
-
-    for name in NEW_PRE_PROCESSING_METRICS:
-        assert name in metrics, name
-        assert metrics[name].value is not None, name
-        assert type(metrics[name].value) is float
-        assert metrics[name].limit is None
-        assert metrics[name].passed is None
-        assert metrics[name].note
-    assert metrics["median_snr_per_resolution_element"].value > 0
-    assert 0.0 <= metrics["fraction_samples_snr_below_5"].value <= 1.0
-    assert metrics["snr_estimate_ratio"].value > 0
-    assert "far from 1" in metrics["snr_estimate_ratio"].note
-
-
-# ------------------------------------------------- the checkpoint builders
-
-
-def test_checkpoint_one_adds_the_metrics_only_when_given_a_summary() -> None:
-    """Without a noise summary the checkpoint keeps its older shape."""
-    summary = SpectrumNoiseSummary(25.0, 0.1, 1.2)
-
-    plain = by_name(input_quality_checkpoint(0.0))
-    full = by_name(input_quality_checkpoint(0.0, noise_summary=summary, noise_model=PixelNoiseModel()))
-
-    assert not set(NEW_PRE_PROCESSING_METRICS) & set(plain)
-    assert full["median_snr_per_resolution_element"].value == pytest.approx(25.0)
-    assert full["fraction_samples_snr_below_5"].value == pytest.approx(0.1)
-    assert full["snr_estimate_ratio"].value == pytest.approx(1.2)
-    assert "gain assumed" in full["median_snr_per_resolution_element"].note

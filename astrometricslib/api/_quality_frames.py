@@ -131,7 +131,7 @@ class QualityFrames:
         ``include=["metrics"]`` they also get the frame metric set that
         `record` stores (star width and shape, sky brightness and noise in
         electrons, background level, saturation, temperatures), so the
-        numbers agree with the stored ones; this takes about 12 s a frame.
+        numbers agree with the stored ones; this takes about 4 s a frame.
         Spectrum frames get the spectrum check: for each, the zero-order
         star, the streak's tilt and width, the sky level, the peaks and
         every saturated patch with its distance along the spectrum, grouped
@@ -232,7 +232,7 @@ class QualityFrames:
         frame whose file still matches its stamp is skipped, so a second call
         measures nothing again. A frame that fails, for any reason, is
         counted and tried again next time; one failure does not stop the
-        others. Each frame takes about 12 s of one core, and four frames are
+        others. Each frame takes about 4 s of one core, and four frames are
         measured at once in four worker processes: real data (61 frames of
         3008 by 3008 pixels) took about 345 s and about 2.7 GB of memory.
 

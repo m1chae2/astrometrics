@@ -120,11 +120,11 @@ def stack_quality_report(
     if "fwhm" in include:
         report.fwhm_px = measure_stack_fwhm(stack_path)
         if report.fwhm_px is None:
-            notes.append("The star width could not be measured: too few stars could be fitted.")
+            notes.append("The star width could not be measured: too few stars could be measured.")
         else:
-            report.fwhm_estimator = StarWidthEstimator.STACK_GAUSSIAN.value
+            report.fwhm_estimator = StarWidthEstimator.STACK_SIRIL.value
             report.fwhm_on_scale_px = float(
-                star_width_on_scale(report.fwhm_px, StarWidthEstimator.STACK_GAUSSIAN)
+                star_width_on_scale(report.fwhm_px, StarWidthEstimator.STACK_SIRIL)
             )
     if "rejected_fraction" in include:
         report.rejected_fraction = measure_rejected_fraction(stack_path)

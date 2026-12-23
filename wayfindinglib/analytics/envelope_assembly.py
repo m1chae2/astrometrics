@@ -38,11 +38,12 @@ from wayfindinglib.analytics.camera_profiles import profile_for_name
 from wayfindinglib.analytics.capture_history import (
     collect_capture_baseline_values,
     collect_capture_frames,
+    frames_of_definition,
+    history_star_definition,
     night_of,
     usable_star_frames,
 )
 from wayfindinglib.analytics.performance_envelope import (
-    DEFAULT_BLUR_TOLERANCE_FRACTION,
     MINIMUM_GUIDE_CYCLES_PER_EXPOSURE,
     MINIMUM_SAMPLES_PER_SESSION,
     MeasuredImageQuality,
@@ -695,7 +696,8 @@ def assemble_performance_envelope(
         measurements give the equipment's star width and its history.
     blur_tolerance_fraction : `float` or `None`, optional
         The most guiding error may widen a star, as a fraction of its
-        width. `DEFAULT_BLUR_TOLERANCE_FRACTION` when `None`.
+        width. `None` takes the tolerance that fits the star widths used
+        (`default_blur_tolerance`).
     before_night : `str` or `None`, optional
         Use only the nights before this one for the baseline limits.
     contexts : `list` [`EkosSessionContext`], optional
@@ -782,6 +784,10 @@ def assemble_performance_envelope(
         if guide_cadence is None
         else resolve_parameter(MINIMUM_GUIDE_CYCLES_PER_EXPOSURE).value * guide_cadence
     )
+    # Widths measured in two ways are never mixed: the limits rest on the
+    # frames of one definition only.
+    star_definition = history_star_definition(capture_frames, minimum_exposure_s, before_night)
+    capture_frames = frames_of_definition(capture_frames, star_definition)
     if minimum_exposure_s is not None:
         measured_image_quality = image_quality_from_frames(capture_frames, minimum_exposure_s)
     baseline_values = {
@@ -812,11 +818,8 @@ def assemble_performance_envelope(
             measured_image_quality=measured_image_quality,
             baseline_values=values,
             guide_cadence_seconds=guide_cadence,
-            blur_tolerance_fraction=(
-                resolve_parameter(DEFAULT_BLUR_TOLERANCE_FRACTION).value
-                if blur_tolerance_fraction is None
-                else blur_tolerance_fraction
-            ),
+            blur_tolerance_fraction=blur_tolerance_fraction,
+            star_definition_version=star_definition,
         )
 
     # The excursion limit depends on the measured star width, and each

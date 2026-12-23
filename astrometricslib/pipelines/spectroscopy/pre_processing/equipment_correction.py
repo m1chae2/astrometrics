@@ -131,15 +131,16 @@ REBUILD_BOOTSTRAP_DRAWS = TunedParameter(
 # verdict. It is plumbing, not tuning.
 _BOOTSTRAP_SEED = 269
 
-# A typed star needs this signal-to-noise per resolution element to calibrate.
-# Fainter stars add noise to the median faster than they add stars. The limit
-# was 50 while the error bars were about half the real noise. When they were
-# corrected (issue #297) it became 25, the value that keeps about the same
-# number of calibration stars: 105 of 1,295 stored spectra passed 50 on the old
-# error bars, and the 105th star reads 24.8 on the new ones (2026-12-21).
+# A typed star needs this signal-to-noise per resolution element to
+# calibrate. Fainter stars add noise to the median faster than they add
+# stars. The value is on the scale of the spectrum's own scatter. It was 25
+# on the scale of the error bars, which reads about 1.7 times higher; 16.5
+# changes the fewest stars: 108 against 107 of 1,295 stored spectra,
+# with seven leaving and eight joining. The correction changes by 0.5%, less
+# than the 1.9% that chance alone gives (2026-12-22).
 MINIMUM_CALIBRATION_SIGNAL_TO_NOISE = TunedParameter(
     name="spectroscopy.equipment_minimum_signal_to_noise",
-    default=25.0,
+    default=16.5,
     unit="ratio",
     description="The least signal-to-noise per resolution element of a star that calibrates the instrument.",
     role=ParameterRole.EXCLUSION_CRITERIA,
@@ -147,7 +148,7 @@ MINIMUM_CALIBRATION_SIGNAL_TO_NOISE = TunedParameter(
     kind=HardcodedKind.STATISTICS,
     register_entry="SPE-D55",
     status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("1,295 stored spectra", "15 stacks", "2026-12-21"),
+    measured_on=("1,295 stored spectra", "15 stacks", "2026-12-22"),
 )
 
 # The degree of the polynomial under the fixed shape, and the width of the

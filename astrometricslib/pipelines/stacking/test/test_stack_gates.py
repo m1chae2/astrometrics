@@ -560,5 +560,5 @@ def test_every_stack_condition_still_gives_a_failed_gate_at_its_limit() -> None:
     sharp.expected_stack_fwhm_px = 3.0
     sharp.stacked_fwhm_px = 3.7
     assert output_gates(sharp)[aoq.SHARPNESS_GATE_NAME].status is GateStatus.FAILED
-    sharp.stacked_fwhm_px = 3.5
+    sharp.stacked_fwhm_px = 3.4
     assert output_gates(sharp)[aoq.SHARPNESS_GATE_NAME].status is GateStatus.PASSED

@@ -23,7 +23,7 @@ missing; remeasuring the frames brings it back (issue #95).
 
 import re
 import statistics
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -40,7 +40,13 @@ from astrometricslib.reports import MeasurementStatus, SubjectLevel
 from wayfindinglib.analytics.camera_profiles import profile_for_name
 from wayfindinglib.analytics.performance_envelope import (
     MINIMUM_ATTEMPTS_PER_NIGHT,
+    MINIMUM_BASELINE_SESSIONS,
     MINIMUM_FRAMES_PER_NIGHT,
+)
+from wayfindinglib.analytics.star_definitions import (
+    EARLIER_STAR_DEFINITION,
+    PRESENT_STAR_DEFINITION,
+    definition_with_enough,
 )
 from wayfindinglib.models.session.capture_frame import CaptureFrame
 from wayfindinglib.models.session.ekos_session import EkosCapture, EkosSessionContext
@@ -49,7 +55,7 @@ if TYPE_CHECKING:
     from wayfindinglib.analytics.night_index import NightFrame
 
 STAR_WIDTH_METRIC = "frame.star_width_moffat_arcsec"
-"""Star width (FWHM of a Moffat fit), in arcseconds, one row per frame."""
+"""Star width (FWHM), in arcseconds, one row per frame."""
 
 STAR_ELONGATION_METRIC = "frame.star_elongation"
 """Long axis over short axis of the stars (1 is round), one row per frame."""
@@ -61,8 +67,8 @@ BACKGROUND_METRIC = "frame.background_level_adu"
 """Median pixel value of the frame, in ADU."""
 
 PINNED_FRAME_METRICS = {
-    STAR_WIDTH_METRIC: 1,
-    STAR_ELONGATION_METRIC: 1,
+    STAR_WIDTH_METRIC: PRESENT_STAR_DEFINITION,
+    STAR_ELONGATION_METRIC: PRESENT_STAR_DEFINITION,
     SATURATED_FRACTION_METRIC: 1,
     BACKGROUND_METRIC: 1,
 }
@@ -72,6 +78,28 @@ The versions are those registered in `astrometricslib` when this code was
 written. A test fails when the registry moves past one, so a change of
 definition is reviewed here rather than mixed in silently.
 """
+
+_STAR_METRIC_PREFIX = "frame.star_"
+"""The start of the names of the star width and shape metrics, whose rows of
+the earlier definition are read too, under a name of their own."""
+
+
+def earlier_star_key(metric: str) -> str:
+    """Name the earlier definition's number of a star metric.
+
+    Parameters
+    ----------
+    metric : `str`
+        The metric's name.
+
+    Returns
+    -------
+    key : `str`
+        The key of the number in what `read_frame_measurements` gives. The
+        two versions never share a key, so they are never mixed by accident.
+    """
+    return f"{metric}@{EARLIER_STAR_DEFINITION}"
+
 
 _CALIBRATION_FOLDER_NAMES = frozenset({"dark", "bias", "flat"})
 """Folder names Ekos gives calibration exposures."""
@@ -151,7 +179,8 @@ def merge_frame_row(
     Only whole-frame rows (no color channel) of the pinned metrics count.
     The newest row gives the number when it is usable and at the pinned
     definition version; otherwise the frame has no number for that metric,
-    because an unusable newest row hides an older usable one.
+    because an unusable newest row hides an older usable one. A star metric's
+    row of the earlier definition gives a number under `earlier_star_key`.
 
     Parameters
     ----------
@@ -168,8 +197,15 @@ def merge_frame_row(
     version = pinned.get(row.metric)
     if version is None or row.subject.level != SubjectLevel.FRAME or row.subject.channel is not None:
         return
-    if usable(row) and row.definition_version == version:
-        values.setdefault(row.subject.subject_id, {})[row.metric] = (float(row.value), row.row_id)
+    if not usable(row):
+        return
+    if row.definition_version == version:
+        key = row.metric
+    elif row.metric.startswith(_STAR_METRIC_PREFIX) and row.definition_version == version - 1:
+        key = earlier_star_key(row.metric)
+    else:
+        return
+    values.setdefault(row.subject.subject_id, {})[key] = (float(row.value), row.row_id)
 
 
 def _has_value(row: Any) -> bool:
@@ -323,6 +359,94 @@ def equipment_light_frames(
             yield target, frame
 
 
+def star_values_of(values: Mapping[str, StoredValue]) -> tuple[float | None, float | None, int | None]:
+    """Give a frame's star width and elongation, both of one definition.
+
+    Parameters
+    ----------
+    values : `~collections.abc.Mapping`
+        The frame's stored numbers (`read_frame_measurements`).
+
+    Returns
+    -------
+    width_arcsec : `float` or `None`
+        The star width, `None` when it is missing or not above zero.
+    elongation : `float` or `None`
+        The elongation.
+    version : `int` or `None`
+        The definition version of both, or `None` when the frame has neither.
+    """
+    for version, name in (
+        (PRESENT_STAR_DEFINITION, str),
+        (EARLIER_STAR_DEFINITION, earlier_star_key),
+    ):
+        width = values.get(name(STAR_WIDTH_METRIC))
+        elongation = values.get(name(STAR_ELONGATION_METRIC))
+        if width is not None or elongation is not None:
+            return (
+                None if width is None else _positive(width[0]),
+                None if elongation is None else elongation[0],
+                version,
+            )
+    return None, None, None
+
+
+def frames_of_definition(frames: Iterable[CaptureFrame], version: int) -> list[CaptureFrame]:
+    """Drop the star numbers of the frames measured in another way.
+
+    Parameters
+    ----------
+    frames : `~collections.abc.Iterable` [`CaptureFrame`]
+        The frames.
+    version : `int`
+        The definition version to keep.
+
+    Returns
+    -------
+    frames : `list` [`CaptureFrame`]
+        Every frame. One of another version has no star width and roundness.
+    """
+    return [
+        frame
+        if frame.star_definition_version in (None, version)
+        else frame.model_copy(update={"star_width_arcsec": None, "roundness": None})
+        for frame in frames
+    ]
+
+
+def history_star_definition(
+    frames: Iterable[CaptureFrame], minimum_exposure_s: float | None, before_night: str | None = None
+) -> int:
+    """Choose the definition version an equipment's star history is read in.
+
+    Parameters
+    ----------
+    frames : `~collections.abc.Iterable` [`CaptureFrame`]
+        Every light frame of the equipment.
+    minimum_exposure_s : `float` or `None`
+        Shortest exposure whose star measurements count.
+    before_night : `str` or `None`, optional
+        Look only at nights earlier than this one.
+
+    Returns
+    -------
+    version : `int`
+        The newest version with as many nights as a baseline limit needs,
+        else the one with the most nights.
+    """
+    counts: Counter[tuple[int | None, str]] = Counter(
+        (frame.star_definition_version, night_of(frame))
+        for frame in usable_star_frames(frames, minimum_exposure_s or 0.0)
+    )
+    minimum_frames = resolve_parameter(MINIMUM_FRAMES_PER_NIGHT).value
+    nights = Counter(
+        version
+        for (version, night), count in counts.items()
+        if version is not None and count >= minimum_frames and (before_night is None or night < before_night)
+    )
+    return definition_with_enough(nights, int(resolve_parameter(MINIMUM_BASELINE_SESSIONS).value))
+
+
 def collect_capture_frames(
     astrometrics: Any,
     telescope_name: str,
@@ -360,8 +484,8 @@ def collect_capture_frames(
     frames = []
     for target, frame in equipment_light_frames(astrometrics, telescope_name, camera_name, targets):
         values = stored.get(target._frame_subject_id(frame), {})
+        width, elongation, star_definition = star_values_of(values)
         pixel_scale = _positive(frame.capture.pixel_scale_arcsec)
-        elongation = values.get(STAR_ELONGATION_METRIC)
         frames.append(
             CaptureFrame(
                 path=frame.path,
@@ -373,17 +497,20 @@ def collect_capture_frames(
                 sensor_temperature_c=frame.capture.sensor_temperature_c,
                 saturated_pixel_fraction=values.get(SATURATED_FRACTION_METRIC, (None, None))[0],
                 background_adu=values.get(BACKGROUND_METRIC, (None, None))[0],
-                star_width_arcsec=_positive(values.get(STAR_WIDTH_METRIC, (None, None))[0]),
+                star_width_arcsec=width,
                 # The elongation is long axis over short axis (at least 1),
                 # and roundness is its inverse (at most 1).
-                roundness=1.0 / elongation[0] if elongation is not None and elongation[0] >= 1.0 else None,
+                roundness=1.0 / elongation if elongation is not None and elongation >= 1.0 else None,
+                star_definition_version=star_definition,
                 altitude_deg=frame.pointing.altitude_deg,
                 azimuth_deg=frame.pointing.azimuth_deg,
                 pier_side=frame.pointing.pier_side,
                 pixel_scale_arcsec=pixel_scale,
                 binning=frame.capture.binning or 1,
                 measurement_rows={
-                    metric: row_id for metric, (_, row_id) in values.items() if row_id is not None
+                    metric.split("@", 1)[0]: row_id
+                    for metric, (_, row_id) in values.items()
+                    if row_id is not None
                 },
             )
         )
@@ -644,7 +771,8 @@ def roundness_baseline_signature(
     the first three cannot be one of them, whatever its exposure time, and a
     night with fewer such frames than the minimum adds nothing. So this
     lists only the frames that have all three, of the nights with enough of
-    them: each frame's night, subject, exposure time and elongation. When
+    them: each frame's night, subject, exposure time, elongation and the
+    definition version of its star numbers. When
     this signature is the same, the roundness series is the same for every
     shortest exposure time (which comes from the guiding records).
 
@@ -673,16 +801,15 @@ def roundness_baseline_signature(
         the night and its sorted frames.
     """
     minimum = resolve_parameter(MINIMUM_FRAMES_PER_NIGHT).value
-    by_night: dict[str, list[tuple[str, float, float]]] = defaultdict(list)
+    by_night: dict[str, list[tuple[str, float, float, int | None]]] = defaultdict(list)
     for frame in frames:
         if frame.is_spectral or (before_night is not None and frame.night >= before_night):
             continue
         values = stored.get(frame.subject_id, {})
-        width = _positive(values.get(STAR_WIDTH_METRIC, (None, None))[0])
-        elongation = values.get(STAR_ELONGATION_METRIC, (None, None))[0]
+        width, elongation, version = star_values_of(values)
         if width is None or elongation is None or elongation < 1.0:
             continue
-        by_night[frame.night].append((frame.subject_id, float(frame.exposure_s), elongation))
+        by_night[frame.night].append((frame.subject_id, float(frame.exposure_s), elongation, version))
     return (
         minimum,
         tuple(

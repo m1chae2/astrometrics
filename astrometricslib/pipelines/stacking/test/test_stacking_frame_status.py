@@ -121,7 +121,7 @@ def test_a_frame_with_no_time_counts_as_taken_before_the_stack() -> None:
 
 def test_a_stacked_frame_in_the_warning_band_is_flagged_with_its_numbers() -> None:
     """A stacked frame between warning and set-aside threshold is flagged."""
-    warning = resolve(STRETCHED_STAR_WARNING_ELONGATION).value
+    warning = resolve(STRETCHED_STAR_WARNING_ELONGATION).value[0]
     values = [1.10] * 9 + [warning + 0.05]
     frames = _session(values)
     elongations = {frame.path: value for frame, value in zip(frames, values, strict=True)}
@@ -142,7 +142,7 @@ def test_a_stacked_frame_in_the_warning_band_is_flagged_with_its_numbers() -> No
 
 def test_a_frame_below_the_warning_level_is_included() -> None:
     """A stacked frame just under the warning level is not flagged."""
-    warning = resolve(STRETCHED_STAR_WARNING_ELONGATION).value
+    warning = resolve(STRETCHED_STAR_WARNING_ELONGATION).value[0]
     frames = _session([1.1] * 10)
     elongations = {frame.path: 1.1 for frame in frames}
     elongations[frames[0].path] = warning - 0.01
@@ -188,7 +188,7 @@ def test_a_session_too_small_to_judge_has_no_threshold() -> None:
     limits = set_aside_limits_by_path(frames, elongations, colour_camera=_mono)
     report = build_frame_statuses(frames, [], 10_000.0, elongations, colour_camera=_mono)
 
-    assert set(limits.values()) == {None}
+    assert {limit for _warning, limit in limits.values()} == {None}
     assert all("too small for the set-aside check" in status.reason for status in report.frames)
 
 
@@ -202,14 +202,28 @@ def test_the_threshold_is_the_set_aside_checks_own_for_mono_and_colour_sessions(
 
     frames = _session(round_session)
     limits = set_aside_limits_by_path(frames, {frame.path: 1.10 for frame in frames}, colour_camera=_mono)
-    assert list(limits.values()) == [pytest.approx(floor)] * 10
+    assert [limit for _warning, limit in limits.values()] == [pytest.approx(floor)] * 10
 
     frames = _session(stretched_session)
     elongations = {frame.path: 1.30 for frame in frames}
     mono = set_aside_limits_by_path(frames, elongations, colour_camera=_mono)
     colour = set_aside_limits_by_path(frames, elongations, colour_camera=lambda path: True)
-    assert list(mono.values()) == [pytest.approx(1.30 + mono_rise)] * 10
-    assert list(colour.values()) == [pytest.approx(1.30 + colour_rise)] * 10
+    assert [limit for _warning, limit in mono.values()] == [pytest.approx(1.30 + mono_rise)] * 10
+    assert [limit for _warning, limit in colour.values()] == [pytest.approx(1.30 + colour_rise)] * 10
+
+
+def test_a_stack_never_made_again_keeps_the_warnings_of_its_old_values() -> None:
+    """Old elongations are judged by the limits that were made for them."""
+    frames = _session([1.1] * 10)
+    values = {frame.path: 1.1 for frame in frames}
+    values[frames[0].path] = 1.22
+
+    old = build_frame_statuses(frames, [], 10_000.0, {}, colour_camera=_mono, earlier_elongations=values)
+    new = build_frame_statuses(frames, [], 10_000.0, values, colour_camera=_mono)
+
+    assert old.frames[0].state == "flagged"
+    assert "warning level 1.20, set-aside threshold 1.32" in old.frames[0].reason
+    assert new.frames[0].state == "included"
 
 
 def test_spectroscopy_frames_are_never_flagged() -> None:

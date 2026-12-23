@@ -177,8 +177,8 @@ def test_judge_batch_reads_the_colour_cameras_own_elongation_rise(monkeypatch: p
     wider = frame_set_aside.COLOUR_CAMERA_ELONGATION_RISE_ABOVE_MEDIAN.model_copy(update={"default": 0.40})
     monkeypatch.setattr(frame_set_aside, "COLOUR_CAMERA_ELONGATION_RISE_ABOVE_MEDIAN", wider)
 
-    mono = judge_batch(colour_session([1.36], colour_camera=False))
-    colour = judge_batch(colour_session([1.36], colour_camera=True))
+    mono = judge_batch(colour_session([1.45], colour_camera=False))
+    colour = judge_batch(colour_session([1.45], colour_camera=True))
 
     assert [d.kind for d in mono] == ["trailed"]
     assert colour == []
@@ -194,7 +194,7 @@ def test_judge_batch_still_catches_clearly_trailed_colour_frames() -> None:
 
 def test_judge_batch_treats_a_measurement_without_the_colour_key_as_mono() -> None:
     """Older measurements, with no ``colour_camera`` key, use the mono rise."""
-    measurements = colour_session([1.36], colour_camera=True)
+    measurements = colour_session([1.45], colour_camera=True)
     for measurement in measurements:
         del measurement["colour_camera"]
 
@@ -202,11 +202,11 @@ def test_judge_batch_treats_a_measurement_without_the_colour_key_as_mono() -> No
 
 
 def test_judge_batch_scales_the_elongation_limit_to_the_session() -> None:
-    """In a session with a median of 1.28, only frames 0.12 higher move."""
+    """In a session with a median of 1.28, only frames 0.22 higher move."""
     measurements = [make_measurement(f"f{index}.fits", elongation=1.28) for index in range(12)]
     measurements[0] = make_measurement("worst.fits", elongation=2.0)
-    measurements[1] = make_measurement("bad.fits", elongation=1.41)
-    measurements[2] = make_measurement("mild.fits", elongation=1.38)
+    measurements[1] = make_measurement("bad.fits", elongation=1.51)
+    measurements[2] = make_measurement("mild.fits", elongation=1.48)
 
     moved = {decision.path for decision in judge_batch(measurements)}
 
@@ -561,7 +561,7 @@ def test_a_frame_that_breaks_two_rules_lists_both_reasons() -> None:
 
     assert [decision.path for decision in decisions] == ["both.fits"]
     assert [finding.rule for finding in decisions[0].findings] == ["trailed", "few_stars"]
-    assert decisions[0].reason.startswith("Stars trailed: elongation 1.90, limit 1.32; Few stars: 900")
+    assert decisions[0].reason.startswith("Stars trailed: elongation 1.90, limit 1.40; Few stars: 900")
 
 
 def test_the_warning_counts_each_rule_in_words() -> None:
@@ -607,7 +607,7 @@ def test_the_manifest_records_the_rule_value_and_limit(tmp_path: Path) -> None:
     )
 
     manifest = json.loads((directory / SET_ASIDE_FOLDER_NAME / MANIFEST_FILE_NAME).read_text())
-    assert manifest[0]["reason"] == "Stars trailed: elongation 1.64, limit 1.32"
+    assert manifest[0]["reason"] == "Stars trailed: elongation 1.64, limit 1.40"
     assert manifest[0]["star_elongation"] == pytest.approx(1.64)
     assert manifest[0]["rules"] == ["trailed"]
 

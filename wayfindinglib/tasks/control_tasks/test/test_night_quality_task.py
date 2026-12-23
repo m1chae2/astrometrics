@@ -17,7 +17,7 @@ from astrometricslib import AppConfiguration, FrameRecord
 from astrometricslib.drivers import VersionedCache
 from astrometricslib.exceptions import NotFoundError
 from astrometricslib.models.target import FrameCapture
-from wayfindinglib.analytics.result_quality.efficiency import STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC
+from wayfindinglib.analytics.result_quality.efficiency import STAR_WIDTH_ARCSEC_METRIC
 from wayfindinglib.analytics.result_quality.judge_results import needs_attention
 from wayfindinglib.analytics.result_quality.science_goal import science_goal_for_setting
 from wayfindinglib.analytics.test.library_version_helpers import attach_library_versions
@@ -123,7 +123,7 @@ def test_set_aside_frames_recorded_by_rows_are_counted_apart() -> None:
             path=f"/lib/lights/HD 1/Scope/CamA/moved_{index}.fits",
             capture=FrameCapture(started_at=stamp, exposure_s=60),
         )
-        metric = STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC if index < 2 else "frame.set_aside_sky_median_adu"
+        metric = STAR_WIDTH_ARCSEC_METRIC if index < 2 else "frame.set_aside_sky_median_adu"
         rows.append(make_row(metric, 1, 0.5, target, extra, moved))
 
     (entry,) = _review(FakeLibrary([target], rows)).targets

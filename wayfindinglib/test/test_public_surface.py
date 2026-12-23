@@ -2,7 +2,7 @@
 
 Description: `Wayfinder` is the only door into this library that code
 outside it should use. `observatory` holds the status, the run of a night and
-seven groups named by topic, `planner` four groups and `review` two.
+seven groups named by topic, and `planner` holds `suggest` and four groups.
 Renaming, adding or removing a public name is a change to the library's
 contract with the backend, the MCP servers and the UI, so it must be a
 deliberate edit to the lists below rather than a side effect of moving
@@ -34,7 +34,7 @@ from wayfindinglib.api.planner import Planner
 from wayfindinglib.drivers.butler import DiskButler
 
 BASELINE = Path(__file__).with_name("public_api_rules_baseline.txt")
-"""Known departures from the public API design rules, emptied by issue #206."""
+"""Known departures from the public API design rules."""
 
 EXPECTED_EXPORTS = frozenset({
     "ChecklistItem",
@@ -197,7 +197,7 @@ def test_the_wayfinder_itself_only_closes() -> None:
 
 
 def test_the_internal_calls_are_pinned(observatory: Observatory) -> None:
-    """The simulator's calls are these eight and no more."""
+    """The simulator's calls are the pinned ones and no more."""
     assert _public_names(InternalCalls(observatory._context)) == INTERNAL_CALLS
 
 

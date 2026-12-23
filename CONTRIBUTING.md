@@ -84,7 +84,7 @@ def count_night_stars(target, night):
     return [astrometrics.visualization.find_stars(frame.path).star_count for frame in frames]
 
 
-print(count_night_stars("M 31", "2026-11-20"))
+print(count_night_stars(astrometrics.targets.get("M 31"), "2026-11-20"))
 ```
 
 The same function in the library. Each public call is replaced with the owner its docstring names. The owner of `targets.frames.query` also takes the configuration, which the public object held, so it becomes an input:
@@ -106,7 +106,7 @@ The driver lines stay in the script. The steps:
 2. Move the function into `astrometricslib/pipelines/shared/` when several pipelines need it, or else into the package of the stage it serves, such as `pipelines/stacking/post_processing/`. Replace each public call with the owner named on its `Owner:` line.
 3. Make each number you chose a `TunedParameter`. List a plain constant in the parameter inventory.
 4. Write the tests and the docstrings: a description at the top of each file and a docstring on every function and test. Update the README of the package the function joins.
-5. If a public method is wanted, add a thin wrapper on the sub-API whose work it matches, in `astrometricslib/api/`, whose docstring names the new function as its owner. It returns a typed result model with plain Python numbers. `astrometricslib/test/test_public_surface.py` checks its name, arguments and owner; describe it in `astrometricslib/api/README.md`.
+5. If a public method is wanted, add a thin wrapper on the sub-API whose work it matches, in `astrometricslib/api/`, whose docstring names the new function as its owner. It returns a typed result model with plain Python numbers. `astrometricslib/test/test_public_surface.py` checks its name, arguments and owner; describe it in `astrometricslib/api/README.md`. The [design guide](astrometricslib/api/DESIGN_GUIDE.md) says how a name is chosen and approved.
 6. Decide what the AI tools do with a new public method in `mcp_servers/inventory/tool_dispositions.py`. A public method with no decision fails a test. Then run `.venv/bin/python -m mcp_servers.inventory --write-runtime-manifests` and `.venv/bin/python build/mcp/generate_client_configs.py`.
 
 ## Documentation

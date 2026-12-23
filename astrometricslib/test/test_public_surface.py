@@ -53,7 +53,7 @@ from astrometricslib._internal.public_api_rules import (
 from astrometricslib._internal.testing import astrometrics_with_drivers
 
 BASELINE = Path(__file__).with_name("public_api_rules_baseline.txt")
-"""Known departures from the public API design rules, emptied by issue #206."""
+"""Known departures from the public API design rules."""
 
 # The public surface. Changing this set on purpose -- adding, removing, or
 # renaming an export -- is a real, visible change to the library's contract
@@ -646,6 +646,18 @@ def test_only_the_simulator_may_use_internal_calls_of_a_library_object() -> None
     assert not offenders, f"internal calls of a library object outside the simulator: {offenders}"
 
 
+def test_astrometrics_has_no_internal_calls() -> None:
+    """The simulator needs none today, so `Astrometrics` has none.
+
+    A call added there must be added to a pinned list here, as
+    `wayfindinglib/test/test_public_surface.py` does for `Wayfinder`.
+    """
+    from unittest.mock import MagicMock
+
+    astrometrics = astrometrics_with_drivers(astrometricslib.AppConfiguration(), MagicMock())
+    assert not hasattr(astrometrics, "_internal")
+
+
 def _rule_violations() -> set[str]:
     """Check every public method of `Astrometrics` against the design rules.
 
@@ -671,12 +683,14 @@ def test_public_methods_follow_the_design_rules_or_are_in_the_baseline() -> None
 
 
 @pytest.mark.parametrize("library", ["astrometricslib", "wayfindinglib"])
-def test_each_baseline_file_says_issue_206_empties_it(library: str) -> None:
-    """Both baseline files exist and say in their header #206 empties them."""
+def test_each_baseline_file_names_the_design_guide(library: str) -> None:
+    """Both baseline files exist, and their header names a guide that does."""
     path = Path(__file__).resolve().parents[2] / library / "test" / "public_api_rules_baseline.txt"
     assert path.exists(), f"missing {path}"
     header = "\n".join(line for line in path.read_text(encoding="utf-8").splitlines() if line.startswith("#"))
-    assert "#206" in header and "empty this file" in header, path
+    guide = "astrometricslib/api/DESIGN_GUIDE.md"
+    assert guide in header, path
+    assert (Path(__file__).resolve().parents[2] / guide).exists()
 
 
 class _FakeApi:

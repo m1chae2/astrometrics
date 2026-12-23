@@ -32,6 +32,7 @@ Everything else is private and may change. The simulator alone also uses a few i
 
 ## Related pages
 
+- [Design guide](../../astrometricslib/api/DESIGN_GUIDE.md): the rules for a public call
 - [Using the libraries](../../documentation/api/using_the_libraries.md)
 - [Monitoring, control and planning](../../documentation/observatory/planning_control_review.md)
 - [Models](../models/README.md)

@@ -5,9 +5,9 @@ estimator, which cannot use the width it is about to measure), the values
 that follow the star width use the setup's typical width,
 `run_bases.TYPICAL_STAR_WIDTH_PX`. This tuner derives it from this
 observatory's stored data: the median, over the setup's stored raw frames, of
-each frame's Gaussian width of its brightest stars, which is the one
-star-width scale (`run_bases.StarWidthEstimator`). The typical trail width of
-a spectrum is tuned in `pipelines.spectroscopy.trail_width_tuning`.
+each frame's star width, which is the one star-width scale
+(`run_bases.StarWidthEstimator`). The typical trail width of a spectrum is
+tuned in `pipelines.spectroscopy.trail_width_tuning`.
 """
 
 import statistics
@@ -23,7 +23,7 @@ from astrometricslib.models.tuned_parameter import (
     ParameterSource,
     TunedParameter,
 )
-from astrometricslib.pipelines.shared.quality.metrics import FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX
+from astrometricslib.pipelines.shared.quality.metrics import FRAME_STAR_WIDTH_MOFFAT_PX, definition_version_of
 
 # A stack's optic matches the setup's when its stored focal length is within
 # this share of the optic's: the same 2% tolerance a frame's optic is chosen
@@ -95,7 +95,12 @@ def tune_typical_star_width(inputs: TuningInputs) -> TuningResult:
     from astrometricslib.parameters import resolve_parameter
 
     optic = inputs.configuration.get_observatory_setups().optic_named(inputs.setup.optic_name)
-    rows = camera_rows(inputs.configuration, inputs.setup.camera_name, FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX)
+    rows = camera_rows(
+        inputs.configuration,
+        inputs.setup.camera_name,
+        FRAME_STAR_WIDTH_MOFFAT_PX,
+        definition_version=definition_version_of(FRAME_STAR_WIDTH_MOFFAT_PX),
+    )
     widths = widths_of_optic(
         rows,
         inputs.setup.optic_name,
@@ -107,17 +112,14 @@ def tune_typical_star_width(inputs: TuningInputs) -> TuningResult:
     return TuningResult(
         values={TYPICAL_STAR_WIDTH_PX.name: statistics.median(widths)},
         sample=len(widths),
-        source=(
-            f"Median Gaussian width of the brightest stars of {len(widths)} stored frames "
-            "of this camera and optic"
-        ),
+        source=(f"Median star width of {len(widths)} stored frames of this camera and optic"),
     )
 
 
 TYPICAL_STAR_WIDTH_TUNER = Tuner(
     name="foundation.typical_star_width",
     parameters=(TYPICAL_STAR_WIDTH_PX,),
-    method="The median Gaussian width of the brightest stars over the setup's stored raw frames.",
+    method="The median star width over the setup's stored raw frames.",
     tune=tune_typical_star_width,
 )
 

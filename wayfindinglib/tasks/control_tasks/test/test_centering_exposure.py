@@ -178,7 +178,7 @@ class _Quality:
         self.records = self
         self._rows = {
             centering_exposure.ZERO_POINT_METRIC: zero_points,
-            centering_exposure.STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC: widths,
+            centering_exposure.STAR_WIDTH_ARCSEC_METRIC: widths,
         }
 
     def get_capture_settings(self, ids: list[int] | None = None) -> list[StoredCaptureSetting]:
@@ -205,6 +205,7 @@ class _Quality:
         rows = [
             SimpleNamespace(
                 value=value,
+                definition_version=2,
                 measured_at=datetime.fromtimestamp(NOW - index, UTC),
                 subject=SimpleNamespace(
                     subject_id=f"T/Scope/Cam/frame_{index}.fits",
@@ -405,7 +406,7 @@ def test_the_metric_names_exist_in_the_library() -> None:
 
     names = set(get_metric_registry().names())
     assert centering_exposure.ZERO_POINT_METRIC in names
-    assert centering_exposure.STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC in names
+    assert centering_exposure.STAR_WIDTH_ARCSEC_METRIC in names
 
 
 def test_predict_star_counts_gives_the_limit_and_count_per_exposure(

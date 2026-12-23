@@ -6,14 +6,23 @@ builds its own made-up frame records and measurements, so no FITS data is
 read.
 """
 
+from datetime import UTC, datetime
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from astrometricslib._internal.drivers.quality_store import QualityStore
+from astrometricslib.models.quality.measurement import (
+    MeasurementOrigin,
+    MeasurementStatus,
+    QualityMeasurement,
+    QualitySubject,
+    SubjectLevel,
+)
 from astrometricslib.models.target import FrameRecord
 from astrometricslib.models.test.frame_support import make_frame as make_record
+from astrometricslib.pipelines.shared.quality.test.star_shape_support import stand_in_measurer
 from astrometricslib.pipelines.stacking.pre_processing import frame_set_aside
 from astrometricslib.pipelines.stacking.pre_processing.frame_set_aside import (
     find_frames_to_set_aside,
@@ -230,7 +239,7 @@ def test_a_frame_that_is_wide_and_trailed_lists_both_rules() -> None:
     decisions = judge_batch(measurements)
 
     assert [finding.rule for finding in decisions[0].findings] == ["trailed", "wide_stars"]
-    assert decisions[0].reason.startswith("Stars trailed: elongation 1.90, limit 1.32; Stars wide: 4.00 px")
+    assert decisions[0].reason.startswith("Stars trailed: elongation 1.90, limit 1.40; Stars wide: 4.00 px")
 
 
 def test_a_frame_that_is_wide_and_trailed_is_stored_as_trailed() -> None:
@@ -290,10 +299,72 @@ def test_the_warning_counts_wide_stars_in_words() -> None:
     )
 
 
-def test_the_measurer_reads_the_stored_width_beside_the_stored_elongation(
-    monkeypatch: pytest.MonkeyPatch,
+def stored_row(path: str, metric: str, value: float, version: int) -> QualityMeasurement:
+    """Build a stored star row of one frame of target T.
+
+    Returns
+    -------
+    row : `QualityMeasurement`
+        A row of the given definition version.
+    """
+    return QualityMeasurement(
+        metric=metric,
+        definition_version=version,
+        subject=QualitySubject(
+            level=SubjectLevel.FRAME, subject_id=frame_set_aside.frame_subject_id(path, "T"), target_id="T"
+        ),
+        status=MeasurementStatus.MEASURED,
+        value=value,
+        origin=MeasurementOrigin.MEASURED,
+        run_id=f"run-{version}",
+        measured_at=datetime(2026, 12, 1 + version, tzinfo=UTC),
+    )
+
+
+def test_frames_measured_two_ways_are_all_measured_anew_before_they_are_judged(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A frame with stored rows is not fitted again; its width is stored."""
+    """Old frames and new ones are judged on one scale.
+
+    Eight frames hold widths of the earlier definition, which reads narrower,
+    and four hold present ones. Only the eight are given to Siril, and no
+    frame is set aside for a difference that is only between the two ways.
+    """
+    paths = [f"/library/lights/T/T_Light_{number:03d}.fits" for number in range(12)]
+    old, new = paths[:8], paths[8:]
+    store = QualityStore(str(tmp_path / "astrometrics.db"))
+    store.write_measurements([
+        *(stored_row(path, "frame.star_width_moffat_px", 1.7, 1) for path in old),
+        *(stored_row(path, "frame.star_elongation", 1.05, 1) for path in old),
+        *(stored_row(path, "frame.star_width_moffat_px", 3.0, 2) for path in new),
+        *(stored_row(path, "frame.star_elongation", 1.1, 2) for path in new),
+    ])
+    monkeypatch.setattr(QualityStore, "from_configuration", lambda configuration: store)
+    monkeypatch.setattr(
+        frame_set_aside.raw_frame_check,
+        "measure_raw_frame",
+        lambda path: width_batch([3.0])[0] | {"camera": "X"},
+    )
+    asked: list[str] = []
+    monkeypatch.setattr(
+        frame_set_aside, "measure_star_shapes", stand_in_measurer(lambda path: 3.0, asked, elongation=1.1)
+    )
+    frames = [make_frame(path, 1000.0 + number) for number, path in enumerate(paths)]
+
+    report = frame_set_aside.find_frames_to_set_aside(frames, target_id="T")
+
+    assert sorted(asked) == old
+    assert [measurement["star_width_px"] for measurement in report.measurements] == pytest.approx([3.0] * 12)
+    assert [measurement["star_elongation"] for measurement in report.measurements] == pytest.approx(
+        [1.1] * 12
+    )
+    assert report.moved == []
+    # What was measured here is kept for the stage to store.
+    assert sum("_star_shapes" in measurement for measurement in report.measurements) == 8
+
+
+def test_a_frame_with_present_values_is_not_measured_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stored values of the present definition are used as they are."""
     path = "/library/lights/T/T_Light_001.fits"
     subject = frame_set_aside.frame_subject_id(path, "T")
     monkeypatch.setattr(frame_set_aside, "stored_star_elongations", lambda target_id: {subject: 1.1})
@@ -301,34 +372,12 @@ def test_the_measurer_reads_the_stored_width_beside_the_stored_elongation(
     monkeypatch.setattr(
         frame_set_aside.raw_frame_check, "measure_raw_frame", lambda frame_path: {"camera": "X"}
     )
-    monkeypatch.setattr(
-        frame_set_aside,
-        "measure_star_profile_planes",
-        lambda *_: pytest.fail("a stored frame must not be fitted again"),
-    )
+    asked: list[str] = []
+    monkeypatch.setattr(frame_set_aside, "measure_star_shapes", stand_in_measurer(lambda path: 9.0, asked))
 
-    measurement = frame_set_aside.make_set_aside_measurer("T")(path)
+    measurement = frame_set_aside.make_set_aside_measurer("T", [path])(path)
 
+    assert asked == []
     assert measurement["star_width_px"] == pytest.approx(2.4)
     assert measurement["star_elongation"] == pytest.approx(1.1)
     assert measurement["elongation_source"] == "stored"
-
-
-def test_the_measurer_takes_the_width_of_the_fit_it_makes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A frame with no stored rows gets its width from the planes it fits."""
-    results = [
-        ("R", SimpleNamespace(elongation=1.1, width_px=2.0), ""),
-        ("G", SimpleNamespace(elongation=1.2, width_px=2.6), ""),
-        ("B", SimpleNamespace(elongation=1.3, width_px=3.0), ""),
-    ]
-    monkeypatch.setattr(frame_set_aside, "stored_star_elongations", lambda target_id: {})
-    monkeypatch.setattr(frame_set_aside, "stored_star_widths", lambda target_id: {})
-    monkeypatch.setattr(
-        frame_set_aside.raw_frame_check, "measure_raw_frame", lambda frame_path: {"camera": "X"}
-    )
-    monkeypatch.setattr(frame_set_aside, "measure_star_profile_planes", lambda *_: results)
-
-    measurement = frame_set_aside.make_set_aside_measurer("T")("/library/lights/T/T_Light_002.fits")
-
-    assert measurement["star_width_px"] == pytest.approx(2.6)
-    assert measurement["elongation_source"] == "measured"

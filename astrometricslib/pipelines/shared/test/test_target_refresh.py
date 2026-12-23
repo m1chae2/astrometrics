@@ -439,6 +439,7 @@ PRIVATE_FRAME_STAMPS = {
     "_kept_by_hand": True,
 }
 PRIVATE_QUALITY_NOTES = {
+    "_star_width_method": 2,
     "_sky_level_method": 2,
     "_saturated_fraction_limit_adu": 65000.0,
     "_registration_dx_px": 3.5,

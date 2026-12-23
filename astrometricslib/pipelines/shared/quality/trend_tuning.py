@@ -38,7 +38,7 @@ from astrometricslib.pipelines.shared.quality.frame_trends import (
     TREND_WINDOW_FRAMES,
     describe_trend,
 )
-from astrometricslib.pipelines.shared.quality.metrics import FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX
+from astrometricslib.pipelines.shared.quality.metrics import FRAME_STAR_WIDTH_MOFFAT_PX, definition_version_of
 
 # A change that ordinary windows reach one time in twenty: the usual
 # one-sided 5% level for "larger than chance".
@@ -127,7 +127,12 @@ def tune_trend_threshold(inputs: TuningInputs) -> TuningResult:
     TuningSkippedError
         If too few ordinary windows are stored.
     """
-    rows = camera_rows(inputs.configuration, inputs.setup.camera_name, FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX)
+    rows = camera_rows(
+        inputs.configuration,
+        inputs.setup.camera_name,
+        FRAME_STAR_WIDTH_MOFFAT_PX,
+        definition_version=definition_version_of(FRAME_STAR_WIDTH_MOFFAT_PX),
+    )
     window = int(resolve(TREND_WINDOW_FRAMES).value)
     changes = chance_changes(nightly_series(rows), window, float(resolve(STEADY_STEP_FRACTION).value))
     minimum = TREND_THRESHOLD_PERCENT.minimum_sample or 0

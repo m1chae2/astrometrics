@@ -125,7 +125,6 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.intensity_variance im
     build_pixel_noise_model,
     find_rejection_map,
     propagate_calibration_errors,
-    summarize_spectrum_noise,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.measured_line_spread import (
     measure_line_spread,
@@ -185,9 +184,6 @@ from astrometricslib.pipelines.spectroscopy.processing.detection_label_limits im
 )
 from astrometricslib.pipelines.spectroscopy.processing.emission_redshift import (
     ZERO_ORDER_POSITION_ERROR_PX,
-)
-from astrometricslib.pipelines.spectroscopy.processing.line_signal_to_noise import (
-    line_window_signal_to_noise,
 )
 from astrometricslib.pipelines.spectroscopy.processing.ripple_significance import DetectionLimits
 from astrometricslib.pipelines.spectroscopy.processing.second_order_risk import (
@@ -1347,8 +1343,6 @@ class _SpectrumParts:
         The result of `analyze_spectrum`.
     catalog_comparison : `Any`
         The comparison of the measured type and color with the catalog's.
-    noise_summary : `Any`
-        The signal-to-noise summary, or `None` without errors.
     """
 
     corrected: _CorrectedSpectrum
@@ -1356,7 +1350,6 @@ class _SpectrumParts:
     measured_line_spread: Any
     analysis: Any
     catalog_comparison: Any
-    noise_summary: Any
 
 
 def _image_airmass(
@@ -3803,7 +3796,6 @@ class SpectroscopyPipeline:
         measured_line_spread = parts.measured_line_spread
         analysis = parts.analysis
         catalog_comparison = parts.catalog_comparison
-        noise_summary = parts.noise_summary
 
         # The star's catalog reddening, when it has a Gaia DR3 id. It is only
         # recorded beside the measured type, for the later comparison; the
@@ -3828,8 +3820,6 @@ class SpectroscopyPipeline:
         calibrated_spectrum_checkpoint = input_quality_checkpoint(
             result.get("zero_order_saturated_pixel_fraction"),
             zero_point,
-            noise_summary=noise_summary,
-            noise_model=noise_model,
         )
         stage_quality = [
             assess_raw_frame_quality(
@@ -3915,15 +3905,10 @@ class SpectroscopyPipeline:
                     "windows_angstrom": [[low, high] for low, high in windows],
                 })
         source = self.spectrum_source or SpectrumSource("", "", "", "")
-        # The stored value comes from the error bars only. The estimate from
-        # the spectrum's own scatter is on another scale and never stands in.
-        signal_to_noise = (
-            noise_summary.median_snr_per_resolution_element if noise_summary is not None else None
-        )
         self._record_a_star_check(
             placement.star_id,
             catalog_spectral_type,
-            signal_to_noise if signal_to_noise is not None else analysis.signal_to_noise,
+            analysis.signal_to_noise,
             wavelengths_array,
             flux if is_response_corrected else None,
             analysis.is_emission_line_source,
@@ -3933,7 +3918,7 @@ class SpectroscopyPipeline:
         )
         quality = build_spectrum_quality(
             stage_quality,
-            signal_to_noise=signal_to_noise,
+            signal_to_noise=analysis.signal_to_noise,
             catalog_comparison=catalog_comparison,
         )
         extinction_record_model = (
@@ -4046,9 +4031,9 @@ class SpectroscopyPipeline:
 
         These are steps 4 and 5 of `_build_spectrum_record` without the
         lookups: the instrument response and airmass scaling, the error
-        propagation, the analysis, the comparison with the catalog type and
-        color, and the signal-to-noise summary. A worker process can make
-        them (see `_analyze_star_in_worker`).
+        propagation, the analysis, and the comparison with the catalog type
+        and color. A worker process can make them (see
+        `_analyze_star_in_worker`).
 
         Parameters
         ----------
@@ -4209,46 +4194,12 @@ class SpectroscopyPipeline:
             ),
             response_corrected_intensity_errors=response_corrected_errors,
         )
-        # The signal-to-noise numbers from the per-sample errors use the same
-        # brightness the post-hoc estimate saw (`best_available_intensity`).
-        noise_summary = (
-            summarize_spectrum_noise(
-                np.array(wavelengths_angstrom),
-                np.array(best_available_intensity),
-                best_available_errors,
-                analysis.resolution_element_angstrom,
-                analysis.signal_to_noise,
-                self.line_spread_profile,
-                result.get("sample_correlation", ()),
-            )
-            if best_available_errors is not None
-            else None
-        )
-        if noise_summary is not None:
-            # The signal-to-noise where the classifying lines are measured,
-            # with the measured line spread when there is one (else the stored
-            # one).
-            # A failure here leaves the number out (None) and never fails
-            # the spectrum: it is a reported number with no limit.
-            try:
-                snr_at_lines = line_window_signal_to_noise(
-                    np.array(wavelengths_angstrom),
-                    np.array(best_available_intensity),
-                    best_available_errors,
-                    analysis.resolution_element_angstrom,
-                    to_resolution_profile(measured_line_spread) or self.line_spread_profile,
-                )
-            except (AttributeError, *DATA_ERRORS):
-                logger.exception("The signal-to-noise at the classifying lines could not be computed")
-                snr_at_lines = None
-            noise_summary = replace(noise_summary, snr_at_classifying_lines=snr_at_lines)
         return _SpectrumParts(
             corrected=corrected,
             response_corrected_errors=response_corrected_errors,
             measured_line_spread=measured_line_spread,
             analysis=analysis,
             catalog_comparison=catalog_comparison,
-            noise_summary=noise_summary,
         )
 
     def _correct_wavelengths_and_efficiency(

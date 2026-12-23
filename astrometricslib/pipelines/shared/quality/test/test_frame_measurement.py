@@ -8,7 +8,6 @@ only checks that it runs and returns finite numbers.
 
 import importlib
 import math
-import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -28,7 +27,6 @@ from astrometricslib.models.quality.gate_result import GateStatus
 from astrometricslib.models.quality.measurement import MeasurementStatus, QualityMeasurement
 from astrometricslib.models.target import FrameCapture, FrameRecord
 from astrometricslib.models.test.frame_support import make_frame
-from astrometricslib.pipelines.astrometry.pre_processing.fwhm import measure_fwhm_from_data
 from astrometricslib.pipelines.shared.quality.clipped_frames import CLIPPED_FRAME_ZERO_FRACTION
 from astrometricslib.pipelines.shared.quality.frame_measurement import (
     frame_subject_id,
@@ -49,8 +47,6 @@ from astrometricslib.pipelines.shared.quality.metrics import (
     FRAME_STAR_ELONGATION,
     FRAME_STAR_ELONGATION_ANGLE_DEG,
     FRAME_STAR_ELONGATION_COHERENCE,
-    FRAME_STAR_WIDTH_EFFECTIVE_ARCSEC,
-    FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX,
     FRAME_STAR_WIDTH_MOFFAT_ARCSEC,
     FRAME_STAR_WIDTH_MOFFAT_PX,
     FRAME_STAR_WIDTH_REGION_PX,
@@ -62,20 +58,8 @@ from astrometricslib.pipelines.shared.quality.sky_electrons import (
     look_up_frame_sensor_noise,
     measure_sky_electrons,
 )
-from astrometricslib.pipelines.shared.quality.star_profile_fitting import (
-    PIXEL_BLUR_FWHM_SQUARED_FACTOR,
-    RegionWidth,
-    StarProfileResult,
-    StarWidthSample,
-    _mean_ellipticity_angle,
-    effective_star_width_px,
-    measure_field_region_widths,
-    measure_star_profiles,
-)
-from astrometricslib.pipelines.shared.quality.time_budget import (
-    FRAME_MEASUREMENT_TIME_BUDGET_SECONDS,
-    Stopwatch,
-)
+from astrometricslib.pipelines.shared.quality.star_shapes import STAR_LIST_FAILED_REASON_PREFIX, StarShapes
+from astrometricslib.pipelines.shared.quality.test.star_shape_support import even_star_shapes
 from astrometricslib.test.golden import measurements as golden_measurements
 
 # The camera setting of the synthetic frames, and the numbers the profile holds
@@ -90,11 +74,6 @@ PIXEL_SCALE_ARCSEC = 2.0
 SATURATION_ADU = 60000.0
 FRAME_SIZE = 700
 TRUE_WIDTH_PX = 3.0
-
-# The star width must come back within this fraction of the truth. The fits on
-# synthetic stars recovered it within 0.5 percent over widths of 2 to 6 px and
-# power indices of 2 to 5; 3 percent leaves room for the random draw.
-WIDTH_TOLERANCE_FRACTION = 0.03
 
 MEASURED_AT = datetime(2026, 10, 22, 6, 0, tzinfo=UTC)
 
@@ -334,7 +313,7 @@ def _run(path: str, **overrides: object) -> list[QualityMeasurement]:
         "measured_at": MEASURED_AT,
         "capture_setting_id": 3,
         "bias_level_adu": BIAS_LEVEL_ADU,
-        "measure_gaussian_width": measure_fwhm_from_data,
+        "star_shapes": even_star_shapes(TRUE_WIDTH_PX, star_count=400),
     }
     arguments.update(overrides)
     return measure_frame(**arguments)
@@ -410,56 +389,28 @@ def test_subject_carries_target_night_setting_and_run(
 def test_star_width_is_recovered_in_pixels_and_arcseconds(
     round_frame_result: dict[str, list[QualityMeasurement]],
 ) -> None:
-    """The Moffat width matches the true 3 px; arcsec uses the scale."""
+    """The frame gets the given star width; arcsec uses the scale."""
     width_px = round_frame_result[FRAME_STAR_WIDTH_MOFFAT_PX][0]
     width_arcsec = round_frame_result[FRAME_STAR_WIDTH_MOFFAT_ARCSEC][0]
     assert width_px.status == MeasurementStatus.MEASURED
-    assert width_px.value == pytest.approx(TRUE_WIDTH_PX, rel=WIDTH_TOLERANCE_FRACTION)
+    assert width_px.value == pytest.approx(TRUE_WIDTH_PX)
     assert width_px.sample_count is not None and width_px.sample_count >= 30
-    assert width_px.uncertainty is not None and 0.0 < width_px.uncertainty < 0.1
+    assert width_px.uncertainty is not None and width_px.uncertainty < 0.1
+    assert "400 stars" in width_px.reason
     assert width_arcsec.value == pytest.approx(width_px.value * PIXEL_SCALE_ARCSEC)
     assert "frame record" in width_arcsec.reason
 
 
-def test_round_stars_read_round(round_frame_result: dict[str, list[QualityMeasurement]]) -> None:
-    """Round stars give an elongation near 1 and a weak angle."""
-    elongation = round_frame_result[FRAME_STAR_ELONGATION][0]
-    assert 1.0 <= elongation.value < 1.06
+def test_the_star_shape_rows_follow_the_star_list(
+    round_frame_result: dict[str, list[QualityMeasurement]],
+) -> None:
+    """The elongation, its direction and every region come from the list."""
+    assert round_frame_result[FRAME_STAR_ELONGATION][0].value == pytest.approx(1.05)
+    assert round_frame_result[FRAME_STAR_ELONGATION_ANGLE_DEG][0].value == pytest.approx(30.0)
+    for metric in FRAME_STAR_WIDTH_REGION_PX.values():
+        assert round_frame_result[metric][0].value == pytest.approx(TRUE_WIDTH_PX)
     coherence = round_frame_result[FRAME_STAR_ELONGATION_COHERENCE][0]
     assert coherence.value is not None and 0.0 <= coherence.value <= 1.0
-
-
-def test_stretched_stars_give_their_elongation_and_angle() -> None:
-    """Stars stretched by 1.5 along 0.5 rad are measured, not cut."""
-    angle_rad = 0.5
-    result = measure_star_profiles(_make_frame_pixels(elongation=1.5, angle_rad=angle_rad), SATURATION_ADU)
-    assert result.width_px == pytest.approx(TRUE_WIDTH_PX, rel=WIDTH_TOLERANCE_FRACTION)
-    assert result.elongation == pytest.approx(1.5, abs=0.06)
-    assert result.angle_deg == pytest.approx(math.degrees(angle_rad), abs=3.0)
-    assert result.angle_coherence is not None and result.angle_coherence > 0.95
-
-
-def test_strongly_trailed_stars_are_still_found() -> None:
-    """At a stretch of 2.2, where a roundness cut drops all stars, it works."""
-    result = measure_star_profiles(_make_frame_pixels(elongation=2.2, angle_rad=1.0, seed=11), SATURATION_ADU)
-    assert result.elongation is not None
-    assert result.elongation == pytest.approx(2.2, abs=0.15)
-    assert result.width_px == pytest.approx(TRUE_WIDTH_PX, rel=WIDTH_TOLERANCE_FRACTION)
-
-
-def test_wing_shape_does_not_bias_the_width() -> None:
-    """Heavy wings (beta 2) and light wings (beta 5) both read near 3 px."""
-    for beta in (2.0, 5.0):
-        result = measure_star_profiles(_make_frame_pixels(beta=beta, seed=21), SATURATION_ADU)
-        assert result.width_px == pytest.approx(TRUE_WIDTH_PX, rel=WIDTH_TOLERANCE_FRACTION)
-        assert result.median_beta == pytest.approx(beta, rel=0.1)
-
-
-def test_saturated_stars_are_left_out() -> None:
-    """With a top level every star reaches, no width is given."""
-    result = measure_star_profiles(_make_frame_pixels(), 1000.0)
-    assert result.width_px is None
-    assert "at least" in result.reason
 
 
 def test_sky_in_electrons_and_the_two_noise_parts(
@@ -488,12 +439,10 @@ def test_header_metrics_come_from_the_frame_record(
 def test_existing_metrics_agree_with_the_functions_that_define_them(
     round_frame_result: dict[str, list[QualityMeasurement]],
 ) -> None:
-    """The four existing frame metrics are reported."""
+    """The background, saturation and region count are reported."""
     background = round_frame_result[FRAME_BACKGROUND_LEVEL][0].value
     assert background == pytest.approx(BIAS_LEVEL_ADU + SKY_ABOVE_BIAS_ADU, rel=0.01)
     assert round_frame_result[FRAME_SATURATED_PIXEL_FRACTION][0].value == pytest.approx(0.0)
-    gaussian = round_frame_result[FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX][0]
-    assert gaussian.value == pytest.approx(TRUE_WIDTH_PX, rel=0.15)
     assert round_frame_result[FRAME_DETECTED_REGION_COUNT][0].value > 10
 
 
@@ -556,6 +505,24 @@ def test_no_pixel_scale_gives_not_measured_arcseconds_only(round_frame_path: str
     assert "pixel scale" in rows[FRAME_STAR_WIDTH_MOFFAT_ARCSEC][0].reason
 
 
+def test_a_frame_with_no_shape_keeps_its_width(round_frame_path: str) -> None:
+    """Stars that Siril calls exactly round give a width and no elongation."""
+    rows = _by_metric(_run(round_frame_path, star_shapes=even_star_shapes(TRUE_WIDTH_PX, 1.0)))
+    assert rows[FRAME_STAR_WIDTH_MOFFAT_PX][0].value == pytest.approx(TRUE_WIDTH_PX)
+    assert rows[FRAME_STAR_ELONGATION][0].status == MeasurementStatus.NOT_MEASURED
+    assert "exactly round" in rows[FRAME_STAR_ELONGATION][0].reason
+
+
+def test_a_failed_siril_leaves_the_other_metrics_measured(round_frame_path: str) -> None:
+    """Only the star rows are missing, each with the reason."""
+    failed = StarShapes(reason=f"{STAR_LIST_FAILED_REASON_PREFIX}: not found")
+    rows = _by_metric(_run(round_frame_path, star_shapes=failed))
+    assert rows[FRAME_BACKGROUND_LEVEL][0].value is not None
+    for metric in (FRAME_STAR_WIDTH_MOFFAT_PX, FRAME_STAR_ELONGATION, *FRAME_STAR_WIDTH_REGION_PX.values()):
+        assert rows[metric][0].status == MeasurementStatus.NOT_MEASURED
+        assert rows[metric][0].reason == failed.reason
+
+
 def test_missing_temperatures_are_not_measured(round_frame_path: str) -> None:
     """A record without temperatures gives not_measured rows, not zero."""
     frame = _frame_record(round_frame_path, sensor_temperature_c=None, focuser_temperature_c=None)
@@ -563,52 +530,6 @@ def test_missing_temperatures_are_not_measured(round_frame_path: str) -> None:
     for metric in (FRAME_SENSOR_TEMPERATURE, FRAME_FOCUSER_TEMPERATURE):
         assert rows[metric][0].status == MeasurementStatus.NOT_MEASURED
         assert rows[metric][0].value is None
-
-
-def test_a_spent_time_budget_skips_the_slow_steps_but_keeps_the_quick_ones(round_frame_path: str) -> None:
-    """A spent budget skips the slow steps and keeps the quick ones."""
-    rows = _by_metric(_run(round_frame_path, time_budget_seconds=0.0))
-    for metric in (
-        FRAME_STAR_WIDTH_MOFFAT_PX,
-        FRAME_STAR_WIDTH_MOFFAT_ARCSEC,
-        FRAME_STAR_ELONGATION,
-        FRAME_STAR_ELONGATION_ANGLE_DEG,
-        FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX,
-        FRAME_DETECTED_REGION_COUNT,
-    ):
-        measurement = rows[metric][0]
-        assert measurement.status == MeasurementStatus.NOT_MEASURED
-        assert measurement.reason.startswith("CPU time budget of 0 s exceeded after ")
-    assert rows[FRAME_BACKGROUND_LEVEL][0].value is not None
-    assert rows[FRAME_SKY_RATE_E_PER_S_PER_PX][0].value is not None
-    assert rows[FRAME_SENSOR_TEMPERATURE][0].value == pytest.approx(-10.0)
-
-
-def test_without_the_gaussian_function_that_metric_is_not_measured(round_frame_path: str) -> None:
-    """The caller passes the width function; this layer cannot import it."""
-    rows = _by_metric(_run(round_frame_path, measure_gaussian_width=None))
-    measurement = rows[FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX][0]
-    assert measurement.status == MeasurementStatus.NOT_MEASURED
-    assert "did not pass" in measurement.reason
-    assert rows[FRAME_STAR_WIDTH_MOFFAT_PX][0].value is not None
-
-
-def test_the_time_budget_counts_cpu_time_so_a_waiting_thread_does_not_use_it_up() -> None:
-    """Sleeping adds nothing to the stopwatch; computing does."""
-    stopwatch = Stopwatch(0.05)
-    time.sleep(0.3)
-    assert not stopwatch.expired()
-    assert stopwatch.elapsed() < 0.05
-    deadline = time.thread_time() + 0.1
-    while time.thread_time() < deadline:
-        pass
-    assert stopwatch.expired()
-    assert stopwatch.reason().startswith("CPU time budget of 0.05 s exceeded after ")
-
-
-def test_the_default_time_budget_is_a_positive_number_of_seconds() -> None:
-    """The budget constant is usable as a default."""
-    assert FRAME_MEASUREMENT_TIME_BUDGET_SECONDS > 0.0
 
 
 def test_an_unreadable_file_gives_not_measured_pixel_metrics_and_keeps_the_rest(tmp_path: Path) -> None:
@@ -624,16 +545,14 @@ def test_an_unreadable_file_gives_not_measured_pixel_metrics_and_keeps_the_rest(
 
 
 def test_a_frame_stored_as_color_planes_is_measured_per_plane(tmp_path: Path) -> None:
-    """Three planes give star and sky measurements named R, G and B."""
+    """Three planes give a sky for each of R, G and B, and one star width."""
     plane = _make_frame_pixels(star_count=40)
     cube = np.stack([plane, plane * 1.0, plane * 1.0])
     path = _write_frame(tmp_path, cube)
     rows = _by_metric(_run(path))
-    for metric in (FRAME_STAR_WIDTH_MOFFAT_PX, FRAME_STAR_ELONGATION, FRAME_SKY_RATE_E_PER_S_PER_PX):
-        assert sorted(row.subject.channel for row in rows[metric]) == ["B", "G", "R"]
+    assert sorted(row.subject.channel for row in rows[FRAME_SKY_RATE_E_PER_S_PER_PX]) == ["B", "G", "R"]
     assert [row.subject.channel for row in rows[FRAME_BACKGROUND_LEVEL]] == [None]
-    widths = [row.value for row in rows[FRAME_STAR_WIDTH_MOFFAT_PX]]
-    assert widths == pytest.approx([TRUE_WIDTH_PX] * 3, rel=0.05)
+    assert [row.subject.channel for row in rows[FRAME_STAR_WIDTH_MOFFAT_PX]] == [None]
 
 
 def test_a_raw_mosaic_is_measured_as_it_is_and_says_so(tmp_path: Path) -> None:
@@ -647,122 +566,7 @@ def test_a_raw_mosaic_is_measured_as_it_is_and_says_so(tmp_path: Path) -> None:
     fits.PrimaryHDU(data=pixels.astype(np.float32), header=header).writeto(path)
     rows = _by_metric(_run(str(path)))
     assert [row.subject.channel for row in rows[FRAME_STAR_WIDTH_MOFFAT_PX]] == [None]
-    assert "mosaic" in rows[FRAME_STAR_WIDTH_MOFFAT_PX][0].reason
     assert "mosaic" in rows[FRAME_SKY_RATE_E_PER_S_PER_PX][0].reason
-
-
-# The color filter pattern of the synthetic mosaics: a red, two green and a
-# blue pixel per 2 x 2 cell, with the different sensitivities of the real
-# filters (red 1.0, green 0.55, blue 0.3).
-BAYER_PATTERN_SENSITIVITY = np.array([[1.0, 0.55], [0.55, 0.3]])
-
-
-def _make_mosaic_pixels(**star_options: object) -> np.ndarray:
-    """Make a raw color mosaic: a frame with the filter pattern on its stars.
-
-    Parameters
-    ----------
-    **star_options : `object`
-        Arguments of `_make_frame_pixels` (star width, stretch and so on).
-
-    Returns
-    -------
-    pixels : `numpy.ndarray`
-        The mosaic, with each pixel scaled by its filter's sensitivity.
-    """
-    pixels = _make_frame_pixels(**star_options)
-    tiled = np.tile(BAYER_PATTERN_SENSITIVITY, (pixels.shape[0] // 2, pixels.shape[1] // 2))
-    return (pixels - BIAS_LEVEL_ADU) * tiled + BIAS_LEVEL_ADU
-
-
-def test_a_raw_mosaic_is_measured_on_super_pixels_and_gives_the_true_width() -> None:
-    """Summed 2 x 2 cells remove the color pattern; the width is in pixels."""
-    mosaic = _make_mosaic_pixels(fwhm_px=4.0)
-
-    binned = measure_star_profiles(mosaic, SATURATION_ADU, bayer_mosaic=True)
-    unbinned = measure_star_profiles(mosaic, SATURATION_ADU, bayer_mosaic=False)
-
-    assert binned.width_px == pytest.approx(4.0, rel=0.05)
-    assert binned.elongation is not None and binned.elongation < 1.08
-    assert binned.star_count >= 20
-    # Without the summing, the pattern ruins the fits: too few stars survive.
-    assert unbinned.width_px is None
-
-
-def test_a_stretched_mosaic_star_keeps_its_direction_on_super_pixels() -> None:
-    """Summing cells keeps the angle, and reads the stretch a little low."""
-    angle_rad = 0.5
-    mosaic = _make_mosaic_pixels(fwhm_px=4.0, elongation=1.5, angle_rad=angle_rad)
-
-    result = measure_star_profiles(mosaic, SATURATION_ADU, bayer_mosaic=True)
-
-    assert result.width_px == pytest.approx(4.0, rel=0.05)
-    assert result.angle_deg == pytest.approx(math.degrees(angle_rad), abs=3.0)
-    # The 2 x 2 sum rounds the star slightly: 1.39 for a true 1.5 at 4 px.
-    assert 1.3 < result.elongation < 1.5
-
-
-def test_the_mosaic_reasons_name_the_super_pixels(tmp_path: Path) -> None:
-    """A BAYERPAT frame says its star shapes use 2 x 2 super-pixels."""
-    target_folder = tmp_path / "lights" / "M 13" / "Scope" / "Camera"
-    target_folder.mkdir(parents=True)
-    path = target_folder / "mosaic_binned.fits"
-    header = fits.Header()
-    header["BAYERPAT"] = "RGGB"
-    fits.PrimaryHDU(data=_make_mosaic_pixels(fwhm_px=4.0).astype(np.float32), header=header).writeto(path)
-
-    rows = _by_metric(_run(str(path)))
-
-    width = rows[FRAME_STAR_WIDTH_MOFFAT_PX][0]
-    assert width.value == pytest.approx(4.0, rel=0.06)
-    assert "2 x 2 super-pixels" in width.reason
-    assert "original pixels" in width.reason
-
-
-def test_the_direction_follows_the_stretched_stars_not_the_round_ones() -> None:
-    """A hundred round stars (noise angles) do not hide ten stretched ones."""
-    generator = np.random.default_rng(3)
-    noise_angle = generator.uniform(0.0, math.pi, 100)
-    round_first = 0.01 * np.cos(2.0 * noise_angle)
-    round_second = 0.01 * np.sin(2.0 * noise_angle)
-    stretch_angle = math.radians(40.0)
-    stretched_first = np.full(10, 0.3 * math.cos(2.0 * stretch_angle))
-    stretched_second = np.full(10, 0.3 * math.sin(2.0 * stretch_angle))
-
-    angle_deg, coherence = _mean_ellipticity_angle(
-        np.concatenate([round_first, stretched_first]), np.concatenate([round_second, stretched_second])
-    )
-
-    assert angle_deg == pytest.approx(40.0, abs=3.0)
-    assert 0.5 < coherence <= 1.0
-
-
-def test_a_field_of_exactly_round_stars_has_no_direction_to_report() -> None:
-    """With no stretch at all the coherence is 0, not a division error."""
-    angle_deg, coherence = _mean_ellipticity_angle(np.zeros(5), np.zeros(5))
-
-    assert 0.0 <= angle_deg < 180.0
-    assert coherence == pytest.approx(0.0)
-
-
-def test_the_star_rows_count_the_sources_each_cut_refused(
-    round_frame_result: dict[str, list[QualityMeasurement]],
-) -> None:
-    """The reason says how many detected sources each cut refused."""
-    reason = round_frame_result[FRAME_STAR_WIDTH_MOFFAT_PX][0].reason
-
-    assert "sources detected; refused:" in reason
-    for cut in ("near the frame edge", "with a neighbor within 14 px", "near saturation", "by the fit"):
-        assert cut in reason
-
-
-def test_a_crowded_field_refuses_sources_for_having_a_neighbor() -> None:
-    """Stars packed closer than 14 px are refused, and the count shows it."""
-    result = measure_star_profiles(_make_frame_pixels(star_count=600, seed=5), SATURATION_ADU)
-
-    assert result.refusals.detected > 200
-    assert result.refusals.near_neighbor > 50
-    assert result.refusals.near_neighbor <= result.refusals.detected
 
 
 def test_the_sky_is_not_quantized_when_the_sensor_stores_steps_of_four() -> None:
@@ -906,7 +710,7 @@ def _golden_frame_is_present() -> bool:
 
 @pytest.mark.skipif(not _golden_frame_is_present(), reason="M 13 golden frame not present (run git lfs pull)")
 def test_a_real_golden_frame_runs_and_returns_finite_values() -> None:
-    """A real 3008 x 3008 frame measures within the time budget."""
+    """A real 3008 x 3008 frame is measured without an error."""
     with fits.open(GOLDEN_FRAME, memmap=False) as hdul:
         header = hdul[0].header
     record = FrameRecord(
@@ -948,12 +752,7 @@ def test_a_real_golden_frame_runs_and_returns_finite_values() -> None:
         measured_at=MEASURED_AT,
         capture_setting_id=None,
         bias_level_adu=100.0,
-        measure_gaussian_width=measure_fwhm_from_data,
-        # A generous budget: this test checks the values, not the speed. The
-        # budget's own behavior has its own test, and the speed on real frames
-        # is measured elsewhere. A tight budget here failed
-        # when the machine was busy with other test runs.
-        time_budget_seconds=600.0,
+        star_shapes=even_star_shapes(TRUE_WIDTH_PX),
     )
     by_metric = _by_metric(measurements)
     assert set(by_metric) == {spec.name for spec in FRAME_METRICS}
@@ -962,172 +761,6 @@ def test_a_real_golden_frame_runs_and_returns_finite_values() -> None:
             if measurement.status != MeasurementStatus.NOT_MEASURED:
                 assert measurement.value is not None and math.isfinite(measurement.value)
     assert by_metric[FRAME_STAR_WIDTH_MOFFAT_PX][0].status == MeasurementStatus.MEASURED
-
-
-def test_the_pixel_blur_constant_is_the_theoretical_value() -> None:
-    """The constant c is 2 ln 2 / 3, a unit Gaussian's FWHM^2 over 12."""
-    fwhm_of_unit_gaussian = 2.0 * math.sqrt(2.0 * math.log(2.0))
-    assert PIXEL_BLUR_FWHM_SQUARED_FACTOR == pytest.approx(fwhm_of_unit_gaussian**2 / 12.0)
-    assert PIXEL_BLUR_FWHM_SQUARED_FACTOR == pytest.approx(0.4621, abs=1e-4)
-
-
-def test_the_effective_width_adds_the_pixel_blur_in_quadrature() -> None:
-    """The formula adds c p^2 to the squared width, with p = 1 pixel."""
-    assert effective_star_width_px(3.0) == pytest.approx(math.sqrt(9.0 + PIXEL_BLUR_FWHM_SQUARED_FACTOR))
-    # Near the Nyquist limit (2 px) the pixel term is a 6 percent widening.
-    assert effective_star_width_px(2.0) / 2.0 == pytest.approx(1.0562, abs=1e-3)
-
-
-def test_the_effective_width_row_carries_the_model_label_and_the_propagated_error(
-    round_frame_result: dict[str, list[QualityMeasurement]],
-) -> None:
-    """The effective-width row follows from the Moffat width and says so."""
-    moffat = round_frame_result[FRAME_STAR_WIDTH_MOFFAT_PX][0]
-    effective = round_frame_result[FRAME_STAR_WIDTH_EFFECTIVE_ARCSEC][0]
-    expected = effective_star_width_px(moffat.value)
-    assert effective.value == pytest.approx(expected * PIXEL_SCALE_ARCSEC)
-    assert effective.uncertainty == pytest.approx(
-        moffat.uncertainty * moffat.value / expected * PIXEL_SCALE_ARCSEC
-    )
-    assert "model-derived" in effective.reason
-    assert "not fitted" in effective.reason
-    assert effective.sample_count == moffat.sample_count
-
-
-def test_the_effective_width_in_arcseconds_needs_a_pixel_scale(round_frame_path: str) -> None:
-    """Without a pixel scale only the arcsecond row is not measured."""
-    rows = _by_metric(_run(round_frame_path, frame=_frame_record(round_frame_path, pixel_scale_arcsec=None)))
-    assert rows[FRAME_STAR_WIDTH_MOFFAT_PX][0].status == MeasurementStatus.MEASURED
-    assert rows[FRAME_STAR_WIDTH_EFFECTIVE_ARCSEC][0].status == MeasurementStatus.NOT_MEASURED
-
-
-def _lattice_frame(wide_corner_width_px: float, narrow_width_px: float = 3.0) -> np.ndarray:
-    """Draw a lattice of stars that are wider in the high-x, high-y corner.
-
-    Parameters
-    ----------
-    wide_corner_width_px : `float`
-        The width of the stars whose cell lies in the high-x, high-y corner
-        block (cells 10 to 13 of 14 along both axes).
-    narrow_width_px : `float`, optional
-        The width of all other stars.
-
-    Returns
-    -------
-    pixels : `numpy.ndarray`
-        The frame in ADU with a flat sky, no noise and a bias level.
-    """
-    size = FRAME_SIZE
-    image = np.full((size, size), BIAS_LEVEL_ADU + SKY_ABOVE_BIAS_ADU)
-    spacing = 35
-    for center_y in range(spacing // 2 + 10, size - 20, spacing):
-        for center_x in range(spacing // 2 + 10, size - 20, spacing):
-            in_corner = int(center_x / size * 14) >= 10 and int(center_y / size * 14) >= 10
-            width = wide_corner_width_px if in_corner else narrow_width_px
-            scale = 2.0 * math.sqrt(2.0 ** (1.0 / 3.0) - 1.0)
-            alpha = width / scale
-            rows, columns = np.mgrid[center_y - 15 : center_y + 16, center_x - 15 : center_x + 16]
-            profile = (1.0 + ((columns - center_x) ** 2 + (rows - center_y) ** 2) / alpha**2) ** (-3.0)
-            image[rows, columns] += 20000.0 * profile
-    return image
-
-
-def test_the_corner_widths_find_a_wider_corner_and_keep_the_parts() -> None:
-    """Stars 50 percent wider in one corner read wider there only."""
-    result = measure_star_profiles(_lattice_frame(4.5), SATURATION_ADU)
-    regions = {region.region: region for region in measure_field_region_widths(result)}
-    assert set(regions) == set(FRAME_STAR_WIDTH_REGION_PX)
-    assert regions["xhigh_yhigh"].width_px == pytest.approx(4.5, rel=0.05)
-    for name in ("center", "xlow_ylow", "xhigh_ylow", "xlow_yhigh"):
-        assert regions[name].width_px == pytest.approx(3.0, rel=0.05)
-        assert regions[name].star_count >= 5
-    assert regions["xhigh_yhigh"].width_px_uncertainty is not None
-    assert sum(region.star_count for region in regions.values()) <= result.star_count
-
-
-def test_the_region_rows_give_counts_and_errors_per_region(tmp_path: Path) -> None:
-    """The five region rows hold the median, its error and the star count."""
-    path = _write_frame(tmp_path, _lattice_frame(4.5))
-    rows = _by_metric(_run(path))
-    corner = rows[FRAME_STAR_WIDTH_REGION_PX["xhigh_yhigh"]][0]
-    center = rows[FRAME_STAR_WIDTH_REGION_PX["center"]][0]
-    assert corner.status == MeasurementStatus.MEASURED
-    assert corner.value == pytest.approx(4.5, rel=0.05)
-    assert corner.value > 1.3 * center.value
-    assert corner.sample_count is not None and corner.sample_count >= 5
-    # The lattice has no noise and identical stars per block, so the stars'
-    # widths agree to rounding and the bootstrap error is zero or a few 1e-15,
-    # depending on the CPU. "Below 1e-9" holds on every machine and still
-    # fails if the error is real but wrong (see the jitter test below).
-    assert corner.uncertainty is not None and corner.uncertainty < 1e-9
-    assert "lie in this region" in corner.reason
-    for name in FRAME_STAR_WIDTH_REGION_PX.values():
-        check_measurement_against_registry(rows[name][0])
-
-
-def test_a_region_of_jittered_widths_has_an_error_near_the_standard_error_of_the_median() -> None:
-    """Scattered star widths give a bootstrap error near the expected one.
-
-    The noiseless lattice cannot tell a working bootstrap from one that always
-    returns zero. Here 40 stars in the center region have widths drawn from a
-    seeded normal distribution with a spread of 0.15 px. The standard error
-    of a median of n values from a normal distribution is about
-    1.2533 * spread / sqrt(n), which is 0.030 px here.
-    """
-    generator = np.random.default_rng(20261024)
-    spread_px = 0.15
-    star_count = 40
-    samples = tuple(
-        StarWidthSample(
-            float(generator.uniform(255.0, 445.0)),
-            float(generator.uniform(255.0, 445.0)),
-            float(3.0 + generator.normal(0.0, spread_px)),
-        )
-        for _ in range(star_count)
-    )
-    result = StarProfileResult(
-        width_px=3.0, star_count=star_count, samples=samples, field_shape_px=(700, 700)
-    )
-
-    center = next(region for region in measure_field_region_widths(result) if region.region == "center")
-
-    expected_error = 1.2533 * spread_px / math.sqrt(star_count)
-    assert center.star_count == star_count
-    assert center.width_px_uncertainty is not None and center.width_px_uncertainty > 0.0
-    assert center.width_px_uncertainty == pytest.approx(
-        expected_error, rel=1.0
-    )  # within a factor of two: one seeded draw
-
-
-def test_a_region_with_too_few_stars_is_not_measured_but_still_counted() -> None:
-    """Four stars in a region give no median, only the count."""
-    samples = tuple(StarWidthSample(10.0 + index, 10.0, 3.0) for index in range(4))
-    result = StarProfileResult(width_px=3.0, star_count=4, samples=samples, field_shape_px=(700, 700))
-    regions = {region.region: region for region in measure_field_region_widths(result)}
-    assert regions["xlow_ylow"] == RegionWidth("xlow_ylow", 4)
-    assert regions["center"].star_count == 0
-
-
-def test_a_star_between_the_regions_belongs_to_none() -> None:
-    """A star at the middle of an edge, outside every block, is left out."""
-    samples = tuple(StarWidthSample(350.0, 100.0, 3.0) for _ in range(6))
-    result = StarProfileResult(width_px=3.0, star_count=6, samples=samples, field_shape_px=(700, 700))
-    assert all(region.star_count == 0 for region in measure_field_region_widths(result))
-
-
-def test_the_mosaic_star_positions_are_given_in_original_pixels() -> None:
-    """A mosaic's stars lie across the whole frame, not its half-size copy."""
-    result = measure_star_profiles(_make_mosaic_pixels(fwhm_px=4.0), SATURATION_ADU, bayer_mosaic=True)
-    assert result.field_shape_px == (FRAME_SIZE, FRAME_SIZE)
-    assert max(sample.x_px for sample in result.samples) > 0.75 * FRAME_SIZE
-    assert max(sample.y_px for sample in result.samples) > 0.75 * FRAME_SIZE
-
-
-def test_the_samples_hold_the_stars_behind_the_median() -> None:
-    """Every accepted star is a sample; the median is over their widths."""
-    result = measure_star_profiles(_make_frame_pixels(), SATURATION_ADU)
-    assert len(result.samples) == result.star_count
-    assert float(np.median([sample.width_px for sample in result.samples])) == pytest.approx(result.width_px)
 
 
 def _profile_at_offset_ten() -> CameraProfile:

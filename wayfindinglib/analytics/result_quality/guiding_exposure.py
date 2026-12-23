@@ -42,6 +42,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from astrometricslib.parameters import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -52,6 +53,7 @@ from wayfindinglib.analytics.result_quality.guiding_join import (
     FrameWindow,
     join_frames_to_guiding,
 )
+from wayfindinglib.analytics.star_definitions import EARLIER_STAR_DEFINITION, PRESENT_STAR_DEFINITION
 
 GUIDING_EXPOSURE_ENTRY = "WAY-75"
 """The register entry ID behind the rule."""
@@ -62,17 +64,26 @@ GAUSSIAN_FWHM_PER_SIGMA = 2.0 * math.sqrt(2.0 * math.log(2.0))
 
 STAR_WIDTH_BUDGET_FRACTION = TunedParameter(
     name="wayfinding.star_width_budget_fraction",
-    default=0.1,
+    default=0.076,
     unit="fraction of the star width",
-    description="The most guiding may widen a star: 10%.",
+    description="The most guiding may widen a star: 7.6%.",
     role=ParameterRole.RECOMMENDATION,
     source=ParameterSource.DETERMINED_EACH_RUN,
     equipment=frozenset({EquipmentKind.TELESCOPE, EquipmentKind.CAMERA}),
     register_entry="WAY-D78",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("676 frames of the ZWO ASI 533MM Pro",),
 )
-"""The most guiding may widen a star: 10%. Squared widths add, so 10% of width
-takes a guide blur of 0.46 of the star width. Design estimate. A star that is
-10% wider is about 1 dB less peak signal."""
+"""The most guiding may widen a star: 7.6%.
+
+Squared widths add, so 7.6% of width takes a guide blur of 0.40 of the star
+width. It was 10% of the width the science library used to measure. Its present
+widths are 15% larger for the same stars on the main camera, so 7.6% allows the
+same guide error in arcseconds (2026-12-22).
+"""
+
+EARLIER_STAR_WIDTH_BUDGET_FRACTION = 0.1
+"""The same budget for star widths of definition version 1."""
 
 STAR_WIDTH_QUANTILE = TunedParameter(
     name="wayfinding.star_width_quantile",
@@ -248,6 +259,8 @@ class GuidingExposureResult(BaseModel):
         The star width the allowed error was worked out from.
     allowed_guide_rms_arcsec : `float`
         The largest guide error, per axis, of a sharp frame.
+    budget_fraction : `float`
+        The most guiding may widen the star, as a fraction of its width.
     ladder : `list` [`ExposureSharpness`]
         The share at the used exposure and at each ladder exposure, shortest
         first.
@@ -268,6 +281,7 @@ class GuidingExposureResult(BaseModel):
     used_exposure_seconds: float = Field(alias="usedExposureSeconds")
     star_width_arcsec: float = Field(alias="starWidthArcsec")
     allowed_guide_rms_arcsec: float = Field(alias="allowedGuideRmsArcsec")
+    budget_fraction: float = Field(alias="budgetFraction")
     ladder: list[ExposureSharpness]
     used: ExposureSharpness
     supported_exposure_seconds: float | None = Field(default=None, alias="supportedExposureSeconds")
@@ -290,6 +304,24 @@ class GuidingExposureOutcome(BaseModel):
 
     result: GuidingExposureResult | None = None
     reason: str = ""
+
+
+def star_width_budget(star_definition_version: int) -> float:
+    """Give the budget that fits a definition of the star width.
+
+    Parameters
+    ----------
+    star_definition_version : `int`
+        How the star widths were measured.
+
+    Returns
+    -------
+    fraction : `float`
+        The most guiding may widen a star, as a fraction of such a width.
+    """
+    if star_definition_version == EARLIER_STAR_DEFINITION:
+        return EARLIER_STAR_WIDTH_BUDGET_FRACTION
+    return float(resolve_parameter(STAR_WIDTH_BUDGET_FRACTION).value)
 
 
 def allowed_guide_rms_arcsec(star_width_arcsec: float, budget_fraction: float | None = None) -> float:
@@ -431,7 +463,7 @@ def assess_guiding_exposure(
         The result, or the reason it cannot be made.
     """
     if budget_fraction is None:
-        budget_fraction = resolve_parameter(STAR_WIDTH_BUDGET_FRACTION).value
+        budget_fraction = star_width_budget(PRESENT_STAR_DEFINITION)
     if used_exposure_seconds <= 0.0:
         return GuidingExposureOutcome(reason="The setting has no exposure time.")
     if len(star_widths_arcsec) < resolve_parameter(MINIMUM_WINDOWS_PER_EXPOSURE).value:
@@ -492,6 +524,7 @@ def assess_guiding_exposure(
             usedExposureSeconds=used_exposure_seconds,
             starWidthArcsec=width,
             allowedGuideRmsArcsec=allowed,
+            budgetFraction=budget_fraction,
             ladder=ladder,
             used=used,
             supportedExposureSeconds=max(supported) if supported else None,

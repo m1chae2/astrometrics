@@ -33,7 +33,6 @@ from astrometricslib.pipelines.shared.quality.saturation import (
 
 FRAME_BACKGROUND_LEVEL = "frame.background_level_adu"
 FRAME_SATURATED_PIXEL_FRACTION = "frame.saturated_pixel_fraction"
-FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX = "frame.star_width_gaussian_brightest_px"
 FRAME_DETECTED_REGION_COUNT = "frame.detected_region_count"
 FRAME_SENSOR_TEMPERATURE = "frame.sensor_temperature_degc"
 FRAME_FOCUSER_TEMPERATURE = "frame.focuser_temperature_degc"
@@ -42,7 +41,6 @@ FRAME_STAR_WIDTH_MOFFAT_ARCSEC = "frame.star_width_moffat_arcsec"
 FRAME_STAR_ELONGATION = "frame.star_elongation"
 FRAME_STAR_ELONGATION_ANGLE_DEG = "frame.star_elongation_angle_deg"
 FRAME_STAR_ELONGATION_COHERENCE = "frame.star_elongation_coherence"
-FRAME_STAR_WIDTH_EFFECTIVE_ARCSEC = "frame.star_width_effective_arcsec"
 FRAME_STAR_WIDTH_CENTER_PX = "frame.star_width_center_px"
 # The names of the five regions of the field. A corner is named by whether it
 # lies at the low or the high end of the x axis (the columns) and of the y axis
@@ -87,54 +85,31 @@ _FRAME_ONLY = (SubjectLevel.FRAME,)
 # stored as planes, and on a single plane otherwise.
 _PER_PLANE_BAND = (
     "The frame's own filter. A frame stored as color planes is measured plane by plane, with the plane "
-    "named on the subject. A raw color mosaic is measured as it is, with its color pixels mixed; the "
-    "star shape metrics of a mosaic are the exception, see the sample definition."
+    "named on the subject. A raw color mosaic is measured as it is, with its color pixels mixed."
 )
 
-# How the star metrics choose and fit their stars, shared by the four star
-# declarations so they cannot drift apart.
-_MOFFAT_SAMPLE = (
-    "Up to about 196 stars, one from each cell of a 14 x 14 grid laid over the plane (the brightest "
-    "detected star of the cell that has no other detected source within 14 px, a whole 21 x 21 px fit "
-    "box inside the frame, and no pixel in the box at or above 0.9 of the camera's usable top level). "
-    "When a cell's star fails the fit, up to two fainter stars of the cell are tried. No star is "
-    "dropped for being stretched, but the cuts above fall hardest on the most trailed stars (a "
-    "trailed star reaches a neighbor and the saturation margin sooner), so the reason of each row "
-    "states how many detected sources each cut refused (at the frame edge, with a neighbor, near "
-    "saturation, and by the fit). At least 5 stars are needed. On a raw color mosaic every 2 x 2 "
-    "cell (one red, two green and one blue pixel) is first summed into one super-pixel, and the "
-    "stars are found and fitted on those, so the color filter pattern does not bend the second "
-    "moments or the angle; the widths are multiplied by 2 to give original pixels, and the "
-    "elongation and angle need no factor. The sum rounds the stars a little, so a mosaic's "
-    "elongation reads a few percent low (1.39 for a true 1.5 at a width of 4 px)."
+# How the star metrics choose their stars, shared by the star declarations so
+# they cannot drift apart.
+_STAR_SAMPLE = (
+    "The 400 brightest unsaturated stars of Siril's star list of the frame (`findstar` with relaxed "
+    "checks and a roundness down to 0.15, at most 1000 stars, so trailed stars stay in the list). A "
+    "raw color mosaic is given to Siril as it is. At least 5 stars are needed. The reason of each row "
+    "gives the counts."
 )
+
+# The band text of the star metrics.
+_WHOLE_FRAME_BAND = "The frame's own filter. A color frame gives one value for the whole frame."
 
 # The review date of the exploratory field-shape metrics: six months after they
 # were first measured (2026-10-23), the usual review period for an
 # exploratory metric.
 _FIELD_SHAPE_REVIEW_DATE = datetime.date(2027, 4, 30)
 
-_EFFECTIVE_WIDTH_ESTIMATOR = (
-    "sqrt(FWHM^2 + c p^2) with FWHM the frame's median Moffat width (`frame.star_width_moffat_px`), "
-    "p one original pixel and c = 2 ln 2 / 3 = 0.4621. A star is the sky's image smeared over the "
-    "pixel's square sensitive area, which adds a variance p^2 / 12 along each axis; for a Gaussian "
-    "core, FWHM^2 is 8 ln 2 times the variance, which gives c. The Moffat fit integrates its profile "
-    "over each pixel, so its width is the width before that smearing and the term is added back. c is "
-    "theory, not fitted (user decision of 2026-10-23). It assumes a Gaussian core; a Moffat core with "
-    "wings differs a little, and a star near the Nyquist limit (about 2 px) is where the pixel term "
-    "matters most. For a raw color mosaic the fit runs on 2 x 2 super-pixels, but p is still the "
-    "original pixel of the frame's pixel scale, not the super-pixel and not the 2 px pitch of one "
-    "color."
-)
-
-
 _REGION_SAMPLE = (
     "The stars of `frame.star_width_moffat_px` that lie in one of five equal regions of the field, "
-    "each a block of 4 x 4 of the 14 x 14 grid cells the stars are chosen from (8 percent of the "
-    "frame): the center, and the four corners. A star between the regions is left out. Because a "
-    "star's fit box must lie inside the frame, no star sits within 10 px of the edge. At least 5 "
-    "stars are needed in a region. The reason of each row gives the count. For a raw color mosaic "
-    "the positions are given back in original pixels."
+    "each a block of 4 x 4 of 14 x 14 cells (8 percent of the frame): the center, and the four "
+    "corners. A star between the regions is left out. At least 5 stars are needed in a region. The "
+    "reason of each row gives the count."
 )
 
 
@@ -156,7 +131,7 @@ def _region_spec(region: str, meaning: str) -> MetricSpec:
     """
     return MetricSpec(
         name=FRAME_STAR_WIDTH_REGION_PX[region],
-        definition_version=1,
+        definition_version=2,
         unit="px",
         checkpoint=Checkpoint.FRAME,
         levels=_FRAME_ONLY,
@@ -164,17 +139,17 @@ def _region_spec(region: str, meaning: str) -> MetricSpec:
         meaning=meaning,
         decisions=("tilt", "field curvature", "collimation"),
         estimator=(
-            "Median over the stars in the region of the pixel-integrated Moffat FWHM, the same fit and "
-            "the same per-star width as `frame.star_width_moffat_px` (no second fit). The ratio of a "
-            "corner to the center is not stored; the parts are."
+            "Median over the stars in the region of the same per-star width as "
+            "`frame.star_width_moffat_px`. The ratio of a corner to the center is not stored; the "
+            "parts are."
         ),
         sample_definition=_REGION_SAMPLE,
-        band=_PER_PLANE_BAND,
-        computed_by="pipelines.shared.quality.star_profile_fitting.measure_field_region_widths",
+        band=_WHOLE_FRAME_BAND,
+        computed_by="pipelines.shared.quality.star_shapes.measure_field_region_widths",
         uncertainty_kind=UncertaintyKind.STATISTICAL_1_SIGMA,
         uncertainty_method=(
             "Standard deviation of the median over 1000 bootstrap resamples of the region's stars (fixed "
-            "seed). It covers the star-to-star scatter, not a bias of the Moffat model."
+            "seed). It covers the star-to-star scatter, not a bias of Siril's Gaussian model."
         ),
         register_entry="AST-18",
         purpose=MetricPurpose.EXPLORATORY,
@@ -273,44 +248,6 @@ FRAME_METRICS: tuple[MetricSpec, ...] = (
         ),
     ),
     MetricSpec(
-        name=FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX,
-        # Version 2: saturated stars no longer use up the candidates, so a
-        # crowded frame whose brightest stars are all saturated gets a width.
-        definition_version=2,
-        unit="px",
-        checkpoint=Checkpoint.FRAME,
-        levels=_FRAME_ONLY,
-        better=Direction.LOWER,
-        meaning=(
-            "The width (FWHM) of the brightest stars in one frame, from 2-D Gaussian fits. "
-            "On a trailed frame the narrow-axis width is used, so the value can read sharp."
-        ),
-        decisions=("stack sharpness",),
-        estimator=(
-            "Median of the fitted star widths from `measure_image_fwhm`. Each star gets a tilted 2-D "
-            "Gaussian fit that must reach R squared 0.8 and land within 2.5 px of the detected center. "
-            "The width is 2.355 times the geometric mean of the two fitted sigmas; when the long axis "
-            "is more than 1.5 times the short axis, it is 2.355 times the short-axis sigma instead, "
-            "and that star stays in the median. A star whose box reaches 0.95 of the frame's "
-            "plateau level (only when 3 or more pixels sit at the frame maximum) is skipped."
-        ),
-        sample_definition=(
-            "Up to 400 detected sources with flux at least 5% of the brightest are tried, brightest "
-            "first, until 15 fits succeed. The frame is collapsed to one plane first. The optional "
-            "saturated-core mask is not passed by the callers."
-        ),
-        band=(
-            "The frame's own filter. A color image is first collapsed to the mean of its color planes; "
-            "an undebayered one-shot-color mosaic is measured as it is."
-        ),
-        computed_by="pipelines.astrometry.pre_processing.fwhm.measure_image_fwhm",
-        uncertainty_kind=UncertaintyKind.NONE,
-        uncertainty_method="No uncertainty is reported.",
-        purpose=MetricPurpose.DECISION,
-        purpose_reason=("The stack sharpness check compares star width between frames and stacks."),
-        register_entry="AST-07",
-    ),
-    MetricSpec(
         name=FRAME_DETECTED_REGION_COUNT,
         definition_version=1,
         unit="count",
@@ -381,31 +318,29 @@ FRAME_METRICS: tuple[MetricSpec, ...] = (
     ),
     MetricSpec(
         name=FRAME_STAR_WIDTH_MOFFAT_PX,
-        definition_version=1,
+        definition_version=2,
         unit="px",
         checkpoint=Checkpoint.FRAME,
         levels=_FRAME_ONLY,
         better=Direction.LOWER,
         meaning=(
-            "The width (FWHM) of stars spread over the whole frame, from pixel-integrated Moffat fits. "
-            "A trailed or out-of-focus frame reads wide."
+            "The width (FWHM) of the frame's stars, from Siril. A trailed or out-of-focus frame reads wide."
         ),
         decisions=("focus", "guiding"),
         estimator=(
-            "Median over the stars of the full width at half maximum of an elliptical Moffat profile "
-            "integrated over each pixel (3 x 3 sub-samples), fitted in a 21 x 21 px box with a free "
-            "constant background. A first pass fits the power index beta for each star; the median beta "
-            "is then held fixed for a second pass. A fit is kept with R squared of at least 0.8, a "
-            "center within 2.5 px of the detected one, and a width between 0.8 and 25 px. The star's "
-            "width is the geometric mean of the FWHM along its two axes."
+            "Median over the stars of each star's full width at half maximum, the geometric mean of the "
+            "long and the short axis of the Gaussian that Siril fits to it. The median, not the average "
+            "Siril stores when it lines frames up: a few blobs of a nebula pull that average far off. "
+            "Version 1 was the library's own Moffat fit, which reads 5 to 14 percent narrower and has "
+            "the pixel's blur taken out. The name is kept from it."
         ),
-        sample_definition=_MOFFAT_SAMPLE,
-        band=_PER_PLANE_BAND,
-        computed_by="pipelines.shared.quality.star_profile_fitting.measure_star_profiles",
+        sample_definition=_STAR_SAMPLE,
+        band=_WHOLE_FRAME_BAND,
+        computed_by="pipelines.shared.quality.star_shapes.summarize_star_list",
         uncertainty_kind=UncertaintyKind.STATISTICAL_1_SIGMA,
         uncertainty_method=(
             "Standard deviation of the median over 1000 bootstrap resamples of the stars (fixed seed). "
-            "It covers the star-to-star scatter, not a bias of the Moffat model."
+            "It covers the star-to-star scatter, not a bias of Siril's Gaussian model."
         ),
         register_entry="AST-17",
         purpose=MetricPurpose.CONTEXT,
@@ -416,14 +351,14 @@ FRAME_METRICS: tuple[MetricSpec, ...] = (
     ),
     MetricSpec(
         name=FRAME_STAR_WIDTH_MOFFAT_ARCSEC,
-        definition_version=1,
+        definition_version=2,
         unit="arcsec",
         checkpoint=Checkpoint.FRAME,
         levels=_FRAME_ONLY,
         better=Direction.LOWER,
         meaning=(
-            "The width (FWHM) of stars spread over the whole frame, in arcseconds, from "
-            "pixel-integrated Moffat fits. A trailed or out-of-focus frame reads wide."
+            "The width (FWHM) of the frame's stars in arcseconds, from Siril. A trailed or out-of-focus "
+            "frame reads wide."
         ),
         decisions=("focus", "guiding", "seeing"),
         estimator=(
@@ -431,9 +366,9 @@ FRAME_METRICS: tuple[MetricSpec, ...] = (
             "(`FrameRecord.capture.pixel_scale_arcsec`, which comes from the header's SCALE card or the "
             "focal length and pixel size). The measurement's reason names the scale used."
         ),
-        sample_definition=_MOFFAT_SAMPLE,
-        band=_PER_PLANE_BAND,
-        computed_by="pipelines.shared.quality.star_profile_fitting.measure_star_profiles",
+        sample_definition=_STAR_SAMPLE,
+        band=_WHOLE_FRAME_BAND,
+        computed_by="pipelines.shared.quality.star_shapes.summarize_star_list",
         uncertainty_kind=UncertaintyKind.STATISTICAL_1_SIGMA,
         uncertainty_method=(
             "The bootstrap error of the pixel width times the pixel scale. The pixel scale is taken as exact."
@@ -447,7 +382,7 @@ FRAME_METRICS: tuple[MetricSpec, ...] = (
     ),
     MetricSpec(
         name=FRAME_STAR_ELONGATION,
-        definition_version=1,
+        definition_version=2,
         unit="",
         checkpoint=Checkpoint.FRAME,
         levels=_FRAME_ONLY,
@@ -458,32 +393,27 @@ FRAME_METRICS: tuple[MetricSpec, ...] = (
         ),
         decisions=("guiding", "tracking"),
         estimator=(
-            "Median over the stars of the square root of the ratio of the larger to the smaller "
-            "eigenvalue of the star's flux-weighted second-moment matrix. The pixels are weighted by "
-            "their light above the fitted background, inside an ellipse of 1.5 FWHM along each fitted "
-            "axis (at least 3 px). The ratio is at least 1, so noise can only push it up: the measured "
-            "axis ratio is biased above 1 for faint stars. On synthetic round stars (3 px wide, sky "
-            "noise 29 ADU per pixel) the median reads 1.02 for stars with peaks near 14000 ADU, 1.03 "
-            "near 4000 ADU, and 1.05 for stars with peaks of about 150 to 1400 ADU. Read a value "
-            "within a few hundredths of 1 as round."
+            "Median over the stars of the long axis divided by the short axis of the Gaussian that "
+            "Siril fits to the star. Stars with two equal axes are left out: on some trailed frames "
+            "Siril gives up on the shape and writes that. Version 1 came from the second moments of the "
+            "library's own star fits and reads stretched stars as less stretched."
         ),
-        sample_definition=_MOFFAT_SAMPLE,
-        band=_PER_PLANE_BAND,
-        computed_by="pipelines.shared.quality.star_profile_fitting.measure_star_profiles",
+        sample_definition=_STAR_SAMPLE,
+        band=_WHOLE_FRAME_BAND,
+        computed_by="pipelines.shared.quality.star_shapes.summarize_star_list",
         uncertainty_kind=UncertaintyKind.STATISTICAL_1_SIGMA,
         uncertainty_method="Standard deviation of the median over 1000 bootstrap resamples of the stars.",
         register_entry="AST-17",
         purpose=MetricPurpose.DECISION,
         purpose_reason=(
             "Stars stretched by the mount, the guiding or the optics lose resolution and depth, and the "
-            "guiding advice reads the stretch. The Gaussian width (`frame.star_width_gaussian_brightest_px`) "
-            "falls back to the narrow axis of a stretched star and so hides a trail, and the Moffat width "
-            "widens with it; this metric is the one that shows the stretch itself."
+            "guiding advice reads the stretch. The star width grows with it too; this metric is the one "
+            "that shows the stretch itself."
         ),
     ),
     MetricSpec(
         name=FRAME_STAR_ELONGATION_ANGLE_DEG,
-        definition_version=2,
+        definition_version=3,
         unit="deg",
         checkpoint=Checkpoint.FRAME,
         levels=_FRAME_ONLY,
@@ -494,16 +424,15 @@ FRAME_METRICS: tuple[MetricSpec, ...] = (
         ),
         decisions=("guiding", "tracking"),
         estimator=(
-            "Half the angle of the average ellipticity vector of the stars. Each star gives the two "
-            "components (Ixx - Iyy) / (Ixx + Iyy) and 2 Ixy / (Ixx + Iyy) of its second moments (the "
-            "same moments as `frame.star_elongation`); their lengths grow with the stretch, so a round "
-            "star, whose direction is only noise, counts for little and a stretched one for much. The "
-            "averaged components are not angles, so an angle and the same angle plus 180 degrees are "
-            "one direction by construction. Version 1 averaged the stars' angles with equal weight."
+            "Half the angle of the average ellipticity vector of the stars. Each star's vector has the "
+            "length (a^2 - b^2) / (a^2 + b^2) for its long and short axes a and b and points along twice "
+            "its angle, so a round star, whose direction is only noise, counts for little, and an angle "
+            "and the same angle plus 180 degrees are one direction. The stars are those of "
+            "`frame.star_elongation`. Up to version 2 the vectors came from second moments."
         ),
-        sample_definition=_MOFFAT_SAMPLE,
-        band=_PER_PLANE_BAND,
-        computed_by="pipelines.shared.quality.star_profile_fitting.measure_star_profiles",
+        sample_definition=_STAR_SAMPLE,
+        band=_WHOLE_FRAME_BAND,
+        computed_by="pipelines.shared.quality.star_shapes.summarize_star_list",
         uncertainty_kind=UncertaintyKind.STATISTICAL_1_SIGMA,
         uncertainty_method=(
             "Standard deviation of the direction over 1000 bootstrap resamples of the stars. How well "
@@ -518,7 +447,7 @@ FRAME_METRICS: tuple[MetricSpec, ...] = (
     ),
     MetricSpec(
         name=FRAME_STAR_ELONGATION_COHERENCE,
-        definition_version=1,
+        definition_version=2,
         unit="",
         checkpoint=Checkpoint.FRAME,
         levels=_FRAME_ONLY,
@@ -533,9 +462,9 @@ FRAME_METRICS: tuple[MetricSpec, ...] = (
             "the stars' ellipticity vectors. The vectors are the ones `frame.star_elongation_angle_deg` "
             "averages."
         ),
-        sample_definition=_MOFFAT_SAMPLE,
-        band=_PER_PLANE_BAND,
-        computed_by="pipelines.shared.quality.star_profile_fitting.measure_star_profiles",
+        sample_definition=_STAR_SAMPLE,
+        band=_WHOLE_FRAME_BAND,
+        computed_by="pipelines.shared.quality.star_shapes.summarize_star_list",
         uncertainty_kind=UncertaintyKind.NONE,
         uncertainty_method="No uncertainty is reported.",
         register_entry="AST-17",
@@ -544,40 +473,6 @@ FRAME_METRICS: tuple[MetricSpec, ...] = (
             "It explains an elongation value: the star-shape review reads it to say whether stretched "
             "stars share one direction, which points at tracking, guiding, wind or flexure rather than "
             "seeing or focus."
-        ),
-    ),
-    MetricSpec(
-        name=FRAME_STAR_WIDTH_EFFECTIVE_ARCSEC,
-        definition_version=1,
-        unit="arcsec",
-        checkpoint=Checkpoint.FRAME,
-        levels=_FRAME_ONLY,
-        better=Direction.LOWER,
-        meaning=(
-            "The effective star width in arcseconds: the fitted width with the blur of the square pixel "
-            "added, times the frame's pixel scale. Model-derived."
-        ),
-        decisions=("seeing", "undersampling"),
-        estimator=(
-            "The effective width in pixels times the frame's pixel scale "
-            "(`FrameRecord.capture.pixel_scale_arcsec`). " + _EFFECTIVE_WIDTH_ESTIMATOR
-        ),
-        sample_definition=_MOFFAT_SAMPLE,
-        band=_PER_PLANE_BAND,
-        computed_by="pipelines.shared.quality.star_profile_fitting.effective_star_width_px",
-        uncertainty_kind=UncertaintyKind.MODEL_DERIVED,
-        uncertainty_method=(
-            "The bootstrap error of `frame.star_width_moffat_px` carried through the formula (times "
-            "FWHM / FWHM_eff), times the pixel scale. The pixel scale is taken "
-            "as exact, and the theoretical term's own error is not included. That error is a bias of "
-            "about -3 percent at 2 px for a Moffat beta of 3 and up to -6 percent at 1.6 px for a beta "
-            "of 2 (validation register AST-18)."
-        ),
-        register_entry="AST-18",
-        purpose=MetricPurpose.CONTEXT,
-        purpose_reason=(
-            "A width in arcseconds that includes the pixel's blur lets nights and cameras at different "
-            "pixel scales be compared; the efficiency model's seeing factor (phase 4) will read it."
         ),
     ),
     MetricSpec(
@@ -703,6 +598,27 @@ FRAME_METRICS: tuple[MetricSpec, ...] = (
         "row 0 first) end of the field.",
     ),
 )
+
+_DEFINITION_VERSIONS = {spec.name: spec.definition_version for spec in FRAME_METRICS}
+
+
+def definition_version_of(metric: str) -> int:
+    """Give the present definition version of a frame metric.
+
+    Stored rows keep the version they were measured with. Code that compares
+    frames reads the rows of this version only.
+
+    Parameters
+    ----------
+    metric : `str`
+        The name of a metric in `FRAME_METRICS`.
+
+    Returns
+    -------
+    version : `int`
+        Its ``definition_version``.
+    """
+    return _DEFINITION_VERSIONS[metric]
 
 
 # Wording shared by the calibration frame declarations.

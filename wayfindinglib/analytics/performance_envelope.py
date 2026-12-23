@@ -30,6 +30,7 @@ import numpy as np
 from astrometricslib import Camera, GuideScope, ObservatoryConfiguration
 from astrometricslib.parameters import (
     EquipmentKind,
+    EvidenceStatus,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -37,6 +38,7 @@ from astrometricslib.parameters import (
     resolve_parameter,
 )
 from astrometricslib.reports import LimitTier, QualityLimit
+from wayfindinglib.analytics.star_definitions import EARLIER_STAR_DEFINITION, PRESENT_STAR_DEFINITION
 from wayfindinglib.models.equipment_and_site.performance_envelope import PerformanceEnvelope
 
 REGISTER_ENTRY_BY_LIMIT = {
@@ -68,23 +70,30 @@ entry tells how well that way has been checked.
 
 DEFAULT_BLUR_TOLERANCE_FRACTION = TunedParameter(
     name="wayfinding.default_blur_tolerance_fraction",
-    default=0.1,
+    default=0.071,
     unit="fraction",
     description="Most that guiding error or trailing may widen a star image, as a fraction.",
     role=ParameterRole.RECOMMENDATION,
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.RELATIVE,
     register_entry="WAY-D40",
+    status=EvidenceStatus.PARTLY_MEASURED,
+    measured_on=("676 frames of the ZWO ASI 533MM Pro",),
 )
 """Most that guiding error or trailing may widen a star image, as a fraction.
 
 This is a policy choice, not a measurement: it says how much loss of
 sharpness to accept from guiding. Every physical-budget limit scales with
-it, and a test checks that. On this observatory's measured 5.6 arcsecond
-star width it gives 1.09 arcseconds of guiding error per axis. That sits in
-the middle of the 0.8 to 1.4 arcseconds its 19 real guide logs show on good
-nights, so the default neither calls every good night perfect nor every
-good night a failure.
+it, and a test checks that. It was 10% of the width the science library used to
+measure. The widths it gets from Siril are 19% larger for the same stars on the
+main camera, so 7.1% of those allows the same guiding error in arcseconds
+(2026-12-22). That error, about 1.09 arcseconds per axis, sits in the middle of
+the 0.8 to 1.4 arcseconds that 19 real guide logs show on good nights.
+"""
+
+EARLIER_BLUR_TOLERANCE_FRACTION = 0.1
+"""The same tolerance for star widths of definition version 1, which are
+smaller. It serves while an equipment's history is still of that version.
 """
 
 SIGMA_TO_FWHM = 2.0 * math.sqrt(2.0 * math.log(2.0))
@@ -563,7 +572,7 @@ def _budget_thresholds(
             LimitTier.PHYSICAL_BUDGET,
             f"Star width x sqrt((1 + {blur_tolerance_fraction:g})^2 - 1) / 2.3548: the per-axis "
             f"guiding error that widens a {fwhm:.2f} arcsec star by no more than "
-            f"{blur_tolerance_fraction:.0%}.",
+            f"{blur_tolerance_fraction * 100:g}%.",
             inputs,
             sample_count,
         ),
@@ -574,7 +583,7 @@ def _budget_thresholds(
             LimitTier.PHYSICAL_BUDGET,
             f"Star width x sqrt((1 + {blur_tolerance_fraction:g})^2 - 1): the length of trailing "
             f"during one exposure that widens a {fwhm:.2f} arcsec star by no more than "
-            f"{blur_tolerance_fraction:.0%}.",
+            f"{blur_tolerance_fraction * 100:g}%.",
             inputs,
             sample_count,
         ),
@@ -803,6 +812,24 @@ def _percentile_baseline_thresholds(
     return thresholds
 
 
+def default_blur_tolerance(star_definition_version: int) -> float:
+    """Give the blur tolerance that fits a definition of the star width.
+
+    Parameters
+    ----------
+    star_definition_version : `int`
+        How the star widths were measured.
+
+    Returns
+    -------
+    fraction : `float`
+        The most guiding may widen a star, as a fraction of such a width.
+    """
+    if star_definition_version == EARLIER_STAR_DEFINITION:
+        return EARLIER_BLUR_TOLERANCE_FRACTION
+    return float(resolve_parameter(DEFAULT_BLUR_TOLERANCE_FRACTION).value)
+
+
 def derive_performance_envelope(
     equipment: ObservatoryConfiguration,
     guide_scope: GuideScope | None,
@@ -815,6 +842,7 @@ def derive_performance_envelope(
     blur_tolerance_fraction: float | None = None,
     minimum_image_quality_samples: int | None = None,
     minimum_baseline_sessions: int | None = None,
+    star_definition_version: int = PRESENT_STAR_DEFINITION,
 ) -> PerformanceEnvelope:
     """Work out every limit for the equipment described by the inputs.
 
@@ -844,13 +872,16 @@ def derive_performance_envelope(
         The equipment's median time between guide samples.
     blur_tolerance_fraction : `float`, optional
         The most guiding error and trailing may widen a star image.
-        When omitted, `DEFAULT_BLUR_TOLERANCE_FRACTION` is used.
+        When omitted, the tolerance that fits `star_definition_version` is
+        used (`default_blur_tolerance`).
     minimum_image_quality_samples : `int`, optional
         Fewest frames the measured star width must rest on.
         When omitted, `MINIMUM_IMAGE_QUALITY_SAMPLES` is used.
     minimum_baseline_sessions : `int`, optional
         Fewest sessions a baseline limit must rest on.
         When omitted, `MINIMUM_BASELINE_SESSIONS` is used.
+    star_definition_version : `int`, optional
+        The definition version of the star widths and roundness given.
 
     Returns
     -------
@@ -859,7 +890,7 @@ def derive_performance_envelope(
         says why.
     """
     if blur_tolerance_fraction is None:
-        blur_tolerance_fraction = resolve_parameter(DEFAULT_BLUR_TOLERANCE_FRACTION).value
+        blur_tolerance_fraction = default_blur_tolerance(star_definition_version)
     if minimum_image_quality_samples is None:
         minimum_image_quality_samples = resolve_parameter(MINIMUM_IMAGE_QUALITY_SAMPLES).value
     if minimum_baseline_sessions is None:
@@ -879,7 +910,7 @@ def derive_performance_envelope(
         *_baseline_thresholds(baseline_values or {}, minimum_baseline_sessions),
         *_percentile_baseline_thresholds(baseline_values or {}, minimum_baseline_sessions),
     ]
-    return PerformanceEnvelope(
+    envelope = PerformanceEnvelope(
         equipment_fingerprint=equipment_fingerprint,
         blur_tolerance_fraction=blur_tolerance_fraction,
         thresholds={
@@ -890,3 +921,5 @@ def derive_performance_envelope(
         },
         limit_inputs={derived.name: derived.inputs for derived in thresholds if derived.inputs},
     )
+    envelope._star_definition_version = star_definition_version
+    return envelope

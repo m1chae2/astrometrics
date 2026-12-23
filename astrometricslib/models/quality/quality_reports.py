@@ -164,14 +164,13 @@ class StackQualityReport(BaseModel):
     target_id: str | None = None
     # The sections that were asked for with ``include=``.
     included: list[str] = Field(default_factory=list)
-    # Median star width (FWHM) of the brightest stars, in pixels.
+    # The star width (FWHM) of the stack, in pixels, from Siril.
     fwhm_px: float | None = None
-    # The `StarWidthEstimator` of ``fwhm_px``: ``"stack Gaussian"``. `None`
+    # The `StarWidthEstimator` of ``fwhm_px``: ``"Siril, stack"``. `None`
     # with no width.
     fwhm_estimator: str | None = None
-    # ``fwhm_px`` on the library's one star-width scale (the per-frame
-    # Gaussian of the brightest stars), in pixels, with the stack Gaussian's
-    # ratio. `None` with no width.
+    # ``fwhm_px`` on the library's one star-width scale (Siril's frame width),
+    # in pixels, with the ratio of stacks. `None` with no width.
     fwhm_on_scale_px: float | None = None
     # Mean share of frames rejected per pixel, from the stack's rejection map.
     rejected_fraction: float | None = None

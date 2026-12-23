@@ -9,21 +9,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import numpy as np
 import pytest
-from astropy.io import fits
 
 from astrometricslib.models.quality.quality_summary import StackingPipelineQualityMetrics
 from astrometricslib.models.test.frame_support import make_frame
+from astrometricslib.pipelines.shared.quality.test.star_shape_support import stand_in_measurer
 from astrometricslib.pipelines.stacking import fwhm_sampling
 
-MEASURE = "astrometricslib.pipelines.astrometry.pre_processing.fwhm.measure_image_fwhm"
-
-
-@pytest.fixture(autouse=True)
-def measure_in_this_process(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Measure serially so in-process fakes can record their calls."""
-    monkeypatch.setattr(fwhm_sampling, "_fwhm_worker_count", lambda frame_count: 1)
+MEASURE = "astrometricslib.pipelines.shared.quality.star_shapes.measure_star_shapes"
 
 
 def make_summary() -> SimpleNamespace:
@@ -46,18 +39,8 @@ def test_every_frame_is_measured_not_a_sample() -> None:
     frames = [SimpleNamespace(path=str(index)) for index in range(60)]
     measured: list[str] = []
 
-    def fake_measure(path: str) -> float:
-        """Record the path and give a fixed width.
-
-        Returns
-        -------
-        width : `float`
-            A width of 2 pixels for a frame and 2.2 for the stack.
-        """
-        measured.append(path)
-        return 2.2 if path == "stack.fits" else 2.0
-
-    with patch(MEASURE, side_effect=fake_measure):
+    measure = stand_in_measurer(lambda path: 2.2 if path == "stack.fits" else 2.0, measured)
+    with patch(MEASURE, side_effect=measure):
         fwhm_sampling.measure_fwhm_degradation(make_summary(), "stack.fits", frames)
 
     frame_paths = sorted(int(path) for path in measured if path != "stack.fits")
@@ -69,24 +52,13 @@ def test_stored_widths_are_reused_and_only_the_missing_frames_are_measured() -> 
     frames = [SimpleNamespace(path=str(index)) for index in range(4)]
     measured: list[str] = []
 
-    def fake_measure(path: str) -> float:
-        """Record the path and give a fixed width.
-
-        Returns
-        -------
-        width : `float`
-            A width of 4 pixels.
-        """
-        measured.append(path)
-        return 4.0
-
     summary = make_summary()
-    with patch(MEASURE, side_effect=fake_measure):
+    with patch(MEASURE, side_effect=stand_in_measurer(lambda path: 4.0, measured)):
         fwhm_sampling.measure_fwhm_degradation(
-            summary, "stack.fits", frames, stacked_fwhm=3.0, stored_widths={"0": 2.0, "1": 2.0}
+            summary, "stack.fits", frames, stored_widths={"0": 2.0, "1": 2.0}
         )
 
-    assert sorted(measured) == ["2", "3"]
+    assert sorted(measured) == ["2", "3", "stack.fits"]
     assert summary.stacking_metrics.expected_stack_fwhm_px == pytest.approx(10.0**0.5)
     assert summary.stacking_metrics.median_input_fwhm_px == pytest.approx(3.0)
 
@@ -103,9 +75,7 @@ def test_one_frame_more_or_less_changes_the_prediction() -> None:
     for count in (121, 120):
         summary = make_summary()
         frames = [SimpleNamespace(path=str(index)) for index in range(count)]
-        fwhm_sampling.measure_fwhm_degradation(
-            summary, "stack.fits", frames, stacked_fwhm=2.5, stored_widths=widths
-        )
+        fwhm_sampling.measure_fwhm_degradation(summary, "stack.fits", frames, stored_widths=widths)
         results.append(summary.stacking_metrics.expected_stack_fwhm_px)
     assert results[0] != results[1]
 
@@ -151,7 +121,6 @@ def test_the_prediction_uses_siril_star_width_weights_and_only_stacked_frames() 
         summary,
         "stack.fits",
         frames,
-        stacked_fwhm=3.0,
         diagnostics=diagnostics,
         stack_weight="wfwhm",
         stored_widths=widths,
@@ -174,7 +143,6 @@ def test_an_equally_weighted_stack_predicts_the_plain_rms_of_its_members() -> No
         summary,
         "stack.fits",
         frames,
-        stacked_fwhm=3.0,
         diagnostics=wfwhm_diagnostics(paths, [2.0, 4.0], [True, True]),
         stack_weight=None,
         stored_widths={"a": 2.0, "b": 4.0},
@@ -195,7 +163,7 @@ def test_stored_frame_widths_reads_current_measured_rows_only(tmp_path: Path) ->
         QualitySubject,
         SubjectLevel,
     )
-    from astrometricslib.pipelines.shared.quality.metrics import FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX
+    from astrometricslib.pipelines.shared.quality.metrics import FRAME_STAR_WIDTH_MOFFAT_PX
 
     root = "/library/lights/M 31/Scope/Camera"
     frames = [SimpleNamespace(path=f"{root}/{name}.fits") for name in ("a", "b", "c", "d")]
@@ -209,7 +177,7 @@ def test_stored_frame_widths_reads_current_measured_rows_only(tmp_path: Path) ->
             A frame-level width measurement.
         """
         fields: dict = {
-            "metric": FRAME_STAR_WIDTH_GAUSSIAN_BRIGHTEST_PX,
+            "metric": FRAME_STAR_WIDTH_MOFFAT_PX,
             "definition_version": 2,
             "subject": QualitySubject(
                 level=SubjectLevel.FRAME, subject_id=f"M 31/Scope/Camera/{name}.fits", target_id="M 31"
@@ -227,8 +195,8 @@ def test_stored_frame_widths_reads_current_measured_rows_only(tmp_path: Path) ->
     store = QualityStore(str(tmp_path / "astrometrics.db"))
     store.write_measurements([
         row("a"),
-        row("b", status=MeasurementStatus.NOT_MEASURED, value=None, reason="no star could be fitted"),
-        row("c", definition_version=0),
+        row("b", status=MeasurementStatus.NOT_MEASURED, value=None, reason="too few stars"),
+        row("c", definition_version=1),
     ])
     with patch.object(QualityStore, "from_configuration", return_value=store):
         widths = fwhm_sampling.stored_frame_widths("M 31", frames)
@@ -242,7 +210,9 @@ def test_the_stack_is_compared_with_the_rms_of_its_inputs() -> None:
     widths = {str(index): (2.0 if index < 5 else 4.0) for index in range(10)}
     summary = make_summary()
 
-    with patch(MEASURE, side_effect=lambda path: 3.2 if path == "stack.fits" else widths[path]):
+    with patch(
+        MEASURE, side_effect=stand_in_measurer(lambda path: 3.2 if path == "stack.fits" else widths[path])
+    ):
         fwhm_sampling.measure_fwhm_degradation(summary, "stack.fits", frames)
 
     metrics = summary.stacking_metrics
@@ -257,114 +227,11 @@ def test_a_stack_much_wider_than_its_inputs_is_flagged() -> None:
     frames = [SimpleNamespace(path=str(index)) for index in range(10)]
     summary = make_summary()
 
-    with patch(MEASURE, side_effect=lambda path: 3.0 if path == "stack.fits" else 2.0):
+    with patch(MEASURE, side_effect=stand_in_measurer(lambda path: 3.0 if path == "stack.fits" else 2.0)):
         fwhm_sampling.measure_fwhm_degradation(summary, "stack.fits", frames)
 
     metrics = summary.stacking_metrics
     assert metrics.stacked_fwhm_px / metrics.expected_stack_fwhm_px == pytest.approx(1.5)
-
-
-def test_a_width_measured_by_the_combine_is_used_instead_of_measuring_the_file() -> None:
-    """A stack combined from exposure groups brings its own width."""
-    frames = [SimpleNamespace(path=str(index)) for index in range(4)]
-    measured: list[str] = []
-
-    def fake_measure(path: str) -> float:
-        """Record the path and give a fixed width.
-
-        Returns
-        -------
-        width : `float`
-            A width of 2 pixels, as for a frame.
-        """
-        measured.append(path)
-        return 2.0
-
-    summary = make_summary()
-    with patch(MEASURE, side_effect=fake_measure):
-        fwhm_sampling.measure_fwhm_degradation(summary, "stack.fits", frames, stacked_fwhm=2.3)
-
-    assert "stack.fits" not in measured
-    assert summary.stacking_metrics.stacked_fwhm_px == pytest.approx(2.3)
-    metrics = summary.stacking_metrics
-    assert metrics.stacked_fwhm_px / metrics.expected_stack_fwhm_px < 1.2
-
-
-def test_a_width_far_above_the_inputs_still_flags_the_stack() -> None:
-    """A width given by the combine is checked the same way."""
-    frames = [SimpleNamespace(path=str(index)) for index in range(4)]
-    summary = make_summary()
-    with patch(MEASURE, return_value=2.0):
-        fwhm_sampling.measure_fwhm_degradation(summary, "stack.fits", frames, stacked_fwhm=3.4)
-
-    metrics = summary.stacking_metrics
-    assert metrics.stacked_fwhm_px / metrics.expected_stack_fwhm_px > 1.2
-
-
-def write_star_frame(path: Path, star_sigma_pixels: float, seed: int) -> str:
-    """Write a small frame of Gaussian stars on a noisy sky.
-
-    Worker processes start fresh ("spawn"), so they cannot see a patched
-    measurer; they read real files instead.
-
-    Parameters
-    ----------
-    path : `pathlib.Path`
-        Where to write the FITS file.
-    star_sigma_pixels : `float`
-        Width (standard deviation) of every star, in pixels.
-    seed : `int`
-        Seed of the random generator, so each frame is repeatable.
-
-    Returns
-    -------
-    path_text : `str`
-        The path as text, as the sampling code takes it.
-    """
-    random_generator = np.random.default_rng(seed)
-    image = random_generator.normal(1000.0, 5.0, (400, 400))
-    rows, columns = np.mgrid[0:400, 0:400]
-    for _ in range(40):
-        star_x, star_y = random_generator.uniform(30, 370, 2)
-        squared_distance = (columns - star_x) ** 2 + (rows - star_y) ** 2
-        image += 3000.0 * np.exp(-squared_distance / (2.0 * star_sigma_pixels**2))
-    fits.PrimaryHDU(image.astype("float32")).writeto(path, overwrite=True)
-    return str(path)
-
-
-def test_parallel_measurement_keeps_order_and_skips_failures(tmp_path: Path) -> None:
-    """Spawned workers give the same ordered widths as a serial loop."""
-    good_paths = [
-        write_star_frame(tmp_path / f"frame_{index}.fits", 1.5 + index / 2, index) for index in range(3)
-    ]
-    paths = [good_paths[0], str(tmp_path / "missing.fits"), good_paths[1], good_paths[2]]
-    serial = fwhm_sampling._measure_frame_fwhms(paths, 1)
-    parallel = fwhm_sampling._measure_frame_fwhms(paths, 3)
-    assert serial[1] is None
-    assert serial[0] < serial[2] < serial[3]
-    assert parallel == serial
-
-
-def test_parallel_widths_give_the_same_summary_as_serial(tmp_path: Path) -> None:
-    """The median and expected width do not depend on the worker count."""
-    frames = [
-        SimpleNamespace(path=write_star_frame(tmp_path / f"frame_{index}.fits", 1.5 + index / 10, index))
-        for index in range(6)
-    ]
-    results = []
-    for count in (1, 3):
-        summary = make_summary()
-        with patch.object(fwhm_sampling, "_fwhm_worker_count", return_value=count):
-            fwhm_sampling.measure_fwhm_degradation(summary, "stack.fits", frames, stacked_fwhm=3.5)
-        metrics = summary.stacking_metrics
-        results.append((metrics.median_input_fwhm_px, metrics.expected_stack_fwhm_px))
-    assert results[0] == results[1]
-
-
-def test_one_frame_needs_no_pool(monkeypatch: pytest.MonkeyPatch) -> None:
-    """One frame is measured in this process."""
-    monkeypatch.undo()
-    assert fwhm_sampling._fwhm_worker_count(1) == 1
 
 
 def test_no_expected_width_when_too_few_frames_have_a_width() -> None:
@@ -384,7 +251,7 @@ def test_no_expected_width_when_too_few_frames_have_a_width() -> None:
         return None
 
     summary = make_summary()
-    with patch(MEASURE, side_effect=fake_measure):
+    with patch(MEASURE, side_effect=stand_in_measurer(fake_measure)):
         fwhm_sampling.measure_fwhm_degradation(summary, "stack.fits", frames)
 
     assert summary.stacking_metrics.expected_stack_fwhm_px is None
@@ -407,7 +274,7 @@ def test_expected_width_is_given_when_nearly_every_frame_has_a_width() -> None:
         return None if path == "19" else 3.0
 
     summary = make_summary()
-    with patch(MEASURE, side_effect=fake_measure):
+    with patch(MEASURE, side_effect=stand_in_measurer(fake_measure)):
         fwhm_sampling.measure_fwhm_degradation(summary, "stack.fits", frames)
 
     assert summary.stacking_metrics.expected_stack_fwhm_px == pytest.approx(3.0)

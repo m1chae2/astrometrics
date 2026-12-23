@@ -43,7 +43,6 @@ from astrometricslib._internal.drivers.interfaces.stacking_driver import (
 from astrometricslib._internal.drivers.siril.core.session import SIRIL_COMMUNICATION_ERROR_KEY
 from astrometricslib._internal.drivers.siril.stacking.spectral_stacker import STACK_FAILURE_REASON_KEY
 from astrometricslib.foundation.parameters import resolve
-from astrometricslib.foundation.run_bases import StarWidthEstimator, record_star_width
 from astrometricslib.foundation.storage import library_files
 from astrometricslib.foundation.work_progress import WorkLabel, work_label
 from astrometricslib.models.tuned_parameter import (
@@ -915,16 +914,13 @@ def _stack_exposure_groups(
         # A group the flux check left out is neither lined up nor allowed to
         # be the reference the others are lined up with.
         _align_and_screen_groups(still_used, measurements, target_id, is_spectral, drivers)
-    final_path, combination, stacked_fwhm = _write_combined_stack(
-        results, measurements, output_file, is_spectral
-    )
+    final_path, combination = _write_combined_stack(results, measurements, output_file, is_spectral)
     summaries = _describe_groups(results, failed_groups, final_path, target_id)
     merged_diagnostics = _join_group_diagnostics(
         results,
         summaries,
         measurements,
         combination,
-        stacked_fwhm,
         stack_options.get("stack_weight"),
     )
     merged_diagnostics[PUT_BACK_NOTES_KEY] = [
@@ -1858,7 +1854,7 @@ def _align_and_screen_groups(
 
 def _write_combined_stack(
     results: list[GroupResult], measurements: _GroupStackMeasurements, output_file: str, is_spectral: bool
-) -> tuple[str, Any, float | None]:
+) -> tuple[str, Any]:
     """Combine the used groups and write the combined files.
 
     Writes the combined image, the merged rejection map and the merged
@@ -1883,9 +1879,6 @@ def _write_combined_stack(
         Where the combined image was written.
     combination : `ExposureGroupCombination`
         The result of the combine.
-    stacked_fwhm : `float` or `None`
-        The star width of the combined image (`None` for spectra or when it
-        could not be measured).
     """
     from astrometricslib._internal.drivers.fits_access import read_header, write_library_image
     from astrometricslib.pipelines.stacking.post_processing.exposure_group_report import groups_directory
@@ -1912,12 +1905,6 @@ def _write_combined_stack(
     if any(result.put_back_note for result in used):
         for result, weight in zip(used, combination.weights, strict=True):
             result.weight = weight
-
-    stacked_fwhm = None
-    if not is_spectral:
-        stacked_fwhm = _measure_combined_fwhm(
-            combined, [result.aligned_image for result in used], measurements.clip_ceiling_adu
-        )
 
     directory = os.path.dirname(results[0].path)
     final_path = os.path.join(directory, output_file)
@@ -1958,7 +1945,7 @@ def _write_combined_stack(
     for position, result in enumerate(used):
         if combination.gains_measured[position]:
             result.gain_applied = combination.gains[position]
-    return final_path, combination, stacked_fwhm
+    return final_path, combination
 
 
 def _alignment_details(alignment: Any) -> dict[str, Any]:
@@ -2109,7 +2096,6 @@ def _join_group_diagnostics(
     summaries: list[dict[str, Any]],
     measurements: _GroupStackMeasurements,
     combination: Any,
-    stacked_fwhm: float | None,
     stack_weight: str | None,
 ) -> dict[str, Any]:
     """Join the used groups' diagnostics and add what the combine found.
@@ -2124,8 +2110,6 @@ def _join_group_diagnostics(
         The measurements that belong to all the groups.
     combination : `ExposureGroupCombination`
         The result of the combine.
-    stacked_fwhm : `float` or `None`
-        The star width of the combined image.
     stack_weight : `str` or `None`
         The Siril ``-weight`` mode the groups were stacked with.
 
@@ -2172,8 +2156,6 @@ def _join_group_diagnostics(
     # Where every combined group has data. Empty-sky apertures keep out of the
     # rest (see `aperture_placement.uncovered_clearance_px()`).
     merged_diagnostics["covered_in_every_group"] = np.logical_and.reduce(combination.covered_masks)
-    if stacked_fwhm is not None:
-        merged_diagnostics["stacked_fwhm_px"] = stacked_fwhm
     return merged_diagnostics
 
 
@@ -2289,51 +2271,6 @@ def _exposure_group_weight_entries(
             "holds_folded_frames": exposure_group_holds_folded_frames(group.frames),
         })
     return entries
-
-
-def _measure_combined_fwhm(
-    combined: Any, used_images: list[Any], clip_ceiling_adu: float | None = None
-) -> float | None:
-    """Measure the star width of a combined stack, away from patched cores.
-
-    Where a group's stack is saturated, the combined image takes another
-    group's data, so a bright star's core is patched and the combined image has
-    no saturated plateau left for the usual check to skip. Measured as it
-    stands, the brightest stars are those patched cores and read too wide (3.40
-    px against 2.38 px for the rest, on M 57). This measures with those stars
-    left out (see `measure_fwhm_from_data`).
-
-    Parameters
-    ----------
-    combined : `numpy.ndarray`
-        The combined image.
-    used_images : `list` [`numpy.ndarray`]
-        The group stacks that went into it, as they were given to the combine.
-    clip_ceiling_adu : `float`, optional
-        The camera's clip ceiling, as given to the combine.
-
-    Returns
-    -------
-    fwhm : `float` or `None`
-        The median star width in pixels, or `None` if it could not be
-        measured. A failed measurement never costs the stack.
-    """
-    import numpy as np
-
-    from astrometricslib._internal.drivers.fits_access import collapse_to_2d
-    from astrometricslib.pipelines.astrometry.pre_processing.fwhm import measure_fwhm_from_data
-    from astrometricslib.pipelines.stacking.processing.group_gains import saturated_pixel_mask
-
-    try:
-        plane = collapse_to_2d(np.asarray(combined, dtype=float))
-        fwhm = measure_fwhm_from_data(
-            plane, excluded_mask=saturated_pixel_mask(used_images, clip_ceiling_adu=clip_ceiling_adu)
-        )
-    except DATA_ERRORS as measurement_error:
-        logger.warning("Could not measure the star width of the combined stack: %s", measurement_error)
-        return None
-    record_star_width(fwhm, StarWidthEstimator.STACK_GAUSSIAN)
-    return None if fwhm is None else float(fwhm)
 
 
 def _merge_diagnostics(results: list[tuple[Any, str, dict[str, Any]]]) -> dict[str, Any]:

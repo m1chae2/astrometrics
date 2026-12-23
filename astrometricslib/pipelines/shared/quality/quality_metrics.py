@@ -1,13 +1,11 @@
 """Tools for measuring image quality.
 
-This module contains functions to measure how good an image is, like
-how blurry the stars are (FWHM) or how many pixels are completely white
-(saturated). These help the program decide which images to keep and
-which ones to throw away.
+This module contains functions to measure how good an image is: how bright
+its sky is and how many pixels are completely white (saturated). These help
+the program decide which images to keep and which ones to throw away.
 """
 
 import logging
-from collections.abc import Callable
 
 import numpy as np
 
@@ -17,7 +15,6 @@ from astrometricslib._internal.drivers.fits_access import (
     read_data,
     read_header_and_data,
 )
-from astrometricslib.foundation.run_bases import StarWidthEstimator, record_star_width
 from astrometricslib.pipelines.shared.quality.background_measurement import (
     is_color_mosaic,
     measure_background_of_pixels,
@@ -33,27 +30,18 @@ logger = logging.getLogger(__name__)
 
 def measure_frame_input_quality(
     path: str,
-    measure_fwhm: Callable[[np.ndarray], float | None] | None = None,
     *,
     saturation_threshold_adu: float,
 ) -> dict[str, float | None]:
     """Measure the basic quality of an image before trying to stack it.
 
     This checks the background noise level and how much of the image is
-    saturated (completely white). It can optionally measure star blurriness
-    (FWHM) too, but that takes much longer.
+    saturated (completely white).
 
     Parameters
     ----------
     path : `str`
         The file path to the image.
-    measure_fwhm : `Callable`, optional
-        A function that takes the image's pixels and returns the stars'
-        FWHM in pixels, or `None`. When given, star blurriness is measured
-        too, which is slow. The caller passes it in (the astrometry
-        pipeline's `measure_fwhm_from_data`), because the star finder it
-        needs belongs to a pipeline above this shared module. Defaults to
-        `None`, which skips the measurement.
     saturation_threshold_adu : `float`
         A pixel at or above this value counts as saturated. Take it from
         the camera's profile.
@@ -67,7 +55,6 @@ def measure_frame_input_quality(
     metrics: dict[str, float | None] = {
         "background_level": None,
         "saturated_pixel_fraction": None,
-        "fwhm_px": None,
     }
 
     try:
@@ -96,13 +83,6 @@ def measure_frame_input_quality(
         metrics["saturated_pixel_fraction"] = compute_saturated_pixel_fraction(data, saturation_threshold_adu)
     except DATA_ERRORS as saturation_error:
         logger.debug("Saturation measurement failed for %s: %s", path, saturation_error)
-
-    if measure_fwhm is not None:
-        try:
-            metrics["fwhm_px"] = measure_fwhm(data)
-            record_star_width(metrics["fwhm_px"], StarWidthEstimator.FRAME_GAUSSIAN)
-        except DATA_ERRORS as fwhm_error:
-            logger.debug("FWHM measurement failed for %s: %s", path, fwhm_error)
 
     return metrics
 

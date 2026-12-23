@@ -3,9 +3,7 @@
 `measure_frame` (in `pipelines/shared/quality/frame_measurement.py`) measures
 one raw frame and writes nothing. This module is the glue around it, beside
 `sensor_noise_run.py` and `calibration_changes.py`, the other code that reads
-the calibration library. It sits in the stacking folder and not under
-`pipelines/shared/quality/` because it passes in the Gaussian star width from
-the astrometry pipeline, and code under `shared/` may not import a pipeline.
+the calibration library.
 
 What one run does, in order:
 
@@ -25,15 +23,15 @@ What one run does, in order:
    bias frames taken at exactly the frame's gain setting, offset and binning.
    A nearby setting's bias is never used: a frame with no bias at its own
    setting gets its sky metrics ``not_measured`` with that reason.
-5. Measure the frames in a few worker processes (the star fitting is mostly
-   Python-level work, so threads of one process wait for each other's lock;
-   see `MEASUREMENT_WORKER_COUNT` for the timings). Each worker reads and
-   measures one frame at a time.
+5. Measure the star widths and shapes of about 20 frames in one Siril run
+   (`measure_star_shapes`), then the rest of those frames in a few worker
+   processes. Each worker reads and measures one frame at a time. Then the
+   next 20.
 6. Store each frame's rows in one transaction through `record_measurements`,
    then stamp the frame. A frame whose rows could not be stored is not
-   stamped, so the next run tries it again. So is a frame the CPU time budget
-   cut short (`frame_was_cut_short`): the measured rows are stored, the
-   skipped ones are not, and the next run measures the frame again. A frame
+   stamped, so the next run tries it again. So is a frame whose stars were not
+   measured because Siril could not run (`frame_was_cut_short`): the other
+   rows are stored, and the next run measures the frame again. A frame
    with a lasting reason for a missing metric (no gain, no bias) is stamped.
    The stamps are saved to the stored target every
    `STAMP_SAVE_INTERVAL_FRAMES` frames and at the end, so an interrupted run
@@ -58,11 +56,8 @@ ingestion and the stacking stage) goes through
   own target, which a second request for that target does not wait for (it
   is refused at once). A cancel of the waiting job ends the wait.
 
-How long it takes. Measuring one 3008 x 3008 px frame takes about 13 to 15 s
-of one core. With four worker processes a batch of those frames takes about
-6 s per frame (four worker threads took 11 s per frame; 61 real frames took
-about 650 s with threads). A sync that
-adds frames waits that long per added frame before it returns.
+A frame of the main camera takes about 4 s: 0.7 s for Siril's star list and
+3 s for the other numbers (20 frames, 2026-12-22).
 
 The same module records the set-aside step's own numbers for every frame it
 checked (`set_aside_measurements_for_frame`), so the stacking stage can keep
@@ -113,7 +108,8 @@ from astrometricslib.models.quality.measurement import (
     QualityMeasurement,
     SubjectLevel,
 )
-from astrometricslib.models.target import FrameRecord, Target
+from astrometricslib.models.target import STAR_WIDTH_METHOD, FrameRecord, Target
+from astrometricslib.pipelines.shared.frame_grouping import frame_is_spectral
 from astrometricslib.pipelines.shared.frame_scanning import file_state_matches
 from astrometricslib.pipelines.shared.quality.clipped_frames import CLIPPED_FRAME_ZERO_FRACTION
 from astrometricslib.pipelines.shared.quality.frame_measurement import (
@@ -123,14 +119,19 @@ from astrometricslib.pipelines.shared.quality.frame_measurement import (
     frame_subject_id,
     measure_clipped_mean_adu,
     measure_frame,
-    star_profile_measurements,
+    star_shape_measurements,
 )
 from astrometricslib.pipelines.shared.quality.metrics import (
     FRAME_BACKGROUND_LEVEL,
     FRAME_SKY_RATE_E_PER_S_PER_PX,
 )
 from astrometricslib.pipelines.shared.quality.record_measurements import record_measurements
-from astrometricslib.pipelines.shared.quality.time_budget import TIME_BUDGET_REASON_PREFIX
+from astrometricslib.pipelines.shared.quality.star_shapes import (
+    IMAGES_PER_SIRIL_RUN,
+    STAR_LIST_FAILED_REASON_PREFIX,
+    StarShapes,
+    measure_star_shapes,
+)
 from astrometricslib.pipelines.stacking.exact_bias_frames import exact_setting_bias_frames
 from astrometricslib.pipelines.stacking.metrics import (
     FRAME_POINTING_OFFSET_FRACTION,
@@ -174,26 +175,11 @@ __all__ = [
 ]
 
 # How many frames are measured at the same time, each in a worker process of
-# its own. The fitting is mostly Python-level work (SciPy calls many small
-# functions), so Python's global lock lets only one thread of a process run it
-# at a time. Timed on this 12-core machine on the two golden 3008 x 3008 px
-# M 13 frames (8 frames per row, 2026-10-22):
-#
-#   workers   threads: s per frame   processes: s per frame
-#      1            14.1                  (not run)
-#      2            10.6                    8.8
-#      4            11.2                    5.9
-#
-# Threads gain 1.3 times at two workers and nothing more at four, while the
-# CPU time of each frame rises from 13 to 25 s as the threads fight for the
-# lock. Four processes gain 2.4 times over one thread (each frame's CPU time
-# rises to 20 to 23 s, the cores share memory bandwidth). Four is also the
-# count the set-aside step uses for its reads (`MEASUREMENT_THREADS`) and
-# leaves most of the cores to the app and the backend, so the interface stays
-# responsive during a sync. It is a courtesy limit, not a tuned optimum. Each
-# worker holds one frame at a time (an 18 MB float32 frame and a few copies),
-# so memory stays below about 1 GB for the pool. Reading is unchanged
-# (`open_primary_hdu`, no memory map).
+# its own (Python's global lock lets the threads of one process run mostly one
+# at a time). Four leaves most of the cores to the app and the backend, so the
+# interface stays responsive during a sync. It is a courtesy limit, not a tuned
+# optimum. Each worker holds one frame and a few copies, so memory stays below
+# about 1 GB for the pool.
 MEASUREMENT_WORKER_COUNT = 4
 
 # The niceness added to a measurement worker process so that the app and the
@@ -547,8 +533,21 @@ def frame_was_unreadable(measurements: Sequence[QualityMeasurement]) -> bool:
     )
 
 
+def _star_shape_must_be_tried_again(row: QualityMeasurement) -> bool:
+    """Tell whether a row is missing only because Siril could not run.
+
+    Returns
+    -------
+    try_again : `bool`
+        `True` for a ``not_measured`` row with that reason.
+    """
+    return row.status == MeasurementStatus.NOT_MEASURED and row.reason.startswith(
+        STAR_LIST_FAILED_REASON_PREFIX
+    )
+
+
 def frame_was_cut_short(measurements: Sequence[QualityMeasurement]) -> bool:
-    """Tell whether the CPU time budget cut a frame's measurement short.
+    """Tell whether a frame's stars were not measured because Siril failed.
 
     Parameters
     ----------
@@ -558,17 +557,13 @@ def frame_was_cut_short(measurements: Sequence[QualityMeasurement]) -> bool:
     Returns
     -------
     cut_short : `bool`
-        `True` when any metric is ``not_measured`` because the frame's CPU
-        time budget ran out. Another try may succeed (on a quieter machine, or
-        with a bigger budget), so the frame is not stamped as measured. Other
+        `True` when Siril could not be started or was stopped. Another try may
+        succeed, so the frame is not stamped as measured. Other
         ``not_measured`` reasons (no gain entry, no bias frames, no pixel
         scale, no star found) are permanent: a retry gives the same answer, so
         the frame is stamped.
     """
-    return any(
-        row.status == MeasurementStatus.NOT_MEASURED and row.reason.startswith(TIME_BUDGET_REASON_PREFIX)
-        for row in measurements
-    )
+    return any(_star_shape_must_be_tried_again(row) for row in measurements)
 
 
 def measurements_to_store(measurements: Sequence[QualityMeasurement]) -> list[QualityMeasurement]:
@@ -582,26 +577,12 @@ def measurements_to_store(measurements: Sequence[QualityMeasurement]) -> list[Qu
     Returns
     -------
     rows : `list` [`QualityMeasurement`]
-        All the rows, except that a frame cut short by the time budget leaves
-        out the rows that the budget skipped. Such a row only says "run out of
-        time", which is not a finding about the frame, and the next run
-        measures the frame again and writes a real row. The rows that were
-        measured are kept, so a second run adds a second row for each of them
-        (the unique key includes the run id). That is deliberate: each run is
-        a complete record of one measurement, the latest row wins in every
-        read, and finding the earlier rows would mean guessing whether the
-        file changed in between. The duplicates are bounded by the number of
-        runs and cost a few small rows.
+        All the rows but the star rows that are missing only because Siril
+        failed: that is not a finding about the frame, and the next run
+        measures the frame again and writes a real row. The latest row wins in
+        every read, so the second row of the other metrics does no harm.
     """
-    if not frame_was_cut_short(measurements):
-        return list(measurements)
-    return [
-        row
-        for row in measurements
-        if not (
-            row.status == MeasurementStatus.NOT_MEASURED and row.reason.startswith(TIME_BUDGET_REASON_PREFIX)
-        )
-    ]
+    return [row for row in measurements if not _star_shape_must_be_tried_again(row)]
 
 
 @dataclass(frozen=True)
@@ -631,6 +612,8 @@ class FrameMeasurementTask:
         The bias level at the frame's setting, or `None` when unknown.
     bias_level_reason : `str`
         Why the bias level is `None`, or an empty string.
+    star_shapes : `StarShapes`
+        What Siril measured on the frame's stars.
     """
 
     frame: FrameRecord
@@ -642,6 +625,7 @@ class FrameMeasurementTask:
     capture_setting_id: int
     bias_level_adu: float | None
     bias_level_reason: str
+    star_shapes: StarShapes
 
 
 def run_measurement_task(task: FrameMeasurementTask) -> list[QualityMeasurement]:
@@ -660,10 +644,6 @@ def run_measurement_task(task: FrameMeasurementTask) -> list[QualityMeasurement]
     measurements : `list` [`QualityMeasurement`]
         One per frame metric (see `measure_frame`).
     """
-    # Imported here: the astrometry pipeline is a peer of this one, and
-    # only the width function is needed.
-    from astrometricslib.pipelines.astrometry.pre_processing.fwhm import measure_fwhm_from_data
-
     return measure_frame(
         task.frame.path,
         task.frame,
@@ -675,7 +655,7 @@ def run_measurement_task(task: FrameMeasurementTask) -> list[QualityMeasurement]
         capture_setting_id=task.capture_setting_id,
         bias_level_adu=task.bias_level_adu,
         bias_level_reason=task.bias_level_reason,
-        measure_gaussian_width=measure_fwhm_from_data,
+        star_shapes=task.star_shapes,
         clipped_zero_fraction_limit=resolve(CLIPPED_FRAME_ZERO_FRACTION).value,
     )
 
@@ -807,6 +787,9 @@ class FrameMeasurementSession:
         `True` (default) measures frames in worker processes (see
         `MEASUREMENT_WORKER_COUNT` for why). `False` measures in worker
         threads of this process, which tests use to replace `measure`.
+    star_shapes : `Mapping` [`str`, `StarShapes`], optional
+        Star shapes already measured in this run, by frame path. The other
+        frames are measured with Siril.
     """
 
     def __init__(
@@ -819,6 +802,7 @@ class FrameMeasurementSession:
         progress_job: JobHandle | None = None,
         measured_at: datetime,
         use_worker_processes: bool = True,
+        star_shapes: Mapping[str, StarShapes] | None = None,
     ) -> None:
         own_job_id = progress_job.job_id if progress_job is not None else None
         enclosing_job = get_current_job()
@@ -829,6 +813,7 @@ class FrameMeasurementSession:
         self.run_id = run_id or own_job_id or f"frame-measurement-{uuid.uuid4().hex}"
         self.measured_at = measured_at
         self.use_worker_processes = use_worker_processes
+        self.star_shapes = dict(star_shapes or {})
         self._profiles: dict[str, CameraProfile] = {}
         self._telescope_names = TelescopeNames()
         self._capture_setting_ids: dict[CaptureSetting, int] = {}
@@ -874,7 +859,7 @@ class FrameMeasurementSession:
         return self._profiles[frame.capture.camera]
 
     def measure(
-        self, frame: FrameRecord, target_id: str, capture_setting_id: int
+        self, frame: FrameRecord, target_id: str, capture_setting_id: int, star_shapes: StarShapes
     ) -> list[QualityMeasurement]:
         """Read one frame's pixels and measure it. Nothing is written.
 
@@ -886,16 +871,18 @@ class FrameMeasurementSession:
             The target the frame belongs to.
         capture_setting_id : `int`
             The frame's capture setting row, from `capture_setting_id`.
+        star_shapes : `StarShapes`
+            What Siril measured on the frame's stars.
 
         Returns
         -------
         measurements : `list` [`QualityMeasurement`]
             One per frame metric (see `measure_frame`).
         """
-        return run_measurement_task(self.prepare_task(frame, target_id, capture_setting_id))
+        return run_measurement_task(self.prepare_task(frame, target_id, capture_setting_id, star_shapes))
 
     def prepare_task(
-        self, frame: FrameRecord, target_id: str, capture_setting_id: int
+        self, frame: FrameRecord, target_id: str, capture_setting_id: int, star_shapes: StarShapes
     ) -> FrameMeasurementTask:
         """Gather what a worker needs to measure one frame.
 
@@ -907,6 +894,8 @@ class FrameMeasurementSession:
             The target the frame belongs to.
         capture_setting_id : `int`
             The frame's capture setting row, from `capture_setting_id`.
+        star_shapes : `StarShapes`
+            What Siril measured on the frame's stars.
 
         Returns
         -------
@@ -926,6 +915,7 @@ class FrameMeasurementSession:
             capture_setting_id=capture_setting_id,
             bias_level_adu=bias_level_adu,
             bias_level_reason=bias_reason,
+            star_shapes=star_shapes,
         )
 
     def record(self, measurements: Sequence[QualityMeasurement]) -> int:
@@ -963,9 +953,9 @@ def set_aside_measurements_for_frame(
         One frame's entry from `SetAsideReport.measurements`:
         ``sky_median_adu``, and ``sky_unevenness`` and
         ``pointing_offset_fraction`` (each `None` when the check could not
-        be made). When the step fitted the frame's stars itself, the entry
-        also holds ``_star_profiles`` (what `measure_image_star_profiles`
-        returned), and the star rows are stored too.
+        be made). When the step measured the frame's stars itself, the entry
+        also holds ``_star_shapes`` (a `StarShapes`), and the star rows are
+        stored too.
     frame : `FrameRecord`
         The frame the entry measures.
     target_id : `str`
@@ -991,10 +981,10 @@ def set_aside_measurements_for_frame(
         row. A row is ``not_measured`` with a reason when the check could
         not be made for the frame. The sky median row carries the action
         taken (the other two are the same decision's evidence, so they
-        carry it too). When the step fitted the stars, the star width,
+        carry it too). When the step measured the stars, the star width,
         elongation and angle rows follow, the same rows a full frame
-        measurement stores (`star_profile_measurements`), so the next stack
-        reads the stored elongation and does not fit the frame again.
+        measurement stores (`star_shape_measurements`), so the next stack
+        reads the stored values and does not run Siril on the frame again.
     """
     subject = frame_subject(
         frame.path, target_id, frame.capture._started_unix, capture_setting_id=capture_setting_id
@@ -1034,11 +1024,11 @@ def set_aside_measurements_for_frame(
                     metric=metric, status=MeasurementStatus.MEASURED, value=float(value), **common
                 )
             )
-    star_profiles = measurement.get("_star_profiles")
-    if star_profiles:
+    star_shapes = measurement.get("_star_shapes")
+    if star_shapes is not None:
         rows.extend(
-            star_profile_measurements(
-                star_profiles,
+            star_shape_measurements(
+                star_shapes,
                 frame,
                 target_id,
                 run_id=run_id,
@@ -1047,7 +1037,26 @@ def set_aside_measurements_for_frame(
                 capture_setting_id=capture_setting_id,
             )
         )
-    return rows
+    return measurements_to_store(rows)
+
+
+def _keep_star_shape(frame: FrameRecord, star_shapes: StarShapes) -> None:
+    """Put the measured star width and roundness on the frame's record.
+
+    Parameters
+    ----------
+    frame : `FrameRecord`
+        The frame. A spectral frame is left without a star width: its streaks
+        are spectra.
+    star_shapes : `StarShapes`
+        What Siril measured on it.
+    """
+    if frame_is_spectral(frame):
+        return
+    elongation = star_shapes.elongation
+    frame.quality.star_width_px = star_shapes.width_px
+    frame.quality.star_roundness = None if elongation is None else 1.0 / elongation
+    frame.quality._star_width_method = STAR_WIDTH_METHOD
 
 
 def _save_stamps(save_target: Callable[[], None] | None, notes: list[str]) -> None:
@@ -1124,6 +1133,28 @@ def record_frame_measurements_for_target(
         if refusal is not None:
             return FrameMeasurementSummary(target_id=target.id, already_running=True, notes=[refusal])
         return _measure_target_frames(target, session, frames, limit, save_target)
+
+
+def _star_shapes_of(
+    batch: Sequence[tuple[FrameRecord, os.stat_result, int]], session: FrameMeasurementSession
+) -> dict[str, StarShapes]:
+    """Give the star shapes of some frames, measuring the ones not yet known.
+
+    Parameters
+    ----------
+    batch : `Sequence` [`tuple`]
+        Frames that wait to be measured.
+    session : `FrameMeasurementSession`
+        The run, with the shapes an earlier step measured.
+
+    Returns
+    -------
+    shapes : `dict` [`str`, `StarShapes`]
+        One entry for each frame, by path.
+    """
+    paths = [frame.path for frame, _file_state, _capture_setting_id in batch]
+    measured = measure_star_shapes([path for path in paths if path not in session.star_shapes])
+    return {path: measured[path] if path in measured else session.star_shapes[path] for path in paths}
 
 
 def _measure_target_frames(
@@ -1203,7 +1234,9 @@ def _measure_target_frames(
     unsaved_stamp_count = 0
     night_ids: set[str] = set()
 
-    def measure_in_job_context(item: tuple[FrameRecord, os.stat_result, int]) -> list[QualityMeasurement]:
+    def measure_in_job_context(
+        item: tuple[FrameRecord, os.stat_result, int], star_shapes: StarShapes
+    ) -> list[QualityMeasurement]:
         """Measure one frame inside a copy of the caller's job context.
 
         Returns
@@ -1212,10 +1245,10 @@ def _measure_target_frames(
             The frame's rows.
         """
         frame, _file_state, capture_setting_id = item
-        return caller_context.copy().run(session.measure, frame, target.id, capture_setting_id)
+        return caller_context.copy().run(session.measure, frame, target.id, capture_setting_id, star_shapes)
 
     pool: Executor
-    submit: Callable[[tuple[FrameRecord, os.stat_result, int]], Future[list[QualityMeasurement]]]
+    submit: Callable[[tuple[FrameRecord, os.stat_result, int], StarShapes], Future[list[QualityMeasurement]]]
     if session.use_worker_processes and len(pending) > 1:
         # "spawn", never "fork": a forked child of the backend would inherit
         # the state of its network and database libraries (the same reason as
@@ -1226,7 +1259,9 @@ def _measure_target_frames(
             initializer=_initialize_measurement_worker,
         )
 
-        def submit(item: tuple[FrameRecord, os.stat_result, int]) -> Future[list[QualityMeasurement]]:
+        def submit(
+            item: tuple[FrameRecord, os.stat_result, int], star_shapes: StarShapes
+        ) -> Future[list[QualityMeasurement]]:
             """Send one frame to a worker process.
 
             Returns
@@ -1236,13 +1271,15 @@ def _measure_target_frames(
             """
             frame, _file_state, capture_setting_id = item
             return pool.submit(
-                run_measurement_task, session.prepare_task(frame, target.id, capture_setting_id)
+                run_measurement_task, session.prepare_task(frame, target.id, capture_setting_id, star_shapes)
             )
 
     else:
         pool = ThreadPoolExecutor(max_workers=MEASUREMENT_WORKER_COUNT)
 
-        def submit(item: tuple[FrameRecord, os.stat_result, int]) -> Future[list[QualityMeasurement]]:
+        def submit(
+            item: tuple[FrameRecord, os.stat_result, int], star_shapes: StarShapes
+        ) -> Future[list[QualityMeasurement]]:
             """Send one frame to a worker thread.
 
             Returns
@@ -1250,7 +1287,7 @@ def _measure_target_frames(
             future : `Future`
                 The frame's rows, when the worker finishes.
             """
-            return pool.submit(measure_in_job_context, item)
+            return pool.submit(measure_in_job_context, item, star_shapes)
 
     # A run with its own job reports through the job. A run nested in a
     # parent job writes progress lines for the parent's stage instead.
@@ -1259,50 +1296,56 @@ def _measure_target_frames(
         # A cancel is seen while waiting, cancels the frames not yet started
         # and does not wait for the ones in progress.
         with stopping_on_abandonment(pool):
-            futures = {submit(item): item for item in pending}
-            for done_count, future in enumerate(completed_unless_abandoned(futures), start=1):
-                frame, file_state, _capture_setting_id = futures[future]
-                failure: str | None = None
-                cut_short = False
-                try:
-                    measurements = future.result()
-                    if frame_was_unreadable(measurements):
-                        failure = "the file could not be read"
+            done_count = 0
+            for start in range(0, len(pending), IMAGES_PER_SIRIL_RUN):
+                batch = pending[start : start + IMAGES_PER_SIRIL_RUN]
+                shapes = _star_shapes_of(batch, session)
+                futures = {submit(item, shapes[item[0].path]): item for item in batch}
+                for future in completed_unless_abandoned(futures):
+                    done_count += 1
+                    frame, file_state, _capture_setting_id = futures[future]
+                    failure: str | None = None
+                    cut_short = False
+                    try:
+                        measurements = future.result()
+                        if frame_was_unreadable(measurements):
+                            failure = "the file could not be read"
+                        else:
+                            summary.rows_written += session.record(measurements_to_store(measurements))
+                            cut_short = frame_was_cut_short(measurements)
+                    except RunAbandonedError:
+                        # A cancel is not one frame's failure.
+                        raise
+                    except Exception as error:  # one frame's failure must not end the run
+                        # The image libraries (photutils, SciPy) can raise
+                        # errors outside the named read and data errors, such
+                        # as a MemoryError. They cost this frame only.
+                        logger.exception("Measuring %s failed", frame.path)
+                        failure = f"{type(error).__name__}: {error}"
+                    if failure is None and cut_short:
+                        # Not stamped: the next run measures the frame again.
+                        summary.frames_cut_short += 1
+                        cut_short_notes.append(os.path.basename(frame.path))
+                    elif failure is None:
+                        _stamp_frame_as_measured(frame, file_state)
+                        _keep_star_shape(frame, shapes[frame.path])
+                        if frame.capture._started_unix is not None:
+                            night_ids.add(observing_night_id(frame.capture._started_unix))
+                        unsaved_stamp_count += 1
+                        summary.frames_measured += 1
+                        if unsaved_stamp_count >= STAMP_SAVE_INTERVAL_FRAMES:
+                            _save_stamps(save_target, failure_notes)
+                            unsaved_stamp_count = 0
                     else:
-                        summary.rows_written += session.record(measurements_to_store(measurements))
-                        cut_short = frame_was_cut_short(measurements)
-                except RunAbandonedError:
-                    # A cancel is not one frame's failure.
-                    raise
-                except Exception as error:  # one frame's failure, whatever its cause, must not end the run
-                    # The image libraries (photutils, SciPy) can raise errors
-                    # outside the named read and data errors, such as a
-                    # RuntimeError or a MemoryError. They cost this frame only.
-                    logger.exception("Measuring %s failed", frame.path)
-                    failure = f"{type(error).__name__}: {error}"
-                if failure is None and cut_short:
-                    # Not stamped: the next run measures the frame again.
-                    summary.frames_cut_short += 1
-                    cut_short_notes.append(os.path.basename(frame.path))
-                elif failure is None:
-                    _stamp_frame_as_measured(frame, file_state)
-                    if frame.capture._started_unix is not None:
-                        night_ids.add(observing_night_id(frame.capture._started_unix))
-                    unsaved_stamp_count += 1
-                    summary.frames_measured += 1
-                    if unsaved_stamp_count >= STAMP_SAVE_INTERVAL_FRAMES:
-                        _save_stamps(save_target, failure_notes)
-                        unsaved_stamp_count = 0
-                else:
-                    summary.frames_failed += 1
-                    failure_notes.append(f"{os.path.basename(frame.path)}: {failure}")
-                    logger.warning("Could not measure %s: %s", frame.path, failure)
-                if progress_job is not None:
-                    progress_job.report_count(
-                        done_count, len(pending), f"Measured {done_count} of {len(pending)} frames"
-                    )
-                if nested_progress is not None:
-                    nested_progress.tick()
+                        summary.frames_failed += 1
+                        failure_notes.append(f"{os.path.basename(frame.path)}: {failure}")
+                        logger.warning("Could not measure %s: %s", frame.path, failure)
+                    if progress_job is not None:
+                        progress_job.report_count(
+                            done_count, len(pending), f"Measured {done_count} of {len(pending)} frames"
+                        )
+                    if nested_progress is not None:
+                        nested_progress.tick()
     finally:
         if unsaved_stamp_count:
             _save_stamps(save_target, failure_notes)
@@ -1311,8 +1354,8 @@ def _measure_target_frames(
     summary.notes = failure_notes[:FAILURE_NOTES_LIMIT]
     if cut_short_notes:
         summary.notes.append(
-            f"{len(cut_short_notes)} frame(s) ran out of CPU time and will be measured again on the next run "
-            f"(first: {cut_short_notes[0]})."
+            f"The stars of {len(cut_short_notes)} frame(s) were not measured because Siril could not run. "
+            f"They are measured again on the next run (first: {cut_short_notes[0]})."
         )
     if deferred_count:
         summary.notes.append(f"{deferred_count} frame(s) over the limit wait for the next run.")
@@ -1341,7 +1384,7 @@ def record_stage_frame_quality(
     1. The set-aside step's own numbers (median pixel value, sky
        unevenness and pointing offset) for every frame it measured, kept
        or moved. Today only the moved frames' numbers reach a file.
-       When the step fitted a frame's stars itself, the star width,
+       When the step measured a frame's stars itself, the star width,
        elongation and angle rows are stored with them
        (`set_aside_measurements_for_frame`).
     2. The full frame measurement for every kept frame whose file has not been
@@ -1413,6 +1456,11 @@ def record_stage_frame_quality(
         QualityStore.from_configuration(recording.configuration),
         recording.calibration_library,
         measured_at=measured_at,
+        star_shapes={
+            measurement["path"]: measurement["_star_shapes"]
+            for measurement in set_aside_measurements
+            if measurement.get("_star_shapes") is not None
+        },
     )
     for measurement in set_aside_measurements:
         frame = frames_by_path.get(measurement.get("path"))

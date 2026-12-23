@@ -310,12 +310,11 @@ class _Library:
             )
             width = 4.5 if night_index == 0 else 3.0
             for metric, value, version in (
-                ("frame.star_width_effective_arcsec", width, 1),
-                ("frame.star_width_moffat_arcsec", width - 0.1, 1),
+                ("frame.star_width_moffat_arcsec", width, 2),
                 ("frame.sky_rate_e_per_s_per_px", 0.5, 3),
                 ("frame.sky_noise_e", (0.5 * 60.0) ** 0.5, 3),
                 ("frame.read_noise_e", 3.0, 2),
-                ("frame.star_elongation", 1.05, 1),
+                ("frame.star_elongation", 1.05, 2),
             ):
                 self.rows.append(self._row(metric, value, subject_id, version=version, night=night))
         return Target(
@@ -1052,9 +1051,9 @@ def test_the_clipping_note_names_the_linearity_limit_when_there_is_one(
     assert "above 60000 ADU (measured: Antonov 2026)" in note
 
 
-def test_the_moffat_widths_by_frame_equal_the_newest_row_of_each_frame() -> None:
+def test_the_star_widths_by_frame_equal_the_newest_row_of_each_frame() -> None:
     """One pass gives what a search of the rows for each frame gave."""
-    from wayfindinglib.tasks.planning_tasks.target_report_tasks import _moffat_widths_by_frame, _newest
+    from wayfindinglib.tasks.planning_tasks.target_report_tasks import _newest, _star_widths_by_frame
 
     def width_row(frame: str, value: float | None, minutes: int) -> QualityMeasurement:
         """Build one width row.
@@ -1086,13 +1085,13 @@ def test_the_moffat_widths_by_frame_equal_the_newest_row_of_each_frame() -> None
         width_row("d", 2.6, 3),
     ]
     other = rows[0].model_copy(update={"metric": "frame.sky_noise_e", "value": 9.0})
-    widths = _moffat_widths_by_frame([*rows, other])
+    widths = _star_widths_by_frame([*rows, other])
     for frame in ("a", "b", "c", "d"):
         newest = _newest(
             [row for row in rows if row.subject.subject_id == frame], "frame.star_width_moffat_arcsec"
         )
         expected = float(newest.value) if newest.value is not None and newest.value > 0.0 else None
-        assert widths[frame] == expected
+        assert widths[frame] == (expected, newest.definition_version)
     assert "e" not in widths
 
 

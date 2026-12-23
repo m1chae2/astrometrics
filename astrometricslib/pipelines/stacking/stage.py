@@ -2004,7 +2004,6 @@ def _build_stack_quality_summary(
                 summary,
                 stacked_path,
                 stack_frames,
-                stacked_fwhm=diagnostics.get("stacked_fwhm_px"),
                 diagnostics=diagnostics,
                 stack_weight=stack_weight,
                 stored_widths=stored_frame_widths(target.id, stack_frames, configuration),

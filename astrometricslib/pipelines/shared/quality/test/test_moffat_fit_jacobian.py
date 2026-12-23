@@ -20,8 +20,7 @@ from astrometricslib.pipelines.shared.quality.star_profile_fitting import (
 BOX_SIZE = 21
 
 
-@pytest.mark.parametrize("fixed_beta", [None, 2.7])
-def test_analytic_jacobian_matches_finite_differences(fixed_beta: float | None) -> None:
+def test_analytic_jacobian_matches_finite_differences() -> None:
     """Every partial derivative agrees with a central finite difference."""
     grid = _subpixel_grid(BOX_SIZE)
     generator = np.random.default_rng(7)
@@ -33,20 +32,18 @@ def test_analytic_jacobian_matches_finite_differences(fixed_beta: float | None) 
             generator.uniform(1.0, 4.0),
             generator.uniform(1.0, 4.0),
             generator.uniform(-3.0, 3.0),
+            generator.uniform(1.5, 5.0),
+            generator.uniform(-20, 100),
         ]
-        if fixed_beta is None:
-            values.append(generator.uniform(1.5, 5.0))
-        values.append(generator.uniform(-20, 100))
         parameters = np.array(values)
-        analytic = _moffat_jacobian(parameters, grid, fixed_beta)
+        analytic = _moffat_jacobian(parameters, grid)
         assert analytic.shape == (BOX_SIZE * BOX_SIZE, len(parameters))
         for column in range(len(parameters)):
             step = 1e-6 * max(1.0, abs(parameters[column]))
             shift = np.zeros_like(parameters)
             shift[column] = step
             numeric = (
-                _moffat_model(parameters + shift, grid, fixed_beta)
-                - _moffat_model(parameters - shift, grid, fixed_beta)
+                _moffat_model(parameters + shift, grid) - _moffat_model(parameters - shift, grid)
             ).ravel() / (2.0 * step)
             scale = max(1.0, float(np.abs(numeric).max()))
             assert np.abs(analytic[:, column] - numeric).max() < 1e-6 * scale
@@ -56,10 +53,10 @@ def test_fit_recovers_an_elongated_star() -> None:
     """A noisy elongated Moffat star is fitted back to its shape."""
     grid = _subpixel_grid(BOX_SIZE)
     beta, alpha_major, alpha_minor, angle = 3.0, 3.2, 2.2, 0.5
-    truth = np.array([800.0, 10.2, 9.8, alpha_major, alpha_minor, angle, 100.0])
+    truth = np.array([800.0, 10.2, 9.8, alpha_major, alpha_minor, angle, beta, 100.0])
     generator = np.random.default_rng(3)
-    cutout = _moffat_model(truth, grid, beta) + generator.normal(0.0, 2.0, (BOX_SIZE, BOX_SIZE))
-    fit = _fit_moffat(cutout, grid, fixed_beta=beta)
+    cutout = _moffat_model(truth, grid) + generator.normal(0.0, 2.0, (BOX_SIZE, BOX_SIZE))
+    fit, _reason = _fit_moffat(cutout, grid)
     assert fit is not None
     expected_major = _moffat_fwhm_px(alpha_major, beta)
     expected_minor = _moffat_fwhm_px(alpha_minor, beta)

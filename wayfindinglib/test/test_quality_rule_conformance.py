@@ -124,10 +124,6 @@ UNUSED_DECISION_METRICS = {
         "issue 97: input of the stacker's raw-frame checks, which stack the outcome as a gate row. "
         "Showing gate outcomes of every pipeline is the pipeline-quality view of issue 97."
     ),
-    "frame.star_width_gaussian_brightest_px": (
-        "issue 97: input of the stack sharpness check, judged by the stacker. The report's "
-        "sharpness trade-off reads the Moffat width in arcseconds, not this width."
-    ),
     "frame.clipped_mean_level_adu": (
         "issue 134: input of the dark and bias level checks, judged by the stacker's "
         "gates, which the rule retake_bad_calibration_set reads."
@@ -153,7 +149,7 @@ UNUSED_DECISION_METRICS = {
 # listed so a reader can see who uses a metric the rule table does not require.
 # The names are checked against the registry.
 READ_BY_LATER_BATCHES = {
-    "frame.star_width_effective_arcsec": "batch 2: efficiency seeing factor and physical reference",
+    "frame.star_width_moffat_arcsec": "batch 2: efficiency seeing factor and physical reference",
     "frame.sky_rate_e_per_s_per_px": "batch 2: efficiency sky factor, noise forecast and the sky model",
     "frame.sky_noise_e": "batch 2: noise regime and starting point (batch 6a)",
     "frame.read_noise_e": "batch 2: noise regime and starting point (batch 6a)",

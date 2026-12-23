@@ -19,20 +19,15 @@ from astrometricslib.models.tuned_parameter import (
     TunedParameter,
 )
 
-# From the original plan text. The ratio is the stack's FWHM divided by the
-# FWHM its input frames predict (see `expected_stack_fwhm`), both measured
-# with `measure_image_fwhm`. Re-measured on 2026-11-21 with the weighted
-# prediction over every frame, on fifteen ASI533MM Pro stacks of the library
-# copy: 0.76 (NGC 2244) to 1.13 (M 31, NGC 1893), so the flag does not fire
-# on a normal stack. The first check (plain RMS of at most 15
-# frames, six stacks, 2026-10-03) gave 0.77 to 1.16. Against the median of
-# the inputs those stacks ranged up to 1.34 (M 81), which is why the RMS is
-# used. True-positive sensitivity -- whether 1.2x catches a *genuine*
-# registration failure -- remains unvalidated: no real failed-registration
-# session exists in the library to check against.
+# The ratio is the stack's star width divided by the width its input frames
+# predict (see `expected_stack_fwhm`), both measured with Siril. Set on
+# 2026-12-22, when Siril took over from the library's own fits (1.2): of 26
+# library stacks, 24 or 25 lie at or below 1.15, and NGC 6888, which may really
+# be blurred, lies above it. Whether it catches a real failed alignment is
+# untested: the library holds none.
 DEFAULT_FWHM_DEGRADATION_RATIO = TunedParameter(
     name="stacking.default_fwhm_degradation_ratio",
-    default=1.2,
+    default=1.15,
     unit="ratio",
     description="Ratio of a frame's star width to the stack's above which the width counts as degraded.",
     role=ParameterRole.JUDGMENT,
@@ -40,7 +35,7 @@ DEFAULT_FWHM_DEGRADATION_RATIO = TunedParameter(
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-25",
     status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("M 52", "M 31", "NGC 7331", "M 57", "M 101", "M 42"),
+    measured_on=("26 library stacks and their frames",),
 )
 
 # Validated against three real sessions (see stack_quality_validation_plan

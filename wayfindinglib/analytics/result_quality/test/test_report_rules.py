@@ -20,7 +20,7 @@ from wayfindinglib.analytics.result_quality.capture_overheads import CaptureOver
 from wayfindinglib.analytics.result_quality.efficiency import (
     CAUSE_SKY,
     CAUSE_SKY_MOON,
-    STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC,
+    STAR_WIDTH_ARCSEC_METRIC,
     STAR_WIDTH_NIGHTLY_SPREAD_KEY,
     FrameObservation,
 )
@@ -539,7 +539,7 @@ def _reference(kind: EfficiencyReferenceKind, width_arcsec: float = 2.0) -> Effi
         name=kind.value,
         version=1,
         kind=kind,
-        factors={STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC: width_arcsec},
+        factors={STAR_WIDTH_ARCSEC_METRIC: width_arcsec},
         registerEntry="WAY-D21" if kind == EfficiencyReferenceKind.PHYSICAL else "WAY-D22",
     )
 
@@ -596,7 +596,7 @@ def test_seeing_limit_needs_a_width_beyond_the_baseline_spread() -> None:
     The same width beyond the spread gives the constraint.
     """
     reference = _reference(EfficiencyReferenceKind.BASELINE).model_copy(
-        update={"factors": {STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC: 2.0, STAR_WIDTH_NIGHTLY_SPREAD_KEY: 0.5}}
+        update={"factors": {STAR_WIDTH_ARCSEC_METRIC: 2.0, STAR_WIDTH_NIGHTLY_SPREAD_KEY: 0.5}}
     )
     inside = rr.seeing_limit_statements(
         _width_observations(2.4), ScienceGoal.EXTENDED_OBJECT, lambda _setting: reference, _evidence()

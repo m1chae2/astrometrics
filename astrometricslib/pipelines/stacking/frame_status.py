@@ -19,6 +19,10 @@ Description: A frame is in one of four states:
   is no longer part of the target's frame list, so it is listed from the
   folder, with the reason the stacker recorded.
 
+A frame that was last measured before Siril gave the star shapes (definition
+version 1) is judged by the limits of that version, against the frames of the
+same version only.
+
 The set-aside threshold is found again here the way the set-aside check found
 it: the stacked light frames are split into the set-aside check's sessions
 (`split_into_batches`), and each session's threshold comes from its frames'
@@ -43,9 +47,9 @@ from astrometricslib.models.target import FrameExclusion, FrameRecord, Target
 from astrometricslib.pipelines.shared.frame_grouping import frame_is_spectral
 from astrometricslib.pipelines.stacking.pre_processing.frame_set_aside import (
     MINIMUM_FRAMES_TO_JUDGE,
-    STRETCHED_STAR_WARNING_ELONGATION,
     set_aside_elongation_limit,
     split_into_batches,
+    stretched_star_warning,
 )
 
 __all__ = ["build_frame_statuses", "latest_stack_time", "set_aside_limits_by_path", "stretched_star_reason"]
@@ -103,39 +107,51 @@ def set_aside_limits_by_path(
     frames: Sequence[FrameRecord],
     elongations: Mapping[str, float],
     colour_camera: Callable[[str], bool | None] = frame_uses_color_filter_array,
-) -> dict[str, float | None]:
-    """Find the set-aside threshold of each stacked light frame.
+    *,
+    earlier: bool = False,
+) -> dict[str, tuple[float, float | None]]:
+    """Find the warning level and set-aside threshold of each stacked frame.
 
     Parameters
     ----------
     frames : `Sequence` [`FrameRecord`]
-        The frames that are in the stack. Spectroscopy frames and frames that
-        are not lights are left out, as the set-aside check leaves them out.
+        The frames that are in the stack. Spectroscopy frames are left out, as
+        the set-aside check leaves them out.
     elongations : `Mapping` [`str`, `float`]
-        The stored star elongation of each frame, by path.
+        The stored star elongation of each frame, by path, all of one
+        definition version.
     colour_camera : `Callable`, optional
         Tells from a frame's file whether a colour camera took it (`None`
         when the header cannot be read). The first frame of each session is
         asked. Tests pass a stand-in.
+    earlier : `bool`, optional
+        Whether the elongations are of definition version 1.
 
     Returns
     -------
-    limits : `dict` [`str`, `float` or `None`]
-        The threshold of each light frame's session, by path. `None` for a
-        frame in a session with fewer than `MINIMUM_FRAMES_TO_JUDGE` frames,
-        which the set-aside check does not judge, or with no stored elongation.
+    limits : `dict` [`str`, `tuple` [`float`, `float` or `None`]]
+        For each frame that has an elongation, by path: the elongation from
+        which its stars count as stretched, and the set-aside threshold of its
+        session. The threshold is `None` in a session with fewer than
+        `MINIMUM_FRAMES_TO_JUDGE` frames, which the set-aside check does not
+        judge.
     """
     lights = [frame for frame in frames if not frame_is_spectral(frame)]
     if not lights:
         return {}
     minimum_frames = resolve(MINIMUM_FRAMES_TO_JUDGE).value
-    limits: dict[str, float | None] = {}
+    limits: dict[str, tuple[float, float | None]] = {}
     for batch in split_into_batches(lights):
+        known = [frame.path for frame in batch if frame.path in elongations]
+        if not known:
+            continue
+        in_color = bool(colour_camera(batch[0].path))
         limit = None
         if len(batch) >= minimum_frames:
-            known = [elongations[frame.path] for frame in batch if frame.path in elongations]
-            limit = set_aside_elongation_limit(known, bool(colour_camera(batch[0].path)))
-        limits.update(dict.fromkeys((frame.path for frame in batch), limit))
+            limit = set_aside_elongation_limit(
+                [elongations[path] for path in known], in_color, earlier=earlier
+            )
+        limits.update(dict.fromkeys(known, (stretched_star_warning(in_color, earlier=earlier), limit)))
     return limits
 
 
@@ -147,7 +163,7 @@ def stretched_star_reason(elongation: float, warning: float, limit: float | None
     elongation : `float`
         The frame's stored star elongation.
     warning : `float`
-        The warning level (`STRETCHED_STAR_WARNING_ELONGATION`).
+        The warning level (`stretched_star_warning`).
     limit : `float` or `None`
         The set-aside threshold of the frame's session, or `None` when the
         set-aside check does not judge the session.
@@ -175,6 +191,7 @@ def build_frame_statuses(
     stacked_at: float | None,
     elongations: Mapping[str, float] | None = None,
     colour_camera: Callable[[str], bool | None] = frame_uses_color_filter_array,
+    earlier_elongations: Mapping[str, float] | None = None,
 ) -> FrameStatusReport:
     """Say what state each frame is in.
 
@@ -192,6 +209,9 @@ def build_frame_statuses(
         is never flagged.
     colour_camera : `Callable`, optional
         See `set_aside_limits_by_path`.
+    earlier_elongations : `Mapping` [`str`, `float`], optional
+        The elongation of definition version 1 of the frames that have no
+        newer one.
 
     Returns
     -------
@@ -199,8 +219,6 @@ def build_frame_statuses(
         One status per frame, then one per set-aside frame. A frame with no
         recorded time counts as taken before the stack.
     """
-    elongations = elongations or {}
-    warning = resolve(STRETCHED_STAR_WARNING_ELONGATION).value
     frame_list = list(frames)
     stacked = [
         frame
@@ -209,16 +227,24 @@ def build_frame_statuses(
         and (frame.capture._started_unix is None or frame.capture._started_unix <= stacked_at)
     ]
     stacked_paths = {frame.path for frame in stacked}
-    stretched = any(elongations.get(frame.path, 0.0) >= warning for frame in stacked)
-    limits = set_aside_limits_by_path(stacked, elongations, colour_camera) if stretched else {}
+    stretched: dict[str, tuple[float, float, float | None]] = {}
+    for values, earlier in ((earlier_elongations or {}, True), (elongations or {}, False)):
+        lowest_warning = min(stretched_star_warning(in_color, earlier=earlier) for in_color in (False, True))
+        if not any(value >= lowest_warning for value in values.values()):
+            continue
+        for path, (warning, limit) in set_aside_limits_by_path(
+            stacked, values, colour_camera, earlier=earlier
+        ).items():
+            if values[path] >= warning:
+                stretched[path] = (float(values[path]), warning, limit)
     statuses: list[FrameStatus] = []
     for frame in frame_list:
         state, elongation, reason = "included", None, ""
         if frame.path not in stacked_paths:
             state = "not_stacked"
-        elif frame.path in limits and elongations.get(frame.path, 0.0) >= warning:
-            state, elongation = "flagged", float(elongations[frame.path])
-            reason = stretched_star_reason(elongation, warning, limits[frame.path])
+        elif frame.path in stretched:
+            state, elongation = "flagged", stretched[frame.path][0]
+            reason = stretched_star_reason(*stretched[frame.path])
         statuses.append(
             FrameStatus(
                 path=frame.path,
@@ -320,16 +346,30 @@ def report_frame_statuses(target: Target, config: Any) -> FrameStatusReport:
     report : `FrameStatusReport`
         ``frames`` and ``stacked_at``.
     """
-    from astrometricslib.pipelines.stacking.pre_processing.frame_set_aside import stored_star_elongations
+    from astrometricslib.pipelines.shared.quality.metrics import FRAME_STAR_ELONGATION
+    from astrometricslib.pipelines.stacking.pre_processing.frame_set_aside import (
+        stored_frame_values,
+        stored_star_elongations,
+    )
     from astrometricslib.utilities.frame_identity import frame_subject_id
 
-    stacked_at = latest_stack_time(target, str(config.get_stacks_path()))
-    stored = stored_star_elongations(target.id)
-    elongations = {
-        frame.path: stored[subject_id]
-        for frame in target.frames
-        if (subject_id := frame_subject_id(frame.path, target.id)) in stored
-    }
+    def by_path(stored: Mapping[str, float]) -> dict[str, float]:
+        """Give the stored values of the target's frames by path.
+
+        Returns
+        -------
+        values : `dict` [`str`, `float`]
+            The frames that have a value.
+        """
+        ids = {frame.path: frame_subject_id(frame.path, target.id) for frame in target.frames}
+        return {path: stored[subject_id] for path, subject_id in ids.items() if subject_id in stored}
+
+    elongations = by_path(stored_star_elongations(target.id))
+    earlier = by_path(stored_frame_values(target.id, FRAME_STAR_ELONGATION, 1))
     return build_frame_statuses(
-        target.frames, list_set_aside_frames_with_reasons(target, config), stacked_at, elongations
+        target.frames,
+        list_set_aside_frames_with_reasons(target, config),
+        latest_stack_time(target, str(config.get_stacks_path())),
+        elongations,
+        earlier_elongations={path: value for path, value in earlier.items() if path not in elongations},
     )

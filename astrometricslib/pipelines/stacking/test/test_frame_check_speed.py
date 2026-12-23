@@ -1,10 +1,10 @@
 """Tests for the speed fixes of the pre-stack frame check.
 
-Four things are checked, each with small synthetic frames and stand-ins for the
-slow star fits:
+Four things are checked, each with small synthetic frames and stand-ins
+for Siril:
 
-1. The set-aside step stores the star elongation it fitted, so the next
-   stack reads it and does not fit the frame again.
+1. The set-aside step stores the star shapes it measured, so the next stack
+   reads them and does not run Siril on the frame again.
 2. The stacking stage measures every kept frame that has no stored numbers (no
    limit of 40) and waits for the library's turn instead of skipping.
 3. The sky background of a raw color mosaic is measured on 2 x 2 super-pixels,
@@ -47,7 +47,7 @@ from astrometricslib.pipelines.shared.quality.metrics import (
     FRAME_STAR_ELONGATION_ANGLE_DEG,
     FRAME_STAR_WIDTH_MOFFAT_PX,
 )
-from astrometricslib.pipelines.shared.quality.star_profile_fitting import StarProfileResult
+from astrometricslib.pipelines.shared.quality.test.star_shape_support import even_star_shapes
 from astrometricslib.pipelines.stacking import frame_measurement_run, frame_screening
 from astrometricslib.pipelines.stacking.frame_measurement_run import (
     FrameQualityRecording,
@@ -162,38 +162,10 @@ def known_camera_profile(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(frame_measurement_run, "resolve_camera_profile", lambda name: _profile())
 
 
-def _planes(elongation: float) -> list[tuple[str | None, StarProfileResult, str]]:
-    """Build the one-plane result the star-shape step gives for a frame.
-
-    Parameters
-    ----------
-    elongation : `float`
-        The frame's elongation.
-
-    Returns
-    -------
-    planes : `list` of `tuple`
-        What `measure_star_profile_planes` returns.
-    """
-    result = StarProfileResult(
-        width_px=3.2,
-        width_px_uncertainty=0.1,
-        elongation=elongation,
-        elongation_uncertainty=0.02,
-        angle_deg=40.0,
-        angle_uncertainty_deg=5.0,
-        angle_coherence=0.6,
-        star_count=120,
-        candidate_count=150,
-        median_beta=2.8,
-    )
-    return [(None, result, "")]
-
-
-def test_the_elongation_the_set_aside_step_fitted_is_stored_and_not_fitted_again(
+def test_the_star_shapes_the_set_aside_step_measured_are_stored_and_not_measured_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The next stack reads the stored elongation and fits no star."""
+    """The next stack reads the stored elongation and does not run Siril."""
     target = _make_target(tmp_path, 3)
     config = SimpleNamespace(get_library_path=lambda: tmp_path)
     monkeypatch.setattr(frame_set_aside, "get_configuration", lambda: config)
@@ -203,24 +175,26 @@ def test_the_elongation_the_set_aside_step_fitted_is_stored_and_not_fitted_again
         lambda path: {"camera": "Test Camera", "sky_median_adu": 500.0},
     )
     elongations = {frame.path: 1.1 + 0.05 * index for index, frame in enumerate(target.frames)}
-    fits_made: list[str] = []
+    asked: list[str] = []
 
-    def fake_fit(path: str, camera: str | None) -> list[tuple[str | None, StarProfileResult, str]]:
-        """Stand in for the slow star fit and count its calls.
+    def measure_shapes(paths: list[str], **_options: Any) -> dict[str, Any]:
+        """Stand in for Siril and note which frames it was asked for.
 
         Returns
         -------
-        planes : `list` of `tuple`
-            One plane with the frame's elongation.
+        shapes : `dict` [`str`, `StarShapes`]
+            Each frame's own elongation.
         """
-        fits_made.append(path)
-        return _planes(elongations[path])
+        asked.extend(paths)
+        return {path: even_star_shapes(3.2, elongations[path]) for path in paths}
 
-    monkeypatch.setattr(frame_set_aside, "measure_star_profile_planes", fake_fit)
+    monkeypatch.setattr(frame_set_aside, "measure_star_shapes", measure_shapes)
+    paths = [frame.path for frame in target.frames]
 
-    # First stack: nothing stored, so every frame is fitted.
-    first = [frame_set_aside.make_set_aside_measurer("M 99")(frame.path) for frame in target.frames]
-    assert len(fits_made) == 3
+    # First stack: nothing stored, so every frame is measured.
+    measure = frame_set_aside.make_set_aside_measurer("M 99", paths)
+    first = [measure(path) for path in paths]
+    assert asked == paths
     assert {measurement["elongation_source"] for measurement in first} == {"measured"}
     for measurement, frame in zip(first, target.frames, strict=True):
         measurement["path"] = frame.path
@@ -234,27 +208,16 @@ def test_the_elongation_the_set_aside_step_fitted_is_stored_and_not_fitted_again
     assert store.query(metric=FRAME_STAR_ELONGATION_ANGLE_DEG)
     assert store.query(metric=FRAME_STAR_WIDTH_MOFFAT_PX)
 
-    # Second stack: the stored values are read, and no star is fitted.
-    fits_made.clear()
-    measure = frame_set_aside.make_set_aside_measurer("M 99")
+    # Second stack: the stored values are read, and Siril is not run.
+    asked.clear()
+    measure = frame_set_aside.make_set_aside_measurer("M 99", paths)
     second = [measure(frame.path) for frame in target.frames]
-    assert fits_made == []
+    assert asked == []
     assert {measurement["elongation_source"] for measurement in second} == {"stored"}
     assert [measurement["star_elongation"] for measurement in second] == pytest.approx([
         elongations[frame.path] for frame in target.frames
     ])
-    assert all("_star_profiles" not in measurement for measurement in second)
-
-
-def test_a_frame_with_no_stored_elongation_gives_the_same_median_as_before() -> None:
-    """The median over colour planes is unchanged by the refactoring."""
-    planes = [
-        ("R", StarProfileResult(elongation=1.2), ""),
-        ("G", StarProfileResult(elongation=1.4), ""),
-        ("B", StarProfileResult(elongation=None), ""),
-    ]
-    assert frame_set_aside.median_star_elongation(planes) == pytest.approx(1.3)
-    assert frame_set_aside.median_star_elongation([("R", StarProfileResult(), "")]) is None
+    assert all("_star_shapes" not in measurement for measurement in second)
 
 
 def test_the_stage_measures_every_frame_with_no_limit_of_forty(tmp_path: Path) -> None:

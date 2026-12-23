@@ -6,11 +6,10 @@ at the center and in each corner of the field). The stack image gets the same
 numbers, so a person can see whether the stars of the finished stack are round
 and, from the direction and the corners, why they are not.
 
-Nothing here measures anything itself. `measure_image_star_profiles` in the
-shared frame measurement reads the stack and fits the stars, the same code the
-frames use, so the elongation is long axis divided by short axis (1 is round)
-at both levels. This file builds one row for each metric in
-`STACK_STAR_SHAPE_METRIC_BY_FRAME_METRIC` and stores them.
+Nothing here measures anything itself. `measure_star_shapes` runs Siril on the
+stack, as it does on the frames, so the elongation is long axis divided by
+short axis (1 is round) at both levels. This file builds one row for each
+metric in `STACK_STAR_SHAPE_METRIC_BY_FRAME_METRIC` and stores them.
 
 A spectral stack has no star field and gets no rows. A stack with too few
 measurable stars gets rows that are not measured, each with the reason. A
@@ -25,7 +24,6 @@ from astrometricslib._internal.drivers.quality_store import QualityStore
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.quality.measurement import QualityMeasurement, QualitySubject, SubjectLevel
 from astrometricslib.models.quality.metric_spec import MetricSpec
-from astrometricslib.pipelines.shared.quality.frame_measurement import measure_image_star_profiles
 from astrometricslib.pipelines.shared.quality.metrics import (
     FRAME_STAR_ELONGATION,
     FRAME_STAR_ELONGATION_ANGLE_DEG,
@@ -37,10 +35,11 @@ from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
     build_measurement,
     record_run_measurements,
 )
-from astrometricslib.pipelines.shared.quality.star_profile_fitting import (
-    MOFFAT_MINIMUM_STAR_COUNT,
-    StarProfileResult,
+from astrometricslib.pipelines.shared.quality.star_shapes import (
+    STAR_SHAPE_MINIMUM_STAR_COUNT,
+    StarShapes,
     measure_field_region_widths,
+    measure_star_shapes,
 )
 from astrometricslib.pipelines.stacking.metrics import (
     STACK_STAR_SHAPE_METRIC_BY_FRAME_METRIC,
@@ -78,7 +77,7 @@ def _not_measured_rows(
     context : `PipelineRunContext`
         The run's shared facts.
     subject : `QualitySubject`
-        The stack, or one plane of it.
+        The stack.
     reason : `str`
         Why nothing was measured.
 
@@ -93,70 +92,62 @@ def _not_measured_rows(
     ]
 
 
-def _plane_rows(
-    context: PipelineRunContext,
-    subject: QualitySubject,
-    result: StarProfileResult,
-    mosaic_note: str,
+def _star_shape_rows(
+    context: PipelineRunContext, subject: QualitySubject, shapes: StarShapes
 ) -> list[QualityMeasurement]:
-    """Turn one plane's star profile result into the stack's star-shape rows.
+    """Turn the stack's star shapes into its rows.
 
     Parameters
     ----------
     context : `PipelineRunContext`
         The run's shared facts.
     subject : `QualitySubject`
-        The stack, or one plane of it.
-    result : `StarProfileResult`
-        The plane's result.
-    mosaic_note : `str`
-        Text added to the notes for a raw mosaic, else empty.
+        The stack.
+    shapes : `StarShapes`
+        What Siril measured on the stack.
 
     Returns
     -------
     rows : `list` of `QualityMeasurement`
         One row for each metric.
     """
-    if result.width_px is None or result.elongation is None:
+    if shapes.elongation is None:
         return _not_measured_rows(
-            context, subject, result.reason or "the stack's stars could not be measured"
+            context, subject, shapes.reason or "the stack's stars could not be measured"
         )
-    note = (
-        f"{result.star_count} stars from {result.candidate_count} tried "
-        f"({result.refusals.describe()}){mosaic_note}"
-    )
+    note = shapes.describe()
     rows = [
         build_measurement(
             _spec_for(FRAME_STAR_ELONGATION),
-            result.elongation,
+            shapes.elongation,
             context,
             subject,
-            uncertainty=result.elongation_uncertainty,
-            sample_count=result.star_count,
+            uncertainty=shapes.elongation_uncertainty,
+            sample_count=shapes.stretched_star_count,
             provenance=note,
         ),
         build_measurement(
             _spec_for(FRAME_STAR_ELONGATION_ANGLE_DEG),
-            result.angle_deg,
+            shapes.angle_deg,
             context,
             subject,
-            uncertainty=result.angle_uncertainty_deg,
-            sample_count=result.star_count,
+            uncertainty=shapes.angle_uncertainty_deg,
+            sample_count=shapes.stretched_star_count,
             reason="the stars have no measurable direction",
             provenance=note,
         ),
         build_measurement(
             _spec_for(FRAME_STAR_ELONGATION_COHERENCE),
-            result.angle_coherence,
+            shapes.angle_coherence,
             context,
             subject,
-            sample_count=result.star_count,
+            sample_count=shapes.stretched_star_count,
             reason="the stars have no measurable direction",
             provenance=note,
         ),
     ]
-    minimum_star_count = resolve(MOFFAT_MINIMUM_STAR_COUNT).value
-    for region in measure_field_region_widths(result):
+    minimum_star_count = resolve(STAR_SHAPE_MINIMUM_STAR_COUNT).value
+    for region in measure_field_region_widths(shapes):
         spec = _spec_for(FRAME_STAR_WIDTH_REGION_PX[region.region])
         if region.width_px is None:
             rows.append(
@@ -166,7 +157,7 @@ def _plane_rows(
                     context,
                     subject,
                     reason=(
-                        f"only {region.star_count} fitted stars lie in this region of the field; "
+                        f"only {region.star_count} measured stars lie in this region of the field; "
                         f"at least {minimum_star_count} are needed"
                     ),
                 )
@@ -181,7 +172,7 @@ def _plane_rows(
                 uncertainty=region.width_px_uncertainty,
                 sample_count=region.star_count,
                 provenance=(
-                    f"{region.star_count} of the stack's {result.star_count} fitted stars lie in this region"
+                    f"{region.star_count} of the stack's {shapes.star_count} stars lie in this region"
                 ),
             )
         )
@@ -205,23 +196,19 @@ def stack_star_shape_measurements(
     Returns
     -------
     rows : `list` of `QualityMeasurement`
-        One row for each metric (and each color plane of a stack stored as
-        planes), not measured with a reason when the stars could not be
+        One row for each metric, not measured with a reason when the stars
+        could not be
         measured. Empty for a spectral stack.
     """
     if is_spectral:
         return []
     subject = context.stack_subject(os.path.basename(stack_path))
     try:
-        planes = measure_image_star_profiles(stack_path)
+        shapes = measure_star_shapes([stack_path])[stack_path]
     except Exception as error:  # a by-product of the stack: any failure is a not-measured row
         logger.exception("The star shape of the stack %s could not be measured", stack_path)
         return _not_measured_rows(context, subject, f"the stack's star shape could not be measured: {error}")
-    rows: list[QualityMeasurement] = []
-    for channel, result, mosaic_note in planes:
-        plane_subject = subject if channel is None else subject.model_copy(update={"channel": channel})
-        rows.extend(_plane_rows(context, plane_subject, result, mosaic_note))
-    return rows
+    return _star_shape_rows(context, subject, shapes)
 
 
 def _already_recorded(context: PipelineRunContext, stack_path: str, config: object) -> bool:

@@ -30,6 +30,8 @@ Every number below carries the place it comes from. Numbers that are design
 estimates are marked as such.
 """
 
+from collections.abc import Mapping, Sequence
+
 from pydantic import BaseModel, ConfigDict
 
 from astrometricslib.parameters import (
@@ -42,6 +44,7 @@ from astrometricslib.parameters import (
     resolve_parameter,
 )
 from astrometricslib.reports import LimitTier, QualityLimit
+from wayfindinglib.analytics.star_definitions import EARLIER_STAR_DEFINITION, PRESENT_STAR_DEFINITION
 from wayfindinglib.models.quality.rule import MetricRequirement, QualityRule
 from wayfindinglib.models.quality.statements import ActionClass, Confidence, Severity, StatementKind
 
@@ -63,9 +66,8 @@ REJECTED_PIXEL_FRACTION_METRIC = "stacking.rejected_pixel_fraction"
 STACKED_STAR_WIDTH_METRIC = "stacking.stacked_fwhm_px"
 EXPECTED_STACK_STAR_WIDTH_METRIC = "stacking.expected_stack_fwhm_px"
 STAR_WIDTH_PIXELS_METRIC = "frame.star_width_moffat_px"
-STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC = "frame.star_width_effective_arcsec"
+STAR_WIDTH_ARCSEC_METRIC = "frame.star_width_moffat_arcsec"
 FOCUSER_TEMPERATURE_METRIC = "frame.focuser_temperature_degc"
-STAR_WIDTH_MOFFAT_ARCSEC_METRIC = "frame.star_width_moffat_arcsec"
 SET_ASIDE_SKY_MEDIAN_METRIC = "frame.set_aside_sky_median_adu"
 DETECTED_REGION_COUNT_METRIC = "frame.detected_region_count"
 # The stack's self-checks of its dark and bias frames. The
@@ -132,9 +134,10 @@ MINIMUM_SKY_TO_READ_NOISE_RATIO = TunedParameter(
 )
 
 # The most stretched the stars may be (long axis divided by short axis; 1 is
-# round) before the rule warns is `STRETCHED_STAR_WARNING_ELONGATION` (1.2),
-# imported above, not declared here. astrometricslib owns it, because its
-# frame-status rule flags a stacked frame at the same level. Design estimate.
+# round) before the rule warns is `STRETCHED_STAR_WARNING_ELONGATION`, imported
+# above, not declared here. It holds one value for a camera that sees one color
+# and one for a color camera. astrometricslib owns it, because its frame-status
+# rule flags a stacked frame at the same level.
 
 # The share of the stack's noise variance that the master flat may add before
 # the rule warns. 0.03 is the usual figure: a flat that adds under 3% to
@@ -203,13 +206,13 @@ REJECTED_PIXEL_FRACTION_LIMIT = TunedParameter(
 
 # The most a stack's star width may exceed the width its input frames predict
 # (stack width divided by predicted width) before the rule warns. It equals
-# astrometricslib's `DEFAULT_FWHM_DEGRADATION_RATIO` (1.2), set from a check:
-# fifteen normal stacks measured 0.76 to 1.13 against the weighted prediction
-# (2026-11-21). Partly measured: no real failed alignment was available. A
-# test compares this copy with the library's value.
+# astrometricslib's `DEFAULT_FWHM_DEGRADATION_RATIO` (1.15), set from a check
+# of 26 stacks and their frames with Siril (2026-12-22). Partly measured: no
+# real failed alignment was available. A test compares this copy with the
+# library's value.
 STACK_SHARPNESS_RATIO_LIMIT = TunedParameter(
     name="wayfinding.stack_sharpness_ratio_limit",
-    default=1.2,
+    default=1.15,
     unit="ratio",
     description=(
         "The most a stack's star width may exceed the width its input frames predict (stack width "
@@ -220,7 +223,7 @@ STACK_SHARPNESS_RATIO_LIMIT = TunedParameter(
     kind=HardcodedKind.RELATIVE,
     register_entry="STK-25",
     status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("M 52", "M 31", "NGC 7331", "M 57", "M 101", "M 42"),
+    measured_on=("26 library stacks and their frames",),
 )
 
 
@@ -416,14 +419,21 @@ RESULT_QUALITY_RULES: tuple[QualityRule, ...] = (
         statement_kind=StatementKind.WARNING,
         action_class=ActionClass.SESSION_PROCEDURE,
         severity=Severity.ADVICE,
-        requires=[MetricRequirement(name=ELONGATION_METRIC, definition_version=1)],
+        requires=[MetricRequirement(name=ELONGATION_METRIC, definition_version=PRESENT_STAR_DEFINITION)],
         limits=[
             _design_limit(
-                resolve_parameter(STRETCHED_STAR_WARNING_ELONGATION).value,
+                resolve_parameter(STRETCHED_STAR_WARNING_ELONGATION).value[0],
                 "",
-                "A star whose long axis is 20% longer than its short axis is plainly oval to the eye.",
+                "For a camera that sees one color. It flags about as many frames as 1.2 did on the "
+                "library's earlier star fits, where a star is plainly oval to the eye.",
                 "WAY-D07",
-            )
+            ),
+            _design_limit(
+                resolve_parameter(STRETCHED_STAR_WARNING_ELONGATION).value[1],
+                "",
+                "For a color camera, whose stars read more stretched. Set in the same way.",
+                "WAY-D07",
+            ),
         ],
         register_entry="WAY-D07",
         confidence=Confidence.DESIGN_ESTIMATE,
@@ -557,8 +567,8 @@ RESULT_QUALITY_RULES: tuple[QualityRule, ...] = (
         action_class=ActionClass.DATA_SELECTION,
         severity=Severity.WARNING,
         requires=[
-            MetricRequirement(name=STACKED_STAR_WIDTH_METRIC, definition_version=1),
-            MetricRequirement(name=EXPECTED_STACK_STAR_WIDTH_METRIC, definition_version=2),
+            MetricRequirement(name=STACKED_STAR_WIDTH_METRIC, definition_version=2),
+            MetricRequirement(name=EXPECTED_STACK_STAR_WIDTH_METRIC, definition_version=3),
         ],
         limits=[
             QualityLimit(
@@ -566,11 +576,10 @@ RESULT_QUALITY_RULES: tuple[QualityRule, ...] = (
                 unit="ratio",
                 tier=LimitTier.VALIDATED_DATASET,
                 derivation=(
-                    "STK-25: fifteen normal stacks measured 0.76 to 1.13 times the width their input "
-                    "frames predict, so 1.2 does not fire on them. Whether 1.2 catches a real failed "
-                    "alignment is untested."
+                    "STK-25: of 26 library stacks, all but one or two measured at most 1.15 times the width "
+                    "their input frames predict. Whether 1.15 catches a real failed alignment is untested."
                 ),
-                sample_count=15,
+                sample_count=26,
                 register_entry="STK-25",
             )
         ],
@@ -578,11 +587,11 @@ RESULT_QUALITY_RULES: tuple[QualityRule, ...] = (
         confidence=Confidence.PARTLY_MEASURED,
         wording=(
             "The stack's stars are {ratio:.2f} times as wide as its input frames predict "
-            "({stacked_width:.2f} px against {expected_width:.2f} px), above the {limit:.1f} limit."
+            "({stacked_width:.2f} px against {expected_width:.2f} px), above the {limit:.2f} limit."
         ),
         plain_wording=(
             "The stars in the stack are {ratio:.2f} times as wide as the single frames predict, above the "
-            "expected {limit:.1f}. "
+            "expected {limit:.2f}. "
             "The frames may not line up, so look through them."
         ),
         purpose=("A stack wider than its input frames predict has been blurred, usually by poor alignment."),
@@ -599,7 +608,7 @@ RESULT_QUALITY_RULES: tuple[QualityRule, ...] = (
         # the stored set-aside rows of each set-aside frame as the evidence
         # of its statement.
         requires=[
-            MetricRequirement(name=ELONGATION_METRIC, definition_version=1),
+            MetricRequirement(name=ELONGATION_METRIC, definition_version=PRESENT_STAR_DEFINITION),
             MetricRequirement(name=SET_ASIDE_SKY_MEDIAN_METRIC, definition_version=1),
             MetricRequirement(name=DETECTED_REGION_COUNT_METRIC, definition_version=1),
         ],
@@ -721,7 +730,7 @@ RESULT_QUALITY_RULES: tuple[QualityRule, ...] = (
         statement_kind=StatementKind.RECOMMENDATION,
         action_class=ActionClass.SESSION_PROCEDURE,
         requires=[
-            MetricRequirement(name=STAR_WIDTH_PIXELS_METRIC, definition_version=1),
+            MetricRequirement(name=STAR_WIDTH_PIXELS_METRIC, definition_version=PRESENT_STAR_DEFINITION),
             MetricRequirement(name=FOCUSER_TEMPERATURE_METRIC, definition_version=1),
         ],
         limits=[],
@@ -771,7 +780,7 @@ RESULT_QUALITY_RULES: tuple[QualityRule, ...] = (
         statement_kind=StatementKind.RECOMMENDATION,
         action_class=ActionClass.SCHEDULING,
         requires=[
-            MetricRequirement(name=STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC, definition_version=1),
+            MetricRequirement(name=STAR_WIDTH_ARCSEC_METRIC, definition_version=PRESENT_STAR_DEFINITION),
             MetricRequirement(name=SKY_RATE_METRIC, definition_version=3),
         ],
         limits=[],
@@ -794,7 +803,9 @@ RESULT_QUALITY_RULES: tuple[QualityRule, ...] = (
         name="sharpness_tradeoff",
         statement_kind=StatementKind.RECOMMENDATION,
         action_class=ActionClass.DATA_SELECTION,
-        requires=[MetricRequirement(name=STAR_WIDTH_MOFFAT_ARCSEC_METRIC, definition_version=1)],
+        requires=[
+            MetricRequirement(name=STAR_WIDTH_ARCSEC_METRIC, definition_version=PRESENT_STAR_DEFINITION)
+        ],
         limits=[],
         register_entry="WAY-D66",
         confidence=Confidence.DESIGN_ESTIMATE,
@@ -817,7 +828,9 @@ RESULT_QUALITY_RULES: tuple[QualityRule, ...] = (
     QualityRule(
         name="seeing_limits_resolution",
         statement_kind=StatementKind.CONSTRAINT,
-        requires=[MetricRequirement(name=STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC, definition_version=1)],
+        requires=[
+            MetricRequirement(name=STAR_WIDTH_ARCSEC_METRIC, definition_version=PRESENT_STAR_DEFINITION)
+        ],
         limits=[],
         register_entry="WAY-D68",
         confidence=Confidence.DESIGN_ESTIMATE,
@@ -836,7 +849,9 @@ RESULT_QUALITY_RULES: tuple[QualityRule, ...] = (
         name="guiding_limits_exposure",
         statement_kind=StatementKind.RECOMMENDATION,
         action_class=ActionClass.CAPTURE_SETTINGS,
-        requires=[MetricRequirement(name=STAR_WIDTH_EFFECTIVE_ARCSEC_METRIC, definition_version=1)],
+        requires=[
+            MetricRequirement(name=STAR_WIDTH_ARCSEC_METRIC, definition_version=PRESENT_STAR_DEFINITION)
+        ],
         limits=[],
         register_entry="WAY-D79",
         confidence=Confidence.DESIGN_ESTIMATE,
@@ -954,6 +969,61 @@ DEFERRED_RULES: tuple[DeferredRule, ...] = (
         unblocked_by="Promoting the corner widths after the review of AST-18.",
     ),
 )
+
+
+def _earlier_form(rule: QualityRule, versions: Mapping[str, int], limits: Sequence[float]) -> QualityRule:
+    """Give a rule as it was for star values of the earlier definition.
+
+    Parameters
+    ----------
+    rule : `QualityRule`
+        The rule as it is now.
+    versions : `~collections.abc.Mapping` [`str`, `int`]
+        The definition version of each metric it read then.
+    limits : `~collections.abc.Sequence` [`float`]
+        The value of each limit then.
+
+    Returns
+    -------
+    earlier : `QualityRule`
+        The same rule, pinned to those versions and limits.
+    """
+    return rule.model_copy(
+        update={
+            "requires": [
+                requirement.model_copy(update={"definition_version": versions[requirement.name]})
+                for requirement in rule.requires
+            ],
+            "limits": [
+                limit.model_copy(update={"value": value})
+                for limit, value in zip(rule.limits, limits, strict=True)
+            ],
+        }
+    )
+
+
+def earlier_rule_forms() -> dict[str, QualityRule]:
+    """List the rules that also judge star values of the earlier definition.
+
+    A target that was never stacked again has only such values. They are
+    judged on their own, by the limits they were measured for, so its
+    warnings stay as they were.
+
+    Returns
+    -------
+    forms : `dict` [`str`, `QualityRule`]
+        The earlier form of a rule, by the rule's name.
+    """
+    return {
+        "trailed_stars": _earlier_form(
+            rule_by_name("trailed_stars"), {ELONGATION_METRIC: EARLIER_STAR_DEFINITION}, (1.2, 1.2)
+        ),
+        "stack_sharpness_poor": _earlier_form(
+            rule_by_name("stack_sharpness_poor"),
+            {STACKED_STAR_WIDTH_METRIC: 1, EXPECTED_STACK_STAR_WIDTH_METRIC: 2},
+            (1.2,),
+        ),
+    }
 
 
 def rule_by_name(name: str) -> QualityRule:

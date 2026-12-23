@@ -21,7 +21,7 @@ Dust makes a star look cooler. At this resolution a dusty star and a slightly co
 | File | Purpose |
 | --- | --- |
 | `spectrum_analysis.py` | Runs the steps in order, for the pipeline and for scripts that analyze stored spectra again |
-| `spectrum_signal.py`, `line_signal_to_noise.py` | Measure the signal of the whole spectrum and around the lines that set the type |
+| `spectrum_signal.py` | Measures the signal-to-noise ratio of the spectrum, which decides whether it gets a type |
 | `emission_line_detector.py`, `emission_redshift.py` | Recognize glowing gas and measure its redshift |
 | `spectral_feature_detector.py`, `ripple_significance.py` | Test the named lines against the spectrum's own ripple |
 | `titanium_oxide_band.py` | Measures the titanium oxide band of cool stars |

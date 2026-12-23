@@ -238,11 +238,11 @@ _SPECTRUM_ROWS: tuple[_SpectrumRow, ...] = (
         "",
         Direction.HIGHER,
         "How strongly the spectrum stands out from its own noise.",
-        "Worked out from the spectrum's propagated uncertainty (its `uncertainty`): the flux divided by "
-        "its error bar, over the usable samples. A check of the run compares this value with "
-        "`MINIMUM_PROPAGATED_SIGNAL_TO_NOISE`. The gate that skips classification reads the post-hoc "
-        "estimate, not this value. When the gain or read noise was assumed, a check of the run says so.",
-        _INPUT_CHECK,
+        "The middle brightness of the resolution elements from 4200 to 8000 A, divided by their scatter "
+        "(the robust spread of each element's departure from the mean of its two neighbors). Spectra "
+        "below `MINIMUM_FEATURE_ANALYSIS_SIGNAL_TO_NOISE` are not typed, and a check of the run counts "
+        "them. Version 1 came from the error bars and is on another scale.",
+        "pipelines.spectroscopy.processing.spectrum_signal.estimate_usable_range_signal_to_noise",
     ),
     (
         "spectroscopy.classification_rms",
@@ -288,7 +288,7 @@ def _spectrum_metrics() -> tuple[MetricSpec, ...]:
     return tuple(
         MetricSpec(
             name=name,
-            definition_version=1,
+            definition_version=2 if name == SPECTROSCOPY_SIGNAL_TO_NOISE else 1,
             unit=unit,
             checkpoint=Checkpoint.SPECTROSCOPY,
             levels=_SPECTRUM_ONLY,

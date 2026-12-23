@@ -1,7 +1,7 @@
 """Purpose: Tests for the AI tools that read live device state.
 
-Description: The status tools of the mount, camera, guider, safety rules and
-equipment, and the live night status, run in the backend through its
+Description: The status of the observatory, with the night in progress, is
+read in the backend through its
 ``library:call`` method, because only the backend owns the hardware. These
 tests replace the HTTP call with canned replies and check which library path
 and arguments each tool sends, that left-out arguments are not sent, that
@@ -80,13 +80,11 @@ async def test_each_live_tool_sends_its_wayfinder_path(monkeypatch: pytest.Monke
 
 
 async def test_arguments_are_sent_and_left_out_ones_are_not(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The live night status passes its choices to the library as given."""
+    """The status tool passes its parts to the library as given."""
     registry = definition.build_registry()
     requests = fake_backend(monkeypatch, {})
-    await registry.execute(
-        "review_nights_get_live_status", {"window_min": 5.0, "include": ["autofocus_runs"]}
-    )
-    assert requests[0]["params"]["kwargs"] == {"window_min": 5.0, "include": ["autofocus_runs"]}
+    await registry.execute("observatory_get_status", {"parts": ["run"]})
+    assert requests[0]["params"]["kwargs"] == {"parts": ["run"]}
 
 
 async def test_a_tool_fails_clearly_when_the_backend_is_not_running(

@@ -4,14 +4,12 @@ Description: The centering loop itself is `observatory.mount.slew(center=True)`
 in the wayfinding library, tested in
 `wayfindinglib/tasks/control_tasks/test/test_centering.py`. Here the
 backend only starts and stops that call on a thread, lists the recorded
-attempts in their camelCase form, lists the nights through
-`review.alignment.query_nights`, and parses the coordinate
+attempts in their camelCase form, and parses the coordinate
 strings of the ``telescope:alignment_start`` call.
 """
 
 import threading
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, create_autospec
 
@@ -22,55 +20,51 @@ from astrometricslib.exceptions import InvalidArgumentError, PermissionDeniedErr
 from backend.services.observatory.alignment_service import CENTERING_MAX_ITERATIONS, AlignmentService
 from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.observatory.mount import MountControl
-from wayfindinglib.api.review import ObservationReview, ReviewAlignment
+from wayfindinglib.api.observatory.performance import EquipmentPerformance
 from wayfindinglib.drivers.unsafe_motion import UnsafeMotionError
-from wayfindinglib.models.session.telemetry import AlignmentSessionSummary
+from wayfindinglib.models.session.equipment_performance import NightPerformance
+from wayfindinglib.models.session.telemetry import Alignment, AlignmentAttempt
 
 
-class _Logs:
-    """A stand-in log database holding two recorded attempts."""
-
-    def get_alignment_attempts(self, limit: int = 100) -> list[dict[str, Any]]:
-        """Return the attempts, newest first.
-
-        Returns
-        -------
-        logs : `list` [`dict` [`str`, `Any`]]
-            Two rows.
-        """
-        return [
-            {"status": "aligned", "delta_ra_arcsec": 3.0, "mount_ra": 11.0, "timestamp": 200.0},
-            {"status": "warning", "delta_ra_arcsec": 1.5, "delta_dec_arcsec": -2.5, "timestamp": 100.0},
-        ]
-
-    def get_polar_alignments(self, session_id: str | None = None, limit: int = 10) -> list[dict[str, Any]]:
-        """Return no polar alignment runs.
-
-        Returns
-        -------
-        runs : `list`
-            Always empty.
-        """
-        return []
-
-
-def _real_review(records: Any = None) -> ObservationReview:
-    """Build a real `ObservationReview`, which groups attempts in plain code.
-
-    Parameters
-    ----------
-    records : `Any`, optional
-        A stand-in for the stored records the review reads.
+def _night(*attempts: AlignmentAttempt) -> NightPerformance:
+    """Make a night with one target and its plate solves.
 
     Returns
     -------
-    review : `ObservationReview`
-        Built over a control with a stand-in configuration.
+    night : `NightPerformance`
+        The night.
     """
-    review = ObservationReview(Observatory(config=MagicMock()))
-    if records is not None:
-        review._context._records = records
-    return review
+    return NightPerformance(
+        night="2026-09-25",
+        alignments=[
+            Alignment(
+                id="a",
+                target_name="M 81",
+                frame_count=len(attempts),
+                rms_ra_arcsec=0.0,
+                rms_dec_arcsec=0.0,
+                rms_total_arcsec=0.0,
+                drift_ra_arcsec_per_min=0.0,
+                drift_dec_arcsec_per_min=0.0,
+                elapsed_s=0.0,
+                attempts=list(attempts),
+            )
+        ],
+    )
+
+
+def _read(service: AlignmentService) -> list[dict[str, Any]]:
+    """Ask for the attempts, and again once the background read is done.
+
+    Returns
+    -------
+    attempts : `list` [`dict`]
+        The attempts.
+    """
+    service.get_attempts()
+    if service._reading_thread is not None:
+        service._reading_thread.join(timeout=5.0)
+    return service.get_attempts()["alignmentAttempts"]
 
 
 def _autospec_control() -> MagicMock:
@@ -84,33 +78,43 @@ def _autospec_control() -> MagicMock:
     """
     observatory = create_autospec(Observatory, instance=True)
     observatory.mount = create_autospec(MountControl, instance=True)
+    observatory.performance = create_autospec(EquipmentPerformance, instance=True)
+    observatory.performance.query.return_value = Page(items=(), total=0)
     return observatory
 
 
-def test_get_attempts_lists_recorded_attempts_oldest_first() -> None:
-    """Attempts come back camelCase, oldest first; no position, no target."""
-    service = AlignmentService(observatory_api=_autospec_control(), review=_real_review(_Logs()))
+def test_get_attempts_lists_the_newest_night_that_has_any() -> None:
+    """Attempts come back camelCase, oldest first, and name no night."""
+    observatory = _autospec_control()
+    later = AlignmentAttempt(status="aligned", delta_ra_arcsec=3.0, timestamp=200.0, session_id="2026-09-25")
+    earlier = AlignmentAttempt(status="warning", delta_ra_arcsec=1.5, delta_dec_arcsec=-2.5, timestamp=100.0)
+    pages = [Page(items=(_night(),), total=2, next_offset=1), Page(items=(_night(later, earlier),), total=2)]
+    observatory.performance.query.side_effect = lambda limit, offset: pages[offset]
+    service = AlignmentService(observatory_api=observatory)
 
-    live = service.get_attempts()
-    attempts = live["alignmentAttempts"]
-    assert live["alignmentTargets"] == []
+    attempts = _read(service)
 
     assert [attempt["timestamp"] for attempt in attempts] == [100.0, 200.0]
     assert attempts[0]["deltaRaArcsec"] == pytest.approx(1.5)
     assert attempts[0]["deltaDecArcsec"] == pytest.approx(-2.5)
     assert attempts[1]["status"] == "aligned"
+    assert attempts[1]["sessionId"] is None
 
 
-def test_list_sessions_reads_the_alignment_history() -> None:
-    """The nights come from `review.alignment.query_nights`, in camelCase."""
-    review = SimpleNamespace(alignment=create_autospec(ReviewAlignment, instance=True))
-    night = AlignmentSessionSummary(session_id="2026-09-25", session_date="2026-09-25")
-    review.alignment.query_nights.return_value = Page(items=(night,), total=1)
-    service = AlignmentService(observatory_api=_autospec_control(), review=review)
+def test_the_first_read_does_not_hold_up_the_telescope_status() -> None:
+    """While the library works, the last answer is given."""
+    observatory = _autospec_control()
+    released = threading.Event()
+    observatory.performance.query.side_effect = lambda **_: (
+        released.wait(timeout=5.0) and Page(items=(), total=0)
+    )
+    service = AlignmentService(observatory_api=observatory)
 
-    (listed,) = service.list_sessions()
-    assert listed["sessionId"] == "2026-09-25"
-    review.alignment.query_nights.assert_called_once_with(limit=50)
+    assert service.get_attempts() == {"alignmentAttempts": []}
+
+    released.set()
+    service._reading_thread.join(timeout=5.0)
+    assert not service._is_stale(service._kept_attempts, active=False)
 
 
 def test_start_then_cancel_alignment_runs_and_stops_the_centering() -> None:
@@ -121,7 +125,7 @@ def test_start_then_cancel_alignment_runs_and_stops_the_centering() -> None:
         released.wait(timeout=5.0) if center else None
     )
     observatory.mount.stop.side_effect = lambda: released.set()
-    service = AlignmentService(observatory_api=observatory, review=_real_review(_Logs()))
+    service = AlignmentService(observatory_api=observatory)
 
     assert service.start_alignment(target_ra="0h 40m 00s", target_dec="+20d 00m 00s") is True
     assert service.is_active() is True
@@ -214,62 +218,58 @@ def test_cancel_passes_on_the_librarys_refusal_in_monitor_mode() -> None:
 
 
 def _kept_read_service() -> tuple[AlignmentService, MagicMock]:
-    """Build a service over a review whose reads and polls can be counted.
+    """Build a service over an observatory whose reads can be counted.
 
     Returns
     -------
     built : `tuple` [`AlignmentService`, `MagicMock`]
-        The service and the alignment part of its review.
+        The service and the performance part of its observatory.
     """
-    alignment = MagicMock()
-    alignment.query.return_value = SimpleNamespace(attempts=[], targets=[])
-    service = AlignmentService(
-        observatory_api=_autospec_control(), review=SimpleNamespace(alignment=alignment)
-    )
-    return service, alignment
+    observatory = _autospec_control()
+    return AlignmentService(observatory_api=observatory), observatory.performance
 
 
 def test_the_attempts_are_read_once_while_nothing_new_is_stored() -> None:
     """Polling with nothing stored reuses the last read."""
-    service, alignment = _kept_read_service()
+    service, performance = _kept_read_service()
 
     for _ in range(4):
         service.note_last_alignment(datetime(2026, 10, 3, tzinfo=UTC))
-        service.get_attempts()
+        _read(service)
 
-    assert alignment.query.call_count == 1
+    assert performance.query.call_count == 1
 
 
 def test_the_attempts_are_read_again_after_a_stored_sync() -> None:
     """A sync or polar alignment stored by another program forces a re-read."""
-    service, alignment = _kept_read_service()
-    service.get_attempts()
+    service, performance = _kept_read_service()
+    _read(service)
     service.note_last_alignment(datetime(2026, 10, 3, tzinfo=UTC))
-    service.get_attempts()
-    service.get_attempts()
+    _read(service)
+    _read(service)
 
-    assert alignment.query.call_count == 2
+    assert performance.query.call_count == 2
 
 
 def test_the_attempts_are_read_again_when_a_run_starts_and_ends_and_solving_is_live() -> None:
     """A run re-reads at start, while it runs and at its end."""
-    service, alignment = _kept_read_service()
+    service, performance = _kept_read_service()
     observatory = service._observatory
     released = threading.Event()
     observatory.mount.slew.side_effect = lambda *args, center=False, **kwargs: (
         released.wait(timeout=5.0) if center else None
     )
-    service.get_attempts()
+    _read(service)
 
     service.start_alignment(target_ra="0h 40m 00s", target_dec="+20d 00m 00s")
     assert service.get_attempts()["alignmentAttempts"][-1]["status"] == "solving"
     assert service.get_attempts()["alignmentAttempts"][-1]["status"] == "solving"
-    reads_while_running = alignment.query.call_count
+    reads_while_running = performance.query.call_count
     assert reads_while_running == 3
 
     released.set()
     service._alignment_thread.join(timeout=5.0)
     assert service.get_attempts()["alignmentAttempts"] == []
-    assert alignment.query.call_count == reads_while_running + 1
+    assert performance.query.call_count == reads_while_running + 1
     service.get_attempts()
-    assert alignment.query.call_count == reads_while_running + 1
+    assert performance.query.call_count == reads_while_running + 1

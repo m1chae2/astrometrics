@@ -82,12 +82,19 @@ With fewer, a robust spread is not stable.
 """
 
 
-def _per_axis_error(samples: Sequence[dict[str, Any]]) -> tuple[float | None, float | None, float | None]:
+def per_axis_error(
+    ra_errors: Sequence[float], dec_errors: Sequence[float]
+) -> tuple[float | None, float | None, float | None]:
     """Measure the robust guiding error of some samples.
 
     Despite the "rms" names, each value is a robust spread about the
     samples' own median (the median absolute deviation times 1.4826), not a
     root mean square about zero. A steady offset therefore does not count.
+
+    Parameters
+    ----------
+    ra_errors, dec_errors : `Sequence` [`float`]
+        The error of each sample along RA and Dec, in arcseconds.
 
     Returns
     -------
@@ -99,10 +106,10 @@ def _per_axis_error(samples: Sequence[dict[str, Any]]) -> tuple[float | None, fl
         The two combined per axis. `None` for all three if there are fewer
         than two samples.
     """
-    if len(samples) < 2:
+    if len(ra_errors) < 2:
         return None, None, None
-    _, rms_ra = robust_median_and_spread([sample["dra"] for sample in samples])
-    _, rms_dec = robust_median_and_spread([sample["ddec"] for sample in samples])
+    _, rms_ra = robust_median_and_spread(ra_errors)
+    _, rms_dec = robust_median_and_spread(dec_errors)
     return rms_ra, rms_dec, math.sqrt((rms_ra**2 + rms_dec**2) / 2.0)
 
 
@@ -190,7 +197,9 @@ def measure_guiding_performance(
         return excursion_limit is not None and math.hypot(sample["dra"], sample["ddec"]) > excursion_limit
 
     kept = [sample for sample in samples if not is_excursion(sample)]
-    rms_ra, rms_dec, rms_per_axis = _per_axis_error(kept)
+    rms_ra, rms_dec, rms_per_axis = per_axis_error(
+        [sample["dra"] for sample in kept], [sample["ddec"] for sample in kept]
+    )
     rms_including = (
         math.sqrt(float(np.mean([(s["dra"] ** 2 + s["ddec"] ** 2) / 2.0 for s in samples])))
         if samples
@@ -216,7 +225,9 @@ def measure_guiding_performance(
         run_samples = samples_by_run[index]
         run_rms = None
         if len(run_samples) >= resolve_parameter(MINIMUM_SAMPLES_PER_RUN).value:
-            _, _, run_rms = _per_axis_error(run_samples)
+            _, _, run_rms = per_axis_error(
+                [sample["dra"] for sample in run_samples], [sample["ddec"] for sample in run_samples]
+            )
         rate = None if run.id in refused_run_ids else _net_dec_correction_arcsec_per_minute(run, run_samples)
         if rate is not None and run.duration_s is not None:
             weighted_rates.append((rate, run.duration_s))

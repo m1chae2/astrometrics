@@ -10,19 +10,24 @@ from wayfindinglib.models.equipment_and_site.calibration import CalibrationAdvis
 from wayfindinglib.models.planning.target_report import TargetDatasetReport
 from wayfindinglib.models.planning.tonight_ranking import TonightRanking
 from wayfindinglib.models.quality.statements import TargetStatement
+from wayfindinglib.models.session.equipment_performance import (
+    GuidingRun,
+    NightPerformance,
+    ObservationPerformance,
+)
 from wayfindinglib.models.session.live_session_status import LiveSessionStatus
-from wayfindinglib.models.session.night_list import NightListEntry, TargetChange
 from wayfindinglib.models.session.night_quality import NightQuality
-from wayfindinglib.models.session.telemetry import AlignmentAttempt, AlignmentTargetSession
+from wayfindinglib.models.session.telemetry import Alignment, AlignmentAttempt
 
 __all__ = [
+    "Alignment",
     "AlignmentAttempt",
-    "AlignmentTargetSession",
     "CalibrationAdvisory",
+    "GuidingRun",
     "LiveSessionStatus",
-    "NightListEntry",
+    "NightPerformance",
     "NightQuality",
-    "TargetChange",
+    "ObservationPerformance",
     "TargetDatasetReport",
     "TargetStatement",
     "TonightRanking",

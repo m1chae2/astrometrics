@@ -8,22 +8,22 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 
 One object, `Wayfinder`, opens the library and holds the four parts. All four share the same settings and records.
 
-**Observatory** watches and commands the equipment. One call reads what is happening now. Six groups hold the commands: the mount, imaging, guiding, safety, the equipment and the telescope computer. The library commands a device only when the safety settings give it that right. A capture that Ekos started is never stopped from here.
+**Observatory** watches and commands the equipment. One call reads what is happening now. Six groups hold the commands: the mount, imaging, guiding, safety, the equipment and the telescope computer. A seventh, performance, says how the equipment did on each past night and what it normally manages. The library commands a device only when the safety settings give it that right. A capture that Ekos started is never stopped from here.
 
 **Planner** decides what to observe. It has four topics: the packages (the observations of each night), the observations (one target, planned and photographed), the sky (what is up, and what gains most tonight) and the star catalogs.
 
 **Execution** runs the package of a night. It takes the exposures that are missing, one observation after another, and stops when asked. What was not taken stays planned.
 
-**Review** says how the nights went. It has five topics: the nights, the targets, guiding, the performance of the equipment, and pointing. Almost all of it only reads. A night is judged only against earlier nights.
+**Review** says how good the pictures are. It has two topics: the nights and the targets. It only reads. A night is judged only against earlier nights.
 
 ## Files
 
 | Folder or file | Purpose |
 | --- | --- |
-| `observatory/` | Observatory, with one file for each of its six groups |
+| `observatory/` | Observatory, with one file for each of its seven groups |
 | `planner/` | Planner, with one file for each of its four topics |
 | `execution.py` | Execution |
-| `review/` | Review, with one file for each of its five topics |
+| `review/` | Review, with one file for each of its two topics |
 
 ## What a program may import
 

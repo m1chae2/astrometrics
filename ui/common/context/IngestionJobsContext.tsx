@@ -164,7 +164,7 @@ export const IngestionJobsProvider: React.FC<{ children: React.ReactNode }> = ({
             // they are marked stale here. The target list and camera summary are
             // not read here: the `targetsUpdated` event below makes the mounted list
             // read them once. A list that is not on screen reads them when it is shown.
-            // The event names this target, so only its kept reads (star shapes, frame
+            // The event names this target, so only its kept reads (frame
             // statuses, grouped frames) are read again; other targets keep theirs.
             void queryClient.invalidateQueries({ queryKey: ['targetList'], refetchType: 'none' });
             void queryClient.invalidateQueries({ queryKey: ['targetCameraIndex'], refetchType: 'none' });

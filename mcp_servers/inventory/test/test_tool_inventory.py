@@ -44,8 +44,8 @@ from mcp_servers.inventory.tool_inventory import (
         ("observatory_imaging_capture", "actuate"),
         ("observatory_mount_sync", "actuate"),
         ("observatory_get_status", "observe"),
-        ("review_nights_query", "compute"),
-        ("review_guiding_record_spectrum", "change-data"),
+        ("review_nights_get", "compute"),
+        ("observatory_performance_query", "compute"),
         ("observatory_remote_download_logs", "ingest"),
         ("observatory_mount_compute_pointing_correction", "compute"),
         ("observatory_safety_save_rule_set", "change-data"),
@@ -267,13 +267,6 @@ def test_delegation_mode_switches_count_as_configuration() -> None:
     assert (record.category, record.disposition) == ("observatory-config", "withhold")
 
 
-def test_tools_the_user_declined_are_dropped() -> None:
-    """Tools the user declined stay dropped."""
-    dropped = ("review_guiding_record_spectrum",)
-    for name in dropped:
-        assert DECISIONS[name].disposition == "drop", name
-
-
 def test_writers_are_withheld_because_the_ai_is_read_only() -> None:
     """A writer with no read-only form is withheld, with the reason."""
     for name in ("star_update", "target_create", "calibration_frames_reindex"):
@@ -284,13 +277,12 @@ def test_writers_are_withheld_because_the_ai_is_read_only() -> None:
 
 
 def test_the_sync_tools_are_ingests_offered_to_the_investigator() -> None:
-    """The syncs are kept ingests; the guiding refit is dropped."""
+    """The syncs are kept ingests."""
     for name in ("observatory_remote_download_frames", "observatory_remote_download_logs"):
         tool_class, _, _ = classify_tool(name, "")
         record = ToolRecord("srv", name, "", tool_class=tool_class)
         apply_decisions(record)
         assert (record.tool_class, record.disposition) == ("ingest", "keep"), name
-    assert DECISIONS["review_guiding_record_spectrum"].disposition == "drop"
 
 
 def test_one_tool_reads_the_status_of_the_observatory() -> None:

@@ -109,7 +109,7 @@ const ImageProcessingDisplayInner: React.FC = () => {
     selectedFile, setSelectedFile, handleRequestDeleteFiles, fileDeleteDialog,
     checkedFiles, setCheckedFiles, toggleFile, toggleAllFiles,
     stacks, currentStack, setChosenStackPath,
-    starShapeReview, frameStatuses, frameReport, setAsideFiles, putBackFrame
+    frameStatuses, frameReport, setAsideFiles, putBackFrame
   } = files;
 
   // Blink: a flagged or set-aside frame can be compared with a typical frame of its session. The viewer
@@ -744,7 +744,6 @@ const ImageProcessingDisplayInner: React.FC = () => {
       setIsAddModalOpen={setIsAddModalOpen}
       selectedFile={selectedFile}
       onShowHeader={handleOpenHeaderModal}
-      starShapeReview={starShapeReview}
       frameReport={frameReport}
       frameStatuses={frameStatuses}
       analysisCollapsed={analysisCollapsed}

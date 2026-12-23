@@ -9,6 +9,7 @@ attempt is recorded again, and removes repeated rows only on request.
 
 import json
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -302,35 +303,15 @@ def test_polar_alignment_runs_round_trip_with_their_points(store: ControlRecordS
     assert store.get_polar_alignments()[0]["paa_points"] == []
 
 
-def test_alignment_sessions_summarize_each_night(store: ControlRecordStore) -> None:
-    """Verify a night's syncs, guiding samples and polar run are summarized."""
-    store.record_alignment_attempt({
-        "timestamp": 1700000000.0,
-        "session_id": "night-a",
-        "status": "aligned",
-        "pointing_error_arcsec": 10.0,
-    })
-    store.record_alignment_attempt({
-        "timestamp": 1700000100.0,
-        "session_id": "night-a",
-        "status": "aligned",
-        "pointing_error_arcsec": 20.0,
-    })
-    store.record_guiding_samples([
-        {"timestamp": 1700000050.0, "session_id": "night-a", "dra": 0.1, "ddec": 0.1}
-    ])
-    store.record_polar_alignment({
-        "session_id": "night-a",
-        "timestamp": 1700000010.0,
-        "total_error_arcsec": 30.0,
-    })
+def test_a_night_runs_from_noon_to_noon(store: ControlRecordStore) -> None:
+    """Verify a night's samples are those from local noon to the next."""
+    noon = datetime(2026, 9, 24, 12).timestamp()
+    times = [noon - 1.0, noon, noon + 86399.0, noon + 86400.0]
+    store.record_guiding_samples([{"timestamp": time, "dra": 0.1, "ddec": 0.1} for time in times])
+    store.record_guiding_samples([{"timestamp": 5.0, "session_id": "night-a", "dra": 0.1, "ddec": 0.1}])
 
-    (night,) = store.get_alignment_sessions()
-    assert night["session_id"] == "night-a"
-    assert night["sync_count"] == 2
-    assert night["guiding_count"] == 1
-    assert night["avg_error_arcsec"] == pytest.approx(15.0)
-    assert night["polar_error_arcsec"] == pytest.approx(30.0)
+    assert [row["timestamp"] for row in store.get_guiding_samples(session_id="2026-09-24")] == times[1:3]
+    assert [row["timestamp"] for row in store.get_guiding_samples(session_id="night-a")] == [5.0]
 
 
 def test_target_telemetry_uses_guiding_samples_near_the_frames(store: ControlRecordStore) -> None:

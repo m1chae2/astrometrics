@@ -6,7 +6,7 @@
  */
 
 import React from 'react';
-import type { NightListEntry } from '../common/types/backendTypes';
+import type { NightPerformance } from '../common/types/backendTypes';
 
 /** What the panels need to know about the chosen night. */
 export interface ObservatoryNightValue {
@@ -17,7 +17,7 @@ export interface ObservatoryNightValue {
     /** The night's date as text, or an empty string while Live. */
     nightDate: string;
     /** The night's list entry (targets imaged and so on), or null while Live or while the list loads. */
-    night: NightListEntry | null;
+    night: NightPerformance | null;
     /** Why the live-only controls are off, or an empty string while Live. */
     liveOnlyReason: string;
 }

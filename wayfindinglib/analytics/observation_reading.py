@@ -14,6 +14,10 @@ Description: `ObservationReader` turns a stored observation into the
 
 A package's status follows from its observations. Nothing here is stored.
 
+How the equipment did during an observation is worked out by a function that
+the reader is given (`PerformanceMeasure`), because it reads the observatory's
+records. It is left out while the observation is being taken.
+
 `record_captured_observations` is the one function that writes. After new
 frames arrive it gives each night of a target an observation: the user's
 oldest plan for the target that has no night yet and needs one of the frames,
@@ -22,7 +26,7 @@ else a new observation with no plan.
 
 import uuid
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from datetime import datetime, timedelta
 
 from astrometricslib import Astrometrics, FrameRecord
@@ -49,10 +53,12 @@ from wayfindinglib.models.planning.stored_plan import (
     StoredPackage,
     SuggestionRecord,
 )
+from wayfindinglib.models.session.equipment_performance import ObservationPerformance
 
 __all__ = [
     "IMAGING_NOW_WINDOW_SECONDS",
     "ObservationReader",
+    "PerformanceMeasure",
     "current_night",
     "fold_target_id",
     "record_captured_observations",
@@ -66,6 +72,12 @@ download, dither settle and autofocus time that follows it (about 150 s, see
 `wayfindinglib.analytics.result_quality.capture_overheads`), with a margin of
 about one frame. Design estimate.
 """
+
+type PerformanceMeasure = Callable[
+    [str, str, Sequence[FrameRecord], Sequence[FrameRecord]], ObservationPerformance | None
+]
+"""Gives the performance of an observation from its night, its target, its
+frames and the frames of the night's other observations."""
 
 _SHOWN_CONFIDENCE = {"design_estimate": "estimate"}
 """The word a suggestion shows for a confidence, where it differs."""
@@ -205,12 +217,22 @@ class ObservationReader:
         Reads the frames of each target.
     now : `datetime`
         The moment to judge against.
+    measure_performance : `~collections.abc.Callable`, optional
+        Says how the equipment did during an observation
+        (`PerformanceMeasure`). Observations have no performance without it.
     """
 
-    def __init__(self, records: PlanRecords, frames: TargetFrameReader, now: datetime) -> None:
+    def __init__(
+        self,
+        records: PlanRecords,
+        frames: TargetFrameReader,
+        now: datetime,
+        measure_performance: PerformanceMeasure | None = None,
+    ) -> None:
         self.records = records
         self._frames = frames
         self._now = now
+        self._measure_performance = measure_performance
         self._shares: dict[tuple[str, str], dict[str, list[FrameRecord]]] = {}
 
     def share_of(self, observation: StoredObservation) -> list[FrameRecord]:
@@ -388,6 +410,33 @@ class ObservationReader:
             return "planned", "It asks for no exposures yet."
         return "planned", note or waiting
 
+    def _performance(
+        self, observation: StoredObservation, share: Sequence[FrameRecord]
+    ) -> ObservationPerformance | None:
+        """Say how the equipment did during an observation's exposures.
+
+        Parameters
+        ----------
+        observation : `StoredObservation`
+            The observation.
+        share : `~collections.abc.Sequence` [`FrameRecord`]
+            Its frames.
+
+        Returns
+        -------
+        performance : `ObservationPerformance` or `None`
+            The values, or `None` with no frames.
+        """
+        if self._measure_performance is None or observation.night is None or not share:
+            return None
+        others = [
+            frame
+            for other in self.records.observations.values()
+            if other.night == observation.night and other.id != observation.id
+            for frame in self.share_of(other)
+        ]
+        return self._measure_performance(observation.night, observation.target_id, share, others)
+
     def read(self, observation: StoredObservation) -> Observation:
         """Build the observation a caller gets.
 
@@ -414,6 +463,7 @@ class ObservationReader:
             reason=reason,
             plan=observation.plan.model_copy(deep=True),
             captured=captured,
+            performance=None if status == "running" else self._performance(observation, share),
             suggestion=_shown_suggestion(observation.suggestion, observation.plan.exposure_s),
             notes=observation.notes,
             job_id=observation.job_id,

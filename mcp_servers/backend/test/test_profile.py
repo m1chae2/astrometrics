@@ -29,7 +29,6 @@ def test_profile_gets_only_the_reviewed_backend_tools() -> None:
         "docs_get",
         "terminal_add_script",
         "observatory_get_status",
-        "review_nights_get_live_status",
         *APP_JOB_TOOLS,
     }
     assert "backend_call_rpc" in registry.withheld

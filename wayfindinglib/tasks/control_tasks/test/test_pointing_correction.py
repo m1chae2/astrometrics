@@ -8,7 +8,7 @@ against the configured tolerance.
 import pytest
 
 from wayfindinglib.models.session.correction_config import CorrectionConfig
-from wayfindinglib.models.session.telemetry import MountPointingModel
+from wayfindinglib.models.session.telemetry import PointingModel
 from wayfindinglib.tasks.control_tasks.pointing_correction import compute_pointing_correction
 
 
@@ -94,7 +94,7 @@ def test_no_pointing_model_leaves_prediction_fields_none() -> None:
 
 def test_insufficient_data_model_is_treated_as_no_model() -> None:
     """Verify an unfit model (confidence='insufficient_data') is skipped."""
-    unfit_model = MountPointingModel(
+    unfit_model = PointingModel(
         sample_count=2, raw_rms_arcsec=10.0, residual_rms_arcsec=10.0, confidence="insufficient_data"
     )
     config = CorrectionConfig(alignment_convergence_tolerance_arcsec=5.0)
@@ -129,7 +129,7 @@ def test_error_fully_explained_by_model_converges_despite_large_raw_error() -> N
     correction.
     """
     dec_index_error_arcsec = 8.0
-    model = MountPointingModel(
+    model = PointingModel(
         sample_count=10,
         raw_rms_arcsec=8.0,
         residual_rms_arcsec=0.0,
@@ -164,7 +164,7 @@ def test_unmodeled_error_does_not_converge_even_with_a_model() -> None:
     still fails to converge -- the model predicts no correction, so the
     unexplained residual equals the raw measured error.
     """
-    zero_model = MountPointingModel(
+    zero_model = PointingModel(
         sample_count=10, raw_rms_arcsec=0.0, residual_rms_arcsec=0.0, confidence="high"
     )
     config = CorrectionConfig(alignment_convergence_tolerance_arcsec=5.0)
@@ -190,7 +190,7 @@ def test_unmodeled_error_does_not_converge_even_with_a_model() -> None:
 
 def test_low_confidence_model_is_treated_as_no_model() -> None:
     """Verify a low-confidence model (terms not separated) is skipped."""
-    weak_model = MountPointingModel(
+    weak_model = PointingModel(
         sample_count=6, raw_rms_arcsec=10.0, residual_rms_arcsec=2.0, id_arcsec=50.0, confidence="low"
     )
     config = CorrectionConfig(alignment_convergence_tolerance_arcsec=5.0)

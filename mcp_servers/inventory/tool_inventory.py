@@ -254,10 +254,10 @@ CLASSIFICATION_RULES = (
         "Writes settings to local storage.",
     ),
     _rule(
-        r"^(observatory_guiding_drain_external_pulses|review_guiding_record_spectrum)$",
+        r"^observatory_guiding_drain_external_pulses$",
         "change-data",
         "low",
-        "Clears or refits stored guiding state. Check.",
+        "Clears stored guiding state. Check.",
     ),
     _rule(
         r"^execution_abort$",
@@ -306,7 +306,7 @@ CLASSIFICATION_RULES = (
         "Returns a stored, derived or measured value.",
     ),
     _rule(
-        r"^review_(nights|guiding|alignment|targets|performance)_(query|query_[a-z_]+|get|get_[a-z_]+|measure_[a-z_]+|predict_[a-z_]+)$",
+        r"^(review_(nights|targets)|observatory_performance)_(query|get|get_[a-z_]+)$",
         "compute",
         "high",
         "Reads recorded nights and calculates the analyses.",

@@ -21,11 +21,9 @@ import {
     TargetPicture,
     MosaicPanel,
     FrameTransfer,
-    AlignmentAttempt,
-    PolarAlignmentStatus,
-    AlignmentSessionSummary,
-    AlignmentTargetSession,
-    PerformanceEnvelope,
+    Alignment,
+    NightPerformance,
+    EquipmentLimits,
     ObjectVisibility,
     RpcMethod,
     DeleteAnswer,
@@ -271,10 +269,6 @@ export interface ActionRegistry {
     "telescope:is_syncing": { payload: { object_id: string }; response: boolean };
     "telescope:alignment_start": { payload: { target_ra: string; target_dec: string }; response: boolean };
     "telescope:alignment_stop": { payload: Record<string, never>; response: boolean };
-    "telescope:list_alignment_sessions": { payload: Record<string, never>; response: AlignmentSessionSummary[] };
-    "telescope:get_session_alignment": { payload: { session_id?: string }; response: { alignmentAttempts: AlignmentAttempt[]; alignmentTargets: AlignmentTargetSession[]; polarAlignment: PolarAlignmentStatus | null } };
-    "telescope:get_performance_envelope": { payload: Record<string, never>; response: PerformanceEnvelope | null };
-    "telescope:get_cumulative_tracking_data": { payload: { limit?: number } | Record<string, never>; response: { alignmentAttempts: AlignmentAttempt[]; alignmentTargets: AlignmentTargetSession[]; polarAlignment: PolarAlignmentStatus | null } };
     "telescope:sync_logs": { payload: Record<string, never>; response: { status: string; guideLogsDownloaded: number; guidingSamplesIngested: number; fitsSolvesRecorded: number; message: string } };
 
     // Guiding
@@ -427,16 +421,19 @@ export interface ActionRegistry {
         };
     };
 
-    // Quality advice and night history (reads)
+    // How the equipment did on past nights, and what it normally manages (reads).
+    // The list of nights leaves out the measured points (`timeSeries`) of each alignment.
+    "performance:query": { payload: { limit?: number }; response: NightPerformance[] };
+    "performance:get": { payload: { night: string }; response: NightPerformance | null };
+    "performance:query_newest_alignments": { payload: Record<string, never>; response: Alignment[] };
+    "performance:get_limits": { payload: Record<string, never>; response: EquipmentLimits | null };
+
+    // Quality advice (reads, except the depth goal)
     "advisory:target_report": { payload: { target: string }; response: import('../types/backendTypes').TargetDatasetReport };
     "advisory:tonight": { payload: { at?: string }; response: import('../types/backendTypes').TonightRanking };
-    "advisory:star_shapes": { payload: { target: string; night?: string; frame_paths?: string[] }; response: import('../types/backendTypes').StarShapeReview };
     "advisory:depth_goal": { payload: { target: string }; response: import('../types/backendTypes').DepthGoalStatus };
     "advisory:set_depth_goal": { payload: { target: string; level: 'quick_look' | 'good' | 'deep' }; response: import('../types/backendTypes').DepthGoalStatus };
-    "history:nights": { payload: { limit?: number }; response: import('../types/backendTypes').NightListEntry[] };
     "history:night_quality": { payload: { session_id: string }; response: import('../types/backendTypes').NightQuality };
-    "history:target_changes": { payload: { session_id?: string; limit?: number }; response: import('../types/backendTypes').TargetChange[] };
-    "history:live_session_status": { payload: { window_minutes?: number; include?: string[]; limit?: number }; response: import('../types/backendTypes').LiveSessionStatus };
     "observatory:safety_status": { payload: Record<string, never>; response: import('../types/backendTypes').SafetyStatus };
     "calibration:query": { payload: { kind?: 'dark' | 'bias' | 'flat'; detail?: 'counts' | 'target_match' | 'target_frames'; target?: string; camera_id?: string }; response: import('../types/backendTypes').CalibrationQueryResult };
 
@@ -576,9 +573,10 @@ export const EXTENDED_RPC_TIMEOUT_MS = 90000;
 
 /** Actions that perform heavy database aggregations, plate solving, or frame analysis. */
 const HEAVY_ACTIONS: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
-    'telescope:get_session_alignment',
-    'telescope:get_cumulative_tracking_data',
-    'telescope:get_performance_envelope',
+    'performance:query',
+    'performance:get',
+    'performance:query_newest_alignments',
+    'performance:get_limits',
     'telescope:sync_logs',
     'processing:stack',
     'processing:status',
@@ -594,27 +592,23 @@ const HEAVY_ACTIONS: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
  * and safe to automatically retry on transient network or timeout failures.
  */
 const IDEMPOTENT_READ_ACTIONS: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
-    'telescope:list_alignment_sessions',
+    'performance:query',
+    'performance:get',
+    'performance:query_newest_alignments',
+    'performance:get_limits',
     'plan:current_package',
     'plan:list_observations',
     'quality:resolve_rows',
     'advisory:target_report',
     'advisory:tonight',
-    'advisory:star_shapes',
     'target:get_frame_statuses',
     'advisory:depth_goal',
     'processing:stack_summary',
     'quality:set_aside_frames',
     'quality:choose_blink_pair',
-    'history:nights',
     'history:night_quality',
-    'history:target_changes',
-    'history:live_session_status',
     'observatory:safety_status',
     'calibration:query',
-    'telescope:get_session_alignment',
-    'telescope:get_cumulative_tracking_data',
-    'telescope:get_performance_envelope',
     'planetarium:get_constellation_lines',
     'planetarium:get_sources',
     'planetarium:get_stack_pictures',

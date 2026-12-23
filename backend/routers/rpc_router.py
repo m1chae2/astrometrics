@@ -41,7 +41,7 @@ _DECLARED_METHODS = frozenset(RPC_METHODS)
 
 #: The handler of each RPC method. A pair names a container service (a
 #: dotted name reaches a nested object, such as
-#: ``wayfinder.review.performance``) and the method to call on it.
+#: ``wayfinder.planner.packages``) and the method to call on it.
 _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     # System, settings and notifications
     "system:health": ("maintenance_service", "check_health"),
@@ -115,13 +115,9 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     # Alignment and tracking history
     "telescope:alignment_start": ("alignment_service", "start_alignment"),
     "telescope:alignment_stop": ("alignment_service", "cancel_alignment"),
-    "telescope:list_alignment_sessions": ("alignment_service", "list_sessions"),
-    "telescope:get_session_alignment": ("alignment_service", "get_session_data"),
-    "telescope:get_cumulative_tracking_data": ("alignment_service", "get_cumulative_tracking_data"),
     "telescope:sync_logs": ("sync_service", "sync_telescope_logs"),
     # The equipment's limits, with the sky's tracking-risk grid that the
     # planetarium colors.
-    "telescope:get_performance_envelope": ("wayfinder.review.performance", "get_envelope"),
     # Equipment set-up and control mode
     "observatory:list_cameras": ("equipment_service", "list_camera_profiles"),
     "observatory:get_equipment_configuration": ("equipment_service", "get_equipment_configuration"),
@@ -269,17 +265,17 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
     "plan:edit_observation": ("plan_service", "edit_observation"),
     "plan:refresh_suggestions": ("plan_service", "refresh_suggestions"),
     "plan:tick_checklist_item": ("plan_service", "tick_checklist_item"),
-    # Quality advice and night history. Reads only; each kind has its own
-    # method so each reply has one type. The history reads register no job.
+    # How the equipment did on past nights, and what it normally manages
+    "performance:query": ("performance_service", "query"),
+    "performance:get": ("performance_service", "get"),
+    "performance:query_newest_alignments": ("performance_service", "query_newest_alignments"),
+    "performance:get_limits": ("performance_service", "get_limits"),
+    # Quality advice. Each kind has its own method so each reply has one type.
     "advisory:target_report": ("advisory_service", "get_target_report"),
     "advisory:tonight": ("advisory_service", "get_tonight_ranking"),
-    "advisory:star_shapes": ("advisory_service", "get_star_shape_review"),
     "advisory:depth_goal": ("advisory_service", "get_depth_goal"),
     "advisory:set_depth_goal": ("advisory_service", "set_depth_goal"),
-    "history:nights": ("advisory_service", "list_nights"),
     "history:night_quality": ("advisory_service", "get_night_quality"),
-    "history:target_changes": ("advisory_service", "list_target_changes"),
-    "history:live_session_status": ("advisory_service", "get_live_session_status"),
     "observatory:safety_status": ("advisory_service", "get_safety_status"),
     "calibration:query": ("calibration_service", "query"),
     # Running tonight's package
@@ -298,13 +294,14 @@ _HANDLERS: dict[str, Callable[..., Any] | tuple[str, str]] = {
 #: (`HEAVY_LANE_SLOTS` in `heavy_lane`) and the others run freely. Add a
 #: method here when a trace shows it busy for more than about 100 ms of CPU.
 HEAVY_METHODS = frozenset({
-    "history:nights",
+    "performance:query",
+    "performance:get",
+    "performance:query_newest_alignments",
+    "performance:get_limits",
     "history:night_quality",
-    "history:target_changes",
     "advisory:target_report",
     "advisory:tonight",
     "advisory:depth_goal",
-    "advisory:star_shapes",
     "astronomy:list",
     "astronomy:visible",
     "target:get",

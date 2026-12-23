@@ -1,11 +1,11 @@
 /**
  * @file test_targetReadInvalidation.test.tsx
- * @description Tests that a change to one target reads again only that target's kept reads (star
- * shapes, frame statuses and grouped light frames). Two targets, M 13 and M 31, are on screen at once
+ * @description Tests that a change to one target reads again only that target's kept reads (frame
+ * statuses and grouped light frames). Two targets, M 13 and M 31, are on screen at once
  * inside the real target context. An update of M 13 must read M 13 again and leave M 31 alone. An
  * update that names no target, or a calibration folder sync, must read both again. A finished
  * restack of M 31 must read M 31 again. At start-up a hidden Image Processing display must make no
- * star-shape or frame-status call, and showing it must make them.
+ * frame-status call, and showing it must make one.
  */
 import React from 'react';
 import { act, render, waitFor } from '@testing-library/react';
@@ -15,7 +15,6 @@ import { TargetProvider, DeferWhileHidden } from '../../common/context/TargetCon
 import { emit as emitEvent } from '../../common/utils/eventBus';
 import { socketClient } from '../../common/utils/socketClient';
 import { UI_EVENTS } from '../../common/types/backendTypes';
-import { useStarShapeReview } from '../hooks/useStarShapeReview';
 import { useFrameStatuses } from '../hooks/useFrameStatuses';
 import { useGroupedFrameStats } from '../hooks/useGroupedFrameStats';
 import { announceFinishedStack, resetAnnouncedStackJobs } from '../utils/announceFinishedStack';
@@ -27,8 +26,8 @@ vi.mock('../../common/services/backendApi', () => ({
 }));
 vi.mock('../../common/utils/reportError', () => ({ reportError: vi.fn() }));
 
-/** The three kept reads, as the backend methods that make them. */
-const TARGET_READ_METHODS = ['advisory:star_shapes', 'target:get_frame_statuses', 'target:get_frames_grouped'];
+/** The two kept reads, as the backend methods that make them. */
+const TARGET_READ_METHODS = ['target:get_frame_statuses', 'target:get_frames_grouped'];
 
 /**
  * Counts the backend calls of one method for one target.
@@ -42,7 +41,7 @@ function countCalls(method: string, targetId: string): number {
 }
 
 /**
- * Counts the calls of each of the three kept reads for one target.
+ * Counts the calls of each of the kept reads for one target.
  * @param targetId The target.
  * @return The count for each read, in the order of `TARGET_READ_METHODS`.
  */
@@ -60,12 +59,11 @@ function sendAction(action: string, payload: unknown): void {
 }
 
 /**
- * Mounts the three kept reads of one target, as the Frame Analysis panel does.
+ * Mounts the kept reads of one target, as the Frame Analysis panel does.
  * @param props.targetId The target to read.
  * @return Nothing on screen.
  */
 const TargetReads: React.FC<{ targetId: string }> = ({ targetId }) => {
-    useStarShapeReview(targetId);
     useFrameStatuses(targetId);
     useGroupedFrameStats(targetId);
     return null;
@@ -86,8 +84,8 @@ async function renderBothTargets(): Promise<void> {
         </QueryClientProvider>,
     );
     await waitFor(() => {
-        expect(countReads('M 13')).toEqual([1, 1, 1]);
-        expect(countReads('M 31')).toEqual([1, 1, 1]);
+        expect(countReads('M 13')).toEqual([1, 1]);
+        expect(countReads('M 31')).toEqual([1, 1]);
     });
 }
 
@@ -102,9 +100,7 @@ async function settle(): Promise<void> {
 beforeEach(() => {
     callBackendMock.mockReset();
     resetAnnouncedStackJobs();
-    callBackendMock.mockImplementation(async (method: string, params: { target?: string; target_id?: string }) => {
-        const targetId = params?.target ?? params?.target_id;
-        if (method === 'advisory:star_shapes') return { target: targetId, frames: [] };
+    callBackendMock.mockImplementation(async (method: string) => {
         if (method === 'target:get_frame_statuses') return { stackedAt: 1, frames: [] };
         if (method === 'target:get_frames_grouped') return [{ gain: 100, exposureS: 60, count: 3 }];
         return null;
@@ -116,18 +112,18 @@ describe('a change to one target reads only that target again', () => {
     it('reads M 13 again, not M 31, when M 13 is updated', async () => {
         await renderBothTargets();
         act(() => emitEvent('targetsUpdated', { id: 'M 13' }));
-        await waitFor(() => expect(countReads('M 13')).toEqual([2, 2, 2]));
+        await waitFor(() => expect(countReads('M 13')).toEqual([2, 2]));
         await settle();
-        expect(countReads('M 31')).toEqual([1, 1, 1]);
+        expect(countReads('M 31')).toEqual([1, 1]);
     });
 
     /** New frames of M 13 from a download read M 13 again and leave M 31 alone. */
     it('reads M 13 again, not M 31, when frames of M 13 are added', async () => {
         await renderBothTargets();
         act(() => sendAction(UI_EVENTS['library:frames_updated'], { targetId: 'M 13', framesAdded: 1, isCalibration: false }));
-        await waitFor(() => expect(countReads('M 13')).toEqual([2, 2, 2]));
+        await waitFor(() => expect(countReads('M 13')).toEqual([2, 2]));
         await settle();
-        expect(countReads('M 31')).toEqual([1, 1, 1]);
+        expect(countReads('M 31')).toEqual([1, 1]);
     });
 
     /** An update that names no target reads every target again. */
@@ -135,8 +131,8 @@ describe('a change to one target reads only that target again', () => {
         await renderBothTargets();
         act(() => emitEvent('targetsUpdated'));
         await waitFor(() => {
-            expect(countReads('M 13')).toEqual([2, 2, 2]);
-            expect(countReads('M 31')).toEqual([2, 2, 2]);
+            expect(countReads('M 13')).toEqual([2, 2]);
+            expect(countReads('M 31')).toEqual([2, 2]);
         });
     });
 
@@ -145,8 +141,8 @@ describe('a change to one target reads only that target again', () => {
         await renderBothTargets();
         act(() => sendAction(UI_EVENTS['library:frames_updated'], { targetId: 'Dark', framesAdded: 4, isCalibration: true }));
         await waitFor(() => {
-            expect(countReads('M 13')).toEqual([2, 2, 2]);
-            expect(countReads('M 31')).toEqual([2, 2, 2]);
+            expect(countReads('M 13')).toEqual([2, 2]);
+            expect(countReads('M 31')).toEqual([2, 2]);
         });
     });
 
@@ -155,9 +151,9 @@ describe('a change to one target reads only that target again', () => {
         await renderBothTargets();
         const finishedJob = { id: 'job-31', status: 'completed' } as unknown as ProcessingJob;
         await act(async () => { await announceFinishedStack('M 31', 'job-31', finishedJob); });
-        await waitFor(() => expect(countReads('M 31')).toEqual([2, 2, 2]));
+        await waitFor(() => expect(countReads('M 31')).toEqual([2, 2]));
         await settle();
-        expect(countReads('M 13')).toEqual([1, 1, 1]);
+        expect(countReads('M 13')).toEqual([1, 1]);
     });
 });
 
@@ -184,12 +180,10 @@ describe('a hidden Image Processing display at start-up', () => {
         );
         const { rerender } = render(<Slot isActive={false} />);
         await settle();
-        expect(countCalls('advisory:star_shapes', 'M 13')).toBe(0);
         expect(countCalls('target:get_frame_statuses', 'M 13')).toBe(0);
 
         rerender(<Slot isActive />);
         await waitFor(() => {
-            expect(countCalls('advisory:star_shapes', 'M 13')).toBe(1);
             expect(countCalls('target:get_frame_statuses', 'M 13')).toBe(1);
         });
     });

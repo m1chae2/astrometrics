@@ -92,13 +92,9 @@ def _resolve(name: str) -> SimpleNamespace | None:
 NEW_READS = {
     "advisory:target_report": "get_target_report",
     "advisory:tonight": "get_tonight_ranking",
-    "advisory:star_shapes": "get_star_shape_review",
     "advisory:depth_goal": "get_depth_goal",
     "advisory:set_depth_goal": "set_depth_goal",
-    "history:nights": "list_nights",
     "history:night_quality": "get_night_quality",
-    "history:target_changes": "list_target_changes",
-    "history:live_session_status": "get_live_session_status",
     "observatory:safety_status": "get_safety_status",
 }
 """The new reads served by the advisory service, with their methods."""
@@ -122,13 +118,6 @@ def test_target_report_passes_the_target_object() -> None:
         AdvisoryService(wayfinder).get_target_report("M 82")
 
 
-def test_star_shapes_pass_the_target_the_night_and_the_frames() -> None:
-    """The star-shape read passes its three arguments to the review."""
-    wayfinder = _wayfinder()
-    AdvisoryService(wayfinder).get_star_shape_review("M 81", night="2026-10-24", frame_paths=["a.fits"])
-    wayfinder.review.targets.get_star_shapes.assert_called_once_with(TARGET, ["a.fits"], night="2026-10-24")
-
-
 def test_tonight_ranking_passes_the_planning_time() -> None:
     """The ranking passes only the moment."""
     wayfinder = _wayfinder()
@@ -147,34 +136,11 @@ def test_depth_goal_methods_pass_the_target_and_the_level() -> None:
     assert (target.id, level) == ("NGC 7331", "deep")
 
 
-def test_history_reads_pass_their_arguments() -> None:
-    """Each history read passes its arguments; a read records no job."""
+def test_the_night_review_is_required() -> None:
+    """A night with no pictures is an error the screen can show."""
     wayfinder = _wayfinder()
-    service = AdvisoryService(wayfinder)
-    history = wayfinder.review.nights
-    history.query.return_value = list(range(12))
-    history.get_target_changes.return_value = list(range(8))
-    assert service.list_nights() == list(range(2, 12))
-    history.query.assert_called_with()
-    service.get_night_quality("2026-10-23")
-    history.get.assert_called_with("2026-10-23", required=True)
-    assert service.list_target_changes("2026-10-23", limit=5) == list(range(3, 8))
-    history.get_target_changes.assert_called_with("2026-10-23")
-    with pytest.raises(InvalidArgumentError):
-        service.list_nights(limit=0)
-
-
-def test_live_status_does_not_refresh_the_logs() -> None:
-    """The live status reads the logs on disk and copies no new ones."""
-    wayfinder = _wayfinder()
-    wayfinder.review.nights.get_live_status.return_value = SimpleNamespace(
-        details={"captures": {"total": 10, "shown": 10, "items": list(range(10))}}
-    )
-    status = AdvisoryService(wayfinder).get_live_session_status(
-        window_minutes=5.0, include=["captures"], limit=4
-    )
-    wayfinder.review.nights.get_live_status.assert_called_once_with(window_min=5.0, include=["captures"])
-    assert status.details["captures"] == {"total": 10, "shown": 4, "items": [0, 3, 6, 9]}
+    AdvisoryService(wayfinder).get_night_quality("2026-10-23")
+    wayfinder.review.nights.get.assert_called_once_with("2026-10-23", required=True)
 
 
 def test_safety_status_reads_the_safety_part() -> None:

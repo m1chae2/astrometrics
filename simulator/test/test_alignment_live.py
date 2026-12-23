@@ -302,7 +302,13 @@ def test_alignment_finds_each_scattered_offset_syncs_and_centers(world: World) -
         assert len(scatter.draws) == draws_before + 1, "expected one new offset for this destination"
         drawn_ra_arcsec, drawn_dec_arcsec = scatter.draws[-1]
         attempts = sorted(
-            (a for a in world.wayfinder.review.alignment.query().attempts if (a.timestamp or 0.0) >= started),
+            (
+                attempt
+                for night in observatory.performance.query(limit=1)
+                for alignment in night.alignments
+                for attempt in alignment.attempts
+                if (attempt.timestamp or 0.0) >= started
+            ),
             key=lambda attempt: attempt.timestamp or 0.0,
         )
         solved = [a for a in attempts if a.status != "failed" and a.pointing_error_arcsec is not None]

@@ -100,13 +100,6 @@
       "interim_block": "",
       "note": ""
     },
-    "review_nights_get_live_status": {
-      "tool_class": "ingest",
-      "category": "observatory-status",
-      "disposition": "keep",
-      "interim_block": "",
-      "note": ""
-    },
     "terminal_add_script": {
       "tool_class": "author",
       "category": "app",

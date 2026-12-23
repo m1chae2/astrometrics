@@ -689,7 +689,6 @@ wayfindinglib/analytics/unguided_mount_error.py,_GRID_OVERSAMPLING,numerical gri
 wayfindinglib/analytics/unguided_mount_error.py,_MAD_TO_SIGMA,unit or physical constant
 wayfindinglib/analytics/unguided_mount_error.py,_NOISE_FLOOR_ARCSEC,Division guard for noise-free test data
 wayfindinglib/analytics/unguided_mount_error.py,reconstruct_unguided_error.sign,Sign convention (+1 or -1); not tuned
-wayfindinglib/api/execution.py,ObservationExecution._create_recorder.snapshot_interval_s,Recording cadence; plumbing
 wayfindinglib/api/observatory/imaging.py,ImagingControl.capture.count,Frame count; 1 means one frame
 wayfindinglib/api/observatory/imaging.py,ImagingControl.capture.delay_s,Delay between frames; 0 means none
 wayfindinglib/api/observatory/internal_calls.py,InternalCalls.query_focus_models.offset,Query paging offset; 0 means from the first item
@@ -811,6 +810,7 @@ wayfindinglib/drivers/phd2/phd2_client.py,_SOCKET_TIMEOUT_SECONDS,Socket poll ti
 wayfindinglib/drivers/phd2/phd2_guiding_service.py,PHD2GuidingService.__init__.history_limit,Length of the kept history; plumbing
 wayfindinglib/drivers/phd2/phd2_guiding_service.py,PHD2GuidingService.close.timeout_seconds,Timeout or wait; affects only failure handling
 wayfindinglib/drivers/phd2/phd2_guiding_service.py,PHD2GuidingService.stop.timeout_seconds,Timeout or wait; affects only failure handling
+wayfindinglib/drivers/phd2/phd2_guiding_service.py,PHD2GuidingService.stop_guiding.timeout_seconds,Timeout or wait; affects only failure handling
 wayfindinglib/drivers/simulators/guiding_simulator.py,AGGRESSION,simulator stand-in
 wayfindinglib/drivers/simulators/guiding_simulator.py,DRIFT_STEP_ARCSEC,simulator stand-in
 wayfindinglib/drivers/simulators/guiding_simulator.py,MAXIMUM_PULSE_MS,simulator stand-in
@@ -860,6 +860,8 @@ wayfindinglib/tasks/control_tasks/control_records.py,query_focus_models.offset,Q
 wayfindinglib/tasks/control_tasks/control_records.py,query_guider_calibrations.offset,Query paging offset; 0 means from the first item
 wayfindinglib/tasks/control_tasks/external_alignment.py,ExternalRecorder.close.timeout_seconds,Wait for a thread to end; plumbing
 wayfindinglib/tasks/control_tasks/performance_records.py,query_performance.offset,Pagination start; 0 means from the first row
+wayfindinglib/tasks/control_tasks/observing_run.py,STOP_SETTLE_SECONDS,Wait timeout; plumbing
+wayfindinglib/tasks/control_tasks/observing_run.py,_POLL_SECONDS,Poll interval; plumbing
 wayfindinglib/tasks/control_tasks/external_alignment.py,GATHER_SECONDS,Wait that groups records into one write; plumbing
 wayfindinglib/tasks/control_tasks/frame_end_detection.py,COUNTDOWN_JUMP_SECONDS,Plumbing: detection of a clock jump
 wayfindinglib/tasks/control_tasks/guide_exposure_ladder_tasks.py,FRAME_WAIT_MARGIN_SECONDS,Wait margin; plumbing
@@ -891,7 +893,6 @@ wayfindinglib/tasks/control_tasks/safety_monitor.py,_NON_UNKNOWN_SEVERITY,Severi
 wayfindinglib/tasks/control_tasks/session_analysis_tasks.py,_GUIDE_FINGERPRINT_FIELDS,Fingerprint field layout
 wayfindinglib/tasks/control_tasks/session_analysis_tasks.py,_SAMPLE_READ_LIMIT,Read limit; plumbing
 wayfindinglib/tasks/execution_tasks/queue_runner.py,POLL_SECONDS,Queue poll interval
-wayfindinglib/tasks/execution_tasks/session_execution.py,build_recorder.snapshot_interval_s,Recording cadence; plumbing
 wayfindinglib/tasks/execution_tasks/session_recorder.py,WeatherRecorder.__init__.snapshot_interval_seconds,Recording cadence; plumbing
 wayfindinglib/tasks/planning_tasks/catalog_answers.py,query_catalogs.offset,Paging start that callers pass; 0 is the first match
 wayfindinglib/tasks/planning_tasks/catalog_answers.py,query_sources.radius_deg,Search radius a caller passes; 1 degree is only a starting view

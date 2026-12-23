@@ -2,20 +2,6 @@
   "server": "wayfindinglib-core",
   "generated_by": "python -m mcp_servers.inventory --write-runtime-manifests",
   "tools": {
-    "execution_abort": {
-      "tool_class": "change-data",
-      "category": "planner",
-      "disposition": "withhold",
-      "interim_block": "",
-      "note": "Ends the run of a package and records why."
-    },
-    "execution_run": {
-      "tool_class": "actuate",
-      "category": "planner",
-      "disposition": "drop",
-      "interim_block": "",
-      "note": "Needs callables that MCP cannot send. No MCP use today."
-    },
     "observatory_equipment_connect": {
       "tool_class": "actuate",
       "category": "observatory-control",
@@ -142,6 +128,13 @@
       "interim_block": "",
       "note": "Commanding a device (mount, cameras, focuser, filter wheel, enclosure) is out of scope."
     },
+    "observatory_pause": {
+      "tool_class": "actuate",
+      "category": "observatory-control",
+      "disposition": "drop",
+      "interim_block": "",
+      "note": "Commands the telescope and the camera. The AI is read-only."
+    },
     "observatory_performance_get": {
       "tool_class": "compute",
       "category": "observatory-status",
@@ -177,12 +170,26 @@
       "interim_block": "",
       "note": ""
     },
+    "observatory_run": {
+      "tool_class": "actuate",
+      "category": "observatory-control",
+      "disposition": "drop",
+      "interim_block": "",
+      "note": "Commands the telescope and the camera. The AI is read-only."
+    },
     "observatory_safety_set_mode": {
       "tool_class": "change-data",
       "category": "observatory-config",
       "disposition": "withhold",
       "interim_block": "",
       "note": "Writes the Safe Mode toggle to the database, and an AI may not change configuration."
+    },
+    "observatory_stop": {
+      "tool_class": "actuate",
+      "category": "observatory-control",
+      "disposition": "drop",
+      "interim_block": "",
+      "note": "Commands the telescope and the camera. The AI is read-only."
     },
     "planner_catalogs_predict_deep_catalog": {
       "tool_class": "compute",

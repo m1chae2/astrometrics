@@ -39,6 +39,8 @@ from wayfindinglib.models.session.capture_result import CaptureResult
 from wayfindinglib.tasks.control_tasks import hardware_operations
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from wayfindinglib.api.observatory.context import ControlContext
 
 __all__ = ["READOUT_SECONDS", "capture_frames", "check_capture", "dither_pulses_ms", "resolve_dither"]
@@ -175,6 +177,7 @@ def capture_frames(
     filter_name: str | None = None,
     dither: bool | DitherConfig = False,
     delay_s: float = 0.0,
+    on_frame: Callable[[], None] | None = None,
 ) -> CaptureResult:
     """Take `count` exposures with the main camera, as a ``capture`` job.
 
@@ -197,6 +200,9 @@ def capture_frames(
     delay_s : `float`, optional
         Pause between exposures, for example to let the mount settle
         after a dither. Not applied after the last exposure.
+    on_frame : `~collections.abc.Callable`, optional
+        Called after each frame. The caller then reports the progress of the
+        job itself.
 
     Returns
     -------
@@ -215,7 +221,7 @@ def capture_frames(
         stop_flag = context.capture_runs.begin()
         try:
             return _take_frames(
-                context, exposure_s, count, filter_name, dither_config, pulse_ms, delay_s, stop_flag
+                context, exposure_s, count, filter_name, dither_config, pulse_ms, delay_s, stop_flag, on_frame
             )
         finally:
             context.capture_runs.end(stop_flag)
@@ -230,6 +236,7 @@ def _take_frames(
     pulse_ms: float,
     delay_seconds: float,
     stop_flag: threading.Event,
+    on_frame: Callable[[], None] | None = None,
 ) -> CaptureResult:
     """Run the filter change and the exposures of one registered run.
 
@@ -251,6 +258,8 @@ def _take_frames(
         Pause between exposures.
     stop_flag : `threading.Event`
         Set from another thread to ask the run to stop.
+    on_frame : `~collections.abc.Callable`, optional
+        Called after each frame.
 
     Returns
     -------
@@ -263,7 +272,7 @@ def _take_frames(
         If the camera does not start an exposure, or the filter wheel
         does not turn.
     """
-    job = get_current_job()
+    job = get_current_job() if on_frame is None else None
 
     # One filter for the whole run: a run is defined as one filter, and
     # turning the wheel between frames only adds settling time.
@@ -290,12 +299,16 @@ def _take_frames(
                 logger.warning("The camera did not accept the abort for the stopped run.", exc_info=True)
             return _finish_stopped(result)
         result.frames_captured += 1
+        if on_frame is not None:
+            on_frame()
         if index == count - 1:
             break
         if pulse_ms > 0 and (index + 1) % dither_config.every_n_frames == 0:
             directions = DITHER_PATTERN[result.dithers % len(DITHER_PATTERN)]
             logger.info("Dithering %s by %.0f ms", " and ".join(directions), pulse_ms)
             for direction in directions:
+                if stop_flag.is_set():
+                    return _finish_stopped(result)
                 hardware_operations.pulse(context, direction, pulse_ms)
             result.dithers += 1
         if delay_seconds and _wait_or_stop(stop_flag, delay_seconds):

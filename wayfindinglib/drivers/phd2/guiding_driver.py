@@ -52,6 +52,20 @@ class Phd2GuidingDriver(GuidingDriver):
         """Human-readable label for this driver."""
         return "PHD2"
 
+    def stop_guiding(self) -> bool:
+        """Tell PHD2 to stop guiding, if a connection to it is open.
+
+        Returns
+        -------
+        stopped : `bool`
+            `True` if PHD2 took the command.
+
+        Notes
+        -----
+        Raises `ExternalServiceError` if PHD2 refuses or does not answer.
+        """
+        return self._phd2.stop_guiding()
+
     async def connect(self) -> bool:
         """Start reading PHD2's events in the background.
 

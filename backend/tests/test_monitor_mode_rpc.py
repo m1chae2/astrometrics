@@ -67,6 +67,8 @@ SERVICE_COMMANDS: dict[str, dict[str, Any]] = {
     "guiding:stop": {},
     "imaging:stop_capture": {},
     "telescope:alignment_stop": {},
+    "sequencer:pause": {},
+    "sequencer:stop": {"park": True},
     # A script's call through `app.wayfinder` reaches the same library command.
     "library:call": {"library": "wayfinder", "path": "observatory.mount.park"},
 }
@@ -82,8 +84,8 @@ driver got a command."""
 
 
 BACKGROUND_COMMANDS_STARTED_BY_QUEUE = frozenset({"sequencer:begin"})
-"""RPC methods that run the night plan's queue on a thread. They get their
-own test below, because the queue needs a stored session first."""
+"""RPC methods that run tonight's package on a thread. They get their own
+test below, because a package has to be stored first."""
 
 READ_ONLY_METHODS = frozenset({
     "advisory:depth_goal",
@@ -226,8 +228,6 @@ LOCAL_WRITE_METHODS = frozenset({
     "quality:record_frame_measurements",
     "processing:siril_open",
     "processing:stack",
-    "sequencer:abort",
-    "sequencer:pause",
     "system:frontend_log",
     "system:save",
     "system:save_config",
@@ -401,16 +401,12 @@ def test_every_rpc_method_is_classified() -> None:
 async def test_sequencer_begin_sends_no_command_in_monitor_mode(
     monitor_mode: support.RecordingDrivers, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Starting the queue in monitor mode commands no device."""
-    executor = container.target_imaging_executor
+    """Starting tonight's package in monitor mode is refused at once."""
     support.make_night_package(container.wayfinder)
     support.force_safe_assessment(container.wayfinder, monkeypatch)
     await _enter_monitor_mode()
 
     reply = await _call("sequencer:begin", {})
-    if executor._thread is not None:
-        executor._thread.join(timeout=10.0)
-    executor.pause_imaging()
 
-    assert "error" not in reply
+    assert "AUTHORITATIVE" in reply["error"]["message"]
     assert monitor_mode.commands_sent() == []

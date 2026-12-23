@@ -4893,9 +4893,9 @@ export interface SafetyRule {
 /**
  * The current environmental judgment.
  *
- * `UNKNOWN` is not a lesser-severity middle ground between `SAFE` and
- * `UNSAFE` -- it is treated identically to `UNSAFE` by
- * `permits_observing()`.
+ * `UNKNOWN` says that no reading tells whether the weather is safe. It is
+ * not a level between `SAFE` and `UNSAFE` (see
+ * `SafetyAssessment.permits_observing`).
  */
 export enum SafetyVerdict {
   SAFE = "SAFE",
@@ -5177,7 +5177,7 @@ export const RPC_METHODS = [
   "calibration:query",
   "sequencer:begin",
   "sequencer:pause",
-  "sequencer:abort",
+  "sequencer:stop",
 ] as const;
 
 /** The name of one RPC method the backend serves. */

@@ -45,13 +45,10 @@ CALLER_SUPPLIED_STEP_TOOLS: frozenset[str] = frozenset()
 now (issue #134), so no tool is left in this list. A JSON call could not
 carry the steps, and they touch no driver themselves."""
 
-JSON_CANNOT_CARRY_THE_ARGUMENT: frozenset[str] = frozenset()
-"""Tools whose argument a JSON call cannot carry. They must fail without
-sending a command, though not with `permission_denied`. None is left since
-the guide loop's start and stop take no event (issue #206)."""
-
-QUIET_BUT_NOT_REFUSED_TOOLS = frozenset({"execution_run"})
-"""Commands that record instead of refusing; they must still send nothing."""
+JSON_CANNOT_CARRY_THE_ARGUMENT = frozenset({"observatory_run"})
+"""Tools whose sample argument names nothing in the empty test library. They
+must fail without sending a command, though not with `permission_denied`. The
+library's own test runs them with a real argument."""
 
 SAMPLE_ARGUMENTS = {
     "observatory_equipment_set_device_property": {
@@ -74,7 +71,9 @@ SAMPLE_ARGUMENTS = {
     "observatory_mount_set_tracking": {"on": True},
     "observatory_mount_slew": {"destination": "M 13"},
     "observatory_mount_unpark": {},
-    "execution_run": {},
+    "observatory_pause": {},
+    "observatory_run": {"plan": "no-such-package"},
+    "observatory_stop": {},
 }
 """Sample arguments in the form the tool schemas accept. A command with no
 entry fails `test_every_refused_command_has_sample_arguments`."""
@@ -244,25 +243,17 @@ def test_every_refused_command_has_sample_arguments() -> None:
 
 
 @pytest.mark.parametrize("tool_name", refused_tool_names())
-async def test_every_command_tool_is_refused_or_quiet_in_monitor_mode(server: tuple, tool_name: str) -> None:
+async def test_every_command_tool_is_refused_in_monitor_mode(server: tuple, tool_name: str) -> None:
     """A command tool answers `permission_denied` and sends nothing.
 
-    `execution.run` records instead of refusing. Its package cannot be
-    built from the public API without an active rig, so here it only proves
-    that an unknown package sends nothing; the library test runs a real
-    package. A tool whose argument JSON cannot carry fails early. All must
-    send nothing.
+    A tool whose argument JSON cannot carry fails early. All must send
+    nothing.
     """
     registry, _wayfinder, recorder = server
     arguments = dict(SAMPLE_ARGUMENTS[tool_name])
-    if tool_name in QUIET_BUT_NOT_REFUSED_TOOLS:
-        arguments["package"] = "no-such-package"
-
     content = await registry.execute(tool_name, arguments)
 
-    if tool_name in QUIET_BUT_NOT_REFUSED_TOOLS:
-        assert _text(content).startswith("not_found"), _text(content)
-    elif tool_name in JSON_CANNOT_CARRY_THE_ARGUMENT:
+    if tool_name in JSON_CANNOT_CARRY_THE_ARGUMENT:
         assert isinstance(content, ToolErrorContent)
     else:
         assert isinstance(content, ToolErrorContent), _text(content)

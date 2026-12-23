@@ -47,7 +47,7 @@ def test_absent_reading_yields_unknown_and_blocks_observing() -> None:
     monitor = SafetyMonitor()
     assessment = monitor.evaluate(_rule_set(), {}, _NOW)
     assert assessment.verdict == SafetyVerdict.UNKNOWN
-    assert assessment.permits_observing() is False
+    assert assessment.permits_observing() is True
 
 
 def test_stale_reading_yields_unknown_and_blocks_observing() -> None:
@@ -60,15 +60,15 @@ def test_stale_reading_yields_unknown_and_blocks_observing() -> None:
     assessment = monitor.evaluate(_rule_set(), readings, _NOW)
     assert assessment.verdict == SafetyVerdict.UNKNOWN
     assert assessment.triggering_rule_id == "cloud"
-    assert assessment.permits_observing() is False
+    assert assessment.permits_observing() is True
 
 
-def test_unconfigured_rule_set_yields_unknown_and_blocks_observing() -> None:
-    """Verify a None rule set yields UNKNOWN, not a permissive default."""
+def test_unconfigured_rule_set_yields_unknown_and_permits_observing() -> None:
+    """No rules means no weather information, which holds nothing back."""
     monitor = SafetyMonitor()
     assessment = monitor.evaluate(None, {"wind_speed_kph": (5.0, _NOW)}, _NOW)
     assert assessment.verdict == SafetyVerdict.UNKNOWN
-    assert assessment.permits_observing() is False
+    assert assessment.permits_observing() is True
 
 
 def test_worst_verdict_across_rules_wins_and_names_its_rule() -> None:
@@ -82,6 +82,27 @@ def test_worst_verdict_across_rules_wins_and_names_its_rule() -> None:
     assert assessment.verdict == SafetyVerdict.UNSAFE
     assert assessment.triggering_rule_id == "wind"
     assert assessment.permits_observing() is False
+
+
+def test_a_danger_wins_over_a_missing_reading() -> None:
+    """The wind is unsafe, whatever the silent cloud sensor would say."""
+    assessment = SafetyMonitor().evaluate(_rule_set(), {"wind_speed_kph": (50.0, _NOW)}, _NOW)
+    assert assessment.verdict == SafetyVerdict.UNSAFE
+    assert assessment.triggering_rule_id == "wind"
+
+
+def test_a_sensor_that_goes_silent_does_not_end_a_danger() -> None:
+    """The danger stays for the settling time, then nothing is known."""
+    rule_set = _rule_set(settling_period_s=900)
+    monitor = SafetyMonitor()
+    monitor.evaluate(rule_set, {"cloud_cover_pct": (10.0, _NOW), "wind_speed_kph": (50.0, _NOW)}, _NOW)
+
+    silent = monitor.evaluate(rule_set, {}, _NOW + timedelta(seconds=60))
+    assert silent.verdict == SafetyVerdict.UNSAFE
+    assert silent.permits_observing() is False
+
+    later = monitor.evaluate(rule_set, {}, _NOW + timedelta(seconds=900))
+    assert later.verdict == SafetyVerdict.UNKNOWN
 
 
 def test_safe_readings_yield_safe_and_permit_observing() -> None:

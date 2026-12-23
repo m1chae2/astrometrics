@@ -350,6 +350,7 @@ known-first-party = ["astrometricslib", "wayfindinglib", "backend", "mcp_servers
 "simulator/test/test_fit_live.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path", "print"] # reads INDI properties with indi_getprop in list form (127.0.0.1 only) from a temporary world; with `-s` it reports the closure numbers
 "simulator/test/test_alignment_live.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path", "print"] # starts the real indiserver in list form and asks flatpak whether Siril is installed, in a temporary world on 127.0.0.1; with `-s` it reports the alignment outcome
 "simulator/test/test_motion_gate_live.py" = ["print", "invalid-function-name", "suspicious-non-cryptographic-random-usage"] # with `-s` it reports the lowest altitude; PyIndi's own callback names; a seeded choice of commands
+"simulator/test/test_observing_run_live.py" = ["invalid-function-name"] # PyIndi's own callback name
 "simulator/test/test_status_reads_live.py" = ["invalid-function-name"] # PyIndi's own callback name
 "simulator/test/indi_server_support.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # starts the real indiserver and calls indi_getprop in list form, on 127.0.0.1 only
 "simulator/test/test_world_setup.py" = ["subprocess-without-shell-equals-true", "suspicious-subprocess-import", "start-process-with-partial-path"] # starts real indiserver processes and calls indi_setprop and indi_getprop in list form, on 127.0.0.1 only
@@ -756,7 +757,7 @@ forbidden_modules = [
 # --- wayfindinglib's own layers (issue #79) ---------------------------------
 # Wayfinding_Library_Architecture.md Section 2.1, Figure 1: Foundation depends on nothing
 # above it; Control and Planning are peers that never import each other;
-# nothing but the composition root imports Execution; Planning is
+# nothing but `observatory.run` imports Execution; Planning is
 # hardware-free. The layer map:
 #   Foundation  models, astronomy, data_access, analytics, drivers.butler,
 #               drivers.control_record_store, drivers.catalog
@@ -767,7 +768,7 @@ forbidden_modules = [
 #               drivers.ekos, drivers.stellarmate_interface, drivers.ssh_port_forward,
 #               drivers.host_resolver)
 #   Planning    tasks.planning_tasks, api.planner
-#   Execution   tasks.execution_tasks, api.execution
+#   Execution   tasks.execution_tasks
 #   Root        wayfindinglib (package __init__), wayfindinglib.api (__init__)
 #   (The simulated observatory is not a layer of wayfindinglib. It lives in
 #   the top-level `simulator` package, which no part of the core imports; see
@@ -810,7 +811,6 @@ forbidden_modules = [
     "wayfindinglib.api.planner",
     # Execution
     "wayfindinglib.tasks.execution_tasks",
-    "wayfindinglib.api.execution",
     # The facade (`wayfindinglib.api` and everything in it) and the scripts
     "wayfindinglib.api",
     "wayfindinglib.scripts",
@@ -885,24 +885,21 @@ forbidden_modules = [
 allow_indirect_imports = false
 
 [[tool.importlinter.contracts]]
-name = "wayfindinglib Execution is imported only by the composition root"
+name = "wayfindinglib Execution is imported only by observatory.run"
 type = "protected"
-# `as_packages = false` so that `wayfindinglib` and `wayfindinglib.api` in
-# `allowed_importers` mean only those two package `__init__` modules, not
-# every module below them. The `**` wildcards then name each Execution
+# `as_packages = false` so that a name in `allowed_importers` means only that
+# module, not every module below it. The device groups beside
+# `api.observatory.observatory` still may not import Execution. The `**` wildcards then name each Execution
 # module, so the Execution modules may import one another.
 as_packages = false
 protected_modules = [
     "wayfindinglib.tasks.execution_tasks",
     "wayfindinglib.tasks.execution_tasks.**",
-    "wayfindinglib.api.execution",
 ]
 allowed_importers = [
-    "wayfindinglib",
-    "wayfindinglib.api",
+    "wayfindinglib.api.observatory.observatory",
     "wayfindinglib.tasks.execution_tasks",
     "wayfindinglib.tasks.execution_tasks.**",
-    "wayfindinglib.api.execution",
 ]
 
 [[tool.importlinter.contracts]]

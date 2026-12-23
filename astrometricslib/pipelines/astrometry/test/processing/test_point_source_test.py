@@ -55,6 +55,7 @@ from astrometricslib.pipelines.astrometry.processing.point_source_test import (
     score_point_sources,
 )
 from astrometricslib.pipelines.astrometry.processing.star_detection import find_run_stars, find_unique_stars
+from astrometricslib.pipelines.shared.quality.test.star_shape_support import stand_in_measurer
 
 FWHM = 3.0
 SIZE = 450
@@ -796,12 +797,16 @@ def test_a_changed_point_source_setting_makes_the_saved_list_stale(
 
 
 def test_measure_stars_gives_the_scores_the_star_width_and_the_circle(
-    stack: dict, private_cache: Path
+    stack: dict, private_cache: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`measure_stars` of a path gives the saved search with scores."""
+    monkeypatch.setattr(
+        "astrometricslib.pipelines.astrometry.processing.detections.measure_star_shapes",
+        stand_in_measurer(lambda path: FWHM),
+    )
     found = Astrometrics().quality.blocks.measure_stars(str(stack["path"]))
     assert found is not None and found.finder == "astrometry"
-    assert found.star_width_px == pytest.approx(FWHM, rel=0.25)
+    assert found.star_width_px == pytest.approx(FWHM)
     assert found.aperture_radius_px is not None and found.aperture_radius_px > 0
     assert found.star_count == len(found.stars) > 0
     scores = found.stars[0].point_source

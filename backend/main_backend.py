@@ -204,14 +204,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
 
 async def _warm_up_in_order() -> None:
-    """Warm the caches, depth goals, target reviews, then night reviews.
+    """Warm the caches, depth goals, target reviews, then the nights.
 
     Each step waits for the one before, so none delays the splash screen or
     competes with it for the disk. The splash waits only for the first step
     (`startup.warm_start_up_caches`), so the later steps never delay the app
     being ready. The depth goals (one target at a time, about 2 s) come next.
     Then the Image Processing reviews of the same targets, one target per
-    step, newest first. The slower night reviews (about 6.6 s) come last.
+    step, newest first. How the equipment did on each night comes last.
     The first step runs in the heavy lane, because the splash waits for it.
     The later steps run in the background lane (`run_background`), apart
     from the heavy RPC calls' places, so they never make a request wait for
@@ -232,7 +232,7 @@ async def _warm_up_in_order() -> None:
         await wait_for_quiet_heavy_lane()
         await run_background(startup.warm_target_reviews, target_id)
     await wait_for_quiet_heavy_lane()
-    await run_background(startup.warm_night_reviews)
+    await run_background(startup.warm_night_performance)
 
 
 # The app serves only the routes in `backend.public_interface`, so FastAPI's

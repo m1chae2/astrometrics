@@ -324,7 +324,7 @@ CLASSIFICATION_RULES = (
         "Measures frames and returns statistics. Saves nothing.",
     ),
     _rule(
-        r"^(review_targets_get_frame_guiding|planner_sky_get_visibility)$",
+        r"^planner_sky_get_visibility$",
         "compute",
         "high",
         "Calculates from stored records and the sky. Saves nothing.",

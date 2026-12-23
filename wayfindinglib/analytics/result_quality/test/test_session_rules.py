@@ -20,14 +20,9 @@ EXPECTED_RULE_NAMES = {
     "update_guide_optics_configuration",
     "guiding_above_limit",
     "exposure_length_limited",
-    "capture_insufficient_data",
     "captures_not_in_library",
-    "frames_missing_measurements",
     "frequent_aborted_captures",
     "sensor_temperature_drift",
-    "spectral_star_clipped",
-    "star_width_above_baseline",
-    "stars_elongated",
 }
 
 

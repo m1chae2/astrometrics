@@ -12,8 +12,7 @@ rule, so a new rule cannot be added without plain wording:
   missing data) uses a forecast or best-guess word;
 * every rule declares what its proposed action becomes in the plan
   (``produces``): only ``more_frames`` makes a package row, every calibration
-  action makes a checklist item, and everything else makes nothing;
-* a star's classification and period results use the ``result`` kind.
+  action makes a checklist item, and everything else makes nothing.
 """
 
 import re
@@ -21,7 +20,6 @@ import re
 import pytest
 
 from wayfindinglib.analytics.result_quality.all_rules import ALL_RULES
-from wayfindinglib.analytics.result_quality.star_result_rules import PERIOD_USE_RESULT, SPECTRUM_USE_RESULT
 from wayfindinglib.models.quality.rule import QualityRule
 from wayfindinglib.models.quality.statements import ActionClass, Confidence, StatementKind
 from wayfindinglib.test.plain_wording_support import (
@@ -117,11 +115,3 @@ def test_a_rule_that_makes_nothing_still_says_so() -> None:
         "seeing_limits_resolution",
     ):
         assert by_name[name].produces == "none", name
-
-
-def test_star_results_use_the_result_kind() -> None:
-    """A spectral classification and a period result are results."""
-    by_name = {rule.name: rule for rule in ALL_RULES}
-    for name in (SPECTRUM_USE_RESULT, PERIOD_USE_RESULT):
-        assert by_name[name].statement_kind == StatementKind.RESULT, name
-        assert by_name[name].action_class is None, name

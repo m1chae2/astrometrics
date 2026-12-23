@@ -1,7 +1,6 @@
 """Purpose: A result model that leaves out the fields a reply did not fill.
 
-Description: Several calls (`review.targets.get_frame_guiding`,
-`observatory.remote.download_frames` and
+Description: Several calls (`observatory.remote.download_frames` and
 others) answer with different fields in different cases. A result model
 for them names every field that can appear. A field the case did not
 fill is left out when the model is turned into plain data (`model_dump`),

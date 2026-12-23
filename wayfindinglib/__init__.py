@@ -24,8 +24,7 @@ settings by itself::
   captured), `sky` (visibility, tonight's ranking, mosaic panels) and
   `catalogs`.
 - `execution` (`ObservationExecution`): run the package of a night.
-- `review` (`ObservationReview`): how good the pictures of past nights and
-  the results of each target are.
+- `review` (`ObservationReview`): what the data of a target are worth.
 
 What to import from where
 -------------------------
@@ -197,8 +196,7 @@ class Wayfinder:
         execution : `ObservationExecution`
             Runs the package of a night.
         review : `ObservationReview`
-            How good the pictures of past nights and the results of each
-            target are.
+            What the data of a target are worth.
         """
         from astrometricslib import Astrometrics, get_configuration
         from wayfindinglib.api.execution import ObservationExecution

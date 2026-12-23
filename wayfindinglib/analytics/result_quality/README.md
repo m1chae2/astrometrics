@@ -1,6 +1,6 @@
 # Result quality
 
-This folder judges the data collected for a target and says what to do next. It reads the measurements that the pipelines stored, compares them with limits, and returns statements such as "take more frames" or "retake the flats". Planning uses it for a target and review uses it for a night, so both give the same advice. Statements are worked out on each request and are never stored, because a stored one would be wrong as soon as the equipment or a limit changed.
+This folder judges the data collected for a target and says what to do next. It reads the measurements that the pipelines stored, compares them with limits, and returns statements such as "take more frames" or "retake the flats". Planning uses it for a target, and the performance of a night uses it for the focus. Statements are worked out on each request and are never stored, because a stored one would be wrong as soon as the equipment or a limit changed.
 
 Terms are defined in the [glossary](../../../documentation/Glossary.md).
 
@@ -16,8 +16,8 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 
 | File | Purpose |
 | --- | --- |
-| `rules.py`, `star_result_rules.py`, `session_rules.py` | Hold the rules for a target, for one star and for a night |
-| `all_rules.py` | Joins the three rule tables into one list |
+| `rules.py`, `session_rules.py` | Hold the rules for a target and for a night |
+| `all_rules.py` | Joins the two rule tables into one list |
 | `judge_results.py` | Applies the rules that compare one measurement with one limit |
 | `report_rules.py` | Applies the rules that need several measurements |
 | `evidence_order.py`, `plain_text.py` | Sort the evidence of a statement and help write its plain text |

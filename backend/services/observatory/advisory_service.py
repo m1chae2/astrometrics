@@ -5,10 +5,9 @@ wayfinding library, and this service gives each read its own method so each
 RPC reply has one fixed type.
 
 * Review advice: the dataset report of a target
-  (``Wayfinder.review.targets.get_report``), the ranking of targets for tonight
-  (``Wayfinder.planner.sky.get_tonight_advice``) and the review of one night's
-  pictures (``Wayfinder.review.nights.get``). The app sends ids, which
-  `SubjectResolver` turns into the library's objects.
+  (``Wayfinder.review.targets.get_report``) and the ranking of targets for
+  tonight (``Wayfinder.planner.sky.get_tonight_advice``). The app sends ids,
+  which `SubjectResolver` turns into the library's objects.
 * The depth goal of a target, from ``Wayfinder.planner.packages``
   (`get_depth_goal` and `set_depth_goal`): the plain level a person chose
   (Quick look, Good or Deep), how deep the image is, and the time to reach
@@ -117,21 +116,6 @@ class AdvisoryService:
         """
         target_object = self._resolver.target(target)
         return self.wayfinder.planner.packages.set_depth_goal(target_object, level)
-
-    def get_night_quality(self, session_id: str) -> Any:
-        """Read the review of one night's pictures.
-
-        Parameters
-        ----------
-        session_id : `str`
-            The night, named for the local date on which it began.
-
-        Returns
-        -------
-        review : `NightQuality`
-            The night's targets and the warnings of their pictures.
-        """
-        return self.wayfinder.review.nights.get(session_id, required=True)
 
     def get_safety_status(self) -> Any:
         """Read who is in control of the equipment.

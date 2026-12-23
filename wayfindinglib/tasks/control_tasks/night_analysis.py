@@ -33,6 +33,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from astrometricslib.exceptions import AstrometricsError
+from astrometricslib.parameters import DEFAULT_DARK_TEMPERATURE_TOLERANCE_C, resolve_parameter
 from wayfindinglib.analytics import capture_history
 from wayfindinglib.analytics.data_versions import (
     guiding_baseline_data_version,
@@ -509,11 +510,10 @@ def capture_night_analysis(
     """Analyse one night's captured frames in three stages.
 
     Pre-processing asks whether the capture data is good: whether every
-    exposure Ekos finished reached the frame library, whether frames carry
-    the measurements later steps need, and whether exposures were
-    cancelled often. Processing measures clipped stars, star sharpness and
-    roundness, and how much of the night was spent exposing.
-    Post-processing turns those into recommendations.
+    exposure Ekos finished reached the frame library, whether exposures were
+    cancelled often, and whether the sensor kept its temperature. Processing
+    measures how much of the night was spent exposing. Post-processing turns
+    those into recommendations.
 
     Parameters
     ----------
@@ -532,7 +532,6 @@ def capture_night_analysis(
         The analysis, or `None` if no equipment is active, or the night has
         neither frames from this equipment nor an Ekos record.
     """
-    from wayfindinglib.session_analysis.capture.limits import read_capture_limits
     from wayfindinglib.session_analysis.capture.pipeline import (
         CaptureAnalysisRequest,
         analyze_capture_session_request,
@@ -560,7 +559,6 @@ def capture_night_analysis(
         captures=captures,
         aborted_captures=aborted,
         has_ekos_record=has_record,
-        sensor_pixel_count=camera.sensor_width_px * camera.sensor_height_px,
-        limits=read_capture_limits(context.astrometrics),
+        dark_temperature_tolerance_c=resolve_parameter(DEFAULT_DARK_TEMPERATURE_TOLERANCE_C).value,
     )
     return analyze_capture_session_request(request)

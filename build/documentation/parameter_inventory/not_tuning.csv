@@ -840,7 +840,6 @@ wayfindinglib/models/planning/sky_source.py,BRIGHTEST_CATALOG_MAGNITUDE,"validit
 wayfindinglib/models/session/ekos_session.py,EKOS_SESSION_CONTEXT_SCHEMA_VERSION,software plumbing
 wayfindinglib/models/session/equipment_performance.py,_LABEL_WIDTH,Column width of printed text
 wayfindinglib/models/session/guiding_run.py,GUIDING_RUN_SCHEMA_VERSION,software plumbing
-wayfindinglib/session_analysis/capture/processing/measure_capture_performance.py,_EXPOSURE_DECIMALS,software plumbing
 wayfindinglib/session_analysis/live_status.py,RECENT_EXPOSURE_COUNT,List size for display
 wayfindinglib/session_analysis/rule_support.py,_SEVERITY_ORDER,Severity ordering
 wayfindinglib/tasks/control_tasks/centering.py,CONTINUE_SECONDS,How long a slew just sent is not sent again
@@ -863,8 +862,6 @@ wayfindinglib/tasks/control_tasks/external_alignment.py,ExternalRecorder.close.t
 wayfindinglib/tasks/control_tasks/performance_records.py,query_performance.offset,Pagination start; 0 means from the first row
 wayfindinglib/tasks/control_tasks/external_alignment.py,GATHER_SECONDS,Wait that groups records into one write; plumbing
 wayfindinglib/tasks/control_tasks/frame_end_detection.py,COUNTDOWN_JUMP_SECONDS,Plumbing: detection of a clock jump
-wayfindinglib/tasks/control_tasks/frame_guiding.py,MAXIMUM_FRAMES,Reply size cap
-wayfindinglib/tasks/control_tasks/frame_guiding.py,MAXIMUM_QUALITY_FRAMES,Cost cap on measuring frames
 wayfindinglib/tasks/control_tasks/guide_exposure_ladder_tasks.py,FRAME_WAIT_MARGIN_SECONDS,Wait margin; plumbing
 wayfindinglib/tasks/control_tasks/guide_exposure_ladder_tasks.py,_POLL_SECONDS,Poll interval
 wayfindinglib/tasks/control_tasks/guiding_log_ingestion.py,_REFIT_SAMPLE_LIMIT,Read limit; plumbing

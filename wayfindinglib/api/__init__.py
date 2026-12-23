@@ -3,9 +3,9 @@
 Description: `Observatory` (the telescope and everything around it),
 `Planner` (decide what to observe),
 `ObservationExecution` (run the package of a night) and
-`ObservationReview` (how the nights went) live here, in `observatory/`,
-`planner/`, `execution.py` and `review/`. `Wayfinder` builds them; never
-import `wayfindinglib.tasks` or `wayfindinglib.drivers` directly.
+`ObservationReview` (what a target's data are worth) live here, in
+`observatory/`, `planner/`, `execution.py` and `review/`. `Wayfinder` builds
+them; never import `wayfindinglib.tasks` or `wayfindinglib.drivers` directly.
 
 Each name is loaded on first use (module `__getattr__`, PEP 562) from the
 lookup table below. Loading `observatory` eagerly would make importing

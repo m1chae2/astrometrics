@@ -121,7 +121,6 @@ DECISIONS = {
         "drop", "Places a target's picture on the Planetarium sky, which is of no use to an AI client."
     ),
     "visualization_plot_image": ToolDecision("keep"),
-    "review_targets_get_frame_guiding": ToolDecision("keep"),
     "app_status": ToolDecision("keep"),
     "app_controls": ToolDecision("keep"),
     **dict.fromkeys(
@@ -178,7 +177,6 @@ DECISIONS = {
     "planner_catalogs_query": ToolDecision("keep"),
     "planner_sky_get_visibility": ToolDecision("keep"),
     "review_targets_get_report": ToolDecision("keep"),
-    "review_targets_get_result": ToolDecision("keep"),
     "planner_sky_get_tonight_advice": ToolDecision("keep"),
     "planner_packages_get": ToolDecision("keep", tool_class="observe"),
     "planner_packages_query": ToolDecision("keep", tool_class="observe"),
@@ -200,8 +198,6 @@ DECISIONS = {
     # ---- Keep ----
     **dict.fromkeys(
         (
-            "review_nights_get",
-            "review_nights_get_capture",
             "observatory_performance_get",
             "observatory_performance_query",
             "observatory_performance_get_limits",
@@ -244,7 +240,6 @@ DECISIONS = {
     "observatory_guiding_stop": ToolDecision(
         "drop", "Ends this app's guide loop. Dropped with the other hardware tools.", "safe-stop"
     ),
-    "review_targets_get_star_shapes": ToolDecision("keep", "", "observe"),
     # ---- The status of the observatory ----
     "observatory_get_status": ToolDecision("keep", "", "observe"),
     "equipment_get": ToolDecision("keep", "", "observe"),

@@ -710,8 +710,8 @@ def generate_wayfindinglib_docs() -> str:
             )
         )
         sections.append("\n---\n")
-        # The reads live on the two objects of `review`, such as
-        # `review.nights`; the class annotations name each object's class.
+        # The report lives on `review.targets`; the class annotation names
+        # its class.
         for child_name, child_class in _class_hints(review_cls).items():
             sections.append(
                 format_class_markdown(

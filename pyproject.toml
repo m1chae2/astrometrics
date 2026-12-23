@@ -840,12 +840,10 @@ forbidden_modules = [
     "wayfindinglib.tasks.planning_tasks",
     "wayfindinglib.api.planner",
 ]
-# `review.targets` judges the data and results that exist and shares its
-# report code with the suggestion refresh in planning. These two edges are
-# the only way review reaches planning.
+# `review.targets` shares its report code with the suggestion refresh in
+# planning. This edge is the only way review reaches planning.
 ignore_imports = [
     "wayfindinglib.api.review.targets -> wayfindinglib.tasks.planning_tasks.target_report_tasks",
-    "wayfindinglib.api.review.targets -> wayfindinglib.tasks.planning_tasks.result_judgment_tasks",
 ]
 
 [[tool.importlinter.contracts]]

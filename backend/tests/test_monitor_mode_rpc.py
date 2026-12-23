@@ -107,7 +107,6 @@ READ_ONLY_METHODS = frozenset({
     "guiding:status",
     "handoff:get_state",
     "handoff:list_devices",
-    "history:night_quality",
     "images:get_light_frame_data",
     "images:get_target_frame",
     "images:last",

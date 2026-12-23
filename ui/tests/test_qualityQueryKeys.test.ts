@@ -50,7 +50,7 @@ describe('qualityQueryKeys', () => {
     });
 });
 
-describe('advisory, history and plan key builders', () => {
+describe('advisory, performance and plan key builders', () => {
     const payload = { targetId: 'M 13', observingNightIds: ['2026-10-13'] };
 
     it('refreshes target keys only for the measured target', () => {
@@ -59,8 +59,6 @@ describe('advisory, history and plan key builders', () => {
     });
 
     it('refreshes night keys only for the measured nights', () => {
-        expect(isAffectedByMeasurement(qualityQueryKeys.nightQuality('2026-10-13'), payload)).toBe(true);
-        expect(isAffectedByMeasurement(qualityQueryKeys.nightQuality('2026-10-01'), payload)).toBe(false);
         expect(isAffectedByMeasurement(qualityQueryKeys.nightPerformance('2026-10-13'), payload)).toBe(true);
         expect(isAffectedByMeasurement(qualityQueryKeys.nightPerformance('2026-10-01'), payload)).toBe(false);
         expect(isAffectedByMeasurement(qualityQueryKeys.nights(), payload)).toBe(true);

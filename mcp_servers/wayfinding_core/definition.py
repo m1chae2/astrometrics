@@ -5,8 +5,8 @@ tools turn the client's ids into library objects (a target, a star) and its
 frame filters into a frame choice before the call.
 ``observatory`` has seven groups, so each group gets its own prefix, such as
 ``observatory_performance_get``. ``planner`` holds four objects and ``review``
-two, each with a prefix of its own, such as ``planner_packages_get`` and
-``review_nights_get``. The server's manifest,
+one, each with a prefix of its own, such as ``planner_packages_get`` and
+``review_targets_get_report``. The server's manifest,
 ``tool_manifest.json`` in this folder, decides which tools a profile may use.
 """
 

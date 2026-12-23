@@ -199,35 +199,3 @@ def test_a_long_ranking_is_shortened_for_the_mcp_reply_and_keeps_the_best() -> N
     assert any("left out" in note for note in fitted.notes)
     assert fit_reply_to_budget(fitted) is fitted
     assert len(ranking.lists[0].candidates) == 120
-
-
-def test_a_review_with_long_evidence_lists_is_cut_for_the_mcp_reply_budget() -> None:
-    """Statements keep fewer references, count the lost ones, and all stay."""
-    from wayfindinglib.models.session.night_quality import NightQuality, NightTargetQuality
-
-    statement = _busy_statement(700)
-    entries = [
-        NightTargetQuality(
-            target_id=f"T{index}",
-            goal="faint_point_source",
-            frames_taken=700,
-            frames_set_aside=0,
-            captured_s=1.0,
-            statements=[statement, statement],
-            needs_attention=NeedsAttention(warning_count=2, worst_severity=Severity.ADVICE),
-        )
-        for index in range(6)
-    ]
-    review = NightQuality(
-        night_id="2026-10-02",
-        targets=entries,
-        needs_attention=NeedsAttention(warning_count=12, worst_severity=Severity.ADVICE),
-    )
-    assert reply_characters(review) > MAXIMUM_REPLY_CHARACTERS
-    fitted = fit_reply_to_budget(review)
-    assert reply_characters(fitted) <= MAXIMUM_REPLY_CHARACTERS
-    for entry in fitted.targets:
-        assert len(entry.statements) == 2
-        assert len(entry.statements[0].evidence) + entry.statements[0].evidence_omitted_count == 700
-    assert fitted.needs_attention == review.needs_attention
-    assert any("cut to fit" in note for note in fitted.notes)

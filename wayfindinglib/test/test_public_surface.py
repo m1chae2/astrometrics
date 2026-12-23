@@ -106,15 +106,13 @@ EXECUTION_MEMBERS = frozenset({
 })
 """The public members of `ObservationExecution`."""
 
-REVIEW_MEMBERS = frozenset({"nights", "targets"})
-"""The public members of `ObservationReview`: its two objects."""
+REVIEW_MEMBERS = frozenset({"targets"})
+"""The public members of `ObservationReview`: its one object."""
 
 REVIEW_CHILDREN = {
-    "nights": {"get", "get_capture"},
-    "targets": {"get_report", "get_result", "get_star_shapes", "get_frame_guiding"},
+    "targets": {"get_report"},
 }
-"""Each object of `Wayfinder.review` and its public members. They judge
-pictures, so they stay until that work moves to astrometricslib."""
+"""The object of `Wayfinder.review` and its public members."""
 
 
 OBSERVATORY_GROUPS = {

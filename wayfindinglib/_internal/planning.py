@@ -7,7 +7,6 @@ its code lives today, so moving the code later changes this file only.
 """
 
 from wayfindinglib.models.planning.deep_catalog import DeepCatalogEstimate, DeepCatalogStatus
-from wayfindinglib.models.planning.depth_goal import DepthGoalStatus
 from wayfindinglib.models.planning.framing import Framing, MosaicPanel
 from wayfindinglib.models.planning.observation import (
     CapturedFrames,
@@ -19,7 +18,6 @@ from wayfindinglib.models.planning.observation import (
 )
 from wayfindinglib.models.planning.observation_package import ChecklistItem
 from wayfindinglib.models.planning.sky_source import SkySource
-from wayfindinglib.models.planning.suggestion_log import ObservationChange, SuggestionLogEntry
 from wayfindinglib.models.planning.visibility import (
     HorizonZone,
     MeridianStatus,
@@ -34,7 +32,6 @@ __all__ = [
     "ChecklistItem",
     "DeepCatalogEstimate",
     "DeepCatalogStatus",
-    "DepthGoalStatus",
     "DitherConfig",
     "ExposureRequest",
     "FrameType",
@@ -44,11 +41,9 @@ __all__ = [
     "MosaicPanel",
     "NightConditions",
     "ObjectVisibility",
-    "ObservationChange",
     "ObservationPlan",
     "SkySource",
     "Suggestion",
-    "SuggestionLogEntry",
     "VisibilityReport",
     "VisibilitySpan",
 ]

@@ -8,8 +8,8 @@ there are and what its status is are worked out on every read
 (`wayfindinglib.analytics.frame_sharing` and `observation_reading`), so frames
 that arrive days later still count.
 
-`SuggestionRecord` is what the suggestion refresh keeps about a suggestion: the
-reason it shows, and the codes that stop it from asking twice.
+`SuggestionRecord` is what the library keeps about a suggestion: the reason it
+shows, the gain, and a code for the evidence.
 """
 
 from datetime import UTC, datetime
@@ -45,28 +45,24 @@ class ObservationRun(BaseModel):
 class SuggestionRecord(BaseModel):
     """Why the library suggested an observation, and what it was based on.
 
-    An observation the user accepted keeps this, so the refresh does not
-    suggest it again.
+    An observation the user accepted keeps this.
     """
 
-    source_kind: Literal["rule", "ranking"] = Field(
-        description='"rule": a quality rule asked for more frames. "ranking": tonight\'s ranking picked it.'
-    )
-    rule_name: str = Field(default="", description="The rule that made the suggestion, if any.")
-    source_key: str = Field(default="", description="Names what it came from, so it is not added twice.")
     reason: str = Field(default="", description="The reason, in plain words.")
-    confidence: str = Field(default="", description="How sure the library is, such as measured.")
-    evidence_fingerprint: str = Field(
-        default="", description="A short code for the evidence. A dismissal lasts until it changes."
-    )
+    confidence: str = Field(default="", description="How sure the library is: partly_measured or estimate.")
+    use: str = Field(default="", description="``imaging``, ``photometry`` or ``spectroscopy``.")
     noise_reduction_per_hour: float | None = Field(
-        default=None, description="For a ranking suggestion: how much an hour lowers the noise."
+        default=None, description="How much an hour lowers the noise, from 0 to 1."
     )
-    ranking_use: str = Field(default="", description="For a ranking suggestion: the use it ranks for.")
-    observing_night_id: str | None = Field(
-        default=None, description="For a ranking suggestion: the night it is for. It ends with that night."
+    limiting_magnitude_now: float | None = Field(
+        default=None, description="The faintest star the stack shows now."
     )
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    limiting_magnitude_after: float | None = Field(
+        default=None, description="The faintest star it would show with the exposures taken."
+    )
+    evidence_fingerprint: str = Field(
+        default="", description="A short code for the stack. A dismissal lasts until it changes."
+    )
 
 
 class StoredObservation(BaseModel):
@@ -93,6 +89,7 @@ class StoredPackage(BaseModel):
     id: str
     night: str
     configuration_id: str
+    state: Literal["suggested", "planned"] = "planned"
     reason: str = Field(default="", description="Why the last run ended early. Empty when it did not.")
     observation_ids: list[str] = Field(default_factory=list, description="In the order to take them.")
     checklist: list[ChecklistItem] = Field(default_factory=list)

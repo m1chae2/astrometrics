@@ -653,7 +653,6 @@ wayfindinglib/analytics/guiding_spectrum.py,_MAXIMUM_FREQUENCY_HZ,Nyquist-type u
 wayfindinglib/analytics/guiding_spectrum.py,_MAXIMUM_PEAKS,Count of peaks reported; display size
 wayfindinglib/analytics/line_fit.py,MINIMUM_POINTS_FOR_SLOPE_ERROR,"Mathematical minimum: a line has two parameters, so three points are the fewest that leave scatter to estimate the slope's error"
 wayfindinglib/analytics/observation_reading.py,IMAGING_NOW_WINDOW_SECONDS,Display window; plumbing
-wayfindinglib/analytics/package_suggestions.py,RANKING_FINGERPRINT_VERSION,software plumbing
 wayfindinglib/analytics/performance_envelope.py,EARLIER_BLUR_TOLERANCE_FRACTION,Limit made for star values of definition version 1; kept so old results keep their warnings
 wayfindinglib/analytics/performance_envelope.py,MAD_TO_SIGMA,unit or physical constant
 wayfindinglib/analytics/performance_envelope.py,SIDEREAL_RATE_ARCSEC_PER_SECOND,Physical sidereal rate
@@ -680,7 +679,6 @@ wayfindinglib/analytics/result_quality/sky_model.py,MOON_PHASE_LINEAR_COEFFICIEN
 wayfindinglib/analytics/result_quality/sky_model.py,MOON_PHASE_MAGNITUDE_OFFSET,Krisciunas and Schaefer literature constant
 wayfindinglib/analytics/result_quality/sky_model.py,MOON_PHASE_QUARTIC_COEFFICIENT,Krisciunas and Schaefer literature constant
 wayfindinglib/analytics/result_quality/sky_model.py,RAYLEIGH_OFFSET,Literature scattering constant
-wayfindinglib/analytics/result_quality/stack_frames.py,PINNED_STACK_METRICS,Metric definition versions
 wayfindinglib/analytics/star_definitions.py,EARLIER_STAR_DEFINITION,Metric definition version
 wayfindinglib/analytics/star_definitions.py,PRESENT_STAR_DEFINITION,Metric definition version
 wayfindinglib/analytics/tracking_risk.py,DEC_STEP_DEG,Grid spacing for risk map; resolution only
@@ -699,7 +697,6 @@ wayfindinglib/api/planner/catalogs.py,PlannerCatalogs.query.offset,Paging start 
 wayfindinglib/api/planner/catalogs.py,PlannerCatalogs.query_sources.radius_deg,Search radius a caller passes; 1 degree is only a starting view
 wayfindinglib/api/planner/observations.py,PlannerObservations.query.offset,Paging start that callers pass; 0 is the first match
 wayfindinglib/api/planner/packages.py,PlannerPackages.query.offset,Paging start that callers pass; 0 is the first match
-wayfindinglib/api/planner/packages.py,PlannerPackages.query_suggestion_log.offset,Paging start that callers pass; 0 is the first match
 wayfindinglib/api/planner/sky.py,PlannerSky.get_panels.cols,Grid size the caller chooses; 1 is a single panel
 wayfindinglib/api/planner/sky.py,PlannerSky.get_panels.overlap_pct,0 means no overlap; the caller passes the overlap
 wayfindinglib/api/planner/sky.py,PlannerSky.get_panels.rotation_deg,0 means no rotation; the caller passes the angle
@@ -896,7 +893,6 @@ wayfindinglib/tasks/execution_tasks/queue_runner.py,POLL_SECONDS,Queue poll inte
 wayfindinglib/tasks/execution_tasks/session_recorder.py,WeatherRecorder.__init__.snapshot_interval_seconds,Recording cadence; plumbing
 wayfindinglib/tasks/planning_tasks/catalog_answers.py,query_catalogs.offset,Paging start that callers pass; 0 is the first match
 wayfindinglib/tasks/planning_tasks/catalog_answers.py,query_sources.radius_deg,Search radius a caller passes; 1 degree is only a starting view
-wayfindinglib/tasks/planning_tasks/depth_goal_tasks.py,DEPTH_GOAL_CACHE_MAXIMUM_ENTRIES,Plumbing: cache size
 wayfindinglib/tasks/planning_tasks/mosaic_tasks.py,calculate_panels.rotation_deg,0 means no rotation; the caller passes the angle
 wayfindinglib/tasks/planning_tasks/observation_records.py,query_observations.offset,Paging start that callers pass; 0 is the first match
 wayfindinglib/tasks/planning_tasks/package_records.py,query_packages.offset,Paging start that callers pass; 0 is the first match
@@ -905,13 +901,10 @@ wayfindinglib/tasks/planning_tasks/sky_answers.py,get_panels.overlap_pct,0 means
 wayfindinglib/tasks/planning_tasks/sky_answers.py,get_panels.rotation_deg,0 means no rotation; the caller passes the angle
 wayfindinglib/tasks/planning_tasks/sky_answers.py,get_panels.rows,Grid size the caller chooses; 1 is a single panel
 wayfindinglib/tasks/planning_tasks/sky_answers.py,get_visibility.minimum_altitude_deg,0 is the horizon; callers pass the site limit
-wayfindinglib/tasks/planning_tasks/suggestion_refresh.py,query_suggestion_log.offset,Paging start that callers pass; 0 is the first match
 wayfindinglib/tasks/planning_tasks/target_report_tasks.py,EKOS_CONTEXT_CACHE_MAXIMUM_ENTRIES,software plumbing
 wayfindinglib/tasks/planning_tasks/target_report_tasks.py,GUIDE_SAMPLE_READ_LIMIT,Read limit; plumbing
 wayfindinglib/tasks/planning_tasks/target_report_tasks.py,STARTING_POINT_SAMPLE_STEP_HOURS,Sampling step for starting-point sky; resolution only
 wayfindinglib/tasks/planning_tasks/target_report_tasks.py,TARGET_REPORT_CACHE_MAXIMUM_ENTRIES,Plumbing: cache size
-wayfindinglib/tasks/planning_tasks/tonight_ranking_tasks.py,CLOCK_HOUR_SECONDS,Definition of one hour
-wayfindinglib/tasks/planning_tasks/tonight_ranking_tasks.py,rank_tonight.minimum_altitude_deg,0 is the horizon; callers pass the site limit
 wayfindinglib/tasks/planning_tasks/visibility_report.py,ASTRONOMICAL_NIGHT_SUN_ALTITUDE_DEG,Standard astronomical night definition
 wayfindinglib/tasks/planning_tasks/visibility_report.py,DEFAULT_STEP_MINUTES,Display step default
 wayfindinglib/tasks/planning_tasks/visibility_report.py,MAXIMUM_SPAN_OBJECTS,Table size cap

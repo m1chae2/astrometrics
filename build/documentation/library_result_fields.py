@@ -38,7 +38,7 @@ _PUBLIC_MODULES = {
         "astrometricslib.drivers",
         "astrometricslib.parameters",
     ),
-    "wayfindinglib": ("wayfindinglib", "wayfindinglib.exceptions", "wayfindinglib.reports"),
+    "wayfindinglib": ("wayfindinglib", "wayfindinglib.exceptions"),
 }
 """For each library, the root and the public modules."""
 

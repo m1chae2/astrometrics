@@ -31,10 +31,6 @@ coarse step, and the counter of bulk replacements (a guide log sync). A few
 new live samples do not change the version. A guide log sync does, and it
 also writes a guiding run, which is counted exactly.
 
-A depth goal (`depth_goal_data_version`) reads the same wayfinding records,
-equipment and configuration as a report. For the library it watches only the
-one target's own data, not the counters that any target's new frame changes.
-
 How the equipment did on each night (`night_performance_versions`) has two
 versions, so a new frame or guide sample tonight does not work out the
 finished nights again. A change of the equipment or the configuration works
@@ -59,7 +55,6 @@ import logging
 import os
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from astrometricslib import Target
 from astrometricslib.drivers import read_data_versions
 from astrometricslib.exceptions import AstrometricsError
 from wayfindinglib.analytics.capture_history import PINNED_FRAME_METRICS, frequent_exposure_lengths
@@ -188,7 +183,7 @@ def whole_library_version(astrometrics: Any) -> tuple[str, str, str] | None:
 def config_signs(config: Any) -> str:
     """Make a stable fingerprint of the configuration a result reads.
 
-    A depth goal or target report reads the camera's gain and read noise
+    A target report reads the camera's gain and read noise
     from the ``[Observatory.Camera.*]`` sections, and other
     ``[Observatory.*]`` items. Changing one of them changes the answer, so
     the fingerprint is part of the version.
@@ -309,41 +304,6 @@ def report_data_version(config: Any, butler: Any, astrometrics: Any) -> Hashable
     if context is None or library is None:
         return None
     return (context, library)
-
-
-def depth_goal_data_version(config: Any, butler: Any, astrometrics: Any, target_id: str) -> Hashable | None:
-    """Work out the version of the inputs of one target's depth goal.
-
-    The depth goal reads the target's frames, stacks and measurements, the
-    chosen level, and the same context as a target report. Unlike
-    `report_data_version` it does not watch the whole library, which a
-    new frame of any target changes. It watches the one target's own data
-    (``targets.get_data_version``).
-
-    Parameters
-    ----------
-    config : `AppConfiguration`
-        The application settings.
-    butler : `DiskButler`
-        The record store. It gives the wayfinding records.
-    astrometrics : `Any`
-        The science library's high-level interface (``Astrometrics``).
-    target_id : `str`
-        The target's id.
-
-    Returns
-    -------
-    version : `~collections.abc.Hashable` or `None`
-        A value that is equal for two calls only when none of those inputs
-        has visibly changed between them. `None` when it cannot be worked
-        out, in which case the caller must not keep a result.
-    """
-    context = report_context_version(config, butler)
-    target = Target(id=target_id)
-    own = library_data_version(lambda: astrometrics.targets.get_data_version(target), target_id)
-    if context is None or own is None:
-        return None
-    return (context, own)
 
 
 def nights_context_signs(config: Any) -> Hashable:

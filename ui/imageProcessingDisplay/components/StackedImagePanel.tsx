@@ -6,8 +6,8 @@
  */
 import React, { useEffect, useState } from 'react';
 import { fetchTargetFrameHeader } from '../../common/services/targetService';
-import { DepthGoalRow } from './DepthGoalRow';
 import { StackSummaryPanel } from './StackSummaryPanel';
+import { SuggestionRow } from './SuggestionRow';
 import { Button } from '../../common/components/Button';
 import { PopoverSelect } from '../../common/components/PopoverSelect';
 import type { ListedStack } from '../../common/types/backendTypes';
@@ -24,8 +24,8 @@ interface StackedImagePanelProps {
     selectedFile?: string | null;
     onView: (path: string | null) => void;
     onShowHeader?: (path: string) => void;
-    /** Changes when a stack finishes, so the depth goal row reads again. */
-    depthGoalRefreshKey?: string | number;
+    /** Changes when a stack finishes, so the stack summary reads again. */
+    stackRefreshKey?: string | number;
     /** Every stack of the target, newest first. The chooser shows when there are two or more. */
     stacks?: readonly ListedStack[];
     /** Called with the file of the stack the person chose. */
@@ -92,7 +92,7 @@ export const StackedImagePanel: React.FC<StackedImagePanelProps> = ({
     selectedFile,
     onView,
     onShowHeader,
-    depthGoalRefreshKey,
+    stackRefreshKey,
     stacks = [],
     onChooseStack,
 }) => {
@@ -223,12 +223,12 @@ export const StackedImagePanel: React.FC<StackedImagePanelProps> = ({
             {renderItem(path, "Final Stack")}
             {path ? renderExposure(finalHeader.exposure, 'final-exposure') : null}
             {path ? renderPlateRows(finalHeader.geometry, 'final') : null}
-            {path ? <StackSummaryPanel targetId={targetId} stackPath={path} kind="imaging" refreshKey={depthGoalRefreshKey} /> : null}
+            {path ? <StackSummaryPanel targetId={targetId} stackPath={path} kind="imaging" refreshKey={stackRefreshKey} /> : null}
             {renderItem(spectralPath || "", "Spectral Stack")}
             {spectralPath ? renderExposure(spectralHeader.exposure, 'spectral-exposure') : null}
             {spectralPath ? renderPlateRows(spectralHeader.geometry, 'spectral') : null}
-            {spectralPath ? <StackSummaryPanel targetId={targetId} stackPath={spectralPath} kind="spectral" refreshKey={depthGoalRefreshKey} /> : null}
-            <DepthGoalRow targetId={targetId} refreshKey={depthGoalRefreshKey} />
+            {spectralPath ? <StackSummaryPanel targetId={targetId} stackPath={spectralPath} kind="spectral" refreshKey={stackRefreshKey} /> : null}
+            <SuggestionRow targetId={targetId} />
         </div>
     );
 };

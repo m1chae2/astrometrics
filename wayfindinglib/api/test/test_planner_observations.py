@@ -361,7 +361,7 @@ def test_observations_and_packages_are_deleted(night: Night) -> None:
 
 def test_a_suggestion_is_accepted_dismissed_and_brought_back(night: Night) -> None:
     """The status changes; putting it in a package accepts it too."""
-    record = SuggestionRecord(source_kind="ranking", reason="An hour helps.", confidence="design_estimate")
+    record = SuggestionRecord(reason="An hour helps.", confidence="estimate")
     stored = [
         StoredObservation(
             id=name, target_id="M 57", state="suggested", suggestion=record, created_at=AFTERNOON

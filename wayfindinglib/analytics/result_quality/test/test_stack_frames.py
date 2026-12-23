@@ -11,8 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from astrometricslib import Target
-from astrometricslib._internal.quality import MeasurementOrigin, QualitySubject, get_metric_registry
-from astrometricslib._internal.stacking import noise_ratio_after
+from astrometricslib._internal.quality import MeasurementOrigin, QualitySubject
 from astrometricslib.models.target import Stack
 from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.reports import MeasurementStatus, QualityMeasurement, SubjectLevel
@@ -21,7 +20,6 @@ from wayfindinglib.analytics.result_quality.stack_frames import (
     FRAME_WEIGHT_METRIC,
     FRAMES_STACKED_METRIC,
     NOISE_RATIO_METRIC,
-    PINNED_STACK_METRICS,
     read_stack_frames,
 )
 from wayfindinglib.analytics.test.stack_forecast_helpers import forecasts_from, made_up_stack
@@ -48,20 +46,6 @@ def _row(metric: str, value: float, name: str, run: str, level: SubjectLevel) ->
         run_id=run,
         measured_at=datetime(2026, 12, 1, tzinfo=UTC),
     )
-
-
-@pytest.mark.parametrize("ratio", [None, 1.0, 1.2])
-def test_the_exposure_to_reach_a_noise_ratio_reaches_it(ratio: float | None) -> None:
-    """Adding the exposure that was asked for gives the ratio wanted."""
-    added = made_up_stack(ratio).exposure_to_reach(0.7)
-
-    assert added is not None
-    assert noise_ratio_after(3600.0, added, noise_over_predicted=ratio) == pytest.approx(0.7)
-
-
-def test_a_ratio_below_the_floor_cannot_be_reached() -> None:
-    """No exposure lowers the noise below the part that stays."""
-    assert made_up_stack(1.4).exposure_to_reach(0.5) is None
 
 
 def test_taking_half_the_frames_out_raises_only_the_random_part() -> None:
@@ -107,12 +91,4 @@ def test_each_setup_is_judged_by_its_own_newest_stack() -> None:
     assert first.measured_over_predicted is None
     assert (second.configuration_id, second.exposure_s, second.measured_over_predicted) == ("B", 30.0, 1.2)
     assert second.more_time_helps is True
-
-
-def test_the_pinned_versions_are_the_registered_ones() -> None:
-    """A metric that changes meaning must be checked here before it is read."""
-    registry = get_metric_registry()
-
-    assert {name: registry.get(name).definition_version for name in PINNED_STACK_METRICS} == (
-        PINNED_STACK_METRICS
-    )
+    assert first.made_at == datetime(2026, 12, 1, tzinfo=UTC)

@@ -135,3 +135,9 @@
     flex: 1;
     min-width: 0;
 }
+
+.observation-row__explanation {
+    padding: 0 var(--space-2) var(--space-2);
+    color: var(--text-muted);
+    font-size: var(--compact-font-size);
+}

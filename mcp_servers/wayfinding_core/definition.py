@@ -5,10 +5,11 @@ tools turn the client's ids into library objects (a target, a star) and its
 frame filters into a frame choice before the call.
 ``observatory`` has seven groups, so each group gets its own prefix, such as
 ``observatory_performance_get``; its own methods are ``observatory_run`` and
-the like. ``planner`` holds four objects and ``review``
-one, each with a prefix of its own, such as ``planner_packages_get`` and
-``review_targets_get_report``. The server's manifest,
-``tool_manifest.json`` in this folder, decides which tools a profile may use.
+the like. ``planner`` has a method of its own, ``planner_suggest``, and four
+objects, and ``review`` has one, each with a prefix of its own, such as
+``planner_packages_get`` and ``review_targets_get_report``. The server's
+manifest, ``tool_manifest.json`` in this folder, decides which tools a profile
+may use.
 """
 
 from pathlib import Path
@@ -36,6 +37,7 @@ REVIEW_CHILDREN = ("targets",)
 BRANCH_PREFIXES = {
     "observatory": "observatory",
     **{f"observatory.{child}": f"observatory_{child}" for child in OBSERVATORY_GROUPS},
+    "planner": "planner",
     **{f"planner.{group}": f"planner_{group}" for group in PLANNER_GROUPS},
     **{f"review.{child}": f"review_{child}" for child in REVIEW_CHILDREN},
 }

@@ -25,8 +25,8 @@ grating setting and imaging settings, and each is judged for its own goal:
   setting;
 * every other setting is a faint-point-source setting.
 
-This is the one place the goal is chosen. The target report and tonight's
-ranking call `science_goal_for_setting` (or
+This is the one place the goal is chosen. The target report and the suggestions
+call `science_goal_for_setting` (or
 `science_goal_for_target` for a target with no frames yet).
 """
 

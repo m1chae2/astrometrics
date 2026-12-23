@@ -112,6 +112,7 @@ def forecasts_from(rows: Callable[[], Iterable[Any]]) -> SimpleNamespace:
                     usual_over_planned_sky=statistics.median(skies) / sky if sky and skies else 1.0,
                 ),
                 more_time_helps=_helps(ratio),
+                limiting_magnitude=None,
             )
         )
 

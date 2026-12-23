@@ -192,12 +192,22 @@ wayfinder = Wayfinder()
 
 until = datetime.now(timezone.utc) + timedelta(hours=8)
 report = wayfinder.planner.sky.get_visibility([target], until=until)
-ranking = wayfinder.planner.sky.get_tonight_advice()
 ```
 
-Without `until`, the report covers one moment, and each object gets its altitude, azimuth, and rise and set times. With `until`, it covers a span and adds the usable hours of the night. Times are in UTC. The `until` argument takes ISO 8601 text, a `datetime` or an Astropy `Time`, and a time with no zone counts as UTC. The call `get_tonight_advice` ranks the targets by what the next hour of each would add. The calls store nothing. The other parts of `wayfinder` are `observatory` (the devices, how they did on past nights, and running a night's observations) and `review` (how good the pictures of past nights are).
+Without `until`, the report covers one moment, and each object gets its altitude, azimuth, and rise and set times. With `until`, it covers a span and adds the usable hours of the night. Times are in UTC. The `until` argument takes ISO 8601 text, a `datetime` or an Astropy `Time`, and a time with no zone counts as UTC. The call stores nothing. The other parts of `wayfinder` are `observatory` (the devices, how they did on past nights, and running a night's observations) and `review` (how good the pictures of past nights are).
 
-To plan a night, make an observation of each target and put them in the package of the night. A target may be in it twice.
+The library also suggests what to photograph. `suggest` writes at most one suggested observation for each target, with the exposures to take, the reason, and how much of the noise one more hour removes. The most useful come first with `order_by="gain"`.
+
+```python
+result = wayfinder.planner.suggest("2026-12-22")
+for observation in wayfinder.planner.observations.query(status="suggested", order_by="gain"):
+    print(observation.target_id, observation.suggestion.noise_reduction_per_hour)
+    print(observation.suggestion.reason)
+```
+
+With a night, only targets that are clear that night are suggested, and `result.package` holds the ones that fit into it, in order. Accept it with `packages.create("2026-12-22", result.package.observations)`. To accept, hide or bring back one suggestion, use `observations.update` with the status `"planned"`, `"dismissed"` or `"suggested"`. A hidden one comes back when the stack of its target changes.
+
+To plan a night yourself, make an observation of each target and put them in the package of the night. A target may be in it twice.
 
 ```python
 from wayfindinglib import ExposureRequest

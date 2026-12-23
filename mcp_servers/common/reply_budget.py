@@ -3,7 +3,7 @@
 Description: The MCP tools cut a reply longer than 40,000 characters, and a
 cut reply is no longer valid JSON. Many replies grow with the library: a
 target's frames, a star's light curve and spectrum, a night's guiding
-samples, the target report and tonight's ranking. The
+samples and the target report. The
 library itself returns them in full, to every caller (the desktop app shows
 full reports). The MCP layer calls `shape_reply` on a tool's reply before it
 sends it. This module, which belongs to the MCP servers and not to the
@@ -51,8 +51,6 @@ from pydantic import BaseModel
 TARGET_REPORT_FIELDS = frozenset({"statements", "context", "context_omitted_reason"})
 """Field names that mark a target dataset report (a `TargetDatasetReport`)."""
 
-TONIGHT_RANKING_FIELDS = frozenset({"lists", "notes"})
-"""Field names that mark tonight's ranking (a `TonightRanking`)."""
 
 MAXIMUM_REPLY_CHARACTERS = 40_000
 """The reply limit of the MCP tools (`MAXIMUM_REPLY_BYTES` in the MCP tool
@@ -279,64 +277,6 @@ def _fit_target_report(report: BaseModel, limit: int) -> BaseModel:
     return fit_reply(report, shrink, limit)
 
 
-def _fit_tonight_ranking(ranking: BaseModel, limit: int) -> BaseModel:
-    """Leave out the lowest candidates until the ranking fits the budget.
-
-    Parameters
-    ----------
-    ranking : `TonightRanking`
-        The full ranking, with all its notes already in it.
-    limit : `int`
-        The most characters its JSON may have.
-
-    Returns
-    -------
-    ranking : `TonightRanking`
-        The same ranking when it fits. Otherwise a copy that drops the last
-        candidate of the longest list again and again (the unranked, then the
-        stopped, then the lowest gains), with a note for each list that says
-        how many targets were left out. The notes are part of each copy, so
-        the length that is checked includes them.
-    """
-    original_counts = {ranked_list.use: len(ranked_list.candidates) for ranked_list in ranking.lists}
-
-    def shrink(current: BaseModel, _round_number: int) -> BaseModel | None:
-        """Drop the lowest candidates of the longest list.
-
-        Parameters
-        ----------
-        current : `TonightRanking`
-            The ranking so far.
-        _round_number : `int`
-            Not used.
-
-        Returns
-        -------
-        smaller : `TonightRanking` or `None`
-            The smaller ranking, or ``None`` when every list is empty.
-        """
-        longest = max(current.lists, key=lambda ranked_list: len(ranked_list.candidates), default=None)
-        if longest is None or not longest.candidates:
-            return None
-        # Trim several at a time: the cut is large when the library is large.
-        cut = max(1, len(longest.candidates) // 10)
-        lists = [
-            ranked_list.model_copy(update={"candidates": ranked_list.candidates[:-cut]})
-            if ranked_list.use == longest.use
-            else ranked_list
-            for ranked_list in current.lists
-        ]
-        notes = [
-            f"{original_counts[ranked_list.use] - len(ranked_list.candidates)} {ranked_list.use.value} "
-            f"targets ranked lowest were left out to fit the reply budget of {limit:,} characters."
-            for ranked_list in lists
-            if original_counts[ranked_list.use] > len(ranked_list.candidates)
-        ]
-        return ranking.model_copy(update={"lists": lists, "notes": [*ranking.notes, *notes]})
-
-    return fit_reply(ranking, shrink, limit)
-
-
 def fit_reply_to_budget[ReplyT](reply: ReplyT, budget: int | None = None) -> ReplyT:
     """Shrink a quality reply to fit the MCP reply budget.
 
@@ -346,9 +286,8 @@ def fit_reply_to_budget[ReplyT](reply: ReplyT, budget: int | None = None) -> Rep
     Parameters
     ----------
     reply : `Any`
-        What a tool returned. A `TargetDatasetReport` or a
-        `TonightRanking` is shrunk when it is too long; any other value is
-        returned as it is.
+        What a tool returned. A `TargetDatasetReport` is shrunk when it is
+        too long; any other value is returned as it is.
     budget : `int`, optional
         The most characters the reply's JSON may have, measured the way the
         MCP tool registry measures a reply. `reply_budget` when omitted.
@@ -360,7 +299,7 @@ def fit_reply_to_budget[ReplyT](reply: ReplyT, budget: int | None = None) -> Rep
         smaller copy. A target report loses its context section first, then
         evidence references from the end of each statement's list (the least
         extreme references, because each list starts with the most extreme).
-        A ranking loses its lowest candidates. No statement is ever removed,
+        No statement is ever removed,
         and each cut is counted or noted in the reply.
     """
     limit = reply_budget() if budget is None else budget
@@ -371,8 +310,6 @@ def fit_reply_to_budget[ReplyT](reply: ReplyT, budget: int | None = None) -> Rep
     # keeps these classes private.
     if TARGET_REPORT_FIELDS <= field_names:
         return cast(ReplyT, _fit_target_report(reply, limit))
-    if TONIGHT_RANKING_FIELDS <= field_names:
-        return cast(ReplyT, _fit_tonight_ranking(reply, limit))
     return reply
 
 

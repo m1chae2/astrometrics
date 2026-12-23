@@ -32,7 +32,7 @@ const planned: Observation = {
 };
 const suggested: Observation = {
     id: 'p2', target_id: 'M 13', status: 'suggested',
-    suggestion: { reason: 'Needs more frames to reach the noise goal.', confidence: 'estimate' },
+    suggestion: { reason: 'It has 25 min now.', confidence: 'estimate', noise_reduction_per_hour: 0.2 },
 };
 
 /** Renders the panel with defaults that tests override. */
@@ -70,12 +70,13 @@ describe('ObservationLibraryPanel', () => {
         expect(card).toHaveClass('card--selected');
     });
 
-    it('shows only the confidence chip for a suggestion, not the reason', async () => {
+    it('shows the reason of a suggestion, how much it helps and the confidence chip', async () => {
         renderPanel();
         await userEvent.click(screen.getByRole('tab', { name: /Suggested/ }));
-        expect(screen.queryByText('Needs more frames to reach the noise goal.')).not.toBeInTheDocument();
+        const explanation = 'It has 25 min now. One more hour removes about 20% of the noise.';
+        expect(screen.getByText(explanation)).toBeInTheDocument();
         expect(screen.getByText('Tentative')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'M 13, suggested, Tentative confidence' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: `M 13, suggested, Tentative confidence. ${explanation}` })).toBeInTheDocument();
     });
 
     it('shows the empty state of a tab', async () => {

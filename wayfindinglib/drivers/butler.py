@@ -39,9 +39,7 @@ from wayfindinglib.models.equipment_and_site.enclosure import Enclosure
 from wayfindinglib.models.equipment_and_site.focus_model import FocusModel
 from wayfindinglib.models.equipment_and_site.guider_calibration import GuiderCalibration
 from wayfindinglib.models.equipment_and_site.site_profile import SiteProfile
-from wayfindinglib.models.planning.depth_goal import TargetDepthGoal
 from wayfindinglib.models.planning.stored_plan import StoredObservation, StoredPackage
-from wayfindinglib.models.planning.suggestion_log import SuggestionLogEntry
 from wayfindinglib.models.policy.commissioning import CommissioningRun
 from wayfindinglib.models.policy.delegation import DelegationPolicy
 from wayfindinglib.models.policy.safety import SafetyRuleSet
@@ -54,8 +52,6 @@ from wayfindinglib.models.session.telemetry import GuidingSpectrumAnalysis
 _DATASET_TYPES: dict[str, tuple[str, type]] = {
     "observation": ("observations", StoredObservation),
     "observation_package": ("night_packages", StoredPackage),
-    "package_suggestion_event": ("package_suggestion_events", SuggestionLogEntry),
-    "target_depth_goal": ("target_depth_goals", TargetDepthGoal),
     "site_profile": ("site_profiles", SiteProfile),
     "enclosure": ("enclosures", Enclosure),
     "guider_calibration": ("guider_calibrations", GuiderCalibration),
@@ -124,7 +120,7 @@ class PlanRecords:
     packages: dict[str, StoredPackage] = field(default_factory=dict)
 
     def package_for_night(self, night: str) -> StoredPackage | None:
-        """Find the package of one night.
+        """Find the package the user planned for one night.
 
         Parameters
         ----------
@@ -134,9 +130,17 @@ class PlanRecords:
         Returns
         -------
         package : `StoredPackage` or `None`
-            The night's package. A night has at most one.
+            The night's package. A night has at most one. A suggested
+            package does not count.
         """
-        return next((package for package in self.packages.values() if package.night == night), None)
+        return next(
+            (
+                package
+                for package in self.packages.values()
+                if package.night == night and package.state == "planned"
+            ),
+            None,
+        )
 
 
 def _wayfinding_library_path(app_config: Any) -> Path:

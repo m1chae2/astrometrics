@@ -261,16 +261,6 @@ def test_the_target_report_answers_for_a_target_with_no_frames(isolated_butler: 
     assert report.starting_point is not None
 
 
-def test_tonight_advice_reads_a_time_and_refuses_bad_text(isolated_butler: DiskButler) -> None:
-    """Tonight gives a ranking; text that is not a time is refused."""
-    from wayfindinglib.models.planning.tonight_ranking import TonightRanking
-
-    planning = _planning(isolated_butler, _target("M 81"))
-    assert isinstance(planning.sky.get_tonight_advice(time="2026-10-24T04:00:00Z"), TonightRanking)
-    with pytest.raises(InvalidArgumentError):
-        planning.sky.get_tonight_advice(time="not a time")
-
-
 def test_a_mosaic_center_is_read_as_degrees_not_hours(isolated_butler: DiskButler) -> None:
     """A right ascension of 10.684 degrees is not read as 10.684 hours."""
     planning = _planning(isolated_butler)

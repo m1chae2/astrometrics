@@ -1,10 +1,10 @@
 """Purpose: Run the suggestion refresh one run at a time.
 
-Description: The planning library's `record_suggestions` creates, updates and
-deletes suggested observations, adds calibration items to tonight's checklist
-and gives a night that Ekos ran its observations. It reads the quality numbers,
-so it should run when they change: after a quality measurement run and after a
-frame sync.
+Description: The planning library's `planner.suggest` creates, updates and
+deletes suggested observations for tonight, adds calibration items to tonight's
+checklist and gives a night that Ekos ran its observations. It reads the
+quality numbers, so it should run when they change: after a quality
+measurement run and after a frame sync.
 
 Those triggers can arrive in bursts (a sync measures several targets), so this
 worker keeps one set of targets that changed and one background thread:
@@ -19,7 +19,8 @@ worker keeps one set of targets that changed and one background thread:
 * A refresh that fails is logged and the worker goes on. A failure never
   reaches the caller of `request`, so it cannot break an announcement.
 
-After a run that changed something, the worker sends ``observations:changed``
+The worker compares the suggestions before and after a run. When something
+changed, it sends ``observations:changed``
 with the counts (kind ``refreshed``) and the ids of the removed suggestions
 (`deletedObservationIds`). If the run added checklist items, it also sends
 ``plan:changed`` for tonight's package.
@@ -36,6 +37,7 @@ from astrometricslib.arguments import observing_night_id
 from astrometricslib.exceptions import AstrometricsError
 from backend.services.error_logging import log_failure
 from backend.services.infrastructure.background_logging import background_log_context
+from backend.services.observatory.plan_service import PLANNED_STATUSES
 
 logger = logging.getLogger(__name__)
 
@@ -132,7 +134,7 @@ class SuggestionRefreshWorker:
                 return
             try:
                 with background_log_context("suggestion-refresh"):
-                    change = self._wayfinder.planner.packages.record_suggestions(self._targets(target_ids))
+                    counts, checklist_package = self._suggest(self._targets(target_ids))
             except AstrometricsError as error:
                 log_failure(logger, error, "The suggestion refresh failed")
                 continue
@@ -140,7 +142,7 @@ class SuggestionRefreshWorker:
                 logger.exception("The suggestion refresh failed")
                 continue
             try:
-                self._announce(change)
+                self._announce(counts, checklist_package)
             except Exception:  # an announcement must never stop the worker
                 logger.exception("Could not announce the suggestion refresh")
 
@@ -164,39 +166,83 @@ class SuggestionRefreshWorker:
         targets = self._wayfinder.astrometrics.targets
         return [targets.get(target_id) or Target(id=target_id) for target_id in target_ids]
 
-    def _announce(self, change: Any) -> None:
+    def _stored(self, night: str) -> tuple[dict[str, int], Any]:
+        """Read the suggestions and tonight's package.
+
+        Parameters
+        ----------
+        night : `str`
+            Tonight.
+
+        Returns
+        -------
+        revisions, package : `dict` [`str`, `int`], `ObservationPackage`
+            The revision of each suggestion by id, dismissed ones too, and
+            the package the user planned (`None` with none).
+        """
+        planner = self._wayfinder.planner
+        suggestions = planner.observations.query(status=["suggested", "dismissed"])
+        packages = planner.packages.query(night=night, status=PLANNED_STATUSES, limit=1)
+        return {item.id: item.revision for item in suggestions}, next(iter(packages), None)
+
+    def _suggest(self, targets: list[Target] | None) -> tuple[dict[str, Any], Any]:
+        """Run the library's `suggest` for tonight and see what changed.
+
+        Parameters
+        ----------
+        targets : `list` [`Target`] or `None`
+            The targets, or `None` for all.
+
+        Returns
+        -------
+        counts, checklist_package : `dict` [`str`, `Any`], `ObservationPackage`
+            The counts of the event with the removed ids, and tonight's
+            package if its checklist grew (else `None`).
+        """
+        night = observing_night_id(time.time())
+        before, package_before = self._stored(night)
+        result = self._wayfinder.planner.suggest(night, targets=targets)
+        after, package = self._stored(night)
+        # A suggestion the user accepted meanwhile left the list, but is there.
+        deleted = [
+            key
+            for key in before.keys() - after.keys()
+            if self._wayfinder.planner.observations.get(key) is None
+        ]
+        items_before = 0 if package_before is None else len(package_before.checklist)
+        items_added = 0 if package is None else max(0, len(package.checklist) - items_before)
+        counts = {
+            "added": len(after.keys() - before.keys()),
+            "updated": sum(before[key] != after[key] for key in before.keys() & after.keys()),
+            "deleted": len(deleted),
+            "recorded": sum(item.status not in ("suggested", "dismissed") for item in result.observations),
+            "checklistItemsAdded": items_added,
+            "deletedObservationIds": sorted(deleted),
+        }
+        return counts, package if items_added else None
+
+    def _announce(self, counts: dict[str, Any], checklist_package: Any) -> None:
         """Send the events for one finished refresh.
 
         Parameters
         ----------
-        change : `ObservationChange`
-            What the library changed.
+        counts : `dict` [`str`, `Any`]
+            What changed.
+        checklist_package : `ObservationPackage` or `None`
+            Tonight's package, if its checklist grew.
         """
-        if self._socket_manager is None:
-            return
-        counts = {
-            "added": len(change.added),
-            "updated": len(change.updated),
-            "deleted": len(change.deleted),
-            "recorded": len(change.recorded),
-            "checklistItemsAdded": len(change.checklist_item_ids),
-        }
-        if not any(counts.values()):
+        if self._socket_manager is None or not any(counts.values()):
             return
         self._socket_manager.broadcast_ui_event_sync(
             "observations:changed",
-            {
-                "observationId": None,
-                "targetId": None,
-                "kind": "refreshed",
-                **counts,
-                "deletedObservationIds": list(change.deleted),
-            },
+            {"observationId": None, "targetId": None, "kind": "refreshed", **counts},
         )
-        if change.checklist_item_ids:
-            tonight = self._wayfinder.planner.packages.query(night=observing_night_id(time.time()))
-            for package in tonight:
-                self._socket_manager.broadcast_ui_event_sync(
-                    "plan:changed",
-                    {"packageId": package.id, "revision": package.revision, "changed": ["checklist_added"]},
-                )
+        if checklist_package is not None:
+            self._socket_manager.broadcast_ui_event_sync(
+                "plan:changed",
+                {
+                    "packageId": checklist_package.id,
+                    "revision": checklist_package.revision,
+                    "changed": ["checklist_added"],
+                },
+            )

@@ -2,8 +2,8 @@
 
 A metric is stored for each run, so it must be worth something: a file that
 reads it, or a place in the approved starting set. A metric that lost its last
-reader waits in `WITHOUT_READER` until it is removed. To register a new metric,
-add it here with the file that reads it.
+reader is no longer recorded. To register a new metric, add it here with the
+file that reads it.
 """
 
 import importlib
@@ -26,43 +26,6 @@ STARTING_SET = frozenset({
     "spectroscopy.zero_order_saturated_fraction",
     "stacking.frames_set_aside_count",
     "stacking.median_input_fwhm_px",
-})
-
-# Stored, but read by nothing. They are to be removed (#214).
-WITHOUT_READER = frozenset({
-    "frame.detected_region_count",
-    "frame.pointing_offset_fraction",
-    "frame.read_noise_e",
-    "frame.sky_noise_e",
-    "frame.star_elongation_angle_deg",
-    "frame.star_elongation_coherence",
-    "frame.star_width_center_px",
-    "frame.star_width_corner_xhigh_yhigh_px",
-    "frame.star_width_corner_xhigh_ylow_px",
-    "frame.star_width_corner_xlow_yhigh_px",
-    "frame.star_width_corner_xlow_ylow_px",
-    "photometry.target_catalog_amplitude_mag",
-    "stacking.effective_frame_count",
-    "stacking.expected_master_dark_noise_stack_unit",
-    "stacking.expected_stack_fwhm_px",
-    "stacking.frame_registration_rotation_deg",
-    "stacking.group_brightest_star_peak_fraction",
-    "stacking.group_frames_stacked_count",
-    "stacking.group_gain_applied",
-    "stacking.group_reference_exposure_s",
-    "stacking.noise_reference_flux_stack_unit",
-    "stacking.normalization_scale",
-    "stacking.rejected_pixel_fraction",
-    "stacking.stacked_fwhm_px",
-    "stacking.star_elongation",
-    "stacking.star_elongation_angle_deg",
-    "stacking.star_elongation_coherence",
-    "stacking.star_width_center_px",
-    "stacking.star_width_corner_xhigh_yhigh_px",
-    "stacking.star_width_corner_xhigh_ylow_px",
-    "stacking.star_width_corner_xlow_yhigh_px",
-    "stacking.star_width_corner_xlow_ylow_px",
-    "stacking.surface_brightness_limit_3sigma_10arcsec_mag_per_arcsec2",
 })
 
 # The file that reads each other metric.
@@ -149,7 +112,7 @@ def _constant_names(metric: str) -> list[str]:
 
 def test_the_table_lists_exactly_the_registered_metrics() -> None:
     """A metric added or removed must be added to or removed from here."""
-    listed = [*STARTING_SET, *WITHOUT_READER, *(metric for metrics in READERS.values() for metric in metrics)]
+    listed = [*STARTING_SET, *(metric for metrics in READERS.values() for metric in metrics)]
 
     assert sorted(listed) == sorted(get_metric_registry().names())
 

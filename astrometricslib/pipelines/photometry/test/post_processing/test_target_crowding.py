@@ -1,6 +1,6 @@
 """Tests that the target's crowding is read from the run's star states.
 
-`record_target_amplitude.target_crowding` finds the target's star by its
+`target_crowding` finds the target's star by its
 catalog name among the run's `StarRunState` objects and copies the crowding
 the reference frame measured.
 """
@@ -8,7 +8,7 @@ the reference frame measured.
 import pytest
 
 from astrometricslib.models.target import Target
-from astrometricslib.pipelines.photometry.post_processing.record_target_amplitude import target_crowding
+from astrometricslib.pipelines.photometry.post_processing.target_crowding import target_crowding
 from astrometricslib.pipelines.photometry.test.state_helpers import make_state
 
 

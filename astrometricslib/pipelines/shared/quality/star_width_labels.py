@@ -18,7 +18,6 @@ from astrometricslib.foundation.run_bases import StarWidthEstimator, star_width_
 from astrometricslib.pipelines.shared.quality.metrics import (
     FRAME_STAR_WIDTH_MOFFAT_ARCSEC,
     FRAME_STAR_WIDTH_MOFFAT_PX,
-    FRAME_STAR_WIDTH_REGION_PX,
 )
 
 __all__ = [
@@ -45,9 +44,6 @@ _PIXEL_SCALE_REASON = (
 _ESTIMATOR_BY_METRIC: dict[str, str] = {
     FRAME_STAR_WIDTH_MOFFAT_PX: StarWidthEstimator.FRAME_SIRIL.value,
     FRAME_STAR_WIDTH_MOFFAT_ARCSEC: StarWidthEstimator.FRAME_SIRIL.value,
-    # The region widths are the same widths, for the stars of one region of the
-    # field.
-    **dict.fromkeys(FRAME_STAR_WIDTH_REGION_PX.values(), StarWidthEstimator.FRAME_SIRIL.value),
 }
 """The estimator of each stored star-width metric, by metric name."""
 

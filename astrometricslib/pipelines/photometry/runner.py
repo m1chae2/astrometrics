@@ -61,11 +61,8 @@ from astrometricslib.pipelines.photometry.post_processing.record_quality import 
     photometry_run_gates,
     record_photometry_quality,
 )
-from astrometricslib.pipelines.photometry.post_processing.record_target_amplitude import (
-    record_target_amplitude_quality,
-    target_crowding,
-)
 from astrometricslib.pipelines.photometry.post_processing.record_zero_point import keep_sensitivities
+from astrometricslib.pipelines.photometry.post_processing.target_crowding import target_crowding
 from astrometricslib.pipelines.photometry.pre_processing.observation_times import (
     TIME_BASIS_BJD_TDB,
     TIME_BASIS_BJD_TDB_GEOCENTRIC,
@@ -1119,7 +1116,6 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
                 measurement_context,
             )
             keep_sensitivities(payload.get("all_session_zero_points", []), target.frames)
-            self._record_science_context_measurements(request, result, measurement_context)
 
         from astrometricslib.pipelines.shared.applied_camera_profile import (
             camera_name_for_paths,
@@ -1136,33 +1132,6 @@ class PhotometryPipelineAdapter(AnalysisPipeline):
             measurement_context,
         )
         return summary
-
-    def _record_science_context_measurements(
-        self, request: PipelineRequest, result: Result, measurement_context: PipelineRunContext
-    ) -> None:
-        """Store the target's catalog amplitude.
-
-        Parameters
-        ----------
-        request : `PipelineRequest`
-            The run's request: the target and the catalog access.
-        result : `Result`
-            The run's result: the stars and the payload.
-        measurement_context : `PipelineRunContext`
-            The run's shared facts.
-        """
-        from astrometricslib.pipelines.shared.target_center_hint import resolve_target_center_hint
-
-        target = request.target
-        center_ra, center_dec = resolve_target_center_hint(target)
-        record_target_amplitude_quality(
-            result.payload["states"],
-            target,
-            center_ra,
-            center_dec,
-            request.catalog_access,
-            measurement_context,
-        )
 
     def to_result_dict(self, request: PipelineRequest, result: Result, summary: Any) -> dict[str, Any]:
         """Build the result dict photometry's callers expect back.

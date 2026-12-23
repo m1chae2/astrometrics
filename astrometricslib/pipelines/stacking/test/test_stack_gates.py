@@ -533,7 +533,8 @@ def test_a_few_too_bright_stars_are_normal() -> None:
 def test_the_brightest_star_is_not_checked_without_a_peak_or_a_count() -> None:
     """A group that was left out does not count."""
     groups = [_peak_group(60.0, None), _peak_group(300.0, 5.0, left_out_reason="was left out")]
-    assert brightest_star_clipping_gate(groups, lambda _: 0.9).status is GateStatus.NOT_CHECKED
+    gate = brightest_star_clipping_gate(groups, lambda _: 0.9)
+    assert (gate.name, gate.status) == (BRIGHTEST_STAR_CLIPPING_GATE_NAME, GateStatus.NOT_CHECKED)
     assert (
         brightest_star_clipping_gate([_peak_group(60.0, 5.0)], lambda _: None).status
         is GateStatus.NOT_CHECKED

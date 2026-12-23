@@ -28,7 +28,7 @@ from astrometricslib.models.quality.measurement import (
 )
 
 BASE_TIME = datetime(2026, 10, 1, 3, 0, 0, tzinfo=UTC)
-METRICS = ("frame.star_width_moffat_arcsec", "frame.sky_noise_e", "frame.read_noise_e")
+METRICS = ("frame.star_width_moffat_arcsec", "frame.star_elongation", "frame.background_level_adu")
 TARGET = "M31"
 
 

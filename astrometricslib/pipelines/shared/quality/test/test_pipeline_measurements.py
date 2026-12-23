@@ -11,7 +11,7 @@ from astrometricslib.foundation.errors import StorageError
 from astrometricslib.models.quality.gate_result import GateStatus, failed_gate, passed_gate, unchecked_gate
 from astrometricslib.models.quality.limit import LimitTier
 from astrometricslib.models.quality.measurement import MeasurementStatus, SubjectLevel
-from astrometricslib.pipelines.shared.quality.metrics import FRAME_DETECTED_REGION_COUNT, FRAME_METRICS
+from astrometricslib.pipelines.shared.quality.metrics import FRAME_BACKGROUND_LEVEL, FRAME_METRICS
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
     PipelineRunContext,
     build_measurement,
@@ -21,9 +21,9 @@ from astrometricslib.pipelines.shared.quality.pipeline_measurements import (
 )
 
 MEASURED_AT = datetime(2026, 10, 22, 6, 0, tzinfo=UTC)
-# A count metric that allows the frame level; the helpers do not care which
+# A metric that allows the frame level; the helpers do not care which
 # metric they build, only that it is a declared spec.
-SPEC = next(spec for spec in FRAME_METRICS if spec.name == FRAME_DETECTED_REGION_COUNT)
+SPEC = next(spec for spec in FRAME_METRICS if spec.name == FRAME_BACKGROUND_LEVEL)
 
 
 def _context() -> PipelineRunContext:

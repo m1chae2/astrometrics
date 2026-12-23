@@ -35,7 +35,6 @@ __all__ = [
     "REGISTRATION_RECORD_SUFFIX",
     "RegistrationRecord",
     "build_registration_record",
-    "is_already_registered",
     "read_registration_record",
     "record_quarter_turn",
     "registration_record_path",
@@ -119,28 +118,6 @@ def _is_identity(homography: Sequence[float]) -> bool:
         `True` when the shift and the rotation are exactly zero.
     """
     return not homography[2] and not homography[5] and not (homography[3] - homography[1])
-
-
-def is_already_registered(record: RegistrationRecord) -> bool:
-    """Say whether the frames were registered before Siril read them.
-
-    Frames that were lined up before Siril read them all get the identity
-    transform, so the shifts and angles it reports say nothing about the
-    pointing. A single frame cannot be told apart from a reference frame, so
-    only a sequence of two or more is judged.
-
-    Parameters
-    ----------
-    record : `RegistrationRecord`
-        The stack's registration.
-
-    Returns
-    -------
-    already_registered : `bool`
-        `True` when there are two or more frames and every transform is the
-        identity.
-    """
-    return len(record.homographies) > 1 and all(_is_identity(h) for h in record.homographies)
 
 
 def registration_record_path(stack_path: str) -> str:

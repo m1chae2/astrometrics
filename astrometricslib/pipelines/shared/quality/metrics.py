@@ -14,8 +14,6 @@ light frames because the meaning is the same: `FRAME_BACKGROUND_LEVEL` and
 `FRAME_SATURATED_PIXEL_FRACTION` (see `CALIBRATION_FRAME_METRIC_NAMES`).
 """
 
-import datetime
-
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.quality.limit import LimitTier, QualityLimit
 from astrometricslib.models.quality.measurement import SubjectLevel
@@ -33,38 +31,12 @@ from astrometricslib.pipelines.shared.quality.saturation import (
 
 FRAME_BACKGROUND_LEVEL = "frame.background_level_adu"
 FRAME_SATURATED_PIXEL_FRACTION = "frame.saturated_pixel_fraction"
-FRAME_DETECTED_REGION_COUNT = "frame.detected_region_count"
 FRAME_SENSOR_TEMPERATURE = "frame.sensor_temperature_degc"
 FRAME_FOCUSER_TEMPERATURE = "frame.focuser_temperature_degc"
 FRAME_STAR_WIDTH_MOFFAT_PX = "frame.star_width_moffat_px"
 FRAME_STAR_WIDTH_MOFFAT_ARCSEC = "frame.star_width_moffat_arcsec"
 FRAME_STAR_ELONGATION = "frame.star_elongation"
-FRAME_STAR_ELONGATION_ANGLE_DEG = "frame.star_elongation_angle_deg"
-FRAME_STAR_ELONGATION_COHERENCE = "frame.star_elongation_coherence"
-FRAME_STAR_WIDTH_CENTER_PX = "frame.star_width_center_px"
-# The names of the five regions of the field. A corner is named by whether it
-# lies at the low or the high end of the x axis (the columns) and of the y axis
-# (the array rows), counted from the first pixel: x is the column and y is the
-# array row, with row 0 first. A viewer that draws row 0 at the bottom (as
-# Matplotlib's lower origin does) shows the same corner at the other side, so
-# the name does not depend on how an image is displayed.
-REGION_CENTER = "center"
-REGION_XLOW_YLOW = "xlow_ylow"
-REGION_XHIGH_YLOW = "xhigh_ylow"
-REGION_XLOW_YHIGH = "xlow_yhigh"
-REGION_XHIGH_YHIGH = "xhigh_yhigh"
-
-# The center and the four corner regions of the field, by region name.
-FRAME_STAR_WIDTH_REGION_PX = {
-    REGION_CENTER: FRAME_STAR_WIDTH_CENTER_PX,
-    REGION_XLOW_YLOW: "frame.star_width_corner_xlow_ylow_px",
-    REGION_XHIGH_YLOW: "frame.star_width_corner_xhigh_ylow_px",
-    REGION_XLOW_YHIGH: "frame.star_width_corner_xlow_yhigh_px",
-    REGION_XHIGH_YHIGH: "frame.star_width_corner_xhigh_yhigh_px",
-}
 FRAME_SKY_RATE_E_PER_S_PER_PX = "frame.sky_rate_e_per_s_per_px"
-FRAME_SKY_NOISE_E = "frame.sky_noise_e"
-FRAME_READ_NOISE_E = "frame.read_noise_e"
 # The metrics that only dark and bias frames get (`CALIBRATION_FRAME_METRICS`).
 FRAME_CLIPPED_MEAN_LEVEL = "frame.clipped_mean_level_adu"
 FRAME_ZERO_PIXEL_FRACTION = "frame.zero_pixel_fraction"
@@ -99,68 +71,6 @@ _STAR_SAMPLE = (
 
 # The band text of the star metrics.
 _WHOLE_FRAME_BAND = "The frame's own filter. A color frame gives one value for the whole frame."
-
-# The review date of the exploratory field-shape metrics: six months after they
-# were first measured (2026-10-23), the usual review period for an
-# exploratory metric.
-_FIELD_SHAPE_REVIEW_DATE = datetime.date(2027, 4, 30)
-
-_REGION_SAMPLE = (
-    "The stars of `frame.star_width_moffat_px` that lie in one of five equal regions of the field, "
-    "each a block of 4 x 4 of 14 x 14 cells (8 percent of the frame): the center, and the four "
-    "corners. A star between the regions is left out. At least 5 stars are needed in a region. The "
-    "reason of each row gives the count."
-)
-
-
-def _region_spec(region: str, meaning: str) -> MetricSpec:
-    """Declare the star width of one region of the field.
-
-    Parameters
-    ----------
-    region : `str`
-        A key of `FRAME_STAR_WIDTH_REGION_PX`.
-    meaning : `str`
-        One line saying which region it is.
-
-    Returns
-    -------
-    spec : `MetricSpec`
-        The declaration, which differs between regions only in its name and
-        meaning.
-    """
-    return MetricSpec(
-        name=FRAME_STAR_WIDTH_REGION_PX[region],
-        definition_version=2,
-        unit="px",
-        checkpoint=Checkpoint.FRAME,
-        levels=_FRAME_ONLY,
-        better=Direction.LOWER,
-        meaning=meaning,
-        decisions=("tilt", "field curvature", "collimation"),
-        estimator=(
-            "Median over the stars in the region of the same per-star width as "
-            "`frame.star_width_moffat_px`. The ratio of a corner to the center is not stored; the "
-            "parts are."
-        ),
-        sample_definition=_REGION_SAMPLE,
-        band=_WHOLE_FRAME_BAND,
-        computed_by="pipelines.shared.quality.star_shapes.measure_field_region_widths",
-        uncertainty_kind=UncertaintyKind.STATISTICAL_1_SIGMA,
-        uncertainty_method=(
-            "Standard deviation of the median over 1000 bootstrap resamples of the region's stars (fixed "
-            "seed). It covers the star-to-star scatter, not a bias of Siril's Gaussian model."
-        ),
-        register_entry="AST-18",
-        purpose=MetricPurpose.EXPLORATORY,
-        exploratory_question=(
-            "Do the star widths in the four corners differ from the center by more than their "
-            "bootstrap errors, and does that pattern stay the same from night to night (tilt, field "
-            "curvature or collimation) rather than follow the seeing?"
-        ),
-        review_date=_FIELD_SHAPE_REVIEW_DATE,
-    )
-
 
 FRAME_METRICS: tuple[MetricSpec, ...] = (
     MetricSpec(
@@ -246,34 +156,6 @@ FRAME_METRICS: tuple[MetricSpec, ...] = (
                 ),
             ),
         ),
-    ),
-    MetricSpec(
-        name=FRAME_DETECTED_REGION_COUNT,
-        definition_version=1,
-        unit="count",
-        checkpoint=Checkpoint.FRAME,
-        levels=_FRAME_ONLY,
-        better=Direction.NONE,
-        meaning=(
-            "The number of connected bright regions in one raw frame. Hot pixels, nebulosity and "
-            "pieces of a trail count too, and merged stars count once, so it is not a star count."
-        ),
-        decisions=("set-aside check", "raw frame check"),
-        estimator=(
-            "`ndimage.label` count of regions above 40 noise units (`DETECTION_SIGMA`) after "
-            "background removal and a 1.5 px Gaussian smooth, from `detect_stars`."
-        ),
-        sample_definition="Every connected bright region in the frame.",
-        band="The frame's own filter; a color image is first collapsed to one plane.",
-        computed_by="pipelines.shared.quality.raw_frame_check.measure_raw_frame",
-        uncertainty_kind=UncertaintyKind.NONE,
-        uncertainty_method="No uncertainty is reported.",
-        purpose=MetricPurpose.DECISION,
-        purpose_reason=(
-            "A frame with far fewer regions than its batch usually has cloud or fog, and "
-            "the set-aside check and the raw frame check flag it."
-        ),
-        register_entry="STK-01",
     ),
     MetricSpec(
         name=FRAME_SENSOR_TEMPERATURE,
@@ -412,70 +294,6 @@ FRAME_METRICS: tuple[MetricSpec, ...] = (
         ),
     ),
     MetricSpec(
-        name=FRAME_STAR_ELONGATION_ANGLE_DEG,
-        definition_version=3,
-        unit="deg",
-        checkpoint=Checkpoint.FRAME,
-        levels=_FRAME_ONLY,
-        better=Direction.NONE,
-        meaning=(
-            "The direction of the stars' long axis, in degrees from the image x axis toward the y axis "
-            "(0 up to but not including 180). It means little when the stars are round."
-        ),
-        decisions=("guiding", "tracking"),
-        estimator=(
-            "Half the angle of the average ellipticity vector of the stars. Each star's vector has the "
-            "length (a^2 - b^2) / (a^2 + b^2) for its long and short axes a and b and points along twice "
-            "its angle, so a round star, whose direction is only noise, counts for little, and an angle "
-            "and the same angle plus 180 degrees are one direction. The stars are those of "
-            "`frame.star_elongation`. Up to version 2 the vectors came from second moments."
-        ),
-        sample_definition=_STAR_SAMPLE,
-        band=_WHOLE_FRAME_BAND,
-        computed_by="pipelines.shared.quality.star_shapes.summarize_star_list",
-        uncertainty_kind=UncertaintyKind.STATISTICAL_1_SIGMA,
-        uncertainty_method=(
-            "Standard deviation of the direction over 1000 bootstrap resamples of the stars. How well "
-            "the stars agree on the direction is its own metric, `frame.star_elongation_coherence`."
-        ),
-        register_entry="AST-17",
-        purpose=MetricPurpose.CONTEXT,
-        purpose_reason=(
-            "The direction of the stretch separates a right-ascension drift from a declination one, "
-            "which explains an elongation value."
-        ),
-    ),
-    MetricSpec(
-        name=FRAME_STAR_ELONGATION_COHERENCE,
-        definition_version=2,
-        unit="",
-        checkpoint=Checkpoint.FRAME,
-        levels=_FRAME_ONLY,
-        better=Direction.NONE,
-        meaning=(
-            "How well the stars agree on the direction of their stretch, from 0 (no shared direction, "
-            "so `frame.star_elongation_angle_deg` means little) to 1 (every star stretched the same way)."
-        ),
-        decisions=("guiding", "tracking"),
-        estimator=(
-            "The length of the average ellipticity vector of the stars divided by the average length of "
-            "the stars' ellipticity vectors. The vectors are the ones `frame.star_elongation_angle_deg` "
-            "averages."
-        ),
-        sample_definition=_STAR_SAMPLE,
-        band=_WHOLE_FRAME_BAND,
-        computed_by="pipelines.shared.quality.star_shapes.summarize_star_list",
-        uncertainty_kind=UncertaintyKind.NONE,
-        uncertainty_method="No uncertainty is reported.",
-        register_entry="AST-17",
-        purpose=MetricPurpose.CONTEXT,
-        purpose_reason=(
-            "It explains an elongation value: the star-shape review reads it to say whether stretched "
-            "stars share one direction, which points at tracking, guiding, wind or flexure rather than "
-            "seeing or focus."
-        ),
-    ),
-    MetricSpec(
         name=FRAME_SKY_RATE_E_PER_S_PER_PX,
         definition_version=3,
         unit="e-/s/px",
@@ -514,88 +332,6 @@ FRAME_METRICS: tuple[MetricSpec, ...] = (
             "The efficiency model's sky factor and the noise regime need the sky in electrons, which "
             "does not depend on the camera's gain setting."
         ),
-    ),
-    MetricSpec(
-        name=FRAME_SKY_NOISE_E,
-        definition_version=3,
-        unit="e-",
-        checkpoint=Checkpoint.FRAME,
-        levels=_FRAME_ONLY,
-        better=Direction.NONE,
-        meaning=(
-            "The expected Poisson (photon counting) noise of the sky background in one pixel of one "
-            "exposure, in electrons. It is computed from the sky level, not measured as the scatter "
-            "of the pixels."
-        ),
-        decisions=("exposure length", "noise regime"),
-        estimator=(
-            "The square root of the sky electrons in one pixel of one exposure (photon counting "
-            "noise): the square root of (clipped-mean background minus bias level, in ADU) times the "
-            "gain, with the same estimators and the same assumed status as "
-            "`frame.sky_rate_e_per_s_per_px`. "
-            "Version 3 changed no formula: the offset fallback makes frames measurable that "
-            "had no gain entry. It does not include the read noise, which is stored apart as "
-            "`frame.read_noise_e`, or the dark current's own noise; the ratio of the two is never stored."
-        ),
-        sample_definition="Every pixel of the plane (through its sigma-clipped mean).",
-        band=_PER_PLANE_BAND,
-        computed_by="pipelines.shared.quality.sky_electrons.measure_sky_electrons",
-        uncertainty_kind=UncertaintyKind.NONE,
-        uncertainty_method="No uncertainty is reported.",
-        purpose=MetricPurpose.DECISION,
-        purpose_reason=(
-            "Sky noise against read noise decides whether an exposure is long enough for the sky to dominate."
-        ),
-    ),
-    MetricSpec(
-        name=FRAME_READ_NOISE_E,
-        definition_version=2,
-        unit="e-",
-        checkpoint=Checkpoint.FRAME,
-        levels=_FRAME_ONLY,
-        better=Direction.LOWER,
-        meaning="The camera's read noise at the frame's setting, in electrons (RMS).",
-        decisions=("exposure length", "noise regime"),
-        estimator=(
-            "Read from the camera profile entry that matches the frame's gain setting, offset and "
-            "binning; not computed from the frame's pixels. When no entry has the frame's offset and "
-            "the frame is not clipped at zero, the entry of the same gain and binning at the nearest "
-            "other offset is used and the source says 'offset fallback'. Stored as assumed unless the "
-            "profile's value was measured. Version 2 changed no formula: the offset fallback "
-            "makes frames measurable that had no entry."
-        ),
-        sample_definition="One profile value per frame.",
-        band="not applicable",
-        computed_by="pipelines.shared.quality.sky_electrons.look_up_frame_sensor_noise",
-        uncertainty_kind=UncertaintyKind.NONE,
-        uncertainty_method="The profile value is taken as given.",
-        purpose=MetricPurpose.DECISION,
-        purpose_reason=(
-            "Read noise against sky noise decides whether an exposure is long enough for the sky to dominate."
-        ),
-    ),
-    _region_spec(
-        REGION_CENTER, "The median star width in the center of the field (the middle block of cells)."
-    ),
-    _region_spec(
-        REGION_XLOW_YLOW,
-        "The median star width in the corner at the low x (first columns) and low y (first array rows, "
-        "row 0 first) end of the field.",
-    ),
-    _region_spec(
-        REGION_XHIGH_YLOW,
-        "The median star width in the corner at the high x (last columns) and low y (first array rows, "
-        "row 0 first) end of the field.",
-    ),
-    _region_spec(
-        REGION_XLOW_YHIGH,
-        "The median star width in the corner at the low x (first columns) and high y (last array rows, "
-        "row 0 first) end of the field.",
-    ),
-    _region_spec(
-        REGION_XHIGH_YHIGH,
-        "The median star width in the corner at the high x (last columns) and high y (last array rows, "
-        "row 0 first) end of the field.",
     ),
 )
 

@@ -25,7 +25,6 @@ from astrometricslib.pipelines.photometry.metrics import (
     PHOTOMETRY_GATE_PHOTOMETRY_WORK,
     PHOTOMETRY_GATE_REGISTRATION_CORNER_DISPLACEMENT,
     PHOTOMETRY_METRICS,
-    PHOTOMETRY_SCIENCE_OUTCOME_METRIC_NAMES,
     PHOTOMETRY_VARIABLE_CANDIDATE_COUNT,
     PHOTOMETRY_ZERO_POINT_METRIC_NAMES,
 )
@@ -50,20 +49,16 @@ def _declared_names() -> set[str]:
     The zero point metrics are about frames and sessions and are checked in
     `test_record_zero_point.py`; a run with no zero points emits none.
     A notice check is left out: its row is stored only when the condition
-    occurs (see `test_notices.py`). The
-    target amplitude has a step of its own
-    (`test_record_science_outcomes.py`).
+    occurs (see `test_notices.py`).
 
     Returns
     -------
     names : `set` of `str`
-        The declared names, less the zero point and science outcome metrics.
+        The declared names, less the zero point metrics.
     """
-    return (
-        {spec.name for spec in (*PHOTOMETRY_METRICS, *PHOTOMETRY_CHECKS) if ".notice_" not in spec.name}
-        - PHOTOMETRY_ZERO_POINT_METRIC_NAMES
-        - PHOTOMETRY_SCIENCE_OUTCOME_METRIC_NAMES
-    )
+    return {
+        spec.name for spec in (*PHOTOMETRY_METRICS, *PHOTOMETRY_CHECKS) if ".notice_" not in spec.name
+    } - PHOTOMETRY_ZERO_POINT_METRIC_NAMES
 
 
 def _context(run_id: str = "job-1") -> PipelineRunContext:
@@ -285,8 +280,7 @@ def test_the_runner_writes_one_row_per_declared_name_and_a_repeat_writes_none(
     summary = _run_validate_output({"job_id": "job-7", "measured_at": MEASURED_AT})
     rows = [row for row in store.query(target_id="Test Target", latest_only=False) if row.run_id == "job-7"]
 
-    # The runner also stores the amplitude row.
-    expected = _declared_names() | PHOTOMETRY_SCIENCE_OUTCOME_METRIC_NAMES
+    expected = _declared_names()
     assert {row.metric for row in rows} == expected
     assert len(rows) == len(expected)
     work = next(row for row in rows if row.metric == PHOTOMETRY_GATE_PHOTOMETRY_WORK)
@@ -303,7 +297,7 @@ def test_a_run_without_a_job_gets_a_generated_run_id(tmp_path: Path, monkeypatch
     _run_validate_output({"measured_at": MEASURED_AT})
     rows = store.query(target_id="Test Target", latest_only=False)
 
-    assert len(rows) == len(_declared_names() | PHOTOMETRY_SCIENCE_OUTCOME_METRIC_NAMES)
+    assert len(rows) == len(_declared_names())
     assert len({row.run_id for row in rows}) == 1
     assert rows[0].run_id.startswith("run-")
     assert rows[0].job_id is None

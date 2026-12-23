@@ -2394,9 +2394,7 @@ export interface FoundStars {
  * the ring harmonics and the long axis of the star's core) is one angle
  * convention: degrees from +y (increasing row) toward +x (increasing
  * column). So a cut at ``star_elongation_angle_deg`` runs along the long
- * axis. The stored frame metric ``frame.star_elongation_angle_deg`` is
- * measured the other way, from +x toward +y; the two are related by
- * ``profile angle = (90 - frame angle) mod 180``.
+ * axis.
  *
  * Parameters
  * ----------

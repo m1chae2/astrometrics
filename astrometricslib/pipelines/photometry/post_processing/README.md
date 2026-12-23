@@ -22,7 +22,8 @@ Terms are defined in the [glossary](../../../../documentation/Glossary.md).
 | `variability_skill.py` | Checks whether the run could see variable stars |
 | `missing_star_reasons.py` | Says why a star has no light curve |
 | `record_quality.py` | Builds and stores the checks of the run |
-| `record_zero_point.py`, `record_target_amplitude.py` | Store the zero point of each frame and the brightness range a catalog gives for the target |
+| `record_zero_point.py` | Stores the zero point of each frame |
+| `target_crowding.py` | Finds how close the target star's neighbors are |
 
 ## Related pages
 

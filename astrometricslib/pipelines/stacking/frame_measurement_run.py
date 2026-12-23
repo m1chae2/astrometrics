@@ -134,7 +134,6 @@ from astrometricslib.pipelines.shared.quality.star_shapes import (
 )
 from astrometricslib.pipelines.stacking.exact_bias_frames import exact_setting_bias_frames
 from astrometricslib.pipelines.stacking.metrics import (
-    FRAME_POINTING_OFFSET_FRACTION,
     FRAME_SET_ASIDE_SKY_MEDIAN,
     FRAME_SKY_UNEVENNESS,
 )
@@ -952,11 +951,10 @@ def set_aside_measurements_for_frame(
     ----------
     measurement : `dict`
         One frame's entry from `SetAsideReport.measurements`:
-        ``sky_median_adu``, and ``sky_unevenness`` and
-        ``pointing_offset_fraction`` (each `None` when the check could not
-        be made). When the step measured the frame's stars itself, the entry
-        also holds ``_star_shapes`` (a `StarShapes`), and the star rows are
-        stored too.
+        ``sky_median_adu`` and ``sky_unevenness`` (each `None` when the
+        check could not be made). When the step measured the frame's stars
+        itself, the entry also holds ``_star_shapes`` (a `StarShapes`), and
+        the star rows are stored too.
     frame : `FrameRecord`
         The frame the entry measures.
     target_id : `str`
@@ -978,12 +976,11 @@ def set_aside_measurements_for_frame(
     Returns
     -------
     measurements : `list` [`QualityMeasurement`]
-        One sky median row, one sky unevenness row and one pointing offset
-        row. A row is ``not_measured`` with a reason when the check could
-        not be made for the frame. The sky median row carries the action
-        taken (the other two are the same decision's evidence, so they
-        carry it too). When the step measured the stars, the star width,
-        elongation and angle rows follow, the same rows a full frame
+        One sky median row and one sky unevenness row. A row is
+        ``not_measured`` with a reason when the check could not be made for
+        the frame. Both rows carry the action taken.
+        When the step measured the stars, the star width and elongation rows
+        follow, the same rows a full frame
         measurement stores (`star_shape_measurements`), so the next stack
         reads the stored values and does not run Siril on the frame again.
     """
@@ -1006,11 +1003,6 @@ def set_aside_measurements_for_frame(
             FRAME_SKY_UNEVENNESS,
             measurement.get("sky_unevenness"),
             "the session had too few frames with a sky grid to compare against",
-        ),
-        (
-            FRAME_POINTING_OFFSET_FRACTION,
-            measurement.get("pointing_offset_fraction"),
-            "the frame's stars could not be matched to the session's reference frame",
         ),
     ):
         if value is None or not math.isfinite(float(value)):

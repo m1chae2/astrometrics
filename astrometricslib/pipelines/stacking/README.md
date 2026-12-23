@@ -11,7 +11,7 @@ Terms are defined in the [glossary](../../../documentation/Glossary.md).
 3. **Skip a stack that would not change.** Each stack has a record of what it was made from. When nothing differs, the stack is kept.
 4. **Stack each exposure length.** Each length needs its own dark frames, so it forms a group with its own stack. Siril removes the flaws of the camera, lines up the frames and averages them. It rejects pixel values far from the rest, such as satellite streaks.
 5. **Combine the groups.** The group stacks are lined up, put on one brightness scale and averaged. A group that cannot be lined up, or whose brightness does not fit, is left out with a warning. Thinly covered edges are trimmed.
-6. **Judge the stack.** Sharpness, noise and star shape are measured. A failed check is a warning, and the stack is kept.
+6. **Judge the stack.** Sharpness and noise are measured. A failed check is a warning, and the stack is kept.
 7. **Turn the stack.** A quarter turn puts north near the top without changing a pixel value.
 8. **Make the preview.** A stretched picture is saved beside the stack for people to look at. No measurement uses it.
 

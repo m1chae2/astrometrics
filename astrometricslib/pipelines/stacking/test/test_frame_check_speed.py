@@ -44,7 +44,6 @@ from astrometricslib.pipelines.shared.quality.background_measurement import (
 )
 from astrometricslib.pipelines.shared.quality.metrics import (
     FRAME_STAR_ELONGATION,
-    FRAME_STAR_ELONGATION_ANGLE_DEG,
     FRAME_STAR_WIDTH_MOFFAT_PX,
 )
 from astrometricslib.pipelines.shared.quality.test.star_shape_support import even_star_shapes
@@ -205,7 +204,6 @@ def test_the_star_shapes_the_set_aside_step_measured_are_stored_and_not_measured
     rows = store.query(metric=FRAME_STAR_ELONGATION)
     assert len(rows) == 3
     assert sorted(row.value for row in rows) == pytest.approx(sorted(elongations.values()))
-    assert store.query(metric=FRAME_STAR_ELONGATION_ANGLE_DEG)
     assert store.query(metric=FRAME_STAR_WIDTH_MOFFAT_PX)
 
     # Second stack: the stored values are read, and Siril is not run.

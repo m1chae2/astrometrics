@@ -10,15 +10,14 @@ stack (level ``stack``). A value about one exposure group is about that group's
 own stack file (see `exposure_group_subject` in `record_quality.py`). The
 per-frame weights are about one frame each.
 
-Three of them are frame metrics (`frame.set_aside_sky_median_adu`,
-`frame.sky_unevenness` and `frame.pointing_offset_fraction`). The frame
+Two of them are frame metrics (`frame.set_aside_sky_median_adu` and
+`frame.sky_unevenness`). The frame
 set-aside step measures them for every light frame it checks, so the stacking
 stage records them for kept frames as well as for the frames it moves aside.
 """
 
 import datetime
 
-from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.quality.check_spec import CheckSpec
 from astrometricslib.models.quality.measurement import SubjectLevel
 from astrometricslib.models.quality.metric_spec import (
@@ -28,57 +27,12 @@ from astrometricslib.models.quality.metric_spec import (
     MetricSpec,
     UncertaintyKind,
 )
-from astrometricslib.pipelines.shared.quality.metrics import (
-    FRAME_METRICS,
-    FRAME_STAR_ELONGATION,
-    FRAME_STAR_ELONGATION_ANGLE_DEG,
-    FRAME_STAR_ELONGATION_COHERENCE,
-    FRAME_STAR_WIDTH_REGION_PX,
-)
 from astrometricslib.pipelines.shared.quality.notices import camera_without_profile_spec, notice_spec
-from astrometricslib.pipelines.stacking.post_processing.exposure_saturation import (
-    CHECKED_ESTIMATE_ERROR_FRACTION,
-)
 
-STACKING_REJECTED_PIXEL_FRACTION = "stacking.rejected_pixel_fraction"
-STACKING_STAR_ELONGATION = "stacking.star_elongation"
-STACKING_STAR_ELONGATION_ANGLE_DEG = "stacking.star_elongation_angle_deg"
-STACKING_STAR_ELONGATION_COHERENCE = "stacking.star_elongation_coherence"
-STACKING_STAR_WIDTH_CENTER_PX = "stacking.star_width_center_px"
 FRAME_SET_ASIDE_SKY_MEDIAN = "frame.set_aside_sky_median_adu"
 FRAME_SKY_UNEVENNESS = "frame.sky_unevenness"
-FRAME_POINTING_OFFSET_FRACTION = "frame.pointing_offset_fraction"
 
 _DECLARED_BEFORE_PHASE_3: tuple[MetricSpec, ...] = (
-    MetricSpec(
-        name=STACKING_REJECTED_PIXEL_FRACTION,
-        definition_version=1,
-        unit="fraction",
-        checkpoint=Checkpoint.STACKING,
-        levels=(SubjectLevel.STACK,),
-        better=Direction.LOWER,
-        meaning="The share of pixel values thrown out while combining the frames.",
-        decisions=("rejected pixel fraction gate",),
-        estimator=(
-            "The mean over all pixels of Siril's rejection map (`_RejMap.fits`), where each pixel "
-            "holds the fraction of the frames that were rejected at that position."
-        ),
-        sample_definition=(
-            "Every pixel position of the stack; each holds the share of frames rejected there. "
-            "The register entry STK-24 is Partly measured: the normal range is measured, "
-            "the detection side is not."
-        ),
-        band="stack filter or channel",
-        computed_by="_internal.drivers.siril.core.output_parsing.measure_rejected_fraction",
-        uncertainty_kind=UncertaintyKind.NONE,
-        uncertainty_method="No uncertainty is reported.",
-        register_entry="STK-24",
-        purpose=MetricPurpose.DECISION,
-        purpose_reason=(
-            "A high share means the frames disagree, often from poor alignment or cloud, "
-            "and the stack gate flags it."
-        ),
-    ),
     MetricSpec(
         name=FRAME_SET_ASIDE_SKY_MEDIAN,
         definition_version=1,
@@ -142,41 +96,6 @@ _DECLARED_BEFORE_PHASE_3: tuple[MetricSpec, ...] = (
             "do was shot through cloud, and the set-aside step moves it out of the stack."
         ),
     ),
-    MetricSpec(
-        name=FRAME_POINTING_OFFSET_FRACTION,
-        definition_version=1,
-        unit="fraction",
-        checkpoint=Checkpoint.FRAME,
-        levels=(SubjectLevel.FRAME,),
-        better=Direction.LOWER,
-        meaning=(
-            "How far the centre of one raw frame lies from the main field of its session, as a "
-            "share of the frame width. A frame turned half a revolution by a meridian flip that "
-            "points at the same field is not offset."
-        ),
-        decisions=("set-aside check",),
-        estimator=(
-            "The brightest stars (at most 150) of the frame are matched with those of the batch's "
-            "middle frame by voting on the offsets of all star pairs, as the frame is and with the "
-            "reference turned half a revolution; the version with more agreeing pairs (at least 15) "
-            "wins. The main field is the median centre of all matched frames. The value is the "
-            "distance of the frame's centre from it divided by the frame width."
-        ),
-        sample_definition=(
-            "The frames of one session, at least eight, more than half of them matched. A frame "
-            "with fewer than 15 agreeing pairs gets no value."
-        ),
-        band="The frame's own filter; a color image is read as stored, with its color pixels mixed.",
-        computed_by="pipelines.stacking.pre_processing.frame_set_aside.measure_pointing_offsets",
-        uncertainty_kind=UncertaintyKind.NONE,
-        uncertainty_method="No uncertainty is reported.",
-        register_entry="STK-01",
-        purpose=MetricPurpose.DECISION,
-        purpose_reason=(
-            "A frame centred far from the rest of the session forces the stack to be cut down to "
-            "the area every frame shares, so the set-aside step moves it out of the stack."
-        ),
-    ),
 )
 
 
@@ -191,9 +110,7 @@ STACKING_FLAT_FRAME_COUNT = "stacking.flat_frame_count"
 STACKING_FLAT_NOISE_FRACTION = "stacking.flat_noise_fraction"
 STACKING_ZERO_PIXEL_FRACTION = "stacking.zero_pixel_fraction"
 STACKING_NEGATIVE_PIXEL_MAX_FRACTION = "stacking.negative_pixel_max_fraction"
-STACKING_STACKED_FWHM_PX = "stacking.stacked_fwhm_px"
 STACKING_MEDIAN_INPUT_FWHM_PX = "stacking.median_input_fwhm_px"
-STACKING_EXPECTED_STACK_FWHM_PX = "stacking.expected_stack_fwhm_px"
 STACKING_ABANDONED_AFTER_S = "stacking.abandoned_after_s"
 STACKING_NOTICE_FRAMES_MOVED_TO_EXCLUDED = "stacking.notice_frames_moved_to_excluded"
 STACKING_NOTICE_PUT_BACK_FRAMES_KEPT = "stacking.notice_put_back_frames_kept"
@@ -208,14 +125,9 @@ STACKING_NOTICE_FLAT_CALIBRATION_NOTE = "stacking.notice_flat_calibration_note"
 STACKING_NOTICE_PREVIEW_STEP_SKIPPED = "stacking.notice_preview_step_skipped"
 STACKING_NOTICE_QUALITY_ASSUMED = "stacking.notice_quality_assumed"
 STACKING_GROUP_EXPOSURE_S = "stacking.group_exposure_s"
-STACKING_GROUP_FRAMES_STACKED = "stacking.group_frames_stacked_count"
-STACKING_GROUP_GAIN_APPLIED = "stacking.group_gain_applied"
-STACKING_GROUP_REFERENCE_EXPOSURE_S = "stacking.group_reference_exposure_s"
 STACKING_EMPTY_APERTURE_NOISE_STACK_UNIT = "stacking.empty_aperture_noise_stack_unit"
-STACKING_NOISE_REFERENCE_FLUX_STACK_UNIT = "stacking.noise_reference_flux_stack_unit"
 STACKING_EMPTY_APERTURE_NOISE_NORMALIZED = "stacking.empty_aperture_noise_normalized"
 STACKING_APERTURE_SET_NUMBER = "stacking.aperture_set_number"
-STACKING_EFFECTIVE_FRAME_COUNT = "stacking.effective_frame_count"
 STACKING_EFFECTIVE_TIME_S = "stacking.effective_time_s"
 STACKING_FRAME_WEIGHT = "stacking.frame_weight"
 
@@ -224,21 +136,14 @@ STACKING_FRAME_WEIGHT = "stacking.frame_weight"
 # size, and the calibration frames' predicted noise.
 STACKING_MEASURED_TO_PREDICTED_NOISE_RATIO = "stacking.measured_to_predicted_noise_ratio"
 STACKING_POINT_SOURCE_DEPTH_5SIGMA_MAG = "stacking.point_source_depth_5sigma_mag"
-STACKING_SURFACE_BRIGHTNESS_LIMIT_3SIGMA_10ARCSEC_MAG_PER_ARCSEC2 = (
-    "stacking.surface_brightness_limit_3sigma_10arcsec_mag_per_arcsec2"
-)
-STACKING_EXPECTED_MASTER_DARK_NOISE_STACK_UNIT = "stacking.expected_master_dark_noise_stack_unit"
 
 # The expected empty-aperture noise and its parts, the stack's sky level, the
 # master flat's noise, and the brightest star's peak of each exposure group.
 STACKING_EXPECTED_EMPTY_APERTURE_NOISE_STACK_UNIT = "stacking.expected_empty_aperture_noise_stack_unit"
-STACKING_NORMALIZATION_SCALE = "stacking.normalization_scale"
 STACKING_FLAT_NOISE_IN_APERTURE_STACK_UNIT = "stacking.flat_noise_in_aperture_stack_unit"
-STACKING_GROUP_PEAK_FRACTION = "stacking.group_brightest_star_peak_fraction"
 
 # The rotation of each frame about the registration reference (per frame, from
 # the stacking run).
-STACKING_FRAME_REGISTRATION_ROTATION_DEG = "stacking.frame_registration_rotation_deg"
 
 # The self-checks. The key is the gate's name in the stack summary; the value
 # is the metric that stores it. Each is named ``stacking.gate_<gate name>``.
@@ -452,20 +357,6 @@ _VALUE_METRICS: tuple[MetricSpec, ...] = (
         register_entry="STK-26",
     ),
     _context_metric(
-        STACKING_STACKED_FWHM_PX,
-        "px",
-        "The median star width (full width at half maximum) of the finished stack.",
-        (
-            "The middle star of Siril's star list of the stack, the same measure as a frame's "
-            "`frame.star_width_moffat_px`. Version 1 was a Gaussian fit of the brightest stars."
-        ),
-        "The 400 brightest unsaturated stars of the stack.",
-        f"{_STACKING}.fwhm_sampling.measure_fwhm_degradation",
-        better=Direction.LOWER,
-        register_entry="STK-25",
-        definition_version=2,
-    ),
-    _context_metric(
         STACKING_MEDIAN_INPUT_FWHM_PX,
         "px",
         "The median star width of the frames in the stack.",
@@ -480,72 +371,12 @@ _VALUE_METRICS: tuple[MetricSpec, ...] = (
         definition_version=3,
     ),
     _context_metric(
-        STACKING_EXPECTED_STACK_FWHM_PX,
-        "px",
-        "The star width the stack should have, given the widths of its input frames.",
-        (
-            "The weighted root mean square of the member frames' widths (`expected_stack_fwhm`), each "
-            "frame weighted as the stack weighted it (`normalized_weights`; Siril's `-weight=wfwhm` "
-            "weights rebuilt by `wfwhm_weights`). Equal weights when the weights are unknown."
-        ),
-        "Every frame in the stack, the same frames as `stacking.median_input_fwhm_px`.",
-        "pipelines.stacking.post_processing.stack_quality.expected_stack_fwhm",
-        better=Direction.LOWER,
-        register_entry="STK-25",
-        definition_version=3,
-    ),
-    _context_metric(
         STACKING_GROUP_EXPOSURE_S,
         "s",
         "The exposure length of one exposure group.",
         "The exposure time that all the frames of the group share.",
         f"One exposure group. {_GROUP_NOTE}",
         "pipelines.stacking.post_processing.exposure_group_report.build_group_summary",
-    ),
-    _context_metric(
-        STACKING_GROUP_FRAMES_STACKED,
-        "count",
-        "How many frames of one exposure group Siril stacked.",
-        "Siril's count of the images stacked for the group.",
-        f"One exposure group. {_GROUP_NOTE}",
-        "pipelines.stacking.post_processing.exposure_group_report.build_group_summary",
-        better=Direction.HIGHER,
-    ),
-    _context_metric(
-        STACKING_GROUP_GAIN_APPLIED,
-        "",
-        "The brightness gain the final combination applied to one exposure group.",
-        (
-            "The gain the combination itself measured for the group (the median flux ratio of isolated "
-            "stars, or of mid-range pixels), over the groups that were combined. It is 1 for the "
-            "reference group. Not stored for a group that was left out, or whose gain the combination "
-            "could not measure and so did not apply."
-        ),
-        f"One exposure group that was combined. {_GROUP_NOTE}",
-        "pipelines.stacking.processing.group_combination.combine_exposure_group_images",
-        register_entry="STK-19",
-    ),
-    _context_metric(
-        STACKING_GROUP_REFERENCE_EXPOSURE_S,
-        "s",
-        "The exposure length of the frame Siril lined one exposure group's frames up with.",
-        (
-            "The exposure time of the group's registration reference frame (the one frame whose transform "
-            "in Siril's sequence file is the identity, among the frames Siril kept). Siril matches every "
-            "frame of the group to that frame's brightness, so a frame of t seconds in a group whose "
-            "reference frame has t_ref seconds is multiplied by about k = t_ref / t, and its noise grows "
-            "by the same factor (a design estimate: Siril fits the scale from the frame's stars, which "
-            "also absorbs the frame's transparency). The predicted noise (`stacking.expected_*`) uses "
-            "k; the forecast reads this row to do the same. For a group whose frames share one exposure "
-            "length it is that length. It is not assumed to be the group's main length: Siril picks the "
-            "best frame, and a long frame that holds more stars can win. Not stored when no single "
-            "reference frame can be identified in a group that holds frames of another length. A stack "
-            "of one exposure group stores it too, on that group's subject (the stack itself): the "
-            "mean exposure when the frames share one length, else the reference frame's."
-        ),
-        f"One exposure group that was combined, or the one group of a single-group stack. {_GROUP_NOTE}",
-        "pipelines.stacking.post_processing.stack_membership.group_references",
-        register_entry="STK-38",
     ),
 )
 
@@ -643,36 +474,6 @@ _NOISE_AND_WEIGHT_METRICS: tuple[MetricSpec, ...] = (
         definition_version=3,
     ),
     _context_metric(
-        STACKING_NOISE_REFERENCE_FLUX_STACK_UNIT,
-        "stack_unit",
-        "The brightness of the fixed reference stars in this stack, in the stack's own units.",
-        (
-            "The zero point times the median brightness the reference stars had on the stack that chose "
-            "them. A star's brightness is its sky-subtracted sum in a large aperture (3 times the first "
-            "stack's star width, never under 8 px, with a 5 px sky ring starting 3 px beyond it), so it "
-            "hardly changes with the seeing. The zero point is the median, over the stars, of the ratio of "
-            "the star's brightness here to its brightness on the first stack. The 10 stars are the brightest "
-            "isolated stars of the first stack. A star whose peak in the registration reference frame is at "
-            "or above the camera profile's saturation threshold (or its linearity limit, if lower) is "
-            "never used, when the stars are chosen and on every later stack. A stack needs at least 5 usable "
-            "stars."
-        ),
-        "The fixed reference stars of the target, those that fall on this stack and are not saturated.",
-        "pipelines.stacking.post_processing.stack_noise.measure_stack_noise",
-        better=Direction.NONE,
-        purpose_reason=_NOISE_PURPOSE_REASON,
-        uncertainty_kind=UncertaintyKind.STATISTICAL_1_SIGMA,
-        uncertainty_method=(
-            "Statistical, 1 sigma: 1.2533 times 1.4826 times the median absolute deviation of the stars' "
-            "brightness ratios, divided by sqrt(k) for k stars (the standard error of a median), times the "
-            "first stack's median star brightness. It is 0 on the stack that chose the stars, because that "
-            "stack defines the scale. A star that widens past the large aperture would lower its ratio and "
-            "widen the scatter; no change in the stars themselves is in the error."
-        ),
-        register_entry="STK-36",
-        definition_version=3,
-    ),
-    _context_metric(
         STACKING_EMPTY_APERTURE_NOISE_NORMALIZED,
         "",
         "The empty-aperture noise as a fraction of the reference stars' brightness.",
@@ -702,20 +503,6 @@ _NOISE_AND_WEIGHT_METRICS: tuple[MetricSpec, ...] = (
         "pipelines.stacking.post_processing.record_quality.noise_measurements",
         purpose_reason=_APERTURE_SET_NUMBER_REASON,
         register_entry="STK-36",
-    ),
-    _context_metric(
-        STACKING_EFFECTIVE_FRAME_COUNT,
-        "count",
-        "How many equally weighted frames would give the same noise as this weighted stack.",
-        (
-            "N_eff = (sum of w)^2 / (sum of w^2), where w is each frame's weight (Kish's effective "
-            "sample size). It equals the frame count for equal weights. Not stored when the stacker "
-            "chose the weights itself and they cannot be rebuilt (noise and star-count weighting)."
-        ),
-        "The frames that are members of the stack (see `stacking.frame_weight`).",
-        "pipelines.stacking.post_processing.stack_membership.effective_frame_count",
-        better=Direction.HIGHER,
-        purpose_reason=_WEIGHT_PURPOSE_REASON,
     ),
     _context_metric(
         STACKING_EFFECTIVE_TIME_S,
@@ -964,7 +751,7 @@ _EXPECTED_NOISE_MODEL = (
     "12 px sky ring that is subtracted), and the square root is multiplied by "
     "the stack units per ADU to give the stack's units. Siril multiplies each "
     "frame by a scale it does not save, which multiplies the noise as well; the row is "
-    "multiplied by the stack's own measured scale (`stacking.normalization_scale`), so the row's "
+    "multiplied by the stack's own measured scale, so the row's "
     "unscaled value is the row divided by that scale. A stack whose scale was not measured keeps the "
     "unscaled value, and the row's reason says it is not corrected. Left out: the differences between "
     "the frames' own scales (under about 3% on a noise ratio, a design estimate), the debayering of a "
@@ -997,46 +784,6 @@ _SCIENCE_METRICS: tuple[MetricSpec, ...] = (
         definition_version=2,
     ),
     _context_metric(
-        STACKING_NORMALIZATION_SCALE,
-        "",
-        "The scale Siril's normalization gave the stack, measured from its stars (1 is no scaling).",
-        (
-            "Siril's `-norm=addscale` multiplies each registered frame by a scale chosen to match the "
-            "frame's pixel spread to the reference frame's, and does not save it. The scale of the "
-            "registration reference frame is 1 by Siril's definition. For each of the target's fixed "
-            "reference stars that is not saturated in the reference frame, the star's flux in the stack "
-            "is divided by its flux in the registration reference frame (the large aperture and sky "
-            "ring of `stacking.noise_reference_flux_stack_unit`, the reference frame's pixel found with "
-            "the trim offset, after a check that the brightest stars of the two images coincide). The "
-            "median of the ratios is divided by the ratio Siril would give with no scaling: 1 / 65535 "
-            "stack unit per ADU for one exposure group, and that times the mean exposure per frame over "
-            "the reference group's exposure for a stack of groups (the combine divides each group by its "
-            "exposure, puts the group on the reference group's brightness with the gain, which is 1 for "
-            "the reference group, and multiplies by the mean exposure). At least 5 stars are needed. "
-            "Clouds or haze in some frames lower the stack's flux against the reference frame and bias "
-            "the value low; a reference frame clearer than the average frame does the same. The stack's "
-            "flux follows the weighted mean of the frames' scales and its noise the weighted root mean "
-            "square; the two differ by about 1% for scales of 1.0 to 1.35 (design estimate). For a stack "
-            "of several groups it is the reference group's scale; the other groups' own scales are "
-            "inside their gains."
-        ),
-        "The fixed reference stars of the target that fall on the stack and are not saturated in the "
-        "registration reference frame. Not measured when the stack has no named reference frame (a "
-        "member frame that stands in for it has a scale of its own).",
-        "pipelines.stacking.post_processing.normalization_scale.measure_normalization_scale",
-        purpose_reason=(
-            "The expected noise parts are multiplied by it, so that the noise the frames predict is on "
-            "the scale of the stack. It is its own row so the unscaled parts stay derivable."
-        ),
-        uncertainty_kind=UncertaintyKind.STATISTICAL_1_SIGMA,
-        uncertainty_method=(
-            "Statistical, 1 sigma: 1.2533 times 1.4826 times the median absolute deviation of the stars' "
-            "flux ratios, divided by sqrt(k) for k stars (the standard error of a median), divided by the "
-            "expected ratio. The bias from clouds or an unrepresentative reference frame is not in it."
-        ),
-        register_entry="STK-38",
-    ),
-    _context_metric(
         STACKING_FLAT_NOISE_IN_APERTURE_STACK_UNIT,
         "stack_unit",
         "The noise the master flat adds to an empty-aperture sum, in the units of the stack's noise.",
@@ -1061,113 +808,10 @@ _SCIENCE_METRICS: tuple[MetricSpec, ...] = (
         uncertainty_method=_NO_PROPAGATED_UNCERTAINTY,
         register_entry="STK-39",
     ),
-    _context_metric(
-        STACKING_GROUP_PEAK_FRACTION,
-        "fraction",
-        "How close the brightest star's peak is to the ceiling at this exposure (1 is the ceiling).",
-        (
-            "For each sampled raw frame of the group: the brightest star's peak above the sky divided by "
-            "the room between the sky (the frame's median) and the ceiling. The peak is the highest "
-            "pixel whose four neighbors are at least 20% of the way up (so a hot pixel is not a "
-            "star). When the frame is clipped (4 or more connected pixels at its highest value), the "
-            "ceiling is that value and the peak is estimated from the pixels just outside the clipped "
-            "core with a Moffat profile (beta 3). An estimate is checked, for the camera, against two "
-            "exposure lengths of the same field: it is stored as assumed, with the error of that check "
-            "in the reason, when the largest estimate of the group is within the largest size checked for "
-            "the camera (set in the camera's config section as "
-            "`stacking.checked_estimate_range_room_multiples`: 80 times the room for the ZWO ASI 533MM Pro, "
-            "and no checked range, 0, for any camera with no value), where the estimated peak grew within "
-            f"{resolve(CHECKED_ESTIMATE_ERROR_FRACTION).value:.0%} "
-            "of the exposure ratio in at least 90% of the cases; "
-            "beyond it the row is not measured, with the size of the estimate. The group's "
-            "value is the median of the frames' fractions; the range test uses the largest estimate. For "
-            "an unclipped frame the ceiling is the camera profile's clip ceiling."
-        ),
-        "Up to 3 raw frames spread through the group. " + _GROUP_NOTE,
-        "pipelines.stacking.post_processing.exposure_group_report.summarize_group_peak",
-        purpose=MetricPurpose.DECISION,
-        purpose_reason=(
-            "The planner reads how near the ceiling the brightest "
-            "star is at the exposure that was used. The peak grows in proportion to the exposure."
-        ),
-        decisions=("exposure length",),
-        uncertainty_method=(
-            "No uncertainty is reported. The count of frames behind the median is the sample count. "
-            "The error of an estimated peak is stated in the row's reason, from register entry STK-41."
-        ),
-        register_entry="STK-40",
-    ),
 )
 
 # Six months after the metrics below were first measured (2026-10-23): the
 # usual review date for an exploratory metric.
-_FRAME_SHAPE_REVIEW_DATE = datetime.date(2027, 4, 30)
-
-_FRAME_ROW_SAMPLE = (
-    "One row for each frame the run gave to the stacking program, in the frame's own subject (the same "
-    "subject as `stacking.frame_weight`). The frame's time is the timestamp of its frame record, joined "
-    "by the subject id: the frame header's DATE-OBS (DATE when there is none), which by the FITS "
-    "convention is the start of the exposure. The angle depends on which frame is the registration "
-    "reference, so values compare only within one `run_id`: a restack that picks another reference "
-    "changes them. The reason of a measured row names the reference frame and the image parity (the "
-    "sign of det(CD) of the stack's plate solution, or unknown). A frame Siril could not register or "
-    "never read, and every frame of a spectral stack, gets a row that is not measured, with the reason."
-)
-
-_FRAME_SHAPE_METRICS: tuple[MetricSpec, ...] = (
-    MetricSpec(
-        name=STACKING_FRAME_REGISTRATION_ROTATION_DEG,
-        definition_version=1,
-        unit="deg",
-        checkpoint=Checkpoint.STACKING,
-        levels=(SubjectLevel.FRAME,),
-        better=Direction.NONE,
-        meaning=(
-            "The rotation of one frame about the registration reference, from the transform Siril "
-            "fitted to line the frame's stars up with the reference frame's."
-        ),
-        decisions=("polar alignment",),
-        estimator=(
-            "The rotation of the polar decomposition of the 2 x 2 part of the 3 x 3 homography Siril "
-            "saves for the frame in its registration table (the transform that moves the frame onto the "
-            "reference): atan2(h10 - h01, h00 + h11) in degrees, which a small shear in the fit does not "
-            "change. It is given only when the determinant of the 2 x 2 part is positive. Siril's image "
-            "coordinates have x along the columns and y counted up from the last row of the array "
-            "(y = height - 1 - row), so a positive angle turns the frame's x axis toward +y "
-            "(counterclockwise when the array is drawn with its first row at the top). It is the "
-            "rotation of the transform, so the frame's own orientation relative to the reference is "
-            "the opposite sign. The angle lies in (-180, 180] degrees: a meridian flip turns the field "
-            "by about 180 degrees, so the stored series jumps by about 360 degrees at the wrap and a "
-            "reader unwraps it. It is not a polar-alignment error: the conversion belongs to the "
-            "`wayfindinglib` library. The reference frame reads 0 by construction. A sequence whose "
-            "frames are all the identity transform (already registered) is not measured. A spectral "
-            "stack is registered by shift only, so it has no rotation."
-        ),
-        sample_definition=_FRAME_ROW_SAMPLE,
-        band=_BAND,
-        computed_by="pipelines.stacking.post_processing.field_rotation.field_rotation_measurements",
-        uncertainty_kind=UncertaintyKind.NONE,
-        uncertainty_method=(
-            "No uncertainty is reported. Siril does not save the error of its fit. The register entry "
-            "gives the spread of the angle over a night, which is an upper bound on the precision."
-        ),
-        register_entry="STK-43",
-        purpose=MetricPurpose.EXPLORATORY,
-        exploratory_question=(
-            "Does the rotation of the frames about the reference drift through a night by an amount "
-            "that tracks the polar-alignment error, once it is converted in `wayfindinglib`, and is "
-            "Siril's angle precise enough to see it?"
-        ),
-        review_date=_FRAME_SHAPE_REVIEW_DATE,
-    ),
-)
-
-
-_FIXED_PATTERN_NOTE = (
-    "It is the same in every frame, so it is fixed-pattern noise: more frames do not average it down."
-)
-
-
 _NOISE_BREAKDOWN_METRICS: tuple[MetricSpec, ...] = (
     _context_metric(
         STACKING_MEASURED_TO_PREDICTED_NOISE_RATIO,
@@ -1204,7 +848,7 @@ _NOISE_BREAKDOWN_METRICS: tuple[MetricSpec, ...] = (
         "The magnitude of a star the stack detects at 5 sigma, in an aperture one star width in radius.",
         (
             "m = ZP - 2.5 log10(5 sigma_aperture). sigma_aperture is the empty-sky noise of the sum in a "
-            "circular aperture whose radius is the stack's star width (`stacking.stacked_fwhm_px`). It is "
+            "circular aperture whose radius is the stack's star width. It is "
             "scaled from the measured noise at the nearest measured aperture area with the measured "
             "exponent (from four aperture sizes); without one, the exponent is 0.5 "
             "(independent pixels, a lower noise, so a deeper and optimistic depth) and the row is assumed. "
@@ -1221,71 +865,13 @@ _NOISE_BREAKDOWN_METRICS: tuple[MetricSpec, ...] = (
             "The stack's empty-aperture noise rows and the reference stars of the target's aperture set "
             "that fall on this stack and are not saturated. Library stacks only."
         ),
-        "pipelines.stacking.post_processing.depth_limits.measure_depth_limits",
+        "pipelines.stacking.post_processing.depth_limits.measure_point_source_depth",
         better=Direction.HIGHER,
         purpose_reason=_DEPTH_PURPOSE_REASON,
         uncertainty_kind=UncertaintyKind.STATISTICAL_1_SIGMA,
         uncertainty_method=_DEPTH_UNCERTAINTY,
         band="Gaia G (330 to 1050 nm) as the stack's zero point is set; the stack's filter is not G.",
         register_entry="STK-36",
-    ),
-    _context_metric(
-        STACKING_SURFACE_BRIGHTNESS_LIMIT_3SIGMA_10ARCSEC_MAG_PER_ARCSEC2,
-        "mag/arcsec2",
-        "The faintest surface brightness the stack detects at 3 sigma over 10 by 10 arcsecond boxes.",
-        (
-            "mu = ZP - 2.5 log10(3 sigma_box / 100 arcsec2), the convention of Roman et al. (2020) used "
-            "by Euclid. sigma_box is the noise of the sum over a 10 by 10 arcsecond box, found as for the "
-            "point-source depth with the box treated as the circle of equal area (10 arcsec divided by "
-            "the pixel scale, squared, in pixels). The row's reason says whether the box lies between the "
-            "measured aperture areas or beyond them (an extrapolation), and that a missing exponent "
-            "was replaced by 0.5. The zero point, band and caveats are those of "
-            "`stacking.point_source_depth_5sigma_mag`. Not measured when the noise or the zero point is "
-            "missing."
-        ),
-        (
-            "The stack's empty-aperture noise rows and the reference stars of the target's aperture set "
-            "that fall on this stack and are not saturated. Library stacks only."
-        ),
-        "pipelines.stacking.post_processing.depth_limits.measure_depth_limits",
-        better=Direction.HIGHER,
-        purpose_reason=_DEPTH_PURPOSE_REASON,
-        uncertainty_kind=UncertaintyKind.STATISTICAL_1_SIGMA,
-        uncertainty_method=_DEPTH_UNCERTAINTY,
-        band="Gaia G (330 to 1050 nm) as the stack's zero point is set; the stack's filter is not G.",
-        register_entry="STK-36",
-    ),
-    _context_metric(
-        STACKING_EXPECTED_MASTER_DARK_NOISE_STACK_UNIT,
-        "stack_unit",
-        "The noise the master dark's own noise adds to an empty-aperture sum, in the stack's units.",
-        (
-            "One dark frame has a read noise of R electrons at the stack's gain g (R / g ADU per "
-            "pixel). A master dark averaged from N dark frames has R / (g sqrt(N)) per pixel. The master "
-            "is subtracted from every light frame, so the same pattern enters every frame; it does not "
-            "average down with more lights. The weighted mean of the frames' R / g (each times its "
-            "exposure scale) is multiplied by the stack unit per ADU, by sqrt of the aperture area in "
-            "pixels (independent pixels), by the stack's "
-            "normalization scale, and divided by sqrt(N). N is the number of dark frames the run "
-            "staged. The shot noise of the dark current in each dark frame is not included, because "
-            "the camera profile holds no dark-current rate, so the value is a lower bound for a warm "
-            "sensor. " + _FIXED_PATTERN_NOTE + " Stored for a stack of one exposure group; a stack "
-            "of several groups stacks darks of several lengths and gets no value."
-        ),
-        (
-            "The member frames' gain and read noise from the camera profile, their weights, and the "
-            "count of dark frames the run applied. Not measured when no dark was applied, the "
-            "stack combines several exposure groups, or the frame inputs are missing."
-        ),
-        "pipelines.stacking.post_processing.expected_noise.expected_master_dark_noise",
-        better=Direction.LOWER,
-        purpose_reason=(
-            "It is a named part of the fixed-pattern noise, so the loss account can say how much of the "
-            "excess the master dark explains. The master flat's part is "
-            "`stacking.flat_noise_in_aperture_stack_unit`."
-        ),
-        uncertainty_method=_NO_PROPAGATED_UNCERTAINTY,
-        register_entry="STK-39",
     ),
 )
 
@@ -1372,83 +958,12 @@ _NOTICE_CHECKS: tuple[CheckSpec, ...] = (
 # ---------------------------------------------------------------------------
 
 # The note added to the sample definition of each stack star-shape metric.
-_STACK_STAR_SHAPE_NOTE = (
-    " For a stack the same measurement runs on the stacked image. A color stack gives one value, from "
-    "its green channel. A spectral stack is not measured."
-)
-
-
-def _stack_star_shape_spec(frame_name: str, stack_name: str) -> MetricSpec:
-    """Declare the stack form of a frame star-shape metric.
-
-    The stack metric repeats the frame metric's unit, direction, estimator,
-    purpose and evidence identifier, so one definition holds at both levels.
-    Only the name, the checkpoint, the subject level and the texts that name
-    the subject change.
-
-    Parameters
-    ----------
-    frame_name : `str`
-        The name of the frame metric to repeat.
-    stack_name : `str`
-        The name of the stack metric.
-
-    Returns
-    -------
-    spec : `MetricSpec`
-        The declaration of the stack metric.
-    """
-    frame_spec = next(spec for spec in FRAME_METRICS if spec.name == frame_name)
-    fields = frame_spec.model_dump()
-    fields.update(
-        name=stack_name,
-        definition_version=2,
-        checkpoint=Checkpoint.STACKING,
-        levels=(SubjectLevel.STACK,),
-        meaning=f"In the stacked image: {frame_spec.meaning[0].lower()}{frame_spec.meaning[1:]}",
-        sample_definition=frame_spec.sample_definition + _STACK_STAR_SHAPE_NOTE,
-        band="The stack's filter; a color stack is measured on its green channel.",
-        estimator=frame_spec.estimator.replace(frame_name, stack_name),
-    )
-    if frame_spec.purpose_reason:
-        fields["purpose_reason"] = (
-            frame_spec.purpose_reason.replace(frame_name, stack_name)
-            + " In a stack the stars are the sum of many frames, so a round stack from stretched "
-            "frames means the stretch changed from frame to frame."
-        )
-    return MetricSpec.model_validate(fields)
-
-
-_STACK_STAR_SHAPE_METRICS: tuple[MetricSpec, ...] = (
-    _stack_star_shape_spec(FRAME_STAR_ELONGATION, STACKING_STAR_ELONGATION),
-    _stack_star_shape_spec(FRAME_STAR_ELONGATION_ANGLE_DEG, STACKING_STAR_ELONGATION_ANGLE_DEG),
-    _stack_star_shape_spec(FRAME_STAR_ELONGATION_COHERENCE, STACKING_STAR_ELONGATION_COHERENCE),
-    *(
-        _stack_star_shape_spec(frame_name, frame_name.replace("frame.", "stacking.", 1))
-        for frame_name in FRAME_STAR_WIDTH_REGION_PX.values()
-    ),
-)
-
-# The stack metric that repeats each frame star-shape metric, by frame name.
-STACK_STAR_SHAPE_METRIC_BY_FRAME_METRIC: dict[str, str] = {
-    FRAME_STAR_ELONGATION: STACKING_STAR_ELONGATION,
-    FRAME_STAR_ELONGATION_ANGLE_DEG: STACKING_STAR_ELONGATION_ANGLE_DEG,
-    FRAME_STAR_ELONGATION_COHERENCE: STACKING_STAR_ELONGATION_COHERENCE,
-    **{
-        frame_name: frame_name.replace("frame.", "stacking.", 1)
-        for frame_name in FRAME_STAR_WIDTH_REGION_PX.values()
-    },
-}
-
-
 STACKING_METRICS: tuple[MetricSpec, ...] = (
     *_DECLARED_BEFORE_PHASE_3,
-    *_STACK_STAR_SHAPE_METRICS,
     *_VALUE_METRICS,
     *_NOISE_AND_WEIGHT_METRICS,
     *_SCIENCE_METRICS,
     *_NOISE_BREAKDOWN_METRICS,
-    *_FRAME_SHAPE_METRICS,
 )
 
 # The gate name (as in the stack summary) mapped to the metric that stores it.

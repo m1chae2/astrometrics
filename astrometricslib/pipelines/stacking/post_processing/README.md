@@ -9,7 +9,7 @@ Terms are defined in the [glossary](../../../../documentation/Glossary.md).
 - **Checks.** The pipeline checks for blank areas, saturated stars, a star too bright for the exposure, many rejected pixels and stars wider than the frames predict. A failed check is a warning.
 - **Noise.** The noise is measured in empty patches of sky. The same patches serve every later stack of the target with the same equipment, so two stacks can be compared. A stack much noisier than its frames predict holds noise that more frames do not remove.
 - **Two halves.** Two stacks, each of half the frames, are subtracted. What they share cancels and the random noise stays.
-- **Frames.** Each frame gets its weight, and its turn and shift are recorded. They show drift and poor polar alignment.
+- **Frames.** The weight each frame has in the stack is recorded.
 
 ## Making the picture
 
@@ -33,8 +33,8 @@ A sharp monochrome stack can also take its color from a color stack of the same 
 | `stack_noise.py`, `empty_apertures.py`, `aperture_placement.py`, `aperture_storage.py`, `aperture_size_noise.py`, `stack_image.py` | Choose the empty patches and measure the noise in them |
 | `expected_noise.py`, `normalization_scale.py`, `flat_noise_contribution.py` | Work out the noise to expect |
 | `depth_limits.py` | Says how faint a stack reaches |
-| `stack_membership.py`, `field_rotation.py` | Record the weight and turn of each frame |
-| `stack_star_shape.py`, `background_gradient.py` | Measure the star shapes and the sky |
+| `stack_membership.py` | Works out the weight of each frame |
+| `background_gradient.py` | Measures the sky |
 | `stack_crop.py`, `quarter_turn.py` | Trim and turn the stack |
 | `previous_stack.py`, `interrupted_jobs.py` | Keep the last stack and restore it after a failure |
 | `stack_measurement.py`, `stack_quality_report.py`, `stack_comparison.py` | Report on a stack and compare two |

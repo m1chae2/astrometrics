@@ -45,7 +45,6 @@ from astrometricslib.models.target import STAR_WIDTH_METHOD, FrameCapture, Frame
 from astrometricslib.pipelines.shared.quality.frame_measurement import frame_metric_set_fingerprint
 from astrometricslib.pipelines.shared.quality.metrics import (
     FRAME_BACKGROUND_LEVEL,
-    FRAME_READ_NOISE_E,
     FRAME_SKY_RATE_E_PER_S_PER_PX,
     FRAME_STAR_WIDTH_MOFFAT_PX,
 )
@@ -71,7 +70,6 @@ from astrometricslib.pipelines.stacking.frame_measurement_run import (
     set_aside_measurements_for_frame,
 )
 from astrometricslib.pipelines.stacking.metrics import (
-    FRAME_POINTING_OFFSET_FRACTION,
     FRAME_SET_ASIDE_SKY_MEDIAN,
     FRAME_SKY_UNEVENNESS,
 )
@@ -476,8 +474,6 @@ def test_the_sky_in_electrons_uses_the_bias_of_the_frames_own_setting(
     assert all(row.status == MeasurementStatus.MEASURED for row in sky)
     # (500 - 100) ADU x 0.5 e-/ADU / 10 s = 20 e-/s/px
     assert sky[0].value == pytest.approx(20.0, rel=0.02)
-    read_noise = store.query(metric=FRAME_READ_NOISE_E)
-    assert read_noise[0].value == pytest.approx(2.0)
     assert store.query(metric=FRAME_BACKGROUND_LEVEL)[0].value == pytest.approx(SKY_ADU, rel=0.01)
 
 
@@ -539,8 +535,8 @@ def test_the_capture_setting_describes_the_frame(target: Target) -> None:
     assert setting.filter_name is None
 
 
-def test_set_aside_numbers_become_three_rows_and_a_missing_check_is_not_measured(target: Target) -> None:
-    """Sky unevenness and pointing rows say why a check could not be made."""
+def test_set_aside_numbers_become_two_rows_and_a_missing_check_is_not_measured(target: Target) -> None:
+    """The sky unevenness row says why the check could not be made."""
     common = {
         "run_id": "run-test",
         "job_id": None,
@@ -548,7 +544,7 @@ def test_set_aside_numbers_become_three_rows_and_a_missing_check_is_not_measured
         "capture_setting_id": 7,
     }
     rows = set_aside_measurements_for_frame(
-        {"sky_median_adu": 512.0, "sky_unevenness": 0.04, "pointing_offset_fraction": 0.01},
+        {"sky_median_adu": 512.0, "sky_unevenness": 0.04},
         target.frames[0],
         "M 99",
         **common,
@@ -556,19 +552,17 @@ def test_set_aside_numbers_become_three_rows_and_a_missing_check_is_not_measured
     by_metric = {row.metric: row for row in rows}
     assert by_metric[FRAME_SET_ASIDE_SKY_MEDIAN].value == pytest.approx(512.0)
     assert by_metric[FRAME_SKY_UNEVENNESS].value == pytest.approx(0.04)
-    assert by_metric[FRAME_POINTING_OFFSET_FRACTION].value == pytest.approx(0.01)
 
     rows = set_aside_measurements_for_frame(
-        {"sky_median_adu": 512.0, "sky_unevenness": None, "pointing_offset_fraction": None},
+        {"sky_median_adu": 512.0, "sky_unevenness": None},
         target.frames[0],
         "M 99",
         **common,
     )
-    assert len(rows) == 3
-    for metric in (FRAME_SKY_UNEVENNESS, FRAME_POINTING_OFFSET_FRACTION):
-        missing = next(row for row in rows if row.metric == metric)
-        assert missing.status == MeasurementStatus.NOT_MEASURED
-        assert missing.reason
+    assert len(rows) == 2
+    missing = next(row for row in rows if row.metric == FRAME_SKY_UNEVENNESS)
+    assert missing.status == MeasurementStatus.NOT_MEASURED
+    assert missing.reason
 
 
 def test_the_stage_records_set_aside_rows_for_kept_frames(
@@ -583,7 +577,6 @@ def test_the_stage_records_set_aside_rows_for_kept_frames(
             "path": frame.path,
             "sky_median_adu": 500.0 + index,
             "sky_unevenness": 0.05,
-            "pointing_offset_fraction": 0.01,
         }
         for index, frame in enumerate(lights)
     ]

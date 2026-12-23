@@ -29,6 +29,7 @@ from astrometricslib.models.target import FrameCapture, FrameRecord
 from astrometricslib.models.test.frame_support import make_frame
 from astrometricslib.pipelines.shared.quality.clipped_frames import CLIPPED_FRAME_ZERO_FRACTION
 from astrometricslib.pipelines.shared.quality.frame_measurement import (
+    frame_metric_set_fingerprint,
     frame_subject_id,
     measure_clipped_mean_adu,
     measure_frame,
@@ -36,20 +37,14 @@ from astrometricslib.pipelines.shared.quality.frame_measurement import (
 from astrometricslib.pipelines.shared.quality.metric_registry import get_metric_registry
 from astrometricslib.pipelines.shared.quality.metrics import (
     FRAME_BACKGROUND_LEVEL,
-    FRAME_DETECTED_REGION_COUNT,
     FRAME_FOCUSER_TEMPERATURE,
     FRAME_METRICS,
-    FRAME_READ_NOISE_E,
     FRAME_SATURATED_PIXEL_FRACTION,
     FRAME_SENSOR_TEMPERATURE,
-    FRAME_SKY_NOISE_E,
     FRAME_SKY_RATE_E_PER_S_PER_PX,
     FRAME_STAR_ELONGATION,
-    FRAME_STAR_ELONGATION_ANGLE_DEG,
-    FRAME_STAR_ELONGATION_COHERENCE,
     FRAME_STAR_WIDTH_MOFFAT_ARCSEC,
     FRAME_STAR_WIDTH_MOFFAT_PX,
-    FRAME_STAR_WIDTH_REGION_PX,
 )
 from astrometricslib.pipelines.shared.quality.record_measurements import (
     check_measurement_against_registry,
@@ -401,31 +396,21 @@ def test_star_width_is_recovered_in_pixels_and_arcseconds(
     assert "frame record" in width_arcsec.reason
 
 
-def test_the_star_shape_rows_follow_the_star_list(
+def test_the_elongation_follows_the_star_list(
     round_frame_result: dict[str, list[QualityMeasurement]],
 ) -> None:
-    """The elongation, its direction and every region come from the list."""
+    """The elongation comes from the list."""
     assert round_frame_result[FRAME_STAR_ELONGATION][0].value == pytest.approx(1.05)
-    assert round_frame_result[FRAME_STAR_ELONGATION_ANGLE_DEG][0].value == pytest.approx(30.0)
-    for metric in FRAME_STAR_WIDTH_REGION_PX.values():
-        assert round_frame_result[metric][0].value == pytest.approx(TRUE_WIDTH_PX)
-    coherence = round_frame_result[FRAME_STAR_ELONGATION_COHERENCE][0]
-    assert coherence.value is not None and 0.0 <= coherence.value <= 1.0
 
 
-def test_sky_in_electrons_and_the_two_noise_parts(
+def test_sky_in_electrons_follows_from_the_inputs(
     round_frame_result: dict[str, list[QualityMeasurement]],
 ) -> None:
-    """Sky rate and the two noise parts follow from the inputs."""
+    """The sky above the bias, times the gain, over the exposure."""
     sky_electrons = SKY_ABOVE_BIAS_ADU * GAIN_E_PER_ADU
     rate = round_frame_result[FRAME_SKY_RATE_E_PER_S_PER_PX][0]
-    noise = round_frame_result[FRAME_SKY_NOISE_E][0]
-    read = round_frame_result[FRAME_READ_NOISE_E][0]
     assert rate.status == MeasurementStatus.MEASURED
     assert rate.value == pytest.approx(sky_electrons / EXPOSURE_SECONDS, rel=0.02)
-    assert noise.value == pytest.approx(math.sqrt(sky_electrons), rel=0.02)
-    assert read.value == READ_NOISE_E
-    assert read.status == MeasurementStatus.MEASURED
 
 
 def test_header_metrics_come_from_the_frame_record(
@@ -439,31 +424,28 @@ def test_header_metrics_come_from_the_frame_record(
 def test_existing_metrics_agree_with_the_functions_that_define_them(
     round_frame_result: dict[str, list[QualityMeasurement]],
 ) -> None:
-    """The background, saturation and region count are reported."""
+    """The background and the saturation are reported."""
     background = round_frame_result[FRAME_BACKGROUND_LEVEL][0].value
     assert background == pytest.approx(BIAS_LEVEL_ADU + SKY_ABOVE_BIAS_ADU, rel=0.01)
     assert round_frame_result[FRAME_SATURATED_PIXEL_FRACTION][0].value == pytest.approx(0.0)
-    assert round_frame_result[FRAME_DETECTED_REGION_COUNT][0].value > 10
 
 
-def test_assumed_gain_and_read_noise_are_stored_as_assumed(round_frame_path: str) -> None:
-    """A gain or read noise that was not measured is stored as assumed."""
+def test_a_sky_from_an_assumed_gain_is_stored_as_assumed(round_frame_path: str) -> None:
+    """A gain that was not measured makes the sky an assumed value."""
     rows = _by_metric(_run(round_frame_path, camera_profile=_profile(noise_kind=ProvenanceKind.ASSUMED)))
-    for metric in (FRAME_SKY_RATE_E_PER_S_PER_PX, FRAME_SKY_NOISE_E, FRAME_READ_NOISE_E):
-        assert rows[metric][0].status == MeasurementStatus.ASSUMED
-        assert rows[metric][0].reason
+    assert rows[FRAME_SKY_RATE_E_PER_S_PER_PX][0].status == MeasurementStatus.ASSUMED
+    assert rows[FRAME_SKY_RATE_E_PER_S_PER_PX][0].reason
 
 
-def test_a_setting_missing_from_the_profile_gives_not_measured_sky_and_read_noise(
+def test_a_setting_missing_from_the_profile_gives_a_sky_that_is_not_measured(
     round_frame_path: str,
 ) -> None:
     """No entry for the setting: no gain is applied and the reason says so."""
     rows = _by_metric(_run(round_frame_path, camera_profile=_profile(with_entry=False)))
-    for metric in (FRAME_SKY_RATE_E_PER_S_PER_PX, FRAME_SKY_NOISE_E, FRAME_READ_NOISE_E):
-        measurement = rows[metric][0]
-        assert measurement.status == MeasurementStatus.NOT_MEASURED
-        assert measurement.value is None
-        assert "gain 100" in measurement.reason
+    measurement = rows[FRAME_SKY_RATE_E_PER_S_PER_PX][0]
+    assert measurement.status == MeasurementStatus.NOT_MEASURED
+    assert measurement.value is None
+    assert "gain 100" in measurement.reason
     assert rows[FRAME_STAR_WIDTH_MOFFAT_PX][0].status == MeasurementStatus.MEASURED
 
 
@@ -480,20 +462,17 @@ def test_no_camera_profile_gives_not_measured_where_the_profile_is_needed(round_
     for metric in (
         FRAME_SATURATED_PIXEL_FRACTION,
         FRAME_SKY_RATE_E_PER_S_PER_PX,
-        FRAME_SKY_NOISE_E,
-        FRAME_READ_NOISE_E,
     ):
         assert rows[metric][0].status == MeasurementStatus.NOT_MEASURED
         assert rows[metric][0].reason
     assert rows[FRAME_STAR_WIDTH_MOFFAT_PX][0].value is not None
 
 
-def test_no_bias_level_gives_not_measured_sky_but_still_the_read_noise(round_frame_path: str) -> None:
+def test_no_bias_level_gives_a_sky_that_is_not_measured(round_frame_path: str) -> None:
     """The raw frame does not state its bias level, so the caller gives it."""
     rows = _by_metric(_run(round_frame_path, bias_level_adu=None))
     assert rows[FRAME_SKY_RATE_E_PER_S_PER_PX][0].status == MeasurementStatus.NOT_MEASURED
     assert "bias level" in rows[FRAME_SKY_RATE_E_PER_S_PER_PX][0].reason
-    assert rows[FRAME_READ_NOISE_E][0].value == READ_NOISE_E
 
 
 def test_no_pixel_scale_gives_not_measured_arcseconds_only(round_frame_path: str) -> None:
@@ -518,7 +497,7 @@ def test_a_failed_siril_leaves_the_other_metrics_measured(round_frame_path: str)
     failed = StarShapes(reason=f"{STAR_LIST_FAILED_REASON_PREFIX}: not found")
     rows = _by_metric(_run(round_frame_path, star_shapes=failed))
     assert rows[FRAME_BACKGROUND_LEVEL][0].value is not None
-    for metric in (FRAME_STAR_WIDTH_MOFFAT_PX, FRAME_STAR_ELONGATION, *FRAME_STAR_WIDTH_REGION_PX.values()):
+    for metric in (FRAME_STAR_WIDTH_MOFFAT_PX, FRAME_STAR_ELONGATION):
         assert rows[metric][0].status == MeasurementStatus.NOT_MEASURED
         assert rows[metric][0].reason == failed.reason
 
@@ -541,7 +520,6 @@ def test_an_unreadable_file_gives_not_measured_pixel_metrics_and_keeps_the_rest(
     assert rows[FRAME_BACKGROUND_LEVEL][0].status == MeasurementStatus.NOT_MEASURED
     assert "could not be read" in rows[FRAME_BACKGROUND_LEVEL][0].reason
     assert rows[FRAME_SENSOR_TEMPERATURE][0].value == pytest.approx(-10.0)
-    assert rows[FRAME_READ_NOISE_E][0].value == READ_NOISE_E
 
 
 def test_a_frame_stored_as_color_planes_is_measured_per_plane(tmp_path: Path) -> None:
@@ -605,12 +583,10 @@ def test_a_frame_with_no_sensor_temperature_has_an_assumed_sky(round_frame_path:
     frame = _frame_record(round_frame_path, sensor_temperature_c=None)
     rows = _by_metric(_run(round_frame_path, frame=frame))
 
-    for metric in (FRAME_SKY_RATE_E_PER_S_PER_PX, FRAME_SKY_NOISE_E):
-        assert rows[metric][0].status == MeasurementStatus.ASSUMED
-        assert "uncooled" in rows[metric][0].reason
-        assert "dark current" in rows[metric][0].reason
-    # Read noise does not depend on the cooling and stays measured.
-    assert rows[FRAME_READ_NOISE_E][0].status == MeasurementStatus.MEASURED
+    sky = rows[FRAME_SKY_RATE_E_PER_S_PER_PX][0]
+    assert sky.status == MeasurementStatus.ASSUMED
+    assert "uncooled" in sky.reason
+    assert "dark current" in sky.reason
 
 
 def test_measuring_a_frame_writes_nothing(tmp_path: Path) -> None:
@@ -674,16 +650,13 @@ def test_lookup_reports_a_profile_entry_that_holds_only_a_gain() -> None:
 
 
 def test_every_new_metric_names_a_function_that_exists() -> None:
-    """The seven new declarations each name a function that exists."""
+    """Each star and sky metric names a function that exists."""
     registry = get_metric_registry()
     for name in (
         FRAME_STAR_WIDTH_MOFFAT_PX,
         FRAME_STAR_WIDTH_MOFFAT_ARCSEC,
         FRAME_STAR_ELONGATION,
-        FRAME_STAR_ELONGATION_ANGLE_DEG,
         FRAME_SKY_RATE_E_PER_S_PER_PX,
-        FRAME_SKY_NOISE_E,
-        FRAME_READ_NOISE_E,
     ):
         module_path, function_name = registry.get(name).computed_by.rsplit(".", 1)
         assert module_path.startswith("pipelines.shared.quality.")
@@ -790,7 +763,7 @@ def test_lookup_uses_another_offset_only_for_a_frame_known_to_be_unclipped() -> 
 
 
 def test_measure_frame_uses_the_offset_fallback_for_an_unclipped_frame(round_frame_path: str) -> None:
-    """A frame with no zero pixels borrows offset 10 gain and read noise."""
+    """A frame with no zero pixels borrows the gain of offset 10."""
     rows = _by_metric(
         _run(
             round_frame_path,
@@ -798,17 +771,16 @@ def test_measure_frame_uses_the_offset_fallback_for_an_unclipped_frame(round_fra
             clipped_zero_fraction_limit=CLIPPED_FRAME_ZERO_FRACTION.default,
         )
     )
-    assert rows[FRAME_READ_NOISE_E][0].status == MeasurementStatus.MEASURED
-    assert "offset fallback" in rows[FRAME_READ_NOISE_E][0].reason
     assert rows[FRAME_SKY_RATE_E_PER_S_PER_PX][0].status == MeasurementStatus.MEASURED
+    assert "offset fallback" in rows[FRAME_SKY_RATE_E_PER_S_PER_PX][0].reason
 
 
 def test_measure_frame_refuses_the_offset_fallback_without_a_limit_or_for_a_clipped_frame(
     round_frame_path: str, tmp_path: Path
 ) -> None:
-    """With no limit, or 30% zero pixels, there is no gain or read noise."""
+    """With no limit, or 30% zero pixels, there is no gain."""
     rows = _by_metric(_run(round_frame_path, camera_profile=_profile_at_offset_ten()))
-    assert rows[FRAME_READ_NOISE_E][0].status == MeasurementStatus.NOT_MEASURED
+    assert rows[FRAME_SKY_RATE_E_PER_S_PER_PX][0].status == MeasurementStatus.NOT_MEASURED
     pixels = _make_frame_pixels()
     pixels[:, : int(0.3 * pixels.shape[1])] = 0.0
     clipped_path = _write_frame(tmp_path, pixels)
@@ -819,8 +791,8 @@ def test_measure_frame_refuses_the_offset_fallback_without_a_limit_or_for_a_clip
             clipped_zero_fraction_limit=CLIPPED_FRAME_ZERO_FRACTION.default,
         )
     )
-    assert rows[FRAME_READ_NOISE_E][0].status == MeasurementStatus.NOT_MEASURED
-    assert "clipped at zero" in rows[FRAME_READ_NOISE_E][0].reason
+    assert rows[FRAME_SKY_RATE_E_PER_S_PER_PX][0].status == MeasurementStatus.NOT_MEASURED
+    assert "clipped at zero" in rows[FRAME_SKY_RATE_E_PER_S_PER_PX][0].reason
 
 
 def _mark_synthetic(path: str, value: object) -> None:
@@ -857,3 +829,11 @@ def test_a_false_synthetic_card_adds_no_warning(tmp_path: Path) -> None:
     path = _write_frame(tmp_path, _make_frame_pixels())
     _mark_synthetic(path, False)
     assert "frame.notice_synthetic" not in _by_metric(_run(path))
+
+
+def test_dropping_a_metric_does_not_measure_every_frame_again() -> None:
+    """The stamp that measured frames carry is still the present one."""
+    assert frame_metric_set_fingerprint() == "2d548d241f14", (
+        "The frame metrics changed, so every frame of a library is read and measured again. When a metric "
+        "was only dropped, add it to `_DROPPED_METRICS`. When one was added or redefined, change this value."
+    )

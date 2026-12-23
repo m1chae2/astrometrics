@@ -8,6 +8,7 @@
  * engine component free of overlay-specific sizing knowledge (reticle radii, etc.).
  */
 
+import { firstOffsetOf } from './alignmentMatch';
 import { PlanetariumSource, PlanetariumTarget } from '../../common/types/planetariumTypes';
 import { getAltAz, projectAltAz, pixelsPerDegree } from './projectionMath';
 import { shouldOccludeBelowHorizon, targetExtentDegrees } from '../layers/overlayShared';
@@ -47,7 +48,7 @@ export interface HitTestParams {
   /** Whether the alignment overlay is visible. */
   showAlignment?: boolean;
   /** Plate solves grouped by target (from the library) to hit test against. */
-  alignmentTargets?: import('../../common/types/backendTypes').AlignmentTargetSession[];
+  alignmentTargets?: import('../../common/types/planetariumTypes').PlacedAlignment[];
 }
 
 /**
@@ -98,7 +99,7 @@ export function findNearestSource(params: HitTestParams): PlanetariumSource | nu
           type: 'alignment',
           altitude: alt,
           azimuth: az,
-          alignmentAttempt: cluster.attempts?.[0],
+          alignmentAttempt: firstOffsetOf(cluster),
           alignmentSession: cluster,
         };
       }

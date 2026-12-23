@@ -15,11 +15,12 @@ import { safeParse, formatRA, formatDec } from '../utils/coordinateUtils';
 import { formatDuration } from '../utils/durationFormat';
 import { computeChartMaxBound, computeRingStep } from '../utils/chartScale';
 import { Button } from '../../common/components/Button';
-import { AlignmentAttempt, AlignmentTargetSession } from '../../common/types/backendTypes';
+import { AlignmentAttempt } from '../../common/types/backendTypes';
+import type { PlacedAlignment } from '../../common/types/planetariumTypes';
 
 interface SectionProps {
   /** The session's alignment point. */
-  session: AlignmentTargetSession;
+  session: PlacedAlignment;
   /** The first solve of the session, for the single-frame rows and the timestamp. */
   attempt?: AlignmentAttempt;
   /** Right ascension of the point in degrees. */

@@ -203,11 +203,7 @@ def test_a_long_ranking_is_shortened_for_the_mcp_reply_and_keeps_the_best() -> N
 
 def test_a_review_with_long_evidence_lists_is_cut_for_the_mcp_reply_budget() -> None:
     """Statements keep fewer references, count the lost ones, and all stay."""
-    from wayfindinglib.models.session.night_quality import (
-        GuidingNightSummary,
-        NightQuality,
-        NightTargetQuality,
-    )
+    from wayfindinglib.models.session.night_quality import NightQuality, NightTargetQuality
 
     statement = _busy_statement(700)
     entries = [
@@ -226,7 +222,6 @@ def test_a_review_with_long_evidence_lists_is_cut_for_the_mcp_reply_budget() -> 
         night_id="2026-10-02",
         targets=entries,
         needs_attention=NeedsAttention(warning_count=12, worst_severity=Severity.ADVICE),
-        guiding=GuidingNightSummary(available=False, reason="No guiding."),
     )
     assert reply_characters(review) > MAXIMUM_REPLY_CHARACTERS
     fitted = fit_reply_to_budget(review)

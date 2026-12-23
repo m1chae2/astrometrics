@@ -1,14 +1,14 @@
 /**
  * @file useTargetReadPrefetch.ts
- * @description Reads the selected target's star shapes and frame statuses ahead of time, so the
- * first visit to Image Processing shows them at once.
+ * @description Reads the selected target's frame statuses ahead of time, so the first visit to
+ * Image Processing shows them at once.
  *
- * The Image Processing display asks for these two slow reads only while it is on screen, so they do
+ * The Image Processing display asks for this slow read only while it is on screen, so it does
  * not slow the start of the app (see `targetReadQueryPolicy.ts`). On its own, that made the first
- * visit slow: the star-shape read can take seconds, and it only started when the display was opened.
+ * visit slow: the read can take seconds, and it only started when the display was opened.
  * This hook closes that gap. It waits until start-up is over (`useIsAppReady`) and the browser is
- * idle, then reads the two answers for the selected target into the shared cache. When the display
- * opens, it finds them there and shows them with no new call.
+ * idle, then reads the answer for the selected target into the shared cache. When the display
+ * opens, it finds it there and shows it with no new call.
  *
  * Rules:
  * - Only the selected target is read ahead, and only when it has frames on this computer (it is in
@@ -16,11 +16,10 @@
  * - A new selection is read ahead once it has stayed the same for a moment
  *   (`SELECTION_SETTLE_MS`), not on every click.
  * - A kept answer that is still fresh, or a read already on its way, is not asked again.
- * - When a change marks the selected target's kept reads as old while the display is hidden,
- *   React Query does not read them again by itself. This hook notices the change and reads them
+ * - When a change marks the selected target's kept read as old while the display is hidden,
+ *   React Query does not read it again by itself. This hook notices the change and reads it
  *   ahead again at the next idle moment.
- * - The read-ahead uses the same key and read as the display (`starShapesQuery`,
- *   `frameStatusesQuery`), so the display always finds what was read ahead.
+ * - The read-ahead uses the same key and read as the display (`frameStatusesQuery`), so the display always finds what was read ahead.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -30,7 +29,7 @@ import { useIsAppReady } from '../../common/utils/appBootReadiness';
 import { runWhenIdle } from '../../common/utils/runWhenIdle';
 import { TARGET_LIST_QUERY_KEY } from '../../common/queries/useTargetListQuery';
 import { isTargetInList, type TargetListEntry } from '../../common/hooks/targetListFiltering';
-import { frameStatusesQuery, starShapesQuery } from './targetReadQueryPolicy';
+import { frameStatusesQuery } from './targetReadQueryPolicy';
 
 /**
  * How long, in milliseconds, a new selection (or a change to the selected target's data) must stay
@@ -45,7 +44,7 @@ export const PREFETCH_IDLE_TIMEOUT_MS = 2000;
 export const PREFETCH_FALLBACK_DELAY_MS = 50;
 
 /**
- * Reads one target's star shapes and frame statuses into the cache, unless a kept answer is still
+ * Reads one target's frame statuses into the cache, unless a kept answer is still
  * fresh or a read is already on its way. A target without frames on this computer is skipped.
  * A failed read is not kept and shows no message; the display asks again when it opens.
  * @param queryClient The app's query client.
@@ -55,10 +54,6 @@ export function prefetchTargetReads(queryClient: QueryClient, targetId: string):
     const targetList = queryClient.getQueryData<readonly (TargetListEntry | string)[]>(TARGET_LIST_QUERY_KEY);
     if (!Array.isArray(targetList) || !isTargetInList(targetList, targetId)) return;
     // A read on its way is left alone. `prefetchQuery` itself skips a fresh kept answer.
-    const starShapes = starShapesQuery(targetId);
-    if (queryClient.getQueryState(starShapes.queryKey)?.fetchStatus !== 'fetching') {
-        void queryClient.prefetchQuery(starShapes);
-    }
     const frameStatuses = frameStatusesQuery(targetId);
     if (queryClient.getQueryState(frameStatuses.queryKey)?.fetchStatus !== 'fetching') {
         void queryClient.prefetchQuery(frameStatuses);
@@ -66,28 +61,25 @@ export function prefetchTargetReads(queryClient: QueryClient, targetId: string):
 }
 
 /**
- * Reads the selected target's star shapes and frame statuses ahead, once start-up is over and the
- * browser is idle. Use it once, in the main app.
+ * Reads the selected target's frame statuses ahead, once start-up is over and the browser is
+ * idle. Use it once, in the main app.
  */
 export function useTargetReadPrefetch(): void {
     const queryClient = useQueryClient();
     const { selectedTarget } = useTargetContext();
     const isAppReady = useIsAppReady();
-    // Goes up each time the selected target's kept reads are marked old.
+    // Goes up each time the selected target's kept read is marked old.
     const [invalidationCount, setInvalidationCount] = useState(0);
     // True once the first read-ahead after start-up has been planned. Later ones wait to settle.
     const hasPlannedFirstRef = useRef(false);
 
-    // Notice when the selected target's kept reads are marked old, so they are read ahead again.
+    // Notice when the selected target's kept read is marked old, so it is read ahead again.
     useEffect(() => {
         if (!selectedTarget) return undefined;
-        const watchedHashes = new Set([
-            hashKey(starShapesQuery(selectedTarget).queryKey),
-            hashKey(frameStatusesQuery(selectedTarget).queryKey),
-        ]);
+        const watchedHash = hashKey(frameStatusesQuery(selectedTarget).queryKey);
         return queryClient.getQueryCache().subscribe((event) => {
             if (event.type !== 'updated' || event.action.type !== 'invalidate') return;
-            if (watchedHashes.has(event.query.queryHash)) setInvalidationCount((count) => count + 1);
+            if (event.query.queryHash === watchedHash) setInvalidationCount((count) => count + 1);
         });
     }, [queryClient, selectedTarget]);
 

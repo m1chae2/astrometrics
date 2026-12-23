@@ -5,7 +5,8 @@
 
 import { PlanetariumSource, PlanetariumTarget, ConstellationLineSegment, StackSkyPicture } from '../../common/types/planetariumTypes';
 import type { FramingPanelCorners } from './FramingOverlay';
-import { AlignmentTargetSession, PolarAlignmentStatus, TrackingRiskMap } from '../../common/types/backendTypes';
+import { PolarAlignmentStatus, TrackingRiskMap } from '../../common/types/backendTypes';
+import type { PlacedAlignment } from '../../common/types/planetariumTypes';
 
 /**
  * Interface representing the read-only projection, coordinates, and view configuration
@@ -57,7 +58,7 @@ export interface ProjectionContext {
   /** Show alignment pointing vectors and polar alignment overlay. */
   showAlignment?: boolean;
   /** Plate solves grouped by target, with tracking statistics from the library. */
-  alignmentTargets?: AlignmentTargetSession[];
+  alignmentTargets?: PlacedAlignment[];
   /** Polar Alignment Assistant (PAA) status and coordinates. */
   polarAlignment?: PolarAlignmentStatus | null;
   /** Selected historical session identifier being reviewed. */

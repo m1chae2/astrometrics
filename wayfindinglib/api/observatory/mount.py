@@ -18,7 +18,7 @@ from astropy.coordinates import SkyCoord
 from astrometricslib import SkyPosition, StellarObject, Target
 from wayfindinglib.api.observatory.context import ControlChild
 from wayfindinglib.models.session.correction_result import PointingCorrection
-from wayfindinglib.models.session.telemetry import MountPointingModel
+from wayfindinglib.models.session.telemetry import PointingModel
 
 __all__ = ["MountControl"]
 
@@ -218,7 +218,7 @@ class MountControl(ControlChild):
         solved_ra_deg: float,
         solved_dec_deg: float,
         iteration: int,
-        pointing_model: MountPointingModel | None = None,
+        pointing_model: PointingModel | None = None,
     ) -> PointingCorrection:
         """Compute one iteration's pointing error and the move that closes it.
 
@@ -234,7 +234,7 @@ class MountControl(ControlChild):
             Where the plate solve says it points, in degrees.
         iteration : `int`
             Which centering iteration this is, from 1.
-        pointing_model : `MountPointingModel`, optional
+        pointing_model : `PointingModel`, optional
             Tonight's fitted model, fed forward into the correction.
             Not looked up automatically: it belongs to one night.
 
@@ -264,7 +264,7 @@ class MountControl(ControlChild):
         attempts: list[dict[str, Any]],
         latitude_deg: float | None = None,
         longitude_deg: float | None = None,
-    ) -> MountPointingModel:
+    ) -> PointingModel:
         """Fit tonight's polar alignment error from this session's solves.
 
         Never saved: polar alignment changes every time it is redone, so
@@ -283,7 +283,7 @@ class MountControl(ControlChild):
 
         Returns
         -------
-        model : `MountPointingModel`
+        model : `PointingModel`
             The fitted model.
         """
         from wayfindinglib.tasks.control_tasks.calibration_routines import (

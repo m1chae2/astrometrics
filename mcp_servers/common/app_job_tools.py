@@ -36,7 +36,6 @@ tools; the library servers do not reflect them."""
 
 LIVE_STATUS_TOOLS: dict[str, str] = {
     "observatory_get_status": "observatory.get_status",
-    "review_nights_get_live_status": "review.nights.get_live_status",
 }
 """Tool name -> the `Wayfinder` method it reads. These tools read live device
 state or the night in progress, and only the backend owns the hardware, so the

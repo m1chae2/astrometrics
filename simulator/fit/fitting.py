@@ -18,8 +18,8 @@ Fitted settings (row: INDI property; public call; conversion; without data):
 
 * ``guide_rate``: mount ``GUIDE_RATE_WE``, ``GUIDE_RATE_NS`` (0 to 1);
   ``_internal.query_guider_calibrations``, else the newest run of
-  ``review.guiding.query_runs``; Dec speed in arcsec/s divided by 15, used on
-  both axes (a log's right ascension speed includes cos(dec)); default.
+  ``observatory.performance.query``; Dec speed in arcsec/s divided by 15,
+  used on both axes (a log's right ascension speed includes cos(dec)); default.
 * ``periodic_error``: main ``SIM_PEPERIOD``, ``SIM_PEMAX``; guide
   ``SIM_PE_PERIOD``, ``SIM_PE_MAX``; ``_internal.measure_unguided_error``
   (medians over the runs); zero-to-peak amplitude divided by cos(dec), a period
@@ -31,22 +31,22 @@ Fitted settings (row: INDI property; public call; conversion; without data):
   frame-to-frame change divided by sqrt(2) times sqrt(3), right ascension
   divided by cos(dec); default.
 * ``polar_error``: both cameras ``SIM_POLAR`` (arcmin), ``SIM_POLARDRIFT``;
-  ``review.alignment.get_polar_alignment``; total error divided by 60, drift
-  element 1; zero.
+  the mount part of ``observatory.get_status``; total error divided by 60,
+  drift element 1; zero.
 * ``mount_model``: mount ``MOUNT_MODEL`` ``MM_IH``, ``MM_ID`` in arcminutes
   (the other terms always 0, `MOUNT_MODEL_ZERO_TERMS`); the first solve of each
-  target session from ``review.alignment.query``; median signed offset (solved
-  minus commanded), right ascension divided by cos(dec), divided by 60, times
-  `MOUNT_MODEL_SIGNS`; the scatter (`MAD_TO_SIGMA` times the median absolute
-  deviation) goes to the results file's ``go_to_scatter`` entry; zero and no
-  scatter with fewer than 5 first attempts.
+  target session from ``observatory.performance.query``; median signed offset
+  (solved minus commanded), right ascension divided by cos(dec), divided by
+  60, times `MOUNT_MODEL_SIGNS`; the scatter (`MAD_TO_SIGMA` times the median
+  absolute deviation) goes to the results file's ``go_to_scatter`` entry; zero
+  and no scatter with fewer than 5 first attempts.
 * ``dec_backlash``: mount ``DEC_BACKLASH`` (ms);
   ``_internal.measure_spectrum``; as estimated; zero.
-* ``guide_controller``: the PHD2 profile; ``review.guiding.query_runs``;
+* ``guide_controller``: the PHD2 profile; ``observatory.performance.query``;
   aggressiveness, hysteresis, minimum move and exposure of the newest PHD2 run;
   PHD2's defaults.
 * ``seeing``: main ``SIM_FOCUSING.SIM_SEEING``, guide ``SIM_SEEING``;
-  ``review.performance.get_envelope`` (median star width); main as is, guide
+  ``observatory.performance.get_limits`` (median star width); main as is, guide
   converted by `simulator.fit.driver_model` and never narrower than
   ``GUIDE_MINIMUM_STAR_FWHM_PIXELS``; default.
 * ``sky_glow``: main ``SIM_SKYGLOW``; ``_internal.predict_sky_rate``

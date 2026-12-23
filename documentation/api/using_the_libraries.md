@@ -195,7 +195,7 @@ report = wayfinder.planner.sky.get_visibility([target], until=until)
 ranking = wayfinder.planner.sky.get_tonight_advice()
 ```
 
-Without `until`, the report covers one moment, and each object gets its altitude, azimuth, and rise and set times. With `until`, it covers a span and adds the usable hours of the night. Times are in UTC. The `until` argument takes ISO 8601 text, a `datetime` or an Astropy `Time`, and a time with no zone counts as UTC. The call `get_tonight_advice` ranks the targets by what the next hour of each would add. The calls store nothing. The other parts of `wayfinder` are `observatory` (the devices), `execution` (running a night's observations) and `review` (how past nights went).
+Without `until`, the report covers one moment, and each object gets its altitude, azimuth, and rise and set times. With `until`, it covers a span and adds the usable hours of the night. Times are in UTC. The `until` argument takes ISO 8601 text, a `datetime` or an Astropy `Time`, and a time with no zone counts as UTC. The call `get_tonight_advice` ranks the targets by what the next hour of each would add. The calls store nothing. The other parts of `wayfinder` are `observatory` (the devices, and how they did on past nights), `execution` (running a night's observations) and `review` (how good the pictures of past nights are).
 
 To plan a night, make an observation of each target and put them in the package of the night. A target may be in it twice.
 
@@ -214,7 +214,19 @@ Later the same observations say what was taken. `status` is `"complete"` when ev
 ```python
 for observation in planner.observations.query(night="2026-12-22", order_by="time"):
     print(observation.target_id, observation.status, observation.reason)
+    print(observation.performance)
 ```
+
+`performance` says how the equipment did during the observation's own exposures: the guiding error, how far off the first slew ended, the change of the focus temperature and the time lost between exposures. It holds nothing about the pictures; `frame.quality` does. A value that was not measured is `None`. For whole nights, ask the observatory.
+
+```python
+for night in wayfinder.observatory.performance.query(limit=5):
+    print(night.night, night.guiding_rms_arcsec, night.notes)
+limits = wayfinder.observatory.performance.get_limits()
+print(limits.guiding_rms_arcsec, limits.refocus_interval_c)
+```
+
+`query` lists the newest night first, and `get("2026-12-22")` reads one night with its guiding runs and alignments. `get_limits` says what your equipment normally manages, worked out from its past nights. A guiding error above the limit makes stars wider than they should be.
 
 ## Results
 

@@ -15,7 +15,6 @@ from datetime import UTC, datetime
 import pytest
 
 from wayfindinglib.api.observatory import Observatory
-from wayfindinglib.api.review import ObservationReview
 from wayfindinglib.api.test.capture_night_helpers import (
     Library,
     add_frames,
@@ -25,6 +24,7 @@ from wayfindinglib.api.test.capture_night_helpers import (
 from wayfindinglib.api.test.guiding_night_helpers import FIRST_NIGHT, record_guiding_night
 from wayfindinglib.models.quality.statements import StatementKind
 from wayfindinglib.tasks.control_tasks import night_analysis
+from wayfindinglib.tasks.control_tasks.performance_envelope_tasks import get_performance_envelope
 
 
 def test_an_unknown_night_gives_none(observatory: Observatory, library: Library) -> None:
@@ -79,9 +79,9 @@ def test_a_soft_night_is_not_judged_against_itself(observatory: Observatory, lib
     add_frames(library, 8, star_width_arcsec=12.0)
 
     analysis = night_analysis.capture_night_analysis(observatory._context, night)
-    with_everything = ObservationReview(observatory).performance.get_envelope()
-    before = ObservationReview(observatory).performance.get_envelope(
-        until=datetime.fromtimestamp(FIRST_NIGHT + 6 * 86400.0, UTC)
+    with_everything = get_performance_envelope(observatory._context)
+    before = get_performance_envelope(
+        observatory._context, until=datetime.fromtimestamp(FIRST_NIGHT + 6 * 86400.0, UTC)
     )
 
     assert [r.rule for r in analysis.recommendations if r.kind == StatementKind.WARNING] != []

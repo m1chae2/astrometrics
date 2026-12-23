@@ -43,7 +43,7 @@ export interface TargetContextValue {
     /**
      * Tells the screens that library data changed, so they read it again.
      * @param scope Which reload count goes up: target data, frame lists, or both.
-     * @param targetIds The targets that changed. Only their kept reads (star shapes, frame statuses,
+     * @param targetIds The targets that changed. Only their kept reads (frame statuses,
      *     grouped frames) are marked old. Leave it out when the change names no target: then every
      *     target's kept reads are marked old.
      */

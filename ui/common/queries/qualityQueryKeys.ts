@@ -76,16 +76,6 @@ export const qualityQueryKeys = {
         [...QUALITY_QUERY_KEY_PREFIX, 'advisory-target-report', { target_id: targetId }] as const,
 
     /**
-     * The key of an `advisory:star_shapes` call.
-     * It names only the target: `invalidateTargetReads` (in `targetReadQueryKeys.ts`) marks it old
-     * when that target's data changes.
-     * @param targetId The target the verdicts are about.
-     * @return The key, with `target_id` so a measurement of that target refreshes it.
-     */
-    starShapes: (targetId: string) =>
-        [...QUALITY_QUERY_KEY_PREFIX, 'advisory-star-shapes', { target_id: targetId }] as const,
-
-    /**
      * The key of a `target:get_frame_statuses` call. It sits with the quality keys
      * because a frame is "flagged" from its stored star numbers. It names only the target:
      * `invalidateTargetReads` (in `targetReadQueryKeys.ts`) marks it old when that target's data changes.
@@ -105,11 +95,19 @@ export const qualityQueryKeys = {
         [...TONIGHT_RANKING_QUERY_KEY_PREFIX, { at: planningTime }] as const,
 
     /**
-     * The key of a `history:nights` call.
+     * The key of a `performance:query` call.
      * @param limit The most nights to list, or nothing for the default.
      * @return The key. It names no night, so every measurement refreshes it.
      */
-    nights: (limit?: number) => [...QUALITY_QUERY_KEY_PREFIX, 'history-nights', { limit: limit ?? null }] as const,
+    nights: (limit?: number) => [...QUALITY_QUERY_KEY_PREFIX, 'performance-nights', { limit: limit ?? null }] as const,
+
+    /**
+     * The key of a `performance:get` call.
+     * @param observingNightId The night.
+     * @return The key, with `observing_night_id`.
+     */
+    nightPerformance: (observingNightId: string) =>
+        [...QUALITY_QUERY_KEY_PREFIX, 'performance-night', { observing_night_id: observingNightId }] as const,
 
     /**
      * The key of a `history:night_quality` call.
@@ -118,22 +116,4 @@ export const qualityQueryKeys = {
      */
     nightQuality: (observingNightId: string) =>
         [...QUALITY_QUERY_KEY_PREFIX, 'history-night-quality', { observing_night_id: observingNightId }] as const,
-
-    /**
-     * The key of a `history:target_changes` call.
-     * @param observingNightId The night to list, or nothing for the library's choice.
-     * @return The key, with `observing_night_id` when a night is given.
-     */
-    targetChanges: (observingNightId?: string) =>
-        [
-            ...QUALITY_QUERY_KEY_PREFIX,
-            'history-target-changes',
-            observingNightId ? { observing_night_id: observingNightId } : {},
-        ] as const,
-
-    /**
-     * The key of a `history:live_session_status` call.
-     * @return The key. It names no target or night, so every measurement refreshes it.
-     */
-    liveSessionStatus: () => [...QUALITY_QUERY_KEY_PREFIX, 'history-live-status', {}] as const,
 };

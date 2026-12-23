@@ -4,7 +4,7 @@ Description: The orchestrating routines of
 `Wayfinding_Library_Architecture.md` Section 6.7, alongside the existing
 pure computations in `guider_calibration_tasks.py` (deriving a
 `GuiderCalibration` from a measured pulse run) and
-`pointing_model.py` (fitting `MountPointingModel` from plate solves):
+`pointing_model.py` (fitting `PointingModel` from plate solves):
 
 - `run_guider_calibration`: commands the known RA/Dec pulse pair
   `compute_guider_calibration` needs and measures the guide-star
@@ -13,7 +13,7 @@ pure computations in `guider_calibration_tasks.py` (deriving a
   reversal and measures the response delay directly -- far faster and
   cleaner than waiting to observe an organic reversal during normal
   guiding.
-- `run_polar_alignment_assist`: fits `MountPointingModel` from
+- `run_polar_alignment_assist`: fits `PointingModel` from
   whatever plate solves have been collected so far *this session*
   (typically just the first couple, taken deliberately during polar
   alignment) so the ME/MA magnitude can be reported back to the user
@@ -49,7 +49,7 @@ from astrometricslib.parameters import (
 from wayfindinglib.analytics.guide_pulses import GUIDE_RATE_ARCSEC_PER_S
 from wayfindinglib.analytics.pointing_model import fit_pointing_model
 from wayfindinglib.models.equipment_and_site.guider_calibration import GuiderCalibration
-from wayfindinglib.models.session.telemetry import MountPointingModel
+from wayfindinglib.models.session.telemetry import PointingModel
 from wayfindinglib.tasks.control_tasks.guider_calibration_tasks import compute_guider_calibration
 
 CALIBRATION_MOVE_GUIDE_PX = TunedParameter(
@@ -352,7 +352,7 @@ def run_polar_alignment_assist(
     attempts: list[dict[str, Any]],
     latitude_deg: float,
     longitude_deg: float,
-) -> MountPointingModel:
+) -> PointingModel:
     """Fit ME/MA from this session's plate solves for real-time adjustment.
 
     Meant to be called repeatedly as a live feedback loop during
@@ -389,7 +389,7 @@ def run_polar_alignment_assist(
 
     Returns
     -------
-    model : `MountPointingModel`
+    model : `PointingModel`
         The freshly-fit model. `confidence` is ``"insufficient_data"``
         with fewer than 4 timed attempts, or when the attempts are too
         close together on the sky to separate the terms -- call again once

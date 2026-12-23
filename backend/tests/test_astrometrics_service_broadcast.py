@@ -29,8 +29,8 @@ def test_an_unchanged_telescope_update_is_not_sent() -> None:
     """The same values twice send one event, and a new value sends another."""
     service, broadcast = _service()
 
-    service.update_telescope_state({"ra": "01 00 00", "alignmentTargets": [1, 2]})
-    service.update_telescope_state({"ra": "01 00 00", "alignmentTargets": [1, 2]})
+    service.update_telescope_state({"ra": "01 00 00", "alignmentAttempts": [1, 2]})
+    service.update_telescope_state({"ra": "01 00 00", "alignmentAttempts": [1, 2]})
     assert broadcast.call_count == 1
 
     service.update_telescope_state({"ra": "02 00 00"})

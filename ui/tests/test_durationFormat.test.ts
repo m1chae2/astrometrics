@@ -1,7 +1,7 @@
 /**
  * @fileoverview Unit tests for the duration text shown on alignment sessions.
  * The grouping and statistics behind those sessions now come from the
- * library (`AlignmentTargetSession`) and are tested there.
+ * library (`Alignment`) and are tested there.
  */
 
 import { describe, it, expect } from 'vitest';

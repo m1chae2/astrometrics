@@ -169,7 +169,7 @@ export class AlignmentOverlay implements PlanetariumOverlay {
 
       // --- Draw Initial Slew Error Vector Arrow if significant (> 30") ---
       if (cluster.initialErrorArcsec > 30.0) {
-        const first = cluster.attempts?.[0];
+        const first = cluster.timeSeries?.[0];
         const dRa = first?.deltaRaArcsec || 0;
         const dDec = first?.deltaDecArcsec || 0;
         const lengthPx = Math.min(55, Math.max(16, Math.sqrt(cluster.initialErrorArcsec) * 2.8));

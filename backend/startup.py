@@ -24,9 +24,9 @@ functions. They:
 * read the frame states and the grouped frame list of
   those same targets, so the Image Processing panels of the first target
   open from warm caches (`warm_target_reviews`);
-* build the three most recent night reviews once the screens have stopped
+* work out how the equipment did on each night once the screens have stopped
   asking for heavy work, so
-  the Observatory Manager opens at once (`warm_night_reviews`);
+  the Observatory Manager opens at once (`warm_night_performance`);
 * read those Image Processing reviews again in the background after a
   target's data changes during the night (`keep_target_reviews_warm`).
 """
@@ -275,49 +275,23 @@ def warm_start_up_caches() -> None:
         sky_catalog_warmup_finished.set()
 
 
-NIGHT_REVIEW_WARMUP_COUNT = 3
-"""How many of the most recent nights `warm_night_reviews` builds.
-
-Design estimate: the Observatory Manager opens on the latest night, and a user
-looking back
-usually looks at the night or two before. One build takes about 4 s on the
-real library (the first one more), so three nights keep the background work
-to about ten seconds. How the equipment did on all the listed nights takes
-about ten seconds more.
-"""
-
-
-def warm_night_reviews(night_count: int = NIGHT_REVIEW_WARMUP_COUNT) -> None:
-    """Build the most recent night reviews so the first open finds them kept.
+def warm_night_performance() -> None:
+    """Work out how the equipment did on each night the pickers list.
 
     This runs after `warm_start_up_caches` has finished, so it never slows
     the splash screen. It only reads, starts no job and writes no record. It
-    shares the wayfinder's caches, so a later `performance:query` request, and
-    a `history:night_quality` request for one of these nights, is answered
-    from memory. A night that fails is logged as a warning and skipped, and
-    the others are still built.
-
-    Parameters
-    ----------
-    night_count : `int`, optional
-        How many of the newest nights to review. Defaults to
-        `NIGHT_REVIEW_WARMUP_COUNT`. How the equipment did is worked out for
-        every night the pickers list.
+    shares the wayfinder's caches, so a later `performance:query` request is
+    answered from memory. It takes about ten seconds on a real library.
     """
-    with background_log_context("night-review-warmup"):
+    with background_log_context("night-performance-warmup"):
         started_at = time.monotonic()
         try:
-            nights = container.performance_service.query(limit=MAXIMUM_NIGHTS)
-            for night in nights[:night_count]:
-                try:
-                    container.wayfinder.review.nights.get(night.night)
-                except Exception:
-                    # A failed night only means a slower first open.
-                    logger.warning("Night review warm-up failed for %s", night.night, exc_info=True)
-            logger.info("Night reviews warmed in %.1fs", time.monotonic() - started_at)
+            container.performance_service.query(limit=MAXIMUM_NIGHTS)
+            logger.info("Night performance warmed in %.1fs", time.monotonic() - started_at)
         except Exception:
             logger.warning(
-                "Night review warm-up failed; the first Observatory Manager open will be slow", exc_info=True
+                "Night performance warm-up failed; the first Observatory Manager open will be slow",
+                exc_info=True,
             )
 
 

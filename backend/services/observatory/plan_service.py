@@ -214,6 +214,7 @@ class PlanService:
         self,
         status: str | list[str] | None = None,
         target: str | None = None,
+        night: str | None = None,
         order_by: str | None = None,
         limit: int | None = None,
     ) -> list[Observation]:
@@ -225,6 +226,9 @@ class PlanService:
             Keep only these statuses.
         target : `str`, optional
             Keep only this target's.
+        night : `str`, optional
+            Keep only those of this observing night, such as
+            ``"2026-12-22"``.
         order_by : `str`, optional
             ``"newest"`` (the default), ``"time"`` or ``"gain"``.
         limit : `int`, optional
@@ -237,7 +241,11 @@ class PlanService:
         """
         return list(
             self.wayfinder.planner.observations.query(
-                status=status, target=self._filter_target(target), order_by=order_by, limit=limit
+                status=status,
+                target=self._filter_target(target),
+                night=night,
+                order_by=order_by,
+                limit=limit,
             )
         )
 

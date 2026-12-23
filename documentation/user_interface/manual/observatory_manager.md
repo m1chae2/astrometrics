@@ -12,7 +12,7 @@ While Ekos is in control, controls that send a command to a device are grayed ou
 
 ## Past night view
 
-The Night menu in the Session panel starts on Live. It also lists each night that has data. Selecting a night shows that night in the whole view, and selecting Live restores the live view. In a past night, controls that command equipment or change the library are grayed out, Guiding Trends shows the guiding summary of that night with notes on what to check, and Alignment and Guiding lists only the alignment attempts of that night. The Targets panel shows only the targets imaged that night, with the frame count and the number of warnings.
+The Night menu in the Session panel starts on Live. It also lists each night that has data. Selecting a night shows that night in the whole view, and selecting Live restores the live view. In a past night, controls that command equipment or change the library are grayed out, Guiding Trends shows the guiding summary of that night with notes on what to check, and Alignment and Guiding lists only the alignment attempts of that night. The Targets panel shows only the targets imaged that night, with the number of frames taken and how many of them were set aside.
 
 ## Target and telescope controls
 

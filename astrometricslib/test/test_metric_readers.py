@@ -28,15 +28,31 @@ STARTING_SET = frozenset({
     "stacking.median_input_fwhm_px",
 })
 
-# Stored by stacking, but read by nothing. They are to be removed (#214).
+# Stored, but read by nothing. They are to be removed (#214).
 WITHOUT_READER = frozenset({
+    "frame.star_elongation_angle_deg",
+    "frame.star_elongation_coherence",
+    "frame.star_width_center_px",
+    "frame.star_width_corner_xhigh_yhigh_px",
+    "frame.star_width_corner_xhigh_ylow_px",
+    "frame.star_width_corner_xlow_yhigh_px",
+    "frame.star_width_corner_xlow_ylow_px",
     "stacking.effective_frame_count",
     "stacking.expected_master_dark_noise_stack_unit",
+    "stacking.frame_registration_rotation_deg",
     "stacking.group_frames_stacked_count",
     "stacking.group_gain_applied",
     "stacking.group_reference_exposure_s",
     "stacking.noise_reference_flux_stack_unit",
     "stacking.normalization_scale",
+    "stacking.star_elongation",
+    "stacking.star_elongation_angle_deg",
+    "stacking.star_elongation_coherence",
+    "stacking.star_width_center_px",
+    "stacking.star_width_corner_xhigh_yhigh_px",
+    "stacking.star_width_corner_xhigh_ylow_px",
+    "stacking.star_width_corner_xlow_yhigh_px",
+    "stacking.star_width_corner_xlow_ylow_px",
 })
 
 # The file that reads each other metric.
@@ -74,9 +90,6 @@ READERS: dict[str, tuple[str, ...]] = {
         "stacking.point_source_depth_5sigma_mag",
         "stacking.surface_brightness_limit_3sigma_10arcsec_mag_per_arcsec2",
     ),
-    "wayfindinglib/analytics/result_quality/observing_values.py": (
-        "stacking.frame_registration_rotation_deg",
-    ),
     "wayfindinglib/analytics/result_quality/rules.py": (
         "stacking.measured_to_predicted_noise_ratio",
         "frame.detected_region_count",
@@ -98,23 +111,6 @@ READERS: dict[str, tuple[str, ...]] = {
         "stacking.stacked_fwhm_px",
     ),
     "wayfindinglib/analytics/result_quality/science_goal.py": ("photometry.variable_candidate_count",),
-    "wayfindinglib/analytics/star_shape_review.py": (
-        "frame.star_elongation_angle_deg",
-        "frame.star_elongation_coherence",
-        "frame.star_width_center_px",
-        "frame.star_width_corner_xhigh_yhigh_px",
-        "frame.star_width_corner_xhigh_ylow_px",
-        "frame.star_width_corner_xlow_yhigh_px",
-        "frame.star_width_corner_xlow_ylow_px",
-        "stacking.star_elongation",
-        "stacking.star_elongation_angle_deg",
-        "stacking.star_elongation_coherence",
-        "stacking.star_width_center_px",
-        "stacking.star_width_corner_xhigh_yhigh_px",
-        "stacking.star_width_corner_xhigh_ylow_px",
-        "stacking.star_width_corner_xlow_yhigh_px",
-        "stacking.star_width_corner_xlow_ylow_px",
-    ),
     "wayfindinglib/tasks/control_tasks/centering_exposure.py": ("photometry.catalog_zero_point_gaia_g_mag",),
     "wayfindinglib/tasks/planning_tasks/target_report_inputs.py": (
         "frame.pointing_offset_fraction",
@@ -162,13 +158,7 @@ def test_every_reader_names_its_metric() -> None:
     for path, metrics in READERS.items():
         text = (_REPOSITORY / path).read_text(encoding="utf-8")
         for metric in metrics:
-            # A stack's corner widths are read under names built from the
-            # frame's.
-            spellings = [
-                metric,
-                metric.replace("stacking.star_width_corner", "frame.star_width_corner"),
-                *_constant_names(metric),
-            ]
+            spellings = [metric, *_constant_names(metric)]
             if not any(spelling in text for spelling in spellings):
                 unread.append(f"{path}: {metric}")
 

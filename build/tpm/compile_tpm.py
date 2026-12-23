@@ -81,8 +81,8 @@ CATALOG_PATH = Path(__file__).with_name("tpm_catalog.json")
 DEFAULT_WATCH_RATIO = 1.25
 #: Past this multiple of the baseline (plus the slack) a value is breached.
 DEFAULT_BREACH_RATIO = 1.5
-#: The three RPC methods whose p95 is a TPM of its own.
-TRACKED_RPC_METHODS = ("history:night_quality", "target:get", "processing:stack_summary")
+#: The RPC methods whose p95 is a TPM of its own.
+TRACKED_RPC_METHODS = ("target:get", "processing:stack_summary")
 #: TPMs where a higher value is better (the limits divide instead of multiply).
 HIGHER_IS_BETTER = ("planetarium_fps_panning", "planetarium_fps_zooming", "fps_hw")
 

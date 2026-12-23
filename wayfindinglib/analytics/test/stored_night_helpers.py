@@ -1,9 +1,8 @@
-"""Purpose: Made-up science library data for the night review tests.
+"""Purpose: Made-up science library data for the library input tests.
 
 Description: Builds targets with light frames on several nights, the stored
 frame measurements for them (good nights and one bad night), and a small
-stand-in for the science library's ``targets`` and ``quality`` calls. The
-night review tests in the Control tasks and in the facade share it.
+stand-in for the science library's ``targets`` and ``quality`` calls.
 """
 
 from datetime import UTC, datetime, timedelta

@@ -60,7 +60,7 @@ def test_the_lifespan_starts_the_services_and_stops_them(monkeypatch: pytest.Mon
     monkeypatch.setattr(main_backend, "detach_log_handlers", lambda: calls.append("detach"))
     monkeypatch.setattr(startup, "periodic_telemetry_loop", idle_loop)
     monkeypatch.setattr(startup, "warm_start_up_caches", lambda: calls.append("warm"))
-    monkeypatch.setattr(startup, "warm_night_reviews", lambda: calls.append("warm_nights"))
+    monkeypatch.setattr(startup, "warm_night_performance", lambda: calls.append("warm_nights"))
     monkeypatch.setattr(startup, "warm_depth_goals", lambda: calls.append("warm_depth") or ["M 31"])
     monkeypatch.setattr(
         startup, "warm_target_reviews", lambda target_id: calls.append(f"warm_reviews {target_id}")
@@ -77,49 +77,14 @@ def test_the_lifespan_starts_the_services_and_stops_them(monkeypatch: pytest.Mon
         assert "shutdown" not in calls
 
     # The warm-up steps run on worker threads and may finish after shutdown.
-    # The depth goals, then the target reviews, must come before the night
-    # reviews.
+    # The depth goals, then the target reviews, must come before the
+    # nights.
     warm_calls = [call for call in calls if call.startswith("warm")]
     order = ["warm", "warm_depth", "warm_reviews M 31", "warm_nights"]
     # Leaving the app cancels the warm-up, so it may have run only part way.
     assert warm_calls in [order[:count] for count in range(len(order) + 1)]
     stopping = [call for call in calls if call in ("detach", "shutdown")]
     assert stopping == ["detach", "shutdown"]
-
-
-def test_night_review_warm_up_builds_the_newest_nights_and_survives_a_failure(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The newest nights are reviewed, newest first, despite one failure."""
-    asked: list[str] = []
-
-    def get(night: str) -> MagicMock:
-        """Record a night review (one night fails).
-
-        Returns
-        -------
-        answer : `MagicMock`
-            Stands in for a `NightQuality`.
-
-        Raises
-        ------
-        RuntimeError
-            For the night ``"2026-10-02"``.
-        """
-        asked.append(night)
-        if night == "2026-10-02":
-            raise RuntimeError("no data")
-        return MagicMock()
-
-    fake_container = MagicMock()
-    nights = [MagicMock(night=night) for night in ("2026-10-03", "2026-10-02", "2026-10-01", "2026-09-30")]
-    fake_container.performance_service.query.return_value = nights
-    fake_container.wayfinder.review.nights.get.side_effect = get
-    monkeypatch.setattr(startup, "container", fake_container)
-
-    startup.warm_night_reviews(night_count=3)
-
-    assert asked == ["2026-10-03", "2026-10-02", "2026-10-01"]
 
 
 def _depth_goal_container(
@@ -330,7 +295,7 @@ def test_the_cache_warm_ups_log_a_failure_as_a_warning(
 
     with caplog.at_level("DEBUG"):
         startup.warm_start_up_caches()
-        startup.warm_night_reviews()
+        startup.warm_night_performance()
 
     levels = {record.levelname for record in caplog.records if "warm-up failed" in record.getMessage()}
     assert levels == {"WARNING"}
@@ -352,7 +317,7 @@ def test_the_lifespan_cancels_the_warm_up_task_and_runs_it_in_the_heavy_lane(
             Two chosen targets for the depth goal step, else `None`.
         """
         lane_calls.append(" ".join([function.__name__, *map(str, args)]))
-        if function.__name__ == "warm_night_reviews":
+        if function.__name__ == "warm_night_performance":
             await asyncio.sleep(60)
         if function.__name__ == "warm_depth_goals":
             return ["M 31", "M 81"]
@@ -393,13 +358,13 @@ def test_the_lifespan_cancels_the_warm_up_task_and_runs_it_in_the_heavy_lane(
 
     assert task.cancelled()
     # Each target's reviews are their own heavy-lane step, after the depth
-    # goals and before the night reviews.
+    # goals and before the nights.
     assert lane_calls == [
         "warm_start_up_caches",
         "warm_depth_goals",
         "warm_target_reviews M 31",
         "warm_target_reviews M 81",
-        "warm_night_reviews",
+        "warm_night_performance",
     ]
 
 
@@ -531,5 +496,5 @@ def test_each_warm_up_step_after_the_first_waits_for_a_quiet_lane(
         "wait",
         "warm_target_reviews",
         "wait",
-        "warm_night_reviews",
+        "warm_night_performance",
     ]

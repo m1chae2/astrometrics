@@ -187,12 +187,13 @@ def test_a_refused_write_announces_nothing(service: PlanService) -> None:
     assert service.sockets.events == []
 
 
-def test_the_list_filters_by_status_and_target(service: PlanService) -> None:
+def test_the_list_filters_by_status_target_and_night(service: PlanService) -> None:
     """The filters go to the library as its own objects."""
     service.create_observation("M 81")
     service.create_observation("M 57")
     assert [item.target_id for item in service.list_observations(target="m_81")] == ["M 81"]
     assert service.list_observations(status="suggested") == []
+    assert service.list_observations(night="2026-12-22") == []
     assert len(service.list_observations(status=["planned", "suggested"], limit=1)) == 1
 
 

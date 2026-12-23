@@ -1,18 +1,14 @@
 """Purpose: End-to-end tests for the capture analysis on the facade.
 
-Description: Runs the capture analysis behind `review.nights.get_capture`
-(`night_analysis.capture_night_analysis`) against
+Description: Runs `night_analysis.capture_night_analysis`, which gives
+`observatory.performance` the lost time and the camera's findings, against
 a real isolated configuration, a real Butler and a real log database. The
 science library's frame records are replaced by synthetic light frames, so the
-tests state only what makes a night different. The main thing verified is that
-a night is judged only against the equipment's earlier nights, never against
-itself, and that clipping is found from the frames for the
-recommendations.
+tests state only what makes a night different. It also checks that the limits
+of a night come only from the equipment's earlier nights.
 """
 
 from datetime import UTC, datetime
-
-import pytest
 
 from wayfindinglib.api.observatory import Observatory
 from wayfindinglib.api.test.capture_night_helpers import (
@@ -22,7 +18,6 @@ from wayfindinglib.api.test.capture_night_helpers import (
     record_good_history,
 )
 from wayfindinglib.api.test.guiding_night_helpers import FIRST_NIGHT, record_guiding_night
-from wayfindinglib.models.quality.statements import StatementKind
 from wayfindinglib.tasks.control_tasks import night_analysis
 from wayfindinglib.tasks.control_tasks.performance_envelope_tasks import get_performance_envelope
 
@@ -45,27 +40,11 @@ def test_an_ordinary_night_after_arecord_good_history_is_not_flagged(
 
     assert analysis.input_quality.limits_equipment_match == "exact"
     assert analysis.input_quality.captures_without_frame == 0
-    assert analysis.performance.star_quality.median_star_width_arcsec == pytest.approx(5.5)
-    assert analysis.performance.star_quality.star_width_limit_arcsec is not None
-    assert [r.rule for r in analysis.recommendations if r.kind == StatementKind.WARNING] == []
+    assert analysis.performance.duty_cycle is not None
+    assert analysis.recommendations == []
 
 
-def test_soft_stars_are_flagged_against_the_earlier_nights(
-    observatory: Observatory, library: Library
-) -> None:
-    """Verify the equipment's own history decides what is unusual."""
-    record_good_history(observatory, library)
-    record_guiding_night(observatory, 6)
-    night = add_frames(library, 6, star_width_arcsec=12.0)
-
-    analysis = night_analysis.capture_night_analysis(observatory._context, night)
-
-    assert [r.rule for r in analysis.recommendations if r.kind == StatementKind.WARNING] == [
-        "star_width_above_baseline"
-    ]
-
-
-def test_a_soft_night_is_not_judged_against_itself(observatory: Observatory, library: Library) -> None:
+def test_the_limits_of_a_night_come_from_earlier_nights(observatory: Observatory, library: Library) -> None:
     """Verify the history behind a night's limits stops before that night.
 
     Later soft nights would otherwise raise the limit a soft night is
@@ -74,35 +53,18 @@ def test_a_soft_night_is_not_judged_against_itself(observatory: Observatory, lib
     record_good_history(observatory, library)
     for day in (6, 7, 8):
         record_guiding_night(observatory, day)
-    night = add_frames(library, 6, star_width_arcsec=12.0)
+    add_frames(library, 6, star_width_arcsec=12.0)
     add_frames(library, 7, star_width_arcsec=12.0)
     add_frames(library, 8, star_width_arcsec=12.0)
 
-    analysis = night_analysis.capture_night_analysis(observatory._context, night)
     with_everything = get_performance_envelope(observatory._context)
     before = get_performance_envelope(
         observatory._context, until=datetime.fromtimestamp(FIRST_NIGHT + 6 * 86400.0, UTC)
     )
 
-    assert [r.rule for r in analysis.recommendations if r.kind == StatementKind.WARNING] != []
     assert before.thresholds["night_star_width_high_limit"].sample_count == 6
     assert with_everything.thresholds["night_star_width_high_limit"].sample_count == 9
     assert with_everything.value("night_star_width_high_limit") > before.value("night_star_width_high_limit")
-
-
-def test_a_night_with_too_little_history_gets_numbers_but_no_verdict(
-    observatory: Observatory, library: Library
-) -> None:
-    """Verify new equipment is not judged by a history it lacks."""
-    record_guiding_night(observatory, 0)
-    night = add_frames(library, 0, star_width_arcsec=12.0)
-
-    analysis = night_analysis.capture_night_analysis(observatory._context, night)
-
-    assert analysis.performance.star_quality.median_star_width_arcsec == pytest.approx(12.0)
-    assert analysis.performance.star_quality.star_width_limit_arcsec is None
-    assert [r.rule for r in analysis.recommendations if r.kind == StatementKind.WARNING] == []
-    assert "capture_insufficient_data" in [r.rule for r in analysis.recommendations]
 
 
 def test_exposures_ekos_finished_that_are_not_in_the_library_are_reported(
@@ -118,24 +80,3 @@ def test_exposures_ekos_finished_that_are_not_in_the_library_are_reported(
     assert analysis.input_quality.ekos_light_captures == 41
     assert analysis.input_quality.captures_without_frame == 11
     assert "captures_not_in_library" in [r.rule for r in analysis.recommendations]
-
-
-def test_a_clipped_spectral_star_is_found_from_the_frames_alone(
-    observatory: Observatory, library: Library
-) -> None:
-    """Verify clipping comes from the frames' saturated pixels."""
-    record_guiding_night(observatory, 0)
-    night = add_frames(
-        library,
-        0,
-        is_spectral=True,
-        exposure_s=2.0,
-        filter_name="Star Analyzer 200",
-        saturated_pixel_fraction=0.01,
-    )
-
-    analysis = night_analysis.capture_night_analysis(observatory._context, night)
-
-    (recommendation,) = [r for r in analysis.recommendations if r.rule == "spectral_star_clipped"]
-    assert recommendation.confidence.value == "partly_measured"
-    assert "stacking" not in recommendation.message

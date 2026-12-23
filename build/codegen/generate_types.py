@@ -148,7 +148,6 @@ from wayfindinglib.models.planning.visibility import (
 )
 from wayfindinglib.models.quality.statements import NeedsAttention, TargetStatement
 from wayfindinglib.models.session.equipment_performance import NightPerformance
-from wayfindinglib.models.session.night_quality import NightQuality
 from wayfindinglib.models.session.telemetry import (
     Alignment,
     AlignmentAttempt,
@@ -708,7 +707,6 @@ def render_types() -> str:
                 TonightRanking,
                 DepthGoalStatus,
                 DepthLevelOption,
-                NightQuality,
                 NightPerformance,
                 SafetyStatus,
                 CameraNoiseSetting,

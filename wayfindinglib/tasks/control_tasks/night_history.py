@@ -1,21 +1,16 @@
-"""Purpose: Read one night's captures, and parts of an Ekos session record.
+"""Purpose: Read parts of an Ekos session record.
 
-Description: `get_capture_analysis` judges the pictures of one night. The
-other functions here cut an Ekos session record to the sections a reader asked
-for, spread over the night, for the status of the session in progress.
-Nothing here writes.
+Description: The functions here cut an Ekos session record to the sections a
+reader asked for, spread over the night, for the status of the session in
+progress. Nothing here writes.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from astrometricslib.exceptions import NotFoundError
-from wayfindinglib.tasks.control_tasks import night_analysis
-
 if TYPE_CHECKING:
-    from wayfindinglib.api.observatory.context import ControlContext
-    from wayfindinglib.models.session.capture_quality import CaptureSessionAnalysis
+    pass
 
 EKOS_SECTIONS = (
     "captures",
@@ -135,31 +130,3 @@ def ekos_sections(context: Any, include: list[str], limit: int) -> dict[str, Any
         shown = sample_evenly(value, limit)
         answer[name] = {"total": len(value), "shown": len(shown), "items": to_plain(shown)}
     return answer
-
-
-def get_capture_analysis(context: ControlContext, night: str) -> CaptureSessionAnalysis:
-    """Analyse one night's captured frames.
-
-    Parameters
-    ----------
-    context : `ControlContext`
-        Supplies the recorded data.
-    night : `str`
-        The observing night, such as ``"2026-09-24"``.
-
-    Returns
-    -------
-    analysis : `CaptureSessionAnalysis`
-        The night's capture analysis.
-
-    Raises
-    ------
-    NotFoundError
-        If nothing is recorded for the night, or no equipment is active.
-    """
-    analysis = night_analysis.capture_night_analysis(context, night)
-    if analysis is None:
-        raise NotFoundError(
-            f"Nothing is recorded for the capture analysis of night {night!r}.", details={"night": night}
-        )
-    return analysis

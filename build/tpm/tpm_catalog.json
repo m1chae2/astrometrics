@@ -160,7 +160,6 @@
       "scope": {
         "per": "rpc",
         "rpcs": [
-          "history:night_quality",
           "target:get",
           "processing:stack_summary"
         ]
@@ -327,7 +326,7 @@
       "threshold": 3000,
       "objective": 1000,
       "threshold_status": "TBR",
-      "source": "Between the 1 s flow limit and the 10 s attention limit (Nielsen); the night review loads much data.",
+      "source": "Between the 1 s flow limit and the 10 s attention limit (Nielsen); a night loads much data.",
       "reference_setup": {
         "computer": "laptop, Intel i7-9750H",
         "power": "on charger, balanced power profile",
@@ -1240,7 +1239,6 @@
       "scope": {
         "per": "rpc",
         "rpcs": [
-          "history:night_quality",
           "target:get",
           "processing:stack_summary"
         ]

@@ -2,16 +2,9 @@
 
 Description: Observing values describe the conditions a frame was taken in:
 airmass and altitude, the Moon's altitude, separation and illumination, the
-guide error during the exposure, the pointing error, the dew risk, and the
-polar-alignment error that the rotation of the field shows. They are
+guide error during the exposure, the pointing error and the dew risk. They are
 conditions, not judgments. No rule turns one into advice unless its metric is
 registered as non-exploratory (issue #95).
-
-The polar-alignment error is labeled exploratory. It comes from the rotation
-that frame registration finds between frames
-(`stacking.frame_registration_rotation_deg`),
-which is itself exploratory, and the signs of its two components have not
-been checked against a real mount. Only its size is reported.
 
 All functions here are pure: the caller reads the data and passes it in.
 A value that cannot be found is ``None`` with a reason, never a default.
@@ -30,7 +23,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 from astrometricslib.parameters import (
-    EquipmentKind,
     HardcodedKind,
     ParameterRole,
     ParameterSource,
@@ -40,7 +32,6 @@ from astrometricslib.parameters import (
 from wayfindinglib.astronomy.coordinate_transforms import (
     angular_separation_arcsec,
     earth_location,
-    hour_angle_deg,
 )
 
 _MODEL_CONFIG = ConfigDict(populate_by_name=True, alias_generator=to_camel)
@@ -72,65 +63,6 @@ on a clear night, so dew can form before the air reaches its dew point. A
 common rule of thumb for dew heaters; design estimate.
 Hardcoded: no session records a dew point or when dew formed, so it cannot
 be tuned."""
-
-MINIMUM_HOUR_ANGLE_SPAN_DEG = TunedParameter(
-    name="wayfinding.minimum_hour_angle_span_deg",
-    default=45.0,
-    unit="deg",
-    description=(
-        "The polar-alignment fit separates its altitude and azimuth parts only when a guiding run covers"
-        " at least this span of hour angle."
-    ),
-    role=ParameterRole.RECOMMENDATION,
-    source=ParameterSource.EQUIPMENT_PROFILE,
-    equipment=frozenset({EquipmentKind.MOUNT}),
-    register_entry="WAY-D28",
-)
-"""The polar-alignment fit separates its altitude and azimuth parts only when
-the
-frames of a guiding run cover at least this span of hour angle (45 degrees is 3
-hours). A shorter span gives a lower bound only. Derivation: the two parts
-differ in how they depend on cos(H) and sin(H), and over a short arc these two
-look alike; at 45 degrees the condition number of the design matrix stays below
-about 10 for mid-sky fields. Design estimate."""
-
-MINIMUM_POLAR_SAMPLES_PER_RUN = TunedParameter(
-    name="wayfinding.minimum_polar_samples_per_run",
-    default=5,
-    unit="samples",
-    description="Fewest rotation samples in one guiding run for the polar-alignment fit.",
-    role=ParameterRole.RECOMMENDATION,
-    source=ParameterSource.EQUIPMENT_PROFILE,
-    equipment=frozenset({EquipmentKind.MOUNT}),
-    register_entry="WAY-D28",
-)
-"""Fewest rotation samples in one guiding run for the polar-alignment fit. The
-fit
-of a run needs its own offset and a slope; five samples leave three degrees of
-freedom to judge the scatter. Design estimate."""
-
-MINIMUM_COS_DECLINATION = TunedParameter(
-    name="wayfinding.minimum_cos_declination",
-    default=0.17,
-    unit="cosine of declination",
-    description=(
-        "The guided field rotation rate from a polar error scales with 1/cos(declination), so the signal"
-        " is largest near the pole."
-    ),
-    role=ParameterRole.RECOMMENDATION,
-    source=ParameterSource.EQUIPMENT_PROFILE,
-    equipment=frozenset({EquipmentKind.MOUNT}),
-    register_entry="WAY-D28",
-)
-"""The guided field rotation rate from a polar error scales with
-1/cos(declination), so the signal is largest near the pole. The limit is not
-there to save signal. Below cos = 0.17 (about 80 degrees of declination) the
-rate grows without bound, the small-angle model no longer holds, and the
-rotation that plate solving reports is poorly defined because every star is
-close to the pole. Design estimate."""
-
-ARCMIN_PER_RADIAN = 180.0 * 60.0 / math.pi
-"""Arcminutes in one radian."""
 
 
 class SkyGeometry(BaseModel):
@@ -464,208 +396,3 @@ def observing_values(
 # -----------------------------------------------------------------------------
 # Polar alignment from field rotation
 # -----------------------------------------------------------------------------
-
-
-class RotationSample(BaseModel):
-    """The rotation of one frame in its guiding run.
-
-    It is relative to the run's reference frame.
-
-    Parameters
-    ----------
-    guiding_run_id : `str`
-        The guiding run the frame belongs to. Each run has its own rotation
-        zero point, because the camera angle is not kept between runs.
-    epoch_seconds : `float`
-        The time of the frame, in seconds since the Unix epoch.
-    rotation_deg : `float`
-        The rotation found by frame registration
-        (``stacking.frame_registration_rotation_deg``), in degrees.
-    ra_deg, dec_deg : `float`
-        Where the frame points, in degrees.
-    """
-
-    model_config = _MODEL_CONFIG
-
-    guiding_run_id: str
-    epoch_seconds: float
-    rotation_deg: float
-    ra_deg: float
-    dec_deg: float
-
-
-class PolarAlignmentEstimate(BaseModel):
-    """The polar-alignment error that field rotation shows. Exploratory.
-
-    Parameters
-    ----------
-    exploratory : `bool`
-        Always true. The input rotation metric is exploratory and the signs
-        of the components are unchecked, so no rule may use this value.
-    kind : `str`
-        ``"fit"`` when both parts were separated, ``"lower_bound"`` when the
-        hour-angle span was too short to separate them, or
-        ``"insufficient_data"``.
-    total_error_arcmin : `float` or `None`
-        The angle between the mount's polar axis and the celestial pole, in
-        arcminutes. For a lower bound, the least it can be.
-    altitude_error_arcmin, azimuth_error_arcmin : `float` or `None`
-        The size of the two parts, as angles of the axis in altitude and in
-        azimuth. Only for a fit.
-    uncertainty_arcmin : `float` or `None`
-        One standard error of the total, from the scatter of the fit. Only
-        for a fit.
-    hour_angle_span_deg : `float` or `None`
-        The widest hour-angle span of any run.
-    sample_count : `int`
-        Samples used.
-    reason : `str`
-        Why the kind is what it is, in one sentence.
-    """
-
-    model_config = _MODEL_CONFIG
-
-    exploratory: bool = True
-    kind: str
-    total_error_arcmin: float | None = None
-    altitude_error_arcmin: float | None = None
-    azimuth_error_arcmin: float | None = None
-    uncertainty_arcmin: float | None = None
-    hour_angle_span_deg: float | None = None
-    sample_count: int = 0
-    reason: str
-
-
-def polar_alignment_from_rotation(
-    samples: Sequence[RotationSample], latitude_deg: float, longitude_deg: float, elevation_m: float
-) -> PolarAlignmentEstimate:
-    """Estimate the polar-alignment error from the rotation of the field.
-
-    If the mount's polar axis is off the celestial pole by a small vector
-    with parts ``a`` (in the meridian plane, the altitude error) and ``b``
-    (east-west, equal to the azimuth error times cos(latitude)), the field
-    rotates against the sky by
-
-        theta(H) = theta_0 + (a sin H - b cos H) / cos(dec)
-
-    where H is the hour angle. The derivation: the camera turns about the
-    mount's axis instead of the pole's, so a guided field rotates against the
-    sky at the sidereal rate omega times the axis offset along the line of
-    sight, divided by cos(dec): d theta / d H = (a cos H + b sin H) / cos(dec).
-    The rotation is largest near the pole. Each guiding run has its own
-    ``theta_0``.
-
-    The fit solves for ``a``, ``b`` and one ``theta_0`` per run by least
-    squares. When the widest hour-angle span of any run is below
-    `MINIMUM_HOUR_ANGLE_SPAN_DEG`, ``a`` and ``b`` cannot be told apart, and
-    only a lower bound is given: the largest slope of any run, which is
-    ``|d theta / d H| * cos(dec)``, never exceeds the axis offset.
-
-    Parameters
-    ----------
-    samples : `Sequence` [`RotationSample`]
-        Rotation samples. Samples within about 10 degrees of a celestial pole
-        (declination beyond 80 degrees) are dropped, because the rotation
-        there is too small.
-    latitude_deg, longitude_deg, elevation_m : `float`
-        The observing site.
-
-    Returns
-    -------
-    estimate : `PolarAlignmentEstimate`
-        The estimate, labeled exploratory.
-    """
-    location = earth_location(latitude_deg, longitude_deg, elevation_m)
-    usable = [
-        s
-        for s in samples
-        if math.cos(math.radians(s.dec_deg)) >= resolve_parameter(MINIMUM_COS_DECLINATION).value
-    ]
-    runs: dict[str, list[RotationSample]] = {}
-    for sample in usable:
-        runs.setdefault(sample.guiding_run_id, []).append(sample)
-    runs = {
-        name: items
-        for name, items in runs.items()
-        if len(items) >= resolve_parameter(MINIMUM_POLAR_SAMPLES_PER_RUN).value
-    }
-    if not runs:
-        return PolarAlignmentEstimate(
-            kind="insufficient_data",
-            sample_count=0,
-            reason=(
-                f"No guiding run has "
-                f"{resolve_parameter(MINIMUM_POLAR_SAMPLES_PER_RUN).value} rotation samples away from the "
-                f"pole."
-            ),
-        )
-
-    hour_angles: dict[str, np.ndarray] = {}
-    for name, items in runs.items():
-        angles = [
-            hour_angle_deg(item.ra_deg, location, Time(item.epoch_seconds, format="unix", scale="utc"))
-            for item in items
-        ]
-        hour_angles[name] = np.unwrap(np.radians(angles))
-    spans = {name: math.degrees(float(np.ptp(angles))) for name, angles in hour_angles.items()}
-    widest = max(spans.values())
-    sample_count = sum(len(items) for items in runs.values())
-
-    if widest < resolve_parameter(MINIMUM_HOUR_ANGLE_SPAN_DEG).value:
-        lower = 0.0
-        for name, items in runs.items():
-            hour = hour_angles[name]
-            cos_dec = np.cos(np.radians([item.dec_deg for item in items]))
-            rotation = np.radians([item.rotation_deg for item in items])
-            slope = float(np.polyfit(hour, rotation, 1)[0])
-            lower = max(lower, abs(slope) * float(np.mean(cos_dec)))
-        return PolarAlignmentEstimate(
-            kind="lower_bound",
-            total_error_arcmin=lower * ARCMIN_PER_RADIAN,
-            hour_angle_span_deg=widest,
-            sample_count=sample_count,
-            reason=(
-                f"The widest run covers {widest:.0f} degrees of hour angle, below "
-                f"{resolve_parameter(MINIMUM_HOUR_ANGLE_SPAN_DEG).value:.0f}, so the altitude and azimuth "
-                f"parts cannot be told apart."
-            ),
-        )
-
-    names = sorted(runs)
-    rows: list[list[float]] = []
-    targets: list[float] = []
-    for column, name in enumerate(names):
-        for item, hour in zip(runs[name], hour_angles[name], strict=True):
-            cos_dec = math.cos(math.radians(item.dec_deg))
-            row = [0.0] * len(names)
-            row[column] = 1.0
-            rows.append([*row, math.sin(hour) / cos_dec, -math.cos(hour) / cos_dec])
-            targets.append(math.radians(item.rotation_deg))
-    design = np.asarray(rows)
-    observed = np.asarray(targets)
-    solution, _residuals, rank, _singular = np.linalg.lstsq(design, observed, rcond=None)
-    if rank < design.shape[1]:
-        return PolarAlignmentEstimate(
-            kind="insufficient_data",
-            hour_angle_span_deg=widest,
-            sample_count=sample_count,
-            reason="The rotation samples do not separate the altitude and azimuth parts.",
-        )
-    altitude_part, east_west_part = float(solution[-2]), float(solution[-1])
-    degrees_of_freedom = max(1, design.shape[0] - design.shape[1])
-    residual = observed - design @ solution
-    sigma_squared = float(residual @ residual) / degrees_of_freedom
-    covariance = sigma_squared * np.linalg.inv(design.T @ design)
-    total = math.hypot(altitude_part, east_west_part)
-    gradient = np.array([altitude_part, east_west_part]) / total if total > 0.0 else np.zeros(2)
-    uncertainty = float(math.sqrt(max(0.0, gradient @ covariance[-2:, -2:] @ gradient)))
-    return PolarAlignmentEstimate(
-        kind="fit",
-        total_error_arcmin=total * ARCMIN_PER_RADIAN,
-        altitude_error_arcmin=abs(altitude_part) * ARCMIN_PER_RADIAN,
-        azimuth_error_arcmin=abs(east_west_part) / math.cos(math.radians(latitude_deg)) * ARCMIN_PER_RADIAN,
-        uncertainty_arcmin=uncertainty * ARCMIN_PER_RADIAN,
-        hour_angle_span_deg=widest,
-        sample_count=sample_count,
-        reason="Both parts were fitted over runs that span enough hour angle. The signs are unchecked.",
-    )

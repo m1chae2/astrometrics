@@ -25,7 +25,7 @@ During a session, the live status reads the newest Ekos logs. It says whether gu
 | Folder or file | Purpose |
 | --- | --- |
 | [`guiding/`](guiding/README.md) | Judges the guiding of one night |
-| [`capture/`](capture/README.md) | Judges the frames of one night |
+| [`capture/`](capture/README.md) | Says whether all frames of a night arrived and how its time was used |
 | `live_status.py`, `live_status_tuning.py` | Judge the session in progress, and work out its limits from past records |
 | `pipeline_base.py`, `rule_support.py` | Hold the steps and helpers that the analyses share |
 

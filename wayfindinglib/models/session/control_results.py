@@ -1,12 +1,11 @@
-"""Purpose: The results of the `observatory.remote` calls and of frame guiding.
+"""Purpose: The results of the `observatory.remote` calls.
 
 Description: `observatory.remote.query_files`,
-`download_frames` and `download_logs`, and `review.targets.get_frame_guiding`
-each return a model that names its fields. The remote results fill different
-fields in different cases (see the call's description), and leave the
-others out
-when turned into plain data, so the data keeps the keys the dictionary
-replies had before.
+`download_frames` and `download_logs` each return a model that names its
+fields. The results fill different fields in different cases (see the call's
+description), and leave the others out when turned
+into plain data, so the data keeps the keys the dictionary replies had
+before.
 """
 
 from pydantic import BaseModel, ConfigDict, JsonValue
@@ -15,7 +14,6 @@ from wayfindinglib.models.session.sparse_result import SparseResult
 
 __all__ = [
     "FrameDownloadResult",
-    "FrameGuidingReport",
     "LogDownloadResult",
     "LogPlan",
     "RemoteFile",
@@ -111,32 +109,3 @@ class LogDownloadResult(SparseResult):
     guide_logs: LogPlan | None = None
     ekos_analyze_logs: LogPlan | None = None
     ingested: JsonValue = None
-
-
-class FrameGuidingReport(SparseResult):
-    """The guide error during each light frame's exposure.
-
-    Attributes
-    ----------
-    target_id : `str`
-        The library target.
-    frames_matching : `int`
-        How many light frames matched the selection.
-    frames_reported, frames_without_guiding : `int`, optional
-        How many rows the report holds, and how many have no guide samples.
-    group : `JsonValue`, optional
-        The median error and the frames well above it.
-    note, image_quality : `str`, optional
-        What the numbers are, and how many frames had image measurements.
-    frames : `list` [`JsonValue`]
-        One row per frame.
-    """
-
-    target_id: str | None = None
-    frames_matching: int | None = None
-    frames_reported: int | None = None
-    frames_without_guiding: int | None = None
-    group: JsonValue = None
-    note: str | None = None
-    image_quality: str | None = None
-    frames: list[JsonValue] | None = None

@@ -1,11 +1,10 @@
 """Purpose: Judge whether a night's capture data is good.
 
 Description: Looks at how the frames were gathered, before anyone interprets
-what they show. A night whose exposures never reached the frame library, or
-whose frames lack the measurements later steps need, gives an analysis that
-describes only part of the night.
+what they show. A night whose exposures never reached the frame library gives
+an analysis that describes only part of the night.
 
-Three checks compare the library with what Ekos (the telescope's capture
+Two checks compare the library with what Ekos (the telescope's capture
 software) says it did:
 
 1. Every light exposure Ekos finished should have a frame in the library.
@@ -17,7 +16,10 @@ software) says it did:
    never treated as missing.
 2. The share of exposures Ekos cancelled is compared with the level that 90
    percent of this equipment's earlier nights stayed under.
-3. Each frame should carry the measurements later steps use.
+
+A third looks at how far the sensor temperature strayed from the night's
+median, because one set of dark frames suits only frames near its own
+temperature.
 
 A check whose limit cannot yet be worked out reports `None`: the night is
 neither passed nor failed.
@@ -38,7 +40,7 @@ from wayfindinglib.analytics.capture_history import capture_kind
 from wayfindinglib.analytics.performance_envelope import MINIMUM_FRAMES_PER_NIGHT
 from wayfindinglib.models.equipment_and_site.performance_envelope import PerformanceEnvelope
 from wayfindinglib.models.session.capture_frame import CaptureFrame
-from wayfindinglib.models.session.capture_quality import CaptureInputQuality, CaptureLimits
+from wayfindinglib.models.session.capture_quality import CaptureInputQuality
 from wayfindinglib.models.session.ekos_session import EkosCapture
 
 MATCH_WINDOW_SECONDS = TunedParameter(
@@ -142,28 +144,6 @@ def _limit(envelope: PerformanceEnvelope | None, name: str, limits_equipment_mat
     return envelope.value(name)
 
 
-def _missing_measurements(frames: Sequence[CaptureFrame]) -> dict[str, int]:
-    """Count the frames that lack each measurement later steps use.
-
-    Star width and roundness are not counted: the frame measurement job may
-    find too few stars in a frame, so some frames lack them by design.
-
-    Returns
-    -------
-    missing : `dict` [`str`, `int`]
-        Each measurement at least one frame lacks, with how many do.
-    """
-    measurements = {
-        "saturated_pixel_fraction": lambda frame: frame.saturated_pixel_fraction,
-        "background_adu": lambda frame: frame.background_adu,
-        "pixel_scale_arcsec": lambda frame: frame.pixel_scale_arcsec,
-        "altitude_deg": lambda frame: frame.altitude_deg,
-        "sensor_temperature_c": lambda frame: frame.sensor_temperature_c,
-    }
-    counts = {name: sum(1 for frame in frames if read(frame) is None) for name, read in measurements.items()}
-    return {name: count for name, count in counts.items() if count}
-
-
 def assess_capture_input_quality(
     frames: Sequence[CaptureFrame],
     captures: Sequence[EkosCapture],
@@ -171,7 +151,7 @@ def assess_capture_input_quality(
     has_ekos_record: bool,
     envelope: PerformanceEnvelope | None,
     limits_equipment_match: str,
-    limits: CaptureLimits,
+    dark_temperature_tolerance_c: float,
 ) -> CaptureInputQuality:
     """Assess how complete and usable a night's capture data is.
 
@@ -189,8 +169,9 @@ def assess_capture_input_quality(
         The equipment-derived limits.
     limits_equipment_match : `str`
         How well the night's equipment matches the one the limits are for.
-    limits : `CaptureLimits`
-        The library's limits; the dark temperature tolerance is used here.
+    dark_temperature_tolerance_c : `float`
+        How far, in degrees Celsius, a dark frame's temperature may differ
+        from a light frame's and still calibrate it.
 
     Returns
     -------
@@ -199,16 +180,11 @@ def assess_capture_input_quality(
     """
     quality = CaptureInputQuality(
         light_frames=len(frames),
-        spectral_frames=sum(1 for frame in frames if frame.is_spectral),
-        imaging_frames=sum(1 for frame in frames if not frame.is_spectral),
         has_ekos_record=has_ekos_record,
         has_enough_frames=len(frames) >= resolve_parameter(MINIMUM_FRAMES_PER_NIGHT).value,
         limits_equipment_match=limits_equipment_match,
-        dark_temperature_tolerance_c=limits.dark_temperature_tolerance_c,
+        dark_temperature_tolerance_c=dark_temperature_tolerance_c,
     )
-    quality.frames_missing_measurements = _missing_measurements(frames)
-    quality.has_missing_measurements = bool(quality.frames_missing_measurements)
-
     temperatures = [frame.sensor_temperature_c for frame in frames if frame.sensor_temperature_c is not None]
     if temperatures:
         median_temperature = statistics.median(temperatures)
@@ -216,7 +192,7 @@ def assess_capture_input_quality(
         quality.frames_outside_dark_tolerance = sum(
             1
             for temperature in temperatures
-            if abs(temperature - median_temperature) > limits.dark_temperature_tolerance_c
+            if abs(temperature - median_temperature) > dark_temperature_tolerance_c
         )
 
     if not has_ekos_record:

@@ -6,8 +6,8 @@ frame filters into a frame choice before the call.
 ``observatory`` has seven groups, so each group gets its own prefix, such as
 ``observatory_performance_get``; its own methods are ``observatory_run`` and
 the like. ``planner`` holds four objects and ``review``
-two, each with a prefix of its own, such as ``planner_packages_get`` and
-``review_nights_get``. The server's manifest,
+one, each with a prefix of its own, such as ``planner_packages_get`` and
+``review_targets_get_report``. The server's manifest,
 ``tool_manifest.json`` in this folder, decides which tools a profile may use.
 """
 
@@ -30,8 +30,8 @@ OBSERVATORY_GROUPS = ("mount", "imaging", "guiding", "remote", "safety", "equipm
 PLANNER_GROUPS = ("packages", "observations", "sky", "catalogs")
 """The groups of `Wayfinder.planner`."""
 
-REVIEW_CHILDREN = ("nights", "targets")
-"""The objects of `Wayfinder.review` that hold its reads."""
+REVIEW_CHILDREN = ("targets",)
+"""The object of `Wayfinder.review` that holds its read."""
 
 BRANCH_PREFIXES = {
     "observatory": "observatory",

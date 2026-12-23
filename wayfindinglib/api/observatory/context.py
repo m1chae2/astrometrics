@@ -193,15 +193,11 @@ class ControlContext:
         # threads ask for it at the same moment.
         self._guiding_driver_lock = threading.Lock()
         self.review_cache = VersionedCache()
-        """Results of the slow night reviews, kept until their data changes."""
+        """Slow reads of the recorded nights, kept until their data changes."""
         self.performance_cache = VersionedCache(maximum_entries=PERFORMANCE_CACHE_ENTRIES)
         """What `observatory.performance` worked out for each night, kept until
         the night's data change. It holds every night, so it is a cache of its
         own."""
-        self.star_shape_cache = VersionedCache()
-        """The star-shape review's stored rows and limits, kept until their
-        data change. Its own cache, so busy targets do not push the night
-        reviews out of `review_cache`."""
         self.night_frame_memo = TargetFrameMemo()
         """Each target's frames in their nights, for `NightIndex`."""
         self._indi_diagnostics: IndiDiagnostics | None = None

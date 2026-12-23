@@ -16,7 +16,6 @@ from wayfindinglib.models.session.equipment_performance import (
     ObservationPerformance,
 )
 from wayfindinglib.models.session.live_session_status import LiveSessionStatus
-from wayfindinglib.models.session.night_quality import NightQuality
 from wayfindinglib.models.session.telemetry import Alignment, AlignmentAttempt
 
 __all__ = [
@@ -26,7 +25,6 @@ __all__ = [
     "GuidingRun",
     "LiveSessionStatus",
     "NightPerformance",
-    "NightQuality",
     "ObservationPerformance",
     "TargetDatasetReport",
     "TargetStatement",

@@ -26,7 +26,7 @@ import { useIngestionManager } from '../common/hooks/useIngestionManager';
 import { OBSERVATORY_INGESTION_CHANNEL } from '../common/context/IngestionJobsContext';
 import { SessionPicker } from '../common/components/SessionPicker';
 import { callBackend } from '../common/services/backendApi';
-import { qualityQueryKeys } from '../common/queries/qualityQueryKeys';
+import { nightObservationsQueryKey } from '../common/queries/observationQueryKeys';
 import { Tabs, TabPanel, type TabDefinition } from '../common/components/Tabs';
 import { CAMERA_ALL } from '../common/hooks/targetListFiltering';
 import { ObservatoryNightContext } from './ObservatoryNightContext';
@@ -98,10 +98,10 @@ export const ObservatoryManager: React.FC = () => {
     const nightPicker = useObservatoryNightPicker();
     const { isLive, nightId, nightDate, night, liveOnlyReason } = nightPicker.value;
 
-    // The review of the night's pictures gives each target's frame count and warnings for the list's second line.
-    const nightQualityQuery = useQuery({
-        queryKey: qualityQueryKeys.nightQuality(nightId ?? ''),
-        queryFn: () => callBackend('history:night_quality', { session_id: nightId as string }),
+    // The observations of the night give each target's frame counts for the list's second line.
+    const nightObservationsQuery = useQuery({
+        queryKey: nightObservationsQueryKey(nightId ?? ''),
+        queryFn: () => callBackend('plan:list_observations', { night: nightId as string }, { silent: true }),
         enabled: !isLive && nightId !== null,
         retry: false,
     });
@@ -176,29 +176,31 @@ export const ObservatoryManager: React.FC = () => {
         () => new Set((night?.target_ids ?? []).map(normalizeTargetId)),
         [night],
     );
-    const nightTargetQuality = React.useMemo(() => {
-        const byTarget = new Map<string, { framesTaken: number; warningCount: number }>();
-        for (const entry of nightQualityQuery.data?.targets ?? []) {
-            byTarget.set(normalizeTargetId(entry.targetId), {
-                framesTaken: entry.framesTaken,
-                warningCount: entry.needsAttention.warningCount,
+    const nightFrameCounts = React.useMemo(() => {
+        const byTarget = new Map<string, { taken: number; setAside: number }>();
+        // A target may have more than one observation in a night, so its counts are added up.
+        for (const { target_id: targetId, captured } of nightObservationsQuery.data ?? []) {
+            if (!captured) continue;
+            const key = normalizeTargetId(targetId);
+            const counted = byTarget.get(key) ?? { taken: 0, setAside: 0 };
+            byTarget.set(key, {
+                taken: counted.taken + captured.frame_count,
+                setAside: counted.setAside + captured.frames_excluded,
             });
         }
         return byTarget;
-    }, [nightQualityQuery.data]);
+    }, [nightObservationsQuery.data]);
     const nightItems = React.useMemo(() => {
         if (isLive) return items;
         const decoratedItems = items.map((item) => {
-            const quality = nightTargetQuality.get(normalizeTargetId(item.id));
-            if (!quality || !nightTargetKeys.has(normalizeTargetId(item.id))) return item;
-            const frames = `${quality.framesTaken} frame${quality.framesTaken === 1 ? '' : 's'}`;
-            const warnings = quality.warningCount > 0
-                ? `, ${quality.warningCount} warning${quality.warningCount === 1 ? '' : 's'}`
-                : '';
-            return { ...item, subtitle: `${frames}${warnings}` };
+            const counted = nightFrameCounts.get(normalizeTargetId(item.id));
+            if (!counted || !nightTargetKeys.has(normalizeTargetId(item.id))) return item;
+            const frames = `${counted.taken} frame${counted.taken === 1 ? '' : 's'}`;
+            const setAside = counted.setAside > 0 ? `, ${counted.setAside} set aside` : '';
+            return { ...item, subtitle: `${frames}${setAside}` };
         });
         return decoratedItems.filter((item) => nightTargetKeys.has(normalizeTargetId(item.id)));
-    }, [isLive, items, nightTargetKeys, nightTargetQuality]);
+    }, [isLive, items, nightTargetKeys, nightFrameCounts]);
 
     // The left column: Session, Targets (filters, search and list in one panel) and Controls.
     const leftColumn = (

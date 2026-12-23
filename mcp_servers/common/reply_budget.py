@@ -3,7 +3,7 @@
 Description: The MCP tools cut a reply longer than 40,000 characters, and a
 cut reply is no longer valid JSON. Many replies grow with the library: a
 target's frames, a star's light curve and spectrum, a night's guiding
-samples, the target report, tonight's ranking and the night review. The
+samples, the target report and tonight's ranking. The
 library itself returns them in full, to every caller (the desktop app shows
 full reports). The MCP layer calls `shape_reply` on a tool's reply before it
 sends it. This module, which belongs to the MCP servers and not to the
@@ -16,7 +16,7 @@ library, holds what that needs, in one place:
   reply that fits here is not cut there;
 * ``fit_reply``, which applies a reply's own shrinking steps until it fits;
 * the way to cut the evidence lists of statements;
-* ``fit_reply_to_budget``, which picks the shrinking steps for the three
+* ``fit_reply_to_budget``, which picks the shrinking steps for the two
   quality reports;
 * `HEAVY_LISTS`, the one table of heavy lists (a model's field, a list or a
   table, and how many items or rows it keeps), and ``shape_reply``, the
@@ -24,8 +24,8 @@ library, holds what that needs, in one place:
   cuts the heavy lists until the reply fits, and gives back a note for each
   list it cut that says what was left out and how to ask for it.
 
-When cutting evidence is not enough, the last step of a target report or a
-night review empties the plain message of every statement. The technical
+When cutting evidence is not enough, the last step of a target report
+empties the plain message of every statement. The technical
 message says the same thing, and a reader that finds an empty plain message
 uses it. The desktop app never meets this step, because only the MCP layer
 calls ``fit_reply_to_budget``.
@@ -53,9 +53,6 @@ TARGET_REPORT_FIELDS = frozenset({"statements", "context", "context_omitted_reas
 
 TONIGHT_RANKING_FIELDS = frozenset({"lists", "notes"})
 """Field names that mark tonight's ranking (a `TonightRanking`)."""
-
-NIGHT_QUALITY_FIELDS = frozenset({"targets", "night_statements", "notes"})
-"""Field names that mark a night review (a `NightQuality`)."""
 
 MAXIMUM_REPLY_CHARACTERS = 40_000
 """The reply limit of the MCP tools (`MAXIMUM_REPLY_BYTES` in the MCP tool
@@ -340,71 +337,6 @@ def _fit_tonight_ranking(ranking: BaseModel, limit: int) -> BaseModel:
     return fit_reply(ranking, shrink, limit)
 
 
-def _fit_night_quality(quality: BaseModel, limit: int) -> BaseModel:
-    """Shorten the evidence lists until the night review fits the budget.
-
-    Parameters
-    ----------
-    quality : `NightQuality`
-        The full review.
-    limit : `int`
-        The most characters its JSON may have.
-
-    Returns
-    -------
-    quality : `NightQuality`
-        The same review when it fits. Otherwise a copy whose statements keep
-        fewer references each (``EVIDENCE_STEPS``, in turn) and count what
-        they lost; a note says it was done. Last, the plain messages are
-        emptied. No statement is removed.
-    """
-    note = (
-        f"The evidence lists of the statements were cut to fit the reply budget of {limit:,} characters. "
-        "Read the rows with quality.records.query."
-    )
-
-    def shrink(current: BaseModel, round_number: int) -> BaseModel | None:
-        """Cut the evidence lists one step shorter.
-
-        Parameters
-        ----------
-        current : `NightQuality`
-            The review so far.
-        round_number : `int`
-            Which step of ``EVIDENCE_STEPS`` to apply.
-
-        Returns
-        -------
-        smaller : `NightQuality` or `None`
-            The shorter review, or ``None`` when no step is left.
-        """
-        if round_number == len(EVIDENCE_STEPS):
-            return current.model_copy(
-                update={
-                    "targets": [
-                        entry.model_copy(update={"statements": drop_plain_messages(entry.statements)})
-                        for entry in current.targets
-                    ],
-                    "night_statements": drop_plain_messages(current.night_statements),
-                }
-            )
-        if round_number > len(EVIDENCE_STEPS):
-            return None
-        keep = EVIDENCE_STEPS[round_number]
-        return current.model_copy(
-            update={
-                "targets": [
-                    entry.model_copy(update={"statements": limit_statement_evidence(entry.statements, keep)})
-                    for entry in current.targets
-                ],
-                "night_statements": limit_statement_evidence(current.night_statements, keep),
-                "notes": current.notes if note in current.notes else [*current.notes, note],
-            }
-        )
-
-    return fit_reply(quality, shrink, limit)
-
-
 def fit_reply_to_budget[ReplyT](reply: ReplyT, budget: int | None = None) -> ReplyT:
     """Shrink a quality reply to fit the MCP reply budget.
 
@@ -414,8 +346,8 @@ def fit_reply_to_budget[ReplyT](reply: ReplyT, budget: int | None = None) -> Rep
     Parameters
     ----------
     reply : `Any`
-        What a tool returned. A `TargetDatasetReport`, a `TonightRanking`
-        or a `NightQuality` is shrunk when it is too long; any other value is
+        What a tool returned. A `TargetDatasetReport` or a
+        `TonightRanking` is shrunk when it is too long; any other value is
         returned as it is.
     budget : `int`, optional
         The most characters the reply's JSON may have, measured the way the
@@ -428,20 +360,17 @@ def fit_reply_to_budget[ReplyT](reply: ReplyT, budget: int | None = None) -> Rep
         smaller copy. A target report loses its context section first, then
         evidence references from the end of each statement's list (the least
         extreme references, because each list starts with the most extreme).
-        A ranking loses its lowest candidates. A night review loses evidence
-        references from the end of each list. No statement is ever removed,
+        A ranking loses its lowest candidates. No statement is ever removed,
         and each cut is counted or noted in the reply.
     """
     limit = reply_budget() if budget is None else budget
     if not isinstance(reply, BaseModel):
         return reply
     field_names = frozenset(type(reply).model_fields)
-    # Tell the three kinds apart by their field names, because the library
+    # Tell the two kinds apart by their field names, because the library
     # keeps these classes private.
     if TARGET_REPORT_FIELDS <= field_names:
         return cast(ReplyT, _fit_target_report(reply, limit))
-    if NIGHT_QUALITY_FIELDS <= field_names:
-        return cast(ReplyT, _fit_night_quality(reply, limit))
     if TONIGHT_RANKING_FIELDS <= field_names:
         return cast(ReplyT, _fit_tonight_ranking(reply, limit))
     return reply

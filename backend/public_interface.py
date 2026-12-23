@@ -345,7 +345,6 @@ RPC_METHODS: tuple[str, ...] = (
     "advisory:tonight",
     "advisory:depth_goal",
     "advisory:set_depth_goal",
-    "history:night_quality",
     "observatory:safety_status",
     "calibration:query",
     # Running tonight's package

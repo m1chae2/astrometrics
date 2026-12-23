@@ -64,7 +64,7 @@ from wayfindinglib.models.session.equipment_performance import (
 from wayfindinglib.models.session.telemetry import Alignment, AlignmentAttempt, PointingModel
 from wayfindinglib.tasks.control_tasks import night_analysis
 from wayfindinglib.tasks.control_tasks.alignment_history import attempt_models
-from wayfindinglib.tasks.control_tasks.night_quality_task import focus_drift_for_night
+from wayfindinglib.tasks.control_tasks.focus_drift_task import focus_drift_for_night
 from wayfindinglib.tasks.control_tasks.performance_envelope_tasks import get_performance_envelope
 
 if TYPE_CHECKING:
@@ -75,17 +75,6 @@ if TYPE_CHECKING:
     from wayfindinglib.models.session.session_quality import GuidingSessionAnalysis
 
 __all__ = ["get_limits", "get_performance", "measure_observation", "query_performance"]
-
-EQUIPMENT_CAPTURE_RULES = frozenset({
-    "captures_not_in_library",
-    "frequent_aborted_captures",
-    "sensor_temperature_drift",
-})
-"""The findings of the capture analysis that are about the equipment.
-
-The others are about the pictures (clipped stars, star width and shape,
-missing measurements), so they are not repeated here."""
-
 
 NIGHT_SOURCE_TABLES = (*RECORD_VERSION_TABLES, "alignment_attempts", "polar_alignments")
 """The ``wayfinding.db`` tables that the nights are read from."""
@@ -508,10 +497,10 @@ def _capture(context: ControlContext, nights: _Nights, night: str) -> tuple[floa
         )
         if analysis is None:
             return None, []
-        spent = analysis.performance.efficiency
+        spent = analysis.performance
         return (
             None if spent.duty_cycle is None else max(spent.span_s - spent.light_exposure_s, 0.0),
-            _sentences(item for item in analysis.recommendations if item.rule in EQUIPMENT_CAPTURE_RULES),
+            _sentences(analysis.recommendations),
         )
 
     return context.performance_cache.get_or_build(

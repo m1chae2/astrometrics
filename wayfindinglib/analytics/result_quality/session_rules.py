@@ -182,17 +182,6 @@ SESSION_RULES: tuple[QualityRule, ...] = (
         ),
     ),
     _capture_rule(
-        "capture_insufficient_data",
-        _MISSING,
-        Severity.INFO,
-        None,
-        "Too few frames, or too few earlier nights, to judge this night.",
-        "A night with too few frames, or without a baseline from earlier nights, cannot be judged.",
-        plain_wording=(
-            "There is too little data to judge this yet. Capture more frames, sync them, and check again."
-        ),
-    ),
-    _capture_rule(
         "captures_not_in_library",
         _RECOMMENDATION,
         Severity.ADVICE,
@@ -202,18 +191,6 @@ SESSION_RULES: tuple[QualityRule, ...] = (
         plain_wording=(
             "{captures_without_frame:.0f} light exposures finished in Ekos but have no frame in the library, "
             "so this analysis sees only part of the night. Download or sort the missing frames."
-        ),
-    ),
-    _capture_rule(
-        "frames_missing_measurements",
-        _RECOMMENDATION,
-        Severity.ADVICE,
-        ActionClass.SESSION_PROCEDURE,
-        "Some frames lack measurements that later steps use: {described}.",
-        "Frames without measurements cannot be judged or selected.",
-        plain_wording=(
-            "Some frames have no measurements yet, so they cannot be judged or chosen. Scan the frames again "
-            "and check the camera writes its settings into each file."
         ),
     ),
     _capture_rule(
@@ -241,47 +218,11 @@ SESSION_RULES: tuple[QualityRule, ...] = (
         ),
         produces="checklist_item",
     ),
-    _capture_rule(
-        "spectral_star_clipped",
-        _RECOMMENDATION,
-        Severity.ADVICE,
-        ActionClass.CAPTURE_SETTINGS,
-        "{target}: a star clipped at {exposure_lengths_clipped} exposure lengths.",
-        "A clipped spectroscopy star loses its brightest part, so its spectrum is wrong.",
-        plain_wording=(
-            "{target}: the star was too bright at {exposure_lengths_clipped:.0f} exposure lengths, so its "
-            "spectrum is likely wrong there. Use a shorter exposure."
-        ),
-    ),
-    _capture_rule(
-        "star_width_above_baseline",
-        _WARNING,
-        Severity.WARNING,
-        ActionClass.SESSION_PROCEDURE,
-        "Stars were wider than usual: a median of {median_star_width_arcsec:.1f} arcsec.",
-        "Wide stars lose resolution; seeing, focus or tracking can each cause it.",
-        plain_wording=(
-            "Stars were wider than usual this night, about {median_star_width_arcsec:.1f} arcsec. Check the "
-            "focus, the guiding and the seeing."
-        ),
-    ),
-    _capture_rule(
-        "stars_elongated",
-        _WARNING,
-        Severity.WARNING,
-        ActionClass.ADJUSTMENT,
-        "Stars were more elongated than usual: a median roundness of {median_roundness:.2f}.",
-        "Elongated stars point at trailing from guiding error or polar misalignment.",
-        plain_wording=(
-            "Stars were stretched more than usual (roundness {median_roundness:.2f}). Check the guiding and "
-            "the polar alignment."
-        ),
-    ),
 )
 """One row for each thing the per-night analyses can say.
 
-The names are the former ``RecommendationKind`` values, except that the three
-``insufficient_data`` kinds carry the name of their analysis, so every name is
+The names are the former ``RecommendationKind`` values, except that the
+``insufficient_data`` kind carries the name of its analysis, so every name is
 unique across the library.
 """
 

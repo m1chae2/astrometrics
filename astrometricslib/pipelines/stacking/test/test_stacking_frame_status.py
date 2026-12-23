@@ -254,6 +254,18 @@ def test_set_aside_frames_are_listed_with_their_reason_kind_and_date() -> None:
     assert status.restorable is True
 
 
+def test_every_frame_says_when_and_how_it_was_taken() -> None:
+    """The timeline can only draw a stacked frame that has a date."""
+    start = datetime(2026, 10, 3, 8, 15, 30).astimezone().timestamp()
+    stacked, later = build_frame_statuses(
+        _session([1.0, 1.0], start=start), [], stacked_at=start + 1.0, colour_camera=_mono
+    ).frames
+    assert (stacked.state, stacked.date) == ("included", "2026-10-03 08:15:30")
+    assert (later.state, later.date) == ("not_stacked", "2026-10-03 08:16:30")
+    assert stacked.camera == "ASI533MM"
+    assert stacked.exposure_s == pytest.approx(120.0)
+
+
 def test_the_newest_stack_file_gives_the_stack_time(tmp_path: Path) -> None:
     """The newest of the imaging, spectral and configuration stacks counts."""
     from astrometricslib.models.target import Target

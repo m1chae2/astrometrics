@@ -1058,7 +1058,7 @@ def merge_quality_stamps(existing_target: Target | None, updated_target: Target)
     change time its file had (``_quality_measured_file_size`` and
     ``_quality_measured_file_modified_ns``) and with the fingerprint of the
     frame metrics it covered (``_quality_measured_metric_set``), and gives it
-    the star width and roundness it measured. Another
+    the star width, roundness and sky glow it measured. Another
     program, or another part of this one, may have changed the stored target
     since the job loaded it: new frames, a new stack, edited settings. Saving
     the whole in-memory target would overwrite those changes. This merge
@@ -1091,6 +1091,7 @@ def merge_quality_stamps(existing_target: Target | None, updated_target: Target)
             frame._quality_measured_file_size = stamped._quality_measured_file_size
             frame._quality_measured_file_modified_ns = stamped._quality_measured_file_modified_ns
             frame._quality_measured_metric_set = stamped._quality_measured_metric_set
+            frame.quality.sky_glow = stamped.quality.sky_glow
             if stamped.quality._star_width_method is not None:
                 frame.quality.star_width_px = stamped.quality.star_width_px
                 frame.quality.star_roundness = stamped.quality.star_roundness

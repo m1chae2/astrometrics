@@ -6,21 +6,32 @@ pictures: `render` draws one frame, stack or array, stretched so faint detail
 shows, as the bytes of a PNG or JPEG file; `plot_image` draws one as a
 Matplotlib figure, optionally with the detected and the named stars marked
 on it; and the ``plot_<noun>`` methods draw the charts of a target's or a
-star's results. Each method is a thin wrapper of one owner function, named in
-its docstring; the work happens in `pipelines/shared/image_conversions.py`
-and in the `visualization/` package.
+star's results. Four calls measure what the image viewer shows: one star's
+profile (`measure_star`), the stars in an image (`find_stars`), the same place
+on another image (`map_positions`) and the frame to blink a frame against
+(`get_blink_partner`). Each method is a thin wrapper of one owner function,
+named in its docstring. The pictures are made in
+`pipelines/shared/image_conversions.py` and in the `visualization/` package.
 """
 
+import os
 from collections.abc import Sequence
+from typing import cast
 
 import numpy as np
 from matplotlib.figure import Figure
 
 from astrometricslib._internal.drivers.catalog_access import AbstractCatalogAccess
+from astrometricslib.api._target_frames import _check_target
 from astrometricslib.foundation.config import AppConfiguration
+from astrometricslib.models.quality.blink_pair import BlinkPair
+from astrometricslib.models.quality.image_measurements import FoundStars
+from astrometricslib.models.quality.position_mapping import MappedPositions
+from astrometricslib.models.quality.star_profile import StarProfileMeasurement
 from astrometricslib.models.star_catalog import StarOverlay
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.models.target import FrameRecord, RenderedImage, Stack, Target
+from astrometricslib.pipelines.shared.position_mapping import RecordCache
 from astrometricslib.pipelines.shared.stack_entries import check_stack
 from astrometricslib.visualization.sky_placement import SkyPicturePlacement
 
@@ -48,6 +59,7 @@ class Visualization:
     def __init__(self, config: AppConfiguration, storage: AbstractCatalogAccess) -> None:
         self._config = config
         self._storage = storage
+        self._record_cache = RecordCache()
 
     def render(
         self,
@@ -184,6 +196,234 @@ class Visualization:
         return plot_image(
             image, storage=self._storage, overlays=overlays, crop=crop, stretch=stretch, brightness=brightness
         )
+
+    def measure_star(
+        self,
+        path: str,
+        position: Sequence[float],
+        *,
+        radius_px: float | None = None,
+        cut_angle_deg: float = 0.0,
+        cut_half_length_px: float | None = None,
+        search_radius_px: float | None = None,
+    ) -> StarProfileMeasurement:
+        """Measure one star's radial profile and a straight cut through it.
+
+        Owner:
+            astrometricslib.pipelines.photometry.star_inspection.measure_star_profile
+
+        Nothing is stored. The clicked position is refined to the
+        brightness-weighted centroid in a small box. The sky is the
+        sigma-clipped median of a ring just outside the radius. The radial
+        profile lists every pixel within the radius with its distance from
+        the center and its value above the sky, and fits a round Moffat curve
+        and a round Gaussian curve. The cut reads values along a straight
+        line through the center (bilinear interpolation), which shows a
+        one-sided flare or a close pair. A color image is averaged over its
+        channels, and the result says so.
+
+        Parameters
+        ----------
+        path : `str`
+            A FITS image.
+        position : `Sequence` [`float`]
+            The star's ``(x, y)`` in 1-based pixels (as in FITS and DS9):
+            the center of the first pixel is (1, 1).
+        radius_px : `float`, optional
+            The radius of the profile, at least 3 pixels. Taken from the
+            star width when left out.
+        cut_angle_deg : `float`, optional
+            The cut's direction, measured from +y (increasing row) toward
+            +x (increasing column), in image pixel axes. 0 runs along a
+            column, 90 along a row. Defaults to 0.
+        cut_half_length_px : `float`, optional
+            How far the cut reaches each way from the center. Taken from
+            the star width when left out.
+        search_radius_px : `float`, optional
+            When given, the position first moves to the brightest peak of
+            the lightly smoothed image within this many pixels (capped at
+            50), so a click that lands beside a star still finds it. Left
+            out, only the small centroid box refines the click.
+
+        Returns
+        -------
+        profile : `StarProfileMeasurement`
+            Fields: ``clicked_x``, ``clicked_y``, ``center_x``, ``center_y``,
+            ``sky``, ``sky_noise``, ``profile_radius_px`` and
+            ``profile_values``, ``peak``, ``clipped`` with ``clipped_reason``,
+            ``moffat`` and ``gaussian`` (each with ``fwhm_px``, its
+            ``estimator`` and ``fwhm_on_scale_px``, ``fwhm_arcsec``,
+            ``peak``, ``beta``, curve points and ``r_squared``),
+            ``cut_distance_px`` and ``cut_values``, then ``cutout`` (with
+            ``cutout_origin_x`` and ``cutout_origin_y``), ``snapped``,
+            ``snap_distance_px``, ``star_found`` and ``not_a_star_reason``.
+            The ring around the star is in the ``ring_*`` fields: its radii,
+            the 5 degree direction bins, the Fourier terms
+            ``ring_harmonics`` (orders 1 to 8), the neighbor stars left out
+            and ``ring_note``. Every angle runs from +y toward +x, like the
+            cut. ``peak_over_sky_noise``, ``edge_distance_px``,
+            ``coverage_fraction``, the photometry circle and sky ring radii
+            and the neighbor counts say whether the star is measurable. The
+            core shape is ``star_elongation`` (from the light inside a fitted
+            ellipse; a whole frame's elongation comes from Siril and reads
+            higher for stretched stars),
+            ``star_elongation_angle_deg``,
+            ``star_elongation_position_angle_deg`` (on the sky, when the
+            image is plate solved), ``star_shape_judgeable`` with
+            ``star_shape_note``, and ``trailing_elongation_limit`` (the
+            limit for one trailed star).
+
+        Notes
+        -----
+        A position outside the image, a radius under 3 pixels or a number
+        that is not finite raises `InvalidArgumentError`; a missing file
+        raises `NotFoundError`.
+        """
+        from astrometricslib.pipelines.photometry.star_inspection import measure_star_profile
+
+        return measure_star_profile(
+            path,
+            position,
+            radius_px=radius_px,
+            cut_angle_deg=cut_angle_deg,
+            cut_half_length_px=cut_half_length_px,
+            search_radius_px=search_radius_px,
+        )
+
+    def find_stars(self, path: str) -> FoundStars:
+        """List the stars the astrometry run's star finder detects in an image.
+
+        Owner:
+            astrometricslib.pipelines.stacking.building_blocks.find_image_stars
+
+        The finder subtracts a sky map that follows the image, counts a star
+        reported twice once, and sizes its template from the image's own star
+        width. Its roundness limits leave out stretched shapes such as nebula
+        filaments, and its point-source test drops galaxy cores and knots
+        (each star keeps its ``point_source`` score). A saved list is used
+        while it still matches the file's size and modified time: first the
+        ``<stack>_detections.json`` that the run saves beside a stack, then a
+        copy in the cache folder. Else the image is searched now and the list
+        is saved to the cache folder. Nothing is written to the database or
+        the image.
+
+        Parameters
+        ----------
+        path : `str`
+            A FITS image. A raw color mosaic is refused.
+
+        Returns
+        -------
+        stars : `FoundStars`
+            ``stars`` (brightest first, each with ``x`` and ``y`` in 1-based
+            pixels, ``flux``, ``merged`` and ``point_source``) and
+            ``star_count``, then how they were found: ``finder``,
+            ``kernel_fwhm_px``, ``threshold_sigma``, ``binned_on_color``,
+            ``star_width_px`` (this image's star width, with its
+            ``star_width_estimator``) and ``aperture_radius_px`` (the radius
+            of the circle photometry measures each star in).
+
+        Notes
+        -----
+        Raises `NotFoundError` if the file does not exist.
+        """
+        from astrometricslib.pipelines.stacking.building_blocks import find_image_stars
+
+        # Only the other finder, which this call does not use, can give None.
+        return cast("FoundStars", find_image_stars(path))
+
+    def map_positions(
+        self, from_path: str, to_path: str, *, points: Sequence[tuple[float, float]] | None = None
+    ) -> MappedPositions:
+        """Find where positions of one image lie on another image.
+
+        Owner:
+            astrometricslib.pipelines.stacking.position_following.map_positions
+
+        Nothing is stored. The viewer uses this to follow a measured star
+        when the image on screen changes. It tries, in order: the sky
+        position (both images plate solved), a stack's registration record
+        (frame to stack, stack to frame, frame to frame, or those chained
+        through the sky for frames of two stacks), and, between two frames
+        of one size that nothing else links, matching the frames' bright
+        stars the way the set-aside check's pointing check does (trying the
+        second frame as it is and turned half a revolution). The first two
+        read only headers and small files, so they are fast; star matching
+        reads both frames' pixels. When nothing applies, the same pixel is
+        given as a guess. The answer says which method was used.
+
+        Parameters
+        ----------
+        from_path, to_path : `str`
+            The two FITS images.
+        points : `Sequence` [`tuple` [`float`, `float`]], optional
+            The ``(x, y)`` positions on the first image, in 1-based pixels
+            (as in FITS and DS9). The center of the first image when left
+            out.
+
+        Returns
+        -------
+        mapping : `MappedPositions`
+            ``method`` (``"sky"``, ``"stack alignment"``, ``"stack alignment
+            + sky"``, ``"star matching"``, ``"same pixel"`` or ``"none"``),
+            ``note``, and ``points``, each with ``x``, ``y``, ``mapped_x``
+            and ``mapped_y`` (1-based pixels on the second image, `None`
+            when the position cannot be followed, such as a frame Siril left
+            out of its stack) and ``inside``.
+
+        Notes
+        -----
+        Raises `NotFoundError` if an image file does not exist.
+        """
+        from astrometricslib.pipelines.stacking.position_following import map_positions
+
+        roots = [
+            os.path.join(str(self._config.get_library_path()), "stacks"),
+            str(self._config.get_stacks_path()),
+        ]
+        roots = list(dict.fromkeys(os.path.realpath(root) for root in roots))
+        return map_positions(from_path, to_path, points, roots, self._record_cache)
+
+    def get_blink_partner(self, target: Target, path: str) -> BlinkPair:
+        """Pick a typical frame and a reference star to blink a frame against.
+
+        Owner:
+            astrometricslib.pipelines.stacking.pre_processing.blink_pair.find_blink_partner
+
+        Nothing is stored. The typical frame is the frame of the same session
+        (the batch the set-aside step judges the frame in) whose stored
+        ``frame.star_elongation`` and ``frame.sky_unevenness`` lie closest to
+        the session medians. The reference star is a bright, isolated,
+        unsaturated star near the frame center, chosen with the rules of the
+        star-shape measurement. Its position in the typical frame is found by
+        matching the two frames' stars. The frame may be one in the stack or
+        one the stacker set aside.
+
+        Parameters
+        ----------
+        target : `Target`
+            The target.
+        path : `str`
+            The frame to examine.
+
+        Returns
+        -------
+        pair : `BlinkPair`
+            Fields: ``found``, ``reason``, ``path``, ``typical_path``,
+            ``star_x`` and ``star_y`` (the star in ``path``),
+            ``typical_star_x`` and ``typical_star_y`` (the same star in the
+            typical frame), all in 1-based pixels, then ``turned``,
+            ``votes``, ``session_frame_count`` and the frame size ``width``
+            and ``height``. When nothing could be found, ``found`` is
+            `False` and ``reason`` says why.
+
+        Notes
+        -----
+        Raises `NotFoundError` if the frame file does not exist.
+        """
+        from astrometricslib.pipelines.stacking.pre_processing.blink_pair import find_blink_partner
+
+        return find_blink_partner(_check_target(target), path, self._config)
 
     def plot_target(self, target: Target, *, star: StellarObject | None = None) -> Figure:
         """Draw the combined view of a processed target.

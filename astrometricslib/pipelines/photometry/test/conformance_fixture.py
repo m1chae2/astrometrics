@@ -141,7 +141,7 @@ def photometry_fixture_inputs() -> PhotometryRunInputs:
 
 
 def photometry_fixture_gates() -> list[GateResult]:
-    """Build the twelve gates of the healthy run.
+    """Build the thirteen gates of the healthy run.
 
     Returns
     -------
@@ -167,6 +167,7 @@ def photometry_fixture_gates() -> list[GateResult]:
         noise_floor_mag=0.01,
         median_flux_error_mag=0.02,
         target_crowding=TargetCrowding("Star_1", False, 40.0, 0.01),
+        period_cycles={"Star_1": 12.0},
     )
 
 

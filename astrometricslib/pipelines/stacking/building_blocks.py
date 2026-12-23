@@ -616,7 +616,7 @@ def measure_channel_star_widths(
     Gaussian star of that spread. A channel's width is the median over
     the stars. The widths are for comparing the color channels of one
     image with each other (the preview's channel matching), not one image
-    with another; `quality.blocks.measure_profile` gives widths on
+    with another; `visualization.measure_star` gives widths on
     the library's one star-width scale. Nothing is stored.
 
     Parameters

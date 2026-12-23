@@ -54,6 +54,7 @@ PHOTOMETRY_GATE_VARIABILITY_DISCRIMINATION = "photometry.gate_variability_discri
 PHOTOMETRY_GATE_DETECTABLE_AMPLITUDE = "photometry.gate_detectable_amplitude"
 PHOTOMETRY_GATE_FLUX_UNCERTAINTY = "photometry.gate_flux_uncertainty"
 PHOTOMETRY_GATE_TARGET_CROWDING = "photometry.gate_target_crowding"
+PHOTOMETRY_GATE_PERIOD_CYCLES = "photometry.gate_period_cycles"
 PHOTOMETRY_NOTICE_SESSION_WITHOUT_COMPARISON_STARS = "photometry.notice_session_without_comparison_stars"
 PHOTOMETRY_NOTICE_LOGGED_WARNINGS = "photometry.notice_logged_warnings"
 PHOTOMETRY_NOTICE_STARS_WITHOUT_LIGHT_CURVE = "photometry.notice_stars_without_light_curve"
@@ -337,6 +338,12 @@ PHOTOMETRY_CHECKS: tuple[CheckSpec, ...] = (
         PHOTOMETRY_GATE_TARGET_CROWDING,
         "",
         "Whether a bright neighbor lies close enough to the target star to add to its light.",
+        (SubjectLevel.RUN,),
+    ),
+    CheckSpec(
+        PHOTOMETRY_GATE_PERIOD_CYCLES,
+        "count",
+        "Whether each period that was found repeats often enough in the observed time.",
         (SubjectLevel.RUN,),
     ),
     camera_without_profile_spec("photometry"),

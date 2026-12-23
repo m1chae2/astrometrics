@@ -1,4 +1,4 @@
-"""What `quality.blocks.measure_stars` lists for each star.
+"""What `visualization.find_stars` lists for each star.
 
 `StarDetection` is one star the astrometry run's star finder reported, with
 its position, brightness and, when the point-source test ran, how likely it

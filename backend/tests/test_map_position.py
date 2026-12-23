@@ -1,7 +1,7 @@
 """Tests of ``images:map_position`` and the position mapping behind it.
 
 The call is declared and wired, and refuses an image outside the library.
-The mapping itself is the library's (`quality.frames.map_positions`, whose
+The mapping itself is the library's (`visualization.map_positions`, whose
 matrix steps are tested in the library); these tests run it through the
 image service. Two plate-solved images are linked by the sky. A stack's
 registration record moves a pixel from a frame to the stack (with the crop
@@ -19,7 +19,7 @@ import numpy as np
 import pytest
 from astropy.io import fits
 
-from astrometricslib import QualityRecords
+from astrometricslib.api.visualization import Visualization
 from astrometricslib.exceptions import InvalidArgumentError, NotFoundError
 from backend.public_interface import RPC_METHODS
 from backend.routers.rpc_router import rpc_registry
@@ -41,9 +41,11 @@ def _service(root: Path) -> ImageService:
         The service.
     """
     config = SimpleNamespace(get_library_path=lambda: str(root), get_stacks_path=lambda: str(root / "stacks"))
-    quality = QualityRecords(config, storage=None)  # type: ignore[arg-type]
+    visualization = Visualization(config, storage=None)  # type: ignore[arg-type]
     return ImageService(
-        target_service=SimpleNamespace(config=config, astrometrics=SimpleNamespace(quality=quality))
+        target_service=SimpleNamespace(
+            config=config, astrometrics=SimpleNamespace(visualization=visualization)
+        )
     )
 
 

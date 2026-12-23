@@ -379,7 +379,7 @@ CLASSIFICATION_RULES = (
         "Reads the calibration sets. Writes nothing.",
     ),
     _rule(
-        r"^quality_stacks_measure$",
+        r"^processing_stacking_compare$",
         "compute",
         "high",
         "Measures a stack and compares it with another. Saves nothing.",

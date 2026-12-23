@@ -89,3 +89,14 @@ def test_the_save_goes_through_the_locked_merge_of_the_catalog() -> None:
     save_quality_stamps(SimpleNamespace(_catalog_access=catalog_access), target)
 
     assert calls == [("target_catalog", [target], merge_quality_stamps)]
+
+
+def test_the_sky_glow_is_saved_with_the_stamp_and_the_sensitivity_stays() -> None:
+    """A frame run measures the sky; only photometry finds the sensitivity."""
+    stored, measured = _frame("/a.fits"), _frame("/a.fits", 1, 2)
+    stored.quality.sensitivity_mag = 21.0
+    measured.quality.sky_glow = 1.5
+
+    merged = merge_quality_stamps(Target(id="M 99", frames=[stored]), Target(id="M 99", frames=[measured]))
+
+    assert (merged.frames[0].quality.sky_glow, merged.frames[0].quality.sensitivity_mag) == (1.5, 21.0)

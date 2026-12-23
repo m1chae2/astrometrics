@@ -49,6 +49,7 @@ from astrometricslib._internal.drivers.siril.stacking.comparison_scripts import 
 from astrometricslib._internal.errors import DATA_ERRORS
 from astrometricslib._internal.processing_scripts import SirilOptions, detect_point_sources, stack_with_options
 from astrometricslib.exceptions import AstrometricsError
+from astrometricslib.pipelines.stacking.post_processing.stack_measurement import measure_stack
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.foundation.paths import siril_work_directory
 from astrometricslib.pipelines.spectroscopy.utilities.registration_quality import (
@@ -265,7 +266,7 @@ def run_filter_sweep(astrometrics: Astrometrics, target, spec_frames: list[Any])
             continue
 
         row["zero_order_fwhm"] = measure_zero_order_stacked_fwhm(astrometrics, stacked_path)
-        row["rejected_fraction"] = astrometrics.quality.stacks.measure(
+        row["rejected_fraction"] = measure_stack(
             stacked_path, include=["rejected_fraction"]
         ).rejected_fraction
         print(

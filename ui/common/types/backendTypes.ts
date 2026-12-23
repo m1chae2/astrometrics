@@ -2369,7 +2369,7 @@ export interface StarDetection {
  * from ``star_width_px``. `None` for another search.
  * stars : `list` [`StarDetection`]
  * The stars, brightest first. ``x`` and ``y`` are 1-based pixels (as
- * in FITS and DS9), as in `quality.blocks.measure_profile`. Each has
+ * in FITS and DS9), as in `visualization.measure_star`. Each has
  * a ``point_source`` score when the point-source test ran.
  * ``flux`` is the finder's own brightness: the sum of the
  * sky-subtracted pixel values inside the template's footprint (a

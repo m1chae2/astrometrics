@@ -49,8 +49,12 @@ VERBS = frozenset({
     "record",
     "run",
     "render",
+    "compare",
+    "find_stars",
 })
-"""The verbs a method name may be, on their own (guide, Table 1)."""
+"""The verbs a method name may be, on their own (guide, Table 1).
+
+``find_stars`` is allowed as a whole name, not ``find`` as a verb."""
 
 VERB_FORMS = re.compile(
     r"(get|count_by|plot|record|measure|predict|map|render|set|query|create|update|check|download|move)_[a-z0-9_]+"

@@ -75,6 +75,7 @@ from astrometricslib.pipelines.stacking.metrics import (
     FRAME_SET_ASIDE_SKY_MEDIAN,
     FRAME_SKY_UNEVENNESS,
 )
+from astrometricslib.utilities.frame_identity import frame_subject_id
 
 GAIN_SETTING = "100"
 BIAS_LEVEL_ADU = 100.0
@@ -289,6 +290,22 @@ def test_the_frame_record_gets_the_star_width_and_roundness(
         assert frame.quality.star_width_px == pytest.approx(3.0)
         assert frame.quality.star_roundness == pytest.approx(0.8)
         assert frame.quality._star_width_method == STAR_WIDTH_METHOD
+
+
+def test_the_frame_record_gets_the_sky_glow_of_its_rows(
+    target: Target, store: QualityStore, biases: list[str]
+) -> None:
+    """The record holds the stored sky rate, or `None` with none."""
+    for frame in target.frames:
+        frame.quality.sky_glow = 99.0
+
+    record_frame_measurements_for_target(target, _session(store, biases))
+
+    rows = store.query(metric="frame.sky_rate_e_per_s_per_px", target_id="M 99")
+    stored = {row.subject.subject_id: row.value for row in rows}
+    assert {frame._quality_measured_file_size is not None for frame in target.frames} == {True}
+    for frame in target.frames:
+        assert frame.quality.sky_glow == stored[frame_subject_id(frame.path, "M 99")]
 
 
 def test_shapes_the_set_aside_step_measured_are_not_measured_again(

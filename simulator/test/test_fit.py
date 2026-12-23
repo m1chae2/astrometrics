@@ -684,7 +684,7 @@ def _fake_wayfinder(**overrides: Any) -> SimpleNamespace:
         "mount_error": SimpleNamespace(summary=summary),
         "spectrum": SimpleNamespace(dec_backlash_estimate_ms=None, message="too few samples"),
         "polar": SimpleNamespace(total_error_arcsec=2065.0, timestamp=1_790_000_000.0),
-        "limits": SimpleNamespace(trailing_arcsec=3.9 * math.sqrt(1.1**2 - 1.0)),
+        "star_width": 3.9,
         "sky": SimpleNamespace(
             sky_rate_adu_per_s_per_px=1.8, relative_error=0.2, nights_used=5, reliable=True, message=""
         ),
@@ -712,6 +712,7 @@ def _fake_wayfinder(**overrides: Any) -> SimpleNamespace:
         measure_unguided_error=lambda: record("measure_unguided_error", answers["mount_error"]),
         measure_spectrum=lambda: record("measure_spectrum", answers["spectrum"]),
         predict_sky_rate=lambda *a, **k: record("predict_sky_rate", answers["sky"]),
+        measure_star_width=lambda: record("measure_star_width", answers["star_width"]),
         measure_focus_temperature=lambda: record("measure_focus", answers["focus"]),
     )
     nights = [
@@ -727,7 +728,6 @@ def _fake_wayfinder(**overrides: Any) -> SimpleNamespace:
         ),
         performance=SimpleNamespace(
             query=lambda: record("performance.query", nights),
-            get_limits=lambda: record("get_limits", answers["limits"]),
         ),
     )
     return SimpleNamespace(_internal=internal, observatory=observatory, calls=calls)

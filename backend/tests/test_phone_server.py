@@ -202,8 +202,7 @@ async def test_a_port_in_use_is_reported_once_and_harms_nothing(
     phone_access.create_key()
     service = PhoneAccessService(server)
     with socket.socket() as other, caplog.at_level(logging.WARNING, phone_server.__name__):
-        # ruff: ignore[hardcoded-bind-all-interfaces] -- takes the phone port
-        other.bind(("0.0.0.0", port))
+        other.bind(("127.0.0.1", port))
         other.listen()
         await _start(server)
         await server.open()

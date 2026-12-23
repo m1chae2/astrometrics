@@ -26,7 +26,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.astropy_fields import AstropyRecord, QTableField, SpectrumField
 from astrometricslib.models.measured_line_spread import MeasuredLineSpread
-from astrometricslib.models.quality.gaia_xp_comparison import GaiaXpComparison
 from astrometricslib.models.quality.product_quality import SpectrumQuality
 from astrometricslib.models.quality.spectroscopy_quality import CatalogComparison
 from astrometricslib.models.spectrum_records import (
@@ -233,9 +232,6 @@ class InstrumentResponseRecord(BaseModel):
         "possible" significances) that judged the spectrum's absorption lines,
         or `None` when the fixed defaults were used and for records made
         before the limits were kept.
-    is_stack_tilt_applied : `bool` or `None`
-        Whether the stack's own tilt correction was applied. `None` for a
-        record made before the correction.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -247,7 +243,6 @@ class InstrumentResponseRecord(BaseModel):
     reference_airmass: float | None = None
     version: int | None = None
     detection_limits_version: int | None = None
-    is_stack_tilt_applied: bool | None = None
 
 
 class SpectrumCalibration(BaseModel):
@@ -303,8 +298,6 @@ class SpectrumExtraction(BaseModel):
     resolution_element_angstrom : `float` or `None`
         How much the instrument blurred the spectrum, in Angstroms. `None`
         when the trail width was not available and a fixed fallback was used.
-    neighbor_wing_status : `str` or `None`
-        What the neighbor-wing correction did, in words.
     neighbor_share_estimate : `float` or `None`
         A rough share of the box light that came from neighbor stars.
     neighbor_overlap_count : `int`
@@ -352,7 +345,6 @@ class SpectrumExtraction(BaseModel):
     extraction_diagnostics: SpectralExtractionDiagnostics | None = None
     measured_line_spread: MeasuredLineSpread | None = None
     resolution_element_angstrom: float | None = None
-    neighbor_wing_status: str | None = None
     neighbor_share_estimate: float | None = None
     neighbor_overlap_count: int = 0
     nearest_zero_order_separation_px: float | None = None
@@ -367,24 +359,21 @@ class SpectrumExtraction(BaseModel):
 class StellarSpectrumQuality(SpectrumQuality):
     """How far to trust one spectrum.
 
-    The fields are the registered quality metrics of a spectrum (the input
-    and stage checks among them), each a `QualityEntry`; the headline is the
-    signal-to-noise ratio from the propagated uncertainty. Two comparisons
-    sit beside them. The limits that turned line statistics into verdicts are
-    in the ``features`` table's metadata (``detection_label_limits``).
-    Holds judgements of trust only, never measurements of the star.
+    The fields are the registered quality metrics of a spectrum (the input and
+    stage checks among them), each a `QualityEntry`; the headline is the
+    signal-to-noise ratio from the propagated uncertainty. The comparison with
+    the catalog sits beside them. The limits that turned line statistics into
+    verdicts are in the ``features`` table's metadata
+    (``detection_label_limits``). Holds judgements of trust only, never
+    measurements of the star.
 
     Attributes
     ----------
     catalog_comparison : `CatalogComparison` or `None`
         Our spectral type and reddening next to the catalog's.
-    gaia_xp_comparison : `GaiaXpComparison` or `None`
-        The comparison with the star's Gaia XP spectrum (a low-resolution
-        spectrum measured by the Gaia satellite).
     """
 
     catalog_comparison: CatalogComparison | None = None
-    gaia_xp_comparison: GaiaXpComparison | None = None
 
 
 class StellarSpectrum(AstropyRecord):

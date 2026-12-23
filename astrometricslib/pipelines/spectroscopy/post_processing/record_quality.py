@@ -3,15 +3,13 @@
 A spectroscopy run extracts a spectrum for each star it can, then classifies
 it, looks for absorption features and compares the result with the catalog.
 Whether the run can be trusted depends on a few checks: did any star produce
-a spectrum, was the bright zero-order image saturated, are the spectral types
-well supported, do they agree with the catalog, were the feature p-values
-calibrated against each spectrum's own noise, and was the instrument's
-resolution measured rather than assumed.
+a spectrum, was the bright zero-order image saturated, do the spectral types
+agree with the catalog, were the feature p-values calibrated against each
+spectrum's own noise, and did most classified spectra pass their processing
+checks.
 
-The eighth check, ``wavelength_scale``, reads how much the spectra's
-wavelength zero points scatter (see `wavelength_scale`). A ninth,
-``gaia_xp_agreement``, compares the spectra with Gaia XP (see
-`compare_to_gaia_xp`); the caller adds it.
+The last check, ``wavelength_scale``, reads how much the spectra's
+wavelength zero points scatter (see `wavelength_scale`).
 
 Each check is returned as a `GateResult`. A check that could not look (no
 zero-order measurement, no catalog type to compare with) is ``not_checked``;
@@ -20,17 +18,14 @@ it is not a pass. The failed gates' sentences are the run's warnings.
 The run is summarised first as a few plain counts (`spectrum_facts`), and the
 gates are built from those numbers.
 
-The module also rolls up the four per-spectrum quality checkpoints
-(`StageQualityCheckpoint`) into one `StageQualityRollup` per stage for the run
-summary. Each spectrum's checkpoints are kept as plain dictionaries
-(`stage_quality_rows`), and `summarize_stage_quality` reads them back.
+Each spectrum's quality checkpoints are also given as plain dictionaries
+(`stage_quality_rows`), which the wavelength-scale check reads.
 
 The same module turns the run's notices and gates into stored check rows
 (`spectroscopy_run_measurements`) and stores them
 (`record_spectroscopy_quality`).
 """
 
-import statistics
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
@@ -39,17 +34,8 @@ from astrometricslib.models.quality.gate_result import GateResult, failed_gate, 
 from astrometricslib.models.quality.limit import LimitTier
 from astrometricslib.models.quality.measurement import QualityMeasurement, QualitySubject
 from astrometricslib.models.quality.quality_summary import SpectroscopyPipelineQualityMetrics
-from astrometricslib.models.quality.spectroscopy_quality import (
-    STAGE_ORDER,
-    StageQualityCheckpoint,
-    StageQualityRollup,
-)
 from astrometricslib.models.stellar_source import (
-    AMBIGUOUS_RMS_GAP,
     DIFFERS_FROM_CATALOG_LETTER_STEPS,
-    FIT_RMS_FLOOR,
-    POOR_FIT_FACTOR,
-    is_rms_gap_ambiguous,
     types_differ_on_ladder,
 )
 from astrometricslib.models.tuned_parameter import (
@@ -74,20 +60,15 @@ from astrometricslib.pipelines.spectroscopy.metrics import (
     SPECTROSCOPY_CHECKS,
     SPECTROSCOPY_GATE_CATALOG_AGREEMENT,
     SPECTROSCOPY_GATE_FEATURE_SIGNIFICANCE,
-    SPECTROSCOPY_GATE_GAIA_XP_AGREEMENT,
     SPECTROSCOPY_GATE_PROCESSING_QUALITY,
-    SPECTROSCOPY_GATE_RESOLUTION_MEASURED,
     SPECTROSCOPY_GATE_SPECTRA_EXTRACTED,
-    SPECTROSCOPY_GATE_SPECTRAL_CLASSIFICATION,
     SPECTROSCOPY_GATE_WAVELENGTH_SCALE,
     SPECTROSCOPY_GATE_ZERO_ORDER_SATURATION,
     below_feature_limit_notice_spec,
     equipment_drift_notice_spec,
     equipment_rejected_notice_spec,
-    gaia_xp_download_failed_notice_spec,
     reddening_lookup_failed_notice_spec,
 )
-from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_gaia_xp import GAIA_XP_GATE_NAME
 from astrometricslib.pipelines.spectroscopy.post_processing.wavelength_scale import (
     WAVELENGTH_SCALE_GATE_NAME,
     wavelength_scale_gate,
@@ -102,10 +83,8 @@ from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
 
 SPECTRA_GATE_NAME = "spectra_extracted"
 ZERO_ORDER_GATE_NAME = "zero_order_saturation"
-CLASSIFICATION_GATE_NAME = "spectral_classification"
 CATALOG_GATE_NAME = "catalog_agreement"
 FEATURE_GATE_NAME = "feature_significance"
-RESOLUTION_GATE_NAME = "resolution_measured"
 PROCESSING_QUALITY_GATE_NAME = "processing_quality"
 
 # The largest share of classified spectra allowed to fail a processing-
@@ -130,13 +109,10 @@ PROCESSING_QUALITY_MAXIMUM_FAILED_FRACTION = TunedParameter(
 # The counts `spectrum_facts` returns, so a caller can start from all zeros.
 FACT_NAMES = (
     "spectra",
-    "classified",
-    "subtype_ambiguous",
     "catalog_compared",
     "catalog_disagree",
     "feature_stars_tested",
     "feature_stars_inconclusive",
-    "resolution_measured",
     "processing_checked",
     "processing_failed",
 )
@@ -162,10 +138,6 @@ def spectrum_facts(records: Iterable[Any]) -> dict[str, int]:
     for spectroscopy in records:
         facts["spectra"] += 1
         spectral_type = spectroscopy.self_determined_spectral_type
-        if spectral_type and spectral_type not in _UNCLASSIFIED_TYPES:
-            facts["classified"] += 1
-            if is_rms_gap_ambiguous(spectroscopy.rms_gap_to_second_best):
-                facts["subtype_ambiguous"] += 1
         # The two types are compared on the O-to-M ladder; `None` means one
         # of them is missing, so there was nothing to compare.
         differs_from_catalog = types_differ_on_ladder(spectral_type, spectroscopy.catalog_spectral_type)
@@ -186,8 +158,6 @@ def spectrum_facts(records: Iterable[Any]) -> dict[str, int]:
             facts["feature_stars_tested"] += 1
             if has_no_verdict:
                 facts["feature_stars_inconclusive"] += 1
-        if spectroscopy.resolution_element_angstrom is not None:
-            facts["resolution_measured"] += 1
         if spectral_type and spectral_type not in _UNCLASSIFIED_TYPES:
             processing = next(
                 (
@@ -246,63 +216,9 @@ def stage_quality_labels(records: Iterable[Any]) -> list[str]:
     return labels
 
 
-def summarize_stage_quality(
-    rows: Iterable[Iterable[StageQualityCheckpoint | Mapping[str, Any]]],
-) -> list[StageQualityRollup]:
-    """Roll the per-spectrum checkpoints up into one record per stage.
-
-    Parameters
-    ----------
-    rows : `Iterable` [`Iterable`]
-        One entry per spectrum, each holding that spectrum's checkpoints,
-        either as `StageQualityCheckpoint` objects or as the dictionaries
-        from `stage_quality_rows`.
-
-    Returns
-    -------
-    rollups : `list` [`StageQualityRollup`]
-        One record for each stage that at least one spectrum has, in stage
-        order. Each holds the number of spectra, how many have a failed
-        metric, and the median of every metric that at least one spectrum
-        measured. A spectrum counts once per stage, even if it fails several
-        metrics there. Empty when no spectrum has a checkpoint.
-    """
-    spectra_by_stage: dict[str, list[StageQualityCheckpoint]] = {stage: [] for stage in STAGE_ORDER}
-    for row in rows:
-        for entry in row:
-            checkpoint = (
-                entry
-                if isinstance(entry, StageQualityCheckpoint)
-                else StageQualityCheckpoint.model_validate(entry)
-            )
-            spectra_by_stage[checkpoint.stage].append(checkpoint)
-    rollups = []
-    for stage in STAGE_ORDER:
-        checkpoints = spectra_by_stage[stage]
-        if not checkpoints:
-            continue
-        values_by_metric: dict[str, list[float]] = {}
-        for checkpoint in checkpoints:
-            for entry in checkpoint.metrics:
-                if entry.value is not None:
-                    values_by_metric.setdefault(entry.name, []).append(entry.value)
-        rollups.append(
-            StageQualityRollup(
-                stage=stage,
-                spectrum_count=len(checkpoints),
-                failed_spectrum_count=sum(1 for checkpoint in checkpoints if checkpoint.has_failed_metric),
-                metric_medians={
-                    name: float(statistics.median(values)) for name, values in values_by_metric.items()
-                },
-            )
-        )
-    return rollups
-
-
 def spectroscopy_run_gates(
     facts: Mapping[str, int],
     zero_order_fractions: Sequence[float],
-    classification_concerns: Sequence[Mapping[str, Any]],
     wavelength_scale: WavelengthScaleSummary | None = None,
 ) -> list[GateResult]:
     """Build the gates for one spectroscopy run.
@@ -313,12 +229,6 @@ def spectroscopy_run_gates(
         The run's counts (see `spectrum_facts`).
     zero_order_fractions : `Sequence` [`float`]
         The saturated share of each processed star's zero-order image.
-    classification_concerns : `Sequence` [`Mapping`]
-        The stars whose spectral type is a poor match or ambiguous at the
-        class level (the best reference of another spectral class is nearly
-        as close). A star ambiguous only between neighbouring subtypes is
-        not a concern; it is counted in ``facts["subtype_ambiguous"]`` and
-        reported in the gate's detail.
     wavelength_scale : `WavelengthScaleSummary`, optional
         The run's wavelength-scale scatter (see `summarize_wavelength_scale`).
         Without it the ``wavelength_scale`` gate reads ``not_checked``.
@@ -326,7 +236,7 @@ def spectroscopy_run_gates(
     Returns
     -------
     gates : `list` [`GateResult`]
-        Eight gates, in a fixed order.
+        The gates, in a fixed order.
     """
     gates: list[GateResult] = []
     spectra = facts.get("spectra", 0)
@@ -366,48 +276,6 @@ def spectroscopy_run_gates(
                     saturation_source,
                 )
             )
-
-    classification_source = (
-        f"best reference within {resolve(POOR_FIT_FACTOR).value} times the expected relative RMS of "
-        f"the spectrum (its noise and a systematic floor of {resolve(FIT_RMS_FLOOR).value} added in "
-        f"quadrature), and the best "
-        f"reference of another spectral class at least {resolve(AMBIGUOUS_RMS_GAP).value} RMS further away "
-        "(not a probability); neighbouring subtypes closer than that are reported, not failed"
-    )
-    classified = facts.get("classified", 0)
-    subtype_note = (
-        f"; {facts.get('subtype_ambiguous', 0)} of {classified} classifications ambiguous at subtype level"
-        if classified
-        else ""
-    )
-    if classification_concerns:
-        # A concern proves the check ran, whatever the counts say.
-        gates.append(
-            failed_gate(
-                CLASSIFICATION_GATE_NAME,
-                f"spectral classification uncertain for {len(classification_concerns)} star(s)"
-                + subtype_note,
-                float(len(classification_concerns)),
-                0.0,
-                classification_source,
-            )
-        )
-    elif facts.get("classified", 0) == 0:
-        gates.append(
-            unchecked_gate(
-                CLASSIFICATION_GATE_NAME, "no star was given a spectral type", classification_source
-            )
-        )
-    else:
-        gates.append(
-            passed_gate(
-                CLASSIFICATION_GATE_NAME,
-                0.0,
-                0.0,
-                classification_source,
-                subtype_note.removeprefix("; "),
-            )
-        )
 
     catalog_source = (
         f"measured type within {resolve(DIFFERS_FROM_CATALOG_LETTER_STEPS).value:.0f} "
@@ -452,27 +320,6 @@ def spectroscopy_run_gates(
         )
     else:
         gates.append(passed_gate(FEATURE_GATE_NAME, 0.0, 0.0, feature_source))
-
-    resolution_source = "line widths of the star's own spectrum, when enough lines are present"
-    measured = facts.get("resolution_measured", 0)
-    if spectra == 0 or measured == 0:
-        gates.append(
-            unchecked_gate(
-                RESOLUTION_GATE_NAME,
-                "the instrument resolution was assumed from its design for every spectrum",
-                resolution_source,
-            )
-        )
-    else:
-        gates.append(
-            passed_gate(
-                RESOLUTION_GATE_NAME,
-                float(measured),
-                float(spectra),
-                resolution_source,
-                f"resolution measured for {measured} of {spectra} spectrum(s)",
-            )
-        )
 
     processing_source = (
         f"at most {resolve(PROCESSING_QUALITY_MAXIMUM_FAILED_FRACTION).value:.0%} "
@@ -521,29 +368,24 @@ def spectroscopy_run_gates(
 # described in one place.
 #
 # A count that must be zero, or the one spectrum a run needs, follows from
-# what the check is for, so those limits are geometry. The other four are
+# what the check is for, so those limits are geometry. The other three are
 # designed values: the saturated share of the zero-order image (0.1 percent of
 # pixels, which is a share chosen by guess; the saturation level itself comes
-# from the camera profile), the share of failed spectra, the wavelength-scale
-# RMS of one dispersion pixel and the Gaia XP limits
+# from the camera profile), the share of failed spectra, and the
+# wavelength-scale RMS of one dispersion pixel
 # (all design estimates). None has been measured as a limit.
 GATE_LIMIT_SOURCES: dict[str, GateLimitSource] = {
     SPECTRA_GATE_NAME: GateLimitSource(SPECTROSCOPY_GATE_SPECTRA_EXTRACTED, LimitTier.GEOMETRY),
     ZERO_ORDER_GATE_NAME: GateLimitSource(
         SPECTROSCOPY_GATE_ZERO_ORDER_SATURATION, LimitTier.DESIGN_ESTIMATE, "SPE-D11"
     ),
-    CLASSIFICATION_GATE_NAME: GateLimitSource(SPECTROSCOPY_GATE_SPECTRAL_CLASSIFICATION, LimitTier.GEOMETRY),
     CATALOG_GATE_NAME: GateLimitSource(SPECTROSCOPY_GATE_CATALOG_AGREEMENT, LimitTier.GEOMETRY),
     FEATURE_GATE_NAME: GateLimitSource(SPECTROSCOPY_GATE_FEATURE_SIGNIFICANCE, LimitTier.GEOMETRY),
-    RESOLUTION_GATE_NAME: GateLimitSource(SPECTROSCOPY_GATE_RESOLUTION_MEASURED, LimitTier.GEOMETRY),
     PROCESSING_QUALITY_GATE_NAME: GateLimitSource(
         SPECTROSCOPY_GATE_PROCESSING_QUALITY, LimitTier.DESIGN_ESTIMATE, "SPE-D13"
     ),
     WAVELENGTH_SCALE_GATE_NAME: GateLimitSource(
         SPECTROSCOPY_GATE_WAVELENGTH_SCALE, LimitTier.DESIGN_ESTIMATE, "SPE-D12"
-    ),
-    GAIA_XP_GATE_NAME: GateLimitSource(
-        SPECTROSCOPY_GATE_GAIA_XP_AGREEMENT, LimitTier.DESIGN_ESTIMATE, "SPE-28"
     ),
 }
 
@@ -582,38 +424,6 @@ def below_feature_limit_notice_measurement(
         "per resolution element, too low to find an absorption line; they were not analyzed, "
         "classified or stored",
         action_taken="dropped the spectra before analysis, classification and any catalog download",
-    )
-
-
-def gaia_xp_download_failed_notice_measurement(
-    star_count: int, context: PipelineRunContext, subject: QualitySubject
-) -> QualityMeasurement:
-    """Build the row that says some Gaia XP downloads failed.
-
-    Parameters
-    ----------
-    star_count : `int`
-        How many stars could not be compared with Gaia because the download
-        failed.
-    context : `PipelineRunContext`
-        The run's shared facts.
-    subject : `QualitySubject`
-        The run.
-
-    Returns
-    -------
-    measurement : `QualityMeasurement`
-        A failed notice whose value is the number of stars. Their spectra are
-        unaffected; they only have no Gaia comparison.
-    """
-    return notice_measurement(
-        gaia_xp_download_failed_notice_spec(),
-        float(star_count),
-        context,
-        subject,
-        f"{star_count} star(s) could not be compared with Gaia because the download of their Gaia XP "
-        "spectrum failed; their spectra are otherwise unaffected",
-        action_taken="left the stars without a Gaia comparison and went on",
     )
 
 
@@ -719,8 +529,7 @@ def spectroscopy_run_measurements(
     metrics : `SpectroscopyPipelineQualityMetrics`
         The run's summary metrics, which say what was noticed.
     gates : `Sequence` [`GateResult`]
-        The run's gates: the eight from `spectroscopy_run_gates` and the Gaia
-        XP gate.
+        The run's gates, from `spectroscopy_run_gates`.
     context : `PipelineRunContext`
         The run's shared facts.
 
@@ -736,13 +545,6 @@ def spectroscopy_run_measurements(
         measurements.append(
             below_feature_limit_notice_measurement(metrics.below_feature_limit_star_count, context, subject)
         )
-    if metrics.gaia_xp_download_failed_star_count > 0:
-        measurements.append(
-            gaia_xp_download_failed_notice_measurement(
-                metrics.gaia_xp_download_failed_star_count, context, subject
-            )
-        )
-
     if metrics.reddening_lookup_failed_star_count > 0:
         measurements.append(
             reddening_lookup_failed_notice_measurement(
@@ -791,7 +593,7 @@ def record_spectroscopy_quality(
     metrics : `SpectroscopyPipelineQualityMetrics`
         The run's summary metrics.
     gates : `Sequence` [`GateResult`]
-        The run's gates, the Gaia XP gate included.
+        The run's gates.
     context : `PipelineRunContext`
         The run's shared facts.
     config : `AppConfiguration`, optional

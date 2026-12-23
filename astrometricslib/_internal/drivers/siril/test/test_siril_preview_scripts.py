@@ -19,7 +19,12 @@ from astrometricslib._internal.drivers.siril.preview.color_calibration import (
     build_pcc_script,
     reports_imprecise_solution,
 )
-from astrometricslib._internal.drivers.siril.preview.starnet import build_starnet_script
+from astrometricslib._internal.drivers.siril.preview.starnet import (
+    STARLESS_NAME,
+    STARS_NAME,
+    build_starnet_script,
+    collect_starnet_outputs,
+)
 from astrometricslib._internal.drivers.siril.preview.stretch import (
     SkyStretch,
     build_bright_object_script,
@@ -169,20 +174,31 @@ def test_the_local_gaia_catalog_is_found_in_the_first_folder_that_has_it(tmp_pat
     assert find_local_gaia_catalog([str(first)]) is None
 
 
-def test_the_starnet_script_stretches_a_linear_image_only() -> None:
-    """Verify `-stretch` is asked for a linear image and not for a picture."""
-    assert build_starnet_script("colour.fits") == [
-        "requires 1.2.0",
-        'load "colour.fits"',
-        "starnet -stretch",
-        "close",
-    ]
-    assert build_starnet_script("picture.fits", stretch=False) == [
+def test_the_starnet_script_splits_the_picture_as_it_is() -> None:
+    """Siril loads the picture and runs StarNet with no stretch of its own."""
+    assert build_starnet_script("picture.fits") == [
         "requires 1.2.0",
         'load "picture.fits"',
         "starnet",
         "close",
     ]
+
+
+def test_starnets_two_outputs_are_given_fixed_names(tmp_path: Path) -> None:
+    """The files Siril names after the input are copied to fixed names."""
+    (tmp_path / "starless_picture.fit").write_bytes(b"starless")
+    (tmp_path / "starmask_picture.fit").write_bytes(b"stars")
+
+    assert collect_starnet_outputs(str(tmp_path)) is True
+    assert (tmp_path / STARLESS_NAME).read_bytes() == b"starless"
+    assert (tmp_path / STARS_NAME).read_bytes() == b"stars"
+
+
+def test_a_missing_starnet_output_is_reported(tmp_path: Path) -> None:
+    """With only one of the two files StarNet is counted as failed."""
+    (tmp_path / "starless_picture.fit").write_bytes(b"starless")
+
+    assert collect_starnet_outputs(str(tmp_path)) is False
 
 
 def _record_subprocess(monkeypatch: pytest.MonkeyPatch, settings_folder: Path, output: str = "") -> dict:

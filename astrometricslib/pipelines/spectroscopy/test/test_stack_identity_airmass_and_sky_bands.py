@@ -97,13 +97,13 @@ def test_sky_band_levels_are_trimmed_with_the_spectrum(monkeypatch: pytest.Monke
         Returns
         -------
         trail : `tuple`
-            Wavelengths, intensities, position and trail arrays, as the
-            real methods return them.
+            Wavelengths, intensities and trail arrays, as the real method
+            returns them.
         """
         pipeline.extractor.last_diagnostics._sky_band_readings = band_readings
-        return wavelengths, intensities, (50.0, 60.0), None, None, np.arange(5.0)
+        return wavelengths, intensities, [60.0] * 5, [3.0] * 5, np.arange(5.0)
 
-    monkeypatch.setattr(pipeline, "_extract_via_dispersion_line", stub_extraction)
+    monkeypatch.setattr(pipeline, "_extract_along_trail", stub_extraction)
     monkeypatch.setattr(pipeline, "_measure_zero_order_saturation", lambda *_arguments: 0.0)
     monkeypatch.setattr(
         pipeline, "_noise_model_for", lambda _image: SimpleNamespace(as_record=dict, sample_correlation=())

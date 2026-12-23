@@ -69,13 +69,10 @@ def test_every_gate_is_declared_as_a_check() -> None:
         for name in (
             rg.SPECTRA_GATE_NAME,
             rg.ZERO_ORDER_GATE_NAME,
-            rg.CLASSIFICATION_GATE_NAME,
             rg.CATALOG_GATE_NAME,
             rg.FEATURE_GATE_NAME,
-            rg.RESOLUTION_GATE_NAME,
             rg.PROCESSING_QUALITY_GATE_NAME,
             "wavelength_scale",
-            "gaia_xp_agreement",
         )
     } <= _declared_names()
 
@@ -116,7 +113,7 @@ def test_no_gate_limit_claims_a_validated_data_set() -> None:
     measurements = rg.spectroscopy_run_measurements(healthy_summary_metrics(), healthy_gates(), run_context())
     limits = [m.check_limit for m in measurements if m.check_limit is not None]
 
-    assert len(limits) == 9
+    assert len(limits) == 6
     assert all(limit.tier is not LimitTier.VALIDATED_DATASET for limit in limits)
 
 
@@ -149,7 +146,6 @@ def test_the_single_image_runner_writes_one_row_per_check_and_a_repeat_writes_no
         last_run_skipped_no_trail_count=0,
         last_run_skipped_unidentified_count=0,
         last_run_below_feature_limit_count=0,
-        last_run_gaia_xp_download_failed_count=0,
         last_run_reddening_lookup_failed_count=0,
         last_run_a_star_drift_reason=None,
         last_run_equipment_rejection_reasons=[],
@@ -193,7 +189,6 @@ def test_a_run_without_a_time_stores_nothing(tmp_path: Path, monkeypatch: pytest
         last_run_skipped_no_trail_count=0,
         last_run_skipped_unidentified_count=0,
         last_run_below_feature_limit_count=0,
-        last_run_gaia_xp_download_failed_count=0,
         last_run_reddening_lookup_failed_count=0,
         last_run_a_star_drift_reason=None,
         last_run_equipment_rejection_reasons=[],
@@ -238,7 +233,6 @@ def test_a_storage_failure_does_not_fail_the_run(
         last_run_skipped_no_trail_count=0,
         last_run_skipped_unidentified_count=0,
         last_run_below_feature_limit_count=0,
-        last_run_gaia_xp_download_failed_count=0,
         last_run_reddening_lookup_failed_count=0,
         last_run_a_star_drift_reason=None,
         last_run_equipment_rejection_reasons=[],
@@ -273,20 +267,6 @@ def test_spectra_below_the_feature_limit_are_stored_as_a_notice() -> None:
     notices = [m for m in stored if m.metric == "spectroscopy.notice_stars_below_feature_limit"]
     assert len(notices) == 1
     assert notices[0].value == pytest.approx(3.0)
-    assert notices[0].check_outcome is GateStatus.FAILED
-    assert not [m for m in quiet if ".notice_" in m.metric]
-
-
-def test_failed_gaia_xp_downloads_are_stored_as_a_notice() -> None:
-    """Failed Gaia downloads give a failed notice, only when there are some."""
-    metrics = healthy_summary_metrics().model_copy(update={"gaia_xp_download_failed_star_count": 5})
-
-    stored = rg.spectroscopy_run_measurements(metrics, healthy_gates(), run_context())
-    quiet = rg.spectroscopy_run_measurements(healthy_summary_metrics(), healthy_gates(), run_context())
-
-    notices = [m for m in stored if m.metric == "spectroscopy.notice_gaia_xp_download_failed"]
-    assert len(notices) == 1
-    assert notices[0].value == pytest.approx(5.0)
     assert notices[0].check_outcome is GateStatus.FAILED
     assert not [m for m in quiet if ".notice_" in m.metric]
 

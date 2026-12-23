@@ -221,7 +221,6 @@ def _spectrum_summary(star: Any) -> dict[str, Any] | None:
         "absorption_features": features[:MAXIMUM_ROWS_PER_LIST],
         "dispersion_angle_degrees": _round(extraction.dispersion_angle_deg, 2),
         "median_trail_width_px": _round(sorted(widths)[len(widths) // 2], 2) if widths else None,
-        "neighbor_wing_status": extraction.neighbor_wing_status,
         "neighbor_share_estimate": _round(extraction.neighbor_share_estimate, 3),
         "neighbor_overlap_count": extraction.neighbor_overlap_count,
         "possible_neighbor_contamination": extraction.possible_neighbor_contamination,

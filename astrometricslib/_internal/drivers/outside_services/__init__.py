@@ -1,6 +1,6 @@
 """Purpose: The gateway to every outside service the libraries ask.
 
-Description: SIMBAD, VizieR, the ESA Gaia archive (and its XP spectra), SkyBoT,
+Description: SIMBAD, VizieR, the ESA Gaia archive, SkyBoT,
 Astrometry.net, file downloads and the server Siril asks for Gaia stars are
 asked only through this package. It applies one rate limit per host across
 processes, backs a host off after 429, 503, a timeout or repeated
@@ -17,7 +17,6 @@ from astrometricslib._internal.drivers.outside_services.clients import (
     AstrometryNetSolver,
     GaiaArchive,
     check_siril_gaia_catalog_server,
-    gaia_archive_load_data,
     gaia_archive_query,
     get_gaia_archive,
     open_download,
@@ -52,7 +51,6 @@ from astrometricslib._internal.drivers.outside_services.services import (
     ASTROMETRY_NET,
     DOWNLOADS,
     ESA_GAIA,
-    GAIA_XP,
     SERVICES,
     SIMBAD,
     SIRIL_GAIA_CATALOG,
@@ -66,7 +64,6 @@ __all__ = [
     "DOWNLOADS",
     "DROPPED_CONNECTION_ERRORS",
     "ESA_GAIA",
-    "GAIA_XP",
     "HTTP_PROTOCOL_ERRORS",
     "SERVICES",
     "SIMBAD",
@@ -86,7 +83,6 @@ __all__ = [
     "call_service",
     "check_siril_gaia_catalog_server",
     "classify_failure",
-    "gaia_archive_load_data",
     "gaia_archive_query",
     "get_gaia_archive",
     "hosts_in_order",

@@ -24,7 +24,6 @@ from astrometricslib.models.target import Stack
 
 __all__ = [
     "BrightObjectChoice",
-    "BrightObjectChoices",
     "EnhancementSettings",
     "FrameCheck",
     "PredictedCalibration",
@@ -64,11 +63,7 @@ class RunResult(BaseModel):
 
 
 class BrightObjectChoice(BaseModel):
-    """One nebula or galaxy SIMBAD lists inside a stack's field.
-
-    The cluster-nebula preview step reads these to find a nebula in a
-    cluster's field.
-    """
+    """One nebula or galaxy the catalogs list inside a stack's field."""
 
     # SIMBAD's main name for the object.
     simbad_id: str
@@ -80,22 +75,6 @@ class BrightObjectChoice(BaseModel):
     dec_deg: float
     # SIMBAD's major axis in arcminutes, or None when it lists none.
     major_axis_arcmin: float | None = None
-
-
-class BrightObjectChoices(BaseModel):
-    """The nebulae and galaxies SIMBAD lists inside a target's stack.
-
-    ``objects`` is empty when the list could not be made, and ``message``
-    then says why in plain words. A list made from SIMBAD's stored answers
-    has ``from_cache`` set.
-    """
-
-    target_id: str
-    objects: list[BrightObjectChoice] = Field(default_factory=list)
-    # Why there are no objects (no plate solution, no stack, SIMBAD not
-    # reached), or None when the list was made.
-    message: str | None = None
-    from_cache: bool = False
 
 
 class EnhancementSettings(BaseModel):
@@ -113,17 +92,6 @@ class EnhancementSettings(BaseModel):
         Cosmic Clarity's denoise strength, from 0 to 1.
     star_toning : `bool` or `None`
         Turn the star toning on or off.
-    starnet : `bool`
-        Stretch the stars and the rest of the picture on their own, using
-        StarNet through Siril. It adds about 35 to 55 seconds. The star
-        toning is not used with it, and a failed StarNet run gives the
-        normal picture. Off by default.
-    star_strength : `float` or `None`
-        With ``starnet``, how much of the stars layer is blended, from 0 to
-        1. Left out, 0.8.
-    star_stretch : `float` or `None`
-        With ``starnet``, the arcsinh strength of the stars' own stretch,
-        from 1 to 100000. Larger values lift fainter stars. Left out, 1000.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -131,9 +99,6 @@ class EnhancementSettings(BaseModel):
     denoise: bool | None = None
     denoise_strength: float | None = None
     star_toning: bool | None = None
-    starnet: bool = False
-    star_strength: float | None = None
-    star_stretch: float | None = None
 
 
 class PredictedFrame(BaseModel):

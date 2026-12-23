@@ -144,17 +144,6 @@ class AppliedSpectrum:
         return self.spectrum.classification.reason or ""
 
     @property
-    def reddening(self) -> Any:
-        """Give the catalog reddening recorded beside the type.
-
-        Returns
-        -------
-        reddening : `ReddeningRecord` or `None`
-            The record, or `None` when the star has no Gaia reddening.
-        """
-        return self.record.reddening
-
-    @property
     def probable_spectral_features(self) -> list[dict[str, Any]]:
         """Give the absorption-feature test's results.
 
@@ -175,17 +164,6 @@ class AppliedSpectrum:
             The resolution in Angstroms, `None` when a fallback was used.
         """
         return self.spectrum.extraction.resolution_element_angstrom
-
-    @property
-    def gaia_xp_comparison(self) -> Any:
-        """Give the comparison with the Gaia XP spectrum.
-
-        Returns
-        -------
-        comparison : `GaiaXpComparison` or `None`
-            The comparison record.
-        """
-        return self.spectrum.quality.gaia_xp_comparison
 
     @property
     def catalog_comparison(self) -> Any:
@@ -232,28 +210,6 @@ class AppliedSpectrum:
         return self.spectrum.calibration.extinction_correction
 
     @property
-    def self_determined_spectral_type_rms(self) -> float | None:
-        """Give the classifier's best relative RMS.
-
-        Returns
-        -------
-        rms : `float` or `None`
-            How far the winning reference is from the spectrum.
-        """
-        return self.record.self_determined_spectral_type_rms
-
-    @property
-    def self_determined_spectral_type_candidates(self) -> list[dict[str, Any]]:
-        """Give every reference type the classifier compared.
-
-        Returns
-        -------
-        candidates : `list` [`dict`]
-            The candidates, closest first.
-        """
-        return self.record.self_determined_spectral_type_candidates
-
-    @property
     def measured_line_spread(self) -> Any:
         """Give the line spread measured from the trail width.
 
@@ -263,39 +219,6 @@ class AppliedSpectrum:
             The measured blur against wavelength.
         """
         return self.spectrum.extraction.measured_line_spread
-
-    @property
-    def input_quality(self) -> Any:
-        """Give the data-quality numbers of the spectrum.
-
-        Returns
-        -------
-        assessment : `InputQualityAssessment` or `None`
-            The assessment.
-        """
-        return self.record.input_quality
-
-    @property
-    def rms_gap_to_second_best(self) -> float | None:
-        """Give how much closer the best reference is than the runner-up.
-
-        Returns
-        -------
-        gap : `float` or `None`
-            The gap in relative RMS.
-        """
-        return self.record.rms_gap_to_second_best
-
-    @property
-    def rms_gap_to_next_class(self) -> float | None:
-        """Give how much closer the best reference is than the next class.
-
-        Returns
-        -------
-        gap : `float` or `None`
-            The gap in relative RMS.
-        """
-        return self.record.rms_gap_to_next_class
 
     @property
     def calibration(self) -> Any:

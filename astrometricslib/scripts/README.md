@@ -60,12 +60,12 @@ The first command only lists the work. The second stacks everything again and ca
 | `spectral_focus_sweep` | At the telescope, to focus for spectra. `--advice POSITION` says where to move the focuser and how to take the frames. `--check` checks a test frame. With a sweep of frames it measures the sharpest position |
 | `derive_instrument_response` | After a change of equipment. It replaces the stored response file |
 | `compare_instrument_responses` | To check that two stars give the same response |
-| `calibrate_class_gap_against_snr` †, `calibrate_type_probability_temperature`, `calibrate_template_systematic` | After a change to how spectra are typed |
+| `calibrate_type_probability_temperature`, `calibrate_template_systematic` | After a change to how spectra are typed |
 | `measure_odd_even_bias` | Once for each camera, to correct a noise measurement |
 
 ## Checking the pipelines
 
-These only read: `measure_variability_cutoff`, `recompute_headline_numbers`, `report_gate_limits`, `compare_spectra_with_gaia_xp`, `compare_group_steps_with_siril`, `rejection_small_n_check` and the four `validate_` scripts.
+These only read: `measure_variability_cutoff`, `recompute_headline_numbers`, `report_gate_limits`, `compare_group_steps_with_siril`, `rejection_small_n_check` and the four `validate_` scripts.
 
 These run the real pipelines and replace results, so use a [copy of the library](../../build/agent_tools/README.md#working-on-real-data): `run_empirical_validation`, `rejection_threshold_analysis`, `benchmark_siril_concurrency`, and `spectral_registration_quality_analysis` with `--sweep-filters`.
 

@@ -35,17 +35,12 @@ from astrometricslib.pipelines.stacking.post_processing.field_rotation import (
     image_parity_text,
     rotation_from_homography,
 )
-from astrometricslib.pipelines.stacking.post_processing.record_quality import FrameGeometryRows
 from astrometricslib.pipelines.stacking.post_processing.stack_membership import (
     registration_reference_from_diagnostics,
 )
 from astrometricslib.pipelines.stacking.test.conformance_fixture import fixture_summary
 from astrometricslib.test.synthetic.sky_map import tan_sky_map
 
-POINTING_METRICS = (
-    stacking_metrics.STACKING_REGISTRATION_STEP_MEDIAN_PX,
-    stacking_metrics.STACKING_REGISTRATION_STEP_MAD_PX,
-)
 CONTEXT = PipelineRunContext(
     "M 99", "stacking", "1.3.0", "job-1", "job-1", datetime(2026, 10, 23, tzinfo=UTC)
 )
@@ -376,15 +371,12 @@ def test_the_record_step_stores_the_stack_rows_and_the_rotation_of_every_frame(
     rows = store.query(target_id="M 99", latest_only=False)
     rotation_rows = [row for row in rows if row.metric == STACKING_FRAME_REGISTRATION_ROTATION_DEG]
 
-    # One stack row, one rotation row for each of three frames, and the two
-    # pointing rows of the stack (three frames give no step, so they say why).
-    assert new_count == 6
+    # One stack row, and one rotation row for each of three frames.
+    assert new_count == 4
     assert {row.metric for row in rows} == {
         "stacking.zero_pixel_fraction",
         STACKING_FRAME_REGISTRATION_ROTATION_DEG,
-        *POINTING_METRICS,
     }
-    assert all(row.reason for row in rows if row.metric in POINTING_METRICS)
     assert sorted(row.subject.subject_id for row in rotation_rows) == sorted(
         frame_subject_id(frame.path, "M 99") for frame in frames
     )
@@ -396,9 +388,7 @@ def test_a_bad_geometry_row_leaves_the_stack_rows_stored(
     """A geometry row the registry refuses cannot undo the stack's rows."""
     store = _use_temporary_store(tmp_path, monkeypatch)
     bad = _stack_row().model_copy(update={"metric": "stacking.not_a_declared_metric"})
-    monkeypatch.setattr(
-        record_quality, "frame_geometry_measurements", lambda *_: FrameGeometryRows([bad], [])
-    )
+    monkeypatch.setattr(record_quality, "frame_geometry_measurements", lambda *_: [bad])
     new_count, _ = _record(tmp_path, monkeypatch)
     rows = store.query(target_id="M 99", latest_only=False)
 
@@ -442,34 +432,7 @@ def _boom(*_arguments: object, **_keywords: object) -> list[QualityMeasurement]:
     raise RuntimeError("broken")
 
 
-def test_pointing_rows_that_cannot_be_built_leave_the_rotation_rows_stored(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An error in the pointing step costs only the pointing rows."""
-    store = _use_temporary_store(tmp_path, monkeypatch)
-    monkeypatch.setattr(record_quality, "pointing_measurements", _boom)
-    new_count, _ = _record(tmp_path, monkeypatch)
-    metrics = {row.metric for row in store.query(target_id="M 99", latest_only=False)}
-
-    assert new_count == 4
-    assert metrics == {"stacking.zero_pixel_fraction", STACKING_FRAME_REGISTRATION_ROTATION_DEG}
-
-
-def test_pointing_rows_the_registry_refuses_leave_the_rotation_rows_stored(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The pointing rows are stored in a call of their own."""
-    store = _use_temporary_store(tmp_path, monkeypatch)
-    bad = _stack_row().model_copy(update={"metric": "stacking.not_a_declared_metric"})
-    monkeypatch.setattr(record_quality, "pointing_measurements", lambda *_, **__: [bad])
-    new_count, _ = _record(tmp_path, monkeypatch)
-    metrics = {row.metric for row in store.query(target_id="M 99", latest_only=False)}
-
-    assert new_count == 4
-    assert metrics == {"stacking.zero_pixel_fraction", STACKING_FRAME_REGISTRATION_ROTATION_DEG}
-
-
-def test_rotation_rows_that_cannot_be_built_leave_the_pointing_rows_stored(
+def test_rotation_rows_that_cannot_be_built_leave_the_stack_rows_stored(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An error in the rotation step costs only the rotation rows."""
@@ -478,12 +441,12 @@ def test_rotation_rows_that_cannot_be_built_leave_the_pointing_rows_stored(
     new_count, _ = _record(tmp_path, monkeypatch)
     metrics = {row.metric for row in store.query(target_id="M 99", latest_only=False)}
 
-    assert new_count == 3
-    assert metrics == {"stacking.zero_pixel_fraction", *POINTING_METRICS}
+    assert new_count == 1
+    assert metrics == {"stacking.zero_pixel_fraction"}
 
 
 def test_a_stack_of_several_exposure_groups_gets_its_own_reason() -> None:
-    """Both row groups say the stack joins groups, not that lists differ."""
+    """The rows say the stack joins groups, not that lists differ."""
     frames = _frames(3)
     diagnostics = _diagnostics(frames, [_turned(0.004), IDENTITY, _turned(-0.006)])
     diagnostics["exposure_groups"] = [{"exposure_s": 30.0}, {"exposure_s": 60.0}]
@@ -491,67 +454,10 @@ def test_a_stack_of_several_exposure_groups_gets_its_own_reason() -> None:
         fixture_summary(), CONTEXT, frames, diagnostics, "M99_Stacked.fits"
     )
 
-    assert len(rows.rotation) == 3
-    assert len(rows.pointing) == 2
-    assert all(row.status == MeasurementStatus.NOT_MEASURED for row in [*rows.rotation, *rows.pointing])
-    assert all("several exposure groups" in row.reason for row in [*rows.rotation, *rows.pointing])
-    assert not any("could not be matched" in row.reason for row in [*rows.rotation, *rows.pointing])
-
-
-def test_the_registration_is_read_into_one_record_for_both_row_groups(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """`frame_geometry_measurements` builds the record once and hands it on."""
-    frames = _frames(3)
-    diagnostics = _diagnostics(frames, [_turned(0.004), IDENTITY, _turned(-0.006)])
-    built: list[RegistrationRecord | None] = []
-    real_build = record_quality.build_registration_record
-
-    def counting_build(*arguments: object, **keywords: object) -> RegistrationRecord | None:
-        """Build a record and note it.
-
-        Returns
-        -------
-        record : `RegistrationRecord` or `None`
-            What the real builder gives.
-        """
-        built.append(real_build(*arguments, **keywords))
-        return built[-1]
-
-    seen: list[object] = []
-    real_rotation = record_quality.field_rotation_measurements
-    real_pointing = record_quality.pointing_measurements
-
-    def spy_rotation(target_frames: object, record: object, *arguments: object, **keywords: object) -> list:
-        """Note the record the rotation step was given.
-
-        Returns
-        -------
-        rows : `list`
-            What the real step gives.
-        """
-        seen.append(record)
-        return real_rotation(target_frames, record, *arguments, **keywords)
-
-    def spy_pointing(target_frames: object, record: object, *arguments: object, **keywords: object) -> list:
-        """Note the record the pointing step was given.
-
-        Returns
-        -------
-        rows : `list`
-            What the real step gives.
-        """
-        seen.append(record)
-        return real_pointing(target_frames, record, *arguments, **keywords)
-
-    monkeypatch.setattr(record_quality, "build_registration_record", counting_build)
-    monkeypatch.setattr(record_quality, "field_rotation_measurements", spy_rotation)
-    monkeypatch.setattr(record_quality, "pointing_measurements", spy_pointing)
-    record_quality.frame_geometry_measurements(fixture_summary(), CONTEXT, frames, diagnostics, "S.fits")
-
-    assert len(built) == 1
-    assert seen[0] is built[0]
-    assert seen[1] is built[0]
+    assert len(rows) == 3
+    assert all(row.status == MeasurementStatus.NOT_MEASURED for row in rows)
+    assert all("several exposure groups" in row.reason for row in rows)
+    assert not any("could not be matched" in row.reason for row in rows)
 
 
 def test_the_rotation_row_uses_the_one_frame_subject_builder() -> None:

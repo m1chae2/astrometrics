@@ -39,7 +39,7 @@ from astrometricslib.pipelines.astrometry.processing.gaia_field_stars import (
     load_field_gaia_stars,
     tiles_under_image,
 )
-from astrometricslib.pipelines.spectroscopy.pre_processing.neighbor_wing_correction import zero_order_flux
+from astrometricslib.pipelines.spectroscopy.pre_processing.neighbor_light_share import zero_order_flux
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_star_registration import (
     _MINIMUM_OFFSET_PAIR_COUNT,
     _RESOLVED_PAIR_MINIMUM_SEPARATION_PX,

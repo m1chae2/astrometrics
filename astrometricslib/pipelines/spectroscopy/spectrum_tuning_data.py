@@ -66,10 +66,6 @@ class StoredStarSpectrum:
         The catalog B-V colour.
     own_rms : `float` or `None`
         The relative RMS of the stored match to the references.
-    gaia_residual_rms : `float` or `None`
-        The residual RMS against Gaia XP, when the comparison ran.
-    gaia_slope_percent : `float` or `None`
-        The slope against Gaia XP, in percent per 1000 Angstroms.
     own_rms_limit : `float` or `None`
         The poor-match limit stored with `own_rms` (the spectrum's own
         limit, from its noise), or `None` when none was stored.
@@ -86,8 +82,6 @@ class StoredStarSpectrum:
     catalog_type: str
     catalog_b_minus_v: float | None
     own_rms: float | None
-    gaia_residual_rms: float | None
-    gaia_slope_percent: float | None
     own_rms_limit: float | None = None
 
 
@@ -133,8 +127,6 @@ def stored_star_spectrum(star: Any) -> StoredStarSpectrum | None:
     meta_arrays = spectrum.data.meta.get(EXTRA_ARRAYS_KEY, {})
     trail_width = meta_arrays.get("TRAIL_WIDTH")
     is_response_corrected = bool(spectrum.data.meta.get("is_response_corrected", False))
-    comparison = spectrum.quality.gaia_xp_comparison
-    compared = comparison is not None and comparison.status == "compared"
     rms_entry = spectrum.quality.classification_rms
     # The flux is the response-corrected brightness (or the extracted one when
     # the camera has no response). The quantum-efficiency-corrected brightness
@@ -155,8 +147,6 @@ def stored_star_spectrum(star: Any) -> StoredStarSpectrum | None:
         catalog_type=str((star.catalog.spectral_type if star.catalog is not None else None) or ""),
         catalog_b_minus_v=optional_float(star.catalog.b_minus_v if star.catalog is not None else None),
         own_rms=optional_float(None if rms_entry is None else rms_entry.value),
-        gaia_residual_rms=optional_float(comparison.residual_rms_fraction) if compared else None,
-        gaia_slope_percent=optional_float(comparison.slope_pct_per_1000_angstrom) if compared else None,
         own_rms_limit=optional_float(
             None if rms_entry is None or rms_entry.limit is None else rms_entry.limit.value
         ),

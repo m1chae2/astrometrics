@@ -1,7 +1,7 @@
 """Purpose: Unit tests for analyze_target/stacking and Target workflow.
 
 Description: Verifies analyze_target, stack_frames's homogeneous frame
-validation, and the add_frame/analyze_frame_spectroscopy helpers that
+validation, and the add_frame helper that
 workflow relies on -- the free functions that replaced Target's former
 orchestration methods.
 """
@@ -23,10 +23,6 @@ from pytest_mock import MockerFixture
 
 from astrometricslib import Astrometrics
 from astrometricslib._internal.drivers.catalog_access import CatalogAccess, StarPosition
-from astrometricslib._internal.drivers.test.library_measurement_support import (
-    put_stars,
-    seed_measurement_targets,
-)
 from astrometricslib._internal.testing import add_target
 from astrometricslib.foundation.config import AppConfiguration
 from astrometricslib.foundation.errors import ConflictError
@@ -42,7 +38,6 @@ from astrometricslib.pipelines.shared.star_recording import (
     _reconcile_position_only_star_ids,
     drop_unresolved_stars,
 )
-from astrometricslib.pipelines.spectroscopy.frame_analysis import analyze_frame_spectroscopy
 from astrometricslib.pipelines.stacking import stage as stacking_stage
 from astrometricslib.pipelines.test.test_pipeline_result_keys import (
     assert_result_keys,
@@ -461,132 +456,6 @@ def _spectrum(target_id: str) -> StellarSpectrum:
         filter="Star Analyzer 200",
         job_id="job-spec",
     )
-
-
-def test_target_analyze_frame_spectroscopy(tmp_path: Path, mocker: MockerFixture) -> None:
-    """Tests analyze_frame_spectroscopy.
-
-    coordinates execution and target ID mapping, and stores nothing.
-    """
-    from astrometricslib.foundation import config as config_loader
-
-    config = AppConfiguration()
-    original_instance = config_loader._instance
-    config_loader._instance = config
-
-    original_path = config.get_value("Image Library", "path", fallback="./library")
-    config.update_config({"Image Library": {"path": str(tmp_path)}})
-
-    try:
-        # Create a mock fits file
-        fit_path = tmp_path / "vega_spec.fits"
-        arr = np.zeros((10, 10), dtype=np.float32)
-        hdu = fits.PrimaryHDU(arr)
-        hdu.header["OBJECT"] = "Vega"
-        hdu.header["FILTER"] = "SPECTROSCOPY"
-        hdu.header["EXPTIME"] = 5.0
-        hdu.writeto(fit_path, overwrite=True)
-
-        # Mock Pipelines
-        from astrometricslib._internal.drivers.image import AstrometricsImage
-        from astrometricslib.pipelines.shared.analysis_context import AnalysisContext
-
-        img = AstrometricsImage(str(fit_path))
-        mock_context = AnalysisContext(image=img, stellar_objects=[StellarObject(id="Vega_Star")], wcs=None)
-
-        mocker.patch(
-            "astrometricslib.pipelines.astrometry.pipeline.AstrometryPipeline.detect_stars",
-            return_value=mock_context,
-        )
-        mocker.patch(
-            "astrometricslib.pipelines.spectroscopy.pipeline.SpectroscopyPipeline.process",
-            # Only a star with a spectrum is saved.
-            return_value=[StellarObject(id="Vega_Star", spectra=[_spectrum("Vega")])],
-        )
-
-        target = Target(id="Vega", stacks=[_spectral_stack()])
-        # The saved spectrum belongs to a stack of the library's target.
-        CatalogAccess(config).put([target], "target_catalog", {})
-        _context, objs = analyze_frame_spectroscopy(target, str(fit_path))
-
-        assert len(objs) == 1
-        assert objs[0].id == "Vega_Star"
-        assert "Vega" in objs[0].target_ids
-        assert len(target.frames) == 1
-
-        # A single frame is no stack, so its spectrum is not stored.
-        assert CatalogAccess(config).get("stellar_catalog", {}) == []
-    finally:
-        config.update_config({"Image Library": {"path": original_path}})
-        config_loader._instance = original_instance
-
-
-def test_analyze_frame_spectroscopy_does_not_disturb_other_stars_indexed_columns(
-    tmp_path: Path, mocker: MockerFixture
-) -> None:
-    """Verify an unrelated star's has_spectra column survives the write.
-
-    Regression test: analyze_frame_spectroscopy used to load every
-    stellar object, merge this frame's stars in, and write the whole
-    table back out through a hand-rolled INSERT that never populated
-    has_spectra/has_photometry -- silently blanking those two indexed
-    columns for every other star in the catalog on every single-frame
-    analysis. Recording through CatalogAccess.merge_and_record touches
-    only this frame's own star ids, so an unrelated row's indexed
-    columns must come back unchanged.
-    """
-    from astrometricslib.foundation import config as config_loader
-
-    config = AppConfiguration()
-    original_instance = config_loader._instance
-    config_loader._instance = config
-
-    original_path = config.get_value("Image Library", "path", fallback="./library")
-    config.update_config({"Image Library": {"path": str(tmp_path)}})
-
-    try:
-        from astrometricslib._internal.drivers.catalog_access import CatalogAccess
-
-        catalog_access = CatalogAccess(config)
-        other_star = StellarObject(id="Unrelated_Star", name="Unrelated_Star", spectra=[_spectrum("M 13")])
-        # The spectrum belongs to a spectral stack of a library target.
-        seed_measurement_targets(catalog_access._database_path(), ["M 13"])
-        put_stars(catalog_access, [other_star])
-
-        fit_path = tmp_path / "vega_spec.fits"
-        arr = np.zeros((10, 10), dtype=np.float32)
-        hdu = fits.PrimaryHDU(arr)
-        hdu.header["OBJECT"] = "Vega"
-        hdu.header["FILTER"] = "SPECTROSCOPY"
-        hdu.header["EXPTIME"] = 5.0
-        hdu.writeto(fit_path, overwrite=True)
-
-        from astrometricslib._internal.drivers.image import AstrometricsImage
-        from astrometricslib.pipelines.shared.analysis_context import AnalysisContext
-
-        img = AstrometricsImage(str(fit_path))
-        mock_context = AnalysisContext(image=img, stellar_objects=[StellarObject(id="Vega_Star")], wcs=None)
-
-        mocker.patch(
-            "astrometricslib.pipelines.astrometry.pipeline.AstrometryPipeline.detect_stars",
-            return_value=mock_context,
-        )
-        mocker.patch(
-            "astrometricslib.pipelines.spectroscopy.pipeline.SpectroscopyPipeline.process",
-            # Only a star with a spectrum is saved.
-            return_value=[StellarObject(id="Vega_Star", spectra=[_spectrum("Vega")])],
-        )
-
-        target = Target(id="Vega", stacks=[_spectral_stack()])
-        catalog_access.put([target], "target_catalog", {})
-        analyze_frame_spectroscopy(target, str(fit_path))
-
-        summaries = {s.id: s for s in catalog_access.list_star_summaries()}
-        assert summaries["Unrelated_Star"].has_spectra is True
-        assert "Vega_Star" not in summaries
-    finally:
-        config.update_config({"Image Library": {"path": original_path}})
-        config_loader._instance = original_instance
 
 
 def _write_asteroid_detection_frame_fits(path, star_pixel_xy, extra_source_pixel_xy_list=()) -> None:  # ruff: ignore[missing-type-function-argument]

@@ -16,7 +16,7 @@ import pytest
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.stellar_spectrum import SpectrumExtraction
-from astrometricslib.pipelines.spectroscopy.pre_processing.neighbor_wing_correction import (
+from astrometricslib.pipelines.spectroscopy.pre_processing.neighbor_light_share import (
     StarTrace,
     star_trace_from_result,
 )
@@ -40,7 +40,7 @@ _BRIGHTNESS_COLUMNS = ("RAW_FLUX", "RAW_FLUX_ERR", "QE_FLUX")
 
 
 def _read_trail() -> tuple[Any, _ArrayImage, dict[str, Any], SimpleNamespace]:
-    """Read a synthetic horizontal trail with the untraced box.
+    """Read a synthetic horizontal trail.
 
     Returns
     -------
@@ -51,8 +51,7 @@ def _read_trail() -> tuple[Any, _ArrayImage, dict[str, Any], SimpleNamespace]:
         zero_order_xy=ZERO_ORDER_XY, angle_deg=0.0, lines=(), shape=FRAME_SHAPE, add_noise=False
     )
     image = _ArrayImage(frame.image, header={})
-    pipeline = _build_pipeline("fixed")
-    pipeline.config.use_flare_mask_extraction = False
+    pipeline = _build_pipeline()
     result = pipeline._process_single_star(image, ZERO_ORDER_XY, auto_detect_angle=False)
     return pipeline, image, result, SimpleNamespace(star_id="Own")
 
@@ -73,6 +72,7 @@ def _add_dot(image_data: np.ndarray, position: tuple[float, float], peak: float)
 def _mask_with_dot(
     dot_position: tuple[float, float] | None,
     dot_peak: float = 1.0e6,
+    pixel_noise: float = 0.0,
 ) -> tuple[dict[str, Any], np.ndarray, Any, _ArrayImage]:
     """Read a trail, put one other dot on the frame, and mask the samples.
 
@@ -83,6 +83,8 @@ def _mask_with_dot(
     dot_peak : `float`
         The dot's peak brightness above the sky, in counts. The default is far
         brighter than the trail.
+    pixel_noise : `float`
+        The noise added to every pixel after the trail is read, in counts.
 
     Returns
     -------
@@ -96,6 +98,7 @@ def _mask_with_dot(
     if dot_position is not None:
         placed.append((id(object()), dot_position))
     image_data = image.data if dot_position is None else _add_dot(image.data, dot_position, dot_peak)
+    image_data = image_data + np.random.default_rng(0).normal(0.0, pixel_noise, image_data.shape)
     pipeline._mask_samples_under_other_dots(
         [(star, True, result)], placed, np.asarray(pipeline.instrument.get_dispersion_vector()), image_data
     )
@@ -151,9 +154,13 @@ def test_a_dot_clear_of_the_box_and_strips_marks_nothing() -> None:
 
 
 def test_a_faint_dot_in_a_sky_strip_is_recorded_but_not_blanked() -> None:
-    """A very faint dot in a sky strip is listed but not blanked."""
+    """A very faint dot in a sky strip is listed but not blanked.
+
+    The image has noise, as a real one does. Without it the dot's profile has
+    no edge and runs on into the trail beside it.
+    """
     row, column, reach = _trace_row_and_reach()
-    result, raw, _, _ = _mask_with_dot((column, row + reach - 3.0), dot_peak=0.5)
+    result, raw, _, _ = _mask_with_dot((column, row + reach - 3.0), dot_peak=0.5, pixel_noise=1.0)
 
     assert np.array_equal(np.asarray(result["intensities"], dtype=float), raw)
     record = result["masked_samples"][0]

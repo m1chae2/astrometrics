@@ -9,11 +9,10 @@ element: the smallest wavelength difference the spectrum can show.
 
 `spectral_resolution` already turns the trail width into one resolution
 element for the whole spectrum, or into a coarse profile with 700 A bands.
-This module makes a finer profile for quality checking: 400 A bands over
-4200-8000 A, with the scatter of each band. It also builds the checkpoint 1
-numbers that compare the red end of the spectrum with the blue end.
+This module makes a finer profile: 400 A bands over 4200-8000 A, with the
+scatter of each band.
 
-Why the red-to-blue comparison matters: a grating in a converging beam
+Why the blur changes along the spectrum: a grating in a converging beam
 (a focused telescope beam) does not put the first-order spectrum in a flat
 plane. If the camera is focused on the zero order (the star's undispersed
 image), the red end of the spectrum can sit away from focus. That is chromatic
@@ -31,20 +30,18 @@ What the profile assumes:
 
 The stored, camera-wide line-spread profile (`load_line_spread_profile`) was
 fitted to line depths on other stars. It may include effects this measurement
-does not see, such as scattered light. The checkpoint reports the ratio of the
-two at H-alpha (`measured_vs_stored_line_spread_ratio_halpha`) so a reader can
-see how far apart they are. Nothing in the pipeline replaces one with the
-other unless the pipeline is built with `use_measured_line_spread=True`. That
-switch is off for a reason: the instrument response was fitted with the stored
-profile, so with the switch on the two blurs disagree. Do not turn it on before
-the types with and without it have been compared on real stars of known type.
+does not see, such as scattered light. Nothing in the pipeline replaces one
+with the other unless the pipeline is built with
+`use_measured_line_spread=True`. That switch is off for a reason: the
+instrument response was fitted with the stored profile, so with the switch on
+the two blurs disagree. Do not turn it on before the types with and without it
+have been compared on real stars of known type.
 """
 
 import numpy as np
 
 from astrometricslib.foundation.parameters import resolve
 from astrometricslib.models.measured_line_spread import MeasuredLineSpread
-from astrometricslib.models.quality.spectroscopy_quality import StageQualityMetric, metric
 from astrometricslib.models.tuned_parameter import (
     EquipmentKind,
     HardcodedKind,
@@ -161,10 +158,6 @@ MINIMUM_SAMPLES_PER_WINDOW = TunedParameter(
     # A sample is a stored star spectrum.
     minimum_sample=20,
 )
-
-# H-alpha, where the measured and stored profiles are compared. The stored
-# profile has its widest value (148 A) at this wavelength.
-HALPHA_ANGSTROM = 6563.0
 
 # The red-to-blue width ratio above which the spectrum is flagged for
 # chromatic defocus. DESIGNED, NOT MEASURED. A spectrum that is in focus
@@ -340,64 +333,6 @@ def measure_line_spread(
     )
 
 
-def median_fwhm_px(
-    wavelength_angstrom: np.ndarray | list[float] | None,
-    trail_width_px: np.ndarray | list[float] | None,
-    window_angstrom: tuple[float, float],
-) -> float | None:
-    """Find the median trail FWHM, in pixels, inside one wavelength window.
-
-    Parameters
-    ----------
-    wavelength_angstrom : `numpy.ndarray` or `list` [`float`]
-        The spectrum's wavelengths, in Angstroms.
-    trail_width_px : `numpy.ndarray` or `list` [`float`]
-        The trail's sigma in pixels at each step. `0.0` marks a failed fit.
-    window_angstrom : `tuple` [`float`, `float`]
-        The lowest wavelength (included) and the highest (excluded) of the
-        window, in Angstroms.
-
-    Returns
-    -------
-    fwhm_px : `float` or `None`
-        The median FWHM (2.355 times the median sigma) of the working fits
-        in the window, or `None` when fewer than `MINIMUM_SAMPLES_PER_WINDOW`
-        fits work or the inputs are missing.
-    """
-    samples = _usable_samples(wavelength_angstrom, trail_width_px, None)
-    if samples is None:
-        return None
-    wavelengths, fwhm_px, _ = samples
-    in_window = (wavelengths >= window_angstrom[0]) & (wavelengths < window_angstrom[1])
-    if int(in_window.sum()) < resolve(MINIMUM_SAMPLES_PER_WINDOW).value:
-        return None
-    return float(np.median(fwhm_px[in_window]))
-
-
-def measured_fwhm_angstrom_at(profile: MeasuredLineSpread | None, wavelength_angstrom: float) -> float | None:
-    """Read a measured profile's FWHM at one wavelength.
-
-    Parameters
-    ----------
-    profile : `MeasuredLineSpread` or `None`
-        The measured profile.
-    wavelength_angstrom : `float`
-        The wavelength to read, in Angstroms.
-
-    Returns
-    -------
-    fwhm_angstrom : `float` or `None`
-        The FWHM in Angstroms, straight-line interpolated between band
-        centres. `None` when there is no profile or the wavelength lies
-        outside the first and last band centres (it is never extrapolated).
-    """
-    if profile is None or len(profile.wavelength_angstrom) < 2:
-        return None
-    if not profile.wavelength_angstrom[0] <= wavelength_angstrom <= profile.wavelength_angstrom[-1]:
-        return None
-    return float(np.interp(wavelength_angstrom, profile.wavelength_angstrom, profile.fwhm_angstrom))
-
-
 def to_resolution_profile(profile: MeasuredLineSpread | None) -> ResolutionProfile | None:
     """Turn a measured profile into the form the classifier blurs with.
 
@@ -425,99 +360,3 @@ def to_resolution_profile(profile: MeasuredLineSpread | None) -> ResolutionProfi
     # pixels and Angstroms, so the pixel size of the band stays consistent.
     raised = np.maximum(fwhm_px, MINIMUM_RESOLUTION_ELEMENT_PIXELS) / fwhm_px
     return ResolutionProfile(np.array(profile.wavelength_angstrom, dtype=float), fwhm_angstrom * raised)
-
-
-def line_spread_checkpoint_items(
-    wavelength_angstrom: np.ndarray | list[float] | None,
-    trail_width_px: np.ndarray | list[float] | None,
-    measured_profile: MeasuredLineSpread | None,
-    stored_profile: ResolutionProfile | None,
-) -> tuple[list[StageQualityMetric], list[str]]:
-    """Build the line-spread metrics and flag for quality checkpoint 1.
-
-    The checkpoint is the one for the calibrated spectrum (``pre_processing``).
-    The metrics are:
-
-    * ``trail_fwhm_blue_px``: the median trail FWHM from 4200 to 5000 A.
-    * ``trail_fwhm_red_px``: the median trail FWHM from 6200 to 7000 A.
-    * ``chromatic_defocus_ratio``: red divided by blue. The limit is
-      `CHROMATIC_DEFOCUS_RATIO_LIMIT`, a designed value (see that constant).
-      A ratio above it adds the ``chromatic_defocus`` flag.
-    * ``measured_vs_stored_line_spread_ratio_halpha``: the measured FWHM at
-      6563 A divided by the stored profile's value there. It has no limit.
-      A ratio far from 1 means the trail width and the stored profile
-      disagree about the blur.
-
-    Every metric has no value when the trail width is missing or too few
-    fits work.
-
-    Parameters
-    ----------
-    wavelength_angstrom : `numpy.ndarray` or `list` [`float`]
-        The spectrum's wavelengths, in Angstroms.
-    trail_width_px : `numpy.ndarray` or `list` [`float`]
-        The trail's sigma in pixels at each step. `0.0` marks a failed fit.
-    measured_profile : `MeasuredLineSpread` or `None`
-        The profile from `measure_line_spread` for the same spectrum.
-    stored_profile : `ResolutionProfile` or `None`
-        The camera's stored line-spread profile, or `None` when there is
-        none.
-
-    Returns
-    -------
-    metrics : `list` [`StageQualityMetric`]
-        The four metrics, in the order above.
-    flags : `list` [`str`]
-        ``["chromatic_defocus"]`` when the ratio is above its limit,
-        otherwise empty.
-    """
-    blue = median_fwhm_px(wavelength_angstrom, trail_width_px, resolve(BLUE_WINDOW_ANGSTROM).value)
-    red = median_fwhm_px(wavelength_angstrom, trail_width_px, resolve(RED_WINDOW_ANGSTROM).value)
-    ratio = red / blue if blue is not None and red is not None and blue > 0 else None
-
-    measured_halpha = measured_fwhm_angstrom_at(measured_profile, HALPHA_ANGSTROM)
-    stored_halpha = float(stored_profile.at(np.array([HALPHA_ANGSTROM]))[0]) if stored_profile else None
-    halpha_ratio = (
-        measured_halpha / stored_halpha
-        if measured_halpha is not None and stored_halpha is not None and stored_halpha > 0
-        else None
-    )
-
-    defocus = metric(
-        "chromatic_defocus_ratio",
-        ratio,
-        "ratio",
-        limit=resolve(CHROMATIC_DEFOCUS_RATIO_LIMIT).value,
-        higher_is_better=False,
-        note=(
-            "red (6200-7000 A) over blue (4200-5000 A) trail FWHM; the limit is designed, not measured: "
-            "an in-focus spectrum gives about 0.92 from the weak wavelength dependence of seeing "
-            "(about wavelength to the power -0.2)"
-        ),
-    )
-    metrics = [
-        metric(
-            "trail_fwhm_blue_px",
-            blue,
-            "pixel",
-            note="median trail FWHM across the dispersion, 4200-5000 A",
-        ),
-        metric(
-            "trail_fwhm_red_px",
-            red,
-            "pixel",
-            note="median trail FWHM across the dispersion, 6200-7000 A",
-        ),
-        defocus,
-        metric(
-            "measured_vs_stored_line_spread_ratio_halpha",
-            halpha_ratio,
-            "ratio",
-            note=(
-                "the spectrum's own measured FWHM at 6563 A over the stored line-spread "
-                "profile's; reported only"
-            ),
-        ),
-    ]
-    flags = ["chromatic_defocus"] if defocus.passed is False else []
-    return metrics, flags

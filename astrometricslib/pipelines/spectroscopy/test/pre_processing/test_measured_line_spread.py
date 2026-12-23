@@ -17,22 +17,14 @@ import numpy as np
 import pytest
 
 from astrometricslib.models.measured_line_spread import MeasuredLineSpread
-from astrometricslib.models.quality.spectroscopy_quality import StageQualityMetric
 from astrometricslib.models.stellar_source import StellarObject
 from astrometricslib.pipelines.spectroscopy import pipeline as pipeline_module
 from astrometricslib.pipelines.spectroscopy.pipeline import SpectroscopyPipeline
 from astrometricslib.pipelines.spectroscopy.pre_processing.measured_line_spread import (
-    BLUE_WINDOW_ANGSTROM,
-    CHROMATIC_DEFOCUS_RATIO_LIMIT,
-    HALPHA_ANGSTROM,
     PROFILE_BAND_ANGSTROM,
     PROFILE_END_ANGSTROM,
     PROFILE_START_ANGSTROM,
-    RED_WINDOW_ANGSTROM,
-    line_spread_checkpoint_items,
     measure_line_spread,
-    measured_fwhm_angstrom_at,
-    median_fwhm_px,
     to_resolution_profile,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.spectral_resolution import (
@@ -93,8 +85,6 @@ def build_line_spread_pipeline(use_measured_line_spread: bool = False) -> Spectr
         dispersion_direction="positive",
         dispersion_start_px=200.0,
         dispersion_angle_degrees=-TRAIL_TILT_DEGREES,
-        extraction_method="traced",
-        use_flare_mask_extraction=True,
     )
     return SpectroscopyPipeline(config=config, use_measured_line_spread=use_measured_line_spread)
 
@@ -189,32 +179,6 @@ def injected_fwhm_px_by_band(
     return np.array(truth)
 
 
-def metrics_by_name(
-    wavelengths: np.ndarray, widths: np.ndarray, stored: ResolutionProfile | None = None
-) -> tuple[dict[str, StageQualityMetric], list[str]]:
-    """Build the checkpoint items for arrays and index the metrics by name.
-
-    Parameters
-    ----------
-    wavelengths : `numpy.ndarray`
-        Wavelengths, in Angstroms.
-    widths : `numpy.ndarray`
-        The trail sigma at each wavelength, in pixels.
-    stored : `ResolutionProfile`, optional
-        The stored profile to compare with.
-
-    Returns
-    -------
-    metrics : `dict`
-        The metrics keyed by name.
-    flags : `list` [`str`]
-        The flags.
-    """
-    profile = measure_line_spread(wavelengths, widths)
-    metrics, flags = line_spread_checkpoint_items(wavelengths, widths, profile, stored)
-    return {entry.name: entry for entry in metrics}, flags
-
-
 def straight_trail(
     sigma_blue: float, sigma_red: float, dispersion: float = 11.4
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -263,8 +227,7 @@ def test_the_conversion_to_angstrom_uses_the_local_dispersion() -> None:
     profile = measure_line_spread(wavelengths, widths)
 
     assert profile is not None
-    blue = measured_fwhm_angstrom_at(profile, 4800.0)
-    red = measured_fwhm_angstrom_at(profile, 7600.0)
+    blue, red = np.interp([4800.0, 7600.0], profile.wavelength_angstrom, profile.fwhm_angstrom)
     assert blue == pytest.approx(2.0 * FWHM_PER_SIGMA * 10.0, rel=1e-6)
     assert red == pytest.approx(2.0 * FWHM_PER_SIGMA * 12.0, rel=1e-6)
 
@@ -311,16 +274,6 @@ def test_a_spectrum_with_almost_no_fits_gives_no_profile() -> None:
     assert measure_line_spread(wavelengths, widths) is None
 
 
-def test_the_profile_is_never_extrapolated() -> None:
-    """Reading outside the first and last band centre gives `None`."""
-    wavelengths, widths = straight_trail(2.0, 2.0)
-    profile = measure_line_spread(wavelengths, widths)
-
-    assert measured_fwhm_angstrom_at(profile, 4000.0) is None
-    assert measured_fwhm_angstrom_at(profile, 8100.0) is None
-    assert measured_fwhm_angstrom_at(None, 6000.0) is None
-
-
 def test_the_resolution_profile_is_raised_to_the_sampling_limit() -> None:
     """A band sharper than two pixels is raised to two pixels."""
     profile = MeasuredLineSpread(
@@ -363,133 +316,6 @@ def test_the_extractor_recovers_a_growing_trail_width_in_every_band(seed: int) -
     # follows.
     ratio = np.array(profile.fwhm_angstrom) / np.array(profile.fwhm_px)
     assert np.all((ratio > 10.5) & (ratio < 11.6))
-
-
-def test_the_defocus_ratio_follows_the_injected_widths_and_flags_a_defocused_red() -> None:
-    """A red end 40 percent wider than the blue is flagged."""
-    frame = make_trail_frame(GROWING_SIGMA)
-    pipeline = build_line_spread_pipeline()
-    extraction, image = extract(frame, pipeline)
-    star = StellarObject(id="Defocused")
-
-    applied = apply_result(pipeline, extraction, image, star.id, stars={star.id: star})
-
-    assert applied is not None
-    checkpoint = applied.stage_quality[1]
-    assert checkpoint.stage == "pre_processing"
-    metrics = {entry.name: entry for entry in checkpoint.metrics}
-    wavelengths = np.array(extraction["wavelengths"]) * 10.0
-    sigma = np.asarray(
-        frame.trace_sigma_at(
-            np.array(extraction["sample_distances_px"])
-            * np.cos(np.radians(TRAIL_TILT_DEGREES))
-            * GENERATOR_DISPERSION_A_PER_PX
-        )
-    )
-    blue = (wavelengths >= BLUE_WINDOW_ANGSTROM.default[0]) & (wavelengths < BLUE_WINDOW_ANGSTROM.default[1])
-    red = (wavelengths >= RED_WINDOW_ANGSTROM.default[0]) & (wavelengths < RED_WINDOW_ANGSTROM.default[1])
-    true_blue = FWHM_PER_SIGMA * float(np.median(sigma[blue]))
-    true_red = FWHM_PER_SIGMA * float(np.median(sigma[red]))
-
-    assert metrics["trail_fwhm_blue_px"].value == pytest.approx(true_blue, rel=BAND_TOLERANCE)
-    assert metrics["trail_fwhm_red_px"].value == pytest.approx(true_red, rel=BAND_TOLERANCE)
-    ratio = metrics["chromatic_defocus_ratio"]
-    assert ratio.value == pytest.approx(true_red / true_blue, rel=BAND_TOLERANCE)
-    assert ratio.value > CHROMATIC_DEFOCUS_RATIO_LIMIT.default
-    assert ratio.limit == CHROMATIC_DEFOCUS_RATIO_LIMIT.default
-    assert ratio.passed is False
-    assert "designed" in ratio.note
-    assert "chromatic_defocus" in checkpoint.flags
-    # The older input-quality numbers are all still there.
-    assert {"resolution_element", "signal_to_noise", "valid_fraction"} <= set(metrics)
-
-
-@pytest.mark.parametrize(
-    ("nodes", "should_flag"),
-    [
-        (((4200.0, 2.0), (8000.0, 2.0)), False),
-        (((4200.0, 2.0), (8000.0, 1.85)), False),
-        (((4200.0, 1.8), (8000.0, 2.4)), False),
-        (((4200.0, 1.6), (8000.0, 3.0)), True),
-    ],
-)
-def test_the_flag_follows_the_ratio_on_extracted_frames(
-    nodes: tuple[tuple[float, float], ...], should_flag: bool
-) -> None:
-    """A flat or mild change is not flagged. A strong growth is."""
-    frame = make_trail_frame(nodes)
-    pipeline = build_line_spread_pipeline()
-    extraction, image = extract(frame, pipeline)
-    star = StellarObject(id="Frame")
-
-    applied = apply_result(pipeline, extraction, image, star.id, stars={star.id: star})
-
-    assert applied is not None
-    checkpoint = applied.stage_quality[1]
-    ratio = next(entry for entry in checkpoint.metrics if entry.name == "chromatic_defocus_ratio")
-    assert ("chromatic_defocus" in checkpoint.flags) is should_flag
-    assert ratio.passed is (not should_flag)
-
-
-def test_an_in_focus_ratio_from_seeing_alone_is_below_one_and_passes() -> None:
-    """Widths that follow the seeing law (wavelength^-0.2) give about 0.92."""
-    wavelengths = np.arange(3800.0, 9000.0, 11.4)
-    widths = 2.0 * (wavelengths / 5500.0) ** -0.2
-
-    metrics, flags = metrics_by_name(wavelengths, widths)
-
-    assert metrics["chromatic_defocus_ratio"].value == pytest.approx(0.93, abs=0.015)
-    assert metrics["chromatic_defocus_ratio"].passed is True
-    assert flags == []
-
-
-def test_the_limit_is_exceeded_only_above_it() -> None:
-    """A ratio just under the limit passes and one just over it fails."""
-    wavelengths = np.arange(3800.0, 9000.0, 11.4)
-    under = np.where(wavelengths < 5600.0, 2.0, 2.0 * 1.28)
-    over = np.where(wavelengths < 5600.0, 2.0, 2.0 * 1.33)
-
-    under_metrics, under_flags = metrics_by_name(wavelengths, under)
-    over_metrics, over_flags = metrics_by_name(wavelengths, over)
-
-    assert under_metrics["chromatic_defocus_ratio"].passed is True
-    assert under_flags == []
-    assert over_metrics["chromatic_defocus_ratio"].passed is False
-    assert over_flags == ["chromatic_defocus"]
-
-
-def test_the_halpha_ratio_compares_the_measured_and_stored_profiles() -> None:
-    """The ratio is the measured FWHM at 6563 A over the stored value."""
-    wavelengths = np.arange(3800.0, 9000.0, 11.4)
-    widths = np.full(wavelengths.shape, 2.0)
-    stored = ResolutionProfile(np.array([4200.0, 9000.0]), np.array([148.0, 148.0]))
-
-    metrics, _ = metrics_by_name(wavelengths, widths, stored)
-
-    measured = 2.0 * FWHM_PER_SIGMA * 11.4
-    entry = metrics["measured_vs_stored_line_spread_ratio_halpha"]
-    assert entry.value == pytest.approx(measured / 148.0)
-    assert entry.limit is None
-    assert entry.passed is None
-    assert HALPHA_ANGSTROM == pytest.approx(6563.0)
-
-
-def test_without_a_trail_width_every_new_metric_is_empty_and_nothing_is_flagged() -> None:
-    """Without trail widths the metrics exist but have no value."""
-    wavelengths = np.arange(3800.0, 9000.0, 11.4)
-
-    metrics, flags = line_spread_checkpoint_items(wavelengths, None, None, None)
-
-    by_name = {entry.name: entry for entry in metrics}
-    assert set(by_name) == {
-        "trail_fwhm_blue_px",
-        "trail_fwhm_red_px",
-        "chromatic_defocus_ratio",
-        "measured_vs_stored_line_spread_ratio_halpha",
-    }
-    assert all(entry.value is None and entry.passed is None for entry in by_name.values())
-    assert flags == []
-    assert median_fwhm_px(wavelengths, None, BLUE_WINDOW_ANGSTROM.default) is None
 
 
 def test_the_pipeline_stores_the_measured_profile_on_the_result() -> None:

@@ -290,24 +290,16 @@ def _check_enhancement_settings(settings: Any) -> PreviewSettings:
     Raises
     ------
     InvalidArgumentError
-        If ``denoise_strength``, ``star_strength`` or ``star_stretch`` is out
-        of range.
+        If ``denoise_strength`` is out of range.
     """
     if settings is None:
         return PreviewSettings()
     if settings.denoise_strength is not None and not 0.0 <= settings.denoise_strength <= 1.0:
         raise InvalidArgumentError("denoise_strength must be between 0 and 1.")
-    if settings.star_strength is not None and not 0.0 <= settings.star_strength <= 1.0:
-        raise InvalidArgumentError("star_strength must be between 0 and 1.")
-    if settings.star_stretch is not None and not 1.0 <= settings.star_stretch <= 100000.0:
-        raise InvalidArgumentError("star_stretch must be between 1 and 100000.")
     return PreviewSettings(
         denoise=settings.denoise,
         denoise_strength=settings.denoise_strength,
         star_toning=settings.star_toning,
-        starnet=settings.starnet,
-        star_strength=settings.star_strength,
-        star_stretch=settings.star_stretch,
     )
 
 

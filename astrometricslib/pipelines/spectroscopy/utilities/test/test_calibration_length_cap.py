@@ -1,0 +1,72 @@
+"""Purpose: Unit tests for the calibration tuner's extraction length cap.
+
+Description: Checks where extraction must stop so that it stays on the image
+(`SpectroscopyCalibrationTuner._detect_max_extraction_length_px`), and where
+the spectrum starts.
+"""
+
+import numpy as np
+import pytest
+
+from astrometricslib.pipelines.spectroscopy.utilities.calibration_tuner import (
+    SpectroscopyCalibrationTuner,
+)
+
+
+def test_max_extraction_length_uncapped_when_it_fits_the_image() -> None:
+    """No cap is reported when the physics-derived length fits on sensor."""
+    cap = SpectroscopyCalibrationTuner._detect_max_extraction_length_px(
+        base_pos=(100.0, 100.0),
+        vector=np.array([0.0, 1.0]),
+        offset_px=20.0,
+        length_px=50.0,
+        image_shape=(1000, 1000),
+    )
+
+    assert cap is None
+
+
+def test_max_extraction_length_capped_when_it_would_run_off_the_sensor() -> None:
+    """A physics-derived length overshooting the sensor edge gets capped."""
+    cap = SpectroscopyCalibrationTuner._detect_max_extraction_length_px(
+        base_pos=(100.0, 100.0),
+        vector=np.array([0.0, 1.0]),
+        offset_px=20.0,
+        length_px=1000.0,
+        image_shape=(200, 200),
+    )
+
+    assert cap == pytest.approx(99.0)
+
+
+def test_max_extraction_length_none_when_star_already_past_the_edge() -> None:
+    """No sensible cap can be reported if the anchor is already off-sensor."""
+    cap = SpectroscopyCalibrationTuner._detect_max_extraction_length_px(
+        base_pos=(100.0, 100.0),
+        vector=np.array([0.0, 1.0]),
+        offset_px=200.0,
+        length_px=50.0,
+        image_shape=(150, 200),
+    )
+
+    assert cap is None
+
+
+def test_the_spectrum_start_offset_uses_the_configs_start_wavelength() -> None:
+    """The spectrum start moves when the config sets another wavelength."""
+    from astrometricslib.pipelines.spectroscopy.pre_processing.optics_physics import calculate_pixel_offset
+    from astrometricslib.utilities import CameraConfig, SpectroscopyConfig
+
+    camera = CameraConfig(name="TestCam", pixel_size_μm=3.76, sensor_width_px=3008, sensor_height_px=3008)
+    default_config = SpectroscopyConfig(camera=camera, grating_lines_per_mm=200.0, grating_distance_mm=16.5)
+    later_config = default_config.with_overrides(extraction_start_wavelength_nm=400.0)
+
+    default_offset = SpectroscopyCalibrationTuner._spectrum_start_offset_px(default_config, 16.5)
+    later_offset = SpectroscopyCalibrationTuner._spectrum_start_offset_px(later_config, 16.5)
+
+    assert default_offset == pytest.approx(
+        calculate_pixel_offset(
+            wavelength_nm=380.0, grating_distance_mm=16.5, lines_per_mm=200.0, pixel_size_um=3.76
+        )
+    )
+    assert later_offset > default_offset

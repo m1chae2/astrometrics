@@ -1,7 +1,8 @@
-"""Purpose: Unit tests for Advanced Flare-Masked Spectroscopy Extraction.
+"""Purpose: Unit tests for the spectrum extractor in the pipeline.
 
-Description: Verifies sub-pixel centroid anchoring, flare masking offset,
-tight spectral bounding box, and vertical profile extraction.
+Description: Verifies the sub-pixel centroid of the zero order, the extraction
+for both dispersion directions, and that samples off the image or outside the
+camera's range are not used.
 """
 
 from typing import Any
@@ -35,41 +36,25 @@ class MockAstrometricsImage(AstrometricsImage):
         return self._header
 
 
-def test_extract_with_flare_mask_subpixel_centroid() -> None:
-    """Verify extract_with_flare_mask computes sub-pixel centroids.
-
-    Checks center-of-mass accuracy on a simulated 2D subgrid around a
-    zero-order star.
-    """
-    # Create a 100x100 synthetic image with background 10 and a star
-    # centered at (50, 50)
+def test_the_zero_order_centroid_is_found_between_pixels() -> None:
+    """A star lighter to the right and below is centered between pixels."""
     data = np.ones((100, 100)) * 10.0
-
-    # Place a sub-pixel star using a simple Gaussian or discrete values
     data[50, 50] = 100.0
     data[50, 51] = 150.0  # shifted slightly to the right (x)
     data[51, 50] = 200.0  # shifted slightly down (y)
 
-    # Load into AstrometricsImage
-    image = MockAstrometricsImage(data=data)
-    extractor = SpectrumExtractor(radius=5)
-
-    # Run extraction with flare_offset = 10, max_offset = 30
-    profile, anchor_x, anchor_y = extractor.extract_with_flare_mask(
-        image, (50.0, 50.0), flare_offset_pixels=10.0, max_offset_pixels=30.0, radius=5
+    anchor_x, anchor_y = SpectrumExtractor(radius=5)._compute_centroid_reference_point(
+        data, (50.0, 50.0), "vertical"
     )
 
-    # Assert that subpixel center of mass is computed and is close to expected
     assert 50.0 <= anchor_x <= 51.0
     assert 50.0 <= anchor_y <= 51.0
-    assert len(profile) == 20  # max_offset - flare_offset = 30 - 10 = 20
 
 
 def test_pipeline_integration_asi533_vertical() -> None:
     """Verify the pipeline extraction with a ZWO ASI533MM Pro camera.
 
-    Confirms extract_with_flare_mask is used when the pipeline is
-    configured with a vertical dispersion orientation.
+    The camera is configured with a vertical dispersion orientation.
     """
     # Configure mock ZWO ASI533MM Pro
     camera = CameraConfig(
@@ -90,7 +75,6 @@ def test_pipeline_integration_asi533_vertical() -> None:
         dispersion_direction="positive",
         dispersion_start_px=380.0,
         extraction_radius=10,
-        use_flare_mask_extraction=True,
         max_extraction_length_px=750.0,
     )
 
@@ -127,8 +111,7 @@ def test_pipeline_integration_asi533_vertical() -> None:
 def test_pipeline_integration_asi533_horizontal() -> None:
     """Verify the pipeline extraction with a ZWO ASI533MM Pro camera.
 
-    Confirms extract_with_flare_mask is used when the pipeline is
-    configured with a horizontal dispersion orientation.
+    The camera is configured with a horizontal dispersion orientation.
     """
     # Configure mock ZWO ASI533MM Pro
     camera = CameraConfig(
@@ -149,7 +132,6 @@ def test_pipeline_integration_asi533_horizontal() -> None:
         dispersion_direction="positive",
         dispersion_start_px=380.0,
         extraction_radius=10,
-        use_flare_mask_extraction=True,
         max_extraction_length_px=750.0,
     )
 
@@ -183,12 +165,14 @@ def test_pipeline_integration_asi533_horizontal() -> None:
     assert 599.0 <= res["wavelengths"][0] <= 600.0
 
 
-def test_extract_line_marks_samples_off_the_image_as_not_measured() -> None:
+def test_the_extractor_marks_samples_off_the_image_as_not_measured() -> None:
     """Verify a line running off the picture gives NaN there, not zero."""
     image = MockAstrometricsImage(data=np.full((100, 100), 50.0))
     extractor = SpectrumExtractor(radius=2)
 
-    profile = extractor.extract_line(image, (50.0, 80.0), np.array([0.0, 1.0]), 40)
+    profile, _, _ = extractor.extract_line_traced(
+        image, (50.0, 80.0), np.array([0.0, 1.0]), 40, centerline_polynomial_degree=2
+    )
 
     assert np.isfinite(profile[:20]).all()  # rows 80-99 are on the image
     assert np.isnan(profile[20:]).all()  # rows 100-119 are off it

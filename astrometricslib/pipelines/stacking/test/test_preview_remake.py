@@ -292,10 +292,6 @@ def test_the_method_checks_its_inputs_and_saves_the_target(
         pipelines.enhancement.run(
             stack_to_run(pipelines, target, str(stacked)), EnhancementSettings(denoise_strength=1.5)
         )
-    with pytest.raises(InvalidArgumentError, match="between 1 and 100000"):
-        pipelines.enhancement.run(
-            stack_to_run(pipelines, target, str(stacked)), EnhancementSettings(starnet=True, star_stretch=0.5)
-        )
     assert saved == []
 
     seen = fake_preview(monkeypatch)

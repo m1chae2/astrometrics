@@ -631,7 +631,7 @@ def test_rows_of_removed_metrics_are_deleted(library: tuple[str, str], tmp_path:
 
     report = migrate_library(database, logs, apply=True, backup_root=str(tmp_path / "backup"))
 
-    assert report.plan.cut_row_count == len(CUT_METRICS) == 249
+    assert report.plan.cut_row_count == len(CUT_METRICS) == 251
     assert _contents(database)[1]["quality_measurements"] == kept
 
 

@@ -24,7 +24,6 @@ from astrometricslib.pipelines.stacking.post_processing import (
     preview_settings,
     preview_steps,
     stack_preview,
-    starnet_stretch,
 )
 from astrometricslib.pipelines.stacking.post_processing.preview_color import (
     is_colour_image,
@@ -112,7 +111,6 @@ class _Programs:
         siril_result: bool = True,
         denoise_result: bool = True,
         pcc_result: bool = True,
-        starnet_result: bool = True,
         pcc_output: str = "",
     ) -> None:
         """Choose how each program will behave."""
@@ -120,7 +118,6 @@ class _Programs:
         self.siril_result = siril_result
         self.denoise_result = denoise_result
         self.pcc_result = pcc_result
-        self.starnet_result = starnet_result
         self.pcc_output = pcc_output
         self.flatten_calls: list[tuple[str, str, str]] = []
         self.denoise_calls: list[tuple[str, str, str, float]] = []
@@ -189,23 +186,6 @@ class _Programs:
             Whether this stand-in was told to succeed.
         """
         self.siril_calls.append((directory, commands))
-        if "starnet -stretch" in commands:
-            if self.starnet_result:
-                rng = np.random.default_rng(1)
-                fits.writeto(
-                    Path(directory) / "starless_colour.fit",
-                    rng.normal(0.01, 0.001, (3, 16, 16)).astype(np.float32),
-                )
-                fits.writeto(
-                    Path(directory) / "starmask_colour.fit",
-                    np.abs(rng.normal(0.0, 0.01, (3, 16, 16))).astype(np.float32),
-                )
-            return self.starnet_result
-        if 'save "starless_stretched"' in commands:
-            fits.writeto(
-                Path(directory) / "starless_stretched.fits", np.full((3, 16, 16), 0.2, dtype=np.float32)
-            )
-            return True
         if any(command.startswith("pcc -catalog=") for command in commands):
             if self.pcc_result:
                 image = np.random.default_rng(0).normal(0.01, 0.001, (3, 16, 16)).astype(np.float32)
@@ -225,8 +205,7 @@ class _Programs:
         """Put the stand-ins in place of the real runners."""
         monkeypatch.setattr(preview_graxpert, "flatten_background", self.flatten)
         monkeypatch.setattr(stack_preview, "denoise_with_cosmic_clarity", self.denoise)
-        for module in (stack_preview, starnet_stretch):
-            monkeypatch.setattr(module, "run_siril_script", self.siril)
+        monkeypatch.setattr(stack_preview, "run_siril_script", self.siril)
         monkeypatch.setattr(stack_preview, "tone_stars_in_file", self.tone)
 
 
@@ -1177,73 +1156,6 @@ def test_the_stars_method_never_starts_pcc(
     assert not any(any(c.startswith("pcc ") for c in commands) for _, commands in programs.siril_calls)
 
 
-def test_starnet_splits_the_image_then_stretches_the_pieces_apart(
-    stack: Path, scratch_root: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Verify StarNet splits the image and the picture is the blend."""
-    _write_colour_stack_with_stars(stack)
-    _configure(monkeypatch, "siril-cli", None, colour_calibration=True, colour_method="stars")
-    monkeypatch.setattr(preview_color, "balance_sun_like_stars_in_file", _fake_white_balance(True, []))
-    programs = _Programs()
-    programs.install(monkeypatch)
-
-    assert write_stack_preview(str(stack), settings=PreviewSettings(starnet=True)) is not None
-
-    commands = [call[1] for call in programs.siril_calls]
-    assert any("starnet -stretch" in c for c in commands)
-    stretch_of_starless = next(c for c in commands if 'save "starless_stretched"' in c)
-    assert 'load "starless.fits"' in stretch_of_starless
-    assert any(x.startswith("mtf ") for x in stretch_of_starless)
-    # The final script saves the blend, and nothing stretches it again.
-    assert 'load "levelled.fits"' in commands[-1]
-    assert not any(x.startswith("autostretch") for x in commands[-1])
-
-
-def test_the_star_toning_is_not_used_with_starnet(
-    stack: Path, scratch_root: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Verify the stars are not dimmed twice."""
-    _write_colour_stack_with_stars(stack)
-    _configure(monkeypatch, "siril-cli", None, star_tone=True)
-    programs = _Programs()
-    programs.install(monkeypatch)
-
-    write_stack_preview(str(stack), settings=PreviewSettings(starnet=True))
-
-    assert programs.tone_calls == []
-
-
-def test_a_failed_starnet_falls_back_to_the_normal_stretch(
-    stack: Path, scratch_root: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    """Verify a StarNet that cannot run still gives a picture."""
-    _write_colour_stack_with_stars(stack)
-    _configure(monkeypatch, "siril-cli", None, colour_calibration=False)
-    programs = _Programs(starnet_result=False)
-    programs.install(monkeypatch)
-
-    with caplog.at_level("INFO", logger=stack_preview.logger.name):
-        assert write_stack_preview(str(stack), settings=PreviewSettings(starnet=True)) is not None
-
-    assert any(x.startswith("autostretch") for x in programs.siril_calls[-2][1])
-    summary = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("Preview steps:"))
-    assert "StarNet failed: the normal stretch is used" in summary
-
-
-def test_starnet_is_not_used_unless_asked_for(
-    stack: Path, scratch_root: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Verify the default preview never starts StarNet."""
-    _write_colour_stack_with_stars(stack)
-    _configure(monkeypatch, "siril-cli", None)
-    programs = _Programs()
-    programs.install(monkeypatch)
-
-    write_stack_preview(str(stack))
-
-    assert not any("starnet -stretch" in call[1] for call in programs.siril_calls)
-
-
 def test_a_preview_writes_a_record_of_the_settings_it_used(
     stack: Path, scratch_root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1260,7 +1172,6 @@ def test_a_preview_writes_a_record_of_the_settings_it_used(
     assert masked["used"] is False
     assert "not a nebula or a galaxy" in masked["reason"]
     assert record["settings_used"].pop("background")["method"] == "none"
-    assert record["settings_used"].pop("object_category")["category"] is None
     # The test's stack file holds no pixels, so no stretch measurement is made.
     assert record["settings_used"].pop("stretch_sky") == {}
     assert record["settings_used"].pop("remove_green_noise")["ran"] is False
@@ -1268,7 +1179,6 @@ def test_a_preview_writes_a_record_of_the_settings_it_used(
         "denoise": True,
         "denoise_strength": 0.8,
         "star_toning": True,
-        "starnet": False,
         "bright_object": False,
     }
     assert record["custom"] is True
@@ -1645,45 +1555,6 @@ def test_a_picture_made_before_the_plane_gate_is_made_again(
     reason = preview_is_out_of_date(str(stack))
 
     assert reason is not None and "background plane limit" in reason
-
-
-def test_a_cluster_inside_a_nebula_reaches_the_masked_stretch_as_a_nebula(
-    stack: Path, scratch_root: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The masked stretch gets the refined kind, and the record shows it."""
-    from astrometricslib.pipelines.stacking.post_processing.cluster_nebula import CategoryVerdict
-    from astrometricslib.pipelines.stacking.post_processing.masked_stretch import MaskedStretchPlan
-
-    _configure(monkeypatch, "siril-cli", None)
-    _Programs().install(monkeypatch)
-    asked: list[str | None] = []
-    monkeypatch.setattr(
-        stack_preview,
-        "refine_object_category",
-        lambda category, anchor, path: CategoryVerdict("nebula", category, "Rosette Nebula", "inside it"),
-    )
-
-    def plan(path: str, category: str | None, anchor: object) -> MaskedStretchPlan:
-        """Remember the kind the masked stretch was given.
-
-        Returns
-        -------
-        plan : `MaskedStretchPlan`
-            A plan that is not used.
-        """
-        asked.append(category)
-        return MaskedStretchPlan(used=False, reason="test", category=category)
-
-    monkeypatch.setattr(stack_preview, "plan_masked_stretch_for_file", plan)
-
-    assert write_stack_preview(str(stack), object_category="cluster")
-
-    assert asked == ["nebula"]
-    recorded = read_preview_settings(str(stack))["settings_used"]
-    assert recorded["object_category"]["category"] == "nebula"
-    assert recorded["object_category"]["catalog_category"] == "cluster"
-    assert recorded["object_category"]["nebula"] == "Rosette Nebula"
-    assert recorded["masked_stretch"]["category"] == "nebula"
 
 
 def test_a_calibrated_colour_stack_is_not_given_green_removal(

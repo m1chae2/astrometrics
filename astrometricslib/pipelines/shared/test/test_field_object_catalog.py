@@ -17,9 +17,7 @@ from astrometricslib.foundation.errors import ExternalServiceError
 from astrometricslib.models.processing_results import BrightObjectChoice
 from astrometricslib.pipelines.shared import field_object_catalog, optional_catalogs
 from astrometricslib.pipelines.shared.field_object_catalog import (
-    FIELD_COMMON_NAME_PATTERNS,
     MEMBER_TYPES,
-    MENU_COMMON_NAME_PATTERNS,
     FieldObjectCandidate,
     build_footprint_query,
     candidates_from_table,
@@ -29,7 +27,6 @@ from astrometricslib.pipelines.shared.field_object_catalog import (
     offline_field_objects_available,
     query_group_members,
 )
-from astrometricslib.pipelines.stacking.post_processing.bright_object_choices import clean_candidates
 from astrometricslib.test.synthetic.fake_simbad import FakeSimbad
 from astrometricslib.test.synthetic.sky_map import tan_sky_map
 
@@ -64,19 +61,17 @@ def candidate(
     return FieldObjectCandidate(distance=offset, object_id=object_id, choice=choice)
 
 
-def test_the_shared_step_has_no_cap() -> None:
-    """Twenty named galaxies all stay, where the menu keeps five."""
+def test_the_cleaning_has_no_cap() -> None:
+    """Twenty named galaxies all stay."""
     candidates = [candidate(f"NGC {number}", "G", 5.0, offset=0.5 * number) for number in range(1, 21)]
     assert len(clean_field_objects(candidates, {})) == 20
-    assert len(clean_candidates(candidates, {})) == 5
 
 
-def test_the_shared_step_applies_no_menu_size_limit() -> None:
-    """A tiny object and a frame-sized one stay in the shared step."""
+def test_the_cleaning_applies_no_size_limit() -> None:
+    """A tiny object and a frame-sized one stay in the cleaning."""
     candidates = [candidate("NGC 1", "G", 0.5), candidate("NGC 2", "G", 200.0, offset=5.0)]
     names = [kept.choice.simbad_id for kept in clean_field_objects(candidates, {})]
     assert names == ["NGC 1", "NGC 2"]
-    assert clean_candidates(candidates, {}, frame_short_side_arcmin=96.0) == []
 
 
 def test_groups_are_kept_and_are_never_containers() -> None:
@@ -91,13 +86,12 @@ def test_groups_are_kept_and_are_never_containers() -> None:
     assert kept == ["HCG 92", "NGC 7318 HII"]
 
 
-def test_the_labels_keep_a_galaxy_inside_a_galaxy_and_the_menu_does_not() -> None:
-    """NGC 7335 in NGC 7331's outline stays in the labels, not the menu."""
+def test_the_labels_keep_a_galaxy_inside_a_galaxy() -> None:
+    """NGC 7335 in NGC 7331's outline stays."""
     big = candidate("NGC 7331", "G", 10.5)
     inside = candidate("NGC 7335", "G", 1.3, offset=0.04)
     labels = [entry.choice.simbad_id for entry in clean_field_objects([big, inside], {})]
     assert labels == ["NGC 7331", "NGC 7335"]
-    assert [choice.simbad_id for choice in clean_candidates([big, inside], {})] == ["NGC 7331"]
 
 
 def test_the_labels_drop_hii_regions_and_knots_inside_a_galaxy() -> None:
@@ -129,16 +123,6 @@ def test_the_labels_drop_small_nebulae_inside_a_larger_nebula() -> None:
     assert kept == ["NGC 7000", "UGC 2"]
 
 
-def test_the_menu_keeps_dropping_small_objects_inside_a_larger_one() -> None:
-    """The menu still drops a small object inside any larger listed object."""
-    nebula = candidate("NGC 7000", "HII", 120.0)
-    knot = candidate("NGC 6997", "HII", 2.0, offset=0.2)
-    galaxy = candidate("NGC 1", "G", 10.0, offset=3.0)
-    companion = candidate("NGC 2", "G", 1.5, offset=3.01)
-    names = [choice.simbad_id for choice in clean_candidates([nebula, knot, galaxy, companion], {})]
-    assert names == ["NGC 7000", "NGC 1"]
-
-
 def test_the_labels_keep_only_named_groups() -> None:
     """A proper name, HCG or Arp keeps a group; a survey group goes."""
     candidates = [
@@ -153,18 +137,11 @@ def test_the_labels_keep_only_named_groups() -> None:
     assert [entry.display_name for entry in kept] == ["Stephan's Quintet", "HCG 55", "Arp 319"]
 
 
-def test_the_menu_does_not_list_groups() -> None:
-    """The menu keeps today's type set: a group of galaxies is left out."""
-    group = candidate("HCG 92", "CGG", 10.0)
-    assert clean_candidates([group], {}) == []
-
-
-def test_hcg_and_arp_are_common_names_for_the_shared_step_only() -> None:
-    """HCG and Arp are common names in the shared step, not the menu."""
-    assert common_name_rank("HCG  92B", FIELD_COMMON_NAME_PATTERNS) is not None
-    assert common_name_rank("Arp  319", FIELD_COMMON_NAME_PATTERNS) is not None
-    assert common_name_rank("HCG  92B", MENU_COMMON_NAME_PATTERNS) is None
-    assert common_name_rank("NGC  7331", MENU_COMMON_NAME_PATTERNS) == 1
+def test_hcg_and_arp_are_common_names() -> None:
+    """HCG and Arp count as common names, after NGC."""
+    assert common_name_rank("HCG  92B") is not None
+    assert common_name_rank("Arp  319") is not None
+    assert common_name_rank("NGC  7331") == 1
     unnamed_size = candidate("HCG 92B", "G", 2.0)
     assert [kept.common_name for kept in clean_field_objects([unnamed_size], {})] == ["HCG 92B"]
 

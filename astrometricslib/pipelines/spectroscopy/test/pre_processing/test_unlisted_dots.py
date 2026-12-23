@@ -15,7 +15,7 @@ from astropy.table import Table
 from astropy.wcs import WCS
 
 from astrometricslib.pipelines.spectroscopy.pre_processing import unlisted_dots
-from astrometricslib.pipelines.spectroscopy.pre_processing.neighbor_wing_correction import (
+from astrometricslib.pipelines.spectroscopy.pre_processing.neighbor_light_share import (
     StarTrace,
     zero_order_flux,
 )

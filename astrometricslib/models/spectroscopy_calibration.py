@@ -57,8 +57,6 @@ class SpectroscopyCalibrationResult(BaseModel):
         The angle of the spectrum trail, in degrees.
     detailed_calibration : `list` [`CalibrationLineFit`]
         The lines used in the fit.
-    use_flare_mask_extraction : `bool`
-        Whether the tuned settings extract the spectrum with a flare mask.
     max_extraction_length_px : `float` or `None`
         The longest extraction length found, in pixels, or `None` for no
         limit.
@@ -71,5 +69,4 @@ class SpectroscopyCalibrationResult(BaseModel):
     rms_error_nm: float
     detected_angle_deg: float
     detailed_calibration: list[CalibrationLineFit] = Field(default_factory=list)
-    use_flare_mask_extraction: bool = False
     max_extraction_length_px: float | None = None

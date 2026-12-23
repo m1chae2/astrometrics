@@ -20,9 +20,8 @@ spectra and used only for the camera it was derived for.
 
 A K star that looks too red or too blue against its reference is not evidence
 of a wrong response. The response fits F, G, A and cool dwarf stars, and the
-K stars that were checked agree with their Gaia XP spectra, while their catalog
-colors are redder than their catalog types. Compare a star with Gaia XP before
-changing the response.
+catalog colors of the K stars that were checked are redder than their catalog
+types.
 """
 
 import json
@@ -125,10 +124,9 @@ _MINIMUM_LINE_SKIP_HALF_WIDTH_ANGSTROM = TunedParameter(
 # physically appropriate cutoff, not a conservative placeholder waiting
 # to be relaxed. A star-dependent cutoff (trusting a red star's own
 # second-order-light-poor spectrum further than a blue star's) would be
-# a possible refinement for it, since `second_order_blue_to_red_ratio`
-# already measures how much of this each star has -- but that is not a
-# fix for a wrong number here, since there is nothing wrong with 8000 A
-# for a blue star on the SA-200.
+# a possible refinement for it, but that is not a fix for a wrong number
+# here, since there is nothing wrong with 8000 A for a blue star on the
+# SA-200.
 #
 # This module has no way to check which grating is actually in use: a
 # response is looked up by camera name only (`load_instrument_response`),

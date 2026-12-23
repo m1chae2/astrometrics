@@ -22,7 +22,7 @@ STARLESS_NAME = "starless.fits"
 STARS_NAME = "stars.fits"
 
 
-def build_starnet_script(source_file_name: str, stretch: bool = True) -> list[str]:
+def build_starnet_script(source_file_name: str) -> list[str]:
     """Write the Siril commands that split an image into starless and stars.
 
     Siril saves the two parts beside the source as ``starless_<name>.fit``
@@ -32,11 +32,8 @@ def build_starnet_script(source_file_name: str, stretch: bool = True) -> list[st
     Parameters
     ----------
     source_file_name : `str`
-        File name of the image, relative to the folder Siril is started in.
-    stretch : `bool`, optional
-        Whether the image is linear. Then ``-stretch`` makes StarNet see a
-        stretched copy, as it expects, and returns the results to linear.
-        Pass `False` for a picture that is already stretched. Default `True`.
+        File name of the image, relative to the folder Siril is started in. The
+        picture must already be stretched, as StarNet expects.
 
     Returns
     -------
@@ -46,7 +43,7 @@ def build_starnet_script(source_file_name: str, stretch: bool = True) -> list[st
     return [
         f"requires {MINIMUM_SIRIL_VERSION}",
         f'load "{source_file_name}"',
-        "starnet -stretch" if stretch else "starnet",
+        "starnet",
         "close",
     ]
 

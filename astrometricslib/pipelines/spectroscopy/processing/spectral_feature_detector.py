@@ -31,7 +31,7 @@ element is present.
 """
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import NamedTuple
 
@@ -1574,9 +1574,6 @@ def _label_features_sharing_a_dip(
     No star type is used to say which of the two owns the dip: the dip stays
     unattributed, and each entry keeps its own measurement.
 
-    Counts that add up detected features should count a shared dip once; see
-    `count_shared_dips_once`.
-
     Parameters
     ----------
     entries : `list` [`dict`]
@@ -1626,35 +1623,6 @@ def _label_features_sharing_a_dip(
             ),
         )
         entry["blended_with"] = nearest["feature"]
-
-
-def count_shared_dips_once(features: Sequence[Mapping[str, object]]) -> list[Mapping[str, object]]:
-    """Keep one name for each shared dip in a list of reported features.
-
-    Two features that share a dip (see `_label_features_sharing_a_dip`) both
-    keep their verdicts, so a count of reported features would count the one
-    dip twice. This keeps the feature with the lower name of each pair, so the
-    dip is counted once and the same one is chosen every time.
-
-    Parameters
-    ----------
-    features : `~collections.abc.Sequence` [`~collections.abc.Mapping`]
-        Feature entries from `detect_named_features`. Only those the caller
-        counts (for example those with a detected or possible verdict) should
-        be passed in.
-
-    Returns
-    -------
-    counted : `list` [`~collections.abc.Mapping`]
-        The features with each shared dip represented once.
-    """
-    names = {str(feature.get("feature")) for feature in features}
-    return [
-        feature
-        for feature in features
-        if feature.get("blended_with") not in names
-        or str(feature.get("feature")) < str(feature.get("blended_with"))
-    ]
 
 
 def _one_sided_p_value(

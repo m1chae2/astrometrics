@@ -81,7 +81,7 @@ def trim_noisy_stack_edges(
         Whether the stack is spectral.
     diagnostics : `dict`, optional
         What the stacking run reported, read for the frames' registration
-        transforms. Without them the trim falls back to measured noise.
+        transforms. Without them nothing is trimmed.
 
     Returns
     -------

@@ -236,8 +236,8 @@ class DispersionGeometry:
     orientation : `str`
         ``"horizontal"`` or ``"vertical"``, the direction of the streak.
     tilt_degrees : `float`
-        The streak's tilt in the convention of the extractor's flare-mask
-        mode, which the trail removal reads.
+        The streak's tilt in the convention of the trail removal (see
+        `SpectrumExtractor._compute_centroid_reference_point`).
     trail_side : `int`
         ``1`` when the streak leaves its zero order toward larger pixel
         numbers along the dispersion axis, ``-1`` when toward smaller ones.
@@ -280,9 +280,8 @@ class DispersionGeometry:
             The streak direction, start and length, and an extractor.
         """
         instrument = SpectroscopyInstrument(configuration)
-        # The flare-mask mode follows a tilt of the opposite sign to the
-        # dispersion vector when the streak is horizontal (see
-        # `SpectroscopyPipeline._extract_flare_masked`).
+        # The trail removal follows a tilt of the opposite sign to the
+        # dispersion vector when the streak is horizontal.
         tilt_degrees = (
             -configuration.dispersion_angle_degrees
             if configuration.dispersion_orientation == "horizontal"
@@ -746,7 +745,7 @@ def estimate_trail_signal_to_noise(
 
     Reading boxes are placed along the expected first-order trail, one every
     `TRAIL_ESTIMATE_STEP_PX` pixels, where the full extraction reads
-    (`SpectroscopyPipeline._extract_via_dispersion_line`), with the same box
+    (`SpectroscopyPipeline._extract_along_trail`), with the same box
     width. Each box is read with the extractor's box and sky-strip code: the
     light is the box total (`box_pixel_weights`) minus the sky level of the
     two bands beside it, and the noise is the scatter of the cleaner of the

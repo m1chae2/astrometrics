@@ -51,10 +51,6 @@ WITHOUT_READER = frozenset({
 # The file that reads each other metric.
 READERS: dict[str, tuple[str, ...]] = {
     "astrometricslib/foundation/run_bases.py": ("frame.star_width_gaussian_brightest_px",),
-    "astrometricslib/pipelines/stacking/post_processing/registration_shifts.py": (
-        "stacking.registration_step_mad_px",
-        "stacking.registration_step_median_px",
-    ),
     "astrometricslib/pipelines/stacking/post_processing/stack_blank_tuning.py": (
         "stacking.negative_pixel_max_fraction",
         "stacking.zero_pixel_fraction",

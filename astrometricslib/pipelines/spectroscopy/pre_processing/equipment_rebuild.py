@@ -1,6 +1,6 @@
 """Purpose: Decide when the fixed equipment shape is rebuilt, and build it.
 
-Description: The fixed shape of the equipment correction (layer 1 of
+Description: The fixed shape of the equipment correction (see
 `equipment_correction`) lives in the library, one version per build. A
 spectroscopy job calls `prepare_equipment_response` before it reads any
 star. The function counts the typed spectra of the setup (one camera, one

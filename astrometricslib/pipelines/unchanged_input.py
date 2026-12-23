@@ -795,10 +795,10 @@ class SpectroscopyCheck(StageCheck):
         Returns
         -------
         could_improve : `bool`
-            `True` when a download or a lookup failed.
+            `True` when a lookup failed.
         """
         metrics = summary.spectroscopy_metrics
-        return bool(metrics.gaia_xp_download_failed_star_count or metrics.reddening_lookup_failed_star_count)
+        return bool(metrics.reddening_lookup_failed_star_count)
 
 
 class AsteroidCheck(StageCheck):

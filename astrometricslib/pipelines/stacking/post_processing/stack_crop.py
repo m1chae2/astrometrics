@@ -40,10 +40,7 @@ Every crop gives its reason: which sides were cut, by how many pixels, how few
 frames covered them, and the numbers of the rule. The reason is logged and
 returned with the box, so a crop is never silent.
 
-When the registration transforms are not available, the module falls back to
-measuring noise. It then trims each side back to where the noise falls to
-within a set factor of the interior's, and it does nothing to a stack whose
-edges are clean.
+When the registration transforms are not available, the stack is left whole.
 
 It changes only the size of the files. Pixel values and the sky-coordinate
 solution are kept, with the solution's reference pixel moved to match.
@@ -57,10 +54,8 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 import numpy as np
-from scipy.ndimage import median_filter
 
 from astrometricslib._internal.drivers.fits_access import (
-    collapse_to_2d,
     read_data,
     read_header,
     write_image,
@@ -77,7 +72,6 @@ from astrometricslib.models.tuned_parameter import (
     TunedParameter,
 )
 from astrometricslib.pipelines.stacking.processing.group_position_map import GroupPositionMap
-from astrometricslib.utilities.robust_statistics import robust_sigma
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +85,6 @@ __all__ = [
     "crop_file",
     "crop_stack_edges",
     "find_coverage_crop_box",
-    "find_edge_crop_box",
     "frame_coverage_counts",
     "shift_header_for_crop",
     "turn_box",
@@ -99,41 +92,6 @@ __all__ = [
 
 # The rejection map is written beside the stack under this suffix.
 _REJECTION_MAP_SUFFIX = "_RejMap.fits"
-
-# The edge profile is measured in strips of this many pixels. A strip is wide
-# enough to hold thousands of sky pixels for a stable noise estimate, and
-# narrow enough to place the edge within a few dozen pixels.
-STRIP_PIXELS = TunedParameter(
-    name="stacking.strip_pixels",
-    default=25,
-    unit="pixels",
-    description="Width of the strips in which the edge profile is measured.",
-    role=ParameterRole.MEASUREMENT,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.METHOD_CHOICE,
-    register_entry="STK-23",
-    status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("M 27", "NGC 7331", "M 31", "Bubble Nebula", "M 81", "M 13"),
-)
-
-# Strips whose noise exceeds the interior's by more than this factor are
-# trimmed. M 27's edges measured 1.18 to 1.33; the edges of the Bubble Nebula,
-# M 81 and M 13 stacks measured at most 1.06. 1.15 sits between them. For
-# frames of equal weight it corresponds to an edge covered by about three
-# quarters of the frames (noise goes as one over the square root of the
-# coverage).
-MAXIMUM_EDGE_NOISE_RATIO = TunedParameter(
-    name="stacking.maximum_edge_noise_ratio",
-    default=1.15,
-    unit="ratio",
-    description="Ratio of strip noise to interior noise above which a strip is trimmed.",
-    role=ParameterRole.MEASUREMENT,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.RELATIVE,
-    register_entry="STK-23",
-    status=EvidenceStatus.PARTLY_MEASURED,
-    measured_on=("M 27", "NGC 7331", "M 31", "Bubble Nebula", "M 81", "M 13"),
-)
 
 # The linear stack is trimmed where fewer than this fraction of the included
 # frames cover it. Below it the registration leaves part-empty borders, where
@@ -208,29 +166,6 @@ _ALIGNED_EDGE_MARGIN_PX = TunedParameter(
     register_entry="STK-D84",
 )
 
-# The profile along one axis is measured on the middle of the other axis, so a
-# corner that is noisy in both directions does not count twice.
-_CROSS_AXIS_START = TunedParameter(
-    name="stacking.cross_axis_start",
-    default=0.2,
-    unit="fraction",
-    description="Start of the middle part of the cross axis on which an edge profile is measured.",
-    role=ParameterRole.MEASUREMENT,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.RELATIVE,
-    register_entry="STK-D58",
-)
-_CROSS_AXIS_END = TunedParameter(
-    name="stacking.cross_axis_end",
-    default=0.8,
-    unit="fraction",
-    description="End of the middle part of the cross axis on which an edge profile is measured.",
-    role=ParameterRole.MEASUREMENT,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.RELATIVE,
-    register_entry="STK-D58",
-)
-
 # No side is trimmed by more than this share of its length. A bigger crop
 # means something other than edge coverage is wrong with the stack, and the
 # stack is left whole for a person to look at.
@@ -255,19 +190,6 @@ _MINIMUM_WORTH_TRIMMING_PX = TunedParameter(
     role=ParameterRole.MEASUREMENT,
     source=ParameterSource.HARDCODED,
     kind=HardcodedKind.METHOD_CHOICE,
-    register_entry="STK-D58",
-)
-
-# Pixels brighter than the sky by more than this many robust standard
-# deviations are treated as stars and left out of the noise estimate.
-_STAR_SIGMA = TunedParameter(
-    name="stacking.star_sigma",
-    default=3.0,
-    unit="sigma",
-    description="Robust sigmas above the sky at which pixels count as stars in the edge noise estimate.",
-    role=ParameterRole.MEASUREMENT,
-    source=ParameterSource.HARDCODED,
-    kind=HardcodedKind.STATISTICS,
     register_entry="STK-D58",
 )
 
@@ -308,118 +230,6 @@ class CropBox:
             0 for no crop, up to 1.
         """
         return 1.0 - ((self.x1 - self.x0) * (self.y1 - self.y0)) / (width * height)
-
-
-def _strip_noise(strip: np.ndarray, axis: int) -> float:
-    """Measure the pixel noise in one strip, as a fraction of its sky level.
-
-    The noise comes from the difference of neighbouring pixels that are not
-    stars, so a smooth gradient does not count.
-
-    Parameters
-    ----------
-    strip : `numpy.ndarray`
-        A 2-D piece of the stack.
-    axis : `int`
-        The axis along which neighbouring pixels are differenced.
-
-    Returns
-    -------
-    noise : `float`
-        The noise divided by the strip's median, or `nan` if the strip has no
-        usable sky.
-    """
-    median = float(np.median(strip))
-    sigma = float(robust_sigma(strip))
-    if median <= 0 or sigma <= 0:
-        return float("nan")
-    sky = strip < median + resolve(_STAR_SIGMA).value * sigma
-    if axis == 1:
-        differences = (strip[:, 1:] - strip[:, :-1])[sky[:, 1:] & sky[:, :-1]]
-    else:
-        differences = (strip[1:, :] - strip[:-1, :])[sky[1:, :] & sky[:-1, :]]
-    if differences.size < 100:
-        return float("nan")
-    return float(robust_sigma(differences)) / np.sqrt(2.0) / median
-
-
-def _trim_from_ends(ratios: np.ndarray) -> tuple[int, int]:
-    """Count the noisy strips at each end of a noise profile.
-
-    Parameters
-    ----------
-    ratios : `numpy.ndarray`
-        The noise of each strip divided by the interior's noise.
-
-    Returns
-    -------
-    start, end : `tuple` [`int`, `int`]
-        How many strips to trim from the start and from the end: the run of
-        strips from that end whose ratio exceeds `MAXIMUM_EDGE_NOISE_RATIO`.
-    """
-    smoothed = median_filter(np.nan_to_num(ratios, nan=1.0), size=3, mode="nearest")
-    smoothed[0], smoothed[-1] = (
-        ratios[0] if np.isfinite(ratios[0]) else 1.0,
-        ratios[-1] if np.isfinite(ratios[-1]) else 1.0,
-    )
-    noisy = smoothed > resolve(MAXIMUM_EDGE_NOISE_RATIO).value
-    start = 0
-    while start < len(noisy) and noisy[start]:
-        start += 1
-    end = 0
-    while end < len(noisy) - start and noisy[len(noisy) - 1 - end]:
-        end += 1
-    return start, end
-
-
-def find_edge_crop_box(image: np.ndarray) -> CropBox:
-    """Find how far to trim each side of a stack to get rid of noisy edges.
-
-    Parameters
-    ----------
-    image : `numpy.ndarray`
-        The stack's pixels. A colour stack is averaged over its channels.
-
-    Returns
-    -------
-    box : `CropBox`
-        The part to keep. The whole image if the edges are clean, if the
-        stack has no measurable sky, or if a side would lose more than
-        `MAXIMUM_TRIM_FRACTION` of its length.
-    """
-    strip_pixels = resolve(STRIP_PIXELS).value
-    cross_axis_start = resolve(_CROSS_AXIS_START).value
-    cross_axis_end = resolve(_CROSS_AXIS_END).value
-    maximum_trim_fraction = resolve(MAXIMUM_TRIM_FRACTION).value
-    plane = np.asarray(collapse_to_2d(np.asarray(image, dtype=np.float64)))
-    height, width = plane.shape
-    whole = CropBox(0, width, 0, height)
-    rows_a, rows_b = int(cross_axis_start * height), int(cross_axis_end * height)
-    cols_a, cols_b = int(cross_axis_start * width), int(cross_axis_end * width)
-    strips_x, strips_y = width // strip_pixels, height // strip_pixels
-    if strips_x < 8 or strips_y < 8:
-        return whole
-    columns = np.array([
-        _strip_noise(plane[rows_a:rows_b, i * strip_pixels : (i + 1) * strip_pixels], axis=1)
-        for i in range(strips_x)
-    ])
-    rows = np.array([
-        _strip_noise(plane[i * strip_pixels : (i + 1) * strip_pixels, cols_a:cols_b], axis=0)
-        for i in range(strips_y)
-    ])
-    if not np.isfinite(columns).any() or not np.isfinite(rows).any():
-        return whole
-    column_ratios = columns / np.nanmedian(columns[strips_x // 4 : 3 * strips_x // 4])
-    row_ratios = rows / np.nanmedian(rows[strips_y // 4 : 3 * strips_y // 4])
-    left, right = (n * strip_pixels for n in _trim_from_ends(column_ratios))
-    start, end = (n * strip_pixels for n in _trim_from_ends(row_ratios))
-    if max(left, right) > maximum_trim_fraction * width or max(start, end) > maximum_trim_fraction * height:
-        logger.warning(
-            "The stack's edges are noisy over more than %.0f%% of a side; leaving it whole.",
-            100 * maximum_trim_fraction,
-        )
-        return whole
-    return _same_shape_box(CropBox(left, width - right, start, height - end), width, height)
 
 
 def _same_shape_box(clean: CropBox, width: int, height: int) -> CropBox:
@@ -943,9 +753,8 @@ def crop_stack_edges(stack_path: str, diagnostics: Mapping[str, Any] | None = No
     stack_path : `str`
         Path of the stack's FITS file.
     diagnostics : `Mapping`, optional
-        What the stacking run reported about registration. With the frames'
-        transforms in it, the crops are by coverage. Without them, the stack
-        is trimmed by measured noise and the picture keeps all of it.
+        What the stacking run reported about registration, with the frames'
+        transforms in it. Without them, nothing is trimmed.
 
     Returns
     -------
@@ -964,38 +773,24 @@ def crop_stack_edges(stack_path: str, diagnostics: Mapping[str, Any] | None = No
         step = int(resolve(_COVERAGE_GRID_STEP).value)
         minimum_px = resolve(_MINIMUM_WORTH_TRIMMING_PX).value
         if counts is None:
-            box = find_edge_crop_box(data)
-            box = CropBox(
-                box.x0,
-                box.x1,
-                box.y0,
-                box.y1,
-                "Cropped because its edges were noisier than the interior."
-                if box.lost_fraction(width, height)
-                else "",
-            )
-        else:
-            box = find_coverage_crop_box(counts, step, width, height)
-            wide = find_coverage_crop_box(
-                counts,
-                step,
-                width,
-                height,
-                float(resolve(PROCESSED_MINIMUM_COVERAGE_FRACTION).value),
-                within=box,
-                limit_trim=False,
-            )
-            relative = CropBox(
-                wide.x0 - box.x0, wide.x1 - box.x0, wide.y0 - box.y0, wide.y1 - box.y0, wide.reason
-            )
-            kept_width, kept_height = box.x1 - box.x0, box.y1 - box.y0
-            if (
-                max(relative.x0, kept_width - relative.x1, relative.y0, kept_height - relative.y1)
-                >= minimum_px
-            ):
-                processed = replace(
-                    relative, lost_area_fraction=relative.lost_fraction(kept_width, kept_height)
-                )
+            logger.info("The frames' shifts of '%s' are not known, so its edges are not trimmed.", stack_path)
+            return None
+        box = find_coverage_crop_box(counts, step, width, height)
+        wide = find_coverage_crop_box(
+            counts,
+            step,
+            width,
+            height,
+            float(resolve(PROCESSED_MINIMUM_COVERAGE_FRACTION).value),
+            within=box,
+            limit_trim=False,
+        )
+        relative = CropBox(
+            wide.x0 - box.x0, wide.x1 - box.x0, wide.y0 - box.y0, wide.y1 - box.y0, wide.reason
+        )
+        kept_width, kept_height = box.x1 - box.x0, box.y1 - box.y0
+        if max(relative.x0, kept_width - relative.x1, relative.y0, kept_height - relative.y1) >= minimum_px:
+            processed = replace(relative, lost_area_fraction=relative.lost_fraction(kept_width, kept_height))
         trimmed = (box.x0, width - box.x1, box.y0, height - box.y1)
         if max(trimmed) >= minimum_px:
             stack_box = replace(box, lost_area_fraction=box.lost_fraction(width, height))

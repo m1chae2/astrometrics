@@ -31,7 +31,6 @@ from astrometricslib.pipelines.shared.quality.notices import (
 # ---- Run totals from the summary -----------------------------------------
 
 SPECTROSCOPY_NOTICE_BELOW_FEATURE_LIMIT = "spectroscopy.notice_stars_below_feature_limit"
-SPECTROSCOPY_NOTICE_GAIA_XP_DOWNLOAD_FAILED = "spectroscopy.notice_gaia_xp_download_failed"
 SPECTROSCOPY_NOTICE_REDDENING_LOOKUP_FAILED = "spectroscopy.notice_reddening_lookup_failed"
 SPECTROSCOPY_NOTICE_EQUIPMENT_DRIFT = "spectroscopy.notice_equipment_correction_drift"
 SPECTROSCOPY_NOTICE_EQUIPMENT_REJECTED = "spectroscopy.notice_equipment_rebuild_rejected"
@@ -39,51 +38,17 @@ SPECTROSCOPY_NOTICE_EQUIPMENT_REJECTED = "spectroscopy.notice_equipment_rebuild_
 # ---- Wavelength-scale roll-up --------------------------------------------
 
 
-# ---- Gaia XP roll-up ------------------------------------------------------
-
-
 # ---- Gates ----------------------------------------------------------------
 
 SPECTROSCOPY_GATE_SPECTRA_EXTRACTED = "spectroscopy.gate_spectra_extracted"
 SPECTROSCOPY_GATE_ZERO_ORDER_SATURATION = "spectroscopy.gate_zero_order_saturation"
-SPECTROSCOPY_GATE_SPECTRAL_CLASSIFICATION = "spectroscopy.gate_spectral_classification"
 SPECTROSCOPY_GATE_CATALOG_AGREEMENT = "spectroscopy.gate_catalog_agreement"
 SPECTROSCOPY_GATE_FEATURE_SIGNIFICANCE = "spectroscopy.gate_feature_significance"
-SPECTROSCOPY_GATE_RESOLUTION_MEASURED = "spectroscopy.gate_resolution_measured"
 SPECTROSCOPY_GATE_PROCESSING_QUALITY = "spectroscopy.gate_processing_quality"
 SPECTROSCOPY_GATE_WAVELENGTH_SCALE = "spectroscopy.gate_wavelength_scale"
-SPECTROSCOPY_GATE_GAIA_XP_AGREEMENT = "spectroscopy.gate_gaia_xp_agreement"
 
 _NO_UNCERTAINTY = "No uncertainty is reported."
 _BAND = "Not applicable: a spectrum is not taken through a filter."
-
-
-# ---- Checkpoint medians ---------------------------------------------------
-#
-# One row per numeric metric of a per-spectrum checkpoint:
-# (stage, metric name in the checkpoint, unit, better, meaning, how one
-# spectrum's value is made, validation register entry or None).
-# The summary keeps only the median over the run's spectra, so each declared
-# value is that median. A metric that is a yes/no verdict (unit "flag" in the
-# checkpoint) is left out on purpose.
-
-
-def gaia_xp_download_failed_notice_spec() -> CheckSpec:
-    """Declare the notice for Gaia XP spectra that could not be downloaded.
-
-    Returns
-    -------
-    spec : `CheckSpec`
-        A run-level notice. Its value is the number of stars whose Gaia XP
-        spectrum could not be downloaded, so they were not compared with
-        Gaia; the row is stored only when there was at least one.
-    """
-    return notice_spec(
-        SPECTROSCOPY_NOTICE_GAIA_XP_DOWNLOAD_FAILED,
-        SubjectLevel.RUN,
-        "count",
-        "Whether some stars could not be compared with Gaia because the download failed.",
-    )
 
 
 def reddening_lookup_failed_notice_spec() -> CheckSpec:
@@ -172,12 +137,6 @@ SPECTROSCOPY_CHECKS: tuple[CheckSpec, ...] = (
         (SubjectLevel.RUN,),
     ),
     CheckSpec(
-        SPECTROSCOPY_GATE_SPECTRAL_CLASSIFICATION,
-        "count",
-        "Whether any spectral type is a poor match or ambiguous between letter classes.",
-        (SubjectLevel.RUN,),
-    ),
-    CheckSpec(
         SPECTROSCOPY_GATE_CATALOG_AGREEMENT,
         "count",
         "Whether any measured spectral type disagrees with the catalog.",
@@ -187,12 +146,6 @@ SPECTROSCOPY_CHECKS: tuple[CheckSpec, ...] = (
         SPECTROSCOPY_GATE_FEATURE_SIGNIFICANCE,
         "count",
         "Whether any named feature got no verdict.",
-        (SubjectLevel.RUN,),
-    ),
-    CheckSpec(
-        SPECTROSCOPY_GATE_RESOLUTION_MEASURED,
-        "count",
-        "Whether the instrument resolution was measured for any spectrum.",
         (SubjectLevel.RUN,),
     ),
     CheckSpec(
@@ -207,16 +160,9 @@ SPECTROSCOPY_CHECKS: tuple[CheckSpec, ...] = (
         "Whether the wavelength scale scatters between spectra.",
         (SubjectLevel.RUN,),
     ),
-    CheckSpec(
-        SPECTROSCOPY_GATE_GAIA_XP_AGREEMENT,
-        "",
-        "Whether the spectra agree with Gaia XP, in percent of the flux at 5500 A per 1000 A.",
-        (SubjectLevel.RUN,),
-    ),
     camera_without_profile_spec("spectroscopy"),
     needs_astrometry_spec("spectroscopy"),
     below_feature_limit_notice_spec(),
-    gaia_xp_download_failed_notice_spec(),
     reddening_lookup_failed_notice_spec(),
     equipment_drift_notice_spec(),
     equipment_rejected_notice_spec(),
@@ -232,10 +178,7 @@ _RAW_FRAME_CHECK = "pipelines.spectroscopy.pre_processing.assess_raw_frame_quali
 _INPUT_CHECK = "pipelines.spectroscopy.pre_processing.assess_input_quality.input_quality_checkpoint"
 _PROCESSING_CHECK = "pipelines.spectroscopy.processing.assess_processing_quality.assess_processing_quality"
 _OUTPUT_CHECK = "pipelines.spectroscopy.post_processing.assess_output_quality.output_quality_checkpoint"
-_SPECTRUM_PURPOSE_REASON = (
-    "A reader decides from it how far to trust this spectrum and what is made from it. When the "
-    "value crosses its limit the pipeline raises the matching flag."
-)
+_SPECTRUM_PURPOSE_REASON = "A reader decides from it how far to trust this spectrum and what is made from it."
 
 # One row per judgement: (name, unit, better, meaning, estimator, computed_by).
 # The value is what the checkpoint stores. The limit it is compared with is
@@ -249,7 +192,7 @@ _SPECTRUM_ROWS: tuple[_SpectrumRow, ...] = (
         Direction.LOWER,
         "The share of sky readings in which a sky strip beside the trail was contaminated.",
         "Readings where the lower or upper sky band was contaminated and dropped, divided by all sky "
-        "readings. Above 0 the flag ``sky_band_contaminated`` is raised.",
+        "readings.",
         _RAW_FRAME_CHECK,
     ),
     (
@@ -268,10 +211,9 @@ _SPECTRUM_ROWS: tuple[_SpectrumRow, ...] = (
         "How strongly the spectrum stands out from its own noise.",
         "Worked out from the spectrum's propagated uncertainty (its `uncertainty`): the flux divided by "
         "its error bar, over the usable samples. Its check compares this value with "
-        "`MINIMUM_SPECTRUM_SIGNAL_TO_NOISE`. The gate that skips classification and the flag "
-        "``low_signal_to_noise`` read the post-hoc estimate, not this "
-        "value. When the gain or read noise was assumed, the entry's status is ``assumed`` and its reason "
-        "says which.",
+        "`MINIMUM_SPECTRUM_SIGNAL_TO_NOISE`. The gate that skips classification reads the post-hoc "
+        "estimate, not this value. When the gain or read noise was assumed, the entry's status is "
+        "``assumed`` and its reason says which.",
         _INPUT_CHECK,
     ),
     (
@@ -300,7 +242,7 @@ _SPECTRUM_ROWS: tuple[_SpectrumRow, ...] = (
         Direction.HIGHER,
         "How much better the best reference fits than the second best, in relative RMS.",
         "Relative RMS of the second best reference minus that of the best. The limit is "
-        "`AMBIGUOUS_RMS_GAP`; below it the flag ``subtype_ambiguous`` is raised.",
+        "`AMBIGUOUS_RMS_GAP`; below it the subtype is uncertain.",
         _OUTPUT_CHECK,
     ),
 )

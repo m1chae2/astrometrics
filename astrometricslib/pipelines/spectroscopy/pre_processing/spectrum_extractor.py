@@ -1,14 +1,11 @@
 """Tools to read the brightness of a spectral streak in an image.
 
-This file provides two ways to measure a spectrum:
-1. Basic: Draws a straight rectangular box over the spectrum and adds up
-   all the light inside it.
-2. Advanced (Traced): Carefully follows the exact center of the spectrum as
-   it bends or widens. It sizes the box from the spectrum's width, smoothed
-   over many steps so that fit noise does not make the box jump by a whole
-   pixel from one step to the next (`traced_aperture_half_widths_px`). The
-   box can end part-way through a pixel, and each edge pixel counts for the
-   fraction of it inside the box (`box_pixel_weights`).
+The reader follows the exact center of the spectrum as it bends or widens and
+adds up the light in a box around it. It sizes the box from the spectrum's
+width, smoothed over many steps so that fit noise does not make the box jump by
+a whole pixel from one step to the next (`traced_aperture_half_widths_px`). The
+box can end part-way through a pixel, and each edge pixel counts for the
+fraction of it inside the box (`box_pixel_weights`).
 
 Pipeline stage: sky background subtraction
 ------------------------------------------
@@ -23,14 +20,13 @@ does two kinds of damage to the spectrum:
   lamps). These add fake bumps at exact wavelengths, including near real
   absorption lines such as the sodium D line.
 
-So, at every step along the spectrum, every extraction method in this file
-measures the sky in narrow "sky bands" just outside the box, on both sides
-of the streak, and subtracts that sky level from the box total. The sky
-level is the mean of the two bands' medians, or the lower-valued band's
-median alone when the bands disagree by more than noise allows
-(`measure_sky`). This stage runs BEFORE wavelength calibration, so the
-calibrator and every later stage (feature detection, classification) only
-ever see star light.
+So, at every step along the spectrum, the extractor measures the sky in narrow
+"sky bands" just outside the box, on both sides of the streak, and subtracts
+that sky level from the box total. The sky level is the mean of the two bands'
+medians, or the lower-valued band's median alone when the bands disagree by
+more than noise allows (`measure_sky`). This stage runs BEFORE wavelength
+calibration, so the calibrator and every later stage (feature detection,
+classification) only ever see star light.
 
 In a crowded field the "sky" beside a star is mostly the light of other
 stars: their spectra overlap, and the glow around each one adds up. That
@@ -61,7 +57,7 @@ part of the sky glow that we measure beside the streak.
 
 Limits of adding up a box
 -------------------------
-Both methods here add up the light in a box. That is simple and works well
+The extractor adds up the light in a box. That is simple and works well
 for a star whose streak looks the same at every colour. It gives a
 distorted spectrum when the streak's blur changes with wavelength, because
 the light of neighbouring wavelengths then lands in each other's boxes.
@@ -705,10 +701,8 @@ class ExtractionDiagnostics:
     Attributes
     ----------
     aperture_half_width_px : `list` [`float`]
-        The half-width of the reading box at each step of a traced
-        extraction, in pixels. A box reaches this far each side of its
-        centre. Empty for the untraced methods, which use the same fixed
-        radius at every step.
+        The half-width of the reading box at each step, in pixels. A box
+        reaches this far each side of its centre.
     sky_mode_counts : `dict` [`str`, `int`]
         How many sky readings used each `SkyMeasurement.mode`. Each step
         makes one reading, and a step between two columns makes two.
@@ -798,8 +792,8 @@ class ExtractionDiagnostics:
             ``contaminated_sky_fraction`` (`float`),
             ``aperture_half_width_median_px`` (`float` or `None`) and
             ``aperture_half_width_spread_px`` (`float` or `None`, the
-            standard deviation). Both half-width values are `None` for the
-            untraced methods, which keep no half-widths.
+            standard deviation). Both half-width values are `None` before
+            anything was read.
         """
         half_widths = np.asarray(self.aperture_half_width_px, dtype=float)
         has_widths = half_widths.size > 0
@@ -1701,10 +1695,8 @@ class SpectrumExtractor:
     ) -> tuple[float, float]:
         """Add up the star's light in one reading box, without the sky.
 
-        Every extraction method in this class reads its brightness through
-        this one method (directly or through `_sum_aperture_minus_sky`), so
-        the sky background subtraction stage cannot be skipped by accident
-        in one of them.
+        Every reading goes through this one method, so the sky background
+        subtraction stage cannot be skipped by accident.
 
         The box can start and end part-way through a pixel. Each pixel at
         the edge counts for the fraction of it inside the box (see
@@ -1802,44 +1794,6 @@ class SpectrumExtractor:
         variance += total_weight**2 * sky.level_variance
         return box_total - sky.level_per_pixel * total_weight, variance
 
-    def _sum_aperture_minus_sky(
-        self,
-        data: np.ndarray,
-        line_index: int,
-        aperture_center: float,
-        aperture_half_width: float,
-        is_horizontal: bool,
-    ) -> float:
-        """Add up the star's light in one reading box, without the sky.
-
-        This gives only the flux from `_measure_aperture`; read that method
-        for how the box, the edge pixels and the sky are handled.
-
-        Parameters
-        ----------
-        data : `numpy.ndarray`
-            The 2-D image.
-        line_index : `int`
-            Which position along the spectrum to read: the column when the
-            spectrum runs left to right, or the row when it runs top to
-            bottom.
-        aperture_center : `float`
-            Where the middle of the reading box is, across the spectrum.
-        aperture_half_width : `float`
-            How many pixels the box reaches on each side of its middle.
-        is_horizontal : `bool`
-            `True` when the spectrum runs left to right.
-
-        Returns
-        -------
-        flux : `float`
-            The total light in the box minus the sky glow, in ADU, or `NaN`
-            when the box is not on the image.
-        """
-        return self._measure_aperture(data, line_index, aperture_center, aperture_half_width, is_horizontal)[
-            0
-        ]
-
     def _measure_aperture_at_position(
         self,
         data: np.ndarray,
@@ -1925,39 +1879,6 @@ class SpectrumExtractor:
             ),
         )
 
-    def _sum_aperture_at_position(
-        self,
-        data: np.ndarray,
-        along_position: float,
-        aperture_center: float,
-        aperture_half_width: float,
-        is_horizontal: bool,
-    ) -> float:
-        """Read the box at a position along the spectrum, flux only.
-
-        Parameters
-        ----------
-        data : `numpy.ndarray`
-            The 2-D image.
-        along_position : `float`
-            The position along the spectrum, in pixels.
-        aperture_center : `float`
-            Where the middle of the reading box is, across the spectrum.
-        aperture_half_width : `float`
-            How many pixels the box reaches on each side of its middle.
-        is_horizontal : `bool`
-            `True` when the spectrum runs left to right.
-
-        Returns
-        -------
-        flux : `float`
-            The light in the box minus the sky glow, in ADU, or `NaN` when
-            the position is not on the image.
-        """
-        return self._measure_aperture_at_position(
-            data, along_position, aperture_center, aperture_half_width, is_horizontal
-        )[0]
-
     def _store_sample_variance(self, variances: list[float]) -> None:
         """Keep the per-step variances of the latest extraction.
 
@@ -1970,70 +1891,6 @@ class SpectrumExtractor:
         if self.noise_model is not None:
             self.last_diagnostics.sample_variance = [float(value) for value in variances]
 
-    def extract_line(
-        self, image: AstrometricsImage, start_pos: tuple[float, float], vector: np.ndarray, length: float
-    ) -> np.ndarray:
-        """Read a straight line across the image.
-
-        This draws a straight box and adds up all the light inside it.
-        It assumes the spectrum is perfectly straight.
-
-        Parameters
-        ----------
-        image : `AstrometricsImage`
-            The picture to read from.
-        start_pos : `Tuple[float, float]`
-            Where the line starts `(x, y)`.
-        vector : `np.ndarray`
-            Which direction the line goes.
-        length : `float`
-            How long the line is (in pixels).
-
-        Returns
-        -------
-        profile : `np.ndarray`
-            The total brightness at each step along the line.
-        """
-        self.last_diagnostics = ExtractionDiagnostics()
-        data = image.data
-        h, w = data.shape
-        x0, y0 = start_pos
-        vx, vy = vector
-
-        # Simple extraction for now:
-        # If horizontal/vertical, use slice. If diagonal, use profiling
-        # (future). Assuming horizontal/vertical for now as per config.
-
-        pixels = []
-        variances = []
-        for i in range(int(length)):
-            exact_x = x0 + i * vx
-            exact_y = y0 + i * vy
-            curr_x = int(exact_x)
-            curr_y = int(exact_y)
-
-            if 0 <= curr_x < w and 0 <= curr_y < h:
-                # Sum over radius, minus the sky glow measured beside it, at
-                # the exact position along the spectrum (see
-                # `_measure_aperture_at_position`).
-                if abs(vx) > abs(vy):  # Horizontal-ish
-                    val, variance = self._measure_aperture_at_position(
-                        data, exact_x, curr_y, self.radius, True
-                    )
-                else:  # Vertical-ish
-                    val, variance = self._measure_aperture_at_position(
-                        data, exact_y, curr_x, self.radius, False
-                    )
-                pixels.append(val)
-                variances.append(variance)
-            else:
-                pixels.append(np.nan)
-                variances.append(np.nan)
-                self.last_diagnostics._sky_band_readings.append(_EMPTY_BAND_READING)
-
-        self._store_sample_variance(variances)
-        return np.array(pixels)
-
     def extract_line_traced(
         self,
         image: AstrometricsImage,
@@ -2042,7 +1899,7 @@ class SpectrumExtractor:
         length: float,
         centerline_polynomial_degree: int,
     ) -> tuple[np.ndarray, list[float], list[float]]:
-        """Advanced version of extract_line that follows curves.
+        """Read a spectrum along its trail, following curves.
 
         Instead of assuming the spectrum is perfectly straight, this checks the
         true center at every step along the line. It draws a smooth curve
@@ -2156,98 +2013,6 @@ class SpectrumExtractor:
         self._store_sample_variance(variances)
         return np.array(pixels), smoothed_centerline, trail_width_px
 
-    def extract_with_flare_mask(
-        self,
-        image: AstrometricsImage,
-        start_pos: tuple[float, float],
-        flare_offset_pixels: float,
-        max_offset_pixels: float,
-        radius: int,
-        orientation: str = "vertical",
-        angle_deg: float = 0.0,
-    ) -> tuple[np.ndarray, float, float]:
-        """Measure a spectrum while ignoring the bright star flare.
-
-        First, this finds the exact center of the star using a 21x21 pixel box.
-        Then, it starts measuring the spectrum a few pixels away to avoid the
-        bright flare from the star itself. It tracks any tilt in the image and
-        adds up the light inside a tight box.
-
-        Parameters
-        ----------
-        image : `AstrometricsImage`
-            The 2D image data.
-        start_pos : `Tuple[float, float]`
-            Rough coordinates of the zero-order star (x, y).
-        flare_offset_pixels : `float`
-            Starting pixel offset relative to the anchor to avoid the
-            astigmatism flare.
-        max_offset_pixels : `float`
-            Ending pixel offset relative to the anchor to define the
-            bounding box.
-        radius : `int`
-            Half-width of the extraction window.
-        orientation : `str`, optional
-            Orientation of the dispersion, "horizontal" or "vertical"
-            (default "vertical").
-        angle_deg : `float`, optional
-            Rotation/tilt angle of the dispersion streak in degrees
-            (default 0.0).
-
-        Returns
-        -------
-        profile : `np.ndarray`
-            1D array of summed intensities.
-        anchor_x : `float`
-            Sub-pixel zero-order anchor X coordinate.
-        anchor_y : `float`
-            Sub-pixel zero-order anchor Y coordinate.
-
-        """
-        self.last_diagnostics = ExtractionDiagnostics()
-        data = image.data
-
-        # 1. Centroid Anchor (21x21 subgrid around rough start position)
-        trail_side = 1 if flare_offset_pixels + max_offset_pixels >= 0 else -1
-        anchor_x, anchor_y = self._compute_centroid_reference_point(
-            data, start_pos, orientation, angle_deg, trail_side
-        )
-
-        # 2. Bounding Box & Profile Extraction with Dynamic Tilt Tracking
-        profile = []
-        variances = []
-        slope = -np.tan(np.radians(angle_deg))
-
-        if orientation == "horizontal":
-            start_x = round(anchor_x + flare_offset_pixels)
-            end_x = round(anchor_x + max_offset_pixels)
-
-            for x in range(start_x, end_x):
-                # Calculate dynamically tilted y center
-                y_center = anchor_y + slope * (x - anchor_x)
-                iy_center = round(y_center)
-                value, variance = self._measure_aperture(data, x, iy_center, radius, True)
-                profile.append(value)
-                variances.append(variance)
-        else:  # vertical
-            # Vertical dispersion: from anchor_y + flare_offset_pixels to
-            # anchor_y + max_offset_pixels
-            start_y = round(anchor_y + flare_offset_pixels)
-            end_y = round(anchor_y + max_offset_pixels)
-
-            for y in range(start_y, end_y):
-                # Calculate dynamically tilted x center
-                x_center = anchor_x + slope * (y - anchor_y)
-                ix_center = round(x_center)
-                # Sum rows horizontally in the bounding box centered
-                # around the tilted x center
-                value, variance = self._measure_aperture(data, y, ix_center, radius, False)
-                profile.append(value)
-                variances.append(variance)
-
-        self._store_sample_variance(variances)
-        return np.array(profile), anchor_x, anchor_y
-
     def _compute_centroid_reference_point(
         self,
         data: np.ndarray,
@@ -2275,9 +2040,8 @@ class SpectrumExtractor:
             `"horizontal"` or `"vertical"`, the direction the trail runs.
             `None` skips the trail removal and gives the plain centroid.
         angle_deg : `float`, optional
-            The tilt of the trail, in the same convention as
-            `extract_with_flare_mask` (the trail centre moves by
-            `-tan(angle)` across for each step along).
+            The tilt of the trail: its centre moves by `-tan(angle)` across
+            for each step along.
         trail_side : `int`, optional
             `1` when the trail leaves toward larger pixel indices along the
             dispersion axis, `-1` when it leaves toward smaller ones.
@@ -2463,225 +2227,3 @@ class SpectrumExtractor:
                 rows - slope * (column - reference), rows, trail_section, left=0.0, right=0.0
             )
         return cleaned
-
-    def extract_with_flare_mask_traced(
-        self,
-        image: AstrometricsImage,
-        start_pos: tuple[float, float],
-        flare_offset_pixels: float,
-        max_offset_pixels: float,
-        radius: int,
-        orientation: str = "vertical",
-        angle_deg: float = 0.0,
-        *,
-        centerline_polynomial_degree: int,
-    ) -> tuple[np.ndarray, float, float, list[float], list[float]]:
-        """Smart version of extract_with_flare_mask that follows curves.
-
-        Like extract_with_flare_mask, this avoids the bright star flare.
-        Like extract_line_traced, it also tracks the exact center of the
-        spectrum as it bends and changes width.
-
-        Parameters
-        ----------
-        image : `AstrometricsImage`
-            The picture to read from.
-        start_pos : `Tuple[float, float]`
-            Where we think the star is `(x, y)`.
-        flare_offset_pixels : `float`
-            How far away to start reading, so we don't blind ourselves.
-        max_offset_pixels : `float`
-            Where to stop reading.
-        radius : `int`
-            How wide to look for the center.
-        orientation : `str`, optional
-            "horizontal" or "vertical".
-        angle_deg : `float`, optional
-            Any overall tilt to the picture.
-        centerline_polynomial_degree : `int`
-            How flexible the curve tracking should be. Keyword only; the
-            pipeline passes `SpectroscopyConfig.centerline_polynomial_degree`.
-
-        Returns
-        -------
-        profile : `np.ndarray`
-            The brightness at each step.
-        anchor_x : `float`
-            The exact `x` center of the star.
-        anchor_y : `float`
-            The exact `y` center of the star.
-        trail_centerline_px : `List[float]`
-            How far the spectrum drifted from straight.
-        trail_width_px : `List[float]`
-            How fat the spectrum was at each step.
-        """
-        self.last_diagnostics = ExtractionDiagnostics()
-        data = image.data
-        trail_side = 1 if flare_offset_pixels + max_offset_pixels >= 0 else -1
-        anchor_x, anchor_y = self._compute_centroid_reference_point(
-            data, start_pos, orientation, angle_deg, trail_side
-        )
-
-        steps, nominal_centers, perpendicular_vector = self._nominal_trace_centers(
-            anchor_x, anchor_y, flare_offset_pixels, max_offset_pixels, orientation, angle_deg
-        )
-
-        raw_centers, raw_sigmas, smoothed_centerline = self._fit_trace_centerline(
-            data, nominal_centers, perpendicular_vector, radius, centerline_polynomial_degree
-        )
-
-        profile, trail_width_px = self._build_traced_flare_profile(
-            data,
-            steps,
-            nominal_centers,
-            perpendicular_vector,
-            raw_centers,
-            raw_sigmas,
-            smoothed_centerline,
-            orientation,
-            radius,
-        )
-
-        return profile, anchor_x, anchor_y, smoothed_centerline, trail_width_px
-
-    def _nominal_trace_centers(
-        self,
-        anchor_x: float,
-        anchor_y: float,
-        flare_offset_pixels: float,
-        max_offset_pixels: float,
-        orientation: str,
-        angle_deg: float,
-    ) -> tuple[list[int], list[tuple[float, float]], tuple[float, float]]:
-        """Compute the straight-line trace steps and their nominal centers.
-
-        Returns
-        -------
-        steps : `list` [`int`]
-            The pixel coordinate along the dispersion axis for each
-            step.
-        nominal_centers : `list` [`tuple`]
-            The `(x, y)` position the trace would be at, ignoring any
-            curvature, at each step.
-        perpendicular_vector : `tuple` [`float`, `float`]
-            The unit vector pointing sideways across the dispersion axis.
-        """
-        slope = -np.tan(np.radians(angle_deg))
-        is_horizontal = orientation == "horizontal"
-
-        if is_horizontal:
-            steps = list(range(round(anchor_x + flare_offset_pixels), round(anchor_x + max_offset_pixels)))
-            perpendicular_vector = (0.0, 1.0)
-        else:
-            steps = list(range(round(anchor_y + flare_offset_pixels), round(anchor_y + max_offset_pixels)))
-            perpendicular_vector = (1.0, 0.0)
-
-        nominal_centers = []
-        for step in steps:
-            if is_horizontal:
-                nominal_centers.append((float(step), anchor_y + slope * (step - anchor_x)))
-            else:
-                nominal_centers.append((anchor_x + slope * (step - anchor_y), float(step)))
-
-        return steps, nominal_centers, perpendicular_vector
-
-    def _fit_trace_centerline(
-        self,
-        data: np.ndarray,
-        nominal_centers: list[tuple[float, float]],
-        perpendicular_vector: tuple[float, float],
-        radius: float,
-        centerline_polynomial_degree: int,
-    ) -> tuple[list[float | None], list[float | None], list[float]]:
-        """Fit the true center and width at every nominal trace position.
-
-        Returns
-        -------
-        raw_centers, raw_sigmas : `list` [`float` or `None`]
-            The per-step fit results; `None` where the fit failed.
-        smoothed_centerline : `list` [`float`]
-            `raw_centers` with gaps filled by a polynomial fit.
-        """
-        raw_centers: list[float | None] = []
-        raw_sigmas: list[float | None] = []
-        for center in nominal_centers:
-            fit_result = fit_cross_section_gaussian(data, center, perpendicular_vector, radius)
-            if fit_result is None:
-                raw_centers.append(None)
-                raw_sigmas.append(None)
-            else:
-                center_offset, sigma = fit_result
-                raw_centers.append(center_offset)
-                raw_sigmas.append(sigma)
-
-        smoothed_centerline = fit_trail_centerline_polynomial(raw_centers, centerline_polynomial_degree)
-
-        return raw_centers, raw_sigmas, smoothed_centerline
-
-    def _build_traced_flare_profile(
-        self,
-        data: np.ndarray,
-        steps: list[int],
-        nominal_centers: list[tuple[float, float]],
-        perpendicular_vector: tuple[float, float],
-        raw_centers: list[float | None],
-        raw_sigmas: list[float | None],
-        smoothed_centerline: list[float],
-        orientation: str,
-        radius: float,
-    ) -> tuple[np.ndarray, list[float]]:
-        """Sum intensities along a traced trail, widening the box by sigma.
-
-        Returns
-        -------
-        profile : `numpy.ndarray`
-            The summed intensity at each step.
-        trail_width_px : `list` [`float`]
-            The fitted trail sigma at each step, in pixels (0.0 where the
-            fit failed). The box half-width is not this step's value; it
-            comes from the widths smoothed over many steps (see
-            `traced_aperture_half_widths_px`) and is recorded in
-            `last_diagnostics`.
-        """
-        is_horizontal = orientation == "horizontal"
-
-        aperture_half_widths = traced_aperture_half_widths_px(raw_sigmas, float(radius))
-        profile = []
-        variances = []
-        trail_width_px: list[float] = []
-        for index, step in enumerate(steps):
-            nominal_x, nominal_y = nominal_centers[index]
-            int_step_x, int_step_y = (step, round(nominal_y)) if is_horizontal else (round(nominal_x), step)
-
-            if raw_centers[index] is None and not any(center is not None for center in raw_centers):
-                # No column of this trail fit, so read a plain fixed-size
-                # box where the line should be (still with the sky taken
-                # out).
-                if is_horizontal:
-                    val, variance = self._measure_aperture(data, step, int_step_y, radius, True)
-                else:
-                    val, variance = self._measure_aperture(data, step, int_step_x, radius, False)
-                profile.append(val)
-                variances.append(variance)
-                trail_width_px.append(0.0)
-                self.last_diagnostics.aperture_half_width_px.append(float(radius))
-                continue
-
-            # A rejected column is read at the smoothed centerline with the
-            # median-width box and recorded with width 0.0 (not fitted).
-            sigma = raw_sigmas[index] if raw_sigmas[index] is not None else 0.0
-            aperture_radius = float(aperture_half_widths[index])
-            true_x = nominal_x + perpendicular_vector[0] * smoothed_centerline[index]
-            true_y = nominal_y + perpendicular_vector[1] * smoothed_centerline[index]
-
-            if is_horizontal:
-                val, variance = self._measure_aperture(data, step, true_y, aperture_radius, True)
-            else:
-                val, variance = self._measure_aperture(data, step, true_x, aperture_radius, False)
-            profile.append(val)
-            variances.append(variance)
-            trail_width_px.append(sigma)
-            self.last_diagnostics.aperture_half_width_px.append(aperture_radius)
-
-        self._store_sample_variance(variances)
-        return np.array(profile), trail_width_px

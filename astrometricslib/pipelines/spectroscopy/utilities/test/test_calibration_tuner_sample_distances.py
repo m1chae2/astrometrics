@@ -10,8 +10,7 @@ These tests build a synthetic spectral frame (`make_spectral_frame`) whose
 Balmer lines sit at pixel offsets computed from the real grating equation
 with a known grating distance. They then run the tuner's extraction, dip
 search, and fit, and compare the result with the known truth. Each case runs
-once with leading samples dropped and once with none dropped, on both
-extraction paths (plain dispersion line and flare mask).
+once with leading samples dropped and once with none dropped.
 
 Two later cases are covered too. A noisy frame at a realistic brightness
 (3000 ADU continuum, Poisson noise) must give few dip candidates, contain the
@@ -31,6 +30,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.optics_physics import
     BALMER_SERIES_NM,
     calculate_pixel_offset,
 )
+from astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_extractor import SpectrumExtractor
 from astrometricslib.pipelines.spectroscopy.utilities.calibration_tuner import (
     _MAX_DIP_CANDIDATES,
     SpectroscopyCalibrationTuner,
@@ -173,7 +173,7 @@ def _build_frame(
     )
 
 
-def _build_pipeline(start_px: float, angle_deg: float, use_flare_mask: bool) -> SpectroscopyPipeline:
+def _build_pipeline(start_px: float, angle_deg: float) -> SpectroscopyPipeline:
     """Build a pipeline that still has the untuned grating distance.
 
     Parameters
@@ -184,8 +184,6 @@ def _build_pipeline(start_px: float, angle_deg: float, use_flare_mask: bool) -> 
         The trail tilt of the frame, in the generator's convention. The
         pipeline's own angle has the opposite sign, so the config receives
         its negative.
-    use_flare_mask : `bool`
-        Whether to use the flare-mask extraction path.
 
     Returns
     -------
@@ -210,7 +208,6 @@ def _build_pipeline(start_px: float, angle_deg: float, use_flare_mask: bool) -> 
         dispersion_angle_degrees=-angle_deg,
         extraction_radius=8,
         max_extraction_length_px=900.0,
-        use_flare_mask_extraction=use_flare_mask,
     )
     return SpectroscopyPipeline(config=config)
 
@@ -241,7 +238,6 @@ def _nearest_dips(dips: list[int], sample_distances_px: np.ndarray) -> list[int]
     ]
 
 
-@pytest.mark.parametrize("use_flare_mask", [False, True], ids=["dispersion-line", "flare-mask"])
 @pytest.mark.parametrize("angle_deg", [0.0, 3.0], ids=["level", "tilted"])
 @pytest.mark.parametrize(
     ("start_px", "expect_drops"),
@@ -249,7 +245,7 @@ def _nearest_dips(dips: list[int], sample_distances_px: np.ndarray) -> list[int]
     ids=["leading-samples-dropped", "no-samples-dropped"],
 )
 def test_tuner_recovers_lines_and_grating_distance(
-    start_px: float, expect_drops: bool, angle_deg: float, use_flare_mask: bool
+    start_px: float, expect_drops: bool, angle_deg: float
 ) -> None:
     """The dips land on the true lines and the fit recovers the true distance.
 
@@ -267,11 +263,9 @@ def test_tuner_recovers_lines_and_grating_distance(
         Whether this start should make the pipeline drop leading samples.
     angle_deg : `float`
         The trail tilt, in degrees.
-    use_flare_mask : `bool`
-        Whether the pipeline uses the flare-mask extraction path.
     """
     frame = _build_frame(angle_deg)
-    pipeline = _build_pipeline(start_px, angle_deg, use_flare_mask)
+    pipeline = _build_pipeline(start_px, angle_deg)
 
     _, smoothed, sample_distances_px = SpectroscopyCalibrationTuner._extract_smoothed_spectrum(
         pipeline, ArrayImage(frame.image), frame.zero_order_xy
@@ -304,7 +298,6 @@ def test_tuner_recovers_lines_and_grating_distance(
         combo,
         TARGET_WAVELENGTHS_NM,
         pipeline,
-        use_flare_mask,
         None,
     )
     for line, true_offset in zip(summary["detailed_calibration"], _true_line_offsets_px(), strict=True):
@@ -322,7 +315,7 @@ def test_tuner_full_dip_search_gives_the_same_distance_with_and_without_drops() 
     frame = _build_frame(0.0)
     fitted = []
     for start_px in (START_PX_WITH_DROPS, START_PX_WITHOUT_DROPS):
-        pipeline = _build_pipeline(start_px, 0.0, use_flare_mask=False)
+        pipeline = _build_pipeline(start_px, 0.0)
         _, smoothed, sample_distances_px = SpectroscopyCalibrationTuner._extract_smoothed_spectrum(
             pipeline, ArrayImage(frame.image), frame.zero_order_xy
         )
@@ -337,30 +330,6 @@ def test_tuner_full_dip_search_gives_the_same_distance_with_and_without_drops() 
     assert fitted[0] == pytest.approx(fitted[1], rel=1e-6)
 
 
-def test_flare_mask_distances_follow_the_tilted_trail_not_the_column_step() -> None:
-    """The flare-mask path records distance along the trail, not the axis.
-
-    The extractor steps one column per sample. On a trail tilted by theta,
-    each step covers 1 / cos(theta) of trail. The recorded distances must
-    grow by that factor per sample, which is the distance the grating
-    equation uses.
-    """
-    angle_deg = 5.0
-    frame = _build_frame(angle_deg)
-    pipeline = _build_pipeline(START_PX_WITHOUT_DROPS, angle_deg, use_flare_mask=True)
-
-    result = pipeline._process_single_star(
-        ArrayImage(frame.image), frame.zero_order_xy, auto_detect_angle=False
-    )
-    distances = np.asarray(result["sample_distances_px"])
-
-    step_px = np.diff(distances)
-    np.testing.assert_allclose(step_px, 1.0 / np.cos(np.radians(angle_deg)), rtol=1e-9)
-    assert len(distances) == len(result["wavelengths"])
-    # The flare-mask path does not give the neighbour-wing stage its geometry.
-    assert "distances_from_zero_order_px" not in result
-
-
 def test_dispersion_line_distances_start_where_the_pipeline_says() -> None:
     """The plain extraction records one pixel per sample from its start.
 
@@ -369,10 +338,10 @@ def test_dispersion_line_distances_start_where_the_pipeline_says() -> None:
     """
     frame = _build_frame(0.0)
 
-    kept = _build_pipeline(START_PX_WITHOUT_DROPS, 0.0, use_flare_mask=False)._process_single_star(
+    kept = _build_pipeline(START_PX_WITHOUT_DROPS, 0.0)._process_single_star(
         ArrayImage(frame.image), frame.zero_order_xy, auto_detect_angle=False
     )
-    dropped = _build_pipeline(START_PX_WITH_DROPS, 0.0, use_flare_mask=False)._process_single_star(
+    dropped = _build_pipeline(START_PX_WITH_DROPS, 0.0)._process_single_star(
         ArrayImage(frame.image), frame.zero_order_xy, auto_detect_angle=False
     )
 
@@ -386,7 +355,7 @@ def test_dispersion_line_distances_start_where_the_pipeline_says() -> None:
 
 def test_calibrate_at_distances_matches_calibrate_for_unit_steps() -> None:
     """`calibrate_at_distances` matches `calibrate` for one-pixel steps."""
-    pipeline = _build_pipeline(START_PX_WITHOUT_DROPS, 0.0, use_flare_mask=False)
+    pipeline = _build_pipeline(START_PX_WITHOUT_DROPS, 0.0)
     pixels = np.linspace(1.0, 2.0, 25)
 
     by_offset, _ = pipeline.calibrator.calibrate(pixels, 330.0)
@@ -414,7 +383,7 @@ def test_noisy_adu_frame_gives_few_candidates_and_finishes_quickly(seed: int) ->
         Seed for the frame's noise.
     """
     frame = _build_frame(0.0, add_noise=True, seed=seed)
-    pipeline = _build_pipeline(START_PX_WITH_DROPS, 0.0, use_flare_mask=False)
+    pipeline = _build_pipeline(START_PX_WITH_DROPS, 0.0)
     _, smoothed, sample_distances_px = SpectroscopyCalibrationTuner._extract_smoothed_spectrum(
         pipeline, ArrayImage(frame.image), frame.zero_order_xy
     )
@@ -437,9 +406,8 @@ def test_noisy_adu_frame_gives_few_candidates_and_finishes_quickly(seed: int) ->
     assert fitted_distance_mm == pytest.approx(TRUE_GRATING_DISTANCE_MM, rel=2e-3)
 
 
-@pytest.mark.parametrize("use_flare_mask", [False, True], ids=["dispersion-line", "flare-mask"])
 @pytest.mark.parametrize("angle_deg", [0.0, 3.0], ids=["level", "tilted"])
-def test_refined_dip_centres_improve_the_fitted_distance(angle_deg: float, use_flare_mask: bool) -> None:
+def test_refined_dip_centres_improve_the_fitted_distance(angle_deg: float) -> None:
     """Sub-sample dip centres bring the fit within 0.02 percent of the truth.
 
     Whole-sample dip positions are up to half a pixel off, which left a
@@ -452,11 +420,9 @@ def test_refined_dip_centres_improve_the_fitted_distance(angle_deg: float, use_f
     ----------
     angle_deg : `float`
         The trail tilt, in degrees.
-    use_flare_mask : `bool`
-        Whether the pipeline uses the flare-mask extraction path.
     """
     frame = _build_frame(angle_deg)
-    pipeline = _build_pipeline(START_PX_WITH_DROPS, angle_deg, use_flare_mask)
+    pipeline = _build_pipeline(START_PX_WITH_DROPS, angle_deg)
     _, smoothed, sample_distances_px = SpectroscopyCalibrationTuner._extract_smoothed_spectrum(
         pipeline, ArrayImage(frame.image), frame.zero_order_xy
     )
@@ -492,20 +458,18 @@ def test_refined_dip_centres_improve_the_fitted_distance(angle_deg: float, use_f
         refined_combo,
         TARGET_WAVELENGTHS_NM,
         pipeline,
-        use_flare_mask,
         None,
     )
     for line, offset_px in zip(summary["detailed_calibration"], refined_offsets_px, strict=True):
         assert line["pixel_offset"] == pytest.approx(offset_px)
 
 
-@pytest.mark.parametrize("use_flare_mask", [False, True], ids=["dispersion-line", "flare-mask"])
 @pytest.mark.parametrize("angle_deg", [0.0, 3.0], ids=["level", "tilted"])
 @pytest.mark.parametrize("zero_order_x", ZERO_ORDER_X_VALUES)
 def test_refined_dip_positions_hold_for_a_zero_order_between_pixels(
-    zero_order_x: float, angle_deg: float, use_flare_mask: bool
+    zero_order_x: float, angle_deg: float
 ) -> None:
-    """Both paths place the dips on the true lines for any zero-order fraction.
+    """The dips are placed on the true lines for any zero-order fraction.
 
     The zero order is moved by a fraction of a pixel in x (and by 0.4 pixel
     in y). The refined dip distances must stay within 0.02 pixel of the
@@ -518,11 +482,9 @@ def test_refined_dip_positions_hold_for_a_zero_order_between_pixels(
         The zero order's true x position, in pixels.
     angle_deg : `float`
         The trail tilt, in degrees.
-    use_flare_mask : `bool`
-        Whether the pipeline uses the flare-mask extraction path.
     """
     frame = _build_frame(angle_deg, zero_order_xy=(zero_order_x, 128.4))
-    pipeline = _build_pipeline(START_PX_WITH_DROPS, angle_deg, use_flare_mask)
+    pipeline = _build_pipeline(START_PX_WITH_DROPS, angle_deg)
     _, smoothed, sample_distances_px = SpectroscopyCalibrationTuner._extract_smoothed_spectrum(
         pipeline, ArrayImage(frame.image), frame.zero_order_xy
     )
@@ -541,15 +503,11 @@ def test_refined_dip_positions_hold_for_a_zero_order_between_pixels(
 
 @pytest.mark.parametrize("angle_deg", [0.0, 3.0], ids=["level", "tilted"])
 @pytest.mark.parametrize("zero_order_x", ZERO_ORDER_X_VALUES)
-def test_flare_mask_sample_distances_match_the_true_zero_order(zero_order_x: float, angle_deg: float) -> None:
-    """The flare-mask distances measure from the true zero order.
+def test_the_trail_does_not_pull_the_zero_order_centroid(zero_order_x: float, angle_deg: float) -> None:
+    """The zero-order centroid lies within 0.01 pixel of the true one.
 
-    Every sample sits on a whole column, so its true distance from the zero
-    order is `(column - zero_order_x) / cos(tilt)`. Converting each
-    recorded distance back to a column (`distance * cos(tilt) + zero_order_x`)
-    must land within 0.01 pixel of a whole number. A zero-order anchor that
-    the spectrum trail pulled 0.08 pixel toward itself would fail this for
-    every sample, and so would an anchor rounded to a whole pixel.
+    A centroid that the spectrum trail pulled 0.08 pixel toward itself would
+    fail this, and so would one rounded to a whole pixel.
 
     Parameters
     ----------
@@ -559,12 +517,9 @@ def test_flare_mask_sample_distances_match_the_true_zero_order(zero_order_x: flo
         The trail tilt, in degrees.
     """
     frame = _build_frame(angle_deg, zero_order_xy=(zero_order_x, 128.4))
-    pipeline = _build_pipeline(START_PX_WITHOUT_DROPS, angle_deg, use_flare_mask=True)
 
-    result = pipeline._process_single_star(
-        ArrayImage(frame.image), frame.zero_order_xy, auto_detect_angle=False
+    anchor_x, _ = SpectrumExtractor(radius=8)._compute_centroid_reference_point(
+        frame.image, frame.zero_order_xy, "horizontal", angle_deg, 1
     )
 
-    distances = np.asarray(result["sample_distances_px"])
-    columns = distances * np.cos(np.radians(angle_deg)) + zero_order_x
-    np.testing.assert_allclose(columns, np.round(columns), atol=SAMPLE_DISTANCE_TOLERANCE_PX, rtol=0.0)
+    assert anchor_x == pytest.approx(zero_order_x, abs=SAMPLE_DISTANCE_TOLERANCE_PX)

@@ -34,7 +34,6 @@ from astrometricslib.pipelines.spectroscopy.post_processing.wavelength_scale imp
     wavelength_scale_gate,
 )
 from astrometricslib.pipelines.spectroscopy.pre_processing.assess_input_quality import (
-    assess_input_quality,
     input_quality_checkpoint,
 )
 from astrometricslib.pipelines.spectroscopy.test.post_processing.test_record_quality import make_star
@@ -74,13 +73,7 @@ def checkpoint_for(
         is_applied=is_applied and offset is not None,
     )
     return input_quality_checkpoint(
-        assess_input_quality(
-            resolution_element_angstrom=40.0,
-            is_resolution_measured=True,
-            zero_order_saturated_pixel_fraction=saturation,
-            valid_fraction=1.0,
-            signal_to_noise=12.0,
-        ),
+        saturation,
         record,
     )
 
@@ -383,9 +376,9 @@ def test_the_run_gates_carry_the_wavelength_scale_gate() -> None:
     facts = rg.spectrum_facts([])
     facts["spectra"] = 1
 
-    without_summary = {gate.name: gate for gate in rg.spectroscopy_run_gates(facts, [0.0], [])}
+    without_summary = {gate.name: gate for gate in rg.spectroscopy_run_gates(facts, [0.0])}
     failing = {
-        gate.name: gate for gate in rg.spectroscopy_run_gates(facts, [0.0], [], summary_with_rms_after(30.0))
+        gate.name: gate for gate in rg.spectroscopy_run_gates(facts, [0.0], summary_with_rms_after(30.0))
     }
 
     assert without_summary[WAVELENGTH_SCALE_GATE_NAME].status is GateStatus.NOT_CHECKED
@@ -405,7 +398,6 @@ def test_the_real_validate_output_records_the_summary_and_the_gate() -> None:
         last_run_skipped_no_trail_count=0,
         last_run_skipped_unidentified_count=0,
         last_run_below_feature_limit_count=0,
-        last_run_gaia_xp_download_failed_count=0,
         last_run_reddening_lookup_failed_count=0,
         last_run_a_star_drift_reason=None,
         last_run_equipment_rejection_reasons=[],
@@ -418,7 +410,6 @@ def test_the_real_validate_output_records_the_summary_and_the_gate() -> None:
                 catalog_matched=3, position_only=0, unresolved=0
             ),
             "spectroscopy": spectroscopy,
-            "flagged_spectral_classifications": [],
         },
     )
     request = PipelineRequest(target=Target(id="Test Target"), catalog_access=None)

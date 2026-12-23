@@ -1,6 +1,6 @@
 """Purpose: Unit tests for the stability of the extraction aperture width.
 
-Description: The traced extraction methods read each column through a box
+Description: The extractor reads each column through a box
 whose half-width comes from the trail width. The trail width is fitted
 again in every column, so it is noisy. If the box half-width follows that
 noise one whole pixel at a time, the box flips between sizes from column
@@ -27,9 +27,8 @@ TRACE_SIGMA_PX = 1.78
 # Total trail flux in one column, in ADU. This is a bright star, so the
 # per-column noise is about 0.6 percent.
 CONTINUUM_ADU = 30000.0
-FLARE_OFFSET_PX = 15.0
+START_OFFSET_PX = 15.0
 MAX_OFFSET_PX = 600.0
-SEARCH_RADIUS_PX = 10
 MEDIAN_SMOOTH_COLUMNS = 15
 FLATNESS_TOLERANCE = 0.01
 # A box that follows the noisy per-column width gives a correlation of
@@ -86,14 +85,13 @@ def _extract_flat_continuum(
     )
     extractor = SpectrumExtractor(radius=10)
     x0, y0 = frame.zero_order_xy
-    profile, _, _, _, trail_width_px = extractor.extract_with_flare_mask_traced(
+    direction = np.array([np.cos(np.radians(frame.angle_deg)), -np.sin(np.radians(frame.angle_deg))])
+    start = (x0 + START_OFFSET_PX * direction[0], y0 + START_OFFSET_PX * direction[1])
+    profile, _, trail_width_px = extractor.extract_line_traced(
         _ArrayImage(frame.image),
-        (x0, y0),
-        FLARE_OFFSET_PX,
-        MAX_OFFSET_PX,
-        SEARCH_RADIUS_PX,
-        "horizontal",
-        frame.angle_deg,
+        start,
+        direction,
+        MAX_OFFSET_PX - START_OFFSET_PX,
         centerline_polynomial_degree=2,
     )
     return extractor, profile, trail_width_px

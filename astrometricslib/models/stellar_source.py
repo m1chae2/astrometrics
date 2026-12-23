@@ -218,7 +218,7 @@ DIFFERS_FROM_CATALOG_LETTER_STEPS = TunedParameter(
     measured_on=(
         "172 typed spectra with a well-graded SIMBAD type, step 8 of #239, measured 2026-12-16: "
         "same class 59% (Wilson 51-66%), best reference within 1 subtype 19% (14-26%), within 2 "
-        "35% (29-43%); Gaia XP not compared (no cached XP spectra)",
+        "35% (29-43%)",
         "Albireo",
         "Deneb",
         "M 13",
@@ -264,9 +264,7 @@ all    172 19% (14-26) 35% (29-43) 59% (51-66) +2.5
 
 A positive offset means the measured type is later (cooler) than SIMBAD's.
 The 68% type range held the SIMBAD type's nearest reference in 70% (63-77%)
-of the spectra. Gaia XP: not compared. No Gaia XP spectra were cached for
-these stars (every run logged 0 stars compared), so the agreement with
-Gaia XP is not measured."""
+of the spectra."""
 
 LADDER_ORDER = "OBAFGKM"
 """Spectral classes from hottest to coolest."""

@@ -31,8 +31,7 @@ The blur is large, so neighboring types look alike and only the letter of a type
 | [`utilities/`](utilities/README.md) | Camera calibration and a check of spectral stacks |
 | `runner.py` | Runs one spectral stack from start to end |
 | `pipeline.py` | Takes every star of the stack through the three stages, several at a time |
-| `record_and_flag_spectroscopy_stars.py` | Saves the stars and lists the types a person should look at |
-| `frame_analysis.py` | Reads the spectra of a single file outside a full run |
+| `record_spectroscopy_stars.py` | Saves the stars and lists the types a person should look at |
 | `metrics.py` | Declares the quality measurements and checks |
 | `classification_tuning.py`, `instrument_tuning.py`, `trail_width_tuning.py` | Work out tuned values from stored spectra |
 | `spectrum_tuning_data.py`, `tuning_data.py` | Read the stored spectra for that work |

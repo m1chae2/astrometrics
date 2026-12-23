@@ -496,8 +496,7 @@ def gaia_dr3_source_id_of(star: StellarObject) -> int | None:
     """Find a star's Gaia DR3 source number from everything it carries.
 
     This is the one place that answers "which Gaia DR3 source is this star?"
-    for the spectroscopy steps that ask Gaia about a star (the reddening
-    lookup and the XP spectrum comparison).
+    for the reddening lookup of spectroscopy.
 
     Parameters
     ----------

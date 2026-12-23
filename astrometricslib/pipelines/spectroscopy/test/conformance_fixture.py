@@ -11,13 +11,12 @@ own tests, so both read the same run.
 
 from datetime import UTC, datetime
 
-from astrometricslib.models.quality.gate_result import GateResult, passed_gate
+from astrometricslib.models.quality.gate_result import GateResult
 from astrometricslib.models.quality.measurement import QualityMeasurement
 from astrometricslib.models.quality.quality_summary import SpectroscopyPipelineQualityMetrics
 from astrometricslib.models.wavelength_scale import WavelengthScaleSummary
 from astrometricslib.pipelines.shared.quality.pipeline_measurements import PipelineRunContext
 from astrometricslib.pipelines.spectroscopy.post_processing import record_quality
-from astrometricslib.pipelines.spectroscopy.post_processing.compare_to_gaia_xp import GAIA_XP_GATE_NAME
 
 # When the fixed run measured.
 MEASURED_AT = datetime(2026, 10, 22, 21, 0, tzinfo=UTC)
@@ -52,31 +51,24 @@ def healthy_summary_metrics() -> SpectroscopyPipelineQualityMetrics:
 
 
 def healthy_gates() -> list[GateResult]:
-    """Build the nine gates of a healthy run.
+    """Build the gates of a healthy run.
 
     Returns
     -------
     gates : `list` [`GateResult`]
-        The eight gates of `spectroscopy_run_gates` and the Gaia XP gate, all
-        passed.
+        The gates of `spectroscopy_run_gates`, all passed.
     """
     scale = healthy_summary_metrics().wavelength_scale_summary
     facts = {
         "spectra": 4,
-        "classified": 4,
-        "subtype_ambiguous": 0,
         "catalog_compared": 4,
         "catalog_disagree": 0,
         "feature_stars_tested": 4,
         "feature_stars_inconclusive": 0,
-        "resolution_measured": 4,
         "processing_checked": 4,
         "processing_failed": 0,
     }
-    return [
-        *record_quality.spectroscopy_run_gates(facts, [0.0, 0.0], [], scale),
-        passed_gate(GAIA_XP_GATE_NAME, 0.9, 3.0, "median absolute tilt of observed / Gaia XP", "4 stars"),
-    ]
+    return record_quality.spectroscopy_run_gates(facts, [0.0, 0.0], scale)
 
 
 def run_context(job_id: str | None = "job-1") -> PipelineRunContext:

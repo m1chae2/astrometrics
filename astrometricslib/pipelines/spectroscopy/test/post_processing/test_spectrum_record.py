@@ -2,7 +2,7 @@
 
 Description: The quality group takes each registered metric from its quality
 checkpoint, makes the headline signal-to-noise from the propagated
-uncertainty, and keeps the catalog and Gaia XP comparisons. The line table
+uncertainty, and keeps the catalog comparison. The line table
 holds one row for each line the spectrum reaches.
 """
 
@@ -17,7 +17,6 @@ from astrometricslib.models.quality.spectroscopy_quality import (
 )
 from astrometricslib.pipelines.spectroscopy.post_processing.spectrum_record import (
     OBSERVED_SPECTRUM_NOTE,
-    SpectrumRunRecord,
     build_classification,
     build_features_table,
     build_reference_spectra,
@@ -124,8 +123,6 @@ def test_the_private_flux_arrays_are_kept_when_they_fit_the_spectrum() -> None:
         3,
         trail_centerline_px=None,
         trail_width_px=None,
-        second_order_blue_to_red_ratio=None,
-        neighbor_wing_fraction=None,
         extracted_flux=[1.0, 2.0, 3.0],
         quantum_efficiency_corrected_flux=[2.0, 4.0],
     )
@@ -398,21 +395,6 @@ def test_glowing_gas_keeps_every_emission_row() -> None:
     assert list(table["name"]) == ["Hydrogen Balmer series (H-alpha)", "H-alpha + [N II]"]
 
 
-def test_the_run_record_computes_the_rms_gaps_from_its_candidates() -> None:
-    """The gaps come from the candidates, as the star's own fields did."""
-    record = SpectrumRunRecord(
-        star_id="S",
-        self_determined_spectral_type_candidates=[
-            {"spectral_type": "K5V", "rms": 0.05},
-            {"spectral_type": "K7V", "rms": 0.08},
-            {"spectral_type": "M0V", "rms": 0.2},
-        ],
-    )
-
-    assert record.rms_gap_to_second_best == pytest.approx(0.03)
-    assert record.rms_gap_to_next_class == pytest.approx(0.15)
-
-
 def test_a_detected_redshift_is_stored_and_called_a_detection() -> None:
     """A redshift far from zero is stored and the reason says detected."""
     measured = EmissionRedshift(
@@ -468,8 +450,6 @@ def test_the_extraction_errors_are_kept_as_a_private_array() -> None:
         3,
         trail_centerline_px=None,
         trail_width_px=None,
-        second_order_blue_to_red_ratio=None,
-        neighbor_wing_fraction=None,
         extracted_flux=[1.0, 2.0, 3.0],
         extracted_flux_err=[0.1, 0.2, 0.3],
     )

@@ -168,19 +168,43 @@ def test_the_recovered_sky_is_within_half_an_adu_of_the_truth() -> None:
     assert abs(sky.mean() - TRUE_SKY_ADU) < SKY_TOLERANCE_ADU
 
 
+def _extract_trail(
+    extractor: SpectrumExtractor, frame: SyntheticSpectralFrame, image: np.ndarray, last_offset_px: float
+) -> np.ndarray:
+    """Extract a trail from 100 pixels past the zero order.
+
+    Parameters
+    ----------
+    extractor : `SpectrumExtractor`
+        The extractor to test.
+    frame : `SyntheticSpectralFrame`
+        The frame that says where the trail is.
+    image : `numpy.ndarray`
+        The pixels to read.
+    last_offset_px : `float`
+        How far from the zero order to stop.
+
+    Returns
+    -------
+    profile : `numpy.ndarray`
+        The flux of each step.
+    """
+    angle = np.radians(TRAIL_ANGLE_DEG)
+    direction = np.array([np.cos(angle), -np.sin(angle)])
+    start = tuple(np.array(frame.zero_order_xy) + 100.0 * direction)
+    profile, _, _ = extractor.extract_line_traced(
+        _ArrayImage(image), start, direction, last_offset_px - 100.0, centerline_polynomial_degree=2
+    )
+    return profile
+
+
 def test_a_faint_trail_is_not_read_bright_by_an_under_subtracted_sky() -> None:
     """A faint trail reads within 1 percent of its noise-free flux."""
     noisy = _frame()
     clean = _frame(add_noise=False)
-    x0, y0 = noisy.zero_order_xy
-    arguments = (1990.0, 10, "horizontal", TRAIL_ANGLE_DEG)
 
-    noisy_profile, *_ = SpectrumExtractor(radius=10).extract_with_flare_mask_traced(
-        _ArrayImage(noisy.image), (x0, y0), 100.0, *arguments, centerline_polynomial_degree=2
-    )
-    clean_profile, *_ = SpectrumExtractor(radius=10).extract_with_flare_mask_traced(
-        _ArrayImage(clean.image), (x0, y0), 100.0, *arguments, centerline_polynomial_degree=2
-    )
+    noisy_profile = _extract_trail(SpectrumExtractor(radius=10), noisy, noisy.image, 1990.0)
+    clean_profile = _extract_trail(SpectrumExtractor(radius=10), clean, clean.image, 1990.0)
 
     assert noisy_profile.mean() / clean_profile.mean() - 1.0 == pytest.approx(0.0, abs=FAINT_TRAIL_TOLERANCE)
 
@@ -199,19 +223,8 @@ def test_the_extractor_records_that_it_used_the_lower_band() -> None:
     """The diagnostics name the upper band as contaminated."""
     frame = _frame()
     contaminated = _add_neighbour(frame, frame.image)
-    x0, y0 = frame.zero_order_xy
-
     extractor = SpectrumExtractor(radius=10)
-    extractor.extract_with_flare_mask_traced(
-        _ArrayImage(contaminated),
-        (x0, y0),
-        100.0,
-        600.0,
-        10,
-        "horizontal",
-        TRAIL_ANGLE_DEG,
-        centerline_polynomial_degree=2,
-    )
+    _extract_trail(extractor, frame, contaminated, 600.0)
     diagnostics = extractor.last_diagnostics
 
     assert diagnostics.dominant_sky_mode == "upper_band_contaminated"
@@ -222,19 +235,8 @@ def test_the_extractor_records_that_it_used_the_lower_band() -> None:
 def test_a_clean_frame_uses_both_bands_for_most_readings() -> None:
     """Without a neighbour, almost every reading averages the two bands."""
     frame = _frame()
-    x0, y0 = frame.zero_order_xy
-
     extractor = SpectrumExtractor(radius=10)
-    extractor.extract_with_flare_mask_traced(
-        _ArrayImage(frame.image),
-        (x0, y0),
-        100.0,
-        600.0,
-        10,
-        "horizontal",
-        TRAIL_ANGLE_DEG,
-        centerline_polynomial_degree=2,
-    )
+    _extract_trail(extractor, frame, frame.image, 600.0)
 
     assert extractor.last_diagnostics.dominant_sky_mode == "both_bands"
     assert extractor.last_diagnostics.contaminated_sky_fraction < 0.1

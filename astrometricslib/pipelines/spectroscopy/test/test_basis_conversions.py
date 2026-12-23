@@ -23,11 +23,10 @@ MODULES = (
     "astrometricslib.pipelines.asteroid_detection.pipeline",
     "astrometricslib.pipelines.spectroscopy.pipeline",
     "astrometricslib.pipelines.spectroscopy.runner",
-    "astrometricslib.pipelines.spectroscopy.post_processing.compare_to_gaia_xp",
     "astrometricslib.pipelines.spectroscopy.post_processing.wavelength_scale",
     "astrometricslib.pipelines.spectroscopy.pre_processing.assess_raw_frame_quality",
-    "astrometricslib.pipelines.spectroscopy.pre_processing.neighbor_trail_deblending",
-    "astrometricslib.pipelines.spectroscopy.pre_processing.neighbor_wing_correction",
+    "astrometricslib.pipelines.spectroscopy.pre_processing.neighbor_wing_light",
+    "astrometricslib.pipelines.spectroscopy.pre_processing.neighbor_light_share",
     "astrometricslib.pipelines.spectroscopy.pre_processing.spectral_frame_check",
     "astrometricslib.pipelines.spectroscopy.pre_processing.spectral_star_registration",
     "astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_calibrator",
@@ -60,8 +59,8 @@ PARAMETERS = _scaled_parameters()
 
 
 def test_the_conversion_covers_every_decided_value() -> None:
-    """Thirty-two values of these areas scale with a basis."""
-    assert len(PARAMETERS) == 32
+    """Twenty-four values of these areas scale with a basis."""
+    assert len(PARAMETERS) == 24
 
 
 @pytest.mark.parametrize("parameter", PARAMETERS, ids=lambda parameter: parameter.name)

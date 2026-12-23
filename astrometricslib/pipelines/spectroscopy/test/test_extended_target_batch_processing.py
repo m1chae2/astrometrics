@@ -128,14 +128,11 @@ def test_the_extended_targets_aperture_is_never_shrunk_by_a_nearby_star(
     assert neighbor_reject is None
 
 
-def test_the_extended_target_is_excluded_from_neighbor_wing_deblending() -> None:
-    """The nebula never gets wing-corrected, and never blurs a real star's.
+def test_the_extended_target_is_excluded_from_the_neighbor_estimate() -> None:
+    """The nebula gets no neighbor estimate and is nobody's neighbor.
 
-    Matches today's behavior, where the extended target was processed
-    alone in a separate pipeline instance and so never took part in
-    neighbour-wing deblending at all -- `neighbor_trail_deblending.py`'s
-    blur-fit math assumes a point source's narrow streak, which a
-    diffuse, wide-aperture target does not have.
+    The blur math of `neighbor_wing_light` assumes a point source's narrow
+    streak, which a diffuse, wide-aperture target does not have.
     """
     pipeline = _build_pipeline()
     nebula = _extended_target(pipeline, 700.0, 700.0)
@@ -157,11 +154,9 @@ def test_the_extended_target_is_excluded_from_neighbor_wing_deblending() -> None
         "dispersion_vector": (0.0, 1.0),
     }
 
-    pipeline._subtract_neighbor_wings(
+    pipeline._estimate_neighbor_light(
         image=SimpleNamespace(data=np.zeros((900, 900))), results=[nebula_result, star_result]
     )
 
-    assert "neighbor_wing_status" not in nebula_result
-    assert "neighbor_wing_fraction" not in nebula_result
     assert "neighbor_share_estimate" not in nebula_result
     assert "neighbor_overlap_count" not in nebula_result

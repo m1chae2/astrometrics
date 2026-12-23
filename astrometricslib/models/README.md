@@ -11,7 +11,7 @@ Terms are defined in the [glossary](../../documentation/Glossary.md).
 | `target.py` | A target with its position, its catalog values, its frames and its stacks |
 | `stellar_source.py` | A star, and the limits that decide how well its spectrum fits a type |
 | `light_curve.py` | A star's brightness over time, and whether it varies |
-| `stellar_spectrum.py`, `spectrum_records.py`, `spectral_cross_checks.py`, `measured_line_spread.py`, `wavelength_scale.py` | A star's spectrum, how it was read and corrected, and how good its wavelengths are |
+| `stellar_spectrum.py`, `spectrum_records.py`, `measured_line_spread.py`, `wavelength_scale.py` | A star's spectrum, how it was read and corrected, and how good its wavelengths are |
 | `catalog_values.py`, `known_variability.py` | What the catalogs say about a star |
 | `observatory_configuration.py` | The telescope, camera and other equipment, and sets of them used together |
 | `camera_profile.py`, `applied_camera_profile.py`, `sensor_noise_measurement.py` | The properties of a camera, the copy that a result keeps, and a measurement of its noise |

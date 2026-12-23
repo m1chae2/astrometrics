@@ -56,6 +56,7 @@ from astrometricslib.pipelines.spectroscopy.pre_processing.spectrum_extractor im
 from astrometricslib.pipelines.spectroscopy.processing.spectrum_signal import (
     estimate_spectrum_signal_to_noise,
 )
+from astrometricslib.pipelines.spectroscopy.test.straight_box import read_straight_box
 from astrometricslib.test.synthetic import make_spectral_frame
 
 # A small frame keeps 200 extractions fast. The trail runs from the zero
@@ -126,6 +127,30 @@ def _noisy_frames(count: int) -> list[_ArrayImage]:
         )
         for seed in range(count)
     ]
+
+
+def _read_columns(
+    extractor: SpectrumExtractor, frame: _ArrayImage, first_offset_px: int, last_offset_px: int
+) -> np.ndarray:
+    """Read whole columns through a fixed box along a tilted line.
+
+    Parameters
+    ----------
+    extractor : `SpectrumExtractor`
+        The extractor to test.
+    frame : `_ArrayImage`
+        The frame to read.
+    first_offset_px, last_offset_px : `int`
+        The columns to start at and to stop before, from the zero order.
+
+    Returns
+    -------
+    profile : `numpy.ndarray`
+        The box flux of each column.
+    """
+    slope = np.tan(np.radians(TRAIL_ANGLE_DEG))
+    start = (ZERO_ORDER_XY[0] + first_offset_px, ZERO_ORDER_XY[1] + slope * first_offset_px)
+    return read_straight_box(extractor, frame, start, (1.0, slope), last_offset_px - first_offset_px)
 
 
 def _scatter_over_error(profiles: list[np.ndarray], variances: list[list[float]]) -> np.ndarray:
@@ -307,7 +332,7 @@ def test_an_extractor_without_a_noise_model_stores_no_variance() -> None:
     frame = _noisy_frames(1)[0]
     extractor = SpectrumExtractor(radius=8)
 
-    extractor.extract_with_flare_mask(frame, ZERO_ORDER_XY, 30, 70, 8, "horizontal", angle_deg=-2.0)
+    _read_columns(extractor, frame, 30, 70)
 
     assert extractor.last_diagnostics.sample_variance == []
 
@@ -318,9 +343,7 @@ def test_box_variance_matches_the_scatter_without_sky_subtraction() -> None:
     profiles = []
     variances = []
     for frame in _noisy_frames(REALIZATIONS):
-        profile, _, _ = extractor.extract_with_flare_mask(
-            frame, ZERO_ORDER_XY, 30, 130, 8, "horizontal", angle_deg=-2.0
-        )
+        profile = _read_columns(extractor, frame, 30, 130)
         profiles.append(profile)
         variances.append(extractor.last_diagnostics.sample_variance)
 
@@ -329,19 +352,17 @@ def test_box_variance_matches_the_scatter_without_sky_subtraction() -> None:
     assert np.median(ratio) == pytest.approx(1.0, abs=0.05)
 
 
-def test_flare_mask_errors_match_the_scatter_over_200_noise_realizations() -> None:
+def test_box_errors_match_the_scatter_over_200_noise_realizations() -> None:
     """The reported error of each sample matches its scatter to 10%.
 
-    The flare-mask path reads whole columns, and the reported variance holds
+    The box reads whole columns, and the reported variance holds
     the Poisson and read noise of the box and the error of the sky level.
     """
     extractor = SpectrumExtractor(radius=8, noise_model=_noise_model())
     profiles = []
     variances = []
     for frame in _noisy_frames(REALIZATIONS):
-        profile, _, _ = extractor.extract_with_flare_mask(
-            frame, ZERO_ORDER_XY, 30, 70, 8, "horizontal", angle_deg=-2.0
-        )
+        profile = _read_columns(extractor, frame, 30, 70)
         profiles.append(profile)
         variances.append(extractor.last_diagnostics.sample_variance)
 
@@ -366,7 +387,7 @@ def test_dispersion_line_errors_match_the_scatter_between_columns() -> None:
     variances = []
     for frame in _noisy_frames(REALIZATIONS):
         # Start half a column off the grid so that every sample is a blend.
-        profiles.append(extractor.extract_line(frame, (50.5, 48.0), direction, 24))
+        profiles.append(read_straight_box(extractor, frame, (50.5, 48.0), direction, 24))
         variances.append(extractor.last_diagnostics.sample_variance)
 
     ratio = _scatter_over_error(profiles, variances)
@@ -384,7 +405,8 @@ def test_neighbouring_samples_of_a_blended_line_are_correlated() -> None:
     extractor = SpectrumExtractor(radius=8, subtract_sky_background=False, noise_model=_noise_model())
     direction = np.array([1.0, 0.0])
     profiles = np.array([
-        extractor.extract_line(frame, (50.5, 48.0), direction, 12) for frame in _noisy_frames(REALIZATIONS)
+        read_straight_box(extractor, frame, (50.5, 48.0), direction, 12)
+        for frame in _noisy_frames(REALIZATIONS)
     ])
 
     # Samples at half-column positions are (A_k + A_k+1) / 2, so neighbours
@@ -411,13 +433,14 @@ def test_traced_dispersion_line_errors_match_the_scatter() -> None:
     assert np.median(ratio) == pytest.approx(1.0, abs=0.15)
 
 
-def test_traced_flare_mask_gives_one_finite_variance_per_sample() -> None:
-    """The traced flare-mask path stores a positive variance for every step."""
+def test_the_traced_line_gives_one_finite_variance_per_sample() -> None:
+    """The traced line stores a positive variance for every step."""
     extractor = SpectrumExtractor(radius=8, noise_model=_noise_model())
     frame = _noisy_frames(1)[0]
+    direction = np.array([np.cos(np.radians(-TRAIL_ANGLE_DEG)), np.sin(np.radians(-TRAIL_ANGLE_DEG))])
 
-    profile, _, _, _, _ = extractor.extract_with_flare_mask_traced(
-        frame, ZERO_ORDER_XY, 30, 60, 8, "horizontal", angle_deg=-2.0, centerline_polynomial_degree=2
+    profile, _, _ = extractor.extract_line_traced(
+        frame, (50.0, 47.0), direction, 30, centerline_polynomial_degree=2
     )
     variance = np.array(extractor.last_diagnostics.sample_variance)
 
@@ -431,9 +454,7 @@ def test_a_box_off_the_image_has_no_flux_and_no_variance() -> None:
     extractor = SpectrumExtractor(radius=8, noise_model=_noise_model())
     frame = _noisy_frames(1)[0]
 
-    profile, _, _ = extractor.extract_with_flare_mask(
-        frame, ZERO_ORDER_XY, 200, 280, 8, "horizontal", angle_deg=-2.0
-    )
+    profile = _read_columns(extractor, frame, 200, 280)
     variance = np.array(extractor.last_diagnostics.sample_variance)
 
     assert np.isnan(profile[-1])

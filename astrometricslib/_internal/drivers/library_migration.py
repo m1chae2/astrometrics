@@ -367,6 +367,8 @@ CUT_METRICS = (
     "stacking.registration_step_after_drift_median_px",
     "stacking.registration_step_degenerate_count",
     "stacking.registration_step_jump_count",
+    "stacking.registration_step_mad_px",
+    "stacking.registration_step_median_px",
     "stacking.saturated_pixel_fraction",
     "stacking.stack_sky_level_stack_unit",
     "stacking.subset_expected_noise_ratio",

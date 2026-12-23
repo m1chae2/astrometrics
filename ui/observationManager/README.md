@@ -6,7 +6,7 @@ Terms are defined in the [glossary](../../documentation/Glossary.md). This docum
 
 ## How it works
 
-1. **List observations.** The library suggests observations, and the user can create more. The display lists them as Suggested, Planned or Complete. A suggestion shows its reason and how much an hour helps, and the most useful comes first.
+1. **List observations.** The library suggests observations, and the user can create more. The Observations tab lists the plans and, below them, the suggestions, each with a label. The Complete tab lists the past nights. A suggestion opens to show its reason, and the most useful comes first.
 2. **Edit one observation.** The editor sets the exposures and the dither, a small shift of the pointing between frames. An observation that has pictures cannot change; Plan Again makes a new one. If another window changed it first, the library refuses the edit and the display shows why.
 3. **Build the night.** The Execution Queue holds tonight's package as a row of cards. A target can be in it twice, each time with its own frames.
 4. **Follow the progress.** The library counts the frames that have arrived, so the progress is right whether the app or Ekos takes them. Ekos is the imaging program that normally runs the night. The display reads the count again regularly, because no message announces a new frame.

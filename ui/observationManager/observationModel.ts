@@ -96,7 +96,7 @@ export function refreshNoticeText(counts: SuggestionRefreshCounts): string | nul
 const STATUS_DISPLAY: Record<string, { word: string; status: StatusChipStatus }> = {
     running: { word: 'Imaging now', status: 'info' },
     planned: { word: 'Planned', status: 'neutral' },
-    suggested: { word: 'Suggested', status: 'neutral' },
+    suggested: { word: 'Suggested', status: 'info' },
     complete: { word: 'Complete', status: 'ok' },
     incomplete: { word: 'Incomplete', status: 'warning' },
 };
